@@ -47,10 +47,9 @@
   function framed(){ try{ return root.self !== root.top; }catch(e){ return true; } }
   function standalone(){
     if(nav.standalone === true) return true;
-    try{
-      return !!(root.matchMedia && (root.matchMedia("(display-mode: standalone)").matches ||
-                                    root.matchMedia("(display-mode: fullscreen)").matches));
-    }catch(e){ return false; }
+    // standalone only: Chrome also reports display-mode: fullscreen during ordinary element full
+    // screen, and the manifest asks for standalone, so that query would only blur the two.
+    try{ return !!(root.matchMedia && root.matchMedia("(display-mode: standalone)").matches); }catch(e){ return false; }
   }
   function iphone(){ return /iPhone|iPod/.test(nav.userAgent || ""); }
   function isFull(){ return !!(doc.fullscreenElement || doc.webkitFullscreenElement); }

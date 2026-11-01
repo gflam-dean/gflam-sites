@@ -213,7 +213,9 @@ def android_bingo_join():
 def card_row_checks(r, ph, label, size):
     """The ticket-row button on a bingo or musical card: clear of the BINGO button, the ticket and the size buttons."""
     row = 'document.getElementById("fsBtn")'
-    ok('%s %s: "Full screen" is in the ticket\'s size row' % (label, size), r.ask(ph, '%s.length===1 && %s.length && %s===%s[0]' % (SHOWN_BTNS, SHOWN_BTNS, row, SHOWN_BTNS)) is True, r.ask(ph, STATE))
+    ok('%s %s: "Full screen" is in the ticket\'s size row, inside the row\'s own box' % (label, size),
+       r.ask(ph, ('(function(f,s){if(s.length!==1||s[0]!==f)return false;var a=__r(f),c=__r(f.closest(".cardctl"));'
+                  'return a.l>=c.l-0.5&&a.r<=c.r+0.5&&a.t>=c.t-0.5&&a.b<=c.b+0.5;})(%s,%s)') % (row, SHOWN_BTNS)) is True, r.ask(ph, STATE))
     clash = r.ask(ph, ('(function(f){var o=[];["bingoBtn","zoomIn","zoomOut","cardStack","cardGrid","cardWrap","lastCalled","pMsg"].forEach(function(i){var e=document.getElementById(i);'
                        'if(e&&e.getBoundingClientRect().width>0&&__over(__r(f),__r(e)))o.push(i);});return o;})(%s)') % row)
     ok('%s %s: it overlaps nothing: not the BINGO button, the ticket or the size buttons' % (label, size), clash == [], clash)
