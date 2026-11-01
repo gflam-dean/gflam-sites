@@ -12,6 +12,8 @@ Fullscreen API, as Safari on an iPhone has none):
 
   1. ANDROID, bingo, a real join: the button is on "You're in"; a real tap puts the phone in full
      screen and the button hides; leaving full screen brings it back.
+     An Android in-app browser (Facebook, Instagram) with no Fullscreen API: no button, and never
+     the iPhone tip, whose Share instructions are wrong there.
   2. ANDROID, the bingo, musical and trivia demos at 390x844 and 360x640: the ticket-row button
      sits clear of the BINGO button, the ticket and the size buttons; with a question up no full
      screen button is anywhere and every answer is tappable; in full screen the button is gone
@@ -43,8 +45,18 @@ ran = bad = 0
 def ok(name, cond, saw=''):
     global ran, bad
     ran += 1
-    print(('  ok   ' if cond else '  FAIL ') + name + ('' if cond else '   saw: ' + str(saw)[:300]))
+    print(('  ok   ' if cond else '  FAIL ') + name + ('' if cond else '   saw: ' + str(saw)[:300] + '   [%ds]' % (time.time() - T0)))
     if not cond: bad += 1
+T0 = time.time()
+class Stop(Exception):
+    pass
+def need(name, cond, saw=''):
+    """A check the rest of its scene stands on (a CONTROL, the page loading). When it fails the scene
+    stops there: every later step would only wait out its timeout, and a run of those took this suite
+    past prove-checks' 900 s limit, so a broken page went red by being killed rather than by a check."""
+    ok(name, cond, saw)
+    if not cond:
+        raise Stop(name)
 def shot(r, sid, name):
     if SHOTS: r.shot(sid, os.path.join(SHOTS, 'fs-' + name + '.jpg'))
 
@@ -165,8 +177,8 @@ def android_bingo_join():
     r = RIG.Rig()
     try:
         _, ph = open_phone(r, '/play?room=' + r.W.info['code'], ANDROID)
-        ok('the page loads with the shared full screen script', ready(r, ph))
-        ok('CONTROL: the phone joins', join_bingo(r, ph, 'Sam'), r.ask(ph, 'document.body.innerText.slice(0,160)'))
+        need('the page loads with the shared full screen script', ready(r, ph))
+        need('CONTROL: the phone joins', join_bingo(r, ph, 'Sam'), r.ask(ph, 'document.body.innerText.slice(0,160)'))
         st = r.ask(ph, STATE) or {}
         ok('Android: the browser can do full screen, and the phone knows it is a touch phone', st.get('can') is True and st.get('touch') is True, st)
         btn = '(%s.filter(function(b){return document.getElementById("vWait").contains(b);})[0])' % SHOWN_BTNS
@@ -181,6 +193,19 @@ def android_bingo_join():
         r.ask(ph, 'document.exitFullscreen().catch(function(){}); true')
         ok('leaving full screen (the back gesture) brings the button back', r.until(ph, '!document.fullscreenElement && %s.length===1' % SHOWN_BTNS, 5) is True, r.ask(ph, STATE))
         ok('no page errors', not (r.ask(ph, 'window.__errs') or []), r.ask(ph, 'window.__errs'))
+        # An app's own browser on Android (Facebook, Instagram) can lack the Fullscreen API. It must not
+        # get a button that cannot work, nor the iPhone's "tap Share" instructions, which are wrong there.
+        _, app = open_phone(r, '/play?room=' + r.W.info['code'], ANDROID, before=iphone_env())
+        ready(r, app)
+        need('CONTROL: an Android in-app browser joins too', join_bingo(r, app, 'Kai'))
+        ok('Android in-app browser (no Fullscreen API): no Full screen button', (r.ask(app, STATE) or {}).get('can') is False and r.ask(app, '%s.length' % SHOWN_BTNS) == 0, r.ask(app, STATE))
+        say(r, app, {'t': 'state', 'pattern': 'one', 'prize': 'Meat tray', 'called': [], 'active': False, 'session_id': 'sess-1', 'join_code': r.W.info['code']}); time.sleep(0.4)
+        say(r, app, {'t': 'started', 'pattern': 'one', 'prize': 'Meat tray'}); time.sleep(0.3)
+        say(r, app, {'t': 'winner', 'pid': 'someone-else', 'name': 'Sam', 'cardNo': 690, 'pattern': 'one', 'prize': 'Meat tray',
+                     'winners': [{'pid': 'someone-else', 'name': 'Sam', 'cardNo': 690}], 'cont': False})
+        need('CONTROL: the in-app browser reaches "Nice game"', r.until(app, vis('vLost'), 6) is True, r.ask(app, 'document.body.innerText.slice(0,160)'))
+        time.sleep(3.5)
+        ok('and no iPhone tip there, ever (its Share instructions are wrong on Android)', (r.ask(app, STATE) or {}).get('tipShows') == 0 and r.ask(app, TIP_SHOWN) is False, r.ask(app, STATE))
     finally:
         r.close()
 
@@ -206,7 +231,7 @@ def android_demos():
             for label, path in (('bingo', '/play?demo=1'), ('musical', '/app/musical/play?demo=1')):
                 _, ph = open_phone(r, path, ANDROID, *size)
                 ready(r, ph)
-                ok('%s %s: CONTROL: the ticket is up with its BINGO button' % (label, sz), r.until(ph, vis('vCard') + ' && ' + vis('bingoBtn'), 15) is True)
+                need('%s %s: CONTROL: the ticket is up with its BINGO button' % (label, sz), r.until(ph, vis('vCard') + ' && ' + vis('bingoBtn'), 15) is True)
                 time.sleep(1)
                 card_row_checks(r, ph, label, sz)
                 shot(r, ph, '2-android-%s-card-%s' % (label, sz))
@@ -224,12 +249,12 @@ def android_demos():
             # trivia: the button is on "You're in" only; with a question up there is none, and every answer is clear
             _, tq = open_phone(r, '/app/trivia/play?demo=1', ANDROID, *size)
             ready(r, tq)
-            ok('trivia %s: CONTROL: a question is up with its answers' % sz, r.until(tq, vis('vQ') + ' && document.querySelectorAll("#pAnswers button").length>=4', 15) is True)
+            need('trivia %s: CONTROL: a question is up with its answers' % sz, r.until(tq, vis('vQ') + ' && document.querySelectorAll("#pAnswers button").length>=4', 15) is True)
             time.sleep(0.5)
             ok('trivia %s: with a question up no full screen button is showing' % sz, r.ask(tq, '%s.length' % SHOWN_BTNS) == 0, r.ask(tq, STATE))
             free = r.ask(tq, '[].slice.call(document.querySelectorAll("#pAnswers button")).map(function(b){return __free(b);})')
             ok('trivia %s: every answer is the thing under a finger' % sz, bool(free) and all(f in (True, 'offscreen') for f in free) and True in free, free)
-            ok('trivia %s: CONTROL: the "You\'re in" screen has the button (the page has one to show)' % sz,
+            need('trivia %s: CONTROL: the "You\'re in" screen has the button (the page has one to show)' % sz,
                r.ask(tq, 'document.querySelectorAll("#vWait [data-vp-fs]").length') == 1 and
                r.ask(tq, 'getComputedStyle(document.querySelector("#vWait [data-vp-fs]")).display') != 'none')
             shot(r, tq, '2-android-trivia-question-%s' % sz)
@@ -300,8 +325,8 @@ def iphone_bingo():
     r = RIG.Rig()
     try:
         _, ph = open_phone(r, '/play?room=' + r.W.info['code'], IPHONE, before=iphone_env())
-        ok('the page loads', ready(r, ph))
-        ok('CONTROL: the phone joins', join_bingo(r, ph, 'Dee'))
+        need('the page loads', ready(r, ph))
+        need('CONTROL: the phone joins', join_bingo(r, ph, 'Dee'))
         st = r.ask(ph, STATE) or {}
         ok('iPhone: no Fullscreen API, so no button anywhere', st.get('can') is False and st.get('buttonsShown') == 0, st)
         time.sleep(4)
@@ -311,7 +336,7 @@ def iphone_bingo():
         say(r, ph, {'t': 'state', 'pattern': 'one', 'prize': 'Meat tray', 'called': [], 'active': False, 'session_id': 'sess-1', 'join_code': code}); time.sleep(0.5)
         say(r, ph, {'t': 'started', 'pattern': 'one', 'prize': 'Meat tray'}); time.sleep(0.3)
         say(r, ph, {'t': 'cards', 'cards': [{'cardNo': 1, 'cells': TICKET}], 'pattern': 'one', 'prize': 'Meat tray'})
-        ok('CONTROL: the ticket is dealt: the ticket and its BINGO button are up', r.until(ph, vis('vCard') + ' && ' + vis('bingoBtn'), 8) is True,
+        need('CONTROL: the ticket is dealt: the ticket and its BINGO button are up', r.until(ph, vis('vCard') + ' && ' + vis('bingoBtn'), 8) is True,
            r.ask(ph, 'document.body.innerText.slice(0,160)'))
         seen_tip = False
         called = []
@@ -319,14 +344,14 @@ def iphone_bingo():
             called.append(n)
             say(r, ph, {'t': 'ball', 'number': n, 'called': list(called), 'active': True}); time.sleep(0.6)
             seen_tip = seen_tip or r.ask(ph, TIP_SHOWN) is True
-        ok('CONTROL: the balls reached the phone (its header shows ball 9, 8 of 90 called)',
+        need('CONTROL: the balls reached the phone (its header shows ball 9, 8 of 90 called)',
            r.until(ph, 'document.getElementById("hdrBallNum").textContent==="9" && document.getElementById("hdrBallCount").textContent==="8 of 90"', 4) is True,
            r.ask(ph, '[document.getElementById("hdrBallNum").textContent, document.getElementById("hdrBallCount").textContent]'))
         ok('no tip while balls are being called, with the ticket up', seen_tip is False and r.ask(ph, vis('vCard')) is True, r.ask(ph, STATE))
         shot(r, ph, '4-iphone-ticket-no-tip')
         say(r, ph, {'t': 'winner', 'pid': 'someone-else', 'name': 'Sam', 'cardNo': 690, 'pattern': 'one', 'prize': 'Meat tray',
                     'winners': [{'pid': 'someone-else', 'name': 'Sam', 'cardNo': 690}], 'cont': False})
-        ok('CONTROL: somebody else won: Nice game', r.until(ph, vis('vLost'), 6) is True)
+        need('CONTROL: somebody else won: Nice game', r.until(ph, vis('vLost'), 6) is True)
         ok('the tip comes up on "Nice game", after a moment', r.until(ph, TIP_SHOWN, 6) is True, r.ask(ph, STATE))
         ok('in the words agreed', r.ask(ph, 'document.querySelector("#vpFsTip p").textContent') == 'Tip: tap Share, then Add to Home Screen, for full screen next time.')
         ok('it sits under the header, over nothing: the menu, "Nice game" and the tip\'s own button are all clear',
@@ -336,7 +361,7 @@ def iphone_bingo():
         time.sleep(1)
         say(r, ph, {'t': 'idle'}); time.sleep(0.2)
         say(r, ph, {'t': 'state', 'pattern': 'one', 'prize': 'Bar tab', 'called': [], 'active': False, 'session_id': 'sess-2', 'join_code': code})
-        ok('CONTROL: the next lobby opens ("You\'re in" again)', r.until(ph, vis('vWait'), 6) is True, r.ask(ph, 'document.body.innerText.slice(0,160)'))
+        need('CONTROL: the next lobby opens ("You\'re in" again)', r.until(ph, vis('vWait'), 6) is True, r.ask(ph, 'document.body.innerText.slice(0,160)'))
         ok('the tip went with "Nice game"', r.until(ph, '!' + TIP_SHOWN, 2) is True, r.ask(ph, STATE))
         ok('and cut short, it is not marked as seen', (r.ask(ph, STATE) or {}).get('seen') is False, r.ask(ph, STATE))
         say(r, ph, {'t': 'started', 'pattern': 'one', 'prize': 'Bar tab'}); time.sleep(0.3)
@@ -372,24 +397,35 @@ def iphone_trivia():
             if v[0] and not v[3]: bad_moments.append(v)
             if v[3] and v[0]: break
             time.sleep(0.4)
-        ok('CONTROL: the night ran: questions were up', saw_q >= 5, saw_q)
+        need('CONTROL: the night ran: questions were up', saw_q >= 5, saw_q)
         ok('the tip never showed with a question or a result up', bad_moments == [], bad_moments[:3])
         ok('it shows on "That\'s a wrap"', r.ask(ph, vis('vFinal') + ' && ' + TIP_SHOWN) is True, r.ask(ph, STATE))
         ok('nothing on the final screen is under it', r.ask(ph, '__free(document.getElementById("finalBig")) && __free(document.getElementById("vpFsTipOk")) && __free(document.getElementById("menuBtn"))') is True)
         shot(r, ph, '5-iphone-trivia-final-tip')
-        ok('CONTROL: not counted as read yet', (r.ask(ph, STATE) or {}).get('seen') is False)
+        need('CONTROL: not counted as read yet', (r.ask(ph, STATE) or {}).get('seen') is False)
         time.sleep(8.5)
         ok('after 8 seconds on screen it counts as read, and stays up until the screen changes', (r.ask(ph, STATE) or {}).get('seen') is True and r.ask(ph, TIP_SHOWN) is True, r.ask(ph, STATE))
-        for name, env in (('navigator.standalone', iphone_env(standalone=True)), ('display-mode: standalone', iphone_env(display_mode=True))):
-            r2 = RIG.Rig()       # a fresh phone (its own storage), opened from the home screen
-            try:
+        # Fresh phones (their own storage), opened from the home screen, side by side in one rig.
+        # "Never shown" is the check, not "not showing now": the tick also hides a tip on a home
+        # screen phone, half a second later, which a look 4 s on cannot tell apart.
+        r2 = RIG.Rig()
+        try:
+            tabs = []
+            for name, env in (('navigator.standalone', iphone_env(standalone=True)), ('display-mode: standalone', iphone_env(display_mode=True))):
                 _, hs = open_phone(r2, '/app/trivia/play?demo=1', IPHONE, before=env)
+                tabs.append((name, hs))
+            for name, hs in tabs:
                 ready(r2, hs)
                 ok('from the home screen (%s): the page knows it' % name, (r2.ask(hs, STATE) or {}).get('standalone') is True, r2.ask(hs, STATE))
-                r2.until(hs, vis('vFinal'), 50); time.sleep(4)
-                ok('from the home screen (%s): "That\'s a wrap" with no tip' % name, r2.ask(hs, vis('vFinal')) is True and r2.ask(hs, TIP_SHOWN) is False, r2.ask(hs, STATE))
-            finally:
-                r2.close()
+            for name, hs in tabs:
+                r2.until(hs, vis('vFinal'), 50)
+            time.sleep(4)
+            for name, hs in tabs:
+                st = r2.ask(hs, STATE) or {}
+                ok('from the home screen (%s): "That\'s a wrap" and the tip never shown, not even for a moment' % name,
+                   r2.ask(hs, vis('vFinal')) is True and st.get('tipShows') == 0 and st.get('tip') == 'off', st)
+        finally:
+            r2.close()
     finally:
         r.close()
 
@@ -399,12 +435,12 @@ def iphone_musical():
     r = RIG.Rig()
     try:
         res = r.W.ask('POST', '/session', {'venue_id': r.W.info['venue'], 'format': 'musical_bingo'}, {})
-        ok('CONTROL: a musical bingo lobby is open at the venue', res.get('status') == 200, res)
+        need('CONTROL: a musical bingo lobby is open at the venue', res.get('status') == 200, res)
         _, ph = open_phone(r, '/app/musical/play?room=' + r.W.info['code'], IPHONE, before=iphone_env())
         ready(r, ph)
         r.until(ph, '!!document.getElementById("nameIn") && ' + vis('vJoin'), 25)
         r.ask(ph, 'document.getElementById("nameIn").value="Kim"; document.getElementById("joinBtn").click(); true')
-        ok('CONTROL: the phone joins', r.until(ph, vis('vWait') + ' || ' + vis('vCard'), 20) is True, r.ask(ph, 'document.body.innerText.replace(/\\s+/g," ").slice(0,200)'))
+        need('CONTROL: the phone joins', r.until(ph, vis('vWait') + ' || ' + vis('vCard'), 20) is True, r.ask(ph, 'document.body.innerText.replace(/\\s+/g," ").slice(0,200)'))
         say(r, ph, {'t': 'started', 'pattern': 'one', 'prize': 'Bar tab', 'played': []}); time.sleep(0.5)
         seen_tip = False
         for title in ('Africa', 'Wonderwall', 'September'):
@@ -412,7 +448,7 @@ def iphone_musical():
             seen_tip = seen_tip or r.ask(ph, TIP_SHOWN) is True
         ok('no tip while songs are playing', seen_tip is False, r.ask(ph, STATE))
         say(r, ph, {'t': 'winner', 'pid': 'someone-else', 'pids': ['someone-else'], 'name': 'Sam', 'names': ['Sam']})
-        ok('CONTROL: somebody else won: the end screen', r.until(ph, vis('vLost'), 6) is True, r.ask(ph, 'document.body.innerText.replace(/\\s+/g," ").slice(0,200)'))
+        need('CONTROL: somebody else won: the end screen', r.until(ph, vis('vLost'), 6) is True, r.ask(ph, 'document.body.innerText.replace(/\\s+/g," ").slice(0,200)'))
         ok('the tip comes up on it', r.until(ph, TIP_SHOWN, 6) is True, r.ask(ph, STATE))
         ok('over nothing', r.ask(ph, '__free(document.getElementById("menuBtn")) && __free(document.querySelector("#vLost .pbig")) && __free(document.getElementById("vpFsTipOk"))') is True)
         shot(r, ph, '6-iphone-musical-end-tip')
@@ -424,12 +460,11 @@ def iphone_musical():
 if __name__ == '__main__':
     if not lock_or_stop():
         sys.exit(2)
-    android_bingo_join()
-    android_demos()
-    other_devices()
-    iphone_bingo()
-    iphone_trivia()
-    iphone_musical()
-    home_screen_setup()
+    for scene in (android_bingo_join, android_demos, other_devices, iphone_bingo, iphone_trivia, iphone_musical, home_screen_setup):
+        try:
+            scene()
+        except Stop:
+            print('  (scene stopped at the failed check above; the rest of it would only wait out timeouts)')
+        print('  [%ds]' % (time.time() - T0))
     print('\n' + ('ALL %d CHECKS PASSED' % ran if not bad else '%d of %d checks passed' % (ran - bad, ran)))
     sys.exit(1 if bad else 0)

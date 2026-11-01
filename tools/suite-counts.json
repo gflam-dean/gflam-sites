@@ -484,7 +484,7 @@
   "counted_by": "lines"
  },
  "tools/phone-fullscreen-in-chrome.test.py": {
-  "checks": 104,
+  "checks": 108,
   "counted_by": "lines"
  },
  "tools/phone-lobby-fit-in-chrome.test.py": {
