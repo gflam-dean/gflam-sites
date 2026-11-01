@@ -319,8 +319,9 @@ def iphone_bingo():
             called.append(n)
             say(r, ph, {'t': 'ball', 'number': n, 'called': list(called), 'active': True}); time.sleep(0.6)
             seen_tip = seen_tip or r.ask(ph, TIP_SHOWN) is True
-        ok('CONTROL: the balls reached the phone (it shows 9, the last one called)',
-           r.until(ph, '/\\b9\\b/.test(document.getElementById("lastCalled").textContent)', 4) is True, r.ask(ph, 'document.getElementById("lastCalled").textContent'))
+        ok('CONTROL: the balls reached the phone (its header shows ball 9, 8 of 90 called)',
+           r.until(ph, 'document.getElementById("hdrBallNum").textContent==="9" && document.getElementById("hdrBallCount").textContent==="8 of 90"', 4) is True,
+           r.ask(ph, '[document.getElementById("hdrBallNum").textContent, document.getElementById("hdrBallCount").textContent]'))
         ok('no tip while balls are being called, with the ticket up', seen_tip is False and r.ask(ph, vis('vCard')) is True, r.ask(ph, STATE))
         shot(r, ph, '4-iphone-ticket-no-tip')
         say(r, ph, {'t': 'winner', 'pid': 'someone-else', 'name': 'Sam', 'cardNo': 690, 'pattern': 'one', 'prize': 'Meat tray',
