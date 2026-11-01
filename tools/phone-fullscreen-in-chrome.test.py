@@ -31,7 +31,7 @@ Fullscreen API, as Safari on an iPhone has none):
 
     python3 tools/phone-fullscreen-in-chrome.test.py      screenshots go to $VP_SHOTS if set
 """
-import json, os, sys, time
+import atexit, json, os, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, 'browser-rig'))
 sys.path.insert(0, HERE)
@@ -102,7 +102,7 @@ def open_phone(r, path, ua, w=390, h=844, touch=True, before=''):
     B.call('Page.enable', {}, session=sid)
     B.call('Emulation.setUserAgentOverride', {'userAgent': ua}, session=sid)
     B.call('Emulation.setDeviceMetricsOverride', {'width': w, 'height': h, 'deviceScaleFactor': 1, 'mobile': w < 600}, session=sid)
-    B.call('Emulation.setTouchEmulationEnabled', {'enabled': bool(touch), 'maxTouchPoints': 5 if touch else 0}, session=sid)
+    B.call('Emulation.setTouchEmulationEnabled', {'enabled': True, 'maxTouchPoints': 5} if touch else {'enabled': False}, session=sid)
     B.call('Page.addScriptToEvaluateOnNewDocument', {'source': GEOM + CHAN + before}, session=sid)
     B.call('Page.navigate', {'url': r.base + path}, session=sid)
     return tid, sid
@@ -131,11 +131,32 @@ def say(r, sid, m): return r.ask(sid, 'window.__say(%s)' % json.dumps(m))
 def lock_or_stop():
     """One Chrome run at a time, under the repo's heavy lock. Carries on under release-check or
     prove-checks (an ancestor holds it). Never clears somebody else's lock, stale or not."""
-    state, pid, text = gatelib.lock_state()
-    if state == 'stale':
-        print('  REFUSED: /tmp/vp-heavy.lock looks stale (pid %s, "%s"). Not clearing another run\'s lock; ask first.' % (pid, text[:100]))
-        return False
-    return gatelib.hold_lock_or_refuse('phone-fullscreen-in-chrome', wait_s=int(os.environ.get('VP_WAIT_LOCK', '0')))
+    # Our own wait, not hold_lock_or_refuse's: that one clears a lock with no owner file as stale,
+    # and a lock with no owner file can be another run caught between its mkdir and its write.
+    # Here held, stale and owner-less all mean wait; only free (or ours) goes on.
+    deadline, said = time.time() + int(os.environ.get('VP_WAIT_LOCK', '0')), False
+    while True:
+        state, pid, text = gatelib.lock_state()
+        if state == 'mine':
+            print('  heavy lock: held by our own run (pid %s), carrying on' % pid)
+            return True
+        if state == 'free':
+            try:
+                os.mkdir(gatelib.HEAVY_LOCK)          # atomic: only one taker wins
+            except FileExistsError:
+                continue
+            with open(os.path.join(gatelib.HEAVY_LOCK, 'owner'), 'w') as fh:
+                fh.write('pid=%d phone-fullscreen-in-chrome %s\n' % (os.getpid(), time.strftime('%a %d %b %Y %H:%M:%S')))
+            gatelib._LOCK_TAKEN_BY_ME = True
+            atexit.register(gatelib._release_lock)
+            print('  heavy lock: taken by phone-fullscreen-in-chrome (pid %d)' % os.getpid())
+            return True
+        elif time.time() >= deadline:
+            print('  REFUSED: /tmp/vp-heavy.lock is %s (pid %s, "%s"). Never cleared from here; wait, or ask.' % (state, pid, text[:100]))
+            return False
+        elif not said:
+            print('  heavy lock: %s (pid %s, "%s"), waiting' % (state, pid, text[:100])); said = True
+        time.sleep(5)
 
 
 # ======================================================================================
@@ -271,6 +292,9 @@ def home_screen_setup():
         r.close()
 
 
+# A legitimate 90 ball ticket (play.html's own demo ticket): three rows of five, each column its own decade.
+TICKET = [[5, None, 23, None, 42, None, 64, None, 88], [None, 13, None, 31, None, 53, None, 71, 90], [7, None, 26, None, 45, None, 69, 77, None]]
+
 def iphone_bingo():
     print('\n4. iPhone, bingo, a real join and real room messages')
     r = RIG.Rig()
@@ -286,12 +310,19 @@ def iphone_bingo():
         code = r.W.info['code']
         say(r, ph, {'t': 'state', 'pattern': 'one', 'prize': 'Meat tray', 'called': [], 'active': False, 'session_id': 'sess-1', 'join_code': code}); time.sleep(0.5)
         say(r, ph, {'t': 'started', 'pattern': 'one', 'prize': 'Meat tray'}); time.sleep(0.3)
+        say(r, ph, {'t': 'cards', 'cards': [{'cardNo': 1, 'cells': TICKET}], 'pattern': 'one', 'prize': 'Meat tray'})
+        ok('CONTROL: the ticket is dealt: the ticket and its BINGO button are up', r.until(ph, vis('vCard') + ' && ' + vis('bingoBtn'), 8) is True,
+           r.ask(ph, 'document.body.innerText.slice(0,160)'))
         seen_tip = False
+        called = []
         for n in (4, 17, 33, 48, 62, 71, 85, 9):
-            say(r, ph, {'t': 'ball', 'number': n, 'active': True}); time.sleep(0.6)
+            called.append(n)
+            say(r, ph, {'t': 'ball', 'number': n, 'called': list(called), 'active': True}); time.sleep(0.6)
             seen_tip = seen_tip or r.ask(ph, TIP_SHOWN) is True
-        ok('CONTROL: the game is on (the phone is off "You\'re in")', r.ask(ph, vis('vWait')) is False, r.ask(ph, 'document.body.innerText.slice(0,160)'))
-        ok('no tip while balls are being called', seen_tip is False, r.ask(ph, STATE))
+        ok('CONTROL: the balls reached the phone (it shows 9, the last one called)',
+           r.until(ph, '/\\b9\\b/.test(document.getElementById("lastCalled").textContent)', 4) is True, r.ask(ph, 'document.getElementById("lastCalled").textContent'))
+        ok('no tip while balls are being called, with the ticket up', seen_tip is False and r.ask(ph, vis('vCard')) is True, r.ask(ph, STATE))
+        shot(r, ph, '4-iphone-ticket-no-tip')
         say(r, ph, {'t': 'winner', 'pid': 'someone-else', 'name': 'Sam', 'cardNo': 690, 'pattern': 'one', 'prize': 'Meat tray',
                     'winners': [{'pid': 'someone-else', 'name': 'Sam', 'cardNo': 690}], 'cont': False})
         ok('CONTROL: somebody else won: Nice game', r.until(ph, vis('vLost'), 6) is True)
@@ -308,7 +339,8 @@ def iphone_bingo():
         ok('the tip went with "Nice game"', r.until(ph, '!' + TIP_SHOWN, 2) is True, r.ask(ph, STATE))
         ok('and cut short, it is not marked as seen', (r.ask(ph, STATE) or {}).get('seen') is False, r.ask(ph, STATE))
         say(r, ph, {'t': 'started', 'pattern': 'one', 'prize': 'Bar tab'}); time.sleep(0.3)
-        say(r, ph, {'t': 'ball', 'number': 12, 'active': True}); time.sleep(3)
+        say(r, ph, {'t': 'cards', 'cards': [{'cardNo': 2, 'cells': TICKET}], 'pattern': 'one', 'prize': 'Bar tab'}); time.sleep(0.3)
+        say(r, ph, {'t': 'ball', 'number': 12, 'called': [12], 'active': True}); time.sleep(3)
         ok('not during the second game either', r.ask(ph, TIP_SHOWN) is False)
         say(r, ph, {'t': 'winner', 'pid': 'someone-else-2', 'name': 'Jo', 'cardNo': 4, 'pattern': 'one', 'prize': 'Bar tab',
                     'winners': [{'pid': 'someone-else-2', 'name': 'Jo', 'cardNo': 4}], 'cont': False})
