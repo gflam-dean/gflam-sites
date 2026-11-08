@@ -1735,6 +1735,10 @@
   "checks": 143,
   "counted_by": "lines"
  },
+ "tools/test-trivia-countdown-double.js": {
+  "checks": 64,
+  "counted_by": "lines"
+ },
  "tools/test-trivia-live-fixes-6nov.js": {
   "checks": 56,
   "counted_by": "lines"
@@ -1953,6 +1957,10 @@
  },
  "tools/trivia-console-fits-phone-in-chrome.test.py": {
   "checks": 90,
+  "counted_by": "lines"
+ },
+ "tools/trivia-countdown-double-in-chrome.test.py": {
+  "checks": 47,
   "counted_by": "lines"
  },
  "tools/trivia-demo-phone-in-chrome.test.py": {

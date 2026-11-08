@@ -110,13 +110,13 @@ await (async function () {
   var snap = { status: 'running', session_id: 's', join_code: 'ACDEFG', game: { format: 'trivia', game_id: 'g1', phase: 'asking', question_count: 10,
     question: { qseq: 3, qi: 3, text: 'Q', options: ['a', 'b', 'c', 'd'], ends_at: new Date(NOWMS + 20000).toISOString() } } };
   var f = new Function('G', 'localStorage', 'fetch', 'readBoard', 'send', 'openGameChannel', 'loadPaperRound', 'isDouble', 'remainingSecs', 'setInterval',
-    'updateLive', 'clearTick', 'rebuildBoard', '$', 'renderConsole', 'clearTrivia', 'triviaKey', 'TRIVIA_SAVE_MAX_AGE', 'VP_GAME_API',
+    'updateLive', 'clearTick', 'rebuildBoard', '$', 'renderConsole', 'clearTrivia', 'triviaKey', 'TRIVIA_SAVE_MAX_AGE', 'VP_GAME_API', 'dRound', 'tvCountdown',
     src + '; var saveTrivia = function () {}; return restoreTriviaFrom({ v: 1, ts: NOWMS, sessionId: "s" });');
   var p = f(G2, { getItem: function () { return JSON.stringify({ v: 1, ts: NOWMS, sessionId: 's' }); } },
     function () { return Promise.resolve({ ok: true, json: function () { return Promise.resolve(snap); } }); },
     function () { called++; }, function (o) { sent.push(o.t); }, function () {}, function () {}, function () { return false; }, function () { return 20; },
     function () { return 0; }, function () {}, function () {}, function () {}, function () { return { textContent: '' }; }, function () {}, function () {},
-    function () { return 'k'; }, 6 * 3600 * 1000, 'https://x');
+    function () { return 'k'; }, 6 * 3600 * 1000, 'https://x', function () { return 0; }, function () { return false; });
   await p; await flush();
   show('restoreTrivia asks for the board when it recovers an open question', called === 1 && sent.indexOf('question') >= 0, called + ' ' + sent.join(','));
 })();
@@ -468,7 +468,7 @@ await (async function () {
                clearErrForAction: function () {}, stopLobbyWatch: function () {}, startPR: function () {}, readSettings: function () {}, hostError: function (e) { throw new Error('hostError: ' + e); },
                $: dom.$, openSession: function () { return Promise.resolve({ session_id: G.sessionId, join_code: G.joinCode }); }, paperThisRound: function () { return false; },
                savePaperRound: function () {}, paperPrintedInfo: function () { return {}; }, localStorage: ls, playerCount: function () { return 1; }, renderConsole: function () {},
-               saveTrivia: function () {}, clearTick: function () {}, finish: function () {}, renderRun: function () {}, isDouble: function () { return false; }, remainingSecs: function () { return 20; },
+               saveTrivia: function () {}, clearTick: function () {}, finish: function () {}, renderRun: function () {}, isDouble: function () { return false; }, dRound: function () { return 0; }, tvCountdown: function () { return false; }, remainingSecs: function () { return 20; },
                setInterval: function (f) { ticks.push(f); return 1; }, updateLive: function () {}, LETTERS: ['A', 'B', 'C', 'D'] };
   var hn = Object.keys(henv);
   var console_ = new Function(hn.join(','), hsrc).apply(null, hn.map(function (k) { return henv[k]; }));
