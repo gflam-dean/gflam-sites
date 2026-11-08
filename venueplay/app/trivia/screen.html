@@ -451,6 +451,7 @@
 <script src="/app/vp-screen-router.js"></script>
 <script src="/app/vp-celebrate.js"></script>
 <script src="/app/vp-buzzer.js"></script>   <!-- the time's-up buzzer (3 Nov 2026) -->
+<script src="/app/vp-countdown.js"></script>   <!-- the countdown sound: the last 10 seconds tick, then a buzz (Dean, 7 Nov 2026) -->
 <script src="/app/vp-sting.js"></script>   <!-- the start-of-game show; on unless ?sting=0 (1 Nov 2026) -->
 <script src="/app/vp-demo-clock.js"></script>   <!-- the sales-page demo's one clock, shared by the wall and the phone (7 Nov 2026) -->
 <script src="/app/vp-trivia-finale.js"></script>   <!-- the end of the night, one timeline shared with the console (INBOX 77-79) -->
@@ -718,6 +719,7 @@
        console's "lock", which leaves the console on a half-second poll and then crosses the network, so the room
        saw 0 and heard the buzzer up to a second later. Now the tick that paints 0 sounds it; the lock still sounds
        it if this tick never ran (timesUp plays once per question, live questions only, never after a reveal). */
+    countdownTick(remMs);   // the countdown's ticks land on the TV's own clock, ahead of the buzz at 0
     if(remMs<=0){ stopRing(); try{ timesUp(); }catch(e){} }
   }
 
@@ -738,11 +740,13 @@
            label:(m.qi && m.qtotal) ? ("Question "+m.qi+" of "+m.qtotal) : "Question",
            /* LIVE: the clock was still running when this arrived. A replay to a TV that reloaded after the
               clock ran out carries secs 0 and is not live, so its "lock" never sounds the buzzer. */
-           live:(typeof m.secs==="number") ? m.secs>1 : ((Number(m.endsAt)||0)-hostNow()>1500), buzzed:false };
+           live:(typeof m.secs==="number") ? m.secs>1 : ((Number(m.endsAt)||0)-hostNow()>1500), buzzed:false, lastTick:0 };
     show("tvQ");
     $("tvQCount").textContent = (m.qi && m.qtotal) ? ("Question "+m.qi+" of "+m.qtotal) : "Question";
-    /* DOUBLE POINTS FINAL ROUND (28 Sep 2026): the console flags the question; the Worker scores it. */
-    if(m.double===true){ var dp=document.createElement("span"); dp.className="dblpts"; dp.textContent="Last round counts double"; $("tvQCount").appendChild(dp); }
+    /* DOUBLE POINTS (28 Sep 2026): the console flags the question; the Worker scores it. A whole round that
+       is double says "Double points round" from its first question (Dean, 7 Nov 2026). */
+    curQ.dround = m.double===true && Number(m.dround)>0;
+    if(m.double===true){ var dp=document.createElement("span"); dp.className="dblpts"; dp.textContent=dblWords(curQ.dround); $("tvQCount").appendChild(dp); }
     var qi=$("tvQImg"), lay=$("tvQ"), hasPic=!!(m.imageUrl && /^https?:\/\//i.test(String(m.imageUrl)));
     if(hasPic){ qi.src=m.imageUrl; qi.classList.remove("hidden"); curQ.imageUrl=m.imageUrl; } else { qi.classList.add("hidden"); qi.removeAttribute("src"); }
     lay.classList.toggle("pic", hasPic);   // picture round layout; a picture that fails to load drops back to this text layout (see onerror)
@@ -762,7 +766,7 @@
     }
     applyColour(wrap);
     setRing(1); $("tvRing").style.stroke="var(--pink)"; $("tvCdNum").textContent=dur;
-    ringTimer=setInterval(tickRing, 300); tickRing();
+    ringTimer=setInterval(tickRing, COUNT.on ? 100 : 300); tickRing();   // a tick must land on its second, so 100ms while the countdown is on
   }
 
   /* THE ANSWER ALREADY UP, AGAIN (INBOX 778(a)): the same question number, the same right answer and the same cards.
@@ -797,7 +801,7 @@
     if(okCi && mk.parentNode){ var par=mk.parentNode, nx=mk.nextSibling; par.removeChild(mk); par.insertBefore(mk, nx); }
     /* THE SAME GRID AS THE QUESTION: label, question text, picture and cards land where they just were. */
     $("tvRevCount").textContent=curQ.label||"Question";
-    if(curQ.double){ var dp=document.createElement("span"); dp.className="dblpts"; dp.textContent="Last round counts double"; $("tvRevCount").appendChild(dp); }
+    if(curQ.double){ var dp=document.createElement("span"); dp.className="dblpts"; dp.textContent=dblWords(curQ.dround); $("tvRevCount").appendChild(dp); }
     var rq=$("tvRevQText"); rq.textContent=curQ.text||""; rq.className=qClass(curQ.text);
     var lay=$("tvReveal"), ri=$("tvRevImg"), pic=curQ.imageUrl || ((m.imageUrl && /^https?:\/\//i.test(String(m.imageUrl))) ? m.imageUrl : "");
     if(pic){ if(ri.getAttribute("src")!==pic) ri.src=pic; ri.classList.remove("hidden"); } else { ri.classList.add("hidden"); ri.removeAttribute("src"); }
@@ -1028,10 +1032,12 @@
   var BUZZ={ on:false, said:"" };   // OFF until the host switches it on (Dean, 3 Nov 2026: a venue that does not want it just leaves it off)
   function buzzSay(sound){ if(BUZZ.said===sound) return; BUZZ.said=sound; try{ tvSend({ t:"tv_here", sound:sound }); }catch(e){} }
   function timesUp(){
-    if(VP_DEMO || !BUZZ.on) return false;
+    if(VP_DEMO || !(BUZZ.on || COUNT.on)) return false;
     if(!curQ || curQ.buzzed || !curQ.live || state.phase!=="question") return false;
     curQ.buzzed=true;
     try{ unlockAudio(); }catch(e){}
+    /* The countdown ends on its own buzz; with only the buzzer on, the buzzer's two notes. Never both. */
+    if(COUNT.on && window.VPCountdown){ window.VPCountdown.play(_ac, window.VPCountdown.buzz, buzzSay); return true; }
     if(window.VPBuzzer) window.VPBuzzer.play(_ac, buzzSay); else buzzSay("off");   /* the one copy of the sound: /app/vp-buzzer.js */
     return true;
   }
@@ -1048,6 +1054,28 @@
     try{ if(window.VPCelebrate && VPCelebrate.sound) return VPCelebrate.sound("answerup", { wall:true }); }catch(e){}
     return false;
   }
+  /* ---- THE COUNTDOWN SOUND (Dean, 7 Nov 2026: "Only the LAST 10 SECONDS ticks") ------------------------
+     OFF unless the venue switches it on (Advanced settings, saved for the venue). Each of the last ten
+     seconds ticks once, on the TV's own clock, then timesUp() buzzes at 0. The same limits as the buzzer:
+     only while a question is really running (a TV that reloads after the clock ran out stays quiet), never
+     after the host reveals early, never in a demo, never on the phones. Time the host adds stops the ticks
+     until the clock is back inside the last ten seconds. */
+  var COUNT={ on:false };
+  function countdownTick(remMs){
+    if(!curQ) return;
+    if(remMs>10000){ curQ.lastTick=0; return; }
+    if(VP_DEMO || !COUNT.on || !curQ.live || curQ.buzzed || state.phase!=="question" || !window.VPCountdown) return;
+    var s=window.VPCountdown.due(remMs, curQ.lastTick);
+    if(!s) return;
+    curQ.lastTick=s;
+    try{ unlockAudio(); }catch(e){}
+    window.VPCountdown.play(_ac, function(ctx){ window.VPCountdown.tick(ctx, s); }, buzzSay);
+  }
+  function setCountdown(on){
+    COUNT.on=on===true;
+    if(ringTimer && curQ && state.phase==="question"){ stopRing(); ringTimer=setInterval(tickRing, COUNT.on ? 100 : 300); }
+  }
+  function dblWords(round){ return round ? "Double points round" : "Double points"; }
   function playFanfare(){
     /* One copy, in /app/vp-celebrate.js. This was written out eight times
        across the phones and the screens and had already drifted into three
@@ -1172,7 +1200,7 @@
     else if(status==="CHANNEL_ERROR"||status==="TIMED_OUT"||status==="CLOSED"){ tvSubscribed=false; tvStatus(false); }
   });
 
-  var HOST_TYPES={sounds:1,host_here:1,session:1,mode:1,started:1,intro:1,state:1,question:1,lock:1,buzzer:1,reveal:1,leaderboard:1,podium:1,idle:1,players:1,closed:1,handin:1,roundanswers:1,paperwait:1,ta_board:1,ta_reveal:1,ta_showall:1,nobody:1};
+  var HOST_TYPES={sounds:1,countdown:1,host_here:1,session:1,mode:1,started:1,intro:1,state:1,question:1,lock:1,buzzer:1,reveal:1,leaderboard:1,podium:1,idle:1,players:1,closed:1,handin:1,roundanswers:1,paperwait:1,ta_board:1,ta_reveal:1,ta_showall:1,nobody:1};
   HOST_TYPES.finale=1;   // the end-of-night show (INBOX 77-79)
   // Unified TV: after a game ends (idle) and stays ended, drop back to /tv (the venue ads). Any
   // real game activity cancels it, so a quick next round or restart never bounces.
@@ -1283,6 +1311,7 @@
       state.phase="question"; state.done=false;
       if(typeof m.colour==="boolean") state.colour=m.colour;
       if(typeof m.buzzer==="boolean") BUZZ.on=m.buzzer;
+      if(typeof m.countdown==="boolean") COUNT.on=m.countdown;
       renderQuestion(m);
     }
     /* "answer" and the host's "answered" tally are not painted: the wall never says how many answered (Dean, 4 Nov 2026). */
@@ -1292,7 +1321,7 @@
       var ends=Number(m.endsAt)||0; if(!ends || ends<=curQ.endsAt) return;
       curQ.dur=Math.max(1, Math.round((ends-hostNow())/1000));
       curQ.endsAt=ends;
-      if(!ringTimer) ringTimer=setInterval(tickRing, 200);
+      if(!ringTimer) ringTimer=setInterval(tickRing, COUNT.on ? 100 : 200);
       tickRing();
     }
     else if(m.t==="lock"){
@@ -1301,6 +1330,9 @@
     }
     else if(m.t==="buzzer"){                            // the host's switch on the console
       if(typeof m.on==="boolean") BUZZ.on=m.on;
+    }
+    else if(m.t==="countdown"){                         // the countdown sound switch (Advanced settings)
+      if(typeof m.on==="boolean") setCountdown(m.on);
     }
     else if(m.t==="reveal"){
       if(staleAfterEnd(m)) return;   // leaving the finished console replays its last answer: the wall does not go back to it

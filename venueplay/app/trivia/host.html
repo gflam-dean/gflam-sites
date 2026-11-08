@@ -410,13 +410,24 @@
                 <label>Speed bonus (faster answers score more, up to +50%)</label>
                 <div class="seg" id="cfgSpeed"><button data-v="on" class="on">On</button><button data-v="off">Off</button></div>
               </div>
-              <div class="field">
-                <label>Last round counts double</label>
+              <!-- DOUBLE POINTS ROUND (Dean, 7 Nov 2026, feedback 9 item 26): the host picks WHICH round scores double,
+                   the last round unless they pick another. A round is 10 questions (a paper sheet's round when the sheets
+                   split the night). A venue that already had "the last N questions" keeps it, as its own choice in the list. -->
+              <div class="field" id="doubleField">
+                <label>Double points round</label>
                 <div class="two" style="align-items:center">
-                  <div class="seg" id="cfgDouble"><button data-v="on">On</button><button data-v="off" class="on">Off</button></div>
-                  <div class="field" style="margin:0"><input type="number" id="cfgDoubleLast" class="mono" min="1" max="100" value="10" aria-label="Questions in the last round, which count double"></div>
+                  <div class="seg" id="cfgDouble" role="group" aria-label="Double points round"><button type="button" data-v="on" aria-pressed="false">On</button><button type="button" data-v="off" class="on" aria-pressed="true">Off</button></div>
+                  <div class="field" style="margin:0"><select id="cfgDoubleRound" aria-label="Which round scores double"><option value="0">The last round</option></select></div>
                 </div>
-                <div class="note" id="doubleNote" style="margin-top:4px">The last 10 questions of the night count double, speed bonus included. The TV and phones say so on each one.</div>
+                <div class="field hidden" id="doubleLastRow" style="margin:8px 0 0"><label for="cfgDoubleLast">How many of the last questions</label><input type="number" id="cfgDoubleLast" class="mono" min="1" max="100" value="10"></div>
+                <div class="note" id="doubleNote" style="margin-top:4px">Off. Turn it on to make one round of the night score double.</div>
+              </div>
+              <!-- THE COUNTDOWN SOUND (Dean, 7 Nov 2026, feedback 9 item 11): the TV ticks the last 10 seconds of each
+                   question, then buzzes at time up. OFF unless the venue switches it on; saved for the venue. -->
+              <div class="field" id="countdownField">
+                <label>Countdown sound</label>
+                <div class="seg" id="cfgCountdown" role="group" aria-label="Countdown sound"><button type="button" data-v="on" aria-pressed="false">On</button><button type="button" data-v="off" class="on" aria-pressed="true">Off</button></div>
+                <div class="note" id="countdownNote" style="margin-top:4px">The TV ticks for the last 10 seconds of each question, then buzzes when time is up.</div>
               </div>
               <div style="margin-top:4px;padding:12px 14px;background:var(--ink-2);border:1px solid var(--line-2);border-radius:11px">
                 <div style="font-family:'Hanken Grotesk',sans-serif;font-weight:700;text-transform:uppercase;letter-spacing:.1em;font-size:10px;color:var(--faint);margin-bottom:6px">How scoring works</div>
@@ -666,7 +677,7 @@
     venueId:null, pairCode:"", sessionId:"", joinCode:"", gameId:"",
     status:"setup",                 // setup | ready | question | reveal | ended
     setId:"", questionCount:0, qtotal:0,
-    autoReveal:true, autoSecs:10, allInAt:0, timePerQ:30, base:100, count:10, speedBonus:true, colour:true, buzzer:false, buzzWhere:"tv", sounds:false, doublePoints:false, doubleLast:10, doubleSeqs:[],
+    autoReveal:true, autoSecs:10, allInAt:0, timePerQ:30, base:100, count:10, speedBonus:true, colour:true, buzzer:false, buzzWhere:"tv", sounds:false, doublePoints:false, doubleLast:10, doubleSeqs:[], doubleMode:"round", doubleRound:0, doubleRoundNo:0, countdown:false,
     setTitle:"",                    // the night's name, shown on the TV lobby instead of a fixed "Trivia Night"
     current:null,                   // {qseq, qi, qtotal, text, options, correctIndex, endsAt, secs}
     noPlayersNote:false,            // Reveal leaderboard with nobody joined: a calm line, not an error
@@ -838,6 +849,7 @@
         if(typeof g.colour==="boolean") G.colour=g.colour;
         G.defer = g.paper===true; G.rs = g.round_size || 10; loadPaperRound();
         G.doubleSeqs = Array.isArray(g.double_seqs) ? g.double_seqs : [];
+        G.doubleRoundNo = Number(g.double_round) > 0 ? Number(g.double_round) : 0;
         if(G.joinCode) openGameChannel(G.joinCode);   // re-subscribe the players' channel so answers still land
         // Re-sync the TV only (the pairing channel). Connected phones are left alone; a phone that
         // also reloaded recovers itself from /snapshot, so we must not replay "started" to the game channel.
@@ -857,7 +869,7 @@
             if(typeof p.cur.ci==="number") G.current.correctIndex=p.cur.ci;
             if(p.cur.pids && typeof p.cur.pids==="object") G.answeredPids=p.cur.pids;
           }
-          send({ t:"question", game_id:G.gameId, qseq:G.current.qseq, qi:G.current.qi, qtotal:G.qtotal, text:G.current.text, options:G.current.options, endsAt:endsAt, secs:remainingSecs(), colour:G.colour, buzzer:(G.buzzer===true && G.buzzWhere!=="device"), sounds:G.sounds===true, sound_where:(G.buzzWhere==="device"?"device":"tv"), imageUrl:G.current.imageUrl, double:isDouble(G.current.qseq) });
+          send({ t:"question", game_id:G.gameId, qseq:G.current.qseq, qi:G.current.qi, qtotal:G.qtotal, text:G.current.text, options:G.current.options, endsAt:endsAt, secs:remainingSecs(), colour:G.colour, buzzer:(G.buzzer===true && G.buzzWhere!=="device"), sounds:G.sounds===true, countdown:tvCountdown(), sound_where:(G.buzzWhere==="device"?"device":"tv"), imageUrl:G.current.imageUrl, double:isDouble(G.current.qseq), dround:dRound(G.current.qseq) });
           readBoard();   // the scores so far, WITHOUT revealing the open question (see readBoard)
           if(remainingSecs()>0){ G.tick=setInterval(function(){ updateLive(); if(remainingSecs()<=0){ clearTick(); send({ t:"lock" }); try{ hostTimesUp(); }catch(e){} } }, 500); }
           else { send({ t:"lock" }); }
@@ -1043,7 +1055,7 @@
     if(G.status==="question"){
       var q=G.current;
       var w=el("div","qwrap");
-      w.innerHTML='<div class="qmeta"><span class="qn">Question '+(q.qi||q.qseq)+' of '+(G.qtotal||"?")+(isDouble(q.qseq)?' &middot; <b style="color:var(--gold)">COUNTS DOUBLE</b>':'')+'</span>'+
+      w.innerHTML='<div class="qmeta"><span class="qn">Question '+(q.qi||q.qseq)+' of '+(G.qtotal||"?")+(isDouble(q.qseq)?' &middot; <b style="color:var(--gold)">'+(dRound(q.qseq)?'DOUBLE POINTS ROUND':'DOUBLE POINTS')+'</b>':'')+'</span>'+
         '<span class="live"><span id="hAnsWrap" style="font-weight:700"><b id="hAns">'+answeredCount()+'</b>/<span id="hTot">'+playerCount()+'</span> in</span><span class="cd" id="hCd">'+remainingSecs()+'s</span></span></div>'+
         /* Picture round: the same image the TV shows, so the host can describe it. A broken
            link hides itself and the question carries on as a plain text one. */
@@ -1066,7 +1078,7 @@
     if(G.status==="reveal"){
       var q2=G.current;
       var rw=el("div","qwrap");
-      rw.innerHTML='<div class="qmeta"><span class="qn">Question '+(q2.qi||q2.qseq)+' of '+(G.qtotal||"?")+(isDouble(q2.qseq)?' &middot; <b style="color:var(--gold)">COUNTS DOUBLE</b>':'')+' &middot; revealed</span></div>'+
+      rw.innerHTML='<div class="qmeta"><span class="qn">Question '+(q2.qi||q2.qseq)+' of '+(G.qtotal||"?")+(isDouble(q2.qseq)?' &middot; <b style="color:var(--gold)">'+(dRound(q2.qseq)?'DOUBLE POINTS ROUND':'DOUBLE POINTS')+'</b>':'')+' &middot; revealed</span></div>'+
         (q2.imageUrl?'<img class="qimg-h" alt="" src="'+esc(q2.imageUrl)+'" onerror="this.style.display=\'none\'">':'')+
         '<div class="qtext-h">'+esc(q2.text)+'</div>';
       /* How the room split. The TV draws these bars; until now the host had to look over their
@@ -1402,11 +1414,13 @@
         session_id:G.sessionId, format:"trivia", question_set_id:G.setId,
         time_limit_s:G.timePerQ, base_points:G.base, speed_bonus:((G.paperPhoto && G.ptSpeedOff && paperThisRound()) ? false : G.speedBonus), colour:G.colour,
         question_count:G.count, round_size:((G.paperPhoto && paperThisRound()) ? ptRoundSize() : G.roundSize), double_points:G.doublePoints, double_last:G.doubleLast,
+        double_round:(G.doubleMode==="last" ? null : G.doubleRound),   // null: the venue's own "last N questions"
         paper:paperThisRound()   // said for THIS round: printing once no longer makes every later round paper
       });
     }).then(function(r){
       G.gameId=r.game_id; (typeof showRoundPin==="function" && showRoundPin()); G.questionCount=r.question_count; G.qtotal=r.question_count;
       G.doubleSeqs=Array.isArray(r.double_seqs)?r.double_seqs:[];
+      G.doubleRoundNo=Number(r.double_round)>0 ? Number(r.double_round) : 0;
       // The Worker makes it a paper round from what was printed; the console mirrors that rule.
       G.defer = (r.paper===true); G.rs = r.round_size || (G.defer ? G.roundSize : 10); G.round = 1; G.roundItems = []; savePaperRound();   // a phone night: a round every 10 questions (Dean, 7 Nov 2026), as a reloaded console already counts; paper: its printed round
       G.paperRound = null;   // the next round decides again
@@ -1464,7 +1478,7 @@
       saveTrivia();
       // PUBLIC broadcast: text + options + optional picture, NEVER correct_index.
       bcast({ t:"question", game_id:G.gameId, session_id:G.sessionId, qseq:r.qseq, qi:r.qi, qtotal:r.qtotal,
-        text:r.text, options:r.options||[], endsAt:G.current.endsAt, secs:r.secs, colour:G.colour, buzzer:(G.buzzer===true && G.buzzWhere!=="device"), sounds:G.sounds===true, sound_where:(G.buzzWhere==="device"?"device":"tv"), imageUrl:r.image_url||"", double:isDouble(r.qseq) });
+        text:r.text, options:r.options||[], endsAt:G.current.endsAt, secs:r.secs, colour:G.colour, buzzer:(G.buzzer===true && G.buzzWhere!=="device"), sounds:G.sounds===true, countdown:tvCountdown(), sound_where:(G.buzzWhere==="device"?"device":"tv"), imageUrl:r.image_url||"", double:isDouble(r.qseq), dround:dRound(r.qseq) });
       renderRun();
       G.tick=setInterval(function(){ updateLive(); if(remainingSecs()<=0){ clearTick(); bcast({ t:"lock" }); try{ hostTimesUp(); }catch(e){} } }, 500);
       scheduleAutoReveal();
@@ -1987,8 +2001,8 @@
     if(G.status==="question" && G.current){
       to({ t:"question", game_id:G.gameId, session_id:G.sessionId, qseq:G.current.qseq, qi:G.current.qi, qtotal:G.qtotal,
            text:G.current.text, options:G.current.options, endsAt:G.current.endsAt,
-           secs:remainingSecs(), colour:G.colour, buzzer:(G.buzzer===true && G.buzzWhere!=="device"), sounds:G.sounds===true, sound_where:(G.buzzWhere==="device"?"device":"tv"),
-           imageUrl:(G.current.imageUrl||""), double:isDouble(G.current.qseq) });   // without this a replayed picture round loses its picture
+           secs:remainingSecs(), colour:G.colour, buzzer:(G.buzzer===true && G.buzzWhere!=="device"), sounds:G.sounds===true, countdown:tvCountdown(), sound_where:(G.buzzWhere==="device"?"device":"tv"),
+           imageUrl:(G.current.imageUrl||""), double:isDouble(G.current.qseq), dround:dRound(G.current.qseq) });   // without this a replayed picture round loses its picture
       if(remainingSecs()<=0) to({ t:"lock" });
     } else if(G.defer && G.status==="reveal" && G.current){
       to({ t:"closed", round:G.round, qi:(G.current.qi||G.current.qseq) });
@@ -2027,11 +2041,12 @@
     if(m.t==="tv_here"){
       $("statusDot").classList.add("on"); $("statusText").textContent=""; $("statusText").setAttribute("data-conn","tv"); tvHint(false);
       /* The TV says whether its sound could play (the time's-up buzzer). Blocked: one line under the switch. */
-      if(m.sound==="off" || m.sound==="on"){ var _sn=$("tvSoundNote"); if(_sn){ if(m.sound==="off" && tvBuzz()) _sn.textContent="TV sound is off: press OK on the TV remote once to turn it on."; _sn.classList.toggle("hidden", m.sound!=="off" || !tvBuzz()); } }
+      if(m.sound==="off" || m.sound==="on"){ var _sn=$("tvSoundNote"); if(_sn){ if(m.sound==="off" && tvSound()) _sn.textContent="TV sound is off: press OK on the TV remote once to turn it on."; _sn.classList.toggle("hidden", m.sound!=="off" || !tvSound()); } }
       if(m.hello){
         // A freshly (re)loaded screen: re-hand the session + replay the running state.
         send({ t:"host_here", cid:G.consoleId });
         send({ t:"buzzer", on:tvBuzz() });
+        send({ t:"countdown", on:tvCountdown() });
         if(G.sessionId && G.joinCode) send({ t:"session", session_id:G.sessionId, join_code:G.joinCode });
         if(G.status!=="setup"){ send({ t:"mode", mode:"trivia", title:G.setTitle }); send({ t:"players", count:playerCount() }); }
         /* REPLAY WHAT IS ACTUALLY ON. trivia/screen.html never calls the game Worker, so a
@@ -2403,7 +2418,7 @@
     var q=G.current, qn=q ? (q.qi||q.qseq) : 0, total=G.qtotal||0, last=total && qn>=total;
     if(G.status==="reveal" && q){
       var w=el("div","qwrap");
-      w.innerHTML='<div class="qmeta"><span class="qn">Question '+qn+' of '+(total||"?")+(q && isDouble(q.qseq)?' &middot; <b style="color:var(--gold)">COUNTS DOUBLE</b>':'')+' &middot; round '+G.round+' &middot; answer held back</span></div>'+
+      w.innerHTML='<div class="qmeta"><span class="qn">Question '+qn+' of '+(total||"?")+(q && isDouble(q.qseq)?' &middot; <b style="color:var(--gold)">'+(dRound(q.qseq)?'DOUBLE POINTS ROUND':'DOUBLE POINTS')+'</b>':'')+' &middot; round '+G.round+' &middot; answer held back</span></div>'+
         '<div class="qtext-h">'+esc(q.text)+'</div>'+
         '<div class="since" style="margin:0 0 8px">Paper teams are playing, so this answer stays off the TV and the phones until the end of round '+G.round+'.</div>';
       for(var i=0;i<q.options.length;i++){
@@ -2452,7 +2467,7 @@
       var dblInRound=items.filter(function(it){ return it.dbl; }).length;
       var keyHtml='<div class="qmeta"><span class="qn">Round '+G.round+' answers, on the TV now</span></div>';
       for(var a=0;a<items.length;a++) keyHtml+='<div class="opt correct"><span class="ol">'+esc(items[a].letter)+'</span><span class="otx"><b>Q'+esc(items[a].qi)+'</b> '+esc(items[a].answer)+'</span></div>';
-      keyHtml+='<div class="since" style="margin:10px 0 6px">Mark the sheets, then type how many each paper team got right out of '+items.length+'. Leave a box empty if that team did not hand in a sheet.</div>';
+      keyHtml+='<div class="since" style="margin:10px 0 6px">Mark the sheets, then type how many each paper team got right out of '+items.length+'. Leave a box empty if that team did not hand in a sheet.'+(items.length && dblInRound===items.length ? ' This round is double points: we double their score.' : '')+'</div>';
       k.innerHTML=keyHtml;
       for(var t=1;t<=n;t++){
         var row=el("div","two");
@@ -2460,7 +2475,9 @@
         row.innerHTML='<input type="text" id="ppName'+t+'" placeholder="Team '+t+' name" value="'+esc((G.paperNames||{})[t]||"")+'">'+
           '<input type="number" id="ppCorrect'+t+'" class="mono" min="0" max="'+items.length+'" inputmode="numeric" placeholder="Right, out of '+items.length+'">';
         k.appendChild(row);
-        if(dblInRound){
+        /* A whole round on double needs no second box: every right answer is a doubled one (the Worker
+           counts it that way), so the box is only asked when part of the round is double. */
+        if(dblInRound && dblInRound<items.length){
           var drow=el("div","");
           drow.style.margin="-2px 0 10px";
           drow.innerHTML='<input type="number" id="ppDouble'+t+'" class="mono" min="0" max="'+dblInRound+'" inputmode="numeric" placeholder="Of those, right in the double points questions (out of '+dblInRound+')">';
@@ -2488,22 +2505,64 @@
   $("setSel").addEventListener("change", function(){ syncSetCount(); var n=$("setLastNote"); if(n) n.style.display="none"; queueTriviaPrefs(); saveLobby(); });
   var cfgBaseEl=$("cfgBase"); if(cfgBaseEl){ cfgBaseEl.addEventListener("input", function(){ var b=Math.max(0,parseInt(cfgBaseEl.value,10)||0); if($("scBase")) $("scBase").textContent=b; if($("scMax")) $("scMax").textContent=Math.round(b*1.5); }); }
 
-  /* COUNTS DOUBLE FINAL ROUND. Which questions it covers is decided by the Worker when the night
-     starts (config.double_seqs) and handed back; the console only ever asks isDouble(). */
+  /* DOUBLE POINTS. Which questions it covers is decided by the Worker when the night starts
+     (config.double_seqs, and config.double_round for a whole round) and handed back; the console only
+     ever asks isDouble() and dRound(). */
   function isDouble(qseq){ return !!(G.doubleSeqs && G.doubleSeqs.indexOf(qseq) >= 0); }
+  function dRound(qseq){ return (isDouble(qseq) && G.doubleRoundNo>0) ? G.doubleRoundNo : 0; }
+  /* WHICH WAY A VENUE DOUBLES (Dean, 7 Nov 2026: a round, the host picks which, the last by default).
+     A venue that had double points ON before rounds existed, and never chose again, keeps "the last N
+     questions": a new default never moves a venue that already set it up. Everyone else gets rounds. */
+  function doubleModeOf(p){
+    if(p && (p.double_mode==="round" || p.double_mode==="last")) return p.double_mode;
+    return (p && p.double_points===true) ? "last" : "round";
+  }
+  /* A round is 10 questions (Dean, 7 Nov 2026: "On phone-only nights, a round is 10 questions"), or the
+     paper sheet's round when tonight's sheets split the night into rounds. The Worker's
+     doubleRoundRange() is the same rule; it decides. */
+  function dblRoundLen(){
+    var n=effectiveCount(), info=(typeof paperPrintedInfo==="function") ? paperPrintedInfo() : {}, rs=parseInt(info.roundSize,10);
+    return (paperThisRound() && rs>=1 && rs<n) ? rs : 10;
+  }
+  function dblRoundsTonight(){ return Math.max(1, Math.ceil(effectiveCount()/dblRoundLen())); }
+  function dblRange(r){ var len=dblRoundLen(), n=effectiveCount(), rounds=dblRoundsTonight(); var k=(r>=1 && r<=rounds) ? r : rounds;
+    return { round:k, from:(k-1)*len+1, to:Math.min(n, k*len), rounds:rounds }; }
+  function doubleWords(){
+    if(!G.doublePoints) return "Off. Turn it on to make one round of the night score double.";
+    if(G.doubleMode==="last") return "The last "+G.doubleLast+" question"+(G.doubleLast===1?"":"s")+" of the night score double, speed bonus included.";
+    var rg=dblRange(G.doubleRound), n=effectiveCount();
+    if(rg.rounds===1) return "Tonight is one round of "+n+" question"+(n===1?"":"s")+", so every question scores double, speed bonus included.";
+    var which = G.doubleRound>=1 && G.doubleRound<=rg.rounds ? ("Round "+rg.round) : "The last round";
+    var more = G.doubleRound>rg.rounds ? (" Tonight has "+rg.rounds+" rounds, so the last one doubles.") : "";
+    return which+" (questions "+rg.from+" to "+rg.to+") scores double, speed bonus included. A round is "+dblRoundLen()+" questions."+more;
+  }
   function paintDouble(){
-    var seg=$("cfgDouble"); if(seg){ Array.prototype.forEach.call(seg.children, function(bt){ bt.classList.toggle("on", (bt.getAttribute("data-v")==="on")===G.doublePoints); }); }
+    paintSeg("cfgDouble", G.doublePoints ? "on" : "off");
+    var sel=$("cfgDoubleRound");
+    if(sel){
+      var rounds=dblRoundsTonight(), top=Math.max(rounds, (G.doubleMode==="round" ? G.doubleRound : 0)|0), h='<option value="0">The last round</option>';
+      for(var r=1;r<=Math.min(20, top);r++){ if(r===rounds && G.doubleRound!==r) continue; h+='<option value="'+r+'">Round '+r+'</option>'; }
+      if(G.doubleMode==="last") h+='<option value="last">The last '+G.doubleLast+' questions</option>';
+      sel.innerHTML=h;
+      sel.value = G.doubleMode==="last" ? "last" : String(G.doubleRound|0);
+      if(sel.value==="" ) sel.value="0";
+      sel.disabled=!G.doublePoints;
+    }
+    var lr=$("doubleLastRow"); if(lr) lr.classList.toggle("hidden", !(G.doublePoints && G.doubleMode==="last"));
     var inp=$("cfgDoubleLast"); if(inp){ inp.value=G.doubleLast; inp.disabled=!G.doublePoints; }
-    var nt=$("doubleNote"); if(nt) nt.textContent = G.doublePoints
-      ? ("The last "+G.doubleLast+" question"+(G.doubleLast===1?"":"s")+" of the night count double, speed bonus included. The TV and phones say so on each one.")
-      : "Off. Turn it on and the last round of the night counts double.";
+    var nt=$("doubleNote"); if(nt) nt.textContent=doubleWords();
   }
   document.querySelectorAll("#cfgDouble button").forEach(function(b){ b.addEventListener("click", function(){
     G.doublePoints=b.getAttribute("data-v")==="on"; paintDouble(); queueTriviaPrefs();
   }); });
+  (function(){ var sel=$("cfgDoubleRound"); if(sel) sel.addEventListener("change", function(){
+    if(sel.value==="last"){ G.doubleMode="last"; }
+    else { G.doubleMode="round"; G.doubleRound=Math.max(0, Math.min(20, parseInt(sel.value,10)||0)); }
+    paintDouble(); queueTriviaPrefs(); }); })();
   (function(){ var inp=$("cfgDoubleLast"); if(inp) inp.addEventListener("input", function(){
     G.doubleLast=Math.max(1, Math.min(100, parseInt(inp.value,10)||10)); var nt=$("doubleNote");
-    if(nt && G.doublePoints) nt.textContent="The last "+G.doubleLast+" question"+(G.doubleLast===1?"":"s")+" of the night count double, speed bonus included. The TV and phones say so on each one."; }); })();
+    if(nt) nt.textContent=doubleWords(); }); })();
+  $("cfgCount").addEventListener("input", paintDouble);   // the rounds tonight follow the number of questions
   paintDouble();
   if(/[?&]pr=1/.test(location.search)){ var _pf=$("prField"); if(_pf) _pf.classList.remove("hidden"); }   // switched off unless asked for
   document.querySelectorAll("#cfgRoundType button").forEach(function(b){ b.addEventListener("click", function(){
@@ -2519,6 +2578,17 @@
   function whereKey(){ return "vpTriviaBuzzWhere:"+(G.venueId||""); }
   /* What the TV is told: sound the buzzer only when it is on AND it plays on the TV. */
   function tvBuzz(){ return G.buzzer===true && G.buzzWhere!=="device"; }
+  /* The countdown sound plays on the TV only (Dean, 7 Nov 2026). */
+  function tvCountdown(){ return G.countdown===true && !DEMO; }
+  /* Any sound the TV is meant to make, so the "TV sound is off" line shows for either. */
+  function tvSound(){ return tvBuzz() || tvCountdown(); }
+  function paintCountdown(){ paintSeg("cfgCountdown", G.countdown ? "on" : "off"); }
+  function setCountdown(on, save){
+    G.countdown=!!on; paintCountdown();
+    if(!tvSound()){ var sn=$("tvSoundNote"); if(sn) sn.classList.add("hidden"); }
+    send({ t:"countdown", on:tvCountdown() });
+    if(save) queueTriviaPrefs();
+  }
   function paintSeg(id, val){ var sg=$(id); if(!sg || !sg.children) return;
     Array.prototype.forEach.call(sg.children, function(bt){ var on=bt.getAttribute("data-v")===val; bt.classList.toggle("on", on); bt.setAttribute("aria-pressed", on?"true":"false"); }); }
   function paintBuzzer(){ paintSeg("cfgBuzzer", G.buzzer ? "on" : "off"); paintSeg("cfgBuzzWhere", G.buzzWhere==="device" ? "device" : "tv");
@@ -2533,7 +2603,7 @@
   function buzzChanged(save){
     try{ localStorage.setItem(buzzKey(), G.buzzer?"1":"0"); localStorage.setItem(whereKey(), G.buzzWhere); }catch(e){}
     paintBuzzer();
-    if(!tvBuzz()){ var sn=$("tvSoundNote"); if(sn) sn.classList.add("hidden"); }
+    if(!tvSound()){ var sn=$("tvSoundNote"); if(sn) sn.classList.add("hidden"); }
     send({ t:"buzzer", on:tvBuzz() });
     if(save) queueTriviaPrefs();
   }
@@ -2570,6 +2640,7 @@
   (function(){ var i=$("cfgAutoSecs"); if(i) i.addEventListener("change", function(){ var n=parseInt(i.value,10); G.autoSecs=(n>=3 && n<=60) ? n : 10; i.value=G.autoSecs; autoChanged(); }); })();
   document.querySelectorAll("#cfgSounds button").forEach(function(b){ b.addEventListener("click", function(){ setSounds(b.getAttribute("data-v")==="on", true); }); });
   document.querySelectorAll("#cfgBuzzer button").forEach(function(b){ b.addEventListener("click", function(){ setBuzzer(b.getAttribute("data-v")==="on", true); }); });
+  document.querySelectorAll("#cfgCountdown button").forEach(function(b){ b.addEventListener("click", function(){ setCountdown(b.getAttribute("data-v")==="on", true); }); });
   document.querySelectorAll("#cfgBuzzWhere button").forEach(function(b){ b.addEventListener("click", function(){ setBuzzWhere(b.getAttribute("data-v"), true); }); });
   document.querySelectorAll("#cfgSpeed button").forEach(function(b){ b.addEventListener("click", function(){
     G.speedBonus=b.getAttribute("data-v")==="on";
@@ -2597,6 +2668,9 @@
     p.double_points=!!G.doublePoints;
     p.double_last=Math.max(1, Math.min(100, parseInt(G.doubleLast,10)||10));
     if(G.paperPhoto && G.nightRounds>=1 && G.nightRounds<=8) p.rounds=G.nightRounds;   // rounds tonight, from the paper print (INBOX 371)
+    p.double_mode=G.doubleMode==="last" ? "last" : "round";   // said every time: the saved prefs merge, so a mode left unsaid would read back as the old one
+    p.double_round=Math.max(0, Math.min(20, parseInt(G.doubleRound,10)||0));
+    p.countdown=G.countdown===true;   // the countdown sound, OFF unless switched on (7 Nov 2026)
     return p;
   }
   /* THE SETUP WIZARD'S TRIVIA ANSWERS ON THE CONSOLE (Dean, 6 Nov 2026): their picked categories in their own group at
@@ -2631,6 +2705,7 @@
       if(_pp!==G.paperPhoto){ G.paperPhoto=_pp; try{ renderPaperSetup(); }catch(e){} }
       if(_pp && window.VPPaperPhoto) VPPaperPhoto.refresh();
     }
+    if(p && typeof p.countdown==="boolean"){ G.countdown=p.countdown; paintCountdown(); send({ t:"countdown", on:tvCountdown() }); }   // like the buzzer: the venue's switch, even mid-quiz
     if(p && (typeof p.buzzer==="boolean" || p.buzzer_where)){   // the venue's own switch, even mid-quiz
       if(typeof p.buzzer==="boolean") G.buzzer=p.buzzer;
       if(p.buzzer_where==="tv" || p.buzzer_where==="device") G.buzzWhere=p.buzzer_where;
@@ -2658,6 +2733,8 @@
       var seg=$("cfgSpeed"); if(seg){ Array.prototype.forEach.call(seg.children, function(bt){ bt.classList.toggle("on", (bt.getAttribute("data-v")==="on")===G.speedBonus); }); } }
     if(typeof p.double_points==="boolean") G.doublePoints=p.double_points;
     if(p.double_last!=null) G.doubleLast=Math.max(1, Math.min(100, p.double_last));
+    G.doubleMode=doubleModeOf(p);
+    if(p.double_round!=null) G.doubleRound=Math.max(0, Math.min(20, p.double_round));
     paintDouble();
   }
   // What a quiz start saved before game_prefs (migrations 50 and 96): read only while game_prefs is empty.
@@ -2839,7 +2916,7 @@
     if(G.status==="question" && G.current){
       send({ t:"question", game_id:G.gameId, qseq:G.current.qseq, qi:G.current.qi, qtotal:G.qtotal,
              text:G.current.text, options:G.current.options, endsAt:G.current.endsAt,
-             secs:remainingSecs(), colour:G.colour, buzzer:(G.buzzer===true && G.buzzWhere!=="device"), sounds:G.sounds===true, sound_where:(G.buzzWhere==="device"?"device":"tv"), imageUrl:(G.current.imageUrl||""), double:isDouble(G.current.qseq) });
+             secs:remainingSecs(), colour:G.colour, buzzer:(G.buzzer===true && G.buzzWhere!=="device"), sounds:G.sounds===true, countdown:tvCountdown(), sound_where:(G.buzzWhere==="device"?"device":"tv"), imageUrl:(G.current.imageUrl||""), double:isDouble(G.current.qseq), dround:dRound(G.current.qseq) });
       if(remainingSecs()<=0) send({ t:"lock" });
     } else if(G.status==="reveal" && G.current){
       send(withFin({ t:"reveal", qseq:G.current.qseq, correctIndex:G.current.correctIndex,

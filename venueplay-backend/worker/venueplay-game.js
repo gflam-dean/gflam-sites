@@ -7075,17 +7075,6 @@ async function hostStartTrivia(env, json, b, session, staff, seq) {
   if (typeof b.colour === 'boolean') config.colour = b.colour;
   const speedBonus = b.speed_bonus !== false;   // default on
   config.speed_bonus = speedBonus;
-  /* DOUBLE POINTS FINAL ROUND (migration 96; Dean, 28 Sep 2026). The last N questions of the
-     night score twice, speed bonus included. Decided HERE from the questions actually chosen, and
-     written onto the game, so the reveal, the paper scoring and every tablet agree on exactly
-     which questions they are, whatever happens to the console. */
-  const doubleOn = b.double_points === true && !demo;
-  const doubleLast = Math.max(1, Math.min(100, parseInt(b.double_last, 10) || 10));
-  if (doubleOn && chosenSeqs.length) {
-    const from = Math.max(0, chosenSeqs.length - doubleLast);
-    config.double_seqs = chosenSeqs.slice(from);
-    config.double_ids = config.double_seqs.map((sq) => seqToId[sq]).filter(Boolean);
-  }
   /* PAPER TEAMS. Sheets printed tonight make this a paper night: the answers are held back to the
      end of each round of round_size questions, so a team on paper cannot change a box after
      seeing it on the screen (Dean, 25 Sep). Decided by the Worker from what was printed, not by
@@ -7119,6 +7108,28 @@ async function hostStartTrivia(env, json, b, session, staff, seq) {
         return json({ error: 'Paper sheets take up to 8 rounds of 10 questions, or 4 rounds of 20. Set fewer rounds or questions, then start.', code: 'pt_too_long' }, 400);
       }
     }
+  }
+  /* DOUBLE POINTS (migration 96; Dean, 28 Sep 2026; a ROUND since Dean, 7 Nov 2026). Decided HERE from
+     the questions actually chosen, and written onto the game, so the reveal, the paper scoring and every
+     tablet agree on exactly which questions they are, whatever happens to the console.
+     Two ways, chosen by what the console sends:
+       - double_round (0 = the last round, else 1 to 20): that whole round scores double. A round is 10
+         questions on a phone-only night (Dean, 7 Nov); when paper sheets split the night into rounds, a
+         round is one sheet's round. A round past tonight's last is the last round.
+       - no double_round: the last double_last questions, exactly as before (a venue that set it up that
+         way keeps it, and an older console still works). */
+  const doubleOn = b.double_points === true && !demo;
+  const doubleLast = Math.max(1, Math.min(100, parseInt(b.double_last, 10) || 10));
+  const dr = triviaDoubleRound(b.double_round);
+  if (doubleOn && chosenSeqs.length) {
+    if (dr != null) {
+      const pick = doubleRoundRange(chosenSeqs.length, config.defer_reveal === true ? config.round_size : null, dr);
+      config.double_seqs = chosenSeqs.slice(pick.from, pick.to);
+      config.double_round = pick.round;
+    } else {
+      config.double_seqs = chosenSeqs.slice(Math.max(0, chosenSeqs.length - doubleLast));
+    }
+    config.double_ids = config.double_seqs.map((sq) => seqToId[sq]).filter(Boolean);
   }
 
   // Remember this venue's trivia settings (migration 50), so the next night pre-fills to what they
@@ -7176,7 +7187,7 @@ async function hostStartTrivia(env, json, b, session, staff, seq) {
   // sheets at the same moment the server allows scoring them, whichever tablet the host is on.
   return json({ game_id: game.id, seq, format: 'trivia', question_count: questionCount,
     paper: config.defer_reveal === true, round_size: config.defer_reveal === true ? config.round_size : null,
-    double_seqs: config.double_seqs || [] });
+    double_seqs: config.double_seqs || [], double_round: config.double_round || null });
 }
 
 /* ------------------------------ MUSICAL BINGO: start a game ------------------------------
@@ -7281,6 +7292,14 @@ const GAME_PREFS_KEYS = {
     double_last:   gpInt(1, 100),
     paper_photo:   gpBool,   // paper answer sheets marked from a photo (INBOX 371): OFF unless the venue switches it on
     paper_mark:    (v) => (PT_MARKS[v] ? v : undefined),   // how a team marks the sheet (INBOX 379): fill (colour in), tick, small
+    /* WHICH double points (Dean, 7 Nov 2026): 'round' = the whole of double_round (0 = the last round);
+       'last' = the last double_last questions. A venue with neither saved keeps 'last' while double
+       points is on, so nobody's night changes under them. */
+    double_mode:   (v) => ({ round: 1, last: 1 }[v] ? v : undefined),
+    double_round:  gpInt(0, 20),
+    /* THE COUNTDOWN SOUND (Dean, 7 Nov 2026): the TV ticks the last 10 seconds, then a buzz. OFF unless
+       the venue switches it on (a new venue is asked in setup), so an existing venue hears nothing new. */
+    countdown:     gpBool,
     buzzer:        gpBool,   // the time's-up buzzer, OFF unless the venue switches it on (3 Nov 2026)
     sounds:        gpBool,   // the recorded game sounds (13 Nov 2026, INBOX 316): OFF unless the venue switches them on
     buzzer_where:  (v) => ({ tv: 1, device: 1 }[v] ? v : undefined),   // where it plays: the TV, or the host's own device
@@ -7395,6 +7414,22 @@ async function ptMaySwitchOn(env, staff, authUserId, venueId) {
   const v = await sbGet(env, 'vp_venues', 'id=eq.' + enc(venueId) + '&select=name,slug&limit=1').catch(() => []);
   const row = v && v[0];
   return !!row && (PT_TEST_SLUG_RE.test(String(row.slug || '')) || /^\s*test\b/i.test(String(row.name || '')));
+}
+/* DOUBLE POINTS ROUND helpers (Dean, 7 Nov 2026). triviaDoubleRound: what the console asked for, 0 = the
+   last round, 1 to 20 = that round, null = not a round (the old "last N questions"). doubleRoundRange: which
+   questions that is tonight. A round is 10 questions, or the paper sheet's round when the sheets split the
+   night into more than one round. Pure, so tools/test-trivia-countdown-double.js runs these very lines. */
+function triviaDoubleRound(v) {
+  if (v === null || v === undefined || v === '') return null;
+  const n = typeof v === 'number' ? v : parseInt(v, 10);
+  return (Number.isInteger(n) && n >= 0 && n <= 20) ? n : null;
+}
+function doubleRoundRange(total, paperRoundSize, want) {
+  const prs = parseInt(paperRoundSize, 10);
+  const size = (prs >= 1 && prs < total) ? prs : 10;
+  const rounds = Math.max(1, Math.ceil(total / size));
+  const round = (want >= 1 && want <= rounds) ? want : rounds;
+  return { round, rounds, size, from: (round - 1) * size, to: Math.min(total, round * size) };
 }
 function cleanGamePrefs(game, raw) {
   const rules = GAME_PREFS_KEYS[game];
@@ -15310,6 +15345,7 @@ async function getPublicSnapshot(env, sessionId, pre) {
         // A paper night (migration 88): so a reloaded console knows to hold the answers back. Not a secret.
         paper: cfg.defer_reveal === true, round_size: cfg.defer_reveal === true ? (Number(cfg.round_size) || 10) : null,
         double_seqs: Array.isArray(cfg.double_seqs) ? cfg.double_seqs : [],   // migration 96: survives a console reload
+        double_round: Number(cfg.double_round) > 0 ? Number(cfg.double_round) : null,   // "Double points round" on a reloaded phone
       };
       const tg = await sbGet(env, 'vp_trivia_games',
         'game_id=eq.' + enc(g.id) + '&select=question_set_id,current_seq,phase,question_ends_at');
