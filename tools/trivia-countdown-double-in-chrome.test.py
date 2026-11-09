@@ -295,7 +295,11 @@ def night(r):
             btn(r, host, nxt, secs=30); btn(r, host, nxt, click=True)
             r.until(tv, '(function(x){ return !!x && x.shown && /Question %d of 12/.test(x.count); })(' % n + TVQ + ')', 20)
             btn(r, host, 'Reveal answer', secs=10); time.sleep(0.3); reveal_now(r, host)
+            revealed_at = time.time()
         ok('the console offers question 11', btn(r, host, nxt, secs=30) is True, r.ask(host, BTNS))
+        # Next about 3.5 s after the reveal: the TV's own roll to the leaderboard (5.2 s) and the console's (5.2 s)
+        # both fall inside the intro, which is when a host who reads the answer out loud taps Next.
+        time.sleep(max(0, revealed_at + 3.5 - time.time()))
 
         print('the round intro, then question 11 (the double points round)')
         lg0 = len(r.json(tv, TVQ).get('log') or [])
