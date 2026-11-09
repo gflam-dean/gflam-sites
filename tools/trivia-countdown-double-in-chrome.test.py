@@ -325,7 +325,7 @@ def night(r):
         ok('phone 390: the badge fits on the screen, no sideways scroll', p.get('right', 999) <= p.get('W', 0) and p.get('sw', 999) <= p.get('W', 0), p)
         shot(r, ph, 'phone-double-round-390.jpg')
         ok('the console says it too', 'DOUBLE POINTS ROUND' in (r.ask(host, 'document.body.innerText') or ''), '')
-        time.sleep(1.4)
+        time.sleep(2.0)   # the three flashes (1.5 s) are over before the colours are read
         line_checks('TV 1920', r.json(tv, TVQ))
         shot(r, tv, 'tv-double-round-1920.jpg')
         for i, at in enumerate(('0.02', '0.25', '0.42')):
