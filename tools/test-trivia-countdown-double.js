@@ -79,6 +79,7 @@ function runLifted(fnText, over) {
   var cfg = game().config, seqs = cfg.question_seqs;
   show('a night of 25 with the last round double: exactly questions 21 to 25', r.status === 200 && same(cfg.double_seqs, seqs.slice(20)), JSON.stringify(cfg.double_seqs));
   show('the game remembers it is round 3, and the console is told', cfg.double_round === 3 && r.body.double_round === 3 && same(r.body.double_seqs, cfg.double_seqs), cfg.double_round + ' ' + r.body.double_round);
+  show('and which question the round starts on (21), for the round intro', cfg.double_first_qi === 21 && r.body.double_first_qi === 21, cfg.double_first_qi + ' ' + r.body.double_first_qi);
   show('by id as well, for paper scoring', cfg.double_ids.length === 5 && cfg.double_ids[0] === 'q-' + seqs[20]);
   r = await start(25, { double_round:1 });
   cfg = game().config;
@@ -179,6 +180,31 @@ function runLifted(fnText, over) {
   show('every doubled question goes out with its round number; others with 0', dR(21) === 3 && dR(5) === 0);
   show('every question the console sends carries the round and the countdown switch',
        (H.match(/double:isDouble\(([^)]*)\), dround:dRound\(\1\)/g) || []).length === 4 && (H.match(/countdown:tvCountdown\(\)/g) || []).length === 4);
+  print('\nthe round intro: once, just before the round\'s first question');
+  var IG = { doubleRoundNo:3, doubleFirstQi:21, roundIntroFor:'', gameId:'g1', current:{ qi:20 } };
+  var due = runLifted(liftFrom(H, 'introDue'), { G:IG });
+  show('after question 20, with round 3 starting on 21: the intro is due', due() === true);
+  IG.current = { qi:19 };
+  show('after question 19: not yet', due() === false);
+  IG.current = { qi:21 };
+  show('after question 21 (inside the round): no intro, even on a console that was reloaded and lost track', due() === false);
+  IG.current = { qi:20 }; IG.roundIntroFor = 'g1';
+  show('once shown for this game, never again (a second tap on Next asks the question)', due() === false);
+  IG.roundIntroFor = ''; IG.doubleRoundNo = 0;
+  show('"the last N questions" (no round) gets no intro', due() === false);
+  var IG1 = { doubleRoundNo:1, doubleFirstQi:1, roundIntroFor:'', gameId:'g2', current:null };
+  show('round 1 double: the intro comes before the first question', runLifted(liftFrom(H, 'introDue'), { G:IG1 })() === true);
+  var sentI = [], timers = [], asked = 0, NQ = { G:{ busy:false, gameId:'g1', doubleRoundNo:3, doubleFirstQi:21, roundIntroFor:'', current:{ qi:20 } },
+    send:function(m){ sentI.push(m); }, bcast:function(m){ sentI.push(m); }, setTimeout:function(f, ms){ timers.push([f, ms]); return 1; },
+    clearTick:function(){}, clearErrForAction:function(){}, apiPost:function(){ asked++; return new Promise(function(){}); } };
+  NQ.introDue = runLifted(liftFrom(H, 'introDue'), NQ);
+  NQ.ROUND_INTRO_MS = 2600;
+  var nq = runLifted(liftFrom(H, 'nextQuestion'), NQ); NQ.nextQuestion = nq;
+  nq();
+  show('Next: the TV gets "Round 3, Double points" and the question is NOT asked yet (no clock runs)', sentI.length === 1 && sentI[0].t === 'roundintro' && sentI[0].round === 3 && sentI[0].words === 'Double points' && asked === 0, JSON.stringify(sentI));
+  show('the question is asked about 2.6 seconds later', timers.length === 1 && timers[0][1] >= 2000 && timers[0][1] <= 3500, JSON.stringify(timers.map(function(t){ return t[1]; })));
+  timers[0][0]();
+  show('and then it is asked, once', asked === 1, String(asked));
   var tvc = runLifted(liftFrom(H, 'tvCountdown'), { G:{ countdown:true }, DEMO:true });
   show('a demo console never asks the TV to tick', tvc() === false && runLifted(liftFrom(H, 'tvCountdown'), { G:{ countdown:true }, DEMO:false })() === true);
 
@@ -188,6 +214,7 @@ function runLifted(fnText, over) {
   window = {};
   load('venueplay/app/vp-countdown.js'); load('venueplay/app/vp-buzzer.js');
   var OSC = [];
+  function LOGR(){ if (window.VPCountdown) window.VPCountdown.log.length = 0; }
   function Param(){ this.value = 0; } Param.prototype.setValueAtTime = function(v){ this.value = this.value || v; }; Param.prototype.exponentialRampToValueAtTime = function(){}; Param.prototype.linearRampToValueAtTime = function(){};
   function Node(){ this.gain = new Param(); this.frequency = new Param(); this.Q = new Param(); } Node.prototype.connect = function(){}; Node.prototype.start = function(){}; Node.prototype.stop = function(){};
   var CTX = { state:'running', currentTime:0, sampleRate:8000, destination:{},
@@ -204,15 +231,17 @@ function runLifted(fnText, over) {
   var TV = (new Function('window', 'CTX', 'TVS', 'setInterval', tvText))(window, CTX, TVS, function(){ return 1; });
   function freqs(){ return OSC.map(function(o){ return Math.round(o.frequency.value); }); }
   function run(from, to, step){ for (var ms = from; ms >= to; ms -= (step || 100)) { TV.tick(ms); if (ms <= 0) TV.timesUp(); } }
-  function ticks(){ return OSC.filter(function(o){ var f = o.frequency.value; return f >= 1400 && f <= 2400; }).length; }
-  function buzzes(){ return OSC.filter(function(o){ return Math.round(o.frequency.value) === 150; }).length; }
+  /* What the TV asked the countdown to play, from the sound file's own log (9 Nov 2026: three sounds to pick from,
+     so the checks count ticks and stings, not one sound's frequencies). */
+  function ticks(){ return window.VPCountdown.log.filter(function(e){ return e.k === 'tick'; }).length; }
+  function buzzes(){ return window.VPCountdown.log.filter(function(e){ return e.k === 'end'; }).length; }
   function notes(){ return OSC.filter(function(o){ return Math.round(o.frequency.value) === 587; }).length; }
 
   show('OFF unless switched on', TV.on() === false);
-  TV.set('q', { live:true, buzzed:false, lastTick:0 }); OSC = [];
+  TV.set('q', { live:true, buzzed:false, lastTick:0 }); OSC = []; LOGR();
   run(20000, -300);
   show('OFF: a whole question goes by in silence', OSC.length === 0, JSON.stringify(freqs()));
-  TV.countdown(true); TV.set('q', { live:true, buzzed:false, lastTick:0 }); OSC = [];
+  TV.countdown(true); TV.set('q', { live:true, buzzed:false, lastTick:0 }); OSC = []; LOGR();
   run(20000, 10100);
   show('ON: nothing from 20 seconds down to 10.1', OSC.length === 0, JSON.stringify(freqs()));
   run(10000, 100);
@@ -223,51 +252,67 @@ function runLifted(fnText, over) {
   show('the buzz is the countdown\'s own: the time\'s-up buzzer\'s two notes do not play on top', notes() === 0);
   show('the console hears the TV\'s sound worked', TVS.said.indexOf('on') >= 0);
 
-  TV.set('buzz', true); TV.set('q', { live:true, buzzed:false, lastTick:0 }); OSC = [];
+  TV.set('buzz', true); TV.set('q', { live:true, buzzed:false, lastTick:0 }); OSC = []; LOGR();
   run(3000, -200);
   show('with the time\'s-up buzzer on as well, still ONE buzz at 0', buzzes() === 1 && notes() === 0, JSON.stringify(freqs()));
-  TV.countdown(false); TV.set('q', { live:true, buzzed:false, lastTick:0 }); OSC = [];
+  TV.countdown(false); TV.set('q', { live:true, buzzed:false, lastTick:0 }); OSC = []; LOGR();
   run(3000, -200); TV.timesUp();
   show('control: buzzer only: no ticks, its own two notes, once', ticks() === 0 && buzzes() === 0 && notes() === 1, JSON.stringify(freqs()));
   TV.set('buzz', false); TV.countdown(true);
 
-  var q = { live:true, buzzed:false, lastTick:0 }; TV.set('q', q); OSC = [];
+  var q = { live:true, buzzed:false, lastTick:0 }; TV.set('q', q); OSC = []; LOGR();
   run(10000, 6100);
   q.buzzed = true;   // what renderReveal does when the host reveals early
   run(6000, -300);
   show('revealed early with 6 seconds left: the ticks stop and no buzz', ticks() === 4 && buzzes() === 0, ticks() + ' ' + JSON.stringify(freqs()));
-  TV.set('q', { live:false, buzzed:false, lastTick:0 }); OSC = [];
+  TV.set('q', { live:false, buzzed:false, lastTick:0 }); OSC = []; LOGR();
   run(9000, -300);
   show('a TV that came back after the clock had run out stays quiet', OSC.length === 0);
-  TV.set('q', { live:true, buzzed:false, lastTick:0 }); TV.set('demo', true); OSC = [];
+  TV.set('q', { live:true, buzzed:false, lastTick:0 }); TV.set('demo', true); OSC = []; LOGR();
   run(9000, -300);
   show('a demo (a sales page on somebody\'s laptop) never ticks', OSC.length === 0);
-  TV.set('demo', false); TV.set('phase', 'reveal'); TV.set('q', { live:true, buzzed:false, lastTick:0 }); OSC = [];
+  TV.set('demo', false); TV.set('phase', 'reveal'); TV.set('q', { live:true, buzzed:false, lastTick:0 }); OSC = []; LOGR();
   run(9000, -300);
   show('nothing ticks once the room is on the reveal', OSC.length === 0);
   TV.set('phase', 'question');
 
-  q = { live:true, buzzed:false, lastTick:0 }; TV.set('q', q); OSC = [];
+  q = { live:true, buzzed:false, lastTick:0 }; TV.set('q', q); OSC = []; LOGR();
   run(10000, 4100);
   run(18000, 10100);   // the host added 14 seconds
   var before = ticks();
   run(10000, 100);
   show('time added: quiet again until the last 10 seconds, then all ten tick', before === 6 && ticks() === 16, before + ' then ' + ticks());
-  q = { live:true, buzzed:false, lastTick:0 }; TV.set('q', q); OSC = [];
+  q = { live:true, buzzed:false, lastTick:0 }; TV.set('q', q); OSC = []; LOGR();
   run(10000, 9100);    // "10" has ticked
   run(15000, 10100);   // the host added 5 seconds
   run(10000, 100);
   show('time added just after "10" ticked: the clock comes back to 10 and it ticks again', ticks() === 11, ticks());
-  show('a slow clock (one look a second) still ticks every second, never twice', (function(){ TV.set('q', { live:true, buzzed:false, lastTick:0 }); OSC = []; run(10000, 1, 1000); return ticks() === 10; })(), ticks());
-  OSC = []; TV.set('q', { live:true, buzzed:false, lastTick:0 });
+  show('a slow clock (one look a second) still ticks every second, never twice', (function(){ TV.set('q', { live:true, buzzed:false, lastTick:0 }); OSC = []; LOGR(); run(10000, 1, 1000); return ticks() === 10; })(), ticks());
+  OSC = []; LOGR(); TV.set('q', { live:true, buzzed:false, lastTick:0 });
   run(10000, 100, 30);
   show('a fast clock (every 30 ms) ticks once a second, never twice', ticks() === 10, ticks());
 
   print('\nthe sound file');
   show('due(): seconds 10 to 1 tick, 11 and 0 do not, the same second never twice',
        window.VPCountdown.due(10000, 0) === 10 && window.VPCountdown.due(10001, 0) === 0 && window.VPCountdown.due(0, 0) === 0 && window.VPCountdown.due(9500, 10) === 0 && window.VPCountdown.due(900, 2) === 1);
-  OSC = []; window.VPCountdown.tick(CTX, 2); window.VPCountdown.tick(CTX, 4);
-  show('the last three seconds are brighter than the rest', OSC[0].frequency.value > OSC[1].frequency.value * 1.1, JSON.stringify(freqs()));
+  var C = window.VPCountdown;
+  show('three sounds to pick from (Dean, 9 Nov 2026), and the TV plays one until he picks', C.STYLES.join() === 'pulse,clock,drums' && C.STYLES.indexOf(C.STYLE) >= 0, C.STYLES + ' / ' + C.STYLE);
+  C.STYLES.forEach(function(st){
+    OSC = []; LOGR(); C.tick(CTX, 7, st); var calm = OSC.length, calmTop = Math.max.apply(null, freqs());
+    OSC = []; C.tick(CTX, 2, st); var hot = OSC.length, hotTop = Math.max.apply(null, freqs());
+    show(st + ': the last three seconds build (more going on, or higher)', hot > calm || hotTop > calmTop * 1.1, calm + '/' + calmTop + ' then ' + hot + '/' + hotTop);
+    OSC = []; C.tick(CTX, 3, st); var t3 = Math.max.apply(null, freqs()); OSC = []; C.tick(CTX, 1, st); var t1 = Math.max.apply(null, freqs());
+    show(st + ': and keep rising to the last second', t1 >= t3, t3 + ' then ' + t1);
+    function voices(left){ OSC = []; C.tick(CTX, left, st); return OSC.length; }
+    function top(left){ OSC = []; C.tick(CTX, left, st); return Math.round(OSC[0].frequency.value); }   // the beat's own voice, the first one each second
+    var v10 = voices(10), v6 = voices(6), v4 = voices(4), v2 = voices(2), v1 = voices(1);
+    show(st + ': URGENCY (Dean, 9 Nov 2026): more and more going on as the seconds run out (10, 6, 4, 2, 1)', v10 <= v6 && v6 < v4 && v4 < v2 && v2 < v1, [v10, v6, v4, v2, v1].join(','));
+    show(st + ': and the beat climbs in pitch across the ten seconds', top(1) > top(10) * 1.3, top(10) + ' then ' + top(1));
+    OSC = []; C.end(CTX, st);
+    show(st + ': the end is a musical sting (a chord, several notes), not the old buzz', OSC.length >= 4 && freqs().indexOf(150) < 0, JSON.stringify(freqs()));
+  });
+  OSC = []; LOGR(); C.tick(CTX, 5, 'nonsense');
+  show('a sound name it does not know plays the chosen one', C.log.length === 1 && C.log[0].style === C.STYLE);
   var said = [];
   window.VPCountdown.play(null, window.VPCountdown.buzz, function(s){ said.push(s); });
   show('no sound card: it says "off" and never throws', said[0] === 'off');

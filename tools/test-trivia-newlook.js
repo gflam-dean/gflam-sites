@@ -221,7 +221,7 @@ print('\n== 3c. the JOIN NOW card: over neither the question, the reveal, the sc
   function seenWith(flag) {
     var dom = makeDom();
     var f = new Function('$', 'paintNight', 'stopBoardPaging', 'setTimeout', 'alignTitle', 'window', 'JOIN_ON_RESULTS',
-      'var VP_PREVIEW=false; var LAYERS=["tvLobby","tvQ","tvReveal","tvPaper","tvBoard","tvPodium","tvPR"];\n' + lift(SCREEN, 'show', 'trivia/screen.html') + '; return show;');
+      'var VP_PREVIEW=false; function hideRoundIntro(){} var LAYERS=["tvLobby","tvQ","tvReveal","tvPaper","tvBoard","tvPodium","tvPR"];\n' + lift(SCREEN, 'show', 'trivia/screen.html') + '; return show;');
     var show_ = f(dom.$, function () {}, function () {}, function () {}, function () {}, {}, flag);
     var J = dom.$('tvJoinCorner');
     return ['tvLobby', 'tvQ', 'tvReveal', 'tvBoard', 'tvPodium'].map(function (w) { show_(w); return w + ':' + (J.classList.contains('hidden') ? 'off' : 'on'); }).join();

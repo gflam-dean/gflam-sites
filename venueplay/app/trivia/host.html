@@ -683,7 +683,7 @@
     venueId:null, pairCode:"", sessionId:"", joinCode:"", gameId:"",
     status:"setup",                 // setup | ready | question | reveal | ended
     setId:"", questionCount:0, qtotal:0,
-    autoReveal:true, autoSecs:10, allInAt:0, timePerQ:30, base:100, count:10, speedBonus:true, colour:true, buzzer:false, buzzWhere:"tv", sounds:false, doublePoints:false, doubleLast:10, doubleSeqs:[], doubleMode:"round", doubleRound:0, doubleRoundNo:0, countdown:false,
+    autoReveal:true, autoSecs:10, allInAt:0, timePerQ:30, base:100, count:10, speedBonus:true, colour:true, buzzer:false, buzzWhere:"tv", sounds:false, doublePoints:false, doubleLast:10, doubleSeqs:[], doubleMode:"round", doubleRound:0, doubleRoundNo:0, doubleFirstQi:0, roundIntroFor:"", countdown:false,
     setTitle:"",                    // the night's name, shown on the TV lobby instead of a fixed "Trivia Night"
     current:null,                   // {qseq, qi, qtotal, text, options, correctIndex, endsAt, secs}
     noPlayersNote:false,            // Reveal leaderboard with nobody joined: a calm line, not an error
@@ -856,6 +856,7 @@
         G.defer = g.paper===true; G.rs = g.round_size || 10; loadPaperRound();
         G.doubleSeqs = Array.isArray(g.double_seqs) ? g.double_seqs : [];
         G.doubleRoundNo = Number(g.double_round) > 0 ? Number(g.double_round) : 0;
+        G.doubleFirstQi = Number(g.double_first_qi) > 0 ? Number(g.double_first_qi) : 0;
         if(G.joinCode) openGameChannel(G.joinCode);   // re-subscribe the players' channel so answers still land
         // Re-sync the TV only (the pairing channel). Connected phones are left alone; a phone that
         // also reloaded recovers itself from /snapshot, so we must not replay "started" to the game channel.
@@ -1427,6 +1428,7 @@
       G.gameId=r.game_id; (typeof showRoundPin==="function" && showRoundPin()); G.questionCount=r.question_count; G.qtotal=r.question_count;
       G.doubleSeqs=Array.isArray(r.double_seqs)?r.double_seqs:[];
       G.doubleRoundNo=Number(r.double_round)>0 ? Number(r.double_round) : 0;
+      G.doubleFirstQi=Number(r.double_first_qi)>0 ? Number(r.double_first_qi) : 0; G.roundIntroFor="";
       // The Worker makes it a paper round from what was printed; the console mirrors that rule.
       G.defer = (r.paper===true); G.rs = r.round_size || (G.defer ? G.roundSize : 10); G.round = 1; G.roundItems = []; savePaperRound();   // a phone night: a round every 10 questions (Dean, 7 Nov 2026), as a reloaded console already counts; paper: its printed round
       G.paperRound = null;   // the next round decides again
@@ -1447,6 +1449,14 @@
     }).catch(function(e){ hostError(e.message); }).then(function(){
       G.busy=false; if(btn){ btn.disabled=false; btn.textContent=(G.status==="lobby"?"Start round":"Open lobby"); }
     });
+  }
+  /* THE ROUND INTRO (Dean, 9 Nov 2026): before the first question of a double points round, the TV shows
+     "Round 3" and "Double points" for a moment while no clock runs, then the question is asked. Once a game. */
+  var ROUND_INTRO_MS=2600;
+  function introDue(){
+    if(!(G.doubleRoundNo>0 && G.doubleFirstQi>0) || G.roundIntroFor===G.gameId) return false;
+    var nextQi=(G.current && (G.current.qi||0)) ? (G.current.qi+1) : 1;
+    return nextQi===G.doubleFirstQi;
   }
   /* THE START-OF-GAME SHOW PLAYS AT FIRST QUESTION, NOT AT START ROUND (Dean, 16 Nov 2026). Start round arms the quiz
      while the room is still joining; the LET'S PLAY TRIVIA show belongs to the moment the quiz begins. First question
@@ -1473,7 +1483,14 @@
     }, 250);
   }
   function nextQuestion(){
-    if(G.busy || !G.gameId) return; clearErrForAction(); G.busy=true; clearTick(); clearTimeout(G.roundT); G.roundT=null;   // a round's board never lands on the next question
+    if(G.busy || !G.gameId) return;
+    if(introDue()){
+      G.roundIntroFor=G.gameId; G.busy=true; clearTick(); clearErrForAction();
+      send({ t:"roundintro", game_id:G.gameId, round:G.doubleRoundNo, words:"Double points" });   // the TV only: the phones are approved as they are
+      setTimeout(function(){ G.busy=false; nextQuestion(); }, ROUND_INTRO_MS);
+      return;
+    }
+    clearErrForAction(); G.busy=true; clearTick(); clearTimeout(G.roundT); G.roundT=null;   // a round's board never lands on the next question
     apiPost("/host/question",{ game_id:G.gameId }).then(function(r){
       if(r && r.done){ finish(); return; }
       G.current={ qseq:r.qseq, qi:r.qi, qtotal:r.qtotal, text:r.text, options:r.options||[],

@@ -468,7 +468,7 @@ await (async function () {
                clearErrForAction: function () {}, stopLobbyWatch: function () {}, startPR: function () {}, readSettings: function () {}, hostError: function (e) { throw new Error('hostError: ' + e); },
                $: dom.$, openSession: function () { return Promise.resolve({ session_id: G.sessionId, join_code: G.joinCode }); }, paperThisRound: function () { return false; },
                savePaperRound: function () {}, paperPrintedInfo: function () { return {}; }, localStorage: ls, playerCount: function () { return 1; }, renderConsole: function () {},
-               saveTrivia: function () {}, clearTick: function () {}, finish: function () {}, renderRun: function () {}, isDouble: function () { return false; }, dRound: function () { return 0; }, tvCountdown: function () { return false; }, remainingSecs: function () { return 20; },
+               saveTrivia: function () {}, clearTick: function () {}, finish: function () {}, renderRun: function () {}, isDouble: function () { return false; }, dRound: function () { return 0; }, tvCountdown: function () { return false; }, introDue: function () { return false; }, remainingSecs: function () { return 20; },
                setInterval: function (f) { ticks.push(f); return 1; }, updateLive: function () {}, LETTERS: ['A', 'B', 'C', 'D'] };
   var hn = Object.keys(henv);
   var console_ = new Function(hn.join(','), hsrc).apply(null, hn.map(function (k) { return henv[k]; }));

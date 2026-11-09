@@ -331,9 +331,9 @@
   @keyframes pulse{0%,100%{opacity:1}50%{opacity:.55}}
   /* THE DOUBLE POINTS LABEL (Dean, 9 Nov 2026): the venueplay pink with white words, sentence case, a plain
      rectangle (no pill), LEFT on the line under the answers with "Question N of M" on the RIGHT, both the same
-     size. Two looks for Dean to pick from (DBL_LOOK below):
-       A  the label flashes 3 times on every question of the double round, then stays steady
-       B  a full-width pink band says "Double points round" as the round starts, then the steady label */
+     size. It flashes 3 times on every question of the double round, then stays steady (Dean picked this, look A,
+     9 Nov 2026; the band of look B is gone: it covered the answers). A whole round on double also gets the round
+     intro below before its first question. */
   .qround .dblslot:empty{display:none}
   .layer.qgrid:not(.pic) .qround{left:8.9cqw;right:8.9cqw;display:flex;justify-content:space-between;align-items:center;min-height:2.7cqw;margin-top:.4cqw}   /* the count never jumps when the label comes and goes */
   .layer.qgrid:not(.pic) .qround .dblslot:empty{display:block}
@@ -343,11 +343,20 @@
   .layer.pic .dblpts{font-size:1.15cqw}
   .dblpts.flash{animation:dblflash .5s ease-in-out 3}
   @keyframes dblflash{0%,100%{background:var(--pink);color:#fff}50%{background:#fff;color:var(--pink)}}
-  .dblbanner{position:absolute;left:0;right:0;top:24cqw;height:9cqw;display:flex;align-items:center;justify-content:center;background:var(--pink);
-    color:#fff;font-family:'Anton',sans-serif;font-size:5.4cqw;letter-spacing:0;text-transform:none;z-index:30;visibility:hidden}
-  .dblbanner.show{visibility:visible;animation:dblband 2.4s ease-in-out 1 both}
-  @keyframes dblband{0%{transform:translateX(-100%)}14%{transform:translateX(0)}86%{transform:translateX(0);opacity:1}100%{transform:translateX(0);opacity:0}}
-  @media (prefers-reduced-motion:reduce){.dblpts.flash,.dblbanner.show{animation:none}}
+  /* THE ROUND INTRO (Dean, 9 Nov 2026): before the first question of a double points round, while no clock runs,
+     a big "Round 3" (the real number) with "Double points" under it at the bottom, about 2.5 seconds, then the
+     question. A punch in, then still. The console waits for it before it asks the question. */
+  .rintro{position:absolute;inset:0;z-index:40;background:#0A0A0B;display:flex;align-items:center;justify-content:center;visibility:hidden}
+  .rintro.show{visibility:visible}
+  .rintro .ri-round{font-family:'Anton',sans-serif;font-size:17cqw;line-height:1;color:#fff;letter-spacing:0;text-transform:none}
+  .rintro .ri-sub{position:absolute;left:0;right:0;bottom:7cqw;text-align:center;font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:5.2cqw;line-height:1.1;color:var(--pink);letter-spacing:0;text-transform:none}
+  .rintro.show .ri-round{animation:riPunch .45s cubic-bezier(.2,1.4,.4,1) both}
+  .rintro.show .ri-sub{animation:riUp .4s .3s cubic-bezier(.22,1,.36,1) both}
+  @keyframes riPunch{0%{transform:scale(1.6);opacity:0}100%{transform:scale(1);opacity:1}}
+  @keyframes riUp{0%{transform:translateY(3cqw);opacity:0}100%{transform:translateY(0);opacity:1}}
+  .ringwrap.urgent{animation:ringBeat .333s ease-in-out infinite}
+  @keyframes ringBeat{0%,100%{transform:scale(1)}40%{transform:scale(1.07)}}
+  @media (prefers-reduced-motion:reduce){.dblpts.flash,.rintro.show .ri-round,.rintro.show .ri-sub,.ringwrap.urgent{animation:none}}
 </style>
 <link rel="stylesheet" href="/app/vp-tvsafe.css">   <!-- every TV screen inside a 5% title-safe margin (INBOX 287.1, 12 Nov 2026) -->
 <script src="/app/vp-tvgame.js"></script>   <!-- the game name and the join screen, shared by the game walls (4 Nov 2026) -->
@@ -356,9 +365,8 @@
 </head>
 <body>
 <div class="tv" id="tv">
-  <!-- Look B's band (9 Nov 2026). Outside every layer on purpose: inside the question layer, vp-fit measured the band
-       sliding in from the left as the wall overflowing and shrank the whole question to fit it (design review R2). -->
-  <div class="dblbanner" id="tvQBanner" aria-hidden="true">Double points round</div>
+  <!-- The round intro (9 Nov 2026). Outside every layer on purpose, so vp-fit never sizes a wall around it. -->
+  <div class="rintro" id="tvRoundIntro" aria-live="polite"><div class="ri-round" id="tvRiRound">Round 1</div><div class="ri-sub" id="tvRiSub">Double points</div></div>
 
   <div class="tv-status" hidden><span class="sdot" id="statusDot"></span><span id="statusText">Connecting</span></div>
   <div class="tv-corner" data-fit-avoid="kids">
@@ -604,7 +612,7 @@
     paintNight();
     try{ setTimeout(alignTitle, 0); }catch(e){}
     for(var i=0;i<LAYERS.length;i++){ $(LAYERS[i]).classList.toggle("hidden", LAYERS[i]!==which); }
-    if(which!=="tvQ"){ var _bd=$("tvQBanner"); if(_bd) _bd.classList.remove("show"); }   // look B's band never outlives its question
+    hideRoundIntro();   // whatever the wall shows next, the intro is over
     /* THE JOIN NOW CARD: on the scores and the podium, not over the question (Dean, 3 Nov 2026: the four answers
        fill the lower half of the wall now, as approved), and not on the lobby, which is a join screen itself. */
     /* And never on the podium (Dean, 5 Nov 2026, INBOX 78): the winners' moment has no JOIN NOW card. */
@@ -726,7 +734,7 @@
   function hostNow(){ try{ if(window.VPSign && VPSign.hostNow) return VPSign.hostNow(); }catch(e){} return Date.now(); }
   window.__vpTriviaLeft=function(){ return curQ ? Math.max(0, Math.ceil((curQ.endsAt-hostNow())/1000)) : -1; };   // tools/tv-in-step-in-chrome.test.py
   function setRing(frac){ var r=$("tvRing"); r.setAttribute("stroke-dasharray", RING_C); r.setAttribute("stroke-dashoffset", RING_C*(1-frac)); }
-  function stopRing(){ if(ringTimer){ clearInterval(ringTimer); ringTimer=null; } }
+  function stopRing(){ if(ringTimer){ clearInterval(ringTimer); ringTimer=null; } var _rw=document.querySelector("#tvQ .ringwrap"); if(_rw) _rw.classList.remove("urgent"); }
   function tickRing(){
     if(!curQ) return;
     var remMs=curQ.endsAt-hostNow();
@@ -740,6 +748,10 @@
        saw 0 and heard the buzzer up to a second later. Now the tick that paints 0 sounds it; the lock still sounds
        it if this tick never ran (timesUp plays once per question, live questions only, never after a reveal). */
     countdownTick(remMs);   // the countdown's ticks land on the TV's own clock, ahead of the buzz at 0
+    /* The ring beats with the sound's last three seconds (Dean, 9 Nov 2026: match the urgency), only when the
+       countdown sound is on; reduced motion keeps it still. */
+    var _rw=document.querySelector("#tvQ .ringwrap");
+    if(_rw) _rw.classList.toggle("urgent", COUNT.on && !VP_DEMO && curQ.live && !curQ.buzzed && remMs>0 && remMs<=3000);
     if(remMs<=0){ stopRing(); try{ timesUp(); }catch(e){} }
   }
 
@@ -766,7 +778,7 @@
     /* DOUBLE POINTS (28 Sep 2026): the console flags the question; the Worker scores it. A whole round that
        is double says "Double points round" from its first question (Dean, 7 Nov 2026). */
     curQ.dround = m.double===true && Number(m.dround)>0;
-    paintDouble($("tvQDbl"), m.double===true, curQ.dround, true, m);
+    paintDouble($("tvQDbl"), m.double===true, curQ.dround, true);
     var qi=$("tvQImg"), lay=$("tvQ"), hasPic=!!(m.imageUrl && /^https?:\/\//i.test(String(m.imageUrl)));
     if(hasPic){ qi.src=m.imageUrl; qi.classList.remove("hidden"); curQ.imageUrl=m.imageUrl; } else { qi.classList.add("hidden"); qi.removeAttribute("src"); }
     lay.classList.toggle("pic", hasPic);   // picture round layout; a picture that fails to load drops back to this text layout (see onerror)
@@ -821,7 +833,7 @@
     if(okCi && mk.parentNode){ var par=mk.parentNode, nx=mk.nextSibling; par.removeChild(mk); par.insertBefore(mk, nx); }
     /* THE SAME GRID AS THE QUESTION: label, question text, picture and cards land where they just were. */
     $("tvRevCount").textContent=curQ.label||"Question";
-    paintDouble($("tvRevDbl"), curQ.double===true, curQ.dround, false, null);
+    paintDouble($("tvRevDbl"), curQ.double===true, curQ.dround, false);
     var rq=$("tvRevQText"); rq.textContent=curQ.text||""; rq.className=qClass(curQ.text);
     var lay=$("tvReveal"), ri=$("tvRevImg"), pic=curQ.imageUrl || ((m.imageUrl && /^https?:\/\//i.test(String(m.imageUrl))) ? m.imageUrl : "");
     if(pic){ if(ri.getAttribute("src")!==pic) ri.src=pic; ri.classList.remove("hidden"); } else { ri.classList.add("hidden"); ri.removeAttribute("src"); }
@@ -1096,28 +1108,27 @@
     if(ringTimer && curQ && state.phase==="question"){ stopRing(); ringTimer=setInterval(tickRing, COUNT.on ? 100 : 300); }
   }
   function dblWords(round){ return round ? "Double points round" : "Double points"; }
-  /* WHICH LOOK (Dean picks, 9 Nov 2026): "a" flashes the label, "b" runs the band as the round starts. The page
-     can be told which with window.__vpDblLook before it loads (the pictures for Dean); A unless told B. Once Dean
-     has picked, the other look and this switch come out. */
-  var DBL_LOOK = (window.__vpDblLook==="b") ? "b" : "a", _dblBandFor = "", _dblBandT = null;
-  /* The label in its slot, left of "Question N of M". live: a question just put up (the reveal never moves). */
-  function paintDouble(slot, on, round, live, m){
+  /* The label in its slot, left of "Question N of M". live: a question just put up (the reveal never flashes). */
+  function paintDouble(slot, on, round, live){
     if(!slot) return;
     slot.innerHTML="";
     if(!on) return;
     var dp=document.createElement("span"); dp.className="dblpts"; dp.textContent=dblWords(round); slot.appendChild(dp);
-    if(!live) return;
-    if(DBL_LOOK==="a"){ dp.classList.add("flash"); return; }   // 3 flashes, then steady: never through the whole question
-    // B: the band, once per round (per game and round, or per game for "the last N questions"), only while the clock is live
-    var key=String((m && m.game_id)||"")+":"+String(round||0);
-    if(_dblBandFor===key || !(curQ && curQ.live)) return;
-    _dblBandFor=key;
-    var bd=$("tvQBanner"); if(!bd) return;
-    bd.textContent=dblWords(round);
-    bd.classList.remove("show"); void bd.offsetWidth; bd.classList.add("show");
-    if(_dblBandT) clearTimeout(_dblBandT);
-    _dblBandT=setTimeout(function(){ bd.classList.remove("show"); _dblBandT=null; }, 2400);
+    if(live) dp.classList.add("flash");   // 3 flashes, then steady: never through the whole question
   }
+  /* THE ROUND INTRO: the console sends "roundintro" before the first question of a double points round and
+     asks the question about 2.6 seconds later. Silent, no clock. Any other screen ends it (show). */
+  var _riT=null;
+  function showRoundIntro(m){
+    var n=parseInt(m && m.round,10); if(!(n>=1 && n<=20)) return;
+    stopRing();
+    $("tvRiRound").textContent="Round "+n;
+    $("tvRiSub").textContent=(m && typeof m.words==="string" && m.words) ? String(m.words).slice(0,40) : "Double points";
+    var ri=$("tvRoundIntro"); ri.classList.remove("show"); void ri.offsetWidth; ri.classList.add("show");
+    if(_riT) clearTimeout(_riT);
+    _riT=setTimeout(hideRoundIntro, 4000);   // a console that never sends the question does not leave it up
+  }
+  function hideRoundIntro(){ if(_riT){ clearTimeout(_riT); _riT=null; } var ri=$("tvRoundIntro"); if(ri) ri.classList.remove("show"); }
   function playFanfare(){
     /* One copy, in /app/vp-celebrate.js. This was written out eight times
        across the phones and the screens and had already drifted into three
@@ -1242,7 +1253,7 @@
     else if(status==="CHANNEL_ERROR"||status==="TIMED_OUT"||status==="CLOSED"){ tvSubscribed=false; tvStatus(false); }
   });
 
-  var HOST_TYPES={sounds:1,countdown:1,host_here:1,session:1,mode:1,started:1,intro:1,state:1,question:1,lock:1,buzzer:1,reveal:1,leaderboard:1,podium:1,idle:1,players:1,closed:1,handin:1,roundanswers:1,paperwait:1,ta_board:1,ta_reveal:1,ta_showall:1,nobody:1};
+  var HOST_TYPES={sounds:1,countdown:1,roundintro:1,host_here:1,session:1,mode:1,started:1,intro:1,state:1,question:1,lock:1,buzzer:1,reveal:1,leaderboard:1,podium:1,idle:1,players:1,closed:1,handin:1,roundanswers:1,paperwait:1,ta_board:1,ta_reveal:1,ta_showall:1,nobody:1};
   HOST_TYPES.finale=1;   // the end-of-night show (INBOX 77-79)
   // Unified TV: after a game ends (idle) and stays ended, drop back to /tv (the venue ads). Any
   // real game activity cancels it, so a quick next round or restart never bounces.
@@ -1375,6 +1386,9 @@
     }
     else if(m.t==="countdown"){                         // the countdown sound switch (Advanced settings)
       if(typeof m.on==="boolean") setCountdown(m.on);
+    }
+    else if(m.t==="roundintro"){                        // "Round 3, Double points" before the round's first question
+      showRoundIntro(m);
     }
     else if(m.t==="reveal"){
       if(staleAfterEnd(m)) return;   // leaving the finished console replays its last answer: the wall does not go back to it

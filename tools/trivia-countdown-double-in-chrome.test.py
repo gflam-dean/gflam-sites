@@ -10,12 +10,13 @@ game Worker in jsc, which now saves game_prefs as the SQL does, merged) and chec
       the console is opened again on another size; the note says which questions double
     - a venue that already had "the last 5 questions" opens on exactly that, with its box
     - no sideways scroll, every switch at least 44px tall, no script error
-  THE NIGHT (TV 1920, phone 390)
-    - round 1 picked: question 1 says "Double points round" on the TV and the phone
-    - the TV ticks exactly 10 times, a second apart, in the last 10 seconds of a 12-second question, then ONE buzz
-    - question 2 revealed early (before its last 10 seconds): no tick, no buzz
-    - question 11 (round 2) says nothing on the TV or the phone
-    - the phone makes no sound
+  THE NIGHT (TV 1920 and 1280, phone 390), the last round of 12 questions double, 12-second questions
+    - question 1: no label, no intro; the TV ticks 10 down to 1, a second apart, then ONE end sting; the phone is silent
+    - question 2 revealed early: no tick, no sting
+    - before question 11 the round intro: "Round 2" with "Double points" under it, about 2.6 seconds, no clock, no
+      sound; then question 11 with the pink label LEFT of "Question 11 of 12" (same size, sentence case), flashing
+      3 times then steady; the phone says "Double points round"; the ring beats in the last three seconds
+    - reduced motion: nothing moves; question 12 has the label and no second intro; the answer screen never flashes
 
 Pictures (VP_SHOTS): setting-*.jpg, tv-double-round-1920.jpg, phone-double-round-390.jpg.
 
@@ -90,13 +91,15 @@ SETTING = r'''(function(){
 OPEN_ADV = ('(function(){ var d=document.getElementById("triviaAdv"); d.open=true; var f=document.getElementById("doubleField");'
             ' window.scrollTo(0, Math.max(0, f.getBoundingClientRect().top + scrollY - 90)); return true; })()')
 GF = '(function(f){ return f && /trivia\\/screen/.test(f.src) && f.contentDocument ? f.contentDocument : null; })(document.getElementById("gameFrame"))'
-TVQ = ('(function(d){ if(!d) return null; var q=d.getElementById("tvQ"), c=d.getElementById("tvQCount"), b=q && q.querySelector(".qround .dblpts"), bn=d.getElementById("tvQBanner");'
+TVQ = ('(function(d){ if(!d) return null; var q=d.getElementById("tvQ"), c=d.getElementById("tvQCount"), b=q && q.querySelector(".qround .dblpts"), ri=d.getElementById("tvRoundIntro"), rw=q && q.querySelector(".ringwrap");'
        ' function R(e){ if(!e) return null; var r=e.getBoundingClientRect(); return [r.left,r.top,r.right,r.bottom]; } var w=d.defaultView, cs=c?w.getComputedStyle(c):null, bs=b?w.getComputedStyle(b):null;'
+       ' var C=w.VPCountdown, lg=C ? C.log.slice() : [];'
        ' return { shown: !!q && !q.classList.contains("hidden"), tf: q ? (q.style.transform||"") : "", count: c ? c.textContent : "", badge: b ? b.textContent : null, br: R(b), cr: R(c), W: w.innerWidth,'
        ' cfs: cs ? parseFloat(cs.fontSize) : 0, bfs: bs ? parseFloat(bs.fontSize) : 0, ctt: cs ? cs.textTransform : "", cls: cs ? cs.letterSpacing : "", btt: bs ? bs.textTransform : "",'
        ' bg: bs ? bs.backgroundColor : "", fg: bs ? bs.color : "", rad: bs ? parseFloat(bs.borderTopLeftRadius) : 0, anim: bs ? bs.animationName : "", iters: bs ? bs.animationIterationCount : "",'
-       ' band: !!bn && bn.classList.contains("show") && w.getComputedStyle(bn).visibility==="visible", bandText: bn ? bn.textContent : "",'
-       ' snd: (w.__snd||[]).slice(), errs: (w.__errs||[]).length }; })(' + GF + ')')
+       ' intro: !!ri && ri.classList.contains("show") && w.getComputedStyle(ri).visibility==="visible", introText: ri ? ri.innerText.replace(/\\s+/g," ").trim() : "",'
+       ' urgent: !!rw && rw.classList.contains("urgent"), ringAnim: rw ? w.getComputedStyle(rw).animationName : "",'
+       ' log: lg, snd: (w.__snd||[]).slice(), errs: (w.__errs||[]).length }; })(' + GF + ')')
 REVQ = ('(function(d){ if(!d) return null; var b=d.querySelector("#tvReveal .qround .dblpts"); var v=d.getElementById("tvReveal");'
         ' return { shown: !!v && !v.classList.contains("hidden"), badge: b ? b.textContent : null, anim: b ? d.defaultView.getComputedStyle(b).animationName : "" }; })(' + GF + ')')
 PINK = 'rgb(255, 31, 142)'
@@ -226,16 +229,17 @@ def setting(r):
 
 
 def night(r):
-    print('\nTHE NIGHT: round 1 double, countdown on, 12-second questions; TV A (the label flashes) and TV B (the band)')
+    print('\nTHE NIGHT: 12 questions, the last round (11 and 12) double, countdown on, 12-second questions')
     V, code = r.W.info['venue'], r.W.info['code']
     clock_now(r)
     r.W.seed('vp_venue_settings', [{'venue_id': V, 'game_prefs': {'trivia': {'count': 12, 'time_s': 12, 'double_points': True,
-                                    'double_mode': 'round', 'double_round': 1, 'countdown': True}}}], replace=True)
+                                    'double_mode': 'round', 'double_round': 0, 'countdown': True}}}], replace=True)
     t1, tv = r.open('/tv?venue=' + r.W.info['slug'], before=SOUND, width=1920, height=1080)
-    t4, tvb = r.open('/tv?venue=' + r.W.info['slug'], before=SOUND + 'window.__vpDblLook="b";', width=1920, height=1080)
-    r.until(tv, '!!document.getElementById("adsRoot")', 15); r.until(tvb, '!!document.getElementById("adsRoot")', 15)
+    r.until(tv, '!!document.getElementById("adsRoot")', 15)
     t3, ph = r.open('/app/trivia/play.html?room=' + code, before=SOUND, width=390, height=844)
     t2, host = r.open('/app/trivia/host.html?venue=' + V, width=1280, height=900)
+    nxt = 'Next question'
+    BTNS = '[].map.call(document.querySelectorAll("button"),function(x){return x.textContent.trim();}).join("|")'
     try:
         signed_in(r, host); time.sleep(2.5)
         ok('the console picked up the venue\'s setup (12 questions, 12 seconds, countdown on)',
@@ -255,109 +259,115 @@ def night(r):
         ok('the round starts', btn(r, host, 'First question', secs=30) is True, r.ask(host, '((document.getElementById("hostErrText")||{}).textContent||"")'))
         g = [x for x in table(r, 'vp_games') if x.get('format') == 'trivia']
         cfg = (g[-1].get('config') or {}) if g else {}
-        ok('the Worker doubled round 1: questions 1 to 10 of 12', cfg.get('double_round') == 1 and cfg.get('double_seqs') == (cfg.get('question_seqs') or [])[:10], [cfg.get('double_round'), cfg.get('double_seqs')])
+        ok('the Worker doubled the last round: questions 11 and 12, round 2, starting on question 11',
+           cfg.get('double_round') == 2 and cfg.get('double_first_qi') == 11 and cfg.get('double_seqs') == (cfg.get('question_seqs') or [])[10:], [cfg.get('double_round'), cfg.get('double_first_qi'), cfg.get('double_seqs')])
         btn(r, host, 'First question', click=True)
         shown_at = time.time()
-        ok('question 1 is on the TV', r.until(tv, '(function(x){ return !!x && x.shown && /Question 1 of 12/.test(x.count); })(' + TVQ + ')', 20) is True, r.ask(tv, 'JSON.stringify(' + TVQ + ')'))
+        ok('question 1 is on the TV, with no label (round 1 is not double)', r.until(tv, '(function(x){ return !!x && x.shown && /Question 1 of 12/.test(x.count) && !x.badge; })(' + TVQ + ')', 20) is True, r.ask(tv, 'JSON.stringify(' + TVQ + ')'))
+        ok('  and no round intro before it', r.json(tv, TVQ).get('intro') is False, '')
+        r.until(tv, '(function(x){ return !!x && x.log.filter(function(e){ return e.k==="end"; }).length>0; })(' + TVQ + ')', 20)
+        time.sleep(0.4)
         q = r.json(tv, TVQ)
-        ok('TV A: "Double points round" beside "Question 1 of 12"', q.get('badge') == 'Double points round', q)
-        ok('TV A: the label flashes 3 times as the question goes up', q.get('anim') == 'dblflash' and q.get('iters') == '3', [q.get('anim'), q.get('iters')])
-        ok('TV B: the pink band says "Double points round" as the round starts', r.until(tvb, '(function(x){ return !!x && x.band; })(' + TVQ + ')', 5) is True, r.ask(tvb, 'JSON.stringify(' + TVQ + ')'))
-        qb = r.json(tvb, TVQ)
-        time.sleep(1.0)
-        q1 = r.json(tvb, TVQ)
-        ok('TV B: the question is not shrunk while the band is up (the band is outside the wall vp-fit sizes)',
-           'scale' not in (qb.get('tf') or '') and 'scale' not in (q1.get('tf') or ''), [qb.get('tf'), q1.get('tf')])
-        ok('TV B: its label does not flash', qb.get('badge') == 'Double points round' and qb.get('anim') == 'none', [qb.get('badge'), qb.get('anim')])
-        ok('and the phone says "Double points round"', r.until(ph, '(function(){ var b=document.querySelector("#pqCount .dblpts"); return !!b && b.textContent==="Double points round"; })()', 15) is True, r.ask(ph, 'JSON.stringify(' + PHONEQ + ')'))
-        p = r.json(ph, PHONEQ)
-        ok('phone 390: the badge fits on the screen, no sideways scroll', p.get('right', 999) <= p.get('W', 0) and p.get('sw', 999) <= p.get('W', 0), p)
-        time.sleep(0.6)
-        shot(r, ph, 'phone-double-round-390.jpg')
-        ok('the console says it too', 'DOUBLE POINTS ROUND' in (r.ask(host, 'document.body.innerText') or ''), '')
-        ok('TV B: the band is gone after about 2.4 seconds', r.until(tvb, '(function(x){ return !!x && !x.band; })(' + TVQ + ')', 6) is True, '')
-        r.until(tv, '(function(x){ return !!x && x.snd.filter(function(s){ return s.f===150; }).length>0; })(' + TVQ + ')', 20)
-        time.sleep(0.5)
-        q = r.json(tv, TVQ)
-        snd = q.get('snd') or []
-        ticks = [s for s in snd if 1400 <= s['f'] <= 2400]
-        buzz = [s for s in snd if s['f'] == 150]
+        lg = q.get('log') or []
+        ticks = [e for e in lg if e['k'] == 'tick']
+        ends = [e for e in lg if e['k'] == 'end']
         gaps = [ticks[i + 1]['at'] - ticks[i]['at'] for i in range(len(ticks) - 1)]
-        ok('TV: exactly 10 ticks in a 12-second question', len(ticks) == 10, [s['f'] for s in snd])
+        ok('TV: exactly 10 ticks in a 12-second question, 10 down to 1', [e['s'] for e in ticks] == list(range(10, 0, -1)), [e['s'] for e in ticks])
         ok('  a second apart (within a quarter second)', len(gaps) == 9 and all(750 <= x <= 1250 for x in gaps), gaps)
         ok('  starting about 2 seconds in, not at the start', bool(ticks) and 1.0 <= (ticks[0]['at'] / 1000.0 - shown_at) <= 3.5, ticks[:1] and (ticks[0]['at'] / 1000.0 - shown_at))
-        ok('  then ONE buzz, a second after the last tick', len(buzz) == 1 and bool(ticks) and 700 <= buzz[0]['at'] - ticks[-1]['at'] <= 1400, [len(buzz), buzz and ticks and buzz[0]['at'] - ticks[-1]['at']])
-        ok('  and not the buzzer\'s two soft notes as well', not any(s['f'] == 587 for s in snd), [s['f'] for s in snd])
+        ok('  then ONE end sting, a second after the last tick', len(ends) == 1 and bool(ticks) and 700 <= ends[0]['at'] - ticks[-1]['at'] <= 1400, [len(ends), ends and ticks and ends[0]['at'] - ticks[-1]['at']])
         ok('the phone made no sound at all', r.json(ph, PHONEQ).get('snd') == 0, r.json(ph, PHONEQ))
 
         print('question 2, revealed early')
-        before = len(snd)
-        nxt = 'Next question'
+        before = len(r.json(tv, TVQ).get('log') or [])
         if btn(r, host, 'Reveal answer', secs=3) is True: btn(r, host, 'Reveal answer', click=True)
-        ok('the console offers the next question', btn(r, host, nxt, secs=30) is True, r.ask(host, '[].map.call(document.querySelectorAll("button"),function(x){return x.textContent.trim();}).join("|")'))
+        ok('the console offers the next question', btn(r, host, nxt, secs=30) is True, r.ask(host, BTNS))
         btn(r, host, nxt, click=True)
-        ok('question 2 is on the TV, still in the double points round', r.until(tv, '(function(x){ return !!x && x.shown && /Question 2 of 12/.test(x.count) && x.badge==="Double points round"; })(' + TVQ + ')', 20) is True, r.ask(tv, 'JSON.stringify(' + TVQ + ')'))
-        q = r.json(tv, TVQ)
-        ok('TV A: the label flashes again on the next question of the round', q.get('anim') == 'dblflash', q.get('anim'))
-        r.until(tvb, '(function(x){ return !!x && x.shown && /Question 2 of 12/.test(x.count); })(' + TVQ + ')', 10)
-        qb = r.json(tvb, TVQ)
-        ok('TV B: no band on question 2 (once, as the round starts)', qb.get('band') is False and qb.get('badge') == 'Double points round', qb)
-        line_checks('TV B 1920', qb)   # A's line is read on question 3, once its three flashes are over (they take 1.5 s)
-        ok('the host can reveal it early', btn(r, host, 'Reveal answer', secs=10) is True, r.ask(host, '[].map.call(document.querySelectorAll("button"),function(x){return x.textContent.trim();}).join("|")'))
-        time.sleep(0.3); reveal_now(r, host)
-        ok('the TV goes to the answer', r.until(tv, '(function(d){ var v=d && d.getElementById("tvReveal"); return !!v && !v.classList.contains("hidden"); })(' + GF + ')', 8) is True,
-           [r.ask(host, '[].map.call(document.querySelectorAll("button"),function(x){return x.textContent.trim();}).join("|")'), r.ask(tv, 'JSON.stringify(' + TVQ + ')')])
-        rv = r.json(tv, REVQ)
-        ok('the answer screen keeps the label, steady (it never flashes there)', rv.get('badge') == 'Double points round' and rv.get('anim') == 'none', rv)
+        ok('question 2 is on the TV', r.until(tv, '(function(x){ return !!x && x.shown && /Question 2 of 12/.test(x.count); })(' + TVQ + ')', 20) is True, r.ask(tv, 'JSON.stringify(' + TVQ + ')'))
+        btn(r, host, 'Reveal answer', secs=10); time.sleep(0.3); reveal_now(r, host)
+        ok('the TV goes to the answer', r.until(tv, '(function(d){ var v=d && d.getElementById("tvReveal"); return !!v && !v.classList.contains("hidden"); })(' + GF + ')', 8) is True, r.ask(host, BTNS))
         time.sleep(12)
-        q = r.json(tv, TVQ)
-        ok('revealed with 11 seconds left: no tick and no buzz on question 2', len(q.get('snd') or []) == before, [s['f'] for s in (q.get('snd') or [])[before:]])
+        lg = r.json(tv, TVQ).get('log') or []
+        ok('revealed with 11 seconds left: no tick and no sting on question 2', len(lg) == before, lg[before:])
 
-        print('question 3: the pictures for Dean, A and B, 1920 and 1280')
-        btn(r, host, nxt, secs=30); btn(r, host, nxt, click=True)
-        r.until(tv, '(function(x){ return !!x && x.shown && /Question 3 of 12/.test(x.count); })(' + TVQ + ')', 20)
-        r.until(tvb, '(function(x){ return !!x && x.shown && /Question 3 of 12/.test(x.count); })(' + TVQ + ')', 20)
-        time.sleep(1.7)   # A's three flashes are over: the steady label
-        line_checks('TV A 1920', r.json(tv, TVQ))
-        shot(r, tv, 'tv-A-double-round-1920.jpg'); shot(r, tvb, 'tv-B-double-round-1920.jpg')
+        print('on to question 10')
+        for n in range(3, 11):
+            btn(r, host, nxt, secs=30); btn(r, host, nxt, click=True)
+            r.until(tv, '(function(x){ return !!x && x.shown && /Question %d of 12/.test(x.count); })(' % n + TVQ + ')', 20)
+            btn(r, host, 'Reveal answer', secs=10); time.sleep(0.3); reveal_now(r, host)
+        ok('the console offers question 11', btn(r, host, nxt, secs=30) is True, r.ask(host, BTNS))
+
+        print('the round intro, then question 11 (the double points round)')
+        lg0 = len(r.json(tv, TVQ).get('log') or [])
+        t_next = time.time()
+        btn(r, host, nxt, click=True)
+        ok('the TV puts up the round intro: "Round 2" with "Double points" under it', r.until(tv, '(function(x){ return !!x && x.intro; })(' + TVQ + ')', 5) is True, r.ask(tv, 'JSON.stringify(' + TVQ + ')'))
+        q = r.json(tv, TVQ)
+        ok('  the words are exactly "Round 2 Double points"', q.get('introText') == 'Round 2 Double points', q.get('introText'))
+        ok('  and no clock is running under it: question 11 is not up yet', '11 of' not in (q.get('count') or '') or not q.get('shown'), q.get('count'))
+        time.sleep(0.9); shot(r, tv, 'tv-round-intro-1920.jpg')
+        ok('question 11 follows, about 2.6 seconds after Next', r.until(tv, '(function(x){ return !!x && x.shown && /Question 11 of 12/.test(x.count); })(' + TVQ + ')', 10) is True, '')
+        took = time.time() - t_next
+        ok('  not sooner than 2 seconds (the intro is not cut short) and not later than 5', 2.0 <= took <= 5.0, took)
+        q = r.json(tv, TVQ)
+        ok('  the intro is gone', q.get('intro') is False, q)
+        ok('TV: "Double points round" on the question', q.get('badge') == 'Double points round', q)
+        ok('  it flashes 3 times as the question goes up', q.get('anim') == 'dblflash' and q.get('iters') == '3', [q.get('anim'), q.get('iters')])
+        ok('  nothing was played during the intro', len(q.get('log') or []) == lg0, (q.get('log') or [])[lg0:])
+        ok('the phone says "Double points round"', r.until(ph, '(function(){ var b=document.querySelector("#pqCount .dblpts"); return !!b && b.textContent==="Double points round"; })()', 15) is True, r.ask(ph, 'JSON.stringify(' + PHONEQ + ')'))
+        p = r.json(ph, PHONEQ)
+        ok('phone 390: the badge fits on the screen, no sideways scroll', p.get('right', 999) <= p.get('W', 0) and p.get('sw', 999) <= p.get('W', 0), p)
+        shot(r, ph, 'phone-double-round-390.jpg')
+        ok('the console says it too', 'DOUBLE POINTS ROUND' in (r.ask(host, 'document.body.innerText') or ''), '')
+        time.sleep(1.4)
+        line_checks('TV 1920', r.json(tv, TVQ))
+        shot(r, tv, 'tv-double-round-1920.jpg')
         for i, at in enumerate(('0.02', '0.25', '0.42')):
             # a new animation name, or Chrome keeps the finished flash and the still shows the steady label (design review R2)
             frame_style(r, tv, '@keyframes dblflashStill{0%%,100%%{background:#FF1F8E;color:#fff}50%%{background:#fff;color:#FF1F8E}}'
                                '.dblpts.flash{animation:dblflashStill .5s ease-in-out 3 both!important;animation-play-state:paused!important;animation-delay:-%ss!important}' % at)
-            shot(r, tv, 'tv-A-flash-frame-%d-1920.jpg' % (i + 1))
+            shot(r, tv, 'tv-flash-frame-%d-1920.jpg' % (i + 1))
         frame_style(r, tv, '')
-        for i, at in enumerate(('0.12', '1.2', '2.25')):
-            frame_style(r, tvb, '@keyframes dblbandStill{0%%{transform:translateX(-100%%)}14%%{transform:translateX(0)}86%%{transform:translateX(0);opacity:1}100%%{transform:translateX(0);opacity:0}}'
-                                '.dblbanner{visibility:visible!important;animation:dblbandStill 2.4s ease-in-out 1 both!important;animation-play-state:paused!important;animation-delay:-%ss!important}' % at)
-            shot(r, tvb, 'tv-B-band-frame-%d-1920.jpg' % (i + 1))
-        frame_style(r, tvb, '')
+        resize(r, tv, 1280, 720)
+        line_checks('TV 1280', r.json(tv, TVQ))
+        shot(r, tv, 'tv-double-round-1280.jpg')
+        resize(r, tv, 1920, 1080)
+        ok('the ring beats in the last three seconds, with the sound', r.until(tv, '(function(x){ return !!x && x.urgent && x.ringAnim==="ringBeat"; })(' + TVQ + ')', 12) is True, r.ask(tv, 'JSON.stringify(' + TVQ + ')'))
         r.B.call('Emulation.setEmulatedMedia', {'features': [{'name': 'prefers-reduced-motion', 'value': 'reduce'}]}, session=tv)
-        time.sleep(0.3)
-        ok('with reduced motion asked for, the label never flashes', r.json(tv, TVQ).get('anim') == 'none', r.json(tv, TVQ).get('anim'))
-        r.B.call('Emulation.setEmulatedMedia', {'features': [{'name': 'prefers-reduced-motion', 'value': 'no-preference'}]}, session=tv)
-        resize(r, tv, 1280, 720); resize(r, tvb, 1280, 720)
-        line_checks('TV A 1280', r.json(tv, TVQ))
-        line_checks('TV B 1280', r.json(tvb, TVQ))
-        shot(r, tv, 'tv-A-double-round-1280.jpg'); shot(r, tvb, 'tv-B-double-round-1280.jpg')
-        resize(r, tv, 1920, 1080); resize(r, tvb, 1920, 1080)
-        reveal_now(r, host)
-
-        print('on to question 11, round 2')
-        for n in range(4, 12):
-            btn(r, host, nxt, secs=30); btn(r, host, nxt, click=True)
-            r.until(tv, '(function(x){ return !!x && x.shown && /Question %d of 12/.test(x.count); })(' % n + TVQ + ')', 20)
-            if n < 11:
-                btn(r, host, 'Reveal answer', secs=10); time.sleep(0.3); reveal_now(r, host)
+        time.sleep(0.2)
         q = r.json(tv, TVQ)
-        ok('question 11 is on the TV with no label (round 2 is not double)', q.get('shown') and 'Question 11 of 12' in (q.get('count') or '') and q.get('badge') is None, q)
-        ok('  and "Question 11 of 12" stays on the right', bool(q.get('cr')) and q['cr'][2] > q['W'] * 0.8, q.get('cr'))
-        ok('and none on the phone', r.until(ph, '(function(){ var c=document.getElementById("pqCount"); return !!c && /Question 11/.test(c.textContent) && !c.querySelector(".dblpts"); })()', 15) is True,
-           r.ask(ph, 'JSON.stringify(' + PHONEQ + ')'))
-        shot(r, tv, 'tv-question-11-no-label-1920.jpg')
-        ok('no script error on either TV, the phone or the console', q.get('errs') == 0 and r.json(tvb, TVQ).get('errs') == 0 and r.ask(ph, 'window.__errs.length') == 0 and r.ask(host, 'window.__errs.length') == 0,
+        ok('with reduced motion asked for, the ring and the label stay still', q.get('ringAnim') == 'none' and q.get('anim') == 'none', [q.get('ringAnim'), q.get('anim')])
+        r.B.call('Emulation.setEmulatedMedia', {'features': [{'name': 'prefers-reduced-motion', 'value': 'no-preference'}]}, session=tv)
+        ok('the ring stops beating at time up', r.until(tv, '(function(x){ return !!x && !x.urgent; })(' + TVQ + ')', 6) is True, '')
+
+        print('question 12: still double, no second intro')
+        btn(r, host, 'Reveal answer', secs=3); reveal_now(r, host)
+        btn(r, host, nxt, secs=40); btn(r, host, nxt, click=True)
+        ok('question 12 comes straight up (no intro this time)', r.until(tv, '(function(x){ return !!x && x.shown && /Question 12 of 12/.test(x.count) && x.badge==="Double points round"; })(' + TVQ + ')', 3) is True,
+           r.ask(tv, 'JSON.stringify(' + TVQ + ')'))
+        rv = None
+        reveal_now(r, host)
+        if r.until(tv, '(function(d){ var v=d && d.getElementById("tvReveal"); return !!v && !v.classList.contains("hidden"); })(' + GF + ')', 8) is True:
+            rv = r.json(tv, REVQ)
+        ok('the answer screen keeps the label, steady (it never flashes there)', bool(rv) and rv.get('badge') == 'Double points round' and rv.get('anim') == 'none', rv)
+        q = r.json(tv, TVQ)
+        ok('no script error on the TV, the phone or the console', q.get('errs') == 0 and r.ask(ph, 'window.__errs.length') == 0 and r.ask(host, 'window.__errs.length') == 0,
            [q.get('errs'), r.ask(ph, 'JSON.stringify(window.__errs)'), r.ask(host, 'JSON.stringify(window.__errs)')])
+        if SHOTS:
+            for i, at in enumerate(('0.06', '0.3', '0.9')):
+                r.ask(tv, '(function(d){ var ri=d.getElementById("tvRoundIntro"); d.getElementById("tvRiRound").textContent="Round 2"; ri.classList.add("show"); return true; })(%s)' % GF)
+                frame_style(r, tv, '@keyframes riPunchS{0%%{transform:scale(1.6);opacity:0}100%%{transform:scale(1);opacity:1}}@keyframes riUpS{0%%{transform:translateY(3cqw);opacity:0}100%%{transform:translateY(0);opacity:1}}'
+                                   '.rintro.show .ri-round{animation:riPunchS .45s cubic-bezier(.2,1.4,.4,1) both!important;animation-play-state:paused!important;animation-delay:-%ss!important}'
+                                   '.rintro.show .ri-sub{animation:riUpS .4s cubic-bezier(.22,1,.36,1) both!important;animation-play-state:paused!important;animation-delay:%ss!important}' % (at, '%.2f' % (0.3 - float(at))))
+                shot(r, tv, 'tv-round-intro-frame-%d-1920.jpg' % (i + 1))
+            frame_style(r, tv, '')
+            r.ask(tv, '(function(d){ d.getElementById("tvRoundIntro").classList.remove("show"); return true; })(%s)' % GF)
+            resize(r, tv, 1280, 720)
+            r.ask(tv, '(function(d){ d.getElementById("tvRoundIntro").classList.add("show"); return true; })(%s)' % GF)
+            time.sleep(1.0); shot(r, tv, 'tv-round-intro-1280.jpg')
+            r.ask(tv, '(function(d){ d.getElementById("tvRoundIntro").classList.remove("show"); return true; })(%s)' % GF)
     finally:
-        for t in (t2, t3, t4, t1):
+        for t in (t2, t3, t1):
             try: r.close_tab(t)
             except Exception: pass
 

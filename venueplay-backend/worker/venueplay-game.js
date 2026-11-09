@@ -7126,6 +7126,7 @@ async function hostStartTrivia(env, json, b, session, staff, seq) {
       const pick = doubleRoundRange(chosenSeqs.length, config.defer_reveal === true ? config.round_size : null, dr);
       config.double_seqs = chosenSeqs.slice(pick.from, pick.to);
       config.double_round = pick.round;
+      config.double_first_qi = pick.from + 1;   // the question number the round starts on: the console puts the round intro up before it
     } else {
       config.double_seqs = chosenSeqs.slice(Math.max(0, chosenSeqs.length - doubleLast));
     }
@@ -7187,7 +7188,7 @@ async function hostStartTrivia(env, json, b, session, staff, seq) {
   // sheets at the same moment the server allows scoring them, whichever tablet the host is on.
   return json({ game_id: game.id, seq, format: 'trivia', question_count: questionCount,
     paper: config.defer_reveal === true, round_size: config.defer_reveal === true ? config.round_size : null,
-    double_seqs: config.double_seqs || [], double_round: config.double_round || null });
+    double_seqs: config.double_seqs || [], double_round: config.double_round || null, double_first_qi: config.double_first_qi || null });
 }
 
 /* ------------------------------ MUSICAL BINGO: start a game ------------------------------
@@ -15346,6 +15347,7 @@ async function getPublicSnapshot(env, sessionId, pre) {
         paper: cfg.defer_reveal === true, round_size: cfg.defer_reveal === true ? (Number(cfg.round_size) || 10) : null,
         double_seqs: Array.isArray(cfg.double_seqs) ? cfg.double_seqs : [],   // migration 96: survives a console reload
         double_round: Number(cfg.double_round) > 0 ? Number(cfg.double_round) : null,   // "Double points round" on a reloaded phone
+        double_first_qi: Number(cfg.double_first_qi) > 0 ? Number(cfg.double_first_qi) : null,   // a reloaded console still puts the round intro up
       };
       const tg = await sbGet(env, 'vp_trivia_games',
         'game_id=eq.' + enc(g.id) + '&select=question_set_id,current_seq,phase,question_ends_at');
