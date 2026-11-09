@@ -329,8 +329,25 @@
   @keyframes confettiFall{0%{transform:translateY(-3vh) rotate(0);opacity:1}100%{transform:translateY(105vh) rotate(680deg);opacity:.85}}
   .pulse{animation:pulse 1.4s ease-in-out infinite}
   @keyframes pulse{0%,100%{opacity:1}50%{opacity:.55}}
-  .dblpts{display:inline-block;vertical-align:middle;margin-left:1.4cqw;padding:.45cqw 1.6cqw;border-radius:99px;background:#FFC24B;color:#1a1200;font-size:clamp(12px,1.9cqw,34px);line-height:1;
-    font-family:'Manrope',system-ui,sans-serif;font-weight:700;letter-spacing:0;text-transform:none}   /* sentence case, no glow (design review, 9 Nov 2026: no spaced capitals) */
+  /* THE DOUBLE POINTS LABEL (Dean, 9 Nov 2026): the venueplay pink with white words, sentence case, a plain
+     rectangle (no pill), LEFT on the line under the answers with "Question N of M" on the RIGHT, both the same
+     size. Two looks for Dean to pick from (DBL_LOOK below):
+       A  the label flashes 3 times on every question of the double round, then stays steady
+       B  a full-width pink band says "Double points round" as the round starts, then the steady label */
+  .qround .dblslot:empty{display:none}
+  .layer.qgrid:not(.pic) .qround{left:8.9cqw;right:8.9cqw;display:flex;justify-content:space-between;align-items:center}
+  .layer.qgrid:not(.pic) .qround .dblslot:empty{display:block}
+  .layer.pic .qround{display:flex;flex-direction:column-reverse;align-items:flex-end;gap:.5cqw}
+  .dblpts{display:inline-block;padding:.35cqw 1cqw;border-radius:.35cqw;background:var(--pink);color:#fff;font-size:1.6cqw;line-height:1.2;
+    font-family:'Hanken Grotesk',sans-serif;font-weight:800;letter-spacing:0;text-transform:none;white-space:nowrap}
+  .layer.pic .dblpts{font-size:1.15cqw}
+  .dblpts.flash{animation:dblflash .5s ease-in-out 3}
+  @keyframes dblflash{0%,100%{background:var(--pink);color:#fff}50%{background:#fff;color:var(--pink)}}
+  .dblbanner{position:absolute;left:0;right:0;top:24cqw;height:9cqw;display:flex;align-items:center;justify-content:center;background:var(--pink);
+    color:#fff;font-family:'Anton',sans-serif;font-size:5.4cqw;letter-spacing:0;text-transform:none;z-index:30;visibility:hidden}
+  .dblbanner.show{visibility:visible;animation:dblband 2.4s ease-in-out 1 both}
+  @keyframes dblband{0%{transform:translateX(-100%)}14%{transform:translateX(0)}86%{transform:translateX(0);opacity:1}100%{transform:translateX(0);opacity:0}}
+  @media (prefers-reduced-motion:reduce){.dblpts.flash,.dblbanner.show{animation:none}}
 </style>
 <link rel="stylesheet" href="/app/vp-tvsafe.css">   <!-- every TV screen inside a 5% title-safe margin (INBOX 287.1, 12 Nov 2026) -->
 <script src="/app/vp-tvgame.js"></script>   <!-- the game name and the join screen, shared by the game walls (4 Nov 2026) -->
@@ -372,7 +389,8 @@
     <img class="qimg hidden" id="tvQImg" alt="" onerror="this.classList.add('hidden');var l=this.parentNode;if(l&&l.classList)l.classList.remove('pic')">
     <div class="qtext" id="tvQText">Question</div>
     <div class="answers" id="tvAnswers"></div>
-    <div class="qround"><b class="qcount" id="tvQCount">Question 1</b></div>   <!-- under the four answers (Dean, 3 Nov 2026) -->
+    <div class="qround"><span class="dblslot" id="tvQDbl"></span><b class="qcount" id="tvQCount">Question 1</b></div>   <!-- under the four answers (Dean, 3 Nov 2026); the double points label on its left (9 Nov 2026) -->
+    <div class="dblbanner" id="tvQBanner" aria-hidden="true">Double points round</div>
     <div class="qfoot">
       <div class="ringwrap">
         <svg viewBox="0 0 100 100"><circle class="rbg" cx="50" cy="50" r="44"/><circle class="rfg" id="tvRing" cx="50" cy="50" r="44"/></svg>
@@ -389,7 +407,7 @@
     <div class="qtext" id="tvRevQText"></div>
     <div class="revhead srt" id="tvRevHead">Correct answer</div>
     <div class="answers" id="tvRevAnswers"></div>
-    <div class="qround"><b class="qcount" id="tvRevCount">Question</b></div>
+    <div class="qround"><span class="dblslot" id="tvRevDbl"></span><b class="qcount" id="tvRevCount">Question</b></div>
     <div class="vp-revmark hidden" id="tvRevMark" aria-hidden="true"><span class="vp-revletter" id="tvRevLetter"></span><span class="vp-revtick"></span></div>   <!-- the timer's spot: the right answer's letter on a green disc (Dean, 5 Nov 2026) -->
     <div class="revboard" id="tvRevBoard"></div>
   </div>
@@ -745,7 +763,7 @@
     /* DOUBLE POINTS (28 Sep 2026): the console flags the question; the Worker scores it. A whole round that
        is double says "Double points round" from its first question (Dean, 7 Nov 2026). */
     curQ.dround = m.double===true && Number(m.dround)>0;
-    if(m.double===true){ var dp=document.createElement("span"); dp.className="dblpts"; dp.textContent=dblWords(curQ.dround); $("tvQCount").appendChild(dp); }
+    paintDouble($("tvQDbl"), m.double===true, curQ.dround, true, m);
     var qi=$("tvQImg"), lay=$("tvQ"), hasPic=!!(m.imageUrl && /^https?:\/\//i.test(String(m.imageUrl)));
     if(hasPic){ qi.src=m.imageUrl; qi.classList.remove("hidden"); curQ.imageUrl=m.imageUrl; } else { qi.classList.add("hidden"); qi.removeAttribute("src"); }
     lay.classList.toggle("pic", hasPic);   // picture round layout; a picture that fails to load drops back to this text layout (see onerror)
@@ -800,7 +818,7 @@
     if(okCi && mk.parentNode){ var par=mk.parentNode, nx=mk.nextSibling; par.removeChild(mk); par.insertBefore(mk, nx); }
     /* THE SAME GRID AS THE QUESTION: label, question text, picture and cards land where they just were. */
     $("tvRevCount").textContent=curQ.label||"Question";
-    if(curQ.double){ var dp=document.createElement("span"); dp.className="dblpts"; dp.textContent=dblWords(curQ.dround); $("tvRevCount").appendChild(dp); }
+    paintDouble($("tvRevDbl"), curQ.double===true, curQ.dround, false, null);
     var rq=$("tvRevQText"); rq.textContent=curQ.text||""; rq.className=qClass(curQ.text);
     var lay=$("tvReveal"), ri=$("tvRevImg"), pic=curQ.imageUrl || ((m.imageUrl && /^https?:\/\//i.test(String(m.imageUrl))) ? m.imageUrl : "");
     if(pic){ if(ri.getAttribute("src")!==pic) ri.src=pic; ri.classList.remove("hidden"); } else { ri.classList.add("hidden"); ri.removeAttribute("src"); }
@@ -1075,6 +1093,28 @@
     if(ringTimer && curQ && state.phase==="question"){ stopRing(); ringTimer=setInterval(tickRing, COUNT.on ? 100 : 300); }
   }
   function dblWords(round){ return round ? "Double points round" : "Double points"; }
+  /* WHICH LOOK (Dean picks, 9 Nov 2026): "a" flashes the label, "b" runs the band as the round starts. The page
+     can be told which with window.__vpDblLook before it loads (the pictures for Dean); A unless told B. Once Dean
+     has picked, the other look and this switch come out. */
+  var DBL_LOOK = (window.__vpDblLook==="b") ? "b" : "a", _dblBandFor = "", _dblBandT = null;
+  /* The label in its slot, left of "Question N of M". live: a question just put up (the reveal never moves). */
+  function paintDouble(slot, on, round, live, m){
+    if(!slot) return;
+    slot.innerHTML="";
+    if(!on) return;
+    var dp=document.createElement("span"); dp.className="dblpts"; dp.textContent=dblWords(round); slot.appendChild(dp);
+    if(!live) return;
+    if(DBL_LOOK==="a"){ dp.classList.add("flash"); return; }   // 3 flashes, then steady: never through the whole question
+    // B: the band, once per round (per game and round, or per game for "the last N questions"), only while the clock is live
+    var key=String((m && m.game_id)||"")+":"+String(round||0);
+    if(_dblBandFor===key || !(curQ && curQ.live)) return;
+    _dblBandFor=key;
+    var bd=$("tvQBanner"); if(!bd) return;
+    bd.textContent=dblWords(round);
+    bd.classList.remove("show"); void bd.offsetWidth; bd.classList.add("show");
+    if(_dblBandT) clearTimeout(_dblBandT);
+    _dblBandT=setTimeout(function(){ bd.classList.remove("show"); _dblBandT=null; }, 2400);
+  }
   function playFanfare(){
     /* One copy, in /app/vp-celebrate.js. This was written out eight times
        across the phones and the screens and had already drifted into three

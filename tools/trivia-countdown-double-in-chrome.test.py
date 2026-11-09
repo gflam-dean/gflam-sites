@@ -78,19 +78,52 @@ SETTING = r'''(function(){
   function on(id){ var g=document.getElementById(id); return g ? [].filter.call(g.querySelectorAll("button"),function(x){ return x.classList.contains("on"); }).map(function(x){ return x.textContent; }).join() : null; }
   var sel=document.getElementById("cfgDoubleRound"), lr=document.getElementById("doubleLastRow");
   var segs=[].map.call(document.querySelectorAll("#cfgDouble button, #cfgCountdown button"),function(b){ return Math.round(b.getBoundingClientRect().height); });
+  var grp=["cfgSpeed","cfgDouble","cfgCountdown","cfgBuzzer","cfgWinners"].map(function(id){ return R(document.getElementById(id)); });
+  var labs=["cfgSpeed","cfgDouble","cfgCountdown","cfgBuzzer","cfgWinners"].map(function(id){ var f=document.getElementById(id); f=f&&f.closest(".field"); var l=f&&f.querySelector("label"); return l?l.textContent:""; });
   return { dbl:on("cfgDouble"), cd:on("cfgCountdown"), sel:sel?sel.value:null, selOff:sel?sel.disabled:null,
     opts:sel?[].map.call(sel.options,function(o){ return o.textContent; }):[], note:(document.getElementById("doubleNote")||{}).textContent,
     cdNote:(document.getElementById("countdownNote")||{}).textContent, last:lr?!lr.classList.contains("hidden"):null,
     lastVal:(document.getElementById("cfgDoubleLast")||{}).value, segH:segs, W:innerWidth, sw:document.documentElement.scrollWidth,
-    df:R(document.getElementById("doubleField")), cf:R(document.getElementById("countdownField")), errs:(window.__errs||[]).slice(0,3) };
+    grp:grp, labs:labs, df:R(document.getElementById("doubleField")), cf:R(document.getElementById("countdownField")), errs:(window.__errs||[]).slice(0,3) };
 })()'''
 
 OPEN_ADV = ('(function(){ var d=document.getElementById("triviaAdv"); d.open=true; var f=document.getElementById("doubleField");'
             ' window.scrollTo(0, Math.max(0, f.getBoundingClientRect().top + scrollY - 90)); return true; })()')
 GF = '(function(f){ return f && /trivia\\/screen/.test(f.src) && f.contentDocument ? f.contentDocument : null; })(document.getElementById("gameFrame"))'
-TVQ = ('(function(d){ if(!d) return null; var c=d.getElementById("tvQCount"), b=c && c.querySelector(".dblpts"), q=d.getElementById("tvQ");'
-       ' return { shown: !!q && !q.classList.contains("hidden"), count: c ? c.textContent : "", badge: b ? b.textContent : null,'
-       ' snd: (d.defaultView.__snd||[]).slice(), errs: (d.defaultView.__errs||[]).length }; })(' + GF + ')')
+TVQ = ('(function(d){ if(!d) return null; var q=d.getElementById("tvQ"), c=d.getElementById("tvQCount"), b=q && q.querySelector(".qround .dblpts"), bn=d.getElementById("tvQBanner");'
+       ' function R(e){ if(!e) return null; var r=e.getBoundingClientRect(); return [r.left,r.top,r.right,r.bottom]; } var w=d.defaultView, cs=c?w.getComputedStyle(c):null, bs=b?w.getComputedStyle(b):null;'
+       ' return { shown: !!q && !q.classList.contains("hidden"), count: c ? c.textContent : "", badge: b ? b.textContent : null, br: R(b), cr: R(c), W: w.innerWidth,'
+       ' cfs: cs ? parseFloat(cs.fontSize) : 0, bfs: bs ? parseFloat(bs.fontSize) : 0, ctt: cs ? cs.textTransform : "", cls: cs ? cs.letterSpacing : "", btt: bs ? bs.textTransform : "",'
+       ' bg: bs ? bs.backgroundColor : "", fg: bs ? bs.color : "", rad: bs ? parseFloat(bs.borderTopLeftRadius) : 0, anim: bs ? bs.animationName : "", iters: bs ? bs.animationIterationCount : "",'
+       ' band: !!bn && bn.classList.contains("show") && w.getComputedStyle(bn).visibility==="visible", bandText: bn ? bn.textContent : "",'
+       ' snd: (w.__snd||[]).slice(), errs: (w.__errs||[]).length }; })(' + GF + ')')
+REVQ = ('(function(d){ if(!d) return null; var b=d.querySelector("#tvReveal .qround .dblpts"); var v=d.getElementById("tvReveal");'
+        ' return { shown: !!v && !v.classList.contains("hidden"), badge: b ? b.textContent : null, anim: b ? d.defaultView.getComputedStyle(b).animationName : "" }; })(' + GF + ')')
+PINK = 'rgb(255, 31, 142)'
+
+
+def line_checks(tag, q):
+    """Badge LEFT, "Question N of M" RIGHT, one line, both readable, pink with white words, sentence case, no pill."""
+    br, cr = q.get('br'), q.get('cr')
+    ok(tag + ': "Double points round" on the left, "Question N of M" on the right of the same line',
+       bool(br and cr) and br[2] < cr[0] and abs((br[1] + br[3]) / 2 - (cr[1] + cr[3]) / 2) <= 3 and br[0] < q['W'] * 0.2 and cr[2] > q['W'] * 0.8, [br, cr, q.get('W')])
+    ok(tag + ': both the same size and easy to read (at least 18px)', q.get('bfs', 0) >= 18 and abs(q.get('bfs', 0) - q.get('cfs', 0)) <= 1, [q.get('bfs'), q.get('cfs')])
+    ok(tag + ': venueplay pink with white words, a plain rectangle (no pill)', q.get('bg') == PINK and q.get('fg') == 'rgb(255, 255, 255)' and q.get('rad', 99) < 12, [q.get('bg'), q.get('fg'), q.get('rad')])
+    ok(tag + ': sentence case, no spaced capitals, on both', q.get('ctt') == 'none' and q.get('btt') == 'none' and q.get('cls') in ('normal', '0px'), [q.get('ctt'), q.get('btt'), q.get('cls')])
+
+
+def resize(r, sid, w, h):
+    r.B.call('Emulation.setDeviceMetricsOverride', {'width': w, 'height': h, 'deviceScaleFactor': 1, 'mobile': False}, session=sid)
+    time.sleep(0.8)
+
+
+def frame_style(r, sid, css):
+    """Freeze an animation at a moment, in the TV's game frame, for a still of the motion (pictures only)."""
+    r.ask(sid, '(function(d){ var o=d.getElementById("__fr"); if(o) o.remove(); if(!%s) return true; var st=d.createElement("style"); st.id="__fr"; st.textContent=%s; d.head.appendChild(st); return true; })(%s)'
+          % (json.dumps(bool(css)), json.dumps(css or ''), GF))
+    time.sleep(0.3)
+
+
 VIEW = '(function(){var v=["vNoRoom","vJoin","vWait","vQ","vRes","vFinal"];for(var i=0;i<v.length;i++){var e=document.getElementById(v[i]);if(e&&!e.classList.contains("hidden"))return v[i];}return "";})()'
 PHONEQ = '(function(){ var c=document.getElementById("pqCount"), b=c && c.querySelector(".dblpts"); var r=b?b.getBoundingClientRect():null; return { badge: b ? b.textContent : null, right: r ? r.right : 0, W: innerWidth, sw: document.documentElement.scrollWidth, snd: (window.__snd||[]).length }; })()'
 
@@ -116,6 +149,16 @@ def shot(r, sid, name):
     if SHOTS:
         os.makedirs(SHOTS, exist_ok=True)
         r.shot(sid, os.path.join(SHOTS, name))
+
+
+def group_checks(tag, s):
+    """Dean, 9 Nov 2026: Speed bonus, Double points round, Countdown sound, Buzzer sound and the winners all the same size and
+    style, one even group: the same On/Off control, the same width, height and left edge."""
+    g = s.get('grp') or []
+    ok(tag + ': the five settings are there, in order', s.get('labs') == ['Speed bonus', 'Double points round', 'Countdown sound', 'Buzzer sound', 'Show the winners one at a time'], s.get('labs'))
+    ok(tag + ': their On/Off switches are one even group (same left edge, width and height)', len(g) == 5 and all(x for x in g)
+       and max(x[0] for x in g) - min(x[0] for x in g) <= 1 and max(x[2] - x[0] for x in g) - min(x[2] - x[0] for x in g) <= 1
+       and max(x[3] - x[1] for x in g) - min(x[3] - x[1] for x in g) <= 1, g)
 
 
 def setting(r):
@@ -146,6 +189,7 @@ def setting(r):
         time.sleep(0.25)
     ok('saved for the venue: countdown on, rounds, round 2, double points on', saved.get('countdown') is True and saved.get('double_mode') == 'round'
        and saved.get('double_round') == 2 and saved.get('double_points') is True, saved)
+    group_checks('1280', r.json(h, SETTING))
     shot(r, h, 'setting-on-1280.jpg')
     r.close_tab(t)
     for w, hgt in ((768, 1024), (375, 812)):
@@ -158,11 +202,12 @@ def setting(r):
         ok('%d: every On/Off switch at least 44px tall' % w, s.get('segH') and min(s['segH']) >= 44, s.get('segH'))
         ok('%d: both settings fit the width' % w, s.get('df') and s.get('cf') and s['df'][2] <= w and s['cf'][2] <= w and s['df'][0] >= 0, [s.get('df'), s.get('cf')])
         ok('%d: no script error' % w, not s.get('errs'), s.get('errs'))
+        group_checks('%d' % w, s)
         shot(r, h, 'setting-on-%d.jpg' % w)
         r.close_tab(t)
 
     print('a venue that already had "the last 5 questions"')
-    r.W.seed('vp_venue_settings', [{'venue_id': V, 'game_prefs': {'trivia': {'double_points': True, 'double_last': 5, 'count': 25}}}], replace=True)
+    r.W.seed('vp_venue_settings', [{'venue_id': V, 'game_prefs': {'trivia': {'double_points': True, 'double_last': 5, 'count': 25, 'speed_bonus': False, 'buzzer': True, 'buzzer_where': 'device'}}}], replace=True)
     t, h = r.open('/app/trivia/host.html?venue=' + V, width=1280, height=900)
     signed_in(r, h); time.sleep(2.5)
     r.ask(h, OPEN_ADV); time.sleep(0.4)
@@ -171,6 +216,9 @@ def setting(r):
     ok('  with its box (5) and the words "The last 5 questions of the night score double"', s.get('last') is True and s.get('lastVal') == '5'
        and (s.get('note') or '').startswith('The last 5 questions of the night score double'), s)
     ok('  and its countdown is still OFF', s.get('cd') == 'Off', s)
+    v = r.json(h, '(function(){ function on(id){ var g=document.getElementById(id); return [].filter.call(g.querySelectorAll("button"),function(x){ return x.classList.contains("on"); }).map(function(x){ return x.textContent; }).join(); }'
+                  ' return [on("cfgSpeed"), on("cfgBuzzer"), document.getElementById("cfgBuzzWhere").value]; })()')
+    ok('  the new look keeps what it had: Speed bonus Off, Buzzer sound On, playing on this device', v == ['Off', 'On', 'device'], v)
     time.sleep(1.5)
     ok('  opening the console saved nothing new for it but the mode it already had ("last")', prefs(r).get('double_mode') in (None, 'last') and prefs(r).get('double_last') == 5, prefs(r))
     shot(r, h, 'setting-legacy-1280.jpg')
@@ -178,13 +226,14 @@ def setting(r):
 
 
 def night(r):
-    print('\nTHE NIGHT: round 1 double, countdown on, 12-second questions')
+    print('\nTHE NIGHT: round 1 double, countdown on, 12-second questions; TV A (the label flashes) and TV B (the band)')
     V, code = r.W.info['venue'], r.W.info['code']
     clock_now(r)
     r.W.seed('vp_venue_settings', [{'venue_id': V, 'game_prefs': {'trivia': {'count': 12, 'time_s': 12, 'double_points': True,
                                     'double_mode': 'round', 'double_round': 1, 'countdown': True}}}], replace=True)
     t1, tv = r.open('/tv?venue=' + r.W.info['slug'], before=SOUND, width=1920, height=1080)
-    r.until(tv, '!!document.getElementById("adsRoot")', 15)
+    t4, tvb = r.open('/tv?venue=' + r.W.info['slug'], before=SOUND + 'window.__vpDblLook="b";', width=1920, height=1080)
+    r.until(tv, '!!document.getElementById("adsRoot")', 15); r.until(tvb, '!!document.getElementById("adsRoot")', 15)
     t3, ph = r.open('/app/trivia/play.html?room=' + code, before=SOUND, width=390, height=844)
     t2, host = r.open('/app/trivia/host.html?venue=' + V, width=1280, height=900)
     try:
@@ -211,13 +260,18 @@ def night(r):
         shown_at = time.time()
         ok('question 1 is on the TV', r.until(tv, '(function(x){ return !!x && x.shown && /Question 1 of 12/.test(x.count); })(' + TVQ + ')', 20) is True, r.ask(tv, 'JSON.stringify(' + TVQ + ')'))
         q = r.json(tv, TVQ)
-        ok('TV: "Double points round" beside "Question 1 of 12"', q.get('badge') == 'Double points round', q)
-        ok('and the phone says the same', r.until(ph, '(function(){ var b=document.querySelector("#pqCount .dblpts"); return !!b && b.textContent==="Double points round"; })()', 15) is True, r.ask(ph, 'JSON.stringify(' + PHONEQ + ')'))
+        ok('TV A: "Double points round" beside "Question 1 of 12"', q.get('badge') == 'Double points round', q)
+        ok('TV A: the label flashes 3 times as the question goes up', q.get('anim') == 'dblflash' and q.get('iters') == '3', [q.get('anim'), q.get('iters')])
+        ok('TV B: the pink band says "Double points round" as the round starts', r.until(tvb, '(function(x){ return !!x && x.band; })(' + TVQ + ')', 5) is True, r.ask(tvb, 'JSON.stringify(' + TVQ + ')'))
+        qb = r.json(tvb, TVQ)
+        ok('TV B: its label does not flash', qb.get('badge') == 'Double points round' and qb.get('anim') == 'none', [qb.get('badge'), qb.get('anim')])
+        ok('and the phone says "Double points round"', r.until(ph, '(function(){ var b=document.querySelector("#pqCount .dblpts"); return !!b && b.textContent==="Double points round"; })()', 15) is True, r.ask(ph, 'JSON.stringify(' + PHONEQ + ')'))
         p = r.json(ph, PHONEQ)
         ok('phone 390: the badge fits on the screen, no sideways scroll', p.get('right', 999) <= p.get('W', 0) and p.get('sw', 999) <= p.get('W', 0), p)
         time.sleep(0.6)
-        shot(r, ph, 'phone-double-round-390.jpg')   # the TV's picture is question 2's: question 1 sits under the start show
+        shot(r, ph, 'phone-double-round-390.jpg')
         ok('the console says it too', 'DOUBLE POINTS ROUND' in (r.ask(host, 'document.body.innerText') or ''), '')
+        ok('TV B: the band is gone after about 2.4 seconds', r.until(tvb, '(function(x){ return !!x && !x.band; })(' + TVQ + ')', 6) is True, '')
         r.until(tv, '(function(x){ return !!x && x.snd.filter(function(s){ return s.f===150; }).length>0; })(' + TVQ + ')', 20)
         time.sleep(0.5)
         q = r.json(tv, TVQ)
@@ -239,30 +293,64 @@ def night(r):
         ok('the console offers the next question', btn(r, host, nxt, secs=30) is True, r.ask(host, '[].map.call(document.querySelectorAll("button"),function(x){return x.textContent.trim();}).join("|")'))
         btn(r, host, nxt, click=True)
         ok('question 2 is on the TV, still in the double points round', r.until(tv, '(function(x){ return !!x && x.shown && /Question 2 of 12/.test(x.count) && x.badge==="Double points round"; })(' + TVQ + ')', 20) is True, r.ask(tv, 'JSON.stringify(' + TVQ + ')'))
-        time.sleep(0.6); shot(r, tv, 'tv-double-round-1920.jpg')
+        q = r.json(tv, TVQ)
+        ok('TV A: the label flashes again on the next question of the round', q.get('anim') == 'dblflash', q.get('anim'))
+        r.until(tvb, '(function(x){ return !!x && x.shown && /Question 2 of 12/.test(x.count); })(' + TVQ + ')', 10)
+        qb = r.json(tvb, TVQ)
+        ok('TV B: no band on question 2 (once, as the round starts)', qb.get('band') is False and qb.get('badge') == 'Double points round', qb)
+        line_checks('TV A 1920', q)
+        line_checks('TV B 1920', qb)
         ok('the host can reveal it early', btn(r, host, 'Reveal answer', secs=10) is True, r.ask(host, '[].map.call(document.querySelectorAll("button"),function(x){return x.textContent.trim();}).join("|")'))
-        time.sleep(0.5); reveal_now(r, host)
+        time.sleep(0.3); reveal_now(r, host)
         ok('the TV goes to the answer', r.until(tv, '(function(d){ var v=d && d.getElementById("tvReveal"); return !!v && !v.classList.contains("hidden"); })(' + GF + ')', 8) is True,
            [r.ask(host, '[].map.call(document.querySelectorAll("button"),function(x){return x.textContent.trim();}).join("|")'), r.ask(tv, 'JSON.stringify(' + TVQ + ')')])
+        rv = r.json(tv, REVQ)
+        ok('the answer screen keeps the label, steady (it never flashes there)', rv.get('badge') == 'Double points round' and rv.get('anim') == 'none', rv)
         time.sleep(12)
         q = r.json(tv, TVQ)
         ok('revealed with 11 seconds left: no tick and no buzz on question 2', len(q.get('snd') or []) == before, [s['f'] for s in (q.get('snd') or [])[before:]])
 
+        print('question 3: the pictures for Dean, A and B, 1920 and 1280')
+        btn(r, host, nxt, secs=30); btn(r, host, nxt, click=True)
+        r.until(tv, '(function(x){ return !!x && x.shown && /Question 3 of 12/.test(x.count); })(' + TVQ + ')', 20)
+        r.until(tvb, '(function(x){ return !!x && x.shown && /Question 3 of 12/.test(x.count); })(' + TVQ + ')', 20)
+        time.sleep(1.7)   # A's three flashes are over: the steady label
+        shot(r, tv, 'tv-A-double-round-1920.jpg'); shot(r, tvb, 'tv-B-double-round-1920.jpg')
+        for i, at in enumerate(('0.08', '0.25', '0.42')):
+            frame_style(r, tv, '.dblpts.flash{animation-play-state:paused!important;animation-delay:-%ss!important}' % at)
+            shot(r, tv, 'tv-A-flash-frame-%d-1920.jpg' % (i + 1))
+        frame_style(r, tv, '')
+        for i, at in enumerate(('0.12', '1.2', '2.25')):
+            frame_style(r, tvb, '.dblbanner{visibility:visible!important;animation:dblband 2.4s ease-in-out 1 both!important;animation-play-state:paused!important;animation-delay:-%ss!important}' % at)
+            shot(r, tvb, 'tv-B-band-frame-%d-1920.jpg' % (i + 1))
+        frame_style(r, tvb, '')
+        r.B.call('Emulation.setEmulatedMedia', {'features': [{'name': 'prefers-reduced-motion', 'value': 'reduce'}]}, session=tv)
+        time.sleep(0.3)
+        ok('with reduced motion asked for, the label never flashes', r.json(tv, TVQ).get('anim') == 'none', r.json(tv, TVQ).get('anim'))
+        r.B.call('Emulation.setEmulatedMedia', {'features': [{'name': 'prefers-reduced-motion', 'value': 'no-preference'}]}, session=tv)
+        resize(r, tv, 1280, 720); resize(r, tvb, 1280, 720)
+        line_checks('TV A 1280', r.json(tv, TVQ))
+        line_checks('TV B 1280', r.json(tvb, TVQ))
+        shot(r, tv, 'tv-A-double-round-1280.jpg'); shot(r, tvb, 'tv-B-double-round-1280.jpg')
+        resize(r, tv, 1920, 1080); resize(r, tvb, 1920, 1080)
+        reveal_now(r, host)
+
         print('on to question 11, round 2')
-        for n in range(3, 12):
+        for n in range(4, 12):
             btn(r, host, nxt, secs=30); btn(r, host, nxt, click=True)
             r.until(tv, '(function(x){ return !!x && x.shown && /Question %d of 12/.test(x.count); })(' % n + TVQ + ')', 20)
             if n < 11:
                 btn(r, host, 'Reveal answer', secs=10); time.sleep(0.3); reveal_now(r, host)
         q = r.json(tv, TVQ)
-        ok('question 11 is on the TV with no badge (round 2 is not double)', q.get('shown') and 'Question 11 of 12' in (q.get('count') or '') and q.get('badge') is None, q)
+        ok('question 11 is on the TV with no label (round 2 is not double)', q.get('shown') and 'Question 11 of 12' in (q.get('count') or '') and q.get('badge') is None, q)
+        ok('  and "Question 11 of 12" stays on the right', bool(q.get('cr')) and q['cr'][2] > q['W'] * 0.8, q.get('cr'))
         ok('and none on the phone', r.until(ph, '(function(){ var c=document.getElementById("pqCount"); return !!c && /Question 11/.test(c.textContent) && !c.querySelector(".dblpts"); })()', 15) is True,
            r.ask(ph, 'JSON.stringify(' + PHONEQ + ')'))
-        shot(r, tv, 'tv-question-11-no-badge-1920.jpg')
-        ok('no script error on the TV, the phone or the console', q.get('errs') == 0 and r.ask(ph, 'window.__errs.length') == 0 and r.ask(host, 'window.__errs.length') == 0,
+        shot(r, tv, 'tv-question-11-no-label-1920.jpg')
+        ok('no script error on either TV, the phone or the console', q.get('errs') == 0 and r.json(tvb, TVQ).get('errs') == 0 and r.ask(ph, 'window.__errs.length') == 0 and r.ask(host, 'window.__errs.length') == 0,
            [q.get('errs'), r.ask(ph, 'JSON.stringify(window.__errs)'), r.ask(host, 'JSON.stringify(window.__errs)')])
     finally:
-        for t in (t2, t3, t1):
+        for t in (t2, t3, t4, t1):
             try: r.close_tab(t)
             except Exception: pass
 

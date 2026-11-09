@@ -93,6 +93,7 @@
   .field{margin-bottom:14px}
   .field label{display:block;font-size:12px;color:var(--muted);margin-bottom:6px;font-weight:600}
   .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .setrow .two{align-items:center}   /* the On/Off group in Advanced settings: one size, left half (9 Nov 2026) */
   .seg{display:flex;gap:5px;background:var(--ink-3);padding:4px;border-radius:11px;border:1px solid var(--line-2)}
   .seg button{flex:1;min-height:44px;padding:8px 4px;border:none;background:transparent;color:var(--muted);border-radius:8px;font-family:'Hanken Grotesk',sans-serif;font-weight:700;font-size:13px;cursor:pointer;transition:.15s}
   .seg button.on{background:var(--pink);color:#0A0A0B}
@@ -406,16 +407,20 @@
                 <div class="field"><label for="cfgTime">Time per question (seconds)</label><input type="number" id="cfgTime" class="mono" min="5" max="60" value="30"></div>
                 <div class="field"><label for="cfgBase">Correct answer points</label><input type="number" id="cfgBase" class="mono" min="0" value="100"></div>
               </div>
-              <div class="field">
-                <label>Speed bonus (faster answers score more, up to +50%)</label>
-                <div class="seg" id="cfgSpeed"><button data-v="on" class="on">On</button><button data-v="off">Off</button></div>
+              <!-- ONE EVEN GROUP (Dean, 9 Nov 2026): every switch below is the same On/Off control at the same size, in the
+                   left half of its row, as "Double points round"; a choice that goes with it (which round, where the buzzer
+                   plays) takes the right half. Only the look changed: every venue keeps exactly the values it had. -->
+              <div class="field setrow">
+                <label>Speed bonus</label>
+                <div class="two"><div class="seg" id="cfgSpeed" role="group" aria-label="Speed bonus"><button type="button" data-v="on" class="on">On</button><button type="button" data-v="off">Off</button></div><span></span></div>
+                <div class="note" style="margin-top:4px">Faster right answers score more, up to +50%.</div>
               </div>
               <!-- DOUBLE POINTS ROUND (Dean, 7 Nov 2026, feedback 9 item 26): the host picks WHICH round scores double,
                    the last round unless they pick another. A round is 10 questions (a paper sheet's round when the sheets
                    split the night). A venue that already had "the last N questions" keeps it, as its own choice in the list. -->
-              <div class="field" id="doubleField">
+              <div class="field setrow" id="doubleField">
                 <label>Double points round</label>
-                <div class="two" style="align-items:center">
+                <div class="two">
                   <div class="seg" id="cfgDouble" role="group" aria-label="Double points round"><button type="button" data-v="on" aria-pressed="false">On</button><button type="button" data-v="off" class="on" aria-pressed="true">Off</button></div>
                   <div class="field" style="margin:0"><select id="cfgDoubleRound" aria-label="Which round scores double"><option value="0">The last round</option></select></div>
                 </div>
@@ -424,9 +429,9 @@
               </div>
               <!-- THE COUNTDOWN SOUND (Dean, 7 Nov 2026, feedback 9 item 11): the TV ticks the last 10 seconds of each
                    question, then buzzes at time up. OFF unless the venue switches it on; saved for the venue. -->
-              <div class="field" id="countdownField">
+              <div class="field setrow" id="countdownField">
                 <label>Countdown sound</label>
-                <div class="seg" id="cfgCountdown" role="group" aria-label="Countdown sound"><button type="button" data-v="on" aria-pressed="false">On</button><button type="button" data-v="off" class="on" aria-pressed="true">Off</button></div>
+                <div class="two"><div class="seg" id="cfgCountdown" role="group" aria-label="Countdown sound"><button type="button" data-v="on" aria-pressed="false">On</button><button type="button" data-v="off" class="on" aria-pressed="true">Off</button></div><span></span></div>
                 <div class="note" id="countdownNote" style="margin-top:4px">The TV ticks for the last 10 seconds of each question, then buzzes when time is up.</div>
               </div>
               <div style="margin-top:4px;padding:12px 14px;background:var(--ink-2);border:1px solid var(--line-2);border-radius:11px">
