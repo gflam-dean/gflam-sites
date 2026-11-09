@@ -10318,7 +10318,7 @@ MUTATIONS = [
      '    countdownTick(remMs);\n', '',
      'in Chrome, the countdown sound is switched on and the TV never ticks'),
     ('trivia-countdown-double-in-chrome.test.py', 'venueplay/app/trivia/screen.html',
-     '  .layer.qgrid:not(.pic) .qround{left:8.9cqw;right:8.9cqw;display:flex;justify-content:space-between;align-items:center}', '  .layer.qgrid:not(.pic) .qround{left:8.9cqw;right:8.9cqw}',
+     '  .layer.qgrid:not(.pic) .qround{left:8.9cqw;right:8.9cqw;display:flex;justify-content:space-between;align-items:center;', '  .layer.qgrid:not(.pic) .qround{left:8.9cqw;right:8.9cqw;',
      'in Chrome, the double points label and Question N of M are not left and right on one line'),
     ('trivia-countdown-double-in-chrome.test.py', 'venueplay/app/trivia/screen.html',
      '  .dblpts.flash{animation:dblflash .5s ease-in-out 3}', '  .dblpts.flash{animation:dblflash .5s ease-in-out infinite}',

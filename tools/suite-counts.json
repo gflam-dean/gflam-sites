@@ -1960,7 +1960,7 @@
   "counted_by": "lines"
  },
  "tools/trivia-countdown-double-in-chrome.test.py": {
-  "checks": 47,
+  "checks": 80,
   "counted_by": "lines"
  },
  "tools/trivia-demo-phone-in-chrome.test.py": {
@@ -1988,7 +1988,7 @@
   "counted_by": "lines"
  },
  "tools/trivia-newlook-in-chrome.test.py": {
-  "checks": 204,
+  "checks": 203,
   "counted_by": "lines"
  },
  "tools/trivia-question-space-in-chrome.test.py": {

@@ -335,7 +335,7 @@
        A  the label flashes 3 times on every question of the double round, then stays steady
        B  a full-width pink band says "Double points round" as the round starts, then the steady label */
   .qround .dblslot:empty{display:none}
-  .layer.qgrid:not(.pic) .qround{left:8.9cqw;right:8.9cqw;display:flex;justify-content:space-between;align-items:center}
+  .layer.qgrid:not(.pic) .qround{left:8.9cqw;right:8.9cqw;display:flex;justify-content:space-between;align-items:center;min-height:2.7cqw;margin-top:.4cqw}   /* the count never jumps when the label comes and goes */
   .layer.qgrid:not(.pic) .qround .dblslot:empty{display:block}
   .layer.pic .qround{display:flex;flex-direction:column-reverse;align-items:flex-end;gap:.5cqw}
   .dblpts{display:inline-block;padding:.35cqw 1cqw;border-radius:.35cqw;background:var(--pink);color:#fff;font-size:1.6cqw;line-height:1.2;
@@ -356,6 +356,9 @@
 </head>
 <body>
 <div class="tv" id="tv">
+  <!-- Look B's band (9 Nov 2026). Outside every layer on purpose: inside the question layer, vp-fit measured the band
+       sliding in from the left as the wall overflowing and shrank the whole question to fit it (design review R2). -->
+  <div class="dblbanner" id="tvQBanner" aria-hidden="true">Double points round</div>
 
   <div class="tv-status" hidden><span class="sdot" id="statusDot"></span><span id="statusText">Connecting</span></div>
   <div class="tv-corner" data-fit-avoid="kids">
@@ -390,7 +393,6 @@
     <div class="qtext" id="tvQText">Question</div>
     <div class="answers" id="tvAnswers"></div>
     <div class="qround"><span class="dblslot" id="tvQDbl"></span><b class="qcount" id="tvQCount">Question 1</b></div>   <!-- under the four answers (Dean, 3 Nov 2026); the double points label on its left (9 Nov 2026) -->
-    <div class="dblbanner" id="tvQBanner" aria-hidden="true">Double points round</div>
     <div class="qfoot">
       <div class="ringwrap">
         <svg viewBox="0 0 100 100"><circle class="rbg" cx="50" cy="50" r="44"/><circle class="rfg" id="tvRing" cx="50" cy="50" r="44"/></svg>
@@ -602,6 +604,7 @@
     paintNight();
     try{ setTimeout(alignTitle, 0); }catch(e){}
     for(var i=0;i<LAYERS.length;i++){ $(LAYERS[i]).classList.toggle("hidden", LAYERS[i]!==which); }
+    if(which!=="tvQ"){ var _bd=$("tvQBanner"); if(_bd) _bd.classList.remove("show"); }   // look B's band never outlives its question
     /* THE JOIN NOW CARD: on the scores and the podium, not over the question (Dean, 3 Nov 2026: the four answers
        fill the lower half of the wall now, as approved), and not on the lobby, which is a join screen itself. */
     /* And never on the podium (Dean, 5 Nov 2026, INBOX 78): the winners' moment has no JOIN NOW card. */

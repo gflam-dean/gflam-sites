@@ -92,7 +92,7 @@ OPEN_ADV = ('(function(){ var d=document.getElementById("triviaAdv"); d.open=tru
 GF = '(function(f){ return f && /trivia\\/screen/.test(f.src) && f.contentDocument ? f.contentDocument : null; })(document.getElementById("gameFrame"))'
 TVQ = ('(function(d){ if(!d) return null; var q=d.getElementById("tvQ"), c=d.getElementById("tvQCount"), b=q && q.querySelector(".qround .dblpts"), bn=d.getElementById("tvQBanner");'
        ' function R(e){ if(!e) return null; var r=e.getBoundingClientRect(); return [r.left,r.top,r.right,r.bottom]; } var w=d.defaultView, cs=c?w.getComputedStyle(c):null, bs=b?w.getComputedStyle(b):null;'
-       ' return { shown: !!q && !q.classList.contains("hidden"), count: c ? c.textContent : "", badge: b ? b.textContent : null, br: R(b), cr: R(c), W: w.innerWidth,'
+       ' return { shown: !!q && !q.classList.contains("hidden"), tf: q ? (q.style.transform||"") : "", count: c ? c.textContent : "", badge: b ? b.textContent : null, br: R(b), cr: R(c), W: w.innerWidth,'
        ' cfs: cs ? parseFloat(cs.fontSize) : 0, bfs: bs ? parseFloat(bs.fontSize) : 0, ctt: cs ? cs.textTransform : "", cls: cs ? cs.letterSpacing : "", btt: bs ? bs.textTransform : "",'
        ' bg: bs ? bs.backgroundColor : "", fg: bs ? bs.color : "", rad: bs ? parseFloat(bs.borderTopLeftRadius) : 0, anim: bs ? bs.animationName : "", iters: bs ? bs.animationIterationCount : "",'
        ' band: !!bn && bn.classList.contains("show") && w.getComputedStyle(bn).visibility==="visible", bandText: bn ? bn.textContent : "",'
@@ -264,6 +264,10 @@ def night(r):
         ok('TV A: the label flashes 3 times as the question goes up', q.get('anim') == 'dblflash' and q.get('iters') == '3', [q.get('anim'), q.get('iters')])
         ok('TV B: the pink band says "Double points round" as the round starts', r.until(tvb, '(function(x){ return !!x && x.band; })(' + TVQ + ')', 5) is True, r.ask(tvb, 'JSON.stringify(' + TVQ + ')'))
         qb = r.json(tvb, TVQ)
+        time.sleep(1.0)
+        q1 = r.json(tvb, TVQ)
+        ok('TV B: the question is not shrunk while the band is up (the band is outside the wall vp-fit sizes)',
+           'scale' not in (qb.get('tf') or '') and 'scale' not in (q1.get('tf') or ''), [qb.get('tf'), q1.get('tf')])
         ok('TV B: its label does not flash', qb.get('badge') == 'Double points round' and qb.get('anim') == 'none', [qb.get('badge'), qb.get('anim')])
         ok('and the phone says "Double points round"', r.until(ph, '(function(){ var b=document.querySelector("#pqCount .dblpts"); return !!b && b.textContent==="Double points round"; })()', 15) is True, r.ask(ph, 'JSON.stringify(' + PHONEQ + ')'))
         p = r.json(ph, PHONEQ)
@@ -298,8 +302,7 @@ def night(r):
         r.until(tvb, '(function(x){ return !!x && x.shown && /Question 2 of 12/.test(x.count); })(' + TVQ + ')', 10)
         qb = r.json(tvb, TVQ)
         ok('TV B: no band on question 2 (once, as the round starts)', qb.get('band') is False and qb.get('badge') == 'Double points round', qb)
-        line_checks('TV A 1920', q)
-        line_checks('TV B 1920', qb)
+        line_checks('TV B 1920', qb)   # A's line is read on question 3, once its three flashes are over (they take 1.5 s)
         ok('the host can reveal it early', btn(r, host, 'Reveal answer', secs=10) is True, r.ask(host, '[].map.call(document.querySelectorAll("button"),function(x){return x.textContent.trim();}).join("|")'))
         time.sleep(0.3); reveal_now(r, host)
         ok('the TV goes to the answer', r.until(tv, '(function(d){ var v=d && d.getElementById("tvReveal"); return !!v && !v.classList.contains("hidden"); })(' + GF + ')', 8) is True,
@@ -315,13 +318,17 @@ def night(r):
         r.until(tv, '(function(x){ return !!x && x.shown && /Question 3 of 12/.test(x.count); })(' + TVQ + ')', 20)
         r.until(tvb, '(function(x){ return !!x && x.shown && /Question 3 of 12/.test(x.count); })(' + TVQ + ')', 20)
         time.sleep(1.7)   # A's three flashes are over: the steady label
+        line_checks('TV A 1920', r.json(tv, TVQ))
         shot(r, tv, 'tv-A-double-round-1920.jpg'); shot(r, tvb, 'tv-B-double-round-1920.jpg')
-        for i, at in enumerate(('0.08', '0.25', '0.42')):
-            frame_style(r, tv, '.dblpts.flash{animation-play-state:paused!important;animation-delay:-%ss!important}' % at)
+        for i, at in enumerate(('0.02', '0.25', '0.42')):
+            # a new animation name, or Chrome keeps the finished flash and the still shows the steady label (design review R2)
+            frame_style(r, tv, '@keyframes dblflashStill{0%%,100%%{background:#FF1F8E;color:#fff}50%%{background:#fff;color:#FF1F8E}}'
+                               '.dblpts.flash{animation:dblflashStill .5s ease-in-out 3 both!important;animation-play-state:paused!important;animation-delay:-%ss!important}' % at)
             shot(r, tv, 'tv-A-flash-frame-%d-1920.jpg' % (i + 1))
         frame_style(r, tv, '')
         for i, at in enumerate(('0.12', '1.2', '2.25')):
-            frame_style(r, tvb, '.dblbanner{visibility:visible!important;animation:dblband 2.4s ease-in-out 1 both!important;animation-play-state:paused!important;animation-delay:-%ss!important}' % at)
+            frame_style(r, tvb, '@keyframes dblbandStill{0%%{transform:translateX(-100%%)}14%%{transform:translateX(0)}86%%{transform:translateX(0);opacity:1}100%%{transform:translateX(0);opacity:0}}'
+                                '.dblbanner{visibility:visible!important;animation:dblbandStill 2.4s ease-in-out 1 both!important;animation-play-state:paused!important;animation-delay:-%ss!important}' % at)
             shot(r, tvb, 'tv-B-band-frame-%d-1920.jpg' % (i + 1))
         frame_style(r, tvb, '')
         r.B.call('Emulation.setEmulatedMedia', {'features': [{'name': 'prefers-reduced-motion', 'value': 'reduce'}]}, session=tv)

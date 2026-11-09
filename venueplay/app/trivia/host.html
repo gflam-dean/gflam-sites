@@ -93,7 +93,8 @@
   .field{margin-bottom:14px}
   .field label{display:block;font-size:12px;color:var(--muted);margin-bottom:6px;font-weight:600}
   .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-  .setrow .two{align-items:center}   /* the On/Off group in Advanced settings: one size, left half (9 Nov 2026) */
+  .setrow .two{align-items:stretch}   /* the On/Off group in Advanced settings: one size, left half (9 Nov 2026) */
+  .setrow .two select{height:100%;min-height:44px}   /* a drop-down beside a switch is the switch's height (design review R2) */
   .seg{display:flex;gap:5px;background:var(--ink-3);padding:4px;border-radius:11px;border:1px solid var(--line-2)}
   .seg button{flex:1;min-height:44px;padding:8px 4px;border:none;background:transparent;color:var(--muted);border-radius:8px;font-family:'Hanken Grotesk',sans-serif;font-weight:700;font-size:13px;cursor:pointer;transition:.15s}
   .seg button.on{background:var(--pink);color:#0A0A0B}
