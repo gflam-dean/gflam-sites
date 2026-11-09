@@ -310,7 +310,8 @@ def night(r):
         ok('  the words are exactly "Round 2 Double points"', q.get('introText') == 'Round 2 Double points', q.get('introText'))
         ok('  and no clock is running under it: question 11 is not up yet', '11 of' not in (q.get('count') or '') or not q.get('shown'), q.get('count'))
         time.sleep(0.9); shot(r, tv, 'tv-round-intro-1920.jpg')
-        ok('  still up a second later, over the answer screen (the wall\'s own roll to the leaderboard does not land on it)', r.json(tv, TVQ).get('intro') is True, '')
+        time.sleep(max(0, t_next + 2.15 - time.time()))   # 5.65 s after the reveal: both leaderboard rolls (5.2 s) are past
+        ok('  still up at 2.1 seconds, after both leaderboard rolls were due (the TV\'s own and the console\'s)', r.json(tv, TVQ).get('intro') is True, '')
         ok('question 11 follows, about 2.6 seconds after Next', r.until(tv, '(function(x){ return !!x && x.shown && /Question 11 of 12/.test(x.count); })(' + TVQ + ')', 10) is True, '')
         took = time.time() - t_next
         ok('  not sooner than 2 seconds (the intro is not cut short) and not later than 5', 2.0 <= took <= 5.0, took)
