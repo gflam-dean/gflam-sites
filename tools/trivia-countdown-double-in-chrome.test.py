@@ -306,6 +306,7 @@ def night(r):
         ok('  the words are exactly "Round 2 Double points"', q.get('introText') == 'Round 2 Double points', q.get('introText'))
         ok('  and no clock is running under it: question 11 is not up yet', '11 of' not in (q.get('count') or '') or not q.get('shown'), q.get('count'))
         time.sleep(0.9); shot(r, tv, 'tv-round-intro-1920.jpg')
+        ok('  still up a second later, over the answer screen (the wall\'s own roll to the leaderboard does not land on it)', r.json(tv, TVQ).get('intro') is True, '')
         ok('question 11 follows, about 2.6 seconds after Next', r.until(tv, '(function(x){ return !!x && x.shown && /Question 11 of 12/.test(x.count); })(' + TVQ + ')', 10) is True, '')
         took = time.time() - t_next
         ok('  not sooner than 2 seconds (the intro is not cut short) and not later than 5', 2.0 <= took <= 5.0, took)
@@ -328,6 +329,7 @@ def night(r):
                                '.dblpts.flash{animation:dblflashStill .5s ease-in-out 3 both!important;animation-play-state:paused!important;animation-delay:-%ss!important}' % at)
             shot(r, tv, 'tv-flash-frame-%d-1920.jpg' % (i + 1))
         frame_style(r, tv, '')
+        time.sleep(1.6)   # taking the still's style away starts the flash again: read the colours once it is over
         resize(r, tv, 1280, 720)
         line_checks('TV 1280', r.json(tv, TVQ))
         shot(r, tv, 'tv-double-round-1280.jpg')

@@ -1122,6 +1122,9 @@
   function showRoundIntro(m){
     var n=parseInt(m && m.round,10); if(!(n>=1 && n<=20)) return;
     stopRing();
+    /* The wall's own roll to the leaderboard (5.2 s after a reveal) must not land on top of it (found in Chrome, 9 Nov 2026). */
+    if(boardRollTimer){ clearTimeout(boardRollTimer); boardRollTimer=null; }
+    state.phase="intro";
     $("tvRiRound").textContent="Round "+n;
     $("tvRiSub").textContent=(m && typeof m.words==="string" && m.words) ? String(m.words).slice(0,40) : "Double points";
     var ri=$("tvRoundIntro"); ri.classList.remove("show"); void ri.offsetWidth; ri.classList.add("show");
