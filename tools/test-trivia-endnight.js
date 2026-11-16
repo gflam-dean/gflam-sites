@@ -152,14 +152,14 @@ function tvRig(opts) {
     CODE_RE: /^[A-Z0-9]{6}$/,
     celebrateHook: function () { celebrated++; }, soundHook: function () { sounds++; }
   };
-  var src = 'var curQ=null, celebrateTimer=null, answeredPids={}, ringTimer=null, boardRollTimer=null, FIN=null, BOARD_PAGE_MS=10000, boardPageTimer=null, TV_BOARD_ROWS=10, joinCode="", _prBoard=null, _endSaw=false, _ac=null;\n' +
-    'var HOST_TYPES={}; var BUZZ={ on:false, said:"" };\n' +
+  var src = 'var DBL_LOOK="a", _dblBandFor="", _dblBandT=null, curQ=null, celebrateTimer=null, answeredPids={}, ringTimer=null, boardRollTimer=null, FIN=null, BOARD_PAGE_MS=10000, boardPageTimer=null, TV_BOARD_ROWS=10, joinCode="", _prBoard=null, _endSaw=false, _ac=null;\n' +
+    'var HOST_TYPES={}; var BUZZ={ on:false, said:"" }; function hideRoundIntro(){}\n' +
     'function stopRing(){} function setRing(){} function tickRing(){} function applyColour(){} function unlockAudio(){} function paintNight(){} function alignTitle(){}\n' +
     'function celebrate(){ celebrateHook(); } function triviaEndShow(){} function timesUp(){} function answerUp(){} function noteHost(){} function tvSend(){} function cancelBackToAds(){} function scheduleBackToAds(){}\n' +
     'function renderLobby(){} function renderPaper(){} function drawLobbyQR(){} function paintLobbyName(){} function paintAnsOf(){} function countKeys(){ return 0; }\n' +
     'function renderQuestion(m){ curQ={ qseq:m.qseq, options:m.options||[], text:m.text||"" }; show("tvQ"); }\n' +
     liftAll(SCREEN, ['show', 'stopBoardPaging', 'qClass', 'ansLenClass', 'sameReveal', 'renderReveal', 'renderRows', 'boardPages', 'renderBoardPaged', 'sharedRanks', 'podiumEntries',
-                     'podiumTitle', 'renderPodium', 'staleAfterEnd', 'finaleClear', 'finaleFrom', 'finaleTick', 'finalePaint', 'endShowThen', 'onMsg'], 'trivia/screen.html') +
+                     'dblWords', 'paintDouble', 'podiumTitle', 'renderPodium', 'staleAfterEnd', 'finaleClear', 'finaleFrom', 'finaleTick', 'finalePaint', 'endShowThen', 'onMsg'], 'trivia/screen.html') +
     lift(SCREEN, 'playFanfare', 'trivia/screen.html').replace('VPCelebrate.fanfare(', 'soundHook(') +
     '; return { msg: onMsg, fin: function(){ return FIN; }, fanfare: playFanfare, roll: function(){ return boardRollTimer; } };';
   var names = Object.keys(env);

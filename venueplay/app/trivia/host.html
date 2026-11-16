@@ -420,7 +420,7 @@
                    the last round unless they pick another. A round is 10 questions (a paper sheet's round when the sheets
                    split the night). A venue that already had "the last N questions" keeps it, as its own choice in the list. -->
               <div class="field setrow" id="doubleField">
-                <label>Double points round</label>
+                <label>Last round counts double</label>
                 <div class="two">
                   <div class="seg" id="cfgDouble" role="group" aria-label="Double points round"><button type="button" data-v="on" aria-pressed="false">On</button><button type="button" data-v="off" class="on" aria-pressed="true">Off</button></div>
                   <div class="field" style="margin:0"><select id="cfgDoubleRound" aria-label="Which round scores double"><option value="0">The last round</option></select></div>
@@ -1062,7 +1062,7 @@
     if(G.status==="question"){
       var q=G.current;
       var w=el("div","qwrap");
-      w.innerHTML='<div class="qmeta"><span class="qn">Question '+(q.qi||q.qseq)+' of '+(G.qtotal||"?")+(isDouble(q.qseq)?' &middot; <b style="color:var(--gold)">'+(dRound(q.qseq)?'DOUBLE POINTS ROUND':'DOUBLE POINTS')+'</b>':'')+'</span>'+
+      w.innerHTML='<div class="qmeta"><span class="qn">Question '+(q.qi||q.qseq)+' of '+(G.qtotal||"?")+(isDouble(q.qseq)?' &middot; <b style="color:var(--gold)">COUNTS DOUBLE</b>':'')+'</span>'+
         '<span class="live"><span id="hAnsWrap" style="font-weight:700"><b id="hAns">'+answeredCount()+'</b>/<span id="hTot">'+playerCount()+'</span> in</span><span class="cd" id="hCd">'+remainingSecs()+'s</span></span></div>'+
         /* Picture round: the same image the TV shows, so the host can describe it. A broken
            link hides itself and the question carries on as a plain text one. */
@@ -1085,7 +1085,7 @@
     if(G.status==="reveal"){
       var q2=G.current;
       var rw=el("div","qwrap");
-      rw.innerHTML='<div class="qmeta"><span class="qn">Question '+(q2.qi||q2.qseq)+' of '+(G.qtotal||"?")+(isDouble(q2.qseq)?' &middot; <b style="color:var(--gold)">'+(dRound(q2.qseq)?'DOUBLE POINTS ROUND':'DOUBLE POINTS')+'</b>':'')+' &middot; revealed</span></div>'+
+      rw.innerHTML='<div class="qmeta"><span class="qn">Question '+(q2.qi||q2.qseq)+' of '+(G.qtotal||"?")+(isDouble(q2.qseq)?' &middot; <b style="color:var(--gold)">COUNTS DOUBLE</b>':'')+' &middot; revealed</span></div>'+
         (q2.imageUrl?'<img class="qimg-h" alt="" src="'+esc(q2.imageUrl)+'" onerror="this.style.display=\'none\'">':'')+
         '<div class="qtext-h">'+esc(q2.text)+'</div>';
       /* How the room split. The TV draws these bars; until now the host had to look over their
@@ -2441,7 +2441,7 @@
     var q=G.current, qn=q ? (q.qi||q.qseq) : 0, total=G.qtotal||0, last=total && qn>=total;
     if(G.status==="reveal" && q){
       var w=el("div","qwrap");
-      w.innerHTML='<div class="qmeta"><span class="qn">Question '+qn+' of '+(total||"?")+(q && isDouble(q.qseq)?' &middot; <b style="color:var(--gold)">'+(dRound(q.qseq)?'DOUBLE POINTS ROUND':'DOUBLE POINTS')+'</b>':'')+' &middot; round '+G.round+' &middot; answer held back</span></div>'+
+      w.innerHTML='<div class="qmeta"><span class="qn">Question '+qn+' of '+(total||"?")+(q && isDouble(q.qseq)?' &middot; <b style="color:var(--gold)">COUNTS DOUBLE</b>':'')+' &middot; round '+G.round+' &middot; answer held back</span></div>'+
         '<div class="qtext-h">'+esc(q.text)+'</div>'+
         '<div class="since" style="margin:0 0 8px">Paper teams are playing, so this answer stays off the TV and the phones until the end of round '+G.round+'.</div>';
       for(var i=0;i<q.options.length;i++){

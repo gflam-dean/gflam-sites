@@ -61,14 +61,14 @@ function rig(o) {
     window: { VPBuzzer: buzzerLib(), VPSign: { hostNow: function () { return T.now; } } },
     VPSign: { hostNow: function () { return T.now; } },
     Date: { now: function () { return T.now + T.skew; } },
-    tvSend: function () {}, document: { createElement: function () { return $('c' + Math.random()); } },
+    tvSend: function () {}, document: { createElement: function () { return $('c' + Math.random()); }, querySelector: function () { return null; } },
     setInterval: function (f, ms) { var h = { f: f, ms: ms, next: T.now + ms, live: true }; T.iv.push(h); return h; },
     clearInterval: function (h) { if (h) h.live = false; }, setTimeout: function () { return 0; }, clearTimeout: function () {},
     show: function () {}, applyColour: function () {}, qClass: function () { return 'qtext'; }, ansLenClass: function () { return ''; },
     unlockAudio: function () {}
   };
-  var src = 'var curQ=null, ringTimer=null, boardRollTimer=null;\n' +
-    ['hostNow', 'setRing', 'stopRing', 'tickRing', 'renderQuestion', 'buzzSay', 'timesUp'].map(function (n) { return lift(SCREEN, n); }).join('') +
+  var src = 'var curQ=null, ringTimer=null, boardRollTimer=null, DBL_LOOK="a", _dblBandFor="", _dblBandT=null, COUNT={ on:false }; function countdownTick(){}\n' +
+    ['hostNow', 'setRing', 'stopRing', 'tickRing', 'renderQuestion', 'buzzSay', 'timesUp', 'dblWords', 'paintDouble'].map(function (n) { return lift(SCREEN, n); }).join('') +
     '; return { q: renderQuestion, up: timesUp, cur: function(){ return curQ; } };';
   var names = Object.keys(env);
   var api = new Function(names.join(','), src).apply(null, names.map(function (k) { return env[k]; }));

@@ -79,8 +79,8 @@ SETTING = r'''(function(){
   function on(id){ var g=document.getElementById(id); return g ? [].filter.call(g.querySelectorAll("button"),function(x){ return x.classList.contains("on"); }).map(function(x){ return x.textContent; }).join() : null; }
   var sel=document.getElementById("cfgDoubleRound"), lr=document.getElementById("doubleLastRow");
   var segs=[].map.call(document.querySelectorAll("#cfgDouble button, #cfgCountdown button"),function(b){ return Math.round(b.getBoundingClientRect().height); });
-  var grp=["cfgSpeed","cfgDouble","cfgCountdown","cfgBuzzer","cfgWinners"].map(function(id){ return R(document.getElementById(id)); });
-  var labs=["cfgSpeed","cfgDouble","cfgCountdown","cfgBuzzer","cfgWinners"].map(function(id){ var f=document.getElementById(id); f=f&&f.closest(".field"); var l=f&&f.querySelector("label"); return l?l.textContent:""; });
+  var grp=["cfgSpeed","cfgDouble","cfgCountdown"].map(function(id){ return R(document.getElementById(id)); });
+  var labs=["cfgSpeed","cfgDouble","cfgCountdown"].map(function(id){ var f=document.getElementById(id); f=f&&f.closest(".field"); var l=f&&f.querySelector("label"); return l?l.textContent:""; });
   return { dbl:on("cfgDouble"), cd:on("cfgCountdown"), sel:sel?sel.value:null, selOff:sel?sel.disabled:null,
     opts:sel?[].map.call(sel.options,function(o){ return o.textContent; }):[], note:(document.getElementById("doubleNote")||{}).textContent,
     cdNote:(document.getElementById("countdownNote")||{}).textContent, last:lr?!lr.classList.contains("hidden"):null,
@@ -108,7 +108,7 @@ PINK = 'rgb(255, 31, 142)'
 def line_checks(tag, q):
     """Badge LEFT, "Question N of M" RIGHT, one line, both readable, pink with white words, sentence case, no pill."""
     br, cr = q.get('br'), q.get('cr')
-    ok(tag + ': "Double points round" on the left, "Question N of M" on the right of the same line',
+    ok(tag + ': "Last round counts double" on the left, "Question N of M" on the right of the same line',
        bool(br and cr) and br[2] < cr[0] and abs((br[1] + br[3]) / 2 - (cr[1] + cr[3]) / 2) <= 3 and br[0] < q['W'] * 0.2 and cr[2] > q['W'] * 0.8, [br, cr, q.get('W')])
     ok(tag + ': both the same size and easy to read (at least 18px)', q.get('bfs', 0) >= 18 and abs(q.get('bfs', 0) - q.get('cfs', 0)) <= 1, [q.get('bfs'), q.get('cfs')])
     ok(tag + ': venueplay pink with white words, a plain rectangle (no pill)', q.get('bg') == PINK and q.get('fg') == 'rgb(255, 255, 255)' and q.get('rad', 99) < 12, [q.get('bg'), q.get('fg'), q.get('rad')])
@@ -155,11 +155,12 @@ def shot(r, sid, name):
 
 
 def group_checks(tag, s):
-    """Dean, 9 Nov 2026: Speed bonus, Double points round, Countdown sound, Buzzer sound and the winners all the same size and
-    style, one even group: the same On/Off control, the same width, height and left edge."""
+    """Dean, 9 Nov 2026: Speed bonus, the double points round and Countdown sound are one even group in Advanced settings: the same On/Off
+    control, the same width, height and left edge. (Replayed for Sun 29: the buzzer stays in the console's Settings fold, as on 15 Nov, and the
+    winners switch is gone since 10 Nov, so the group is these three.)"""
     g = s.get('grp') or []
-    ok(tag + ': the five settings are there, in order', s.get('labs') == ['Speed bonus', 'Double points round', 'Countdown sound', 'Buzzer sound', 'Show the winners one at a time'], s.get('labs'))
-    ok(tag + ': their On/Off switches are one even group (same left edge, width and height)', len(g) == 5 and all(x for x in g)
+    ok(tag + ': the three settings are there, in order', s.get('labs') == ['Speed bonus', 'Last round counts double', 'Countdown sound'], s.get('labs'))
+    ok(tag + ': their On/Off switches are one even group (same left edge, width and height)', len(g) == 3 and all(x for x in g)
        and max(x[0] for x in g) - min(x[0] for x in g) <= 1 and max(x[2] - x[0] for x in g) - min(x[2] - x[0] for x in g) <= 1
        and max(x[3] - x[1] for x in g) - min(x[3] - x[1] for x in g) <= 1, g)
 
@@ -220,7 +221,7 @@ def setting(r):
        and (s.get('note') or '').startswith('The last 5 questions of the night score double'), s)
     ok('  and its countdown is still OFF', s.get('cd') == 'Off', s)
     v = r.json(h, '(function(){ function on(id){ var g=document.getElementById(id); return [].filter.call(g.querySelectorAll("button"),function(x){ return x.classList.contains("on"); }).map(function(x){ return x.textContent; }).join(); }'
-                  ' return [on("cfgSpeed"), on("cfgBuzzer"), document.getElementById("cfgBuzzWhere").value]; })()')
+                  ' return [on("cfgSpeed"), on("cfgBuzzer"), (function(){ var b=document.querySelector("#cfgBuzzWhere button.on"); return b ? b.getAttribute("data-v") : ""; })()]; })()')
     ok('  the new look keeps what it had: Speed bonus Off, Buzzer sound On, playing on this device', v == ['Off', 'On', 'device'], v)
     time.sleep(1.5)
     ok('  opening the console saved nothing new for it but the mode it already had ("last")', prefs(r).get('double_mode') in (None, 'last') and prefs(r).get('double_last') == 5, prefs(r))
@@ -317,10 +318,10 @@ def night(r):
         ok('  not sooner than 2 seconds (the intro is not cut short) and not later than 5', 2.0 <= took <= 5.0, took)
         q = r.json(tv, TVQ)
         ok('  the intro is gone', q.get('intro') is False, q)
-        ok('TV: "Double points round" on the question', q.get('badge') == 'Double points round', q)
+        ok('TV: "Last round counts double" on the question', q.get('badge') == 'Last round counts double', q)
         ok('  it flashes 3 times as the question goes up', q.get('anim') == 'dblflash' and q.get('iters') == '3', [q.get('anim'), q.get('iters')])
         ok('  nothing was played during the intro', len(q.get('log') or []) == lg0, (q.get('log') or [])[lg0:])
-        ok('the phone says "Double points round"', r.until(ph, '(function(){ var b=document.querySelector("#pqCount .dblpts"); return !!b && b.textContent==="Double points round"; })()', 15) is True, r.ask(ph, 'JSON.stringify(' + PHONEQ + ')'))
+        ok('the phone says "Counts double"', r.until(ph, '(function(){ var b=document.querySelector("#pqCount .dblpts"); return !!b && b.textContent==="Counts double"; })()', 15) is True, r.ask(ph, 'JSON.stringify(' + PHONEQ + ')'))
         p = r.json(ph, PHONEQ)
         ok('phone 390: the badge fits on the screen, no sideways scroll', p.get('right', 999) <= p.get('W', 0) and p.get('sw', 999) <= p.get('W', 0), p)
         shot(r, ph, 'phone-double-round-390.jpg')
@@ -350,13 +351,13 @@ def night(r):
         print('question 12: still double, no second intro')
         btn(r, host, 'Reveal answer', secs=3); reveal_now(r, host)
         btn(r, host, nxt, secs=40); btn(r, host, nxt, click=True)
-        ok('question 12 comes straight up (no intro this time)', r.until(tv, '(function(x){ return !!x && x.shown && /Question 12 of 12/.test(x.count) && x.badge==="Double points round"; })(' + TVQ + ')', 3) is True,
+        ok('question 12 comes straight up (no intro this time)', r.until(tv, '(function(x){ return !!x && x.shown && /Question 12 of 12/.test(x.count) && x.badge==="Last round counts double"; })(' + TVQ + ')', 3) is True,
            r.ask(tv, 'JSON.stringify(' + TVQ + ')'))
         rv = None
         reveal_now(r, host)
         if r.until(tv, '(function(d){ var v=d && d.getElementById("tvReveal"); return !!v && !v.classList.contains("hidden"); })(' + GF + ')', 8) is True:
             rv = r.json(tv, REVQ)
-        ok('the answer screen keeps the label, steady (it never flashes there)', bool(rv) and rv.get('badge') == 'Double points round' and rv.get('anim') == 'none', rv)
+        ok('the answer screen keeps the label, steady (it never flashes there)', bool(rv) and rv.get('badge') == 'Last round counts double' and rv.get('anim') == 'none', rv)
         q = r.json(tv, TVQ)
         ok('no script error on the TV, the phone or the console', q.get('errs') == 0 and r.ask(ph, 'window.__errs.length') == 0 and r.ask(host, 'window.__errs.length') == 0,
            [q.get('errs'), r.ask(ph, 'JSON.stringify(window.__errs)'), r.ask(host, 'JSON.stringify(window.__errs)')])

@@ -747,7 +747,7 @@
        console's "lock", which leaves the console on a half-second poll and then crosses the network, so the room
        saw 0 and heard the buzzer up to a second later. Now the tick that paints 0 sounds it; the lock still sounds
        it if this tick never ran (timesUp plays once per question, live questions only, never after a reveal). */
-    countdownTick(remMs);   // the countdown's ticks land on the TV's own clock, ahead of the buzz at 0
+    countdownTick(remMs);
     /* The ring beats with the sound's last three seconds (Dean, 9 Nov 2026: match the urgency), only when the
        countdown sound is on; reduced motion keeps it still. */
     var _rw=document.querySelector("#tvQ .ringwrap");
@@ -1107,7 +1107,7 @@
     COUNT.on=on===true;
     if(ringTimer && curQ && state.phase==="question"){ stopRing(); ringTimer=setInterval(tickRing, COUNT.on ? 100 : 300); }
   }
-  function dblWords(round){ return round ? "Double points round" : "Double points"; }
+  function dblWords(round){ return "Last round counts double"; }   // Dean's words, 11 Nov 2026 (INBOX 168/170 item 4b), for the default last round
   /* The label in its slot, left of "Question N of M". live: a question just put up (the reveal never flashes). */
   function paintDouble(slot, on, round, live){
     if(!slot) return;

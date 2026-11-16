@@ -103,7 +103,7 @@ pass("the note has no em dash", t.indexOf("—") === -1);
 
 print("\nLAST ROUND COUNTS DOUBLE, WORDING");
 var TV = find("venueplay/app/trivia/screen.html"), PH = find("venueplay/app/trivia/play.html"), HO = find("venueplay/app/trivia/host.html");
-pass("TV badge says Last round counts double", (TV.match(/textContent="Last round counts double"/g) || []).length === 2 && !/textContent="Double points"/.test(TV));
+pass("TV badge says Last round counts double (one function, dblWords, writes it on the question and on the reveal)", /function dblWords\(round\)\{ return "Last round counts double"; \}/.test(TV) && (TV.match(/dblWords\(round\)/g) || []).length >= 2 && !/textContent="Double points"/.test(TV));
 pass("phone badge says Counts double", /textContent="Counts double"/.test(PH) && !/textContent="Double points"/.test(PH));
 pass("host setting is called Last round counts double", /<label>Last round counts double<\/label>/.test(HO) && !/<label>Double points final round/.test(HO));
 pass("host question header says COUNTS DOUBLE", !/DOUBLE POINTS<\/b>/.test(HO) && /COUNTS DOUBLE<\/b>/.test(HO));

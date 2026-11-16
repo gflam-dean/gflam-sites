@@ -323,7 +323,7 @@ function runLifted(fnText, over) {
   show('sound blocked until the remote is pressed: "off", so the console can say so', said[0] === 'off', JSON.stringify(said));
 
   print('\nthe badge words');
-  show('a whole round: "Double points round"; the last N questions: "Double points"', TV.words(true) === 'Double points round' && TV.words(false) === 'Double points');
+  show('the badge keeps Dean\'s words of 11 Nov (INBOX 168/170 item 4b), a whole round or the last N questions: "Last round counts double"', TV.words(true) === 'Last round counts double' && TV.words(false) === 'Last round counts double');
 
   print('');
   if (bad) { print(bad + ' FAILED, ' + ran + ' run'); throw new Error(bad + ' countdown / double points round checks failed'); }

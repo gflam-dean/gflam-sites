@@ -872,7 +872,7 @@
     show("vQ");
     $("pqCount").textContent = (m.qi && m.qtotal) ? ("Question "+m.qi+" of "+m.qtotal) : "Question";
     /* "Double points round" when the host made a whole round double (Dean, 7 Nov 2026), from its first question. */
-    if(m.double===true){ var dp=document.createElement("span"); dp.className="dblpts"; dp.textContent=(Number(m.dround)>0 ? "Double points round" : "Double points"); $("pqCount").appendChild(dp); }
+    if(m.double===true){ var dp=document.createElement("span"); dp.className="dblpts"; dp.textContent="Counts double"; $("pqCount").appendChild(dp); }
     var pqi=$("pqImg"); if(m.imageUrl){ pqi.src=m.imageUrl; pqi.classList.remove("hidden"); } else { pqi.classList.add("hidden"); pqi.removeAttribute("src"); }
     $("pqText").textContent = m.text||"";
     try{ $("pqText").className = phoneQClass(m.text); }catch(e){}
