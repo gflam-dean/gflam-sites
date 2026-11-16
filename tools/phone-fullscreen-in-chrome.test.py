@@ -14,10 +14,9 @@ Fullscreen API, as Safari on an iPhone has none):
      screen and the button hides; leaving full screen brings it back.
      An Android in-app browser (Facebook, Instagram) with no Fullscreen API: no button, and never
      the iPhone tip, whose Share instructions are wrong there.
-  2. ANDROID, the bingo, musical and trivia demos at 390x844 and 360x640: the ticket-row button
-     sits clear of the BINGO button, the ticket and the size buttons; with a question up no full
-     screen button is anywhere and every answer is tappable; in full screen the button is gone
-     and the BINGO button is still the thing under a finger.
+  2. ANDROID, the bingo, musical and trivia demos at 390x844 and 360x640: no floating button on the
+     ticket (the phone menu has its own Full screen item), the BINGO button is the thing under a finger;
+     with a question up no full screen button is anywhere and every answer is tappable.
   3. iPad: the button shows, no tip. A desktop browser (no touch): no button. The sales page's
      framed phone: no button and no tip.
   4. iPHONE, bingo, a real join and real room messages: no button; no tip on "You're in" or with
@@ -184,6 +183,8 @@ def android_bingo_join():
         btn = '(%s.filter(function(b){return document.getElementById("vWait").contains(b);})[0])' % SHOWN_BTNS
         ok('"Full screen" is on "You\'re in"', r.ask(ph, '!!' + btn) is True and r.ask(ph, btn + '.textContent.trim()') == 'Full screen', st)
         ok('and nothing sits over it', r.ask(ph, '__free(' + btn + ')') is True)
+        ok('and it sits in the page\'s own flow on "You\'re in", never fixed to the screen (replay for Sun 29: the card screen\'s Full screen item is the menu\'s own)',
+           r.ask(ph, '(function(b){return getComputedStyle(b).position!=="fixed" && document.getElementById("vWait").contains(b);})(' + btn + ')') is True)
         ok('no iPhone tip on an Android phone', st.get('tip') == 'off' and r.ask(ph, '!document.getElementById("vpFsTip")') is True, st)
         shot(r, ph, '1-android-wait-button')
         tap(r, ph, btn)
@@ -210,18 +211,15 @@ def android_bingo_join():
         r.close()
 
 
-def card_row_checks(r, ph, label, size):
-    """The ticket-row button on a bingo or musical card: clear of the BINGO button, the ticket and the size buttons."""
-    row = 'document.getElementById("fsBtn")'
-    ok('%s %s: "Full screen" is in the ticket\'s size row, inside the row\'s own box' % (label, size),
-       r.ask(ph, ('(function(f,s){if(s.length!==1||s[0]!==f)return false;var a=__r(f),c=__r(f.closest(".cardctl"));'
-                  'return a.l>=c.l-0.5&&a.r<=c.r+0.5&&a.t>=c.t-0.5&&a.b<=c.b+0.5;})(%s,%s)') % (row, SHOWN_BTNS)) is True, r.ask(ph, STATE))
-    clash = r.ask(ph, ('(function(f){var o=[];["bingoBtn","zoomIn","zoomOut","cardStack","cardGrid","cardWrap","lastCalled","pMsg"].forEach(function(i){var e=document.getElementById(i);'
-                       'if(e&&e.getBoundingClientRect().width>0&&__over(__r(f),__r(e)))o.push(i);});return o;})(%s)') % row)
-    ok('%s %s: it overlaps nothing: not the BINGO button, the ticket or the size buttons' % (label, size), clash == [], clash)
+def card_checks(r, ph, label, size):
+    """The ticket screen on a bingo or musical card (replayed for Sun 29): the Full screen item is the phone menu's own,
+    so no floating Full screen button sits on the ticket, and the BINGO button is still the thing under a finger."""
+    ok('%s %s: no floating Full screen button on the ticket (the menu has its own Full screen item)' % (label, size),
+       r.ask(ph, '%s.length' % SHOWN_BTNS) == 0, r.ask(ph, STATE))
     ok('%s %s: the BINGO button is the thing under a finger' % (label, size), r.ask(ph, '__free(document.getElementById("bingoBtn"))') in (True, 'offscreen'),
        r.ask(ph, '__free(document.getElementById("bingoBtn"))'))
-    ok('%s %s: and the full screen button is too' % (label, size), r.ask(ph, '__free(%s)' % row) is True)
+    ok('%s %s: the "You\'re in" screen carries the page\'s one Full screen button' % (label, size),
+       r.ask(ph, 'document.querySelectorAll("#vWait [data-vp-fs]").length') == 1, r.ask(ph, STATE))
 
 
 def android_demos():
@@ -235,18 +233,8 @@ def android_demos():
                 ready(r, ph)
                 need('%s %s: CONTROL: the ticket is up with its BINGO button' % (label, sz), r.until(ph, vis('vCard') + ' && ' + vis('bingoBtn'), 15) is True)
                 time.sleep(1)
-                card_row_checks(r, ph, label, sz)
+                card_checks(r, ph, label, sz)
                 shot(r, ph, '2-android-%s-card-%s' % (label, sz))
-                if size == (390, 844):
-                    tap(r, ph, 'document.getElementById("fsBtn")')
-                    ok('%s %s: a tap goes full screen and the button hides' % (label, sz),
-                       r.until(ph, '!!document.fullscreenElement && %s.length===0' % SHOWN_BTNS, 5) is True, r.ask(ph, STATE))
-                    ok('%s %s: in full screen the BINGO button is still the thing under a finger' % (label, sz),
-                       r.ask(ph, '__free(document.getElementById("bingoBtn"))') in (True, 'offscreen'))
-                    shot(r, ph, '2-android-%s-card-fullscreen' % label)
-                    r.ask(ph, 'document.exitFullscreen().catch(function(){}); true')
-                    ok('%s %s: out of full screen, the button is back in the row' % (label, sz),
-                       r.until(ph, '!document.fullscreenElement && getComputedStyle(document.getElementById("fsBtn")).display!=="none"', 5) is True)
                 ok('%s %s: no page errors' % (label, sz), not (r.ask(ph, 'window.__errs') or []), r.ask(ph, 'window.__errs'))
             # trivia: the button is on "You're in" only; with a question up there is none, and every answer is clear
             _, tq = open_phone(r, '/app/trivia/play?demo=1', ANDROID, *size)
@@ -271,13 +259,12 @@ def other_devices():
         _, pad = open_phone(r, '/play?demo=1', IPAD, 820, 1180)
         ready(r, pad); r.until(pad, vis('vCard'), 15); time.sleep(3)
         st = r.ask(pad, STATE) or {}
-        ok('iPad: the button shows (the browser can do full screen)', st.get('can') is True and r.ask(pad, '%s.length' % SHOWN_BTNS) == 1, st)
+        ok('iPad: the browser can do full screen (its button is on "You\'re in"; the ticket screen has the menu\'s own item)', st.get('can') is True and r.ask(pad, '%s.length' % SHOWN_BTNS) == 0 and r.ask(pad, 'document.querySelectorAll("#vWait [data-vp-fs]").length') == 1, st)
         ok('iPad: no tip (it is not an iPhone and full screen works)', st.get('tip') == 'off' and r.ask(pad, '!document.getElementById("vpFsTip")') is True, st)
         shot(r, pad, '3-ipad-card')
         _, desk = open_phone(r, '/play?demo=1', DESKTOP, 1280, 800, touch=False)
         ready(r, desk); r.until(desk, vis('vCard'), 15); time.sleep(1)
-        ok('desktop (no touch): no full screen button anywhere', r.ask(desk, '%s.length' % SHOWN_BTNS) == 0 and
-           r.ask(desk, 'getComputedStyle(document.getElementById("fsBtn")).display') == 'none', r.ask(desk, STATE))
+        ok('desktop (no touch): no full screen button anywhere', r.ask(desk, '%s.length' % SHOWN_BTNS) == 0, r.ask(desk, STATE))
         # The sales page shows these phones in iframes: neither the button nor the tip belongs there.
         for ua, name in ((ANDROID, 'Android'), (IPHONE, 'iPhone')):
             _, fr = open_phone(r, '/__blank', ua, before=(iphone_env() if ua == IPHONE else ''))
