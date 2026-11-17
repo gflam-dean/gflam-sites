@@ -17,3 +17,11 @@ compatibility_date = "2026-08-01"
 # hour or send-window gate and once-only record, so hourly never means 24 emails a day.
 [triggers]
 crons = ["0 * * * *"]
+
+# VIDEO SLIDES (job 256): the venues' video slides live in R2. LEFT COMMENTED OUT ON PURPOSE: a deploy
+# that names a bucket which does not exist fails, and the Worker answers "not switched on yet" without
+# it. To switch videos on: create the bucket (wrangler r2 bucket create venueplay-videos, after the
+# price is checked and Dean says yes), then take the # off these three lines and deploy.
+# [[r2_buckets]]
+# binding = "VP_VIDEOS"
+# bucket_name = "venueplay-videos"

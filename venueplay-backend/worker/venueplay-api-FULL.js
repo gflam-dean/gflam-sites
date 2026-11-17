@@ -380,6 +380,8 @@ export default {
       if (request.method === 'GET' && path === '/trusted-logos') return await vpbTrustedLogosRoute(env, json);
       /* THE HOMEPAGE BANK COUNTS (INBOX 233.1). Public, read-only, two numbers. See vpbLibraryCounts. */
       if (request.method === 'GET' && path === '/library-counts') return await vpbLibraryCountsRoute(env, json);
+      /* A venue's video slide for its TVs (job 256): public like the picture slides, Range for the player, a year's cache. */
+      if ((request.method === 'GET' || request.method === 'HEAD') && path.indexOf('/screen-video/') === 0 && typeof vpbScreenVideoFile === 'function') return await vpbScreenVideoFile(request, env, path, cors);
 
       if (request.method === 'POST' && path === '/checkout') return await handleCheckout(request, env, json);
       // JOURNEY TRACKING (INBOX 413, 15 Nov 2026; migration 196). Public routes answer the same whatever is sent; rate-limited.
@@ -475,6 +477,8 @@ export default {
       if (request.method === 'POST' && path === '/account/screen-get'  && typeof vpbScreenGet === 'function')    return await vpbScreenGet(request, env, json);
       if (request.method === 'POST' && path === '/account/screen-save' && typeof vpbScreenSave === 'function')   return await vpbScreenSave(request, env, json);
       if (request.method === 'POST' && path === '/account/screen-upload' && typeof vpbScreenUpload === 'function') return await vpbScreenUpload(request, env, json);
+      // Video slides (job 256): off until the R2 binding VP_VIDEOS exists (vpbVideosOn).
+      if (request.method === 'POST' && path === '/account/screen-video-upload' && typeof vpbScreenVideoUpload === 'function') return await vpbScreenVideoUpload(request, env, json);
       // What's on (INBOX 110, migration 177): the venue's own nights, one event saved or removed at a time.
       if (request.method === 'POST' && path === '/account/whats-on-save'   && typeof vpbWhatsOnSave === 'function')   return await vpbWhatsOnSave(request, env, json);
       if (request.method === 'POST' && path === '/account/whats-on-remove' && typeof vpbWhatsOnRemove === 'function') return await vpbWhatsOnRemove(request, env, json);
@@ -19208,8 +19212,22 @@ const VPB_MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
 function vpbCleanSlides(arr) {
   if (!Array.isArray(arr)) return [];
+  let videos = 0;
   return arr.slice(0, VPB_MAX_SLIDES).map(function (s) {
     s = s || {};
+    /* A VIDEO SLIDE (job 256): only an address this Worker wrote (vpbOurVideoUrl), at most VPB_MAX_VIDEOS,
+       its seconds its own length (3 to 45). Anything else that claims to be a video is dropped, never shown. */
+    if (s.video_url !== undefined && s.video_url !== null && s.video_url !== '') {
+      const vu = vpbScreenStr(s.video_url, 300);
+      if (!vpbOurVideoUrl(vu) || videos >= VPB_MAX_VIDEOS) return null;
+      videos++;
+      const v = { video_url: vu, seconds: vpbVideoSlideSeconds(parseInt(s.seconds, 10) || 0) };
+      const dv = /^\d{4}-\d{2}-\d{2}$/;
+      if (dv.test(String(s.starts || ''))) v.starts = String(s.starts);
+      if (dv.test(String(s.ends || ''))) v.ends = String(s.ends);
+      if (s.qr === true) v.qr = true;
+      return v;
+    }
     let secs = parseInt(s.seconds, 10); if (isNaN(secs) || secs < 3) secs = 7; if (secs > 60) secs = 60;
     const out = { image_url: vpbScreenStr(s.image_url, 500), seconds: secs };
     const ds = /^\d{4}-\d{2}-\d{2}$/;
@@ -19217,7 +19235,7 @@ function vpbCleanSlides(arr) {
     if (ds.test(String(s.ends || ''))) out.ends = String(s.ends);
     if (s.qr === true) out.qr = true;   // the TV puts the venue's join QR on this slide (a slide that says scan to join, 12 Nov 2026)
     return out;
-  }).filter(function (s) { return /^https:\/\//.test(s.image_url); });
+  }).filter(function (s) { return !!s && (s.video_url ? true : /^https:\/\//.test(s.image_url)); });
 }
 // Decode standard base64 (data URL payload) to bytes. atob is available in the Workers runtime.
 function vpaB64ToBytes(b64) {
@@ -19297,6 +19315,178 @@ async function vpbScreenUpload(request, env, json) {
     }, false);
   } catch (e) { console.error('slide upload audit failed', venueId, String((e && e.message) || e).slice(0, 200)); }
   return json({ ok: true, url: adUrl });
+}
+
+/* ---------------------------------------------------------------------------------------
+   VIDEO SLIDES (job 256, INBOX 125; Dean 7 Nov 2026: up to 45 seconds, sound off, chosen from the
+   phone's camera roll, planning size 2 videos a venue, stored on Cloudflare R2 because R2 charges
+   nothing to send a file out, and each TV keeps its own copy).
+
+   A video slide is { video_url, seconds, starts?, ends?, qr? } in vp_venue_screen.slides, beside the
+   picture slides, and counts toward VPB_MAX_SLIDES. seconds is the video's own length, read HERE from
+   the file (its mvhd box), never taken from the page.
+
+     POST /account/screen-video-upload?venue_id=<uuid>   body: the file itself (video/mp4 or video/quicktime)
+       -> { ok, url, seconds }   same right as the picture slides ('advertising')
+     GET  /screen-video/<venue_id>/<file>                the file, with Range, cached for a year
+
+   OFF UNTIL THE BUCKET IS BOUND. Nothing here works without the R2 binding VP_VIDEOS (deploy-api/
+   wrangler.toml, commented out until the bucket exists, because a deploy naming a bucket that is not
+   there fails). Without it: the upload says "not switched on yet" and stores nothing, the file route
+   answers 404, and /account/screen-get says videos_on false, so the page never offers a video.
+   --------------------------------------------------------------------------------------- */
+const VPB_MAX_VIDEOS = 2;
+const VPB_MAX_VIDEO_SECONDS = 45;
+const VPB_MAX_VIDEO_BYTES = 50 * 1024 * 1024;
+const VPB_VIDEO_ORIGIN = 'https://api.venueplay.com.au';   // this Worker's own address (billing.html VP_WORKER)
+const VPB_VIDEO_TYPES = { 'video/mp4': 'mp4', 'video/quicktime': 'mov' };
+const VPB_VIDEO_PATH_RE = /^\/screen-video\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\/([A-Za-z0-9_-]{1,80}\.(mp4|mov))$/;
+
+function vpbVideosOn(env) { return !!(env && env.VP_VIDEOS && typeof env.VP_VIDEOS.put === 'function' && typeof env.VP_VIDEOS.get === 'function'); }
+/* A video address this Worker wrote: our origin, /screen-video/, a venue folder, one of our file names.
+   With venueId, that venue's folder only. */
+function vpbOurVideoUrl(url, venueId) {
+  if (typeof url !== 'string' || url.indexOf(VPB_VIDEO_ORIGIN + '/screen-video/') !== 0) return false;
+  const m = VPB_VIDEO_PATH_RE.exec(url.slice(VPB_VIDEO_ORIGIN.length));
+  if (!m) return false;
+  return venueId ? m[1].toLowerCase() === String(venueId).toLowerCase() : true;
+}
+/* THE VIDEO'S OWN LENGTH, in seconds, from its movie header. MP4 and MOV are both boxes of
+   [size(4) type(4) ...]; moov holds mvhd, which holds the timescale and the duration (version 0:
+   32-bit, version 1: 64-bit). The moov box can be at the front or the end of the file, so the top
+   level is walked. Answers { ok:true, seconds } or { ok:false, why }. Nothing outside the bytes. */
+function vpbMp4Seconds(bytes) {
+  const u = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []);
+  const n = u.length;
+  const be32 = function (i) { return ((u[i] << 24) >>> 0) + (u[i + 1] << 16) + (u[i + 2] << 8) + u[i + 3]; };
+  const type = function (i) { return String.fromCharCode(u[i], u[i + 1], u[i + 2], u[i + 3]); };
+  if (n < 16 || type(4) !== 'ftyp') return { ok: false, why: 'not-video' };
+  function box(at, end) {   // { size, type, body } of the box at `at`, or null if it does not fit
+    if (at + 8 > end) return null;
+    let size = be32(at), head = 8;
+    if (size === 1) {          // 64-bit size follows; anything past 2^53 is not a file we take
+      if (at + 16 > end) return null;
+      size = be32(at + 8) * 4294967296 + be32(at + 12); head = 16;
+    } else if (size === 0) size = end - at;   // runs to the end
+    if (size < head || at + size > end) return null;
+    return { size: size, type: type(at + 4), body: at + head };
+  }
+  let at = 0, moov = null, guard = 0;
+  while (at < n && guard++ < 10000) {
+    const b = box(at, n);
+    if (!b) break;
+    if (b.type === 'moov') { moov = b; break; }
+    at += b.size;
+  }
+  if (!moov) return { ok: false, why: 'no-header' };
+  let p = moov.body;
+  const mEnd = at + moov.size;
+  guard = 0;
+  while (p < mEnd && guard++ < 10000) {
+    const b = box(p, mEnd);
+    if (!b) break;
+    if (b.type === 'mvhd') {
+      const v = u[b.body];
+      let scale, dur;
+      if (v === 1) { if (b.body + 32 > mEnd) break; scale = be32(b.body + 20); dur = be32(b.body + 24) * 4294967296 + be32(b.body + 28); }
+      else { if (b.body + 20 > mEnd) break; scale = be32(b.body + 12); dur = be32(b.body + 16); }
+      if (!(scale > 0) || !(dur > 0)) return { ok: false, why: 'no-length' };
+      return { ok: true, seconds: dur / scale };
+    }
+    p += b.size;
+  }
+  return { ok: false, why: 'no-header' };
+}
+/* A video slide's seconds: its length rounded up, 3 at least (the picture rule), never past the cap. */
+function vpbVideoSlideSeconds(s) {
+  let secs = Math.ceil(Number(s));
+  if (!isFinite(secs) || secs < 3) secs = 3;
+  if (secs > VPB_MAX_VIDEO_SECONDS) secs = VPB_MAX_VIDEO_SECONDS;
+  return secs;
+}
+
+/* --- POST /account/screen-video-upload --- */
+async function vpbScreenVideoUpload(request, env, json) {
+  const o = await vpbRequireOwner(request, env);
+  if (o.error) return json({ error: o.error }, o.status);
+  if (!vpbCan(o, 'advertising')) return json({ error: 'You do not have permission to change advertising.' }, 403);
+  let venueId = '';
+  try { venueId = (new URL(request.url).searchParams.get('venue_id') || '').trim(); } catch (_) {}
+  const venue = o.venues.filter(function (v) { return v.id === venueId; })[0];
+  if (!venue) return json({ error: 'That venue is not on your account.' }, 403);
+  if (!vpbVideosOn(env)) return json({ error: 'Video slides are not switched on yet. Nothing was uploaded.' }, 409);
+
+  const ctype = String(request.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
+  const ext = VPB_VIDEO_TYPES[ctype];
+  if (!ext) return json({ error: 'Use an MP4 or MOV video.' }, 400);
+  const mb = Math.round(VPB_MAX_VIDEO_BYTES / (1024 * 1024));
+  const said = parseInt(request.headers.get('Content-Length') || '', 10);
+  if (said > VPB_MAX_VIDEO_BYTES) return json({ error: 'That video is too big. Keep it under ' + mb + 'MB.' }, 413);
+  let bytes;
+  try { bytes = new Uint8Array(await request.arrayBuffer()); }
+  catch (_) { return json({ error: 'The video did not come through. Try again.' }, 400); }
+  if (!bytes.length) return json({ error: 'The video did not come through. Try again.' }, 400);
+  if (bytes.length > VPB_MAX_VIDEO_BYTES) return json({ error: 'That video is too big. Keep it under ' + mb + 'MB.' }, 413);
+  const len = vpbMp4Seconds(bytes);
+  if (!len.ok) return json({ error: len.why === 'not-video' ? 'That did not look like an MP4 or MOV video.' : 'We could not read how long that video is. Save it again from your phone and try again.' }, 400);
+  if (len.seconds > VPB_MAX_VIDEO_SECONDS + 0.5) {
+    return json({ error: 'That video is ' + Math.round(len.seconds) + ' seconds. Videos can be up to ' + VPB_MAX_VIDEO_SECONDS + ' seconds. Trim it on your phone and choose it again.' }, 400);
+  }
+  const key = venueId.toLowerCase() + '/' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '.' + ext;
+  try {
+    await env.VP_VIDEOS.put(key, bytes, { httpMetadata: { contentType: ctype, cacheControl: 'public, max-age=31536000, immutable' } });
+  } catch (e) {
+    return json({ error: 'Upload failed. Try again.' }, 500);
+  }
+  const url = VPB_VIDEO_ORIGIN + '/screen-video/' + key;
+  try {
+    await vpaInsert(env, 'vp_admin_audit', {
+      ...vpbActorFields(o), action: 'slide_uploaded', target: 'venue:' + venueId,
+      detail: { via: o.actingAsAdmin ? 'hq_view_as' : 'venue', user: o.authUserId || null,
+                url: url, bytes: bytes.length, type: ctype, kind: 'video', seconds: Math.round(len.seconds * 10) / 10 },
+    }, false);
+  } catch (e) { console.error('video upload audit failed', venueId, String((e && e.message) || e).slice(0, 200)); }
+  return json({ ok: true, url: url, seconds: vpbVideoSlideSeconds(len.seconds) });
+}
+
+/* "bytes=a-b", "bytes=a-", "bytes=-n" against a file of `size`: { offset, length } or null (whole file)
+   or false (cannot be satisfied). One range only; a TV asks for one. */
+function vpbVideoRange(h, size) {
+  const m = /^bytes=(\d*)-(\d*)$/.exec(String(h || '').trim());
+  if (!m || (m[1] === '' && m[2] === '')) return null;
+  let a, b;
+  if (m[1] === '') { const k = parseInt(m[2], 10); if (!(k > 0)) return false; a = Math.max(0, size - k); b = size - 1; }
+  else { a = parseInt(m[1], 10); b = m[2] === '' ? size - 1 : Math.min(parseInt(m[2], 10), size - 1); }
+  if (!(a >= 0) || a >= size || b < a) return false;
+  return { offset: a, length: b - a + 1 };
+}
+/* --- GET /screen-video/<venue>/<file> --- */
+async function vpbScreenVideoFile(request, env, path, cors) {
+  const nope = function (s) { return new Response(null, { status: s, headers: cors }); };
+  if (!vpbVideosOn(env) || !VPB_VIDEO_PATH_RE.test(path)) return nope(404);
+  const key = path.slice('/screen-video/'.length).replace(/^[^/]+/, function (v) { return v.toLowerCase(); });
+  const head = await env.VP_VIDEOS.head(key).catch(function () { return null; });
+  if (!head) return nope(404);
+  const size = head.size;
+  const range = vpbVideoRange(request.headers.get('Range'), size);
+  const h = Object.assign({}, cors, {
+    'Content-Type': (head.httpMetadata && head.httpMetadata.contentType) || 'video/mp4',
+    'Cache-Control': 'public, max-age=31536000, immutable',
+    'Accept-Ranges': 'bytes',
+    'Access-Control-Expose-Headers': 'Content-Length, Content-Range, Accept-Ranges',
+  });
+  if (head.httpEtag) h.ETag = head.httpEtag;
+  if (range === false) { h['Content-Range'] = 'bytes */' + size; return new Response(null, { status: 416, headers: h }); }
+  if (request.method === 'HEAD') { h['Content-Length'] = String(size); return new Response(null, { status: 200, headers: h }); }
+  const obj = await env.VP_VIDEOS.get(key, range ? { range: range } : undefined).catch(function () { return null; });
+  if (!obj || !obj.body) return nope(404);
+  if (range) {
+    h['Content-Range'] = 'bytes ' + range.offset + '-' + (range.offset + range.length - 1) + '/' + size;
+    h['Content-Length'] = String(range.length);
+    return new Response(obj.body, { status: 206, headers: h });
+  }
+  h['Content-Length'] = String(size);
+  return new Response(obj.body, { status: 200, headers: h });
 }
 
 /* ---------------------------------------------------------------------------------------
@@ -19427,7 +19617,7 @@ function vpbScreenSummary(row) {
   return {
     logo_url: row.logo_url || null,
     slides: slides.length,
-    slide_urls: slides.slice(0, VPB_MAX_SLIDES).map(function (s) { return (s && s.image_url) || null; }),
+    slide_urls: slides.slice(0, VPB_MAX_SLIDES).map(function (s) { return (s && (s.image_url || s.video_url)) || null; }),
     raffle: row.raffle && row.raffle.label ? String(row.raffle.label).slice(0, 60) : (row.raffle ? '(set)' : null),
     draws: Array.isArray(row.draws) ? row.draws.length : 0,
   };
@@ -19820,6 +20010,8 @@ async function vpbScreenGet(request, env, json) {
     slides: cfg.slides || [], draws: cfg.draws || [], raffle: cfg.raffle || null, logo_url: cfg.logo_url || null,
     events: vpbKeepEvents(cfg.events, vpbEventsCutoff()), events_off: eventsOff || undefined, events_max: VPB_MAX_EVENTS,
     raffles: raffles, raffles_ready: rl.ready,
+    /* Video slides (job 256): the page offers "Add a video" only when the bucket is bound, and quotes these numbers. */
+    videos_on: vpbVideosOn(env), videos_max: VPB_MAX_VIDEOS, video_seconds_max: VPB_MAX_VIDEO_SECONDS, video_bytes_max: VPB_MAX_VIDEO_BYTES,
   });
 }
 
@@ -19840,6 +20032,18 @@ async function vpbScreenSave(request, env, json) {
     return json({ error: 'That is ' + b.slides.length + ' images. A venue can have up to '
                          + VPB_MAX_SLIDES + '. Remove ' + (b.slides.length - VPB_MAX_SLIDES)
                          + ' and save again.' }, 400);
+  }
+  /* VIDEO SLIDES, OUT LOUD TOO (job 256): more than VPB_MAX_VIDEOS, or an address that is not one this venue
+     uploaded, is refused in words. vpbCleanSlides would only drop it, and "Saved" would be a lie. */
+  if (Array.isArray(b.slides)) {
+    const vids = b.slides.filter(function (s) { return s && s.video_url !== undefined && s.video_url !== null && s.video_url !== ''; });
+    if (vids.length > VPB_MAX_VIDEOS) {
+      return json({ error: 'That is ' + vids.length + ' videos. A venue can have up to ' + VPB_MAX_VIDEOS + '. Remove '
+                           + (vids.length - VPB_MAX_VIDEOS) + ' and save again.' }, 400);
+    }
+    if (vids.some(function (s) { return !vpbOurVideoUrl(String(s.video_url), venueId); })) {
+      return json({ error: 'Upload the video on this page rather than pasting an address.' }, 400);
+    }
   }
   if ((b.raffle !== undefined || b.raffles !== undefined) && !vpbCan(o, 'draws_raffles')) return json({ error: 'You do not have permission to change raffles.' }, 403);
   if (b.raffles !== undefined && Array.isArray(b.raffles) && b.raffles.length > VPB_MAX_RAFFLES) {
@@ -22032,6 +22236,7 @@ function vprLikedWords(l) {
 function vprSlideKey(sl) {
   if (!sl || typeof sl !== 'object') return '';
   if (sl.image_url) { const f = String(sl.image_url).split('?')[0].split('#')[0].split('/').pop() || ''; return f ? 'i:' + f.slice(-80) : ''; }
+  if (sl.video_url) { const f = String(sl.video_url).split('?')[0].split('#')[0].split('/').pop() || ''; return f ? 'v:' + f.slice(-80) : ''; }   // a video slide (job 256), as tv.html counts it
   const h = String(sl.head || sl.tag || '').replace(/\s+/g, ' ').trim();
   return h ? 't:' + h.slice(0, 80) : '';
 }
@@ -22040,6 +22245,7 @@ function vprSlideLabel(key, labels) {
   if (key === 'auto:raffle') return 'Raffle card';
   if (labels && labels[key]) return labels[key];
   if (key.indexOf('t:') === 0) return key.slice(2);
+  if (key.indexOf('v:') === 0) return 'A video slide';   // job 256
   return 'A picture slide no longer on your screen';
 }
 /* The month's slide counts, or null when nothing can count them yet (migration 135 not run). */
