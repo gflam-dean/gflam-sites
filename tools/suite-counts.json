@@ -1419,6 +1419,10 @@
   "checks": 170,
   "counted_by": "lines"
  },
+ "tools/test-musical-next-game-clears-win.js": {
+  "checks": 23,
+  "counted_by": "lines"
+ },
  "tools/test-musical-phone.js": {
   "checks": 88,
   "counted_by": "lines"
