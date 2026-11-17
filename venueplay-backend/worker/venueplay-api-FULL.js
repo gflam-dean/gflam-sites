@@ -24596,8 +24596,9 @@ function vprWindow(month) {
 
 /* THE READS, for any set of venues, every one paged (vpaSelectAll throws on a failed page, so a
    report is never quietly short) and in a stable order. Grouped by venue on the way out. */
-async function vprRead(env, venues, month) {
+async function vprRead(env, venues, month, opts) {
   const w = vprWindow(month);
+  const withMembers = !!(opts && opts.members);
   const ids = venues.map((v) => v.id);
   const sessions = await vpmInChunks(ids, (inl) => vpaSelectAll(env, 'vp_sessions',
     'venue_id=in.(' + inl + ')' + VPA_NOT_DEMO + '&and=(created_at.gte.' + w.lookFrom + ',created_at.lt.' + w.to + ')'
@@ -24609,9 +24610,23 @@ async function vprRead(env, venues, month) {
      without it and every row counts, which is the rule from before 87. */
   const playerRead = (cols) => sessions.length ? vpmInChunks(sessions.map((s) => s.id), (inl) => vpaSelectAll(env, 'vp_players',
     'session_id=in.(' + inl + ')&select=' + cols + '&order=id.asc')) : Promise.resolve([]);
-  let players;
-  try { players = await playerRead('id,session_id,device_id,is_test,kicked,joined_at,played_at'); }
-  catch (e) { players = await playerRead('id,session_id,device_id,is_test,kicked,joined_at'); }
+  let players, memberLinked = false;
+  /* member_id is migration 200 (Jobs row 445): the venue's own members list row a player matched by mobile.
+     Read only for the venue's own report (opts.members), never for HQ's every-venue month. Before 200 the
+     read is refused and the report goes on without it: members are then not matched, never guessed. */
+  if (withMembers) {
+    try { players = await playerRead('id,session_id,device_id,is_test,kicked,joined_at,played_at,member_id'); memberLinked = true; }
+    catch (e) {
+      /* Only a refused column (400, the member_id of migration 200 not there yet) is read again without it.
+         Anything else (a 503, a short page) is a failed read and throws, so a report is never quietly short. */
+      if (!/: 400 /.test(String((e && e.message) || ''))) throw e;
+      players = null;
+    }
+  }
+  if (!players) {
+    try { players = await playerRead('id,session_id,device_id,is_test,kicked,joined_at,played_at'); }
+    catch (e) { players = await playerRead('id,session_id,device_id,is_test,kicked,joined_at'); }
+  }
   const triviaIds = games.filter((g) => vprFormat(g.format) === 'trivia').map((g) => g.id);
   const boards = triviaIds.length ? await vpmInChunks(triviaIds, (inl) => vpaSelectAll(env, 'v_vp_trivia_leaderboard',
     'game_id=in.(' + inl + ')&select=game_id,player_id,display_name,points&order=game_id.asc,player_id.asc')) : [];
@@ -24647,9 +24662,28 @@ async function vprRead(env, venues, month) {
     screens = await vpmInChunks(withShows, (inl) => vpaSelectAll(env, 'vp_venue_screen',
       'venue_id=in.(' + inl + ')&select=venue_id,slides&order=venue_id.asc'));
   }
+  /* MEMBER INSIGHTS (Dean 16 Nov 2026, Jobs row 446): the venue's own members list, read as COUNTS only.
+     vp_members gives roster_id and status, never a name, number or contact; the draw results give
+     draw_id, outcome and drawn_at, never who was drawn. */
+  let rosters = [], memberRows = [], draws = [], drawResults = [];
+  if (withMembers) {
+    rosters = await vpmInChunks(ids, (inl) => vpaSelectAll(env, 'vp_member_rosters', 'venue_id=in.(' + inl + ')&select=id,venue_id&order=id.asc'));
+    memberRows = rosters.length ? await vpmInChunks(rosters.map((r) => r.id), (inl) => vpaSelectAll(env, 'vp_members',
+      'roster_id=in.(' + inl + ')&select=roster_id,status&order=id.asc')) : [];
+    draws = await vpmInChunks(ids, (inl) => vpaSelectAll(env, 'vp_member_draws', 'venue_id=in.(' + inl + ')&select=id,venue_id&order=id.asc'));
+    drawResults = draws.length ? await vpmInChunks(draws.map((d) => d.id), (inl) => vpaSelectAll(env, 'vp_member_draw_results',
+      'draw_id=in.(' + inl + ')&and=(drawn_at.gte.' + w.from + ',drawn_at.lt.' + w.to + ')&select=draw_id,outcome,drawn_at&order=id.asc')) : [];
+  }
   const by = {};
   venues.forEach((v) => { by[v.id] = { sessions: [], games: [], players: [], boards: [], cards: [], reports: [], optins: [], liked: [],
-                                       shows: shows ? [] : null, labels: {} }; });
+                                       shows: shows ? [] : null, labels: {},
+                                       members: withMembers ? { linked: memberLinked, list: 0, valid: 0, draws: [] } : null }; });
+  if (withMembers) {
+    const venueOfRoster = {}; rosters.forEach((r) => { venueOfRoster[r.id] = r.venue_id; });
+    memberRows.forEach((m) => { const v = by[venueOfRoster[m.roster_id]]; if (!v) return; v.members.list++; if (m.status === 'valid') v.members.valid++; });
+    const venueOfDraw = {}; draws.forEach((d) => { venueOfDraw[d.id] = d.venue_id; });
+    drawResults.forEach((r) => { const v = by[venueOfDraw[r.draw_id]]; if (v) v.members.draws.push(r); });
+  }
   const venueOfSession = {}, venueOfGame = {};
   sessions.forEach((s) => { if (by[s.venue_id]) { by[s.venue_id].sessions.push(s); venueOfSession[s.id] = s.venue_id; } });
   games.forEach((g) => { const v = venueOfSession[g.session_id]; if (v) { by[v].games.push(g); venueOfGame[g.id] = v; } });
@@ -24778,6 +24812,7 @@ function vprFigures(venue, rows, month) {
   rows.players.forEach((p) => { sessionRows[p.id] = p; keyOf[p.id] = phone(p) ? 'd:' + phone(p) : 'r:' + p.id; });
   const monthStart = month + '-01';
   const seenBefore = new Set(), phoneNights = {};
+  const monthRows = [];    // { key, night, member, phone } for the members part, counting rows of this month only
   rows.players.forEach((p) => {
     if (!counts(p)) return;
     const k = vprNightKey(p.joined_at || sessionAt[p.session_id], tz);
@@ -24787,6 +24822,7 @@ function vprFigures(venue, rows, month) {
     if (k.slice(0, 7) !== month || !nights[k]) return;   // a lobby on a night no game ran is not a player
     nights[k].keys.add(keyOf[p.id]);
     if (ph) (phoneNights[ph] = phoneNights[ph] || new Set()).add(k);
+    monthRows.push({ key: keyOf[p.id], night: k, member: p.member_id || null, phone: ph });
   });
 
   const nightList = Object.keys(nights).sort().map((k) => {
@@ -24857,6 +24893,21 @@ function vprFigures(venue, rows, month) {
   const optins = rows.optins.filter((o) => vprNightKey(o.opted_in_at, tz).slice(0, 7) === month).length;
   const ads = vprAds(rows, month);
 
+  /* Who was in each kind of game, for "which games members play": the board for trivia, the cards for
+     musical bingo, the room that night for bingo. Raffles and members draws nobody joins on a phone. */
+  let members = null;
+  if (rows.members) {
+    const inFormat = {};
+    games.forEach((g) => {
+      if (VPA_NOT_PLAYED.has(g.format) || String(g.id).indexOf('report:') === 0) return;
+      const set = inFormat[g.format] = inFormat[g.format] || new Set();
+      if (g.format === 'trivia') (boardOf[g.id] || []).forEach((b) => { if (realRow(b.player_id) && keyOf[b.player_id]) set.add(keyOf[b.player_id]); });
+      else if (g.format === 'musical_bingo') (rows.cards || []).forEach((c) => { if (c.game_id === g.id && realRow(c.player_id) && keyOf[c.player_id]) set.add(keyOf[c.player_id]); });
+      else if (nights[g.night]) nights[g.night].keys.forEach((k) => set.add(k));
+    });
+    members = vprMemberFigures(rows.members, monthRows, seenBefore, inFormat, month, tz);
+  }
+
   return {
     month: month,
     nights: nightList.length,
@@ -24879,7 +24930,167 @@ function vprFigures(venue, rows, month) {
     liked: vprLiked(rows.liked, tz, month),
     ads: ads,
     ad_shows: ads ? ads.shows : 0,
+    members: members,
   };
+}
+
+/* =======================================================================================
+   MEMBER INSIGHTS IN THE MONTHLY REPORT (Dean 16 Nov 2026, Jobs row 446). For a club with a members
+   list: how many members played and how many players were not members, members who came back 3 or
+   more times, members playing each week, which games members play, the members draw, and the new
+   faces who are not members yet (the sign-up nudge). Built ONLY from the venue's own rows.
+
+   COUNTS, NEVER PEOPLE. No name, member number, mobile or email is read for this (vprRead selects
+   roster_id/status from vp_members and draw_id/outcome/drawn_at from the draw results), so none can
+   reach the email. ANY GROUP SMALLER THAN 5 shows as "under 5" (Dean's open question 7, his answer
+   5; the same rule as the player insights mock-up, Jobs 455). Where two numbers add up to a total
+   the venue can see (members and non-members), a side under 5 hides the other side's number too,
+   so the small one cannot be worked out by subtraction. Zero is said as zero: it picks out nobody.
+
+   A MEMBER is a player row the game Worker linked to the venue's list by the mobile they gave
+   (vp_players.member_id, migration 200). One member on two phones is one member; a phone that was
+   linked on any night this month counts as that member on every night. Before migration 200 there
+   is no link: linked is false and only the list and the draw are said.
+   ======================================================================================= */
+const VPR_SMALL = 5;
+function vprWeekOf(night) {
+  const d = new Date(night + 'T12:00:00Z');
+  const back = (d.getUTCDay() + 6) % 7;             // Monday starts the week
+  return new Date(d.getTime() - back * 86400000).toISOString().slice(0, 10);
+}
+function vprMemberFigures(m, monthRows, seenBefore, inFormat, month, tz) {
+  const out = { has_list: m.list > 0, list_size: m.valid, linked: !!m.linked,
+                played: 0, not_members: 0, three_plus: 0, newcomers: 0, newcomer_regulars: 0, weeks: [], formats: {},
+                draws: { nights: 0, claimed: 0, rolled: 0 } };
+  /* The draw: nights it ran this month (one draw on one night once, whatever the number of pulls), prizes
+     claimed, and members drawn who were not there so the jackpot rolled over. 'drawn' is a draw still
+     waiting on its claim: not counted either way. */
+  const drawNights = new Set();
+  (m.draws || []).forEach((r) => {
+    const night = vprNightKey(r.drawn_at, tz);
+    if (!night || night.slice(0, 7) !== month) return;
+    drawNights.add(r.draw_id + '|' + night);
+    if (r.outcome === 'claimed') out.draws.claimed++;
+    else if (r.outcome === 'jackpot_rolled') out.draws.rolled++;
+  });
+  out.draws.nights = drawNights.size;
+  if (!out.linked) return out;
+
+  const memberOfKey = {};
+  monthRows.forEach((r) => { if (r.member) memberOfKey[r.key] = r.member; });
+  const person = (key) => (memberOfKey[key] ? 'm:' + memberOfKey[key] : key);
+  const nightsOf = {}, phonesOf = {};
+  monthRows.forEach((r) => {
+    const who = person(r.key);
+    (nightsOf[who] = nightsOf[who] || new Set()).add(r.night);
+    if (r.phone) (phonesOf[who] = phonesOf[who] || new Set()).add(r.phone);
+  });
+  const weeks = {};
+  Object.keys(nightsOf).forEach((who) => {
+    const n = nightsOf[who].size;
+    if (who.indexOf('m:') === 0) {
+      out.played++;
+      if (n >= 3) out.three_plus++;
+      nightsOf[who].forEach((night) => { const w = vprWeekOf(night); (weeks[w] = weeks[w] || new Set()).add(who); });
+      return;
+    }
+    out.not_members++;
+    /* A NEW FACE: a phone this venue had not seen in the year before the month (a paper team cannot be
+       told apart, so it is never counted as new). */
+    const phones = phonesOf[who];
+    if (!phones || !phones.size) return;
+    let before = false; phones.forEach((ph) => { if (seenBefore.has(ph)) before = true; });
+    if (before) return;
+    out.newcomers++;
+    if (n >= 2) out.newcomer_regulars++;
+  });
+  out.weeks = Object.keys(weeks).sort().map((w) => ({ week: w, members: weeks[w].size }));
+  Object.keys(inFormat).forEach((f) => {
+    const seen = new Set(); let mem = 0, non = 0;
+    inFormat[f].forEach((key) => { const who = person(key); if (seen.has(who)) return; seen.add(who); if (who.indexOf('m:') === 0) mem++; else non++; });
+    out.formats[f] = { members: mem, not_members: non };
+  });
+  return out;
+}
+/* "under 5" for a group of 1 to 4, the number otherwise. */
+function vprSmall(x) { return x > 0 && x < VPR_SMALL; }
+function vprCountWords(x) { return vprSmall(x) ? 'under ' + VPR_SMALL : Number(x || 0).toLocaleString('en-AU'); }
+/* A split the venue can add up (members + not members): both numbers only when neither side is under 5. */
+function vprSplitWords(mem, non) {
+  if (vprSmall(mem)) return { members: 'under ' + VPR_SMALL, not_members: '' };
+  if (vprSmall(non)) return { members: 'almost all', not_members: '' };
+  return { members: Number(mem).toLocaleString('en-AU'), not_members: Number(non).toLocaleString('en-AU') };
+}
+const VPR_GAME_ORDER = ['trivia', 'musical_bingo', 'bingo90'];   // Dean's order: trivia, musical bingo, bingo, then the rest
+/* THE WORDS, ONCE (CLAUDE.md: the same answer in one place). The email (vprMembersHtml) and the account's
+   report page (app/report.html, from /account/month-report's members_parts) both paint these parts:
+   { p: '...' } a sentence, or { title, rows: [[left, right, right_small]] } a short table. Text is escaped
+   here; the only markup is <b>. [] when there is nothing to say or no members list. */
+function vprMembersParts(mf, monthName) {
+  if (!mf || !mf.has_list) return [];
+  const showPlay = mf.linked && (mf.played > 0 || mf.not_members > 0);
+  if (!showPlay && !mf.draws.nights) return [];
+  const out = [];
+  const b = (x) => '<b>' + x + '</b>';
+  const mn = vpaEsc(monthName);
+  const num = (x) => Number(x || 0).toLocaleString('en-AU');
+  if (showPlay) {
+    if (!mf.played) {
+      out.push({ p: 'None of your members played on their phone in ' + mn + '.' });
+    } else {
+      const sp = vprSplitWords(mf.played, mf.not_members);
+      if (!mf.not_members) out.push({ p: 'Every player in ' + mn + ' was one of your members: ' + b(vprCountWords(mf.played) + ' members') + '.' });
+      else if (sp.members === 'almost all') out.push({ p: 'Almost everyone who played in ' + mn + ' was one of your members.' });
+      else if (!sp.not_members) out.push({ p: b('Under ' + VPR_SMALL + ' members') + ' played in ' + mn + '.' });
+      else out.push({ p: b(sp.members + ' members') + ' played in ' + mn + ', and ' + b(sp.not_members + ' players were') + ' not members.' });
+      if (mf.three_plus) out.push({ p: b(vprSmall(mf.three_plus) ? 'Under ' + VPR_SMALL + ' members' : num(mf.three_plus) + ' members') + ' came back 3 or more times.' });
+    }
+    const wk = mf.weeks.filter((w) => w.members > 0);
+    if (mf.played >= VPR_SMALL && wk.length > 1) {
+      out.push({ title: 'Members playing each week', rows: wk.map((w) => ['Week of ' + vpaEsc(vprNightWords(w.week)), vprCountWords(w.members), '']) });
+    }
+    const fs = Object.keys(mf.formats).filter((f) => (mf.formats[f].members + mf.formats[f].not_members) > 0)
+      .sort((x, y) => { const a = VPR_GAME_ORDER.indexOf(x), c = VPR_GAME_ORDER.indexOf(y); return (a === -1 ? 99 : a) - (c === -1 ? 99 : c) || (x < y ? -1 : 1); });
+    if (mf.played >= VPR_SMALL && fs.length) {
+      out.push({ title: 'Which games your members play', rows: fs.map((f) => {
+        const x = mf.formats[f], sp = vprSplitWords(x.members, x.not_members);
+        const name = vpaEsc(vpaFormatWord(f).replace(/^./, (ch) => ch.toUpperCase()));
+        if (!x.members) return [name, 'no members', ''];
+        if (sp.members === 'almost all') return [name, 'almost all members', ''];
+        if (!sp.not_members) return [name, 'under ' + VPR_SMALL + ' members', ''];
+        return [name, sp.members + ' members', sp.not_members + ' not members'];
+      }) });
+    }
+  }
+  if (mf.draws.nights) {
+    let d = 'Your members draw ran on ' + b(num(mf.draws.nights) + (mf.draws.nights === 1 ? ' night' : ' nights'))
+      + (mf.list_size ? ', with ' + b(vprCountWords(mf.list_size) + ' members') + ' in the draw' : '') + '.';
+    if (mf.draws.claimed) d += ' ' + b(vprSmall(mf.draws.claimed) ? 'Under ' + VPR_SMALL + ' winners' : num(mf.draws.claimed) + ' winners') + ' claimed a prize.';
+    if (mf.draws.rolled) d += ' The jackpot rolled over ' + (vprSmall(mf.draws.rolled) ? 'a few times (' + b('under ' + VPR_SMALL) + ')' : b(num(mf.draws.rolled) + ' times'))
+      + ' when the member drawn was not there.';
+    out.push({ p: d });
+  }
+  if (showPlay && mf.newcomers) {
+    const small = vprSmall(mf.newcomers), regs = mf.newcomer_regulars;
+    out.push({ p: b(small ? 'Under ' + VPR_SMALL + ' new faces' : num(mf.newcomers) + ' new faces')
+      + ' played with you for the first time and are not members yet'
+      + (regs && !small ? ', and ' + b(vprCountWords(regs)) + ' of them came back for another night' : '') + '.'
+      + ' A members sign-up form on the tables, or a quick word from your host, is an easy way to invite them in.', nudge: true });
+  }
+  return out;
+}
+/* THE SECTION, for the email: the parts above in the email's own light card style. '' when there are none. */
+function vprMembersHtml(mf, venue, monthName, ui) {
+  const parts = vprMembersParts(mf, monthName);
+  if (!parts.length) return '';
+  const { h2, p, row, table, DIM } = ui;
+  let h = h2('Your members');
+  parts.forEach((x) => {
+    if (x.p) { h += p(x.p); return; }
+    h += p('<span style="color:' + DIM + ';font-size:13px">' + x.title + '</span>');
+    h += table(x.rows.map((r) => row(r[0], r[1] + (r[2] ? '<br><span style="color:' + DIM + ';font-weight:400;font-size:12.5px">' + r[2] + '</span>' : ''))).join(''));
+  });
+  return h;
 }
 
 function vprCompare(now, was) {
@@ -24893,13 +25104,13 @@ function vprCompare(now, was) {
 
 /* THE ONE ENTRY POINT. venues: rows with id, name, timezone. Returns a report per venue, each
    with the month, the month before and the comparison. A finished month is kept in memory. */
-async function vprMonth(env, venues, month, nowMs) {
+async function vprMonth(env, venues, month, nowMs, opts) {
   const now = nowMs || Date.now();
-  const key = month + '|' + venues.map((v) => v.id).sort().join(',');
+  const key = month + '|' + (opts && opts.members ? 'm|' : '') + venues.map((v) => v.id).sort().join(',');
   const finished = vprFinished(month, now);
   const kept = VPR_KEPT.get(key);
   if (finished && kept && kept.until > now) return kept.data;
-  const rows = await vprRead(env, venues, month);
+  const rows = await vprRead(env, venues, month, opts);
   const prev = vprPrevMonth(month);
   const out = {};
   venues.forEach((v) => {
@@ -24948,10 +25159,11 @@ async function vpbMonthReport(request, env, json) {
   if (!month) month = months[1] || months[0];
   if (!vprMonthOk(month) || months.indexOf(month) === -1) return json({ error: 'Pick a month from the list.' }, 400);
   let rep;
-  try { rep = (await vprMonth(env, [venue], month, now))[venue.id]; }
+  try { rep = (await vprMonth(env, [venue], month, now, { members: true }))[venue.id]; }
   catch (e) { return json({ error: 'We could not add up that month just now. Please try again in a moment.' }, 503); }
   return json({ ok: true, venue: { id: venue.id, name: venue.name },
-    venues: o.venues.map((v) => ({ id: v.id, name: v.name })), months: months, report: rep });
+    venues: o.venues.map((v) => ({ id: v.id, name: v.name })), months: months, report: rep,
+    members_parts: vprMembersParts(rep.this_month.members, vprMonthName(rep.month)) });
 }
 
 /* --- POST /account/feedback { venue_id } : what players thought, the venue's way (Dean, 2 Nov 2026).
@@ -25301,6 +25513,7 @@ async function vprEmailHtml(env, venue, rep, opts) {
   if (!a.nights) {
     body += p('No games ran in ' + vpaEsc(mName) + '. In ' + vpaEsc(pName) + ' you ran ' + plural(rep.last_month.nights, 'night', 'nights')
       + ' with ' + plural(rep.last_month.player_visits, 'player', 'players') + '. When you are ready for the next one, your console is at venueplay.com.au/app.');
+    body += vprMembersHtml(a.members, venue, mName, { h2: h2, p: p, row: row, table: table, DIM: DIM });
   } else {
     body += table('<tr>' + tile(n(a.nights), a.nights === 1 ? 'night with a game on' : 'nights with a game on', delta('nights'))
         + tile(n(a.player_visits), 'players across those nights', delta('player_visits')) + '</tr><tr>'
@@ -25340,6 +25553,7 @@ async function vprEmailHtml(env, venue, rep, opts) {
       body += p('<b>' + plural(a.new_phones, 'phone was', 'phones were') + '</b> new to you, and ' + n(a.back_from_before)
         + ' had played with you before ' + vpaEsc(mName) + '.');
     }
+    body += vprMembersHtml(a.members, venue, mName, { h2: h2, p: p, row: row, table: table, DIM: DIM });
     if (a.top_teams.length) {
       body += h2('Top trivia teams');
       body += table(a.top_teams.map((t, i) => row((i + 1) + '. ' + vpaEsc(t.name), t.wins ? plural(t.wins, 'win', 'wins') : n(t.points) + ' points')).join(''));
@@ -25499,7 +25713,7 @@ async function vpaHandleMonthNews(request, env, json) {
         : await vpaReadPage(env, 'vp_venues', 'slug=eq.test-alpha&select=id,name,slug,status,timezone,founding_id,created_at&limit=1');
       venue = vs[0] || null;
       if (!venue) return json({ error: 'No venue to preview with.' }, 404);
-      const rep = (await vprMonth(env, [venue], month, now))[venue.id];
+      const rep = (await vprMonth(env, [venue], month, now, { members: true }))[venue.id];
       const mail = await vprEmailHtml(env, venue, rep, { to: 'preview@venueplay.com.au', news: clean.items });
       return json({ ok: true, month: month, venue_name: venue.name, subject: mail.subject, html: mail.html });
     } catch (e) { return json({ error: 'Could not build the preview just now. Please try again.' }, 503); }
@@ -25977,7 +26191,7 @@ async function vprMonthlySweep(env, nowMs, opts) {
       if (a) bad[a] = true;
     }
   } catch (e) { return { off: false, waiting: true, sent: 0, why: 'bounced addresses not readable' }; }
-  const reps = await vprMonth(env, todo, month, now);
+  const reps = await vprMonth(env, todo, month, now, { members: true });
   /* The news HQ wrote for this month, only once it is marked ready. Not ready, or not readable: the
      report goes without it rather than waiting (the email is the report first). */
   const newsRow = await vprNewsRead(env, month);

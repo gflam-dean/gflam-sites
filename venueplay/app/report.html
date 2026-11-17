@@ -110,6 +110,7 @@
     <div id="formatsWrap"><div class="label">What you ran</div><div class="list" id="formats"></div></div>
     <div id="bigWrap"><div class="label">The big ones</div><ul class="facts" id="big"></ul></div>
     <div id="regularsWrap"><div class="label">Your regulars</div><div class="card" id="regulars"></div></div>
+    <div id="membersWrap" class="hidden"><div class="label">Your members</div><div id="members"></div></div>
     <div id="teamsWrap"><div class="label">Top trivia teams</div><div class="list" id="teams"></div></div>
     <div id="adsWrap"><div class="label">Your screen</div><div class="card" id="adsLine"></div><div class="list" id="ads" style="margin-top:10px"></div></div>
     <div id="likedWrap"><div class="label">What players thought</div><div class="card"><p id="likedLine"></p></div></div>
@@ -234,6 +235,15 @@
       +'<div class="key">'+parts.map(function(p){ return '<span><i style="background:'+p[2]+'"></i>'+esc(cap(p[0]))+': <b style="color:#fff">'+n(p[1])+'</b></span>'; }).join("")+'</div>'
       +'<p style="margin-top:12px"><b>'+esc(plural(a.new_phones,"phone was","phones were"))+'</b> new to you, and '+n(a.back_from_before)+' had played with you before '+esc(mName)+'.</p>';
 
+    /* Your members (Jobs row 446): the Worker's own words (vprMembersParts), the same as the email, counts only,
+       any group under 5 already said as "under 5". Text arrives escaped; the only markup is <b>. */
+    var mp=d.members_parts||[]; show("membersWrap", mp.length>0);
+    $("members").innerHTML=mp.map(function(x){
+      if(x.p) return '<div class="card" style="margin-bottom:10px"><p>'+x.p+'</p></div>';
+      return '<p class="fine" style="margin:4px 0 6px">'+esc(x.title||"")+'</p><div class="list" style="margin-bottom:10px">'
+        +(x.rows||[]).map(function(r){ return row(r[0], "", r[1], r[2]||""); }).join("")+'</div>';
+    }).join("");
+
     show("teamsWrap", (a.top_teams||[]).length>0);
     $("teams").innerHTML=(a.top_teams||[]).map(function(x,i){ return row((i+1)+". "+esc(x.name), esc(plural(x.games,"game","games"))+", "+esc(n(x.points))+" points", x.wins?plural(x.wins,"win","wins"):"", ""); }).join("");
 
@@ -304,6 +314,10 @@
           ads:{ counted:true, shows:4180, minutes:487, nights:31, screens:2, slides:[{ label:"Parma night, $22", shows:1520, minutes:177 },{ label:"Members draws board", shows:1350, minutes:157 },{ label:"Live music Saturday", shows:1310, minutes:153 }] } },
         last_month:{ nights:4, player_visits:139 },
         compare:{ nights:{ now:5, was:4, diff:1 }, player_visits:{ now:182, was:139, diff:43 }, unique_phones:{ now:118, was:97, diff:21 }, returning:{ now:41, was:30, diff:11 }, new_phones:{ now:63, was:58, diff:5 }, avg_per_night:{ now:36, was:35, diff:1 }, optins:{ now:17, was:11, diff:6 }, ad_shows:{ now:4180, was:3900, diff:280 } } } };
+    S.members_parts=[{ p:"<b>64 members</b> played in October, and <b>54 players were</b> not members." },{ p:"<b>22 members</b> came back 3 or more times." },
+      { title:"Which games your members play", rows:[["Trivia","48 members","30 not members"],["Bingo","under 5 members",""]] },
+      { p:"Your members draw ran on <b>4 nights</b>, with <b>1,240 members</b> in the draw. <b>Under 5 winners</b> claimed a prize." },
+      { p:"<b>31 new faces</b> played with you for the first time and are not members yet, and <b>9</b> of them came back for another night. A members sign-up form on the tables, or a quick word from your host, is an easy way to invite them in." }];
     $("demoNote").classList.remove("hidden"); fillMonths(S); render(S); return;
   }
   VP.requireAuth({}).then(function(){ return load(); });

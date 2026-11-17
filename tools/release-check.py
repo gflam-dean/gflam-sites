@@ -4511,6 +4511,13 @@ def local_checks(which):
              'runs POST /admin/venue-address, the game Worker at an old address and the pages: Owner only moves (one database call), a preview never proposes a current or old address, every refusal is a plain sentence; /venue, /screen, the signing key and an old printed code all find the venue at its old address; the TV moves itself, its memory and its pairing to the new address; a console bookmarked on the old address finds its venue; HQ shows old and new addresses and Cancel or No sends nothing', 70,
              'A renamed pub\'s TV, table talkers or TV app going blank, a new venue handed an old pub\'s printed QR codes, '
              'a support login moving an address, or a move nobody can trace'),
+            # Jobs sheet "Member insights in the monthly report" (row 446, Dean 16 Nov 2026), branch feature/member-insights-monthly.
+            # No migration of its own: reads vp_players.member_id (migration 200) when it is there and goes on without it.
+            ('D446. The monthly report tells a club about its members in counts only, any group under 5 said as under 5, and only when it has a members list',
+             'test-member-insights.js',
+             'a club\'s month counted by hand: members who played (one member on two phones is one), not members, 3 or more times, each week, by game in Dean\'s order, the members draw (nights, claimed, rolled over), new faces not members yet; 1 to 4 said as under 5 and the other side of a members split hidden with it; no name, member number, mobile or email read or shown; no list, no section; HQ\'s every-venue month reads no members; before migration 200 only the draw is said; the email matches its rendered fixture and the account page gets the same words', 51,
+             'A club told which member played by a count of one, a member\'s name or number in an email, another venue\'s members, '
+             'or a members section in the email of a pub that has no members list'),
             ('D215. Game sounds are per game and the host\'s switch: off until switched on, the three recorded sounds sit in their named slots, and the two paid picks have empty named slots',
              'test-game-sounds.js',
              'trivia, musical bingo and bingo each keep a Game sounds switch through the Worker (junk dropped, default Off), a slot plays nothing until its game is told ON, a phone needs a tap and the mute button, a demo page is silent', 34,
