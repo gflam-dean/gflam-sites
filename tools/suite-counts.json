@@ -2815,6 +2815,10 @@
   "checks": 34,
   "counted_by": "lines"
  },
+ "tools/test-member-insights.js": {
+  "checks": 51,
+  "counted_by": "lines"
+ },
  "tools/members-name-console-in-chrome.test.py": {
   "checks": 50,
   "counted_by": "lines"

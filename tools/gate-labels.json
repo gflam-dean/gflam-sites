@@ -18,6 +18,7 @@
   "VenuePlay migrations are numbered once each",
   "a black wall is rebuilt once then reloaded; offline, a live game and a fresh reload are left alone",
   "a club past 1,000 members sees all of them (14 checks)",
+  "a club's month counted by hand: members who played (one member on two phones is one), not members, 3 or more times, each week, by game in Dean's order, the members draw (nights, claimed, rolled over), new faces not members yet; 1 to 4 said as under 5 and the other side of a members split hidden with it; no name, member number, mobile or email read or shown; no list, no section; HQ's every-venue month reads no members; before migration 200 only the draw is said; the email matches its rendered fixture and the account page gets the same words",
   "a console can put the game back on the wall",
   "a draw record cannot be rewritten by a stale tablet, a repeat tap or a reload",
   "a dropped channel is never written into",
