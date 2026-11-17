@@ -18616,15 +18616,30 @@ async function vpmStats(env, venues) {
   return { venues: list, total: total };
 }
 
+/* EACH VENUE'S OWN LOGO, for the puzzle tiles on the Marketing page (Jobs row 268, 18 Nov 2026). Only an
+   address this Worker wrote for that venue (vpbOurLogoUrl: our public storage, the venue's own folder); anything
+   else is left off. A failed read is "no logo": the tile shows the venue's name and the page still loads. */
+async function vpmLogos(env, venues) {
+  const out = {};
+  if (!venues || !venues.length) return out;
+  try {
+    const rows = await vpaSelectAll(env, 'vp_venue_screen',
+      'venue_id=in.(' + venues.map((v) => encodeURIComponent(v.id)).join(',') + ')&select=venue_id,logo_url&order=venue_id.asc');
+    (rows || []).forEach((r) => { if (r && vpbOurLogoUrl(env, r.logo_url, r.venue_id)) out[r.venue_id] = r.logo_url; });
+  } catch (_) { return {}; }
+  return out;
+}
+
 async function vpmSummary(request, env, json) {
   const o = await vpmRequireAny(request, env);
   if (o.error) return json({ error: o.error }, o.status);
   let stats;
   try { stats = await vpmStats(env, o.venues); }
   catch (e) { return json({ error: 'We could not add up your numbers just now. Please try again in a moment.' }, 503); }
+  const logos = await vpmLogos(env, o.venues);
   return json({ ok: true, role: o.role || 'owner',
     may_see_optins: o.role === 'marketing' ? !!(o.perms && o.perms.players_optin === true) : vpbCan(o, 'players_optin'),
-    venues: o.venues.map((v) => ({ id: v.id, name: v.name, slug: v.slug })), stats: stats });
+    venues: o.venues.map((v) => ({ id: v.id, name: v.name, slug: v.slug, logo_url: logos[v.id] || null })), stats: stats });
 }
 
 /* =======================================================================================

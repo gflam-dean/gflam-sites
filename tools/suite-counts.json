@@ -2238,5 +2238,9 @@
  "tools/test-trivia-buzzer-on-zero.js": {
   "checks": 14,
   "counted_by": "lines"
+ },
+ "tools/test-social-puzzles.js": {
+  "checks": 44,
+  "counted_by": "lines"
  }
 }

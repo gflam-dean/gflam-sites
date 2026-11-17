@@ -77,6 +77,28 @@ GRN, RED, YEL, DIM, OFF = '\033[32m', '\033[31m', '\033[33m', '\033[2m', '\033[0
 # wholeness check is reached. Zero bytes parses perfectly, which is the case
 # that check was actually written for.
 MUTATIONS = [
+    # ---- 18 Nov 2026 (Jobs row 268): free puzzles for a venue's socials (tools/test-social-puzzles.js), proven red by hand
+    ('test-social-puzzles.js', 'venueplay/app/vp-puzzles.js',
+     "function vowelless(text) { return String(text).replace(/[AEIOU]/g, ''); }", "function vowelless(text) { return String(text).replace(/[AEIOUY]/g, ''); }",
+     'fill in the vowels takes Y out too (HAPPY HOUR stops being HPPY HR)'),
+    ('test-social-puzzles.js', 'venueplay/app/vp-puzzles.js',
+     "if (kind === 'vowels' && !fairVowels(answer)) return;", "if (kind === 'vowels' && false) return;",
+     'an unfair vowels puzzle (KL for KOALA) goes back in the pack'),
+    ('test-social-puzzles.js', 'venueplay/app/vp-puzzles.js',
+     'if (mx - mn > 40 || mx > 55) continue;', 'if (mx - mn > 40 || mx > 255) continue;',
+     'the logo rule turns light grey white too, not only black ink'),
+    ('test-social-puzzles.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     'if (r && vpbOurLogoUrl(env, r.logo_url, r.venue_id)) out[r.venue_id] = r.logo_url;', 'if (r && r.logo_url) out[r.venue_id] = r.logo_url;',
+     "the summary hands a venue a logo address from another venue's folder or outside our storage"),
+    ('test-social-puzzles.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     '  } catch (_) { return {}; }\n  return out;\n}', '  } catch (_) { throw _; }\n  return out;\n}',
+     'a failed logo read breaks the whole Marketing summary instead of meaning no logo'),
+    ('test-social-puzzles.js', 'venueplay/app/marketing.html',
+     'fillTilePick(); drawTile(); puzRender();', 'fillTilePick(); drawTile();',
+     'the Marketing page stops drawing the puzzle tile'),
+    ('test-social-puzzles.js', 'venueplay/app/marketing.html',
+     'if(id==="all" && DATA.venues.length>1) return null;', '',
+     "All venues in a group puts the first pub's logo on every tile"),
     # ---- 13 Nov 2026 (INBOX 357B / 326): the match check's own suite, wired into the gate
     ("on a staging host any fetch, XHR, WebSocket or beacon to the live database, api or game Worker is refused and logged, a write to the live site too, a read of the live site allowed; staging's own addresses and the test database go through; on the live host, an apex, localhost or a Pages preview nothing is wrapped and the tab title is untouched", 'venueplay/app/vp-env.js',
      'if (env.isLiveBackend(url)) return true;',

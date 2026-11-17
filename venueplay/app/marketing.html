@@ -59,6 +59,8 @@
   .rules ul{margin:6px 0 0 18px;color:var(--muted);font-size:14px}
   .msg{min-height:20px;font-size:14px;color:var(--gold);margin-top:8px}
   .hidden{display:none!important}
+  .pz-tabs .btn[aria-pressed="true"]{border-color:var(--pink);color:#fff}
+  .pz-cap{margin-top:10px;background:var(--ink-3);border:1px solid var(--line);border-radius:12px;padding:10px 12px;color:var(--text)!important;font-size:14px}
 </style>
 <!-- On-brand dropdowns: one shared rule set, linked last so it is the answer (19 Oct 2026). -->
 <link rel="stylesheet" href="/app/vp-select.css">
@@ -100,6 +102,20 @@
       </div>
     </div></div>
 
+    <div class="label">Puzzles for your socials</div>
+    <div class="card" id="puzCard"><div class="row">
+      <canvas id="puz" width="1080" height="1080" aria-label="Puzzle tile preview"></canvas>
+      <div style="flex:1 1 220px">
+        <h3>A puzzle a week, free</h3>
+        <p>Post the puzzle, then the answer the next day. Your logo goes on both. A new one comes up every Monday, or pick any of them.</p>
+        <p style="margin-top:10px"><select id="puzPick" aria-label="Which puzzle"></select></p>
+        <p style="margin-top:10px" class="pz-tabs"><button type="button" class="btn ghost" id="puzShowQ" aria-pressed="true">The puzzle</button> <button type="button" class="btn ghost" id="puzShowA" aria-pressed="false">The answer</button></p>
+        <p class="pz-cap" id="puzCap"></p>
+        <p style="margin-top:10px"><button class="btn" id="puzSave">Download this tile</button> <button class="btn ghost" id="puzCopy">Copy the words</button></p>
+        <div class="msg" id="puzMsg"></div>
+      </div>
+    </div></div>
+
     <div class="label">Your tools</div>
     <div class="card"><h3>Signs and table talkers</h3><p>Print-ready Scan to play signs for the tables, the bar and the door, with your venue's own code on them.</p><a class="btn ghost" id="signsLink" href="/signage">Open your signs</a></div>
     <div class="card hidden" id="optinCard"><h3>Players who opted in</h3><p>The people who ticked the box to hear from this venue, as a spreadsheet. Every download is logged. If somebody asks to come off your list, take them off your copy too: the Spam Act gives you five working days.</p><button class="btn ghost" id="optinBtn">Download the list</button><div class="msg" id="optinMsg"></div></div>
@@ -132,6 +148,8 @@
 
 <script src="/app/vendor/supabase-js-2.118.0.min.js"></script>
 <script src="vp-session.js"></script>
+<script src="vp-logo.js"></script>
+<script src="vp-puzzles.js"></script>
 <script>if(window.VP && VP.guardShift) VP.guardShift();   /* the 4h forced sign-out reaches every page with player data */</script>
 <script>
 (function(){
@@ -211,7 +229,7 @@
     $("facts").innerHTML=f.map(function(x){ return "<li>"+x+"</li>"; }).join("");
     var slug=""; var id=$("venuePick").value; var v=DATA.venues.filter(function(x){ return x.id===id; })[0] || DATA.venues[0];
     if(v&&v.slug) slug=v.slug; $("signsLink").href="/signage"+(slug?"?venue="+encodeURIComponent(slug):"");
-    fillTilePick(); drawTile();
+    fillTilePick(); drawTile(); puzRender();
   }
 
   /* CASH AND OTHER PRIZES, SAID APART, NEVER ADDED INTO ONE DOLLAR FIGURE (Dean, 3 Nov 2026). The
@@ -251,6 +269,68 @@
   $("tileSave").addEventListener("click", function(){
     try{ $("tile").toBlob(function(b){ var a=document.createElement("a"); a.href=URL.createObjectURL(b); a.download="venueplay-tile.png"; document.body.appendChild(a); a.click(); setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 800); }, "image/png"); }catch(e){}
   });
+
+  // ---- the puzzle tiles (Jobs row 268): made here from /app/vp-puzzles.js, with the venue's own logo ----
+  var PUZ=(window.VPPuzzles?VPPuzzles.pack():[]), PUZ_A=false, PUZ_LOGO={ key:"", img:null, how:"" };
+  /* One venue: its own logo and name. "All venues" in a group: neither, so no tile carries one pub's logo for all of them. */
+  function puzVenue(){ if(!DATA) return null; var id=$("venuePick").value; if(id==="all" && DATA.venues.length>1) return null;
+    return DATA.venues.filter(function(x){ return x.id===id; })[0] || DATA.venues[0]; }
+  function puzFill(){ var sel=$("puzPick"); if(sel.options.length || !PUZ.length) return;
+    sel.innerHTML=PUZ.map(function(p,i){ return '<option value="'+i+'">'+p.n+'. '+esc(p.label)+': '+esc(p.clue.charAt(0).toLowerCase()+p.clue.slice(1))+'</option>'; }).join("");
+    sel.selectedIndex=VPPuzzles.weekPick(new Date(), PUZ.length); }
+  /* The logo, made ready for a dark tile the way the TV does it (VPLogo.forDark: background off), then black ink
+     to white and no other colour (venue-logo rule). Anything that cannot be read is left off: the name shows. */
+  function puzLogo(url){
+    if(PUZ_LOGO.key===url) return Promise.resolve(PUZ_LOGO);
+    PUZ_LOGO={ key:url, img:null, how:"" };
+    if(!url || !window.VPLogo) return Promise.resolve(PUZ_LOGO);
+    var mine=PUZ_LOGO;
+    return VPLogo.forDark(url).then(function(r){ return new Promise(function(res){
+      var im=new Image(); if(r.how!=="clear") im.crossOrigin="anonymous";
+      im.onload=function(){ try{
+        var k=Math.min(1, 900/Math.max(im.naturalWidth,im.naturalHeight)), c=document.createElement("canvas");
+        c.width=Math.max(1,Math.round(im.naturalWidth*k)); c.height=Math.max(1,Math.round(im.naturalHeight*k));
+        var x=c.getContext("2d"); x.drawImage(im,0,0,c.width,c.height);
+        if(r.how!=="plate"){ var id=x.getImageData(0,0,c.width,c.height); if(VPPuzzles.mostlyDark(id.data)){ VPPuzzles.lightenInk(id.data); x.putImageData(id,0,0); } }
+        mine.img=c; mine.how=r.how; }catch(e){ mine.img=null; } res(mine); };
+      im.onerror=function(){ res(mine); }; im.src=r.src; }); }).catch(function(){ return mine; });
+  }
+  function puzFit(x, lines, maxW, start){ var size=start; for(;size>60;size-=6){ x.font="400 "+size+"px Anton, Impact, sans-serif"; if(lines.every(function(l){ return x.measureText(l).width<=maxW; })) break; } return size; }
+  function drawPuzzle(){
+    var p=PUZ[$("puzPick").selectedIndex||0]; if(!p) return;
+    var v=puzVenue(), nm=v?v.name:"", c=$("puz"), x=c.getContext("2d");
+    x.fillStyle="#0A0A0B"; x.fillRect(0,0,1080,1080);
+    var g=x.createRadialGradient(860,80,0,860,80,900); g.addColorStop(0,"rgba(255,31,142,.30)"); g.addColorStop(1,"rgba(255,31,142,0)"); x.fillStyle=g; x.fillRect(0,0,1080,1080);
+    // top: the venue's logo, or its name when there is no logo to use
+    var L=PUZ_LOGO.img;
+    if(L){ var k=Math.min(420/L.width, 170/L.height), w=L.width*k, h=L.height*k;
+      if(PUZ_LOGO.how==="plate"){ x.fillStyle="#fff"; x.beginPath(); if(x.roundRect) x.roundRect(80,70,w+40,h+40,22); else x.rect(80,70,w+40,h+40); x.fill(); x.drawImage(L,100,90,w,h); }
+      else x.drawImage(L,90,80,w,h); }
+    else if(nm){ x.fillStyle="#fff"; x.font="800 52px 'Hanken Grotesk', Manrope, Arial, sans-serif"; x.textAlign="left"; x.textBaseline="alphabetic"; x.fillText(nm.length>30?nm.slice(0,29)+"\u2026":nm, 90, 150); }
+    x.textAlign="center"; x.textBaseline="alphabetic";
+    x.fillStyle="#FF1F8E"; x.font="800 54px 'Hanken Grotesk', Arial, sans-serif"; x.fillText((PUZ_A?"The answer":p.title).toUpperCase(), 540, 360);
+    x.fillStyle="#A6A6B0"; x.font="600 40px Manrope, Arial, sans-serif"; x.fillText("Hint: "+p.clue.charAt(0).toLowerCase()+p.clue.slice(1), 540, 420);
+    var lines=VPPuzzles.fitLines(PUZ_A?p.answer:p.puzzle, 12), size=puzFit(x, lines, 920, lines.length>2?150:190);
+    x.fillStyle=PUZ_A?"#FFD93D":"#fff"; x.font="400 "+size+"px Anton, Impact, sans-serif";
+    var lh=size*1.08, top=640-(lines.length-1)*lh/2+size*0.35;
+    lines.forEach(function(l,i){ x.fillText(l, 540, top+i*lh); });
+    x.fillStyle="#E7E7EC"; x.font="700 44px Manrope, Arial, sans-serif"; x.fillText(PUZ_A?"Did you get it?":"Answer in the comments", 540, 930);
+    x.fillStyle="#8A8A95"; x.font="600 30px Manrope, Arial, sans-serif"; x.fillText("powered by venueplay", 540, 1010);
+    var cap=VPPuzzles.captions(p, nm); $("puzCap").textContent=PUZ_A?cap.answer:cap.post;
+    $("puzShowQ").setAttribute("aria-pressed", String(!PUZ_A)); $("puzShowA").setAttribute("aria-pressed", String(PUZ_A));
+  }
+  function puzRender(){ puzFill(); drawPuzzle(); var v=puzVenue(); puzLogo(v&&v.logo_url).then(drawPuzzle); }
+  $("puzPick").addEventListener("change", function(){ PUZ_A=false; drawPuzzle(); });
+  $("puzShowQ").addEventListener("click", function(){ PUZ_A=false; drawPuzzle(); });
+  $("puzShowA").addEventListener("click", function(){ PUZ_A=true; drawPuzzle(); });
+  $("puzSave").addEventListener("click", function(){
+    var p=PUZ[$("puzPick").selectedIndex||0]; if(!p) return;
+    function save(){ $("puz").toBlob(function(b){ var a=document.createElement("a"); a.href=URL.createObjectURL(b); a.download="puzzle-"+p.n+(PUZ_A?"-answer":"")+".png"; document.body.appendChild(a); a.click(); setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 800); }, "image/png"); }
+    /* A logo the browser will not let us save: the tile goes without it (the name instead), never an error. */
+    try{ save(); }catch(e){ PUZ_LOGO.img=null; drawPuzzle(); try{ save(); }catch(e2){ $("puzMsg").textContent="That tile could not be saved. Please try again."; } }
+  });
+  $("puzCopy").addEventListener("click", function(){ var t=$("puzCap").textContent;
+    try{ navigator.clipboard.writeText(t).then(function(){ $("puzMsg").textContent="Copied"; setTimeout(function(){ $("puzMsg").textContent=""; }, 2500); }, function(){}); }catch(err){} });
 
   // ---- brand colours ----
   /* From VenuePlay Brand Guidelines v2.0 (May 2026): three core, three support, and no others. */
