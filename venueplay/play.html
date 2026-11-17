@@ -2077,8 +2077,29 @@
      looks for whatever is on now. A new bingo round clears it sooner, as it always has, and another
      game's lobby too (the mode branch below). */
   var DONE_SHOW_MS = 10 * 60 * 1000;
+  /* THE NEXT GAME ENDS IT (Dean, q34, 17 Nov 2026). The winner's phone kept YOU WON, and everyone else's "Sit tight",
+     right through the raffle and the members draw that followed: those consoles talk on their own channel, so this
+     phone never hears their mode message, and only the ten minutes above ever cleared it. So while a result is up,
+     the sweep below also asks /play/live (not fresh: the Worker's kept copy when it has one) and a game of ANY other
+     format running at the venue (raffle, members draw, trivia, musical bingo) ends last bingo's result here, as
+     another game's mode message does. Bingo's own next round still clears it on cards/started. */
+  function anotherGameOn(d){
+    if(!d || d.live!==true) return false;
+    var f=String(d.format||"").toLowerCase();
+    return !!f && f.indexOf("bingo")!==0;   // "" and bingo90 are bingo; musical_bingo starts "musical"
+  }
+  function endLastResult(){
+    P.doneAt=0;
+    P.won=false; P.ended=false; P.claimPending=false; P.wonCardNo=0; P.shared=false; P.sharedWith=[]; P.lostBy="";
+    clearWin(P.room); clearStage(P.room); route();
+  }
+  function nextGameCheck(){
+    if(!P.room || /[?&]demo=1/.test(location.search)) return;
+    askLive(P.room, false).then(function(d){ if((P.won || P.ended) && anotherGameOn(d)) endLastResult(); }, function(){});
+  }
   function doneSweep(){
     if(!(P.won || P.ended)){ P.doneAt=0; return; }
+    nextGameCheck();
     if(!P.doneAt){ P.doneAt=Date.now(); return; }
     if(Date.now() - P.doneAt < DONE_SHOW_MS) return;
     P.doneAt=0;

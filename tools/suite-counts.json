@@ -959,6 +959,10 @@
   "checks": 157,
   "counted_by": "lines"
  },
+ "tools/test-bingo-next-game-clears-win.js": {
+  "checks": 20,
+  "counted_by": "lines"
+ },
  "tools/test-bingo-seat-15-oct.js": {
   "checks": 43,
   "counted_by": "lines"
