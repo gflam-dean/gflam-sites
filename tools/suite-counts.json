@@ -888,7 +888,7 @@
   "counted_by": "lines"
  },
  "tools/test-failed-card-q20-q21.js": {
-  "checks": 44,
+  "checks": 62,
   "counted_by": "lines"
  },
  "tools/test-fallback-switch.js": {

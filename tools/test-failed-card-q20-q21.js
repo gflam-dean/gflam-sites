@@ -63,6 +63,11 @@ function stripeAnswer(url, method, body) {
     if (S.items[did] && !S.items[did].deleted) { S.items[did].deleted = true; return [200, { id: did, deleted: true }]; }
     return [404, { error: { message: 'No such invoiceitem' } }];
   }
+  /* A restart that goes ahead (open question 20, 17 Nov: a bill 90 days old or newer does not block): the saved card,
+     and a new subscription that Stripe answers active. */
+  if (/\/customers\/cus_1\?/.test(url) && method === 'GET') return [200, { id: 'cus_1', invoice_settings: { default_payment_method: S.card === false ? null : { id: 'pm_1', card: { brand: 'visa', last4: '4242' } } } }];
+  if (/\/v1\/subscriptions$/.test(url) && method === 'POST') { S.newSubs = (S.newSubs || 0) + 1; return [200, { id: 'sub_new_' + S.newSubs, status: 'active', customer: 'cus_1' }]; }
+  if (/\/v1\/checkout\/sessions$/.test(url) && method === 'POST') return [200, { id: 'cs_1', url: 'https://checkout.stripe.com/c/pay/cs_1' }];
   if (/balance_transactions$/.test(url) && method === 'POST') { S.balance += +f.amount; return [200, { id: 'cbtxn_' + (++S.n), amount: +f.amount }]; }
   return [200, { id: 'x_' + (++S.n) }];
 }
@@ -140,11 +145,18 @@ function leftAfterFailedCard(invoices) {
   stripeReset({ sub: { id: 'sub_1', status: 'canceled', customer: 'cus_1', price: 'price_S_M', quantity: 20, periodEnd: 1790000000 } });
   S.invoices = invoices || [];
   webhook(deleted());
-  S.posts.length = 0;
+  S.posts.length = 0; sent.length = 0;
 }
-function inv(id, status, cents, cus) { return { id: id, status: status, customer: cus || 'cus_1', amount_due: cents, amount_remaining: cents }; }
+/* An unpaid invoice, by default 100 days past its due date (so more than 90 days old, which blocks). o: { dueDays, createdDays, extras }. */
+function inv(id, status, cents, cus, o) { o = o || {}; var n = Math.floor(Date.now() / 1000);
+  var x = { id: id, status: status, customer: cus || 'cus_1', amount_due: cents, amount_remaining: cents, billing_reason: o.extras ? 'manual' : 'subscription_cycle',
+    created: n - Math.round((o.createdDays != null ? o.createdDays : (o.dueDays != null ? o.dueDays : 100) + 7) * DAYMS / 1000) };
+  if (o.dueDays !== null) x.due_date = n - Math.round((o.dueDays != null ? o.dueDays : 100) * DAYMS / 1000);
+  if (o.extras) x.metadata = { vp_extras: '1' };
+  if (o.noDates) { delete x.due_date; delete x.created; }
+  return x; }
 
-section('q20 a) a failed card that has left, an unpaid $50.00 bill in Stripe, the restart switched on');
+section('q20 a) a failed card that has left, a $50.00 bill unpaid for MORE THAN 90 days, the restart switched on');
 leftAfterFailedCard([inv('in_old', 'open', 5000)]);
 check('the venue has left (ended, its clock on), the same as 8e71b36f', venueNamed('Home Pub').suspended_reason === 'ended' && !!venueNamed('Home Pub').closed_at, venueNamed('Home Pub'));
 var q = call('/account/restart-quote', OWNER, { venue_id: V1 }, RON);
@@ -157,7 +169,7 @@ check('the tap is refused the same way (409), nothing written in Stripe, the ven
 call('/account/restart-quote', OWNER, { venue_id: V1 }, RON);
 var tk = tickets(V1);
 check('HQ is told who it is ONCE (one help desk ticket, however many looks), with the amount and the invoice',
-  tk.length === 1 && /Unpaid bill, wants to come back: Home Pub/.test(tk[0].subject || tk[0].title) && /\$50\.00 is still unpaid/.test(tk[0].message) && /in_old/.test(tk[0].message) && tk[0].category === 'accounts', tk);
+  tk.length === 1 && /Unpaid bill, wants to come back: Home Pub/.test(tk[0].subject || tk[0].title) && /\$50\.00 has been unpaid for more than 90 days/.test(tk[0].message) && /in_old/.test(tk[0].message) && tk[0].category === 'accounts', tk);
 check('and emailed to support@ and Dean, once each', sent.filter(function (m) { return /Home Pub/.test(m.subject || ''); }).map(function (m) { return [].concat(m.to).join(','); }).sort().join(' ') === 'dean@venueplay.com.au support@venueplay.com.au', sent.map(function (m) { return [m.to, m.subject]; }));
 
 section('q20 b) which bills count');
@@ -200,6 +212,45 @@ section('q20 e) the switch off (as live today): unchanged, the page keeps its ow
 leftAfterFailedCard([inv('in_old', 'open', 5000)]);
 q = call('/account/restart-quote', OWNER, { venue_id: V1 });
 check('available: false, Stripe not asked', q.body.available === false && S.posts.length === 0, [q.body, S.posts.length]);
+
+section('q20 g) only a bill MORE THAN 90 days old blocks (Dean, 17 Nov: "if it\'s over 90 days call us"); newer ones never do');
+function quoteOf(list) { leftAfterFailedCard(list); return call('/account/restart-quote', OWNER, { venue_id: V1 }, RON).body; }
+var q89 = quoteOf([inv('in_89', 'open', 5000, null, { dueDays: 89 })]);
+check('89 days past due: the restart is offered, and the page is told nothing about the bill',
+  q89.can_restart === true && !q89.unpaid_bill && !/unpaid|bill|owe|\$50/i.test(JSON.stringify(q89)), q89);
+var q91 = quoteOf([inv('in_91', 'open', 5000, null, { dueDays: 91 })]);
+check('91 days past due: no button, call us with the amount', q91.can_restart === false && q91.unpaid_bill === true && /unpaid bill of \$50\.00/.test(q91.error) && /07 5228 3667/.test(q91.error), q91);
+check('an EXTRAS invoice 89 days old: offered, the same as the subscription bill', quoteOf([inv('in_x89', 'open', 1000, null, { dueDays: 89, extras: true })]).can_restart === true);
+check('an EXTRAS invoice 91 days old: call us, the same as the subscription bill', quoteOf([inv('in_x91', 'open', 1000, null, { dueDays: 91, extras: true })]).unpaid_bill === true);
+check('the age runs from the DUE date when there is one (made 100 days ago, due 89 days ago: offered)', quoteOf([inv('in_due', 'open', 5000, null, { createdDays: 100, dueDays: 89 })]).can_restart === true);
+check('no due date: from the day it was made (made 89 days ago: offered)', quoteOf([inv('in_c89', 'open', 5000, null, { dueDays: null, createdDays: 89 })]).can_restart === true);
+check('no due date, made 91 days ago: call us', quoteOf([inv('in_c91', 'open', 5000, null, { dueDays: null, createdDays: 91 })]).unpaid_bill === true);
+check('an invoice with no date at all is never assumed recent: call us', quoteOf([inv('in_nd', 'open', 5000, null, { noDates: true })]).unpaid_bill === true);
+var qmix = quoteOf([inv('in_new', 'open', 1000, null, { dueDays: 10 }), inv('in_old2', 'uncollectible', 4000, null, { dueDays: 120 })]);
+check('a new bill and an old one: call us, saying the old amount ($40.00), the one that has to be paid to come back', qmix.unpaid_bill === true && /\$40\.00/.test(qmix.error), qmix);
+
+section('q20 h) coming back with a bill 90 days old or newer: it goes ahead, the bill stays open, one quiet note');
+leftAfterFailedCard([inv('in_recent', 'open', 5000, null, { dueDays: 30 })]);
+var rr = call('/account/restart', OWNER, { venue_id: V1 }, RON);
+check('the tap restarts it on the saved card: a new subscription, the venue back on', rr.status === 200 && rr.body.restarted === true && S.newSubs === 1 && venueNamed('Home Pub').status === 'active', [rr, S.newSubs, venueNamed('Home Pub')]);
+check('the old invoice is left exactly where it is in Stripe (nothing paid, voided or written off)', S.invoices[0].status === 'open' && !stripeWrites().some(function (w) { return /invoices/.test(w.url); }), stripeWrites().map(function (w) { return w.url; }));
+check('the answer says nothing about the bill', !/unpaid|bill|owe/i.test(JSON.stringify(rr.body)), rr.body);
+var dn = auditRows('venue_restart_with_unpaid_bill');
+check('ONE note on the venue\'s audit trail: the amount and the invoice', dn.length === 1 && dn[0].target === 'venue:' + V1 && dn[0].detail.owed === '$50.00' && dn[0].detail.invoices.indexOf('in_recent') !== -1 && dn[0].detail.stage === 'restarted', dn);
+check('and nothing else: no help desk ticket, no email to anyone', tickets(V1).length === 0 && sent.length === 0, [tickets(V1), sent.map(function (m) { return m.subject; })]);
+leftAfterFailedCard([inv('in_recent', 'open', 5000, null, { dueDays: 30 })]); S.card = false;
+rr = call('/account/restart', OWNER, { venue_id: V1 }, RON);
+check('no card on file: Stripe\'s card page as usual, with the same one quiet note and no email', rr.body.mode === 'card' && /^https:\/\/checkout\.stripe\.com/.test(rr.body.card_url || '')
+  && auditRows('venue_restart_with_unpaid_bill').length === 1 && auditRows('venue_restart_with_unpaid_bill')[0].detail.stage === 'card page opened' && sent.length === 0 && tickets(V1).length === 0, [rr.body, auditRows('venue_restart_with_unpaid_bill')]);
+leftAfterFailedCard([]);
+call('/account/restart', OWNER, { venue_id: V1 }, RON);
+check('control: nothing owed, no note', auditRows('venue_restart_with_unpaid_bill').length === 0 && venueNamed('Home Pub').status === 'active');
+
+section('q20 i) only ONE alert ever, for the blocked case');
+leftAfterFailedCard([inv('in_old', 'open', 5000)]);
+for (var ai = 0; ai < 4; ai++) { call('/account/restart-quote', OWNER, { venue_id: V1 }, RON); call('/account/restart', OWNER, { venue_id: V1 }, RON); }
+check('four looks and four taps: one ticket, one email each to support@ and Dean', tickets(V1).length === 1 && sent.length === 2, [tickets(V1).length, sent.map(function (m) { return [].concat(m.to).join(','); })]);
+check('the alert says how much is more than 90 days old', /\$50\.00 has been unpaid for more than 90 days/.test(tickets(V1)[0].message), tickets(V1)[0].message);
 
 section('q20 f) the page: Your account says it, from the quote');
 var HTML = readFile('venueplay/app/billing.html');

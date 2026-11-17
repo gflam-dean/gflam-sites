@@ -36,7 +36,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '17 Nov 2026, 22:28 · e23346ad';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '17 Nov 2026, 23:10 · dbd4c674';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -17009,22 +17009,29 @@ function vpbCardOf(pm) {
 }
 const VPB_RESTART_CALL = 'Call us on ' + VP_SUPPORT_PHONE + ' or email support@venueplay.com.au and we will sort it out with you.';
 /* What Stripe says is still owed on this customer (open question 20): every invoice that is open or uncollectible, the
-   amount still to pay. -> { cents, count, invoices: [id...] }, or null when Stripe could not be read (the caller
-   refuses: never assume nothing is owed). Reads only. */
-async function vpbUnpaidBill(env, customer) {
+   amount still to pay, and which of them are MORE THAN 90 DAYS old (from due_date, else created).
+   -> { cents, count, invoices: [id...], old_cents, old_count }, or null when Stripe could not be read (the caller
+   refuses: never assume nothing is owed). More than a hundred of either kind: some were not seen, so they count as old.
+   An invoice with no date at all counts as old too (never assumed recent). Reads only. */
+const VPB_UNPAID_CALL_DAYS = 90;
+async function vpbUnpaidBill(env, customer, nowMs) {
   try {
-    let cents = 0, count = 0; const ids = [];
+    const now = isFinite(nowMs) ? nowMs : Date.now();
+    let cents = 0, count = 0, oldCents = 0, oldCount = 0; const ids = [];
     for (const status of ['open', 'uncollectible']) {
       const r = await vpbStripeGet(env, 'invoices?customer=' + encodeURIComponent(customer) + '&status=' + status + '&limit=100');
       if (!r || r.error || !Array.isArray(r.data)) return null;
       for (const inv of r.data) {
         if (!inv || (inv.status && inv.status !== status)) continue;
         const left = Number(inv.amount_remaining != null ? inv.amount_remaining : inv.amount_due) || 0;
-        if (left > 0) { cents += left; count++; if (inv.id) ids.push(String(inv.id)); }
+        if (!(left > 0)) continue;
+        cents += left; count++; if (inv.id) ids.push(String(inv.id));
+        const fromS = Number(inv.due_date) > 0 ? Number(inv.due_date) : Number(inv.created);
+        if (!(fromS > 0) || now - fromS * 1000 > VPB_UNPAID_CALL_DAYS * 86400000) { oldCents += left; oldCount++; }
       }
-      if (r.has_more) count++;   // more than a hundred: still owing, and HQ sees there is more
+      if (r.has_more) { count++; oldCount++; }
     }
-    return { cents: cents, count: count, invoices: ids.slice(0, 10) };
+    return { cents: cents, count: count, invoices: ids.slice(0, 10), old_cents: oldCents, old_count: oldCount };
   } catch (_) { return null; }
 }
 function vpbUnpaidBillWords(venue, cents) {
@@ -17142,19 +17149,25 @@ async function vpbRestartPlan(env, o, venueId, nowMs) {
   const rate = vpbRateStrict(env, priceId, plan);
   const customer = o.account.stripe_customer_id || (sub0 && sub0.customer) || null;
   if (!customer && !comp) return refuse(409, 'This account has no billing set up with us. ' + VPB_RESTART_CALL);
-  /* AN OLD BILL STILL UNPAID: "CALL US" UNTIL IT IS PAID (Dean, 16 Nov 2026, open question 20). A card that failed
-     until Stripe gave up leaves its last invoice open (or marked uncollectible) when the subscription ends, and the
-     venue has left ('ended', since 8e71b36f). Restarting on a new plan would leave that bill behind for ever, so while
-     Stripe holds any invoice on this customer that is open or uncollectible with money still owing, there is no
-     button: the page says how much and to call us, and HQ is told once (vpbRestartRefusal). The moment it is paid (or
-     HQ voids it in Stripe) the read comes back clean and the restart is offered as usual. A failed read refuses, so
-     an outage can never be the way round an unpaid bill. */
+  /* AN OLD BILL STILL UNPAID: "CALL US" ONLY WHEN IT IS MORE THAN 90 DAYS OLD (Dean, open question 20: 16 Nov 2026,
+     refined 17 Nov: "if it's an extra it's like an extra five players for a month but actually if it's over 90 days
+     call us", and not "a bunch of emails about it"). A card that failed until Stripe gave up leaves its invoice open
+     (or marked uncollectible) when the subscription ends. Every unpaid invoice on this customer counts the same, the
+     subscription bill and an extras invoice alike, by its age from its due date (or the day it was made when it has
+     none):
+       more than 90 days old   no button: the page says how much and to call us, and HQ is told once
+                               (vpbRestartRefusal). Paid, or voided by HQ in Stripe, and the restart is offered again.
+       90 days old or newer    the restart goes ahead as usual and the bill stays open in Stripe. The page says nothing
+                               about it, no email to anyone: one note on the venue's audit trail (vpbRestartRun).
+     A failed read refuses, so an outage can never be the way round an old unpaid bill. */
+  let debt = null;
   if (customer) {
-    const owed = await vpbUnpaidBill(env, customer);
+    const owed = await vpbUnpaidBill(env, customer, nowMs);
     if (!owed) return refuse(503, 'We could not reach our payment provider just now. Nothing has been charged. Please try again in a minute.');
-    if (owed.cents > 0) {
-      return refuse(409, vpbUnpaidBillWords(venue, owed.cents), { unpaid_bill: true, venue: venue, owed: owed });
+    if (owed.old_count > 0) {
+      return refuse(409, vpbUnpaidBillWords(venue, owed.old_cents || owed.cents), { unpaid_bill: true, venue: venue, owed: owed });
     }
+    if (owed.cents > 0) debt = owed;
   }
   /* THE CARD: the customer's default first (the portal sets it when a card is updated), then the old
      subscription's own. Unreadable: no card, so the owner adds one on Stripe's page rather than us guessing.
@@ -17169,7 +17182,7 @@ async function vpbRestartPlan(env, o, venueId, nowMs) {
   return Object.assign(base, { kind: 'new_sub', mode: card ? 'confirm' : 'card', plan: plan, rate: rate, price_id: priceId,
     offer: keepOffer, was_offer: wasOffer, deal: deal,
     kept_previous: keepPrevious, coupon: keepCoupon,
-    contact_email: o.account.contact_email || null, customer: customer, card: card, today_cents: perPeriodCents, monthly_cents: Math.round(rate * 100) * players });
+    contact_email: o.account.contact_email || null, customer: customer, card: card, today_cents: perPeriodCents, debt: debt, monthly_cents: Math.round(rate * 100) * players });
 }
 
 /* What the page shows: the plan, without the internals. */
@@ -17273,7 +17286,8 @@ async function vpbRestartRefusal(env, o, r) {
      is not a surprise. */
   if (r.unpaid_bill && r.venue && r.owed) {
     await vpbRestartAlert(env, r.venue, o.account, 'Unpaid bill, wants to come back: ' + (r.venue.name || 'a venue'),
-      (r.venue.name || 'A venue') + ' looked at coming back from its Account page, but ' + vpbRestartMoney(r.owed.cents) + ' is still unpaid from before it left ('
+      (r.venue.name || 'A venue') + ' looked at coming back from its Account page, but ' + vpbRestartMoney(r.owed.old_cents || r.owed.cents) + ' has been unpaid for more than 90 days ('
+      + vpbRestartMoney(r.owed.cents) + ' unpaid in all, '
       + r.owed.count + ' invoice' + (r.owed.count === 1 ? '' : 's') + ' in Stripe' + (r.owed.invoices.length ? ': ' + r.owed.invoices.join(', ') : '') + '). '
       + 'It was NOT restarted. The page tells them to call us. Once the bill is paid (or voided in Stripe), the come-back button appears by itself.');
   }
@@ -17341,7 +17355,12 @@ async function vpbRestartRun(env, o, venueId, nowMs, json) {
   }
 
   /* new_sub */
+  /* A bill of 90 days or newer still open (open question 20, 17 Nov): the restart goes ahead and the bill stays in
+     Stripe. One note on the venue's audit trail, nothing else: no ticket, no email, nothing on the page. */
+  const noteDebt = (stage) => p.debt ? vpaInsert(env, 'vp_admin_audit', Object.assign({}, vpbActorFields(o), { action: 'venue_restart_with_unpaid_bill',
+    target: 'venue:' + p.venue.id, detail: { name: p.venue.name || null, stage: stage, owed: vpbRestartMoney(p.debt.cents), invoices: p.debt.invoices } }), false).catch(() => {}) : Promise.resolve();
   if (!p.card) {
+    await noteDebt('card page opened');
     const url = await vpbRestartCheckout(env, o, p, nowMs);
     if (!url) return json({ error: 'The payment page could not be opened just now. Nothing has been charged. Please try again in a minute.' }, 502);
     return json({ ok: true, mode: 'card', card_url: url, kind: 'new_sub' });
@@ -17374,6 +17393,7 @@ async function vpbRestartRun(env, o, venueId, nowMs, json) {
     return json({ ok: false, card_failed: true, error: 'Your card was not accepted, so nothing has been charged. Use another card to come back.', card_url: url, mode: 'card' }, 402);
   }
   await vpbRestartSwitchOn(env, o.account.id, p.venue.id, 'new_sub', sub.id);
+  await noteDebt('restarted');
   await audit('venue_restarted', { subscription: sub.id, price: p.price_id, offer: p.offer, charged_cents: p.today_cents, deal: p.deal || null,
     kept_previous: !!p.kept_previous, coupon: p.coupon || null });
   if (p.deal) await vpbRestartDealAlert(env, p.venue, o.account, p.deal);
