@@ -2240,7 +2240,7 @@
   "counted_by": "lines"
  },
  "tools/test-function-nights-page.js": {
-  "checks": 28,
+  "checks": 30,
   "counted_by": "lines"
  }
 }

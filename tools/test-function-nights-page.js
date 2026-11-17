@@ -3,12 +3,13 @@
    Reads the page and the code each of its claims rests on, so a claim that stops being true turns red:
      1. house rules: no em dash, lowercase venueplay, no price, no offer code, no phone number, no .dev link
      2. every claim has its feature on the site today: Create your own with a picture, Search a topic,
-        a Ready-made night, swap a question, team names, the podium, musical bingo tapped on the phone,
+        a Ready-made night, swap a question, team names, the podium, musical bingo in the home page's words,
+        paper answer sheets as the home page offers them,
         the four games on the home page, the free month and #offer on the home page
      3. it ends at the sign-up: both buttons go to /#claim tagged utm_source=seo&utm_medium=functions-page,
         and the home page still has id="claim"
      4. every local link and picture is a file on the site; the tags close; canonical and og:url agree;
-        the one inline script parses
+        the one inline script parses; main's nav, footer icons and share meta
 
    Run: jsc tools/test-function-nights-page.js   (from the repo root) */
 var ran = 0, bad = 0;
@@ -26,7 +27,7 @@ var meta = (head.match(/<(title|meta)[^>]*>[^<]*/g) || []).join(' ');
 
 print('\n== 1. house rules ==');
 show('no em dash or en dash anywhere', !/[—–]/.test(PG));
-show('never a capital-V VenuePlay, and no "roster"', !/VenuePlay/.test(PG) && !/roster/i.test(text));
+show('never a capital-V VenuePlay (outside a link address: main\'s Facebook page URL has one), and no "roster"', !/VenuePlay/.test(PG.replace(/href="[^"]*"/g, '')) && !/roster/i.test(text));
 show('no price on the page (pricing is a link to the home page)', !/\$\s*\d/.test(text + meta));
 show('no offer code and no "offer" wording', !/[A-Z]{2,4}-[A-Z]{3}-20\d\d/.test(PG) && !/\boffer\b/i.test(text));
 show('no phone number (the 07 line is for signed-in help only)', !/\b0[2-478][\s\d]{8,}|\b1[38]00\b|\+61/.test(text));
@@ -34,14 +35,15 @@ show('no .dev or workers.dev link', !/\.dev\b/.test(PG));
 
 print('\n== 2. every claim has its feature today ==');
 show('"Create your own" with a picture is in the trivia builder', /Create your own/.test(PG) && /Create your own/.test(BUILDER) && /ownImg/.test(BUILDER));
-show('"your questions stay with your venue": the builder says own questions are saved to the venue only', /stay with your venue/.test(PG) && /saved to your venue only/i.test(BUILDER));
+show('"saved to your venue": the builder says own questions are saved to the venue only', /saved to your venue/.test(PG) && /saved to your venue only/i.test(BUILDER));
 show('"Search a topic" is in the builder', /Search a topic/.test(PG) && /Search a topic/.test(BUILDER));
 show('"a ready-made night" is in the builder', /ready-made night/i.test(PG) && /Ready-made night/.test(BUILDER));
 show('"swap any you don\'t like": library questions can be swapped', /Swap any/.test(PG) && /swapped or removed/i.test(BUILDER));
 show('teams pick a team name on the phone', /team name/.test(PG) && /Team name/.test(TPLAY));
 show('the podium is on the trivia TV', /podium/.test(PG) && /podium/i.test(TSCREEN));
 show('the leaderboard is on the TV', /leaderboard is on the TV|leaderboard on the TV/.test(PG) && /leaderboard/i.test(TSCREEN));
-show('musical bingo: "tap a song when you hear it" on the phone', /tap each song on their card when they hear it/.test(PG) && /Tap a song when you hear it/.test(MPLAY));
+show('musical bingo in the home page\'s own words: "players mark the track when it drops", and the phone has a tap per song', /players mark the track when it drops/.test(PG) && /Players mark the track when it drops/.test(HOME) && /Tap a song when you hear it/.test(MPLAY));
+show('paper answer sheets, as the home page offers them: the host adds a paper team\'s score', /paper answer sheet, and the host adds their score to the leaderboard/.test(PG) && /the host adds their score to the leaderboard/.test(HOME) && !/no answer sheets|adding up sheets/i.test(text));
 show('the four games, in our order, are the home page\'s own words', /trivia, musical bingo, bingo and raffles/.test(PG) && /trivia, musical bingo, bingo and raffles/i.test(HOME));
 show('"your first month is free" and #offer: both on the home page', /first month is free/.test(PG) && /free month/.test(HOME) && /id="offer"/.test(HOME) && /href="\/#offer"/.test(PG));
 show('no "round" promise: the trivia builder has no rounds, questions play in a random order', !/\bround/i.test(text + meta));
@@ -74,6 +76,7 @@ show('one h1, a title and a description', (PG.match(/<h1/g) || []).length === 1 
 var inl = (PG.match(/<script>([\s\S]*?)<\/script>/g) || []).map(function (s) { return s.replace(/^<script>|<\/script>$/g, ''); });
 var parsed = inl.every(function (src) { try { new Function(src); return true; } catch (e) { return false; } });
 show('the inline script parses', inl.length === 1 && parsed);
+show('main\'s header nav, footer icons and share meta: Pricing in the nav, Venue log in, Facebook and Instagram, og:image size, twitter:image', /<nav class="nav-links">[\s\S]*href="\/#offer">Pricing<[\s\S]*<\/nav>/.test(PG) && />Venue log in</.test(PG) && /class="foot-social"[\s\S]*aria-label="venueplay on Facebook"[\s\S]*aria-label="venueplay on Instagram"/.test(PG) && /og:image:width" content="1200"/.test(head) && /name="twitter:image"/.test(head));
 
 if (bad) throw new Error('function nights page: ' + bad + ' of ' + ran + ' failed');
 print('ALL ' + ran + ' CHECKS PASSED');
