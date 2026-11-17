@@ -1783,6 +1783,10 @@
   "checks": 10,
   "counted_by": "lines"
  },
+ "tools/test-subscribers-by-source.js": {
+  "checks": 50,
+  "counted_by": "lines"
+ },
  "tools/test-support-hours-884.js": {
   "checks": 117,
   "counted_by": "lines"

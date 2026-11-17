@@ -114,7 +114,7 @@
     <div id="teamsWrap"><div class="label">Top trivia teams</div><div class="list" id="teams"></div></div>
     <div id="adsWrap"><div class="label">Your screen</div><div class="card" id="adsLine"></div><div class="list" id="ads" style="margin-top:10px"></div></div>
     <div id="likedWrap"><div class="label">What players thought</div><div class="card"><p id="likedLine"></p></div></div>
-    <div id="optinWrap"><div class="label">Your list</div><div class="card"><p id="optins"></p></div></div>
+    <div id="optinWrap"><div class="label">Your subscribers</div><div id="optins"></div></div>
     <div><div class="label" id="cmpLabel">Compared with last month</div><div class="list" id="compare"></div></div>
     <p class="fine">A night runs until 2am, so a game that finishes after midnight counts on the night it started. Players are counted by phone: the same phone on two nights is one person who came back. A printed card or team counts as a player but not as a phone. Test players are left out. Slides are counted by your TV while it shows your advertising.</p>
   </div>
@@ -261,12 +261,19 @@
       $("likedLine").innerHTML = 'At the end of each game players rate it on their phone. ' +
         (lk.shown||[]).map(function(s){ return esc(s.label)+': <b>'+n((lk.counts||{})[s.key]||0)+'</b>'; }).join(' &middot; ');
     }
-    show("optinWrap", a.optins>0);
-    $("optins").innerHTML='<b>'+esc(plural(a.optins,"player","players"))+'</b> said yes to hearing from you this month. Your list is on the <a href="marketing.html" style="color:#FF1F8E">Marketing page</a>.';
+    /* Your subscribers by where they came from (Jobs row 452): the Worker's own words (vprSubsParts), the same as the
+       email, counts only, any group under 5 already added into Other places. Text arrives escaped; the only markup is <b>. */
+    var sp=(a.subscribers&&a.subscribers.parts)||[]; show("optinWrap", sp.length>0);
+    $("optins").innerHTML=sp.map(function(x){
+      if(x.title) return '<p class="fine" style="margin:4px 0 6px">'+x.title+'</p><div class="list" style="margin-bottom:10px">'
+        +(x.rows||[]).map(function(r){ return row(r[0], "", r[1], ""); }).join("")+'</div>';
+      if(x.small) return '<p class="fine" style="margin:0 0 10px">'+x.p.replace(/Marketing page\.$/, '<a href="marketing.html" style="color:#FF1F8E">Marketing page</a>.')+'</p>';
+      return '<div class="card" style="margin-bottom:10px"><p>'+x.p+'</p></div>';
+    }).join("");
 
     $("cmpLabel").textContent="Compared with "+monthWords(rep.prev_month);
-    var cmp=[["Nights","nights"],["Players","player_visits"],["Different phones","unique_phones"],["Came back","returning"],["New phones","new_phones"],["Average a night","avg_per_night"],["Opt-ins","optins"],["Slides shown","ad_shows"]];
-    $("compare").innerHTML=cmp.filter(function(k){ return (k[1]!=="optins" && k[1]!=="ad_shows") || (c[k[1]] && (c[k[1]].now || c[k[1]].was)); })
+    var cmp=[["Nights","nights"],["Players","player_visits"],["Different phones","unique_phones"],["Came back","returning"],["New phones","new_phones"],["Average a night","avg_per_night"],["New subscribers","new_subscribers"],["Slides shown","ad_shows"]];
+    $("compare").innerHTML=cmp.filter(function(k){ return (k[1]!=="new_subscribers" && k[1]!=="ad_shows") || (c[k[1]] && (c[k[1]].now || c[k[1]].was)); })
       .map(function(k){ var x=c[k[1]]; return row(esc(k[0]), "", n(x.now), pName+" "+n(x.was)); }).join("");
     $("body").classList.remove("hidden");
   }
@@ -310,7 +317,7 @@
           formats:{ trivia:{ nights:4, games:4, avg_players:34 }, bingo90:{ nights:2, games:3, avg_players:29 }, raffle:{ nights:2, games:2, avg_players:null } },
           busiest_night:{ night:"2026-10-23", players:47, formats:["trivia","raffle"] }, busiest_game:{ format:"trivia", night:"2026-10-23", players:45 },
           night_list:[{ night:"2026-10-02", formats:["trivia"], players:31 },{ night:"2026-10-09", formats:["trivia","bingo90"], players:38 },{ night:"2026-10-16", formats:["trivia"], players:33 },{ night:"2026-10-23", formats:["trivia","raffle"], players:47 },{ night:"2026-10-30", formats:["bingo90","raffle"], players:33 }],
-          top_teams:[{ name:"The Quizzards", wins:2, games:4, points:212 },{ name:"Pub Legends", wins:1, games:4, points:198 },{ name:"Les Quizerables", wins:1, games:3, points:150 }], optins:17, liked:{ shown:[{ key:"loved", label:"Loved it" },{ key:"good", label:"Good" }], counts:{ loved:41, good:12 }, total:53, formats:{}, nights:[] },
+          top_teams:[{ name:"The Quizzards", wins:2, games:4, points:212 },{ name:"Pub Legends", wins:1, games:4, points:198 },{ name:"Les Quizerables", wins:1, games:3, points:150 }], optins:17, subscribers:{ new_count:17, total:212, parts:[{ p:'In October you gained <b>17 new subscribers</b>: 7 from trivia, 5 from Coaster Trivia and 5 from other places.' },{ p:'That makes <b>212 subscribers</b> in all.' },{ title:'Where all 212 came from', rows:[['Trivia','118'],['Bingo','52'],['Coaster Trivia','27'],['Other places','15']] },{ small:true, p:'A subscriber is a player who ticked "Send me offers from The Royal Hotel". Each person counts once, under where they first ticked it. Any group under 5 is added into Other places, so no one player can be picked out. Your list is on the Marketing page.' }] }, liked:{ shown:[{ key:"loved", label:"Loved it" },{ key:"good", label:"Good" }], counts:{ loved:41, good:12 }, total:53, formats:{}, nights:[] },
           ads:{ counted:true, shows:4180, minutes:487, nights:31, screens:2, slides:[{ label:"Parma night, $22", shows:1520, minutes:177 },{ label:"Members draws board", shows:1350, minutes:157 },{ label:"Live music Saturday", shows:1310, minutes:153 }] } },
         last_month:{ nights:4, player_visits:139 },
         compare:{ nights:{ now:5, was:4, diff:1 }, player_visits:{ now:182, was:139, diff:43 }, unique_phones:{ now:118, was:97, diff:21 }, returning:{ now:41, was:30, diff:11 }, new_phones:{ now:63, was:58, diff:5 }, avg_per_night:{ now:36, was:35, diff:1 }, optins:{ now:17, was:11, diff:6 }, ad_shows:{ now:4180, was:3900, diff:280 } } } };

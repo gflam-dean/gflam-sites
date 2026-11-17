@@ -25119,6 +25119,8 @@ async function vprMonth(env, venues, month, nowMs, opts) {
     out[v.id] = { venue_id: v.id, venue_name: v.name || '', month: month, prev_month: prev,
                   this_month: a, last_month: b, compare: vprCompare(a, b), finished: finished };
   });
+  /* Subscribers by source (Jobs row 452): its own read and its own block, vprSubsAttach below. */
+  await vprSubsAttach(env, venues, month, out);
   if (finished) {
     if (VPR_KEPT.size > 200) VPR_KEPT.clear();
     VPR_KEPT.set(key, { until: now + VPR_KEEP_MS, data: out });
@@ -25135,6 +25137,189 @@ function vprMonthsFor(venue, nowMs) {
   const first = String(venue.created_at || '').slice(0, 7);
   for (let i = 0; i < 24; i++) { out.push(m); if (!vprMonthOk(first) || m <= first) break; m = vprPrevMonth(m); }
   return out;
+}
+
+/* =======================================================================================
+   SUBSCRIBERS BY SOURCE (Dean 16 Nov 2026, Jobs row 452). "This month you gained 47 subscribers:
+   18 from Coaster Trivia, 15 from trivia, 9 from musical bingo, 5 from bingo", and how many the
+   venue has in all, by where each one came from. Counts only, built ONLY from the venue's own rows.
+
+   A SUBSCRIBER is a person on the venue's own opt-in download (vpaOptinCsv): a player row with the
+   venue's "Send me offers from {venue}" tick (marketing_optin, in one of this venue's sessions), a
+   capture with the tick that the export view keeps (during_game not false), and a Coaster Trivia
+   sign-up with the tick. One person once, keyed on email then mobile, the export's own rule, so the
+   total here is the number of people in the file the venue downloads. Test players are left out.
+   Email and mobile are read ONLY to tell one person from two; no name is read, nothing about a
+   person leaves this block, only counts by source.
+
+   WHERE THEY CAME FROM is where that person FIRST ticked the box at this venue: the game they joined
+   for (the game running when the phone joined, else the next one, else the session's lobby), a
+   broadcast bingo capture, Coaster Trivia, or the purchase raffle. NEW this month = first ticked in
+   the month (2am to 2am on the venue's clock); IN ALL = first ticked by the end of the month.
+
+   SMALL GROUPS. Any source under 5 is never said on its own: the small ones are added into "Other
+   places", and if that pile is itself under 5 the smallest shown source joins it until it is not,
+   so no hidden number can be worked out by taking the shown ones from the total. A total under 5 is
+   said as "under 5" with no breakdown at all.
+   ======================================================================================= */
+const VPR_SUBS_SMALL = 5;
+const VPR_SUBS_ORDER = ['trivia', 'musical_bingo', 'bingo90', 'raffle', 'purchase_raffle', 'members_draw', 'coaster', 'other'];
+const VPR_SUBS_LABEL = { trivia: 'Trivia', musical_bingo: 'Musical bingo', bingo90: 'Bingo', raffle: 'Raffle', purchase_raffle: 'Purchase raffle',
+                         members_draw: 'Members draw', coaster: 'Coaster Trivia', other: 'Other places' };
+const VPR_SUBS_FROM = { trivia: 'trivia', musical_bingo: 'musical bingo', bingo90: 'bingo', raffle: 'the raffle', purchase_raffle: 'the purchase raffle',
+                        members_draw: 'the members draw', coaster: 'Coaster Trivia', other: 'other places' };
+function vprSubsKnown(f) { return VPR_SUBS_ORDER.indexOf(f) !== -1 ? f : 'other'; }
+/* A capture's source column, in the report's words. A capture with no source is a broadcast bingo one (its default). */
+function vprSubsCaptureSource(src) {
+  const s = String(src || 'bingo').toLowerCase();
+  if (s === 'coaster') return 'coaster';
+  if (s === 'purchase-raffle' || s === 'purchase_raffle') return 'purchase_raffle';
+  return vprSubsKnown(vprFormat(s));
+}
+/* The game a player row joined for. games: that session's games, oldest first. */
+function vprSubsGameOf(p, games, lobby) {
+  const at = Date.parse(p.joined_at || p.marketing_optin_at || '');
+  const playable = games.filter((g) => !VPA_NOT_PLAYED.has(vprFormat(g.format)));
+  const list = playable.length ? playable : games;
+  let pick = null;
+  if (isFinite(at) && list.length) {
+    pick = list.filter((g) => { const s = Date.parse(g.started_at || ''), e = Date.parse(g.ended_at || '');
+      return isFinite(s) && s <= at && (!isFinite(e) || at < e); }).pop()
+      || list.find((g) => Date.parse(g.started_at || '') > at) || null;
+  }
+  if (!pick && list.length) pick = list[list.length - 1];
+  if (pick) return vprSubsKnown(vprFormat(pick.format));
+  return lobby ? vprSubsKnown(vprFormat(lobby)) : 'other';
+}
+/* THE READS, for a set of venues: their sessions (all time, demos too, as the export), the ticked player rows
+   in them, those sessions' games, and the ticked captures. Every read paged and in a stable order. */
+async function vprSubsRead(env, venues) {
+  const ids = venues.map((v) => v.id);
+  if (!ids.length) return [];
+  const sessions = await vpmInChunks(ids, (inl) => vpaSelectAll(env, 'vp_sessions',
+    'venue_id=in.(' + inl + ')&select=id,venue_id,lobby_format&order=id.asc'));
+  const players = sessions.length ? await vpmInChunks(sessions.map((s) => s.id), (inl) => vpaSelectAll(env, 'vp_players',
+    'session_id=in.(' + inl + ')&marketing_optin=is.true&select=id,session_id,email,mobile,is_test,joined_at,marketing_optin_at&order=id.asc')) : [];
+  const withTicks = Array.from(new Set(players.map((p) => p.session_id)));
+  const games = withTicks.length ? await vpmInChunks(withTicks, (inl) => vpaSelectAll(env, 'vp_games',
+    'session_id=in.(' + inl + ')&select=id,session_id,format,started_at,ended_at&order=id.asc')) : [];
+  const caps = await vpmInChunks(ids, (inl) => vpaSelectAll(env, 'vp_captures',
+    'venue_id=in.(' + inl + ')&marketing_optin=is.true&select=id,venue_id,source,email,mobile,marketing_optin,during_game,marketing_optin_at,created_at&order=id.asc'));
+  const sess = {}; sessions.forEach((s) => { sess[s.id] = s; });
+  const gamesOf = {};
+  games.forEach((g) => { (gamesOf[g.session_id] = gamesOf[g.session_id] || []).push(g); });
+  Object.keys(gamesOf).forEach((k) => gamesOf[k].sort((a, b) => (String(a.started_at || '') < String(b.started_at || '') ? -1 : 1)));
+  const mine = new Set(ids);
+  const out = [];   // { venue_id, key, at, source }: no name, and the key never leaves vprSubsFigures
+  players.forEach((p) => {
+    const s = sess[p.session_id];
+    if (!s || !mine.has(s.venue_id) || p.is_test) return;
+    out.push({ venue_id: s.venue_id, key: String(p.email || p.mobile || ('p:' + p.id)).toLowerCase(),
+               at: p.marketing_optin_at || p.joined_at || '', source: vprSubsGameOf(p, gamesOf[p.session_id] || [], s.lobby_format) });
+  });
+  caps.forEach((c) => {
+    if (!mine.has(c.venue_id) || c.marketing_optin !== true) return;   // the read asks for ticks only; said again here
+    const src = vprSubsCaptureSource(c.source);
+    /* The export's rule: a capture with during_game false is held back (unverified), except Coaster Trivia's,
+       which the export reads on its own with an email or a mobile. */
+    if (src === 'coaster' ? !(c.email || c.mobile) : c.during_game === false) return;
+    out.push({ venue_id: c.venue_id, key: String(c.email || c.mobile || ('c:' + c.id)).toLowerCase(),
+               at: c.marketing_optin_at || c.created_at || '', source: src });
+  });
+  return out;
+}
+/* ONE VENUE, ONE MONTH, from the rows above. Pure. { new_count, total, new_by, total_by }. */
+function vprSubsFigures(rows, venueId, tz, month) {
+  const first = {};
+  rows.forEach((r) => {
+    if (r.venue_id !== venueId) return;
+    const night = vprNightKey(r.at, tz);
+    if (!night) return;
+    const had = first[r.key];
+    if (!had || night < had.night || (night === had.night && r.at < had.at)) first[r.key] = { night: night, at: r.at, source: r.source };
+  });
+  const out = { new_count: 0, total: 0, new_by: {}, total_by: {} };
+  Object.keys(first).forEach((k) => {
+    const f = first[k], m = f.night.slice(0, 7);
+    if (m > month) return;
+    out.total++; out.total_by[f.source] = (out.total_by[f.source] || 0) + 1;
+    if (m === month) { out.new_count++; out.new_by[f.source] = (out.new_by[f.source] || 0) + 1; }
+  });
+  return out;
+}
+/* THE SMALL-GROUP RULE, once. by: { source: count }. Returns rows to show (each 5 or more), biggest first,
+   ties in Dean's game order, with "Other places" last; [] when no safe breakdown can be shown. */
+function vprSubsGroups(by) {
+  const rank = (k) => VPR_SUBS_ORDER.indexOf(k);
+  let big = [], pile = 0;
+  Object.keys(by).forEach((k) => {
+    const c = by[k] || 0;
+    if (!c) return;
+    if (k === 'other' || c < VPR_SUBS_SMALL) pile += c; else big.push({ key: k, count: c });
+  });
+  big.sort((a, b) => b.count - a.count || rank(a.key) - rank(b.key));
+  while (pile > 0 && pile < VPR_SUBS_SMALL && big.length) pile += big.pop().count;
+  if (pile > 0 && pile < VPR_SUBS_SMALL) return [];
+  const rows = big.map((x) => ({ key: x.key, label: VPR_SUBS_LABEL[x.key], from: VPR_SUBS_FROM[x.key], count: x.count }));
+  if (pile) rows.push({ key: 'other', label: VPR_SUBS_LABEL.other, from: VPR_SUBS_FROM.other, count: pile });
+  return rows;
+}
+function vprSubsNum(x) { return Number(x || 0).toLocaleString('en-AU'); }
+function vprSubsCount(x) { return (x > 0 && x < VPR_SUBS_SMALL) ? 'under ' + VPR_SUBS_SMALL : vprSubsNum(x); }
+/* THE WORDS, ONCE. The email (vprSubsHtml) and the account's report page (app/report.html, from
+   this_month.subscribers.parts) both paint these: { p } a sentence, or { title, rows: [[label, count]] }.
+   Text is escaped here; the only markup is <b>. [] when the venue has no subscribers at all. */
+function vprSubsParts(s, monthName, venueName) {
+  if (!s || !s.total) return [];
+  const out = [], b = (x) => '<b>' + x + '</b>', mn = vpaEsc(monthName);
+  const list = (rows) => rows.map((r) => vprSubsNum(r.count) + ' from ' + vpaEsc(r.from))
+    .reduce((t, x, i, a) => t + (i === 0 ? '' : (i === a.length - 1 ? ' and ' : ', ')) + x, '');
+  if (!s.new_count) out.push({ p: 'No new subscribers joined in ' + mn + '.' });
+  else if (s.new_count < VPR_SUBS_SMALL) out.push({ p: 'You gained ' + b('under ' + VPR_SUBS_SMALL + ' new subscribers') + ' in ' + mn + '.' });
+  else {
+    const nr = vprSubsGroups(s.new_by);
+    const head = 'In ' + mn + ' you gained ' + b(vprSubsNum(s.new_count) + ' new subscribers');
+    if (nr.length === 1 && nr[0].key !== 'other') out.push({ p: head + ', all from ' + vpaEsc(nr[0].from) + '.' });
+    else if (nr.length > 1) out.push({ p: head + ': ' + list(nr) + '.' });
+    else out.push({ p: head + '.' });
+  }
+  out.push({ p: 'That makes ' + b(vprSubsCount(s.total) + (s.total === 1 ? ' subscriber' : ' subscribers')) + ' in all.' });
+  if (s.total >= VPR_SUBS_SMALL) {
+    const tr = vprSubsGroups(s.total_by);
+    if (tr.length > 1) out.push({ title: 'Where all ' + vprSubsNum(s.total) + ' came from', rows: tr.map((r) => [vpaEsc(r.label), vprSubsNum(r.count)]) });
+  }
+  out.push({ small: true, p: 'A subscriber is a player who ticked "Send me offers from ' + vpaEsc(venueName || 'your venue') + '". Each person counts once, under where they first ticked it. '
+    + 'Any group under ' + VPR_SUBS_SMALL + ' is added into Other places, so no one player can be picked out. Your list is on the Marketing page.' });
+  return out;
+}
+/* Every venue in a vprMonth answer gets this_month.subscribers and last_month.subscribers (counts and the words)
+   and compare.new_subscribers. One extra set of reads per vprMonth, whatever the number of venues. */
+async function vprSubsAttach(env, venues, month, out) {
+  const rows = await vprSubsRead(env, venues);
+  const prev = vprPrevMonth(month);
+  venues.forEach((v) => {
+    const r = out[v.id];
+    if (!r) return;
+    const tz = v.timezone || 'Australia/Brisbane';
+    const a = vprSubsFigures(rows, v.id, tz, month), b = vprSubsFigures(rows, v.id, tz, prev);
+    a.parts = vprSubsParts(a, vprMonthName(month), v.name);
+    r.this_month.subscribers = a;
+    r.last_month.subscribers = { new_count: b.new_count, total: b.total };
+    r.compare.new_subscribers = { now: a.new_count, was: b.new_count, diff: a.new_count - b.new_count,
+                                  pct: b.new_count ? Math.round((a.new_count - b.new_count) / b.new_count * 100) : null };
+  });
+}
+/* THE SECTION, for the email, in the email's own light card style. '' when the venue has no subscribers. */
+function vprSubsHtml(s, ui) {
+  const parts = (s && s.parts) || [];
+  if (!parts.length) return '';
+  const { h2, p, row, table, DIM } = ui;
+  let h = h2('Your subscribers');
+  parts.forEach((x) => {
+    if (x.title) { h += p('<span style="color:' + DIM + ';font-size:13px">' + x.title + '</span>'); h += table(x.rows.map((r) => row(r[0], r[1])).join('')); return; }
+    h += x.small ? p('<span style="color:' + DIM + ';font-size:12.5px">' + x.p + '</span>') : p(x.p);
+  });
+  return h;
 }
 
 /* --- POST /account/month-report { venue_id, month } : one of the caller's OWN venues.
@@ -25571,17 +25756,17 @@ async function vprEmailHtml(env, venue, rep, opts) {
       const lf = Object.keys(a.liked.formats);
       if (lf.length > 1) body += table(lf.map((f) => row(vpaEsc(VPR_FORMAT_WORDS[f] || f), vprLikedWords({ shown: a.liked.shown, counts: a.liked.formats[f] }))).join(''));
     }
-    if (a.optins) {
-      body += h2('Your list');
-      body += p('<b>' + plural(a.optins, 'player', 'players') + '</b> said yes to hearing from you this month. They are in your account, under Marketing.');
-    }
+    /* Your subscribers by where they came from (Jobs row 452): replaces the old one-line "Your list". */
+    body += vprSubsHtml(a.subscribers, { h2: h2, p: p, row: row, table: table, DIM: DIM });
     body += h2('Compared with ' + vpaEsc(pName));
     const cmp = (label, k) => { const d = c[k]; return row(label, n(d.now) + ' <span style="color:' + DIM + ';font-weight:400">(' + n(d.was) + ')</span>'); };
     body += table(cmp('Nights', 'nights') + cmp('Players', 'player_visits') + cmp('Different phones', 'unique_phones')
       + cmp('Came back', 'returning') + cmp('New phones', 'new_phones') + cmp('Average a night', 'avg_per_night')
-      + (c.optins.now || c.optins.was ? cmp('Opt-ins', 'optins') : '')
+      + (c.new_subscribers && (c.new_subscribers.now || c.new_subscribers.was) ? cmp('New subscribers', 'new_subscribers') : '')
       + (c.ad_shows.now || c.ad_shows.was ? cmp('Slides shown', 'ad_shows') : ''));
   }
+  /* A month with no games can still bring subscribers (Coaster Trivia, the purchase raffle): said here (Jobs row 452). */
+  if (!a.nights) body += vprSubsHtml(a.subscribers, { h2: h2, p: p, row: row, table: table, DIM: DIM });
   const link = site + '/app/report.html?venue=' + encodeURIComponent(venue.id) + '&month=' + rep.month;
   body += '<table role="presentation" cellpadding="0" cellspacing="0" style="margin:26px 0 4px"><tr><td style="background:' + PINK + ';border-radius:999px">'
     + '<a href="' + vpaEsc(link) + '" style="display:inline-block;padding:13px 24px;font-size:15px;font-weight:700;color:#ffffff;text-decoration:none">See any month in your account</a>'

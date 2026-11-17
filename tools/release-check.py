@@ -4333,6 +4333,13 @@ def local_checks(which):
              'nights 2am to 2am where the venue is, players by phone, came back and how many times across weeks, new against the year before, per-game players, top teams, opt-ins, the month before, paged past 1,000; a venue, a manager or a marketing login sees only its own, View as only the venue viewed; HQ totals leave test venues out and name who is trending down; the email carries no player detail, no .dev link and never Gflam; off unless MONTHLY_REPORTS is on, then only 2am to 7am on the 1st to the 3rd, once per venue, never to an unsubscribed contact; the news HQ writes goes under the report only when ready, and before migration 133 the report still goes; slides shown per venue, per slide and in the totals, null before migration 135; HQ opens a stored copy (migration 136) made at 2am on the 1st and works a month out only on an owner\'s Refresh', 123,
              'A venue told the wrong number of regulars, shown another pub\'s players, a bingo night at 1am counted on the wrong day, '
              'a report quietly short past the first thousand rows, or an email a month going out before Dean has switched it on'),
+            # D452: subscribers by source in the monthly report (Jobs sheet row 452, Dean 16 Nov 2026), branch
+            # feature/subscribers-by-source. No migration: reads vp_players / vp_captures ticks the way the opt-in download does.
+            ('D452. The monthly report tells a venue its new and total subscribers by where they came from, counts only, any group under 5 added into Other places',
+             'test-subscribers-by-source.js',
+             'a pub\'s month of subscribers counted by hand: one person once (email, then mobile) under where they first ticked, the game they joined for, broadcast bingo, purchase raffle and Coaster Trivia; held back exactly as the opt-in download holds back; 2am nights on the venue\'s clock; another venue\'s ticks never counted; any source under 5 added into Other places and a pile under 5 topped up so nothing small can be worked out; a total under 5 said as under 5; no name read, no email or mobile shown; the email matches its rendered fixture and the account page gets the same words', 50,
+             'A venue told that 2 people subscribed from the purchase raffle, a regular counted new every week, another pub\'s list counted in, '
+             'or a subscriber\'s name or contact in an email'),
             # D107: slides counted on the TV and kept inside the poll it already makes (Dean, 31 Oct 2026; migration 135).
             ('D107. The TV counts each slide the room sees and the count rides the poll it already makes, in the same database call',
              'test-screen-shows.js',
