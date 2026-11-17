@@ -1964,7 +1964,7 @@
   "counted_by": "lines"
  },
  "tools/test-trivia-endnight.js": {
-  "checks": 143,
+  "checks": 149,
   "counted_by": "lines"
  },
  "tools/test-trivia-countdown-double.js": {

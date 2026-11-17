@@ -325,6 +325,22 @@ function lastReveal(s, e, rows) { return { t: 'reveal', qseq: 10, correctIndex: 
   var b = tvRig(); b.msg({ t: 'podium', top: BOARD.slice(0, 3), rows: BOARD, round: '<b>x</b>' });
   show('a round number that is not a number is never written as markup: "Winners tonight"', b.title() === 'Winners tonight', b.dom.$('tvPodTitle').innerHTML);
 })();
+(function () {
+  /* ONLY TWO TEAMS IS NOT A TOP THREE (Dean, q24, 17 Nov 2026): "Top three after round 1" with two teams on the board. */
+  var two = BOARD.slice(0, 2);
+  var a = tvRig(); a.msg({ t: 'podium', top: two, rows: two, round: 1 });
+  show('a round\'s podium with 2 teams says "Top teams after round 1"', a.layer() === 'tvPodium' && a.title() === 'Top teams after round 1', a.title());
+  var one = tvRig(); one.msg({ t: 'podium', top: BOARD.slice(0, 1), rows: BOARD.slice(0, 1), round: 3 });
+  show('and with 1 team, "Top teams after round 3"', one.title() === 'Top teams after round 3', one.title());
+  var old = tvRig(); old.msg({ t: 'podium', top: two, round: 2 });
+  show('a message with no rows counts its top: 2 teams, "Top teams after round 2"', old.title() === 'Top teams after round 2', old.title());
+  var three = tvRig(); three.msg({ t: 'podium', top: BOARD.slice(0, 3), rows: BOARD.slice(0, 3), round: 1 });
+  show('exactly 3 teams is still "Top three after round 1"', three.title() === 'Top three after round 1', three.title());
+  var many = tvRig(); many.msg({ t: 'podium', top: BOARD.slice(0, 3), rows: BOARD, round: 1 });
+  show('a full board (' + BOARD.length + ' teams) is "Top three after round 1"', BOARD.length > 3 && many.title() === 'Top three after round 1', many.title());
+  var night = tvRig(); night.msg({ t: 'podium', top: two, rows: two });
+  show('the end of the night with 2 teams is still "Winners tonight"', night.title() === 'Winners tonight', night.title());
+})();
 var VP_DEMO_SCRIPT = SCREEN.slice(SCREEN.indexOf('function demoQuiz('), SCREEN.indexOf('function demoQuiz(') + 6000);
 show('the sales-page demo (?demo=1) still plays its podium and final scores', /m\(\{ t:"podium"/.test(VP_DEMO_SCRIPT) && /title:"Final scores"/.test(VP_DEMO_SCRIPT));
 
