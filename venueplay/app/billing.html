@@ -2073,6 +2073,10 @@
   function restartView(q){
     if (!q || q.available === false) return null;
     if (q.already) return { done: true, note: "This venue is already back on. Reload the page to see everything." };
+    /* AN OLD BILL STILL UNPAID (Dean, 16 Nov 2026, open question 20): no button, "call us" with the amount, until it is paid. */
+    if (!q.can_restart && q.unpaid_bill) return { refused: true, unpaid: true, title: "There is an unpaid bill on this account",
+      text: "Your games are off. Your invoices, opt-ins, members list and draw history are still here.",
+      note: q.error || "There is an unpaid bill on this account. Call us on 07 5228 3667 or email support@venueplay.com.au and we will sort it out with you." };
     if (!q.can_restart) return { refused: true, held: !!q.held, note: q.error || "Call us on 07 5228 3667 and we will sort it out." };
     var money = function(r){ return "$" + Number(r).toFixed(2); };
     var pl = q.players + " player" + (q.players === 1 ? "" : "s");
@@ -2124,7 +2128,10 @@
       if (!v){ btn.parentNode.style.display = "none"; note.textContent = "Want to come back? Call us on 07 5228 3667 or email support@venueplay.com.au and we will switch it back on."; return; }
       if (v.label){ btn.textContent = v.label; btn.disabled = false; btn.onclick = function(){ restartTap(btn, note, vid, load); }; }
       else btn.parentNode.style.display = "none";
-      note.textContent = v.note; note.classList.toggle("err", !!v.refused && !v.held);
+      /* An unpaid old bill: the card's heading and words say so, instead of "start again below". */
+      if (v.unpaid){ var lc = $("leftCard"), h = lc && lc.querySelector("h2"), p = lc && lc.querySelector("h2 + p");
+        if (h) h.textContent = v.title; if (p) p.textContent = v.text; }
+      note.textContent = v.note; note.classList.toggle("err", !!v.refused && !v.held && !v.unpaid);
       if (/[?&]come-back=1(&|$)/.test(String(location.search || "")) && v.label){ try { $("leftCard").scrollIntoView({ block: "start" }); btn.focus(); } catch (e) {} }
     });
   }

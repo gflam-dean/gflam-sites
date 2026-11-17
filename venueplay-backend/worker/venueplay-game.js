@@ -145,7 +145,7 @@
  * crypto.getRandomValues / crypto.subtle. Australian English throughout.
  * ----------------------------------------------------------------------------
  */
-const BUILD = '16 Nov 2026, 18:50 · e375ff57';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '17 Nov 2026, 22:28 · 2c2c6d27';   // tools/stamp-workers.py, do not edit by hand
 /* The regulated bingo code (VP-DRAW, venueplay-backend/worker/vp-draw.js) and the hash of its manifest
    (tools/regulated-manifest.json). Both on /health. tools/regulated.py writes this line; never by hand. */
 const VP_DRAW_MANIFEST = '5a38cc075ab78ca7f8454df47914fc862b204b86c0bdd44471bd7a7f1001f244';
@@ -793,7 +793,11 @@ async function sweepRetention(env) {
          carries, so the reason has to say closed as well. */
       /* free_month_ended joined 5 Nov 2026 (INBOX item 33): a prospect paused for want of a card has left
          too, and its pause now stamps closed_at. A card before the 90 days clears closed_at. */
-      + '&suspended_reason=in.(ended,cancelled,archived,archived_cancelling,free_month_ended)'
+      /* nonpayment joined 17 Nov 2026 (Dean, open question 21): a failed card Stripe left "unpaid" has left too once it
+         has been off 30 days. Its closed_at is written ONLY by the billing Worker's vpaUnpaidClockSweep at day 30 (after
+         an audit row), a fresh non-payment switch-off clears any older date, and that sweep clears a date it did not
+         write; every way back on clears it too. So a venue off for non-payment this morning still has no clock. */
+      + '&suspended_reason=in.(ended,cancelled,archived,archived_cancelling,free_month_ended,nonpayment)'
       + '&select=id,name,closed_at&limit=200');
     if (!venues || !venues.length) return { venues: 0, players: 0, captures: 0 };
 

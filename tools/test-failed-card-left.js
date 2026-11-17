@@ -43,6 +43,11 @@ function stripeAnswer(url, method, body) {
       current_period_start: S.sub.periodStart, billing_cycle_anchor: S.sub.anchor,
       items: { data: [{ id: 'si_1', price: { id: S.sub.price }, quantity: S.sub.quantity }] } }];
   }
+  /* The invoice list a restart reads for an old unpaid bill (open question 20, 17 Nov 2026): S.invoices, by status. */
+  if (/\/invoices\?/.test(url) && method === 'GET') {
+    var want = (/[?&]status=([a-z_]+)/.exec(url) || [])[1];
+    return [200, { object: 'list', has_more: false, data: (S.invoices || []).filter(function (i) { return i.status === want; }) }];
+  }
   if (/\/subscription_items\/si_1$/.test(url) && method === 'POST') {
     if (S.refuseQuantity || !S.sub || S.sub.status === 'canceled') return [400, { error: { message: 'You cannot update a subscription item on a canceled subscription.' } }];
     S.sub.quantity = +f.quantity; return [200, { id: 'si_1', quantity: +f.quantity }];
@@ -200,8 +205,10 @@ v = venueNamed('Home Pub');
 var closed = Date.parse(v.closed_at);
 check('the day before the 90 days are up: not taken', sweepPicks(v, closed + 89 * 86400000) === false, sweepPicks(v, closed + 89 * 86400000));
 check('a day after: taken, as the privacy policy says', sweepPicks(v, closed + 91 * 86400000) === true, sweepPicks(v, closed + 91 * 86400000));
-var stillNonpay = { status: 'suspended', suspended_reason: 'nonpayment', closed_at: v.closed_at };
-check('control: a venue still off for non-payment is never taken, however old its date', sweepPicks(stillNonpay, closed + 400 * 86400000) === false);
+/* Since 17 Nov 2026 (open question 21) a non-payment venue IS taken once it has a clock, and only the 30-day sweep
+   gives it one (tools/test-failed-card-q20-q21.js). Without a clock, never. */
+var stillNonpay = { status: 'suspended', suspended_reason: 'nonpayment', closed_at: null };
+check('control: a venue off for non-payment with no clock is never taken, however long after', sweepPicks(stillNonpay, closed + 400 * 86400000) === false);
 
 section('h) coming back: no more "update your card" dead end (the restart itself stays behind VPB_SELF_RESTART)');
 var RON = Object.assign({}, ENV, { VPB_SELF_RESTART: '1' });

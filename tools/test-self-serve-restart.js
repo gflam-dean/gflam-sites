@@ -180,12 +180,15 @@ async function newProspect(name, offerOpen) {
 
 /* ---- A FAKE STRIPE THAT KEEPS STATE, and replays a key the way Stripe does (the same answer, errors included). ---- */
 var ST;
-function stripeReset() { ST = { subs: {}, customers: {}, items: [], sessions: [], created: [], posts: [], idem: {}, decline: null, inflight: false, n: 0 }; }
+function stripeReset() { ST = { subs: {}, customers: {}, items: [], sessions: [], created: [], posts: [], idem: {}, decline: null, inflight: false, n: 0, invoices: [] }; }
 stripeReset();
 function sform(body) { var o = {}; String(body || '').split('&').filter(Boolean).forEach(function (kv) { var i = kv.indexOf('='); o[decodeURIComponent(kv.slice(0, i))] = decodeURIComponent(kv.slice(i + 1)); }); return o; }
 function stripeAnswer(method, path, f) {
   var p = path.split('?')[0], m;
   if (method === 'GET' && (m = /^subscriptions\/([^/]+)$/.exec(p))) return ST.subs[m[1]] ? [200, ST.subs[m[1]]] : [404, { error: { type: 'invalid_request_error', message: 'No such subscription' } }];
+  /* The invoice list a restart reads for an old unpaid bill (open question 20, 17 Nov 2026): ST.invoices, by status. */
+  if (method === 'GET' && p === 'invoices') { var want = (/[?&]status=([a-z_]+)/.exec(path) || [])[1];
+    return [200, { object: 'list', has_more: false, data: (ST.invoices || []).filter(function (i) { return i.status === want && path.indexOf('customer=' + i.customer + '&') !== -1; }) }]; }
   if (method === 'GET' && (m = /^customers\/([^/]+)$/.exec(p))) return ST.customers[m[1]] ? [200, ST.customers[m[1]]] : [404, { error: { type: 'invalid_request_error', message: 'No such customer' } }];
   if (method === 'POST' && p === 'subscriptions') {
     if (ST.decline) return [402, { error: { type: 'card_error', code: 'card_declined', decline_code: ST.decline, message: 'Your card was declined.' } }];

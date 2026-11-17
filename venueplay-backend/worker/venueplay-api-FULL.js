@@ -36,7 +36,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '17 Nov 2026, 09:21 · 8bfdb293';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '17 Nov 2026, 22:28 · e23346ad';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -579,6 +579,8 @@ export default {
     try { await vpfAlertSweep(env, Date.now()); } catch (e8) { /* the next tick looks again */ }
     /* Day 21 of a free month, games picked and not played (Dean, 10 Nov 2026, INBOX 129): one HQ alert a day, sends nothing to a venue. */
     try { await vpaProspectDay21Sweep(env, Date.now()); } catch (e9) { /* the next tick looks again */ }
+    /* A failed card Stripe left "unpaid": the 90-day clock after 30 days off (Dean, 16 Nov 2026, open question 21). */
+    try { await vpaUnpaidClockSweep(env, Date.now()); } catch (e10) { /* the next hour looks again */ }
   },
 };
 
@@ -13165,7 +13167,9 @@ async function vpaSuspendForNonpayment(env, customerId, reason) {
     for (const v of venues) {
       if (v.status === 'suspended') continue;              // already off, leave the reason alone
       await vpaPatch(env, 'vp_venues', 'id=eq.' + encodeURIComponent(v.id),
-        { status: 'suspended', suspended_reason: reason || 'nonpayment' });
+        /* closed_at cleared as it goes off (open question 21): on a venue off for a failed card, a 90-day clock is
+           only ever the one vpaUnpaidClockSweep starts after 30 days, never a date left over from an earlier life. */
+        { status: 'suspended', suspended_reason: reason || 'nonpayment', closed_at: null });
       n++;
     }
     if (n) {
@@ -13176,6 +13180,94 @@ async function vpaSuspendForNonpayment(env, customerId, reason) {
       }, false).catch(() => {});
     }
   } catch (_) { /* never throw out of a webhook */ }
+}
+
+/* A FAILED CARD STRIPE LEAVES "UNPAID": THE 90-DAY CLOCK STARTS AFTER 30 DAYS OFF (Dean, 16 Nov 2026, open question 21).
+   When Stripe gives up on a card it either cancels the subscription (customer.subscription.deleted: the venue has left,
+   8e71b36f) or, depending on the Stripe setting, leaves it 'unpaid' (or past due) for ever. Then the venue sat on
+   'nonpayment' with no clock, and its players' details were kept for ever, which is not what our privacy policy says.
+   Now: a venue off for non-payment for 30 days, whose subscription Stripe still says is not paid, gets closed_at, so
+   the nightly retention sweep (venueplay-game.js sweepRetention, which takes 'nonpayment' only by closed_at) clears
+   the player details 90 days later, and Your account shows the kept-until date. The reason stays 'nonpayment', so
+   paying the bill still switches it straight back on (vpaReactivateOnPayment clears closed_at).
+
+   WHEN IT WENT OFF, from the record, never a guess: the newest venue_suspended_nonpayment row for the account that
+   is newer than any switch-on (paid, HQ reactivated, restarted). With no such row, the first hour this sweep sees
+   the venue writes venue_unpaid_off_seen and counts the 30 days from then. The clock is stamped NOW (the hour the 30
+   days are up), never back-dated: a venue already off for months when this ships gets its full 90 days from today.
+
+   A STALE DATE IS CLEARED, never used: a 'nonpayment' venue holding closed_at with no venue_unpaid_clock_started
+   row since it last came on has a date from an earlier life, and is put back to no clock (and then dated as above).
+   The audit row is written BEFORE the stamp, and the stamp is a conditional PATCH (still suspended, still
+   'nonpayment', still no clock), so a race with the webhook or a payment can never stamp a venue that is back on.
+   Reads Stripe only. Rides the hourly scheduled() trigger. */
+const VPA_UNPAID_CLOCK_DAYS = 30;
+const VPA_SWITCH_ON_ACTIONS = ['venue_reactivated_on_payment', 'venue_reactivated', 'venue_restarted'];
+async function vpaUnpaidClockSweep(env, nowMs) {
+  const now = isFinite(nowMs) ? nowMs : Date.now();
+  const out = { checked: 0, started: 0, waiting: 0, seen: 0, cleared: 0, skipped: [] };
+  /* Throws on a failed read: the next hour looks again. */
+  const venues = await vpaSelectAll(env, 'vp_venues', 'status=eq.suspended&suspended_reason=eq.nonpayment&player_data_purged_at=is.null'
+    + '&select=id,name,founding_id,closed_at&order=id.asc');
+  const subs = {};
+  for (const v of venues) {
+    out.checked++;
+    try {
+      if (!v.founding_id) { out.skipped.push({ venue: v.name, why: 'no account' }); continue; }
+      const targets = encodeURIComponent('("account:' + v.founding_id + '","venue:' + v.id + '")');
+      const rows = await vpaSelectAll(env, 'vp_admin_audit', 'target=in.' + targets
+        + '&action=in.(venue_suspended_nonpayment,' + VPA_SWITCH_ON_ACTIONS.join(',') + ',venue_unpaid_off_seen,venue_unpaid_clock_started)'
+        + '&select=action,target,created_at&order=created_at.desc');
+      const t = (r) => Date.parse((r && r.created_at) || '');
+      let lastOn = -Infinity;
+      rows.forEach((r) => { if (VPA_SWITCH_ON_ACTIONS.indexOf(r.action) !== -1 && isFinite(t(r)) && t(r) > lastOn) lastOn = t(r); });
+      const since = (action, target) => rows.filter((r) => r.action === action && (!target || r.target === target) && isFinite(t(r)) && t(r) > lastOn)
+        .sort((a, b) => t(b) - t(a))[0] || null;
+      const off = since('venue_suspended_nonpayment', 'account:' + v.founding_id);
+      const seen = since('venue_unpaid_off_seen', 'venue:' + v.id);
+      const clock = since('venue_unpaid_clock_started', 'venue:' + v.id);
+      const filt = 'id=eq.' + encodeURIComponent(v.id) + '&status=eq.suspended&suspended_reason=eq.nonpayment';
+      if (v.closed_at) {
+        if (clock) continue;                                  // its clock is running: the retention sweep has it
+        await vpaPatch(env, 'vp_venues', filt + '&closed_at=eq.' + encodeURIComponent(v.closed_at), { closed_at: null });
+        await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'system', action: 'venue_unpaid_stale_clock_cleared',
+          target: 'venue:' + v.id, detail: { name: v.name || null, stale_closed_at: v.closed_at } }, false).catch(() => {});
+        out.cleared++;
+      }
+      const offAt = off ? t(off) : (seen ? t(seen) : NaN);
+      if (!isFinite(offAt)) {
+        await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'system', action: 'venue_unpaid_off_seen',
+          target: 'venue:' + v.id, detail: { name: v.name || null, why: 'no record of when it went off; the 30 days count from now' } }, false);
+        out.seen++; continue;
+      }
+      if (now < offAt + VPA_UNPAID_CLOCK_DAYS * 86400000) { out.waiting++; continue; }
+      /* Stripe must still say it is not paid. Paid (active, trialing) with the venue still off is HQ's to look at,
+         never a reason to start a deletion clock. A failed read: the next hour. */
+      if (!(v.founding_id in subs)) {
+        const acct = await vpaSelect(env, 'venueplay_founding', 'id=eq.' + encodeURIComponent(v.founding_id) + '&select=id,stripe_subscription_id&limit=1');
+        const subId = acct && acct[0] && acct[0].stripe_subscription_id;
+        let st = null;
+        if (subId) { const sub = await vpbStripeGet(env, 'subscriptions/' + encodeURIComponent(subId)).catch(() => null); st = sub && !sub.error && sub.status ? String(sub.status) : null; }
+        subs[v.founding_id] = subId ? st : 'none';
+      }
+      const st = subs[v.founding_id];
+      if (st == null) { out.skipped.push({ venue: v.name, why: 'Stripe could not be read' }); continue; }
+      if (st === 'active' || st === 'trialing') { out.skipped.push({ venue: v.name, why: 'Stripe says paid (' + st + ') but the venue is still off' }); continue; }
+      const startedAt = new Date(now).toISOString();
+      await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'system', action: 'venue_unpaid_clock_started',
+        target: 'venue:' + v.id, detail: { name: v.name || null, off_since: new Date(offAt).toISOString(), subscription_status: st,
+          clock_from: startedAt, kept_until: new Date(now + VPB_RETENTION_DAYS * 86400000).toISOString() } }, false);
+      await vpaPatch(env, 'vp_venues', filt + '&closed_at=is.null', { closed_at: startedAt });
+      out.started++;
+    } catch (e) {
+      out.skipped.push({ venue: v.name, why: 'error: ' + String((e && e.message) || e).slice(0, 120) });
+    }
+  }
+  if (out.started || out.cleared || out.seen || out.skipped.length) {
+    await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'system', action: 'unpaid_clock_sweep', target: null,
+      detail: { checked: out.checked, started: out.started, waiting: out.waiting, seen: out.seen, cleared: out.cleared, skipped: out.skipped.slice(0, 12) } }, false).catch(() => {});
+  }
+  return out;
 }
 
 /* B6 (13 Nov 2026): does this paid invoice settle what a non-payment suspension is about? A subscription invoice
@@ -16916,6 +17008,29 @@ function vpbCardOf(pm) {
   return { id: pm.id, brand: (pm.card && pm.card.brand) || null, last4: (pm.card && pm.card.last4) || null };
 }
 const VPB_RESTART_CALL = 'Call us on ' + VP_SUPPORT_PHONE + ' or email support@venueplay.com.au and we will sort it out with you.';
+/* What Stripe says is still owed on this customer (open question 20): every invoice that is open or uncollectible, the
+   amount still to pay. -> { cents, count, invoices: [id...] }, or null when Stripe could not be read (the caller
+   refuses: never assume nothing is owed). Reads only. */
+async function vpbUnpaidBill(env, customer) {
+  try {
+    let cents = 0, count = 0; const ids = [];
+    for (const status of ['open', 'uncollectible']) {
+      const r = await vpbStripeGet(env, 'invoices?customer=' + encodeURIComponent(customer) + '&status=' + status + '&limit=100');
+      if (!r || r.error || !Array.isArray(r.data)) return null;
+      for (const inv of r.data) {
+        if (!inv || (inv.status && inv.status !== status)) continue;
+        const left = Number(inv.amount_remaining != null ? inv.amount_remaining : inv.amount_due) || 0;
+        if (left > 0) { cents += left; count++; if (inv.id) ids.push(String(inv.id)); }
+      }
+      if (r.has_more) count++;   // more than a hundred: still owing, and HQ sees there is more
+    }
+    return { cents: cents, count: count, invoices: ids.slice(0, 10) };
+  } catch (_) { return null; }
+}
+function vpbUnpaidBillWords(venue, cents) {
+  return 'There is an unpaid bill of ' + vpbRestartMoney(cents) + ' from before ' + ((venue && venue.name) || 'this venue') + ' left. '
+    + 'Call us on ' + VP_SUPPORT_PHONE + ' or email support@venueplay.com.au and we will sort it out with you. Once it is paid, you can come back from here.';
+}
 
 /* Everything a restart would do, worked out from the database and Stripe and nothing else. Reads only.
    -> { refuse: { status, error, held? } } | { already: true, venue } | { kind, ... } */
@@ -17027,6 +17142,20 @@ async function vpbRestartPlan(env, o, venueId, nowMs) {
   const rate = vpbRateStrict(env, priceId, plan);
   const customer = o.account.stripe_customer_id || (sub0 && sub0.customer) || null;
   if (!customer && !comp) return refuse(409, 'This account has no billing set up with us. ' + VPB_RESTART_CALL);
+  /* AN OLD BILL STILL UNPAID: "CALL US" UNTIL IT IS PAID (Dean, 16 Nov 2026, open question 20). A card that failed
+     until Stripe gave up leaves its last invoice open (or marked uncollectible) when the subscription ends, and the
+     venue has left ('ended', since 8e71b36f). Restarting on a new plan would leave that bill behind for ever, so while
+     Stripe holds any invoice on this customer that is open or uncollectible with money still owing, there is no
+     button: the page says how much and to call us, and HQ is told once (vpbRestartRefusal). The moment it is paid (or
+     HQ voids it in Stripe) the read comes back clean and the restart is offered as usual. A failed read refuses, so
+     an outage can never be the way round an unpaid bill. */
+  if (customer) {
+    const owed = await vpbUnpaidBill(env, customer);
+    if (!owed) return refuse(503, 'We could not reach our payment provider just now. Nothing has been charged. Please try again in a minute.');
+    if (owed.cents > 0) {
+      return refuse(409, vpbUnpaidBillWords(venue, owed.cents), { unpaid_bill: true, venue: venue, owed: owed });
+    }
+  }
   /* THE CARD: the customer's default first (the portal sets it when a card is updated), then the old
      subscription's own. Unreadable: no card, so the owner adds one on Stripe's page rather than us guessing.
      A free account with no Stripe customer adds its card on Stripe's page. */
@@ -17140,7 +17269,15 @@ async function vpbRestartRefusal(env, o, r) {
     await vpbRestartAlert(env, r.venue, o.account, 'Chargeback account asked to restart: ' + (r.venue.name || 'a venue'),
       (r.venue.name || 'A venue') + ' tried to restart venueplay from its Account page. The account has a recorded chargeback, so it was NOT restarted and NOT switched on. Contact them before doing anything.');
   }
-  delete out.venue; delete out.dispute;
+  /* AN UNPAID OLD BILL (open question 20): the venue is told to call us, and HQ is told who it is, once, so the call
+     is not a surprise. */
+  if (r.unpaid_bill && r.venue && r.owed) {
+    await vpbRestartAlert(env, r.venue, o.account, 'Unpaid bill, wants to come back: ' + (r.venue.name || 'a venue'),
+      (r.venue.name || 'A venue') + ' looked at coming back from its Account page, but ' + vpbRestartMoney(r.owed.cents) + ' is still unpaid from before it left ('
+      + r.owed.count + ' invoice' + (r.owed.count === 1 ? '' : 's') + ' in Stripe' + (r.owed.invoices.length ? ': ' + r.owed.invoices.join(', ') : '') + '). '
+      + 'It was NOT restarted. The page tells them to call us. Once the bill is paid (or voided in Stripe), the come-back button appears by itself.');
+  }
+  delete out.venue; delete out.dispute; delete out.owed;
   return out;
 }
 

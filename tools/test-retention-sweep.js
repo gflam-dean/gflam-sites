@@ -85,9 +85,12 @@ check('asks only for venues closed BEFORE the cutoff', /closed_at=lt\./.test(q),
    has to say the account is CLOSED as well. */
 /* free_month_ended joined the list on 5 Nov 2026 (INBOX item 33): a prospect paused for want of a card has
    left, and its pause stamps closed_at like every other way of leaving. */
-check('and only for venues whose REASON says closed, never non-payment or manual',
-      /suspended_reason=in\.\(ended,cancelled,archived,archived_cancelling,free_month_ended\)/.test(q), q);
-check('non-payment is not in that list', !/nonpayment|manual/.test(q), q);
+/* nonpayment joined on 17 Nov 2026 (Dean, open question 21): a failed card off 30 days has left too. Its closed_at is
+   written only at day 30 by the billing Worker's vpaUnpaidClockSweep (tools/test-failed-card-q20-q21.js), so the date
+   still decides, and a venue switched off for a card this morning has none. Manual never joins. */
+check('and only for venues whose REASON says closed (a failed card counts only by its 30-day clock), never manual',
+      /suspended_reason=in\.\(ended,cancelled,archived,archived_cancelling,free_month_ended,nonpayment\)/.test(q), q);
+check('a venue switched off by hand is not in that list', !/manual/.test(q), q);
 check('asks only for SUSPENDED venues', /status=eq\.suspended/.test(q), q);
 check('skips venues already purged', /player_data_purged_at=is\.null/.test(q), q);
 var days = /const RETENTION_DAYS = (\d+);/.exec(src);
