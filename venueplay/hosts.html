@@ -160,10 +160,10 @@
     <div class="sec-head">
       <h2 class="sec-title">Questions</h2>
     </div>
-    <details class="q"><summary>Do I keep the players' details?</summary><div class="a">No, and that's by design. A venue's player data belongs to that venue. At a venue you don't own, venueplay only collects a player's first and last name for the game itself, so there's no marketing list to take. Each venue's opt-in players stay with that venue.</div></details>
+    <details class="q"><summary>Do I keep the players' details?</summary><div class="a">No. Players join with their first name, and a venue can also ask for a last name, postcode, email and mobile, which players can skip. Those details go to the venue they're playing at, not to the host. A player only hears from that venue if they tick to say yes.</div></details>
     <details class="q"><summary>Does the venue need new gear?</summary><div class="a">No. It runs on the TV the venue already has, and teams play on their own phones. No app for players to download.</div></details>
     <details class="q"><summary>I run nights at a few venues. Do I need a login at each?</summary><div class="a">No. One login covers every venue that adds you, and your Hosted by card follows you to each one.</div></details>
-    <details class="q"><summary>Who do I ask if I'm stuck?</summary><div class="a">Email <a href="mailto:support@venueplay.com.au">support@venueplay.com.au</a> and we'll help.</div></details>
+    <details class="q"><summary>Who do I ask if I'm stuck?</summary><div class="a">Email <a href="mailto:hello@venueplay.com.au">hello@venueplay.com.au</a> and we'll help.</div></details>
   </div>
 </section>
 
@@ -204,7 +204,7 @@
   function say(t){ note.textContent=t; note.hidden=false; }
   btn.addEventListener("click", function(){
     if(navigator.share){
-      navigator.share({ title:"venueplay", text:"Trivia and musical bingo on our TV, run from my phone. Have a look:", url:LINK }).catch(function(){});
+      navigator.share({ title:"venueplay", text:"Trivia and musical bingo on your TV, run from my phone. Have a look:", url:LINK }).catch(function(){});
       return;
     }
     if(navigator.clipboard && navigator.clipboard.writeText){
