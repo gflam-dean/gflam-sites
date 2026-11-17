@@ -1207,7 +1207,8 @@
   function decorateFinal(){
     /* NO WIN ON 0 POINTS (live play, 15 Nov 2026): a night where nobody scored ranked every team 1st, and the phone said
        "YOU WON! 0 points" with the trophy and the fanfare. First place needs points: 0 points is "That's a wrap, thanks for
-       playing tonight". A team behind a scorer keeps its place on 0 ("You finished 2nd", Dean's "show the place", T3). */
+       playing tonight". A team behind a scorer keeps its place on 0 ("You finished 2nd", Dean's "show the place", T3), on the
+       wrap screen, never the medal and "On the podium tonight, nicely done" (Dean, q35, 17 Nov 2026). */
     var r=P.rank||0, wrap=$("vFinal");
     if(r===1 && !(P.total>0)) r=0;
     $("finalScore").textContent=P.total+" points";
@@ -1216,7 +1217,7 @@
       setBig("YOU WON!"); $("finalSub").textContent="You topped the leaderboard tonight";
       $("finalRank").textContent="1st place"; if(wrap) wrap.classList.add("winner");
       celebrate();                                                  // confetti + fanfare + buzz
-    } else if(r===2 || r===3){
+    } else if((r===2 || r===3) && P.total>0){   // 0 points is never "nicely done": that is the wrap below, place kept (Dean, q35, 17 Nov 2026)
       $("finalEmoji").innerHTML = (r===2 ? "&#129352;" : "&#129353;"); // silver / bronze medal
       setBig(ordinal(r)+" place!"); $("finalSub").textContent="On the podium tonight, nicely done";
       $("finalRank").textContent = "You finished "+ordinal(r); if(wrap) wrap.classList.remove("winner");

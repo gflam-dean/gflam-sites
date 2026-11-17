@@ -339,6 +339,21 @@ print('\n== 6. the phone: the result cards and the header ==');
   show('the place on the phone is "3rd" and "7th", never "of 16" (the room size)', p3.rt === '3rd' && p7.rt === '7th', JSON.stringify([p3.rt, p7.rt]));
   show('the final says "You finished 7th" (and "You finished 3rd"), never "of 16"', p7.fin === 'You finished 7th' && p3.fin === 'You finished 3rd' && !/\bof\b|16/.test(p7.fin + p3.fin), JSON.stringify([p3.fin, p7.fin]));
 
+  /* 0 POINTS IS NOT "NICELY DONE" (Dean, q35, 17 Nov 2026): a team on 0 behind a scorer was told "2nd place! On the podium
+     tonight, nicely done" with the silver medal and confetti. Now: "That's a wrap", "Thanks for playing tonight", and the
+     place kept ("You finished 2nd"). A team that scored keeps the podium screen. */
+  function finalOn(rank, total) {
+    var fd = makeDom(), P = { rank: rank, total: total, playersCount: 2 }, conf = 0;
+    new Function('P', '$', 'celebrate', 'confettiBurst', 'askHowItWent', liftAll(PLAY, ['ordinal', 'decorateFinal'], 'trivia/play.html') + '; decorateFinal();')(
+      P, fd.$, function () {}, function () { conf++; }, function () {});
+    return { big: fd.$('finalBig').textContent, sub: fd.$('finalSub').textContent, rank: fd.$('finalRank').textContent, conf: conf };
+  }
+  var z2 = finalOn(2, 0), z3 = finalOn(3, 0), s2 = finalOn(2, 120);
+  show('2nd on 0 points: "That\'s a wrap" and "Thanks for playing tonight", never "nicely done"', z2.big === "That's a wrap" && z2.sub === 'Thanks for playing tonight' && !/nicely/i.test(z2.big + z2.sub), JSON.stringify(z2));
+  show('2nd on 0 points keeps its place: "You finished 2nd", and no confetti', z2.rank === 'You finished 2nd' && z2.conf === 0, JSON.stringify(z2));
+  show('3rd on 0 points: the same wrap, "You finished 3rd"', z3.big === "That's a wrap" && z3.sub === 'Thanks for playing tonight' && z3.rank === 'You finished 3rd' && z3.conf === 0, JSON.stringify(z3));
+  show('2nd with points still gets "2nd place!" and "On the podium tonight, nicely done"', s2.big === '2nd place!' && /nicely done/.test(s2.sub) && s2.conf === 1, JSON.stringify(s2));
+
   var dom = makeDom();
   /* headerVenue hands the work to the ONE shared copy, VPVenueLogo.headerName in /app/vp-venuelogo.js (4 Nov 2026): run that real one. */
   var VLOGO = readFile('venueplay/app/vp-venuelogo.js');

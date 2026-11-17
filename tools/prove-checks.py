@@ -38745,6 +38745,10 @@ MUTATIONS = [
      '      busy:function(){ return (typeof G==="object" && G && G.status==="running") || !!liveNightElsewhere(); } }); }catch(e){} }',
      '      busy:function(){ return !!liveNightElsewhere(); } }); }catch(e){} }',
      'the bingo console no longer tells the card its own game is running'),
+    # q35 (Dean, 17 Nov 2026): a trivia team on 0 points is never told "2nd place, nicely done": the wrap, place kept.
+    ('test-trivia-newlook.js', 'venueplay/app/trivia/play.html',
+     '    } else if((r===2 || r===3) && P.total>0){', '    } else if(r===2 || r===3){',
+     'a trivia team on 0 points in 2nd is told "2nd place! On the podium tonight, nicely done" again'),
     ('older-faults-tue17-in-chrome.test.py', 'venueplay/app/trivia/play.html',
      '    if(r===1 && !(P.total>0)) r=0;', '',
      'a trivia phone on 0 points ranked 1st says "YOU WON! 0 points" again'),

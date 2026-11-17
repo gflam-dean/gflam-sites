@@ -1976,7 +1976,7 @@
   "counted_by": "lines"
  },
  "tools/test-trivia-newlook.js": {
-  "checks": 60,
+  "checks": 64,
   "counted_by": "lines"
  },
  "tools/test-trivia-no-players.js": {
