@@ -557,7 +557,7 @@
       <div class="yrule"></div>
       <div class="wprize" id="wonPrize">the prize</div>
       <p class="vp-wait" id="wonSub">Show this screen to the host to claim</p>
-      <div class="winpin hidden" id="wonPin"></div>   <!-- winner check: "Show this to the host: PIN 4821, card 332" (vp-winpin.js); never on a TV -->
+      <div class="winpin hidden" id="wonPin"></div>   <!-- winner check: "Show this to the host: PIN 4821" (vp-winpin.js; the card number is the line under it); never on a TV -->
       <div class="sharenote hidden" id="wonShare"></div>
       <div class="sharenote hidden" id="wonAlso"></div>
       <div class="wcard">Card <b id="wonCard">#000</b></div>
@@ -1198,7 +1198,7 @@
     if(P.won){
       $("wonPrize").textContent=noPrize(P.prize);
       $("wonCard").textContent="#"+(P.wonCardNo||"");
-      paintPin($("wonPin"), P.wonCardNo);
+      paintPin($("wonPin"));
       var _ws=$("wonSub"); if(_ws) _ws.classList.toggle("hidden", !!P.pin);
       // A tie splits the prize. Say so on the phone, so nobody walks to the bar expecting the lot.
       var sw=$("wonShare");
@@ -1626,7 +1626,7 @@
       if(P.won) route(); else if(P.stageWins.length){ if(P.cards.length) renderCards(); else renderStageWin(); }
     });
   }
-  function paintPin(el, cardNo){ if(el && window.VPWinPin) VPWinPin.paint(el, P.pin, cardNo ? "card "+cardNo : ""); }
+  function paintPin(el){ if(el && window.VPWinPin) VPWinPin.paint(el, P.pin, ""); }   // the PIN alone: "Card #433" is right under it, so never ", card 433" here too (Dean, q19, 17 Nov 2026)
   function renderStageWin(){
     var box=$("stageWin"); if(!box) return;
     if(P.stageWins.length){
@@ -1636,7 +1636,7 @@
       if(P.stageWins.length>1){ var earlier=P.stageWins.slice(0,-1).map(function(x){ return patName(x.pattern, x.pattern); }); h+="<small>Also won tonight: "+esc(earlier.join(", "))+".</small>"; }
       h+="<small>Keep playing for "+esc(patName(P.pattern, "the next prize"))+" on the same tickets.</small>";
       box.innerHTML=h; box.className="stagewin";
-      if(P.pin){ var _pl=document.createElement("div"); _pl.className="winpin"; paintPin(_pl, w.cardNo); box.insertBefore(_pl, box.children[1]||null); }
+      if(P.pin){ var _pl=document.createElement("div"); _pl.className="winpin"; paintPin(_pl); box.insertBefore(_pl, box.children[1]||null); }
     } else if(P.stageNote){
       box.innerHTML="<b>"+P.stageNote+"</b><span>Now playing for "+esc(patName(P.pattern, "the next prize"))+". Same tickets, keep marking.</span>";
       box.className="stagewin others";

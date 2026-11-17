@@ -386,7 +386,7 @@
       <div class="yrule"></div>
       <div class="wprize" id="wonPrize">the prize</div>
       <p class="vp-wait" id="wonSub">Show your card to the host to claim</p>
-      <div class="winpin hidden" id="wonPin"></div>   <!-- winner check: "Show this to the host: PIN 4821, card 17" (vp-winpin.js); never on a TV -->
+      <div class="winpin hidden" id="wonPin"></div>   <!-- winner check: "Show this to the host: PIN 4821" (vp-winpin.js; the card number is the line under it); never on a TV -->
       <div class="wcard">Card <b id="wonCard">#000</b></div>
     </div>
   </div>
@@ -796,7 +796,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
       $("wonSub").textContent = P.split ? "You share this one. Show your card to the host to claim." : "Show your card to the host to claim";
       /* THE WINNER CHECK PIN (Dean, 4 Nov 2026) beside the card number, from the Worker for THIS game.
          The share line stays (it says something the PIN does not); a lone winner's line gives way to it. */
-      if(window.VPWinPin) VPWinPin.paint($("wonPin"), P.pin, P.cardNo ? "card "+P.cardNo : "");
+      if(window.VPWinPin) VPWinPin.paint($("wonPin"), P.pin, "");   // the PIN alone: "Card #17" is right under it (Dean, q19, 17 Nov 2026)
       if(P.pin && !P.split) $("wonSub").classList.add("hidden"); else $("wonSub").classList.remove("hidden");
       show("vWon"); askAfterClaim("vWon"); return;   // after the claim, not during it (287.5)
     }

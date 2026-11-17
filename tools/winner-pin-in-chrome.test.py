@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """THE WINNER CHECK PIN, PLAYED IN CHROME, ONE GAME AT A TIME (Dean, 4 Nov 2026; built 5 Nov 2026).
 
-A 4-digit PIN per round. The WINNER'S PHONE says "Show this to the host: PIN 4821, card 332" (trivia: team
+A 4-digit PIN per round. The WINNER'S PHONE says "Show this to the host: PIN 4821", its card number on the line under it (trivia: team
 name and place), the HOST CONSOLE says "Round PIN 4821", and they are the same four digits. NEVER on a TV:
 not on its screen, not in any message it hears.
 
@@ -244,11 +244,13 @@ def musical():
         pid = r.ask(win, 'localStorage.getItem("vp-mpid-%s")' % code) or ''
         ok('CONTROL: the winning phone has its channel id', bool(pid), pid)
         r.ask(con, SAY + '(%s,%s)' % (json.dumps(code), json.dumps({'t': 'winner', 'pid': pid, 'name': 'Ann', 'cardNo': str(card_no), 'pids': [pid], 'names': ['Ann'], 'cardNos': [card_no], 'split': False})))
-        want = 'Show this to the host: PIN %s, card %s' % (pin, card_no)
+        want = 'Show this to the host: PIN %s' % pin   # the PIN alone: the card number is the line under it (Dean, q19, 17 Nov 2026)
         got = r.until(win, '(function(t){ return /PIN [0-9]{4}/.test(t) ? t : ""; })(' + PINTEXT('wonPin') + ')', 25)
         shot(r, win, 'winner-pin-musical-phone')
         frames(r, 'musical', tv, host, (('winner', win), ('other', lose)))
         ok('the winning musical phone says "' + want + '"', got == want, [got, r.ask(win, 'document.body.innerText.replace(/\\s+/g," ").slice(0,200)')])
+        ok('the card number is still there, once, on the line under the PIN (q19)', r.ask(win, 'document.getElementById("wonCard").textContent') == '#%s' % card_no,
+           r.ask(win, 'document.getElementById("wonCard").textContent'))
         ok('the phone PIN line is at least 15px, nothing smaller', (r.ask(win, PINSIZE('wonPin')) or 0) >= 15, r.ask(win, PINSIZE('wonPin')))
         # The game's own name ("Musical bingo") heads the new-look screen; what the winner READS to the host must never say bingo.
         ok('the musical win line and PIN line never say "bingo"', 'bingo' not in ((r.ask(win, 'document.getElementById("wonPin").innerText+" "+document.getElementById("wonSub").innerText') or 'bingo').lower()),
@@ -310,11 +312,13 @@ def bingo():
         ok('CONTROL: the winning phone has its channel id', bool(pid), pid)
         r.ask(con, SAY + '(%s,%s)' % (json.dumps(code), json.dumps({'t': 'winner', 'pid': pid, 'name': 'Ann', 'cardNo': card_no, 'pattern': 'one', 'prize': 'Meat tray',
                                                                           'winners': [{'pid': pid, 'name': 'Ann', 'cardNo': card_no}], 'shared': False, 'cont': False})))
-        want = 'Show this to the host: PIN %s, card %s' % (pin, card_no)
+        want = 'Show this to the host: PIN %s' % pin   # the PIN alone: the card number is the line under it (Dean, q19, 17 Nov 2026)
         got = r.until(win, '(function(t){ return /PIN [0-9]{4}/.test(t) ? t : ""; })(' + PINTEXT('wonPin') + ')', 25)
         shot(r, win, 'winner-pin-bingo-phone')
         frames(r, 'bingo', tv, host, (('winner', win), ('other', lose)))
         ok('the winning bingo phone says "' + want + '"', got == want, [got, r.ask(win, 'document.body.innerText.replace(/\\s+/g," ").slice(0,200)')])
+        ok('the card number is still there, once, on the line under the PIN (q19)', r.ask(win, 'document.getElementById("wonCard").textContent') == '#%s' % card_no,
+           r.ask(win, 'document.getElementById("wonCard").textContent'))
         ok('the phone PIN line is at least 15px, nothing smaller', (r.ask(win, PINSIZE('wonPin')) or 0) >= 15, r.ask(win, PINSIZE('wonPin')))
         ok('it still sends the winner to the host, never the bar', 'bar' not in (r.ask(win, 'document.getElementById("vWon").innerText') or 'bar').lower().split(),
            r.ask(win, 'document.getElementById("vWon").innerText'))

@@ -2988,7 +2988,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/winner-pin.test.js": {
-  "checks": 99,
+  "checks": 108,
   "counted_by": "lines"
  },
  "tools/winner-pin-in-chrome.test.py": {
