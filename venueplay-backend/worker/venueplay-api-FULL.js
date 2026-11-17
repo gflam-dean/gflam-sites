@@ -624,6 +624,9 @@ export default {
       if (request.method === 'POST' && path === '/admin/coaster/remove'         && typeof vpaCoasterRemove === 'function')      return await vpaCoasterRemove(request, env, json);
       if (request.method === 'POST' && path === '/admin/coaster/review'         && typeof vpaCoasterReview === 'function')      return await vpaCoasterReview(request, env, json);
       if (request.method === 'POST' && path === '/admin/coaster/optins'         && typeof vpaCoasterOptins === 'function')      return await vpaCoasterOptins(request, env, json);
+      // HQ > Prospects > Coaster leads (Dean, 16 Nov 2026, Jobs row 451; migration 214): packs sent, and played with none sent. Counts only.
+      if (request.method === 'POST' && path === '/admin/coaster/leads'          && typeof vpaCoasterLeads === 'function')       return await vpaCoasterLeads(request, env, json);
+      if (request.method === 'POST' && path === '/admin/coaster/pack'           && typeof vpaCoasterPack === 'function')        return await vpaCoasterPack(request, env, json);
       // HQ > Subscribers (31 Oct 2026; migration 134): who asked for the monthly email, counts, matches, the CSV.
       if (request.method === 'POST' && path === '/admin/subscribers')        return await vpsHandleAdminList(request, env, json);
       if (request.method === 'POST' && path === '/admin/subscribers/export') return await vpsHandleAdminExport(request, env, json);
@@ -6271,6 +6274,32 @@ function vpaCoasterNameKey(s) {
 function vpaCoasterMissing(e) {
   return /\b404\b|PGRST205|42P01|does not exist|Could not find the table/i.test(String((e && e.message) || e));
 }
+/* Customer or still a prospect, for venueplay venues with coaster play, by the prospects tab's own rule
+   (vpaProspectSignedUp, vpaProspectGone), never a second copy of it. { <id>: { venue, status } }, status one of
+   'customer', 'prospect', 'left', 'gone'. Shared by the coaster boards and the coaster leads (Jobs row 451). */
+async function vpaCoasterVenueStatuses(env, vids) {
+  const venues = {}, accounts = {}, prospectIds = {}, out = {};
+  for (let i = 0; i < vids.length; i += 100) {
+    const chunk = vids.slice(i, i + 100).map(encodeURIComponent).join(',');
+    (await vpaSelectAll(env, 'vp_venues', 'id=in.(' + chunk + ')&select=id,name,slug,postcode,au_state,founding_id,group_id,status,suspended_reason&order=id.asc'))
+      .forEach((v) => { venues[v.id] = v; });
+    try {
+      (await vpaSelectAll(env, 'vp_prospects', 'venue_id=in.(' + chunk + ')&select=venue_id&order=venue_id.asc')).forEach((p) => { prospectIds[p.venue_id] = true; });
+    } catch (_) { /* migration 125 not run: nobody reads as a prospect */ }
+  }
+  const fids = Object.keys(venues).map((k) => venues[k].founding_id).filter(Boolean);
+  for (let i = 0; i < fids.length; i += 100) {
+    (await vpaSelectAll(env, 'venueplay_founding', 'id=in.(' + fids.slice(i, i + 100).map(encodeURIComponent).join(',') +
+      ')&select=id,status,stripe_subscription_id,bill_by_invoice&order=id.asc')).forEach((f) => { accounts[f.id] = f; });
+  }
+  vids.forEach((id) => {
+    const v = venues[id];
+    const status = !v ? 'gone' : vpaProspectGone(v) ? 'left'
+      : (prospectIds[id] && !vpaProspectSignedUp(v, accounts[v.founding_id])) ? 'prospect' : 'customer';
+    out[id] = { venue: v || null, status: status };
+  });
+  return out;
+}
 async function vpaCoasterList(request, env, json) {
   const actor = await vpaRequireAdmin(request, env, ['owner', 'accounts']);
   if (actor.error) return json({ error: actor.error }, actor.status);
@@ -6304,25 +6333,10 @@ async function vpaCoasterList(request, env, json) {
   /* The venueplay venues with coaster play: customer or still a prospect, by the prospects tab's own rule
      (vpaProspectSignedUp, vpaProspectGone), never a second copy of it. */
   const vids = Object.keys(stats).filter((k) => /^v:/.test(k)).map((k) => k.slice(2));
-  const venues = {}, accounts = {}, prospectIds = {};
-  for (let i = 0; i < vids.length; i += 100) {
-    const chunk = vids.slice(i, i + 100).map(encodeURIComponent).join(',');
-    (await vpaSelectAll(env, 'vp_venues', 'id=in.(' + chunk + ')&select=id,name,slug,postcode,au_state,founding_id,group_id,status,suspended_reason&order=id.asc'))
-      .forEach((v) => { venues[v.id] = v; });
-    try {
-      (await vpaSelectAll(env, 'vp_prospects', 'venue_id=in.(' + chunk + ')&select=venue_id&order=venue_id.asc')).forEach((p) => { prospectIds[p.venue_id] = true; });
-    } catch (_) { /* migration 125 not run: nobody reads as a prospect */ }
-  }
-  const fids = Object.keys(venues).map((k) => venues[k].founding_id).filter(Boolean);
-  for (let i = 0; i < fids.length; i += 100) {
-    (await vpaSelectAll(env, 'venueplay_founding', 'id=in.(' + fids.slice(i, i + 100).map(encodeURIComponent).join(',') +
-      ')&select=id,status,stripe_subscription_id,bill_by_invoice&order=id.asc')).forEach((f) => { accounts[f.id] = f; });
-  }
+  const vst = await vpaCoasterVenueStatuses(env, vids);
   const boards = [];
   vids.forEach((id) => {
-    const v = venues[id];
-    const status = !v ? 'gone' : vpaProspectGone(v) ? 'left'
-      : (prospectIds[id] && !vpaProspectSignedUp(v, accounts[v.founding_id])) ? 'prospect' : 'customer';
+    const v = vst[id].venue, status = vst[id].status;
     boards.push(Object.assign({ board: 'v:' + id, kind: 'venue', venue_id: id, name: v ? v.name : '', postcode: v ? (v.postcode || '') : '', state: v ? (v.au_state || '') : '', status: status }, statOf('v:' + id)));
   });
   coaster.concat(leads).forEach((c) => { if (stats[c.board]) boards.push(Object.assign({ board: c.board, kind: c.kind, coaster_id: c.id, name: c.name, suburb: c.suburb, postcode: c.postcode, state: c.state, status: c.kind }, statOf(c.board))); });
@@ -6414,6 +6428,9 @@ async function vpaCoasterRemove(request, env, json) {
   let rounds = 0, warn = null;
   try { rounds = (await vpaDelete(env, 'vp_coaster_plays', 'board=eq.' + encodeURIComponent('c:' + id))).length; }
   catch (e) { warn = 'It is removed, but its rounds were not deleted just now. They go by themselves after 35 days.'; }
+  /* and its coaster packs (migration 214): a place nobody can reach has no packs to count */
+  try { await vpaDelete(env, 'vp_coaster_packs', 'board=eq.' + encodeURIComponent('c:' + id)); }
+  catch (e) { if (!vpaCoasterMissing(e)) warn = (warn ? warn + ' ' : '') + 'Its coaster packs were not removed just now.'; }
   await vpaAudit(env, actor, 'coaster_venue_removed', 'coaster:' + id, { name: gone[0].name, kind: gone[0].kind, rounds_deleted: rounds });
   const out = { ok: true, removed: { id: id, name: gone[0].name, kind: gone[0].kind }, rounds_deleted: rounds };
   if (warn) out.warnings = [warn];
@@ -6475,6 +6492,207 @@ async function vpaCoasterOptins(request, env, json) {
   await vpaAudit(env, actor, on ? 'coaster_optins_on' : 'coaster_optins_off', 'venue:' + vid, { name: v.name });
   return json({ ok: true, venue_id: vid, on: on });
 }
+/* ===========================================================================
+ * HQ > PROSPECTS > COASTER LEADS (Dean, 16 Nov 2026, Jobs row 451; migration 214)
+ *
+ * "Coaster packs to venues that have not signed up. ONE QR on every coaster ... HQ Prospects: a one-tap 'Coasters
+ * sent' (date + how many) on the prospect; then per venue since that date: players, rounds, how many ticked 'Send me
+ * offers from {venue}', how many joined venueplay's own list, last played. PLUS a second list 'Played here, no
+ * coasters sent': every non-customer venue where someone played Coaster Trivia anyway, same counts, sorted by most
+ * players first. Sales line: 'N of your customers played, M asked to hear from you'. Before sign-up HQ sees COUNTS
+ * only."
+ *
+ *   POST /admin/coaster/pack    { board, sent_on, how_many } marks a pack sent; { id, undo: true } takes it back
+ *   POST /admin/coaster/leads   { ok, sent, unprompted, ... }: COUNTS ONLY, never a name, a mobile or an email
+ *
+ * A place is its coaster board: 'v:<venue id>' (a venueplay venue, a prospect), 'c:<id>' (a coaster venue or a
+ * venue a player added) or 'l:<id>' (a venue from our licensed list). Per place, from the date of its FIRST pack
+ * (Brisbane midnight) for the sent list, and from everything still kept for the other list:
+ *   players       different first names in its rounds, or, at a venueplay venue, different phones in its own coaster
+ *                 sign-ups (vp_captures source 'coaster') if that is more. venueplay's own coaster contacts
+ *                 (migration 198) are NEVER read back here, nor named in this Worker: that table is write-only by promise
+ *                 (coaster-round.test.js holds it), so a place with no venueplay account is counted from its rounds
+ *   rounds        rounds finished there (rounds are kept 35 days, so an older pack counts the last 35 days only)
+ *   ticked        different phones that ticked "Send me offers from {venue}": only a venueplay venue with the coaster
+ *                 sign-up switched on can be asked today, so anywhere else it is null ("not asked")
+ *   venueplay     null: the coaster does not ask for venueplay's own list yet (VPA_COASTER_ASKS_VENUEPLAY)
+ *   last_played   the newest round or sign-up there
+ * Customers (signed up), archived venues and dismissed or flagged player-added places are never on either list; a
+ * place that signed up AFTER its pack stays on the sent list marked "now a customer", the proof the pack worked.
+ * ======================================================================== */
+const VPA_COASTER_PACKS_NEED = 'Run migration 214 first (vp_coaster_packs): coaster packs cannot be marked as sent yet.';
+const VPA_COASTER_BOARD_RE = /^([vc]:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|l:[1-9][0-9]{0,11})$/;
+const VPA_COASTER_PLAY_KEEP_DAYS = 35;
+const VPA_COASTER_ASKS_VENUEPLAY = false;   // flip when the coaster shows venueplay's own box (consent block, INBOX 416)
+/* "YYYY-MM-DD" in Brisbane (UTC+10, no daylight saving), the day HQ means by "today". */
+function vpaCoasterBrisbaneDay(ms) { return new Date(ms + 10 * 3600000).toISOString().slice(0, 10); }
+/* The sales line, in one place: "12 of your customers played Coaster Trivia at The Royal, and 4 asked to hear from you." */
+function vpaCoasterSalesLine(name, players, ticked) {
+  if (!players) return '';
+  const who = players === 1 ? '1 of your customers' : players + ' of your customers';
+  const asked = ticked ? ', and ' + ticked + ' asked to hear from you.' : '.';
+  return who + ' played Coaster Trivia at ' + (name || 'your venue') + asked;
+}
+async function vpaCoasterPack(request, env, json) {
+  const actor = await vpaRequireAdmin(request, env, ['owner', 'accounts']);
+  if (actor.error) return json({ error: actor.error }, actor.status);
+  const _b = await vpaBody(request, json);
+  if (!_b.ok) return _b.res;
+  const b = _b.body || {};
+  if (b.undo === true) {
+    const id = String(b.id || '').trim().toLowerCase();
+    if (!VPA_UUID_RE.test(id)) return json({ error: 'Which pack?' }, 400);
+    let gone;
+    try { gone = await vpaDelete(env, 'vp_coaster_packs', 'id=eq.' + id); }
+    catch (e) {
+      if (vpaCoasterMissing(e)) return json({ error: VPA_COASTER_PACKS_NEED, need_migration: 214 }, 503);
+      return json({ error: 'It was not taken back (the database did not answer). Try again.' }, 502);
+    }
+    if (!gone.length) return json({ error: 'That pack is not there any more.' }, 404);
+    await vpaAudit(env, actor, 'coaster_pack_removed', 'coaster_board:' + gone[0].board, { sent_on: gone[0].sent_on, how_many: gone[0].how_many });
+    return json({ ok: true, removed: { id: id, board: gone[0].board } });
+  }
+  const NONE = ' Nothing was saved.';
+  const board = String(b.board || '').trim().toLowerCase();
+  if (!VPA_COASTER_BOARD_RE.test(board)) return json({ error: 'Which venue were the coasters sent to?' + NONE }, 400);
+  const today = vpaCoasterBrisbaneDay(Date.now());
+  const sentOn = b.sent_on == null || b.sent_on === '' ? today : String(b.sent_on).trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(sentOn) || isNaN(Date.parse(sentOn + 'T00:00:00Z')) || new Date(Date.parse(sentOn + 'T00:00:00Z')).toISOString().slice(0, 10) !== sentOn) {
+    return json({ error: 'Pick the date the coasters were sent.' + NONE }, 400);
+  }
+  if (sentOn > today) return json({ error: 'The date cannot be after today.' + NONE }, 400);
+  if (sentOn < '2026-01-01') return json({ error: 'That date is too long ago. Pick the date the coasters were sent.' + NONE }, 400);
+  const howMany = Number(b.how_many);
+  if (!Number.isInteger(howMany) || howMany < 1 || howMany > 100000) return json({ error: 'Type how many coasters were sent (a whole number).' + NONE }, 400);
+  /* The place must be one HQ can see: a venueplay venue, an open coaster row, or a venue on our list. */
+  let name = '';
+  try {
+    const kind = board.charAt(0), id = board.slice(2);
+    const rows = kind === 'v' ? await vpaSelectAll(env, 'vp_venues', 'id=eq.' + id + '&select=id,name&order=id.asc')
+      : kind === 'c' ? await vpaSelectAll(env, 'vp_coaster_venues', 'id=eq.' + id + '&venue_id=is.null&select=id,name&order=id.asc')
+      : await vpaSelectAll(env, 'vp_licensed_venues', 'id=eq.' + id + '&select=id,name&order=id.asc');
+    if (!rows.length) return json({ error: 'That venue is not there any more.' + NONE }, 404);
+    name = rows[0].name || '';
+  } catch (e) {
+    return json({ error: 'Could not check that venue just now. Try again in a minute.' + NONE }, 502);
+  }
+  let row;
+  try {
+    row = await vpaInsert(env, 'vp_coaster_packs', { board: board, sent_on: sentOn, how_many: howMany, created_label: String(actor.label || '').slice(0, 120) || null });
+  } catch (e) {
+    if (vpaCoasterMissing(e)) return json({ error: VPA_COASTER_PACKS_NEED, need_migration: 214 }, 503);
+    return json({ error: 'The pack was not saved (the database did not answer).' + NONE }, 502);
+  }
+  await vpaAudit(env, actor, 'coaster_pack_sent', 'coaster_board:' + board, { name: name, sent_on: sentOn, how_many: howMany });
+  return json({ ok: true, pack: { id: row && row.id, board: board, name: name, sent_on: sentOn, how_many: howMany } });
+}
+async function vpaCoasterLeads(request, env, json) {
+  const actor = await vpaRequireAdmin(request, env, ['owner', 'accounts']);
+  if (actor.error) return json({ error: actor.error }, actor.status);
+  const DAY = 86400000;
+  let packs, plays, places;
+  try {
+    packs = await vpaSelectAll(env, 'vp_coaster_packs', 'select=id,board,sent_on,how_many,created_at,created_label&order=sent_on.asc,id.asc');
+  } catch (e) {
+    if (vpaCoasterMissing(e)) packs = null;
+    else return json({ error: 'Could not read the coaster packs just now. Try again in a minute.' }, 502);
+  }
+  try {
+    plays = (await vpaSelectAll(env, 'vp_coaster_plays', 'select=board,first_name,started_at,finished_at&order=started_at.asc,id.asc'));
+    places = await vpaSelectAll(env, 'vp_coaster_venues', 'venue_id=is.null&switched_at=is.null&select=id,kind,name,suburb,au_state,review,lead_status&order=id.asc');
+  } catch (e) {
+    if (vpaCoasterMissing(e)) return json({ error: VPA_COASTER_NEED, need_migration: 153 }, 503);
+    return json({ error: 'Could not read the coaster rounds just now. Try again in a minute.' }, 502);
+  }
+  /* Phones: only a venueplay venue's own coaster sign-ups. Never the coaster contacts table (write-only, migration 198). */
+  let captures = [];
+  try { captures = await vpaSelectAll(env, 'vp_captures', 'source=eq.coaster&select=venue_id,mobile,marketing_optin,created_at&order=created_at.asc,id.asc'); }
+  catch (e) { return json({ error: 'Could not read the coaster sign-ups just now. Try again in a minute.' }, 502); }
+
+  /* Everything per board, with its dates, so any start date can be counted from it. */
+  const B = {};
+  const at = (k) => B[k] || (B[k] = { plays: [], phones: [] });
+  plays.forEach((p) => { if (p && VPA_COASTER_BOARD_RE.test(String(p.board || ''))) at(p.board).plays.push(p); });
+  captures.forEach((c) => { if (c && c.venue_id && c.mobile) at('v:' + c.venue_id).phones.push({ mobile: c.mobile, at: c.created_at, ticked: c.marketing_optin === true }); });
+  const packsBy = {};
+  (packs || []).forEach((p) => { (packsBy[p.board] || (packsBy[p.board] = [])).push(p); at(p.board); });
+
+  /* Who each place is, and whether it is still a lead. */
+  const vids = Object.keys(B).filter((k) => /^v:/.test(k)).map((k) => k.slice(2));
+  let vst;
+  try { vst = await vpaCoasterVenueStatuses(env, vids); }
+  catch (e) { return json({ error: 'Could not read the venues just now. Try again in a minute.' }, 502); }
+  const cRows = {};
+  places.forEach((c) => { cRows[c.id] = c; });
+  const lids = Object.keys(B).filter((k) => /^l:/.test(k)).map((k) => k.slice(2));
+  const listed = {};
+  for (let i = 0; i < lids.length; i += 100) {
+    try {
+      (await vpaSelectAll(env, 'vp_licensed_venues', 'id=in.(' + lids.slice(i, i + 100).join(',') + ')&select=id,name,suburb,au_state&order=id.asc'))
+        .forEach((l) => { listed[String(l.id)] = l; });
+    } catch (_) { /* the list unreadable: named by number */ }
+  }
+  const who = (k) => {
+    const id = k.slice(2);
+    if (k.charAt(0) === 'v') {
+      const s = vst[id] || { venue: null, status: 'gone' }, v = s.venue;
+      return { kind: 'venue', venue_id: id, name: v ? v.name : '', suburb: '', state: v ? (v.au_state || '') : '', status: s.status };
+    }
+    if (k.charAt(0) === 'c') {
+      const c = cRows[id];
+      if (!c) return null;   // removed, or made a normal prospect (its board moved to the venue's own)
+      if (c.kind === 'lead' && (c.review === 'dismissed' || c.lead_status === 'flagged')) return null;
+      return { kind: c.kind, coaster_id: id, name: c.name, suburb: c.suburb || '', state: c.au_state || '', status: c.kind === 'coaster' ? 'coaster' : 'added' };
+    }
+    const l = listed[id];
+    return { kind: 'listed', listed_id: Number(id), name: l ? l.name : 'Venue ' + id + ' on our list', suburb: l ? (l.suburb || '') : '', state: l ? (l.au_state || '') : '', status: 'listed' };
+  };
+  const count = (k, sinceMs) => {
+    const d = B[k], inWin = (iso) => sinceMs == null || Date.parse(iso) >= sinceMs;
+    let rounds = 0, last = null;
+    const names = {}, phones = {}, ticks = {};
+    d.plays.forEach((p) => {
+      if (!last || String(p.started_at) > last) last = p.started_at;
+      if (!inWin(p.started_at)) return;
+      if (p.finished_at) rounds++;
+      const n = String(p.first_name || '').trim().toLowerCase(); if (n) names[n] = true;
+    });
+    d.phones.forEach((ph) => {
+      if (!last || String(ph.at) > last) last = ph.at;
+      if (!inWin(ph.at)) return;
+      phones[ph.mobile] = true;
+      if (ph.ticked === true) ticks[ph.mobile] = true;
+    });
+    const players = Math.max(Object.keys(phones).length, Object.keys(names).length);
+    return { players: players, rounds: rounds, ticked: k.charAt(0) === 'v' ? Object.keys(ticks).length : null,
+      venueplay_list: VPA_COASTER_ASKS_VENUEPLAY ? 0 : null, last_played_at: last };
+  };
+  const sent = [], unprompted = [];
+  Object.keys(B).forEach((k) => {
+    const w = who(k); if (!w) return;
+    const mine = packsBy[k];
+    if (mine && mine.length) {
+      if (w.status === 'gone') return;
+      const first = mine[0].sent_on, since = Date.parse(first + 'T00:00:00+10:00');
+      const c = count(k, since);
+      sent.push(Object.assign({ board: k }, w, c, {
+        first_sent_on: first, coasters: mine.reduce((t, p) => t + (Number(p.how_many) || 0), 0),
+        packs: mine.map((p) => ({ id: p.id, sent_on: p.sent_on, how_many: p.how_many, by: p.created_label || '' })),
+        rounds_from: since < Date.now() - VPA_COASTER_PLAY_KEEP_DAYS * DAY ? vpaCoasterBrisbaneDay(Date.now() - VPA_COASTER_PLAY_KEEP_DAYS * DAY) : first,
+        sales_line: vpaCoasterSalesLine(w.name, c.players, c.ticked) }));
+      return;
+    }
+    if (w.status === 'customer' || w.status === 'left' || w.status === 'gone') return;
+    const c = count(k, null);
+    if (!c.players && !c.rounds) return;
+    unprompted.push(Object.assign({ board: k }, w, c, { sales_line: vpaCoasterSalesLine(w.name, c.players, c.ticked) }));
+  });
+  sent.sort((a, b) => (b.players - a.players) || String(b.first_sent_on).localeCompare(String(a.first_sent_on)) || String(a.name).localeCompare(String(b.name)));
+  unprompted.sort((a, b) => (b.players - a.players) || (b.rounds - a.rounds) || String(b.last_played_at || '').localeCompare(String(a.last_played_at || '')) || String(a.name).localeCompare(String(b.name)));
+  const out = { ok: true, sent: sent, unprompted: unprompted, round_days: VPA_COASTER_PLAY_KEEP_DAYS, today: vpaCoasterBrisbaneDay(Date.now()), asks_venueplay: VPA_COASTER_ASKS_VENUEPLAY };
+  if (packs === null) { out.need_migration = 214; out.packs_note = VPA_COASTER_PACKS_NEED; }
+  return json(out);
+}
 /* MAKE IT A NORMAL PROSPECT. Called by vpaProspectSetUp ONLY after the prospect is fully made. Points the
    coaster row at the new venue (only while it is still open) and moves its board to the venue's own. Never
    throws: a warning for HQ, or null. */
@@ -6491,6 +6709,9 @@ async function vpaCoasterSwitch(env, actor, coasterId, venueId) {
     const now = (await vpaSelectAll(env, 'vp_coaster_venues', 'id=eq.' + id + '&select=id,venue_id&order=id.asc'))[0];
     if (!now || now.venue_id !== venueId) return c.name + ' was switched by somebody else at the same moment.' + STAYS;
     await vpaPatch(env, 'vp_coaster_plays', 'board=eq.' + encodeURIComponent('c:' + id), { board: 'v:' + venueId });
+    /* its coaster packs go with its board (migration 214); before 214 there are none to move */
+    try { await vpaPatch(env, 'vp_coaster_packs', 'board=eq.' + encodeURIComponent('c:' + id), { board: 'v:' + venueId }); }
+    catch (e) { if (!vpaCoasterMissing(e)) throw e; }
     await vpaAudit(env, actor, 'coaster_venue_switched', 'venue:' + venueId, { coaster_id: id, name: c.name, kind: c.kind });
     return null;
   } catch (e) {

@@ -2427,6 +2427,10 @@
   "checks": 93,
   "counted_by": "lines"
  },
+ "venueplay-backend/worker/coaster-leads.test.js": {
+  "checks": 44,
+  "counted_by": "lines"
+ },
  "venueplay-backend/worker/coaster-page.test.js": {
   "checks": 188,
   "counted_by": "lines"

@@ -133,6 +133,7 @@
   "closed venues lose their player details, and nobody else does (89 checks)",
   "cmdline-guards.test.py",
   "coaster-hq.test.js",
+  "coaster-leads.test.js",
   "coaster-page.test.js",
   "coaster-round.test.js",
   "confirm and reject at once resolve a musical claim once with one TV broadcast; /feedback/tally and the host page carry Loved it and Good counts only; the trivia admin key is constant-time and locked after ten wrong tries per network",

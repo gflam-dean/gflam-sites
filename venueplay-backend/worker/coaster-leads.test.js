@@ -1,0 +1,343 @@
+/* HQ > PROSPECTS > COASTER LEADS, RUN AND NOT WORD-SEARCHED (Dean, 16 Nov 2026, Jobs row 451; migration 214).
+
+   "Coaster packs to venues that have not signed up ... HQ Prospects: a one-tap 'Coasters sent' (date + how many) on
+   the prospect; then per venue since that date: players, rounds, how many ticked 'Send me offers from {venue}', how
+   many joined venueplay's own list, last played. PLUS a second list 'Played here, no coasters sent' ... sorted by most
+   players first ... Before sign-up HQ sees COUNTS only."
+
+   Runs the REAL billing Worker (tools/rig-billing-worker.js, a fake PostgREST that honours offset then limit and
+   stops at 1,000 rows a read) through its REAL router, and the REAL HQ files:
+     1. POST /admin/coaster/pack: owner or accounts; refusals save nothing; Undo; audited; before migration 214
+     2. POST /admin/coaster/leads: counted from the first pack's day, players / rounds / ticked / last played, the
+        35-day round window, customers and dismissed or flagged leads left out, the sales line, COUNTS ONLY (no
+        mobile, no first name, no email in the answer), vp_coaster_contacts never read, a failed read is an
+        error, before 214
+     3. packs follow the place: moved by Make it a normal prospect, removed with the coaster venue
+     4. the HQ section (venueplay/app/vp-coaster-hq.js) and a prospect's card (vp-prospects-hq.js) against the real Worker
+
+   Run from the repo root:  jsc venueplay-backend/worker/coaster-leads.test.js */
+var ran = 0, bad = 0;
+function check(n, c, saw) { ran++; if (c) print('  ok   ' + n); else { bad++; print('  FAIL ' + n + (saw !== undefined ? '   saw: ' + String(typeof saw === 'string' ? saw : JSON.stringify(saw)).slice(0, 400) : '')); } }
+function section(t) { print(''); print(t); }
+var __rnd = 11;
+
+URL = function (u) { u = String(u); var q = u.indexOf('?'), sp = {}; var base = q >= 0 ? u.slice(0, q) : u;
+  this.pathname = base.replace(/^https?:\/\/[^/]+/, '') || '/';
+  if (q >= 0) u.slice(q + 1).split('&').forEach(function (p) { var i = p.indexOf('='); sp[decodeURIComponent(p.slice(0, i))] = decodeURIComponent(p.slice(i + 1)); });
+  this.searchParams = { get: function (k) { return k in sp ? sp[k] : null; } }; };
+Response = function (body, init) { this.body = body; this.status = (init && init.status) || 200; this.headers = (init && init.headers) || {}; };
+Response.redirect = function (u, s) { return { redirect: u, status: s }; };
+
+load('tools/rig-billing-worker.js');
+vpaVerifyJWT = async function (tk) { return tk ? { sub: tk } : null; };
+if (typeof TextEncoder === 'undefined') { TextEncoder = function () {}; TextEncoder.prototype.encode = function (s) { s = unescape(encodeURIComponent(String(s))); var a = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; }; }
+function fnv(bytes, seed) { var out = new Uint8Array(32), h = (2166136261 ^ seed) >>> 0; for (var r = 0; r < 32; r++) { for (var i = 0; i < bytes.length; i++) { h ^= bytes[i] + r; h = Math.imul(h, 16777619) >>> 0; } out[r] = h & 255; } return out; }
+crypto = { subtle: {
+  digest: function (alg, b) { return Promise.resolve(fnv(new Uint8Array(b), 1).buffer); },
+  importKey: function (fmt, raw) { return Promise.resolve({ k: fnv(new Uint8Array(raw), 2)[0] }); },
+  sign: function (alg, key, data) { return Promise.resolve(fnv(new Uint8Array(data), 3 + key.k).buffer); } },
+  getRandomValues: function (a) { for (var i = 0; i < a.length; i++) { __rnd = (Math.imul(__rnd, 1103515245) + 12345) >>> 0; a[i] = (__rnd >>> 16) & 255; } return a; } };
+var B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+if (typeof atob === 'undefined') { atob = function (s) { s = s.replace(/=+$/, ''); var o = '', bits = 0, acc = 0; for (var i = 0; i < s.length; i++) { var v = B64.indexOf(s[i]); if (v < 0) throw new Error('bad base64'); acc = ((acc << 6) | v) & 0xffffff; bits += 6; if (bits >= 8) { bits -= 8; o += String.fromCharCode((acc >> bits) & 255); } } return o; }; }
+function b64(bytes) { var s = ''; for (var i = 0; i < bytes.length; i += 3) { var a = bytes[i], b = i + 1 < bytes.length ? bytes[i + 1] : 0, c = i + 2 < bytes.length ? bytes[i + 2] : 0; var nn = (a << 16) | (b << 8) | c;
+  s += B64[(nn >> 18) & 63] + B64[(nn >> 12) & 63] + (i + 1 < bytes.length ? B64[(nn >> 6) & 63] : '=') + (i + 2 < bytes.length ? B64[nn & 63] : '='); } return s; }
+function be32(n) { return [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255]; }
+function chunk(name, data) { var c = be32(data.length); for (var i = 0; i < 4; i++) c.push(name.charCodeAt(i)); return c.concat(data, [0, 0, 0, 0]); }
+function png(w, h) { var b = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]; b = b.concat(chunk('IHDR', be32(w).concat(be32(h), [8, 6, 0, 0, 0])));
+  var idat = []; for (var i = 0; i < 20; i++) idat.push((i * 7) & 255); b = b.concat(chunk('IDAT', idat), chunk('IEND', [])); return new Uint8Array(b); }
+function dataUrl(type, bytes) { return 'data:' + type + ';base64,' + b64(bytes); }
+var LOGO = dataUrl('image/png', png(600, 200));
+
+var AUTH = [], SMS = [], STORE = [], LOG = [];
+function RS(status, body) { return Promise.resolve({ ok: status >= 200 && status < 300, status: status, json: function () { return Promise.resolve(body); }, text: function () { return Promise.resolve(typeof body === 'string' ? body : JSON.stringify(body)); } }); }
+var rigFetch = globalThis.fetch;
+globalThis.fetch = function (url, opts) {
+  var u = String(url), method = (opts && opts.method) || 'GET';
+  LOG.push({ url: u, method: method });
+  if (u.indexOf('rest.clicksend.com/v3/sms/send') !== -1) { SMS.push(JSON.parse(opts.body)); return RS(200, { data: { messages: [{ status: 'SUCCESS', message_id: 'cs_' + SMS.length }] } }); }
+  if (/api\.resend\.com\/emails\/[^/]+\/cancel$/.test(u)) return RS(200, { object: 'email', id: 'x' });
+  if (u.indexOf('api.resend.com/emails') !== -1 && method === 'POST') { sent.push(JSON.parse(opts.body)); return RS(200, { id: 're_' + sent.length }); }
+  if (u.indexOf('/storage/v1/') !== -1) { if (method === 'POST' && u.indexOf('/object/') !== -1) STORE.push(u); return RS(200, {}); }
+  if (u.indexOf('/auth/v1/admin/users') !== -1) {
+    var one = /\/auth\/v1\/admin\/users\/([0-9a-fA-F-]{36})/.exec(u);
+    if (method === 'POST') { var b = JSON.parse(opts.body); var nu = { id: newId(), email: b.email || '', phone: b.phone ? b.phone.replace('+', '') : '' }; AUTH.push(nu); return RS(200, nu); }
+    if (one) { var hit = AUTH.filter(function (x) { return x.id === one[1]; })[0]; return hit ? RS(200, hit) : RS(404, {}); }
+    return RS(200, { users: AUTH });
+  }
+  return rigFetch(url, opts);
+};
+function U(nn) { return '53000000-0000-4000-8000-' + ('000000000000' + nn).slice(-12); }
+function C(nn) { return 'c0a57e00-0000-4000-8000-' + ('000000000000' + nn).slice(-12); }
+var ADMIN = U(9), ACCTS = U(8), STAFF = U(7);
+var KEY = 'k3y-' + 'abcdefghijklmnopqrstuvwxyz0123456789';
+var DAY = 86400000;
+function world() {
+  DB = {}; sent.length = 0; stripeCalls.length = 0; FAIL = {}; AUTH = []; SMS = []; STORE = []; LOG = [];
+  ENV.FOUNDING_CODES = 'OFFER-NOV-2099'; ENV.PROSPECT_AUTOPILOT_KEY = KEY; ENV.CARD_LINK_SECRET = 'card-link-secret-for-tests-only-0123456789';
+  DB.vp_platform_admins = [{ auth_user_id: ADMIN, label: 'Dean', role: 'owner' }, { auth_user_id: ACCTS, label: 'Accounts', role: 'accounts' }, { auth_user_id: STAFF, label: 'Helper', role: 'staff' }];
+  DB.vp_venues = []; DB.venueplay_founding = []; DB.vp_venue_staff = []; DB.vp_admin_audit = []; DB.vp_venue_settings = []; DB.vp_screens = []; DB.vp_venue_screen = [];
+  DB.vp_signin_links = []; DB.vp_prospect_welcomes = []; DB.vp_prospects = []; DB.vp_coaster_venues = []; DB.vp_coaster_plays = [];
+  DB.vp_coaster_optin_venues = []; DB.vp_licensed_venues = [];
+}
+function req(path, body, headers, method) {
+  var h = {}; for (var k in (headers || {})) h[k.toLowerCase()] = headers[k];
+  var txt = body === undefined ? '' : JSON.stringify(body);
+  return { method: method || 'POST', url: 'https://venueplay-api.example' + path,
+    headers: { get: function (k) { return h[String(k).toLowerCase()] || null; } },
+    text: function () { return Promise.resolve(txt); }, json: function () { return Promise.resolve(JSON.parse(txt)); } };
+}
+async function call(path, body, headers, method) {
+  var res = await _d.fetch(req(path, body, headers, method), ENV);
+  var parsed = null; try { parsed = res.body ? JSON.parse(res.body) : null; } catch (e) { parsed = res.body; }
+  return { status: res.status, body: parsed || {} };
+}
+var AS = function (who) { return { Authorization: 'Bearer ' + who }; };
+var AP = { 'X-Autopilot-Key': KEY };
+var NTH = 0;
+function pbody(o) { var b = { name: 'Prospect Hotel ' + (++NTH), first_name: 'Sam', email: 'sam' + NTH + '@coaster.example', postcode: '4000', entity_type: 'for_profit', send_welcome: false };
+  for (var k in (o || {})) b[k] = o[k]; return b; }
+function coasterRow(id, kind, name, o) { var r = { id: id, kind: kind, name: name, name_key: vpaCoasterNameKey(name), suburb: null, postcode: null, au_state: null, timezone: null, logo_url: null,
+  venue_id: null, switched_at: null, created_at: '2026-11-01T00:00:00.000Z', created_label: null }; for (var k in (o || {})) r[k] = o[k]; DB.vp_coaster_venues.push(r); return r; }
+var PLAYN = 0;
+function play(board, name, agoMs, finished) { PLAYN++; var t = new Date(Date.now() - agoMs).toISOString();
+  DB.vp_coaster_plays.push({ id: 'p1a70000-0000-4000-8000-' + ('000000000000' + PLAYN).slice(-12), board: board, first_name: name, qids: ['a', 'b', 'c', 'd', 'e'],
+    code: ('C' + (100000 + PLAYN)).slice(-6), token_hash: new Array(65).join('a'), answers: [], points: 300, correct: 3, ms_total: 9000,
+    asked_at: t, started_at: t, finished_at: finished === false ? null : t, night: t.slice(0, 10), week: t.slice(0, 10) }); }
+function auditOf(action) { return DB.vp_admin_audit.filter(function (a) { return a.action === action; }); }
+function coasterReads() { return LOG.filter(function (l) { return /\/rest\/v1\/vp_coaster_(venues|plays)/.test(l.url); }); }
+function bne(y, mo, d, h, mi) { return Date.UTC(y, mo - 1, d, h - 10, mi || 0); }
+function nextTick() { return new Promise(function (r) { r(); }); }
+function day(agoDays) { return new Date(Date.now() - agoDays * DAY).toISOString(); }
+function bday(agoDays) { return new Date(Date.now() + 10 * 3600000 - agoDays * DAY).toISOString().slice(0, 10); }   // a Brisbane date
+var CAPN = 0;
+function cap(venueId, mobile, agoDays, ticked) { CAPN++; DB.vp_captures.push({ id: 'cap00000-0000-4000-8000-' + ('000000000000' + CAPN).slice(-12), venue_id: venueId, first_name: 'Hidden' + CAPN, mobile: mobile,
+  marketing_optin: !!ticked, source: 'coaster', during_game: false, created_at: day(agoDays) }); }
+function contact(board, mobile, agoDays) { DB.vp_coaster_contacts.push({ id: newId(), board: board, coaster_venue_id: null, play_id: null, first_name: 'Hidden', mobile: mobile, created_at: day(agoDays) }); }
+function pack(board, agoDays, n) { DB.vp_coaster_packs.push({ id: newId(), board: board, sent_on: bday(agoDays), how_many: n, created_at: day(agoDays), created_label: 'Dean' }); }
+function missing(re) { var realF = globalThis.fetch; globalThis.fetch = function (url, opts) { if (re.test(String(url))) return RS(404, { code: 'PGRST205', message: 'Could not find the table' }); return realF(url, opts); }; return function () { globalThis.fetch = realF; }; }
+function leadsWorld() { world(); DB.vp_captures = []; DB.vp_coaster_contacts = []; DB.vp_coaster_packs = []; }
+
+(async function () {
+  section('1. POST /admin/coaster/pack: a pack marked sent (date + how many), and taken back');
+  leadsWorld();
+  var pr = await call('/admin/prospect', pbody({ name: 'Packed Prospect Inn' }), AS(ADMIN));
+  var PV = pr.body.venue.id;
+  var r = await call('/admin/coaster/pack', { board: 'v:' + PV, sent_on: bday(3), how_many: 100 }, AS(ADMIN));
+  var row = DB.vp_coaster_packs[0] || {};
+  check('owner marks a pack sent to a prospect: one row with the board, the date and how many, and who pressed it',
+    r.status === 200 && r.body.ok === true && DB.vp_coaster_packs.length === 1 && row.board === 'v:' + PV && row.sent_on === bday(3) && row.how_many === 100 && row.created_label === 'Dean' &&
+    r.body.pack.name === 'Packed Prospect Inn', [r, row]);
+  var au = auditOf('coaster_pack_sent');
+  check('it is audited: the place, the date, how many', au.length === 1 && au[0].target === 'coaster_board:v:' + PV && au[0].detail.how_many === 100 && au[0].detail.sent_on === bday(3), au);
+  var r2 = await call('/admin/coaster/pack', { board: 'v:' + PV, how_many: 50 }, AS(ACCTS));
+  check('accounts can too, and no date means today in Brisbane', r2.status === 200 && DB.vp_coaster_packs.length === 2 && DB.vp_coaster_packs[1].sent_on === bday(0), [r2, DB.vp_coaster_packs[1]]);
+  var n0 = DB.vp_coaster_packs.length;
+  var st = await call('/admin/coaster/pack', { board: 'v:' + PV, how_many: 5 }, AS(STAFF));
+  var no = await call('/admin/coaster/pack', { board: 'v:' + PV, how_many: 5 }, {});
+  check('a staff admin is refused (403) and no login (401), nothing saved', st.status === 403 && no.status === 401 && DB.vp_coaster_packs.length === n0, [st, no]);
+  var bads = [
+    await call('/admin/coaster/pack', { board: 'x:' + PV, how_many: 5 }, AS(ADMIN)),
+    await call('/admin/coaster/pack', { board: 'v:' + PV, how_many: 0 }, AS(ADMIN)),
+    await call('/admin/coaster/pack', { board: 'v:' + PV, how_many: 2.5 }, AS(ADMIN)),
+    await call('/admin/coaster/pack', { board: 'v:' + PV, how_many: 5, sent_on: bday(-2) }, AS(ADMIN)),
+    await call('/admin/coaster/pack', { board: 'v:' + PV, how_many: 5, sent_on: '2026-02-30' }, AS(ADMIN))];
+  check('a place that is not a board, 0 or 2.5 coasters, a date after today, a date that does not exist: 400 each, "Nothing was saved", nothing saved',
+    bads.every(function (b) { return b.status === 400 && /Nothing was saved/.test(b.body.error); }) && DB.vp_coaster_packs.length === n0 &&
+    /after today/.test(bads[3].body.error) && /how many coasters/.test(bads[1].body.error), bads.map(function (b) { return [b.status, b.body.error]; }));
+  var ghost = await call('/admin/coaster/pack', { board: 'v:' + U(99), how_many: 5 }, AS(ADMIN));
+  var ghostC = await call('/admin/coaster/pack', { board: 'c:' + C(99), how_many: 5 }, AS(ADMIN));
+  check('a venue or coaster venue that is not there: 404, nothing saved', ghost.status === 404 && ghostC.status === 404 && DB.vp_coaster_packs.length === n0, [ghost, ghostC]);
+  DB.vp_licensed_venues.push({ id: 107, name: 'Bodalla Pub', suburb: 'Bodalla', postcode: '2545', au_state: 'NSW', name_key: 'bodalla pub', source: 'venue master list' });
+  var lst = await call('/admin/coaster/pack', { board: 'l:107', how_many: 40 }, AS(ADMIN));
+  check('a venue on our list can be sent a pack too (board l:<id>)', lst.status === 200 && lst.body.pack.name === 'Bodalla Pub' && DB.vp_coaster_packs.length === n0 + 1, lst);
+  var undoId = DB.vp_coaster_packs[1].id;
+  var u = await call('/admin/coaster/pack', { id: undoId, undo: true }, AS(ADMIN));
+  check('Undo takes that one pack back (the others stay) and is audited', u.status === 200 && DB.vp_coaster_packs.length === n0 && !DB.vp_coaster_packs.some(function (p) { return p.id === undoId; }) &&
+    auditOf('coaster_pack_removed').length === 1, [u, DB.vp_coaster_packs]);
+  var u2 = await call('/admin/coaster/pack', { id: undoId, undo: true }, AS(ADMIN));
+  check('taking back a pack that is gone: 404', u2.status === 404, u2);
+  var restore = missing(/\/rest\/v1\/vp_coaster_packs(\?|$)/);
+  var pre = await call('/admin/coaster/pack', { board: 'v:' + PV, how_many: 5 }, AS(ADMIN));
+  restore();
+  check('before migration 214: "Run migration 214" with need_migration 214', pre.status === 503 && /Run migration 214/.test(pre.body.error) && pre.body.need_migration === 214, pre);
+
+  section('2. POST /admin/coaster/leads: packs sent, and played with none sent, counts only');
+  leadsWorld();
+  var p1 = await call('/admin/prospect', pbody({ name: 'Sent Prospect Hotel' }), AS(ADMIN)); var V1 = p1.body.venue.id;
+  var p2 = await call('/admin/prospect', pbody({ name: 'Quiet Prospect Bar' }), AS(ADMIN)); var V2 = p2.body.venue.id;
+  DB.vp_venues.forEach(function (v) { if (v.status == null) v.status = 'active'; });
+  // V1: pack 10 days ago. Before it: 2 rounds and one phone. After it: rounds by Ana, ana, Ben (one unfinished), phones A, B, C (B ticked; C a second row for A).
+  pack('v:' + V1, 10, 100);
+  play('v:' + V1, 'Old', 12 * DAY); play('v:' + V1, 'Older', 13 * DAY); cap(V1, '+61400000001', 12, true);
+  play('v:' + V1, 'Ana', 5 * DAY); play('v:' + V1, 'ana', 4 * DAY); play('v:' + V1, 'Ben', 2 * DAY, false);
+  cap(V1, '+61400000002', 5, false); cap(V1, '+61400000003', 4, true); cap(V1, '+61400000004', 2, false); cap(V1, '+61400000004', 1, false);
+  // A coaster venue with two packs (20 and 3 days ago): counted from the first.
+  coasterRow(C(1), 'coaster', 'Royal <b>Hotel</b>', { suburb: 'Paddington', postcode: '4064', au_state: 'QLD' });
+  pack('c:' + C(1), 20, 200); pack('c:' + C(1), 3, 50);
+  play('c:' + C(1), 'Sam', 15 * DAY); play('c:' + C(1), 'Jo', DAY); contact('c:' + C(1), '+61400000011', 15); contact('c:' + C(1), '+61400000012', 1); contact('c:' + C(1), '+61400000013', 25);
+  // A pack sent 50 days ago to a venue on our list: rounds are only kept 35 days.
+  DB.vp_licensed_venues.push({ id: 107, name: 'Bodalla Pub', suburb: 'Bodalla', postcode: '2545', au_state: 'NSW', name_key: 'bodalla pub', source: 'venue master list' });
+  pack('l:107', 50, 30); play('l:107', 'Lee', 2 * DAY); contact('l:107', '+61400000021', 40);
+  // A customer that was sent a pack before it signed up: stays, "now a customer".
+  DB.vp_venues.push({ id: U(61), name: 'Signed Up Club', postcode: '2000', au_state: 'NSW', founding_id: U(62), status: 'active' });
+  DB.venueplay_founding.push({ id: U(62), status: 'card_on_file', stripe_subscription_id: 'sub_1' });
+  DB.vp_prospects.push({ venue_id: U(61), created_at: '2026-10-01T00:00:00.000Z' });
+  pack('v:' + U(61), 8, 100); play('v:' + U(61), 'Cat', DAY); cap(U(61), '+61400000031', 1, true);
+  // NO PACK: a prospect with play, a player-added venue with lots of play, a listed pub, a customer, a dismissed and a flagged lead.
+  play('v:' + V2, 'Zed', DAY); cap(V2, '+61400000041', 1, true);
+  coasterRow(C(5), 'lead', 'Added Arms', { suburb: 'Fitzroy', au_state: 'VIC', review: 'new' });
+  ['Mo', 'Ned', 'Oz', 'Pip'].forEach(function (n, i) { play('c:' + C(5), n, (i + 1) * DAY); });
+  contact('c:' + C(5), '+61400000051', 1);
+  DB.vp_licensed_venues.push({ id: 108, name: 'Elwood RSL', suburb: 'Elwood', postcode: '3184', au_state: 'VIC', name_key: 'elwood rsl', source: 'venue master list' });
+  play('l:108', 'Lee', DAY); play('l:108', 'Max', DAY);
+  DB.vp_venues.push({ id: U(63), name: 'Paying Pub', postcode: '4000', au_state: 'QLD', founding_id: U(64), status: 'active' });
+  DB.venueplay_founding.push({ id: U(64), status: 'card_on_file', stripe_subscription_id: 'sub_2' });
+  play('v:' + U(63), 'Cus', DAY); cap(U(63), '+61400000061', 1, true);
+  coasterRow(C(6), 'lead', 'Not A Pub', { review: 'dismissed' }); play('c:' + C(6), 'X', DAY);
+  coasterRow(C(7), 'lead', 'Rude Name', { lead_status: 'flagged' }); play('c:' + C(7), 'Y', DAY);
+  var L = await call('/admin/coaster/leads', {}, AS(ADMIN));
+  var sent = L.body.sent || [], un = L.body.unprompted || [];
+  var by = function (list, b) { return list.filter(function (x) { return x.board === b; })[0] || null; };
+  var s1 = by(sent, 'v:' + V1) || {};
+  check('answers ok with both lists', L.status === 200 && L.body.ok === true && Array.isArray(sent) && Array.isArray(un), L);
+  check('a prospect with a pack: counted from the pack\'s day: 3 players (4 phones less one twice), 2 rounds finished, 1 ticked "Send me offers", last played 1 day ago',
+    s1.status === 'prospect' && s1.players === 3 && s1.rounds === 2 && s1.ticked === 1 && s1.first_sent_on === bday(10) && s1.coasters === 100 &&
+    Math.abs(Date.parse(s1.last_played_at) - (Date.now() - DAY)) < 60000, s1);
+  check('players is the larger of different phones and different first names (2 names here, 3 phones)', s1.players === 3, s1);
+  check('venueplay\'s own list is null ("not asked") while the coaster does not ask it', s1.venueplay_list === null && L.body.asks_venueplay === false, s1);
+  check('the sales line: "3 of your customers played Coaster Trivia at Sent Prospect Hotel, and 1 asked to hear from you."',
+    s1.sales_line === '3 of your customers played Coaster Trivia at Sent Prospect Hotel, and 1 asked to hear from you.', s1.sales_line);
+  var s2 = by(sent, 'c:' + C(1)) || {};
+  check('a coaster venue with two packs: counted from the FIRST, both packs listed, coasters added up; 2 players (different first names in its rounds since); ticked null: it cannot be asked',
+    s2.status === 'coaster' && s2.first_sent_on === bday(20) && s2.packs.length === 2 && s2.coasters === 250 && s2.players === 2 && s2.rounds === 2 && s2.ticked === null &&
+    s2.sales_line === '2 of your customers played Coaster Trivia at Royal <b>Hotel</b>.', s2);
+  var s3 = by(sent, 'l:107') || {};
+  check('a pack older than 35 days: rounds counted from 35 days ago (rounds_from), named from our list', s3.status === 'listed' && s3.name === 'Bodalla Pub' && s3.rounds === 1 && s3.players === 1 &&
+    s3.rounds_from === new Date(Date.now() + 10 * 3600000 - 35 * DAY).toISOString().slice(0, 10), s3);
+  var s4 = by(sent, 'v:' + U(61)) || {};
+  check('a venue that signed up after its pack stays on the sent list as "customer" (the pack worked)', s4.status === 'customer' && s4.players === 1, s4);
+  check('sent list: most players first', sent.map(function (x) { return x.players; }).join(',') === sent.map(function (x) { return x.players; }).sort(function (a, b) { return b - a; }).join(','), sent.map(function (x) { return [x.name, x.players]; }));
+  check('played with none sent: the prospect, the player-added venue and the listed pub, most players first (4, 2, 1)',
+    un.length === 3 && un[0].board === 'c:' + C(5) && un[0].players === 4 && un[0].status === 'added' && un[1].board === 'l:108' && un[1].players === 2 && un[2].board === 'v:' + V2 && un[2].ticked === 1,
+    un.map(function (x) { return [x.board, x.name, x.players, x.status]; }));
+  check('never on either list: a customer with no pack, a lead marked not a venue, a flagged lead', !by(un, 'v:' + U(63)) && !by(sent, 'v:' + U(63)) && !by(un, 'c:' + C(6)) && !by(un, 'c:' + C(7)), un);
+  var J = JSON.stringify(L.body);
+  check('COUNTS ONLY: not one mobile, no player\'s first name, no email in the answer', J.indexOf('+614') === -1 && J.indexOf('0400') === -1 && !/"(mobile|first_name|email)"/.test(J) &&
+    ['Ana', 'Ben', 'Sam', 'Jo"', 'Mo"', 'Hidden', 'Zed'].every(function (n) { return J.indexOf(n) === -1; }), J.slice(0, 600));
+  var Ls = await call('/admin/coaster/leads', {}, AS(STAFF)), Ln = await call('/admin/coaster/leads', {}, {});
+  check('staff refused (403), no login refused (401)', Ls.status === 403 && Ln.status === 401, [Ls.status, Ln.status]);
+  var restore2 = missing(/\/rest\/v1\/vp_coaster_packs(\?|$)/);
+  var Lpre = await call('/admin/coaster/leads', {}, AS(ADMIN));
+  restore2();
+  check('before migration 214: still answers the played-with-none-sent list, with need_migration 214', Lpre.status === 200 && Lpre.body.need_migration === 214 && (Lpre.body.sent || []).length === 0 &&
+    (Lpre.body.unprompted || []).length >= 3 && /Run migration 214/.test(Lpre.body.packs_note), Lpre.body);
+  check('venueplay\'s own coaster contacts (migration 198, write-only) are never read: not one request to vp_coaster_contacts',
+    !LOG.some(function (l) { return /\/rest\/v1\/vp_coaster_contacts/.test(l.url); }) && DB.vp_coaster_contacts.length > 0, LOG.filter(function (l) { return /coaster_contacts/.test(l.url); }));
+  var restore4 = missing(/\/rest\/v1\/vp_captures(\?|$)/);
+  var Lf = await call('/admin/coaster/leads', {}, AS(ADMIN));
+  restore4();
+  check('a read that fails is an error, never a short list', Lf.status === 502 && /Try again/.test(Lf.body.error), Lf);
+
+  section('3. Packs follow the place: made a normal prospect, or removed');
+  leadsWorld();
+  coasterRow(C(10), 'coaster', 'Moving Tavern', { postcode: '4000', au_state: 'QLD' });
+  pack('c:' + C(10), 4, 100); play('c:' + C(10), 'Al', DAY);
+  var mv = await call('/admin/prospect', pbody({ name: 'Moving Tavern', coaster_id: C(10) }), AS(ADMIN));
+  var NV = mv.body.venue && mv.body.venue.id;
+  check('made a normal prospect: its pack moves with its board to v:<the new venue>', mv.status === 200 && DB.vp_coaster_packs.length === 1 && DB.vp_coaster_packs[0].board === 'v:' + NV, [mv.status, DB.vp_coaster_packs]);
+  DB.vp_venues.forEach(function (v) { if (v.status == null) v.status = 'active'; });
+  var L3 = await call('/admin/coaster/leads', {}, AS(ADMIN));
+  check('and it is still on the sent list, now as the prospect', (L3.body.sent || []).length === 1 && L3.body.sent[0].board === 'v:' + NV && L3.body.sent[0].status === 'prospect', L3.body);
+  coasterRow(C(11), 'coaster', 'Going Hotel', { postcode: '4000', au_state: 'QLD' });
+  pack('c:' + C(11), 2, 60);
+  var rm = await call('/admin/coaster/remove', { id: C(11) }, AS(ADMIN));
+  check('a coaster venue removed: its packs go with it, nobody else\'s', rm.status === 200 && !DB.vp_coaster_packs.some(function (p) { return p.board === 'c:' + C(11); }) && DB.vp_coaster_packs.length === 1, [rm, DB.vp_coaster_packs]);
+
+  section('4. HQ: Coaster leads in the Prospects pane (vp-coaster-hq.js) and Coasters sent on a prospect\'s card');
+  leadsWorld();
+  var p4 = await call('/admin/prospect', pbody({ name: 'Card <i>Prospect</i>' }), AS(ADMIN)); var V4 = p4.body.venue.id;
+  DB.vp_venues.forEach(function (v) { if (v.status == null) v.status = 'active'; });
+  pack('v:' + V4, 6, 100); play('v:' + V4, 'Ana', DAY); cap(V4, '+61400000071', 1, true);
+  coasterRow(C(20), 'lead', 'Hot <b>Lead</b> Arms', { suburb: 'Tugun', au_state: 'QLD', review: 'new' });
+  play('c:' + C(20), 'Bo', DAY); play('c:' + C(20), 'Cy', DAY); contact('c:' + C(20), '+61400000072', 1);
+  var PANE = readFile('venueplay/app/vp-coaster-hq.js'), PROS = readFile('venueplay/app/vp-prospects-hq.js');
+  var API = 'https://api.venueplay.com.au';
+  function mk(id) { return { id: id || '', value: '', innerHTML: '', textContent: '', hidden: false, className: '', disabled: false, kids: [], ls: {},
+    appendChild: function (c) { this.kids.push(c); if (c.id) ELS[c.id] = c; if (c.id === 'coasterHq') ELS.cqBody = mk('cqBody'); return c; },
+    insertBefore: function (c) { return this.appendChild(c); }, querySelector: function () { return null; }, setAttribute: function () {}, getAttribute: function () { return null; },
+    addEventListener: function (t, f) { this.ls[t] = f; }, focus: function () { FOCUS.push(this.id); }, scrollIntoView: function () { SCROLL.push(this.id); } }; }
+  var ELS = {}, FOCUS = [], SCROLL = [], CALLS = [], ASKED = [], CLIP = [];
+  ELS.paneProspects = mk('paneProspects'); ELS.hqNav = mk('hqNav'); ELS.paneVenues = mk('paneVenues'); ELS.paneVenues.parentNode = ELS.paneProspects;
+  ['cqPackForm', 'cqPackDate', 'cqPackN', 'cqPackMsg', 'cqMsg'].forEach(function (id) { ELS[id] = mk(id); });
+  var W = { VP: { getClient: function () { return { auth: { getSession: function () { return Promise.resolve({ data: { session: { access_token: ADMIN } } }); } } }; } },
+    setTimeout: function () {}, CustomEvent: function () {}, vpAsk: function (q) { ASKED.push(q); return Promise.resolve(true); },
+    navigator: { clipboard: { writeText: function (t) { CLIP.push(t); return Promise.resolve(); } } },
+    fetch: function (url, opts) { var path = String(url).replace(API, ''); CALLS.push({ path: path, body: JSON.parse(opts.body) });
+      return _d.fetch(req(path, JSON.parse(opts.body), opts.headers), ENV).then(function (res) {
+        return { status: res.status, ok: res.status >= 200 && res.status < 300, json: function () { return Promise.resolve(res.body ? JSON.parse(res.body) : {}); } }; }); } };
+  W.document = { readyState: 'complete', getElementById: function (id) { return ELS[id] || null; }, createElement: function () { return mk(''); }, addEventListener: function () {}, dispatchEvent: function () {} };
+  (new Function('window', PANE))(W);
+  await W.VPCoaster.load();
+  var H = ELS.cqBody.innerHTML;
+  check('opening Prospects asks for both /admin/coaster/list and /admin/coaster/leads and draws Coaster leads first',
+    CALLS.some(function (c) { return c.path === '/admin/coaster/list'; }) && CALLS.some(function (c) { return c.path === '/admin/coaster/leads'; }) &&
+    H.indexOf('Coaster leads') !== -1 && H.indexOf('Coaster leads') < H.indexOf('Coaster venues (no emails)'), [CALLS.map(function (c) { return c.path; }), H.slice(0, 300)]);
+  check('both lists with their counts: "Coasters sent 1" and "Played here, no coasters sent 1"', /Coasters sent <span class="mono">1<\/span>/.test(H) && /Played here, no coasters sent <span class="mono">1<\/span>/.test(H), H);
+  check('a sent card: the pack (date and how many) with Undo, Players / Rounds / Asked for offers / Joined venueplay\'s list / Last played, and the sales line with Copy',
+    new RegExp('Sent ' + W.VPCoaster._t.dayText(bday(6)) + ': <b>100 coasters</b> <button type="button" class="mini cqundo" data-cq-unpack="').test(H) &&
+    /<span class="cqk">Players<\/span><b>1<\/b>/.test(H) && /<span class="cqk">Asked for offers<\/span><b>1<\/b>/.test(H) && /Joined venueplay&#39;s list<\/span><b>Not asked<\/b>/.test(H) &&
+    /Last played<\/span><b>[A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}<\/b>/.test(H) && /1 of your customers played Coaster Trivia at Card &lt;i&gt;Prospect&lt;\/i&gt;, and 1 asked to hear from you\./.test(H) &&
+    new RegExp('data-cq-copy="v:' + V4 + '">Copy<').test(H), H);
+  check('a venue with no account says "Not asked" for offers, and its card has a pink Coasters sent button',
+    /Asked for offers<\/span><b>Not asked<\/b><span class="cqsn">no venueplay account<\/span>/.test(H) &&
+    new RegExp('class="btn pink" data-cq-pack="c:' + C(20) + '" data-cq-name="Hot &lt;b&gt;Lead&lt;/b&gt; Arms">Coasters sent<').test(H), H);
+  check('names are escaped; no mobile and no player first name anywhere in the pane', H.indexOf('<b>Lead</b>') === -1 && H.indexOf('<i>Prospect') === -1 && H.indexOf('+614') === -1 &&
+    ['Ana', '>Bo<', '>Cy<', 'Hidden'].every(function (n) { return H.indexOf(n) === -1; }));
+  check('no em dashes, venueplay lowercase, nothing under 15px in the new styles', !/—/.test(PANE) && !/VenuePlay/.test(H) &&
+    !/font-size:(1[0-4]|[0-9])(\.\d+)?px/.test(PANE.slice(PANE.indexOf('var CSS ='), PANE.indexOf('function mount('))), null);
+  // Coasters sent: the form opens at the top of Coaster leads with today's date and the last count, then Save posts it.
+  var cqClick = ELS.coasterHq.ls.click;
+  function btn(attrs) { return { target: { closest: function () { return { id: attrs.id || '', disabled: false, textContent: '', getAttribute: function (k) { return attrs[k] == null ? null : attrs[k]; } }; } } }; }
+  cqClick(btn({ 'data-cq-pack': 'c:' + C(20), 'data-cq-name': 'Hot <b>Lead</b> Arms' }));
+  await nextTick();
+  var HF = ELS.cqBody.innerHTML;
+  check('Coasters sent opens one form: "Coasters sent to <name>", the date (today, nothing after today) and how many (the last pack\'s 100), then focuses how many',
+    /id="cqPackForm"/.test(HF) && /Coasters sent to Hot &lt;b&gt;Lead&lt;\/b&gt; Arms/.test(HF) && new RegExp('id="cqPackDate" value="' + bday(0) + '" max="' + bday(0) + '"').test(HF) &&
+    /id="cqPackN"[^>]*value="100"/.test(HF) && FOCUS.indexOf('cqPackN') !== -1 && SCROLL.indexOf('cqPackForm') !== -1, HF.slice(0, 900));
+  ELS.cqPackDate.value = bday(1); ELS.cqPackN.value = '75';
+  CALLS.length = 0;
+  await W.VPCoaster._t.packSave({ disabled: false, textContent: 'Save' });
+  check('Save posts /admin/coaster/pack with the board, the date and how many, and the pack is in the database', CALLS[0] && CALLS[0].path === '/admin/coaster/pack' &&
+    CALLS[0].body.board === 'c:' + C(20) && CALLS[0].body.sent_on === bday(1) && CALLS[0].body.how_many === 75 &&
+    DB.vp_coaster_packs.some(function (p) { return p.board === 'c:' + C(20) && p.how_many === 75; }), CALLS);
+  var H2 = ELS.cqBody.innerHTML;
+  check('then it reloads: the form is closed, "75 coasters to Hot ... saved.", and that venue moved to Coasters sent', !/id="cqPackForm"/.test(H2) && /75 coasters to Hot &lt;b&gt;Lead&lt;\/b&gt; Arms on [A-Z][a-z]{2} \d+ [A-Z][a-z]{2} saved\./.test(H2) &&
+    /Coasters sent <span class="mono">2<\/span>/.test(H2) && /Played here, no coasters sent <span class="mono">0<\/span>/.test(H2), H2.slice(0, 900));
+  ELS.cqPackN.value = '0';
+  cqClick(btn({ 'data-cq-pack': 'v:' + V4, 'data-cq-name': 'x' })); await nextTick(); ELS.cqPackN.value = '0'; CALLS.length = 0;
+  await W.VPCoaster._t.packSave({ disabled: false, textContent: 'Save' });
+  check('Save with no number says so and posts nothing', CALLS.length === 0 && /Type how many coasters/.test(ELS.cqPackMsg.textContent), [CALLS, ELS.cqPackMsg.textContent]);
+  cqClick(btn({ id: 'cqPackCancel' }));
+  check('Cancel closes the form', !/id="cqPackForm"/.test(ELS.cqBody.innerHTML));
+  var packId = DB.vp_coaster_packs.filter(function (p) { return p.board === 'c:' + C(20); })[0].id;
+  await W.VPCoaster._t.unpack({ disabled: false }, packId);
+  check('Undo asks first on the page, then takes the pack back', ASKED.length === 1 && /Take back this coaster pack/.test(ASKED[0]) && !DB.vp_coaster_packs.some(function (p) { return p.id === packId; }) &&
+    /The pack is taken back\./.test(ELS.cqBody.innerHTML), ASKED);
+  cqClick(btn({ 'data-cq-copy': 'v:' + V4 })); await nextTick();
+  check('Copy puts the sales line on the clipboard', CLIP.length === 1 && CLIP[0] === '1 of your customers played Coaster Trivia at Card <i>Prospect</i>, and 1 asked to hear from you.', CLIP);
+  // The prospect's own card (vp-prospects-hq.js): a Coasters sent button that opens the same form for v:<its id>.
+  (new Function('window', PROS))(W);
+  var T = W.VPProspects && W.VPProspects._t;
+  var card = T.cardHtml({ venue_id: V4, name: 'Card <i>Prospect</i>', status: 'not_signed_in', flag: null, days_since_setup: 2, created_at: day(2) });
+  var done = T.cardHtml({ venue_id: V4, name: 'Card', status: 'card_added', days_since_setup: 2, created_at: day(2) });
+  check('a prospect\'s card has "Coasters sent"; a card-added one does not', new RegExp('data-pr-coasters="' + V4 + '">Coasters sent<').test(card) && done.indexOf('data-pr-coasters') === -1, [card.slice(0, 2000), T.statusLabel]);
+  T.S.byId[V4] = { venue_id: V4, name: 'Card <i>Prospect</i>' };
+  T.onClick({ target: { closest: function () { return { hasAttribute: function (k) { return k === 'data-pr-coasters'; }, getAttribute: function (k) { return k === 'data-pr-coasters' ? V4 : null; } }; } } });
+  await nextTick();
+  check('pressing it opens the Coaster leads form for that prospect', /Coasters sent to Card &lt;i&gt;Prospect&lt;\/i&gt;/.test(ELS.cqBody.innerHTML) && W.VPCoaster._t.S.packFor.board === 'v:' + V4, W.VPCoaster._t.S.packFor);
+
+  print('');
+  if (bad) { print(bad + ' of ' + ran + ' CHECKS FAILED'); throw new Error(bad + ' failed'); }
+  print('ALL ' + ran + ' CHECKS PASSED');
+})().catch(function (e) { print('  FAIL ' + (e && e.message) + ' ' + (e && e.stack || e)); throw e; });
+drainMicrotasks();
