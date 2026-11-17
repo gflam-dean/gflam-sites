@@ -19420,12 +19420,11 @@ function vpbVideoKeys(slides) {
   (Array.isArray(slides) ? slides : []).forEach(function (s) { const k = s && s.video_url ? vpbVideoKey(String(s.video_url)) : ''; if (k) out[k] = true; });
   return out;
 }
-/* An uploaded file's name (a picture or a video slide): the time, then 8 random bytes from the crypto generator.
-   Never Math.random, which tools/check-worker-guards.py bans from every Worker (review 18 Nov 2026). */
+/* An uploaded file's name (a picture or a video slide): the time, then 8 random bytes from the crypto generator
+   (vpbRandomHex, the one copy a raffle id uses too). Never Math.random, which tools/check-worker-guards.py bans
+   from every Worker (review 18 Nov 2026). */
 function vpbUploadName(ext) {
-  const a = new Uint8Array(8); crypto.getRandomValues(a);
-  let h = ''; for (let i = 0; i < a.length; i++) h += (a[i] < 16 ? '0' : '') + a[i].toString(16);
-  return Date.now() + '-' + h + '.' + ext;
+  return Date.now() + '-' + vpbRandomHex(8) + '.' + ext;
 }
 /* THE BODY, COUNTED AS IT ARRIVES. Never more than max bytes held: past it the stream is cancelled and
    { tooBig: true } answered, so a lying or missing length cannot make the Worker hold 100MB first.
@@ -20089,9 +20088,13 @@ function vpbCleanRaffle(r) {
    the single routine. Up to VPB_MAX_RAFFLES, an empty entry is dropped, an id is kept when it is one of
    ours and made when it is not (a new raffle). */
 const VPB_MAX_RAFFLES = 8;
+/* n bytes from the crypto generator as hex. The ONE copy in this Worker: a raffle id and an upload's file name. */
+function vpbRandomHex(n) {
+  const b = new Uint8Array(n); crypto.getRandomValues(b);
+  return Array.from(b, function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
+}
 function vpbRaffleId() {
-  const b = new Uint8Array(8); crypto.getRandomValues(b);
-  return 'r' + Array.from(b, function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
+  return 'r' + vpbRandomHex(8);
 }
 function vpbCleanRaffles(list) {
   if (!Array.isArray(list)) return [];
