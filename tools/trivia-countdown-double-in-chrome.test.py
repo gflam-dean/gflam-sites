@@ -266,6 +266,7 @@ def night(r):
         shown_at = time.time()
         ok('question 1 is on the TV, with no label (round 1 is not double)', r.until(tv, '(function(x){ return !!x && x.shown && /Question 1 of 12/.test(x.count) && !x.badge; })(' + TVQ + ')', 20) is True, r.ask(tv, 'JSON.stringify(' + TVQ + ')'))
         ok('  and no round intro before it', r.json(tv, TVQ).get('intro') is False, '')
+        shown_at = time.time() - 0.4   # the 16 Nov start-of-game show holds the first question about 4 s, so time from when the question is up
         r.until(tv, '(function(x){ return !!x && x.log.filter(function(e){ return e.k==="end"; }).length>0; })(' + TVQ + ')', 20)
         time.sleep(0.4)
         q = r.json(tv, TVQ)
@@ -325,7 +326,7 @@ def night(r):
         p = r.json(ph, PHONEQ)
         ok('phone 390: the badge fits on the screen, no sideways scroll', p.get('right', 999) <= p.get('W', 0) and p.get('sw', 999) <= p.get('W', 0), p)
         shot(r, ph, 'phone-double-round-390.jpg')
-        ok('the console says it too', 'DOUBLE POINTS ROUND' in (r.ask(host, 'document.body.innerText') or ''), '')
+        ok('the console says it too', 'COUNTS DOUBLE' in (r.ask(host, 'document.body.innerText') or ''), '')
         time.sleep(2.0)   # the three flashes (1.5 s) are over before the colours are read
         line_checks('TV 1920', r.json(tv, TVQ))
         shot(r, tv, 'tv-double-round-1920.jpg')
