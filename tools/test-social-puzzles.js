@@ -127,6 +127,7 @@ function logoOf(body, id) { var v = (body.venues || []).filter(function (x) { re
   var at = function (s) { return PG.indexOf(s); };
   var inline = PG.lastIndexOf('<script>');
   show('vp-logo.js and vp-puzzles.js load before the page script uses them', at('<script src="vp-logo.js">') > 0 && at('<script src="vp-puzzles.js">') > 0 && at('<script src="vp-puzzles.js">') < inline && PG.indexOf('VPPuzzles.', inline) > inline);
+  show('one copy of the PNG download: both tiles save through savePng, toBlob written once', (PG.match(/toBlob\(/g) || []).length === 1 && /savePng\(\$\("tile"\)/.test(PG) && /savePng\(\$\("puz"\)/.test(PG));
   show('the puzzle is drawn whenever the numbers are (render calls puzRender)', /fillTilePick\(\); drawTile\(\); puzRender\(\);/.test(PG));
   show('this week\'s puzzle is chosen by default', /selectedIndex=VPPuzzles\.weekPick\(new Date\(\), PUZ\.length\)/.test(PG));
   show('the logo is made ready for a dark tile (VPLogo.forDark) and black ink lightened (mostlyDark/lightenInk)', /VPLogo\.forDark\(url\)/.test(PG) && /VPPuzzles\.mostlyDark\(id\.data\)\)\{ VPPuzzles\.lightenInk\(id\.data\)/.test(PG));

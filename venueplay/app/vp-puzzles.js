@@ -27,8 +27,8 @@
     ['A pub favourite', ['MEAT TRAY', 'SCHOONER', 'CHICKEN PARMI', 'FISH AND CHIPS', 'BEER GARDEN', 'HAPPY HOUR',
       'STEAK SANDWICH', 'GARLIC BREAD', 'SUNDAY ROAST', 'POOL TABLE', 'DARTBOARD', 'JUKEBOX']],
     ['An Aussie animal', ['KANGAROO', 'KOOKABURRA', 'PLATYPUS', 'WOMBAT', 'ECHIDNA', 'KOALA', 'CASSOWARY', 'QUOKKA']],
-    ['An Aussie classic', ['VEGEMITE', 'LAMINGTON', 'MEAT PIE', 'SAUSAGE SIZZLE', 'FAIRY BREAD', 'BARBECUE']],
-    ['You hear it on game night', ['TRIVIA NIGHT', 'MUSICAL BINGO', 'LEADERBOARD', 'TEAM NAME', 'FULL HOUSE', 'BONUS ROUND']]
+    ['An Aussie classic', ['VEGEMITE', 'LAMINGTON', 'MEAT PIE', 'SAUSAGE SIZZLE', 'PAVLOVA', 'BARBECUE']],
+    ['You hear it on game night', ['TRIVIA NIGHT', 'MUSICAL BINGO', 'LEADERBOARD', 'RAFFLE TICKET', 'FULL HOUSE', 'BONUS ROUND']]
   ];
   var KINDS = {
     scramble: { title: 'Unscramble it', label: 'Unscramble' },

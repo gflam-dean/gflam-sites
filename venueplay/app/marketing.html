@@ -266,9 +266,10 @@
     x.fillStyle="#A6A6B0"; x.font="600 36px Manrope, Arial, sans-serif"; x.fillText("Free to play. Bring your phone.  ·  powered by venueplay", 90, 990);
   }
   $("tilePick").addEventListener("change", drawTile);
-  $("tileSave").addEventListener("click", function(){
-    try{ $("tile").toBlob(function(b){ var a=document.createElement("a"); a.href=URL.createObjectURL(b); a.download="venueplay-tile.png"; document.body.appendChild(a); a.click(); setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 800); }, "image/png"); }catch(e){}
-  });
+  /* The one PNG download for every canvas on this page (the tile and the puzzle tiles). Throws when the
+     browser will not let the canvas be saved (a logo from another site), so the caller can decide. */
+  function savePng(canvas, name){ canvas.toBlob(function(b){ var a=document.createElement("a"); a.href=URL.createObjectURL(b); a.download=name; document.body.appendChild(a); a.click(); setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 800); }, "image/png"); }
+  $("tileSave").addEventListener("click", function(){ try{ savePng($("tile"), "venueplay-tile.png"); }catch(e){} });
 
   // ---- the puzzle tiles (Jobs row 268): made here from /app/vp-puzzles.js, with the venue's own logo ----
   var PUZ=(window.VPPuzzles?VPPuzzles.pack():[]), PUZ_A=false, PUZ_LOGO={ key:"", img:null, how:"" };
@@ -325,7 +326,7 @@
   $("puzShowA").addEventListener("click", function(){ PUZ_A=true; drawPuzzle(); });
   $("puzSave").addEventListener("click", function(){
     var p=PUZ[$("puzPick").selectedIndex||0]; if(!p) return;
-    function save(){ $("puz").toBlob(function(b){ var a=document.createElement("a"); a.href=URL.createObjectURL(b); a.download="puzzle-"+p.n+(PUZ_A?"-answer":"")+".png"; document.body.appendChild(a); a.click(); setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 800); }, "image/png"); }
+    function save(){ savePng($("puz"), "puzzle-"+p.n+(PUZ_A?"-answer":"")+".png"); }
     /* A logo the browser will not let us save: the tile goes without it (the name instead), never an error. */
     try{ save(); }catch(e){ PUZ_LOGO.img=null; drawPuzzle(); try{ save(); }catch(e2){ $("puzMsg").textContent="That tile could not be saved. Please try again."; } }
   });

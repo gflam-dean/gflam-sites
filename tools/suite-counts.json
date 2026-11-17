@@ -2240,7 +2240,7 @@
   "counted_by": "lines"
  },
  "tools/test-social-puzzles.js": {
-  "checks": 44,
+  "checks": 45,
   "counted_by": "lines"
  }
 }
