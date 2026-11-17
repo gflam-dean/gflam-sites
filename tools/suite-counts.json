@@ -1856,7 +1856,7 @@
   "counted_by": "lines"
  },
  "tools/test-video-slides-256.js": {
-  "checks": 134,
+  "checks": 141,
   "counted_by": "lines"
  },
  "tools/test-vp-demo.js": {

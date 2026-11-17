@@ -24,7 +24,8 @@
                             arrives (counted reads), never buffered whole; an honest one put back together
      the folder's ceiling   2 on the screen + 1 on its way, refused before the body is read; unsaved uploads
                             older than 15 minutes deleted first; a failed read (database or bucket) refuses and
-                            deletes nothing; another venue's folder never touched; 20 video uploads a day
+                            deletes nothing; another venue's folder never touched; 20 video uploads a day, and
+                            a count that cannot be made (or an upload that cannot be recorded) refuses: fails closed
      the save               Remove and Change delete the old file at once, a failed save deletes nothing, the
                             seconds come from the file's own record, a file the bucket lacks is refused
      the retention sweep    the game Worker's sweepRetention RUN: a closed venue's folder emptied over pages,
@@ -389,6 +390,28 @@ var CORS = { 'Access-Control-Allow-Origin': 'https://www.venueplay.com.au', 'Var
   r = await vpbScreenVideoUpload(req(OWNER, { bytes: mp4(9) }), env(B), J);
   check('uploads older than a day, and pictures, do not count', r.status === 200, r);
 
+  print('\nthe daily cap fails closed (re-review 18 Nov 2026)');
+  world(); B = bucket();
+  FAIL['vp_admin_audit:GET'] = 1; PULLS = 0;
+  r = await vpbScreenVideoUpload(req(OWNER, { bytes: mp4(9) }), env(B), J);
+  check('today\'s uploads cannot be counted (database error): 503 in words, the body never read, nothing stored',
+        r.status === 503 && /Nothing was uploaded/.test(r.body.error) && PULLS === 0 && Object.keys(B.objs).length === 0, { r: r, pulls: PULLS });
+  check('and no audit row written for it', DB.vp_admin_audit.length === 0, DB.vp_admin_audit);
+  world(); B = bucket();
+  for (var d2 = 0; d2 < 1005; d2++) DB.vp_admin_audit.push({ id: 'b' + ('0000' + d2).slice(-5), action: 'slide_uploaded', target: 'venue:' + ROYAL, detail: { kind: d2 < 990 ? 'image' : 'video' }, created_at: new Date(Date.now() - 3600000).toISOString() });
+  for (d2 = 0; d2 < 5; d2++) DB.vp_admin_audit.push({ id: 'c' + d2, action: 'slide_uploaded', target: 'venue:' + ROYAL, detail: { kind: 'video' }, created_at: new Date(Date.now() - 60000).toISOString() });
+  r = await vpbScreenVideoUpload(req(OWNER, { bytes: mp4(9) }), env(B), J);
+  check('the count reads past the first 1000 rows (990 pictures, then 20 videos): the 21st video refused', r.status === 429 && Object.keys(B.objs).length === 0, r);
+  world(); B = bucket(); seed(B, ROYAL + '/1-aaa.mp4', 21, 600);
+  screenRow().slides = [{ video_url: BASE + ROYAL + '/1-aaa.mp4', seconds: 21 }];
+  FAIL['vp_admin_audit:POST'] = 1;
+  r = await vpbScreenVideoUpload(req(OWNER, { bytes: mp4(9) }), env(B), J);
+  check('the upload cannot be recorded (so it would not count): 503 in words, the file it stored deleted again',
+        r.status === 503 && /not kept/.test(r.body.error) && Object.keys(B.objs).length === 1 && B.deleted.length === 1, { r: r, left: Object.keys(B.objs), del: B.deleted });
+  check('the video already on the screen is kept', !!B.objs[ROYAL + '/1-aaa.mp4']);
+  var half = bucket(); delete half.list;
+  check('a bucket bound without list or delete counts as off (one copy: vpbVideosOn asks vpvBucket)', vpbVideosOn(env(half)) === false && vpbVideosOn(env(bucket())) === true);
+
   print('\na video taken off the slides leaves the bucket');
   world(); B = bucket(2);
   var k1 = ROYAL + '/1-aaa.mp4', k2 = ROYAL + '/2-bbb.mov', k3 = ROYAL + '/3-new.mp4', kf = ROYAL + '/4-fresh.mp4', ks = ROYAL + '/6-stale.mp4';
@@ -462,6 +485,20 @@ var CORS = { 'Access-Control-Allow-Origin': 'https://www.venueplay.com.au', 'Var
   gr = await GW.sweepRetention({ VP_VIDEOS: B });
   check('a bucket list that cannot be finished: the sweep fails, the venue is NOT stamped done (tomorrow tries again)',
         !!gr.error && !gPatches.some(function (p) { return p.t === 'vp_venues'; }), { gr: gr, p: gPatches });
+  B = bucket(); seed(B, CLOSED + '/1-v.mp4', 5, 900);
+  gArm([cpic, { video_url: BASE + CLOSED + '/1-v.mp4', seconds: 5 }]);
+  GW.stub({
+    sbGet: function (e, t, q) {
+      if (t === 'vp_venues') return Promise.resolve([{ id: CLOSED, name: 'Closed Hotel', closed_at: '2026-01-01T00:00:00Z' }]);
+      if (t === 'vp_venue_screen') return Promise.resolve({ message: 'not a list' });
+      return Promise.resolve([]);
+    },
+    sbGetAll: function () { return Promise.resolve([]); }, sbCount: function () { return Promise.resolve(0); },
+    sbPatch: function (e, t, q, body) { gPatches.push({ t: t, q: q, body: body }); return Promise.resolve({}); },
+  });
+  gr = await GW.sweepRetention({ VP_VIDEOS: B });
+  check('the screen row read answers with something that is not a list: no file deleted, slides untouched, NOT stamped (re-review 18 Nov)',
+        !!gr.error && !!B.objs[CLOSED + '/1-v.mp4'] && B.deleted.length === 0 && !gPatches.some(function (p) { return p.t === 'vp_venues' || p.t === 'vp_venue_screen'; }), { gr: gr, del: B.deleted, p: gPatches });
   B = bucket(); seed(B, CLOSED + '/1-v.mp4', 5, 900);
   gArm([cpic]);
   gr = await GW.sweepRetention({});

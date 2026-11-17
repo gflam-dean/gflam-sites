@@ -432,7 +432,7 @@ export default {
       if (request.method === 'GET' && path === '/trusted-logos') return await vpbTrustedLogosRoute(env, json);
       /* THE HOMEPAGE BANK COUNTS (INBOX 233.1). Public, read-only, two numbers. See vpbLibraryCounts. */
       if (request.method === 'GET' && path === '/library-counts') return await vpbLibraryCountsRoute(env, json);
-      /* A venue's video slide for its TVs (job 256): public like the picture slides, Range for the player, a year's cache. */
+      /* A venue's video slide for its TVs (job 256): public like the picture slides, Range for the player, a day's cache (VPB_VIDEO_CACHE). */
       if ((request.method === 'GET' || request.method === 'HEAD') && path.indexOf('/screen-video/') === 0 && typeof vpbScreenVideoFile === 'function') return await vpbScreenVideoFile(request, env, path, cors);
 
       if (request.method === 'POST' && path === '/checkout') return await handleCheckout(request, env, json);
@@ -19404,9 +19404,11 @@ const VPB_VIDEO_ORIGIN = 'https://api.venueplay.com.au';   // this Worker's own 
 const VPB_VIDEO_TYPES = { 'video/mp4': 'mp4', 'video/quicktime': 'mov' };
 const VPB_VIDEO_PATH_RE = /^\/screen-video\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\/([A-Za-z0-9_-]{1,80}\.(mp4|mov))$/;
 
+/* On only when the bucket is bound with every call the billing Worker makes: the VIDEO STORE block's vpvBucket
+   (list, delete) plus put, get and head. One copy of "is the bucket there". */
 function vpbVideosOn(env) {
-  const b = env && env.VP_VIDEOS;
-  return !!(b && ['put', 'get', 'head', 'list', 'delete'].every(function (k) { return typeof b[k] === 'function'; }));
+  const b = vpvBucket(env);
+  return !!(b && ['put', 'get', 'head'].every(function (k) { return typeof b[k] === 'function'; }));
 }
 /* The bucket key of one of our video addresses ("<venue>/<file>", the venue folder in lower case), or ''. */
 function vpbVideoKey(url) {
@@ -19548,10 +19550,19 @@ async function vpbScreenVideoUpload(request, env, json) {
   if (held.length >= VPB_MAX_VIDEO_OBJECTS) {
     return json({ error: 'This venue already has ' + VPB_MAX_VIDEOS + ' videos and one on its way. Remove a video and save, then try again.' }, 409);
   }
+  /* THE DAILY CAP FAILS CLOSED (re-review 18 Nov 2026). It used to read through vpaSelect, which answers [] on any
+     error, so a database blip counted as "no uploads today" and the cap let everything through. vpaSelectAll throws
+     on an error or a page that is not a list, and a count that cannot be made refuses the upload, body unread. */
   const dayAgo = new Date(Date.now() - 86400000).toISOString();
-  const today = await vpaSelect(env, 'vp_admin_audit', 'action=eq.slide_uploaded&target=eq.' + encodeURIComponent('venue:' + venueId)
-    + '&created_at=gte.' + encodeURIComponent(dayAgo) + '&select=detail&limit=1000');
-  const upToday = (Array.isArray(today) ? today : []).filter(function (r) { return r && r.detail && r.detail.kind === 'video'; }).length;
+  let today;
+  try {
+    today = await vpaSelectAll(env, 'vp_admin_audit', 'action=eq.slide_uploaded&target=eq.' + encodeURIComponent('venue:' + venueId)
+      + '&created_at=gte.' + encodeURIComponent(dayAgo) + '&select=detail&order=id.asc');
+  } catch (e) {
+    console.error('video daily count failed', venueId, String((e && e.message) || e).slice(0, 200));
+    return json({ error: 'Could not check today\'s uploads just now. Nothing was uploaded. Try again in a minute.' }, 503);
+  }
+  const upToday = today.filter(function (r) { return r && r.detail && r.detail.kind === 'video'; }).length;
   if (upToday >= VPB_MAX_VIDEO_UPLOADS_A_DAY) {
     return json({ error: 'That is ' + upToday + ' video uploads today, the most in a day. Try again tomorrow.' }, 429);
   }
@@ -19575,13 +19586,20 @@ async function vpbScreenVideoUpload(request, env, json) {
     return json({ error: 'Upload failed. Try again.' }, 500);
   }
   const url = VPB_VIDEO_ORIGIN + '/screen-video/' + key;
+  /* THE AUDIT ROW IS THE DAILY COUNT, so an upload it does not record is undone (re-review 18 Nov 2026): the file is
+     deleted (through vpvSweep, the one copy of a delete) and the page told plainly. If that delete fails too, the file is unsaved and the next upload or save
+     sweeps it after VPV_PENDING_MS; the folder cap holds meanwhile. */
   try {
     await vpaInsert(env, 'vp_admin_audit', {
       ...vpbActorFields(o), action: 'slide_uploaded', target: 'venue:' + venueId,
       detail: { via: o.actingAsAdmin ? 'hq_view_as' : 'venue', user: o.authUserId || null,
                 url: url, bytes: bytes.length, type: ctype, kind: 'video', seconds: Math.round(len.seconds * 10) / 10 },
     }, false);
-  } catch (e) { console.error('video upload audit failed', venueId, String((e && e.message) || e).slice(0, 200)); }
+  } catch (e) {
+    console.error('video upload audit failed, upload undone', venueId, String((e && e.message) || e).slice(0, 200));
+    try { const gone = {}; gone[key] = true; await vpvSweep(env.VP_VIDEOS, venueId, { keep: vpbVideoKeys(saved.row && saved.row.slides), gone: gone }); } catch (e2) { console.error('video undo delete failed', key, String((e2 && e2.message) || e2).slice(0, 200)); }
+    return json({ error: 'Could not record that upload just now, so it was not kept. Try again in a minute.' }, 503);
+  }
   return json({ ok: true, url: url, seconds: vpbVideoSlideSeconds(len.seconds) });
 }
 

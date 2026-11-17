@@ -1054,12 +1054,15 @@ async function sweepRetention(env) {
          video bucket (vpvSweep, the VIDEO STORE block, the one copy of how a video is deleted), then the video slides
          off its screen row so nothing points at a file that is gone. Only when the bucket is bound here too
          (deploy-game/wrangler.toml, the same VP_VIDEOS binding as the billing Worker). A failure throws like every
-         step above: nothing is stamped and tomorrow night tries again. */
+         step above: nothing is stamped and tomorrow night tries again. The screen row is read BEFORE any file is
+         deleted, and an answer that is not a list throws (re-review 18 Nov 2026), so a bad read deletes nothing and
+         never leaves slides pointing at files that are gone. */
       const vids = vpvBucket(env);
       if (vids) {
-        await vpvSweep(vids, v.id, { all: true });
         const scr = await sbGet(env, 'vp_venue_screen', 'venue_id=eq.' + enc(v.id) + '&select=slides&limit=1');
-        const sl = scr && scr[0] && Array.isArray(scr[0].slides) ? scr[0].slides : [];
+        if (!Array.isArray(scr)) throw new Error('retention: the screen row read did not answer with a list');
+        await vpvSweep(vids, v.id, { all: true });
+        const sl = scr[0] && Array.isArray(scr[0].slides) ? scr[0].slides : [];
         const kept = sl.filter(function (x) { return !(x && x.video_url); });
         if (kept.length !== sl.length) await sbPatch(env, 'vp_venue_screen', 'venue_id=eq.' + enc(v.id), { slides: kept });
       }
