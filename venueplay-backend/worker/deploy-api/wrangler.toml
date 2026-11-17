@@ -21,7 +21,8 @@ crons = ["0 * * * *"]
 # VIDEO SLIDES (job 256): the venues' video slides live in R2. LEFT COMMENTED OUT ON PURPOSE: a deploy
 # that names a bucket which does not exist fails, and the Worker answers "not switched on yet" without
 # it. To switch videos on: create the bucket (wrangler r2 bucket create venueplay-videos, after the
-# price is checked and Dean says yes), then take the # off these three lines and deploy.
+# price is checked and Dean says yes), then take the # off these three lines, AND the same three in
+# deploy-game/wrangler.toml (its retention sweep deletes a closed venue's videos), and deploy both.
 # [[r2_buckets]]
 # binding = "VP_VIDEOS"
 # bucket_name = "venueplay-videos"

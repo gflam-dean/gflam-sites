@@ -13,7 +13,11 @@
    - Plays while its slide is lit, from the point the clock says (every TV in the venue on the same frame, the
      rotation's own rule), and stops and rewinds when the slide goes.
    - A video this TV cannot play (an error, or lit for 4 s with the picture not moving) is reported once through
-     onBad, which takes it out of the loop the way a broken picture is; it is tried again off the wall later.
+     onBad, which takes it out of the loop the way a broken picture is, until the page next loads (tv.html videoBad).
+   - A video this TV could not DOWNLOAD (no network, a 404 for a video just deleted, a full disk) is not fetched
+     again on every rebuild of the slides: it waits RETRY_FIRST_MS, then twice that each time it fails again, up to
+     RETRY_MAX_MS (review 18 Nov 2026: a 50MB download over pub wifi on every rebuild). All of it silent: nothing on
+     the TV ever says a video is missing, it simply is not in the loop.
 
    VPVideoSlide.ok(url)                  true for an address of ours (same rule as the Worker's vpbOurVideoUrl)
    VPVideoSlide.html(url)                the slide's inner HTML ('' for an address that is not ours)
@@ -30,7 +34,8 @@
   var PATH_RE = /^\/screen-video\/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\/[A-Za-z0-9_-]{1,80}\.(mp4|mov)$/;
   var CACHE = 'vp-video-slides-1';
   var STALL_MS = 4000;
-  var state = {};   // url -> { ready, src, busy, waiters[] }
+  var RETRY_FIRST_MS = 60 * 1000, RETRY_MAX_MS = 60 * 60 * 1000;
+  var state = {};   // url -> { ready, src, busy, waiters[], fails, retryAt }
 
   function ok(url) {
     url = String(url || '');
@@ -45,11 +50,12 @@
     var f = String(url || '').split('?')[0].split('#')[0].split('/').pop() || '';
     return f ? 'v:' + f.slice(-80) : '';
   }
-  function st(url) { return state[url] || (state[url] = { ready: false, src: '', busy: false, waiters: [] }); }
+  function st(url) { return state[url] || (state[url] = { ready: false, src: '', busy: false, waiters: [], fails: 0, retryAt: 0 }); }
   function ready(url) { var s = state[url]; return !!(s && s.ready && s.src); }
   function settle(url, src) {
     var s = st(url); s.busy = false;
-    if (src) { s.ready = true; s.src = src; }
+    if (src) { s.ready = true; s.src = src; s.fails = 0; s.retryAt = 0; }
+    else { s.fails++; s.retryAt = Date.now() + Math.min(RETRY_MAX_MS, RETRY_FIRST_MS * Math.pow(2, s.fails - 1)); }
     var w = s.waiters; s.waiters = [];
     for (var i = 0; i < w.length; i++) { try { w[i](!!src); } catch (e) {} }
   }
@@ -75,6 +81,7 @@
     if (!ok(url)) { if (done) try { done(false); } catch (e) {} return; }
     var s = st(url);
     if (s.ready) { if (done) try { done(true); } catch (e) {} return; }
+    if (!s.busy && s.retryAt && Date.now() < s.retryAt) { if (done) try { done(false); } catch (e) {} return; }   // waiting out a failed download
     if (done) s.waiters.push(done);
     if (s.busy) return;
     s.busy = true;
@@ -163,5 +170,6 @@
       try { v.pause(); v.currentTime = 0; } catch (e) {}
     }
   }
-  root.VPVideoSlide = { ok: ok, html: html, key: key, ready: ready, prepare: prepare, prune: prune, tick: tick, stopAll: stopAll, _state: state, STALL_MS: STALL_MS };
+  root.VPVideoSlide = { ok: ok, html: html, key: key, ready: ready, prepare: prepare, prune: prune, tick: tick, stopAll: stopAll, _state: state, STALL_MS: STALL_MS,
+                       RETRY_FIRST_MS: RETRY_FIRST_MS, RETRY_MAX_MS: RETRY_MAX_MS };
 })(typeof window !== 'undefined' ? window : this);

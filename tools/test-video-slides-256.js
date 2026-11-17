@@ -18,9 +18,36 @@
    And the TV's /app/vp-videoslide.js, run with a stand-in Cache Storage, fetch and video elements, and tv.html's
    own loopEntries lifted and run: a video joins the loop only once the TV holds it.
 
+   Since the review of 18 Nov 2026 (~/venue-enrich/reports/review-256-18nov.md), with a stand-in R2 that answers its
+   lists IN PAGES with a cursor and a database that answers with copies:
+     the body               no Content-Length = 411 unread; a body past its length or past 50MB cut off as it
+                            arrives (counted reads), never buffered whole; an honest one put back together
+     the folder's ceiling   2 on the screen + 1 on its way, refused before the body is read; unsaved uploads
+                            older than 15 minutes deleted first; a failed read (database or bucket) refuses and
+                            deletes nothing; another venue's folder never touched; 20 video uploads a day
+     the save               Remove and Change delete the old file at once, a failed save deletes nothing, the
+                            seconds come from the file's own record, a file the bucket lacks is refused
+     the retention sweep    the game Worker's sweepRetention RUN: a closed venue's folder emptied over pages,
+                            its video slides taken off its screen row; a list that cannot finish = not stamped
+     one copy               the VIDEO STORE block identical in its source and both Workers
+     the file route         nosniff, inline, a sandbox CSP, a day's cache, 304 on a matching ETag
+     the TV                 a failed download waits 1, 2, 4... minutes (up to an hour) and says nothing
+
    Run from the repo root:  jsc tools/test-video-slides-256.js
 */
 load('tools/rig-billing-worker.js');
+/* THE DATABASE ANSWERS WITH A COPY. The rig hands back its own row objects, so a row read before a save would change
+   under the reader when the save lands; the real database never does that, and the save's "what was there before"
+   (which videos to delete) depends on it. Reads of the database are copied here, for this suite only. */
+(function () {
+  var f0 = globalThis.fetch;
+  globalThis.fetch = function (url, opts) {
+    return f0(url, opts).then(function (r) {
+      if (String(url).indexOf('/rest/v1/') === -1 || ((opts && opts.method) || 'GET') !== 'GET') return r;
+      var j = r.json; r.json = function () { return j.call(r).then(function (b) { return JSON.parse(JSON.stringify(b)); }); }; return r;
+    });
+  };
+})();
 var fails = 0, ran = 0, finished = false;
 function check(name, ok, saw) { ran++; if (ok) print('  ok   ' + name); else { print('  FAIL ' + name + (saw === undefined ? '' : '   saw: ' + JSON.stringify(saw).slice(0, 400))); fails++; } }
 vpaVerifyJWT = async function (t) { return t ? { sub: t } : null; };
@@ -52,20 +79,39 @@ function mp4(secs, opts) {
   return new Uint8Array(all);
 }
 
-/* ---- a stand-in R2 bucket: put, head, get (with a range), as the Workers runtime has them ---- */
-function bucket() {
+/* ---- a stand-in R2 bucket: put, head, get (with a range), list (IN PAGES, with a cursor, as R2 answers: pageSize
+   per page, 1000 by default) and delete (one key or a list), as the Workers runtime has them ---- */
+function bucket(pageSize) {
   var objs = {};
-  return {
-    objs: objs,
-    put: function (k, bytes, o) { objs[k] = { bytes: bytes, meta: (o && o.httpMetadata) || {} }; return Promise.resolve({ key: k }); },
-    head: function (k) { var o = objs[k]; return Promise.resolve(o ? { size: o.bytes.length, httpMetadata: o.meta, httpEtag: '"e1"' } : null); },
+  var b = {
+    objs: objs, lists: 0, deleted: [], gets: 0, brokenCursor: false,
+    put: function (k, bytes, o) { objs[k] = { bytes: bytes, meta: (o && o.httpMetadata) || {}, custom: (o && o.customMetadata) || {}, uploaded: new Date(Date.now()) }; return Promise.resolve({ key: k }); },
+    head: function (k) { var o = objs[k]; return Promise.resolve(o ? { size: o.bytes.length, httpMetadata: o.meta, customMetadata: o.custom, httpEtag: '"e1"', uploaded: o.uploaded } : null); },
     get: function (k, opt) {
+      b.gets++;
       var o = objs[k]; if (!o) return Promise.resolve(null);
-      var r = opt && opt.range, b = r ? o.bytes.slice(r.offset, r.offset + r.length) : o.bytes;
-      return Promise.resolve({ body: b, size: o.bytes.length, httpMetadata: o.meta });
+      var r = opt && opt.range, by = r ? o.bytes.slice(r.offset, r.offset + r.length) : o.bytes;
+      return Promise.resolve({ body: by, size: o.bytes.length, httpMetadata: o.meta });
     },
+    list: function (o) {
+      b.lists++;
+      var keys = Object.keys(objs).filter(function (k) { return k.indexOf((o && o.prefix) || '') === 0; }).sort();
+      var ps = pageSize || 1000, from = o && o.cursor ? +o.cursor : 0, page = keys.slice(from, from + ps), more = from + ps < keys.length;
+      return Promise.resolve({ objects: page.map(function (k) { return { key: k, size: objs[k].bytes.length, uploaded: objs[k].uploaded }; }),
+                               truncated: more, cursor: more && !b.brokenCursor ? String(from + ps) : undefined });
+    },
+    'delete': function (ks) { (Array.isArray(ks) ? ks : [ks]).forEach(function (k) { b.deleted.push(k); delete objs[k]; }); return Promise.resolve(); },
   };
+  return b;
 }
+/* A file already in the bucket, as an upload left it: seconds in its own record, uploaded minsAgo minutes ago. */
+function seed(B, key, secs, minsAgo) {
+  B.objs[key] = { bytes: mp4(secs || 10), meta: { contentType: 'video/mp4' }, custom: secs ? { seconds: String(secs) } : {}, uploaded: new Date(Date.now() - (minsAgo || 0) * 60000) };
+}
+/* jsc has no crypto: a stand-in that counts its calls, so a test can see the file name came from it. */
+var CRYPTO_CALLS = 0, _rnd = 7;
+if (typeof crypto === 'undefined') crypto = {};
+crypto.getRandomValues = function (a) { CRYPTO_CALLS++; for (var i = 0; i < a.length; i++) { _rnd = (_rnd * 1103515245 + 12345) & 0x7fffffff; a[i] = _rnd & 255; } return a; };
 /* URL, which jsc lacks: the origin, the path and the query, which is all the upload reads. */
 if (typeof URL === 'undefined') URL = function (u) {
   var m = /^(https?:\/\/[^\/?#]+)([^?#]*)(\?[^#]*)?/.exec(String(u)); this.origin = m[1]; this.pathname = m[2] || '/';
@@ -82,14 +128,30 @@ function V(n) { return '60000000-0000-4000-8000-' + ('000000000000' + n).slice(-
 var OWNER = U(1), MANAGER = U(2), NOADS = U(3), HOST = U(4), STRANGER = U(5);
 var ROYAL = V(1), ELSEWHERE = V(2);
 var BASE = 'https://api.venueplay.com.au/screen-video/';
+/* A request as the runtime hands it over. The body is a STREAM (body.getReader) handing out opts.chunk bytes a read,
+   or opts.chunks (a list of Uint8Arrays) as they are; every read is counted in PULLS. Content-Length is the body's
+   real length unless opts.length says otherwise, or opts.noLength leaves it off (a chunked upload). arrayBuffer()
+   is counted in WHOLE: the upload must never buffer the body whole. */
+var PULLS = 0, WHOLE = 0;
 function req(user, opts) {
   opts = opts || {};
   var h = { Authorization: user ? 'Bearer ' + user : '', 'X-VP-Venue': ROYAL, 'Content-Type': opts.type === undefined ? 'video/mp4' : opts.type };
-  if (opts.length !== undefined) h['Content-Length'] = String(opts.length);
   var bytes = opts.bytes || new Uint8Array(0), txt = opts.json ? JSON.stringify(opts.json) : '';
+  if (opts.length !== undefined) h['Content-Length'] = String(opts.length);
+  else if (!opts.noLength && !opts.json && !opts.method) h['Content-Length'] = String(opts.chunks ? opts.chunks.reduce(function (n, c) { return n + c.length; }, 0) : bytes.length);
+  for (var hk in (opts.headers || {})) h[hk] = opts.headers[hk];
+  var chunks = opts.chunks || null, at = 0, csz = opts.chunk || 65536;
   return { url: 'https://api.venueplay.com.au' + (opts.path || '/account/screen-video-upload?venue_id=' + (opts.venue || ROYAL)), method: opts.method || 'POST',
     headers: { get: function (k) { return h[k] || null; } },
-    arrayBuffer: function () { return Promise.resolve(bytes.buffer); },
+    body: { getReader: function () { return {
+      read: function () {
+        PULLS++;
+        if (chunks) return Promise.resolve(at < chunks.length ? { done: false, value: chunks[at++] } : { done: true });
+        if (at >= bytes.length) return Promise.resolve({ done: true });
+        var c = bytes.slice(at, at + csz); at += csz; return Promise.resolve({ done: false, value: c });
+      },
+      cancel: function () { return Promise.resolve(); } }; } },
+    arrayBuffer: function () { WHOLE++; return Promise.resolve(bytes.buffer); },
     text: function () { return Promise.resolve(txt); }, json: function () { return Promise.resolve(JSON.parse(txt || '{}')); } };
 }
 function world() {
@@ -138,7 +200,9 @@ var CORS = { 'Access-Control-Allow-Origin': 'https://www.venueplay.com.au', 'Var
   check('seconds are the file\'s own length rounded up (21)', r.body.seconds === 21, r.body);
   var keys = Object.keys(B.objs);
   check('one file stored, under that same key', keys.length === 1 && r.body.url === BASE + keys[0], keys);
-  check('stored as video/mp4 with a year\'s cache', B.objs[keys[0]].meta.contentType === 'video/mp4' && /max-age=31536000/.test(B.objs[keys[0]].meta.cacheControl), B.objs[keys[0]].meta);
+  check('stored as video/mp4 with a day\'s cache (not a year: a deleted video must not live on in browsers)', B.objs[keys[0]].meta.contentType === 'video/mp4' && B.objs[keys[0]].meta.cacheControl === 'public, max-age=86400', B.objs[keys[0]].meta);
+  check('its own length is stored with it (customMetadata.seconds 21), for the save to read', B.objs[keys[0]].custom.seconds === '21', B.objs[keys[0]].custom);
+  check('the file name is the time and 16 hex from the crypto generator (never Math.random)', /^\d{13}-[0-9a-f]{16}\.mp4$/.test(keys[0].split('/')[1]) && CRYPTO_CALLS > 0, keys[0]);
   check('an audit row says a video slide was uploaded, by the owner', DB.vp_admin_audit.some(function (x) { return x.action === 'slide_uploaded' && x.detail && x.detail.kind === 'video' && x.target === 'venue:' + ROYAL && x.actor_label === 'owner'; }), DB.vp_admin_audit);
   var firstUrl = r.body.url;
   r = await vpbScreenVideoUpload(req(OWNER, { bytes: mp4(8, { brand: 'qt  ' }), type: 'video/quicktime' }), env(B), J);
@@ -181,13 +245,19 @@ var CORS = { 'Access-Control-Allow-Origin': 'https://www.venueplay.com.au', 'Var
   world();
   var v1 = BASE + ROYAL + '/1-aaa.mp4', v2 = BASE + ROYAL + '/2-bbb.mov', v3 = BASE + ROYAL + '/3-ccc.mp4';
   var pic = { image_url: 'https://db/storage/v1/object/public/venue-ads/' + ROYAL + '/x.png', seconds: 7 };
-  r = await vpbScreenSave(req(OWNER, { json: { venue_id: ROYAL, slides: [pic, { video_url: v1, seconds: 21, starts: '2026-12-01', qr: true }] } }), env(bucket()), J);
+  var SB = bucket(); seed(SB, ROYAL + '/1-aaa.mp4', 21); seed(SB, ROYAL + '/2-bbb.mov', 8); seed(SB, ROYAL + '/3-ccc.mp4', 5);
+  r = await vpbScreenSave(req(OWNER, { json: { venue_id: ROYAL, slides: [pic, { video_url: v1, seconds: 21, starts: '2026-12-01', qr: true }] } }), env(SB), J);
   check('a picture and a video: saved', r.status === 200 && r.body.ok === true, r);
   var sl = screenRow().slides || [];
   check('the video is stored as { video_url, seconds, starts, qr }', sl.length === 2 && sl[1].video_url === v1 && sl[1].seconds === 21 && sl[1].starts === '2026-12-01' && sl[1].qr === true && !('image_url' in sl[1]), sl);
   check('the picture beside it is as it was', sl[0].image_url === pic.image_url && sl[0].seconds === 7, sl[0]);
-  r = await vpbScreenSave(req(OWNER, { json: { venue_id: ROYAL, slides: [{ video_url: v1, seconds: 999 }] } }), env(bucket()), J);
-  check('seconds past 45 are held to 45', r.status === 200 && screenRow().slides[0].seconds === 45, screenRow().slides);
+  r = await vpbScreenSave(req(OWNER, { json: { venue_id: ROYAL, slides: [{ video_url: v1, seconds: 5 }] } }), env(SB), J);
+  check('the seconds are the file\'s own (21, from its record), not the page\'s 5', r.status === 200 && screenRow().slides[0].seconds === 21, screenRow().slides);
+  SB.objs[ROYAL + '/1-aaa.mp4'].custom = {};
+  r = await vpbScreenSave(req(OWNER, { json: { venue_id: ROYAL, slides: [{ video_url: v1, seconds: 999 }] } }), env(SB), J);
+  check('a file with no length on record: the page\'s seconds, held to 45', r.status === 200 && screenRow().slides[0].seconds === 45, screenRow().slides);
+  r = await vpbScreenSave(req(OWNER, { json: { venue_id: ROYAL, slides: [{ video_url: BASE + ROYAL + '/7-gone.mp4', seconds: 9 }] } }), env(SB), J);
+  check('a video the bucket does not hold: refused in words, nothing changed', r.status === 400 && /no longer stored/.test(r.body.error) && screenRow().slides[0].video_url === v1, r);
   world();
   r = await vpbScreenSave(req(OWNER, { json: { venue_id: ROYAL, slides: [pic, { video_url: v1 }, { video_url: v2 }, { video_url: v3 }] } }), env(bucket()), J);
   check('three videos: refused in words, nothing changed', r.status === 400 && /3 videos/.test(r.body.error) && /up to 2/.test(r.body.error) && (screenRow().slides || []).length === 1, r);
@@ -213,8 +283,15 @@ var CORS = { 'Access-Control-Allow-Origin': 'https://www.venueplay.com.au', 'Var
   await B.put(key, bytes, { httpMetadata: { contentType: 'video/mp4' } });
   var g = await vpbScreenVideoFile(req(null, { method: 'GET', path: '/screen-video/' + key }), env(B), '/screen-video/' + key, CORS);
   check('200, the whole file', g.status === 200 && g.body.length === bytes.length && g.headers['Content-Length'] === String(bytes.length), { s: g.status, h: g.headers });
-  check('video/mp4, a year\'s cache, ranges, and the site\'s CORS', g.headers['Content-Type'] === 'video/mp4' && /max-age=31536000/.test(g.headers['Cache-Control'])
+  check('video/mp4, a day\'s cache, ranges, and the site\'s CORS', g.headers['Content-Type'] === 'video/mp4' && g.headers['Cache-Control'] === 'public, max-age=86400'
         && g.headers['Accept-Ranges'] === 'bytes' && g.headers['Access-Control-Allow-Origin'] === 'https://www.venueplay.com.au', g.headers);
+  check('nosniff, inline, and a sandbox that runs nothing (the bytes past the header are anybody\'s)', g.headers['X-Content-Type-Options'] === 'nosniff'
+        && g.headers['Content-Disposition'] === 'inline' && g.headers['Content-Security-Policy'] === "default-src 'none'; sandbox", g.headers);
+  var gets0 = B.gets;
+  g = await vpbScreenVideoFile(req(null, { method: 'GET', path: '/screen-video/' + key, headers: { 'If-None-Match': '"e1"' } }), env(B), '/screen-video/' + key, CORS);
+  check('a TV that holds this file already (If-None-Match): 304, nothing read from the bucket, nosniff still said', g.status === 304 && B.gets === gets0 && g.headers['X-Content-Type-Options'] === 'nosniff', { s: g.status, gets: B.gets - gets0 });
+  g = await vpbScreenVideoFile(req(null, { method: 'GET', path: '/screen-video/' + key, headers: { 'If-None-Match': '"other"' } }), env(B), '/screen-video/' + key, CORS);
+  check('a different ETag: the whole file', g.status === 200 && g.body.length === bytes.length, g.status);
   var rq = req(null, { method: 'GET', path: '/screen-video/' + key }); var rh = rq.headers.get; rq.headers.get = function (k) { return k === 'Range' ? 'bytes=10-19' : rh(k); };
   g = await vpbScreenVideoFile(rq, env(B), '/screen-video/' + key, CORS);
   check('Range bytes=10-19: 206, those ten bytes, Content-Range', g.status === 206 && g.body.length === 10 && g.body[0] === bytes[10] && g.headers['Content-Range'] === 'bytes 10-19/' + bytes.length, { s: g.status, h: g.headers });
@@ -237,6 +314,159 @@ var CORS = { 'Access-Control-Allow-Origin': 'https://www.venueplay.com.au', 'Var
   check('the monthly report counts a video under v:<file>, and calls it "A video slide"', vprSlideKey({ video_url: v1 }) === 'v:1-aaa.mp4' && vprSlideLabel('v:1-aaa.mp4', {}) === 'A video slide');
   var toml = readFile('venueplay-backend/worker/deploy-api/wrangler.toml');
   check('the deploy file does NOT bind a bucket yet (a deploy naming a missing bucket fails)', !/^\s*\[\[r2_buckets\]\]/m.test(toml) && /^# \[\[r2_buckets\]\]/m.test(toml) && /# binding = "VP_VIDEOS"/.test(toml));
+
+  /* ================= what is stored, and for how long (review 18 Nov 2026) ================= */
+  print('\nthe size is known before a byte is read');
+  world(); B = bucket();
+  PULLS = 0; WHOLE = 0;
+  r = await vpbScreenVideoUpload(req(OWNER, { bytes: mp4(10), noLength: true }), env(B), J);
+  check('no Content-Length (a chunked upload): 411, the body never read, nothing stored', r.status === 411 && PULLS === 0 && WHOLE === 0 && Object.keys(B.objs).length === 0, { r: r, pulls: PULLS });
+  PULLS = 0;
+  r = await vpbScreenVideoUpload(req(OWNER, { bytes: mp4(10), length: 'lots' }), env(B), J);
+  check('a Content-Length that is not a number: 411, never read', r.status === 411 && PULLS === 0, r);
+  var MB = new Uint8Array(1024 * 1024), sixty = []; for (var q = 0; q < 60; q++) sixty.push(MB);
+  PULLS = 0; WHOLE = 0;
+  r = await vpbScreenVideoUpload(req(OWNER, { chunks: sixty, length: 50 * 1024 * 1024 }), env(B), J);
+  check('a body that says 50MB and keeps coming (60MB): cut off at the cap, 413, never buffered whole',
+        r.status === 413 && PULLS === 51 && WHOLE === 0 && Object.keys(B.objs).length === 0, { r: r, pulls: PULLS, whole: WHOLE });
+  PULLS = 0;
+  var small = mp4(10, { pad: 4000 });
+  r = await vpbScreenVideoUpload(req(OWNER, { bytes: small, length: 1000, chunk: 512 }), env(B), J);
+  check('a body longer than its own Content-Length: cut off there, 413', r.status === 413 && PULLS === 2 && Object.keys(B.objs).length === 0, { r: r, pulls: PULLS });
+  PULLS = 0; WHOLE = 0;
+  r = await vpbScreenVideoUpload(req(OWNER, { bytes: mp4(12, { pad: 300000 }), chunk: 65536 }), env(B), J);
+  check('an honest upload in many pieces: put back together whole, stored, 12 s', r.status === 200 && r.body.seconds === 12 && WHOLE === 0
+        && B.objs[Object.keys(B.objs)[0]].bytes.length === mp4(12, { pad: 300000 }).length, { r: r, whole: WHOLE });
+
+  print('\na venue\'s folder has a ceiling (2 on the screen and 1 on its way)');
+  world(); B = bucket();
+  var sv1 = ROYAL + '/1-aaa.mp4', sv2 = ROYAL + '/2-bbb.mov';
+  seed(B, sv1, 21, 600); seed(B, sv2, 8, 600);
+  screenRow().slides = [pic, { video_url: BASE + sv1, seconds: 21 }, { video_url: BASE + sv2, seconds: 8 }];
+  r = await vpbScreenVideoUpload(req(OWNER, { bytes: mp4(9) }), env(B), J);
+  check('two saved videos: a third, to change one, is taken', r.status === 200 && Object.keys(B.objs).length === 3, r);
+  PULLS = 0;
+  r = await vpbScreenVideoUpload(req(OWNER, { bytes: mp4(9) }), env(B), J);
+  check('a fourth while that one is on its way: 409 in words, the body never read, nothing stored',
+        r.status === 409 && /already has 2 videos/.test(r.body.error) && PULLS === 0 && Object.keys(B.objs).length === 3, { r: r, pulls: PULLS });
+  var pend = Object.keys(B.objs).filter(function (k) { return k !== sv1 && k !== sv2; })[0];
+  B.objs[pend].uploaded = new Date(Date.now() - 16 * 60000);
+  r = await vpbScreenVideoUpload(req(OWNER, { bytes: mp4(9) }), env(B), J);
+  check('once the unsaved one is 16 minutes old it is deleted, and the upload is taken', r.status === 200 && !B.objs[pend] && B.deleted.indexOf(pend) !== -1 && Object.keys(B.objs).length === 3, { r: r, del: B.deleted });
+  check('the two on the screen were never touched', !!B.objs[sv1] && !!B.objs[sv2] && B.deleted.indexOf(sv1) === -1 && B.deleted.indexOf(sv2) === -1, B.deleted);
+  check('the cap is 3 files: 2 videos and the one replacing one, 50MB each', /\nconst VPB_MAX_VIDEOS = 2;\n/.test(W) && /\nconst VPB_MAX_VIDEO_OBJECTS = VPB_MAX_VIDEOS \+ 1;/.test(W) && /\nconst VPB_MAX_VIDEO_BYTES = 50 \* 1024 \* 1024;\n/.test(W));
+
+  print('\nreads that fail refuse, and delete nothing');
+  world(); B = bucket(); seed(B, sv1, 21, 600); seed(B, ROYAL + '/9-old.mp4', 5, 600);
+  screenRow().slides = [{ video_url: BASE + sv1, seconds: 21 }];
+  FAIL['vp_venue_screen:GET'] = 1;
+  r = await vpbScreenVideoUpload(req(OWNER, { bytes: mp4(9) }), env(B), J);
+  check('the saved slides cannot be read: 503, nothing deleted, nothing stored', r.status === 503 && B.deleted.length === 0 && Object.keys(B.objs).length === 2, { r: r, del: B.deleted });
+  B.brokenCursor = true; var B2 = B;
+  B = bucket(1); seed(B, sv1, 21, 600); seed(B, ROYAL + '/9-old.mp4', 5, 600); B.brokenCursor = true;
+  r = await vpbScreenVideoUpload(req(OWNER, { bytes: mp4(9) }), env(B), J);
+  check('a list page that says "more" with no cursor: 503, nothing deleted, nothing stored', r.status === 503 && B.deleted.length === 0 && Object.keys(B.objs).length === 2, { r: r, del: B.deleted });
+
+  print('\nthe folder is read to the end, in pages');
+  world(); B = bucket(2);
+  seed(B, sv1, 21, 600);
+  for (var o = 1; o <= 5; o++) seed(B, ROYAL + '/5-old' + o + '.mp4', 5, 30);
+  seed(B, ELSEWHERE + '/5-theirs.mp4', 5, 900);
+  screenRow().slides = [{ video_url: BASE + sv1, seconds: 21 }];
+  r = await vpbScreenVideoUpload(req(OWNER, { bytes: mp4(9) }), env(B), J);
+  check('five unsaved files over three pages of two: every one deleted, then the upload taken', r.status === 200 && B.lists >= 3
+        && [1, 2, 3, 4, 5].every(function (n) { return !B.objs[ROYAL + '/5-old' + n + '.mp4']; }) && !!B.objs[sv1], { r: r, lists: B.lists, left: Object.keys(B.objs) });
+  check('another venue\'s folder is never listed or touched', !!B.objs[ELSEWHERE + '/5-theirs.mp4'] && B.deleted.every(function (k) { return k.indexOf(ROYAL.toLowerCase() + '/') === 0; }), B.deleted);
+
+  print('\nuploads a day');
+  world(); B = bucket();
+  for (var d = 0; d < 20; d++) DB.vp_admin_audit.push({ id: 'a' + d, action: 'slide_uploaded', target: 'venue:' + ROYAL, detail: { kind: 'video' }, created_at: new Date(Date.now() - 3600000).toISOString() });
+  PULLS = 0;
+  r = await vpbScreenVideoUpload(req(OWNER, { bytes: mp4(9) }), env(B), J);
+  check('20 video uploads in the last day: the 21st refused (429), never read, nothing stored', r.status === 429 && PULLS === 0 && Object.keys(B.objs).length === 0, r);
+  DB.vp_admin_audit.forEach(function (x, i) { if (i < 5) x.created_at = new Date(Date.now() - 25 * 3600000).toISOString(); });
+  DB.vp_admin_audit.push({ id: 'p1', action: 'slide_uploaded', target: 'venue:' + ROYAL, detail: { kind: 'image' }, created_at: new Date().toISOString() });
+  r = await vpbScreenVideoUpload(req(OWNER, { bytes: mp4(9) }), env(B), J);
+  check('uploads older than a day, and pictures, do not count', r.status === 200, r);
+
+  print('\na video taken off the slides leaves the bucket');
+  world(); B = bucket(2);
+  var k1 = ROYAL + '/1-aaa.mp4', k2 = ROYAL + '/2-bbb.mov', k3 = ROYAL + '/3-new.mp4', kf = ROYAL + '/4-fresh.mp4', ks = ROYAL + '/6-stale.mp4';
+  seed(B, k1, 21, 0); seed(B, k2, 8, 0); seed(B, ks, 5, 20); seed(B, ELSEWHERE + '/1-aaa.mp4', 5, 900);   // k1, k2 brand new: only the save's own record of them can delete them
+  r = await vpbScreenSave(req(OWNER, { json: { venue_id: ROYAL, slides: [pic, { video_url: BASE + k1 }, { video_url: BASE + k2 }] } }), env(B), J);
+  check('saving two videos keeps both, and deletes an upload nobody saved 20 minutes ago', r.status === 200 && !!B.objs[k1] && !!B.objs[k2] && !B.objs[ks], Object.keys(B.objs));
+  r = await vpbScreenSave(req(OWNER, { json: { venue_id: ROYAL, slides: [pic, { video_url: BASE + k2 }] } }), env(B), J);
+  check('Remove: the removed video is deleted from the bucket on save, the other kept', r.status === 200 && !B.objs[k1] && !!B.objs[k2] && B.deleted.indexOf(k1) !== -1, Object.keys(B.objs));
+  seed(B, k3, 12, 0); seed(B, kf, 7, 1);
+  r = await vpbScreenSave(req(OWNER, { json: { venue_id: ROYAL, slides: [pic, { video_url: BASE + k3 }] } }), env(B), J);
+  check('Change video: the new one (uploaded a moment ago) kept, the one it replaced deleted at once', r.status === 200 && !!B.objs[k3] && !B.objs[k2], Object.keys(B.objs));
+  check('an upload a minute old in another tab, not saved yet, is left for its own save', !!B.objs[kf], Object.keys(B.objs));
+  check('another venue\'s file with the same name is untouched', !!B.objs[ELSEWHERE + '/1-aaa.mp4']);
+  var before = Object.keys(B.objs).length;
+  FAIL['vp_venue_screen:POST'] = 1;
+  r = await vpbScreenSave(req(OWNER, { json: { venue_id: ROYAL, slides: [pic] } }), env(B), J);
+  check('a save that fails deletes nothing', r.status === 500 && Object.keys(B.objs).length === before && !!B.objs[k3], { r: r, left: Object.keys(B.objs) });
+  r = await vpbScreenSave(req(OWNER, { json: { venue_id: ROYAL, slides: [pic] } }), env(B), J);
+  check('pictures only: the last saved video goes too', r.status === 200 && !B.objs[k3], Object.keys(B.objs));
+  r = await vpbScreenSave(req(OWNER, { json: { venue_id: ROYAL, raffle: null } }), env(B), J);
+  check('a save that does not send slides (the raffle section) deletes nothing', r.status === 200 && !!B.objs[kf], Object.keys(B.objs));
+
+  print('\none copy of how a video is deleted');
+  var STORE = readFile('venueplay-backend/worker/vp-video-store.js');
+  function liftStore(t, label) {
+    var a = t.indexOf('/* VIDEO STORE BEGIN'), b = t.indexOf('/* VIDEO STORE END */');
+    if (a < 0 || b < 0) throw new Error('no VIDEO STORE block in ' + label + ': a test that cannot find its subject cannot fail');
+    return t.slice(a, b + '/* VIDEO STORE END */'.length);
+  }
+  var GAME = readFile('venueplay-backend/worker/venueplay-game.js');
+  check('the billing Worker carries the exact VIDEO STORE block', liftStore(W, 'api') === liftStore(STORE, 'source'));
+  check('the game Worker carries the exact VIDEO STORE block', liftStore(GAME, 'game') === liftStore(STORE, 'source'));
+  check('nothing else in either Worker deletes from the bucket (VP_VIDEOS.delete / bucket.delete only in the block)',
+        [W, GAME].every(function (t) { var rest = t.replace(liftStore(t, ''), ''); return !/VP_VIDEOS\.delete|\bbucket\.delete\(/.test(rest); }));
+  var gtoml = readFile('venueplay-backend/worker/deploy-game/wrangler.toml');
+  check('the game Worker\'s deploy file names the same bucket, commented out like the billing one', /^# \[\[r2_buckets\]\]/m.test(gtoml) && /# binding = "VP_VIDEOS"/.test(gtoml)
+        && /# bucket_name = "venueplay-videos"/.test(gtoml) && /# bucket_name = "venueplay-videos"/.test(toml) && !/^\s*\[\[r2_buckets\]\]/m.test(gtoml));
+
+  print('\na venue closed 90 days: its videos go with its player list (the game Worker\'s retention sweep, RUN)');
+  var GW = (function () {
+    var src = GAME.replace(/^export default/m, 'var _d =').replace(/^export\s+(?=(async\s+)?(class|function|const|let|var)\b)/mg, '').replace(/^export\s*\{[^}]*\}\s*;?/mg, '');
+    return eval(src + '\n;({ sweepRetention: sweepRetention, stub: function (o) { sbGet = o.sbGet; sbGetAll = o.sbGetAll; sbPatch = o.sbPatch; sbCount = o.sbCount; } })');
+  })();
+  var CLOSED = V(7), gPatches, gScreen;
+  function gArm(screenSlides) {
+    gPatches = []; gScreen = screenSlides;
+    GW.stub({
+      sbGet: function (e, t, q) {
+        if (t === 'vp_venues') return Promise.resolve([{ id: CLOSED, name: 'Closed Hotel', closed_at: '2026-01-01T00:00:00Z' }]);
+        if (t === 'vp_venue_screen') return Promise.resolve(gScreen ? [{ slides: gScreen }] : []);
+        return Promise.resolve([]);
+      },
+      sbGetAll: function () { return Promise.resolve([]); },
+      sbCount: function () { return Promise.resolve(0); },
+      sbPatch: function (e, t, q, body) { gPatches.push({ t: t, q: q, body: body }); return Promise.resolve({}); },
+    });
+  }
+  B = bucket(2);
+  for (o = 1; o <= 3; o++) seed(B, CLOSED + '/' + o + '-v.mp4', 5, 900);
+  seed(B, ROYAL + '/1-aaa.mp4', 21, 900);
+  var cpic = { image_url: 'https://db/x.png', seconds: 7 };
+  gArm([cpic, { video_url: BASE + CLOSED + '/1-v.mp4', seconds: 5 }]);
+  var gr = await GW.sweepRetention({ VP_VIDEOS: B });
+  check('every file in the closed venue\'s folder deleted, over pages of two', !gr.error && [1, 2, 3].every(function (n) { return !B.objs[CLOSED + '/' + n + '-v.mp4']; }) && B.lists >= 2, { gr: gr, left: Object.keys(B.objs) });
+  check('a live venue\'s video untouched', !!B.objs[ROYAL + '/1-aaa.mp4']);
+  var sp = gPatches.filter(function (p) { return p.t === 'vp_venue_screen'; })[0];
+  check('its screen row keeps its pictures and loses its video slides', !!sp && sp.body.slides.length === 1 && sp.body.slides[0].image_url === cpic.image_url, gPatches);
+  check('and the venue is stamped done after that', gPatches.some(function (p) { return p.t === 'vp_venues' && p.body.player_data_purged_at; }), gPatches);
+  B = bucket(1); seed(B, CLOSED + '/1-v.mp4', 5, 900); seed(B, CLOSED + '/2-v.mp4', 5, 900); B.brokenCursor = true;
+  gArm([cpic]);
+  gr = await GW.sweepRetention({ VP_VIDEOS: B });
+  check('a bucket list that cannot be finished: the sweep fails, the venue is NOT stamped done (tomorrow tries again)',
+        !!gr.error && !gPatches.some(function (p) { return p.t === 'vp_venues'; }), { gr: gr, p: gPatches });
+  B = bucket(); seed(B, CLOSED + '/1-v.mp4', 5, 900);
+  gArm([cpic]);
+  gr = await GW.sweepRetention({});
+  check('no bucket bound to the game Worker: the player purge runs as before, no screen row touched', !gr.error && !gPatches.some(function (p) { return p.t === 'vp_venue_screen'; })
+        && gPatches.some(function (p) { return p.t === 'vp_venues'; }), { gr: gr, p: gPatches });
 
   /* ================= the TV ================= */
   print('\nthe TV: /app/vp-videoslide.js');
@@ -270,6 +500,31 @@ var CORS = { 'Access-Control-Allow-Origin': 'https://www.venueplay.com.au', 'Var
   VS.prepare(v2); for (t = 0; t < 10; t++) await Promise.resolve();
   VS.prune([v1]); for (t = 0; t < 10; t++) await Promise.resolve();
   check('prune(): a video taken off the list is deleted from the TV, the other kept', !CS[v2] && !!CS[v1] && !VS.ready(v2) && VS.ready(v1), Object.keys(CS));
+
+  print('\nthe TV: a video it could not download waits before trying again, and says nothing');
+  var FAILU = {}, f0 = win.fetch;
+  win.fetch = function (u) { if (FAILU[u]) { FETCHED.push(u); return Promise.resolve({ ok: false, status: 404 }); } return f0(u); };
+  var v9 = BASE + ROYAL + '/9-gone.mp4'; FAILU[v9] = 1;
+  function nF() { return FETCHED.filter(function (x) { return x === v9; }).length; }
+  async function drain() { for (var i = 0; i < 12; i++) await Promise.resolve(); }
+  var toldV9 = [];
+  VS.prepare(v9, function (g) { toldV9.push(g); }); await drain();
+  check('a 404 (a video just deleted): not ready, its waiter told no, nothing thrown', nF() === 1 && !VS.ready(v9) && toldV9.length === 1 && toldV9[0] === false, { n: nF(), told: toldV9 });
+  VS.prepare(v9); await drain(); VS.prepare(v9, function (g) { toldV9.push(g); }); await drain();
+  check('the slides rebuilt twice straight after: not downloaded again, the waiter told no at once', nF() === 1 && toldV9.length === 2 && toldV9[1] === false, { n: nF(), told: toldV9 });
+  NOW += VS.RETRY_FIRST_MS + 1; VS.prepare(v9); await drain();
+  check('a minute later: tried once more', nF() === 2, nF());
+  NOW += VS.RETRY_FIRST_MS + 1; VS.prepare(v9); await drain();
+  check('failed twice: the wait doubles (not tried again after one more minute)', nF() === 2, nF());
+  NOW += VS.RETRY_FIRST_MS; VS.prepare(v9); await drain();
+  check('tried again at two minutes', nF() === 3, nF());
+  VS._state[v9].fails = 12; NOW += VS.RETRY_MAX_MS + 1; VS.prepare(v9); await drain();
+  check('the wait never grows past an hour', nF() === 4 && VS._state[v9].retryAt - NOW === VS.RETRY_MAX_MS, VS._state[v9]);
+  delete FAILU[v9]; NOW += VS.RETRY_MAX_MS + 1; VS.prepare(v9); await drain();
+  check('back on the network: fetched, ready, the wait forgotten', nF() === 5 && VS.ready(v9) && VS._state[v9].fails === 0 && VS._state[v9].retryAt === 0, VS._state[v9]);
+  var VSRC = readFile('venueplay/app/vp-videoslide.js');
+  check('nothing in the TV\'s video code writes words to the screen (only show errors; the TV never shows connection)', !/textContent|innerText|innerHTML|insertAdjacentHTML|alert\(/.test(VSRC));
+  win.fetch = f0;
 
   /* stand-in video elements on a stand-in wall */
   function vidEl(url, lit) {
@@ -308,7 +563,7 @@ var CORS = { 'Access-Control-Allow-Origin': 'https://www.venueplay.com.au', 'Var
   print('\nthe TV: tv.html\'s own loop');
   var TV = readFile('venueplay/tv.html');
   var ADS = { slides: [pic, { video_url: v2, seconds: 8 }, { video_url: v1, seconds: 21 }] }, BAD_IMG = {}, PREP = [], PRUNED = [];
-  var window = { VPVideoSlide: { ok: VS.ok, ready: function (u) { return u === v1; }, prepare: function (u, cb) { PREP.push([u, cb]); } } };
+  var window = { VPVideoSlide: { ok: VS.ok, key: VS.key, ready: function (u) { return u === v1; }, prepare: function (u, cb) { PREP.push([u, cb]); } } };
   var VPVideoSlide = window.VPVideoSlide;   // a page's window properties are also bare names
   function slideVisible() { return true; } function rafflesOnWall() { return []; } function setupSlideWanted() { return false; }
   var holdVenueName = 'The Royal', VENUE_TZ = 'Australia/Brisbane'; function venuePending() { return false; }
@@ -333,6 +588,8 @@ var CORS = { 'Access-Control-Allow-Origin': 'https://www.venueplay.com.au', 'Var
   var shownKey = liftFrom(TV, 'tvShownKey', 'tv.html');
   eval(shownKey);
   check('tvShownKey counts a video under the Worker\'s key', tvShownKey({ type: 'slide', slide: { video_url: v1 } }) === vprSlideKey({ video_url: v1 }));
+  check('and through VPVideoSlide.key, the one copy of the rule (no third copy in tv.html)', /VPVideoSlide\.key\(sl\.video_url\)/.test(shownKey) && !/"v:"/.test(shownKey), shownKey.slice(0, 300));
+  check('the What\'s on comment sits on its own script line again', /<script src="\/app\/vp-whatson\.js"><\/script>   <!-- the venue's own What's on nights/.test(TV) && /<script src="\/app\/vp-videoslide\.js"><\/script>   <!-- a venue's video slides[^\n]*-->\n/.test(TV));
 
   print('\nthe account page');
   var BILL = readFile('venueplay/app/billing.html');

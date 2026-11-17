@@ -267,6 +267,58 @@ function vpgInstall(env) {
   };
 }
 /* OUTBOX GUARD END */
+/* VIDEO STORE BEGIN (job 256, review 18 Nov 2026). One block, three copies: this file is the source; the same text sits
+   between these two markers in venueplay-api-FULL.js and venueplay-game.js (a Worker is one pasted file, so it cannot
+   import). tools/test-video-slides-256.js fails if any copy differs. Edit HERE, then copy the block across.
+
+   WHAT IT IS FOR. A venue's video slides live in the R2 bucket bound as VP_VIDEOS, one folder a venue: "<venue id>/".
+   Every file that leaves a venue's slides leaves the bucket too, through vpvSweep and nothing else:
+     - screen-save (billing Worker): a video the venue removed or changed, the moment the new slides are saved
+     - screen-video-upload (billing Worker): before counting the folder against the cap, a file nobody saved
+       (the page uploaded it and the save never came) once it is older than VPV_PENDING_MS
+     - the nightly retention sweep (game Worker, sweepRetention): the whole folder of a venue closed 90 days, on the
+       same clock as its player list, so a venue that comes back inside its restart window still has its videos.
+   Every list is read to the end (R2 answers in pages of up to 1000 with a cursor) and a page that says there is more
+   without a cursor THROWS: a short list here would read as "nothing to delete" and keep files for ever. */
+const VPV_PENDING_MS = 15 * 60 * 1000;   // an upload the page has not saved yet (it saves at once; 15 minutes is generous)
+/* The bucket, or null when it is not bound (videos are off) or is missing a call this file needs. */
+function vpvBucket(env) {
+  const b = env && env.VP_VIDEOS;
+  return (b && typeof b.list === 'function' && typeof b.delete === 'function') ? b : null;
+}
+/* Every object in one venue's folder: [{ key, size, uploaded }]. Throws rather than answer short. */
+async function vpvList(bucket, venueId) {
+  const prefix = String(venueId || '').toLowerCase() + '/';
+  if (prefix.length < 30) throw new Error('video store: no venue folder to list');   // never the whole bucket
+  const out = [];
+  let cursor;
+  for (let page = 0; page < 1000; page++) {
+    const res = await bucket.list(cursor ? { prefix: prefix, cursor: cursor } : { prefix: prefix });
+    if (!res || !Array.isArray(res.objects)) throw new Error('video store: the bucket did not answer with a list');
+    for (const o of res.objects) if (o && typeof o.key === 'string' && o.key.indexOf(prefix) === 0) out.push(o);
+    if (!res.truncated) return out;
+    if (!res.cursor) throw new Error('video store: a list page said there was more and gave no cursor');
+    cursor = res.cursor;
+  }
+  throw new Error('video store: more than 1000 pages in one venue folder');
+}
+/* Delete from one venue's folder every file that is not in keep (a { key: true } map) and is either named in gone,
+   or older than VPV_PENDING_MS, or opts.all is set. Answers { deleted: [keys], left: [objects still there] }. */
+async function vpvSweep(bucket, venueId, opts) {
+  opts = opts || {};
+  const keep = opts.keep || {}, gone = opts.gone || {};
+  const now = typeof opts.now === 'number' ? opts.now : Date.now();
+  const all = await vpvList(bucket, venueId);
+  const del = [], left = [];
+  for (const o of all) {
+    const t = o.uploaded instanceof Date ? o.uploaded.getTime() : Date.parse(o.uploaded);
+    const stale = !isFinite(t) || now - t > VPV_PENDING_MS;
+    if (!keep[o.key] && (opts.all === true || gone[o.key] || stale)) del.push(o.key); else left.push(o);
+  }
+  for (let i = 0; i < del.length; i += 1000) await bucket.delete(del.slice(i, i + 1000));
+  return { deleted: del, left: left };
+}
+/* VIDEO STORE END */
 export default {
   async fetch(request, env) {
     vpgInstall(env); { const vpgNo = vpgRefuse(env); if (vpgNo) return vpgNo; }   // OUTBOX GUARD (INBOX 357B)
@@ -19296,7 +19348,7 @@ async function vpbScreenUpload(request, env, json) {
 
   await vpbEnsureBucket(env, 'venue-ads');
   const ext = contentType.split('/')[1].replace('jpeg', 'jpg');
-  const path = venueId + '/' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '.' + ext;
+  const path = venueId + '/' + vpbUploadName(ext);
   const up = await fetch(env.SUPABASE_URL + '/storage/v1/object/venue-ads/' + path, {
     method: 'POST',
     headers: { 'Authorization': 'Bearer ' + env.SUPABASE_SERVICE_KEY, 'apikey': env.SUPABASE_SERVICE_KEY, 'Content-Type': contentType, 'x-upsert': 'true' },
@@ -19328,7 +19380,14 @@ async function vpbScreenUpload(request, env, json) {
 
      POST /account/screen-video-upload?venue_id=<uuid>   body: the file itself (video/mp4 or video/quicktime)
        -> { ok, url, seconds }   same right as the picture slides ('advertising')
-     GET  /screen-video/<venue_id>/<file>                the file, with Range, cached for a year
+     GET  /screen-video/<venue_id>/<file>                the file, with Range, a day's cache, nosniff
+
+   WHAT IS STORED, AND FOR HOW LONG (review 18 Nov 2026). A venue's folder holds at most VPB_MAX_VIDEO_OBJECTS files:
+   its VPB_MAX_VIDEOS on the screen and one more on its way in (the page saves the moment an upload lands, so
+   "Change video" is a new file, then a save that drops the old one). An upload past that, or past
+   VPB_MAX_VIDEO_UPLOADS_A_DAY in a day, is refused before a byte is read. A file leaves the bucket (vpvSweep, the
+   VIDEO STORE block) when a save takes it off the slides, when it was uploaded and never saved, and when the venue
+   has been closed 90 days (the game Worker's retention sweep, the same clock as its player list).
 
    OFF UNTIL THE BUCKET IS BOUND. Nothing here works without the R2 binding VP_VIDEOS (deploy-api/
    wrangler.toml, commented out until the bucket exists, because a deploy naming a bucket that is not
@@ -19338,11 +19397,58 @@ async function vpbScreenUpload(request, env, json) {
 const VPB_MAX_VIDEOS = 2;
 const VPB_MAX_VIDEO_SECONDS = 45;
 const VPB_MAX_VIDEO_BYTES = 50 * 1024 * 1024;
+const VPB_MAX_VIDEO_OBJECTS = VPB_MAX_VIDEOS + 1;   // the two on the screen, and the one replacing one of them
+const VPB_MAX_VIDEO_UPLOADS_A_DAY = 20;
+const VPB_VIDEO_CACHE = 'public, max-age=86400';   // a day: a TV keeps its own copy, and a deleted video is gone from browsers within a day
 const VPB_VIDEO_ORIGIN = 'https://api.venueplay.com.au';   // this Worker's own address (billing.html VP_WORKER)
 const VPB_VIDEO_TYPES = { 'video/mp4': 'mp4', 'video/quicktime': 'mov' };
 const VPB_VIDEO_PATH_RE = /^\/screen-video\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\/([A-Za-z0-9_-]{1,80}\.(mp4|mov))$/;
 
-function vpbVideosOn(env) { return !!(env && env.VP_VIDEOS && typeof env.VP_VIDEOS.put === 'function' && typeof env.VP_VIDEOS.get === 'function'); }
+function vpbVideosOn(env) {
+  const b = env && env.VP_VIDEOS;
+  return !!(b && ['put', 'get', 'head', 'list', 'delete'].every(function (k) { return typeof b[k] === 'function'; }));
+}
+/* The bucket key of one of our video addresses ("<venue>/<file>", the venue folder in lower case), or ''. */
+function vpbVideoKey(url) {
+  if (!vpbOurVideoUrl(url)) return '';
+  const m = VPB_VIDEO_PATH_RE.exec(String(url).slice(VPB_VIDEO_ORIGIN.length));
+  return m[1].toLowerCase() + '/' + m[2];
+}
+/* { key: true } for every video on a list of slides. */
+function vpbVideoKeys(slides) {
+  const out = {};
+  (Array.isArray(slides) ? slides : []).forEach(function (s) { const k = s && s.video_url ? vpbVideoKey(String(s.video_url)) : ''; if (k) out[k] = true; });
+  return out;
+}
+/* An uploaded file's name (a picture or a video slide): the time, then 8 random bytes from the crypto generator.
+   Never Math.random, which tools/check-worker-guards.py bans from every Worker (review 18 Nov 2026). */
+function vpbUploadName(ext) {
+  const a = new Uint8Array(8); crypto.getRandomValues(a);
+  let h = ''; for (let i = 0; i < a.length; i++) h += (a[i] < 16 ? '0' : '') + a[i].toString(16);
+  return Date.now() + '-' + h + '.' + ext;
+}
+/* THE BODY, COUNTED AS IT ARRIVES. Never more than max bytes held: past it the stream is cancelled and
+   { tooBig: true } answered, so a lying or missing length cannot make the Worker hold 100MB first.
+   { bytes } or { tooBig } or { error }. */
+async function vpbReadCapped(request, max) {
+  const body = request.body;
+  if (!body || typeof body.getReader !== 'function') return { error: 'no-stream' };
+  const reader = body.getReader();
+  const parts = []; let n = 0;
+  try {
+    for (;;) {
+      const r = await reader.read();
+      if (r.done) break;
+      const c = r.value instanceof Uint8Array ? r.value : new Uint8Array(r.value || []);
+      n += c.length;
+      if (n > max) { try { await reader.cancel(); } catch (_) {} return { tooBig: true }; }
+      parts.push(c);
+    }
+  } catch (_) { return { error: 'read' }; }
+  const out = new Uint8Array(n); let at = 0;
+  for (const c of parts) { out.set(c, at); at += c.length; }
+  return { bytes: out };
+}
 /* A video address this Worker wrote: our origin, /screen-video/, a venue folder, one of our file names.
    With venueId, that venue's folder only. */
 function vpbOurVideoUrl(url, venueId) {
@@ -19420,21 +19526,52 @@ async function vpbScreenVideoUpload(request, env, json) {
   const ext = VPB_VIDEO_TYPES[ctype];
   if (!ext) return json({ error: 'Use an MP4 or MOV video.' }, 400);
   const mb = Math.round(VPB_MAX_VIDEO_BYTES / (1024 * 1024));
-  const said = parseInt(request.headers.get('Content-Length') || '', 10);
+  /* THE SIZE IS KNOWN BEFORE A BYTE IS READ (review 18 Nov 2026). No Content-Length (a chunked body) is refused with
+     411: the page sends the file itself, which always carries one. Over the cap by its length: 413. And the body is
+     still counted as it arrives (vpbReadCapped), so a length that lies is cut off at the cap, never buffered whole. */
+  const saidRaw = String(request.headers.get('Content-Length') || '').trim();
+  if (!/^\d+$/.test(saidRaw)) return json({ error: 'The video did not come through. Try again.' }, 411);
+  const said = parseInt(saidRaw, 10);
   if (said > VPB_MAX_VIDEO_BYTES) return json({ error: 'That video is too big. Keep it under ' + mb + 'MB.' }, 413);
-  let bytes;
-  try { bytes = new Uint8Array(await request.arrayBuffer()); }
-  catch (_) { return json({ error: 'The video did not come through. Try again.' }, 400); }
+  if (!(said > 0)) return json({ error: 'The video did not come through. Try again.' }, 400);
+
+  /* THE VENUE'S FOLDER HAS A CEILING, checked before the body is read. Files nobody saved (older than VPV_PENDING_MS)
+     go first, then what is left is counted: the videos on its screen plus the one on its way in. The saved list and
+     the folder must both be read for real: a failed read refuses the upload rather than guess (and deletes nothing). */
+  const saved = await vpbReadScreen(env, venueId);
+  if (!saved.ok) return json({ error: 'Could not check your videos just now. Try again in a minute.' }, 503);
+  let held;
+  try { held = (await vpvSweep(env.VP_VIDEOS, venueId, { keep: vpbVideoKeys(saved.row && saved.row.slides) })).left; }
+  catch (e) {
+    console.error('video folder read failed', venueId, String((e && e.message) || e).slice(0, 200));
+    return json({ error: 'Could not check your videos just now. Try again in a minute.' }, 503);
+  }
+  if (held.length >= VPB_MAX_VIDEO_OBJECTS) {
+    return json({ error: 'This venue already has ' + VPB_MAX_VIDEOS + ' videos and one on its way. Remove a video and save, then try again.' }, 409);
+  }
+  const dayAgo = new Date(Date.now() - 86400000).toISOString();
+  const today = await vpaSelect(env, 'vp_admin_audit', 'action=eq.slide_uploaded&target=eq.' + encodeURIComponent('venue:' + venueId)
+    + '&created_at=gte.' + encodeURIComponent(dayAgo) + '&select=detail&limit=1000');
+  const upToday = (Array.isArray(today) ? today : []).filter(function (r) { return r && r.detail && r.detail.kind === 'video'; }).length;
+  if (upToday >= VPB_MAX_VIDEO_UPLOADS_A_DAY) {
+    return json({ error: 'That is ' + upToday + ' video uploads today, the most in a day. Try again tomorrow.' }, 429);
+  }
+
+  const got = await vpbReadCapped(request, Math.min(said, VPB_MAX_VIDEO_BYTES));
+  if (got.tooBig) return json({ error: 'That video is too big. Keep it under ' + mb + 'MB.' }, 413);
+  if (!got.bytes) return json({ error: 'The video did not come through. Try again.' }, 400);
+  const bytes = got.bytes;
   if (!bytes.length) return json({ error: 'The video did not come through. Try again.' }, 400);
-  if (bytes.length > VPB_MAX_VIDEO_BYTES) return json({ error: 'That video is too big. Keep it under ' + mb + 'MB.' }, 413);
   const len = vpbMp4Seconds(bytes);
   if (!len.ok) return json({ error: len.why === 'not-video' ? 'That did not look like an MP4 or MOV video.' : 'We could not read how long that video is. Save it again from your phone and try again.' }, 400);
   if (len.seconds > VPB_MAX_VIDEO_SECONDS + 0.5) {
     return json({ error: 'That video is ' + Math.round(len.seconds) + ' seconds. Videos can be up to ' + VPB_MAX_VIDEO_SECONDS + ' seconds. Trim it on your phone and choose it again.' }, 400);
   }
-  const key = venueId.toLowerCase() + '/' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '.' + ext;
+  const key = venueId.toLowerCase() + '/' + vpbUploadName(ext);
   try {
-    await env.VP_VIDEOS.put(key, bytes, { httpMetadata: { contentType: ctype, cacheControl: 'public, max-age=31536000, immutable' } });
+    /* Its length goes with it (customMetadata.seconds), so a save takes the length from here, never from the page. */
+    await env.VP_VIDEOS.put(key, bytes, { httpMetadata: { contentType: ctype, cacheControl: VPB_VIDEO_CACHE },
+                                          customMetadata: { seconds: String(vpbVideoSlideSeconds(len.seconds)) } });
   } catch (e) {
     return json({ error: 'Upload failed. Try again.' }, 500);
   }
@@ -19469,13 +19606,23 @@ async function vpbScreenVideoFile(request, env, path, cors) {
   if (!head) return nope(404);
   const size = head.size;
   const range = vpbVideoRange(request.headers.get('Range'), size);
+  /* nosniff and a sandbox: the bytes past the header we checked are anybody's, so a browser must never read this
+     as anything but the video type we stored, nor run it as a page (review 18 Nov 2026). */
   const h = Object.assign({}, cors, {
     'Content-Type': (head.httpMetadata && head.httpMetadata.contentType) || 'video/mp4',
-    'Cache-Control': 'public, max-age=31536000, immutable',
+    'Cache-Control': VPB_VIDEO_CACHE,
     'Accept-Ranges': 'bytes',
-    'Access-Control-Expose-Headers': 'Content-Length, Content-Range, Accept-Ranges',
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Disposition': 'inline',
+    'Content-Security-Policy': "default-src 'none'; sandbox",
+    'Access-Control-Expose-Headers': 'Content-Length, Content-Range, Accept-Ranges, ETag',
   });
   if (head.httpEtag) h.ETag = head.httpEtag;
+  if (head.uploaded) { try { h['Last-Modified'] = new Date(head.uploaded).toUTCString(); } catch (_) {} }
+  /* A TV or browser that already holds this file is told so, with no body read from the bucket. */
+  if (head.httpEtag && String(request.headers.get('If-None-Match') || '').split(',').map(function (x) { return x.trim(); }).indexOf(head.httpEtag) !== -1) {
+    return new Response(null, { status: 304, headers: h });
+  }
   if (range === false) { h['Content-Range'] = 'bytes */' + size; return new Response(null, { status: 416, headers: h }); }
   if (request.method === 'HEAD') { h['Content-Length'] = String(size); return new Response(null, { status: 200, headers: h }); }
   const obj = await env.VP_VIDEOS.get(key, range ? { range: range } : undefined).catch(function () { return null; });
@@ -20044,6 +20191,21 @@ async function vpbScreenSave(request, env, json) {
     if (vids.some(function (s) { return !vpbOurVideoUrl(String(s.video_url), venueId); })) {
       return json({ error: 'Upload the video on this page rather than pasting an address.' }, 400);
     }
+    /* EVERY VIDEO SAVED IS ONE THE BUCKET HOLDS, AT ITS OWN LENGTH (review 18 Nov 2026). The seconds come from the
+       file's own record (written at upload), never from the page; a file that is not there is refused in words. */
+    if (vids.length && vpbVideosOn(env)) {
+      const secsOf = {};
+      for (const s of vids) {
+        const k = vpbVideoKey(String(s.video_url));
+        const hd = await env.VP_VIDEOS.head(k).catch(function () { return null; });
+        if (!hd) return json({ error: 'One of your videos is no longer stored. Choose it again and save.' }, 400);
+        const n = parseInt(hd.customMetadata && hd.customMetadata.seconds, 10);
+        if (n > 0) secsOf[String(s.video_url)] = n;
+      }
+      b.slides = b.slides.map(function (s) {
+        return (s && s.video_url && secsOf[String(s.video_url)]) ? Object.assign({}, s, { seconds: secsOf[String(s.video_url)] }) : s;
+      });
+    }
   }
   if ((b.raffle !== undefined || b.raffles !== undefined) && !vpbCan(o, 'draws_raffles')) return json({ error: 'You do not have permission to change raffles.' }, 403);
   if (b.raffles !== undefined && Array.isArray(b.raffles) && b.raffles.length > VPB_MAX_RAFFLES) {
@@ -20097,6 +20259,14 @@ async function vpbScreenSave(request, env, json) {
   if (!res.ok) {
     const t = await res.text();
     return json({ error: 'Could not save your screen. ' + t.slice(0, 180) }, 500);
+  }
+  /* A VIDEO TAKEN OFF THE SLIDES LEAVES THE BUCKET (review 18 Nov 2026): one that was on the saved slides and is not
+     now (Remove, Change video), and any upload never saved. After the write, so a failed save deletes nothing. A
+     failed delete is logged and the next save or upload sweeps again; the save itself has worked. */
+  if (row.slides !== undefined && vpbVideosOn(env)) {
+    try {
+      await vpvSweep(env.VP_VIDEOS, venueId, { keep: vpbVideoKeys(row.slides), gone: was.ok ? vpbVideoKeys(was.row && was.row.slides) : {} });
+    } catch (e) { console.error('video sweep after save failed', venueId, String((e && e.message) || e).slice(0, 200)); }
   }
   /* "after" is the row as it now stands: the parts sent laid over the parts that were there. */
   await vpbScreenAudit(env, o, 'screen_updated', venueId, was.ok ? was.row : undefined,

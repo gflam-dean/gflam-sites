@@ -812,8 +812,8 @@
 <script src="/app/vp-celebrate.js"></script>
 <script src="/app/vp-fit.js"></script>
 <script src="/app/vp-venuelogo.js"></script>
-<script src="/app/vp-whatson.js"></script>
-<script src="/app/vp-videoslide.js"></script>   <!-- a venue's video slides: the TV keeps a copy, plays the lit one muted (job 256) -->   <!-- the venue's own What's on nights, between games (INBOX 110, 6 Nov 2026) -->
+<script src="/app/vp-whatson.js"></script>   <!-- the venue's own What's on nights, between games (INBOX 110, 6 Nov 2026) -->
+<script src="/app/vp-videoslide.js"></script>   <!-- a venue's video slides: the TV keeps a copy, plays the lit one muted (job 256) -->
 <script src="/app/vp-demo-venue.js"></script>   <!-- which venue the home page demo plays, its live slides and the What’s on fallback (INBOX 356, 13 Nov 2026) -->
 <script src="/app/vp-logo.js"></script>   <!-- the venue's logo with its plain background taken off, for the What's on slide (9 Nov 2026) -->
 <script src="/app/vp-tvtype.js"></script>   <!-- what kind of TV this is, one list (1 Nov 2026) -->
@@ -1378,7 +1378,7 @@
     if (e.type === "slide" && e.slide) {
       var sl = e.slide;
       if (sl.image_url) { var f = String(sl.image_url).split("?")[0].split("#")[0].split("/").pop() || ""; return f ? "i:" + f.slice(-80) : ""; }
-      if (sl.video_url) { var fv = String(sl.video_url).split("?")[0].split("#")[0].split("/").pop() || ""; return fv ? "v:" + fv.slice(-80) : ""; }   // a video slide (job 256), the Worker's vprSlideKey
+      if (sl.video_url) return (window.VPVideoSlide && VPVideoSlide.key) ? VPVideoSlide.key(sl.video_url) : "";   // a video slide (job 256): one rule, /app/vp-videoslide.js, the Worker's vprSlideKey
       var h = String(sl.head || sl.tag || "").replace(/\s+/g, " ").trim();
       return h ? "t:" + h.slice(0, 80) : "";
     }

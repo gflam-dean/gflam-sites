@@ -65,11 +65,45 @@ for path, handler in routes:
        '%s: %s%s' % (handler, '' if jwt else 'never verifies the host token. ', '' if staff else 'never checks they are staff at the venue.'))
 
 print('the draws use the crypto generator, and nothing else')
-ALLOWED = ["Date.now() + '-' + Math.random().toString(36)"]   # an upload's file name. Not a draw.
-for label, src in (('game Worker', game), ('billing Worker', api)):
-    lines = [l.strip() for l in src.splitlines() if 'Math.random' in l and not l.strip().startswith(('//', '*', '/*'))]
-    stray = [l for l in lines if not any(a in l for a in ALLOWED)]
-    ok('Math.random appears nowhere in the %s except an upload file name' % label, not stray, (stray[0][:110] if stray else ''))
+# NO EXCEPTIONS, IN ANY WORKER (review of job 256, 18 Nov 2026). This used to allow any line holding
+# "Date.now() + '-' + Math.random().toString(36)" (an upload's file name, "not a draw"), and it read only the
+# game and billing Workers, line by line, skipping a line that STARTED like a comment. So the video upload's
+# file name went through on Math.random under the exception, and so would any line that merely contained the
+# allowed text, a draw included. Now: every Worker file under venueplay-backend/worker (not the tests), with its
+# comments taken out properly (strings and regex literals kept whole), and any Math.random at all is a FAIL. A
+# file name takes its randomness from crypto.getRandomValues like everything else.
+def code_only(src):
+    """The source with every comment blanked (newlines kept), strings and regex literals left as they are."""
+    out, i, n, last = [], 0, len(src), ''
+    while i < n:
+        c, d = src[i], src[i + 1] if i + 1 < n else ''
+        if c == '/' and d == '/':
+            j = src.find('\n', i); j = n if j < 0 else j
+            out.append(' ' * (j - i)); i = j; continue
+        if c == '/' and d == '*':
+            j = src.find('*/', i + 2); j = n if j < 0 else j + 2
+            out.append(re.sub(r'[^\n]', ' ', src[i:j])); i = j; continue
+        if c in '\'"`' or (c == '/' and (last == '' or last in '(,=:[!&|?{};+-*%<>~^')):
+            j = i + 1
+            while j < n and src[j] != c:
+                if src[j] == '\\': j += 1
+                elif src[j] == '\n' and c != '`': break
+                j += 1
+            out.append(src[i:j + 1]); i = j + 1; last = c; continue
+        out.append(c)
+        if not c.isspace(): last = c
+        i += 1
+    return ''.join(out)
+WORKER_DIR = os.path.dirname(API)
+others = sorted(f for f in os.listdir(WORKER_DIR) if f.endswith('.js') and not f.endswith('.test.js')
+                and os.path.join(WORKER_DIR, f) not in (os.path.abspath(API), os.path.abspath(GAME)))
+scanned = [('game Worker', game), ('billing Worker', api)] + [(f, io.open(os.path.join(WORKER_DIR, f), encoding='utf-8').read()) for f in others]
+ok('the Math.random scan reads every Worker file (%d)' % len(scanned), len(scanned) >= 6,
+   'found %d: the worker folder has moved and this check is blind' % len(scanned))
+for label, src in scanned:
+    code = code_only(src)
+    hits = [l.strip() for l in code.splitlines() if re.search(r"\bMath\s*(\.\s*random\b|\[\s*['\"]random['\"])", l)]
+    ok('Math.random appears nowhere in the %s' % label, not hits, (hits[0][:110] if hits else ''))
 ok('the raffle still picks with randInt over crypto.getRandomValues',
    'crypto.getRandomValues' in gb.get('randInt', '') + gb.get('cryptoInt', '') and re.search(r"min \+ randInt\(span\)", gb.get('handleHostDraw', '')) is not None,
    'handleHostDraw no longer picks with min + randInt(span), or randInt no longer reads crypto.getRandomValues')
