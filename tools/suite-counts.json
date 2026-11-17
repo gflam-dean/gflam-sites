@@ -2238,5 +2238,9 @@
  "tools/test-trivia-buzzer-on-zero.js": {
   "checks": 14,
   "counted_by": "lines"
+ },
+ "tools/test-function-nights-page.js": {
+  "checks": 26,
+  "counted_by": "lines"
  }
 }

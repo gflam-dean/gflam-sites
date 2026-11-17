@@ -77,6 +77,28 @@ GRN, RED, YEL, DIM, OFF = '\033[32m', '\033[31m', '\033[33m', '\033[2m', '\033[0
 # wholeness check is reached. Zero bytes parses perfectly, which is the case
 # that check was actually written for.
 MUTATIONS = [
+    # ---- 18 Nov 2026 (Jobs row 265): the function nights page and the features its claims rest on (tools/test-function-nights-page.js), proven red by hand
+    ('test-function-nights-page.js', 'venueplay/function-nights.html',
+     '<<ANY:utm_medium=functions-page>>', 'utm_medium=page',
+     'a function nights sign-up button loses its tag, so the sign-ups it brings are not counted'),
+    ('test-function-nights-page.js', 'venueplay/app/trivia/builder.html',
+     'Search a topic', 'Find a topic',
+     'the builder no longer has Search a topic, which the function nights page tells venues to tap'),
+    ('test-function-nights-page.js', 'venueplay/app/musical/play.html',
+     '<<ALL:Tap a song when you hear it.>>', 'Listen for your songs.',
+     'the musical bingo phone stops saying tap a song, which the function nights page promises'),
+    ('test-function-nights-page.js', 'venueplay/function-nights.html',
+     'Function booked? Make it a <span', 'Function booked \u2014 make it a <span',
+     'an em dash in the function nights headline'),
+    ('test-function-nights-page.js', 'venueplay/function-nights.html',
+     'Your first month is free.', 'Just $3 a player. Your first month is free.',
+     'a price written on the function nights page'),
+    ('test-function-nights-page.js', 'venueplay/function-nights.html',
+     'href="/see-a-night">See a night</a><span', 'href="/see-a-nite">See a night</a><span',
+     'a function nights footer link to a page that does not exist'),
+    ('test-function-nights-page.js', 'venueplay/function-nights.html',
+     '<<ANY:</details>>>', '',
+     'a function nights question left unclosed'),
     # ---- 13 Nov 2026 (INBOX 357B / 326): the match check's own suite, wired into the gate
     ("on a staging host any fetch, XHR, WebSocket or beacon to the live database, api or game Worker is refused and logged, a write to the live site too, a read of the live site allowed; staging's own addresses and the test database go through; on the live host, an apex, localhost or a Pages preview nothing is wrapped and the tab title is untouched", 'venueplay/app/vp-env.js',
      'if (env.isLiveBackend(url)) return true;',
