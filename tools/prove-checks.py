@@ -97,6 +97,12 @@ MUTATIONS = [
      'href="/see-a-night">See a night</a><span', 'href="/see-a-nite">See a night</a><span',
      'a function nights footer link to a page that does not exist'),
     ('test-function-nights-page.js', 'venueplay/function-nights.html',
+     '<span class="who">Questions about the club</span>', '<span class="who">A round about the club</span>',
+     'the function nights page promises a round, which the trivia builder does not have'),
+    ('test-function-nights-page.js', 'venueplay/app/trivia/builder.html',
+     'Questions play in a random order on the night', 'Questions play in the order shown on the night',
+     'the builder stops shuffling questions, so the function nights page claim of a random order is untrue'),
+    ('test-function-nights-page.js', 'venueplay/function-nights.html',
      '<<ANY:</details>>>', '',
      'a function nights question left unclosed'),
     # ---- 13 Nov 2026 (INBOX 357B / 326): the match check's own suite, wired into the gate

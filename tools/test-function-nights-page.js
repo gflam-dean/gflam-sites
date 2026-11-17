@@ -44,6 +44,8 @@ show('the leaderboard is on the TV', /leaderboard is on the TV|leaderboard on th
 show('musical bingo: "tap a song when you hear it" on the phone', /tap each song on their card when they hear it/.test(PG) && /Tap a song when you hear it/.test(MPLAY));
 show('the four games, in our order, are the home page\'s own words', /trivia, musical bingo, bingo and raffles/.test(PG) && /trivia, musical bingo, bingo and raffles/i.test(HOME));
 show('"your first month is free" and #offer: both on the home page', /first month is free/.test(PG) && /free month/.test(HOME) && /id="offer"/.test(HOME) && /href="\/#offer"/.test(PG));
+show('no "round" promise: the trivia builder has no rounds, questions play in a random order', !/\bround/i.test(text + meta));
+show('"a random order on the night": the builder says questions play in a random order', /random order on the night/.test(PG) && /Questions play in a random order on the night/.test(BUILDER));
 show('no claim about a host plan, a price per player or a player cap', !/host plan|per player|players max|up to \d+ players/i.test(text));
 
 print('\n== 3. it ends at the sign-up ==');
