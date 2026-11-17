@@ -51,6 +51,7 @@
     /* THE SET-UP SLIDE (Dean, 6 Nov 2026, item 102): for a venue with no slides and no logo. Static. Words left,
        the QR and the link right, all inside the 6% margins (nothing in the outer 5% overscan). The logo is the
        same tv lockup, small, still (no breath). */
+    ' .tvpromo{position:absolute;inset:0;pointer-events:none}' +
     ' .tvsetup .tvs-in{position:absolute;left:6cqw;right:6cqw;top:50%;transform:translateY(-50%);display:flex;align-items:center;justify-content:space-between;gap:5cqw}' +
     ' .tvsetup .tvs-words{flex:0 0 44cqw;text-align:left;font-family:"Hanken Grotesk",sans-serif;color:#fff}' +
     ' .tvsetup .tvlogo{position:relative;left:auto;top:auto;transform:none;width:20cqw;margin:0 0 3cqw}' +
@@ -80,11 +81,25 @@
            '<p class="tvs-step">Scan the code with your phone and sign in. Then open the Screen tab.</p></div>' +
            '<div class="tvs-qrcol"><div class="tvs-qr"><canvas data-vp-setup-qr="1" width="560" height="560"></canvas></div><div class="tvs-link">' + SETUP_SHOWN + '</div></div></div></div>';
   }
-  /* draw the code into every set-up slide under root (after the slide is in the page) */
+  /* THE VENUEPLAY QR SLIDE ON A LAPSED VENUE'S SCREEN (Dean, 7 Nov 2026, INBOX 124; Jobs row 255): about 1 in 6 of
+     its loop once it has been lapsed 3 months (tv.html withPromo). The set-up slide's layout and logo, so it looks
+     like ours and nothing new. It speaks to the room (the next venue owner having a drink), never to the lapsed
+     venue, and carries no offer and no price (the home page is the standard plan only). The code is a fixed
+     public address, tagged so a sign-up from it is counted (utm, vp-subscribe.js), never built from the venue. */
+  var PROMO_URL = "https://venueplay.com.au/?utm_source=tv&utm_medium=qr&utm_campaign=lapsed-screen", PROMO_SHOWN = "venueplay.com.au";
+  function promoHtml() {
+    return '<div class="tvpromo tvsetup" data-vpb="promo"><div class="tvs-in"><div class="tvs-words"><div class="tvlogo" data-vp-tvlogo="stacked">' + LOGO + '</div>' +
+           '<p class="tvs-h">Game nights on your screens</p><p class="tvs-h2">Trivia, musical bingo, bingo and raffles</p>' +
+           '<p class="tvs-step">Run from your phone. Players join on theirs. Scan to have a look.</p></div>' +
+           '<div class="tvs-qrcol"><div class="tvs-qr"><canvas data-vp-promo-qr="1" width="560" height="560"></canvas></div><div class="tvs-link">' + PROMO_SHOWN + '</div></div></div></div>';
+  }
+  /* draw the code into every set-up slide (and venueplay QR slide) under root (after the slide is in the page) */
   function drawSetupQr(root) {
     try {
       var l = (root || d).querySelectorAll("[data-vp-setup-qr]");
       for (var i = 0; i < l.length; i++) if (w.VPQR) w.VPQR.draw(l[i], SETUP_URL, 560);
+      var p = (root || d).querySelectorAll("[data-vp-promo-qr]");
+      for (var j = 0; j < p.length; j++) if (w.VPQR) w.VPQR.draw(p[j], PROMO_URL, 560);
     } catch (e) {}
   }
   try { if (!d.getElementById("vpTvHoldCss")) { var st = d.createElement("style"); st.id = "vpTvHoldCss"; st.textContent = CSS; (d.head || d.documentElement).appendChild(st); } } catch (e) {}
@@ -127,6 +142,7 @@
   w.VPTvHold = {
     lobby: lobby,
     setupHtml: setupHtml, drawSetupQr: drawSetupQr, SETUP_URL: SETUP_URL, SETUP_SHOWN: SETUP_SHOWN,
+    promoHtml: promoHtml, PROMO_URL: PROMO_URL,
     html: html, LINES: LINES, LOGO: LOGO, intro: intro, DONE_AT: DONE_AT, LOGO_AT: LOGO_AT, STEPS: STEPS,
     /* the venue's top-left logo waits for its moment in the intro; at once when there is none */
     logoReady: function () { return logoReady; },
