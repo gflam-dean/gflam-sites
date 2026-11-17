@@ -62,7 +62,8 @@
   a.card:hover{border-color:var(--pink)}
   .card h3{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:var(--fs-lg);line-height:1.2;margin-bottom:8px}
   .card p{color:var(--muted);font-size:var(--fs-base)}
-  .card .term{display:inline-block;margin-top:12px;font-family:'JetBrains Mono',monospace;font-size:var(--fs-sm);color:#fff;background:rgba(255,31,142,0.14);border:1px solid rgba(255,31,142,0.4);border-radius:8px;padding:4px 10px}
+  .card .term{margin-top:12px;font-size:var(--fs-sm);color:var(--muted)}
+  .card .term b{color:#fff;font-weight:700}
   .steps{list-style:none;counter-reset:s;display:grid;gap:14px;max-width:760px}
   .steps li{counter-increment:s;position:relative;padding:18px 20px 18px 64px;background:var(--ink-3);border:1px solid var(--line);border-radius:16px;color:var(--muted);font-size:var(--fs-base)}
   .steps li b{color:#fff;font-weight:700}
@@ -128,10 +129,10 @@
       <p class="sec-sub">Type the word into Search a topic in your trivia builder and we add matching questions from our bank. Swap any you don't like.</p>
     </div>
     <div class="grid">
-      <div class="card"><h3>Christmas classics</h3><p>Films, songs and traditions, all from one search.</p><span class="term">Search: christmas</span></div>
-      <div class="card"><h3>Carols</h3><p>Finish the line, name the carol.</p><span class="term">Search: carol</span></div>
-      <div class="card"><h3>Holidays</h3><p>Holidays and celebrations around the world.</p><span class="term">Search: holiday</span></div>
-      <div class="card"><h3>An Aussie summer</h3><p>Christmas down here is hot. Beaches, cricket and long days.</p><span class="term">Search: summer</span></div>
+      <div class="card"><h3>Christmas classics</h3><p>Films, songs and traditions, all from one search.</p><p class="term">Search for <b>christmas</b></p></div>
+      <div class="card"><h3>Festivals</h3><p>Festivals of light and celebrations from around the world.</p><p class="term">Search for <b>festival</b></p></div>
+      <div class="card"><h3>Holidays</h3><p>Public holidays here and traditions around the world.</p><p class="term">Search for <b>holiday</b></p></div>
+      <div class="card"><h3>Christmas at the beach</h3><p>Christmas down here is hot. Beaches, surf and coastal towns.</p><p class="term">Search for <b>beach</b></p></div>
     </div>
   </div>
 </section>
@@ -157,8 +158,8 @@
     </div>
     <details class="q"><summary>Do players need an app?</summary><div class="a">No. Teams scan the code on the TV and play in their phone's browser.</div></details>
     <details class="q"><summary>Who marks the answers?</summary><div class="a">venueplay does. Teams answer on their phones and the scores go straight to the leaderboard on the TV.</div></details>
-    <details class="q"><summary>Can I write my own questions?</summary><div class="a">Yes. Create your own in the trivia builder: type the question and four answers, and add a picture if you like. Your questions stay with your venue.</div></details>
-    <details class="q"><summary>Where do the questions come from?</summary><div class="a">Our own bank of over 37,000 fact-checked questions, written for Australian rooms and growing every week.</div></details>
+    <details class="q"><summary>Can I write my own questions?</summary><div class="a">Yes. Create your own in the trivia builder: type the question and four answers, and add a picture if you like. It plays at your venue straight away.</div></details>
+    <details class="q"><summary>Where do the questions come from?</summary><div class="a">A bank of over 37,000 fact-checked, Aussie-friendly questions across every category, and it grows every week.</div></details>
   </div>
 </section>
 

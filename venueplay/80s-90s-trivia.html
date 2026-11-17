@@ -62,7 +62,8 @@
   a.card:hover{border-color:var(--pink)}
   .card h3{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:var(--fs-lg);line-height:1.2;margin-bottom:8px}
   .card p{color:var(--muted);font-size:var(--fs-base)}
-  .card .term{display:inline-block;margin-top:12px;font-family:'JetBrains Mono',monospace;font-size:var(--fs-sm);color:#fff;background:rgba(255,31,142,0.14);border:1px solid rgba(255,31,142,0.4);border-radius:8px;padding:4px 10px}
+  .card .term{margin-top:12px;font-size:var(--fs-sm);color:var(--muted)}
+  .card .term b{color:#fff;font-weight:700}
   .steps{list-style:none;counter-reset:s;display:grid;gap:14px;max-width:760px}
   .steps li{counter-increment:s;position:relative;padding:18px 20px 18px 64px;background:var(--ink-3);border:1px solid var(--line);border-radius:16px;color:var(--muted);font-size:var(--fs-base)}
   .steps li b{color:#fff;font-weight:700}
@@ -128,10 +129,10 @@
       <p class="sec-sub">Type the word into Search a topic in your trivia builder and we add matching questions from our bank. Swap any you don't like.</p>
     </div>
     <div class="grid">
-      <div class="card"><h3>The 80s</h3><p>Search 80s, or 1980 for the decade by year.</p><span class="term">Search: 80s</span></div>
-      <div class="card"><h3>The 90s</h3><p>Search 90s, or 1990 for the decade by year.</p><span class="term">Search: 90s</span></div>
-      <div class="card"><h3>Aussie TV</h3><p>The soaps that ran for decades.</p><span class="term">Search: neighbours</span></div>
-      <div class="card"><h3>Number ones</h3><p>Who sang it, and what year.</p><span class="term">Search: song</span></div>
+      <div class="card"><h3>The 80s</h3><p>Search 80s, or 1980 for the decade by year.</p><p class="term">Search for <b>80s</b></p></div>
+      <div class="card"><h3>The 90s</h3><p>Search 90s, or 1990 for the decade by year.</p><p class="term">Search for <b>90s</b></p></div>
+      <div class="card"><h3>Aussie TV</h3><p>The soaps that ran for decades.</p><p class="term">Search for <b>neighbours</b></p></div>
+      <div class="card"><h3>Number ones</h3><p>Who sang it, and what year.</p><p class="term">Search for <b>song</b></p></div>
     </div>
     <p class="note">Pair it with musical bingo: the 80s, 80s Rock and 90s playlists are ready to go.</p>
   </div>
@@ -158,8 +159,8 @@
     </div>
     <details class="q"><summary>Do players need an app?</summary><div class="a">No. Teams scan the code on the TV and play in their phone's browser.</div></details>
     <details class="q"><summary>Who marks the answers?</summary><div class="a">venueplay does. Teams answer on their phones and the scores go straight to the leaderboard on the TV.</div></details>
-    <details class="q"><summary>Can I write my own questions?</summary><div class="a">Yes. Create your own in the trivia builder: type the question and four answers, and add a picture if you like. Your questions stay with your venue.</div></details>
-    <details class="q"><summary>Where do the questions come from?</summary><div class="a">Our own bank of over 37,000 fact-checked questions, written for Australian rooms and growing every week.</div></details>
+    <details class="q"><summary>Can I write my own questions?</summary><div class="a">Yes. Create your own in the trivia builder: type the question and four answers, and add a picture if you like. It plays at your venue straight away.</div></details>
+    <details class="q"><summary>Where do the questions come from?</summary><div class="a">A bank of over 37,000 fact-checked, Aussie-friendly questions across every category, and it grows every week.</div></details>
   </div>
 </section>
 

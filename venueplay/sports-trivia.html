@@ -62,7 +62,8 @@
   a.card:hover{border-color:var(--pink)}
   .card h3{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:var(--fs-lg);line-height:1.2;margin-bottom:8px}
   .card p{color:var(--muted);font-size:var(--fs-base)}
-  .card .term{display:inline-block;margin-top:12px;font-family:'JetBrains Mono',monospace;font-size:var(--fs-sm);color:#fff;background:rgba(255,31,142,0.14);border:1px solid rgba(255,31,142,0.4);border-radius:8px;padding:4px 10px}
+  .card .term{margin-top:12px;font-size:var(--fs-sm);color:var(--muted)}
+  .card .term b{color:#fff;font-weight:700}
   .steps{list-style:none;counter-reset:s;display:grid;gap:14px;max-width:760px}
   .steps li{counter-increment:s;position:relative;padding:18px 20px 18px 64px;background:var(--ink-3);border:1px solid var(--line);border-radius:16px;color:var(--muted);font-size:var(--fs-base)}
   .steps li b{color:#fff;font-weight:700}
@@ -128,10 +129,10 @@
       <p class="sec-sub">Type the word into Search a topic in your trivia builder and we add matching questions from our bank. Swap any you don't like.</p>
     </div>
     <div class="grid">
-      <div class="card"><h3>Cricket</h3><p>Tests, one-dayers and the summer of cricket.</p><span class="term">Search: cricket</span></div>
-      <div class="card"><h3>Footy</h3><p>Search afl or rugby for both codes.</p><span class="term">Search: afl</span></div>
-      <div class="card"><h3>Tennis</h3><p>Grand slams and the greats.</p><span class="term">Search: tennis</span></div>
-      <div class="card"><h3>The Olympics</h3><p>Gold medals and record breakers.</p><span class="term">Search: olympic</span></div>
+      <div class="card"><h3>Cricket</h3><p>Tests, one-dayers and the summer of cricket.</p><p class="term">Search for <b>cricket</b></p></div>
+      <div class="card"><h3>Footy</h3><p>Search afl or rugby for both codes.</p><p class="term">Search for <b>afl</b></p></div>
+      <div class="card"><h3>Tennis</h3><p>Grand slams and the greats.</p><p class="term">Search for <b>tennis</b></p></div>
+      <div class="card"><h3>Gold medals</h3><p>The big games, record breakers and the greats of the pool and track.</p><p class="term">Search for <b>olympic</b></p></div>
     </div>
   </div>
 </section>
@@ -144,7 +145,7 @@
     <ol class="steps">
       <li><b>Open trivia in venueplay</b> and start a new night.</li>
       <li><b>Tap Search a topic</b> and type <b>cricket</b>. Do the same for each round.</li>
-      <li><b>Add your own.</b> Run a round on your own club: its premierships, its legends, its longest serving member. Create your own keeps it for your venue only.</li>
+      <li><b>Add your own.</b> Run a round on your own club: its premierships, its legends, its longest serving member. Questions you create play at your venue straight away.</li>
       <li><b>Put it on the TV.</b> Teams scan the code and answer on their phones. The leaderboard updates itself.</li>
     </ol>
   </div>
@@ -157,8 +158,8 @@
     </div>
     <details class="q"><summary>Do players need an app?</summary><div class="a">No. Teams scan the code on the TV and play in their phone's browser.</div></details>
     <details class="q"><summary>Who marks the answers?</summary><div class="a">venueplay does. Teams answer on their phones and the scores go straight to the leaderboard on the TV.</div></details>
-    <details class="q"><summary>Can I write my own questions?</summary><div class="a">Yes. Create your own in the trivia builder: type the question and four answers, and add a picture if you like. Your questions stay with your venue.</div></details>
-    <details class="q"><summary>Where do the questions come from?</summary><div class="a">Our own bank of over 37,000 fact-checked questions, written for Australian rooms and growing every week.</div></details>
+    <details class="q"><summary>Can I write my own questions?</summary><div class="a">Yes. Create your own in the trivia builder: type the question and four answers, and add a picture if you like. It plays at your venue straight away.</div></details>
+    <details class="q"><summary>Where do the questions come from?</summary><div class="a">A bank of over 37,000 fact-checked, Aussie-friendly questions across every category, and it grows every week.</div></details>
   </div>
 </section>
 

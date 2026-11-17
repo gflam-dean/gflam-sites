@@ -9,25 +9,40 @@ ends at the home page sign-up, tagged utm_source=seo&utm_medium=theme-page.
 EVERY CLAIM IS TRUE ON main TODAY (efc35a34), checked in the code, not remembered:
   - "Search a topic" in the trivia builder (venueplay/app/trivia/builder.html, Worker
     handleTriviaSearch): matches the topic in the question text or its category.
-  - "Create your own" questions with a picture (builder ownImg), saved to the venue only.
+  - "Create your own" questions with a picture (builder ownImg). They play at the venue straight
+    away; terms.html section 8 says a copy comes to us and may join the shared bank, so the pages
+    never say a venue's questions stay with the venue.
   - Library questions can be swapped (Worker /host/trivia/questions/swap).
   - Teams answer on their phones, no app; the leaderboard is on the TV.
   - Musical bingo playlists named here exist in venueplay/data/musical-library.json
     (80s, 90s, Aussie, Pub Classics). There is NO Christmas playlist, so the Christmas page
     does not offer one.
-  - The search words on each page were counted against the archived bank copy
-    (venueplay-backend/data/archive/trivia-library-PUBLIC-COPY-37570q.json, question text +
-    category, the same two fields the Worker searches): every word listed matched 30 or more
-    questions there. Not re-counted on the live library. No counts are printed on the pages.
+  - The search words are counted against the master bank on main,
+    venueplay-backend/data/trivia-library.json (32,793 q), with --count. Two counts per round:
+      live:     what the Worker returns, a substring match on question text + category
+                (handleTriviaSearch, ILIKE *word*), so "carol" also finds Carolina;
+      on theme: the live hits where the word starts a word and none of the round's exclusions
+                match (so "band" does not count husband, bandit or bandicoot).
+    A round passes only with 30+ on-theme hits AND 85%+ of live hits on theme, so the 20
+    random questions a host gets are truly on theme. --count prints the counts and three
+    on-theme sample questions per round and exits 1 if any round fails.
+    Counts 18 Nov 2026 (live / on theme): christmas 172/172, festival 270/270, holiday 116/116,
+    beach 243/242, band 866/770, singer 335/335, album 339/339, song 349/344, cricket 332/332,
+    afl 195/193, tennis 266/266, olympic 482/482, 80s 237/237, 90s 300/300, neighbours 79/79,
+    slang 318/317, prime minister 163/163, melbourne cup 143/143, australia 5401/5401.
+    Dropped 18 Nov after review 267: "carol" (15 of 31 whole words, mostly A Christmas Carol and
+    Carolina) and "summer" (49 of 151 were Summer Olympics). No counts are printed on the pages.
 No price, no offer, no phone number, no artist names.
 
     python3 tools/build-trivia-theme-pages.py           # writes the six pages
     python3 tools/build-trivia-theme-pages.py --check   # exits 1 if a page differs from the template
+    python3 tools/build-trivia-theme-pages.py --count   # recounts every search word on the master bank
 """
-import html, io, os, sys
+import html, io, json, os, random, re, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, 'venueplay')
+BANK = os.path.join(ROOT, 'venueplay-backend', 'data', 'trivia-library.json')
 SITE = 'https://venueplay.com.au'
 
 THEMES = [
@@ -40,9 +55,9 @@ THEMES = [
         'lede': 'A festive night your regulars will book a table for. Pull Christmas questions from our bank, add a round about your own town, and let the TV and the phones do the rest.',
         'rounds': [
             ('Christmas classics', 'christmas', 'Films, songs and traditions, all from one search.'),
-            ('Carols', 'carol', 'Finish the line, name the carol.'),
-            ('Holidays', 'holiday', 'Holidays and celebrations around the world.'),
-            ('An Aussie summer', 'summer', 'Christmas down here is hot. Beaches, cricket and long days.'),
+            ('Festivals', 'festival', 'Festivals of light and celebrations from around the world.'),
+            ('Holidays', 'holiday', 'Public holidays here and traditions around the world.'),
+            ('Christmas at the beach', 'beach', 'Christmas down here is hot. Beaches, surf and coastal towns.', ('beachley',)),
         ],
         'tip': 'Add a picture round of your own: the venue’s tree, last year’s party, the staff in Christmas jumpers. Create your own takes a picture with any question.',
         'music': '',
@@ -55,12 +70,12 @@ THEMES = [
         'h1': ('Music trivia night,', 'turned up.'),
         'lede': 'Bands, singers, albums and one-hit wonders. Build a whole night of music questions in a few taps, then follow it with a round of musical bingo.',
         'rounds': [
-            ('Name the band', 'band', 'From pub rock to stadium tours.'),
+            ('Name the band', 'band', 'From pub rock to stadium tours.', ('bandit', 'bandicoot', 'banded', 'bandage', 'bandt')),
             ('Singers', 'singer', 'Solo stars across the decades.'),
             ('Albums', 'album', 'Covers, titles and the year it dropped.'),
-            ('Songs', 'song', 'Who sang it, and what came next.'),
+            ('Songs', 'song', 'Who sang it, and what came next.', ('songkran',)),
         ],
-        'tip': 'Write one round about the bands who have played your venue. Create your own keeps those questions for your venue only.',
+        'tip': 'Write one round about the bands who have played your venue. Questions you create play at your venue straight away.',
         'music': 'Pair it with musical bingo: players mark the track when it drops, with ready-made playlists like Pub Classics, Rock and Pop.',
     },
     {
@@ -72,11 +87,11 @@ THEMES = [
         'lede': 'Footy, cricket, tennis and the big races. A sports night fills the room on the same nights the TV is already on the game.',
         'rounds': [
             ('Cricket', 'cricket', 'Tests, one-dayers and the summer of cricket.'),
-            ('Footy', 'afl', 'Search afl or rugby for both codes.'),
+            ('Footy', 'afl', 'Search afl or rugby for both codes.', ('afloat',)),
             ('Tennis', 'tennis', 'Grand slams and the greats.'),
-            ('The Olympics', 'olympic', 'Gold medals and record breakers.'),
+            ('Gold medals', 'olympic', 'The big games, record breakers and the greats of the pool and track.'),
         ],
-        'tip': 'Run a round on your own club: its premierships, its legends, its longest serving member. Create your own keeps it for your venue only.',
+        'tip': 'Run a round on your own club: its premierships, its legends, its longest serving member. Questions you create play at your venue straight away.',
         'music': '',
     },
     {
@@ -90,7 +105,7 @@ THEMES = [
             ('The 80s', '80s', 'Search 80s, or 1980 for the decade by year.'),
             ('The 90s', '90s', 'Search 90s, or 1990 for the decade by year.'),
             ('Aussie TV', 'neighbours', 'The soaps that ran for decades.'),
-            ('Number ones', 'song', 'Who sang it, and what year.'),
+            ('Number ones', 'song', 'Who sang it, and what year.', ('songkran',)),
         ],
         'tip': 'Ask teams to come dressed for the decade and put a photo of last year’s best costume in a picture round.',
         'music': 'Pair it with musical bingo: the 80s, 80s Rock and 90s playlists are ready to go.',
@@ -101,14 +116,14 @@ THEMES = [
         'title': 'Aussie trivia night for pubs and clubs',
         'desc': 'Run an Aussie trivia night at your pub or club: questions on Australia, its slang, sport and TV on the screen, teams answer on their phones.',
         'h1': ('Aussie trivia night,', 'fair dinkum.'),
-        'lede': 'Slang, prime ministers, the Melbourne Cup and the shows we grew up on. Our bank is written for Australian rooms, so a whole night of it is a few taps away.',
+        'lede': 'Slang, prime ministers, the Melbourne Cup and the shows we grew up on. The bank is fact-checked and Aussie-friendly, so a whole night of it is a few taps away.',
         'rounds': [
-            ('Strine', 'slang', 'What does it mean, and where would you hear it.'),
+            ('Strine', 'slang', 'What does it mean, and where would you hear it.', ('boomslang',)),
             ('Prime ministers', 'prime minister', 'From Barton to now.'),
-            ('The Melbourne Cup', 'melbourne cup', 'The race that stops a nation.'),
+            ('The Melbourne Cup', 'melbourne cup', 'The first Tuesday in November: the horses, the jockeys and the winners.'),
             ('Australia', 'australia', 'Places, people and history.'),
         ],
-        'tip': 'Finish with a round on your own town: the oldest pub, the local footy club, the street names. Create your own keeps it for your venue only.',
+        'tip': 'Finish with a round on your own town: the oldest pub, the local footy club, the street names. Questions you create play at your venue straight away.',
         'music': 'Pair it with musical bingo: the Aussie playlist is ready to go.',
     },
 ]
@@ -154,7 +169,8 @@ CSS = """  :root{--ink:#0A0A0B;--ink-3:#17171B;--pink:#FF1F8E;--white:#FFFFFF;--
   a.card:hover{border-color:var(--pink)}
   .card h3{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:var(--fs-lg);line-height:1.2;margin-bottom:8px}
   .card p{color:var(--muted);font-size:var(--fs-base)}
-  .card .term{display:inline-block;margin-top:12px;font-family:'JetBrains Mono',monospace;font-size:var(--fs-sm);color:#fff;background:rgba(255,31,142,0.14);border:1px solid rgba(255,31,142,0.4);border-radius:8px;padding:4px 10px}
+  .card .term{margin-top:12px;font-size:var(--fs-sm);color:var(--muted)}
+  .card .term b{color:#fff;font-weight:700}
   .steps{list-style:none;counter-reset:s;display:grid;gap:14px;max-width:760px}
   .steps li{counter-increment:s;position:relative;padding:18px 20px 18px 64px;background:var(--ink-3);border:1px solid var(--line);border-radius:16px;color:var(--muted);font-size:var(--fs-base)}
   .steps li b{color:#fff;font-weight:700}
@@ -268,8 +284,8 @@ def signup(campaign):
 
 def theme_page(t):
     rounds = '\n'.join(
-        f'      <div class="card"><h3>{e(n)}</h3><p>{e(p)}</p><span class="term">Search: {e(term)}</span></div>'
-        for n, term, p in t['rounds'])
+        f'      <div class="card"><h3>{e(n)}</h3><p>{e(p)}</p><p class="term">Search for <b>{e(r[1])}</b></p></div>'
+        for r in t['rounds'] for n, p in [(r[0], r[2])])
     music = f'\n    <p class="note">{e(t["music"])}</p>' if t['music'] else ''
     others = '\n'.join(f'      <a class="card" href="/{o["slug"]}"><h3>{e(o["name"])}</h3><p>{e(o["lede"].split(".")[0])}.</p></a>'
                        for o in THEMES if o['slug'] != t['slug'])
@@ -322,8 +338,8 @@ def theme_page(t):
     </div>
     <details class="q"><summary>Do players need an app?</summary><div class="a">No. Teams scan the code on the TV and play in their phone's browser.</div></details>
     <details class="q"><summary>Who marks the answers?</summary><div class="a">venueplay does. Teams answer on their phones and the scores go straight to the leaderboard on the TV.</div></details>
-    <details class="q"><summary>Can I write my own questions?</summary><div class="a">Yes. Create your own in the trivia builder: type the question and four answers, and add a picture if you like. Your questions stay with your venue.</div></details>
-    <details class="q"><summary>Where do the questions come from?</summary><div class="a">Our own bank of over 37,000 fact-checked questions, written for Australian rooms and growing every week.</div></details>
+    <details class="q"><summary>Can I write my own questions?</summary><div class="a">Yes. Create your own in the trivia builder: type the question and four answers, and add a picture if you like. It plays at your venue straight away.</div></details>
+    <details class="q"><summary>Where do the questions come from?</summary><div class="a">A bank of over 37,000 fact-checked, Aussie-friendly questions across every category, and it grows every week.</div></details>
   </div>
 </section>
 
@@ -386,6 +402,32 @@ def hub_page():
                 'Themed trivia nights, ready in minutes.', body, [('Trivia themes', SITE + '/trivia-themes')])
 
 
+def count():
+    """Recount every search word on the master bank: live (substring) and on theme (word start, no exclusions)."""
+    qs = json.load(io.open(BANK, encoding='utf-8'))['questions']
+    texts = [(q['question'] + ' | ' + (q.get('category') or ''), q) for q in qs]
+    rng = random.Random(267)
+    fails = []
+    print('bank: %s (%d questions)' % (os.path.relpath(BANK, ROOT), len(qs)))
+    for t in THEMES:
+        for r in t['rounds']:
+            term, excl = r[1].lower(), (r[3] if len(r) > 3 else ())
+            live = [(s, q) for s, q in texts if term in s.lower()]
+            start = re.compile(r'(?<![a-z])' + re.escape(term))
+            bad = re.compile(r'(?<![a-z])(' + '|'.join(re.escape(x) for x in excl) + r')') if excl else None
+            on = [(s, q) for s, q in live if start.search(s.lower()) and not (bad and bad.search(s.lower()))]
+            share = len(on) / len(live) if live else 0
+            ok = len(on) >= 30 and share >= 0.85
+            if not ok:
+                fails.append('%s: %s' % (t['slug'], term))
+            print('%-4s %-18s %-15s live %5d  on theme %5d  (%d%%)' % ('ok' if ok else 'FAIL', t['slug'], term, len(live), len(on), round(share * 100)))
+            for s, q in rng.sample(on, min(3, len(on))):
+                print('       ' + q['question'][:100])
+    if fails:
+        print('FAILED: ' + ', '.join(fails)); sys.exit(1)
+    print('every round has 30+ on-theme questions and 85%+ of live hits on theme')
+
+
 def build():
     out = {'trivia-themes.html': hub_page()}
     for t in THEMES:
@@ -394,6 +436,8 @@ def build():
 
 
 if __name__ == '__main__':
+    if '--count' in sys.argv:
+        count(); sys.exit(0)
     pages = build()
     bad = []
     for name, src in pages.items():
