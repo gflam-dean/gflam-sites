@@ -72,6 +72,7 @@ function sbGet(env, table, q) {
 eval(lift('handleScreen'));
 eval(lift('venueSlugMoved'));   // an unknown address asks whether it is a venue's OLD address (migration 212, open question 32)
 eval(lift('publicEvents'));
+eval(lift('screenLapse')); eval(src.match(/const LAPSED_QR_AFTER_MS = [^\n]*/)[0].replace('const', 'var')); eval(src.match(/const LAPSED_REASONS = [^\n]*/)[0].replace('const', 'var'));   // the lapsed flags (INBOX 124) ride the same venue read
 eval(lift('screenWeek')); eval(lift('joinNights'));   // and the venue's game nights for its What's on slide   // the What's on nights ride the same read (INBOX 110, migration 177)
 
 function req(slug) { return { url: 'https://x/screen?venue=' + slug }; }

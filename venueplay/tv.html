@@ -1482,7 +1482,7 @@
   };
   /* A LAPSED VENUE'S SCREEN (Dean, 7 Nov 2026, INBOX 124; Jobs row 255). Its screens keep running for ever, and we
      get our name on them: SCREEN_LAPSED keeps the venueplay corner mark (the one on every game screen) on over its own
-     slides; SCREEN_LAPSED_QR (3 months lapsed) adds the venueplay QR slide, about 1 in 6. Both come from the Worker's
+     slides; SCREEN_LAPSED_QR (3 months lapsed) adds the venueplay QR slide, at most 1 in 6 (withPromo). Both come from the Worker's
      /screen answer and start false, so a paying venue, the demo and a failed read never show either. */
   var SCREEN_LAPSED=false, SCREEN_LAPSED_QR=false, PROMO_EVERY=5;
   /* HAS THIS SCREEN'S ADDRESS BEEN CONFIRMED YET?
@@ -1664,17 +1664,18 @@
     }
     return withPromo(arr);
   }
-  /* THE VENUEPLAY QR SLIDE IN A LAPSED VENUE'S LOOP (INBOX 124): after every PROMO_EVERY of its own entries, and one
-     at the end of a shorter loop, so about 1 in 6. Never into a loop that is only the holding card (that card is
-     already our logo) and never while the address is still being checked. */
+  /* THE VENUEPLAY QR SLIDE IN A LAPSED VENUE'S LOOP (INBOX 124): one after every PROMO_EVERY of its own entries, so
+     at most 1 in 6 slides. A loop of fewer than PROMO_EVERY own slides gets none (review 18 Nov 2026: one after a 1
+     slide loop put our QR up more than half the time), and the leftover tail of a longer loop gets none either.
+     Never into a loop that is only the holding card (that card is already our logo) and never while the address is
+     still being checked. */
   function withPromo(arr){
     try{
       if(!SCREEN_LAPSED_QR || !window.VPTvHold || !window.VPTvHold.promoHtml || venuePending()) return arr;
       var own=arr.filter(function(e){ return e.type!=="holding"; });
-      if(!own.length) return arr;
+      if(own.length<PROMO_EVERY) return arr;
       var out=[], n=0;
       own.forEach(function(e){ out.push(e); n++; if(n%PROMO_EVERY===0) out.push({type:"promo", secs:10}); });
-      if(out[out.length-1].type!=="promo") out.push({type:"promo", secs:10});
       return out;
     }catch(e){ return arr; }
   }

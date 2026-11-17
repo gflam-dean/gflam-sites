@@ -81,7 +81,7 @@
            '<p class="tvs-step">Scan the code with your phone and sign in. Then open the Screen tab.</p></div>' +
            '<div class="tvs-qrcol"><div class="tvs-qr"><canvas data-vp-setup-qr="1" width="560" height="560"></canvas></div><div class="tvs-link">' + SETUP_SHOWN + '</div></div></div></div>';
   }
-  /* THE VENUEPLAY QR SLIDE ON A LAPSED VENUE'S SCREEN (Dean, 7 Nov 2026, INBOX 124; Jobs row 255): about 1 in 6 of
+  /* THE VENUEPLAY QR SLIDE ON A LAPSED VENUE'S SCREEN (Dean, 7 Nov 2026, INBOX 124; Jobs row 255): at most 1 in 6 of
      its loop once it has been lapsed 3 months (tv.html withPromo). The set-up slide's layout and logo, so it looks
      like ours and nothing new. It speaks to the room (the next venue owner having a drink), never to the lapsed
      venue, and carries no offer and no price (the home page is the standard plan only). The code is a fixed
