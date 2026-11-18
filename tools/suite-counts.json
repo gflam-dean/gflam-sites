@@ -2816,7 +2816,7 @@
   "counted_by": "lines"
  },
  "tools/test-paper-photo-no-upload.js": {
-  "checks": 33,
+  "checks": 34,
   "counted_by": "lines"
  },
  "tools/test-paper-photo-worker-no-image.js": {
