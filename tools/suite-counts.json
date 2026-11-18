@@ -2816,11 +2816,11 @@
   "counted_by": "lines"
  },
  "tools/test-paper-photo-no-upload.js": {
-  "checks": 22,
+  "checks": 31,
   "counted_by": "lines"
  },
  "tools/test-paper-photo-worker-no-image.js": {
-  "checks": 13,
+  "checks": 15,
   "counted_by": "lines"
  }
 }

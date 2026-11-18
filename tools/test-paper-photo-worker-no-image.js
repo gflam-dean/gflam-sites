@@ -8,6 +8,10 @@
    the answers, the audit trail, the TV events, or any reply. The routes still did their job (a team added, a sheet marked),
    so the look is not blind, and a control write of the same marker shows the scan finds it when it IS kept.
 
+   Added 18 Nov (review 1 of the tests): a rename AFTER the sheet was marked, which is the one path that also writes the team's
+   player row (vp_players), sent a picture under image, photo, avatar and picture: the player row is renamed and holds nothing
+   image-like. The run ends with a synchronous throw when any check failed (drainMicrotasks first), so jsc exits 3 on a failure.
+
    Run: jsc tools/test-paper-photo-worker-no-image.js   (from the repo root) */
 load('tools/rig-game-worker.js');
 
@@ -26,6 +30,7 @@ var MARK = 'Q0xBVURFLVBIT1RPLU1BUktFUi1EQVRBLTE4Tk9W';
 var DATAURL = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ' + MARK + 'AAAQABAAD';
 var PIXELS = []; for (var i = 0; i < 400; i++) PIXELS.push((i * 37 + 211) & 255);
 var PIXRUN = PIXELS.slice(0, 24).join(',');
+var FINISHED = false;
 function withPhoto(b) { return Object.assign({ image: DATAURL, photo: DATAURL, pixels: PIXELS, blob: { type: 'image/jpeg', data: DATAURL } }, b); }
 
 function world() {
@@ -83,6 +88,17 @@ function where() {
   r = await call(handlePaperMark, withPhoto({ game_id: GAME, round: 1, no: 7, picks: picks, commit: true }));
   REPLIES.push(r.body);
   show('a typed sheet number (the code would not read), image attached: saved as a retake', r.status === 200 && r.body.state === 'saved' && r.body.retake === true, JSON.stringify(r.body).slice(0, 160));
+  var team = DB.vp_sessions[0].paper.trivia.pt.teams['7'], pid = team && team.pid;
+  r = await call(handlePaperTeam, withPhoto({ session_id: SESSION, code: code(7), round: 1, name: 'Nan Squad', avatar: DATAURL, picture: DATAURL, avatar_url: DATAURL }));
+  REPLIES.push(r.body);
+  var prow = DB.vp_players.filter(function (p) { return p.id === pid; })[0];
+  show('a rename AFTER the sheet was marked, image attached: the team and its player row are both renamed (the one path that writes vp_players)',
+    !!pid && r.body.state === 'known' && team && DB.vp_sessions[0].paper.trivia.pt.teams['7'].name === 'Nan Squad' && !!prow && prow.display_name === 'Nan Squad',
+    'pid ' + pid + ', ' + JSON.stringify(r.body).slice(0, 120) + ', row ' + JSON.stringify(prow || null).slice(0, 120));
+  show('and that player row holds nothing image-like: no data: URL, base64, pixel bytes, or an image, photo, avatar or picture value',
+    !!prow && !/data:|base64|Q0xBVURF/i.test(JSON.stringify(prow)) && JSON.stringify(prow).indexOf(PIXRUN) < 0 &&
+    Object.keys(prow).every(function (k) { return !/image|photo|avatar|picture|pixel|blob/i.test(k) || prow[k] == null || prow[k] === '' || prow[k] === false; }),
+    JSON.stringify(prow || null).slice(0, 200));
   show('an audit row was written for the marking (so the audit trail was looked at, not skipped)', DB.vp_admin_audit.some(function (a) { return a.action === 'paper_sheet_marked'; }));
   show('the TV events were written (so they were looked at too)', (DB.__events || []).length >= 2);
 
@@ -104,5 +120,9 @@ function where() {
   show('and with both taken out again, clean', leaked().length === 0);
 
   if (bad) { print('\n' + bad + ' FAILED of ' + ran); throw new Error('paper photo worker no image: ' + bad + ' failed'); }
+  FINISHED = true;
   print('\nALL ' + ran + ' CHECKS PASSED');
-})().catch(function (e) { print('ERROR ' + (e && e.stack || e)); bad++; });
+})().catch(function (e) { print('ERROR ' + (e && e.stack || e)); bad++; throw e; });
+/* jsc exits 0 on a rejected promise: run every microtask now, then throw at the top level on any failure (jsc exits 3). */
+if (typeof drainMicrotasks === 'function') drainMicrotasks();
+if (bad || !FINISHED) throw new Error('paper photo worker no image: FAILED (' + bad + ' failed' + (FINISHED ? '' : ', the run never finished') + ')');
