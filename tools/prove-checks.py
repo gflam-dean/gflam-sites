@@ -30093,6 +30093,43 @@ MUTATIONS = [
      '.ptstats .v{font-size:14px;white-space:normal;line-height:1.25}',
      '.ptstats .v{font-size:19px;white-space:nowrap}',
      'the wait panel numbers are cut off at phone width'),
+    # ---- THE PHOTO NEVER LEAVES THE PHONE, AND NO PAPER ROUTE KEEPS A PICTURE (privacy review 18 Nov 2026, FIX FIRST 1) ----
+    ('test-paper-photo-no-upload.js', 'venueplay/app/trivia/mark.html',
+     'var b = { game_id: M.state.game_id, round: M.state.round, picks: picksOf(M.read.rows), commit: !!commit };',
+     'var b = { game_id: M.state.game_id, round: M.state.round, picks: picksOf(M.read.rows), commit: !!commit, px: Array.prototype.slice.call(M.img.data, 0, 3000) };',
+     'the marking phone sends the photo\'s pixels with the marks'),
+    ('test-paper-photo-no-upload.js', 'venueplay/app/trivia/mark.html',
+     '    M.img = img;\n    var r = VPSheetRead.read(',
+     '    M.img = img; try { navigator.sendBeacon(API + "/host/paper/photo", JSON.stringify({ w: img.w, h: img.h })); } catch (e) {}\n    var r = VPSheetRead.read(',
+     'the marking phone beacons the photo off the phone'),
+    ('test-paper-photo-no-upload.js', 'venueplay/app/trivia/mark.html',
+     'URL.revokeObjectURL(url); stopCam();\n      readImage',
+     'stopCam();\n      readImage',
+     'a picked photo is held on to after it is drawn'),
+    ('test-paper-photo-no-upload.js', 'venueplay/app/trivia/mark.html',
+     'Object.assign({ session_id: SID, code: M.read.code, round: M.state.round }, o)',
+     'Object.assign({ session_id: SID, code: M.read.code, round: M.state.round, photo: grab.toDataURL("image/jpeg") }, o)',
+     'adding a team sends a JPEG of the camera frame'),
+    ('test-paper-photo-no-upload.js', 'venueplay/app/trivia/mark.html',
+     '<script src="/app/vp-sheetread.js"></script>',
+     '<script src="/app/vp-sheetread.js"></script>\n<script src="/app/vp-upload.js"></script>',
+     'the marking page loads a new script that could send the picture'),
+    ('test-paper-photo-no-upload.js', 'venueplay/app/trivia/mark.html',
+     '(stay ? localStorage : sessionStorage).setItem(KEY, JSON.stringify(o));',
+     '(stay ? localStorage : sessionStorage).setItem(KEY, JSON.stringify(o)); localStorage.setItem(KEY + "-read", JSON.stringify(M.read || {}));',
+     'the phone keeps a sheet\'s read in its storage'),
+    ('test-paper-photo-worker-no-image.js', 'venueplay-backend/worker/venueplay-game.js',
+     'retake: already } }, false).catch(() => {});',
+     'retake: already, sent: b } }, false).catch(() => {});',
+     'the audit trail keeps whatever the phone sent, a picture included'),
+    ('test-paper-photo-worker-no-image.js', 'venueplay-backend/worker/venueplay-game.js',
+     'teams[teamKey] = { name, no, sheets: [sheetId], from_round: round, at: new Date().toISOString() };',
+     'teams[teamKey] = { name, no, sheets: [sheetId], from_round: round, at: new Date().toISOString(), photo: b.image };',
+     'a new paper team keeps the picture it was sent with'),
+    ('test-paper-photo-worker-no-image.js', 'venueplay-backend/worker/venueplay-game.js',
+     "emitEvent(env, session, 'trivia.paper_team', { name: res.name }",
+     "emitEvent(env, session, 'trivia.paper_team', { name: res.name, image: b.image }",
+     'the TV event for a new paper team carries the picture'),
     # ---- PAPER TRIVIA MARKED BY PHOTO: the Worker, the reader, the phone (INBOX 276 F, 371; 13 Nov 2026) ----
     ('test-paper-trivia-photo.js', 'venueplay-backend/worker/venueplay-game.js',
      "  return ptSeal(key, venueId, parsed.body) === parsed.seal ? 'ok' : 'bad';",
@@ -35994,6 +36031,13 @@ UNPROVABLE = {
         'its subject is the suite tools/test-welcome-inbox.js itself, proven row by row under that suite\'s own name (8 mutations: the welcome\'s '
         'List-Unsubscribe, the named From, the Dean and plain-name guards, the nudge\'s unsubscribe refusal both ways, its header and its footer link). '
         'Proving it again by label would run the whole gate once per mutation.',
+    # 18 Nov 2026 (privacy review FIX FIRST 1): the D219 and D220 gate lines.
+    'the marking phone runs the real mark.html on a drawn sheet photo':
+        'its subject is the suite tools/test-paper-photo-no-upload.js itself, proven row by row under that suite\'s own name (the pixels in the marks, '
+        'a beacon, the picked file held, a JPEG with a new team, a new script, the read kept in storage). Proving it again by label would run the whole gate once per mutation.',
+    'the paper team and mark routes sent an image':
+        'its subject is the suite tools/test-paper-photo-worker-no-image.js itself, proven row by row under that suite\'s own name (the audit keeping the body, '
+        'a team keeping the picture, the TV event carrying it). Proving it again by label would run the whole gate once per mutation.',
     # 18 Nov 2026 (paper photo restack onto Sunday 22): the D216, D217 and D218 gate lines came in with the paper suites without an entry here.
     'a sheet code from another venue, edited or made up is refused':
         'its subject is the suite tools/test-paper-trivia-photo.js itself, proven row by row under that suite\'s own name (the Worker rows: the signed sheet code, '

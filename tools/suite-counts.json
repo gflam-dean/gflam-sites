@@ -2814,5 +2814,13 @@
  "tools/test-starter-slides-341b.js": {
   "checks": 29,
   "counted_by": "lines"
+ },
+ "tools/test-paper-photo-no-upload.js": {
+  "checks": 22,
+  "counted_by": "lines"
+ },
+ "tools/test-paper-photo-worker-no-image.js": {
+  "checks": 13,
+  "counted_by": "lines"
  }
 }
