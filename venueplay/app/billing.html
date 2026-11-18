@@ -1138,6 +1138,11 @@
     <div class="scard" id="slidesCard">
       <div class="scardhead">Slides<span class="forvenue" id="slidesForVenue"></span></div>
       <p class="snote">One image each, with optional dates. Up to 20.</p>
+      <!-- THE SIZE TIP (job sheet row 360, 18 Nov 2026). Canva research (reports/canva-connect-12nov) said the
+           Canva route that works today is download as PNG, then upload here. Most poor slides are the wrong
+           shape or too small: an upload is only ever shrunk to 1920 by 1080, never enlarged. Hidden until
+           SLIDE_SIZE_TIP_ON below is set to true. -->
+      <p class="snote" id="slideSizeTip" hidden>Best at 1920 by 1080 pixels, landscape. Made in Canva? Start a Presentation (16:9) design, then choose Share, Download, PNG and upload it here.</p>
       <div id="slides"></div>
       <div style="display:flex;align-items:center;gap:12px;margin-top:10px;flex-wrap:wrap">
         <button class="addbtn" id="addSlide">+ Add a slide</button>
@@ -2726,6 +2731,9 @@
   // venueplay-api-FULL.js: the Worker trims anything past it, so a page that let you add
   // more would show you slides the television will never play. The gate compares them.
   var VP_MAX_SLIDES = 20;
+  // The slide size tip under Slides (row 360). OFF until it ships: set to true to show it.
+  var SLIDE_SIZE_TIP_ON = false;
+  if (SLIDE_SIZE_TIP_ON && $("slideSizeTip")) $("slideSizeTip").hidden = false;
   // THE BIGGEST IMAGE THE WORKER WILL TAKE. Must equal VPB_MAX_IMAGE_BYTES in
   // venueplay-api-FULL.js; the gate compares them. The 8MB gate below is deliberately
   // more generous because most images are shrunk on the way, but an animated GIF is NOT
