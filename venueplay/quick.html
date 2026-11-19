@@ -36,6 +36,11 @@
   #qGo,#qCheck{ width:100%; margin-top:18px; padding:16px; font-size:var(--fs-base); }   /* #st-go and #st-check's own rule, for this page's ids */
   #qGo:disabled,#qCheck:disabled{ opacity:.6; cursor:default; transform:none; }
   /* after the #qGo rules above, so the short-screen margin and padding win the tie (same specificity) */
+  /* ONE SCREEN ON A PHONE (phone-fit check 19 Nov 2026, INBOX 729/752): vp-site.css gives #start 56px above and, on a phone,
+     120px below for the floating button on the website's own start page. This page has no floating button, so the form
+     takes neither: the page stopped 27px over a 375x667 screen and 126px over a 320x568 one because of it. */
+  @media (max-width:560px){ #start{ padding-top:24px; padding-bottom:24px; } }
+  @media (max-height:700px){ #start{ padding-top:12px; padding-bottom:12px; } }
   @media (max-height:700px){ .nav{ height:52px; } .sec-sub{ display:none; } .sec-head{ margin-bottom:10px; } .form-grid{ gap:10px; } .form-shell{ padding:20px; } #qGo,#qCheck{ margin-top:10px; } .st-legal{ margin-top:8px; } .field label{ line-height:1.2; } }
   /* the venue list under the box: the website's own box tokens (as .field input and the pub/club choice) */
   .field{ position:relative; }
