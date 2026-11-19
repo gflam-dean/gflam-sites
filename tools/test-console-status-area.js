@@ -356,6 +356,43 @@ section('8. The ended check runs FIRST, before any prompt (Dean, 11 Nov 2026, IN
   });
 })();
 
+/* ---------------- A SHORT PHONE DURING A GAME (phone-fit check 19 Nov 2026, INBOX 729/752) ----------------
+   jsc cannot lay out a page, so these read the ONE short-screen rule block of each console (not the whole file):
+   it exists, it only touches a running game (body.vp-live), it hides nothing, and every tap and text size in it
+   keeps Dean's floor (taps 44px, text 14px). The fit itself is measured in headless Chrome at 320x568, 360x640
+   and 375x667 (builds/host-console-fit-19nov.md). */
+section('Short phone during a game: bingo and trivia keep the main button on screen');
+(function () {
+  function block(src, head) {
+    var css = src.replace(/\/\*[\s\S]*?\*\//g, ''), i = css.indexOf(head);
+    if (i < 0) return null;
+    var d = 0, j = i + head.length - 1;
+    for (var k = j; k < css.length; k++) { if (css[k] === '{') d++; else if (css[k] === '}') { d--; if (d === 0) return css.slice(j + 1, k); } }
+    return null;
+  }
+  function rules(b) { var out = [], re = /([^{}]+)\{([^{}]*)\}/g, m; while ((m = re.exec(b))) out.push({ sel: m[1].trim(), body: m[2] }); return out; }
+  function px(b, prop) { var re = new RegExp('(?:^|[;{\\s])' + prop + '\\s*:\\s*([\\d.]+)px', 'g'), m, v = []; while ((m = re.exec(b))) v.push(+m[1]); return v; }
+  var BI = readFile('venueplay/app/index.html'), TR = readFile('venueplay/app/trivia/host.html');
+  var bb = block(BI, '@media (max-width:640px) and (max-height:700px){'), br = bb ? rules(bb) : [];
+  ok('bingo: the short-phone block exists and every rule in it is for a running game (body.vp-live #bingoView)',
+     br.length >= 8 && br.every(function (r) { return r.sel.split(',').every(function (s) { return /^body\.vp-live #bingoView /.test(s.trim()); }); }), bb && bb.slice(0, 200));
+  var endRow = br.filter(function (r) { return /#endBar \.resolve$/.test(r.sel); })[0];
+  ok('bingo: New game and End game share one row of the sticky bar (two columns), so the bar no longer covers Next number',
+     !!endRow && /grid-template-columns\s*:\s*1fr 1fr/.test(endRow.body), endRow && endRow.body);
+  var nb = br.filter(function (r) { return /#nextBtn$/.test(r.sel); })[0], nbh = nb ? px(nb.body, 'min-height') : [];
+  ok('bingo: Next number stays a big tap (min-height 44px or more) on a short phone', nbh.length === 1 && nbh[0] >= 44, nbh);
+  var bf = px(bb || '', 'font-size'), bh = px(bb || '', 'min-height');
+  ok('bingo: no text in the block is under 14px and no tap under 44px', bf.length >= 5 && bf.every(function (v) { return v >= 14; }) && bh.length >= 2 && bh.every(function (v) { return v >= 44; }), [bf, bh]);
+  ok('bingo: the block hides nothing (no display:none, visibility:hidden or overflow:hidden)', !!bb && !/display\s*:\s*none|visibility\s*:\s*hidden|overflow\s*:\s*hidden/.test(bb));
+  var tb = block(TR, '@media (max-width:640px) and (max-height:600px){'), tr = tb ? rules(tb) : [];
+  ok('trivia: the short-phone block exists and every rule in it is for a running game (body.vp-live)',
+     tr.length >= 3 && tr.every(function (r) { return r.sel.split(',').every(function (s) { return /^body\.vp-live /.test(s.trim()); }); }), tb && tb.slice(0, 200));
+  var qt = tr.filter(function (r) { return /\.qtext-h$/.test(r.sel); })[0], qf = qt ? px(qt.body, 'font-size') : [];
+  ok('trivia: a long question is a touch smaller on a short phone (16px, never under 15px) so Reveal answer stays on screen', qf.length === 1 && qf[0] >= 15 && qf[0] <= 17, qf);
+  var tf = px(tb || '', 'font-size');
+  ok('trivia: the block has no text under 15px and hides nothing', tf.every(function (v) { return v >= 15; }) && !!tb && !/display\s*:\s*none|visibility\s*:\s*hidden/.test(tb), tf);
+})();
+
 print('');
 print(ran - bad + ' of ' + ran + ' checks passed');
 if (bad) throw new Error(bad + ' failed');
