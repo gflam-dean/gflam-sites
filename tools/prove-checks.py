@@ -103,6 +103,27 @@ GRN, RED, YEL, DIM, OFF = '\033[32m', '\033[31m', '\033[33m', '\033[2m', '\033[0
 # wholeness check is reached. Zero bytes parses perfectly, which is the case
 # that check was actually written for.
 MUTATIONS = [
+    # ---- 22 Nov 2026: a login on several accounts sees every venue it holds in the Account drop-down (host-venue-list-22nov)
+    ('test-two-accounts-one-login.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "    a.venue_list.push({ id: v.id, name: v.name });",
+     "    a.venue_list.push({ id: v.id, name: v.name });\n    a.venue_list.push({ id: '60000000-0000-4000-8000-000000000004', name: 'x' });",
+     'the other-account venue list carries a venue the login does not hold'),
+    ('test-two-accounts-one-login.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "venues: a.venues, venue_list: a.venue_list || [] }))",
+     "venues: a.venues }))",
+     'the Account summary drops the other accounts venue list'),
+    ('test-venue-picker-scopes.js', 'venueplay/app/billing.html',
+     "        all.push({ id: v.id, name: v.name, label: (v.name || \"A venue\") + \" (other account)\" });",
+     "",
+     'the Account drop-down shows only one account of venues again'),
+    ('test-venue-picker-scopes.js', 'venueplay/app/billing.html',
+     "location.reload(); return false; }\n",
+     "}\n",
+     'picking an other-account venue does not switch account'),
+    ('test-venue-picker-scopes.js', 'venueplay/app/index.html',
+     "mine = (vs||[]).filter(function(v){ return ids[v.id]; });",
+     "mine = (vs||[]).filter(function(v){ return ids[v.id]; }).slice(0,3);",
+     'the host console venue picker stops at three venues'),
     # ---- 18 Nov 2026: HQ reads every account through GET /admin/accounts (reports/founding-reads-18nov.md), tools/test-admin-accounts.js
     ('test-admin-accounts.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      "  const actor = await vpaRequireAdmin(request, env, ['owner', 'accounts']);\n  if (actor.error) return json({ error: actor.error }, actor.status);\n  let rows;\n  try {\n    rows = await vpaSelectAll(env, 'venueplay_founding', 'select=' + VPA_ACCOUNT_COLS",

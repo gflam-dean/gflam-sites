@@ -76,7 +76,7 @@ var NAMES = [
 ];
 var SRC = '', MISSING = [];
 /* ...and the two page variables those read, lifted as they are written, never restated here. */
-['  var logoEd = {', '  var screenDirty = ', '  var acctPick = '].forEach(function (head) {
+['  var logoEd = {', '  var screenDirty = ', '  var acctPick = ', '  var otherAcctIds = '].forEach(function (head) {
   var at = SCRIPT.indexOf('\n' + head);
   if (at < 0) throw new Error(head.trim() + ' is not in the page any more');
   SRC += SCRIPT.slice(at + 1, SCRIPT.indexOf('\n', at + 1)) + '\n';

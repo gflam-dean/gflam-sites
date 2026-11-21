@@ -2220,7 +2220,7 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
         showMsg(d.standing && d.standing.state === "active" ? "Welcome back. Your games are on again." : "Thanks, your card is in. Your games come back on in a moment: reload this page to see it.", true);
       }
       renderOtherAccounts(d.other_accounts || []);
-      mountAcctPick(d.venues || []);
+      mountAcctPick(d.venues || [], d.other_accounts || []);
     }).catch(function(){
       if ($("content").style.display === "none") $("loading").textContent = "Could not load your billing. Please try again.";
       else showMsg("Could not refresh just now. Please reload the page.");
@@ -2235,16 +2235,31 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
      so the console, Game settings and the monthly report open on it too. */
   var acctPick = null;
   var PANEL_PICKS = ["ntVenue", "mkVenue", "rfVenue", "mdVenue", "screenVenue"];
-  function mountAcctPick(venues){
+  /* EVERY VENUE THIS LOGIN HOLDS, ON EVERY ACCOUNT (Dean, 22 Nov 2026: "my account has more than three venues, I can
+     only see three"). The page shows one account at a time, because billing is per account, and the other accounts were
+     only a line of names under the heading. They are now in this drop-down too, each marked "other account"; picking one
+     opens that account (the same switch as "Open it"). The Worker only honours a venue this login holds. */
+  var otherAcctIds = {};
+  function mountAcctPick(venues, others){
     if (!window.VPVenuePick) return;
     var want = defaultVenue(venues);
-    acctPick = window.VPVenuePick.mount($("acctPick"), { venues: venues, value: want && want.id, label: "You're looking at",
+    otherAcctIds = {};
+    var all = (venues || []).slice();
+    (others || []).forEach(function(a){
+      ((a && a.venue_list) || []).forEach(function(v){
+        if (!v || !v.id || otherAcctIds[v.id]) return;
+        otherAcctIds[v.id] = true;
+        all.push({ id: v.id, name: v.name, label: (v.name || "A venue") + " (other account)" });
+      });
+    });
+    acctPick = window.VPVenuePick.mount($("acctPick"), { venues: all, value: want && want.id, label: "You're looking at",
       onChange: switchAccountVenue });
     if (want && venues.length > 1) pageVenueId = want.id;
     var grp = $("acctGroup"); if (grp) grp.hidden = venues.length < 2;
     showOnlyPageVenue();
   }
   function switchAccountVenue(id, name){
+    if (otherAcctIds[id]){ try { if (window.VPVenuePick) window.VPVenuePick.set(id, name); } catch (e) {} location.reload(); return false; }
     function go(){
       pageVenueId = id;
       try { if (window.VPVenuePick) window.VPVenuePick.set(id, name); } catch (e) {}

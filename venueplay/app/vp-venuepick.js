@@ -103,7 +103,7 @@
     var lab = d.createElement("label"); lab.setAttribute("for", id); lab.textContent = o.label || "Venue";
     var sel = d.createElement("select"); sel.id = id; sel.setAttribute("data-vp-venuepick", "1");
     venues.forEach(function (v) {
-      var op = d.createElement("option"); op.value = String(v.id); op.textContent = v.name || "A venue"; sel.appendChild(op);
+      var op = d.createElement("option"); op.value = String(v.id); op.textContent = v.label || v.name || "A venue"; sel.appendChild(op);
     });
     var start = o.value || (choose(venues) || {}).id;
     sel.value = String(start);

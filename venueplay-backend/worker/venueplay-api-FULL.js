@@ -15295,8 +15295,13 @@ async function vpbRequireOwner(request, env) {
   venues.forEach((v) => {
     if (v.founding_id === foundingId) return;
     let a = otherAccounts.find((x) => x.founding_id === v.founding_id);
-    if (!a) { a = { founding_id: v.founding_id, venue_id: v.id, venues: [] }; otherAccounts.push(a); }
+    if (!a) { a = { founding_id: v.founding_id, venue_id: v.id, venues: [], venue_list: [] }; otherAccounts.push(a); }
     a.venues.push(v.name);
+    /* 22 Nov 2026: every venue this login holds on the other account, id and name, so the Account page
+       can offer each one in its venue drop-down instead of one line of names. They are venues the login
+       already holds (read from its own staff rows above); naming one in X-VP-Venue is still checked
+       against those rows, so this widens nothing. */
+    a.venue_list.push({ id: v.id, name: v.name });
   });
   const accounts = await vpaSelect(env, 'venueplay_founding',
     'id=eq.' + encodeURIComponent(foundingId) +
@@ -15804,7 +15809,7 @@ async function vpbAccountSummary(request, env, json) {
     venues: venues,
     /* The login's venues on OTHER accounts, if any: one venue id per account is enough for
        the page to switch by naming it in X-VP-Venue. Empty for nearly everyone. */
-    other_accounts: (o.otherAccounts || []).map((a) => ({ venue_id: a.venue_id, venues: a.venues })),
+    other_accounts: (o.otherAccounts || []).map((a) => ({ venue_id: a.venue_id, venues: a.venues, venue_list: a.venue_list || [] })),
     total_players: totalPlayers,
     /* BOTH figures are what the venue will actually pay. The full price is sent alongside so
        the page can show the saving rather than silently quoting a smaller number. */
