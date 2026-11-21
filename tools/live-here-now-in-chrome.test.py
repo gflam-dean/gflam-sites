@@ -1256,7 +1256,7 @@ def main():
             f = waits.as_json(tf.js(FIT), {}, "FIT")
             check('%d px, the end with the board: "435 pts", the same' % w,
                   s.get('scoreN') == '435 pts' and s.get('board') and f['sw'] <= w and not f['out'] and not f['clipped'] and not f['small'] and not f['short'], (s.get('scoreN'), s.get('board'), f))
-            if h >= 667:
+            if True:   # 320 x 568 too since the result trail (review 22 Nov): Share stays on the first screen at every size
                 fold = tf.js('document.getElementById("challenge").getBoundingClientRect().bottom <= innerHeight')
                 check('%d px: the score\'s Share button is above the fold, nothing cut at the bottom edge (design review)' % w, fold is True, fold)
             tf.shot('lhn-score-%d.png' % w)
