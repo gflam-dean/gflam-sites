@@ -401,7 +401,7 @@ STATE = r'''(function(){
   });
   var rows=Array.prototype.map.call(document.querySelectorAll("#rows li"),function(li){return {text:li.textContent.replace(/\s+/g," ").trim(), you:/\byou\b/.test(li.className)};});
   return JSON.stringify({
-    view:["vName","vWhere","vPlay","score","failed"].filter(shown)[0]||"",
+    view:["vName","vWhere","vPlay","score","failed"].filter(function(i){return i==="score"?(shown(i)&&!document.getElementById("score").hasAttribute("data-counting")):shown(i)})[0]||"",   /* the score counts up for under a second: it is "there" once the number has landed */
     id:q.hidden?"":q.getAttribute("data-id"), q:q.hidden?"":q.textContent, btns:btns, picks:picks, rows:rows,
     count:txt("count"), verdict:txt("verdict"), total:txt("ptotal"), hdr:txt("hdrName"), tag:shown("hdrTag"), addedPill:shown("addedPill"), foot:shown("venueLogo")?"venue":"ours",
     nameKick:shown("nameKick")?txt("nameKick"):"", nameErr:txt("nameErr"), whereKick:"", hint:txt("whereHint"), leadOpen:shown("leadForm"),
@@ -612,8 +612,9 @@ def main():
     # 21 Nov 2026 (every player their own five): the page grew by the Worker-reveal code (about 0.4 KB compressed) and the
     # question file fell from 132 KB to 18 KB (the board questions live in the Worker now), so a scan loads ~110 KB LESS.
     # The page cap moves 75 -> 80 KB; the two together are now held under 100 KB (they were 207 KB).
-    check('small enough for pub wifi: the page under 80 KB, the questions under 40 KB, the two together under 100 KB',
-          os.path.getsize(PAGE) < 80000 and os.path.getsize(DATA) < 40000 and os.path.getsize(PAGE) + os.path.getsize(DATA) < 100000,
+    # 22 Nov 2026 (the wow result screen: count-up, trail icons, rank chip): the page cap moves 80 -> 84 KB; the two together stay under 100 KB.
+    check('small enough for pub wifi: the page under 84 KB, the questions under 40 KB, the two together under 100 KB',
+          os.path.getsize(PAGE) < 84000 and os.path.getsize(DATA) < 40000 and os.path.getsize(PAGE) + os.path.getsize(DATA) < 100000,
           (os.path.getsize(PAGE), os.path.getsize(DATA)))
 
     print('\nTHE PAGE FILE')
@@ -763,7 +764,7 @@ def main():
         check('five different questions, then the end', len(ids1) == 5 and len(set(ids1)) == 5 and s.get('view') == 'score', ids1)
         check('the result hero is personal and leads with the number: "Nice one, Sam", "435 pts"', s.get('kick') == 'Nice one, Sam' and s.get('scoreN') == '435 pts', (s.get('kick'), s.get('scoreN')))
         check('under it: "3 of 5 correct"', s.get('pts') == '3 of 5 correct', s.get('pts'))
-        check('and the place: "1st tonight at The Mini Bar"', s.get('place') == '1st tonight at The Mini Bar', s.get('place'))
+        check('and the place: "You\'re #1 tonight at The Mini Bar"', s.get('place') == "You're #1 tonight at The Mini Bar", s.get('place'))
         pod = PODIUM.get(id(t)) or {}
         check('in the lead: the podium first (INBOX 313), "You\'re in the lead!", Sam on the top step, with confetti, then the board',
               pod.get('t') == "You're in the lead!" and pod.get('you') == '1' and pod.get('conf', 0) > 0 and s.get('board'), pod)
@@ -772,6 +773,10 @@ def main():
         check('"Want to challenge your mates?" and ONE pink button "Share" is offered, above the board (396 update 2)', s.get('challenge') is True and
               t.js('document.getElementById("challenge").textContent') in ('Share', 'Text your mates a challenge') and
               t.js('document.getElementById("challengeBox").getBoundingClientRect().bottom <= document.getElementById("board").getBoundingClientRect().top'))
+        check('the result wow (Dean 21 Nov): five small trail icons, one a question, the right ones marked, the "Bolt" and "Flame" key under them, all drawn in the page (inline SVG)',
+              t.js('(function(){var l=document.querySelectorAll("#scoreTrail li");return l.length===5&&document.querySelectorAll("#scoreTrail li.ok").length===3&&document.querySelectorAll("#scoreTrail svg").length>=5&&!document.getElementById("scoreKey").hidden})()'))
+        check('the wow screen is one phone screen: the score, the "You\'re #1" line, the icons and the pink Share button all sit inside the window with no scrolling to reach them, and the count-up ends on the total',
+              t.js('(function(){var b=document.getElementById("challenge").getBoundingClientRect();return b.bottom<=window.innerHeight&&b.top>0&&document.getElementById("scoreN").textContent==="435 pts"})()'))
         check('"From a venue? Click here" goes to the home page (sales page first) with the three coaster utm tags',
               s.get('owner') == '/?utm_source=coaster&utm_medium=qr&utm_campaign=live-here-now' and s.get('ownerText') == 'From a venue? Click here', (s.get('owner'), s.get('ownerText')))
         check('"Game on the TV? Join it" goes to /play when the coaster names no venue', s.get('next') == '/play', s.get('next'))
@@ -787,7 +792,7 @@ def main():
         ids2, s, _ = play_round(t, [True, True, True, True, False])
         check('Play again: five questions this phone has not seen, on the same board, no questions asked',
               len(set(ids2)) == 5 and not set(ids2) & set(ids1) and s.get('scoreN') == '580 pts', (ids1, ids2, s.get('scoreN')))
-        check('and the board now has both rounds, the better one first', [x['text'][:3] for x in s.get('rows', [])][:2] == ['1st', '2nd'] and s.get('rows')[0]['you'] and s.get('place') == '1st tonight at The Mini Bar', s.get('rows'))
+        check('and the board now has both rounds, the better one first', [x['text'][:3] for x in s.get('rows', [])][:2] == ['1st', '2nd'] and s.get('rows')[0]['you'] and s.get('place') == "You're #1 tonight at The Mini Bar", s.get('rows'))
         stored = t.js('localStorage.getItem("vp-lhn-seen")')
         check('the phone keeps every question it has shown', isinstance(stored, str) and set(ids1 + ids2) <= set(json.loads(stored)), stored)
         t.go('/live-here-now')
@@ -868,7 +873,7 @@ def main():
             if mode in ('ok', 'cancel'):
                 check('%s: the button reads "Share", Copy link is not shown, and a tap opens the phone\'s own share sheet with the title, the words and the link' % tag,
                       lab == 'Share' and cp is True and len(shares) == 1 and shares[0].get('title') and
-                      shares[0].get('text') == "I'm %s on the Coaster Trivia board at The Mini Bar tonight. Come down and knock me off." % tsh.js('document.getElementById("scorePlace").textContent.split(" ")[0]') and shares[0].get('title') == 'Coaster Trivia' and
+                      shares[0].get('text') == "I'm %s on the Coaster Trivia board at The Mini Bar tonight. Come down and knock me off." % re.sub(r'^You\'re #(\d+) .*$', lambda m: m.group(1) + ('th' if 10 <= int(m.group(1)) % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(int(m.group(1)) % 10, 'th')), tsh.js('document.getElementById("scorePlace").textContent')) and shares[0].get('title') == 'Coaster Trivia' and
                       re.match(r'^https://venueplay\.com\.au/live-here-now\?c=[A-Z0-9]{6}$', shares[0].get('url') or ''), (lab, cp, shares))
             if mode == 'cancel':
                 check('%s: a cancelled share does nothing and says nothing (no error line, the page stays put)' % tag,
@@ -1243,7 +1248,11 @@ def main():
                 tf.shot('lhn-logo-%d.png' % w)
                 tf.js('(function(){var i=document.getElementById("venueLogo");i.hidden=true;document.getElementById("hdrVenueName").hidden=false;})()')
             _, s, _ = play_round(tf, [True, False, True, True, False])
-            time.sleep(0.4)
+            for _ in range(40):   # the score counts up for 0.9 s (a page in the background counts slower)
+                if tf.js('document.getElementById("score").hasAttribute("data-counting")') is False:
+                    break
+                time.sleep(0.25)
+            s = waits.as_json(tf.js('JSON.stringify({scoreN:document.getElementById("scoreN").textContent,place:document.getElementById("scorePlace").textContent,board:!document.getElementById("board").hidden})'), {}, 'END')
             f = waits.as_json(tf.js(FIT), {}, "FIT")
             check('%d px, the end with the board: "435 pts", the same' % w,
                   s.get('scoreN') == '435 pts' and s.get('board') and f['sw'] <= w and not f['out'] and not f['clipped'] and not f['small'] and not f['short'], (s.get('scoreN'), s.get('board'), f))
@@ -1254,7 +1263,7 @@ def main():
             tf.shot_full('lhn-scorefull-%d.png' % w)
             mine = tf.js('(function(){var r=document.querySelector("#rows .row.you");if(!r)return "";var c=getComputedStyle(r.querySelector(".rk")).backgroundColor;return r.textContent.replace(/\\s+/g," ").trim()+"|"+c;})()')
             check('%d px: the board carries the player\'s OWN row, marked (you) and pink, so it never contradicts the hero (INBOX 404)' % w,
-                  isinstance(mine, str) and 'Christabel-ann (you)' in mine and mine.endswith('rgb(255, 31, 142)') and (s.get('place') or '').startswith('4th tonight'), (mine, s.get('place')))
+                  isinstance(mine, str) and 'Christabel-ann (you)' in mine and mine.endswith('rgb(255, 31, 142)') and (s.get('place') or '').startswith("You're #4 tonight"), (mine, s.get('place')))
             tf.close()
     finally:
         b.close()
