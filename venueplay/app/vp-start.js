@@ -28,11 +28,20 @@
    { venue, tv_code, go_url, slug, players } and fills window.VPStart.done the same way. The demo draws into
    #st-try-slot, which is in the done screen and hidden until something is put in it.
 
+   FIND YOUR VENUE (Jobs 534, Dean 22 Nov 2026): a search box above the five, the SAME search as Coaster Trivia (the game Worker's
+   GET /coaster/venues?q=, pubs first, by name or suburb, three letters at least). Picking a result PRE-FILLS the venue name box
+   (still shown and editable: a licence name can be old) and the postcode and pub or club when the result says them; those two are
+   then folded behind a small "change" link, and still editable. A box the search cannot answer (the list shows a licensed venue's
+   suburb, not its postcode) simply stays open, so we only ask what we do not know. "Can't find it" is the boxes, typed as before.
+   A tracked email link (/offer-jan/ABC123, vp-track.js) pre-fills the venue name from what the link already knows. The form
+   posts exactly the fields it always did, to the same /start/begin.
+
    No em dashes, lowercase venueplay, trivia first. */
 (function (root) {
   "use strict";
   var doc = root.document;
   var API = root.VP_START_API || "https://api.venueplay.com.au";
+  var GAME = root.VP_GAME_API || "https://game.venueplay.com.au";   // the Coaster Trivia search lives on the game Worker
   var WORDS = {
     held: "Thanks, we'll check your venue and get you set up, usually within a business day.",   // the Worker's words, character for character
     blip: "We couldn’t reach venueplay just then. Check your connection and press the button again.",
@@ -97,7 +106,7 @@
       : !d.kind ? ["st-kind-pub", "Choose pub or club."]
       : !d.name ? ["st-name", "Enter your name."] : !d.mobile ? ["st-mobile", "Enter your mobile. We text your code to it."]
       : !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.email) ? ["st-email", "Enter your email."] : null;
-    if (miss) { err("st-err", miss[1]); var m = $(miss[0]); if (m) m.focus(); return; }
+    if (miss) { err("st-err", miss[1]); reveal(miss[0]); var m = $(miss[0]); if (m) m.focus(); return; }
     var body = { venue: d.venue, postcode: d.postcode, kind: d.kind, name: d.name, mobile: d.mobile, email: d.email,
       website: val("st-website"), turnstile: tsToken() };
     busy(btn, true, "Sending your code…");
@@ -113,7 +122,7 @@
       // Not switched on, or a Worker from before the start (no route: 404): Friday's Talk to us form, filled in.
       if ((j.off || j._status === 404) && typeof root.VPFreeAccountEnquiry === "function") { root.VPFreeAccountEnquiry(d); return; }
       err("st-err", j.error || WORDS.blip);
-      if (j.field) { var f = $(j.field === "kind" ? "st-kind-pub" : "st-" + j.field); if (f) f.focus(); }
+      if (j.field) { var fid = j.field === "kind" ? "st-kind-pub" : "st-" + j.field; reveal(fid); var f = $(fid); if (f) f.focus(); }
       try { if (S.ts && S.tsId != null) S.ts.reset(S.tsId); } catch (e) {}
     }, function () { busy(btn, false, "Have a play for free"); err("st-err", WORDS.blip); });
   }
@@ -188,18 +197,129 @@
     try { doc.dispatchEvent(new root.CustomEvent("vp-start-done", { detail: d })); } catch (e) {}
   }
 
+  /* ---- find your venue (Jobs 534): the Coaster Trivia search, filling the boxes below ---- */
+  /* The Worker's own word lists (venueplay-game.js COASTER_KIND_PUB / COASTER_KIND_CLUB): a pub word wins ("Club Hotel" is a pub). */
+  var KIND_PUB = /(?:^|[^a-z])(hotels?|pubs?|taverns?|inns?|arms)(?![a-z])/i;
+  var KIND_CLUB = /(?:^|[^a-z])(rsl|clubs?|bowls|leagues)(?![a-z])/i;
+  function guessKind(name) { var n = String(name || ""); return KIND_PUB.test(n) ? "pub" : KIND_CLUB.test(n) ? "club" : ""; }
+  /* What a result lets us fill: the name always; the postcode only when the Worker gave a real one; pub or club only when the name says. */
+  function fromMatch(m) {
+    m = m || {};
+    var pc = String(m.postcode || "").trim();
+    return { venue: String(m.name || "").trim(), postcode: /^\d{4}$/.test(pc) ? pc : "", kind: guessKind(m.name), on: !!m.on };
+  }
+  function where(m) { var a = []; if (m.suburb) a.push(m.suburb); if (m.state) a.push(m.state); return a.join(", "); }
+  function setHidden(id, h) { var e = $(id); if (e) e.hidden = !!h; }
+  function wide(on) { var v = $("st-venue-field"); if (v) v.classList.toggle("full", !!on); }
+  /* Fold the postcode and pub-or-club boxes away (what we know), or open them again. */
+  function fold(postcodeKnown, kindKnown) {
+    setHidden("st-postcode-field", postcodeKnown); setHidden("st-kind-field", kindKnown);
+    wide(postcodeKnown);
+    var ed = $("st-edit-details"); if (ed) ed.setAttribute("aria-expanded", "false");
+  }
+  function unfold() {
+    setHidden("st-postcode-field", false); setHidden("st-kind-field", false); wide(false);
+    var ed = $("st-edit-details"); if (ed) ed.setAttribute("aria-expanded", "true");
+    var t = $("st-picked-text"); if (t) t.parentNode.hidden = true;
+    var pc = $("st-postcode"); if (pc) pc.focus();
+  }
+  /* A box we hid that the form needs: open them so the message points at something on screen. */
+  function reveal(id) {
+    var e = $(id), hid = e && ((e.closest && (e.closest("#st-postcode-field") || e.closest("#st-kind-field"))) || null);
+    if (hid && hid.hidden) unfold();
+  }
+  function pick(m) {
+    var f = fromMatch(m), v = $("st-venue"), pc = $("st-postcode");
+    if (v) v.value = f.venue;
+    if (pc) pc.value = f.postcode;                                   // a picked venue with no postcode on the list: the box empties and is asked
+    var pub = $("st-kind-pub"), club = $("st-kind-club"), kf = $("st-kind-field");
+    /* An email link that already says pub or club (?vt=, nsw.html) has hidden that question and answered it: the link wins. */
+    if (S.linkKind === undefined) S.linkKind = !!(kf && kf.hidden && ((pub && pub.checked) || (club && club.checked)));
+    if (!S.linkKind) {
+      if (pub) pub.checked = f.kind === "pub";
+      if (club) club.checked = f.kind === "club";
+    } else f.kind = "";                                              // nothing to say or fold: it is already answered
+    err("st-err", "");
+    var said = [];
+    if (f.postcode) said.push("Postcode " + f.postcode);
+    if (f.kind) said.push(f.kind === "pub" ? "a pub" : "a club");
+    var line = $("st-picked"), txt = $("st-picked-text"), note = $("st-picked-note");
+    if (txt) txt.textContent = said.length ? said.join(", ") + "." : "";
+    if (line) line.hidden = !said.length && !f.on;
+    if (note) note.hidden = !f.on;
+    if (txt && txt.parentNode) txt.parentNode.hidden = !said.length;
+    fold(!!f.postcode, !!f.kind || S.linkKind);
+    S.picked = f;
+    var box = $("st-picks"); if (box) { box.textContent = ""; box.hidden = true; }
+    var h = $("st-find-hint"); if (h) h.textContent = "";
+    var find = $("st-find"); if (find) find.value = f.venue;
+    var next = !f.venue ? v : !f.postcode ? pc : !(f.kind || S.linkKind) ? $("st-kind-pub") : $("st-name");
+    if (next && next.focus) next.focus();
+  }
+  function renderPicks(matches) {
+    var box = $("st-picks"); if (!box) return;
+    box.textContent = "";
+    matches.forEach(function (m) {
+      var b = doc.createElement("button"), n = doc.createElement("span"), w = where(m);
+      b.type = "button"; b.className = "st-pick";
+      n.textContent = m.name; b.appendChild(n);
+      var sub = [w, m.on ? "already on venueplay" : ""].filter(Boolean).join(" · ");
+      if (sub) { var sm = doc.createElement("small"); sm.textContent = sub; b.appendChild(doc.createTextNode(" ")); b.appendChild(sm); }   // the space is for a screen reader: name, then where
+      b.addEventListener("click", function () { pick(m); });
+      box.appendChild(b);
+    });
+    box.hidden = !matches.length;
+  }
+  function search(typed) {
+    var mine = ++S.seq, hint = $("st-find-hint");
+    if (hint) hint.textContent = "Looking...";
+    root.fetch(GAME + "/coaster/venues?q=" + encodeURIComponent(typed)).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) { j = j || {}; j._status = r.status; return j; });
+    }).then(function (j) {
+      if (mine !== S.seq) return;                                      // a newer search has been typed
+      if (j._status === 429) { renderPicks([]); if (hint) hint.textContent = "Lots of searches on this wifi. Wait a minute, or type your venue below."; return; }
+      if (j._status !== 200) { renderPicks([]); if (hint) hint.textContent = "The search is having a rest. Type your venue below."; return; }
+      var m = j.matches || [];
+      renderPicks(m);
+      if (hint) hint.textContent = m.length ? (j.more ? "More match. Keep typing to narrow it." : "") : "Not on our list? Type your venue below.";
+    }, function () { if (mine !== S.seq) return; renderPicks([]); if (hint) hint.textContent = "The search is having a rest. Type your venue below."; });
+  }
+  function wireFind() {
+    var f = $("st-find"); if (!f) return;
+    S.seq = 0;
+    f.addEventListener("input", function () {
+      root.clearTimeout(S.findTimer);
+      var typed = String(f.value || ""), flat = typed.replace(/[^A-Za-z0-9]/g, "");
+      if (flat.length < 3) { S.seq++; renderPicks([]); var h = $("st-find-hint"); if (h) h.textContent = typed.trim() ? "Keep typing: three letters finds it." : ""; return; }
+      S.findTimer = root.setTimeout(function () { search(typed); }, 250);
+    });
+    f.addEventListener("keydown", function (e) { if (e.key === "Enter") e.preventDefault(); });   // Go on this box is not the sign-up
+    var ed = $("st-edit-details"); if (ed) ed.addEventListener("click", unfold);
+  }
+  /* A tracked link from our email (vp-track.js reads the code from /offer-jan/ABC123): the venue name its lead has. Nothing new is
+     tracked or sent; an unknown code, no code or a slow answer is simply the plain form. */
+  function fromLink() {
+    if (typeof root.vpTrackCode !== "function" || typeof root.vpTrackLookup !== "function" || !root.vpTrackCode()) return;
+    root.vpTrackLookup().then(function (j) {
+      var v = $("st-venue");
+      if (j && j.found && j.venue && v && !String(v.value || "").trim()) { v.value = j.venue; var f = $("st-find"); if (f && !String(f.value || "").trim()) f.value = j.venue; }
+    }).catch(function () {});
+  }
+
   function mount() {
     var f = $("st-form"), c = $("st-code");
     if (!f || !c) return;
     f.addEventListener("submit", begin);
     c.addEventListener("submit", check);
     wireBoxes();
+    wireFind();
+    fromLink();
     var r = $("st-resend"); if (r) r.addEventListener("click", resend);
     var ch = $("st-change"); if (ch) ch.addEventListener("click", function () { S.id = null; show("st-form"); var v = $("st-venue"); if (v) v.focus(); });
     turnstile();
   }
 
-  root.VPStart = { mount: mount, done: null, _state: S };
+  root.VPStart = { mount: mount, done: null, _state: S, _find: { guessKind: guessKind, fromMatch: fromMatch } };
   /* AT ONCE: the page loads this script straight after the two forms, and the rest of the page (Stripe's script among it)
      can hold DOMContentLoaded back for seconds. A press in that time must never submit the form the browser's way, which
      would reload the page with their details in the address. (Each form also says onsubmit="return false" for the same

@@ -224,6 +224,164 @@ try:
     ok('and the welcome is sent to them', any('pat.second@madeup.example' in str(m.get('to')) for m in S.W.sent()), [m.get('to') for m in S.W.sent()][-3:])
     S.close_tab(tid)
 
+    print('\nFIND YOUR VENUE (Jobs 534): THE COASTER SEARCH FILLS THE BOXES, EVERY ONE STAYS EDITABLE')
+    # The game Worker is not in the rig, so its answer is canned here, in the shape coaster-round.test.js pins for GET /coaster/venues
+    # (place, name, suburb, postcode, state, exact, on; a licensed venue has no postcode). The page's own code does everything else.
+    FIND_PRE = r"""(function(){var of=window.fetch,T={
+      tug:[{place:"c:7",name:"Tugun Tavern",suburb:"Tugun",postcode:"4224",state:"QLD",exact:false,on:false},{place:"l:9",name:"Tugun Bowls Club",suburb:"Tugun",postcode:"",state:"QLD",exact:false,on:false}],
+      kir:[{place:"l:1",name:"Kirra Beach Hotel",suburb:"Kirra",postcode:"",state:"QLD",exact:false,on:false}],
+      min:[{place:"v:5",name:"Mini Bar",suburb:"",postcode:"2485",state:"NSW",exact:false,on:true}],
+      jac:[{place:"l:3",name:"Jacobs Well Bayside Tavern",suburb:"Jacobs Well",postcode:"",state:"QLD",exact:false,on:false}],
+      zzz:[]};
+      window.__find=[]; window.__errs=window.__errs||[];
+      window.fetch=function(u,o){var s=String(u),m=/\/coaster\/venues\?q=([^&]*)/.exec(s);
+        if(m){var q=decodeURIComponent(m[1]).toLowerCase();window.__find.push(q);
+          if(q.indexOf("boom")===0)return Promise.resolve(new Response("{}",{status:500}));
+          return Promise.resolve(new Response(JSON.stringify({matches:T[q.slice(0,3)]||[]}),{status:200,headers:{"Content-Type":"application/json"}}));}
+        if(/\/track\/lookup/.test(s)&&window.__LINK)return new Promise(function(res){setTimeout(function(){res(new Response(JSON.stringify({found:true,venue:"Tugun Tavern",first_name:"",games:[],state:"QLD"}),{status:200}));},window.__SLOW?2000:0);});
+        return of.apply(this,arguments);};})();"""
+    FOLD = ('(function(){function h(i){var e=document.getElementById(i);return !!(e&&e.hidden);}'
+            'var k=document.querySelector("#st-form input[name=venue-kind]:checked"),p=document.getElementById("st-picked-text");'
+            'return {venue:document.getElementById("st-venue").value,pc:document.getElementById("st-postcode").value,kind:k?k.value:"",pcHid:h("st-postcode-field"),kindHid:h("st-kind-field"),'
+            'said:p?p.textContent:"",saidHid:p?p.parentNode.hidden:true,note:!document.getElementById("st-picked-note").hidden,'
+            'full:document.getElementById("st-venue-field").classList.contains("full"),'
+            'overflow:document.documentElement.scrollWidth>document.documentElement.clientWidth,focus:document.activeElement&&document.activeElement.id};})()')
+    PICKS = ('(function(){return [].map.call(document.querySelectorAll("#st-picks .st-pick"),function(b){var r=b.getBoundingClientRect();'
+             'return {t:b.textContent.replace(/\\s+/g," ").trim(),tag:b.tagName,type:b.type,h:Math.round(r.height),l:Math.round(r.left),r:Math.round(r.right)};});})()')
+
+    def type_find(sid, text):
+        S.js(sid, '(function(){var e=document.getElementById("st-find");e.focus();e.value=%r;e.dispatchEvent(new Event("input",{bubbles:true}));return true;})()' % text)
+
+    for fw, fh in ((375, 667), (320, 568)):
+        tid, sid = S.open('/offer-nov', fw, fh, mobile=True, pre=FIND_PRE)
+        S.until(sid, '!!window.VPStart && !!document.getElementById("st-find")', 20)
+        S.js(sid, 'document.getElementById("start").scrollIntoView(); true')
+        lab = S.json(sid, '(function(){var l=document.querySelector("label[for=st-find]");return {t:l?l.textContent.replace(/\\s+/g," ").trim():"",first:document.querySelector("#st-form .form-grid").firstElementChild.id};})()', {})
+        ok('%dpx: "Find your venue" is the first box, with a real label' % fw, lab.get('t', '').startswith('Find your venue') and lab.get('first') == 'st-find-field', lab)
+        type_find(sid, 'tu')
+        time.sleep(0.5)
+        ok('%dpx: two letters do not search (three letters finds it)' % fw, S.js(sid, 'window.__find.length') == 0 and
+           'Keep typing' in (S.js(sid, 'document.getElementById("st-find-hint").textContent') or ''))
+        type_find(sid, 'tug')
+        S.until(sid, 'document.querySelectorAll("#st-picks .st-pick").length > 0', 10)
+        pk = S.json(sid, PICKS, [])
+        ok('%dpx: the search asks the coaster route with what was typed, and the results are buttons at least 44px tall, name then suburb, inside the screen' % fw,
+           S.js(sid, 'window.__find.join(",")') == 'tug' and len(pk) == 2 and pk[0]['t'].startswith('Tugun Tavern Tugun, QLD') and all(x['tag'] == 'BUTTON' and x['type'] == 'button' and x['h'] >= 44 and x['l'] >= 0 and x['r'] <= fw for x in pk), pk)
+        shot(sid, 'find-search-open-%dx%d.png' % (fw, fh))
+        S.js(sid, 'document.querySelector("#st-picks .st-pick").click(); true')
+        f = S.json(sid, FOLD, {})
+        ok('%dpx: picking Tugun Tavern fills the venue name (still shown), the postcode and pub; those two fold away, with "change" and a line saying what was filled' % fw,
+           f.get('venue') == 'Tugun Tavern' and f.get('pc') == '4224' and f.get('kind') == 'pub' and f.get('pcHid') and f.get('kindHid') and f.get('said') == 'Postcode 4224, a pub.'
+           and not f.get('saidHid') and f.get('full') and not f.get('overflow') and f.get('focus') == 'st-name', f)
+        shot(sid, 'find-venue-picked-%dx%d.png' % (fw, fh))
+        S.js(sid, '(function(){var e=document.getElementById("st-venue");e.value="Tugun Hotel";e.dispatchEvent(new Event("input",{bubbles:true}));return true;})()')
+        S.js(sid, 'document.getElementById("st-edit-details").click(); true')
+        f = S.json(sid, FOLD, {})
+        ok('%dpx: the venue name is editable (an old licence name can be corrected) and "change" opens the postcode and pub or club again, still filled' % fw,
+           f.get('venue') == 'Tugun Hotel' and f.get('pc') == '4224' and f.get('kind') == 'pub' and not f.get('pcHid') and not f.get('kindHid') and f.get('saidHid') and not f.get('full')
+           and S.js(sid, 'document.getElementById("st-edit-details").getAttribute("aria-expanded")') == 'true', f)
+        if fw == 375:
+            S.js(sid, '(function(){function v(i,x){var e=document.getElementById(i);e.value=x;e.dispatchEvent(new Event("input",{bubbles:true}));}'
+                      'v("st-name","Fi Finder");v("st-mobile","0412 555 021");v("st-email","fi@tugun.example");'
+                      'var e=document.getElementById("st-find");e.focus();window.__enterKept=e.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true}));return true;})()')
+            time.sleep(0.4)
+            ok('375px: Go on the search box is not the sign-up (the key is taken, nothing is sent)', S.js(sid, 'window.__enterKept') is False and not [c for c in S.W.calls if c[0] == '/start/begin' and (c[1] or {}).get('email') == 'fi@tugun.example'])
+            S.js(sid, 'document.getElementById("st-go").click(); true')
+            S.until(sid, '!document.getElementById("st-code").hidden', 15)
+            sent = [c[1] for c in S.W.calls if c[0] == '/start/begin' and (c[1] or {}).get('email') == 'fi@tugun.example']
+            ok('375px: the form sends exactly the fields it always did, to the same /start/begin: the edited name, the filled postcode and kind',
+               len(sent) == 1 and sorted(sent[0].keys()) == ['email', 'kind', 'mobile', 'name', 'postcode', 'turnstile', 'venue', 'website']
+               and (sent[0]['venue'], sent[0]['postcode'], sent[0]['kind'], sent[0]['name']) == ('Tugun Hotel', '4224', 'pub', 'Fi Finder'), sent)
+        S.close_tab(tid)
+
+    tid, sid = S.open('/offer-nov', 375, 667, mobile=True, pre=FIND_PRE)
+    S.until(sid, '!!window.VPStart && !!document.getElementById("st-find")', 20)
+    type_find(sid, 'kirra')
+    S.until(sid, 'document.querySelectorAll("#st-picks .st-pick").length > 0', 10)
+    S.js(sid, 'document.querySelector("#st-picks .st-pick").click(); true')
+    f = S.json(sid, FOLD, {})
+    ok('a licensed venue comes with no postcode: the name and pub are filled, the postcode box stays open and empty, with the cursor in it (we only ask what we do not know)',
+       f.get('venue') == 'Kirra Beach Hotel' and f.get('pc') == '' and f.get('kind') == 'pub' and not f.get('pcHid') and f.get('kindHid') and f.get('focus') == 'st-postcode', f)
+    S.js(sid, '(function(){function v(i,x){var e=document.getElementById(i);e.value=x;e.dispatchEvent(new Event("input",{bubbles:true}));}v("st-name","Kit");v("st-mobile","0412 555 022");v("st-email","kit@kirra.example");document.getElementById("st-name").focus();document.getElementById("st-go").click();return true;})()')
+    er = S.until(sid, 'document.getElementById("st-err").textContent', 5)
+    ok('pressing on without it says the postcode line and puts the cursor there, and sends nothing',
+       'postcode' in (er or '') and S.js(sid, 'document.activeElement.id') == 'st-postcode' and not [c for c in S.W.calls if c[0] == '/start/begin' and (c[1] or {}).get('email') == 'kit@kirra.example'], er)
+    S.js(sid, '(function(){var e=document.getElementById("st-find");e.value="";e.focus();e.value="min";e.dispatchEvent(new Event("input",{bubbles:true}));return true;})()')
+    S.until(sid, 'document.querySelectorAll("#st-picks .st-pick").length > 0', 10)
+    pk = S.json(sid, PICKS, [])
+    ok('a venue already on venueplay says so on its result', pk and 'already on venueplay' in pk[0]['t'], pk)
+    S.js(sid, 'document.querySelector("#st-picks .st-pick").click(); true')
+    f = S.json(sid, FOLD, {})
+    ok('picking it fills its postcode, keeps pub or club open (the name does not say), and points an owner to sign in',
+       f.get('venue') == 'Mini Bar' and f.get('pc') == '2485' and f.get('kind') == '' and f.get('pcHid') and not f.get('kindHid') and f.get('note'), f)
+    S.js(sid, '(function(){var e=document.getElementById("st-find");e.value="";e.focus();e.value="zzz";e.dispatchEvent(new Event("input",{bubbles:true}));return true;})()')
+    hint = S.until(sid, 'document.getElementById("st-find-hint").textContent.indexOf("Not on our list")===0 && document.getElementById("st-find-hint").textContent', 10)
+    ok("can't find it: the hint says to type the venue below, and the boxes are there to type in, as before",
+       hint == 'Not on our list? Type your venue below.' and not S.js(sid, 'document.getElementById("st-venue").disabled') and S.js(sid, 'document.getElementById("st-picks").hidden'), hint)
+    S.js(sid, '(function(){var e=document.getElementById("st-find");e.value="";e.focus();e.value="boom";e.dispatchEvent(new Event("input",{bubbles:true}));return true;})()')
+    hint = S.until(sid, 'document.getElementById("st-find-hint").textContent.indexOf("having a rest")>=0 && document.getElementById("st-find-hint").textContent', 10)
+    ok('a search that fails says so and leaves the form usable, never a script error', 'Type your venue below' in (hint or '') and not (S.js(sid, 'window.__errs') or []), hint)
+    S.close_tab(tid)
+
+    tid, sid = S.open('/offer-nov', 375, 667, mobile=True, pre='window.__LINK=1;document.cookie="vp_lc=ABC123; path=/";' + FIND_PRE)
+    S.until(sid, '!!window.VPStart && !!document.getElementById("st-find")', 20)
+    pre = S.until(sid, 'document.getElementById("st-venue").value', 10)
+    ok('from our email link (its tracked code): the venue name is filled in before they type; postcode and pub or club are still asked',
+       pre == 'Tugun Tavern' and S.js(sid, 'document.getElementById("st-postcode").value') == '' and not S.js(sid, 'document.getElementById("st-postcode-field").hidden'), pre)
+    S.close_tab(tid)
+    tid, sid = S.open('/offer-nov', 375, 667, mobile=True, pre='window.__LINK=1;window.__SLOW=1;document.cookie="vp_lc=ABC123; path=/";' + FIND_PRE)
+    S.until(sid, '!!window.VPStart && !!document.getElementById("st-find")', 20)
+    S.js(sid, '(function(){var e=document.getElementById("st-venue");e.value="My Own Pub";return true;})()')
+    time.sleep(3.0)   # the link's answer is held 2 s in the rig, so it lands AFTER they typed
+    ok('the link never overwrites a name they have already typed', S.js(sid, 'document.getElementById("st-venue").value') == 'My Own Pub')
+    S.close_tab(tid)
+
+
+    print('\nFIND YOUR VENUE ON THE OTHER FORMS (Jobs 534, Dean 22 Nov): Talk to us, the card form rows, the monthly email, the home page')
+    VF = ('(function(q){var f=document.querySelector(q);if(!f)return {};var w=f.closest(".vf")||document.getElementById(f.id);'
+          'return {n:document.querySelectorAll(".vf").length};})')
+    WRAP = ('function wr(id){var v=document.getElementById(id),f=v.closest(".field"),p=f.parentNode.className.indexOf("pair")>=0?f.parentNode:f;return p.previousElementSibling;}')
+
+    def vf_pick(sid, vid, typed, click=None):
+        S.js(sid, '(function(){%s var w=wr(%r),e=w.querySelector("input[type=search]");e.focus();e.value=%r;e.dispatchEvent(new Event("input",{bubbles:true}));return true;})()' % (WRAP, vid, typed))
+        S.until(sid, '(function(){%s return wr(%r).querySelectorAll(".vf-pick").length>0;})()' % (WRAP, vid), 10)
+        if click:
+            S.js(sid, '(function(){%s wr(%r).querySelector(".vf-pick").click();return true;})()' % (WRAP, vid))
+    ORDER = ('(function(id){var v=document.getElementById(id),f=v.closest(".field"),p=f.parentNode.className.indexOf("pair")>=0?f.parentNode:f,pr=p.previousElementSibling;'
+             'var inp=pr&&pr.querySelector("input[type=search]");return {has:!!inp,label:pr&&pr.querySelector("label")?pr.querySelector("label").textContent:"",nameless:inp?!inp.name:false};})')
+    for page, vid, pid in (('/offer-nov', 'ct-venue', 'ct-postcode'), ('/index.html', 'ct-venue', 'ct-postcode')):
+        tid, sid = S.open(page, 375, 667, mobile=True, pre=FIND_PRE)
+        S.until(sid, '!!document.getElementById("%s") && !!document.querySelector(".vf")' % vid, 20)
+        S.js(sid, 'document.getElementById("%s").scrollIntoView(); true' % vid)
+        o = S.json(sid, ORDER + '(%r)' % vid, {})
+        ok('%s: the Talk to us form has "Find your venue" just above Venue name and Postcode, with no name= (never sent)' % page,
+           o.get('has') and o.get('label') == 'Find your venue' and o.get('nameless'), o)
+        vf_pick(sid, vid, 'tug', click=True)
+        r = S.json(sid, '(function(){return {v:document.getElementById("%s").value,p:document.getElementById("%s").value,ro:document.getElementById("%s").readOnly};})()' % (vid, pid, vid), {})
+        ok('%s: picking fills the venue name (editable) and the postcode, as typed boxes the form reads as before' % page, r.get('v') == 'Tugun Tavern' and r.get('p') == '4224' and not r.get('ro'), r)
+        if page == '/offer-nov':
+            S.js(sid, '(function(){%s wr("ct-venue").scrollIntoView();return true;})()' % WRAP); time.sleep(0.3)
+            shot(sid, 'find-contact-form-375x667.png')
+            S.js(sid, 'document.querySelector("#vps-venue").scrollIntoView(); true')
+            vf_pick(sid, 'vps-venue', 'kir', click=True)
+            ok('/offer-nov: picking in the monthly email form fills its venue and postcode', S.js(sid, 'document.getElementById("vps-venue").value') == 'Kirra Beach Hotel', S.js(sid, 'document.getElementById("vps-venue").value'))
+            o = S.json(sid, ORDER + '("vps-venue")', {})
+            ok('/offer-nov: the monthly email form has it too, above the venue and postcode pair', o.get('has') and o.get('label') == 'Find your venue', o)
+            S.js(sid, 'document.getElementById("vp-venue-list").scrollIntoView(); true')
+            c = S.json(sid, '(function(){var r=document.querySelector("#vp-venue-list .venue-row");var s=r.querySelector("input[type=search]");return {has:!!s,first:r.firstElementChild===s.closest(".vf"),aria:s.getAttribute("aria-label")};})()', {})
+            ok('/offer-nov: the card form\'s venue row has "Find your venue" at the top of the row', c.get('has') and c.get('first') and c.get('aria') == 'Find your venue', c)
+            S.js(sid, '(function(){var e=document.querySelector("#vp-venue-list .vf input");e.focus();e.value="tug";e.dispatchEvent(new Event("input",{bubbles:true}));return true;})()')
+            S.until(sid, 'document.querySelectorAll("#vp-venue-list .vf-pick").length > 0', 10)
+            shot(sid, 'find-card-form-row-375x667.png')
+            S.js(sid, 'document.querySelector("#vp-venue-list .vf-pick").click(); true')
+            c = S.json(sid, '(function(){var r=document.querySelector("#vp-venue-list .venue-row");return {v:r.querySelector(".v-name").value,p:r.querySelector(".v-postcode").value,e:document.getElementById("vp-entity").value,seats:!!r.querySelector(".v-seats"),rm:!!r.querySelector(".v-remove")};})()', {})
+            ok('/offer-nov: picking in the card row fills its name and postcode, and sets Club or pub? to pub when it was empty; Players and remove are still there',
+               c.get('v') == 'Tugun Tavern' and c.get('p') == '4224' and c.get('e') == 'for_profit' and c.get('seats') and c.get('rm'), c)
+            S.js(sid, 'document.getElementById("vp-add-venue").click(); true')
+            ok('/offer-nov: "+ Add another venue" gives the new row its own search',
+               S.js(sid, 'document.querySelectorAll("#vp-venue-list .venue-row .vf").length') == 2)
+        S.close_tab(tid)
+
     print('\nNOT SWITCHED ON YET: THE BOXES HAND OVER TO TALK TO US (FRIDAY\'S STOPGAP)')
     S.W.env(SEND_SMS_HOOK_URL='')
     tid, sid = S.open('/offer-nov', 390, 844, mobile=True)
@@ -233,6 +391,7 @@ try:
     ct = S.json(sid, '(function(){function v(i){return document.getElementById(i).value;}return {n:v("ct-name"),e:v("ct-email"),v:v("ct-venue"),p:v("ct-postcode"),ph:v("ct-phone"),m:v("ct-message")};})()', {})
     ok('the Talk to us form is set to "Set up a free account", filled with what they typed', ct.get('n') == 'Lee Off' and ct.get('e') == 'lee@lennox.example'
        and ct.get('v') == 'Lennox Hotel' and ct.get('p') == '2478' and ct.get('ph') == '0412 555 010' and (ct.get('m') or '').startswith('Hi, could you set up a free account'), ct)
+
     errs = S.js(sid, 'window.__errs') or []
     ok('no script errors on the page', not errs, errs)
     S.close_tab(tid)
@@ -249,7 +408,7 @@ ok('the home page has no start form (no offers on the home page)', 'id="st-form"
 
 total = PASS[0] + FAIL[0]
 print('')
-EXPECTED = 46
+EXPECTED = 75
 if total != EXPECTED:
     print('EXPECTED %d checks and ran %d.' % (EXPECTED, total))
     sys.exit(1)
