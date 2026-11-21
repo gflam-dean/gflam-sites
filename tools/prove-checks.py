@@ -18676,6 +18676,10 @@ MUTATIONS = [
      '.challenge{margin-top:14px}',
      '.challenge{margin-top:700px}',
      'the Share button falls below the first phone screen'),
+    ('coaster-page.test.js', 'venueplay/live-here-now.html',
+     '.finalwrap .placeline b.land,.trail li{animation:none} }\n',
+     '.finalwrap .placeline b.land,.trail li{animation:none} }\n  .trail li{animation:trailin .35s ease-out both}\n',
+     'a later trail rule switches the icon slide back on under reduced motion (review 22 Nov)'),
     # THE DRINK-COASTER PAGE (/live-here-now, 31 Oct 2026, branch feature/live-here-now-31oct; v2 Dean 4 Nov 2026,
     # branch feature/live-here-now-v2: first name, three-letter venue search, points from the Worker, the venue board,
     # Challenge your mates, the new look). Played by tapping and typing in Chrome at 320 to 1280 px.

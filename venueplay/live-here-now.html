@@ -190,7 +190,6 @@
   @keyframes scorepop{0%{transform:scale(.55);opacity:0}60%{transform:scale(1.08);opacity:1}100%{transform:scale(1);opacity:1}}
   .cfetti{position:fixed;top:-14px;width:9px;height:14px;z-index:9999;pointer-events:none;border-radius:2px;will-change:transform,opacity;animation:cfall linear forwards}
   @keyframes cfall{0%{transform:translateY(0) rotate(0);opacity:1}100%{transform:translateY(106vh) rotate(560deg);opacity:.85}}
-  @media (prefers-reduced-motion: reduce){ .cfetti{display:none} .finalwrap #scoreN.pop{animation:none} .finalwrap .placeline b.land,.trail li{animation:none} }
   .finalwrap .placeline b.land{--ring:rgba(255,255,255,.6);animation:chipland .7s cubic-bezier(.2,1.6,.4,1) both}
   .finalwrap.winner .placeline b.land{--ring:rgba(255,217,61,.8)}
   @keyframes chipland{0%{transform:scale(.4);opacity:0;box-shadow:0 0 0 0 var(--ring)}55%{transform:scale(1.18);opacity:1}100%{transform:scale(1);opacity:1;box-shadow:0 0 0 18px transparent}}
@@ -204,6 +203,8 @@
   .trail li{animation:trailin .35s ease-out both;animation-delay:calc(var(--i)*90ms)}
   @keyframes trailin{0%{transform:translateY(6px);opacity:0}100%{transform:none;opacity:1}}
   .tkey{margin-top:6px;color:var(--muted);font-size:15px;line-height:1.3}
+  /* reduced motion LAST: a later .trail li or b.land rule of the same weight would switch the motion back on */
+  @media (prefers-reduced-motion: reduce){ .cfetti{display:none} .finalwrap #scoreN.pop{animation:none} .finalwrap .placeline b.land,.trail li{animation:none} }
   .finalwrap .sub{color:var(--muted);font-size:16px;margin-top:8px}
   .challenge{margin-top:14px}
   .challenge .cq{font-family:'Manrope',sans-serif;font-weight:800;font-size:18px;color:#fff;margin-bottom:10px}
