@@ -1642,7 +1642,9 @@
    bar never covers a box being typed in (hidden while a form box has focus, JS adds .vp-typing; :has() does the same without JS). */
 html{background:#0A0A0B}
 body::after{content:"";position:fixed;left:0;right:0;bottom:0;height:calc(env(safe-area-inset-bottom,0px) + 6px);background:#0A0A0B;z-index:59;pointer-events:none}
-html.vp-typing .vp-float-cta,body:has(input:focus,textarea:focus,select:focus) .vp-float-cta{opacity:0;transform:translateY(16px);pointer-events:none}
+/* two rules, not one list: a Safari without :has() drops a whole selector list it cannot read, and the JS class is its fallback */
+html.vp-typing .vp-float-cta{opacity:0;transform:translateY(16px);pointer-events:none}
+body:has(input:focus,textarea:focus,select:focus) .vp-float-cta{opacity:0;transform:translateY(16px);pointer-events:none}
 @media(prefers-reduced-motion:reduce){.vp-float-cta{transition:opacity .25s ease}}
 
   /* ===== CENTRED THE WHOLE WAY DOWN =====

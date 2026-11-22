@@ -116,6 +116,11 @@ def check_forms(B, base, w, h):
             ok('%s: every other box is full width' % tag, all(abs(o - r['fw']) <= 2 for o in r['others']), r['others'])
             ok('%s: both labels are on one line with the same style' % tag, r['lt'] is not None and r['lt'] <= 2 and r['vlab'] == r['plab'], r)
             ok('%s: the submitted names are unchanged' % tag, r['pn'] in ('postal-code', '') and r['vn'] in ('organization', ''), r)
+            if v == 'st-venue':   # a picked venue with a known postcode (vp-start.js find your venue): postcode hidden, venue box .full
+                q = js(B, sid, '(function(){var f=document.getElementById("st-venue").closest(".field"),p=document.getElementById("st-postcode").closest(".field");'
+                               'f.classList.add("full");p.hidden=true;var g=f.closest(".form-grid").getBoundingClientRect().width,w=f.getBoundingClientRect().width;'
+                               'f.classList.remove("full");p.hidden=false;return JSON.stringify({g:g,w:w});})()')
+                ok('%s: when the postcode is folded away the venue box marked .full takes the whole row' % tag, q and abs(q['w'] - q['g']) <= 2, q)
             if w == 390 and v == 'ct-venue':
                 js(B, sid, 'document.getElementById("%s").scrollIntoView({block:"center"}),"{}"' % v)
                 shot(B, sid, 'after-form-%s-%d' % (url.strip('/').replace('.html', ''), w))
@@ -172,6 +177,10 @@ def check_bar(B, base, w, h):
 
 def check_meta():
     here = os.path.join(ROOT, 'venueplay')
+    for p in ('index', 'nsw'):   # a Safari without :has() drops a whole selector list it cannot read: the JS class rule must stand alone
+        t = re.sub(r'/\*.*?\*/', '', open(os.path.join(here, p + '.html'), encoding='utf-8').read(), flags=re.S)
+        ok('%s.html: the "bar hides while typing" JS-class rule is its own rule, not in a list with :has(), so old Safari keeps it' % p,
+           re.search(r'(?m)^html\.vp-typing \.vp-float-cta\{opacity:0;', t) is not None and not re.search(r'vp-typing[^{}]*:has\(|:has\([^{}]*\)[^{}]*,\s*html\.vp-typing', t))
     for p in PAGES:
         t = open(os.path.join(here, p + '.html'), encoding='utf-8').read()
         m = re.search(r'<meta name="theme-color" content="([^"]+)"', t)
