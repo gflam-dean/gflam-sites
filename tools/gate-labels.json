@@ -244,6 +244,7 @@
   "migration-191-sim.test.py",
   "migrations-live.test.py",
   "migrations-parse.test.py",
+  "mobile-polish-in-chrome.test.py",
   "money.test.js",
   "move-show-images.test.py",
   "multi-raffle-in-chrome.test.py",
