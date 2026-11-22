@@ -124,7 +124,8 @@ def check_forms(B, base, w, h):
 
 
 # ---- 3. the toolbar area and the sticky bar ----
-BAR = r'''(function(){ window.scrollTo(0, 900); return new Promise(function(res){ setTimeout(function(){
+BAR = r'''(async function(){ var b0=document.getElementById("vpFloatCta"); for(var y=700;y<document.documentElement.scrollHeight-innerHeight && !b0.classList.contains("show");y+=250){ window.scrollTo(0,y); await new Promise(function(r){setTimeout(r,200)}); }
+  return new Promise(function(res){ setTimeout(function(){
   var bar=document.getElementById("vpFloatCta"), r=bar.getBoundingClientRect(), cs=getComputedStyle(bar), st=getComputedStyle(document.body,"::after");
   var meta=document.querySelector('meta[name="theme-color"]');
   res(JSON.stringify({H:innerHeight, top:r.top, bottom:r.bottom, op:parseFloat(cs.opacity), theme:meta&&meta.content,
@@ -144,7 +145,7 @@ def check_bar(B, base, w, h):
                             ('/nsw.html', 'the offer page', ('st-venue', 'st-email', 'ct-name', 'ct-message', 'vp-name'))):
         tid, sid = open_page(B, base, url, w, h)
         try:
-            res = B.evaluate(sid, '(%s)()' % BAR, 30, await_promise=True)
+            res = B.evaluate(sid, BAR, 30, await_promise=True)
             try: r = json.loads(res['result']['value'])
             except Exception: r = {}; print('   (no value) ' + str(res)[:400])
             tag = '%s at %d wide' % (nm, w)
@@ -156,7 +157,7 @@ def check_bar(B, base, w, h):
                r.get('show') and r['op'] == 1 and r['H'] - r['bottom'] >= r['sh'] + 4 and r.get('safe'), r)
             if w == 390: shot(B, sid, 'after-bar-%s-%d' % (url.strip('/').replace('.html', ''), w))
             # the bar is showing (scrolled down, no form on screen): a box right where it sits must make it go while the box has focus
-            B.evaluate(sid, 'window.scrollTo(0,900);var q=document.createElement("input");q.id="mp-probe";q.type="text";q.style.cssText="position:fixed;left:30px;right:30px;bottom:14px;height:52px;z-index:70;font-size:16px";document.body.appendChild(q);true', 10)
+            B.evaluate(sid, 'var q=document.createElement("input");q.id="mp-probe";q.type="text";q.style.cssText="position:fixed;left:30px;right:30px;bottom:14px;height:52px;z-index:70;font-size:16px";document.body.appendChild(q);true', 10)
             time.sleep(0.8)
             for i in ('mp-probe',) + tuple(inputs):
                 res = B.evaluate(sid, '(%s)(%s)' % (FOCUS, json.dumps(i)), 30, await_promise=True)
