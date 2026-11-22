@@ -1808,7 +1808,7 @@
   "counted_by": "lines"
  },
  "tools/test-two-accounts-one-login.js": {
-  "checks": 17,
+  "checks": 21,
   "counted_by": "lines"
  },
  "tools/test-undo-cancel-rolls-back.js": {
@@ -1836,7 +1836,7 @@
   "counted_by": "lines"
  },
  "tools/test-venue-picker-scopes.js": {
-  "checks": 9,
+  "checks": 17,
   "counted_by": "lines"
  },
  "tools/test-venue-search-au-state.js": {

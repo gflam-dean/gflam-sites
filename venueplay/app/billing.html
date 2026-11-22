@@ -2259,8 +2259,12 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
     showOnlyPageVenue();
   }
   function switchAccountVenue(id, name){
-    if (otherAcctIds[id]){ try { if (window.VPVenuePick) window.VPVenuePick.set(id, name); } catch (e) {} location.reload(); return false; }
+    /* Another account: the same switch as "Open it" (record the pick, reload). It goes through the unsaved-TV
+       question below first (review 22 Nov): recording the pick and then cancelling the browser's leave prompt
+       would leave this account on screen while every later call named the other account's venue. */
+    function other(){ try { if (window.VPVenuePick) window.VPVenuePick.set(id, name); } catch (e) {} location.reload(); return false; }
     function go(){
+      if (otherAcctIds[id]) return other();
       pageVenueId = id;
       try { if (window.VPVenuePick) window.VPVenuePick.set(id, name); } catch (e) {}
       PANEL_PICKS.forEach(function(pid){

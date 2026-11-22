@@ -91,13 +91,15 @@ function liftB(name) {
 var mapFn = liftB('mountAcctPick'), swFn = liftB('switchAccountVenue');
 show('mountAcctPick and switchAccountVenue are still on the Account page', !!mapFn && !!swFn);
 (function () {
-  var mounted = null, sets = [], reloads = 0;
+  var mounted = null, sets = [], reloads = 0, dirty = false, asked = 0;
   var env = {
     window: { VPVenuePick: { mount: function (box, o) { mounted = o; return {}; }, set: function (id, n) { sets.push(id + ':' + n); } } },
     defaultVenue: function (v) { return v[0] || null; },
     $: function () { return { hidden: false }; },
     showOnlyPageVenue: function () {}, pageVenueId: '', acctPick: null, lastHosts: null, acctVenues: [],
-    location: { reload: function () { reloads++; } }, logoDirty: function () { return false; }, screenDirty: false,
+    location: { reload: function () { reloads++; } }, logoDirty: function () { return dirty; }, screenDirty: false,
+    vpAsk: function () { asked++; return { then: function (f) { return f(false); } }; }, screenCurrent: null, logoEd: null,
+    logoEditShow: function () {}, renderUnsaved: function () {},
     renderHosts: function () {}, buildHostVenuePicker: function () {}, paintNightsLink: function () {},
   };
   var names = Object.keys(env);
@@ -111,6 +113,10 @@ show('mountAcctPick and switchAccountVenue are still on the Account page', !!map
   show('each other-account venue is marked as such', labels.indexOf('Daddys Hotel (other account)') >= 0 && labels.indexOf('Indy Hotel (other account)') >= 0 && labels.indexOf('The Mini Bar') >= 0, JSON.stringify(labels));
   var r = mounted.onChange('c2', 'Indy Hotel');
   show('picking an other-account venue switches account (reload) and refuses the in-page change', r === false && reloads === 1 && sets[0] === 'c2:Indy Hotel', JSON.stringify([r, reloads, sets]));
+  dirty = true; sets = []; reloads = 0;
+  var r2 = mounted.onChange('b1', 'Daddys Hotel');
+  show('unsaved TV changes: asked first, and on Stay the other account is neither picked nor opened (review 22 Nov)', asked === 1 && reloads === 0 && sets.length === 0 && r2 === false, JSON.stringify([asked, reloads, sets, r2]));
+  dirty = false;
   o.mount([{ id: 'a1', name: 'The Mini Bar' }, { id: 'a2', name: 'Two' }], []);
   show('a login on one account sees no "other account" entries', mounted.venues.length === 2 && !mounted.venues[0].label);
 })();
