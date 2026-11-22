@@ -2109,14 +2109,14 @@ def local_checks(which):
         else:
             # 22 Nov 2026: one file serves every /offer-<mon> address with a different row each, so no typed date can be
             # right on all of them (it said 31 January on /offer-nov, whose row says 10 December). The typed words are
-            # UNDATED ("the closing date"); the script fills the row's own date. A digit or a month name in any
-            # vpc- span goes red, as does a page with no spans.
+            # UNDATED ("the closing date"); the script fills the row's own date. A digit or a month name (any case, or
+            # its three-letter short form) in any vpc- span goes red, as does a page with no spans.
             html = re.sub(r'<script.*?</script>|<!--.*?-->', '', osrc, flags=re.S)
             spans = re.findall(r'<span class="vpc-(date|day)"[^>]*>([^<]*)</span>', html)
             if not spans:
                 owrong.append('nsw.html has no vpc-date or vpc-day span to check')
             for kind, said in spans:
-                if re.search(r'\d|' + MON, said) or not said.strip():
+                if re.search(r'\d|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)', said, re.I) or not said.strip():
                     owrong.append('a vpc-%s span types %r; the typed fallback must be undated (the script fills the date)' % (kind, said.strip()))
                     break
         ok('the offer page types no date of its own (the typed fallback is undated)', not owrong,

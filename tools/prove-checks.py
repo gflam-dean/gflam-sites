@@ -9666,6 +9666,11 @@ MUTATIONS = [
      'join by <span class="vpc-day" style="white-space:nowrap">31 January</span>',
      'the offer page goes back to typing last month\'s closing date, so anything that reads '
      'the HTML without the script (a crawler, a link preview) is told the wrong deadline'),
+    # Review 22 Nov 2026: a month typed in lower case or short ("the end of january", "end Jan") passed the gate.
+    ('the offer page types no date of its own (the typed fallback is undated)', 'venueplay/nsw.html',
+     'After <span class="vpc-day">the closing date</span> this offer ends',
+     'After <span class="vpc-day">the end of jan</span> this offer ends',
+     'a month typed back into a span in lower case or short, so a no-script reader is told a month again'),
     ('offer-page-start-first.test.py', 'venueplay/app/vp-offer.js',
      '/^\\/gflam(\\/[A-Za-z0-9_-]+)?\\/?$/i',
      '/^\\/gflam\\/?$/i',
