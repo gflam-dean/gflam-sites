@@ -83,11 +83,11 @@
      says the offer ended and quotes the standard rate, never a price the Worker will not charge.
      vp-subscribe.js tags a visit to /gflam as utm_source=gflam.com.au, so the sign-up is counted
      in HQ > Reports. */
-  function isGflam(pathname) { return /^\/gflam\/?$/i.test(pathname || ''); }
+  function isGflam(pathname) { return /^\/gflam(\/[A-Za-z0-9_-]+)?\/?$/i.test(pathname || ''); }
   /* THE DRINK COASTER'S LINK, venueplay.com.au/coaster (Dean, 4 Nov 2026, /live-here-now v2: "From a
      venue? Click here"). The same rule as /gflam: today's live offer, never the home page's price;
      vp-subscribe.js tags it utm_source=coaster. */
-  function isCoaster(pathname) { return /^\/coaster\/?$/i.test(pathname || ''); }
+  function isCoaster(pathname) { return /^\/coaster(\/[A-Za-z0-9_-]+)?\/?$/i.test(pathname || ''); }
 
   /* The offer page: the row its address names (/offer-nov), today's row for /gflam, else October
      (/nsw, the link already in venues' inboxes). */

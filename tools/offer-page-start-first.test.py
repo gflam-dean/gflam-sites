@@ -358,7 +358,7 @@ ok('no AI look: no green status dot and no pulsing animation on the page',
 print('10. ONE DATE PER OFFER PAGE (22 Nov 2026): /offer-nov, /offer-dec, /offer-jan and /offer-dec-countdown each say one date everywhere')
 # vp-offer.js is RUN under jsc for each address; the page's own put() then fills every vpc-date / vpc-day span.
 OJS = rd('venueplay/app/vp-offer.js')
-OPATHS = ['/offer-nov', '/offer-dec', '/offer-jan', '/offer-dec-countdown']
+OPATHS = ['/offer-nov', '/offer-dec', '/offer-jan', '/offer-dec-countdown', '/gflam', '/coaster', '/gflam/MPYXPG', '/coaster/MPYXPG', '/gflam/', '/coaster/ABC123/', '/gflamx']
 t = tempfile.NamedTemporaryFile('w', suffix='.js', delete=False)
 t.write('var window = this;\n' + OJS + '\nvar out = {};\n' + ''.join(
     "out[%s] = VPOffer.forPath(%s); " % (json.dumps(x), json.dumps(x)) for x in OPATHS) +
@@ -391,6 +391,18 @@ ok('every date in nsw.html\'s body is a vpc- span the row fills (the hero line, 
    not re.search(r'\d{1,2} (?:January|February|March|April|May|June|July|August|September|October|November|December)', re.sub(r'<span class="vpc-(?:date|day)"[^>]*>[^<]*</span>', '', re.sub(r'<script.*?</script>|<!--.*?-->|<style.*?</style>', '', BODY, flags=re.S), flags=re.S)))
 ok('the hero, the pricing line and the "locked for life" answer each carry a date span, so one row fills all three',
    len(SPANS) >= 4 and 'vpc-date' in FAQ_NOLOCK and 'vpc-day' in offer.replace(sub, '') + NSW[NSW.index('class="hero-offer"'):NSW.index('class="hero-offer"') + 160], SPANS)
+ok('548: /gflam/CODE and /coaster/CODE (tracked links) pick exactly the row the plain /gflam and /coaster pick, never the ended October row, and a look-alike /gflamx is not one',
+   PICK['/gflam/MPYXPG'] == PICK['/gflam'] == PICK['/gflam/'] and PICK['/coaster/MPYXPG'] == PICK['/coaster'] == PICK['/coaster/ABC123/']
+   and PICK['/gflamx']['key'] == 'oct', [PICK.get(k) for k in ('/gflam', '/gflam/MPYXPG', '/coaster/MPYXPG', '/gflamx')])
+ok('548: the tracked forms are served by _redirects (own-line comments only) and still read as tracked by vp-offer.js isGflam/isCoaster',
+   re.search(r'^/gflam/:code\s+/nsw\s+200\s*$', red, re.M) is not None and re.search(r'^/coaster/:code\s+/nsw\s+200\s*$', red, re.M) is not None
+   and not re.search(r'^[^#\n]*\S[ \t]+#', red, re.M), 'a trailing comment drops the rule on Cloudflare')
+_TYPED = [m for m in re.findall(r'<span class="vpc-(?:date|day)"[^>]*>([^<]*)</span>', re.sub(r'<script.*?</script>|<!--.*?-->', '', NSW, flags=re.S))]
+ok('550: the typed (no-script) text of every offer address is undated: all %d date spans say "the closing date", no digit, no month, so it cannot contradict the row the script shows' % len(_TYPED),
+   len(_TYPED) >= 4 and all(t.strip() == 'the closing date' for t in _TYPED), _TYPED)
+ok('550: the code each page POSTs is unchanged: offer-nov OFFER-DEC-2026, offer-dec and offer-jan OFFER-JAN-2027, and nsw.html still sends window.VP_OFFER.code',
+   (PICK['/offer-nov']['row']['code'], PICK['/offer-dec']['row']['code'], PICK['/offer-jan']['row']['code']) == ('OFFER-DEC-2026', 'OFFER-JAN-2027', 'OFFER-JAN-2027')
+   and "standardRate ? '' : ((window.VP_OFFER || {}).code || '')" in NSW)
 ok('/offer-dec-countdown is served from /nsw as a rewrite, with its tracked-link form, and the tracker reads a code after it',
    re.search(r'^/offer-dec-countdown\s+/nsw\s+200\b', red, re.M) is not None and re.search(r'^/offer-dec-countdown/:code\s+/nsw\s+200\s*$', red, re.M) is not None
    and '(?:-countdown)?' in rd('venueplay/app/vp-track.js'))

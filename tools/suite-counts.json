@@ -436,7 +436,7 @@
   "counted_by": "lines"
  },
  "tools/offer-page-start-first.test.py": {
-  "checks": 91,
+  "checks": 102,
   "counted_by": "lines"
  },
  "tools/old-tv-in-chrome.test.py": {
