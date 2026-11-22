@@ -87,7 +87,7 @@ check('the page and the demo fire steps only through that door', !/\bQ\.track\(|
 
 
 section('7. On brand: the website\'s own look, the real game pages, one set of words, only true statements');
-var nswLines = NSW.split('\n'), liftBody = nswLines.slice(34, 419).join('\n');
+var nswLines = NSW.split('\n'), liftBody = nswLines.slice(34, 432).join('\n');
 check('app/vp-site.css IS the website\'s own style, lifted unchanged from nsw.html (so a change to the website is a change here)', SITECSS.indexOf(liftBody) !== -1 && liftBody.length > 15000, [liftBody.length, SITECSS.length]);
 check('/quick and the demo pages load it, and bring no look of their own: their style blocks hold layout and the website\'s own colour variables only (no hex colour, no gradient)', /vp-site\.css/.test(QHTML) && /vp-site\.css/.test(TRY) &&
   [QHTML, TRY].every(function (h) { var m = h.match(/<style>[\s\S]*?<\/style>/g) || []; return m.length === 1 && !/#[0-9a-fA-F]{3,8}\b/.test(m[0]) && !/gradient/.test(m[0]); }), [(QHTML.match(/<style>[\s\S]*?<\/style>/g) || []).join('').match(/#[0-9a-fA-F]{3,8}\b/), (TRY.match(/<style>[\s\S]*?<\/style>/g) || []).join('').match(/#[0-9a-fA-F]{3,8}\b/)]);
