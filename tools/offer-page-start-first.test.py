@@ -372,6 +372,11 @@ ok('the five boxes keep their ids, names and autocomplete words, and the form st
 ok('the postcode and pub-or-club boxes can fold behind a small "change" button (aria-expanded), and are never removed from the form',
    'id="st-postcode-field"' in NSW and 'id="st-kind-field"' in NSW and re.search(r'<button type="button" class="st-link" id="st-edit-details"[^>]*aria-expanded="false">change</button>', NSW)
    and 'id="st-postcode"' in NSW and 'id="st-kind-pub"' in NSW and 'id="st-kind-club"' in NSW, '')
+# Review 22 Nov: the venue box and the postcode box are next to each other in the markup, so a pick's "Postcode 4224, a pub. change"
+# line sits UNDER the pair (not between them, which put the postcode on a row of its own below the line, and on a phone beside nothing).
+vf_end = NSW.index('</div>', NSW.index('id="st-venue-field"')) + len('</div>')
+ok('the postcode box comes straight after the venue name box (the picked line and its "change" link sit under the pair)',
+   NSW[vf_end:NSW.index('id="st-postcode-field"')].strip() == '<div class="field"' and NSW.index('id="st-postcode-field"') < NSW.index('id="st-picked"') < NSW.index('id="st-kind-field"'), NSW[vf_end:vf_end + 120])
 FM = r"""
 var SRC = %s;
 var doc = { readyState:'complete', getElementById:function(){ return null; }, addEventListener:function(){} };
