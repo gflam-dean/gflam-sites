@@ -37,6 +37,9 @@ create index if not exists vp_onboarding_stops_email_idx on public.vp_onboarding
 create index if not exists vp_onboarding_stops_mobile_idx on public.vp_onboarding_stops (mobile);
 
 alter table public.vp_onboarding_stops enable row level security;
+-- Service role only (24 Nov 2026: the live check found Supabase's default anon grants on this table). Safe to run twice.
+revoke all on public.vp_onboarding_stops from public, anon, authenticated;
+grant select, insert, update, delete on public.vp_onboarding_stops to service_role;
 
 -- THE SYNC HEARTBEAT (23 Nov 2026): the Mac posts here every sync run, even with nothing to change. The Worker's reminders (card reminders, nudge,
 -- nudge text) send only while it is under 26 hours old, and otherwise hold (not drop) until the Mac has checked its cold lists again.
@@ -47,6 +50,8 @@ create table if not exists public.vp_onboarding_sync (
 -- stop_alert_at: the marker that Dean was told about THIS outage (one alert per outage); the next fresh heartbeat clears it.
 alter table public.vp_onboarding_sync add column if not exists stale_alert_at timestamptz;
 alter table public.vp_onboarding_sync enable row level security;
+revoke all on public.vp_onboarding_sync from public, anon, authenticated;
+grant select, insert, update, delete on public.vp_onboarding_sync to service_role;
 
 comment on table public.vp_onboarding_stops is
   'Onboarding reminder opt-outs (day-3 and free-month-ending, email and text). Separate from vp_unsubscribes (cold/marketing). Service role only.';
