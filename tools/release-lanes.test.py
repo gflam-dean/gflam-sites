@@ -304,6 +304,13 @@ say = Say()
 rc = L.urgent(Fake(clone), say, 'tv wording', go=False, root=clone, **KW)
 ok('a served page whose prose says stripe / Stripe / price is NOT billing', rc == 0 and 'BILLING' not in say.text(), say.text()[-300:])
 
+bare, clone, s = fresh()
+commit(clone, {GAME: worker('d4d4d4d4', 'play(); stripeCharge()')}, 'old billing line already on main'); push(clone)
+commit(clone, {GAME: worker('e5e5e5e5', 'play(); stripeCharge()')}, 'only the stamp line changes; the billing line is unchanged context')
+say = Say()
+rc = L.urgent(Fake(clone), say, 'stamp only', go=False, root=clone, **KW)
+ok('a billing identifier on an UNCHANGED context line next to an edit is not a billing change', rc == 0 and 'BILLING' not in say.text(), say.text()[-300:])
+
 for ident in ("const k = 'sk_live_51Habcdef';", "fetch('/billing/portal');", "const p = 'price_1MabcdefghijklmnOP';", "let x = stripeCustomer;", "async function createInvoice() {}", "row.invoice_id = 1;"):
     bare2, clone2, s2 = fresh()
     commit(clone2, {GAME: worker('c3c3c3c3', 'play(); ' + ident)}, 'worker touches ' + ident)

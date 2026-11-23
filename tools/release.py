@@ -9,7 +9,9 @@ the step that gets skipped". Four audit findings of 20 Sep 2026 were order fault
 before green, stamp before landed, check before deployed, push before commit. This walks
 the steps and stops at the first one that is not true:
 
-    0. the tree is clean and every Worker is stamped, every migration the release adds is
+    0. EVERY SUITE THE GATE RUNS IS PINNED in tools/gate-labels.json (tools/gate-labels-early.py, Jobs 533, 23 Nov 2026:
+       read-only, no suite run; an unpinned suite is named with the exact fix line instead of surfacing at the gate's
+       last check), the tree is clean and every Worker is stamped, every migration the release adds is
        already live (tools/check-migrations-live.py, read-only, INBOX 217), and THE INSTALLED PRE-PUSH HOOK IS THIS
        TREE'S tools/hooks/pre-push (16 Nov 2026: the 27 Oct copy ignored the server record and had no release lanes, so
        Sunday's stamp push re-ran the whole 3.5 h local gate; VP_OLD_HOOK_OK=1 goes on with a loud line)
@@ -212,6 +214,7 @@ def main():
     if plan:
         for w in workers: print('  would deploy %s -> %s' % (w, LIVE_WORKERS[w]))
         for f in served[:8]: print('  would wait for %s to be served' % f)
+        print('  would check every suite is pinned in tools/gate-labels.json before anything else (tools/gate-labels-early.py), and stop on the first one that is not')
         for l in hook_plan(ROOT):
             print('  would ' + l)
         print('  would run verify-live --stamp (screen files changed)' if screens else '  would run verify-live, read only (no screen file changed)')
@@ -226,6 +229,12 @@ def main():
         return 0
 
     step(0, 'the tree is clean and every Worker is stamped')
+    # EVERY SUITE THE GATE RUNS IS PINNED IN tools/gate-labels.json (Jobs 533, 23 Nov 2026): read-only, no suite run,
+    # judged here so a release stops before the hours of gate and not at its last check.
+    good_labels, label_lines = _load('gate_labels_early', 'tools/gate-labels-early.py').report(ROOT)
+    if not good_labels:
+        stop('\n'.join(label_lines))
+    print('  ' + label_lines[0])
     dirty = sh(['git', 'status', '--porcelain', '--', 'venueplay', 'partyplay', 'venueplay-backend', 'partyplay-backend', 'tools']).stdout.strip()
     if dirty:
         stop('uncommitted changes would not be in the push:\n' + dirty[:600] + '\nCommit or stash them first.')
