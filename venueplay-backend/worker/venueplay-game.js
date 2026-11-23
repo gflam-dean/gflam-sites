@@ -145,7 +145,7 @@
  * crypto.getRandomValues / crypto.subtle. Australian English throughout.
  * ----------------------------------------------------------------------------
  */
-const BUILD = '23 Nov 2026, 17:01 · 7390c793';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '23 Nov 2026, 17:24 · 87e4f71c';   // tools/stamp-workers.py, do not edit by hand
 /* The regulated bingo code (VP-DRAW, venueplay-backend/worker/vp-draw.js) and the hash of its manifest
    (tools/regulated-manifest.json). Both on /health. tools/regulated.py writes this line; never by hand. */
 const VP_DRAW_MANIFEST = '5a38cc075ab78ca7f8454df47914fc862b204b86c0bdd44471bd7a7f1001f244';
@@ -3160,7 +3160,7 @@ async function handleCapture(request, env, json) {
     return json(knownRes.key ? { ok: true, stored: true, known_key: knownRes.key } : { ok: true, stored: true });
   };
   try {
-    await sbInsert(env, 'vp_captures', row, false);
+    await insertKeepingPlayer(env, 'vp_captures', row, false);
     return await capReply();
   } catch (e1) {
     let e = e1;
@@ -3170,7 +3170,7 @@ async function handleCapture(request, env, json) {
     if ('known_id' in row && knownIdColumnMissing(e)) {
       knownIdMissingWarn('vp_captures');
       delete row.known_id;
-      try { await sbInsert(env, 'vp_captures', row, false); return await capReply(); } catch (e2) { e = e2; /* the older fallbacks below, as before 215 */ }
+      try { await insertKeepingPlayer(env, 'vp_captures', row, false); return await capReply(); } catch (e2) { e = e2; /* the older fallbacks below, as before 215 */ }
     }
     const msg = String((e && e.message) || e);
     if (msg.indexOf('source_ip_hash') === -1 && msg.indexOf('during_game') === -1 &&
@@ -3182,7 +3182,7 @@ async function handleCapture(request, env, json) {
     delete row.player_id;
   }
   if (!row.first_name && !row.last_name && !row.email && !row.mobile) return json({ ok: true, stored: false });
-  await sbInsert(env, 'vp_captures', row, false);
+  await insertKeepingPlayer(env, 'vp_captures', row, false);
   return await capReply();
 }
 
@@ -3693,6 +3693,24 @@ function coasterMissingTable(e) { return !!e && e.status === 502; }
 function knownIdColumnMissing(e) {
   const t = String((e && e.dbDetail) || '');
   return !!e && e.dbStatus === 400 && /known_id/.test(t) && /42703|PGRST204|does not exist|Could not find/.test(t);
+}
+/* DATE OF BIRTH (Jobs 529): a player must ALWAYS be able to join. The switch cannot be on without the column in a healthy
+   database, but a half-run or half-rolled-back migration 229 makes exactly that state, and an insert naming a column the table
+   lacks is refused whole. So an insert that carries a date is tried once more WITHOUT it when the refusal is PostgREST's "no
+   such column" naming date_of_birth (the same test as known_id: a timeout or a 5xx has no dbStatus 400 and is never tried
+   again, because a second insert after a committed first would seat the player twice). The date is dropped, the player is in. */
+function dobColumnMissing(e) {
+  const t = String((e && e.dbDetail) || '');
+  return !!e && e.dbStatus === 400 && /date_of_birth/.test(t) && /42703|PGRST204|does not exist|Could not find/.test(t);
+}
+async function insertKeepingPlayer(env, table, row, returnRep) {
+  try { return await sbInsert(env, table, row, returnRep); }
+  catch (e) {
+    if (!('date_of_birth' in row) || !dobColumnMissing(e)) throw e;
+    console.warn('[date_of_birth] column missing on ' + table + ': stored without the date (run migration 229, or reload the schema cache)');
+    delete row.date_of_birth;
+    return await sbInsert(env, table, row, returnRep);
+  }
 }
 /* One line per fallback, no personal data (no number, no name, no ids): the gap after a deploy shows in the logs. */
 function knownIdMissingWarn(table) {
@@ -6604,7 +6622,7 @@ async function handleJoin(request, env, json) {
   if (knownRes.knownId) playerRow.known_id = knownRes.knownId;
   let inserted;
   try {
-    try { inserted = await sbInsert(env, 'vp_players', playerRow, true); }
+    try { inserted = await insertKeepingPlayer(env, 'vp_players', playerRow, true); }
     catch (e0) {
       /* ONLY "no such column known_id" is tried again (review F-A, 18 Nov 2026). A timeout or a 5xx may come AFTER the
          seat was committed; a second insert then makes a second (billed) seat. Every other error goes on exactly as it
@@ -6612,7 +6630,7 @@ async function handleJoin(request, env, json) {
       if (!('known_id' in playerRow) || !knownIdColumnMissing(e0)) throw e0;
       knownIdMissingWarn('vp_players');
       delete playerRow.known_id;
-      inserted = await sbInsert(env, 'vp_players', playerRow, true);
+      inserted = await insertKeepingPlayer(env, 'vp_players', playerRow, true);
     }
   } catch (e) {
     /* THE UNIQUE INDEX SAYS THIS PHONE IS ALREADY IN (migration 192). sbInsert turns PostgREST's 409 (23505) into a

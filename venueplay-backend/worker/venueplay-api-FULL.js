@@ -22332,6 +22332,7 @@ async function vpaOptinCsv(env, venues, opts) {
   const vname = {}; venues.forEach((v) => { vname[v.id] = v.name; });
   const header = ['Venue', 'First name', 'Last name', 'Email', 'Mobile', 'Postcode', 'Opted in'];
   const out = [];
+  let dobRows = 0;   // how many rows of the file carry a date of birth (recorded in the audit row: who took the dates)
   if (ids.length) {
     /* PAGED. Unpaged, a venue with more than a thousand opt-ins downloaded the first
        thousand and was told nothing. Their own customer list, silently short. */
@@ -22381,7 +22382,7 @@ async function vpaOptinCsv(env, venues, opts) {
     }
     if (withDob && anyDob) {
       header.push('Date of birth');
-      for (const row of out) { row[7] = row[7] || ''; }
+      for (const row of out) { row[7] = row[7] || ''; if (row[7]) dobRows++; }
     } else if (withDob) { for (const row of out) row.length = 7; }
   }
   /* AND SAY WHAT IS BEING HELD BACK, rather than letting it vanish.
@@ -22410,7 +22411,7 @@ async function vpaOptinCsv(env, venues, opts) {
     } catch (_) { held = 0; }
   }
   return { csv: [header].concat(out).map((cols) => cols.map(vpbCsvCell).join(',')).join('\n') + '\n',
-           count: out.length, held_unverified: held };
+           count: out.length, held_unverified: held, dob_rows: dobRows };
 }
 
 /* GET /admin/optin-export?venue_id=...   or ?founding_id=...
@@ -22553,10 +22554,11 @@ async function vpbOptinExport(request, env, json) {
   const o = g.o;
   /* o.venues is resolved from THEIR OWN staff rows, never from client input, so this stays
      scoped to their venues exactly as before. Same builder as the HQ route now. */
-  /* the date of birth only for the venue's own login, never for HQ View as (o.actingAsAdmin) */
-  const res = await vpaOptinCsv(env, o.venues, { withDob: !o.actingAsAdmin });
+  /* the date of birth only for the venue's own owner or manager login: never HQ View as (o.actingAsAdmin), and never the
+     marketing login (often an outside agency; the same line as migration 226 draws for a members list's contacts) */
+  const res = await vpaOptinCsv(env, o.venues, { withDob: !o.actingAsAdmin && o.role !== 'marketing' });
   await vpaInsert(env, 'vp_admin_audit', { ...vpbActorFields(o), action: 'optin_exported', target: 'account:' + o.account.id,
-    detail: { rows: res.count, held_unverified: res.held_unverified } }, false).catch(() => {});
+    detail: { rows: res.count, held_unverified: res.held_unverified, dob_rows: res.dob_rows || 0 } }, false).catch(() => {});
   return json({ ok: true, csv: res.csv, count: res.count, held_unverified: res.held_unverified });
 }
 

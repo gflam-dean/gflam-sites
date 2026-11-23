@@ -133,14 +133,24 @@ def main():
     sessions = {x['id']: x['venue_id'] for x in q_all('vp_sessions?select=id,venue_id')}
     rosters = {x['id']: x['venue_id'] for x in q_all('vp_member_rosters?select=id,venue_id')}
     held = {}
+    named_ids = set()
     for pl in q_all('vp_players?or=(email.not.is.null,mobile.not.is.null,first_name.not.is.null,last_name.not.is.null)&select=id,session_id'):
+        named_ids.add(pl.get('id'))
         vid = sessions.get(pl.get('session_id'))
         if vid in shut:
             held.setdefault(vid, {'players': 0, 'members': 0})['players'] += 1
     # A DATE OF BIRTH (Jobs 529, migration 229) is a player's detail too, even on a row whose name has gone. Before 229 the column
     # does not exist and PostgREST answers with an error object, not a list: then there is nothing to count and this is skipped.
-    if isinstance(q('vp_players?date_of_birth=not.is.null&select=id&limit=1'), list):
+    probe = q('vp_players?date_of_birth=not.is.null&select=id&limit=1')
+    if isinstance(probe, dict) and str(probe.get('code', '')) in ('42703', 'PGRST204') or (isinstance(probe, dict) and 'date_of_birth' in str(probe.get('message', '')) and 'does not exist' in str(probe.get('message', ''))):
+        probe = []   # migration 229 has not run: there is no column, so nothing to hold (the ONLY answer that skips the check)
+    if not isinstance(probe, list):
+        # a 401, a 500 or an error from a broken key must NEVER read as "nothing held"
+        die('could not read vp_players.date_of_birth (%s): the date of birth check could not run' % str(probe)[:120])
+    if probe:
         for pl in q_all('vp_players?date_of_birth=not.is.null&select=id,session_id'):
+            if pl.get('id') in named_ids:
+                continue   # a row that still holds a name is already counted once
             vid = sessions.get(pl.get('session_id'))
             if vid in shut:
                 held.setdefault(vid, {'players': 0, 'members': 0})['players'] += 1

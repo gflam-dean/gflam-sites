@@ -258,6 +258,7 @@ var ON = { collect_first_name: true, collect_date_of_birth: true };
   show('it is sent only once the row has the column (a save before 229 is the save it always was)', /"collect_date_of_birth" in s && TOGGLES\.indexOf\("collect_date_of_birth"\)<0/.test(st) && /TOGGLES\.push\("collect_date_of_birth"\)/.test(st) && !/var TOGGLES=\[[^\]]*collect_date_of_birth/.test(st));
   show('it is gated like the postcode (an unapproved account cannot switch it on)', /var GATED=\[[^\]]*collect_date_of_birth/.test(st));
   show('the owner is told when the database refuses it (same read-back as the postcode)', /\["collect_date_of_birth","Date of birth"\]/.test(st));
+  show('the words tell the venue where the date appears: its opt-in download, for players who tick offers', /id="rowDob"[\s\S]*?opt-in download, for players who tick offers/.test(st));
   show('the words on the page say it is optional, kept at their venue only, and not an age check', /Optional for the player[^<]*your venue only[^<]*not an age check/.test(st) && st.indexOf('—') < 0);
   var gs = readFile('venueplay/app/vp-gamesetup.js');
   show('the wizard offers it as an unticked chip, only once the column exists, and sends it only when ticked', /cchip\("collect_date_of_birth", "Date of birth", false\)/.test(gs) && /if \(has229\)/.test(gs) && /if \(picks\.collect_date_of_birth\) patch\.collect_date_of_birth = true/.test(gs));
@@ -282,6 +283,75 @@ var ON = { collect_first_name: true, collect_date_of_birth: true };
   show('and nobody is let in or kept out by it either', oldp.status === 200);
   var srcNoGate = SRC.slice(SRC.indexOf('function cleanDateOfBirth'), SRC.indexOf('function gatedCapture'));
   show('the Worker\'s date code makes no age decision (no "adult", "18", "minor" or an age in years)', !/\b(adult|minor|18|age_gate|ageGate)\b/i.test(srcNoGate.replace(/DOB_MIN_AGE/g, '')));
+
+  print('11. A PLAYER MUST ALWAYS BE ABLE TO JOIN: the switch is on but the date column is NOT there (a half-run or half-rolled-back 229)');
+  world(ON);
+  var NODOBCOL = true, dobRefused = 0, rf = fetch;
+  fetch = async function (url, opts) {
+    var u = String(url);
+    if (NODOBCOL && opts && opts.method === 'POST' && /\/rest\/v1\/(vp_players|vp_captures)$/.test(u) && /"date_of_birth"/.test(String(opts.body))) {
+      dobRefused++;
+      return resp(400, { code: '42703', message: 'column "date_of_birth" of relation "' + /(vp_players|vp_captures)$/.exec(u)[1] + '" does not exist' });
+    }
+    return rf(url, opts);
+  };
+  s = await open();
+  var np = DB.vp_players.length;
+  j = await call(handleJoin, body({ code: s.join_code, date_of_birth: '1984-05-17' }));
+  show('/join with a date, switch on, column missing: the player still joins (200), the seat is made, the date is dropped', j.status === 200 && DB.vp_players.length === np + 1 && lastPlayer().date_of_birth === undefined && lastPlayer().first_name === 'Alan', j.status + ' ' + JSON.stringify(j.body).slice(0, 120));
+  show('...and the insert was tried WITH the date first, then once more without (never twice more)', dobRefused === 1, dobRefused);
+  var VC11 = fnvVenueCode('royal');
+  var sb11 = await open(VENUE, 'bingo');
+  DB.vp_players.push({ id: 'bbbbbbbb-0000-4000-8000-0000000000b1', session_id: sb11.id, token_hash: await sha256Hex('tokD'), display_name: 'Bo', kicked: false });
+  async function cap11(b, tok) {
+    BODY = b; var h = { 'x-player-token': tok || '' };
+    try { return await handleCapture({ headers: { get: function (k) { return h[String(k).toLowerCase()] || ''; } }, url: 'https://game.example/capture' }, ENV, json); }
+    catch (e) { return { status: e.status || 500, body: { error: e.message } }; }
+  }
+  dobRefused = 0;
+  var nc = DB.vp_captures.length;
+  var cr11 = await cap11({ code: VC11, first_name: 'Bo', mobile: '0412 333 444', date_of_birth: '1984-05-17' }, 'tokD');
+  show('a bingo /capture with a date, switch on, column missing: stored (the details are never lost), the date dropped', cr11.status === 200 && cr11.body.stored === true && DB.vp_captures.length === nc + 1 && DB.vp_captures[nc].date_of_birth === undefined && DB.vp_captures[nc].first_name === 'Bo', JSON.stringify(cr11));
+  dobRefused = 0;
+  var cr12 = await cap11({ code: VC11, first_name: 'Bo', mobile: '0412 333 444', date_of_birth: '1984-05-17' }, '');
+  show('...also with no player token (the second insert of the capture path)', cr12.status === 200 && cr12.body.stored === true && !DB.vp_captures.some(function (r) { return r.date_of_birth !== undefined; }), JSON.stringify(cr12));
+  NODOBCOL = false;
+  fetch = rf;
+  show('only a refusal that NAMES the date column is retried: a timeout is not (a second insert could seat the player twice)', /function dobColumnMissing\(e\)[\s\S]*?e\.dbStatus === 400[\s\S]*?date_of_birth/.test(SRC));
+  var m11 = readFile('venueplay-backend/supabase/venueplay-229-date-of-birth.sql');
+  var rb = m11.slice(m11.indexOf('-- Rollback'));
+  var iSw = rb.search(/update public\.vp_venue_settings set collect_date_of_birth = false/), iCol = rb.search(/alter table public\.vp_players drop column date_of_birth/);
+  show('migration 229 rollback switches the setting OFF and drops it BEFORE it drops the date columns', iSw > 0 && iCol > 0 && iSw < iCol, iSw + ' vs ' + iCol);
+
+  print('12. THE COPIED SQL CANNOT DRIFT, AND EVERY REFUSAL IN 229 IS PINNED (review S1, S2, S3)');
+  function fnText(src, name) {
+    var i = src.indexOf('create or replace function ' + name);
+    if (i < 0) return null;
+    var tag = /\$[a-z]*\$/.exec(src.slice(i))[0];
+    var a = src.indexOf(tag, i) + tag.length, b = src.indexOf(tag, a);
+    return src.slice(a, b);
+  }
+  function norm(t) { return String(t).replace(/\s+/g, ' ').trim(); }
+  var s82 = readFile('venueplay-backend/supabase/venueplay-82-optin-gate-bar-lounge.sql'), s80 = readFile('venueplay-backend/supabase/venueplay-80-owner-test-matches-the-worker.sql'),
+      s132 = readFile('venueplay-backend/supabase/venueplay-132-one-trip-join-context.sql'), s58 = readFile('venueplay-backend/supabase/venueplay-58-bingo-optins-reachable.sql');
+  var mg = norm(fnText(m229, 'vp_gate_marketing_collect(')), sg = norm(fnText(s82, 'vp_gate_marketing_collect('));
+  show('the gate function in 229 is migration 82\'s, word for word, plus the ONE date line', mg.replace(' new.collect_date_of_birth := false;', '') === sg && mg.indexOf('new.collect_date_of_birth := false;') > 0, mg.length + ' vs ' + sg.length);
+  var mo = norm(fnText(m229, 'public.vp_settings_owner_only_guard(')), so = norm(fnText(s80, 'public.vp_settings_owner_only_guard('));
+  show('the owner-only guard in 229 is migration 80\'s, word for word, plus the ONE date line', mo.replace(/ new\.collect_date_of_birth\s*:= old\.collect_date_of_birth;/, '') === so && /new\.collect_date_of_birth\s*:= old\.collect_date_of_birth;/.test(mo), mo.length + ' vs ' + so.length);
+  var mc = norm(fnText(m229, 'public.vp_join_context(')), sc = norm(fnText(s132, 'public.vp_join_context('));
+  show('the join context in 229 is migration 132\'s, word for word, plus the ONE switch', mc.replace(", 'collect_date_of_birth', st.collect_date_of_birth", '') === sc && mc.indexOf("'collect_date_of_birth', st.collect_date_of_birth)") > 0, mc.length + ' vs ' + sc.length);
+  function viewText(t, re) { var i = t.search(re); var j = t.indexOf(';', i); return t.slice(i, j); }
+  var vmine = norm(viewText(m229code, /create or replace view public\.v_vp_player_optins/).toLowerCase().replace(/public\./g, '').replace(/,\s*[pc]\.date_of_birth\s+as date_of_birth/g, ''));
+  var vtheirs = norm(viewText(s58.replace(/--[^\n]*/g, ''), /CREATE OR REPLACE VIEW v_vp_player_optins/).toLowerCase());
+  show('the opt-in view in 229 is migration 58\'s, word for word (forged bingo sign-ups still left out), plus the date column LAST in both halves', vmine === vtheirs && /during_game is distinct from false/.test(vmine), vmine.length + ' vs ' + vtheirs.length);
+  show('229 REFUSES when a browser role can read vp_players (the raise is there, not only the test)', /has_table_privilege\('authenticated', 'public\.vp_players', 'select'\)\s*then\s*raise exception 'REFUSED: a browser role can read vp_players/.test(m229code));
+  show('229 REFUSES when vp_captures has a read policy for a browser role', /tablename = 'vp_captures'[\s\S]{0,200}then\s*raise exception 'REFUSED: vp_captures has a read policy/.test(m229code));
+  show('229 REFUSES when row security is OFF on vp_captures or vp_players', /relrowsecurity from pg_class where oid = 'public\.vp_captures'::regclass[\s\S]{0,260}then\s*raise exception 'REFUSED: row security is OFF/.test(m229code));
+  show('229 REFUSES when the opt-in view is readable by a browser role', /has_table_privilege\('authenticated', 'public\.v_vp_player_optins', 'select'\)\s*then\s*raise exception 'REFUSED: a browser role can read v_vp_player_optins/.test(m229code));
+  show('229 REFUSES to run over migration 206 (sex and birth year) instead of quietly reverting its functions', /g ~ 'collect_sex\|collect_birth_year'[\s\S]{0,200}then\s*raise exception 'REFUSED: migration 206/.test(m229code));
+  show('229 REFUSES when a live function is not the text it was copied from, and when the view\'s columns are not the known ones', /raise exception 'REFUSED: a live function is not the text this file was copied from/.test(m229code) && /raise exception 'REFUSED: v_vp_player_optins does not have the columns/.test(m229code));
+  show('every refusal sits inside begin..commit, so a refusal rolls the new columns back too', m229code.indexOf('begin;') < m229code.indexOf('$cmp$') && m229code.indexOf('$priv$') < m229code.lastIndexOf('commit;'));
+  show('the gate keeps its forced-off line for the postcode (a copy cannot lose a neighbour line)', /new\.collect_postcode := false;\s*new\.collect_date_of_birth := false;/.test(m229code) );
 
   print('');
   print(bad ? ('FAILED ' + bad + ' of ' + ran) : ('ALL ' + ran + ' CHECKS PASSED'));

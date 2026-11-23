@@ -84,9 +84,43 @@ begin
 end
 $chk$;
 
+-- COMPARISON GUARD. This file rewrites three live functions and one live view with ONE line each added. If the live ones are not
+-- the ones this file was copied from (82, 80, 132, 58), for instance because migration 206 (sex + birth year) ran first, running
+-- it would quietly put OLD text over somebody's newer columns. So it REFUSES, changing nothing. A prosrc cannot be compared
+-- byte for byte from here (the live text was never read back), so each function must still carry the lines of its source and
+-- must NOT already carry another job's switches; the view must have exactly its known columns.
+do $cmp$
+declare g text; o text; c text; cols text;
+begin
+  select prosrc into g from pg_proc where oid = 'public.vp_gate_marketing_collect()'::regprocedure;
+  select prosrc into o from pg_proc where oid = 'public.vp_settings_owner_only_guard()'::regprocedure;
+  select prosrc into c from pg_proc where oid = 'public.vp_join_context(text, text)'::regprocedure;
+  if g is null or o is null or c is null then
+    raise exception 'REFUSED: one of vp_gate_marketing_collect, vp_settings_owner_only_guard or vp_join_context is missing. Nothing was changed.';
+  end if;
+  if g ~ 'collect_sex|collect_birth_year' or o ~ 'collect_sex|collect_birth_year' or c ~ 'collect_sex|collect_birth_year' then
+    raise exception 'REFUSED: migration 206 (sex and birth year) has already changed these functions. Merge the two files into one before running either. Nothing was changed.';
+  end if;
+  if g !~ 'new\.collect_postcode := false' or g !~ 'edomain' or g !~ 'new\.collect_marketing_optin := false'
+     or o !~ 'permissions is null' or o !~ 'new\.collect_postcode\s+:= old\.collect_postcode' or o !~ 'new\.collect_marketing_optin := old\.collect_marketing_optin'
+     or c !~ 'prior_id' or c !~ 'collect_marketing_optin' or c !~ 'running' then
+    raise exception 'REFUSED: a live function is not the text this file was copied from (82, 80, 132). Read it back with pg_get_functiondef and update this file first. Nothing was changed.';
+  end if;
+  select string_agg(a.attname, ',' order by a.attnum) into cols
+    from pg_attribute a where a.attrelid = to_regclass('public.v_vp_player_optins') and a.attnum > 0 and not a.attisdropped;
+  if cols is null or cols not in ('venue_id,first_name,last_name,email,mobile,postcode,opted_in_at', 'venue_id,first_name,last_name,email,mobile,postcode,opted_in_at,date_of_birth') then
+    raise exception 'REFUSED: v_vp_player_optins does not have the columns this file expects (%). Nothing was changed.', cols;
+  end if;
+end
+$cmp$;
+
 -- PRIVACY GUARD (player data is tier one). Refuse, and change nothing, if any browser role could read the new column.
 do $priv$
 begin
+  if not (select relrowsecurity from pg_class where oid = 'public.vp_captures'::regclass)
+     or not (select relrowsecurity from pg_class where oid = 'public.vp_players'::regclass) then
+    raise exception 'REFUSED: row security is OFF on vp_players or vp_captures (vp_captures has grants to the browser roles, so only row security keeps it closed). Nothing was changed.';
+  end if;
   if has_table_privilege('anon', 'public.vp_players', 'select') or has_table_privilege('authenticated', 'public.vp_players', 'select') then
     raise exception 'REFUSED: a browser role can read vp_players, so a date of birth would be readable. Nothing was changed.';
   end if;
@@ -285,9 +319,12 @@ commit;
 --   select count(*) from vp_venue_settings where collect_date_of_birth;                  expects 0
 --   select has_table_privilege('authenticated', 'public.vp_players', 'select');          expects false
 --   select has_table_privilege('authenticated', 'public.v_vp_player_optins', 'select');  expects false
--- Rollback (nothing else depends on them; run in this order):
---   create or replace view public.v_vp_player_optins as (migration 58's text, without date_of_birth);
---   alter table public.vp_captures drop column date_of_birth;
---   alter table public.vp_players drop column date_of_birth;
---   alter table public.vp_venue_settings drop column collect_date_of_birth;
---   (re-run migrations 82, 80 and 132 to put the three functions back)
+-- Rollback (run in this order; the ORDER matters: a venue whose switch is on while the date column is gone would refuse
+-- nothing now (the Worker drops the date and the player still joins) but its date box would keep being drawn):
+--   1. update public.vp_venue_settings set collect_date_of_birth = false;     (every venue stops asking FIRST)
+--   2. re-run migrations 82, 80 and 132 to put the three functions back (they must stop naming collect_date_of_birth
+--      BEFORE the switch column goes, or the settings trigger fails on every settings save)
+--   3. create or replace view public.v_vp_player_optins as (migration 58's text, without date_of_birth);
+--   4. alter table public.vp_captures drop column date_of_birth;
+--      alter table public.vp_players drop column date_of_birth;
+--   5. alter table public.vp_venue_settings drop column collect_date_of_birth;

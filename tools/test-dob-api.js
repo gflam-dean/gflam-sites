@@ -57,7 +57,9 @@ async function call(fn, body) { return await fn(REQ(body), ENV, J); }
     { venue_id: 'v1', first_name: 'Jane', last_name: 'Smith', email: 'j@x.com', mobile: null, postcode: null, opted_in_at: '2026-09-10T10:00:00Z', date_of_birth: '1971-06-30' },
     { venue_id: 'v1', first_name: 'Bob', last_name: 'Lee', email: 'b@x.com', mobile: null, postcode: null, opted_in_at: '2026-09-11T10:00:00Z', date_of_birth: null }];
   var asked = [], noColumn = false, withData = true;
-  fetch = function (url) {
+  var auditBodies = [];
+  fetch = function (url, fopts) {
+    if (fopts && fopts.method === 'POST' && /vp_admin_audit/.test(String(url))) { try { auditBodies.push(JSON.parse(fopts.body)); } catch (_) {} }
     var u = String(url), q = u.slice(u.indexOf('?') + 1), t = /\/rest\/v1\/([^?]+)/.exec(u)[1];
     asked.push(t + '?' + q);
     var rows = [];
@@ -85,8 +87,26 @@ async function call(fn, body) { return await fn(REQ(body), ENV, J); }
   var pre229 = await csv({ withDob: true });
   check('before 229 the first read is refused and the file is the old file (not an error)', !pre229.threw && pre229.count === 2 && !/Date of birth/.test(pre229.csv), pre229);
   noColumn = false;
+  print('WHO GETS THE DATES THROUGH THE REAL EXPORT ROUTE');
+  var realGate = vpbOptinGate;
+  async function viaRoute(o) {
+    vpbOptinGate = async function () { return { o: Object.assign({ venues: VEN, account: { id: 'acct-1' }, role: 'owner', actingAsAdmin: false }, o) }; };
+    auditBodies.length = 0;
+    var rr = await vpbOptinExport(REQ({}), ENV, J);
+    vpbOptinGate = realGate;
+    return rr;
+  }
+  var ro = await viaRoute({});
+  check('the owner\'s download carries the date column', ro.body.ok && /Date of birth/.test(ro.body.csv) && /1971-06-30/.test(ro.body.csv), ro.body);
+  check('...and the audit row records that dates left in the file (how many rows)', auditBodies.length === 1 && auditBodies[0].detail.dob_rows === 1 && auditBodies[0].action === 'optin_exported', auditBodies);
+  var rmg = await viaRoute({ role: 'manager' });
+  check('a manager with the permission gets them too', /Date of birth/.test(rmg.body.csv));
+  var rmk = await viaRoute({ role: 'marketing' });
+  check('the MARKETING login (often an outside agency) gets the file but NOT the dates', rmk.body.ok && !/Date of birth/.test(rmk.body.csv) && !/1971/.test(rmk.body.csv) && auditBodies[0].detail.dob_rows === 0, rmk.body);
+  var rva = await viaRoute({ actingAsAdmin: true });
+  check('HQ View as gets the file but NOT the dates', rva.body.ok && !/Date of birth/.test(rva.body.csv) && !/1971/.test(rva.body.csv), rva.body);
   var gate = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
-  check('the venue\'s download passes withDob only when it is not HQ View as', /vpaOptinCsv\(env, o\.venues, \{ withDob: !o\.actingAsAdmin \}\)/.test(gate));
+  check('the venue\'s download passes withDob only for the owner or a manager: not HQ View as, not the marketing login', /vpaOptinCsv\(env, o\.venues, \{ withDob: !o\.actingAsAdmin && o\.role !== 'marketing' \}\)/.test(gate));
   check('HQ\'s own download route does not pass it', /const res = await vpaOptinCsv\(env, venues\);/.test(gate));
   print(fails ? 'FAILED ' + fails + ' of ' + ran : 'ALL ' + ran + ' CHECKS PASSED');
   if (fails) throw new Error('dob api: ' + fails);

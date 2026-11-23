@@ -1022,8 +1022,9 @@ nothing). The file has NO rollback block (undo = move the same question ids back
 of birth, optional for the player, OFF for every venue until its owner switches "Date of birth" on. Adds
 `vp_venue_settings.collect_date_of_birth` (default false), `vp_players.date_of_birth` and `vp_captures.date_of_birth` (date), the column
 last on both halves of `v_vp_player_optins` (Worker-only view, read only by the venue's own opt-in download), and the switch in the three
-functions 82, 80 and 132 (gate, owner-only guard, join context). Nothing on `vp_known_players`. The file REFUSES to run if a browser role
-can read vp_players, vp_captures or the opt-in view. Carries the TEST guard; the live run is the statements after its END marker. Either
+functions 82, 80 and 132 (gate, owner-only guard, join context). Nothing on `vp_known_players`. The file REFUSES to run (nothing changed) if a browser role
+can read vp_players, vp_captures or the opt-in view, if row security is off on the player tables, if migration 206 already changed the three
+functions, or if a live function or the view is not the text it was copied from. Its rollback switches the setting off FIRST. Carries the TEST guard; the live run is the statements after its END marker. Either
 order with the Worker is safe. CLASHES with migration 206 (sex + birth year, not live): both rewrite the same three functions, so the one
 that runs last decides which columns they know; main decides 206 first. NOT RUN (not on TEST, not on LIVE). After it runs:
 dump-rls-baseline.py and the COLUMNS dump.
