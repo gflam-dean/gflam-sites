@@ -105,7 +105,14 @@ check('the code waits 90 days after a venue closes, as the cancellation email sa
 /* 3. A due venue: the people go, the metering stays. */
 var r1 = run({ venues: [{ id: 'v1', name: 'The Old Pub', closed_at: '2026-01-01T00:00:00Z' }],
                sessions: [{ id: 's1' }, { id: 's2' }] });
-var pp = patches.filter(function (p) { return p.table === 'vp_players'; });
+/* DATE OF BIRTH (Jobs 529) is blanked by its OWN patch, so the sweep still works before migration 229; the contact patch is the one these checks read */
+function isDobPatch(p) { return p.body && Object.keys(p.body).length === 1 && 'date_of_birth' in p.body; }
+var pp = patches.filter(function (p) { return p.table === 'vp_players' && !isDobPatch(p); });
+check('DATE OF BIRTH: the players\' dates are blanked too, by the same session filter, in a patch of their own',
+  patches.some(function (p) { return p.table === 'vp_players' && isDobPatch(p) && p.body.date_of_birth === null && /session_id=in\.\(s1,s2\)/.test(p.q); }), patches);
+check('DATE OF BIRTH: the captures\' dates are blanked by venue',
+  patches.some(function (p) { return p.table === 'vp_captures' && isDobPatch(p) && p.body.date_of_birth === null && /venue_id=eq\.v1/.test(p.q); }), patches);
+check('DATE OF BIRTH: it LOOKS that none is left before going on', counts.some(function (c) { return /^vp_players\?session_id=in\.\(s1,s2\)&date_of_birth=not\.is\.null/.test(c); }), counts);
 check('a due venue: its players are cleared', pp.length === 1, patches);
 check('cleared BY SESSION, so it cannot reach another venue', /session_id=in\.\(s1,s2\)/.test(pp[0].q), pp[0].q);
 ['first_name','last_name','email','mobile','postcode','marketing_optin','marketing_optin_at'].forEach(function (f) {
@@ -118,12 +125,12 @@ check('the name the player TYPED goes too', pp[0].body.display_name === 'Player'
 ['ip_hash','device_id','device_hint'].forEach(function (f) {
   check('the device goes: ' + f + ' is nulled', pp[0].body[f] === null, pp[0].body);
 });
-var cap = patches.filter(function (p) { return p.table === 'vp_captures'; })[0];
+var cap = patches.filter(function (p) { return p.table === 'vp_captures' && !isDobPatch(p); })[0];
 check('captures: marketing_optin is FALSE, not null (the column is NOT NULL, null was refused)',
       cap && cap.body.marketing_optin === false, cap && cap.body);
 check('captures: the ip hash goes', cap && cap.body.source_ip_hash === null, cap && cap.body);
 check('it LOOKS before stamping: the database is asked who still holds a contact detail',
-      counts.length >= 1 && /email\.not\.is\.null/.test(counts[0]), counts);
+      counts.length >= 1 && counts.some(function (c) { return /^vp_players\?/.test(c) && /email\.not\.is\.null/.test(c); }), counts);
 
 check('broadcast bingo captures are cleared too, by venue',
   patches.some(function (p) { return p.table === 'vp_captures' && /venue_id=eq\.v1/.test(p.q); }), patches);
@@ -198,7 +205,7 @@ check('no sessions: and does not patch players with an empty list',
 /* 6. A thousand sessions must not become one enormous URL, and half a purge is worse than none. */
 var many = []; for (var i = 0; i < 120; i++) many.push({ id: 's' + i });
 var r3 = run({ venues: [{ id: 'v1', name: 'Busy', closed_at: '2026-01-01T00:00:00Z' }], sessions: many });
-var pcount = patches.filter(function (p) { return p.table === 'vp_players'; }).length;
+var pcount = patches.filter(function (p) { return p.table === 'vp_players' && !isDobPatch(p); }).length;
 check('120 sessions are done in batches, not one giant request', pcount === 3, pcount);
 check('and every one of them is accounted for', r3.players === 120, r3.players);
 

@@ -145,7 +145,7 @@
  * crypto.getRandomValues / crypto.subtle. Australian English throughout.
  * ----------------------------------------------------------------------------
  */
-const BUILD = '22 Nov 2026, 05:39 · 6f494c7a';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '23 Nov 2026, 17:01 · 7390c793';   // tools/stamp-workers.py, do not edit by hand
 /* The regulated bingo code (VP-DRAW, venueplay-backend/worker/vp-draw.js) and the hash of its manifest
    (tools/regulated-manifest.json). Both on /health. tools/regulated.py writes this line; never by hand. */
 const VP_DRAW_MANIFEST = '5a38cc075ab78ca7f8454df47914fc862b204b86c0bdd44471bd7a7f1001f244';
@@ -927,6 +927,7 @@ async function sweepRetention(env) {
         for (let i = 0; i < ids.length; i += 50) {
           const batch = ids.slice(i, i + 50).map(enc).join(',');
           await sbPatch(env, 'vp_players', 'session_id=in.(' + batch + ')', BLANK);
+          await blankDateOfBirth(env, 'vp_players', 'session_id=in.(' + batch + ')');
           /* LOOK BEFORE SAYING IT IS DONE. The stamp below is permanent, so it is only
              written after the database itself says nobody in this batch still has a
              contact detail. A PATCH that quietly matched nothing reads exactly like one
@@ -939,6 +940,7 @@ async function sweepRetention(env) {
       }
       // Broadcast bingo keeps its captures against the venue directly, with no session.
       await sbPatch(env, 'vp_captures', 'venue_id=eq.' + enc(v.id), BLANK_CAPTURE);
+      await blankDateOfBirth(env, 'vp_captures', 'venue_id=eq.' + enc(v.id));
       captures++;
       /* THIS VENUE'S CONSENT BOXES (migration 202, INBOX 416) go with the rest: DELETED, nothing points at them. The known
          phone's row is venueplay's (every venue's games), not this venue's, so it stays (its own keeping rule: Dean). Before
@@ -1566,7 +1568,7 @@ async function venueHasNoEmail(env, venueId) {
 /* What the demo's join screen asks: a name, email and mobile (pre-filled from sign-up on their own phone)
    and the one offers tick, so they see how venueplay builds their list. Kept: the name always; the email
    and mobile ONLY with the tick, which is the same gate (gatedCapture) a real player passes. */
-const DEMO_COLLECT = { collect_first_name: true, collect_last_name: false, collect_postcode: false,
+const DEMO_COLLECT = { collect_first_name: true, collect_last_name: false, collect_postcode: false, collect_date_of_birth: false,
                        collect_email: true, collect_mobile: true, collect_marketing_optin: true };
 function demoCapture(b) {
   const out = gatedCapture(DEMO_COLLECT, b);
@@ -1974,13 +1976,19 @@ async function joinInfoLookup(env, code, fresh) {
     return { keep: !!held, body: { collect: null, format: '', exists: !!held } };
   }
   const cfg = await joinInfoStaticRead('s:' + venueId, async () => {
-    const cols = 'collect_first_name,collect_last_name,collect_postcode,collect_email,collect_mobile,collect_marketing_optin';
+    const cols = COLLECT_COLS;
     /* THE VENUE'S GAME NIGHTS (Dean, 6 Nov 2026: the phone's "Tonight" and "Next game night" cards). Only what the venue
        told the setup wizard (migration 163, setup_answers: which nights, which games). Before 163 has run the column does
        not exist and PostgREST refuses the read, so it is asked again without it: the phone then shows no nights. */
+    /* BEFORE MIGRATION 229 (Jobs 529) the settings row has no collect_date_of_birth: the second ask drops only that switch and
+       keeps the game nights, so the phone's "Tonight" cards do not vanish while 229 is not pasted. The third ask is the
+       database before 163 (no nights). */
     let rows;
     try { rows = await sbGet(env, 'vp_venue_settings', 'venue_id=eq.' + enc(venueId) + '&select=' + cols + ',setup_answers&limit=1'); }
-    catch (e) { rows = await sbGet(env, 'vp_venue_settings', 'venue_id=eq.' + enc(venueId) + '&select=' + cols + '&limit=1'); }
+    catch (e) {
+      try { rows = await sbGet(env, 'vp_venue_settings', 'venue_id=eq.' + enc(venueId) + '&select=' + COLLECT_COLS_OLD + ',setup_answers&limit=1'); }   // before migration 229
+      catch (e2) { rows = await sbGet(env, 'vp_venue_settings', 'venue_id=eq.' + enc(venueId) + '&select=' + COLLECT_COLS_OLD + '&limit=1'); }   // before migration 163
+    }
     return (rows && rows[0]) || {};
   }, fresh);
   /* The venue's NAME, so the join screen can say who is asking for these details. A collection
@@ -2069,6 +2077,7 @@ async function joinInfoLookup(env, code, fresh) {
     first_name: true,
     last_name: !!cfg.collect_last_name,
     postcode: !!cfg.collect_postcode,
+    date_of_birth: !!cfg.collect_date_of_birth,
     email: !!cfg.collect_email,
     mobile: true,
     mobile_required: JOIN_MOBILE_REQUIRED,
@@ -2465,10 +2474,35 @@ async function handleFeedbackTally(request, env, json) {
    FAILS CLOSED. sbGet answers [] on any non-2xx, so a database wobble gives {} here and {} means
    "collect nothing but a first name", which is the safe direction. The opposite default would
    have a transient error open the whole room up. */
+/* DATE OF BIRTH (Jobs 529, Sunday 29 Nov 2026; migration 229). A venue may ask players for it; OFF for every venue until its
+   owner switches it on. COLLECT_COLS_OLD is what the settings row held before 229. */
+const COLLECT_COLS_OLD = 'collect_first_name,collect_last_name,collect_postcode,collect_email,collect_mobile,collect_marketing_optin';
+const COLLECT_COLS = COLLECT_COLS_OLD + ',collect_date_of_birth';
 async function venueCollectCfg(env, venueId) {
-  const rows = await sbGet(env, 'vp_venue_settings',
-    'venue_id=eq.' + enc(venueId) + '&select=collect_first_name,collect_last_name,collect_postcode,collect_email,collect_mobile,collect_marketing_optin&limit=1');
+  let rows;
+  try { rows = await sbGet(env, 'vp_venue_settings', 'venue_id=eq.' + enc(venueId) + '&select=' + COLLECT_COLS + '&limit=1'); }
+  catch (e) {
+    /* Before migration 229 the new column does not exist and PostgREST refuses the whole select, which would drop the venue's
+       postcode and email switches too: ask again without it (a real database fault throws here as it always did). */
+    rows = await sbGet(env, 'vp_venue_settings', 'venue_id=eq.' + enc(venueId) + '&select=' + COLLECT_COLS_OLD + '&limit=1');
+  }
   return (rows && rows[0]) || {};
+}
+/* The 90 day sweep (and HQ's remove-a-person) also BLANK the date of birth on a player's rows. Its own patch, so the sweep still
+   works before 229 has run: a refusal is forgiven ONLY when a read of the column (asking for no row) is answered 400, PostgREST's
+   answer for a column that does not exist. A probe that fails for any other reason is a failed check and is thrown, so the venue
+   is not stamped purged and is retried next tick. After a patch that worked, the database is ASKED whether any date is left
+   (LOOK BEFORE SAYING IT IS DONE): one left is thrown. */
+async function blankDateOfBirth(env, table, filter) {
+  try { await sbPatch(env, table, filter, { date_of_birth: null }); }
+  catch (e) {
+    let st = 0;   // 0 = the check itself failed (network, timeout): never "the column is absent"
+    try { st = (await fetch(env.SUPABASE_URL + '/rest/v1/' + table + '?id=is.null&select=date_of_birth&limit=1', { headers: sbHeaders(env) })).status; } catch (e2) { st = 0; }
+    if (st !== 400) throw e;
+    return;
+  }
+  const left = await sbCount(env, table, filter + '&date_of_birth=not.is.null&select=id');
+  if (left > 0) throw new Error('purge ' + table + ': ' + left + ' date(s) of birth still held after the update');
 }
 
 /* The fields a venue is allowed to keep, and nothing else. Lengths are per field rather than one
@@ -2479,6 +2513,23 @@ async function venueCollectCfg(env, venueId) {
    needs something to put on the screen when somebody wins. Everything else is off until the venue
    turns it on. marketing_optin is only ever recorded when the venue collects it AND the player
    ticked it themselves. Never pre-ticked, never defaulted on, never inferred. */
+/* DATE OF BIRTH: a real calendar date as YYYY-MM-DD, from 1900-01-01 to today minus DOB_MIN_AGE years, or nothing. It is information
+   only: there is NO age check anywhere on it and no game is ever refused or let in because of it. The floor stands for the
+   same reason the phone's date box stops there: a crafted join cannot store a child's date of birth (the one named constant,
+   as for the birth-year work). */
+const DOB_MIN_AGE = 13;
+function cleanDateOfBirth(v) {
+  const t = String(v == null ? '' : v).trim();
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(t);
+  if (!m) return null;
+  const y = +m[1], mo = +m[2], d = +m[3];
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return null;   // 31 Feb and friends
+  const now = new Date();
+  const pad = (n) => (n < 10 ? '0' : '') + n;
+  const newest = (now.getUTCFullYear() - DOB_MIN_AGE) + '-' + pad(now.getUTCMonth() + 1) + '-' + pad(now.getUTCDate());
+  return (t >= '1900-01-01' && t <= newest) ? t : null;
+}
 function gatedCapture(cfg, b) {
   const s = (v, n) => { const t = String(v == null ? '' : v).trim().slice(0, n); return t || null; };
   const out = {};
@@ -2487,6 +2538,7 @@ function gatedCapture(cfg, b) {
   if (cfg.collect_email && b.email != null)                     out.email      = s(b.email, 200);
   if (cfg.collect_mobile && b.mobile != null)                   out.mobile     = s(b.mobile, 40);
   if (cfg.collect_postcode && b.postcode != null)               out.postcode   = s(b.postcode, 10);
+  if (cfg.collect_date_of_birth && b.date_of_birth != null)     { const d = cleanDateOfBirth(b.date_of_birth); if (d) out.date_of_birth = d; }
   /* CONSENT TO BE CONTACTED, WITH NO WAY TO CONTACT THEM, IS NOT CONSENT TO ANYTHING.
 
      A venue can switch the marketing tick on and leave email and mobile off, or switch email off
@@ -2553,6 +2605,11 @@ const JOIN_MOBILE_REQUIRED = false;
 const JOIN_NOTICE = { version: 'vpn-1-19nov', before: 'By playing you agree to ', link: "venueplay's terms and privacy policy", after: '. If you give a first name and mobile, venueplay keeps them so you are not asked again.', box: ' Tick the offers box and this venue can send you offers.', href: '/privacy' };
 JOIN_NOTICE.text = JOIN_NOTICE.before + JOIN_NOTICE.link + JOIN_NOTICE.after;   // the line as every player reads it (box added only beside the tick)
 const KNOWN_FIELDS = ['first_name', 'last_name', 'email', 'mobile', 'postcode'];
+/* THE DATE OF BIRTH IS NOT A KNOWN-PHONE FIELD (Jobs 529; the same rule as the work on sex and birth year, Dean row 178 option (a)). It
+   is asked at each venue that switches it on and kept on THAT venue's own player row (blanked with it at 90 days); the known
+   row never holds it, so it is never carried or filled into another venue. While a venue has it on, a returning phone is asked
+   it every game (knownAsk puts it in "need"; vp-known.js draws the box only when "need" names it). */
+const PER_VENUE_FIELDS = ['date_of_birth'];
 const KNOWN_KEYS_MAX = 8;
 /* THE THREE BOXES ARE ON, EACH UNTICKED (Dean 21 Nov 2026: "switch them on"; ACMA: a pre-ticked box is generally not
    express consent under the Spam Act 2003, and open question 26 keeps pre-ticking off until Dean's lawyer agrees).
@@ -2599,7 +2656,8 @@ function joinCapture(cfg, b) {
 }
 /* What this venue asks every player now: the always-two plus the venue's own switches. */
 function joinAsks(cfg) {
-  return { first_name: true, mobile: true, last_name: !!(cfg && cfg.collect_last_name), email: !!(cfg && cfg.collect_email), postcode: !!(cfg && cfg.collect_postcode) };
+  return { first_name: true, mobile: true, last_name: !!(cfg && cfg.collect_last_name), email: !!(cfg && cfg.collect_email), postcode: !!(cfg && cfg.collect_postcode),
+           date_of_birth: !!(cfg && cfg.collect_date_of_birth) };
 }
 /* A CONTACT DETAIL WE HOLD IS NEVER PASSED TO A VENUE SILENTLY (Dean 16 Nov 2026, through main). Venue A asks the mobile
    that the phone gave at venue B: the player decides with ONE tap, a row "Mobile for {venue}: 04•• ••• 246  [Use this]
@@ -2641,6 +2699,7 @@ function knownAsk(cfg, row, venueId) {
       else need.push(f);
     }
   }
+  for (const f of PER_VENUE_FIELDS) if (asks[f]) need.push(f);   // never on the known row: asked here, every game
   return { need: need, confirm: confirm };
 }
 /* The phone's row for one of its keys, or null. Never throws: a database without migration 202, or any read fault, is
@@ -4405,7 +4464,7 @@ async function handleCoasterOptin(request, env, json) {
     const ask = await coasterOptinAsk(env, where);
     const cfg = await venueCollectCfg(env, where.venue_id);
     /* the first name and the mobile always; the rest only where the venue's coaster sign-up is on and it collects them */
-    const gate = Object.assign({}, cfg, { collect_first_name: true, collect_mobile: true, collect_postcode: false });
+    const gate = Object.assign({}, cfg, { collect_first_name: true, collect_mobile: true, collect_postcode: false, collect_date_of_birth: false });
     if (!ask) { gate.collect_email = false; gate.collect_last_name = false; gate.collect_marketing_optin = false; }
     const lastName = String(b.last_name || '').replace(/[\x00-\x1f]+/g, ' ').trim().slice(0, 40);
     const cap = gatedCapture(gate, { marketing_optin: b.marketing_optin === true, email: email || null, mobile: mobile,

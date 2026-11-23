@@ -137,6 +137,13 @@ def main():
         vid = sessions.get(pl.get('session_id'))
         if vid in shut:
             held.setdefault(vid, {'players': 0, 'members': 0})['players'] += 1
+    # A DATE OF BIRTH (Jobs 529, migration 229) is a player's detail too, even on a row whose name has gone. Before 229 the column
+    # does not exist and PostgREST answers with an error object, not a list: then there is nothing to count and this is skipped.
+    if isinstance(q('vp_players?date_of_birth=not.is.null&select=id&limit=1'), list):
+        for pl in q_all('vp_players?date_of_birth=not.is.null&select=id,session_id'):
+            vid = sessions.get(pl.get('session_id'))
+            if vid in shut:
+                held.setdefault(vid, {'players': 0, 'members': 0})['players'] += 1
     for m in q_all('vp_members?or=(first_name.not.is.null,last_name.not.is.null)&select=id,roster_id'):
         vid = rosters.get(m.get('roster_id'))
         if vid in shut:

@@ -1728,7 +1728,7 @@
       F.clear(); F.step("Your games", 3, 2); F.title.textContent = "What do you want to collect from your customers?";
       F.body.appendChild(F.el("p", "vpgs-lead", "Every game asks for first name and mobile, so winners can be contacted."));
       var box = F.el("div", "vpgs-chips"); box.id = "vpGsCollect"; box.setAttribute("role", "group"); box.setAttribute("aria-label", "What to collect");
-      var picks = { collect_first_name: true, collect_mobile: true, collect_email: false, collect_last_name: false, collect_postcode: false };
+      var picks = { collect_first_name: true, collect_mobile: true, collect_email: false, collect_last_name: false, collect_postcode: false, collect_date_of_birth: false };
       function cchip(key, words, locked) {
         var b = F.el("button", "vpgs-chip"); b.setAttribute("type", "button"); b.setAttribute("role", "checkbox"); b.setAttribute("data-collect", key); b.id = "vpGsCol_" + key;
         var on = picks[key];
@@ -1739,12 +1739,25 @@
       }
       cchip("collect_first_name", "First name", true); cchip("collect_mobile", "Mobile", true);
       cchip("collect_email", "Email", false); cchip("collect_last_name", "Last name", false); cchip("collect_postcode", "Postcode", false);
+      /* DATE OF BIRTH (Jobs 529): drawn ONLY once the venue's settings row carries collect_date_of_birth (migration 229 has run),
+         the same test Settings uses; before it a tick could never be kept, so the chip is not offered at all. Unticked. */
+      var has229 = !!(cx.settings && typeof cx.settings === "object" && "collect_date_of_birth" in cx.settings);
+      if (has229) cchip("collect_date_of_birth", "Date of birth", false);
       F.body.appendChild(box);
       F.foot.appendChild(F.btn("Back", "ghost", "vpGsBack", weekStep));
       F.foot.appendChild(F.btn("Next", "pink", "vpGsCollectNext", function () {
         var patch = { collect_first_name: true, collect_mobile: true, collect_email: !!picks.collect_email, collect_last_name: !!picks.collect_last_name, collect_postcode: !!picks.collect_postcode };
+        /* date of birth (migration 229): sent only when ticked, so a save before 229 has run is the save it always was */
+        if (picks.collect_date_of_birth) patch.collect_date_of_birth = true;
         var VP = deps.VP || root.VP, f = deps.saveSettings || (VP && VP.saveSettings);
-        try { if (typeof f === "function") Promise.resolve(f(vid, patch)).then(function () {}, function () {}); } catch (e) {}   // never blocks the wizard; a refusal says nothing here (Settings explains approval)
+        /* BEFORE MIGRATION 229 the database has no collect_date_of_birth column and refuses the WHOLE save, which would lose the
+           email, last name and postcode choices too. A refused save that named it is tried ONCE more without it, so everything
+           else is kept; a save that never named it is not retried. */
+        var older = null;
+        if (patch.collect_date_of_birth) { older = {}; for (var pk in patch) if (pk !== "collect_date_of_birth") older[pk] = patch[pk]; }
+        try { if (typeof f === "function") Promise.resolve(f(vid, patch)).then(function () {}, function () {
+          if (older) { try { return Promise.resolve(f(vid, older)).then(function () {}, function () {}); } catch (e2) {} }
+        }); } catch (e) {}   // never blocks the wizard; a refusal says nothing here (Settings explains approval)
         allToday();
       }));
     }

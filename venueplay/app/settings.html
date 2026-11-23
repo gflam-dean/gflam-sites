@@ -188,6 +188,7 @@ if(/[?&]embed=1(&|$)/.test(location.search)) document.documentElement.className 
         <div class="row" id="rowFirstName"><div class="t"><div class="n">First name</div><div class="d">Shown on the TV and leaderboards. Asked of every player.</div></div><div class="always" data-always="collect_first_name">Always</div></div>
         <div class="row"><div class="t"><div class="n">Last name</div><div class="d">Only if you display or export full names.</div></div><div class="sw" data-k="collect_last_name"></div></div>
         <div class="row mktrow"><div class="t"><div class="n">Postcode</div><div class="d">Handy for local marketing insight.</div></div><div class="sw" data-k="collect_postcode"></div></div>
+        <div class="row mktrow hidden" id="rowDob"><div class="t"><div class="n">Date of birth</div><div class="d">Optional for the player: the phone's date box. Kept with their details at your venue only. It is information, not an age check.</div></div><div class="sw" data-k="collect_date_of_birth"></div></div>
         <div class="row mktrow"><div class="t"><div class="n">Email</div><div class="d">For your marketing list (with the opt-in below).</div></div><div class="sw" data-k="collect_email"></div></div>
         <div class="row" id="rowMobile"><div class="t"><div class="n">Mobile</div><div class="d">Asked of every player, so winners can be contacted. You see mobiles once your account is approved.</div></div><div class="always" data-always="collect_mobile">Always</div></div>
         <div class="note" id="mktNote" style="display:none;margin-top:8px">Seeing player mobiles, emails and postcodes, and the marketing opt-in, unlock once your account is approved to hold customer data. Venues are approved automatically; if you run games at venues you don't own, email support@venueplay.com.au.</div>
@@ -274,7 +275,7 @@ if(/[?&]embed=1(&|$)/.test(location.search)) document.documentElement.className 
   var TOGGLES=["collect_first_name","collect_last_name","collect_postcode","collect_email","collect_mobile","collect_marketing_optin"];
   /* FIRST NAME AND MOBILE ARE ASKED OF EVERY PLAYER (Dean, 14 Nov 2026, job 416): no switch, always saved as true, whatever the row holds */
   var ALWAYS=["collect_first_name","collect_mobile"];
-  var DEFAULTS={ collect_first_name:true, collect_last_name:false, collect_postcode:false, collect_email:false, collect_mobile:false, collect_marketing_optin:false };
+  var DEFAULTS={ collect_first_name:true, collect_last_name:false, collect_postcode:false, collect_date_of_birth:false, collect_email:false, collect_mobile:false, collect_marketing_optin:false };
   var state={ name_display:"abbrev_last" };
   var venueId=null, hasNewCols=true;
 
@@ -481,7 +482,7 @@ if(/[?&]embed=1(&|$)/.test(location.search)) document.documentElement.className 
   }
 
   /* THE FOUR THE DATABASE CAN REFUSE. Everything else on this screen always saves. */
-  var GATED=["collect_email","collect_mobile","collect_postcode","collect_marketing_optin"];
+  var GATED=["collect_email","collect_mobile","collect_postcode","collect_date_of_birth","collect_marketing_optin"];
   /* null = we do not know yet, true = this account may collect, false = it may not.
      We cannot ASK: the rule lives in one place, the trigger in migration 82, and copying the
      domain regex into this page is how two answers to one question start.
@@ -513,6 +514,12 @@ if(/[?&]embed=1(&|$)/.test(location.search)) document.documentElement.className 
     state.name_display = s.name_display || "abbrev_last";
     // detect whether the new columns exist on the loaded row
     hasNewCols = ("collect_first_name" in s);
+    /* DATE OF BIRTH (migration 229): its switch exists only once the row has the column, so a save before 229 has run never
+       sends a column the database does not know. */
+    if("collect_date_of_birth" in s && TOGGLES.indexOf("collect_date_of_birth")<0){
+      TOGGLES.push("collect_date_of_birth");
+      $("rowDob").classList.remove("hidden");
+    }
     if(!hasNewCols){ $("migWarn").classList.remove("hidden"); }
     TOGGLES.forEach(function(k){
       state[k] = hasNewCols ? !!s[k] : DEFAULTS[k];
@@ -568,7 +575,7 @@ if(/[?&]embed=1(&|$)/.test(location.search)) document.documentElement.className 
          never on. Read back what actually landed and say so. */
       VP.loadSettings(venueId).then(function(saved){
         var refused=[];
-        [["collect_email","Email"],["collect_postcode","Postcode"],
+        [["collect_email","Email"],["collect_postcode","Postcode"],["collect_date_of_birth","Date of birth"],
          ["collect_marketing_optin","Marketing opt-in"]].forEach(function(p){
           if(patch[p[0]] === true && saved && saved[p[0]] !== true) refused.push(p[1]);
         });
