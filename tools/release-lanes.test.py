@@ -293,10 +293,10 @@ ok('refuses a game Worker hunk that mentions Stripe', rc == 1 and 'BILLING: %s' 
 # Jobs 533: the guard reads billing FILES and IDENTIFIERS, never the free word in question or comment text.
 Q = "const Q = {q: 'What has a zebra got on its coat? A stripe, a price tag, a charge of the light brigade, a refund.'};"
 bare, clone, s = fresh()
-commit(clone, {GAME: worker('a1a1a1a1', "play();\n  // the question about a stripe\n  'What has a zebra got on its coat? A stripe, a price tag, a charge of the light brigade, a refund.',")}, 'trivia question mentions stripe')
+commit(clone, {GAME: worker('a1a1a1a1', "play();\n  // the question about a stripe\n  'What has a zebra got on its coat?',")}, 'trivia question, pure comment about a stripe')
 say = Say()
 rc = L.urgent(Fake(clone), say, 'trivia question text', go=False, root=clone, **KW)
-ok('a Worker hunk with "stripe", "price", "charge" in a question text is NOT billing', rc == 0 and 'BILLING' not in say.text(), say.text()[-300:])
+ok('a pure // comment saying stripe and a money-free question row are NOT billing', rc == 0 and 'BILLING' not in say.text(), say.text()[-300:])
 
 bare, clone, s = fresh()
 commit(clone, {'venueplay/tv.html': '<p>Which animal has a stripe? Pay with Stripe. The price is right.</p>\n'}, 'page prose')
@@ -348,8 +348,23 @@ for _name, _b, _a, _r in [
     ('webhook check REMOVED (WH_SECRET)', "if (!verify(sig, env.WH_SECRET)) return bad();\n  play();", "play();", True),
     ('a DELETED billing line (stripeCharge removed)', "stripeCharge(v);\n  play();", "play();", True),
     ('a DELETED price line', "const priceCents = 250;\n  play();", "play();", True),
-    ('trivia row with stripe, price, charge (a row of only quoted strings)', "'x',", "'What has a zebra? A stripe, a price tag, a charge.',", False),
-    ('trivia row: a question ABOUT the band Stripe (exempt: no code on the row)', "'x',", "['Is Stripe a band?', 'Yes', 'No', 'The White Stripes'],", False),
+    ('trivia-shaped row with no money word is exempt', "'x',", "['Which animal has black and white coats?', 'Zebra', 'Lion'],", False),
+    ('trivia row with stripe, price, charge REFUSES now (fail closed; no trivia data lives in the Worker)', "'x',", "'What has a zebra? A stripe, a price tag, a charge.',", True),
+    ('trivia row: a question ABOUT the band Stripe REFUSES (fail closed, decided)', "'x',", "['Is Stripe a band?', 'Yes', 'No', 'The White Stripes'],", True),
+    ('T01 row of quoted strings holding trial_days', "['a', '30'],", "['trial_days', '60'],", True),
+    ('T02 row of quoted strings holding price', "['a', '4'],", "['price', '5'],", True),
+    ('T06 Stripe form body row', "'x',", "'amount=400&currency=aud',", True),
+    ('T07 split call row invoiceitems', "'x',", "'invoiceitems',", True),
+    ('T08 select row of column names', "'x',", "'select=max_players,pending_players',", True),
+    ('T09 snake_case table row', "'x',", "'vp_venue_billing',", True),
+    ('M8 a Stripe price id alone on a string row', "'x',", "'price_1AbcDEFghiJKLmnopQRS',", True),
+    ('M8 an sk_live_ key alone on a string row', "'x',", "'sk_live_abc123',", True),
+    ('M9 a .products method chain on its own line (no other word)', "await x", "await x\n  .products", True),
+    ('N02 bare number row with a trailing neutral comment', "const PRICE_TABLE = {\n  a: 200,\n  b: 400, // per team\n};", "const PRICE_TABLE = {\n  a: 200,\n  b: 4000, // per team\n};", True),
+    ('K05 billed', "const billed = 3;", "const billed = 4;", True),
+    ('K06 credit', "const credit = 300;", "const credit = 0;", True),
+    ('K07 tax', "const TAX = 0.1;", "const TAX = 0;", True),
+    ('K08 uplift', "const UPLIFT_AFTER = 3;", "const UPLIFT_AFTER = 1;", True),
     ('a pure // comment line saying charge the venue twice', "play();", "play();\n  // now charge the venue twice", False),
     ('mixed line: code plus a charge comment is judged whole', "play();", "play(); // now charge the venue twice", True),
     ('code line holding a string with stripe is judged whole', "const q = 'x';", "const q = 'What has a zebra? A stripe.';", True),
@@ -380,6 +395,80 @@ _case('ANY SQL migration is refused (urgent = game fixes only): a game table', '
 _case('REVIEW2 H29 SQL change to a neutral column', 'venueplay-backend/supabase/venueplay-303-x.sql', 'select 1;\n', 'update vp_venues set tariff_id = 3;\n', True)
 _case('REVIEW2 H31 backend json {"plan": 4}', 'venueplay-backend/worker/plans.json', '{"plan": 3}\n', '{"plan": 4}\n', True)
 _case('worker-dir JSON with a Stripe price id', 'venueplay-backend/worker/prices.json', '{"a": 1}\n', '{"price_1MabcdefghijklmnOP": 1}\n', True)
+
+
+# ---- THIRD REVIEW: STRUCTURE (game files only; BILLING_FUNCS), on the REAL files ----
+REAL_G = io.open(os.path.join(ROOT, L.GAME_WORKER), encoding='utf-8').read()
+REAL_A = io.open(os.path.join(ROOT, 'venueplay-backend/worker/venueplay-api-FULL.js'), encoding='utf-8').read()
+APIPATH = 'venueplay-backend/worker/venueplay-api-FULL.js'
+
+
+def _real(name, path, text, lineno, expect, newline, refused):
+    """Change ONE real line (lineno, which must contain `expect`) of a real file; newline None deletes it."""
+    lines = text.split('\n')
+    assert expect in lines[lineno - 1], (name, lines[lineno - 1][:90])
+    after = lines[:lineno - 1] + ([] if newline is None else [lines[lineno - 1].replace(expect, newline)]) + lines[lineno:]
+    bare_, clone_, s_ = fresh()
+    commit(clone_, {path: text}, 'real base'); push(clone_)
+    base_ = sh(clone_, 'rev-parse', 'HEAD').stdout.strip()
+    head_ = commit(clone_, {path: '\n'.join(after)}, name)
+    hits = L.billing_hits(Fake(clone_), clone_, base_, head_)
+    ok('REAL %s: %s' % ('REFUSED' if refused else 'passes', name), bool(hits) == refused, hits)
+
+
+_real('F02 accountBilledTotal drops the cancel_at_period_end skip', L.GAME_WORKER, REAL_G, 12911, 'if (v.cancel_at_period_end) return n;', None, True)
+_real('F03 chargeNightOverage bills past what the host approved', L.GAME_WORKER, REAL_G, 13783, 'Math.min(counted, ceiling)', 'counted', True)
+_real('F04 the demo-never-billed guard deleted', L.GAME_WORKER, REAL_G, 13768, 'if (isDemoSession(session)) return;', None, True)
+_real('F09 the no-cap guard deleted', L.GAME_WORKER, REAL_G, 13771, 'if (!cap) return;', None, True)
+_real('F08 kicked filter dropped from the billed player read', L.GAME_WORKER, REAL_G, 13773, '&kicked=eq.false', '', True)
+_real('E02 the STRIPE key guard deleted', L.GAME_WORKER, REAL_G, 13769, 'if (!env.STRIPE_SECRET_KEY) return;', None, True)
+_real('F05 countPlayers device dedup removed', L.GAME_WORKER, REAL_G, 13349, 'if (d) { if (!seen.has(d)) { seen.add(d); n++; } }', 'if (d) { n++; }', True)
+_real('W03 webhook compare return diff === 0 -> return true (billing Worker, by FILE)', APIPATH, REAL_A, 1811, 'return diff === 0;', 'return true;', True)
+_real('F01 the free month length in the billing Worker (by FILE)', APIPATH, REAL_A, 1022, '30 * 24', '60 * 24', True)
+# a real, non-billing game line passes: the first plain code line of a function that is not on BILLING_FUNCS
+_gl = REAL_G.split('\n'); _pick = None; _fn = ''
+for _i, _l in enumerate(_gl):
+    _m = L._FUNC_RX.match(_l)
+    if _m:
+        _fn = _m.group(1)
+    elif _fn and _fn not in L.BILLING_FUNCS and _l.startswith('  ') and _l.rstrip().endswith(';') and not L.line_money_word(_l) \
+            and L.function_at(_gl, _i + 1) == _fn and not _l.strip().startswith(('//', '*', '/*')) and _i > 3000:
+        _pick = (_i + 1, _l); break
+_real('a plain line of a non-billing game function (%s) passes' % _fn, L.GAME_WORKER, REAL_G, _pick[0], _pick[1].strip(), _pick[1].strip() + ' // fix', False)
+
+# BILLING_FUNCS is pinned: adding or removing a name is a deliberate edit of this list AND the constant
+PINNED = sorted("""accountBilledTotal applyOverageCharge chargeNightOverage closeAbandonedSession countPlayers countPlayersWhoPlayed
+earlierNightPlayers getPublicSnapshot handleBingoSeat handleCreateSession handleGroupOverage handleHostGame handleJoin
+handleMetering handleOverageAck handleSessionClose isDemoSession openInvoice overageCeiling paperCap playerIdsWhoPlayed
+playerKeysWhoPlayed recordOverageCrash settleInvoice stripeGet stripePost subscriptionInterval subscriptionPaymentMethod
+sweepRetention sweepStaleSessions upliftPlan upliftRate venueCanBeCharged venueInFreeMonth vpgInstall""".split())
+ok('BILLING_FUNCS is exactly the pinned list (a change must be a deliberate edit of both)', sorted(L.BILLING_FUNCS) == PINNED, sorted(set(L.BILLING_FUNCS) ^ set(PINNED)))
+_defs = {m.group(1) for m in (L._FUNC_RX.match(l) for l in _gl) if m}
+ok('every function on BILLING_FUNCS still exists in venueplay-game.js', L.BILLING_FUNCS <= _defs, sorted(L.BILLING_FUNCS - _defs))
+# every function that calls a Stripe or billing helper, or touches plan_cap_at_start / pending_players, is on the list
+_CALLS = re.compile(r"\b(?:stripePost|stripeGet|openInvoice|settleInvoice|chargeNightOverage|applyOverageCharge|accountBilledTotal|upliftRate|upliftPlan|"
+                    r"overageCeiling|countPlayers|countPlayersWhoPlayed|playerIdsWhoPlayed)\(|plan_cap_at_start|pending_players|api\.stripe\.com|vp_venue_billing|free_month")
+_starts = [(i, L._FUNC_RX.match(l).group(1)) for i, l in enumerate(_gl) if L._FUNC_RX.match(l)]
+_unlisted = []
+for _k, (_i, _n) in enumerate(_starts):
+    _e = _starts[_k + 1][0] if _k + 1 < len(_starts) else len(_gl)
+    _body = '\n'.join(x for x in _gl[_i + 1:_e] if not x.strip().startswith(('//', '*', '/*')))
+    if _CALLS.search(_body) and _n not in L.BILLING_FUNCS:
+        _unlisted.append(_n)
+ok('every function that calls a billing helper or reads plan_cap_at_start / pending_players is on BILLING_FUNCS (a new one cannot appear unlisted)', not _unlisted, _unlisted)
+
+# synthetic function cases: the same edit refuses inside a billing function and passes outside it
+for _fname, _r in (('chargeNightOverage', True), ('drawBall', False)):
+    _case('synthetic: peak ceiling removed inside %s' % _fname, GAME,
+          "function %s(session) {\n  const total = a + b;\n  const peak = Math.min(counted, ceiling);\n  return peak;\n}\n" % _fname,
+          "function %s(session) {\n  const total = a + b;\n  const peak = counted;\n  return peak;\n}\n" % _fname, _r)
+_case('a top-level line AFTER a billing function closes is not inside it', GAME,
+      "function chargeNightOverage(session) {\n  return 1;\n}\nconst GAME_LIMIT_X = 3;\n", "function chargeNightOverage(session) {\n  return 1;\n}\nconst GAME_LIMIT_X = 4;\n", False)
+_case('every other Worker is out: venueplay-sms-hook.js by FILE', 'venueplay-backend/worker/venueplay-sms-hook.js', 'x();\n', 'y();\n', True)
+_case('wrangler.toml cron is out', 'venueplay-backend/worker/deploy-api/wrangler.toml', 'crons = ["0 * * * *"]\n', 'crons = ["*/1 * * * *"]\n', True)
+_case('a room Worker change (game file) passes', 'venueplay-backend/worker/venueplay-room.js', 'function a() { return 1; }\n', 'function a() { return 2; }\n', False)
+_case('the host console page (game page) passes', 'venueplay/app/index.html', '<p>a</p>\n', '<p>b</p>\n', False)
+_case('the onboarding page is not a game page', 'venueplay/app/onboard.html', '<p>a</p>\n', '<p>b</p>\n', True)
 
 for ident in ("const k = 'sk_live_51Habcdef';", "fetch('/billing/portal');", "const p = 'price_1MabcdefghijklmnOP';", "let x = stripeCustomer;", "async function createInvoice() {}", "row.invoice_id = 1;"):
     bare2, clone2, s2 = fresh()

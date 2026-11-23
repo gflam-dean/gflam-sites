@@ -17,9 +17,10 @@ suites outside tools/ (jsc suites run by release-check.py itself), a pinned labe
 import ast, io, json, os, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-FIX = ('add the name(s) above to the "labels" list of tools/gate-labels.json (one line each, in sorted place) and a mutation '
-       'row to tools/prove-checks.py, then commit (a pasted line goes in the middle of the list, NOT as the last line: the last entry has no comma, '
-       'so a trailing comma there makes the file invalid JSON); the long form is python3 tools/release-check.py --local --update-labels')
+FIX = ('add the name(s) above to the "labels" list of tools/gate-labels.json, one line each, in sorted place, each followed by a comma; '
+       'if a name sorts LAST, put the comma on the line above it and none after it (the last entry has no comma: a trailing comma makes '
+       'the file invalid JSON); then add a mutation row to tools/prove-checks.py and commit; the long form is '
+       'python3 tools/release-check.py --local --update-labels')
 
 
 def run_by_hand(root):
