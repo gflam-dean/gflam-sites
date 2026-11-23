@@ -293,7 +293,7 @@ ok('refuses a game Worker hunk that mentions Stripe', rc == 1 and 'BILLING: %s' 
 # Jobs 533: the guard reads billing FILES and IDENTIFIERS, never the free word in question or comment text.
 Q = "const Q = {q: 'What has a zebra got on its coat? A stripe, a price tag, a charge of the light brigade, a refund.'};"
 bare, clone, s = fresh()
-commit(clone, {GAME: worker('a1a1a1a1', 'play(); // the question about a stripe\n' + Q)}, 'trivia question mentions stripe')
+commit(clone, {GAME: worker('a1a1a1a1', "play();\n  // the question about a stripe\n  'What has a zebra got on its coat? A stripe, a price tag, a charge of the light brigade, a refund.',")}, 'trivia question mentions stripe')
 say = Say()
 rc = L.urgent(Fake(clone), say, 'trivia question text', go=False, root=clone, **KW)
 ok('a Worker hunk with "stripe", "price", "charge" in a question text is NOT billing', rc == 0 and 'BILLING' not in say.text(), say.text()[-300:])
@@ -348,16 +348,37 @@ for _name, _b, _a, _r in [
     ('webhook check REMOVED (WH_SECRET)', "if (!verify(sig, env.WH_SECRET)) return bad();\n  play();", "play();", True),
     ('a DELETED billing line (stripeCharge removed)', "stripeCharge(v);\n  play();", "play();", True),
     ('a DELETED price line', "const priceCents = 250;\n  play();", "play();", True),
-    ('question text with stripe, price, charge', "const q = 'x';", "const q = 'What has a zebra? A stripe, a price tag, a charge.';", False),
-    ('comment saying charge the venue twice', "play();", "play(); // now charge the venue twice", False),
-    ('block comment saying price and trial', "play();", "/* the price and the trial are elsewhere */\n  play();", False),
+    ('trivia row with stripe, price, charge (a row of only quoted strings)', "'x',", "'What has a zebra? A stripe, a price tag, a charge.',", False),
+    ('trivia row: a question ABOUT the band Stripe (exempt: no code on the row)', "'x',", "['Is Stripe a band?', 'Yes', 'No', 'The White Stripes'],", False),
+    ('a pure // comment line saying charge the venue twice', "play();", "play();\n  // now charge the venue twice", False),
+    ('mixed line: code plus a charge comment is judged whole', "play();", "play(); // now charge the venue twice", True),
+    ('code line holding a string with stripe is judged whole', "const q = 'x';", "const q = 'What has a zebra? A stripe.';", True),
+    ('block comment saying price and trial is NOT exempt (fails closed)', "play();", "/* the price and the trial are elsewhere */\n  play();", True),
+    ('REVIEW2 H03 template ${price*2}', "const t = `total ${price}`;", "const t = `total ${price * 2}`;", True),
+    ('REVIEW2 H06 /* c */ const PRICE_PER_TEAM', "play();", "/* c */ const PRICE_PER_TEAM = 4;", True),
+    ('REVIEW2 H07 regex // then PRICE', "play();", "s.replace(/\\/\\//g, ''); const PRICE = 4;", True),
+    ('REVIEW2 H08 continuation * PRICE * 2', "const t = a *\n  PRICE;", "const t = a *\n  * PRICE * 2;", True),
+    ('REVIEW2 H09 settle constant', "const settle = 250;", "const settle = 300;", True),
+    ('REVIEW2 H10 fee constant', "const fee = 250;", "const fee = 300;", True),
+    ('REVIEW2 H11 tariff constant', "const tariff = 3;", "const tariff = 4;", True),
+    ('REVIEW2 H12 tier constant', "const tier = 3;", "const tier = 4;", True),
+    ('REVIEW2 H14 dues constant', "const dues = 3;", "const dues = 4;", True),
+    ('REVIEW2 H15 month_free constant', "const month_free = 30;", "const month_free = 60;", True),
+    ('REVIEW2 H17 number under an unchanged PRICE_TABLE line', "const PRICE_TABLE = {\n  a: 200,\n  b: 400,\n};", "const PRICE_TABLE = {\n  a: 200,\n  b: 4000,\n};", True),
+    ('REVIEW2 H18 Stripe call split over lines', "await x\n  .create(y);", "await x\n  .invoices\n  .create(z);", True),
+    ('REVIEW2 H25 // inside a kept string then price', "play();", "const u = \"//cdn\"; const price = 2;", True),
+    ('REVIEW2 H27 */ const PRICE', "play();", "*/ const PRICE = 4;", True),
+    ('tenure only (no other billing word)', "const tenureMonths = 6;", "const tenureMonths = 1;", True),
+    ('neutral: cost word', "const cost = 3;", "const cost = 4;", True),
+    ('a plain number edit under a game name passes', "const MAX_BALLS = 75;", "const MAX_BALLS = 90;", False),
     ('pure game commit (ball call fix)', "state.balls.push(next);", "state.balls.push(next); state.lastBall = next;", False),
     ('pure game commit (coaster name)', "const venueName = row.name;", "const venueName = row.name || 'Coaster';", False),
 ]:
     _case(_name, GAME, _js(*(_CTX + _b.split('\n  '))), _js(*(_CTX + _a.split('\n  '))), _r)
 _case('SQL migration updating vp_billing_*', 'venueplay-backend/supabase/venueplay-300-x.sql', 'select 1;\n', 'update vp_billing_accounts set a = 1;\n', True)
-_case('SQL migration for a game table passes', 'venueplay-backend/supabase/venueplay-301-x.sql', 'select 1;\n', 'alter table vp_bingo_draws add column note text;\n', False)
-_case('SQL comment saying price passes', 'venueplay-backend/supabase/venueplay-302-x.sql', 'select 1;\n', '-- the price is elsewhere\nalter table vp_bingo_draws add column n2 text;\n', False)
+_case('ANY SQL migration is refused (urgent = game fixes only): a game table', 'venueplay-backend/supabase/venueplay-301-x.sql', 'select 1;\n', 'alter table vp_bingo_draws add column note text;\n', True)
+_case('REVIEW2 H29 SQL change to a neutral column', 'venueplay-backend/supabase/venueplay-303-x.sql', 'select 1;\n', 'update vp_venues set tariff_id = 3;\n', True)
+_case('REVIEW2 H31 backend json {"plan": 4}', 'venueplay-backend/worker/plans.json', '{"plan": 3}\n', '{"plan": 4}\n', True)
 _case('worker-dir JSON with a Stripe price id', 'venueplay-backend/worker/prices.json', '{"a": 1}\n', '{"price_1MabcdefghijklmnOP": 1}\n', True)
 
 for ident in ("const k = 'sk_live_51Habcdef';", "fetch('/billing/portal');", "const p = 'price_1MabcdefghijklmnOP';", "let x = stripeCustomer;", "async function createInvoice() {}", "row.invoice_id = 1;"):

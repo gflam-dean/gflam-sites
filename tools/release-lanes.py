@@ -47,11 +47,14 @@ URGENT FIX (--urgent "<reason>"), GAME FAULTS ONLY:
   U1. REFUSED when any billing file changed: a path that names stripe/invoice/billing/receipt/payment/checkout/pricing/
       refund/overage/metering, or a CHANGED line of a Worker (any *-backend/worker or lib .js) or of a served page that holds a
       money IDENTIFIER (MONEY_IDENT_RX: Stripe keys and ids, stripeX names, invoice_id, createInvoice, billing routes;
-      NOT the free word "stripe" or "price" in a question, comment or sentence); Worker code, SQL migrations and JSON are read on
-      changed lines (added AND removed) with comments and strings blanked, against a broad case-insensitive word list (price, rate,
-      trial, cents, gst, discount, coupon, overage, charge...). KNOWN GAP, by design: a game path that newly CALLS an existing billing
-      helper with a neutral name (settle(v)) changes no billing word; the human gate for that is main. Billing goes through the full
-      release, or the rollback lane
+      NOT the free word "stripe" in a trivia row or a pure // comment). WORKER CODE is read FAIL CLOSED: every RAW changed line
+      (added AND removed, nothing parsed or blanked) against a broad case-insensitive word list (price, rate, trial, cents, fee,
+      tariff, tier, dues, plan, cost, settle, stripe, charge, webhook...), a Stripe method chain, and a number edited under a billing
+      line (8 lines above). Exempt only blank lines, pure // comment lines and rows of nothing but quoted strings (a trivia
+      question). A mixed line is judged whole; /* * */ lines are not exempt. SQL migrations and backend .json are REFUSED outright
+      (urgent = game fixes). KNOWN GAPS, by design (the human gate is main): a game path that newly CALLS an existing billing helper
+      with a neutral name (settle(v) elsewhere), a constant renamed to a word on no list, an edit whose billing name is more than
+      8 lines above. Billing goes through the full release, or the rollback lane
   U2. stamps, the regulated bingo code (regulated.py --check) and every new migration live (check-migrations-live.py)
   U3. the suites: every Chrome suite suite-impact.py says the change reaches (the branch's own changed suites, suites
       that name what it removes, suites that open the pages it changes), every Chrome suite that names a changed
@@ -120,56 +123,74 @@ MONEY_IDENT_RX = re.compile(r'''(?x)
 ''')
 
 
-def changed_lines(hunk):
-    """Only the added and removed lines of a diff hunk (context lines are code that did not change). A DELETED line
-    counts: taking out a webhook check or a price line is a billing change."""
-    return '\n'.join(l[1:] for l in hunk.split('\n')[1:] if l[:1] in '+-' and not l.startswith(('+++', '---')))
-
-
-# Worker code, SQL and JSON on CHANGED lines (review of 23 Nov, MUST 1): the billing code is NOT in files named billing
+# WORKER CODE ON CHANGED LINES, FAILING CLOSED (second review, 23 Nov 2026). The billing code is NOT in files named billing
 # (venueplay-api-FULL.js and venueplay-game.js hold the Stripe calls, the price VPA_STANDARD_RATE, VPA_FREE_MONTH_DAYS,
-# VPA_OVERAGE_CENTS, comeback tenure, MIN_TRIAL). So after comments and string literals are blanked (a trivia question or a
-# comment saying "stripe" is prose), a BROAD, case-insensitive word list is read against what is left: identifiers only.
+# VPA_OVERAGE_CENTS, comeback tenure, MIN_TRIAL). Parsing JS to tell code from comments and strings is whack-a-mole (a /* */
+# lead, a // inside a string or regex, ${price} in a template all hid a billing word), so NOTHING IS PARSED: the whole RAW changed
+# line is read against a broad word list. The only exemptions are lines that are wholly benign by a strict, simple test
+# (blank, a pure // comment, a row holding nothing but quoted strings: a trivia question or option). A mixed line (code and a
+# comment) is judged whole; block-comment lines are NOT exempt.
 BROAD_MONEY_RX = re.compile(
     r'stripe|invoice|billing|charge|refund|subscription|receipt|payment|checkout|overage|metering|prorat|\bgst|'
-    r'discount|price|coupon|trial|_rate\b|rate_|\bRATE\b|cents|amount|paid_?until|free_?month|tenure|vp_billing|vp_invoice|webhook|secret',
+    r'discount|price|coupon|trial|_rate\b|rate_|\bRATE\b|cents|amount|paid_?until|free_?month|month_?free|tenure|'
+    r'vp_billing|vp_invoice|webhook|secret|tariff|settle|dues\b|\bplan',
     re.I)
 CAMEL_RATE_RX = re.compile(r'[a-z]Rate(?:[A-Z_0-9]|\b)')
-_STRING_RX = re.compile(r"""'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`""")
+# Words too short or common to match as a substring (feed, coffee, frontier, costume): matched as whole identifier TOKENS
+# (split on underscores, digits and camelCase humps).
+MONEY_TOKENS = {'fee', 'fees', 'tier', 'tiers', 'dues', 'cost', 'costs', 'plan', 'plans', 'rate', 'rates', 'pay', 'paid', 'bill', 'bills', 'due'}
+_TOKEN_RX = re.compile(r'[A-Z]+(?![a-z])|[A-Z]?[a-z]+')
+# A Stripe call split over lines: any money method chain on a changed line.
+CHAIN_RX = re.compile(r'\.(?:charges|invoices|subscriptions|customers|paymentIntents|refunds|prices|products|checkout|billingPortal)\b', re.I)
+# A trivia row: nothing but quoted strings, commas and brackets (the shape of a question or its options). No code.
+STRING_ROW_RX = re.compile(r"""^[\[\]{}(),\s]*(?:(?:'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*")[\[\]{}(),\s]*)+$""")
 
 
-def blank_code(text, kind='js'):
-    """Changed lines with comments and string literals blanked (a quoted route that starts with / is kept: it names a
-    billing endpoint). kind 'sql' blanks -- comments and 'literals'; kind 'json' blanks nothing (keys are strings)."""
-    if kind == 'json':
-        return text
-    out = []
-    for line in text.split('\n'):
-        t = line.strip()
-        if kind == 'js' and (t.startswith(('//', '/*', '*')) or t == '*/'):
-            continue
-        if kind == 'sql' and t.startswith('--'):
-            continue
-        def keep(m):
-            q = m.group(0)
-            return q if re.match(r"""[\'"`]/""", q) else '""'
-        line = _STRING_RX.sub(keep, line) if kind == 'js' else re.sub(r"'(?:''|[^'])*'", "''", line)
-        line = re.sub(r'//.*$', '', line) if kind == 'js' else re.sub(r'--.*$', '', line)
-        out.append(line)
-    return '\n'.join(out)
-
-
-def money_in_changed(f, text, page):
-    """The first money reason in these changed lines, or ''. page: a served page (HTML prose is not quoted)."""
-    m = MONEY_IDENT_RX.search(text)
+def line_money_word(line):
+    """The billing word on this ONE raw line, or ''."""
+    m = MONEY_IDENT_RX.search(line) or BROAD_MONEY_RX.search(line) or CAMEL_RATE_RX.search(line) or CHAIN_RX.search(line)
     if m:
         return m.group(0)
-    if page:
-        return ''
-    kind = 'sql' if f.endswith('.sql') else 'json' if f.endswith('.json') else 'js'
-    code = blank_code(text, kind)
-    m = BROAD_MONEY_RX.search(code) or CAMEL_RATE_RX.search(code)
-    return m.group(0) if m else ''
+    for t in _TOKEN_RX.findall(line):
+        if t.lower() in MONEY_TOKENS:
+            return t
+    return ''
+
+
+def line_is_benign(line):
+    """Wholly benign by a strict test: blank, a pure // comment, or a row of only quoted strings (and no money identifier)."""
+    t = line.strip()
+    if not t or t.startswith('//'):
+        return True
+    return bool(STRING_ROW_RX.match(t)) and not MONEY_IDENT_RX.search(t)
+
+
+def money_in_hunk(hunk, page=False):
+    """The first billing reason in one diff hunk, or ''. page: a served page, read by the identifier list only (HTML prose)."""
+    rows = hunk.split('\n')[1:]
+    for i, l in enumerate(rows):
+        if l[:1] not in '+-' or l.startswith(('+++', '---')):
+            continue
+        line = l[1:]
+        if page:
+            m = MONEY_IDENT_RX.search(line)
+            if m:
+                return m.group(0)
+            continue
+        if line_is_benign(line):
+            continue
+        w = line_money_word(line)
+        if w:
+            return w
+        # A number edited under a billing name on an UNCHANGED line (PRICE_TABLE = { ... b: 400 -> 4000): read the 8 lines
+        # above and the @@ function header too, when the changed line is a bare number row (no word of 3 letters).
+        if re.search(r'\d', line) and not re.search(r'[A-Za-z_]{3,}', line):   # a bare number row: `b: 4000,` `250,` `[1, 2]`
+            above = [r[1:] for r in rows[max(0, i - 8):i] if r[:1] in ' +-']
+            head = hunk.split('\n', 1)[0].split('@@', 1)[-1]
+            for ctx in above + [head]:
+                if not line_is_benign(ctx) and line_money_word(ctx):
+                    return line_money_word(ctx) + ' (above a changed number)'
+    return ''
 
 
 # Migration statements an OLDER build cannot live with (R2). Read on SQL with comments and literals blanked.
@@ -473,11 +494,17 @@ def billing_hits(ops, cwd, base, head):
         is_worker = bool(WORKER_CODE_RX.match(f))
         is_page = f.startswith(('venueplay/', 'partyplay/')) and f.endswith(('.html', '.js'))
         is_data = f.startswith(('venueplay-backend/', 'partyplay-backend/', 'touring-backend/')) and f.endswith(('.sql', '.json'))
-        if not (is_worker or is_page or is_data) or f.endswith(('.test.js', '.test.py')):
+        if f.endswith(('.test.js', '.test.py')):
             continue
-        diff = git_ok(ops, cwd, 'diff', '-U6', '--no-renames', base, head, '--', f)
+        if is_data:
+            # The urgent lane is for GAME FIXES: no SQL migration and no backend JSON data goes through it.
+            hits.append('%s (a SQL migration or backend data file: the urgent lane ships game fixes only, use the full release)' % f)
+            continue
+        if not (is_worker or is_page):
+            continue
+        diff = git_ok(ops, cwd, 'diff', '-U8', '--no-renames', base, head, '--', f)
         for hunk in re.split(r'(?m)^@@', diff)[1:]:
-            w = money_in_changed(f, changed_lines(hunk), page=is_page)
+            w = money_in_hunk(hunk, page=is_page)
             if w:
                 hits.append('%s, a changed line at @@%s holds the billing word "%s"' % (f, hunk.split('\n', 1)[0][:70], w))
                 break

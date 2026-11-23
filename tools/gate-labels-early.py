@@ -18,7 +18,8 @@ import ast, io, json, os, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIX = ('add the name(s) above to the "labels" list of tools/gate-labels.json (one line each, in sorted place) and a mutation '
-       'row to tools/prove-checks.py, then commit; the long form is python3 tools/release-check.py --local --update-labels')
+       'row to tools/prove-checks.py, then commit (a pasted line goes in the middle of the list, NOT as the last line: the last entry has no comma, '
+       'so a trailing comma there makes the file invalid JSON); the long form is python3 tools/release-check.py --local --update-labels')
 
 
 def run_by_hand(root):

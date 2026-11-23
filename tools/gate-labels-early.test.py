@@ -43,6 +43,7 @@ ok('a complete ledger is green', good and E.unpinned_suites(t) == [], lines)
 
 t = tree('missing', S, ['a.test.py', 'c.test.py'])
 good, lines = E.report(t)
+ok('the fix line says a pasted line is not the last line', 'NOT as the last line' in E.FIX)
 ok('a ledger missing one suite is red and names it', not good and 'b-in-chrome.test.py' in '\n'.join(lines) and 'a.test.py' not in '\n'.join(lines[1:-2]), lines)
 ok('the exact fix line is printed', lines[-2].startswith('Fix: add the name(s) above') and 'tools/gate-labels.json' in lines[-2] and lines[-1] == 'JSON lines to insert: "b-in-chrome.test.py",', lines[-2:])
 
