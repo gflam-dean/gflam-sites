@@ -311,6 +311,55 @@ say = Say()
 rc = L.urgent(Fake(clone), say, 'stamp only', go=False, root=clone, **KW)
 ok('a billing identifier on an UNCHANGED context line next to an edit is not a billing change', rc == 0 and 'BILLING' not in say.text(), say.text()[-300:])
 
+# THE REVIEW'S HOSTILE DIFFS (23 Nov): the billing code lives in the game and api Workers, not in files named billing.
+def _case(name, path, before, after, refused):
+    bare_, clone_, s_ = fresh()
+    base_ = sh(clone_, 'rev-parse', 'HEAD').stdout.strip()
+    commit(clone_, {path: before}, 'case base ' + name); push(clone_)
+    base_ = sh(clone_, 'rev-parse', 'HEAD').stdout.strip()
+    head_ = commit(clone_, {path: after}, 'case ' + name)
+    hits = L.billing_hits(Fake(clone_), clone_, base_, head_)
+    ok('%s: %s' % ('REFUSED' if refused else 'passes', name), bool(hits) == refused, hits)
+
+
+def _js(*lines):
+    return "const BUILD = 'x';\n" + '\n'.join('  ' + l for l in lines) + '\nfunction tail() {}\n'
+
+
+_CTX = ['function a() {}', 'function b() {}', 'function c() {}']
+for _name, _b, _a, _r in [
+    ('renamed Stripe client charges.create', "client.charges.create({amount: 250});", "client.charges.create({amount: 300});", True),
+    ('PRICE_PER_TEAM changed', "const PRICE_PER_TEAM = 250;", "const PRICE_PER_TEAM = 300;", True),
+    ('VPA_STANDARD_RATE (the price) changed', "const VPA_STANDARD_RATE = 3.00;", "const VPA_STANDARD_RATE = 3.50;", True),
+    ('VPA_FREE_MONTH_DAYS changed', "const VPA_FREE_MONTH_DAYS = 30;", "const VPA_FREE_MONTH_DAYS = 60;", True),
+    ('VPA_OVERAGE_CENTS changed', "const VPA_OVERAGE_CENTS = 200;", "const VPA_OVERAGE_CENTS = 300;", True),
+    ('OVERAGE_ABSOLUTE_MAX changed', "const OVERAGE_ABSOLUTE_MAX = 500;", "const OVERAGE_ABSOLUTE_MAX = 5000;", True),
+    ('VPB_OLD_RATE_TENURE_MONTHS changed', "const VPB_OLD_RATE_TENURE_MONTHS = 6;", "const VPB_OLD_RATE_TENURE_MONTHS = 1;", True),
+    ('VPA_EXTRAS_MOVE_MAX_CENTS changed', "const VPA_EXTRAS_MOVE_MAX_CENTS = 3000;", "const VPA_EXTRAS_MOVE_MAX_CENTS = 30000;", True),
+    ('MIN_TRIAL changed', "const MIN_TRIAL = 3;", "const MIN_TRIAL = 0;", True),
+    ('TRIAL_DAYS changed', "const TRIAL_DAYS = 30;", "const TRIAL_DAYS = 60;", True),
+    ('trial_period_days changed', "p.trial_period_days = 30;", "p.trial_period_days = 90;", True),
+    ('coupon changed', "p.coupon = 'HALF';", "p.coupon = 'FREE';", True),
+    ('GST_RATE changed', "const GST_RATE = 0.1;", "const GST_RATE = 0;", True),
+    ('camelCase oldRate changed', "const oldRate = 2;", "const oldRate = 1;", True),
+    ('paid_until moved', "v.paid_until = soon(v);", "v.paid_until = later(v);", True),
+    ('discount added', "play();", "const discount = 0.5;", True),
+    ('Stripe.charges.create( chained', "play();", "Stripe.charges.create({});", True),
+    ('webhook check REMOVED (WH_SECRET)', "if (!verify(sig, env.WH_SECRET)) return bad();\n  play();", "play();", True),
+    ('a DELETED billing line (stripeCharge removed)', "stripeCharge(v);\n  play();", "play();", True),
+    ('a DELETED price line', "const priceCents = 250;\n  play();", "play();", True),
+    ('question text with stripe, price, charge', "const q = 'x';", "const q = 'What has a zebra? A stripe, a price tag, a charge.';", False),
+    ('comment saying charge the venue twice', "play();", "play(); // now charge the venue twice", False),
+    ('block comment saying price and trial', "play();", "/* the price and the trial are elsewhere */\n  play();", False),
+    ('pure game commit (ball call fix)', "state.balls.push(next);", "state.balls.push(next); state.lastBall = next;", False),
+    ('pure game commit (coaster name)', "const venueName = row.name;", "const venueName = row.name || 'Coaster';", False),
+]:
+    _case(_name, GAME, _js(*(_CTX + _b.split('\n  '))), _js(*(_CTX + _a.split('\n  '))), _r)
+_case('SQL migration updating vp_billing_*', 'venueplay-backend/supabase/venueplay-300-x.sql', 'select 1;\n', 'update vp_billing_accounts set a = 1;\n', True)
+_case('SQL migration for a game table passes', 'venueplay-backend/supabase/venueplay-301-x.sql', 'select 1;\n', 'alter table vp_bingo_draws add column note text;\n', False)
+_case('SQL comment saying price passes', 'venueplay-backend/supabase/venueplay-302-x.sql', 'select 1;\n', '-- the price is elsewhere\nalter table vp_bingo_draws add column n2 text;\n', False)
+_case('worker-dir JSON with a Stripe price id', 'venueplay-backend/worker/prices.json', '{"a": 1}\n', '{"price_1MabcdefghijklmnOP": 1}\n', True)
+
 for ident in ("const k = 'sk_live_51Habcdef';", "fetch('/billing/portal');", "const p = 'price_1MabcdefghijklmnOP';", "let x = stripeCustomer;", "async function createInvoice() {}", "row.invoice_id = 1;"):
     bare2, clone2, s2 = fresh()
     commit(clone2, {GAME: worker('c3c3c3c3', 'play(); ' + ident)}, 'worker touches ' + ident)

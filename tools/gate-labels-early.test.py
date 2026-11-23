@@ -43,14 +43,14 @@ ok('a complete ledger is green', good and E.unpinned_suites(t) == [], lines)
 
 t = tree('missing', S, ['a.test.py', 'c.test.py'])
 good, lines = E.report(t)
-ok('a ledger missing one suite is red and names it', not good and 'b-in-chrome.test.py' in '\n'.join(lines) and 'a.test.py' not in '\n'.join(lines[1:-1]), lines)
-ok('the exact fix line is printed', lines[-1].startswith('Fix: python3 tools/release-check.py --local --update-labels') and 'tools/gate-labels.json' in lines[-1], lines[-1])
+ok('a ledger missing one suite is red and names it', not good and 'b-in-chrome.test.py' in '\n'.join(lines) and 'a.test.py' not in '\n'.join(lines[1:-2]), lines)
+ok('the exact fix line is printed', lines[-2].startswith('Fix: add the name(s) above') and 'tools/gate-labels.json' in lines[-2] and lines[-1] == 'JSON lines to insert: "b-in-chrome.test.py",', lines[-2:])
 
 t = tree('staging', ['a.test.py'], ['a.test.py'], staging=['s.test.py'])
 ok('a tools/staging suite that is not pinned is red', E.unpinned_suites(t) == ['s.test.py'], E.unpinned_suites(t))
 
 t = tree('hand', ['a.test.py', 'purge.test.py'], ['a.test.py'], hand=['purge.test.py'])
-ok('a RUN_BY_HAND suite carries no label and is not asked for', E.unpinned_suites(t) == [], E.unpinned_suites(t))
+ok('a RUN_BY_HAND suite inside tools/ IS asked for (the gate runs and labels it, as it does every tools/*.test.py)', E.unpinned_suites(t) == ['purge.test.py'], E.unpinned_suites(t))
 
 t = tree('noledger', S, None)
 good, lines = E.report(t)
@@ -72,7 +72,7 @@ s0 = src.index("step(0, 'the tree is clean")
 ok('release.py loads and calls the check in step 0, before the stamp check, and stops on it',
    'gate-labels-early.py' in src and 'report(ROOT)' in src[s0:] and src.index('report(ROOT)', s0) < src.index("stamp-workers.py', '--check'", s0)
    and 'if not good_labels:\n        stop(' in src[src.index('report(ROOT)', s0):src.index("stamp-workers.py', '--check'", s0)])
-ok('the plan lists it', "would check every suite is pinned" in src)
+ok('the plan RUNS the read-only check, not only says it would', "report(ROOT)" in src[src.index('if plan:'):src.index("step(0, 'the tree is clean")])
 
 shutil.rmtree(TMP, ignore_errors=True)
 print('\n%d passed, %d failed' % (PASS[0], FAIL[0]))

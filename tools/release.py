@@ -214,7 +214,10 @@ def main():
     if plan:
         for w in workers: print('  would deploy %s -> %s' % (w, LIVE_WORKERS[w]))
         for f in served[:8]: print('  would wait for %s to be served' % f)
-        print('  would check every suite is pinned in tools/gate-labels.json before anything else (tools/gate-labels-early.py), and stop on the first one that is not')
+        _lab_ok, _lab_lines = _load('gate_labels_early', 'tools/gate-labels-early.py').report(ROOT)   # read-only: run it, do not just say it
+        print('  ' + ('would stop at step 0: ' if not _lab_ok else 'step 0 label check ok: ') + _lab_lines[0])
+        for l in (_lab_lines[1:] if not _lab_ok else []):
+            print('    ' + l)
         for l in hook_plan(ROOT):
             print('  would ' + l)
         print('  would run verify-live --stamp (screen files changed)' if screens else '  would run verify-live, read only (no screen file changed)')

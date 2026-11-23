@@ -17,8 +17,8 @@ suites outside tools/ (jsc suites run by release-check.py itself), a pinned labe
 import ast, io, json, os, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-FIX = ('python3 tools/release-check.py --local --update-labels (add a mutation row for each new check to '
-       'tools/prove-checks.py first), then commit tools/gate-labels.json')
+FIX = ('add the name(s) above to the "labels" list of tools/gate-labels.json (one line each, in sorted place) and a mutation '
+       'row to tools/prove-checks.py, then commit; the long form is python3 tools/release-check.py --local --update-labels')
 
 
 def run_by_hand(root):
@@ -40,7 +40,9 @@ def suites_the_gate_runs(root):
         d = os.path.join(root, sub)
         if os.path.isdir(d):
             out.update(f for f in os.listdir(d) if f.endswith('.test.py') and os.path.isfile(os.path.join(d, f)))
-    return out - run_by_hand(root)
+    # RUN_BY_HAND is NOT subtracted: release-check.py's own loop (suites) runs and labels every tools/*.test.py, as this
+    # does (review 23 Nov, SHOULD 3). A hand-run suite is kept outside tools/ (purge-closed-player-data.test.py is).
+    return out
 
 
 def pinned_labels(root):
@@ -71,6 +73,7 @@ def report(root):
     lines = ['%d suite(s) the gate runs are NOT pinned in tools/gate-labels.json (the full gate would only say so at its last check):' % len(missing)]
     lines += ['  ' + m for m in missing[:30]] + (['  ... and %d more' % (len(missing) - 30)] if len(missing) > 30 else [])
     lines.append('Fix: ' + FIX)
+    lines.append('JSON lines to insert: ' + ' '.join('"%s",' % m for m in missing[:5]))
     return False, lines
 
 
