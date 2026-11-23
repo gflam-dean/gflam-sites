@@ -225,7 +225,7 @@ pass("a ticked sign-up carries consent_version; no tick, no consent recorded", /
 pass("the details go to /coaster/optin only once the round has started there (its secret proves the round), then are dropped from the page",
   /S\.optin = d\.optin \|\| null;\n[^\n]*VPPhoneAd[^\n]*\n          sendDetails\(\);/.test(PAGE) && /var c = S\.details;\n    S\.details = null;\n    if \(!c \|\| !S\.play \|\| !c\.mobile\) return;/.test(PAGE));
 pass("an added venue is sent to /coaster/lead and the round starts with NO place (no board from typed text)",
-  /call\('POST', '\/coaster\/lead', f, /.test(PAGE) && /S\.place = \(st === 200 && d && \/\^c:\/\.test\(d\.place \|\| ''\)\) \? d\.place : null; S\.venue = null; S\.optin = null; S\.venueName = f\.name; S\.owner = false;\n[^\n]*\n[^\n]*\n      askDetails\(f\.name, st === 200\);/.test(PAGE) && !/choose\(d\.place/.test(PAGE));
+  /call\('POST', '\/coaster\/lead', f, /.test(PAGE) && /S\.place = \(st === 200 && d && \/\^\[cl\]:\/\.test\(d\.place \|\| ''\)\) \? d\.place : null; S\.venue = null; S\.optin = null; S\.venueName = f\.name; S\.owner = false;\n      if \(d && d\.existing && d\.name\) S\.venueName = d\.name;[^\n]*\n[^\n]*\n[^\n]*\n      askDetails\(S\.venueName, st === 200 && !\(d && d\.existing\)\);/.test(PAGE) && !/choose\(d\.place/.test(PAGE));
 pass("the page says nothing untrue or off-brand (396): no '60-second trivia', no lowercase 'Coaster trivia' eyebrow, no Gflam in the foot, no top header bar",
   !/60-second/i.test(PAGE) && !/Coaster trivia/.test(PAGE) && !/Gflam/.test(PAGE) && !/<header>/.test(PAGE));
 pass("INBOX 405: no footer at all (no Help, Privacy or Terms, no (c) line, no divider above our logo); the game's own header says COASTER TRIVIA in the title spot; no pink glow or gradient",
@@ -342,6 +342,12 @@ pass("the line's words come from detailsNote with whose venue it is", /\$\('deta
 var sub = PAGE.slice(PAGE.indexOf("  $('nameForm').addEventListener('submit'"), PAGE.indexOf("  function sendDetails()"));
 pass("Play checks the mobile first and refuses a wrong one before any round", /var me = L\.mobileError\(\$\('optinMobile'\)\.value\);\n\s*if \(me\) \{ \$\('nameErr'\)\.textContent = me; \$\('optinMobile'\)\.focus\(\); return; \}/.test(sub));
 pass("only a venueplay venue is an owner: a pick by its place, an added venue never", /S\.owner = \/\^v:\/\.test\(place\);/.test(PAGE) && /S\.venueName = f\.name; S\.owner = false;/.test(PAGE));
+pass("Jobs 536: a listed pub's name is display only: no box on the page is ever filled from a pick, the venue we hold or a reply (the name goes to the 'Playing at' line by textContent)",
+  !/\$\('(leadIn|leadSuburb|nameIn|whereIn|optinMobile|optinEmail|lastIn)'\)\.value = (name|m\.name|S\.venueName|last\.name|d\.name|d\.venue\.name|x\.name)/.test(PAGE) && /\$\('nameKick'\)\.textContent = kick;/.test(PAGE) && /var t = document\.createElement\('b'\); t\.textContent = title \|\| m\.name;/.test(PAGE));
+pass("Jobs 536: 'Add a new venue' asks for the name and the suburb only, and sends no website (the state is the phone's guess)",
+  (function () { var f = /<form class="addcard" id="leadForm"[\s\S]*?<\/form>/.exec(PAGE); return !!f && (f[0].match(/<input /g) || []).length === 2 && /id="leadIn"/.test(f[0]) && /id="leadSuburb"/.test(f[0]); })() && /state: guessState\(\), website: ''/.test(PAGE));
+pass("Jobs 536: a venue we already list is reused under ITS name (the reply's place and name), and the 'Added' pill is not shown for it",
+  /if \(d && d\.existing && d\.name\) S\.venueName = d\.name;/.test(PAGE) && /askDetails\(S\.venueName, st === 200 && !\(d && d\.existing\)\);/.test(PAGE));
 pass("a mate's challenge asks the Worker for its venue (/coaster/ask?code=)", /call\('GET', '\/coaster\/ask\?code=' \+ encodeURIComponent\(S\.code\)/.test(PAGE) && /S\.owner = !!\(d && d\.venue && d\.venue\.owner\);/.test(PAGE));
 pass("a mobile the Worker refuses brings the details step back with its words", /d\.field === 'mobile'\)\) \{ var err = d\.error \|\| ''; askDetails\(S\.venueName \|\| null\); \$\('nameErr'\)\.textContent = err; return; \}/.test(PAGE));
 
