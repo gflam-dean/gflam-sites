@@ -45,8 +45,9 @@ ROLLBACK (--rollback):
 URGENT FIX (--urgent "<reason>"), GAME FAULTS ONLY:
   U0. the reason is required; the tree is clean; HEAD is ahead of origin's main and contains it
   U1. REFUSED when any billing file changed: a path that names stripe/invoice/billing/receipt/payment/checkout/pricing/
-      refund/overage/metering, or a hunk of a Worker (any *-backend/worker or lib .js) or of a served page that mentions
-      money (MONEY_WORDS / PAGE_MONEY_WORDS). Billing goes through the full release, or the rollback lane
+      refund/overage/metering, or a CHANGED line of a Worker (any *-backend/worker or lib .js) or of a served page that holds a
+      money IDENTIFIER (MONEY_IDENT_RX: Stripe keys and ids, stripeX names, invoice_id, createInvoice, billing routes;
+      NOT the free word "stripe" or "price" in a question, comment or sentence). Billing goes through the full release, or the rollback lane
   U2. stamps, the regulated bingo code (regulated.py --check) and every new migration live (check-migrations-live.py)
   U3. the suites: every Chrome suite suite-impact.py says the change reaches (the branch's own changed suites, suites
       that name what it removes, suites that open the pages it changes), every Chrome suite that names a changed
@@ -88,9 +89,38 @@ ALWAYS_RX = re.compile(r'^(?!touring-)(.*(billing|subscribe|trial|cancelled-acco
                        r'session-lifecycle|one-phone|rejoin|join))')
 BILLING_PATH_RX = re.compile(r'(stripe|invoice|billing|receipt|payment|checkout|pricing|refund|overage|metering)', re.I)
 WORKER_CODE_RX = re.compile(r'^(venueplay|partyplay|touring)-backend/(worker|lib)/[^/]+\.js$')
-MONEY_WORDS = re.compile(r'(stripe|invoice|billing|\bcharge|refund|subscription|receipt|payment|checkout|overage|metering|'
-                         r'prorat|pro-rata|\bgst\b|discount|\bprice)', re.I)
-PAGE_MONEY_WORDS = re.compile(r'(stripe|invoice|billing|checkout|subscription|refund)', re.I)
+# U1 reads IDENTIFIERS on CHANGED lines, never the free word (Jobs 533, 23 Nov 2026): a trivia question or a comment that
+# says "stripe", "price" or "charge" in plain prose is not billing. What is billing: a Stripe key or object id (sk_live_,
+# whsec_, price_/cus_/sub_/prod_ ids), a Stripe domain, STRIPE_* names, stripeX / getStripe / new Stripe( / Stripe.x( / stripe.customers,
+# camelCase or snake_case money identifiers (createInvoice, invoice_id, billing_status, chargeCard, subscriptionId),
+# money columns (amount_cents, unit_amount, price_cents) and billing routes ('/billing', '/checkout', '/stripe/...').
+MONEY_IDENT_RX = re.compile(r'''(?x)
+    \b(?:sk|pk|rk)_(?:live|test)_
+  | \bwhsec_
+  | \b(?:price|cus|sub|prod|pm|cs)_[A-Za-z0-9]{14,}
+  | \b(?:api|js|checkout|billing|dashboard|files|connect)\.stripe\.com
+  | \bstripe\.(?:com|js)\b
+  | \bSTRIPE_[A-Z0-9_]+
+  | \bstripe[A-Z_]\w*
+  | \b\w*[a-z]Stripe\b
+  | \bnew\s+Stripe\b
+  | \bStripe\s*\(|\bStripe\.[a-z]\w*\s*\(
+  | \bstripe\.(?:customers|checkout|billingPortal|subscriptions|invoices|charges|paymentIntents|refunds|webhooks|prices|products)\b
+  | \bStripe-Signature\b
+  | \b(?:create|update|cancel|retrieve|list|get|set|apply|issue|send|void|finalize)(?:Invoice|Subscription|Refund|Charge|Checkout|Billing|Payment)\w*
+  | \b(?:invoice|billing|subscription|refund|checkout|payment|charge|overage|metering|receipt)(?:_[a-z]\w*|[A-Z]\w*)
+  | \bvp_(?:billing|invoice|subscription|payment|charge|receipt)\w*
+  | \b(?:amount_cents|unit_amount|amountCents|price_cents|priceCents|gst_cents|gstCents)\b
+  | \bprorat\w*[A-Z_(]
+  | ['"`]/(?:api/)?(?:billing|checkout|stripe|invoices?|refunds?|subscriptions?)(?:/|\b)
+''')
+MONEY_WORDS = MONEY_IDENT_RX
+PAGE_MONEY_WORDS = MONEY_IDENT_RX
+
+
+def changed_lines(hunk):
+    """Only the added and removed lines of a diff hunk (context lines are code that did not change)."""
+    return '\n'.join(l[1:] for l in hunk.split('\n')[1:] if l[:1] in '+-' and not l.startswith(('+++', '---')))
 
 # Migration statements an OLDER build cannot live with (R2). Read on SQL with comments and literals blanked.
 BREAKING = [
@@ -395,7 +425,7 @@ def billing_hits(ops, cwd, base, head):
             continue
         diff = git_ok(ops, cwd, 'diff', '-U6', '--no-renames', base, head, '--', f)
         for hunk in re.split(r'(?m)^@@', diff)[1:]:
-            m = words.search(hunk)
+            m = words.search(changed_lines(hunk))
             if m:
                 hits.append('%s, the hunk at @@%s mentions "%s"' % (f, hunk.split('\n', 1)[0][:70], m.group(0)))
                 break

@@ -290,6 +290,27 @@ say = Say()
 rc = L.urgent(Fake(clone), say, 'bingo stuck', go=False, root=clone, **KW)
 ok('refuses a game Worker hunk that mentions Stripe', rc == 1 and 'BILLING: %s' % GAME in say.text(), say.text()[-200:])
 
+# Jobs 533: the guard reads billing FILES and IDENTIFIERS, never the free word in question or comment text.
+Q = "const Q = {q: 'What has a zebra got on its coat? A stripe, a price tag, a charge of the light brigade, a refund.'};"
+bare, clone, s = fresh()
+commit(clone, {GAME: worker('a1a1a1a1', 'play(); // the question about a stripe\n' + Q)}, 'trivia question mentions stripe')
+say = Say()
+rc = L.urgent(Fake(clone), say, 'trivia question text', go=False, root=clone, **KW)
+ok('a Worker hunk with "stripe", "price", "charge" in a question text is NOT billing', rc == 0 and 'BILLING' not in say.text(), say.text()[-300:])
+
+bare, clone, s = fresh()
+commit(clone, {'venueplay/tv.html': '<p>Which animal has a stripe? Pay with Stripe. The price is right.</p>\n'}, 'page prose')
+say = Say()
+rc = L.urgent(Fake(clone), say, 'tv wording', go=False, root=clone, **KW)
+ok('a served page whose prose says stripe / Stripe / price is NOT billing', rc == 0 and 'BILLING' not in say.text(), say.text()[-300:])
+
+for ident in ("const k = 'sk_live_51Habcdef';", "fetch('/billing/portal');", "const p = 'price_1MabcdefghijklmnOP';", "let x = stripeCustomer;", "async function createInvoice() {}", "row.invoice_id = 1;"):
+    bare2, clone2, s2 = fresh()
+    commit(clone2, {GAME: worker('c3c3c3c3', 'play(); ' + ident)}, 'worker touches ' + ident)
+    say = Say()
+    rc = L.urgent(Fake(clone2), say, 'game fix', go=False, root=clone2, **KW)
+    ok('a Worker change holding the billing identifier %r IS refused' % ident, rc == 1 and 'BILLING: %s' % GAME in say.text(), say.text()[-200:])
+
 bare, clone, s = fresh()
 commit(clone, {GAME: worker('eeeeeeee', 'play(); fixFreeze()')}, 'game fix')
 say = Say()
