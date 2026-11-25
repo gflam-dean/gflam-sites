@@ -36,7 +36,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '23 Nov 2026, 19:00 · 6751e95b';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '26 Nov 2026, 08:36 · 232b452d';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -23727,11 +23727,24 @@ function helpNameCaps(s) {
 }
 function helpFirstName(label) {
   const l = helpLine(label, 40);
-  return /^[A-Za-z][A-Za-z' -]{1,39}$/.test(l) ? helpNameCaps(l.split(/\s+/)[0]) : '';
+  return /^\p{L}[\p{L}'\u2019 -]{1,39}$/u.test(l) ? helpNameCaps(l.split(/\s+/)[0]) : '';
+}
+/* A TEAM NAME STAYS WHOLE (Dean, 26 Nov 2026: the Three Monkeys reply was signed "the", the first word of
+   "the venueplay team"). A signer is a team when it is two to five words of letters that END in the word
+   "team" ("the venueplay team", "venueplay support team"); it is kept as it was typed, never capitalised word
+   by word (that would make "The Venueplay Team"). A person is still first name only (helpFirstName). The
+   word "team" on its own is not a team name. */
+function helpTeamName(label) {
+  const l = helpLine(label, 40);
+  return /^\p{L}[\p{L}'\u2019 -]*\s+team$/iu.test(l) && l.split(/\s+/).length <= 5 ? l : '';
+}
+/* The name a reply is signed with, and the name shown for our side of a thread: a team whole, a person first name only. */
+function helpDisplayName(label) {
+  return helpTeamName(label) || helpFirstName(label);
 }
 /* FIRST NAME ONLY (Dean, 5 Nov 2026: "Kind regards, Kayla"): the sign-off and the signature's name line never carry a surname. */
 function helpSigner(env, label) {
-  return helpFirstName(label) || helpFirstName((env && env.HELP_SIGNER) || 'Dean') || 'Dean';
+  return helpDisplayName(label) || helpDisplayName((env && env.HELP_SIGNER) || 'Dean') || 'Dean';
 }
 /* THE EARLIER MESSAGES UNDER EVERY REPLY (Dean, 5 Nov 2026), newest first, like an email client: the customer's messages and
    our earlier replies, never an internal note or a status change. The ticket's own first message is the oldest. About the
@@ -23749,7 +23762,7 @@ async function helpThreadFor(env, t) {
   const out = rows.filter((r) => r && String(r.body || '').trim()).map((r) => {   // the query already keeps to replies and customer emails
     if (r.kind === 'email_in') return { who: theirs, at: r.created_at, body: r.body };
     const a = String(r.author || '').replace(/^Prospect autopilot, signed /, '').replace(/\s*\(from .*$/, '');
-    return { who: helpFirstName(a) || 'venueplay', at: r.created_at, body: r.body };
+    return { who: helpDisplayName(a) || 'venueplay', at: r.created_at, body: r.body };
   });
   if (String(t.message || '').trim()) out.push({ who: theirs, at: t.created_at, body: t.message });
   return out.slice(0, HELP_THREAD_MAX);
@@ -23778,7 +23791,7 @@ const HELP_LINK = 'class="hd-a" style="color:#C70F69;text-decoration:underline"'
 function helpCountry(pp) {
   return (pp ? 'PartyPlay' : 'venueplay') + ' and The Gflam Group of Companies acknowledge the Traditional Owners of the land on which we work and create. We pay our respects to Elders past and present.';
 }
-function helpSignatureHtml(ticket, signer, replyTo, signedOff) {
+function helpSignatureHtml(ticket, signer, replyTo, signedOff, named) {
   const pp = ticket.brand === 'partyplay';
   const brand = pp ? 'PartyPlay' : 'venueplay';
   const site = pp ? 'partyplay.com.au' : 'venueplay.com.au';
@@ -23791,7 +23804,7 @@ function helpSignatureHtml(ticket, signer, replyTo, signedOff) {
     + '<img class="hd-sig-img" src="' + icon + '" width="120" height="120" alt="' + brand + '" style="display:block;border:0;width:120px;height:120px;border-radius:12px"></td>'
     + '<td style="width:3px;background:#FF1F8E;font-size:0;line-height:0">&nbsp;</td>'
     + '<td class="hd-sig-text" valign="middle" style="padding:0 0 0 16px;font-size:14px;line-height:1.55">'
-    + '<p style="margin:0"><strong class="hd-ink" style="color:#0A0A0B;font-size:18px;line-height:1.3">' + helpHtml(signer || ('The ' + brand + ' team')) + '</strong><br>'
+    + '<p style="margin:0">' + (named ? '' : '<strong class="hd-ink" style="color:#0A0A0B;font-size:18px;line-height:1.3">' + helpHtml(signer || ('The ' + brand + ' team')) + '</strong><br>')
     + '<span style="color:#FF1F8E;font-weight:600">' + brand + '</span></p>'
     + '<p style="margin:10px 0 0">'
     + (phone ? L('P', '<a href="tel:' + VP_SUPPORT_TEL + '" ' + HELP_LINK + '>' + VP_SUPPORT_PHONE + '</a>') + '<br>' : '')
@@ -23802,11 +23815,35 @@ function helpSignatureHtml(ticket, signer, replyTo, signedOff) {
     + '<p class="hd-mute" style="margin:22px 0 0;font-size:10px;line-height:1.45;color:#8a8a95"><strong>CONFIDENTIAL EMAIL:</strong> The contents of this email and any attachments are private and confidential. Any unauthorised use of all or any part of this email and any attachments is prohibited.</p>'
     + '<p class="hd-mute" style="margin:8px 0 0;font-size:10px;line-height:1.45;color:#8a8a95">' + helpCountry(pp) + '</p>';
 }
-/* A reply that already signs off ("Cheers,", "Thanks,", "Kind regards,") gets no second sign-off. */
+/* A reply that already signs off ("Cheers,", "Thanks,", "Kind regards,") gets no second sign-off, and one that
+   already NAMES itself under the sign-off ("Cheers," then "the venueplay team", or "Regards, Harry Finch") gets no
+   signer line either (Dean, 26 Nov 2026: "Harry or the venueplay team, there's no both": an email carries ONE name).
+   Only the END of the reply that was written is read: the earlier thread is added under it separately, never here. */
+const HELP_SIGNOFF_RE = /^(cheers|thanks|thank you|regards|kind regards|best regards|best|warm regards|many thanks|talk soon)\b/i;
+function helpEndLines(body) {
+  return String(body || '').split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+}
+/* A line that is a name and nothing else: our team ("the venueplay team") or one to three capitalised words
+   ("Harry", "Harry Finch", "Anne-Marie", "Mr Smith"), or one lone word in any case. A sentence ("see you Friday",
+   "Thanks, we will see you soon") is not. */
+function helpIsNameLine(l) {
+  l = String(l || '');
+  if (!l || l.length > 40 || /[0-9@:?!.\/]/.test(l) || !/^\p{L}[\p{L}'\u2019 -]*$/u.test(l)) return false;
+  if (helpTeamName(l)) return true;
+  const w = l.split(' ');
+  return w.length === 1 || (w.length <= 3 && w.every((x) => /^\p{Lu}/u.test(x)));
+}
 function helpSignsOff(body) {
-  const lines = String(body || '').trim().split('\n');
-  const last = (lines[lines.length - 1] || '').trim();
-  return last.length <= 30 && /,$/.test(last) && /^(cheers|thanks|thank you|regards|kind regards|best regards|best|warm regards|many thanks|talk soon)\b/i.test(last);
+  const lines = helpEndLines(body), last = lines[lines.length - 1] || '';
+  return last.length <= 30 && /,$/.test(last) && HELP_SIGNOFF_RE.test(last) || helpSignsOffNamed(body);
+}
+/* True when the reply ends on a sign-off AND a name: "Cheers, the venueplay team" on one line, or the sign-off
+   line ("Cheers,") then the name line. Then the help desk adds no signer line of its own. */
+function helpSignsOffNamed(body) {
+  const lines = helpEndLines(body), last = lines[lines.length - 1] || '', prev = lines[lines.length - 2] || '';
+  const one = /^([^,]{3,20}),\s+(.+)$/.exec(last);
+  if (one && HELP_SIGNOFF_RE.test(one[1] + ',') && helpIsNameLine(one[2])) return true;
+  return prev.length <= 30 && /,$/.test(prev) && HELP_SIGNOFF_RE.test(prev) && helpIsNameLine(last);
 }
 /* LINKS IN WHAT STAFF TYPED (Dean, 29 Oct 2026: "the link doesn't actually look like it links"). A
    web address or an email address in a reply (a saved reply's {tv_link} is "venueplay.com.au/tv?...")
@@ -24613,7 +24650,7 @@ function helpReplyHtml(ticket, body, replyTo, signer, thread) {
   const pp = ticket.brand === 'partyplay';
   const ref = helpRef(ticket.reply_token);
   return helpEmailCard(pp,
-    '<div style="white-space:pre-wrap">' + helpLinkify(helpHtml(body)) + '</div>' + helpSignatureHtml(ticket, signer || 'Dean', replyTo, helpSignsOff(body)) + helpThreadHtml(thread),
+    '<div style="white-space:pre-wrap">' + helpLinkify(helpHtml(body)) + '</div>' + helpSignatureHtml(ticket, signer || 'Dean', replyTo, helpSignsOff(body), helpSignsOffNamed(body)) + helpThreadHtml(thread),
     'Ticket ' + ticket.ticket_no + (ref ? ' (ref ' + ref + ')' : '') + '. To add anything, just reply to this email.<br>' + helpBrandFooter(pp) + '.',
     'Ticket ' + ticket.ticket_no);
 }
