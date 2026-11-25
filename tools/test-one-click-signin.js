@@ -161,7 +161,7 @@ var SHORT_ATTACH_SRC = (function () {   // the /short/attach answers (Dean, 12 N
   return INDEX.slice(i, INDEX.indexOf('};', i) + 2) + '\n' + lift(INDEX, 'shortAttachVerdict') + '\n' + lift(INDEX, 'noSuchLogin') + '\n';
 })();
 function signInPage(search, ls, prefill) {
-  var ids = ['stepMobile', 'stepCode', 'emailAlt', 'emailAltMsg', 'authSub', 'emailIn', 'mobileIn', 'notMine', 'wrongNum'], els = {};
+  var ids = ['stepMobile', 'stepCode', 'emailAlt', 'emailAltMsg', 'emailAltJunk', 'authSub', 'emailIn', 'mobileIn', 'notMine', 'wrongNum'], els = {};
   ids.forEach(function (i) { els[i] = new El(i); });
   els.stepCode.classList.add('hidden'); els.emailAlt.classList.add('hidden'); els.emailAltMsg.classList.add('hidden');
   els.authSub.textContent = 'Sign in with a text code to your mobile.';
@@ -231,7 +231,7 @@ section('3w. Our link filled in their mobile: a DIFFERENT number sends no code (
    which makes a new login for it and lands on "This login is not linked to a venue yet". */
 function flowRun(hash, ssInit) {
   var R = { otps: [], posts: [] }, els = {};
-  ['stepMobile', 'stepCode', 'emailAlt', 'emailAltMsg', 'stepEmail', 'authSub', 'emailIn', 'mobileIn', 'mobileErr', 'sentTo', 'otpIn', 'notMine', 'notMineBtn', 'wrongNum', 'sendCodeBtn'].forEach(function (id) {
+  ['stepMobile', 'stepCode', 'emailAlt', 'emailAltMsg', 'emailAltJunk', 'stepEmail', 'authSub', 'emailIn', 'mobileIn', 'mobileErr', 'sentTo', 'otpIn', 'notMine', 'notMineBtn', 'wrongNum', 'sendCodeBtn'].forEach(function (id) {
     els[id] = new El(id); els[id].focus = function () {}; });
   ['stepCode', 'emailAlt', 'emailAltMsg', 'stepEmail', 'notMine', 'wrongNum'].forEach(function (id) { els[id].classList.add('hidden'); });
   els.sendCodeBtn.textContent = 'Send code';
@@ -550,7 +550,7 @@ function freshLink(ttlMs, venueId, userId) {   // a second link for the same log
      the typed number on that account's login (POST /short/attach) BEFORE the code is sent; without them, as always. */
   function sendCodeRun(store, attachAnswer, typed, otpAnswer) {
     var R = { posts: [], otps: [], err: '', store: store };
-    var els = {}; ['mobileIn', 'mobileErr', 'sentTo', 'stepMobile', 'stepCode', 'otpIn', 'emailAlt', 'emailAltMsg'].forEach(function (id) { els[id] = new El(id); els[id].focus = function () {}; });
+    var els = {}; ['mobileIn', 'mobileErr', 'sentTo', 'stepMobile', 'stepCode', 'otpIn', 'emailAlt', 'emailAltMsg', 'emailAltJunk'].forEach(function (id) { els[id] = new El(id); els[id].focus = function () {}; });
     els.mobileIn.value = typed || '0433 444 555';
     els.stepCode.classList.add('hidden');   // the page opens on the mobile step
     var $ = function (id) { return els[id]; };

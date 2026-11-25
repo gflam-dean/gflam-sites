@@ -32,12 +32,19 @@ pass("the sign-in script is still one block in index.html", A > 0 && B > A);
 var SIGNIN = APP.slice(A, B);
 
 /* ---- the markup: every id the script reaches for must be on the page ---- */
-["stepMobile", "stepCode", "emailAlt", "emailAltBtn", "emailAltMsg"].forEach(function (id) {
+["stepMobile", "stepCode", "emailAlt", "emailAltBtn", "emailAltMsg", "emailAltJunk"].forEach(function (id) {
   pass("the page has #" + id, APP.indexOf('id="' + id + '"') > 0);
 });
 var mark = /<div id="emailAlt"[^>]*>[\s\S]*?<\/div>/.exec(APP);
 pass("the offer reads exactly as Dean asked", !!mark && mark[0].indexOf("Code not arriving? Get it by email instead") > 0);
 pass("and it starts hidden, so nobody is pushed off the text code", !!mark && /class="hidden/.test(mark[0]));
+/* THE JUNK LINE (Dean, 26 Nov 2026, INBOX 797): the email sign-in screen only, never the text flow. */
+var JUNK = "Can't see it? Check your junk or spam folder.";
+var junkMark = /<p id="emailAltJunk"[^>]*>[\s\S]*?<\/p>/.exec(APP);
+pass("the email-sent screen has the junk line as its own small helper note, the exact words", !!junkMark && junkMark[0].indexOf(">" + JUNK + "<") > 0 && /class="note\b/.test(junkMark[0]), junkMark && junkMark[0]);
+pass("and it starts hidden", !!junkMark && /class="[^"]*\bhidden\b/.test(junkMark[0]));
+pass("the line is on the page once, and carries no em dash", APP.split(JUNK).length === 2 && !/[\u2014\u2013]/.test(JUNK));
+pass("the text-code flow's own words never carry it", SIGNIN.indexOf(JUNK) < 0 && SIGNIN.indexOf("junk or spam") < 0);
 var SIGNIN_CARD = APP.slice(APP.indexOf('id="vSignIn"'), APP.indexOf('id="vAdmin"'));
 pass("there is NO email box on the sign-in screen: nothing an address could be typed into",
      !/type="email"/.test(SIGNIN_CARD) && !/id="emailIn"/.test(SIGNIN_CARD) && !/id="stepEmail"/.test(SIGNIN_CARD) && !/autocomplete="email"/.test(SIGNIN_CARD));
@@ -51,7 +58,7 @@ var EL = {};
 function el(id) {
   if (EL[id]) return EL[id];
   var cls = {}, h = {};
-  if (/^(stepCode|emailAlt|emailAltMsg)$/.test(id)) cls.hidden = true;   // as the markup ships
+  if (/^(stepCode|emailAlt|emailAltMsg|emailAltJunk)$/.test(id)) cls.hidden = true;   // as the markup ships
   var e = {
     id: id, value: "", textContent: "", disabled: false, focused: 0,
     classList: { add: function (c) { cls[c] = true; }, remove: function (c) { delete cls[c]; }, contains: function (c) { return !!cls[c]; } },
@@ -143,6 +150,7 @@ var SMS_DOWN = { error: { status: 422, code: "sms_send_failed", message: "Error 
   el("mobileIn").value = "0497 605 423";
   el("sendCodeBtn").click(); await settle();
   pass("a text that went out moves to the code box", shown("stepCode") && !shown("stepMobile"));
+  pass("the text flow shows no junk line", !shown("emailAltJunk"));
   pass("and the email option is offered there too", shown("emailAlt"));
   pass("the phone code went to the right number", OTP_CALLS.length === 1 && OTP_CALLS[0].phone === "+61497605423", JSON.stringify(OTP_CALLS));
 
@@ -155,6 +163,7 @@ var SMS_DOWN = { error: { status: 422, code: "sms_send_failed", message: "Error 
   pass("no email code was asked of Auth, and nothing but the one text was ever sent through it", OTP_CALLS.length === 1 && OTP_CALLS.every(function (c) { return c.phone && !c.email; }), JSON.stringify(OTP_CALLS));
   pass("it shows Dean's item 67 words exactly", el("emailAltMsg").textContent === SAID && shown("emailAltMsg"), el("emailAltMsg").textContent);
   pass("and stays on the code box, where the text code can still be typed", shown("stepCode") && !shown("stepMobile"));
+  pass("the junk line shows under the email-sent words", shown("emailAltJunk"));
 
   /* ---- 4. THE WORDS NEVER DEPEND ON WHETHER AN EMAIL EXISTS ---- */
   var variants = [
@@ -176,9 +185,11 @@ var SMS_DOWN = { error: { status: 422, code: "sms_send_failed", message: "Error 
   reset(); el("mobileIn").value = "0497 605 423"; el("sendCodeBtn").click(); await settle();
   NEXT_FETCH = { status: 429, body: { ok: false, busy: true } }; el("emailAltBtn").click(); await settle();
   pass("too many tries says wait, and says nothing about any account", /Too many tries/.test(el("emailAltMsg").textContent) && el("emailAltMsg").textContent.indexOf("email saved") < 0, el("emailAltMsg").textContent);
+  pass("a refusal shows no junk line (no email went)", !shown("emailAltJunk"));
   pass("and the link stays so they can try again later", shown("emailAlt") || el("emailAltBtn").textContent.indexOf("Code not arriving") === 0);
   reset(); el("mobileIn").value = "0497 605 423"; el("sendCodeBtn").click(); await settle();
   NEXT_FETCH = "throw"; el("emailAltBtn").click(); await settle();
+  pass("offline shows no junk line (no email went)", !shown("emailAltJunk"));
   pass("offline: a plain 'try again', never the saved-email words", /try again in a minute/i.test(el("emailAltMsg").textContent) && el("emailAltMsg").textContent !== SAID, el("emailAltMsg").textContent);
 
   /* ---- 6. THE TEXT FAILED: THE BACKUP IS OFFERED FROM THE NUMBER STEP TOO ---- */

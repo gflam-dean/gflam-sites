@@ -5835,6 +5835,23 @@ MUTATIONS = [
      '',
      'a sign-in no longer starts a fresh 4 hour shift, so the compliance sign-out runs off a stale clock'),
 
+    # 26 Nov 2026 (web/junk-line-26nov, INBOX 797): the junk-folder line on the email-sent screen and in the prospect account email.
+    ('signin-email-fallback.test.js', 'venueplay/app/index.html',
+     'class="note vp-c hidden" style="margin-top:6px">Can\'t see it? Check your junk or spam folder.</p>',
+     'class="note vp-c hidden" style="margin-top:6px">Check your junk folder.</p>',
+     'the email-sent screen loses the exact junk line'),
+    ('signin-email-fallback.test.js', 'venueplay/app/index.html',
+     '$("emailAlt").classList.add("hidden"); $("emailAltJunk").classList.remove("hidden"); }',
+     '$("emailAlt").classList.add("hidden"); }',
+     'the junk line never shows after the email link has gone'),
+    ('signin-email-fallback.test.js', 'venueplay/app/index.html',
+     '<p id="emailAltJunk" class="note vp-c hidden"',
+     '<p id="emailAltJunk" class="note vp-c"',
+     'the junk line is on the text sign-in screen from the start, where no email has gone'),
+    ('test-phone-signin.js', 'venueplay/emails/welcome-prospect.html',
+     'Can&#39;t see it? Check your junk or spam folder.</p>',
+     'Check your junk folder.</p>',
+     'the prospect account email loses the exact junk line (html and text)'),
     # 15 Nov 2026 (fix/email-backup-15nov): the page sends the MOBILE to the Worker and says one thing; there is no box for an address.
     ('signin-email-fallback.test.js', 'venueplay/app/index.html',
      'body:JSON.stringify({ mobile:E164 }) })\n      .then(',

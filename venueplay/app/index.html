@@ -474,6 +474,8 @@
              login, and this note says the same words whether or not one is saved. -->
         <div id="emailAlt" class="hidden vp-c" style="margin-top:14px"><span class="skiplink" id="emailAltBtn">Code not arriving? Get it by email instead</span></div>
         <p id="emailAltMsg" class="note vp-c hidden" role="status" style="margin-top:14px"></p>
+        <!-- THE JUNK LINE (Dean, 26 Nov 2026): shown only once the email link has gone, never in the text flow. -->
+        <p id="emailAltJunk" class="note vp-c hidden" style="margin-top:6px">Can't see it? Check your junk or spam folder.</p>
 
       </div>
     </div>
@@ -1279,6 +1281,7 @@
     $("stepCode").classList.add("hidden");
     $("emailAlt").classList.add("hidden");
     $("emailAltMsg").classList.add("hidden");
+    $("emailAltJunk").classList.add("hidden");
     $("stepMobile").classList.remove("hidden");
     $("authSub").textContent=SUB_TEXT;
     return "sms";
@@ -1290,13 +1293,13 @@
   $("emailAltBtn").addEventListener("click", function(){
     if(!E164){ return; }
     var msg=$("emailAltMsg"), link=$("emailAltBtn");
-    link.textContent="Sending..."; msg.classList.add("hidden");
+    link.textContent="Sending..."; msg.classList.add("hidden"); $("emailAltJunk").classList.add("hidden");
     fetch("https://api.venueplay.com.au/auth/email-backup", { method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify({ mobile:E164 }) })
       .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ return { status:r.status, body:j }; }); })
       .then(function(x){
         link.textContent="Code not arriving? Get it by email instead";
         if(x.status===429){ msg.textContent="Too many tries just now. Wait a few minutes and try again."; }
-        else if(x.status===200 && x.body && x.body.ok===true){ msg.textContent=EMAIL_BACKUP_SAID; $("emailAlt").classList.add("hidden"); }
+        else if(x.status===200 && x.body && x.body.ok===true){ msg.textContent=EMAIL_BACKUP_SAID; $("emailAlt").classList.add("hidden"); $("emailAltJunk").classList.remove("hidden"); }
         else { msg.textContent="We could not do that just now. Try again in a minute."; }
         msg.classList.remove("hidden");
       }, function(){
