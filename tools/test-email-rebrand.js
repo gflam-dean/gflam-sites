@@ -35,6 +35,15 @@ var RETIRED = /venueplay_primary_rebuilt|venueplay_primary_dark|#12101a/i;
   pass(f + " is a PNG with NO alpha channel (colour type 2, truecolour), 600 px wide: the near-black is in the picture", b[0] === 0x89 && b[1] === 0x50 && w === 600 && b[25] === 2, "width " + w + ", colour type " + b[25]);
 })();
 
+/* 1b. the email SIGNATURE logo (INBOX 814, 26 Nov 2026): the people's signatures (Dean's, hello@, support@...) point at
+   https://venueplay.com.au/logos/venueplay-email-signature-480.png, so a missing or wrong file is a broken image in
+   every signature. A PNG, 480 x 96 (shown at 240 for retina), small enough for a signature. */
+(function () {
+  var f = "venueplay/logos/venueplay-email-signature-480.png", b = bytes(f);
+  var w = (b[16] << 24) | (b[17] << 16) | (b[18] << 8) | b[19], h = (b[20] << 24) | (b[21] << 16) | (b[22] << 8) | b[23];
+  pass(f + " is a PNG, 480 x 96, under 100 KB", b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4E && b[3] === 0x47 && w === 480 && h === 96 && b.length < 100000, "width " + w + ", height " + h + ", " + b.length + " bytes");
+})();
+
 /* 2. the Worker: no retired logo file or old ink anywhere, and no Gflam Group on a paper email */
 pass("the Worker names no retired logo file and not the old #12101a", !RETIRED.test(W), (RETIRED.exec(W) || [""])[0]);
 pass("no email says \"Gflam Group, ABN\"", W.indexOf("Gflam Group, ABN") === -1);
