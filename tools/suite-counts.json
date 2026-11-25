@@ -2091,6 +2091,10 @@
   "checks": 20,
   "counted_by": "total"
  },
+ "venueplay-backend/app/vp-fullscreen.test.js": {
+  "checks": 26,
+  "counted_by": "lines"
+ },
  "venueplay-backend/app/vp-tvapp.test.js": {
   "checks": 41,
   "counted_by": "lines"
