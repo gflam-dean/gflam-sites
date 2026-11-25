@@ -1,0 +1,965 @@
+{
+ "changed": [
+  {
+   "id": "what-is-the-fastest-fish-in-the-ocean-capable-of-bursts-over-df0a61",
+   "kind": "reword",
+   "old": {
+    "question": "What is the fastest fish in the ocean, capable of bursts over 100 km/h?",
+    "options": [
+     "Sailfish",
+     "Marlin",
+     "The turbo trout",
+     "Barracuda"
+    ],
+    "correctIndex": 0,
+    "answer": "Sailfish"
+   },
+   "new": {
+    "question": "Which fish is most often named as the fastest in the ocean?",
+    "options": [
+     "Sailfish",
+     "Marlin",
+     "The turbo trout",
+     "Barracuda"
+    ],
+    "correctIndex": 0,
+    "answer": "Sailfish"
+   }
+  },
+  {
+   "id": "macadamia-nuts-are-native-to-australia-but-for-years-the-wor-a2d2c0",
+   "kind": "reword",
+   "old": {
+    "question": "Macadamia nuts are native to Australia, but for years the world's largest producer of them has often been which country?",
+    "options": [
+     "The Moon",
+     "South Africa",
+     "Brazil",
+     "Australia"
+    ],
+    "correctIndex": 1,
+    "answer": "South Africa"
+   },
+   "new": {
+    "question": "Macadamia nuts are native to Australia. Which African country has been one of the world's biggest producers of them?",
+    "options": [
+     "The Moon",
+     "South Africa",
+     "Brazil",
+     "Australia"
+    ],
+    "correctIndex": 1,
+    "answer": "South Africa"
+   }
+  },
+  {
+   "id": "which-australian-is-the-frontman-of-the-band-that-recorded-h-ed4903",
+   "kind": "reword",
+   "old": {
+    "question": "Which Australian is the frontman of the band that recorded 'Highway to Hell' and 'Thunderstruck'? Name the current lead singer's band.",
+    "options": [
+     "The Dancing Wombats",
+     "INXS",
+     "Midnight Oil",
+     "AC/DC"
+    ],
+    "correctIndex": 3,
+    "answer": "AC/DC"
+   },
+   "new": {
+    "question": "Which Australian-formed band recorded 'Highway to Hell' and 'Thunderstruck'?",
+    "options": [
+     "The Dancing Wombats",
+     "INXS",
+     "Midnight Oil",
+     "AC/DC"
+    ],
+    "correctIndex": 3,
+    "answer": "AC/DC"
+   }
+  },
+  {
+   "id": "a-volcano-that-is-currently-erupting-or-could-erupt-soon-is--07f25f",
+   "kind": "reword",
+   "old": {
+    "question": "A volcano that is currently erupting or could erupt soon is described as being what?",
+    "options": [
+     "Extinct",
+     "Active",
+     "Dormant",
+     "Grumpy"
+    ],
+    "correctIndex": 1,
+    "answer": "Active"
+   },
+   "new": {
+    "question": "A volcano that is erupting right now is described as being what?",
+    "options": [
+     "Extinct",
+     "Active",
+     "Dormant",
+     "Grumpy"
+    ],
+    "correctIndex": 1,
+    "answer": "Active"
+   }
+  },
+  {
+   "id": "in-2021-which-hbo-fantasy-series-set-the-record-for-the-most-151c15",
+   "kind": "reword",
+   "old": {
+    "question": "In 2021, which HBO fantasy series set the record for the most Emmy wins by a single scripted series?",
+    "options": [
+     "Succession",
+     "Game of Thrones",
+     "Dragons of the Trophy Room",
+     "The Crown"
+    ],
+    "correctIndex": 1,
+    "answer": "Game of Thrones"
+   },
+   "new": {
+    "question": "Which HBO fantasy series holds the record for the most Emmy wins by a scripted series?",
+    "options": [
+     "Succession",
+     "Game of Thrones",
+     "Dragons of the Trophy Room",
+     "The Crown"
+    ],
+    "correctIndex": 1,
+    "answer": "Game of Thrones"
+   }
+  },
+  {
+   "id": "which-australian-artist-won-the-aria-award-for-best-female-a-3abecc",
+   "kind": "reword",
+   "old": {
+    "question": "Which Australian artist won the ARIA Award for Best Female Artist a record number of times in the 2000s and is known for 'Scar'?",
+    "options": [
+     "Missy Higgins",
+     "Sia",
+     "Matilda Wombat",
+     "Delta Goodrem"
+    ],
+    "correctIndex": 0,
+    "answer": "Missy Higgins"
+   },
+   "new": {
+    "question": "Which Australian singer-songwriter is known for the 2004 song 'Scar'?",
+    "options": [
+     "Missy Higgins",
+     "Sia",
+     "Matilda Wombat",
+     "Delta Goodrem"
+    ],
+    "correctIndex": 0,
+    "answer": "Missy Higgins"
+   }
+  },
+  {
+   "id": "ed-sheeran-had-a-global-number-one-with-which-2017-single-fr-a656b6",
+   "kind": "reword",
+   "old": {
+    "question": "Ed Sheeran had a global number one with which 2017 single from the album 'Divide'?",
+    "options": [
+     "Perfect",
+     "Round of You",
+     "Thinking Out Loud",
+     "Shape of You"
+    ],
+    "correctIndex": 3,
+    "answer": "Shape of You"
+   },
+   "new": {
+    "question": "Which of these Ed Sheeran songs was a lead single from the album 'Divide' in January 2017?",
+    "options": [
+     "Perfect",
+     "Round of You",
+     "Thinking Out Loud",
+     "Shape of You"
+    ],
+    "correctIndex": 3,
+    "answer": "Shape of You"
+   }
+  },
+  {
+   "id": "which-australian-cricketer-was-known-as-punter-a-675dad",
+   "kind": "reword",
+   "old": {
+    "question": "Which Australian cricketer was known as 'Punter' and captained the Test team to multiple World Cup wins?",
+    "options": [
+     "Michael Clarke",
+     "Ricky Ponting",
+     "Allan Border",
+     "Steve Waugh"
+    ],
+    "correctIndex": 1,
+    "answer": "Ricky Ponting"
+   },
+   "new": {
+    "question": "Which Australian cricketer, known as 'Punter', captained Australia to World Cup wins in 2003 and 2007?",
+    "options": [
+     "Michael Clarke",
+     "Ricky Ponting",
+     "Allan Border",
+     "Steve Waugh"
+    ],
+    "correctIndex": 1,
+    "answer": "Ricky Ponting"
+   }
+  },
+  {
+   "id": "what-is-the-highest-grossing-film-of-all-time-wo-91d4e2",
+   "kind": "reword",
+   "old": {
+    "question": "What is the highest-grossing film of all time worldwide, unadjusted for inflation, as of the mid-2020s?",
+    "options": [
+     "Avatar",
+     "Avengers: Endgame",
+     "Titanic",
+     "Star Wars: The Force Awakens"
+    ],
+    "correctIndex": 0,
+    "answer": "Avatar"
+   },
+   "new": {
+    "question": "Which James Cameron film overtook his own Titanic in January 2010 to become the highest-grossing film of all time?",
+    "options": [
+     "Avatar",
+     "Avengers: Endgame",
+     "Titanic",
+     "Star Wars: The Force Awakens"
+    ],
+    "correctIndex": 0,
+    "answer": "Avatar"
+   }
+  },
+  {
+   "id": "which-spacecraft-launched-in-2011-is-currently-orbiting-and--220aaa",
+   "kind": "reword",
+   "old": {
+    "question": "Which spacecraft, launched in 2011, is currently orbiting and studying Jupiter?",
+    "options": [
+     "Juno",
+     "New Horizons",
+     "Jupiter Jim",
+     "Galileo"
+    ],
+    "correctIndex": 0,
+    "answer": "Juno"
+   },
+   "new": {
+    "question": "Which NASA spacecraft, launched in 2011, has studied Jupiter?",
+    "options": [
+     "Juno",
+     "New Horizons",
+     "Jupiter Jim",
+     "Galileo"
+    ],
+    "correctIndex": 0,
+    "answer": "Juno"
+   }
+  },
+  {
+   "id": "australia-s-largest-national-park-famous-for-wetlands-and-ro-5ef425",
+   "kind": "reword",
+   "old": {
+    "question": "Australia's largest national park, famous for wetlands and rock art, is which of these?",
+    "options": [
+     "Kosciuszko",
+     "Karijini",
+     "Kakadu",
+     "Kangaroo Corner"
+    ],
+    "correctIndex": 2,
+    "answer": "Kakadu"
+   },
+   "new": {
+    "question": "Which of these Australian national parks is famous for its wetlands and Aboriginal rock art?",
+    "options": [
+     "Kosciuszko",
+     "Karijini",
+     "Kakadu",
+     "Kangaroo Corner"
+    ],
+    "correctIndex": 2,
+    "answer": "Kakadu"
+   }
+  },
+  {
+   "id": "which-lil-nas-x-song-broke-the-record-for-the-longest-run-at-b0d015",
+   "kind": "reword",
+   "old": {
+    "question": "Which Lil Nas X song broke the record for the longest run at number one on the US Hot 100 with 19 weeks?",
+    "options": [
+     "Old Town Toad",
+     "Old Town Road",
+     "Industry Baby",
+     "Panini"
+    ],
+    "correctIndex": 1,
+    "answer": "Old Town Road"
+   },
+   "new": {
+    "question": "Which Lil Nas X song spent 19 weeks at number one on the US Hot 100 in 2019?",
+    "options": [
+     "Old Town Toad",
+     "Old Town Road",
+     "Industry Baby",
+     "Panini"
+    ],
+    "correctIndex": 1,
+    "answer": "Old Town Road"
+   }
+  },
+  {
+   "id": "which-is-the-largest-species-of-owl-by-weight-and-wingspan-ff669f",
+   "kind": "reword",
+   "old": {
+    "question": "Which is the largest species of owl by weight and wingspan?",
+    "options": [
+     "Snowy owl",
+     "The jumbo hoot owl",
+     "Great grey owl",
+     "Eurasian eagle-owl"
+    ],
+    "correctIndex": 3,
+    "answer": "Eurasian eagle-owl"
+   },
+   "new": {
+    "question": "Which of these owls is the largest by weight and wingspan?",
+    "options": [
+     "Snowy owl",
+     "The jumbo hoot owl",
+     "Great grey owl",
+     "Eurasian eagle-owl"
+    ],
+    "correctIndex": 3,
+    "answer": "Eurasian eagle-owl"
+   }
+  },
+  {
+   "id": "what-is-the-longest-river-in-australia-8b1a83",
+   "kind": "reword",
+   "old": {
+    "question": "What is the longest river in Australia?",
+    "options": [
+     "The Murrumbidgee",
+     "The Darling",
+     "The Murray",
+     "The Yarra"
+    ],
+    "correctIndex": 2,
+    "answer": "The Murray"
+   },
+   "new": {
+    "question": "What is the longest single river in Australia?",
+    "options": [
+     "The Murrumbidgee",
+     "The Darling",
+     "The Murray",
+     "The Yarra"
+    ],
+    "correctIndex": 2,
+    "answer": "The Murray"
+   }
+  },
+  {
+   "id": "which-is-the-longest-river-in-australia-acb674",
+   "kind": "reword",
+   "old": {
+    "question": "Which is the longest river in Australia?",
+    "options": [
+     "Darling",
+     "The Yarra Valley wine river",
+     "Murrumbidgee",
+     "Murray"
+    ],
+    "correctIndex": 3,
+    "answer": "Murray"
+   },
+   "new": {
+    "question": "Which is the longest single river in Australia?",
+    "options": [
+     "Darling",
+     "The Yarra Valley wine river",
+     "Murrumbidgee",
+     "Murray"
+    ],
+    "correctIndex": 3,
+    "answer": "Murray"
+   }
+  },
+  {
+   "id": "which-river-is-the-longest-in-australia-54038d",
+   "kind": "reword",
+   "old": {
+    "question": "Which river is the longest in Australia?",
+    "options": [
+     "Murrumbidgee",
+     "The Billabong",
+     "Murray",
+     "Darling"
+    ],
+    "correctIndex": 2,
+    "answer": "Murray"
+   },
+   "new": {
+    "question": "Which single river is the longest in Australia?",
+    "options": [
+     "Murrumbidgee",
+     "The Billabong",
+     "Murray",
+     "Darling"
+    ],
+    "correctIndex": 2,
+    "answer": "Murray"
+   }
+  },
+  {
+   "id": "which-of-these-is-the-longest-river-in-australia-c4bf09",
+   "kind": "reword",
+   "old": {
+    "question": "Which of these is the longest river in Australia?",
+    "options": [
+     "The Yarra",
+     "The Murray",
+     "The Wallaby, which hops from waterhole to waterhole",
+     "The Swan"
+    ],
+    "correctIndex": 1,
+    "answer": "The Murray"
+   },
+   "new": {
+    "question": "Which of these is the longest single river in Australia?",
+    "options": [
+     "The Yarra",
+     "The Murray",
+     "The Wallaby, which hops from waterhole to waterhole",
+     "The Swan"
+    ],
+    "correctIndex": 1,
+    "answer": "The Murray"
+   }
+  },
+  {
+   "id": "which-kenyan-set-the-men-s-marathon-world-record-of-2-00-35--f4278b",
+   "kind": "reword",
+   "old": {
+    "question": "Which Kenyan set the men's marathon world record of 2:00:35 in Chicago in 2023?",
+    "options": [
+     "Geoffrey Kamworor",
+     "Chip Kiptime",
+     "Kelvin Kiptum",
+     "Eliud Kipchoge"
+    ],
+    "correctIndex": 2,
+    "answer": "Kelvin Kiptum"
+   },
+   "new": {
+    "question": "Which Kenyan set the then men's marathon world record of 2:00:35 in Chicago in 2023?",
+    "options": [
+     "Geoffrey Kamworor",
+     "Chip Kiptime",
+     "Kelvin Kiptum",
+     "Eliud Kipchoge"
+    ],
+    "correctIndex": 2,
+    "answer": "Kelvin Kiptum"
+   }
+  },
+  {
+   "id": "miroslav-klose-holds-the-record-for-most-goals-scored-across-205cef",
+   "kind": "reword",
+   "old": {
+    "question": "Miroslav Klose holds the record for most goals scored across all World Cup tournaments. How many?",
+    "options": [
+     "16",
+     "19",
+     "101",
+     "14"
+    ],
+    "correctIndex": 0,
+    "answer": "16"
+   },
+   "new": {
+    "question": "How many goals did Miroslav Klose score at World Cups in his career?",
+    "options": [
+     "16",
+     "19",
+     "101",
+     "14"
+    ],
+    "correctIndex": 0,
+    "answer": "16"
+   }
+  },
+  {
+   "id": "which-player-holds-the-record-for-the-most-goals-scored-acro-7f81f0",
+   "kind": "reword",
+   "old": {
+    "question": "Which player holds the record for the most goals scored across all World Cup tournaments, with 16?",
+    "options": [
+     "Gerd Muller",
+     "Golo McGoalface",
+     "Ronaldo Nazario",
+     "Miroslav Klose"
+    ],
+    "correctIndex": 3,
+    "answer": "Miroslav Klose"
+   },
+   "new": {
+    "question": "Which German striker scored 16 goals across four World Cups, from 2002 to 2014?",
+    "options": [
+     "Gerd Muller",
+     "Golo McGoalface",
+     "Ronaldo Nazario",
+     "Miroslav Klose"
+    ],
+    "correctIndex": 3,
+    "answer": "Miroslav Klose"
+   }
+  },
+  {
+   "id": "which-party-did-robert-menzies-found-in-1944-which-still-gov-c0de1f",
+   "kind": "reword",
+   "old": {
+    "question": "Which party did Robert Menzies found in 1944, which still governs from the centre-right today?",
+    "options": [
+     "The Liberal Party of Australia",
+     "The Nationals",
+     "The United Australia Party",
+     "The Sensible Chaps Party"
+    ],
+    "correctIndex": 0,
+    "answer": "The Liberal Party of Australia"
+   },
+   "new": {
+    "question": "Which party did Robert Menzies found in 1944?",
+    "options": [
+     "The Liberal Party of Australia",
+     "The Nationals",
+     "The United Australia Party",
+     "The Sensible Chaps Party"
+    ],
+    "correctIndex": 0,
+    "answer": "The Liberal Party of Australia"
+   }
+  },
+  {
+   "id": "under-what-name-does-the-host-formerly-known-as-andrew-g-now-666f17",
+   "kind": "reword",
+   "old": {
+    "question": "Under what name does the host formerly known as Andrew G now present 'The Bachelor Australia'?",
+    "options": [
+     "Andrew the Rose Whisperer",
+     "Rove McManus",
+     "Osher Gunsberg",
+     "James Mathison"
+    ],
+    "correctIndex": 2,
+    "answer": "Osher Gunsberg"
+   },
+   "new": {
+    "question": "Under what name did the host formerly known as Andrew G present 'The Bachelor Australia'?",
+    "options": [
+     "Andrew the Rose Whisperer",
+     "Rove McManus",
+     "Osher Gunsberg",
+     "James Mathison"
+    ],
+    "correctIndex": 2,
+    "answer": "Osher Gunsberg"
+   }
+  },
+  {
+   "id": "which-single-spent-a-record-19-weeks-at-number-one-on-the-us-258c60",
+   "kind": "reword",
+   "old": {
+    "question": "Which single spent a record 19 weeks at number one on the US Billboard Hot 100 in 2019?",
+    "options": [
+     "Baby Shark",
+     "Old Town Road",
+     "Despacito",
+     "One Sweet Day"
+    ],
+    "correctIndex": 1,
+    "answer": "Old Town Road"
+   },
+   "new": {
+    "question": "Which single spent 19 weeks at number one on the US Billboard Hot 100 in 2019?",
+    "options": [
+     "Baby Shark",
+     "Old Town Road",
+     "Despacito",
+     "One Sweet Day"
+    ],
+    "correctIndex": 1,
+    "answer": "Old Town Road"
+   }
+  },
+  {
+   "id": "whose-2019-track-old-town-road-spent-a-record-19-weeks-at-nu-10ab8c",
+   "kind": "reword",
+   "old": {
+    "question": "Whose 2019 track 'Old Town Road' spent a record 19 weeks at number one on the US Billboard Hot 100?",
+    "options": [
+     "Cardi B",
+     "Lil Nas Ex-Wife",
+     "Lil Nas X",
+     "Post Malone"
+    ],
+    "correctIndex": 2,
+    "answer": "Lil Nas X"
+   },
+   "new": {
+    "question": "Whose 2019 track 'Old Town Road' spent 19 weeks at number one on the US Billboard Hot 100?",
+    "options": [
+     "Cardi B",
+     "Lil Nas Ex-Wife",
+     "Lil Nas X",
+     "Post Malone"
+    ],
+    "correctIndex": 2,
+    "answer": "Lil Nas X"
+   }
+  },
+  {
+   "id": "which-artist-released-the-2019-viral-country-tra-bdcdaf",
+   "kind": "reword",
+   "old": {
+    "question": "Which artist released the 2019 viral country-trap hit and holds a record 19 weeks at US number one with 'Old Town Road'?",
+    "options": [
+     "Doja Cat",
+     "Post Malone",
+     "Lil Nas X",
+     "DaBaby"
+    ],
+    "correctIndex": 2,
+    "answer": "Lil Nas X"
+   },
+   "new": {
+    "question": "Which artist released the 2019 viral country-trap hit 'Old Town Road', which spent 19 weeks at number one in the US?",
+    "options": [
+     "Doja Cat",
+     "Post Malone",
+     "Lil Nas X",
+     "DaBaby"
+    ],
+    "correctIndex": 2,
+    "answer": "Lil Nas X"
+   }
+  },
+  {
+   "id": "which-irish-singer-holds-the-record-as-the-only-performer-to-a82822",
+   "kind": "reword",
+   "old": {
+    "question": "Which Irish singer holds the record as the only performer to win Eurovision twice, in 1980 and 1987?",
+    "options": [
+     "Niamh Kavanagh",
+     "Johnny Logan",
+     "Dana",
+     "Johnny Cash"
+    ],
+    "correctIndex": 1,
+    "answer": "Johnny Logan"
+   },
+   "new": {
+    "question": "Which Irish singer won Eurovision in 1980 and 1987?",
+    "options": [
+     "Niamh Kavanagh",
+     "Johnny Logan",
+     "Dana",
+     "Johnny Cash"
+    ],
+    "correctIndex": 1,
+    "answer": "Johnny Logan"
+   }
+  },
+  {
+   "id": "which-comedy-duo-rose-to-fame-on-fox-fm-and-now-host-radio-a-13dbc6",
+   "kind": "reword",
+   "old": {
+    "question": "Which comedy duo rose to fame on Fox FM and now host radio and TV together, known simply by their first names?",
+    "options": [
+     "Fitzy and Wippa",
+     "Bert and Ernie",
+     "Merrick and Rosso",
+     "Hamish and Andy"
+    ],
+    "correctIndex": 3,
+    "answer": "Hamish and Andy"
+   },
+   "new": {
+    "question": "Which comedy duo rose to fame on Fox FM and went on to host radio and TV shows together, known simply by their first names?",
+    "options": [
+     "Fitzy and Wippa",
+     "Bert and Ernie",
+     "Merrick and Rosso",
+     "Hamish and Andy"
+    ],
+    "correctIndex": 3,
+    "answer": "Hamish and Andy"
+   }
+  },
+  {
+   "id": "which-spacex-rocket-in-development-is-the-largest-and-most-p-ae248e",
+   "kind": "reword",
+   "old": {
+    "question": "Which SpaceX rocket, in development, is the largest and most powerful launch vehicle ever built?",
+    "options": [
+     "Dragon",
+     "Big Friendly Rocket",
+     "Starship",
+     "Falcon Heavy"
+    ],
+    "correctIndex": 2,
+    "answer": "Starship"
+   },
+   "new": {
+    "question": "Which SpaceX rocket is the largest and most powerful launch vehicle ever built?",
+    "options": [
+     "Dragon",
+     "Big Friendly Rocket",
+     "Starship",
+     "Falcon Heavy"
+    ],
+    "correctIndex": 2,
+    "answer": "Starship"
+   }
+  },
+  {
+   "id": "what-is-the-name-of-the-world-s-largest-owl-by-weight-found--78863e",
+   "kind": "reword",
+   "old": {
+    "question": "What is the name of the world's largest owl by weight, found across parts of Europe and Asia?",
+    "options": [
+     "The mega hoot",
+     "Great grey owl",
+     "Snowy owl",
+     "Eurasian eagle-owl"
+    ],
+    "correctIndex": 3,
+    "answer": "Eurasian eagle-owl"
+   },
+   "new": {
+    "question": "Which of these owls, found across parts of Europe and Asia, is the heaviest?",
+    "options": [
+     "The mega hoot",
+     "Great grey owl",
+     "Snowy owl",
+     "Eurasian eagle-owl"
+    ],
+    "correctIndex": 3,
+    "answer": "Eurasian eagle-owl"
+   }
+  },
+  {
+   "id": "the-millau-viaduct-the-world-s-tallest-bridge-is-located-in--d714d6",
+   "kind": "reword",
+   "old": {
+    "question": "The Millau Viaduct, the world's tallest bridge, is located in which country?",
+    "options": [
+     "Italy",
+     "Switzerland",
+     "Narnia",
+     "France"
+    ],
+    "correctIndex": 3,
+    "answer": "France"
+   },
+   "new": {
+    "question": "The Millau Viaduct, one of the world's tallest bridges, is located in which country?",
+    "options": [
+     "Italy",
+     "Switzerland",
+     "Narnia",
+     "France"
+    ],
+    "correctIndex": 3,
+    "answer": "France"
+   }
+  },
+  {
+   "id": "the-millau-viaduct-the-world-s-tallest-bridge-is-in-which-co-196e99",
+   "kind": "reword",
+   "old": {
+    "question": "The Millau Viaduct, the world's tallest bridge, is in which country?",
+    "options": [
+     "France",
+     "Switzerland",
+     "Italy",
+     "Neverland"
+    ],
+    "correctIndex": 0,
+    "answer": "France"
+   },
+   "new": {
+    "question": "The Millau Viaduct, one of the world's tallest bridges, is in which country?",
+    "options": [
+     "France",
+     "Switzerland",
+     "Italy",
+     "Neverland"
+    ],
+    "correctIndex": 0,
+    "answer": "France"
+   }
+  },
+  {
+   "id": "which-cyclist-holds-the-record-of-five-tour-de-f-fcb40d",
+   "kind": "reword",
+   "old": {
+    "question": "Which cyclist holds the record of five Tour de France wins shared with several others, including Miguel Indurain?",
+    "options": [
+     "Bernard Hinault",
+     "Eddy Merckx",
+     "Both Merckx and Hinault",
+     "Greg LeMond"
+    ],
+    "correctIndex": 2,
+    "answer": "Both Merckx and Hinault"
+   },
+   "new": {
+    "question": "Who, like Miguel Indurain, won the Tour de France five times?",
+    "options": [
+     "Bernard Hinault",
+     "Eddy Merckx",
+     "Both Merckx and Hinault",
+     "Greg LeMond"
+    ],
+    "correctIndex": 2,
+    "answer": "Both Merckx and Hinault"
+   }
+  },
+  {
+   "id": "what-is-the-maximum-number-of-substitutions-a-team-was-gener-310734",
+   "kind": "reword",
+   "old": {
+    "question": "What is the maximum number of substitutions a team was generally allowed in a standard World Cup match from 2022?",
+    "options": [
+     "Seven",
+     "Three",
+     "Five",
+     "Unlimited if you ask nicely"
+    ],
+    "correctIndex": 2,
+    "answer": "Five"
+   },
+   "new": {
+    "question": "What is the maximum number of substitutions a team was generally allowed in 90 minutes of a World Cup match from 2022?",
+    "options": [
+     "Seven",
+     "Three",
+     "Five",
+     "Unlimited if you ask nicely"
+    ],
+    "correctIndex": 2,
+    "answer": "Five"
+   }
+  },
+  {
+   "id": "which-cricketer-holds-the-record-for-the-most-runs-scored-in-953b6e",
+   "kind": "answer-change",
+   "old": {
+    "question": "Which cricketer holds the record for the most runs scored in a single men's ODI World Cup tournament, set in 2003?",
+    "options": [
+     "Sachin Tendulkar",
+     "Ricky Ponting",
+     "Runny McTournament",
+     "Matthew Hayden"
+    ],
+    "correctIndex": 0,
+    "answer": "Sachin Tendulkar"
+   },
+   "new": {
+    "question": "Which cricketer scored 765 runs at the 2023 men's Cricket World Cup, then the most ever in a single tournament?",
+    "options": [
+     "Sachin Tendulkar",
+     "Virat Kohli",
+     "Runny McTournament",
+     "Matthew Hayden"
+    ],
+    "correctIndex": 1,
+    "answer": "Virat Kohli"
+   }
+  }
+ ],
+ "retired": [
+  {
+   "id": "what-is-australia-s-highest-mountain-10a4f8",
+   "old": {
+    "question": "What is Australia's highest mountain?",
+    "options": [
+     "Mount Bogong",
+     "Mount Kosciuszko",
+     "Mount Ossa",
+     "Mount Barely-There"
+    ],
+    "correctIndex": 1,
+    "answer": "Mount Kosciuszko",
+    "category": "The outback and Australian landscape"
+   }
+  },
+  {
+   "id": "which-is-the-largest-desert-in-australia-f50793",
+   "old": {
+    "question": "Which is the largest desert in Australia?",
+    "options": [
+     "Great Sandy Desert",
+     "Gibson Desert",
+     "Tanami Desert",
+     "Great Victoria Desert"
+    ],
+    "correctIndex": 3,
+    "answer": "Great Victoria Desert",
+    "category": "Geography"
+   }
+  },
+  {
+   "id": "what-is-australia-s-largest-lake-usually-a-dry-salt-pan-in-t-dcb818",
+   "old": {
+    "question": "What is Australia's largest lake, usually a dry salt pan in the outback?",
+    "options": [
+     "Lake Mungo",
+     "Lake Torrens",
+     "Lake Splashy",
+     "Lake Eyre"
+    ],
+    "correctIndex": 3,
+    "answer": "Lake Eyre",
+    "category": "Australian weather, the outback and the land"
+   }
+  },
+  {
+   "id": "which-artist-holds-the-record-for-the-most-weeks-at-number-o-42ac6c",
+   "old": {
+    "question": "Which artist holds the record for the most weeks at number one on the US Billboard 200 albums chart with the soundtrack West Side Story?",
+    "options": [
+     "The Beatles (Abbey Road)",
+     "The West Side Storytellers",
+     "Michael Jackson (Thriller)",
+     "Original soundtrack (West Side Story)"
+    ],
+    "correctIndex": 3,
+    "answer": "Original soundtrack (West Side Story)",
+    "category": "Number-one hits and chart records"
+   }
+  },
+  {
+   "id": "which-australian-is-featured-on-the-current-five-b57ec5",
+   "old": {
+    "question": "Which Australian is featured on the current five dollar note as the monarch was, but who appears on the fifty dollar note as an Aboriginal author and inventor?",
+    "options": [
+     "Neville Bonner",
+     "Charles Perkins",
+     "Albert Namatjira",
+     "David Unaipon"
+    ],
+    "correctIndex": 3,
+    "answer": "David Unaipon",
+    "category": "Australian History"
+   }
+  }
+ ]
+}
