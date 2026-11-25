@@ -172,7 +172,7 @@ function signInPage(search, ls, prefill) {
     history: { replaceState: function (a, b, u) { hist.push(u); } } });
   return { out: out, els: els, SS: SS, LS: LS, hist: hist };
 }
-function onMobile(P) { return P.out === 'sms' && !P.els.stepMobile.classList.contains('hidden') && P.els.emailAltMsg.classList.contains('hidden') && P.els.emailAlt.classList.contains('hidden') && P.els.authSub.textContent === 'Sign in with a text code to your mobile.'; }
+function onMobile(P) { return P.out === 'sms' && !P.els.stepMobile.classList.contains('hidden') && P.els.emailAltMsg.classList.contains('hidden') && P.els.emailAltJunk.classList.contains('hidden') && P.els.emailAlt.classList.contains('hidden') && P.els.authSub.textContent === 'Sign in with a text code to your mobile.'; }
 var S1 = signInPage('?signin=email&gone=1', null, 'amit@caz.example');
 check('an old ?signin=email link (every link in the welcome used to carry it): the MOBILE step, never the email box, and nothing put in it', onMobile(S1) && S1.els.emailIn.value === '' && S1.SS.getItem('vpSignInPrefill') === null, [S1.out, S1.els.authSub.textContent]);
 var LSe = store(); LSe.setItem('vpSignInWith', 'email');
