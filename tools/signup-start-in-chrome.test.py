@@ -319,8 +319,8 @@ try:
     ok("can't find it: the hint says to type the venue below, and the boxes are there to type in, as before",
        hint == 'Not on our list? Type your venue below.' and not S.js(sid, 'document.getElementById("st-venue").disabled') and S.js(sid, 'document.getElementById("st-picks").hidden'), hint)
     S.js(sid, '(function(){var e=document.getElementById("st-find");e.value="";e.focus();e.value="boom";e.dispatchEvent(new Event("input",{bubbles:true}));return true;})()')
-    hint = S.until(sid, 'document.getElementById("st-find-hint").textContent.indexOf("having a rest")>=0 && document.getElementById("st-find-hint").textContent', 10)
-    ok('a search that fails says so and leaves the form usable, never a script error', 'Type your venue below' in (hint or '') and not (S.js(sid, 'window.__errs') or []), hint)
+    hint = S.until(sid, 'document.getElementById("st-find-hint").textContent.indexOf("working right now")>=0 && document.getElementById("st-find-hint").textContent', 10)
+    ok('a search that fails says so in plain words ("Search isn\u2019t working right now. Type your venue name and suburb instead.") and leaves the form usable, never a script error', (hint or '') == 'Search isn\u2019t working right now. Type your venue name and suburb instead.' and 'having a rest' not in (hint or '') and not (S.js(sid, 'window.__errs') or []), hint)
     S.close_tab(tid)
 
     tid, sid = S.open('/offer-nov', 375, 667, mobile=True, pre='window.__LINK=1;document.cookie="vp_lc=ABC123; path=/";' + FIND_PRE)
