@@ -36,7 +36,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '23 Nov 2026, 19:00 · 6751e95b';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '26 Nov 2026, 08:37 · 33a8692c';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -1442,6 +1442,55 @@ function rateLimit(key, limit, windowSecs) {
 }
 const CONTACT_MAX_PER_IP = 6;   // a real enquiry is a one-off; six in an hour is generous for a shared office IP
 
+/* WHERE A WEBSITE LEAD CAME FROM (job list 25 Nov 2026, Dean on Hotel Cecil ticket 1058: "I'm pretty sure he came from
+   Facebook... how do you know that when they submit a form?"). The enquiry page sends a small `source` object: the page it
+   was on, the utm_ tags on its address, the host of the site that sent the visitor, the offer code on the page and the
+   form's name. This keeps only those nine fields, each checked here, because a page is not trusted: a script can post
+   anything. It is MARKETING ATTRIBUTION, not personal data: never an IP address, a user agent, a full address with its
+   query, or anything typed into the form. Stored on the ticket as `lead_source` (migration 230) and shown to HQ and in the
+   staff email. Returns a plain object, or null when nothing usable was sent. Never throws, never blocks an enquiry. */
+function vplText(v, max, re) {
+  if (typeof v !== 'string') return '';
+  let t = v.replace(/[\x00-\x1f\x7f<>"'`\\]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+  if (re && !re.test(t)) t = t.replace(/[^\w .,:+\-\/%@]/g, '').trim();
+  return t;
+}
+const VPL_UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'];
+function vplLeadSource(raw, formName) {
+  try {
+    const o = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+    const out = {};
+    let page = typeof o.page === 'string' ? o.page.replace(/^https?:\/\/[^\/]+/i, '').split(/[?#]/)[0] : '';
+    page = page.replace(/[^A-Za-z0-9\/_.~%\-]/g, '').slice(0, 120);
+    if (page && page.charAt(0) === '/') out.page = page;
+    const form = typeof o.form === 'string' ? o.form.toLowerCase().trim() : '';
+    if (/^[a-z0-9-]{1,40}$/.test(form)) out.form = form;
+    else if (formName) out.form = formName;
+    VPL_UTM_KEYS.forEach((k) => {
+      const v = vplText(o[k], 80).replace(/[^\w .,:+\-\/%@]/g, '').trim().toLowerCase();
+      if (v) out[k] = v;
+    });
+    const rawRef = typeof o.referrer === 'string' ? o.referrer : (typeof o.referrer_host === 'string' ? o.referrer_host : '');
+    const hm = /^(?:https?:\/\/)?([a-z0-9.-]{1,80})(?:[:\/?#]|$)/i.exec(rawRef.trim());
+    if (hm && hm[1].indexOf('.') > 0 && !/^\.|\.\.|\.$/.test(hm[1])) out.referrer_host = hm[1].toLowerCase();
+    const code = typeof o.offer_code === 'string' ? o.offer_code.trim() : '';
+    if (/^[A-Za-z0-9-]{3,40}$/.test(code)) out.offer_code = code.toUpperCase();
+    const signal = out.page || out.referrer_host || out.offer_code || Object.keys(out).some((k) => /^utm_/.test(k));
+    return signal ? out : null;
+  } catch (e) { return null; }
+}
+/* One readable line for the staff email and HQ: "page /offer-nov, utm facebook / paid-social / nov-offer, from l.facebook.com, code OFFER-NOV-2026, form contact". */
+function vplSourceLine(src) {
+  if (!src || typeof src !== 'object') return '';
+  const bits = [];
+  if (src.page) bits.push('page ' + src.page);
+  const utm = [src.utm_source, src.utm_medium, src.utm_campaign].filter(Boolean).join(' / ');
+  if (utm) bits.push('utm ' + utm);
+  if (src.referrer_host) bits.push('from ' + src.referrer_host);
+  if (src.offer_code) bits.push('code ' + src.offer_code);
+  if (src.form) bits.push('form ' + src.form);
+  return bits.join(', ');
+}
 async function handleContact(request, env, json) {
   const ip = request.headers.get('cf-connecting-ip') || '';   // Cloudflare-set; x-real-ip is client-suppliable
   // Durable across Worker instances (help desk, migration 108); this instance's memory if the database cannot be asked.
@@ -1457,6 +1506,7 @@ async function handleContact(request, env, json) {
   // email body; the enquiry is worth more than a perfectly formatted number.
   const phone = String(b.phone == null ? '' : b.phone).replace(/[\x00-\x1f]+/g, ' ').trim().slice(0, 30);
   const message = (b.message || '').trim();
+  const leadSource = vplLeadSource(b.source, 'contact');
   /* THE VENUE AND ITS POSTCODE (Dean, 2 Nov 2026): the form asks which venue (required on the page) and its
      postcode (optional), so the prospect autopilot can find the venue on our licensed lists. Kept lenient here:
      a page loaded before this change sends neither, and its enquiry still goes through as it always did.
@@ -1490,7 +1540,7 @@ async function handleContact(request, env, json) {
       message: (venue ? 'Venue: ' + venue + '\n' + (postcode ? 'Suburb or postcode: ' + postcode + '\n' : '') + '\n' : '') + message,
       contact_name: name, contact_email: email, contact_phone: phone || null,
       venue_id: match ? match.venue_id : null, venue_matched_by: match ? match.by : null,
-      lead_venue_name: venue || null, lead_locality: postcode || null });
+      lead_venue_name: venue || null, lead_locality: postcode || null, lead_source: leadSource });
     ticketNo = t && t.ticket_no;
     ticket = t || null;
     if (t) await helpPushNew(env, t).catch(() => null);
@@ -1510,6 +1560,7 @@ async function handleContact(request, env, json) {
     '<p><b>Email:</b> ' + esc(email) + '</p>' +
     (phone ? '<p><b>Phone:</b> ' + esc(phone) + '</p>' : '') +
     (venue ? '<p><b>Venue:</b> ' + esc(venue) + (postcode ? ', ' + esc(postcode) : '') + '</p>' : '') +
+    (leadSource ? '<p><b>Came from:</b> ' + esc(vplSourceLine(leadSource)) + '</p>' : '') +
     '<p><b>Message:</b><br>' + esc(message).replace(/\n/g, '<br>') + '</p>';
 
   const res = await fetch('https://api.resend.com/emails', {
@@ -23926,11 +23977,20 @@ async function helpInsertTicket(env, t) {
   if (t.lead_locality) extra.lead_locality = helpLine(t.lead_locality, 80);
   if (t.lead_website) extra.lead_website = helpLine(t.lead_website, 200);
   if (row.venue_id && ['room', 'code', 'name'].indexOf(t.venue_matched_by) >= 0) extra.venue_matched_by = t.venue_matched_by;
+  /* MIGRATION 230 (26 Nov 2026): where a website lead came from. Re-checked here, so every caller is safe; same retry as 129. */
+  const ls = t.lead_source ? vplLeadSource(t.lead_source, null) : null;
+  if (ls) extra.lead_source = ls;
   if (!Object.keys(extra).length) return await vpaInsert(env, 'vp_help_tickets', row);
   try {
     return await vpaInsert(env, 'vp_help_tickets', Object.assign({}, row, extra));
   } catch (e) {
-    if (!/lead_venue_name|lead_locality|lead_website|venue_matched_by/.test(String(e && e.message || e))) throw e;
+    if (!/lead_venue_name|lead_locality|lead_website|venue_matched_by|lead_source/.test(String(e && e.message || e))) throw e;
+    /* Only the 230 column missing (129 already run): keep the venue fields, drop just the source. */
+    if (extra.lead_source && /lead_source/.test(String(e && e.message || e)) && !/lead_venue_name|lead_locality|lead_website|venue_matched_by/.test(String(e && e.message || e))) {
+      const rest = Object.assign({}, extra); delete rest.lead_source;
+      try { return await vpaInsert(env, 'vp_help_tickets', Object.keys(rest).length ? Object.assign({}, row, rest) : row); }
+      catch (e2) { if (!/lead_venue_name|lead_locality|lead_website|venue_matched_by/.test(String(e2 && e2.message || e2))) throw e2; }
+    }
     return await vpaInsert(env, 'vp_help_tickets', row);
   }
 }
@@ -24255,6 +24315,7 @@ async function helpPublicTicket(request, env, json) {
                message, contact_name: name || null, contact_email: email || null, contact_phone: phone || null,
       venue_id: where.venue_id, room_code: where.room_code, session_id: where.session_id, venue_matched_by: matchedBy,
       lead_venue_name: lead ? lead.name || null : null, lead_locality: lead ? lead.place || null : null, lead_website: lead ? lead.site || null : null,
+      lead_source: kind === 'sales' ? vplLeadSource(b.source, 'help') : null,
     });
   } catch (e) {
     return json({ error: 'We could not send that just now. Please email ' + support + '.' }, 503);

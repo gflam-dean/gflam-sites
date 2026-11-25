@@ -293,7 +293,7 @@ var PATRON = { brand: 'venueplay', kind: 'patron', name: 'Jo', email: 'Jo@Exampl
     var src = readFile(pg);
     check(pg + ': Venue name (required) and Postcode (optional, 4 numbers) on the Talk to us form, sent to /contact', /<label for="ct-venue">Venue name<\/label>/.test(src) && /<label for="ct-postcode">Postcode<\/label>/.test(src)
           && /if \(!venue\) \{ ctErr\.textContent = 'Please enter your venue name\.'/.test(src) && /if \(postcode && !\/\^\\d\{4\}\$\/\.test\(postcode\)\)/.test(src)
-          && /JSON\.stringify\(\{ name: name, email: email, phone: phone, venue: venue, postcode: postcode, message: message \}\)/.test(src));
+          && /JSON\.stringify\(\{ name: name, email: email, phone: phone, venue: venue, postcode: postcode, message: message(, source: vpLeadSource\('contact'\))? \}\)/.test(src));
   });
 
   world(); FAIL['vp_help_tickets:POST'] = 1;

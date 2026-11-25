@@ -1007,6 +1007,10 @@
   "checks": 71,
   "counted_by": "lines"
  },
+ "tools/test-lead-source.js": {
+  "checks": 26,
+  "counted_by": "lines"
+ },
  "tools/test-legal-gaps-28-oct.js": {
   "checks": 46,
   "counted_by": "lines"
