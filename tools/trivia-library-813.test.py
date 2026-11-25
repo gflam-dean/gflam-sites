@@ -9,10 +9,10 @@ wrong, stale or garbled. Each change was checked against two reliable sources by
     venueplay-backend/data/factcheck/2026-11-26-trivia-813.json, which also keeps every OLD row as history)
   - the answer changed in exactly ONE question (the 2023 World Cup runs record: Kohli, 765); every other change is a
     reword that keeps the same right answer text
-  - the five retired questions are gone from the library (so they are not served or seeded), and nothing else left
+  - the six retired questions are gone from the library (so they are not served or seeded), and nothing else left
   - the nine questions the reports could not verify (or that are not the duplicates the report said) are untouched
   - the stale phrases the reports flagged are gone; no em dashes, four options, answer matches
-  - ids unique, the bank has exactly 32,788 questions (32,793 before, minus 5 retired), and tools/check-trivia.py is clean
+  - ids unique, the bank has exactly 32,787 questions (32,793 before, minus 6 retired), and tools/check-trivia.py is clean
 
 No network, no database.   python3 tools/trivia-library-813.test.py [--lib PATH]
 """
@@ -43,7 +43,7 @@ rec = json.load(io.open(REC, encoding='utf-8'))
 CH, RET = rec['changed'], rec['retired']
 
 print('the record of the change')
-ok('33 rewords and 1 answer change are recorded, 5 retirements', len(CH) == 34 and len(RET) == 5, (len(CH), len(RET)))
+ok('33 rewords and 1 answer change are recorded, 6 retirements', len(CH) == 34 and len(RET) == 6, (len(CH), len(RET)))
 ANS = [c['id'].rsplit('-', 1)[1] for c in CH if c['kind'] == 'answer-change']
 ok('exactly one answer change, and it is the 2023 World Cup runs question', ANS == ['953b6e'], ANS)
 
@@ -65,12 +65,12 @@ k = [c for c in CH if c['kind'] == 'answer-change'][0]
 ok('Kohli: old answer Tendulkar, new answer Virat Kohli (765 runs, 2023)', k['old']['answer'] == 'Sachin Tendulkar' and k['new']['answer'] == 'Virat Kohli' and '765' in k['new']['question'])
 ok('Kohli: Tendulkar stays as a wrong option, Ponting makes way for Kohli', sorted(k['new']['options']) == sorted(['Sachin Tendulkar', 'Virat Kohli', 'Runny McTournament', 'Matthew Hayden']))
 
-print('the five retired questions are gone, and nothing else left')
+print('the six retired questions are gone, and nothing else left')
 for r in RET:
     ok('%s is not in the library' % r['id'].rsplit('-', 1)[1], r['id'] not in BY)
-ok('the bank has exactly 32,788 questions (32,793 before, 5 retired)', len(Q) == 32788, len(Q))
+ok('the bank has exactly 32,787 questions (32,793 before, 6 retired)', len(Q) == 32787, len(Q))
 ok('the twin of each retired duplicate is still in the bank',
-   all(i in BY for i in ('what-is-the-highest-mountain-on-the-australian-m-37e58c', 'what-is-the-largest-desert-in-australia-8e7ab8', 'lake-eyre-australia-s-largest-lake-lies-in-which-state-25d4a5')))
+   all(i in BY for i in ('what-is-the-highest-mountain-on-the-australian-m-37e58c', 'what-is-the-largest-desert-in-australia-8e7ab8', 'lake-eyre-australia-s-largest-lake-lies-in-which-state-25d4a5', 'the-millau-viaduct-one-of-the-tallest-bridges-in-the-world-s-d63edd')))
 
 print('questions left alone on purpose')
 LEFT = {
@@ -89,7 +89,7 @@ for i, text in LEFT.items():
 
 print('the stale wording is gone')
 STALE = ['still governs', 'in development', 'currently orbiting', 'record 19 weeks', 'holds a record 19', 'Name the current lead singer',
-         'In 2021, which HBO', 'a record number of times in the 2000s', 'now present', 'bursts over 100 km/h', 'now host radio and TV']
+         'In 2021, which HBO', 'a record number of times in the 2000s', 'now present', 'bursts over 100 km/h', 'now host radio and TV', 'the tallest bridge in the world', 'most Emmy wins by a scripted series']
 allq = ' || '.join(q['question'] for q in Q)
 for s in STALE:
     ok('no question says "%s"' % s, s not in allq)
