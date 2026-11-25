@@ -375,10 +375,11 @@ section('Short phone during a game: bingo and trivia keep the main button on scr
   var BI = readFile('venueplay/app/index.html'), TR = readFile('venueplay/app/trivia/host.html');
   var bb = block(BI, '@media (max-width:640px) and (max-height:700px){'), br = bb ? rules(bb) : [];
   ok('bingo: the short-phone block exists and every rule in it is for a running game (body.vp-live #bingoView)',
-     br.length >= 8 && br.every(function (r) { return r.sel.split(',').every(function (s) { return /^body\.vp-live #bingoView /.test(s.trim()); }); }), bb && bb.slice(0, 200));
+     br.length >= 8 && br.every(function (r) { return r.sel.split(',').every(function (s) { return /^body\.vp-live #bingoView[ :]/.test(s.trim()); }); }), bb && bb.slice(0, 200));
   var endRow = br.filter(function (r) { return /#endBar \.resolve$/.test(r.sel); })[0];
   ok('bingo: New game and End game share one row of the sticky bar (two equal columns that may shrink, so a long label wraps inside its button and never pushes past the screen edge), so the bar no longer covers Next number',
      !!endRow && /grid-template-columns\s*:\s*minmax\(0,1fr\) minmax\(0,1fr\)/.test(endRow.body), endRow && endRow.body);
+  ok('bingo: with a claim waiting the End game bar is not sticky, so it cannot cover Confirm winner / Play on (:has rule inside the running-game block)', /body\.vp-live #bingoView:has\(#claimQueue \.claimcard\) #endBar\{position:static\}/.test(bb || ''));
   var nb = br.filter(function (r) { return /#nextBtn$/.test(r.sel); })[0], nbh = nb ? px(nb.body, 'min-height') : [];
   ok('bingo: Next number stays a big tap (min-height 44px or more) on a short phone', nbh.length === 1 && nbh[0] >= 44, nbh);
   var bf = px(bb || '', 'font-size'), bh = px(bb || '', 'min-height');

@@ -435,6 +435,9 @@
     body.vp-live #bingoView #nextBtn{min-height:52px}
     body.vp-live #bingoView #claimLbl{margin-top:6px!important}
     body.vp-live #bingoView #endBar{margin-top:8px;padding-top:8px}
+    /* A CLAIM IS WAITING: the bar stops being sticky so it cannot cover Confirm winner / Play on (prize-relevant). Browsers without :has()
+       (before iOS Safari 15.4 / Chrome 105) ignore this one rule and keep the sticky bar: harmless. */
+    body.vp-live #bingoView:has(#claimQueue .claimcard) #endBar{position:static}
     body.vp-live #bingoView #endBar .resolve{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
     body.vp-live #bingoView #endBar .resolve>.btn{min-height:48px;padding:6px 8px;font-size:15px;line-height:1.2;margin:0;white-space:normal}
   }

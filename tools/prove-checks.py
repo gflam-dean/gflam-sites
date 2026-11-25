@@ -15863,6 +15863,10 @@ MUTATIONS = [
      'trivia hides a line to make room on a short phone'),
     # TAP SIZE AND CLIPPED TEXT ON A PHONE (phone-fit 26 Nov 2026, INBOX 798.D)
     ('test-console-status-area.js', 'venueplay/app/index.html',
+     'body.vp-live #bingoView:has(#claimQueue .claimcard) #endBar{position:static}',
+     'body.vp-live #bingoView:has(#claimQueue .claimcard) #endBar{position:sticky}',
+     'bingo End game bar stays sticky over a waiting claim and covers Confirm winner / Play on on a short phone'),
+    ('test-console-status-area.js', 'venueplay/app/index.html',
      '.vp-navlink.vp-navlink::after{content:"";position:absolute;left:-8px;right:-8px;top:50%;height:44px;',
      '.vp-navlink.vp-navlink::after{content:"";position:absolute;left:-8px;right:-8px;top:50%;height:19px;',
      'bingo "< Play" goes back to a 19px tap on a phone'),
