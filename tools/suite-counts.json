@@ -2380,7 +2380,7 @@
   "counted_by": "lines"
  },
  "tools/test-song-safe.js": {
-  "checks": 27,
+  "checks": 39,
   "counted_by": "lines"
  },
  "tools/staging-findings-in-chrome.test.py": {

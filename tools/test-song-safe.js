@@ -41,6 +41,59 @@ show('nothing, null or a number is not rude and does not throw', !SS.isRude(null
 show('usable(): a hidden song is not usable even with a clean title; a rude one is not usable even unhidden; a normal one is',
      !SS.usable({ title: 'Clean', artist: 'X', hidden: true }) && !SS.usable({ title: 'Bitch', artist: 'Meredith Brooks' }) && SS.usable({ title: 'The Horses', artist: 'Daryl Braithwaite' }) && !SS.usable(null));
 
+print('\n== 1b. THE WIDER LIST (INBOX 817/818, 26 Nov 2026): sex, drug and suicide words, whole words only ==');
+var MORE_RUDE = [['Get Up I Feel Like Being a Sex Machine', 'James Brown'], ["Let's Talk About Sex", 'Salt-N-Pepa'], ['Sex & Candy', 'Marcy Playground'],
+                 ['No Sex for Ben', 'The Rapture'], ['I Wanna Sex You Up', 'Color Me Badd'], ['Cocaine', 'Eric Clapton'], ['Cocaine and Whiskey', 'Them Dirty Roses'],
+                 ['Heroin Girl', 'Everclear'], ['Suicide Is Painless', 'Manic Street Preachers'], ['One More Suicide', 'Marcy Playground'], ['Horny', 'Cee Lo'],
+                 ['Dished (Male Stripper)', 'Purple Disco Machine'], ['72 Hookers', 'NOFX'], ['Birthday Sex', 'Jeremih'], ['I Invented Sex', 'Drake'],
+                 ['Sex Lies', 'Lil Baby'], ['Lyin Ass Bitch', 'Fishbone'], ['Kiss My Ass', 'x'], ['Six Years on Dope Overdose', 'x']];
+show('the sex, drug and suicide titles are rude (19 positives)', MORE_RUDE.every(function (c) { return SS.isRude(c[0], c[1]); }),
+     MORE_RUDE.filter(function (c) { return !SS.isRude(c[0], c[1]); }).map(function (c) { return c[0]; }).join(' / '));
+var GUARDS = [['Sex on Fire', 'Kings of Leon'], ['Sexual Healing', 'Marvin Gaye'], ['You Sexy Thing', 'Hot Chocolate'], ["Da Ya Think I'm Sexy?", 'Rod Stewart'], ["I'm Too Sexy", 'Right Said Fred'],
+              ['Computer Games', 'Mi-Sex'], ['Anarchy In the U.K.', 'Sex Pistols'], ['Boom Boom', 'John Lee Hooker'], ['Love Me Tender', 'Elvis Presley'], ['Sussex Coast', 'x'],
+              ['Cocktails for Two', 'x'], ['Cockney Rejects', 'x'], ['Assassin', 'x'], ['Brass in Pocket', 'The Pretenders'], ['Classic Cars and Glasses', 'x'],
+              ['Killing Me Softly', 'Roberta Flack'], ['Murder On The Dancefloor', 'Sophie Ellis-Bextor'], ['Like a Virgin', 'Madonna'], ['Naked Eyes', 'Naked Eyes'], ['Sneakers', 'x']];
+show('guards stay clean: Sex on Fire, Sexual Healing, You Sexy Thing, Sexy, Mi-Sex, Sex Pistols, John Lee Hooker, Love Me Tender, Sussex, Cocktails, Cockney, Assassin, Brass, Glasses and the rest (' + GUARDS.length + ')',
+     GUARDS.every(function (c) { return !SS.isRude(c[0], c[1]); }), GUARDS.filter(function (c) { return SS.isRude(c[0], c[1]); }).map(function (c) { return c[0]; }).join(' / '));
+var NINE = ['get-up-i-feel-like-being-a-sex-machine-feat-the-original-j-b-s-james-brown', 'let-s-talk-about-sex-salt-n-pepa', 'sex-candy-marcy-playground', 'no-sex-for-ben-the-rapture',
+            'i-wanna-sex-you-up-color-me-badd', 'cocaine-eric-clapton', 'heroin-girl-everclear', 'cocaine-and-whiskey-them-dirty-roses', 'dished-male-stripper-purple-disco-machine'];
+show('the seven built-in-playlist songs (and the two search-only ones the list catches) are in the file and the list rules each out', NINE.every(function (i) { return byId[i] && SS.isRude(byId[i].title, byId[i].artist); }),
+     NINE.filter(function (i) { return !(byId[i] && SS.isRude(byId[i].title, byId[i].artist)); }).join(', '));
+var FAMILY = ['sexy-and-i-know-it-lmfao', 'dope-calypso-violent-soho'];
+show('Sexy and I Know It and Dope Calypso are hidden by hand (INBOX 817 brief), a mark not a word', FAMILY.every(function (i) { return byId[i] && byId[i].hidden === true && /\S/.test(byId[i].hiddenWhy || ''); }));
+show('every one of the eleven carries hidden: true and a hiddenWhy, and none is in a playlist',
+     NINE.concat(FAMILY).every(function (i) { return byId[i] && byId[i].hidden === true && /\S/.test(byId[i].hiddenWhy || ''); }) && inAnyPlaylist(NINE.concat(FAMILY)).length === 0, inAnyPlaylist(NINE.concat(FAMILY)).join(', '));
+function inAnyPlaylist(ids) { var out = []; LIB.playlists.forEach(function (p) { (p.songIds || []).forEach(function (i) { if (ids.indexOf(i) >= 0) out.push(p.id + ':' + i); }); }); return out; }
+
+print('\n== 1c. THE TABLE: every built-in playlist x every song: the served list has no hidden or rude title ==');
+var served = 0, leaks = [], emptyPl = [];
+LIB.playlists.forEach(function (p) {
+  var ok = 0;
+  (p.songIds || []).forEach(function (i) { var s = byId[i]; served++; if (!s) { leaks.push(p.id + ':' + i + ' missing'); return; } if (s.hidden === true || !SS.usable(s)) leaks.push(p.id + ':' + i); else ok++; });
+  if (!ok) emptyPl.push(p.id);
+});
+show('no built-in playlist holds a hidden song or one the list rules out (' + LIB.playlists.length + ' playlists, ' + served + ' playlist rows scanned)', leaks.length === 0, leaks.slice(0, 10).join(', '));
+show('no playlist is left empty', emptyPl.length === 0, emptyPl.join(', '));
+
+print('\n== 1d. THE AUDIT (INBOX 817/819, 26 Nov 2026): each playlist keeps to its own rule ==');
+var PL = {}; LIB.playlists.forEach(function (p) { PL[p.id] = p; });
+var early = (PL['modern-pop'].songIds || []).filter(function (i) { return byId[i] && byId[i].year && byId[i].year < 2010; });
+show('Modern Pop holds only 2010 or later (the rule tools/add-known-songs.py builds it with); the one stamped 2009, Castle on the Hill, is a wrong year in the file and stays',
+     early.join() === 'castle-on-the-hill-acoustic-ed-sheeran', early.join(', '));
+var lateSoul = (PL['soul-motown'].songIds || []).filter(function (i) { return byId[i] && byId[i].year > 1985; });
+show('Soul & Motown holds nothing after 1985 but Strokin, Anita Baker x2 and the James Brown 1989 compilation stamp (genuine soul)',
+     lateSoul.length === 4 && lateSoul.every(function (i) { return /clarence-carter|anita-baker|james-brown/.test(i); }), lateSoul.join(', '));
+function nt(t) { return String(t).toLowerCase().replace(/\s*[\(\[][^\)\]]*(remaster|version|edit|mix|live|acoustic|radio|single|feat)[^\)\]]*[\)\]]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
+function pa(a) { return String(a).toLowerCase().split(/\s*(?:,|&| and | feat\.? | with )\s*/)[0].replace(/^the /, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
+var twice = [];
+LIB.playlists.forEach(function (p) { var seen = {}; (p.songIds || []).forEach(function (i) { var s = byId[i]; if (!s) return; var k = nt(s.title) + '|' + pa(s.artist); if (seen[k]) twice.push(p.id + ': ' + i + ' = ' + seen[k]); else seen[k] = i; }); });
+show('no playlist holds the same song twice under two ids (remaster, single edit, feat. credit): ' + twice.length + ' left', twice.length === 0, twice.slice(0, 5).join('; '));
+var idsSeen = {}, dupIds = []; LIB.songs.forEach(function (s) { if (idsSeen[s.id]) dupIds.push(s.id); idsSeen[s.id] = 1; });
+var dupInPl = []; LIB.playlists.forEach(function (p) { var q = {}; (p.songIds || []).forEach(function (i) { if (q[i]) dupInPl.push(p.id + ':' + i); q[i] = 1; }); });
+show('no duplicate song id in the file, none inside a playlist', dupIds.length === 0 && dupInPl.length === 0, dupIds.concat(dupInPl).join(', '));
+var nHidden = LIB.songs.filter(function (s) { return s.hidden === true; }).length, rows = 0; LIB.playlists.forEach(function (p) { rows += p.songIds.length; });
+show('counts pinned (26 Nov 2026): 6740 songs kept, 13 hidden, 9144 playlist rows (was 2 hidden, 9203 rows; All the hits topped back up to 1,000)', LIB.songs.length === 6740 && nHidden === 13 && rows === 9144, LIB.songs.length + '/' + nHidden + '/' + rows);
+
 print('\n== 2. THE GATE ON THE LIBRARY: nothing rude is SHOWN ==');
 var loose = LIB.songs.filter(function (s) { return s.hidden !== true && SS.isRude(SS.shown(s), s.artist); });
 show('no song in /data/musical-library.json SHOWS a rude title or artist (' + LIB.songs.length + ' songs scanned). RED UNTIL A PERSON CHOOSES, PER SONG: a "displayTitle" (the title a pub sees) or "hidden": true',
