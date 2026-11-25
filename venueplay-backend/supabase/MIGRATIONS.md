@@ -1017,3 +1017,14 @@ moved. Library sets only, found by title exactly once (refuses otherwise); refus
 running. DATA-ONLY: no table, column, policy or grant, so check-migrations-live.py says "(data change only)" and the code does
 not depend on it. DEAN PASTES IT AFTER SUNDAY IS LIVE, WHEN NO TRIVIA RUNS (daytime). Safe to run twice (the second run moves
 nothing). The file has NO rollback block (undo = move the same question ids back by hand). NOT RUN (not on TEST, not on LIVE).
+
+`venueplay-228-onboarding-stop-list.sql` (Dean, 23 Nov 2026, the onboarding stop list; revoke fix 24 Nov; branches `fix/228-revoke-browser-grants-24nov`
+f4dd30597 and `fix/228-revoke-tests-26nov`): two tables, both service role only (RLS on, no policies, `revoke all ... from public, anon, authenticated`,
+then select/insert/update/delete to service_role). `vp_onboarding_stops`: one row per venue (unique venue_id) with the login email and mobile of a
+venue that tapped "Stop these reminders" (or replied STOP) on an onboarding reminder; separate from vp_unsubscribes (cold / marketing), read
+only by the Worker's reminder routes. `vp_onboarding_sync`: the one-row heartbeat the Mac posts every sync run; the Worker's reminders hold
+(not drop) while it is over 26 hours old. Run LIVE with the 23 Nov release; the revoke lines were run live by Dean on 24 Nov, per the commit message
+of f4dd30597 ("count 0"); no other record of the 24 Nov run was found, so the read-back at the end of the file is the proof. Not checked: TEST. The
+file has no TEST guard (it was live before the rule was applied to it) and no rollback block: none is needed, since nothing in a browser reads either
+table. Safe to run twice. Local checks: onboarding-stop.test.js step 11 reads the file and RLS-BASELINE.json (12 checks, prove rows in tools/prove-checks.py).
+COLUMNS-BASELINE.json does not list either table yet: the next real `dump-rls-baseline.py` after Dean's paste adds it (not done by hand).

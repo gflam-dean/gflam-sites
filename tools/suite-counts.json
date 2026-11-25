@@ -2168,7 +2168,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/onboarding-stop.test.js": {
-  "checks": 120,
+  "checks": 132,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/one-game.test.js": {
