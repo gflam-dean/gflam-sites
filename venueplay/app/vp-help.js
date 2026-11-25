@@ -116,11 +116,11 @@
   /* Where a sales enquiry came from: the page, the utm tags, the site that sent them. Marketing attribution only; the Worker checks every field. */
   function leadSource(form) {
     var o = { form: form, page: root.location.pathname }, keys = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term"], saved = null, hit = false;
-    try { var q = new root.URLSearchParams(root.location.search); keys.forEach(function (k) { var v = q.get(k); if (v) { o[k] = String(v).slice(0, 80); hit = true; } }); } catch (e) {}
+    try { var q = new root.URLSearchParams(root.location.search); keys.forEach(function (k) { var v = q.get(k); if (v && /^[A-Za-z0-9 _.+-]{1,80}$/.test(v)) { o[k] = v; hit = true; } }); } catch (e) {}
     try { if (doc.referrer) { var h = new root.URL(doc.referrer).hostname; if (h && h !== root.location.hostname) { o.referrer = h; hit = true; } } } catch (e) {}
     try { if (hit) root.sessionStorage.setItem("vp_lead_src", JSON.stringify(o)); else saved = JSON.parse(root.sessionStorage.getItem("vp_lead_src") || "null"); } catch (e) {}
     var su = null; try { su = JSON.parse(root.sessionStorage.getItem("vpsUtm") || "null"); } catch (e) {}   // vp-subscribe.js saves the tags at page load
-    if (su && typeof su === "object") keys.forEach(function (k) { if (su[k] && !o[k] && !(saved && saved[k])) o[k] = String(su[k]).slice(0, 80); });
+    if (su && typeof su === "object") keys.forEach(function (k) { if (su[k] && !o[k] && !(saved && saved[k]) && /^[A-Za-z0-9 _.+-]{1,80}$/.test(String(su[k]))) o[k] = String(su[k]); });
     if (saved && typeof saved === "object") keys.concat(["referrer"]).forEach(function (k) { if (saved[k] && !o[k]) o[k] = saved[k]; });
     return o;
   }

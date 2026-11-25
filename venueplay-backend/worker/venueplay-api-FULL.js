@@ -36,7 +36,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '26 Nov 2026, 09:00 · e564b9bd';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '26 Nov 2026, 09:06 · cd198485';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -1467,11 +1467,17 @@ function vplLeadSource(raw, formName) {
     if (/^[a-z0-9-]{1,40}$/.test(form)) out.form = form;
     else if (formName) out.form = formName;
     VPL_UTM_KEYS.forEach((k) => {
-      /* A tag that looks like an address, a link or an email (a mail tool's merge tag, a sign-in link pasted into utm_term) is not
-         attribution: store nothing for it, never a cleaned-up copy. Same for anything over the cap. */
-      const rawV = typeof o[k] === 'string' ? o[k] : '';
-      if (!rawV || rawV.length > 80 || /@|:\/\/|%40|%2f%2f|\s{2,}|token=|code=|key=/i.test(rawV)) return;
-      const v = vplText(rawV, 80).replace(/[^\w .,:+\-\/%@]/g, '').trim().toLowerCase();
+      /* ALLOW-LIST on the RAW value (review 26 Nov): a campaign name is letters, digits, space, _ . + - and nothing else. Anything
+         else (an address, a link, key=value, percent-encoding, brackets, non-ASCII) is not attribution: store NOTHING for it, never a
+         cleaned-up copy. Then three drops an allow-list alone would pass: a code or phone number (6+ digits and nothing else), a
+         random token (20+ characters, no space, a letter and a digit) and a JWT-like value (20+ characters with 2+ dots). */
+      const rawV = typeof o[k] === 'string' ? o[k].trim() : '';
+      if (!/^[A-Za-z0-9 _.+-]{1,80}$/.test(rawV)) return;
+      if (/\s{2,}/.test(rawV) || /^(sk|pk|rk|whsec)_/i.test(rawV)) return;   // a double space; a payment key prefix
+      if (/^[\d +.-]+$/.test(rawV) && rawV.replace(/\D/g, '').length >= 6) return;
+      if (rawV.length >= 20 && rawV.indexOf(' ') < 0 && /[A-Za-z]/.test(rawV) && /\d/.test(rawV)) return;
+      if (rawV.length >= 20 && (rawV.match(/\./g) || []).length >= 2) return;
+      const v = rawV.toLowerCase();
       if (v) out[k] = v;
     });
     const rawRef = typeof o.referrer === 'string' ? o.referrer : (typeof o.referrer_host === 'string' ? o.referrer_host : '');

@@ -147,7 +147,7 @@ function salesMail() { return sent.filter(function (m) { return m.to.join() === 
   t = DB.vp_help_tickets[0]; ls = t && t.lead_source;
   check('a hostile source never blocks the enquiry', r.status === 200 && !!t, r);
   check('the page is a path only: query and fragment cut, capped at 120', ls && (ls.page && ls.page.indexOf('?') === -1 && ls.page.indexOf('#') === -1 && ls.page.length <= 120), ls);
-  check('control characters and angle brackets are stripped from utm values', ls && (ls.utm_source && !/[\x00-\x1f<>]/.test(ls.utm_source)), ls);
+  check('a utm value with control characters or angle brackets is dropped, never kept cleaned', ls && !('utm_source' in ls) && !/[\x00-\x1f<>]/.test(JSON.stringify(ls)), ls);
   check('every value is length capped (80) and a non-string is dropped', ls && (Object.keys(ls).every(function (k) { return String(ls[k]).length <= 120; }) && !('utm_content' in ls)), ls);
   check('a javascript: referrer, a spaced offer code, a bad form name and unknown keys are dropped', ls && (!ls.referrer_host && !ls.offer_code && (!ls.form || /^[a-z0-9-]+$/.test(ls.form)) && !('ip' in ls) && !('evil' in ls)), ls);
   check('nothing the caller sends can be HTML in the staff email', salesMail() && !/<script|<b>$/.test(salesMail().html.replace(/<b>[^<]*<\/b>/g, '')), salesMail() && salesMail().html);
@@ -171,6 +171,22 @@ function salesMail() { return sent.filter(function (m) { return m.to.join() === 
   r = await call(handleContact, null, enq({ source: SRC }));
   m = salesMail();
   check('the staff email line carries the utm trio, the offer code and the form, not just the referrer', m && /utm facebook \/ paid-social \/ nov-offer/.test(m.html) && /code OFFER-NOV-2026/.test(m.html) && /form contact/.test(m.html), m && m.html);
+
+
+  print('2c. review 2: an ALLOW-LIST on the raw utm value; every shape the reviewer found stored is now dropped');
+  var BAD = ['password=hunter2', 'pw=hunter2', 'otp=482913', 'secret=abc', 'signin=abc', 'auth=xyz123', 'sid=abc123', 'session=abc123', 'jwt=abc.def', 'tok%65n=abc', 'token%3Dabc', 'jo%2540x.com',
+    '＠x.com'.replace(/^/, 'jo'), 'https：／／x.com', 'x[at]y.com', 'jo (at) x com', 'jo.bloggs.at.example.com', 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcDEF123',
+    'a8Fk29sLq0Zx71Mn45Vb83Hd62Jc90Wp11Rt55Yu', 'sk_live_51Habc123', '/s/abc123def456', '123456', '+61412345678', '0412 345 678', 'a=b&token=c', 'jo@x.com', 'https://x.com/s', 'café', 'a  b', 'x;y', 'a(b)'];
+  BAD.forEach(function (bv) {
+    var one = vplLeadSource({ page: '/offer-nov', utm_source: 'facebook', utm_content: bv, utm_term: bv }, 'contact');
+    check('utm value ' + JSON.stringify(bv).slice(0, 50) + ' is dropped (nothing stored), the good tag stays', one && one.utm_source === 'facebook' && !('utm_content' in one) && !('utm_term' in one), one);
+  });
+  ['facebook', 'paid-social', 'nov-offer', 'spring_2026', 'Google Ads', 'cpc', 'gflam.com.au', 'email-1'].forEach(function (gv) {
+    var one = vplLeadSource({ page: '/x', utm_source: gv }, 'contact');
+    check('a real campaign word "' + gv + '" is kept (lowercased)', one && one.utm_source === gv.toLowerCase(), one);
+  });
+  var pageSide = readFile('venueplay/index.html') + readFile('venueplay/nsw.html') + readFile('venueplay/app/vp-help.js');
+  check('the pages copy a utm value only when it matches the same allow-list (the Worker stays authoritative)', (pageSide.match(/\/\^\[A-Za-z0-9 _\.\+-\]\{1,80\}\$\/\.test\(/g) || []).length === 6, (pageSide.match(/\/\^\[A-Za-z0-9 _\.\+-\]\{1,80\}\$\/\.test\(/g) || []).length);
 
   print('3. no source, or junk source: the enquiry still goes through unchanged');
   world();
