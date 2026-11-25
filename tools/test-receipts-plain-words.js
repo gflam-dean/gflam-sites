@@ -68,7 +68,7 @@ var PRORATE = 'Remaining time on 12 × Founding Membership (Annual) after 01 Oct
 var BIGNIGHT = 'Big night extra players - The Royal Hotel - 12 over 100 at $2.00';
 function invoice(extra) {
   var o = { id: 'in_1', number: 'ABC-0001', customer: 'cus_1', customer_email: 'owner@pub.com', amount_paid: 6650, amount_due: 6650,
-    hosted_invoice_url: 'https://invoice.stripe.com/i/acct_x/test_1', invoice_pdf: 'https://pay.stripe.com/invoice/acct_x/test_1/pdf',
+    customer_name: 'Royal Hotel Pty Ltd', hosted_invoice_url: 'https://invoice.stripe.com/i/acct_x/test_1', invoice_pdf: 'https://pay.stripe.com/invoice/acct_x/test_1/pdf',
     next_payment_attempt: 1790000000, billing_reason: 'subscription_cycle',
     lines: { data: [{ description: MONTHLY, amount: 250, quantity: 1 }, { description: PRORATE, amount: 4000, quantity: 12 }, { description: BIGNIGHT, amount: 2400, quantity: 12 }] } };
   for (var k in (extra || {})) o[k] = extra[k];
@@ -96,14 +96,36 @@ async function main() {
   clean('receipt', rt + ' ' + (r.subject || ''));
   check('the GST box: "Prices include GST. venueplay, ABN 35 679 383 049." and the email never calls itself a tax invoice in its small print', rt.indexOf('Prices include GST. ' + NAME_LINE + '.') !== -1 && rt.indexOf('Tax invoice.') === -1, rt.slice(-700));
   check('the subject: "Your venueplay receipt: $66.50 paid"', r.subject === 'Your venueplay receipt: $66.50 paid', r.subject);
-  check('the inbox preview: "Paid $66.50. Your receipt, and your tax invoice ABC-0001 one tap away."', rt.indexOf('Paid $66.50. Your receipt, and your tax invoice ABC-0001 one tap away.') !== -1, rt.slice(0, 160));
-  check('the body: "Thanks, your payment has gone through. This is your receipt, and your tax invoice ABC-0001 is one tap away below."', rt.indexOf('Thanks, your payment has gone through. This is your receipt, and your tax invoice ABC-0001 is one tap away below.') !== -1, rt.slice(0, 300));
+  check('the inbox preview: "Paid $66.50. Your tax invoice and receipt ABC-0001."', rt.indexOf('Paid $66.50. Your tax invoice and receipt ABC-0001.') !== -1, rt.slice(0, 160));
+  check('the title is "Tax invoice / receipt" and the body: "Thanks, your payment has gone through. This is your tax invoice and receipt, number ABC-0001."', rt.indexOf('Tax invoice / receipt Thanks, your payment has gone through. This is your tax invoice and receipt, number ABC-0001.') !== -1, rt.slice(0, 300));
+  check('Stripe\'s page is never called a tax invoice: "View the Stripe payment record" and "download the Stripe record as a PDF"; no "View your tax invoice"', rt.indexOf('View the Stripe payment record') !== -1 && rt.indexOf('View your tax invoice') === -1 && rt.indexOf('one tap away') === -1, rt.slice(-900));
+  check('Billed to: Stripe\'s customer name, HTML escaped (no raw tag)', rt.indexOf('Billed to Royal Hotel Pty Ltd') !== -1 && r.html.indexOf('Royal Hotel Pty Ltd') !== -1, rt.slice(0, 300));
+  sent = [];
+  await vpaFireInvoiceEmail(ENV, invoice({ customer_name: '<b>Pub & Co</b>' }));
+  check('Billed to: a name with markup is escaped, never raw', last().html.indexOf('<b>Pub') === -1 && last().html.indexOf('&lt;b&gt;Pub &amp; Co&lt;/b&gt;') !== -1, last().html.slice(0, 200));
+  sent = [];
+  var savedSel = vpaSelect;
+  vpaSelect = function (env, table, q) { if (table === 'venueplay_founding' && /venue_name/.test(q || '')) return Promise.resolve([{ venue_name: 'The Royal Hotel', is_group: false }]); return savedSel(env, table, q); };
+  await vpaFireInvoiceEmail(ENV, invoice({ customer_name: '   ' }));
+  check('Billed to: no customer name falls back to the venue name', visible(last().html).indexOf('Billed to The Royal Hotel') !== -1, visible(last().html).slice(0, 300));
+  sent = [];
+  vpaSelect = function (env, table, q) { if (table === 'venueplay_founding' && /venue_name/.test(q || '')) return Promise.resolve([{ venue_name: 'Group Name', is_group: true }]); return savedSel(env, table, q); };
+  await vpaFireInvoiceEmail(ENV, invoice({ customer_name: null }));
+  check('Billed to: a group account with no customer name shows NO "Billed to" line (never empty, never a guess)', visible(last().html).indexOf('Billed to') === -1 && last().html.indexOf('Billed to') === -1, visible(last().html).slice(0, 300));
+  sent = [];
+  vpaSelect = function () { return Promise.reject(new Error('db down')); };
+  await vpaFireInvoiceEmail(ENV, invoice({ customer_name: '' }));
+  check('Billed to: the lookup failing still sends the receipt, with no "Billed to" line', !!last().html && visible(last().html).indexOf('Billed to') === -1, last().subject);
+  vpaSelect = savedSel;
+  sent = [];
+  await vpaFireInvoiceEmail(ENV, invoice());
+  r = last(); rt = visible(r.html);
   check('the page title: "Your venueplay receipt"', /<title>Your venueplay receipt<\/title>/.test(r.html));
   check('the subscription line reads "1 player at $2.50 each", one plain line (Dean, 5 Nov 2026 round 6)', rt.indexOf('What this is for 1 player at $2.50 each $2.50') !== -1 && rt.indexOf('venueplay plan, monthly') === -1, rt.slice(0, 600));
   check('the proration line reads "venueplay plan (annual)"', rt.indexOf('12 × venueplay plan (annual)') !== -1);
   check('the big night is still counted on it: 12 extra players over 1 big night', rt.indexOf('12 extra players') !== -1 && rt.indexOf('1 big night') !== -1);
-  check('"View your tax invoice" opens Stripe\'s hosted invoice, and "download it as a PDF" its PDF',
-    /<a href="https:\/\/invoice\.stripe\.com\/i\/acct_x\/test_1"[^>]*>View your tax invoice<\/a>/.test(r.html) && /<a href="https:\/\/pay\.stripe\.com\/invoice\/acct_x\/test_1\/pdf"[^>]*>download it as a PDF<\/a>/.test(r.html));
+  check('"View the Stripe payment record" opens Stripe\'s hosted invoice, and "download the Stripe record as a PDF" its PDF',
+    /<a href="https:\/\/invoice\.stripe\.com\/i\/acct_x\/test_1"[^>]*>View the Stripe payment record<\/a>/.test(r.html) && /<a href="https:\/\/pay\.stripe\.com\/invoice\/acct_x\/test_1\/pdf"[^>]*>download the Stripe record as a PDF<\/a>/.test(r.html));
   check('it ends on "Thank you for being with us."', rt.indexOf('Thank you for being with us.') !== -1 && rt.indexOf('backing us early') === -1);
   check('the business name line in the small print: "' + NAME_LINE + '"', rt.indexOf('venueplay.com.au · ' + NAME_LINE) !== -1, rt.slice(-300));
 

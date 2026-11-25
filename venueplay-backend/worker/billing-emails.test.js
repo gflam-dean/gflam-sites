@@ -51,6 +51,7 @@ eval(lift(BILL,"vpaOverageRateWords"));
 eval(lift(BILL,"vpaOverageFromInvoice"));
 eval(lift(BILL,"vpaUpliftNoticeHtml"));
 eval(lift(BILL,"vpaUpliftWarningHtml"));
+eval(lift(BILL,"vpaBilledToName"));       // "Billed to" on the receipt (INBOX 812, 26 Nov 2026)
 eval(lift(BILL,"vpaFireInvoiceEmail"));
 /* The receipt prints a group's plan line per venue (INBOX 44b, 5 Nov 2026), so it needs the split. */
 eval(lift(BILL,"vpbBilledPlayers"));
