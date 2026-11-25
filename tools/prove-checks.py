@@ -29757,6 +29757,10 @@ MUTATIONS = [
      '            total = d.total;',
      '            total = d.total + 8;',
      "Coaster Trivia's phone adds a bonus to the server's total"),
+    ('test-phone-total-matches-board.js', 'venueplay-backend/worker/venueplay-game.js',
+     '      for (let j = i - 1; j >= 0 && (board[j].points || 0) === total; j--) rank = j + 1;\n      found = true; break;',
+     '      found = true; break;',
+     'the phone ranks two players on the same total one above the other'),
 ]
 
 

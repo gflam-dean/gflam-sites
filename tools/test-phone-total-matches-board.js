@@ -136,6 +136,18 @@ var LASTREV = [];
   var d2 = (await ask('dean', GAME2, 'y')).body;
   show('and the same phone asked about the replay still says 140', d2.total === 140, JSON.stringify(d2.total));
 
+  print('two players on the same total share a place, on the phone and on the board');
+  var GAME3 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3', TA = 'dddddddd-dddd-4ddd-8ddd-000000000003', TB = 'dddddddd-dddd-4ddd-8ddd-000000000004', TC = 'dddddddd-dddd-4ddd-8ddd-000000000005';
+  DB.vp_games.push({ id: GAME3, session_id: SESSION, format: 'trivia', status: 'finished', config: { base_points: 100, time_limit_s: 20, speed_bonus: true } });
+  [[TA, 'Tie A', 'h-ta'], [TB, 'Tie B', 'h-tb'], [TC, 'Tie C', 'h-tc']].forEach(function (x) { DB.vp_players.push({ id: x[0], session_id: SESSION, token_hash: x[2], display_name: x[1], kicked: false }); });
+  [[TA, 120], [TB, 120], [TC, 90]].forEach(function (x, i) { DB.vp_trivia_answers.push({ id: 'tie' + i, game_id: GAME3, question_id: 'qt' + i, player_id: x[0], answer_index: 0, is_correct: true, points_awarded: x[1], answered_at: '2026-11-11T22:40:00.000Z' }); });
+  var ra = (await ask('ta', GAME3, 't')).body, rb = (await ask('tb', GAME3, 't')).body, rc = (await ask('tc', GAME3, 't')).body;
+  BODY = { game_id: GAME3 }; var tb = (await handleHostTriviaBoard({}, ENV, json)).body.leaderboard;
+  show('both players on 120 are 1st on their phones (and show 120), the one on 90 is 3rd',
+       ra.total === 120 && rb.total === 120 && ra.rank === 1 && rb.rank === 1 && rc.total === 90 && rc.rank === 3, JSON.stringify([ra, rb, rc].map(function (x) { return [x.total, x.rank]; })));
+  show('and the board shows the same totals for the same two players (120, 120, 90)',
+       row(tb, 'Tie A') === 120 && row(tb, 'Tie B') === 120 && row(tb, 'Tie C') === 90, JSON.stringify(tb));
+
   print('the pages: no second source for a total');
   var PLAY = readFile('venueplay/app/trivia/play.html'), HOST = readFile('venueplay/app/trivia/host.html'), LHN = readFile('venueplay/live-here-now.html');
   var demoAt = PLAY.indexOf('P.pid="demo"');
@@ -169,8 +181,9 @@ var LASTREV = [];
   var leak = others.filter(function (f) { try { return /player\/score|v_vp_trivia_leaderboard/.test(readFile(f)); } catch (e) { return false; } });
   show('the other games keep no per-player score to part from a podium (none reads /player/score)', leak.length === 0, JSON.stringify(leak));
 
-  print('');
-  print(ran + ' checks, ' + bad + ' failed');
   finished = true;
-  if (bad) throw new Error(bad + ' failed');
-})().catch(function (e) { print('  FAIL ' + (e && e.message || e)); throw e; });
+})().catch(function (e) { print('  FAIL the test itself threw: ' + e + '\n' + e.stack); bad++; });
+drainMicrotasks();
+if (!finished) { print('  FAIL the test did not run to the end'); bad++; }
+if (bad) throw new Error('phone total vs board: ' + bad + ' of ' + ran + ' failed');
+print('ALL ' + ran + ' CHECKS PASSED');

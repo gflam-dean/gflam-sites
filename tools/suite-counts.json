@@ -1232,7 +1232,7 @@
   "counted_by": "lines"
  },
  "tools/test-phone-total-matches-board.js": {
-  "checks": 17,
+  "checks": 19,
   "counted_by": "lines"
  },
  "tools/test-phones-cannot-be-impersonated.js": {
