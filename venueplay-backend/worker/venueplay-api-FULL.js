@@ -36,7 +36,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '26 Nov 2026, 09:04 · f84c9fdc';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '26 Nov 2026, 09:18 · ecb63778';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -1345,7 +1345,7 @@ async function vpaHandleStripeEvent(env, event) {
           'stripe_customer_id=eq.' + encodeURIComponent(cust) + '&select=plan&limit=1');
         const plan = (accts && accts[0] && accts[0].plan) || 'monthly';
         const tries = parseInt(inv.attempt_count, 10) || 0;
-        if (tries >= vpaFailuresBeforeSuspend(plan)) await vpaSuspendForNonpayment(env, cust);
+        if (tries >= vpaFailuresBeforeSuspend(plan)) await vpaSuspendForNonpayment(env, cust, undefined, vpaInvoiceSubId(inv));
       }
     }
   }
@@ -1358,7 +1358,7 @@ async function vpaHandleStripeEvent(env, event) {
     // invoice.payment_failed above. 'unpaid' means Stripe has finished retrying, so by then the
     // window is long gone either way and this is the backstop.
     if (st === 'unpaid') {
-      await vpaSuspendForNonpayment(env, event.data.object.customer);
+      await vpaSuspendForNonpayment(env, event.data.object.customer, undefined, event.data.object.id);
     }
     // A subscription Stripe reports as canceled in an updated event (the deleted event follows or has already come): same label, same rules.
     if (st === 'canceled') {
@@ -1400,8 +1400,8 @@ async function vpaHandleStripeEvent(env, event) {
        subscription.deleted, and a venue disputing its bill does not get a free night.
        cancel_at_period_end is the test: we set it when the owner cancels, and nothing
        sets it on a dispute. */
-    await vpaEndAfterLastNight(env, cust);
-    await vpaClearCreditOnEnd(env, cust, event.id);   // the subscription is over, so the credit is too
+    await vpaEndAfterLastNight(env, cust, event.data && event.data.object && event.data.object.id);
+    await vpaClearCreditOnEnd(env, cust, event.id, event.data && event.data.object && event.data.object.id);   // the subscription is over, so the credit is too
     // LAST, and it may throw (Stripe then retries; every step above is safe to run again): the account's own label.
     await vpaMarkAccountCancelled(env, event.data && event.data.object, event.id);
   }
@@ -13908,7 +13908,7 @@ async function vpaFireUpcomingEmail(env, invoice) {
 async function vpaVenuesForCustomer(env, customerId) {
   if (!customerId) return [];
   const accts = await vpaSelect(env, 'venueplay_founding',
-    'stripe_customer_id=eq.' + encodeURIComponent(customerId) + '&select=id,contact_email,plan&limit=1');
+    'stripe_customer_id=eq.' + encodeURIComponent(customerId) + '&select=id,contact_email,plan,stripe_subscription_id&limit=1');
   const acct = accts && accts[0];
   if (!acct) return [];
   /* cancel_at_period_end is selected because vpaEndAfterLastNight decides on it: a venue
@@ -13971,6 +13971,20 @@ async function vpaRecordDispute(env, dispute, eventType) {
   } catch (_) { /* never throw out of a webhook */ }
 }
 
+/* A STRIPE EVENT ABOUT A SUBSCRIPTION THAT IS NOT THE ACCOUNT'S CURRENT ONE (INBOX 806 review S4, 26 Nov 2026).
+   The account is found by CUSTOMER, and one customer can hold two subscriptions: a duplicate restart payment (our own
+   alert at vpbRestartFromCheckout tells Dean to cancel it in Stripe), or an old subscription whose ended event arrives
+   after a restart wrote the new id. Ending or suspending the venue for THAT subscription switched a PAYING venue off.
+   True only when we know both ids and they differ. An event with no subscription id, or an account with no stored id
+   (nothing to compare), behaves as it always did: a genuinely cancelled venue is never left playing free. */
+function vpaIsOtherSubscription(acct, subId) {
+  return !!(subId && acct && acct.stripe_subscription_id && String(acct.stripe_subscription_id) !== String(subId));
+}
+function vpaInvoiceSubId(inv) {
+  return (inv && ((typeof inv.subscription === 'string' && inv.subscription) || (inv.subscription && inv.subscription.id)
+    || (inv.parent && inv.parent.subscription_details && inv.parent.subscription_details.subscription))) || null;
+}
+
 /* A subscription has ended. Venues the owner deliberately cancelled are MARKED rather
    than switched off, and keep playing until 3am their own time; anything else is switched
    off now, exactly as before.
@@ -13983,10 +13997,11 @@ async function vpaRecordDispute(env, dispute, eventType) {
    carries and it is why the sweep at the other end closes anything marked whose local
    clock reads 3, 4 or 5, rather than 3 exactly: two missed cron runs still end the night
    on the right morning. */
-async function vpaEndAfterLastNight(env, customerId) {
+async function vpaEndAfterLastNight(env, customerId, subId) {
   try {
     const [venues, acct] = await vpaVenuesForCustomer(env, customerId);
     if (!venues || !venues.length) return;
+    if (vpaIsOtherSubscription(acct, subId)) { console.log('[subscription ended] ' + subId + ' is not the current subscription of account ' + acct.id + ': venues left as they are'); return; }
     let marked = 0, off = 0, unpaid = 0;
     for (const v of venues) {
       /* A FAILED CARD THAT STRIPE HAS GIVEN UP ON HAS LEFT TOO (Dean, INBOX 54.4 + job "Account after leaving, pause
@@ -14024,10 +14039,11 @@ async function vpaEndAfterLastNight(env, customerId) {
   } catch (_) { /* never throw out of a webhook */ }
 }
 
-async function vpaSuspendForNonpayment(env, customerId, reason) {
+async function vpaSuspendForNonpayment(env, customerId, reason, subId) {
   try {
     const [venues, acct] = await vpaVenuesForCustomer(env, customerId);
     if (!venues || !venues.length) return;
+    if (vpaIsOtherSubscription(acct, subId)) { console.log('[non-payment] ' + subId + ' is not the current subscription of account ' + acct.id + ': venues left as they are'); return; }
     let n = 0;
     for (const v of venues) {
       if (v.status === 'suspended') continue;              // already off, leave the reason alone
@@ -14153,9 +14169,11 @@ async function vpaMarkAccountCancelled(env, sub, eventId) {
    Zeroing it here makes the system match the words. Deliberately NOT done on past_due: they have
    not ended anything yet, they have a card that needs updating, and their credit must survive
    that. Only a genuinely finished subscription clears it. */
-async function vpaClearCreditOnEnd(env, customerId, eventId) {
+async function vpaClearCreditOnEnd(env, customerId, eventId, subId) {
   try {
     if (!customerId || !env.STRIPE_SECRET_KEY) return;
+    /* A duplicate or old subscription ending is not the end of the account: its credit stays (INBOX 806 review S4). */
+    { const r = await vpaVenuesForCustomer(env, customerId); if (r && r[1] && vpaIsOtherSubscription(r[1], subId)) return; }
     const cust = await vpbStripeGet(env, 'customers/' + encodeURIComponent(customerId));
     const bal = cust && typeof cust.balance === 'number' ? cust.balance : 0;
     if (bal >= 0) return;                       // nothing owing to them

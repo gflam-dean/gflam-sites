@@ -843,6 +843,10 @@
   "checks": 40,
   "counted_by": "lines"
  },
+ "tools/test-delete-guard-other-subscription.js": {
+  "checks": 21,
+  "counted_by": "lines"
+ },
  "tools/test-demo-pairs.js": {
   "checks": 24,
   "counted_by": "lines"
