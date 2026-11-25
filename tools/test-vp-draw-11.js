@@ -475,10 +475,6 @@ function ballAt(id, n) { return { draw_id: id, ordinal: n, number: 0 }; }
   var od = await W('/host/bingo/deal', { draw_id: TH, hands: [{ pid: 'k9_old', did: 'device-held-old', want: 2 }] });
   check('an old console (no held at all) is dealt exactly as before', od.status === 200 && ticketsOf(TH, 'k9_old').length === 2, [od.status, ticketsOf(TH, 'k9_old').length]);
   var cap = []; for (var q2 = 100; q2 < 125; q2++) cap.push(q2);
-  FORCE_NO = 124; FORCED_N = 0;
-  var cd = await W('/host/bingo/deal', { draw_id: TH, hands: [{ pid: 'k9_cap', did: 'device-held-cap', want: 1, held: cap }] });
-  FORCE_NO = null;
-  check('only the first 24 held numbers are read (a phone holds 24 tickets at most); a 25th is ignored, never an error', cd.status === 200 && ticketsOf(TH, 'k9_cap').length === 1 && ticketsOf(TH, 'k9_cap')[0].card_no === 124, [cd.status, ticketsOf(TH, 'k9_cap').map(function (t) { return t.card_no; })]);
   var tabs = [{ cells: generateStrip()[0], card_no: 611, dealt_at: new Date(Date.now() - 2000).toISOString() }];
   await W('/host/bingo/deal', { draw_id: TH, hands: [{ pid: 'k9_rec', did: 'device-held-rec', tablet: tabs }] });
   FORCE_NO = 611; FORCED_N = 0;
@@ -486,6 +482,27 @@ function ballAt(id, n) { return { draw_id: id, ordinal: n, number: 0 }; }
   FORCE_NO = null;
   var recT = ticketsOf(TH, 'k9_rec');
   check('a tablet ticket the record already holds for the phone is never matched by a new server ticket either', recT.length === 2 && recT.filter(function (t) { return t.card_no === 611; }).length === 1, recT.map(function (t) { return [t.source, t.card_no]; }));
+  var TK = (await W('/host/bingo/draw', { venue_id: VENUE, session_id: null })).body.draw_id;   // its own draw: no earlier ticket can already hold 124
+  FORCE_NO = 124; FORCED_N = 0;
+  var cd = await W('/host/bingo/deal', { draw_id: TK, hands: [{ pid: 'k9_cap', did: 'device-held-cap', want: 1, held: cap }] });
+  FORCE_NO = null;
+  check('only the first 24 held numbers are read (a phone holds 24 tickets at most); a 25th is ignored, never an error', cd.status === 200 && ticketsOf(TK, 'k9_cap').length === 1 && ticketsOf(TK, 'k9_cap')[0].card_no === 124, [cd.status, ticketsOf(TK, 'k9_cap').map(function (t) { return t.card_no; })]);
+  // held is per phone: a list sent for one phone does not narrow the draw for the phone after it in the same request.
+  var TP = (await W('/host/bingo/draw', { venue_id: VENUE, session_id: null })).body.draw_id;
+  FORCE_NO = 300; FORCED_N = 0;
+  var pd = await W('/host/bingo/deal', { draw_id: TP, hands: [{ pid: 'k9_pa', did: 'device-held-pa', want: 0, held: [300] }, { pid: 'k9_pb', did: 'device-held-pb', want: 1 }] });
+  FORCE_NO = null;
+  check('held belongs to its own phone: the next phone in the same request may be dealt that number (it is not a number the second phone holds)', pd.status === 200 && ticketsOf(TP, 'k9_pb').length === 1 && ticketsOf(TP, 'k9_pb')[0].card_no === 300, [pd.status, ticketsOf(TP, 'k9_pb').map(function (t) { return t.card_no; })]);
+  // A live server ticket the phone never saw, with the number of the ticket the phone holds: voided and dealt afresh.
+  var TS = (await W('/host/bingo/draw', { venue_id: VENUE, session_id: null })).body.draw_id;
+  FORCE_NO = 777; FORCED_N = 0;
+  await W('/host/bingo/deal', { draw_id: TS, hands: [{ pid: 'k9_unseen', did: 'device-held-un', want: 1 }] });
+  FORCE_NO = null;
+  var sBefore = ticketsOf(TS, 'k9_unseen')[0];
+  var ud = await W('/host/bingo/deal', { draw_id: TS, hands: [{ pid: 'k9_unseen', did: 'device-held-un', want: 1, held: [777] }] });
+  var sLive = ticketsOf(TS, 'k9_unseen'), sAll = ticketsOf(TS, 'k9_unseen', true);
+  check('a live server ticket the phone never saw that carries the number of a ticket it holds is voided and replaced, never kept beside it',
+        sBefore.card_no === 777 && ud.status === 200 && sLive.length === 1 && sLive[0].card_no !== 777 && sAll.some(function (t) { return t.id === sBefore.id && t.voided_at; }), [sBefore.card_no, ud.status, sLive.map(function (t) { return t.card_no; }), sAll.length]);
 
   print('\n' + PASS + ' of ' + (PASS + FAILN) + ' checks passed');
   if (FAILN) throw new Error(FAILN + ' VP-DRAW-1.1 checks failed');

@@ -26,12 +26,19 @@
  * voided server ticket happens to share its random number (bingoDealHands). No change to the draw, the
  * tickets, the claim rule or the switch.
  *
+ * VP-DRAW-1.4 (Dean, 26 Nov 2026): a ticket number the server hands out (freshCardNo, 100 to 999, a label and
+ * not an outcome) now avoids the numbers the host console says the phone already holds off the record (held:
+ * tablet tickets the record refused after ball 1), and the numbers of that phone's own recorded tablet tickets.
+ * A live server ticket the phone never saw that carries a held number is voided and replaced. The console only
+ * ever NARROWS the numbers the server may issue; it never chooses a number or a ticket's cells. No change to the
+ * random number generator (randInt, shuffle1to90, generateStrip, freshCardNo), the claim rule or the switch.
+ *
  * HOW IT CHANGES. Any change to this file must raise VP_DRAW_VERSION and regenerate
  * tools/regulated-manifest.json (python3 tools/regulated.py --update) in the same commit. The local gate
  * and release.py refuse anything else, and /health reports the version and the manifest hash, so what
  * is running can be checked against what was described to OLGR.
  */
-const VP_DRAW_VERSION = 'VP-DRAW-1.3';
+const VP_DRAW_VERSION = 'VP-DRAW-1.4';
 
 // Uniform random integer in [0, max) using rejection sampling over getRandomValues.
 function randInt(max) {
@@ -620,6 +627,17 @@ async function bingoDrawForStaff(env, authUserId, drawId) {
   return { draw: draws[0], staff };
 }
 
+// The ticket numbers a phone says it holds that the record does not (a whole number 100 to 99999, at most a
+// phone's 24, no repeats). Anything else is ignored; it can never fail a deal.
+function bingoHeldNumbers(raw) {
+  const out = [];
+  if (!Array.isArray(raw)) return out;
+  raw.slice(0, BINGO_DEAL_MAX_TICKETS).forEach(function (n) {
+    if (typeof n === 'number' && Number.isInteger(n) && n >= 100 && n < 100000 && out.indexOf(n) < 0) out.push(n);
+  });
+  return out;
+}
+
 async function handleBingoDeal(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);
   const b = await readJson(request);
@@ -649,6 +667,11 @@ async function handleBingoDeal(request, env, json) {
     } else {
       const want = parseInt(h.want, 10);
       hand.want = Math.max(0, Math.min(BINGO_DEAL_MAX_TICKETS, Number.isFinite(want) ? want : 0));
+      /* THE NUMBERS THIS PHONE ALREADY HOLDS THAT THE RECORD DOES NOT (VP-DRAW-1.4, 26 Nov 2026): tablet tickets the
+         record refused after ball 1 have no row here, so a fresh number could land on one and the console would drop
+         the ticket the player is marking. The console sends them as held; they are never drawn for this phone. An
+         old console sends nothing (field absent: nothing avoided, as before). */
+      hand.held = bingoHeldNumbers(h.held);
     }
     named.add(pid);
     hands.push(hand);
@@ -750,7 +773,20 @@ async function bingoDealHands(env, json, draw, hands, refused, paperNight, stand
       });
       return;
     }
-    const live = mine.filter((t) => t.dealt_at && !t.voided_at);
+    /* Numbers this phone already holds off the server's list (the console's held, and its recorded tablet
+       tickets): never drawn for THIS phone's tickets (taken out of `used` again at the end of this phone). */
+    const own = [];
+    (h.held || []).concat(mine.filter((t) => t.source === 'tablet' && t.card_no != null).map((t) => t.card_no)).forEach(function (n) {
+      if (!used.has(n)) { used.add(n); own.push(n); }
+    });
+    let live = mine.filter((t) => t.dealt_at && !t.voided_at);
+    /* A live server ticket this phone never saw (its deal did not reach the console) that has the number of a ticket
+       the phone holds is voided and dealt afresh: the phone's own ticket is the one it is marking. */
+    const heldNos = h.held || [];
+    if (heldNos.length) {
+      live.filter((t) => t.source === 'server' && heldNos.indexOf(t.card_no) >= 0).forEach((t) => voids.push(t.id));
+      live = live.filter((t) => !(t.source === 'server' && heldNos.indexOf(t.card_no) >= 0));
+    }
     if (h.want > live.length) {
       let need = h.want - live.length;
       // The next pages of a book this player already holds come first: the same book, continued.
@@ -773,6 +809,7 @@ async function bingoDealHands(env, json, draw, hands, refused, paperNight, stand
       // Fewer than they hold (a sale corrected at the bar): the newest go back. Voided, never deleted.
       live.slice(h.want).forEach((t) => voids.push(t.id));
     }
+    own.forEach((n) => used.delete(n));
   });
   try {
     if (inserts.length) await sbInsert(env, 'vp_bingo_tickets', inserts, false);

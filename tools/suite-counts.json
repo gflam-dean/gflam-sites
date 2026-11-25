@@ -1704,7 +1704,7 @@
   "counted_by": "lines"
  },
  "tools/test-vp-draw-11.js": {
-  "checks": 53,
+  "checks": 55,
   "counted_by": "lines"
  },
  "tools/test-vp-env.js": {

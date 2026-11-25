@@ -15,14 +15,18 @@
   {
    "reason": "Recording tablet-dealt tickets after an outage: a tablet ticket is only treated as already recorded when a TABLET ticket with the same number exists. A voided server ticket with the same random number no longer causes the player's tablet ticket to be dropped (found 27 Oct 2026; about 1 in 900 per ticket during an outage). Draw, ticket generation, claim rule and fallback switch unchanged.",
    "version": "VP-DRAW-1.3"
+  },
+  {
+   "reason": "Jobs 798.B: the ticket number the server hands out avoids numbers the phone already holds (console sends held), and a live server ticket carrying a held number is voided and dealt afresh; RNG, claim rule and switch unchanged",
+   "version": "VP-DRAW-1.4"
   }
  ],
  "files": {
-  "venueplay-backend/worker/vp-draw.js": "66cbd0473fd42db3e535338fef94835dcb53eb78dbdcc47e5762d2317f76ec6c",
-  "venueplay/app/vp-draw.js": "ccfd7b9335636d16dc80591bc7efa287a4d03744b4fdc4dd0968e12e7c85ae0d"
+  "venueplay-backend/worker/vp-draw.js": "835eb8f35a3f60233761c6aec3df1a51fc93bb959b22995f5df28990a40de126",
+  "venueplay/app/vp-draw.js": "04cd0e7005e7720aeac34d9dbe8d77ea55385bf0665d1877726c26491a04ec55"
  },
- "manifest_hash": "5a38cc075ab78ca7f8454df47914fc862b204b86c0bdd44471bd7a7f1001f244",
+ "manifest_hash": "f6b7b5fe8e43b497c780a48676dc188297f409334a4e0276ae86c7428d7a5714",
  "name": "VP-DRAW",
  "note": "Written by tools/regulated.py --update. Never edit by hand: the gate recomputes every hash.",
- "version": "VP-DRAW-1.3"
+ "version": "VP-DRAW-1.4"
 }
