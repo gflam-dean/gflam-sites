@@ -145,7 +145,7 @@
  * crypto.getRandomValues / crypto.subtle. Australian English throughout.
  * ----------------------------------------------------------------------------
  */
-const BUILD = '26 Nov 2026, 09:48 · 6ef07fe2';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '26 Nov 2026, 09:57 · 882e9ee5';   // tools/stamp-workers.py, do not edit by hand
 /* The regulated bingo code (VP-DRAW, venueplay-backend/worker/vp-draw.js) and the hash of its manifest
    (tools/regulated-manifest.json). Both on /health. tools/regulated.py writes this line; never by hand. */
 const VP_DRAW_MANIFEST = '5a38cc075ab78ca7f8454df47914fc862b204b86c0bdd44471bd7a7f1001f244';
@@ -15694,7 +15694,7 @@ async function handlePaperScore(request, env, json) {
 /* NO RUDE SONG ON A PUB CARD (Dean, 16 Nov 2026). The SAME word list as /app/vp-songsafe.js (tools/test-song-safe.js is red when they
    differ): a song whose title or artist has one of these words is never materialised for a new card set or dealt, by any path. A set of
    cards already printed keeps its songs (the cards on the tables cannot change); the console stopped offering these songs the same day. */
-const SONG_RUDE_WORDS = "f+u+c+k[a-z]*|f[*@]+k[a-z]*|sh[i1*]t[a-z]*|bitch[a-z]*|biatch|cunts?|motherf[a-z]*|thots?|n[i1]gg[a-z]*|fags?|faggot[a-z]*|twats?|wank[a-z]*|slut[a-z]*|whore[a-z]*|pussy|pussies|cocks?|cocksuck[a-z]*|dicks?|dickhead[a-z]*|bastards?|bollocks|arsehole[a-z]*|assholes?|tits|titties|porn[a-z]*|cum|dildo[a-z]*|blowjob[a-z]*|piss|pissed|pissing|asses|ass|cocaine|heroin|suicid[a-z]*|hookers|horny|strippers?|orgy|orgasm[a-z]*|rapes?|rapist[a-z]*|overdose[a-z]*|junkies|sex[ ]+(?:machine|you|candy|lies|action|type|tape|toy|slave|symbol|[&]|and[ ]+candy)|(?:about|no|invented|birthday|having|casual|safe|phone|cyber)[ ]+sex";
+const SONG_RUDE_WORDS = "f+[uv]+c+k[a-z]*|f[*@]+[a-z*]*k[a-z]*|sh[i1*!]t[a-z]*|bullsh[i1*!]t[a-z]*|b[i!1*]+tch[a-z]*|biatch|cunts?|motherf[a-z]*|thots?|n[i1*]+gg[a-z]*|fags?|faggot[a-z]*|twats?|wank[a-z]*|slut[a-z]*|whore[a-z]*|p[u*]+[s$*]+y|pussies|cocks?|cocksuck[a-z]*|dicks?|dickhead[a-z]*|bastards?|bollocks|arsehole[a-z]*|assholes?|tits|titties|porn[a-z]*|cum|dildo[a-z]*|blowjob[a-z]*|piss|pissed|pissing|asses|ass|jackass[a-z]*|hoes|retards?|retarded|cocaine|heroin|suicid[a-z]*|hookers|horny|strippers?|orgy|orgasm[a-z]*|rapes?|rapist[a-z]*|overdose[a-z]*|junkies?|sex[ ]+(?:machine|you|candy|lies|action|type|tape|toy|slave|symbol|[&]|and[ ]+candy)|(?:about|no|invented|birthday|having|casual|safe|phone|cyber)[ ]+sex";
 const SONG_RUDE_RX = new RegExp('(^|[^a-z])(' + SONG_RUDE_WORDS + ')([^a-z]|$)', 'i');
 function songIsRude(title, artist) { return SONG_RUDE_RX.test(String(title == null ? '' : title)) || SONG_RUDE_RX.test(String(artist == null ? '' : artist)); }
 function cleanInlineSongs(raw) {
