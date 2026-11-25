@@ -836,7 +836,7 @@
   "counted_by": "lines"
  },
  "tools/test-contact-robot.js": {
-  "checks": 44,
+  "checks": 64,
   "counted_by": "lines"
  },
  "tools/test-day21-flag.js": {
