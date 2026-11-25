@@ -4141,13 +4141,14 @@ def local_checks(which):
             # never Gflam Group, never founding; 31 Oct: the paid-invoice email delivers Stripe's tax invoice and
             # says "Tax invoice"), branch
             # fix/receipts-and-host-titles-31oct. The billing page's words: tools/billing-words-in-chrome.test.py.
-            # 5 Nov 2026 (fix/email-copy-8nov): the paid-invoice email is the RECEIPT and links Stripe's tax invoice
-            # (Dean: "don't call the email itself a tax invoice unless it is one").
-            ('D99. Billing emails say venueplay plan and "venueplay, ABN", never founding or Gflam; the paid-invoice email is a receipt that links the tax invoice',
+            # 5 Nov 2026 (fix/email-copy-8nov): the paid-invoice email was the RECEIPT and linked Stripe's tax invoice
+            # (Dean: "don't call the email itself a tax invoice unless it is one"). 26 Nov 2026 (INBOX 812): it IS now
+            # titled "Tax invoice / receipt" and links "the Stripe payment record", never called a tax invoice.
+            ('D99. Billing emails say venueplay plan and "venueplay, ABN", never founding or Gflam; the paid-invoice email is the tax invoice / receipt and links the Stripe payment record',
              'test-receipts-plain-words.js',
              'Stripe\'s "Founding Membership" lines are printed as "venueplay plan, monthly" over "N players at $x each" with Stripe\'s quantity, rate and dates; the paid-invoice email is titled "Tax invoice / receipt" ("Your venueplay receipt: $x paid", "Billed to" the customer, "Prices include GST. venueplay, ABN 35 679 383 049.", never "Tax invoice." in its small print), "View the Stripe payment record" opening Stripe\'s hosted invoice (never called a tax invoice) and the PDF beside it, ending "Thank you for being with us."; the receipt, reminder, declined card (both kinds), plan moved up and welcome carry no founding or Gflam, and the billing emails the "venueplay, ABN 35 679 383 049" line; the big-night count still reads Stripe\'s own line', 42,
-             'A venue reading "Founding Membership" or Gflam Group on a billing email, a receipt calling itself a tax '
-             'invoice, or the tax invoice no longer one tap away'),
+             'A venue reading "Founding Membership" or Gflam Group on a billing email, the receipt losing its "Tax invoice / receipt" '
+             'title or "Billed to", or Stripe\'s page called a tax invoice again'),
             # D100: the lobby poll answered from the Worker's memory (31 Oct 2026, after the 30 Oct live ramp bent the
             # database gateway at about 43 calls a second), branch fix/lobby-poll-31oct.
             ('D100. A lobby full of phones costs the database one read per few seconds, and still moves with the host',

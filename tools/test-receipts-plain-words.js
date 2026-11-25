@@ -88,7 +88,7 @@ async function main() {
   check('the big-night count still reads Stripe\'s own line (12 extra players over 1 night)',
         (function () { var o = vpaOverageFromInvoice(invoice()); return o.nights === 1 && o.players === 12 && o.cents === 2400; })(), vpaOverageFromInvoice(invoice()));
 
-  print('\n(b) and (c) The paid invoice: a receipt that links Stripe\'s tax invoice');
+  print('\n(b) and (c) The paid invoice: the tax invoice / receipt, linking the Stripe payment record');
   sent = [];
   await vpaFireInvoiceEmail(ENV, invoice());
   var r = last(), rt = visible(r.html);
