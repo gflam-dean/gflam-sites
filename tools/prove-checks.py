@@ -15838,7 +15838,7 @@ MUTATIONS = [
      '    body.vp-live #bingoView #nextBtn{min-height:40px}',
      'bingo Next number shrinks under a 44px tap on a short phone'),
     ('test-console-status-area.js', 'venueplay/app/index.html',
-     '    body.vp-live #bingoView .stat .box .k{font-size:14px}',
+     '    body.vp-live #bingoView .stat .box .k{font-size:15px}',
      '    body.vp-live #bingoView .stat .box .k{font-size:12px}',
      'bingo stat labels drop under 14px text on a short phone'),
     ('test-console-status-area.js', 'venueplay/app/index.html',
