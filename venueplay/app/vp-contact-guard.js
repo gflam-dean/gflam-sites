@@ -2,7 +2,7 @@
    THE ROBOT CHECK ON THE "TALK TO US" FORM (26 Nov 2026, INBOX 809). Loaded by the home page and the offer page.
 
    Two things ride along with the /contact post, and neither changes what a person sees or does:
-     - the honeypot: input[name=website_url] in the form, off screen, which only a script fills in
+     - the honeypot: input[name=ct_hp_x7] in the form, off screen, which only a script fills in
      - a Cloudflare Turnstile token, asked for the first time somebody touches the form, with the
        key the Worker hands out (GET /help/config, the same key and switch as the help forms).
        appearance "interaction-only": nothing shows unless Cloudflare wants a tick.
@@ -78,16 +78,18 @@
     return new Promise(function (resolve, reject) {
       whenToken(function (tok) {
         try {
-          var hp = form.querySelector('input[name="website_url"]');
-          obj.website_url = String((hp && hp.value) || "");
+          var hp = form.querySelector('input[name="ct_hp_x7"]');
+          obj.ct_hp_x7 = String((hp && hp.value) || "");
           obj.turnstile = tok;
           var o2 = {}; for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) o2[k] = o[k];
           o2.body = JSON.stringify(obj);
           var p = realFetch.call(root, url, o2);
+          var spent = !!tok;
+          function again() { try { if (ts.id !== null && root.turnstile && root.turnstile.reset) root.turnstile.reset(ts.id); } catch (e) {} }
           p.then(function (r) {
-            try { if (r && r.status === 403 && ts.id !== null && root.turnstile && root.turnstile.reset) root.turnstile.reset(ts.id); } catch (e) {}
+            if (spent && r && r.ok === false) again();   /* any failed answer: the one-time token may be spent, ask for a fresh one */
             resolve(r);
-          }, reject);
+          }, function (e) { if (spent) again(); reject(e); });
         } catch (e) { realFetch.apply(root, args).then(resolve, reject); }
       }, 0);
     });

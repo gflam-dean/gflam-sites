@@ -59,15 +59,17 @@ var UNKEYED = { RESEND_API_KEY: 'k' };
 
 print('HONEYPOT');
 verifyMode = 'ok';
-var c = contact(withB({ website_url: 'http://spam.example', turnstile: 'tok' }), KEYED);
-check('a filled honeypot (website_url) is told thanks (200, ok) and NOTHING is made or sent', c.out && c.out.status === 200 && c.out.body.ok === true && c.mails === 0 && !c.out.body.error, c);
+var c = contact(withB({ ct_hp_x7: 'http://spam.example' }), KEYED);
+check('a filled honeypot (ct_hp_x7) is told thanks (200, ok) and NOTHING is made or sent', c.out && c.out.status === 200 && c.out.body.ok === true && c.mails === 0 && !c.out.body.error, c);
 check('the honeypot answer has the same shape as a real one (ok + ticket_no), so a bot learns nothing', c.out && 'ticket_no' in c.out.body, c.out);
-check('the honeypot is stopped BEFORE Cloudflare is asked', verifyCalls === 0, verifyCalls);
+check('with no token the honeypot is stopped without asking Cloudflare', verifyCalls === 0, verifyCalls);
 c = contact(withB({ website: 'http://spam.example' }), UNKEYED);
 check('the older honeypot name (website) is still honoured', c.out && c.out.status === 200 && c.mails === 0, c);
-c = contact(withB({ website_url: '   ', turnstile: 'tok' }), KEYED);
+c = contact(withB({ ct_hp_x7: '   ', turnstile: 'tok' }), KEYED);
 check('a honeypot holding only spaces is not a bot (a browser that tidied it)', c.out && c.out.status === 200 && c.mails === 2, c);
-c = contact({ name: '', email: 'x', message: '', website_url: 'spam' }, KEYED);
+c = contact(withB({ ct_hp_x7: '   ' }), UNKEYED);
+check('spaces in the honeypot with no token: still a real enquiry, not dropped', c.out && c.out.status === 200 && c.mails === 2, c);
+c = contact({ name: '', email: 'x', message: '', ct_hp_x7: 'spam' }, KEYED);
 check('a bot that also leaves fields empty still gets the thanks, not a 400 that teaches it', c.out && c.out.status === 200 && c.mails === 0, c);
 
 print('TURNSTILE');
@@ -96,6 +98,46 @@ verifyMode = 'ok';
 c = contact(withB({ turnstile: new Array(5000).join('x') }), KEYED);
 check('a huge token is capped before it is sent to Cloudflare', verifyBody && verifyBody.response.length <= 2048, verifyBody && verifyBody.response.length);
 
+
+print('REVIEW FIXES (26 Nov)');
+['website_url', 'website'].forEach(function (nm) { var bb = withB({}); bb[nm] = 'http://spam'; c = contact(bb, KEYED);
+  check('the older honeypot name ' + nm + ' is still honoured (dropped, nothing sent)', c.out && c.out.status === 200 && c.mails === 0, c); });
+c = contact(withB({ ct_hp_x7: 'filled by a password manager', turnstile: 'good' }), KEYED);
+check('M-honeypot: filled honeypot BUT Cloudflare vouches for the visitor: ACCEPTED and flagged [hidden field filled]', c.out && c.out.status === 200 && c.mails === 2 && c.alert && /\[hidden field filled\]/.test(c.alert.subject) && /\[hidden field filled\]/.test(c.alert.html), c.alert && c.alert.subject);
+verifyMode = 'no';
+c = contact(withB({ ct_hp_x7: 'x', turnstile: 'bad' }), KEYED);
+check('filled honeypot and Cloudflare says no: dropped silently with the thanks answer', c.out && c.out.status === 200 && c.mails === 0, c);
+verifyMode = 'ok';
+c = contact(withB({ ct_hp_x7: 'x' }), KEYED);
+check('filled honeypot and no token: dropped silently', c.out && c.out.status === 200 && c.mails === 0 && verifyCalls === 0, c);
+var logged = [], realLog = console.log; console.log = function (m) { logged.push(String(m)); };
+c = contact(withB({ ct_hp_x7: 'x', name: 'Zed Personal', email: 'zed@private.example' }), KEYED);
+console.log = realLog;
+check('a silent drop logs one line with no personal data', logged.length === 1 && logged[0] === 'contact honeypot dropped', logged);
+['{"toString":1}', 'ARR', 'NUM'].forEach(function (kind) {
+  var hv = kind === 'ARR' ? ['x'] : kind === 'NUM' ? 7 : { toString: 1 };
+  c = contact(withB({ ct_hp_x7: hv }), KEYED);
+  check('a hostile honeypot value (' + kind + ') never throws: dropped with the thanks answer', c.out && c.out.status === 200 && !c.out.threw && c.mails === 0, c.out);
+});
+verifyMode = 'ok';
+c = contact(withB({ email: 'sam@gmail', turnstile: 'tok' }), KEYED);
+check('M1: a post refused for its fields (400) never asks Cloudflare, so the token is not spent', c.out && c.out.status === 400 && verifyCalls === 0, [c.out && c.out.status, verifyCalls]);
+c = contact(withB({ message: '', turnstile: 'tok' }), KEYED);
+check('M1: missing fields (400) never ask Cloudflare either', c.out && c.out.status === 400 && verifyCalls === 0, verifyCalls);
+var spentTokens = {};
+var okFetch = fetch;
+fetch = function (url, o) {
+  if (/siteverify/.test(String(url))) { var t = JSON.parse(o.body).response; var dup = spentTokens[t]; spentTokens[t] = 1;
+    return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve(dup ? { success: false, 'error-codes': ['timeout-or-duplicate'] } : { success: true }); } }); }
+  return okFetch(url, o);
+};
+c = contact(withB({ email: 'sam@gmail', turnstile: 'one-time' }), KEYED);
+c = contact(withB({ email: 'sam@gmail.com', turnstile: 'one-time' }), KEYED);
+check('M1 end to end: typo (400), fixed, SAME token again: still accepted', c.out && c.out.status === 200 && c.mails === 2, c.out);
+c = contact(withB({ turnstile: 'one-time' }), KEYED);
+check('M2: an expired or already used token (timeout-or-duplicate) is ACCEPTED and flagged, never refused', c.out && c.out.status === 200 && c.mails === 2 && c.alert && /\[unverified\]/.test(c.alert.subject), c.out);
+fetch = okFetch;
+
 print('THE LIMITS ARE UNCHANGED');
 var n200 = 0, n429 = 0, k;
 for (k = 0; k < 8; k++) {
@@ -113,7 +155,8 @@ print('THE PAGES');
   var h = readFile(pg);
   var form = h.slice(h.indexOf('id="ct-form"'), h.indexOf('id="ct-success"'));
   check(pg + ': the form still has name, email, venue, postcode, mobile, message and the Send button', ['ct-name', 'ct-email', 'ct-venue', 'ct-postcode', 'ct-phone', 'ct-message', 'ct-submit'].every(function (id) { return form.indexOf('id="' + id + '"') !== -1; }));
-  check(pg + ': a honeypot field a person never sees: off screen, aria-hidden, no tab stop, no autofill', /name="website_url"/.test(form) && /aria-hidden="true"/.test(form) && /tabindex="-1"/.test(form) && /autocomplete="off"/.test(form) && /left:-10000px/.test(form) && !/display:\s*none/.test(form.slice(form.indexOf('website_url') - 400, form.indexOf('website_url') + 200)));
+  check(pg + ': a honeypot field a person never sees: off screen, aria-hidden, no tab stop, no autofill', /name="ct_hp_x7"/.test(form) && /aria-hidden="true"/.test(form) && /tabindex="-1"/.test(form) && /autocomplete="off"/.test(form) && /left:-10000px/.test(form) && !/display:\s*none/.test(form.slice(form.indexOf('website_url') - 400, form.indexOf('website_url') + 200)));
+  check(pg + ': the honeypot is not labelled Website or URL and carries the password manager ignore flags', /<label for="ct-hp-x7">Leave this empty<\/label>/.test(form) && ['data-1p-ignore="true"', 'data-lpignore="true"', 'data-bwignore="true"', 'data-form-type="other"', 'type="text"'].every(function (x) { return form.indexOf(x) !== -1; }));
   check(pg + ': a Turnstile holder inside the form, empty until the script puts a widget in it', /id="ct-ts"/.test(form) && /data-ct-ts/.test(form), form.length);
   check(pg + ': the guard script is loaded', /<script src="\/app\/vp-contact-guard\.js"><\/script>/.test(h));
   check(pg + ': Turnstile is not loaded by the page itself (only by the guard, on first typing)', h.indexOf('challenges.cloudflare.com') === -1);
@@ -127,7 +170,7 @@ function stage(opts) {
   var posted = [], listeners = {}, rendered = [], resets = [], appended = [];
   var hp = { value: opts.hp || '' };
   var holder = { };
-  var form = { addEventListener: function (ev, fn) { (listeners[ev] = listeners[ev] || []).push(fn); }, querySelector: function (q) { return /website_url/.test(q) ? hp : (/data-ct-ts/.test(q) ? holder : null); } };
+  var form = { addEventListener: function (ev, fn) { (listeners[ev] = listeners[ev] || []).push(fn); }, querySelector: function (q) { return /ct_hp_x7/.test(q) ? hp : (/data-ct-ts/.test(q) ? holder : null); } };
   var root = {
     document: {
       getElementById: function (id) { return id === 'ct-form' ? form : null; },
@@ -137,6 +180,7 @@ function stage(opts) {
     setTimeout: function (fn) { fn(); return 1; },
     fetch: function (url, o) {
       if (/\/help\/config$/.test(url)) return Promise.resolve({ ok: true, json: function () { return Promise.resolve({ turnstile: opts.noKey ? null : '0x4AAA-site' }); } });
+      if (opts.netfail) return Promise.reject(new Error('offline'));
       var pb = null; try { pb = o && o.body ? JSON.parse(o.body) : null; } catch (e) { pb = o.body; }
       posted.push({ url: String(url), body: pb });
       return Promise.resolve({ ok: opts.status === undefined || opts.status < 400, status: opts.status || 200, clone: function () { return this; }, json: function () { return Promise.resolve(opts.reply || { ok: true }); } });
@@ -155,10 +199,10 @@ type(st);
 check('typing more does not load or render it again', st.appended.length === 1 && st.rendered.length === 1);
 var done = null; st.root.fetch('https://api.venueplay.com.au/contact', { method: 'POST', headers: {}, body: JSON.stringify({ name: 'Sam', message: 'hi' }) }).then(function (r) { done = r; }); drain(); drain();
 var sent = st.posted[st.posted.length - 1];
-check('the /contact post carries the honeypot (empty) and the Turnstile token, and keeps every field it had', sent && sent.body.name === 'Sam' && sent.body.message === 'hi' && sent.body.website_url === '' && sent.body.turnstile === 'tok-1', sent);
+check('the /contact post carries the honeypot (empty) and the Turnstile token, and keeps every field it had', sent && sent.body.name === 'Sam' && sent.body.message === 'hi' && sent.body.ct_hp_x7 === '' && sent.body.turnstile === 'tok-1', sent);
 st = stage({ hp: 'http://bot' }); type(st);
 st.root.fetch('https://api.venueplay.com.au/contact', { method: 'POST', body: JSON.stringify({ name: 'Bot' }) }); drain(); drain();
-check('a filled honeypot is sent as filled, for the Worker to stop', st.posted[st.posted.length - 1].body.website_url === 'http://bot');
+check('a filled honeypot is sent as filled, for the Worker to stop', st.posted[st.posted.length - 1].body.ct_hp_x7 === 'http://bot');
 st = stage(); 
 st.root.fetch('https://api.venueplay.com.au/checkout', { method: 'POST', body: JSON.stringify({ a: 1 }) }); drain(); drain();
 check('any other request is passed through untouched', JSON.stringify(st.posted[0].body) === '{"a":1}', st.posted[0]);
@@ -171,9 +215,21 @@ check('the Worker hands out no key: no script, and the form still posts', st.app
 st = stage({ token: '' }); type(st);
 st.root.fetch('https://api.venueplay.com.au/contact', { method: 'POST', body: JSON.stringify({ name: 'Sam' }) }); drain(); drain();
 check('a widget with no answer yet does not hold the post up for ever', st.posted.length === 1 && st.posted[0].body.turnstile === '', st.posted);
-st = stage({ status: 403, reply: { error: 'x', turnstile: true } }); type(st);
+st = stage({ status: 400, reply: { error: 'x' } }); type(st);
 st.root.fetch('https://api.venueplay.com.au/contact', { method: 'POST', body: JSON.stringify({ name: 'Sam' }) }); drain(); drain();
-check('a refusal resets the widget so the next try has a fresh token', st.resets.length === 1 && st.resets[0] === 'w1', st.resets);
+check('M1: ANY failed answer (here a 400) resets the widget so the next try has a fresh token', st.resets.length === 1 && st.resets[0] === 'w1', st.resets);
+st = stage({ status: 403 }); type(st);
+st.root.fetch('https://api.venueplay.com.au/contact', { method: 'POST', body: JSON.stringify({ name: 'Sam' }) }); drain(); drain();
+check('a 403 still resets the widget', st.resets.length === 1);
+st = stage({ status: 502 }); type(st);
+st.root.fetch('https://api.venueplay.com.au/contact', { method: 'POST', body: JSON.stringify({ name: 'Sam' }) }); drain(); drain();
+check('a 502 resets the widget too', st.resets.length === 1);
+st = stage(); type(st);
+st.root.fetch('https://api.venueplay.com.au/contact', { method: 'POST', body: JSON.stringify({ name: 'Sam' }) }); drain(); drain();
+check('a good answer does not reset it', st.resets.length === 0);
+st = stage({ netfail: true }); type(st);
+var rej = false; st.root.fetch('https://api.venueplay.com.au/contact', { method: 'POST', body: JSON.stringify({ name: 'Sam' }) }).then(function () {}, function () { rej = true; }); drain(); drain();
+check('a network failure resets the widget and the page still sees its own error', st.resets.length === 1 && rej, [st.resets, rej]);
 st = stage();
 var plain = null; st.root.fetch('https://api.venueplay.com.au/contact', { method: 'POST', body: 'not json at all' }).then(function (r) { plain = r; }); drain(); drain();
 check('a body that is not JSON is passed on as it was, never broken', st.posted.length === 1 || plain !== null, st.posted);
