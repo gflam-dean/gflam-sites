@@ -36,7 +36,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '23 Nov 2026, 19:00 · 6751e95b';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '26 Nov 2026, 09:02 · dc6f698e';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -1451,6 +1451,8 @@ async function handleContact(request, env, json) {
   const _b = await vpaBody(request, json);
   if (!_b.ok) return _b.res;
   const b = _b.body;
+  const robot = await contactRobotCheck(env, b, ip, json);   // 26 Nov 2026 (INBOX 809): honeypot + Turnstile, fail open with a flag
+  if (robot.res) return robot.res;
   const name = (b.name || '').trim();
   const email = (b.email || '').trim();
   // Optional. Capped and stripped of control characters like every other field that reaches an
@@ -1505,7 +1507,7 @@ async function handleContact(request, env, json) {
 
   const esc = (s) => String(s).replace(/[<>&]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]));
   const html =
-    '<h2>New venueplay enquiry' + (ticketNo ? ' (ticket #' + ticketNo + ')' : '') + '</h2>' +
+    '<h2>New venueplay enquiry' + (ticketNo ? ' (ticket #' + ticketNo + ')' : '') + (robot.unverified ? ' [unverified]' : '') + '</h2>' +
     '<p><b>Name:</b> ' + esc(name) + '</p>' +
     '<p><b>Email:</b> ' + esc(email) + '</p>' +
     (phone ? '<p><b>Phone:</b> ' + esc(phone) + '</p>' : '') +
@@ -1519,7 +1521,7 @@ async function handleContact(request, env, json) {
       from: 'venueplay <hello@send.venueplay.com.au>',   // sending domain must be verified in Resend
       to: ['sales@venueplay.com.au'],   // ONE copy, the sales mailbox (Dean, 30 Oct 2026: it came twice when it went to dean@ AND sales@)
       reply_to: email,
-      subject: vpaAlertSubject('enquiry', name + (ticketNo ? ' ' + helpTag(ticketNo) : '')),
+      subject: vpaAlertSubject('enquiry', name + (robot.unverified ? ' [unverified]' : '') + (ticketNo ? ' ' + helpTag(ticketNo) : '')),
       html: vpaStaffCard(html, 'New venueplay enquiry', 'action'),
       text: helpPlainFromHtml(html),       // every help desk email carries a text part (28 Oct 2026)
       headers: { 'X-VP-Help': 'alert' },   // so the hello@ copy to the help subdomain is not a second ticket
@@ -1528,6 +1530,44 @@ async function handleContact(request, env, json) {
   /* The enquiry is safe once it is a ticket, so a failed email is not the visitor's problem then. */
   if (!res.ok && !ticketNo) return json({ error: 'Email send failed.' }, 502);
   return json({ ok: true, ticket_no: ticketNo });
+}
+
+/* THE ROBOT CHECK ON /contact (26 Nov 2026, INBOX 809). Before this the page never sent the honeypot and had no
+   Turnstile, so a script could post enquiries (an email on the invoice key, a ticket, a staff push) at six an hour
+   per network, for ever. Two checks, both added here and nowhere else:
+
+   1. THE HONEYPOT. `website_url` (the page's) and `website` (the older name) are fields no person ever sees. Anything
+      in either is a script: it is told it worked (the same answer shape as a real enquiry), nothing is made, no
+      email is sent, nothing is logged, and Cloudflare is not asked.
+   2. TURNSTILE, FAIL OPEN WITH A FLAG. A real enquiry is a lead and is never lost to our own check. Only a DEFINITE
+      "not human" from Cloudflare refuses it (403, plain words, try again). Everything else is let through and the
+      staff email says [unverified]: no TURNSTILE_SECRET on the Worker yet, no token (the visitor's browser blocked
+      the script), Cloudflare unreachable or slow, an answer that is not JSON, or an answer that blames OUR setup
+      (a wrong or missing secret must never turn every real enquiry away). The six an hour per network limit and the
+      honeypot still stand behind that. Same settings as the other forms: TURNSTILE_SECRET and TURNSTILE_SITEKEY.
+   Returns {} (checked), { unverified: true }, or { res } (an answer to send now). */
+const CONTACT_TS_OUR_FAULT = ['missing-input-secret', 'invalid-input-secret', 'bad-request', 'internal-error'];
+async function contactRobotCheck(env, b, ip, json) {
+  const filled = (v) => v != null && String(v).trim() !== '';
+  if (filled(b.website_url) || filled(b.website)) return { res: json({ ok: true, ticket_no: null }) };
+  if (!env.TURNSTILE_SECRET) return { unverified: true };
+  const token = typeof b.turnstile === 'string' ? b.turnstile.trim().slice(0, 2048) : '';
+  if (!token) return { unverified: true };
+  try {
+    const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ secret: env.TURNSTILE_SECRET, response: token, remoteip: ip || undefined }),
+      signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(4000) : undefined });
+    if (!res || !res.ok) return { unverified: true };
+    const j = await res.json();
+    if (j && j.success === true) return {};
+    if (j && j.success === false) {
+      const codes = Array.isArray(j['error-codes']) ? j['error-codes'] : [];
+      if (codes.some((c) => CONTACT_TS_OUR_FAULT.indexOf(c) >= 0)) return { unverified: true };
+      return { res: json({ error: 'We could not check that you are a person. Please try again, or email sales@venueplay.com.au.', turnstile: true }, 403) };
+    }
+    return { unverified: true };
+  } catch (e) { return { unverified: true }; }
 }
 
 /* ------------------------------ Supabase helpers ------------------------------ */

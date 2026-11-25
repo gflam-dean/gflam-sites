@@ -1099,6 +1099,8 @@
               <textarea id="ct-message" placeholder="Tell us about your venue and what you'd like to know."></textarea>
             </div>
           </div>
+          <div class="ct-hp" aria-hidden="true" style="position:absolute;left:-10000px;top:auto;width:1px;height:1px;overflow:hidden"><label for="ct-website-url">Website</label><input id="ct-website-url" name="website_url" type="text" tabindex="-1" autocomplete="off" value=""></div>
+          <div id="ct-ts" data-ct-ts></div>
           <button class="btn btn-primary" id="ct-submit" type="button">Send message</button>
           <p class="form-err" id="ct-err"></p>
           <p class="form-fine">Or email us directly at <a href="mailto:sales@venueplay.com.au">sales@venueplay.com.au</a></p>
@@ -1187,6 +1189,7 @@
 <script src="/app/vp-trusted.js"></script>
 <script src="/app/vp-counts.js"></script>
 <script src="/app/vp-subscribe.js"></script>
+<script src="/app/vp-contact-guard.js"></script>
 <script src="https://js.stripe.com/v3/"></script>
 <script>
 (function(){
