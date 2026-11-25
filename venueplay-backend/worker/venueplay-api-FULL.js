@@ -36,7 +36,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '26 Nov 2026, 09:32 · 2d8a52f5';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '26 Nov 2026, 09:42 · c1734f63';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -1336,16 +1336,20 @@ async function vpaHandleStripeEvent(env, event) {
       const moved = await vpaMoveExtrasToMonthly(env, inv);
       if (!moved.already) await vpaFirePaymentFailedEmail(env, inv, moved, decline);
     } else {
-      await vpaFirePaymentFailedEmail(env, inv);
+      /* THE GUARD FIRST (re-check S1): an invoice of a subscription that is not the account's current live one tells the
+         customer nothing and suspends nothing; and a failed Stripe read throws BEFORE any email, so a Stripe retry never
+         sends the "did not go through" email twice. */
+      const cust = inv.customer;
+      const stale = cust ? await vpaIgnoreOtherSubscriptionEvent(env, cust, vpaInvoiceSubId(inv), 'a failed invoice') : false;
+      if (!stale) await vpaFirePaymentFailedEmail(env, inv);
       // Stop the games only once the grace window is used up. attempt_count is Stripe's own count
       // of tries on THIS invoice, so this tracks the retry schedule instead of guessing at dates.
-      const cust = inv.customer;
-      if (cust) {
+      if (cust && !stale) {
         const accts = await vpaSelect(env, 'venueplay_founding',
           'stripe_customer_id=eq.' + encodeURIComponent(cust) + '&select=plan&limit=1');
         const plan = (accts && accts[0] && accts[0].plan) || 'monthly';
         const tries = parseInt(inv.attempt_count, 10) || 0;
-        if (tries >= vpaFailuresBeforeSuspend(plan) && !(await vpaIgnoreOtherSubscriptionEvent(env, cust, vpaInvoiceSubId(inv), 'a failed invoice'))) await vpaSuspendForNonpayment(env, cust);
+        if (tries >= vpaFailuresBeforeSuspend(plan)) await vpaSuspendForNonpayment(env, cust);
       }
     }
   }
@@ -13998,6 +14002,7 @@ async function vpaIgnoreOtherSubscriptionEvent(env, customerId, subId, what) {
   if (!customerId || !subId) return false;
   const r = await vpaVenuesForCustomer(env, customerId);
   const acct = r && r[1];
+  const venueNames = ((r && r[0]) || []).map((v) => v.name).filter(Boolean).join(', ');
   if (!vpaIsOtherSubscription(acct, subId)) return false;
   let cur;
   try { cur = await vpbStripeGet(env, 'subscriptions/' + encodeURIComponent(acct.stripe_subscription_id)); }
@@ -14017,7 +14022,7 @@ async function vpaIgnoreOtherSubscriptionEvent(env, customerId, subId, what) {
   if (!(seen && seen.length)) {
     await vpaSendEmail(env, 'hello@venueplay.com.au', vpaAlertSubject('check', 'an event for another subscription was ignored'),
       '<p>Stripe told us about ' + vpaEsc(what) + ' (subscription ' + vpaEsc(subId) + ') on a customer whose account is on a different subscription (' + vpaEsc(acct.stripe_subscription_id)
-      + ', still ' + vpaEsc(cur.status) + '). The venue was left as it is. If ' + vpaEsc(subId) + ' is a duplicate, nothing more is needed; if it should be the account\'s subscription, tell the builder.</p>').catch(() => false);
+      + ', still ' + vpaEsc(cur.status) + '). Account ' + vpaEsc(acct.id) + (venueNames ? ', venue ' + vpaEsc(venueNames) : '') + '. The venue was left as it is. If ' + vpaEsc(subId) + ' is a duplicate, nothing more is needed; if it should be the account\'s subscription, tell the builder.</p>').catch(() => false);
   }
   return true;
 }

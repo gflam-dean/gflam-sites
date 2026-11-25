@@ -844,7 +844,7 @@
   "counted_by": "lines"
  },
  "tools/test-delete-guard-other-subscription.js": {
-  "checks": 43,
+  "checks": 51,
   "counted_by": "lines"
  },
  "tools/test-demo-pairs.js": {

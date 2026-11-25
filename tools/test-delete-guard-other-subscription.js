@@ -33,7 +33,7 @@ globalThis.fetch = function (url, o) {
     if (SUB === 'fail') return Promise.reject(new Error('network down'));
     if (SUB === 'missing') { st = 404; body = { error: { code: 'resource_missing', message: 'No such subscription' } }; }
     else if (SUB === 'e500') { st = 500; body = { error: { message: 'api error' } }; }
-    else body = { id: url.split('/').pop(), status: SUB };
+    else body = { id: url.split('/').pop(), status: SUB === 'paused_collection' ? 'active' : SUB, pause_collection: SUB === 'paused_collection' ? { behavior: 'void' } : null };
   }
   else if (/\/customers\/[^/?]+$/.test(url)) body = { id: 'cus_x', balance: -40000 };   // $400 credit held
   else body = { id: 'x' };
@@ -58,7 +58,7 @@ function webhook(evt) {
 var EV = 0;
 function deleted(subId, extra) { return { id: 'evt_' + (++EV), type: 'customer.subscription.deleted', data: { object: Object.assign({ id: subId, customer: 'cus_A', status: 'canceled' }, extra || {}) } }; }
 function updated(subId, st) { return { id: 'evt_' + (++EV), type: 'customer.subscription.updated', data: { object: { id: subId, customer: 'cus_A', status: st } } }; }
-function failed(subId, tries) { var inv = { id: 'in_' + (++EV), customer: 'cus_A', billing_reason: 'subscription_cycle', attempt_count: tries, amount_due: 250 }; if (subId) inv.subscription = subId; return { id: 'evt_' + (++EV), type: 'invoice.payment_failed', data: { object: inv } }; }
+function failed(subId, tries) { var inv = { id: 'in_' + (++EV), customer: 'cus_A', billing_reason: 'subscription_cycle', attempt_count: tries, amount_due: 250, customer_email: 'owner@thepub.com.au' }; if (subId) inv.subscription = subId; return { id: 'evt_' + (++EV), type: 'invoice.payment_failed', data: { object: inv } }; }
 function A() { return DB.venueplay_founding[0]; }
 function V() { return DB.vp_venues[0]; }
 function untouched() { var v = V(); return v.status === 'active' && v.suspended_reason === null && v.closed_at === null; }
@@ -143,6 +143,32 @@ check('stored trialing counts as live: ignored', untouched() && ignoredAudits().
 world([acct()], [venue()]); SUB = 'past_due';
 webhook(deleted('sub_DUPLICATE'));
 check('stored past_due counts as live: ignored', untouched() && ignoredAudits().length === 1, V());
+
+section('h2) stored statuses that are NOT live act as before; a paused collection (status stays active) stays live');
+['unpaid', 'paused', 'incomplete'].forEach(function (st) {
+  world([acct()], [venue()]); SUB = st;
+  webhook(deleted('sub_HAND'));
+  check('stored ' + st + ': the ended event acts (venue ends), nothing ignored', V().status === 'suspended' && V().suspended_reason === 'ended' && ignoredAudits().length === 0, V());
+});
+world([acct()], [venue()]); SUB = 'paused_collection';
+webhook(deleted('sub_DUPLICATE'));
+check('stored subscription with payment collection paused (status active): live, the other one is ignored', untouched() && ignoredAudits().length === 1, V());
+world([acct()], [venue({ name: 'The Royal Hotel' })]); SUB = 'active';
+webhook(deleted('sub_DUPLICATE'));
+var em = alertsSent()[0], emtxt = em ? JSON.stringify(em) : '';
+check('the alert names the account, the venue and both subscriptions', /Account A/.test(emtxt) && /The Royal Hotel/.test(emtxt) && /sub_DUPLICATE/.test(emtxt) && /sub_KEPT/.test(emtxt) && !/\u2014/.test(emtxt), emtxt.slice(0, 400));
+
+section('h3) a failed invoice: the customer email waits for the guard');
+function customerMails() { return sent.slice(SENT0).filter(function (m) { return JSON.stringify(m.to).indexOf('hello@venueplay.com.au') === -1; }); }
+world([acct()], [venue()]); SUB = 'fail';
+var rr = webhook(failed('sub_X', 1));
+check('Stripe read fails: the event throws and NO customer email is sent (a retry cannot send it twice)', !!rr.threw && customerMails().length === 0, [rr, customerMails().length]);
+world([acct()], [venue()]); SUB = 'active';
+webhook(failed('sub_DUPLICATE', 1));
+check('another live subscription\'s failed invoice: no customer email, one alert to hello@', customerMails().length === 0 && alertsSent().length === 1 && untouched(), [customerMails().length, alertsSent().length]);
+world([acct()], [venue()]);
+webhook(failed('sub_KEPT', 1));
+check('the account\'s own failed invoice still emails the customer (control)', customerMails().length === 1, customerMails().length);
 
 section('i) the read FAILS: Stripe is told to retry, nothing changes, nothing is ignored');
 ['fail', 'e500'].forEach(function (mode) {
