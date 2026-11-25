@@ -428,30 +428,65 @@ _real('F01 the free month length in the billing Worker (by FILE)', APIPATH, REAL
 # a real, non-billing game line passes: the first plain code line of a function that is not on BILLING_FUNCS
 _gl = REAL_G.split('\n'); _pick = None; _fn = ''
 for _i, _l in enumerate(_gl):
-    _m = L._FUNC_RX.match(_l)
-    if _m:
-        _fn = _m.group(1)
+    _hn = L.head_name(_l)
+    if _hn:
+        _fn = _hn
     elif _fn and _fn not in L.BILLING_FUNCS and _l.startswith('  ') and _l.rstrip().endswith(';') and not L.line_money_word(_l) \
             and L.function_at(_gl, _i + 1) == _fn and not _l.strip().startswith(('//', '*', '/*')) and _i > 3000:
         _pick = (_i + 1, _l); break
 _real('a plain line of a non-billing game function (%s) passes' % _fn, L.GAME_WORKER, REAL_G, _pick[0], _pick[1].strip(), _pick[1].strip() + ' // fix', False)
 
+# FOURTH REVIEW: the fetch router, brisbaneNightKey, named limits, and base-versus-head reading (REAL game.js)
+_real('the fetch router: the outbox guard line deleted', L.GAME_WORKER, REAL_G, 606, 'vpgInstall(env);', None, True)
+_real('the fetch router: a route made to return ok', L.GAME_WORKER, REAL_G, 700, REAL_G.split('\n')[699].strip()[:20], 'return json({ok:true}); //', True)
+_real('brisbaneNightKey: the night key that billing de-duplicates by', L.GAME_WORKER, REAL_G, 13362, REAL_G.split('\n')[13361].strip()[:12], REAL_G.split('\n')[13361].strip()[:12] + ' ', True)
+_real('PAPER_MAX 10 -> 1000 (a limit listed functions read)', L.GAME_WORKER, REAL_G, 262, 'PAPER_MAX = 10', 'PAPER_MAX = 1000', True)
+_real('RETENTION_DAYS 90 -> 9', L.GAME_WORKER, REAL_G, 879, 'RETENTION_DAYS = 90', 'RETENTION_DAYS = 9', True)
+_real('DEMO_MAX_PLAYERS 10 -> 500', L.GAME_WORKER, REAL_G, 1552, 'DEMO_MAX_PLAYERS = 10', 'DEMO_MAX_PLAYERS = 500', True)
+_real('JOIN_SEAT_GRACE_MS 30000 -> 3', L.GAME_WORKER, REAL_G, 330, 'JOIN_SEAT_GRACE_MS = 30000', 'JOIN_SEAT_GRACE_MS = 3', True)
+# column-0 arrow billing function, and a function head the pin test must see
+_case('a column-0 const arrow function named calcOverage is attributed (and listed names win)', GAME,
+      "const gpX = 1;\nconst chargeNightOverage = async (env, s) => {\n  const a = 1;\n  return a;\n};\n",
+      "const gpX = 1;\nconst chargeNightOverage = async (env, s) => {\n  const a = 2;\n  return a;\n};\n", True)
+# base versus head: the hunk's old line numbers are read in the BASE file, the new ones in the HEAD file
+_fill = lambda n, tag: ''.join('  x%s%d();\n' % (tag, i) for i in range(n))
+_A40 = 'function fillerA() {\n' + _fill(39, 'a') + '}\n'
+_CH = 'function chargeNightOverage(s) {\n' + _fill(8, 'c') + '  const peak = counted;\n' + _fill(8, 'd') + '}\n'
+_CH2 = _CH.replace('  const peak = counted;\n', '  const peak = counted;\n  const extra = 1;\n')   # ONE line ADDED, none removed
+_CH3 = _CH.replace('  const peak = counted;\n', '')                                                     # ONE line REMOVED, none added
+_B = 'function fillerB() {\n' + _fill(60, 'b') + '}\n'
+_case('ADDED-only line read in the HEAD file: an early addition shifts a billing line 30 down', GAME,
+      _A40 + _CH + _B, ('function fillerZ() {\n' + _fill(30, 'z') + '}\n') + _A40 + _CH2 + _B, True)
+_A70 = 'function fillerA() {\n' + _fill(69, 'a') + '}\n'
+_case('REMOVED-only line read in the BASE file: an early deletion shifts a billing line 30 up', GAME,
+      _A70 + _CH + _B, _A70.replace(_fill(30, 'a'), '', 1) + _CH3 + _B, True)
+_case('a whole billing function DELETED is refused (removed lines read in base)', GAME, _A40 + _CH + _B, _A40 + _B, True)
+_case('lines added AFTER a function that grew: the control (a non-billing function edited at the same place passes)', GAME,
+      _A40 + _CH.replace('chargeNightOverage', 'drawBall') + _B, _A40 + _CH2.replace('chargeNightOverage', 'drawBall') + _B, False)
+# DOCUMENTED HUMAN GATE (not refusable structurally; main reads the diff, U1 says so): these PASS today
+_case('HUMAN GATE (documented): a NEW function added by the diff that is not on the list passes', GAME, 'function a() { return 1; }\n', 'function a() { return 1; }\nfunction peakFor(c, k) { return c; }\n', False)
+_case('HUMAN GATE (documented): a column-0 "function" word inside a comment re-attributes what follows it', GAME,
+      "function chargeNightOverage(s) {\n  /*\nfunction inside_comment() {\n  */\n  const peak = counted;\n}\n",
+      "function chargeNightOverage(s) {\n  /*\nfunction inside_comment() {\n  */\n  const peak = counted + 1;\n}\n", False)
+
 # BILLING_FUNCS is pinned: adding or removing a name is a deliberate edit of this list AND the constant
-PINNED = sorted("""accountBilledTotal applyOverageCharge chargeNightOverage closeAbandonedSession countPlayers countPlayersWhoPlayed
+PINNED = sorted("""accountBilledTotal applyOverageCharge brisbaneNightKey chargeNightOverage closeAbandonedSession countPlayers countPlayersWhoPlayed
 earlierNightPlayers getPublicSnapshot handleBingoSeat handleCreateSession handleGroupOverage handleHostGame handleJoin
 handleMetering handleOverageAck handleSessionClose isDemoSession openInvoice overageCeiling paperCap playerIdsWhoPlayed
 playerKeysWhoPlayed recordOverageCrash settleInvoice stripeGet stripePost subscriptionInterval subscriptionPaymentMethod
-sweepRetention sweepStaleSessions upliftPlan upliftRate venueCanBeCharged venueInFreeMonth vpgInstall""".split())
+sweepRetention sweepStaleSessions upliftPlan upliftRate venueCanBeCharged venueInFreeMonth vpgInstall""".split() + ['export default'])
 ok('BILLING_FUNCS is exactly the pinned list (a change must be a deliberate edit of both)', sorted(L.BILLING_FUNCS) == PINNED, sorted(set(L.BILLING_FUNCS) ^ set(PINNED)))
-_defs = {m.group(1) for m in (L._FUNC_RX.match(l) for l in _gl) if m}
+_defs = {L.head_name(l) for l in _gl if L.head_name(l)}
 ok('every function on BILLING_FUNCS still exists in venueplay-game.js', L.BILLING_FUNCS <= _defs, sorted(L.BILLING_FUNCS - _defs))
 # every function that calls a Stripe or billing helper, or touches plan_cap_at_start / pending_players, is on the list
 _CALLS = re.compile(r"\b(?:stripePost|stripeGet|openInvoice|settleInvoice|chargeNightOverage|applyOverageCharge|accountBilledTotal|upliftRate|upliftPlan|"
                     r"overageCeiling|countPlayers|countPlayersWhoPlayed|playerIdsWhoPlayed)\(|plan_cap_at_start|pending_players|api\.stripe\.com|vp_venue_billing|free_month")
-_starts = [(i, L._FUNC_RX.match(l).group(1)) for i, l in enumerate(_gl) if L._FUNC_RX.match(l)]
+_starts = [(i, L.head_name(l)) for i, l in enumerate(_gl) if L.head_name(l)]
 _unlisted = []
 for _k, (_i, _n) in enumerate(_starts):
     _e = _starts[_k + 1][0] if _k + 1 < len(_starts) else len(_gl)
+    # the region ends at the first column-0 closing brace (the same rule as the tool: nothing after a function is lumped into it)
+    _e = min([_e] + [_j + 1 for _j in range(_i + 1, _e) if _gl[_j].startswith('}')])
     _body = '\n'.join(x for x in _gl[_i + 1:_e] if not x.strip().startswith(('//', '*', '/*')))
     if _CALLS.search(_body) and _n not in L.BILLING_FUNCS:
         _unlisted.append(_n)
@@ -467,7 +502,17 @@ _case('a top-level line AFTER a billing function closes is not inside it', GAME,
 _case('every other Worker is out: venueplay-sms-hook.js by FILE', 'venueplay-backend/worker/venueplay-sms-hook.js', 'x();\n', 'y();\n', True)
 _case('wrangler.toml cron is out', 'venueplay-backend/worker/deploy-api/wrangler.toml', 'crons = ["0 * * * *"]\n', 'crons = ["*/1 * * * *"]\n', True)
 _case('a room Worker change (game file) passes', 'venueplay-backend/worker/venueplay-room.js', 'function a() { return 1; }\n', 'function a() { return 2; }\n', False)
-_case('the host console page (game page) passes', 'venueplay/app/index.html', '<p>a</p>\n', '<p>b</p>\n', False)
+_case('the TV page (a game page) passes', 'venueplay/tv.html', '<p>a</p>\n', '<p>b</p>\n', False)
+_case('a trivia player page passes', 'venueplay/app/trivia/play.html', '<p>a</p>\n', '<p>b</p>\n', False)
+_case('a game vp-* script (vp-podium.js) passes', 'venueplay/app/vp-podium.js', 'var a = 1;\n', 'var a = 2;\n', False)
+for _pg in ('venueplay/app/index.html', 'venueplay/app/trivia/host.html', 'venueplay/app/musical/host.html', 'venueplay/app/vp-firstrun.js',
+            'venueplay/app/vp-subscribe.js', 'venueplay/app/vp-offer.js', 'venueplay/app/vp-session.js', 'venueplay/app/vp-prospects-hq.js',
+            'venueplay/app/vp-site.css', 'venueplay/app/vp-tvhold.js', 'venueplay/quick.html', 'venueplay/app/play-quick.html'):
+    _case('NOT an urgent page (host console, account, sign-in, offer, session, hq, sign-up): ' + _pg, _pg, 'var a = 1;\n', 'var a = 2;\n', True)
+_ng = [f for f in os.listdir(os.path.join(ROOT, 'venueplay/app')) if f.startswith('vp-')]
+ok('every game page on the urgent list still exists in the repo', all(os.path.isfile(os.path.join(ROOT, g)) for g in L.GAME_PAGES), [g for g in L.GAME_PAGES if not os.path.isfile(os.path.join(ROOT, g))])
+ok('GAME_PAGES holds no billing/account/sign-in/offer/session/hq/subscribe/firstrun file', not [g for g in L.GAME_PAGES if re.search(r'billing|account|signin|sign-in|subscribe|offer|session|hq|firstrun|onboard|site|host\.html|index\.html|quick', g)], sorted(L.GAME_PAGES))
+ok('GAME_PAGES is 22 named files (a new one is a deliberate edit)', len(L.GAME_PAGES) == 22, len(L.GAME_PAGES))
 _case('the onboarding page is not a game page', 'venueplay/app/onboard.html', '<p>a</p>\n', '<p>b</p>\n', True)
 
 for ident in ("const k = 'sk_live_51Habcdef';", "fetch('/billing/portal');", "const p = 'price_1MabcdefghijklmnOP';", "let x = stripeCustomer;", "async function createInvoice() {}", "row.invoice_id = 1;"):

@@ -49,10 +49,11 @@ URGENT FIX (--urgent "<reason>"), GAME FAULTS ONLY:
       reading (Jobs 533, 23 Nov 2026: the game Worker's billing code is written in game words and the webhook check in crypto
       words, so no word list can decide). REFUSED: (a) any billing file by name (stripe/invoice/billing/receipt/payment/checkout/
       pricing/refund/overage/metering in the path); (b) any file that is not a game file: venueplay-game.js, venueplay-room.js,
-      vp-draw.js, vp-team-tally.js and the game pages (play, tv, quick, the host console, trivia/musical/raffle/purchase-raffle/
-      members screens, app/vp-*), so venueplay-api-FULL.js, every other Worker, every .sql/.json/.toml/.yml (wrangler crons too)
+      vp-draw.js, vp-team-tally.js and 22 NAMED game pages (GAME_PAGES: play, tv, the trivia/musical player and TV screens, the raffle
+      and members TV screens, 14 named app/vp-* game scripts; NOT the host consoles, quick sign-up, account, offer, session, hq), so venueplay-api-FULL.js, every other Worker, every .sql/.json/.toml/.yml (wrangler crons too)
       is out; (c) a change INSIDE a function on BILLING_FUNCS in venueplay-game.js (chargeNightOverage, countPlayers,
-      accountBilledTotal, the Stripe helpers, handleJoin...; read from the files, pinned by a test); (d) BACKSTOP: a raw changed
+      accountBilledTotal, the Stripe helpers, handleJoin, brisbaneNightKey...; the whole fetch router counts as one; read from the files,
+      pinned by a test), or a line defining a limit they read (PAPER_MAX, RETENTION_DAYS...); (d) BACKSTOP: a raw changed
       line holding a billing word (price, rate, trial, cents, fee, tier, billed, stripe, charge, webhook...), a Stripe method chain,
       a money-shaped string row, or a bare number row under a billing name. KNOWN GAPS, by design (main's reading closes them): a
       game path that newly CALLS a billing helper with a neutral name, a constant in game words outside the listed functions, a
@@ -504,29 +505,51 @@ def migrations_between(ops, cwd, target, main, allow=()):
 GAME_WORKER_FILES = ('venueplay-backend/worker/venueplay-game.js', 'venueplay-backend/worker/venueplay-room.js',
                      'venueplay-backend/worker/vp-draw.js', 'venueplay-backend/worker/vp-team-tally.js')
 GAME_WORKER = 'venueplay-backend/worker/venueplay-game.js'
-GAME_PAGE_RX = re.compile(r'^venueplay/(play\.html|tv\.html|quick\.html|app/index\.html|app/play-quick\.html|'
-                          r'app/(trivia|musical|raffle|purchase-raffle|members)/[^/]+\.(html|js|css)|app/vp-[^/]+\.(js|css))$')
-CODE_EXT = ('.js', '.mjs', '.ts', '.html', '.sql', '.json', '.toml', '.yml', '.yaml', '.py')
+# Pages that render a LIVE GAME for players or the TV, named one by one (fourth review SHOULD 1, 26 Nov: app/vp-* was 95 files,
+# not all game: vp-firstrun, vp-subscribe, vp-offer, vp-session, the *-hq files post to the billing Worker or show prices). The host
+# consoles (app/index.html, */host.html) hold the overage modal and the billed player count, so they are OUT, and so are
+# quick.html and play-quick.html (the sign-up path). When unsure a file is LEFT OUT: it goes through the full release.
+GAME_PAGES = frozenset(['venueplay/' + x for x in (
+    'play.html', 'tv.html',
+    'app/trivia/play.html', 'app/trivia/screen.html', 'app/musical/play.html', 'app/musical/screen.html',
+    'app/raffle/screen.html', 'app/members/screen.html',
+    'app/vp-buzzer.js', 'app/vp-celebrate.js', 'app/vp-draw.js', 'app/vp-drawcount.js', 'app/vp-drawrecord.js',
+    'app/vp-endshow.js', 'app/vp-podium.js', 'app/vp-podium.css', 'app/vp-trivia-finale.js', 'app/vp-tvgame.js',
+    'app/vp-tvpaired.js', 'app/vp-sting.js', 'app/vp-songsafe.js', 'app/vp-winpin.js')])
+CODE_EXT = ('.css', '.js', '.mjs', '.ts', '.html', '.sql', '.json', '.toml', '.yml', '.yaml', '.py')
 # Functions of venueplay-game.js that bill, size a bill, decide who is billed, or reach Stripe. A hunk inside any of them is
 # refused. Every function that calls a Stripe/billing helper or reads plan_cap_at_start / pending_players must be here
 # (tools/release-lanes.test.py pins this list and checks it against the file), so a new billing helper cannot appear unlisted.
+ROUTER = 'export default'   # the fetch router of venueplay-game.js (every route, the outbox guard): lines 604-854, whole region refused
 BILLING_FUNCS = frozenset("""
-accountBilledTotal applyOverageCharge chargeNightOverage closeAbandonedSession countPlayers countPlayersWhoPlayed
+accountBilledTotal applyOverageCharge brisbaneNightKey chargeNightOverage closeAbandonedSession countPlayers countPlayersWhoPlayed
 earlierNightPlayers getPublicSnapshot handleBingoSeat handleCreateSession handleGroupOverage handleHostGame handleJoin
 handleMetering handleOverageAck handleSessionClose isDemoSession openInvoice overageCeiling paperCap playerIdsWhoPlayed
 playerKeysWhoPlayed recordOverageCrash settleInvoice stripeGet stripePost subscriptionInterval subscriptionPaymentMethod
 sweepRetention sweepStaleSessions upliftPlan upliftRate venueCanBeCharged venueInFreeMonth vpgInstall
-""".split())
+""".split()) | {ROUTER}
+# Module-level constants that listed functions READ (a limit, a cap, a retention): a changed line that defines one is refused.
+BILLING_CONSTS = ("PAPER_MAX", "DEMO_MAX_PLAYERS", "RETENTION_DAYS", "JOIN_SEAT_GRACE_MS", "OVERAGE_ABSOLUTE_MAX")
+BILLING_CONST_RX = re.compile(r"\b(?:" + "|".join(BILLING_CONSTS) + r")\b\s*=")
 _FUNC_RX = re.compile(r'(?:export\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)')
+# Heads: a function, a column-0 const/let/var arrow or function expression, or the `export default {` router.
+FUNC_HEAD_RX = re.compile(r'(?:(?:export\s+)?(?:async\s+)?function\s*\*?\s*(?P<fn>[A-Za-z_$][\w$]*))|'
+                          r'(?:(?:export\s+)?(?:const|let|var)\s+(?P<cn>[A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>))|'
+                          r'(?P<rt>export\s+default\s*\{)')
+
+
+def head_name(line):
+    m = FUNC_HEAD_RX.match(line)
+    return (m.group('fn') or m.group('cn') or ROUTER) if m else None
 
 
 def function_at(lines, lineno):
     """Name of the top-level function that holds line lineno (1-based) of a file's lines, or ''. Reads upward from the
     line (inclusive) to the nearest column-0 function head; a column-0 closing brace first means the line is outside."""
     for i in range(min(lineno, len(lines)) - 1, -1, -1):
-        m = _FUNC_RX.match(lines[i])
-        if m:
-            return m.group(1)
+        nm = head_name(lines[i])
+        if nm:
+            return nm
         if i < lineno - 1 and lines[i].startswith('}'):
             return ''
     return ''
@@ -569,7 +592,7 @@ def billing_hits(ops, cwd, base, head):
             hits.append('%s (a billing file by its name)' % f)
             continue
         game_worker = f in GAME_WORKER_FILES
-        game_page = bool(GAME_PAGE_RX.match(f))
+        game_page = f in GAME_PAGES
         in_product = f.startswith(('venueplay/', 'partyplay/', 'touring/', 'venueplay-backend/', 'partyplay-backend/', 'touring-backend/'))
         if not (game_worker or game_page):
             # Code or data that is not a game file: refused. tools/, docs and images are not product code here.
@@ -585,6 +608,11 @@ def billing_hits(ops, cwd, base, head):
                 fn |= functions_in_hunk(hunk, bl, hl)
             if fn:
                 hits.append('%s, a change inside the billing function(s) %s' % (f, ', '.join(sorted(fn))))
+            for hunk in hunks:
+                for l in hunk.split('\n')[1:]:
+                    if l[:1] in '+-' and not l.startswith(('+++', '---')) and BILLING_CONST_RX.search(l):
+                        hits.append('%s, a changed line defines a limit the billing functions read: %s' % (f, l[1:].strip()[:60]))
+                        break
         for hunk in hunks:
             w = money_in_hunk(hunk, page=game_page)
             if w:
