@@ -675,6 +675,10 @@
   "checks": 18,
   "counted_by": "lines"
  },
+ "tools/test-account-cancelled-label.js": {
+  "checks": 30,
+  "counted_by": "lines"
+ },
  "tools/test-account-owner-marker.js": {
   "checks": 14,
   "counted_by": "lines"
