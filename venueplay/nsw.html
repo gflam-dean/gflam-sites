@@ -1968,7 +1968,7 @@ footer .powered .powered-by-text{font-family:'Manrope',system-ui,sans-serif}
   var picked = VPOffer.forPath(location.pathname);
   var o = picked.row;
   window.VP_OFFER = o;
-  function put(cls, txt){ var els = document.querySelectorAll('.' + cls); for (var i = 0; i < els.length; i++) els[i].textContent = txt; }
+  function put(cls, txt){ if (typeof txt !== 'string' || !txt) return; /* no date in the row: keep the typed words, never "undefined" */ var els = document.querySelectorAll('.' + cls); for (var i = 0; i < els.length; i++) els[i].textContent = txt; }
   put('vpc-date', o.date); put('vpc-day', o.day); put('vpc-month', o.month);
   /* No link to the full demo from here (Dean, 7 Nov 2026, round 3 note 25): the hero's sample night does that job. */
 })();
