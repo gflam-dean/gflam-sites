@@ -131,7 +131,7 @@ function salesMail() { return sent.filter(function (m) { return m.to.join() === 
 (async function () {
   print('1. /contact keeps where the lead came from');
   world();
-  var r = await call(handleContact, null, enq({ source: SRC }));
+  var r = await call(handleContact, null, enq({ source: SRC })), m;
   var t = DB.vp_help_tickets[0], ls = t && t.lead_source;
   check('the enquiry is accepted and the ticket carries lead_source', r.status === 200 && !!ls, t);
   check('page, utm source/medium/campaign, referrer host, offer code, form are all kept', ls && ls.page === '/offer-nov' && ls.utm_source === 'facebook' && ls.utm_medium === 'paid-social' && ls.utm_campaign === 'nov-offer' && ls.referrer_host === 'l.facebook.com' && ls.offer_code === 'OFFER-NOV-2026' && ls.form === 'contact', ls);
@@ -155,6 +155,23 @@ function salesMail() { return sent.filter(function (m) { return m.to.join() === 
   world();
   r = await call(handleContact, null, enq({ source: { page: 'https://evil.example/offer-nov?email=a@b.com#x', utm_source: 'g' } }));
   check('a full address in page is cut to its path, with no host, query or fragment', r.status === 200 && DB.vp_help_tickets[0].lead_source && DB.vp_help_tickets[0].lead_source.page === '/offer-nov', DB.vp_help_tickets[0]);
+
+  print('2b. review fixes: addresses and tokens are not attribution; a referrer host is a host');
+  world();
+  r = await call(handleContact, null, enq({ source: { page: '/offer-nov', utm_source: 'facebook', utm_content: 'https://venueplay.com.au/s/abc?token=SECRET123&email=jo@x.com', utm_term: 'jo.bloggs@example.com', utm_campaign: 'jo%40example.com', utm_medium: 'a%2f%2fb', utm_id: 'x' } }));
+  ls = DB.vp_help_tickets[0].lead_source;
+  check('a utm value holding a link, a token or an email address is dropped, not cleaned up', r.status === 200 && ls && ls.utm_source === 'facebook' && !('utm_content' in ls) && !('utm_term' in ls) && !('utm_campaign' in ls) && !('utm_medium' in ls) && !/@|token|secret|example/i.test(JSON.stringify(ls)), ls);
+  world();
+  r = await call(handleContact, null, enq({ source: { page: '/x', utm_source: new Array(90).join('a') } }));
+  check('a utm value over the cap is dropped, not cut', r.status === 200 && !DB.vp_help_tickets[0].lead_source.utm_source, DB.vp_help_tickets[0].lead_source);
+  world();
+  r = await call(handleContact, null, enq({ source: { page: '/x', referrer: 'https://user.name:p4ss@evil.example:8443/path?a=1' } }));
+  check('a referrer with a username and port stores the host only', r.status === 200 && DB.vp_help_tickets[0].lead_source.referrer_host === 'evil.example', DB.vp_help_tickets[0].lead_source);
+  world();
+  r = await call(handleContact, null, enq({ source: SRC }));
+  m = salesMail();
+  check('the staff email line carries the utm trio, the offer code and the form, not just the referrer', m && /utm facebook \/ paid-social \/ nov-offer/.test(m.html) && /code OFFER-NOV-2026/.test(m.html) && /form contact/.test(m.html), m && m.html);
+
   print('3. no source, or junk source: the enquiry still goes through unchanged');
   world();
   r = await call(handleContact, null, enq());
@@ -190,13 +207,36 @@ function salesMail() { return sent.filter(function (m) { return m.to.join() === 
   print('6. HQ shows it, read only; the pages send it');
   var hq = readFile('venueplay/app/vp-helpdesk-hq.js');
   check('the HQ ticket side panel has a Came from line built from lead_source', /Came from ' \+ hdEsc\(cameFrom\(t\.lead_source\)\)/.test(hq), null);
-  ['venueplay/index.html', 'venueplay/nsw.html', 'venueplay/app/vp-help.js'].forEach(function (f) {
+  ['venueplay/index.html', 'venueplay/nsw.html'].forEach(function (f) {
     var s = readFile(f);
-    check(f + ' sends a source object with the enquiry (utm, page, referrer)', /(document|doc)\.referrer/.test(s) && /(source: vpLeadSource\('contact'\)|body\.source = leadSource\("help"\))/.test(s), null);
+    check(f + ' sends the source inside a try/catch, so it can never stop an enquiry', /source: \(function \(\) \{ try \{ return vpLeadSource\('contact'\); \} catch \(e\) \{ return null; \} \}\)\(\)/.test(s), null);
+    check(f + ' captures the first page on LOAD, not only at submit', /\n  try \{ vpLeadSource\('contact'\); \} catch \(e\) \{\}\n/.test(s), null);
+    /* Run the page's own function with a fake browser: the tags the first page had must reach the enquiry sent from another page. */
+    var m = /\n(    function vpLeadSource\(form\) \{[\s\S]*?\n    \}\n)/.exec(s);
+    check(f + ': the page function is found', !!m, null);
+    if (!m) return;
+    function run(loc, ref, store, offer) {
+      var fake = new Function('location', 'document', 'sessionStorage', 'window', 'URLSearchParams', 'URL', m[1] + '; return vpLeadSource("contact");');
+      var QS = function (qs) { var o = {}; String(qs || '').replace(/^\?/, '').split('&').forEach(function (kv) { if (kv) { var p = kv.split('='); o[p[0]] = decodeURIComponent(p[1] || ''); } }); this.get = function (k) { return o[k] === undefined ? null : o[k]; }; };
+      var U = function (u) { this.hostname = /^https?:\/\/([^\/]+)/.exec(u)[1]; };
+      var ss = { getItem: function (k) { return k in store ? store[k] : null; }, setItem: function (k, v) { store[k] = String(v); } };
+      return fake(loc, { referrer: ref || '' }, ss, { VP_OFFER: offer }, QS, U);
+    }
+    var store = {};
+    var first = run({ pathname: '/offer-nov', search: '?utm_source=facebook&utm_medium=paid&utm_campaign=nov', hostname: 'venueplay.com.au' }, 'https://l.facebook.com/x', store, { code: 'OFFER-NOV-2026' });
+    check(f + ': landing page sees its utm tags, referrer host and offer code', first.utm_source === 'facebook' && first.referrer === 'l.facebook.com' && first.offer_code === 'OFFER-NOV-2026' && first.page === '/offer-nov', first);
+    var second = run({ pathname: '/', search: '', hostname: 'venueplay.com.au' }, 'https://venueplay.com.au/offer-nov', store, null);
+    check(f + ': an enquiry sent from another page still carries the FIRST page\'s tags (saved at load)', second.utm_source === 'facebook' && second.utm_campaign === 'nov' && second.referrer === 'l.facebook.com' && second.page === '/', second);
+    var viaSubscribe = run({ pathname: '/', search: '', hostname: 'venueplay.com.au' }, '', { vpsUtm: JSON.stringify({ utm_source: 'gflam.com.au', utm_medium: 'banner' }) }, null);
+    check(f + ': falls back to the tags vp-subscribe.js saved at load (vpsUtm)', viaSubscribe.utm_source === 'gflam.com.au' && viaSubscribe.utm_medium === 'banner', viaSubscribe);
+    var broken = run({ pathname: '/', search: '', hostname: 'venueplay.com.au' }, '', { vp_lead_src: '{not json', vpsUtm: '{{' }, null);
+    check(f + ': broken saved values never throw', broken && broken.page === '/', broken);
   });
+  var hs = readFile('venueplay/app/vp-help.js');
+  check('venueplay/app/vp-help.js sends the sales source inside a try/catch and falls back to vpsUtm', /try \{ body\.source = leadSource\("help"\); \} catch \(e\) \{\}/.test(hs) && /getItem\("vpsUtm"\)/.test(hs), null);
   check('partyplay/lib/vp-help.js stays a copy of venueplay/app/vp-help.js', readFile('partyplay/lib/vp-help.js') === readFile('venueplay/app/vp-help.js'), null);
   var mig = readFile('venueplay-backend/supabase/venueplay-230-lead-source.sql');
-  check('migration 230 exists, adds lead_source jsonb if not exists, carries the TEST guard, and has a rollback', /add column if not exists lead_source jsonb/i.test(mig) && /-- VP-STAGING-GUARD-BEGIN/.test(mig) && /-- VP-STAGING-GUARD-END/.test(mig) && /vp_staging_marker/.test(mig) && /Rollback/i.test(mig), null);
+  check('migration 230 exists, adds lead_source jsonb if not exists, carries the TEST guard, and has a rollback', /add column if not exists lead_source jsonb/i.test(mig) && /not \(lead_source \? 'ip'\)/.test(mig) && /-- VP-STAGING-GUARD-BEGIN/.test(mig) && /-- VP-STAGING-GUARD-END/.test(mig) && /vp_staging_marker/.test(mig) && /Rollback/i.test(mig), null);
 
   print('');
   print(fails ? (fails + ' FAILED, ' + ran + ' run') : ('ALL ' + ran + ' CHECKS PASSED'));
