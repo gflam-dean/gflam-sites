@@ -44,7 +44,9 @@
   #code,#name,#email{text-align:center}
   .waiting{text-align:center;padding:40px 0;color:var(--mute)}
   .waiting .who{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:24px;color:var(--paper);
-    margin-bottom:6px}
+    margin-bottom:6px;overflow-wrap:anywhere}
+  /* The Try again link was the browser's default blue on this near black page (audit A1). */
+  .waiting a{color:var(--pink);text-decoration:underline;text-underline-offset:3px;font-weight:700}
   .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--teal);margin-right:7px}
   /* Three states, three colours, because "Getting you in" and "Lost the connection" were
      both being drawn with the green dot that means everything is fine. */
@@ -76,7 +78,7 @@
     font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:18px;cursor:pointer}
   .status{text-align:center;color:var(--faint);font-size:14.5px;margin-top:10px}
 
-  .qn2{color:var(--faint);font-size:13px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;
+  .qn2{color:var(--faint);font-size:14px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;
     text-align:center;margin-bottom:8px}
   .qt2{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:23px;text-align:center;margin-bottom:20px}
   .opts{display:grid;gap:10px}
@@ -97,7 +99,7 @@
   .lielabel{display:flex;gap:9px;align-items:center;color:var(--mute);font-size:14.5px;margin:-2px 0 12px}
   .lielabel input{width:18px;height:18px;accent-color:var(--pink)}
   .lb{margin-top:18px;border-top:1px solid var(--line);padding-top:14px}
-  .lb div{display:flex;justify-content:space-between;padding:5px 0;color:var(--mute);font-size:15.5px}
+  .lb div{display:flex;justify-content:space-between;gap:10px;padding:5px 0;color:var(--mute);font-size:15.5px;overflow-wrap:anywhere}
   .lb div.me{color:var(--paper);font-weight:700}
 
   /* The camera lives in a corner, on every screen, all night. Burying it in a
@@ -118,7 +120,7 @@
   .rectime{color:#fff;font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:22px;margin-bottom:12px;
     font-variant-numeric:tabular-nums}
   .recx{position:absolute;top:calc(14px + env(safe-area-inset-top));left:16px;background:rgba(0,0,0,.5);
-    border:0;color:#fff;font-size:22px;width:40px;height:40px;border-radius:50%;cursor:pointer}
+    border:0;color:#fff;font-size:22px;width:44px;height:44px;border-radius:50%;cursor:pointer}
   .rechint{color:rgba(255,255,255,.7);font-size:14.5px;margin-top:10px}
   .camnote{position:fixed;left:50%;transform:translateX(-50%);
     bottom:calc(22px + env(safe-area-inset-bottom));background:var(--ink3);border:1px solid var(--line);
@@ -145,7 +147,7 @@
   .secret .lbl{font-size:12.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--pink);
     font-weight:800;margin-bottom:10px}
   .secret .word{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:34px;
-    line-height:1.12;word-break:break-word}
+    line-height:1.12;word-break:break-word;overflow-wrap:anywhere}
   .blind{border:1px dashed var(--line);border-radius:16px;padding:26px 20px;margin-top:10px;text-align:center}
   .blind .eyes{font-size:40px;line-height:1;margin-bottom:12px}
   .blind h3{margin:0 0 8px;font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:19px}
@@ -198,6 +200,7 @@
   function save(o){ try{ localStorage.setItem(SAVE, JSON.stringify(o)); }catch(e){} }
 
   function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g,function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
+  function bdi(s){ return '<bdi>' + esc(s) + '</bdi>'; }
 
   function api(path, opts){
     return fetch(API+path, Object.assign({ headers:{ "content-type":"application/json" } }, opts||{}))
@@ -211,7 +214,7 @@
       .then(function(r){ return r.json().catch(function(){
           throw new Error("Could not reach the party. Check your signal and try again.");
         }).then(function(j){
-        if(!r.ok) throw new Error(j&&j.error ? j.error : "Something went wrong"); return j; }); });
+        if(!r.ok){ var e = new Error(j&&j.error ? j.error : "Something went wrong"); e.status = r.status; throw e; } return j; }); });
   }
 
   function joinScreen(prefillCode, err, keep){
@@ -603,7 +606,7 @@
       if(Q.board && Q.board.length){
         h += '<div class="lb">' + Q.board.map(function(r,i){
           return '<div class="' + (r.name === s.nickname ? "me" : "") + '"><span>' +
-                 (i+1) + '. ' + esc(r.name) + '</span><b>' + r.score + '</b></div>'; }).join("") + '</div>';
+                 (i+1) + '. ' + bdi(r.name) + '</span><b>' + r.score + '</b></div>'; }).join("") + '</div>';
       }
     } else if(Q.mine != null){
       h += '<div class="status">Locked in. Watch the big screen.</div>';
@@ -740,7 +743,7 @@
       (me ? '<p>You finished on ' + me.score + '.</p>' : '') + '</div>' +
       (b.length ? '<div class="lb">' + b.map(function(r,i){
         return '<div class="' + (r.name === s.nickname ? "me" : "") + '"><span>' +
-               (i+1) + '. ' + esc(r.name) + '</span><b>' + r.score + '</b></div>'; }).join("") + '</div>' : "");
+               (i+1) + '. ' + bdi(r.name) + '</span><b>' + r.score + '</b></div>'; }).join("") + '</div>' : "");
   }
 
   function onMsg(m){
@@ -893,7 +896,7 @@
       $("app").innerHTML='<img class="mark" src="/logos/partyplay-mark.svg" alt="">'+
         '<div class="waiting"><div class="who">'+esc(m.title||"Scores")+'</div></div>'+
         '<div class="lb">'+(m.rows||[]).map(function(r,i){
-          return '<div class="'+(r.name===s2.nickname?"me":"")+'"><span>'+(i+1)+'. '+esc(r.name)+
+          return '<div class="'+(r.name===s2.nickname?"me":"")+'"><span>'+(i+1)+'. '+bdi(r.name)+
                  '</span><b>'+r.score+'</b></div>'; }).join("")+'</div>';
       return;
     }
@@ -909,6 +912,12 @@
          at zero on the next trivia game of the night. */
       if(Q && Q.i === m.i && Q.q === m.q){ paintQuestion(); return; }
       B=null; H=null; Q={ i:m.i, q:m.q, options:m.options||[], n:m.n, of:m.of, mine:null, correct:null };
+      /* A RELOAD MID-QUESTION: the host resends the question and the page forgot what was tapped.
+         The answer is kept per party and put back only for this very question (index AND text). */
+      try{
+        var sv = JSON.parse(localStorage.getItem("ppAns:" + ((load() || {}).code || "")) || "null");
+        if(sv && sv.i === Q.i && sv.q === Q.q && Q.options.indexOf(sv.mine) >= 0) Q.mine = sv.mine;
+      }catch(x){}
       paintQuestion(); return; }
     if(m.t === "result"){
       if(Q && Q.i===m.i){ Q.correct=m.correct; Q.board=m.board||[]; paintQuestion(); }
@@ -1019,6 +1028,7 @@
       if(!Q || Q.mine != null || Q.correct != null) return;
       var s0 = load() || {};
       Q.mine = el.getAttribute("data-opt");
+      try{ localStorage.setItem("ppAns:" + (s0.code || ""), JSON.stringify({ i:Q.i, q:Q.q, mine:Q.mine })); }catch(x){}
       // Repaint first, so the tap feels instant even if the send is slow.
       paintQuestion();
       if(window._ppSend) window._ppSend({ t:"answer", name:s0.nickname, i:Q.i, answer:Q.mine });
@@ -1232,7 +1242,16 @@
       if(!pid) return;
       api("/join", { method:"POST", body: JSON.stringify({ code:saved.code, nickname:saved.nickname, prev:saved.token, pid:pid, rejoin:true }) })
         .then(function(j){ if(j && j.nickname && j.nickname !== saved.nickname){ var s2 = load() || {}; s2.nickname = j.nickname; save(s2); } })
-        .catch(function(){});
+        .catch(function(e){
+          /* ONLY WHEN THE WORKER SAYS THE PARTY IS OVER (403 "This party has finished."). A guest
+             back the morning after was left on "You are in" with nothing to press. Any other
+             answer, and no answer at all (wifi), changes nothing: a live party is never touched. */
+          if(!(e && e.status === 403 && /finished/i.test(String(e.message)))) return;
+          var was = load() || {};
+          try{ delete was.token; save(was); }catch(x){}
+          hangUp(); hideCamera();
+          joinScreen("", e.message, { nickname:was.nickname, email:was.email, mkt:was.mkt });
+        });
     });
   } else {
     joinScreen(fromUrl, null, saved ? { nickname:saved.nickname, email:saved.email, mkt:saved.mkt } : null);
