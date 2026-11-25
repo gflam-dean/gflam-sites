@@ -20,7 +20,15 @@ function check(name, cond, saw) {
   else { FAILN++; print('  FAIL ' + name + (saw !== undefined ? '   saw: ' + JSON.stringify(saw).slice(0, 400) : '')); }
 }
 /* A random source that mixes every bit (the rig's LCG has weak low bits, and randInt reads them). */
-globalThis.crypto.getRandomValues = function (b) { for (var i = 0; i < b.length; i++) b[i] = (b instanceof Uint32Array) ? Math.floor(Math.random() * 4294967296) : Math.floor(Math.random() * 256); return b; };
+/* FORCE_NO (a hand switch, null in the file): the NEXT ticket-number draw (freshCardNo: 100 + randInt(900); the strip's own draws are left alone) lands exactly on it, then the
+   source is random again. Used once, to force the 1-in-900 collision between a server top-up number and the number of the
+   tablet ticket the phone already holds (Jobs 798.B), instead of leaving it to luck. */
+var FORCE_NO = null, FORCED_N = 0;
+globalThis.crypto.getRandomValues = function (b) {
+  for (var i = 0; i < b.length; i++) b[i] = (b instanceof Uint32Array) ? Math.floor(Math.random() * 4294967296) : Math.floor(Math.random() * 256);
+  if (FORCE_NO !== null && b instanceof Uint32Array && b.length === 1 && /freshCardNo/.test(String(new Error().stack))) { b[0] = FORCE_NO - 100; FORCE_NO = null; FORCED_N++; }
+  return b;
+};
 
 /* ---- one clock for both rigs ---- */
 Date = function (v) { return arguments.length ? new _D(v) : new _D(NOWMS + NOW); };
@@ -401,12 +409,20 @@ function ballAt(id, n) { return { draw_id: id, ordinal: n, number: 0 }; }
   var annTab = host.G.players[ann.P.pid].cards[0];
   check('CONTROL: the tablet\'s opening tickets were refused by the record (a ball was out)', annTab.src === 'tablet' && annTab.rec === 'refused' && tabletTickets(G7).length === 0, [annTab.src, annTab.rec]);
   // A second ticket each, mid-game (the free-night count is the lever here): it comes from the server.
+  FORCE_NO = annTab.cardNo;   // the server's first draw for the top-up is EXACTLY the number she holds (the 1-in-900 case, forced)
   host.G.defaultCards = 2; host.dealSoon(0); await advance(3000);
+  var forcedUsed = FORCED_N; FORCE_NO = null;
   var annRec = ticketsOf(G7, ann.P.pid);
   check('a top-up after ball 1 on a hand the tablet dealt: the server deals the one extra, and the tablet ticket she holds stays put',
         ann.P.cards.length === 2 && ann.P.cards[0].cardNo === annTab.cardNo && annRec.length === 1 && annRec[0].source === 'server' && ann.P.cards[1].cardNo === annRec[0].card_no &&
         tabletTickets(G7).length === 0 && Object.keys(host.G.players).every(function (pid) { return (host.G.players[pid].cards || []).slice(1).every(function (c) { return c.src === 'server'; }); }),
         { phone: ann.P.cards.map(function (c) { return c.cardNo; }), rec: annRec.map(function (t) { return [t.source, t.card_no]; }), tablet: annTab.cardNo });
+
+  check('CONTROL: the forced number really was the server\'s first draw for the top-up, and the number she holds is not on the new server ticket',
+        forcedUsed === 1 && annRec.length === 1 && annRec[0].card_no !== annTab.cardNo, { forced: forcedUsed, held: annTab.cardNo, rec: annRec.map(function (t) { return t.card_no; }) });
+  check('nobody else lost the tablet ticket they hold either, and no phone holds two tickets with one number',
+        [ann, bob, dee].every(function (ph) { var c = host.G.players[ph.P.pid].cards, ns = c.map(function (x) { return x.cardNo; }); return c[0].src === 'tablet' && ph.P.cards[0].cardNo === c[0].cardNo && ns.every(function (n, i) { return ns.indexOf(n) === i; }); }),
+        [ann, bob, dee].map(function (ph) { return host.G.players[ph.P.pid].cards.map(function (x) { return [x.src, x.cardNo]; }); }));
 
   print('\n8. a win checked on the tablet that the server cannot confirm: the host is told plainly');
   frontOfDraw(nums(annTab.card[0]));
@@ -439,6 +455,37 @@ function ballAt(id, n) { return { draw_id: id, ordinal: n, number: 0 }; }
         { mode: host.G.dealMode, ok: [ann, bob, dee, eve].map(function (ph) { return phoneMatchesRecord(ph, G9); }), btn: host.$('nextBtn').textContent });
   SLOW = {};
   host.endGame(); await advance(3000);
+
+  print('\n9. the console\'s held ticket numbers (Jobs 798.B), straight at the Worker');
+  var TH = (await W('/host/bingo/draw', { venue_id: VENUE, session_id: null })).body.draw_id;
+  FORCE_NO = 543; FORCED_N = 0;
+  dr = await W('/host/bingo/deal', { draw_id: TH, hands: [{ pid: 'k9_heldann', did: 'device-held-1', want: 1, held: [543] }] });
+  var hk = ticketsOf(TH, 'k9_heldann'); FORCE_NO = null;
+  check('a number the phone says it holds is never dealt to it: the draw that landed on it is rolled again', dr.status === 200 && hk.length === 1 && hk[0].card_no !== 543 && FORCED_N === 1, [dr.status, hk.map(function (t) { return t.card_no; }), FORCED_N]);
+  var junk = [null, 'x', '543', 543.5, -5, 0, 99, 100000, 1e12, NaN, Infinity, {}, [], [543], true, 4294967296];
+  var big = []; for (var q = 0; q < 5000; q++) big.push(100 + (q % 900));
+  var junkCases = [junk, 'not a list', 7, {}, null, big, [].concat(junk, junk, junk, junk, junk, junk), undefined];
+  var allOk = true, seenJunk = [];
+  for (var jc = 0; jc < junkCases.length; jc++) {
+    var jd = await W('/host/bingo/deal', { draw_id: TH, hands: [{ pid: 'k9_junk' + jc, did: 'device-junk-' + jc, want: 1, held: junkCases[jc] }] });
+    var jt = ticketsOf(TH, 'k9_junk' + jc);
+    if (!(jd.status === 200 && jt.length === 1 && jd.body.hands['k9_junk' + jc].length === 1)) { allOk = false; seenJunk.push([jc, jd.status]); }
+  }
+  check('ATTACK: junk in held (not a list, strings, floats, negatives, out of range, nested, thousands of entries, oversized) never fails the deal and the phone still gets its ticket', allOk, seenJunk);
+  var od = await W('/host/bingo/deal', { draw_id: TH, hands: [{ pid: 'k9_old', did: 'device-held-old', want: 2 }] });
+  check('an old console (no held at all) is dealt exactly as before', od.status === 200 && ticketsOf(TH, 'k9_old').length === 2, [od.status, ticketsOf(TH, 'k9_old').length]);
+  var cap = []; for (var q2 = 100; q2 < 125; q2++) cap.push(q2);
+  FORCE_NO = 124; FORCED_N = 0;
+  var cd = await W('/host/bingo/deal', { draw_id: TH, hands: [{ pid: 'k9_cap', did: 'device-held-cap', want: 1, held: cap }] });
+  FORCE_NO = null;
+  check('only the first 24 held numbers are read (a phone holds 24 tickets at most); a 25th is ignored, never an error', cd.status === 200 && ticketsOf(TH, 'k9_cap').length === 1 && ticketsOf(TH, 'k9_cap')[0].card_no === 124, [cd.status, ticketsOf(TH, 'k9_cap').map(function (t) { return t.card_no; })]);
+  var tabs = [{ cells: generateStrip()[0], card_no: 611, dealt_at: new Date(Date.now() - 2000).toISOString() }];
+  await W('/host/bingo/deal', { draw_id: TH, hands: [{ pid: 'k9_rec', did: 'device-held-rec', tablet: tabs }] });
+  FORCE_NO = 611; FORCED_N = 0;
+  await W('/host/bingo/deal', { draw_id: TH, hands: [{ pid: 'k9_rec', did: 'device-held-rec', want: 2 }] });
+  FORCE_NO = null;
+  var recT = ticketsOf(TH, 'k9_rec');
+  check('a tablet ticket the record already holds for the phone is never matched by a new server ticket either', recT.length === 2 && recT.filter(function (t) { return t.card_no === 611; }).length === 1, recT.map(function (t) { return [t.source, t.card_no]; }));
 
   print('\n' + PASS + ' of ' + (PASS + FAILN) + ' checks passed');
   if (FAILN) throw new Error(FAILN + ' VP-DRAW-1.1 checks failed');
