@@ -15830,7 +15830,7 @@ MUTATIONS = [
      "a cancelled venue's console card loses its Start again button and only says to email us (INBOX 236.2)"),
     # A SHORT PHONE DURING A GAME (phone-fit check 19 Nov 2026, INBOX 729/752): bingo and trivia short-screen blocks
     ('test-console-status-area.js', 'venueplay/app/index.html',
-     '    body.vp-live #bingoView #endBar .resolve{grid-template-columns:1fr 1fr;gap:8px}',
+     '    body.vp-live #bingoView #endBar .resolve{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}',
      '    body.vp-live #bingoView #endBar .resolve{gap:8px}',
      'bingo New game and End game stack again on a short phone and the sticky bar covers Next number at 320x568'),
     ('test-console-status-area.js', 'venueplay/app/index.html',
