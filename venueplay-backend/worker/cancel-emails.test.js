@@ -89,7 +89,6 @@ eval(lift(BILL,"vpaInSendWindow"));
 eval(lift(BILL,"vpaLastDayWindowOpen"));
 eval(lift(BILL,"vpaMrGet"));
 function vpaHeaders(){ return {}; }   // vpaMrGet sends these; the fake fetch below ignores them
-eval(lift(BILL,"vpaIsOtherSubscription"));   // vpaEndAfterLastNight calls it (26 Nov 2026, delete guard)
 eval(lift(BILL,"vpaEndAfterLastNight"));
 
 /* THE REAL ONES, KEPT. Everything lifted above lives at TOP LEVEL, so a stub declared

@@ -6,6 +6,9 @@
    subscription's ended event arriving after a restart did the same. The same gap sat in the 'unpaid' and failed-invoice
    suspensions. Now the account's CURRENT subscription id must match; unknown ids behave as before.
 
+   REVIEW M1: the stored id can be stale (a subscription made by hand in Stripe), so a differing id is only ignored when the
+   stored subscription is still LIVE in Stripe (read it); otherwise the event acts as before; a failed read throws.
+
    RUNS the real billing Worker (tools/rig-billing-worker.js) through vpaHandleStripeEvent with its fake database and a
    small fake Stripe (customer balance). No network.
 
@@ -18,13 +21,20 @@ function URL(u) { var m = /^https?:\/\/[^\/]+([^?#]*)(\?[^#]*)?/.exec(u) || []; 
   this.searchParams = { get: function () { return null; }, has: function () { return false; } }; }
 load('tools/rig-billing-worker.js');
 
-var balPosts;
+var balPosts, subReads = [], SUB = 'active';   // SUB: what Stripe says about the account's STORED subscription: a status, 'missing' (404), 'fail' (network) or 'e500'
 var _rf = globalThis.fetch;
 globalThis.fetch = function (url, o) {
   url = String(url); o = o || {};
   if (url.indexOf('api.stripe.com') === -1) return _rf(url, o);
   var body, st = 200;
   if (/balance_transactions$/.test(url) && o.method === 'POST') { balPosts.push(String(o.body || '')); body = { id: 'cbtxn_1' }; }
+  else if (/\/subscriptions\/[^/?]+$/.test(url) && (o.method || 'GET') === 'GET') {   // the stored subscription, as Stripe would answer
+    subReads.push(url.split('/').pop());
+    if (SUB === 'fail') return Promise.reject(new Error('network down'));
+    if (SUB === 'missing') { st = 404; body = { error: { code: 'resource_missing', message: 'No such subscription' } }; }
+    else if (SUB === 'e500') { st = 500; body = { error: { message: 'api error' } }; }
+    else body = { id: url.split('/').pop(), status: SUB };
+  }
   else if (/\/customers\/[^/?]+$/.test(url)) body = { id: 'cus_x', balance: -40000 };   // $400 credit held
   else body = { id: 'x' };
   return Promise.resolve({ ok: st < 300, status: st, json: function () { return Promise.resolve(body); }, text: function () { return Promise.resolve(JSON.stringify(body)); } });
@@ -32,8 +42,11 @@ globalThis.fetch = function (url, o) {
 
 function world(accts, venues) {
   for (var t in DB) delete DB[t];
-  DB.vp_platform_admins = []; DB.venueplay_founding = accts; DB.vp_venues = venues; DB.vp_admin_audit = []; balPosts = [];
+  DB.vp_platform_admins = []; DB.venueplay_founding = accts; DB.vp_venues = venues; DB.vp_admin_audit = []; balPosts = []; subReads = []; SUB = 'active'; SENT0 = sent.length;
 }
+var SENT0 = 0;
+function alertsSent() { return sent.slice(SENT0).filter(function (m) { return String(m.to) === 'hello@venueplay.com.au' || (m.to && String(m.to).indexOf('hello@venueplay.com.au') !== -1); }); }
+function ignoredAudits() { return DB.vp_admin_audit.filter(function (r) { return r.action === 'event_ignored_non_current_subscription'; }); }
 function acct(o) { return Object.assign({ id: 'A', contact_email: 'a@test.local', plan: 'monthly', status: 'card_on_file', stripe_subscription_id: 'sub_KEPT', stripe_customer_id: 'cus_A' }, o || {}); }
 function venue(o) { return Object.assign({ id: 'v1', name: 'Paying Pub', founding_id: 'A', status: 'active', suspended_reason: null, cancel_at_period_end: false, closed_at: null, timezone: 'Australia/Brisbane' }, o || {}); }
 function webhook(evt) {
@@ -57,6 +70,8 @@ check('the webhook finishes (Stripe gets its 200)', w.ok === true, w);
 check('the venue is untouched: active, no reason, no closed_at', untouched(), V());
 check('the account stays card_on_file on its own subscription', A().status === 'card_on_file' && A().stripe_subscription_id === 'sub_KEPT', A());
 check('the customer\'s $400 credit is NOT wiped by it', balPosts.length === 0, balPosts);
+check('it is recorded: one audit row naming both subscriptions and the reason', ignoredAudits().length === 1 && ignoredAudits()[0].detail.event_subscription === 'sub_DUPLICATE' && ignoredAudits()[0].detail.current_subscription === 'sub_KEPT' && /non-current/.test(ignoredAudits()[0].detail.reason), ignoredAudits());
+check('hello@ is told, once, in plain words', alertsSent().length === 1 && !/\u2014/.test(JSON.stringify(alertsSent())), sent.slice(SENT0).map(function (m) { return [m.to, m.subject]; }));
 check('no "venue ended" record is written', DB.vp_admin_audit.filter(function (r) { return r.action === 'venue_subscription_ended'; }).length === 0, DB.vp_admin_audit);
 
 section('b) an OLD subscription\'s ended event arrives after a restart gave the account a NEW one: the restarted venue plays on');
@@ -107,6 +122,61 @@ world([acct()], [venue()]);
 webhook(deleted('sub_ANY'.replace('ANY', 'KEPT')));
 w = webhook(deleted('sub_KEPT'));
 check('the same ended event twice is harmless', w.ok === true && V().status === 'suspended');
+
+section('h) THE STORED ID IS STALE (review M1): a subscription made by hand in Stripe leaves the old cancelled id on the row');
+world([acct()], [venue()]); SUB = 'canceled';
+webhook(deleted('sub_HAND'));
+check('stored subscription cancelled: the ended event is the real one, the venue ends as before', V().status === 'suspended' && V().suspended_reason === 'ended', V());
+check('no ignore record, no alert, one Stripe read', ignoredAudits().length === 0 && alertsSent().length === 0 && subReads.length === 1, [ignoredAudits().length, subReads]);
+world([acct()], [venue()]); SUB = 'canceled';
+webhook(updated('sub_HAND', 'unpaid'));
+check('stored cancelled: its unpaid suspends the venue as before', V().status === 'suspended' && V().suspended_reason === 'nonpayment', V());
+world([acct()], [venue()]); SUB = 'incomplete_expired';
+webhook(failed('sub_HAND', 6));
+check('stored incomplete_expired: its failed invoice suspends as before', V().status === 'suspended' && V().suspended_reason === 'nonpayment', V());
+world([acct()], [venue()]); SUB = 'missing';
+webhook(deleted('sub_HAND'));
+check('stored subscription gone (404): acts as before', V().status === 'suspended' && V().suspended_reason === 'ended' && ignoredAudits().length === 0, V());
+world([acct()], [venue()]); SUB = 'trialing';
+webhook(deleted('sub_DUPLICATE'));
+check('stored trialing counts as live: ignored', untouched() && ignoredAudits().length === 1, V());
+world([acct()], [venue()]); SUB = 'past_due';
+webhook(deleted('sub_DUPLICATE'));
+check('stored past_due counts as live: ignored', untouched() && ignoredAudits().length === 1, V());
+
+section('i) the read FAILS: Stripe is told to retry, nothing changes, nothing is ignored');
+['fail', 'e500'].forEach(function (mode) {
+  world([acct()], [venue()]); SUB = mode;
+  var r = webhook(deleted('sub_X'));
+  check(mode + ': the webhook throws (non-2xx, Stripe retries)', !!r.threw, r);
+  check(mode + ': the venue, the credit and the account are untouched, no record', untouched() && balPosts.length === 0 && A().status === 'card_on_file' && ignoredAudits().length === 0, [V(), balPosts]);
+  SUB = 'active';
+  r = webhook(deleted('sub_X'));
+  check(mode + ': the retry (Stripe answering again) is ignored properly', r.ok === true && untouched() && ignoredAudits().length === 1, r);
+});
+world([acct()], [venue()]); SUB = 'fail';
+check('unpaid with a failed read throws too', !!webhook(updated('sub_X', 'unpaid')).threw && untouched());
+check('a failed invoice with a failed read throws too', !!webhook(failed('sub_X', 6)).threw && untouched());
+
+section('j) the normal case costs no extra Stripe call, and the alert is not sent twice a day');
+world([acct()], [venue()]);
+webhook(deleted('sub_KEPT'));
+check('ids equal: zero subscription reads', subReads.length === 0, subReads);
+world([acct({ stripe_subscription_id: null })], [venue()]);
+webhook(deleted('sub_ANY'));
+check('no stored id: zero subscription reads', subReads.length === 0, subReads);
+world([acct()], [venue()]);
+webhook(deleted('sub_DUPLICATE')); webhook(updated('sub_DUPLICATE', 'unpaid'));
+check('two ignored events the same day: two audit rows, ONE email', ignoredAudits().length === 2 && alertsSent().length === 1, [ignoredAudits().length, alertsSent().length]);
+
+section('k) the new Stripe invoice shape (parent.subscription_details.subscription)');
+function failedNew(subId, tries) { return { id: 'evt_' + (++EV), type: 'invoice.payment_failed', data: { object: { id: 'in_' + EV, customer: 'cus_A', billing_reason: 'subscription_cycle', attempt_count: tries, amount_due: 250, parent: { subscription_details: { subscription: subId } } } } }; }
+world([acct()], [venue()]);
+webhook(failedNew('sub_DUPLICATE', 6));
+check('a failed invoice of another subscription (new shape) is ignored', untouched() && ignoredAudits().length === 1, V());
+world([acct()], [venue()]);
+webhook(failedNew('sub_KEPT', 6));
+check('and the account\'s own (new shape) still suspends', V().status === 'suspended' && V().suspended_reason === 'nonpayment', V());
 
 section('g) the fake database answers every column, so the real query is checked in the source');
 var wsrc = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
