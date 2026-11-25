@@ -493,16 +493,6 @@ function ballAt(id, n) { return { draw_id: id, ordinal: n, number: 0 }; }
   var pd = await W('/host/bingo/deal', { draw_id: TP, hands: [{ pid: 'k9_pa', did: 'device-held-pa', want: 0, held: [300] }, { pid: 'k9_pb', did: 'device-held-pb', want: 1 }] });
   FORCE_NO = null;
   check('held belongs to its own phone: the next phone in the same request may be dealt that number (it is not a number the second phone holds)', pd.status === 200 && ticketsOf(TP, 'k9_pb').length === 1 && ticketsOf(TP, 'k9_pb')[0].card_no === 300, [pd.status, ticketsOf(TP, 'k9_pb').map(function (t) { return t.card_no; })]);
-  // A live server ticket the phone never saw, with the number of the ticket the phone holds: voided and dealt afresh.
-  var TS = (await W('/host/bingo/draw', { venue_id: VENUE, session_id: null })).body.draw_id;
-  FORCE_NO = 777; FORCED_N = 0;
-  await W('/host/bingo/deal', { draw_id: TS, hands: [{ pid: 'k9_unseen', did: 'device-held-un', want: 1 }] });
-  FORCE_NO = null;
-  var sBefore = ticketsOf(TS, 'k9_unseen')[0];
-  var ud = await W('/host/bingo/deal', { draw_id: TS, hands: [{ pid: 'k9_unseen', did: 'device-held-un', want: 1, held: [777] }] });
-  var sLive = ticketsOf(TS, 'k9_unseen'), sAll = ticketsOf(TS, 'k9_unseen', true);
-  check('a live server ticket the phone never saw that carries the number of a ticket it holds is voided and replaced, never kept beside it',
-        sBefore.card_no === 777 && ud.status === 200 && sLive.length === 1 && sLive[0].card_no !== 777 && sAll.some(function (t) { return t.id === sBefore.id && t.voided_at; }), [sBefore.card_no, ud.status, sLive.map(function (t) { return t.card_no; }), sAll.length]);
 
   print('\n' + PASS + ' of ' + (PASS + FAILN) + ' checks passed');
   if (FAILN) throw new Error(FAILN + ' VP-DRAW-1.1 checks failed');

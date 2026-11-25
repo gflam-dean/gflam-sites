@@ -26,10 +26,10 @@
  * voided server ticket happens to share its random number (bingoDealHands). No change to the draw, the
  * tickets, the claim rule or the switch.
  *
- * VP-DRAW-1.4 (Dean, 26 Nov 2026): a ticket number the server hands out (freshCardNo, 100 to 999, a label and
+ * VP-DRAW-1.4 (DRAFT, not approved, 26 Nov 2026): a ticket number the server hands out (freshCardNo, 100 to 999, a label and
  * not an outcome) now avoids the numbers the host console says the phone already holds off the record (held:
  * tablet tickets the record refused after ball 1), and the numbers of that phone's own recorded tablet tickets.
- * A live server ticket the phone never saw that carries a held number is voided and replaced. The console only
+ * Nothing is voided or replaced by this. The console only
  * ever NARROWS the numbers the server may issue; it never chooses a number or a ticket's cells. No change to the
  * random number generator (randInt, shuffle1to90, generateStrip, freshCardNo), the claim rule or the switch.
  *
@@ -779,14 +779,7 @@ async function bingoDealHands(env, json, draw, hands, refused, paperNight, stand
     (h.held || []).concat(mine.filter((t) => t.source === 'tablet' && t.card_no != null).map((t) => t.card_no)).forEach(function (n) {
       if (!used.has(n)) { used.add(n); own.push(n); }
     });
-    let live = mine.filter((t) => t.dealt_at && !t.voided_at);
-    /* A live server ticket this phone never saw (its deal did not reach the console) that has the number of a ticket
-       the phone holds is voided and dealt afresh: the phone's own ticket is the one it is marking. */
-    const heldNos = h.held || [];
-    if (heldNos.length) {
-      live.filter((t) => t.source === 'server' && heldNos.indexOf(t.card_no) >= 0).forEach((t) => voids.push(t.id));
-      live = live.filter((t) => !(t.source === 'server' && heldNos.indexOf(t.card_no) >= 0));
-    }
+    const live = mine.filter((t) => t.dealt_at && !t.voided_at);
     if (h.want > live.length) {
       let need = h.want - live.length;
       // The next pages of a book this player already holds come first: the same book, continued.

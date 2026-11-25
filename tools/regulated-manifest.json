@@ -17,15 +17,15 @@
    "version": "VP-DRAW-1.3"
   },
   {
-   "reason": "Jobs 798.B: the ticket number the server hands out avoids numbers the phone already holds (console sends held), and a live server ticket carrying a held number is voided and dealt afresh; RNG, claim rule and switch unchanged",
+   "reason": "Jobs 798.B (DRAFT, not approved): the ticket number the server hands out avoids numbers the phone already holds (console sends held) and its own recorded tablet ticket numbers; nothing is voided; RNG, claim rule and switch unchanged",
    "version": "VP-DRAW-1.4"
   }
  ],
  "files": {
-  "venueplay-backend/worker/vp-draw.js": "835eb8f35a3f60233761c6aec3df1a51fc93bb959b22995f5df28990a40de126",
+  "venueplay-backend/worker/vp-draw.js": "aa1a1d7a1fa217cfdef98c2bc084321cb8d502c6d16710254ddb79c155893bd2",
   "venueplay/app/vp-draw.js": "04cd0e7005e7720aeac34d9dbe8d77ea55385bf0665d1877726c26491a04ec55"
  },
- "manifest_hash": "f6b7b5fe8e43b497c780a48676dc188297f409334a4e0276ae86c7428d7a5714",
+ "manifest_hash": "e6faf410babcc1d124e62b07e4dfb17241645d5813d9f972809e5c387a94f356",
  "name": "VP-DRAW",
  "note": "Written by tools/regulated.py --update. Never edit by hand: the gate recomputes every hash.",
  "version": "VP-DRAW-1.4"
