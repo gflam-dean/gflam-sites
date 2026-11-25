@@ -99,7 +99,9 @@
   .lielabel{display:flex;gap:9px;align-items:center;color:var(--mute);font-size:14.5px;margin:-2px 0 12px}
   .lielabel input{width:18px;height:18px;accent-color:var(--pink)}
   .lb{margin-top:18px;border-top:1px solid var(--line);padding-top:14px}
-  .lb div{display:flex;justify-content:space-between;gap:10px;padding:5px 0;color:var(--mute);font-size:15.5px;overflow-wrap:anywhere}
+  .lb div{display:flex;justify-content:space-between;gap:10px;padding:5px 0;color:var(--mute);font-size:15.5px}
+  .lb div span{min-width:0;overflow-wrap:anywhere}
+  .lb div b{flex:none}
   .lb div.me{color:var(--paper);font-weight:700}
 
   /* The camera lives in a corner, on every screen, all night. Burying it in a
@@ -342,6 +344,7 @@
   }
 
   var _ppLive = false;
+  function clearAns(){ try{ localStorage.removeItem("ppAns:" + ((load() || {}).code || "")); }catch(e){} }
   /* Held so it can be let go of. connect() used to keep the channel in a local var, which
      was fine while a phone could only ever join one party per page load. It can now back
      out of an old party and join another without reloading, and two live subscriptions
@@ -434,6 +437,7 @@
              puts them on the host's screen, so this is the first moment it is true. */
           if(!Q && !B && !H && !T && !W) waiting(nickname, "live");
           phoneSend(ch, PPConfig.code(code), { t:"hello", name:nickname });
+          if(Q && Q.resend && Q.mine != null){ Q.resend = false; phoneSend(ch, PPConfig.code(code), { t:"answer", name:nickname, i:Q.i, answer:Q.mine }); }
         } else if(s === "CHANNEL_ERROR" || s === "TIMED_OUT" || s === "CLOSED"){
           _ppLive = false;
           /* Only repaint the waiting screen. Mid-game there is a question or a ticket on
@@ -772,10 +776,10 @@
        later and were not added here, so a phone that had played charades or who am I
        silently swallowed the television's caption from then on: the guard below sees CH
        still set and returns. Found 15 Sep 2026 by ending a round and looking at the phone. */
-    if(m.t === "lobby"){ B = null; Q = null; H = null; T = null; W = null; V = null; PH = null; DRW = null;
+    if(m.t === "lobby"){ clearAns(); B = null; Q = null; H = null; T = null; W = null; V = null; PH = null; DRW = null;
       CH = null; GW = null; GM = null;
       var s = load()||{}; waiting(s.nickname||"", _ppLive ? "live" : undefined); return; }
-    if(m.t === "bingo"){ Q=null; H=null; bingoStart(m); return; }
+    if(m.t === "bingo"){ clearAns(); Q=null; H=null; bingoStart(m); return; }
     if(m.t === "photo"){
       B=null;Q=null;H=null;T=null;V=null;W=null;CH=null;GW=null;GM=null;
       PH={ i:m.i, q:m.q, url:m.url, options:m.options||[], n:m.n, of:m.of, mine:null, correct:null };
@@ -916,13 +920,20 @@
          The answer is kept per party and put back only for this very question (index AND text). */
       try{
         var sv = JSON.parse(localStorage.getItem("ppAns:" + ((load() || {}).code || "")) || "null");
-        if(sv && sv.i === Q.i && sv.q === Q.q && Q.options.indexOf(sv.mine) >= 0) Q.mine = sv.mine;
+        if(sv && sv.i === Q.i && sv.q === Q.q && Q.options.indexOf(sv.mine) >= 0){
+          Q.mine = sv.mine;
+          /* The first tap may never have left the phone, and the guest cannot tap again now. The host
+             keeps one answer per name and question, so sending the same one again is harmless. */
+          if(_ppLive && window._ppSend) window._ppSend({ t:"answer", name:(load() || {}).nickname, i:Q.i, answer:Q.mine });
+          else Q.resend = true;
+        }
       }catch(x){}
       paintQuestion(); return; }
     if(m.t === "result"){
+      clearAns();   // the question is over: a replay of the same quiz must start clean
       if(Q && Q.i===m.i){ Q.correct=m.correct; Q.board=m.board||[]; paintQuestion(); }
       return; }
-    if(m.t === "final"){ paintFinal(m.board||[], m.night||[]); return; }
+    if(m.t === "final"){ clearAns(); paintFinal(m.board||[], m.night||[]); return; }
     // The host can ask the room at the end of the night, which is the other
     // moment people actually want the photos.
     if(m.t === "askphotos"){ setTimeout(askForEmail, 400); return; }

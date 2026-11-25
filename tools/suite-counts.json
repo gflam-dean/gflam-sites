@@ -476,7 +476,7 @@
   "counted_by": "lines"
  },
  "tools/partyplay-polish.test.py": {
-  "checks": 27,
+  "checks": 32,
   "counted_by": "lines"
  },
  "tools/partyplay-resend-in-chrome.test.py": {

@@ -48,7 +48,9 @@ check('A1 /run Try again link (the error screen) is styled like the page buttons
 
 # A7
 check('A7 /play waiting name wraps', re.search(r'\.waiting \.who\{[^}]*overflow-wrap:anywhere', play) is not None)
-check('A7 /play leaderboard names wrap', re.search(r'\.lb div\{[^}]*overflow-wrap:anywhere', play) is not None)
+check('A7 /play leaderboard NAME wraps and may shrink', re.search(r'\.lb div span\{[^}]*min-width:0;overflow-wrap:anywhere', play) is not None)
+check('A7 /play leaderboard SCORE never shrinks (a long name must not stack the score)', re.search(r'\.lb div b\{[^}]*flex:none', play) is not None
+      and not re.search(r'\.lb div\{[^}]*overflow-wrap', play))
 check('A7 /play secret word wraps', re.search(r'\.secret \.word\{[^}]*overflow-wrap:anywhere', play) is not None)
 check('A7 /tv name chips wrap', re.search(r'\.who span\{[^}]*overflow-wrap:anywhere', tv) is not None)
 
@@ -82,6 +84,16 @@ check('B6 /run Games and Open the screen are 44px tall', re.search(r'\.tvbtn\{[^
 check('B6 /play camera close button is 44px', re.search(r'\.recx\{[^}]*width:44px;height:44px', play) is not None)
 check('B7 /play question counter is 14px', re.search(r'\.qn2\{[^}]*font-size:14px', play) is not None)
 check('B7 /host pill is 14px', re.search(r'\.pill\{[^}]*font-size:14px', host) is not None)
+
+# B9 follow-ups (review 26 Nov): a saved answer must not outlive its question, and a restore must be retryable
+check('B9 the saved answer is cleared on result, final, lobby and a new bingo game',
+      all(re.search(r'm\.t === "%s"\)\{[^\n]*\n?[^\n]*clearAns\(\)' % k, play) for k in ('result', 'final', 'lobby', 'bingo')))
+check('B9 clearAns() removes the ppAns key', re.search(r'function clearAns\(\)\{[^}]*removeItem\("ppAns:"', play) is not None)
+check('B9 a restored answer is sent again (now if live, else when the channel comes up)',
+      re.search(r'_ppLive && window\._ppSend\) window\._ppSend\(\{ t:"answer"', play) is not None
+      and re.search(r'Q && Q\.resend && Q\.mine != null', play) is not None)
+check('A2 a 403 for another reason (not started) cannot drop the player: the test is on the word finished',
+      re.search(r'e\.status === 403 && /finished/i\.test', play) is not None)
 
 # B14
 for nm, src in (('play', play), ('run', run), ('tv', tv)):
