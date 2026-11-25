@@ -479,6 +479,10 @@
   "checks": 20,
   "counted_by": "lines"
  },
+ "tools/partyplay-run-help.test.py": {
+  "checks": 9,
+  "counted_by": "lines"
+ },
  "tools/passwording.test.py": {
   "checks": 79,
   "counted_by": "lines"
