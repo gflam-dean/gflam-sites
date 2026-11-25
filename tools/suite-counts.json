@@ -876,7 +876,7 @@
   "counted_by": "lines"
  },
  "tools/test-endshow-newlook-26nov.js": {
-  "checks": 30,
+  "checks": 41,
   "counted_by": "lines"
  },
  "tools/test-early-bingo-restore.js": {
