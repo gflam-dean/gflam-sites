@@ -414,7 +414,7 @@ ok('the second copy of the pub and club words (vp-venue-find.js) is the same as 
 ok('the Coaster Trivia player page (live-here-now.html) is untouched: no picker script, players never edit a listed pub (job 536)', 'vp-venue-find' not in rd('venueplay/live-here-now.html'))
 
 print('12. THE VENUE SEARCH SAYS PLAINLY WHEN IT IS DOWN (INBOX 807, 26 Nov 2026)')
-_MSG = 'Search isn’t working right now. Type your venue name and suburb instead.'
+_MSG = 'Search isn’t working right now. Type your venue name and postcode instead.'
 _VS, _VF = rd('venueplay/app/vp-start.js'), rd('venueplay/app/vp-venue-find.js')
 ok('12. both search scripts say "%s" when the search answers with an error and when it cannot be reached (two places each)' % _MSG,
    _VS.count('hint.textContent = "' + _MSG + '"') == 2 and _VF.count('hint.textContent = "' + _MSG + '"') == 2, (_VS.count(_MSG), _VF.count(_MSG)))

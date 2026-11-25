@@ -278,11 +278,11 @@
     }).then(function (j) {
       if (mine !== S.seq) return;                                      // a newer search has been typed
       if (j._status === 429) { renderPicks([]); if (hint) hint.textContent = "Lots of searches on this wifi. Wait a minute, or type your venue below."; return; }
-      if (j._status !== 200) { renderPicks([]); if (hint) hint.textContent = "Search isn’t working right now. Type your venue name and suburb instead."; return; }
+      if (j._status !== 200) { renderPicks([]); if (hint) hint.textContent = "Search isn’t working right now. Type your venue name and postcode instead."; return; }
       var m = j.matches || [];
       renderPicks(m);
       if (hint) hint.textContent = m.length ? (j.more ? "More match. Keep typing to narrow it." : "") : "Not on our list? Type your venue below.";
-    }, function () { if (mine !== S.seq) return; renderPicks([]); if (hint) hint.textContent = "Search isn’t working right now. Type your venue name and suburb instead."; });
+    }, function () { if (mine !== S.seq) return; renderPicks([]); if (hint) hint.textContent = "Search isn’t working right now. Type your venue name and postcode instead."; });
   }
   function wireFind() {
     var f = $("st-find"); if (!f) return;
