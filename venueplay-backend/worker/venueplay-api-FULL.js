@@ -36,7 +36,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '26 Nov 2026, 09:15 · 0547f83c';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '26 Nov 2026, 09:23 · 6d0cbd0e';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -1472,13 +1472,12 @@ async function handleContact(request, env, json) {
      a megabyte into two inboxes. A real enquiry fits in these with room to spare. `website` is
      a field no person ever sees or fills; anything that fills it is told it worked and
      nothing is sent. */
-  if (String(b.website || '').trim()) return json({ ok: true });
   if (name.length > 120 || email.length > 200 || message.length > 4000 || String(b.venue || '').length > 200
       || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email)) {
     return json({ error: 'That message is too long or the email address does not look right.' }, 400);
   }
   /* TURNSTILE LAST OF THE CHECKS, so a post refused above never spends the visitor's one-time token (a retry has a good one). */
-  if (!robot.checked) { const ts = await contactTurnstile(env, b, ip, json); if (ts.res) return ts.res; if (ts.flag) robot.flag = ts.flag; }
+  if (!robot.checked) { const ts = await contactTurnstile(env, b, ip, json); if (ts.res) return ts.res; if (ts.flag) robot.flag = (robot.flag || '') + ts.flag; }
 
   /* A SALES TICKET TOO (help desk, migration 106), so the enquiry is on the record and in the
      report. Best effort: before the migration is run, or on any database blip, the enquiry still
@@ -1539,11 +1538,10 @@ async function handleContact(request, env, json) {
    per network, for ever. Two checks:
 
    1. THE HONEYPOT (contactRobotCheck, first thing). CONTACT_HP_FIELDS are fields no person sees: the page's neutral
-      one (named so no password manager maps it) and the two older names. Filled = a script, UNLESS a password manager
-      did it: so a filled honeypot is only dropped silently when Cloudflare does NOT vouch for the visitor (no secret,
-      no token, or not a success). With a good token the enquiry is ACCEPTED and flagged [hidden field filled]. A
-      drop is told "thanks" in the shape of a real answer, makes nothing, and logs one line with no personal data
-      ("contact honeypot dropped") so the daily count can be read in the Worker logs.
+      one (named so no password manager maps it) and the two older names. It only SORTS by default (CONTACT_HONEYPOT_DROP
+      false): the enquiry is ACCEPTED and flagged [hidden field filled], with one non-personal log line. With the constant
+      true, a filled honeypot is dropped silently (thanks shown, nothing made, one log line "contact honeypot dropped")
+      unless Cloudflare vouches for the visitor.
    2. TURNSTILE (contactTurnstile, run AFTER the field checks so a post refused for a typo never spends the token).
       FAIL OPEN WITH A FLAG: a real enquiry is a lead and is never lost to our own check. No TURNSTILE_SECRET, no token,
       Cloudflare unreachable/slow/odd, our own wrong secret, or an expired or reused token (what real people hit) all
@@ -1552,7 +1550,11 @@ async function handleContact(request, env, json) {
    = it is accepted and flagged like the rest, and /contact never returns a 403 (the independent review advised false:
    a bot with no token is accepted anyway, and the page never shows the 403 wording).
    Same settings as the other forms: TURNSTILE_SECRET and TURNSTILE_SITEKEY. */
-const CONTACT_TS_REFUSE = true;
+/* DEAN'S SECOND CHOICE: CONTACT_HONEYPOT_DROP. false (default) = a filled honeypot only SORTS: the enquiry is accepted and the
+   staff email says [hidden field filled] (a password manager can fill it, and a real enquiry is never lost). true = the old
+   silent drop (thanks shown, nothing made) unless Cloudflare vouches for the visitor. */
+var CONTACT_HONEYPOT_DROP = false;   // var, not const, so tools/test-contact-robot.js can flip it and prove both settings
+var CONTACT_TS_REFUSE = true;   // var for the same reason
 const CONTACT_TS_FLAG_CODES = ['missing-input-secret', 'invalid-input-secret', 'bad-request', 'internal-error', 'timeout-or-duplicate'];
 const CONTACT_HP_FIELDS = ['ct_hp_x7', 'website_url', 'website'];
 function contactFilled(v) {
@@ -1586,9 +1588,13 @@ async function contactRobotCheck(env, b, ip, json) {
   let hp = false;
   try { hp = CONTACT_HP_FIELDS.some((k) => contactFilled(b[k])); } catch (e) { hp = false; }
   if (!hp) return {};
-  if (await contactVerify(env, b, ip) === 'ok') return { checked: true, flag: ' [hidden field filled]' };
-  try { console.log('contact honeypot dropped'); } catch (e) { /* a log line is never worth an enquiry */ }
-  return { res: json({ ok: true, ticket_no: null }) };
+  const v = await contactVerify(env, b, ip);   // asked once here, so checked:true stops it being asked again (a token is one-use)
+  if (v !== 'ok' && CONTACT_HONEYPOT_DROP) {
+    try { console.log('contact honeypot dropped'); } catch (e) { /* a log line is never worth an enquiry */ }
+    return { res: json({ ok: true, ticket_no: null }) };
+  }
+  try { console.log('contact honeypot filled, accepted'); } catch (e) { /* as above */ }
+  return { checked: true, flag: ' [hidden field filled]' + (v === 'ok' ? '' : ' [unverified]') };
 }
 async function contactTurnstile(env, b, ip, json) {
   const v = await contactVerify(env, b, ip);
