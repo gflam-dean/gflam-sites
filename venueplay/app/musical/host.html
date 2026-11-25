@@ -197,7 +197,8 @@
   .nowart.blank{display:flex;align-items:center;justify-content:center;font-size:22px;color:var(--faint)}
   .nowinfo{min-width:0;flex:1}
   .nowinfo .nt{font-weight:800;color:#fff;font-size:15px;font-family:'Hanken Grotesk',sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .nowinfo .na{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .nowinfo .na{font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  @media (max-width:640px){ #hostNowArtist{white-space:normal} }   /* phone-fit 26 Nov 2026: the "No TV connected" line wraps instead of being cut at 320px */
   .clipbar{height:6px;border-radius:4px;background:var(--ink-2);border:1px solid var(--line-2);overflow:hidden;margin-top:9px}
   .clipfill{height:100%;width:0;background:linear-gradient(90deg,var(--pink),var(--pink-deep));transition:width .25s linear}
   .cliptime{display:flex;justify-content:space-between;font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--faint);margin-top:5px}
@@ -242,7 +243,7 @@
     body.vp-live .audioctl{margin-top:9px}
     body.vp-live .audioctl .btn{min-height:48px}
     body.vp-live .prizeline2{margin:0 0 8px}
-    body.vp-live #flagSongBtn{min-height:42px;margin-top:8px}
+    body.vp-live #flagSongBtn{min-height:44px;margin-top:8px}
     body.vp-live .clipwarn{margin-top:8px;padding:8px 10px}
   }
 
@@ -277,7 +278,10 @@
   .vp-warn{margin:0 0 14px;padding:12px 16px;background:rgba(245,165,36,.14);border:1px solid rgba(245,165,36,.5);border-radius:12px;color:#F5A524;font-weight:600;font-size:14px}
   .vp-week{margin:0 0 12px;padding:12px 14px;background:rgba(245,165,36,.12);border:1px solid rgba(245,165,36,.45);border-radius:11px;color:#F5A524;font-size:13.5px;line-height:1.5}
   .vp-navlink.vp-navlink{font-family:'Hanken Grotesk',sans-serif;font-weight:700;font-size:12.5px;color:var(--muted);text-decoration:none;margin-right:10px;white-space:nowrap}
-  .vp-hdrbtn.vp-hdrbtn{background:none;border:1px solid var(--line-2,var(--line));border-radius:10px;padding:10px 14px;min-height:42px;font-size:13px;font-weight:700;color:var(--muted);cursor:pointer;margin-right:18px;white-space:nowrap}
+  /* TAP SIZE ON A PHONE (phone-fit 26 Nov 2026, INBOX 798.D): "< Play" is a 19px text link. The hit area grows to 44px
+     high with an invisible pseudo-element, so nothing moves and nothing looks different. */
+  @media (max-width:640px){ .vp-navlink.vp-navlink{position:relative} .vp-navlink.vp-navlink::after{content:"";position:absolute;left:-8px;right:-8px;top:50%;height:44px;transform:translateY(-50%)} }
+  .vp-hdrbtn.vp-hdrbtn{background:none;border:1px solid var(--line-2,var(--line));border-radius:10px;padding:10px 14px;min-height:44px;font-size:13px;font-weight:700;color:var(--muted);cursor:pointer;margin-right:18px;white-space:nowrap}
   .vp-inl.vp-inl{display:inline-block;text-decoration:none;margin-top:6px}
   .vp-bigin.vp-bigin{width:100%;min-height:48px;font-size:20px;text-align:center}
   .vp-err{color:var(--roll);font-size:13px;min-height:18px;margin-top:6px}

@@ -393,6 +393,33 @@ section('Short phone during a game: bingo and trivia keep the main button on scr
   ok('trivia: the block has no text under 15px and hides nothing', tf.every(function (v) { return v >= 15; }) && !!tb && !/display\s*:\s*none|visibility\s*:\s*hidden/.test(tb), tf);
 })();
 
+/* ---------------- TAP SIZE AND CLIPPED TEXT ON A PHONE (phone-fit 26 Nov 2026, INBOX 798.D) ----------------
+   Static reads of the CSS (jsc cannot lay out a page). The fit and the real tap sizes were measured in headless Chrome at
+   375x667, 360x640 and 320x568 (builds/phonefit-798-26nov.md). The "< Play" link and the header pills grow their hit area
+   with an invisible ::after (nothing moves); buttons and boxes that were 38 to 42px reach 44px. */
+section('Phone taps reach 44px on every host console, and the musical "No TV" line wraps');
+(function () {
+  var IDX = readFile('venueplay/app/index.html'), TR = readFile('venueplay/app/trivia/host.html'), MU = readFile('venueplay/app/musical/host.html'),
+      PR = readFile('venueplay/app/purchase-raffle/index.html'), ME = readFile('venueplay/app/members/host.html');
+  function css(src) { return src.replace(/\/\*[\s\S]*?\*\//g, ''); }
+  function hitArea(src, sel) { var re = new RegExp('@media \\(max-width:640px\\)\\{[^@]*?' + sel.replace(/[.]/g, '\\.') + '::after\\{[^}]*height:44px'); return re.test(css(src)); }
+  ok('bingo console: "< Play" has a 44px hit area on a phone (::after, nothing moves)', hitArea(IDX, '.vp-navlink.vp-navlink'));
+  ok('trivia console: "< Play" has a 44px hit area on a phone', hitArea(TR, '.vp-navlink.vp-navlink'));
+  ok('musical console: "< Play" has a 44px hit area on a phone', hitArea(MU, '.vp-navlink.vp-navlink'));
+  ok('purchase raffle: "< Play" has a 44px hit area on a phone', hitArea(PR, '.navlink'));
+  ok('bingo console: the header pills (My email, Account, Sign out) have a 44px hit area on a phone', hitArea(IDX, '.hact'));
+  function hdr(src) { var m = /\.vp-hdrbtn\.vp-hdrbtn\{[^}]*min-height:(\d+)px/.exec(css(src)); return m ? +m[1] : 0; }
+  ok('bingo console: End game / header button is 44px high', hdr(IDX) >= 44, hdr(IDX));
+  ok('trivia console: End game button is 44px high', hdr(TR) >= 44, hdr(TR));
+  ok('musical console: End game button is 44px high', hdr(MU) >= 44, hdr(MU));
+  ok('musical console: "This song did not work" is 44px high while a game runs', /body\.vp-live #flagSongBtn\{min-height:44px/.test(css(MU)));
+  ok('purchase raffle: the four tabs are 44px high', /\.tabs button\{[^}]*min-height:44px/.test(css(PR)));
+  ok('purchase raffle: text boxes are 44px high on a phone', /@media \(max-width:640px\)\{[^@]*?input\[type=text\][^{}]*\{min-height:44px\}/.test(css(PR)));
+  ok('members draw: text boxes and dropdowns are 44px high on a phone', /@media \(max-width:640px\)\{ ?select,input\[type=text\],input\[type=number\]\{min-height:44px\}/.test(css(ME)));
+  ok('musical console: the "No TV connected" line wraps on a phone instead of being cut', /@media \(max-width:640px\)\{ ?#hostNowArtist\{white-space:normal\}/.test(css(MU)));
+  ok('none of these rules hide anything', !/display\s*:\s*none/.test((css(MU).match(/#hostNowArtist\{[^}]*\}/) || [''])[0]));
+})();
+
 print('');
 print(ran - bad + ' of ' + ran + ' checks passed');
 if (bad) throw new Error(bad + ' failed');
