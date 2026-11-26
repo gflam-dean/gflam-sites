@@ -755,6 +755,72 @@ async function vpaBody(request, json) {
   return { ok: true, body: parsed };
 }
 
+/* THE ROBOT CHECK ON /checkout (26 Nov 2026, INBOX 848). Same pattern and the same two Worker settings (TURNSTILE_SECRET, TURNSTILE_SITEKEY) as
+   /contact (INBOX 809). FAIL OPEN WITH A FLAG, for a payment start more than for any form: no secret, no token, Cloudflare down, slow or odd,
+   our own wrong secret, an expired or reused token ALL go on, with one non-personal log line "checkout unverified". The per-network limit
+   (INBOX 846) is the backstop. CHECKOUT_TS_REFUSE: true would refuse a definite "not human" with a 403; shipped false because a bot with no
+   token goes on anyway, so the refusal would only ever catch a real person whose token went stale. A filled hidden field (CHECKOUT_HP_FIELD, put
+   on the page by /app/vp-checkout-guard.js) only sorts, as on /contact. */
+var CHECKOUT_TS_REFUSE = false;   // var, not const, so tools/test-checkout-email-848.js can flip it
+const CHECKOUT_TS_FLAG_CODES = ['missing-input-secret', 'invalid-input-secret', 'bad-request', 'internal-error', 'timeout-or-duplicate'];
+const CHECKOUT_HP_FIELD = 'co_hp_k3';
+async function checkoutVerify(env, b, ip) {   // 'ok' | 'no' | 'unverified'
+  if (!env.TURNSTILE_SECRET) return 'unverified';
+  const token = typeof b.turnstile === 'string' ? b.turnstile.trim().slice(0, 2048) : '';
+  if (!token) return 'unverified';
+  try {
+    const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ secret: env.TURNSTILE_SECRET, response: token, remoteip: (ip && ip !== 'unknown') ? ip : undefined }),
+      signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(4000) : undefined });
+    if (!res || !res.ok) return 'unverified';
+    const j = await res.json();
+    if (j && j.success === true) return 'ok';
+    if (j && j.success === false) {
+      const codes = Array.isArray(j['error-codes']) ? j['error-codes'] : [];
+      if (codes.some((c) => CHECKOUT_TS_FLAG_CODES.indexOf(c) >= 0)) return 'unverified';
+      return 'no';
+    }
+    return 'unverified';
+  } catch (e) { return 'unverified'; }
+}
+async function checkoutRobotCheck(env, b, ip, json) {
+  let hp = false;
+  try { hp = String(b[CHECKOUT_HP_FIELD] == null ? '' : b[CHECKOUT_HP_FIELD]).trim() !== ''; } catch (e) { hp = true; }
+  const v = await checkoutVerify(env, b, ip);
+  if (v === 'no' && CHECKOUT_TS_REFUSE) return { res: json({ error: 'We could not check that you are a person. Please try again, or call us on 07 5228 3667.', turnstile: true }, 403) };
+  let flag = '';
+  if (hp) { flag += ' [hidden field filled]'; try { console.log('checkout hidden field filled, accepted'); } catch (e) { /* a log line is never worth a customer */ } }
+  if (v !== 'ok') { flag += ' [unverified]'; try { console.log('checkout unverified'); } catch (e) { /* as above */ } }
+  return { flag: flag };
+}
+
+/* ONE EMAIL, WHEN A FLAGGED SIGNUP ADDS A CARD (INBOX 848). To the shared mailbox, never to Dean's own; once per account; inside the help desk's
+   shared daily alert cap; every typed field HTML-escaped and the subject cleaned of angle brackets and line breaks, because the venue name and
+   email are whatever a stranger typed. No reply-to: a typed address is not ours to reply to. Best effort: never throws, never fails a webhook. */
+async function vpaFlaggedSignupAlert(env, rowId) {
+  try {
+    if (!rowId || !env.RESEND_API_KEY) return false;
+    const rows = await vpaSelect(env, 'vp_admin_audit', 'action=eq.signup_flagged&target=eq.' + encodeURIComponent('account:' + rowId) + '&select=detail&limit=1');
+    const d = rows && rows[0] && rows[0].detail;
+    if (!d) return false;
+    if (!(await helpLimit(env, 'flagmail:' + rowId, 1, 30 * 86400))) return false;
+    if (!(await helpAlertAllowed(env))) return false;   // the shared daily cap
+    const clean = (x, n) => String(x == null ? '' : x).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);   // body: vpaEsc does the angle brackets
+    const subj = (x, n) => clean(x, n).replace(/[<>]/g, ' ');
+    const html = vpaStaffCard('<h2>Signup flagged for review</h2>'
+      + '<p>This signup email does not look like a venue, so opt-in collection is <b>LOCKED</b> until you approve it. They can still run games (team names only), but collect no player data.</p>'
+      + '<p><b>Venue:</b> ' + vpaEsc(clean(d.venue, 200)) + '</p>'
+      + '<p><b>Email:</b> ' + vpaEsc(clean(d.email, 200)) + '</p>'
+      + '<p><b>Players / plan:</b> ' + vpaEsc(clean(d.seats, 10)) + ' players, ' + vpaEsc(clean(d.plan, 20)) + '</p>'
+      + '<p>Approve them, or lock them out, in HQ under Flagged signups.</p>', 'Signup flagged for review', 'action');
+    const msg = {
+      subject: vpaAlertSubject('check', subj(d.venue, 80) + ' (' + subj(d.email, 80) + ')'),
+    };
+    return await vpaSendEmail(env, 'hello@venueplay.com.au', msg.subject, html);
+  } catch (e) { return false; }
+}
+
 /* ------------------------------ /checkout ------------------------------ */
 async function handleCheckout(request, env, json) {
   /* Public on purpose, so a script could fill the table, Stripe and Dean's inbox (INBOX 846). Two durable limits per network, as the
@@ -808,6 +874,12 @@ async function handleCheckout(request, env, json) {
     return json({ error: 'Please tick the box to agree to the Terms and Privacy Policy and confirm your venue is responsible for its gaming compliance.' }, 400);
   }
   const acceptedAt = new Date().toISOString();
+
+  /* THE ROBOT CHECK (INBOX 848), LAST OF THE CHECKS so a post refused above never spends the visitor's one-time token, and BEFORE
+     any database or Stripe work. FAIL OPEN WITH A FLAG: this starts a payment, so a customer is never turned away by our own check.
+     The per-network limit above stands behind it. */
+  const robot = await checkoutRobotCheck(env, b, ip, json);
+  if (robot.res) return robot.res;
 
   // Make venue names unique within a group, so two identically-named rows can't be
   // billed as two venues but provision as one (provisioning matches by name).
@@ -1008,29 +1080,12 @@ async function handleCheckout(request, env, json) {
       await vpaInsert(env, 'vp_admin_audit', {
         action: 'signup_flagged',
         target: 'account:' + rowId,
-        detail: { reason: 'email_not_venue', email: email, venue: venues[0].name, is_group: isGroup, seats: totalSeats },
+        detail: { reason: 'email_not_venue', email: email, venue: venues[0].name, is_group: isGroup, seats: totalSeats, plan: plan, robot: robot.flag || null },
       }, false);
     } catch (e) { /* audit is best-effort, never block signup */ }
-    if (env.RESEND_API_KEY) {
-      try {
-        await fetch('https://api.resend.com/emails', {
-          method: 'POST',
-          headers: { 'Authorization': 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            from: 'venueplay <hello@send.venueplay.com.au>',
-            to: ['dean@venueplay.com.au'],
-            reply_to: email,
-            subject: vpaAlertSubject('check', venues[0].name + ' (' + email + ')'),
-            html: vpaStaffCard('<h2>Signup flagged for review</h2>'
-              + '<p>This signup email does not look like a venue, so opt-in collection is <b>LOCKED</b> until you approve it. They can still run games (team names only), but collect no player data.</p>'
-              + '<p><b>Venue:</b> ' + vpaEsc(venues[0].name) + '</p>'
-              + '<p><b>Email:</b> ' + vpaEsc(email) + '</p>'
-              + '<p><b>Players / plan:</b> ' + totalSeats + ' players, ' + plan + '</p>'
-              + '<p>Approve them, or lock them out, in HQ under Flagged signups.</p>', 'Signup flagged for review', 'action'),
-          }),
-        });
-      } catch (e) { /* email is best-effort, never block signup */ }
-    }
+    /* NO EMAIL HERE (INBOX 848). This used to email Dean's own mailbox on EVERY request, and /checkout is public: a script could spend the
+       Resend quota that sends receipts and sign-in links. The flag above is the record; the one email goes when a card is actually added
+       (vpaFlaggedSignupAlert, from the Stripe webhook). */
   }
 
   // 2) First charge fires after a rolling ONE-MONTH free trial that starts the day they sign
@@ -1298,6 +1353,8 @@ async function vpaHandleStripeEvent(env, event) {
     if (rowId) await vpqCaptureStripeEmail(env, rowId, s);
     // A prospect the free month had paused comes straight back on with their card (migration 127).
     if (rowId && typeof vpaProspectCardAdded === 'function') await vpaProspectCardAdded(env, rowId);
+    // A flagged signup that has now added a card: the one email (INBOX 848). Never throws.
+    if (rowId) await vpaFlaggedSignupAlert(env, rowId);
   }
   // On each renewal, apply any scheduled player reductions (see the billing screen).
   if (event.type === 'invoice.paid' && typeof vpbApplyPendingOnInvoice === 'function') {
