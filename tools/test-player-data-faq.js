@@ -9,8 +9,8 @@ var bad = 0;
 function check(n, c, saw) { if (c) print('  ok   ' + n); else { bad++; print('  FAIL ' + n + (saw !== undefined ? '   saw: ' + String(typeof saw === 'string' ? saw : JSON.stringify(saw)).slice(0, 220) : '')); } }
 function section(t) { print(''); print(t); }
 function rd(p) { try { return readFile(p); } catch (e) { return readFile('../' + p); } }
-var NEW_SAFE = "Players join from their own phone with no account and no login. They are asked for a first name and a mobile number, and can join a game with just a name. A venue can choose to ask for more. It's all handled under Australian privacy rules.";
-var NEW_HOST = "No, and that's by design. A venue's player data belongs to that venue. If you run games at a venue you don't own, your host login can't change what players are asked for or export that venue's player list, so there's no list to take. Each venue's opt-in players stay with that venue.";
+var NEW_SAFE = "Players join from their own phone with no account and no login. They are asked for a first name and a mobile number, and can join trivia, musical bingo and bingo with just a name. A venue can choose to ask for more. It's all handled under Australian privacy rules.";
+var NEW_HOST = "No, and that's by design. A venue's player data belongs to that venue. If you run games at a venue you don't own, your host login can't change what players are asked for or export that venue's player list, so there's no list to take. Each venue's own opt-in list stays with that venue.";
 var PAGES = { 'venueplay/index.html': rd('venueplay/index.html'), 'venueplay/nsw.html': rd('venueplay/nsw.html') };
 var WORKER = rd('venueplay-backend/worker/venueplay-game.js'), SETTINGS = rd('venueplay/app/settings.html');
 function faq(h, q) { var m = h.match(new RegExp('<summary>' + q + '<span class="pm"></span></summary><div class="a">([^<]*)</div>')); return m ? m[1].replace(/&#39;|&rsquo;/g, "'") : null; }

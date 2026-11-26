@@ -29726,7 +29726,7 @@ MUTATIONS = [
      'a bounced address typed in another case is mailed again'),
     # 26 Nov 2026 (INBOX 824, player data FAQ on home + nsw): tools/test-player-data-faq.js, each row proven red by hand.
     ('test-player-data-faq.js', 'venueplay/index.html',
-     'They are asked for a first name and a mobile number, and can join a game with just a name.',
+     'They are asked for a first name and a mobile number, and can join trivia, musical bingo and bingo with just a name.',
      'Players join with just a name.',
      'the home FAQ says players join with just a name again, when every player is asked a mobile'),
     ('test-player-data-faq.js', 'venueplay/index.html',
@@ -29738,7 +29738,7 @@ MUTATIONS = [
      "so there's no list to take. Nothing is held on the side or handed over later. Each venue's",
      'the FAQ says nothing is held on the side, when venueplay keeps a player profile'),
     ('test-player-data-faq.js', 'venueplay/nsw.html',
-     'They are asked for a first name and a mobile number, and can join a game with just a name.',
+     'They are asked for a first name and a mobile number, and can join trivia, musical bingo and bingo with just a name.',
      'Players join with just a name.',
      'the home FAQ says players join with just a name again, when every player is asked a mobile'),
     ('test-player-data-faq.js', 'venueplay/nsw.html',
