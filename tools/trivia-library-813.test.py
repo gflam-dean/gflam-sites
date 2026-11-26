@@ -80,7 +80,7 @@ ok('the six are fish 7767e8b5, macadamia 2163b52a, volcano f96d76da, owls 7c101c
 EXPECT = {
     'Which fish is traditionally named as the fastest in the ocean?': ['Sailfish', 'Clownfish', 'The turbo trout', 'Barracuda'],
     'Macadamias are native to Australia. Which country is among the biggest producers today?': ['The Moon', 'South Africa', 'Brazil', 'Iceland'],
-    'A volcano that has erupted recently and is likely to erupt again is called what?': ['Extinct', 'Active', 'Sleepy', 'Grumpy'],
+    'A volcano that has erupted recently and is likely to erupt again is called what?': ['Extinct', 'Active', 'Sneezy', 'Grumpy'],
     'Which owl is among the largest in the world?': ['Elf owl', 'The jumbo hoot owl', 'Northern pygmy owl', 'Eurasian eagle-owl'],
     "What is the name of one of the world's largest owls, found across parts of Europe and Asia?": ['The mega hoot', 'Burrowing owl', 'Elf owl', 'Eurasian eagle-owl'],
     'Which cyclists are among the five-time Tour de France winners, alongside Miguel Indurain?': ['Bernard Hinault and Greg LeMond', 'Eddy Merckx and Greg LeMond', 'Both Merckx and Hinault', 'Greg LeMond and Chris Froome'],

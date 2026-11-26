@@ -94,10 +94,10 @@
     "replaced": {
      "Australia": "Iceland"
     },
-    "reason": "Australia is also one of the biggest macadamia producers (INC 2025: SA 95,500 t, China 74,500, Australia 56,890, Kenya 47,500), so two options were right. Iceland is not a producer. Brazil kept (far smaller producer).",
+    "reason": "Australia is also one of the biggest macadamia producers, so two options were right. Latest INC table (Mundus Agri, 19 Aug 2026), 2025 in-shell: China 98,000 t first, South Africa 81,660 t second, Kenya 51,850, Australia 43,800; Brazil 9th at 4,500 t (about 1.3%), a minor producer and kept. Iceland is not a producer. Do NOT reword to 'THE biggest producer' (China is first on that table). 'Among the biggest' keeps South Africa true on every recent INC table. (An earlier version of this reason quoted the May 2025 forecast with SA at 95,500 t.)",
     "sources": [
-     "https://www.georgeherald.com/News/Article/Agriculture/sa-macadamia-crop-to-double-within-next-decade-202506240325 (INC 2025 figures)",
-     "https://www.freshplaza.com/africa/article/9785599/south-africa-assesses-macadamia-market-shifts-in-2025/ (SA a top-two producer; China overtaking forecast)"
+     "https://mundus-agri.eu/news/macadamias-global-production-rise.n37824.html (INC 2025 table: China first, South Africa second, Kenya, Australia; Brazil 9th)",
+     "https://trade.australian-macadamias.org/wp-content/uploads/2025/12/2025-YEARBOOK-FINAL.pdf (Australian industry yearbook, INC data: SA among the largest, China close behind)"
     ]
    }
   },
@@ -150,7 +150,7 @@
     "options": [
      "Extinct",
      "Active",
-     "Sleepy",
+     "Sneezy",
      "Grumpy"
     ],
     "correctIndex": 1,
@@ -166,16 +166,17 @@
     "new_options": [
      "Extinct",
      "Active",
-     "Sleepy",
+     "Sneezy",
      "Grumpy"
     ],
     "replaced": {
-     "Dormant": "Sleepy"
+     "Dormant": "Sneezy"
     },
-    "reason": "A dormant volcano also 'could erupt again' (USGS), so Dormant could be defended beside Active for 'erupted recently and likely to erupt again'.",
+    "reason": "A dormant volcano also 'could erupt again' (USGS), so Dormant could be defended beside Active for 'erupted recently and likely to erupt again'. First replaced by Sleepy; changed to Sneezy because 'sleeping volcano' is the everyday name for a dormant one (AMNH). Sneezy keeps the Seven Dwarfs joke beside Grumpy and has no volcano meaning.",
     "sources": [
      "https://usgs.gov/observatories/yvo/news/active-dormant-and-extinct-clarifying-confusing-classifications (dormant = potentially active)",
-     "USGS Cascades Volcano Observatory glossary (active = currently erupting or erupted in recorded history)"
+     "USGS Cascades Volcano Observatory glossary (active = currently erupting or erupted in recorded history)",
+     "https://www.amnh.org/explore/ology/ology-cards/250-volcanoes ('dormant' or sleeping volcano has been quiet for a long time)"
     ]
    }
   },
