@@ -25587,6 +25587,54 @@ function helpRobotAddress(addr) {
   if (/(^|\.)instantly\.ai$/.test(dom)) return true;
   return false;
 }
+/* NO AUTO ACKNOWLEDGEMENT TO A ROBOT, A NO-REPLY OR A SYSTEM SENDER (INBOX 856 first piece, 26 Nov 2026). Spec: 16 of the
+   27 open tickets had been thanked, and every thank-you to a robot is a bounce on the sending domain. helpAckAllowed(from,
+   headers) is the ONE decision, called right where the acknowledgement is decided (helpAcknowledge). It only ever SKIPS the
+   automatic thank-you: the ticket is still made, still announced to staff and still in HQ, and a person is still free to reply.
+   It reads an ADDRESS and HEADERS only (never the display name, subject or body) and returns { ok, reason }:
+     STRONG signals skip (reason code in brackets):
+       - an address on our own domains or their send. subdomains [own_domain] (nothing of ours is ever thanked: loop guard);
+       - a no-reply / mailer-daemon / bounce address (helpRobotAddress, unchanged), or a local part that only a machine
+         uses: notifications, notify, alerts, system, automated, updates, news, newsletter, mailer, marketing, daemon [robot_address];
+       - a vendor or sending-service domain whose mail is always system mail (Stripe, Link, Resend, Supabase, GitHub, Cloudflare,
+         Xero, Migadu, Google, the big senders such as amazonses and sendgrid), the exact domain or a subdomain, never a look-alike [vendor_domain];
+       - Auto-Submitted other than "no" [auto_submitted]; Precedence bulk, junk, list or auto_reply [precedence]; List-Id or
+         List-Unsubscribe [list_header]; X-Autoreply or X-Autorespond [autoreply_header]; a null Return-Path "<>" [null_return_path];
+         a multipart/report content type (a bounce or a receipt report) [delivery_report]; a Feedback-ID header [feedback_id];
+         an X-Mailer that is a bulk-mail system [bulk_mailer].
+     WEAK signals never skip on their own (a slower reply to a person costs less than a bounce to a robot, but a person must still be thanked when we are unsure): a human-looking
+       alias such as billing@, accounts@, info@, admin@ or ping@ at a company's own domain, and Exchange's X-Auto-Response-Suppress
+       (Outlook sets it on ordinary mail). Uncertain means THANKED, exactly as before.
+   An empty or malformed address is [no_address]. */
+const HELP_ACK_VENDOR_DOMAINS = ['stripe.com', 'link.com', 'resend.com', 'resend.dev', 'supabase.io', 'supabase.com', 'supabase.co',
+  'github.com', 'cloudflare.com', 'xero.com', 'migadu.com', 'google.com', 'facebookmail.com', 'meta.com', 'amazonses.com',
+  'sendgrid.net', 'mailgun.org', 'mandrillapp.com', 'mcsv.net', 'rsgsv.net', 'sparkpostmail.com', 'postmarkapp.com'];
+const HELP_ACK_ROBOT_LOCAL = /^(notifications?|notify|alerts?|system|automated|updates?|news|newsletter|mailer|marketing|daemon)$/;
+const HELP_ACK_BULK_MAILER = /\b(mailchimp|sendgrid|mailgun|mandrill|sparkpost|postmark|constant ?contact|campaign ?monitor|klaviyo|sendinblue|brevo|hubspot|marketo|salesforce|amazon ses)\b/i;
+function helpAckAllowed(fromAddr, headers) {
+  const a = String(fromAddr || '').trim().toLowerCase();
+  const parts = a.split('@');
+  const local = (parts[0] || '').replace(/\+.*$/, ''), dom = parts.length === 2 ? parts[1] : '';
+  if (parts.length !== 2 || !local || !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(dom)) return { ok: false, reason: 'no_address' };
+  const h = (headers && typeof headers === 'object') ? headers : {};
+  if (helpOnDomain(dom, HELP_OWN_DOMAINS)) return { ok: false, reason: 'own_domain' };
+  if (helpRobotAddress(a) || HELP_ACK_ROBOT_LOCAL.test(local)) return { ok: false, reason: 'robot_address' };
+  if (helpOnDomain(dom, HELP_ACK_VENDOR_DOMAINS)) return { ok: false, reason: 'vendor_domain' };
+  const g = (k) => String(h[k] === undefined || h[k] === null ? '' : h[k]).trim();
+  if (g('auto-submitted') && !/^no$/i.test(g('auto-submitted'))) return { ok: false, reason: 'auto_submitted' };
+  if (/^(bulk|junk|list|auto_reply)$/i.test(g('precedence'))) return { ok: false, reason: 'precedence' };
+  if (g('list-unsubscribe') || g('list-id')) return { ok: false, reason: 'list_header' };
+  if (g('x-autoreply') || g('x-autorespond')) return { ok: false, reason: 'autoreply_header' };
+  if (/^<\s*>$/.test(g('return-path'))) return { ok: false, reason: 'null_return_path' };
+  if (/^multipart\/report\b/i.test(g('content-type'))) return { ok: false, reason: 'delivery_report' };
+  if (g('feedback-id')) return { ok: false, reason: 'feedback_id' };
+  if (HELP_ACK_BULK_MAILER.test(g('x-mailer'))) return { ok: false, reason: 'bulk_mailer' };
+  return { ok: true, reason: '' };
+}
+/* Why nobody was thanked, in the words HQ shows on the ticket (no address, no message text). */
+const HELP_ACK_SKIP_WORDS = { own_domain: 'one of our own addresses', robot_address: 'an automatic or no-reply sender', vendor_domain: 'a system sender',
+  auto_submitted: 'an automatic message', precedence: 'bulk mail', list_header: 'a mailing list', autoreply_header: 'an automatic reply',
+  null_return_path: 'an automatic message', delivery_report: 'a delivery report', feedback_id: 'bulk mail', bulk_mailer: 'bulk mail', no_address: 'no usable address' };
 /* NO AUTO REPLY TO A KNOWN PROSPECT BY EMAIL (Dean, 2 Nov 2026: "Prospects ... should definitely not
    get an auto reply, and anyone we do get should only be like a lead that is interested, in the help
    desk"). EMAIL-IN only: somebody who fills in the website FORM is acknowledged as before (handleContact,
@@ -25628,6 +25676,18 @@ async function helpMarkLead(env, t, m) {
   }
   await vpaInsert(env, 'vp_help_ticket_notes', { ticket_id: t.id, kind: 'change', body: HELP_LEAD_NOTE, author: 'Help desk' }, false).catch(() => null);
 }
+/* One note on the ticket and one audit row (action help_ack_skipped), the audit capped at 200 a day like the other drops. Never throws. */
+async function helpAckSkipped(env, t, to, reason) {
+  try {
+    if (t && t.id) {
+      await vpaInsert(env, 'vp_help_ticket_notes', { ticket_id: t.id, kind: 'change',
+        body: 'No auto reply: ' + (HELP_ACK_SKIP_WORDS[reason] || 'an automatic sender') + ' (' + reason + ')', author: 'Help desk' }, false).catch(() => null);
+    }
+    if (!(await helpLimit(env, 'ack-skip:' + helpDayKey(), 200, 86400))) return;
+    await vpaAudit(env, HELP_INBOUND_ACTOR, 'help_ack_skipped', null,
+      { ticket_no: (t && t.ticket_no) || null, reason: reason, from_domain: helpDomainOf(to).slice(0, 120), at: helpNow() });
+  } catch (e) { /* a note about a skip must never cost the ticket anything */ }
+}
 async function helpAcknowledge(env, t) {
   try {
     if (!t) return false;
@@ -25642,7 +25702,10 @@ async function helpAcknowledge(env, t) {
     const to = String(t.contact_email || '').trim().toLowerCase();
     if (!to || !HELP_EMAIL_RE.test(to)) return false;
     if (t.channel === 'phone' || t.channel === 'manual' || t.contact_typed) return false;
-    if (helpRobotAddress(to)) return false;
+    /* A robot, a no-reply or a system sender is never thanked (helpAckAllowed, INBOX 856). The ticket is made and shown as ever;
+       the reason goes on it as a note and in the audit (the sender's DOMAIN only, no address, subject or body). */
+    const verdict = helpAckAllowed(to, t.ack_headers);
+    if (!verdict.ok) { await helpAckSkipped(env, t, to, verdict.reason); return false; }
     if (t.id) {
       const had = await vpaSelect(env, 'vp_help_ticket_notes', 'ticket_id=eq.' + encodeURIComponent(t.id) +
         '&kind=eq.change&body=like.' + encodeURIComponent('Acknowledgement sent*') + '&select=id&limit=1');
@@ -26617,7 +26680,7 @@ async function helpTicketFromEmail(env, to, mail) {
   // A new ticket by email is acknowledged too; a reply on one is not. Instantly's robot is not thanked:
   // helpAcknowledge refuses every instantly.ai address itself (helpRobotAddress, 9 Nov 2026), one place for it.
   // A known prospect (t.lead) is not thanked at all: the ticket gets the "No auto reply: prospect" note instead.
-  await helpAcknowledge(env, prospect ? Object.assign({}, t, { lead: prospect }) : t);
+  await helpAcknowledge(env, Object.assign({}, t, { ack_headers: mail.headers || {} }, prospect ? { lead: prospect } : {}));
   return { action: 'ticket', ticket_no: t.ticket_no };
 }
 /* AN EMAIL THAT CANNOT BECOME A TICKET IS NEVER LOST SILENTLY (INBOX 841, 26 Nov 2026).
