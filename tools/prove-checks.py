@@ -2738,6 +2738,22 @@ MUTATIONS = [
      'with the stocking and servicing handled by us.',
      'zero operational burden. We handle everything.',
      'the vending Mini Bar page promises zero operational burden'),
+    ('gflam-claims-26nov.test.py', 'theminibar/index.html',
+     'Every transaction is recorded.</p>',
+     'Every transaction is recorded and stock is tracked remotely, so losses and expiring stock are spotted early.</p>',
+     'the Mini Bar claims remote stock tracking with no machine or telemetry on record'),
+    ('gflam-claims-26nov.test.py', 'theminibar/index.html',
+     '<span style="color:var(--muted)">Charge disputes</span><span style="color:#6fcf97">We handle it</span>',
+     '<span style="color:var(--muted)">Charge disputes</span><span style="color:#6fcf97">Every sale recorded</span>',
+     'the Mini Bar table answers charge disputes with a line that is not an answer'),
+    ('gflam-claims-26nov.test.py', 'theminibar/llms.txt',
+     'An alcohol vending machine',
+     'An Australian alcohol vending machine',
+     'llms.txt calls the unapproved machine Australian again'),
+    ('gflam-claims-26nov.test.py', 'theminibar/privacy-policy.html',
+     'our hotel partners',
+     'our Australian hotel partners',
+     'the Mini Bar privacy page claims Australian hotel partners'),
     # THE GATE'S OWN RELIABILITY, 27 Oct 2026 (tools/gatelib.py, verify-live's Browser, the wake check).
     # THE HOMEPAGE FALLBACK IS STILL SEEN (4 Nov 2026). The live check itself cannot be proven without breaking
     # production (shared_scripts_live reads the live site); its judgement is a pure function, broken here two ways.

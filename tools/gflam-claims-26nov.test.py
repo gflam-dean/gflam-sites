@@ -49,7 +49,7 @@ def pages(*pats):
 
 
 def ld_blocks(src):
-    return [json.loads(m) for m in re.findall(r'<script type="application/ld\+json">(.*?)</script>', src, re.S)]
+    return [json.loads(m) for m in re.findall(r'<script type="application/ld\+json">(\{.*?\})</script>', src, re.S)]
 
 
 def containing(rels, needle):
@@ -144,7 +144,8 @@ ABSOLUTE = ['No theft', 'No wastage', 'Zero wage costs', 'no expired stock', 'no
             '24 hours a day', 'hotels nationwide', 'Same revenue', 'zero hassle', 'nationally recognised',
             "leading smart vending", 'Every alcohol purchase meets', 'Sydney, Melbourne', 'always-available',
             'zero operational burden', 'Zero operational burden', 'no staff required', 'Age verification built in',
-            'large property with 200+', '24/7 access', 'always stocked and always working']
+            'large property with 200+', '24/7 access', 'always stocked and always working',
+            'tracked remotely', 'spotted early', 'Australian Hotels', 'Australian hotel partners', 'Every sale recorded</span>']
 for phrase in ABSOLUTE:
     hit = [r for r in mb if phrase in mtxt[r]]
     check('no Mini Bar page says "%s"' % phrase, not hit, hit)
@@ -152,14 +153,16 @@ mi = mtxt['theminibar/index.html']
 check('the Mini Bar home says age verification is at the machine and subject to the liquor licence and state rules',
       mi.count("subject to your liquor licence and your state's rules") >= 1 and 'where your liquor licence and your state\'s rules allow' in mi
       and 'where your liquor licence and state rules allow' in mi)
-check('the Mini Bar meta, og and twitter descriptions say South East Queensland and the licence',
-      len(re.findall(r'content="[^"]*South East Queensland[^"]*liquor licence[^"]*"', mi)) >= 4, len(re.findall(r'content="[^"]*South East Queensland[^"]*liquor licence[^"]*"', mi)))
+check('the Mini Bar meta, og and twitter descriptions name the licence and claim no service area',
+      len(re.findall(r'content="[^"]*liquor licence[^"]*"', mi)) >= 4 and 'South East Queensland' not in mi and 'South East Queensland' not in mtxt['theminibar/privacy-policy.html'],
+      len(re.findall(r'content="[^"]*liquor licence[^"]*"', mi)))
+check('llms.txt does not call the machine Australian', 'An alcohol vending machine' in read('theminibar/llms.txt') and 'An Australian' not in read('theminibar/llms.txt'))
 check('the Mini Bar home marks the money table an illustrative example, not a forecast',
       'An illustrative example only, not a forecast' in mi and 'Illustrative example only, not a forecast.' in mi)
 check('the Mini Bar home no longer promises $0 theft, wages, ordering or disputes in the table',
-      '<span style="color:#6fcf97">$0</span>' not in mi and 'Fewer losses' in mi and 'Every sale recorded' in mi)
-check('the Mini Bar JSON-LD serves South East Queensland cities, not the whole country',
-      not [r for r in mb for b in ld_blocks(mtxt[r]) if re.search(r'"name": ?"(Australia|Sydney|Melbourne|Perth|Adelaide|Cairns|Byron Bay)"', json.dumps(b.get('areaServed', '')))])
+      '<span style="color:#6fcf97">$0</span>' not in mi and 'Fewer losses' in mi and 'Every sale recorded' not in mi)
+check('the Mini Bar organisation JSON-LD names no service area (no install is on record)',
+      not [r for r in pages('theminibar/*.html') for b in ld_blocks(mtxt[r]) if b.get('@type') == 'LocalBusiness' and 'areaServed' in b])
 check('the Mini Bar descriptions are parsed JSON, still valid on every page', all(ld_blocks(mtxt[r]) for r in mb if 'ld+json' in mtxt[r]))
 check('the Mini Bar about page calls Gflam Vending "a South East Queensland smart vending operator"',
       'a South East Queensland smart vending operator' in mtxt['theminibar/about.html'])
@@ -168,7 +171,9 @@ check('llms.txt still tells assistants not to call the product approved',
 
 # ------------------------------------------------------------------------------ house rules on what was touched
 touched = pp_all + tour + vend + pages('theminibar/*.html')  # theminibar/demo is not one of the pages
-check('no em dash in the new customer wording (the JSON \\u2014 escapes are old and untouched)',
+check('no JSON-LD description on a rewritten page carries an em dash',
+      not [r for r in touched if r.endswith('.html') and 'ld+json' in read(r) and not r.startswith('partyplay') for b in ld_blocks(read(r)) if '\u2014' in b.get('description', '')])
+check('no em dash in the new customer wording',
       not [r for r in touched if re.search(r'(Four need nothing prepared|photos you bring|South East Queensland vending operator|subject to your liquor licence)[^<]{0,200}—', read(r))])
 check('no workers.dev or .dev link was added to these pages', not [r for r in touched if re.search(r'https?://[^"\' ]+\.(workers\.)?dev\b', read(r))])
 check('the only phone number the group sites show stays absent (no 04 mobile in these pages)',
