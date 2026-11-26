@@ -9,6 +9,9 @@
 # page and the musical game load /data/musical-library.json in the browser, and
 # no-store would force that whole file to download again every single time.
 
+# SECURITY HEADERS (job 849, 26 Nov 2026). Content-Security-Policy-Report-Only: it REPORTS what it would block and
+# blocks nothing. Enforce only after a week of reports (builds/security-headers-849-26nov.md has the plan). A page that
+# needs a new outside address must add it to the matching directive here; tools/security-headers-849.test.py says which.
 /*
   Cache-Control: no-cache, must-revalidate
   # Basic hardening. SAMEORIGIN rather than DENY because /tv embeds the game screens
@@ -17,6 +20,8 @@
   X-Frame-Options: SAMEORIGIN
   Referrer-Policy: strict-origin-when-cross-origin
   Strict-Transport-Security: max-age=31536000; includeSubDomains
+  Permissions-Policy: geolocation=(), usb=(), serial=(), hid=(), bluetooth=()
+  Content-Security-Policy-Report-Only: default-src 'self'; script-src 'self' 'unsafe-inline' https://js.stripe.com https://challenges.cloudflare.com https://www.googletagmanager.com https://connect.facebook.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https://is1-ssl.mzstatic.com https://ijkzgmdtwtgfkedqspxm.supabase.co https://www.googletagmanager.com https://*.google-analytics.com https://*.g.doubleclick.net https://www.google.com https://www.facebook.com https://*.stripe.com; media-src 'self' blob: data: https://audio-ssl.itunes.apple.com; connect-src 'self' https://api.venueplay.com.au wss://api.venueplay.com.au https://game.venueplay.com.au wss://game.venueplay.com.au https://ijkzgmdtwtgfkedqspxm.supabase.co wss://ijkzgmdtwtgfkedqspxm.supabase.co https://api-staging.venueplay.com.au wss://api-staging.venueplay.com.au https://game-staging.venueplay.com.au wss://game-staging.venueplay.com.au https://gpoolavkghnxedzrmtmc.supabase.co wss://gpoolavkghnxedzrmtmc.supabase.co https://www.googletagmanager.com https://*.google-analytics.com https://*.analytics.google.com https://*.g.doubleclick.net https://www.google.com https://www.facebook.com https://connect.facebook.net https://api.stripe.com https://checkout.stripe.com https://m.stripe.network https://challenges.cloudflare.com; frame-src 'self' https://js.stripe.com https://hooks.stripe.com https://checkout.stripe.com https://m.stripe.network https://challenges.cloudflare.com; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; report-uri /csp-report
 
 # HOW THIS FILE ACTUALLY BEHAVES, because two wrong assumptions have now been tested against
 # the live site and both cost time:

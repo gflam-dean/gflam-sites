@@ -623,6 +623,10 @@
   "checks": 30,
   "counted_by": "lines"
  },
+ "tools/security-headers-849.test.py": {
+  "checks": 164,
+  "counted_by": "lines"
+ },
  "tools/see-a-night-phone-in-chrome.test.py": {
   "checks": 42,
   "counted_by": "lines"
