@@ -29790,7 +29790,7 @@ MUTATIONS = [
      'across every category, and the bank grows every week. A fresh',
      'the trivia bank is said to grow every week when the live count went down'),
     ('test-player-data-faq.js', 'venueplay/index.html',
-     'nobody under 18 can be given alcohol as a prize (venueplay goes further and keeps under 18s from winning)',
+     'nobody under 18 can be given alcohol as a prize (our rules for the Northern Territory go further and say nobody under 18 can win)',
      'nobody under 18 can win',
      'a venueplay rule is stated as the law in the Northern Territory'),
     ('test-player-data-faq.js', 'venueplay/index.html',
@@ -29805,6 +29805,18 @@ MUTATIONS = [
      'Nothing needs installing: the TV can use its web browser, or the venueplay TV app on a Google Play TV.',
      'nothing is installed anywhere.',
      'llms.txt says nothing is installed anywhere while offering the TV app'),
+    ('test-player-data-faq.js', 'venueplay/llms.txt',
+     'The support phone is in the Help panel of the venue console, once signed in.',
+     'The support phone is on the help page.',
+     'llms.txt sends AI assistants to a public help page that never shows the phone'),
+    ('test-player-data-faq.js', 'venueplay/llms.txt',
+     'device. Nothing needs installing',
+     'device; Nothing needs installing',
+     'a capital after a semicolon creeps back into llms.txt'),
+    ('test-player-data-faq.js', 'venueplay/index.html',
+     'Backed by a large bank of fact-checked, Aussie-friendly trivia questions.',
+     "Backed by one of Australia's largest trivia question banks, growing every week.",
+     'the structured data says the bank grows every week while the page does not'),
 ]
 
 

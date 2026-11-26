@@ -2512,7 +2512,7 @@
   "counted_by": "lines"
  },
  "tools/test-player-data-faq.js": {
-  "checks": 36,
+  "checks": 39,
   "counted_by": "lines"
  }
 }
