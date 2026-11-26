@@ -1402,11 +1402,15 @@ async function vpaHandleStripeEvent(env, event) {
       const moved = await vpaMoveExtrasToMonthly(env, inv);
       if (!moved.already) await vpaFirePaymentFailedEmail(env, inv, moved, decline);
     } else {
-      await vpaFirePaymentFailedEmail(env, inv);
+      /* THE GUARD FIRST (re-check S1): an invoice of a subscription that is not the account's current live one tells the
+         customer nothing and suspends nothing; and a failed Stripe read throws BEFORE any email, so a Stripe retry never
+         sends the "did not go through" email twice. */
+      const cust = inv.customer;
+      const stale = cust ? await vpaIgnoreOtherSubscriptionEvent(env, cust, vpaInvoiceSubId(inv), 'a failed invoice') : false;
+      if (!stale) await vpaFirePaymentFailedEmail(env, inv);
       // Stop the games only once the grace window is used up. attempt_count is Stripe's own count
       // of tries on THIS invoice, so this tracks the retry schedule instead of guessing at dates.
-      const cust = inv.customer;
-      if (cust) {
+      if (cust && !stale) {
         const accts = await vpaSelect(env, 'venueplay_founding',
           'stripe_customer_id=eq.' + encodeURIComponent(cust) + '&select=plan&limit=1');
         const plan = (accts && accts[0] && accts[0].plan) || 'monthly';
@@ -1424,7 +1428,9 @@ async function vpaHandleStripeEvent(env, event) {
     // invoice.payment_failed above. 'unpaid' means Stripe has finished retrying, so by then the
     // window is long gone either way and this is the backstop.
     if (st === 'unpaid') {
-      await vpaSuspendForNonpayment(env, event.data.object.customer);
+      if (!(await vpaIgnoreOtherSubscriptionEvent(env, event.data.object.customer, event.data.object.id, 'an unpaid subscription'))) {
+        await vpaSuspendForNonpayment(env, event.data.object.customer);
+      }
     }
     // A subscription Stripe reports as canceled in an updated event (the deleted event follows or has already come): same label, same rules.
     if (st === 'canceled') {
@@ -1466,10 +1472,13 @@ async function vpaHandleStripeEvent(env, event) {
        subscription.deleted, and a venue disputing its bill does not get a free night.
        cancel_at_period_end is the test: we set it when the owner cancels, and nothing
        sets it on a dispute. */
-    await vpaEndAfterLastNight(env, cust);
-    await vpaClearCreditOnEnd(env, cust, event.id);   // the subscription is over, so the credit is too
-    // LAST, and it may throw (Stripe then retries; every step above is safe to run again): the account's own label.
-    await vpaMarkAccountCancelled(env, event.data && event.data.object, event.id);
+    /* NOT THE ACCOUNT'S CURRENT SUBSCRIPTION AND THE CURRENT ONE IS STILL LIVE: nothing below runs (INBOX 806 review S4/M1). */
+    if (!(await vpaIgnoreOtherSubscriptionEvent(env, cust, event.data && event.data.object && event.data.object.id, 'an ended subscription'))) {
+      await vpaEndAfterLastNight(env, cust);
+      await vpaClearCreditOnEnd(env, cust, event.id);   // the subscription is over, so the credit is too
+      // LAST, and it may throw (Stripe then retries; every step above is safe to run again): the account's own label.
+      await vpaMarkAccountCancelled(env, event.data && event.data.object, event.id);
+    }
   }
   /* A CHARGEBACK. Stripe's dispute setting is what stops the games (cancel immediately, which
      arrives here as customer.subscription.deleted). This handler does not touch money or status:
@@ -14227,7 +14236,7 @@ async function vpaFireUpcomingEmail(env, invoice) {
 async function vpaVenuesForCustomer(env, customerId) {
   if (!customerId) return [];
   const accts = await vpaSelect(env, 'venueplay_founding',
-    'stripe_customer_id=eq.' + encodeURIComponent(customerId) + '&select=id,contact_email,plan&limit=1');
+    'stripe_customer_id=eq.' + encodeURIComponent(customerId) + '&select=id,contact_email,plan,stripe_subscription_id&limit=1');
   const acct = accts && accts[0];
   if (!acct) return [];
   /* cancel_at_period_end is selected because vpaEndAfterLastNight decides on it: a venue
@@ -14288,6 +14297,57 @@ async function vpaRecordDispute(env, dispute, eventType) {
       },
     }, false).catch(() => {});
   } catch (_) { /* never throw out of a webhook */ }
+}
+
+/* A STRIPE EVENT ABOUT A SUBSCRIPTION THAT IS NOT THE ACCOUNT'S CURRENT ONE (INBOX 806 review S4, 26 Nov 2026).
+   The account is found by CUSTOMER, and one customer can hold two subscriptions: a duplicate restart payment (our own
+   alert at vpbRestartFromCheckout tells Dean to cancel it in Stripe), or an old subscription whose ended event arrives
+   after a restart wrote the new id. Ending or suspending the venue for THAT subscription switched a PAYING venue off.
+   True only when we know both ids and they differ. An event with no subscription id, or an account with no stored id
+   (nothing to compare), behaves as it always did: a genuinely cancelled venue is never left playing free. */
+function vpaIsOtherSubscription(acct, subId) {
+  return !!(subId && acct && acct.stripe_subscription_id && String(acct.stripe_subscription_id) !== String(subId));
+}
+/* THE GUARD, WITH THE STORED ID CHECKED (review M1). The stored id can be STALE: only checkout.session.completed and the
+   self-serve restart write it, so a subscription made by hand in the Stripe dashboard for an existing account leaves the old
+   cancelled id on the row, and its ended/unpaid/failed events would all be ignored while the venue plays free. So when the
+   ids differ the stored subscription is READ from Stripe:
+     still live (active, trialing, past_due: the same test vpbRestartFromCheckout uses) -> the event is about some other
+        subscription: IGNORE it, write an audit row and tell hello@ (one email per account a day);
+     canceled, incomplete_expired, anything else, or 404 -> the event is about the real current one: act as before;
+     the read FAILS (network, 5xx, no answer) -> THROW, Stripe retries; never ignore and never act on a failed read.
+   Ids equal, unknown, or no stored id: false at once, no Stripe call. Returns true when the event must be ignored. */
+async function vpaIgnoreOtherSubscriptionEvent(env, customerId, subId, what) {
+  if (!customerId || !subId) return false;
+  const r = await vpaVenuesForCustomer(env, customerId);
+  const acct = r && r[1];
+  const venueNames = ((r && r[0]) || []).map((v) => v.name).filter(Boolean).join(', ');
+  if (!vpaIsOtherSubscription(acct, subId)) return false;
+  let cur;
+  try { cur = await vpbStripeGet(env, 'subscriptions/' + encodeURIComponent(acct.stripe_subscription_id)); }
+  catch (e) { throw new Error('could not read subscription ' + acct.stripe_subscription_id + ' to judge an event for ' + subId + ': ' + (e && e.message)); }
+  if (!cur || typeof cur !== 'object') throw new Error('subscription read for ' + acct.stripe_subscription_id + ' gave no answer');
+  if (cur.error) {
+    if (cur.error.code === 'resource_missing') return false;   // 404: the stored one is gone, so this event is the real one
+    throw new Error('could not read subscription ' + acct.stripe_subscription_id + ': ' + String(cur.error.message || cur.error.code || 'error').slice(0, 120));
+  }
+  if (!(cur.status === 'active' || cur.status === 'trialing' || cur.status === 'past_due')) return false;
+  const target = 'account:' + acct.id;
+  let seen = [];
+  try { seen = await vpaSelect(env, 'vp_admin_audit', 'target=eq.' + encodeURIComponent(target) + '&action=eq.event_ignored_non_current_subscription&created_at=gte.'
+    + encodeURIComponent(new Date(Date.now() - 86400000).toISOString()) + '&select=id&limit=1'); } catch (_) { seen = []; }
+  await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'stripe', action: 'event_ignored_non_current_subscription', target: target,
+    detail: { reason: 'ignored event for non-current subscription', what: what, event_subscription: subId, current_subscription: acct.stripe_subscription_id, current_status: cur.status, customer: customerId } }, false).catch(() => {});
+  if (!(seen && seen.length)) {
+    await vpaSendEmail(env, 'hello@venueplay.com.au', vpaAlertSubject('check', 'an event for another subscription was ignored'),
+      '<p>Stripe told us about ' + vpaEsc(what) + ' (subscription ' + vpaEsc(subId) + ') on a customer whose account is on a different subscription (' + vpaEsc(acct.stripe_subscription_id)
+      + ', still ' + vpaEsc(cur.status) + '). Account ' + vpaEsc(acct.id) + (venueNames ? ', venue ' + vpaEsc(venueNames) : '') + '. The venue was left as it is. If ' + vpaEsc(subId) + ' is a duplicate, nothing more is needed; if it should be the account\'s subscription, tell the builder.</p>').catch(() => false);
+  }
+  return true;
+}
+function vpaInvoiceSubId(inv) {
+  return (inv && ((typeof inv.subscription === 'string' && inv.subscription) || (inv.subscription && inv.subscription.id)
+    || (inv.parent && inv.parent.subscription_details && inv.parent.subscription_details.subscription))) || null;
 }
 
 /* A subscription has ended. Venues the owner deliberately cancelled are MARKED rather
