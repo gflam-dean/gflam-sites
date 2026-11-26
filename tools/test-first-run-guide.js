@@ -113,7 +113,7 @@ function heading(el) { var h = walk(el, function (e) { return e.tagName === 'H3'
 (async function () {
   section('1. THE ORDER: the TV, then hosts, then a first test game');
   var P = page('61452510904');
-  check('the steps run mobile, Terms, the one question (pick), TV, hosts, the five games in order, About you, card', P.FR.STEPS.join() === 'mobile,terms,pick,tv,hosts,trivia,musical,bingo,raffles,members,account,card', P.FR.STEPS);
+  check('the steps run mobile, Terms, the one question (pick), TV, hosts, the five games in order, card, About you (the card moved before the optional About you, INBOX 839)', P.FR.STEPS.join() === 'mobile,terms,pick,tv,hosts,trivia,musical,bingo,raffles,members,card,account', P.FR.STEPS);
   var R = P.FR.open(ctxFor('owner'), P.deps); await R.ready; await settle();
   check('a self sign-up with its mobile, the Terms and a card on: exactly the TV, hosts and the one ticked game (trivia), in that order', R.steps().join() === 'tv,hosts,trivia', R.steps());
   check('it opens on the TV, step 1 of 3, three dots', R.step() === 'tv' && T(P, 'vpFrCount') === 'Step 1 of 3' && $(P, 'vpFrDots').children.length === 3, T(P, 'vpFrCount'));
@@ -219,7 +219,7 @@ function heading(el) { var h = walk(el, function (e) { return e.tagName === 'H3'
     var f = /(?:^|;)\s*font:\s*[^;]*?([\d.]+)px/.exec(css); if (f && parseFloat(f[1]) < 15) small.push('pick ' + (e.id || e.tagName) + ' font ' + f[1]);
     var w = /(?:^|;)\s*(?:min-)?width:\s*([\d.]+)px/.exec(css); if (w && parseFloat(w[1]) > 343) wide.push('pick ' + (e.id || e.tagName) + ' ' + w[1]);
   });
-  check('every step was drawn (mobile, Terms, TV, hosts, the five games, About you, card)', seenSteps.join() === 'mobile,terms,tv,hosts,trivia,musical,bingo,raffles,members,account,card', seenSteps);
+  check('every step was drawn (mobile, Terms, TV, hosts, the five games, card, About you)', seenSteps.join() === 'mobile,terms,tv,hosts,trivia,musical,bingo,raffles,members,card,account', seenSteps);
   check('no text in the guide is set under 15px on any step', small.length === 0, small);
   check('no fixed width wider than a 375px phone leaves (343px inside the 16px margins)', wide.length === 0, wide);
   check('the guide is one column, at most 480px wide, with 16px margins', /max-width:480px/.test($(PR, 'vpFirstRun').children.filter(function (c) { return c.tagName === 'DIV'; })[0].getAttribute('style')) && /padding:0 16px/.test($(PR, 'vpFirstRun').getAttribute('style')));
@@ -258,9 +258,9 @@ function heading(el) { var h = walk(el, function (e) { return e.tagName === 'H3'
   check('a PNG goes to /account/logo-upload for THIS venue, as the data URL the Account page sends', lu && lu.body.venue_id === 'V1' && lu.body.data === 'data:image/png;base64,iVBORw0KGgo' && Object.keys(lu.body).sort().join() === 'data,venue_id' && lu.opts.headers['X-VP-Venue'] === 'V1', lu && lu.body);
   check('then says it is on the TV and shows it', /Saved\. Your logo is on your TV now\./.test(T(PA, 'vpFrLogoMsg')) && $(PA, 'vpFrLogoThumb').getAttribute('src') === 'https://db/storage/v1/object/public/venue-logos/V1/new.png' && $(PA, 'vpFrLogoThumb').style.display === 'block', T(PA, 'vpFrLogoMsg'));
   var PK = page('61452510904', { noLogo: true, card: false }); var RK = PK.FR.open(ctxFor('owner', venue(), 'The Test Arms manager'), PK.deps); await RK.ready; await RK.go('account');
-  check('as the last step its button reads Finish (it closes the guide); with the card step after it, "Skip for now"', RK.steps().join() === 'tv,hosts,trivia,account,card' && $(PK, 'vpFrNext').textContent === 'Skip for now', [RK.steps(), $(PK, 'vpFrNext').textContent]);
+  check('as the last step its button reads Finish (it closes the guide); the card step is now BEFORE it (INBOX 839), so About you is last and says Finish', RK.steps().join() === 'tv,hosts,trivia,card,account' && $(PK, 'vpFrNext').textContent === 'Finish', [RK.steps(), $(PK, 'vpFrNext').textContent]);
   $(PK, 'vpFrMyName').value = 'Jo Park'; await $(PK, 'vpFrNameSave').click(); await settle();
-  check('and once a name is saved there, "Skip for now" becomes Next', /Saved\. You are Jo Park\./.test(T(PK, 'vpFrNameMsg')) && $(PK, 'vpFrNext').textContent === 'Next', [T(PK, 'vpFrNameMsg'), $(PK, 'vpFrNext').textContent]);
+  check('and once a name is saved there, the last step still says Finish', /Saved\. You are Jo Park\./.test(T(PK, 'vpFrNameMsg')) && $(PK, 'vpFrNext').textContent === 'Finish', [T(PK, 'vpFrNameMsg'), $(PK, 'vpFrNext').textContent]);
   var PL = page('61452510904', { noLogo: true }); var RL = PL.FR.open(ctxFor('owner'), PL.deps); await RL.ready; await RL.go('account');
   check('their real name already on (it is not "<venue> manager"): only the logo is asked', !$(PL, 'vpFrMyName') && !!$(PL, 'vpFrLogoFile'), RL.steps());
   var PN = page('61452510904'); var RN = PN.FR.open(ctxFor('owner', venue(), ''), PN.deps); await RN.ready; await RN.go('account');

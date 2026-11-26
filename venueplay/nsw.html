@@ -1536,6 +1536,10 @@
        receive the sign-in text, so we block it here before checkout. */
     if (!mobile) { showErr('Please enter your mobile number.', 'mobile'); return; }
     if (!isAuMobile(mobile)) { showErr('Please enter a valid Australian mobile (starts 04).', 'mobile'); return; }
+    /* CARRIED TO THE SIGN-IN PAGE (INBOX 839, 26 Nov 2026): the owner has just typed this mobile, and after the card they would type it
+       again at /app. Kept for this tab only (sessionStorage, 04 digits and the time, used for 30 minutes), read once by /app to fill its box, removed when they sign in.
+       Never in an address, never in localStorage. */
+    try { sessionStorage.setItem('vpOwnerMobile', ('0' + String(mobile).replace(/\D/g, '').replace(/^(61|0)/, '')) + ':' + Date.now()); } catch (e) {}
 
     var consentEl = document.getElementById('vp-consent');
     if (consentEl && !consentEl.checked) { showErr('Please tick the box to agree to the Terms and Privacy Policy and confirm your venue is responsible for its gaming compliance.'); return; }

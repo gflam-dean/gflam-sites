@@ -154,7 +154,7 @@ var INDEX = readFile('venueplay/app/index.html');
 var WRONG_NUMBER_SRC = (function () {
   var i = INDEX.indexOf('var WRONG_NUMBER_LINES='); if (i < 0) return '';
   var j = INDEX.indexOf('};', i) + 2;
-  return 'var WRONG_NUMBER_LINES=' + INDEX.slice(i + 'var WRONG_NUMBER_LINES='.length, j) + '\n' + ['wrongNumberLine', 'hideWrongNumber', 'prefillWords', 'setPrefill'].map(function (n) { return lift(INDEX, n); }).join('\n') + '\n';
+  return 'var WRONG_NUMBER_LINES=' + INDEX.slice(i + 'var WRONG_NUMBER_LINES='.length, j) + '\n' + ['wrongNumberLine', 'hideWrongNumber', 'prefillWords', 'setPrefill', 'ownerMobileKept'].map(function (n) { return lift(INDEX, n); }).join('\n') + '\n';
 })();
 var SHORT_ATTACH_SRC = (function () {   // the /short/attach answers (Dean, 12 Nov 2026): their words and the verdict, as shipped
   var i = INDEX.indexOf('var SHORT_ATTACH_WORDS='); if (i < 0) return 'var SHORT_ATTACH_WORDS={};\n';

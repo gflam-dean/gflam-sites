@@ -1560,7 +1560,17 @@
         if (!had && answers.games.length && !answers.games_at) answers.games_at = brisbaneDate(now);
         persist();
         if (!answers.games.length) return end("done");
-        weekStep();
+        /* FIRST RUN (INBOX 839, 26 Nov 2026): the first game comes straight after the games tick. The nights (and their start times) and
+           "what to collect" are not needed to run a game; the one-question-a-sign-in sheet asks for the nights later, the Account page
+           holds both, and the collect ticks start at their defaults. An existing venue's review is unchanged. */
+        if (deps.review) weekStep(); else {
+          /* THE COLLECT SCREEN USED TO WRITE THESE TWO (review of INBOX 839): a first run skips it now, and a new venue's settings row is made with only
+             venue_id, so without this /join/list and the coaster opt-in would read collect_mobile as the column default and drop the mobile a player typed.
+             Only the two always-on keys, never email, last name, postcode or date of birth. Never blocks the first run: a refusal or a throw says nothing. */
+          var VPc = deps.VP || root.VP, fc = deps.saveSettings || (VPc && VPc.saveSettings);
+          try { if (typeof fc === "function") Promise.resolve(fc(vid, { collect_first_name: true, collect_mobile: true })).then(function () {}, function () {}); } catch (e) {}
+          allToday();
+        }
       });
       function paint() { var any = cur.length || (otherOn && (others.length || cleanOther(otherIn.value))); next.disabled = !any; otherWrap.style.display = otherOn ? "" : "none"; }
       function chip(id, words, on, click) {
@@ -1779,7 +1789,7 @@
       });
       ans2.appendChild(F.btn("Not today", "ghost big vpgs-outline", "vpGsAllNo", function () { noWorries(left()); }));
       F.body.insertBefore(ans2, nt);
-      F.foot.appendChild(F.btn("Back", "ghost", "vpGsBack", (deps.review || deps.weekOnly) ? weekStep : collectStep));
+      F.foot.appendChild(F.btn("Back", "ghost", "vpGsBack", (deps.review || deps.weekOnly) ? weekStep : pick));
       F.foot.appendChild(F.btn("Next", "pink", "vpGsAllNext", function () { if (allYes) allYes.click(); }));   // Next is Yes to the first game
     }
     /* ONE SHARED PRIZE LIST PER VENUE (Dean, round 12 note 4): the prizes typed in any game, and what an existing venue's games already hold */

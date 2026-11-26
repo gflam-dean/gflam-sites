@@ -260,7 +260,7 @@
   "counted_by": "lines"
  },
  "tools/game-setup-in-chrome.test.py": {
-  "checks": 178,
+  "checks": 182,
   "counted_by": "lines"
  },
  "tools/game-sounds-in-chrome.test.py": {
@@ -1807,6 +1807,10 @@
   "checks": 39,
   "counted_by": "lines"
  },
+ "tools/test-new-venue-journey-839.js": {
+  "checks": 47,
+  "counted_by": "lines"
+ },
  "tools/test-welcome-is-sent-once.js": {
   "checks": 8,
   "counted_by": "lines"
@@ -2000,11 +2004,11 @@
   "counted_by": "lines"
  },
  "tools/wizard-r10-in-chrome.test.py": {
-  "checks": 109,
+  "checks": 110,
   "counted_by": "lines"
  },
  "tools/wizard-v2-in-chrome.test.py": {
-  "checks": 38,
+  "checks": 40,
   "counted_by": "lines"
  },
  "touring-backend/lib/touring-api.test.js": {

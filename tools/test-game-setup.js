@@ -86,7 +86,10 @@ function page(over) {
 }
 function $(P, id) { return P.doc.getElementById(id); }
 /* the wizard's first run now has a collect step after the nights (job 416): the older flows pass straight through it */
-function passWeek(P, id) { $(P, id).click(); if ($(P, 'vpGsCollectNext')) $(P, 'vpGsCollectNext').click(); }
+function passWeek(P, id) { if ($(P, id)) $(P, id).click(); if ($(P, 'vpGsCollectNext')) $(P, 'vpGsCollectNext').click(); }   /* 26 Nov 2026 (INBOX 839): a first run no longer shows the nights or collect screens, so each is passed only when it is there */
+/* 26 Nov 2026 (INBOX 839): a first run goes from the games tick to the first game, so the nights step is opened the way the Account page
+   opens it: a new page holding the answers just saved, started on the week. */
+async function weekOf(P0) { var a = SAVED[SAVED.length - 1].patch.setup_answers; var Q = page({ answers: a }); Q.GS.run(Q.ctx, Object.assign(Q.deps, { start: 'week' })); await settle(); SAVED = []; return Q; }
 function T(P, id) { var e = $(P, id); return e ? seen(e) : ''; }
 function gameBtn(P, g) { return walk($(P, 'vpGsGames'), function (e) { return e.getAttribute && e.getAttribute('data-game') === g; }); }
 function srtj(o) { var r = {}; Object.keys(o || {}).sort().forEach(function (x) { r[x] = o[x]; }); return JSON.stringify(r); }
@@ -323,10 +326,11 @@ var membersFn = GAMEW.slice(GAMEW.indexOf('async function handleMembersSettings'
   check('members draws: no draw-day question (the night comes from the nights step)', !$(P, 'vpGsIn_draw_day') && !$(P, 'vpGsQ_draw_day'));
 
   section('6c. WHICH GAME RUNS ON WHICH NIGHT (Dean, 6 Nov 2026), right after the games question, skippable');
-  P = page(); P.GS.run(P.ctx, Object.assign(P.deps, { start: 'pick' })); await settle();
-  gameBtn(P, 'trivia').click(); gameBtn(P, 'musical').click(); gameBtn(P, 'members').click();
-  SAVED = []; P.doc.getElementById('vpGsNext').click(); await settle();
-  check('asked right after the games question', T(P, 'vpGsTitle') === 'Which nights do you run them?', T(P, 'vpGsTitle'));
+  /* 26 Nov 2026 (INBOX 839): a FIRST RUN goes from the games tick straight to the first game; the nights step is opened here the way the
+     rest of the product still opens it (start: 'week' with the games already known, as the Account page and a review do). */
+  P = page({ answers: { games: ['trivia', 'musical', 'members'] } }); P.GS.run(P.ctx, Object.assign(P.deps, { start: 'week' })); await settle();
+  SAVED = [];
+  check('opened on the nights step', T(P, 'vpGsTitle') === 'Which nights do you run them?', T(P, 'vpGsTitle'));
   var wk = all($(P, 'vpGsWeek'), function (e) { return e.getAttribute && e.getAttribute('data-game') && e.className === 'vpgs-row'; }).map(function (e) { return e.getAttribute('data-game'); });
   check('one row per game they ticked, in the house order', wk.join() === 'trivia,musical,members', wk);
   function day(g, d) { return walk($(P, 'vpGsWeek'), function (e) { return e.getAttribute && e.getAttribute('aria-label') && e.getAttribute('data-day') === d && e.parentNode.parentNode.getAttribute('data-game') === g; }); }
@@ -344,10 +348,10 @@ var membersFn = GAMEW.slice(GAMEW.indexOf('async function handleMembersSettings'
   check('stored as setup_answers.week: Wednesday trivia 7pm; Friday musical bingo 7:30pm, members draw 8pm', JSON.stringify(sa.week) === '[{"day":"wed","games":[{"game":"trivia","start":"19:00"}]},{"day":"fri","games":[{"game":"musical","start":"19:30"},{"game":"members","start":"20:00"}]}]', sa.week);
   check('and the nights, the shape the Account page card already reads', JSON.stringify(sa.nights) === '["wed","fri"]', sa.nights);
   check('then "Would you like to set them all up today?"', T(P, 'vpGsTitle') === 'Now let\'s set up your games.');
-  $(P, 'vpGsBack').click(); await settle(); $(P, 'vpGsBack').click(); await settle();   // the games step goes back to the collect step, then the nights
-  check('Back shows what they picked, with the times', day('trivia', 'wed').getAttribute('aria-pressed') === 'true' && $(P, 'vpGsTime_trivia_wed').value === '19:00');
-  var P10 = page(); P10.GS.run(P10.ctx, Object.assign(P10.deps, { start: 'pick' })); await settle();
-  gameBtn(P10, 'bingo').click(); SAVED = []; P10.doc.getElementById('vpGsNext').click(); await settle(); passWeek(P10, 'vpGsWeekSkip'); await settle();
+  $(P, 'vpGsBack').click(); await settle();   // the first game goes back to the games tick (a first run no longer passes the nights or collect screens)
+  check('Back from the first game shows the games they ticked', T(P, 'vpGsTitle') === 'What games do you play?' && gameBtn(P, 'trivia').getAttribute('aria-checked') === 'true' && gameBtn(P, 'members').getAttribute('aria-checked') === 'true', T(P, 'vpGsTitle'));
+  var P10 = page({ answers: { games: ['bingo'] } }); P10.GS.run(P10.ctx, Object.assign(P10.deps, { start: 'week' })); await settle();
+  SAVED = []; passWeek(P10, 'vpGsWeekSkip'); await settle();
   check('skippable: "Skip for now" goes on with nothing stored for the week', T(P10, 'vpGsTitle') === 'Now let\'s set up your games.' && !SAVED.some(function (x) { return x.patch.setup_answers.week; }));
   check('the week is cleaned: unknown days, games and times dropped, each game once a day, week order', JSON.stringify(P.GS.cleanWeek([{ day: 'fri', games: [{ game: 'members', start: '25:00' }, { game: 'trivia', start: '20:15' }, { game: 'trivia' }, { game: 'jag' }] }, { day: 'funday', games: [{ game: 'trivia' }] }, { day: 'mon', games: [{ game: 'bingo', start: '7pm' }] }])) === '[{"day":"mon","games":[{"game":"bingo"}]},{"day":"fri","games":[{"game":"trivia","start":"20:15"},{"game":"members"}]}]', P.GS.cleanWeek([{ day: 'fri', games: [{ game: 'members', start: '25:00' }, { game: 'trivia', start: '20:15' }, { game: 'trivia' }, { game: 'jag' }] }, { day: 'funday', games: [{ game: 'trivia' }] }, { day: 'mon', games: [{ game: 'bingo', start: '7pm' }] }]));
   check('cleanExtra keeps the week for the guide\'s own saves', JSON.stringify(P.GS.cleanExtra({ week: [{ day: 'wed', games: [{ game: 'trivia', start: '19:00' }] }] }).week) === '[{"day":"wed","games":[{"game":"trivia","start":"19:00"}]}]');
@@ -449,6 +453,7 @@ var membersFn = GAMEW.slice(GAMEW.indexOf('async function handleMembersSettings'
   $(P, 'vpGsOther').value = 'Footy tipping'; SAVED = []; $(P, 'vpGsNext').click(); await settle();
   sa = SAVED[SAVED.length - 1].patch.setup_answers;
   check('saved: "Something else" as one list (the last one typed without Enter too)', /^Karaoke, Poker/.test(sa.other) && /Footy tipping$/.test(sa.other), sa.other);
+  P = await weekOf(P);
   check('cleaned: entries at most 40 characters, the list at most 120', P.GS.cleanOther(new Array(10).join('a very long game name that goes on, ')).length <= 120 && P.GS.cleanOther('x'.repeat(80)).length === 40);
   var wrows = all($(P, 'vpGsWeek'), function (e) { return e.getAttribute && e.getAttribute('data-game') && e.className === 'vpgs-row'; }).map(function (e) { return e.getAttribute('data-game'); });
   check('"Something else" gets nights too: Karaoke, Poker night and Footy tipping after the games (Dean, round 4)', wrows.join() === 'bingo,members,other:karaoke,other:poker night,other:footy tipping', wrows);
@@ -537,8 +542,7 @@ var membersFn = GAMEW.slice(GAMEW.indexOf('async function handleMembersSettings'
   check('"More settings" folded, with a "Change" button', /folded/.test($(P, 'vpGsAdvanced').className) && T(P, 'vpGsAdvToggle') === 'Change');
   $(P, 'vpGsAdvToggle').click();
   check('tapping it opens them', !/folded/.test($(P, 'vpGsAdvanced').className) && T(P, 'vpGsAdvToggle') === 'Done');
-  P = page(); P.GS.run(P.ctx, Object.assign(P.deps, { start: 'pick' })); await settle();
-  gameBtn(P, 'bingo').click(); $(P, 'vpGsNext').click(); await settle();
+  P = page({ answers: { games: ['bingo'] } }); P.GS.run(P.ctx, Object.assign(P.deps, { start: 'week' })); await settle();
   var fri = walk($(P, 'vpGsWeek'), function (e) { return e.getAttribute && e.getAttribute('data-day') === 'fri' && e.parentNode.parentNode.getAttribute('data-game') === 'bingo'; });
   if (fri) fri.click(); await settle(); if ($(P, 'vpGsAddSess_bingo_fri')) $(P, 'vpGsAddSess_bingo_fri').click(); await settle();
   var s2 = $(P, 'vpGsTime_bingo_fri_2');
@@ -606,7 +610,7 @@ var membersFn = GAMEW.slice(GAMEW.indexOf('async function handleMembersSettings'
   P = page({ answers: { games: ['trivia', 'musical'] } }); P.GS.run(P.ctx, Object.assign(P.deps, { start: 'pick' })); await settle();
   check('a compact Next under the progress bar on every screen, the same as the bottom bar\'s main button (Dean, round 9b)', !!$(P, 'vpGsTopNext') && T(P, 'vpGsTopNext') === 'Next' && $(P, 'vpGsTopNext').style.visibility === '' && $(P, 'vpGsTopNext').getAttribute('aria-label') === 'Next');
   $(P, 'vpGsTopNext').click(); await settle();
-  check('the top Next does what the bottom one does (games, then the nights)', /Which nights/.test(T(P, 'vpGsTitle')), T(P, 'vpGsTitle'));
+  check('the top Next does what the bottom one does (games, then the first game: the nights are asked later, INBOX 839)', /set up your games/.test(T(P, 'vpGsTitle')), T(P, 'vpGsTitle'));
   passWeek(P, 'vpGsWeekSkip'); await settle();
   check('"Set them all up today?": Next at the bottom is "Yes, set them all up", the answers under the question', !!$(P, 'vpGsAllNext') && /vpgs-answers/.test($(P, 'vpGsAllYes').parentNode.className));
   $(P, 'vpGsTopNext').click(); await settle(); $(P, 'vpGsSave').click(); await settle();

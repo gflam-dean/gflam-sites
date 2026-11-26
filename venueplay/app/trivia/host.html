@@ -2118,6 +2118,10 @@
         if(!want && !mine.length){ var gk=-1, gkN=-1; for(var j=0;j<sel.options.length;j++){ var oj=sel.options[j];
           if(/^general knowledge$/i.test(String(oj.getAttribute("data-title")||"").trim())){ var nj=parseInt(oj.getAttribute("data-count"),10)||0; if(nj>gkN){ gk=j; gkN=nj; } } }
           if(gk>=0) sel.selectedIndex=gk; }
+        /* A FIRST-TIME HOST NEVER HITS "Pick a category first" (INBOX 839 add, 26 Nov 2026): whatever the choices above did, when there is a
+           category and none is chosen, the first one in the list is, so it is Open lobby, Start round, First question. Nothing starts by itself. */
+        var chosen=sel.options[sel.selectedIndex];
+        if(!chosen || !chosen.value){ for(var q=0;q<sel.options.length;q++){ if(sel.options[q].value){ sel.selectedIndex=q; break; } } }
         syncSetCount();
       }, function(){ sel.innerHTML='<option value="">Could not load the categories</option>'; });
   }
