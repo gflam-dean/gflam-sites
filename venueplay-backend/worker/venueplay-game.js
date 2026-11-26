@@ -16556,7 +16556,7 @@ async function roomHandoverAuth(request, env, name, venueSlug) {
       seen.from = venueId;
       if (!venueId) return await done(refused);
     }
-    /* Who owns this room by its code (a venue's join code, or a session's), a suspended venue included. With a venue named, only a
+    /* Who owns this room by its code (a venue's join code, or a session's), whatever state the venue is in. With a venue named, only a
        room that is not one of its own five is looked up, and an owner that is not the named venue is a cross-venue try. A room
        nobody owns stays as it was: only the named venue's own rooms are handed over, never that one. */
     if (JOIN_CODE_RE.test(code) && (!venueSlug || roomVenueRooms(venueSlug).indexOf(name) < 0)) {
