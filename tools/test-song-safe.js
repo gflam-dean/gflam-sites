@@ -98,8 +98,7 @@ var none = ['apologize-onerepublic', 'alright-janet-jackson'].filter(function (i
 show('Apologize (2000s) and Alright, Janet Jackson (80s) each sit in their decade playlist again', none.length === 0 && PL['2000s'].songIds.indexOf('apologize-onerepublic') >= 0 && PL['80s-pop'].songIds.indexOf('alright-janet-jackson') >= 0, none.join(', '));
 show('year fixes: SexyBack 2006, She\'s My Baby 1959', byId['sexyback-feat-timbaland-justin-timberlake'].year === 2006 && byId['she-s-my-baby-johnny-o-keefe'].year === 1959);
 var lateSoul = (PL['soul-motown'].songIds || []).filter(function (i) { return byId[i] && byId[i].year > 1985; });
-show('Soul & Motown holds nothing after 1985 but Strokin, Anita Baker x2 and the James Brown 1989 compilation stamp (genuine soul)',
-     lateSoul.length === 4 && lateSoul.every(function (i) { return /clarence-carter|anita-baker|james-brown/.test(i); }), lateSoul.join(', '));
+show('Soul & Motown holds nothing after 1985 (INBOX 832: Strokin, Anita Baker x2 and James Brown 1989 moved to Hip-Hop & R&B; the pinned rows are in test-music-live-832.js)', lateSoul.length === 0, lateSoul.join(', '));
 function nt(t) { return String(t).toLowerCase().replace(/\s*[\(\[][^\)\]]*(remaster|version|edit|mix|live|acoustic|radio|single|feat)[^\)\]]*[\)\]]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
 function pa(a) { return String(a).toLowerCase().split(/\s*(?:,|&| and | feat\.? | with )\s*/)[0].replace(/^the /, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
 var twice = [];
@@ -109,7 +108,7 @@ var idsSeen = {}, dupIds = []; LIB.songs.forEach(function (s) { if (idsSeen[s.id
 var dupInPl = []; LIB.playlists.forEach(function (p) { var q = {}; (p.songIds || []).forEach(function (i) { if (q[i]) dupInPl.push(p.id + ':' + i); q[i] = 1; }); });
 show('no duplicate song id in the file, none inside a playlist', dupIds.length === 0 && dupInPl.length === 0, dupIds.concat(dupInPl).join(', '));
 var nHidden = LIB.songs.filter(function (s) { return s.hidden === true; }).length, rows = 0; LIB.playlists.forEach(function (p) { rows += p.songIds.length; });
-show('counts pinned (26 Nov 2026): 6740 songs kept, 19 hidden, 9132 playlist rows (was 2 hidden, 9203 rows; All the hits topped back up to 1,000)', LIB.songs.length === 6740 && nHidden === 19 && rows === 9132, LIB.songs.length + '/' + nHidden + '/' + rows);
+show('counts pinned (26 Nov 2026, INBOX 832): 6735 songs (5 duplicate rows deleted), 22 hidden, 9134 playlist rows (was 6740 / 19 / 9132; All the hits kept at 1,000)', LIB.songs.length === 6735 && nHidden === 22 && rows === 9134, LIB.songs.length + '/' + nHidden + '/' + rows);
 
 print('\n== 2. THE GATE ON THE LIBRARY: nothing rude is SHOWN ==');
 var loose = LIB.songs.filter(function (s) { return s.hidden !== true && SS.isRude(SS.shown(s), s.artist); });

@@ -2383,6 +2383,10 @@
   "checks": 45,
   "counted_by": "lines"
  },
+ "tools/test-music-live-832.js": {
+  "checks": 123,
+  "counted_by": "lines"
+ },
  "tools/staging-findings-in-chrome.test.py": {
   "checks": 24,
   "counted_by": "lines"
