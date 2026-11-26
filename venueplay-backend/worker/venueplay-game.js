@@ -145,7 +145,7 @@
  * crypto.getRandomValues / crypto.subtle. Australian English throughout.
  * ----------------------------------------------------------------------------
  */
-const BUILD = '22 Nov 2026, 05:39 · 6f494c7a';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '23 Nov 2026, 16:45 · 554dd93b';   // tools/stamp-workers.py, do not edit by hand
 /* The regulated bingo code (VP-DRAW, venueplay-backend/worker/vp-draw.js) and the hash of its manifest
    (tools/regulated-manifest.json). Both on /health. tools/regulated.py writes this line; never by hand. */
 const VP_DRAW_MANIFEST = '5a38cc075ab78ca7f8454df47914fc862b204b86c0bdd44471bd7a7f1001f244';
@@ -602,7 +602,7 @@ function vpgInstall(env) {
 }
 /* OUTBOX GUARD END */
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     vpgInstall(env); { const vpgNo = vpgRefuse(env); if (vpgNo) return vpgNo; }   // OUTBOX GUARD (INBOX 357B)
     /* Reflect any venueplay.com.au origin, the same way the billing Worker does.
        This was a single origin with no list and no reflection, set by deploy note to
@@ -681,7 +681,7 @@ export default {
       /* The coaster round, /live-here-now (migration 153): public, rate limited, first names only. */
       if (method === 'GET'  && path === '/coaster/venues')     return await handleCoasterVenues(request, env, json);
       if (method === 'POST' && path === '/coaster/lead')       return await handleCoasterLead(request, env, json);
-      if (method === 'POST' && path === '/coaster/start')      return await handleCoasterStart(request, env, json);
+      if (method === 'POST' && path === '/coaster/start')      return await handleCoasterStart(request, env, json, ctx);
       if (method === 'POST' && path === '/coaster/answer')     return await handleCoasterAnswer(request, env, json);
       if (method === 'GET'  && path === '/coaster/board')      return await handleCoasterBoardRoute(request, env, json);
       if (method === 'POST' && path === '/coaster/optin')      return await handleCoasterOptin(request, env, json);
@@ -4058,9 +4058,11 @@ async function coasterFlagTicket(env, name, suburb, state) {
 async function handleCoasterLead(request, env, json) {
   const b = await readJson(request);
   const clean = (v, n) => String(v || '').replace(/[\x00-\x1f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
-  const name = clean(b.name, 60), suburb = clean(b.suburb, 60), state = clean(b.state, 3).toUpperCase();
+  /* Jobs 536: a typed venue name is plain words. Markup and brackets never reach HQ's list; a web address or an email address is not a name. */
+  const plain = (v, n) => clean(v, n).replace(/[<>{}|\\^~`]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const name = plain(b.name, 60), suburb = plain(b.suburb, 60), state = clean(b.state, 3).toUpperCase();
   const key = coasterNameKey(name);
-  if (key.replace(/ /g, '').length < 3) return json({ error: 'Type the venue\'s name.', field: 'name' }, 400);
+  if (key.replace(/ /g, '').length < 3 || (name.match(/[A-Za-z]/g) || []).length < 3 || /https?:|www\.|@/i.test(name)) return json({ error: 'Type the venue\'s name.', field: 'name' }, 400);
   if (coasterNameKey(suburb).replace(/ /g, '').length < 2) return json({ error: 'Type the suburb or town.', field: 'suburb' }, 400);
   if (COASTER_STATES.indexOf(state) < 0) return json({ error: 'Pick the state.', field: 'state' }, 400);
   const website = coasterWebsite(b.website);
@@ -4070,6 +4072,12 @@ async function handleCoasterLead(request, env, json) {
   }
   const rude = coasterRude(name) || coasterRude(suburb);
   try {
+    /* Jobs 536: a venue we already list (same name, same suburb) is REUSED, never added again under a typed name: a listed
+       pub's name is never something a player writes. Nothing is saved and nothing is raised. */
+    if (!rude) {
+      const have = await coasterExistingVenue(env, key, suburb, state);
+      if (have) return json({ ok: true, added: false, existing: true, place: have.place, name: have.name, suburb: have.suburb });
+    }
     const q = 'kind=eq.lead&venue_id=is.null&name_key=eq.' + enc(key) + '&suburb=ilike.' + enc(suburb.replace(/[*%_\\]/g, '')) +
       '&au_state=eq.' + state + '&select=id,asks,website,lead_status,board_until&limit=1';   // state is one of COASTER_STATES
     let row;
@@ -4114,6 +4122,26 @@ async function handleCoasterLead(request, env, json) {
     throw e;
   }
 }
+/* Jobs 536: the venue we already list under this name and suburb: a venue Dean added in HQ ('c:'; a lead a player added before is found by the lead lookup below this),
+   or a pub on our licensed list ('l:', same state). Same name key AND same suburb, else null. A failed read is no match (the add goes on). */
+async function coasterExistingVenue(env, key, suburb, state) {
+  const sub = coasterNameKey(suburb);
+  if (!sub) return null;
+  try {
+    const rows = (await sbGet(env, 'vp_coaster_venues', 'kind=eq.coaster&venue_id=is.null&name_key=eq.' + enc(key) + '&select=id,name,suburb,au_state&limit=20')) || [];
+    const hit = rows.find((r) => r && r.id && coasterNameKey(r.suburb) === sub && (!r.au_state || r.au_state === state));
+    if (hit) return { place: 'c:' + hit.id, name: hit.name, suburb: hit.suburb || '' };
+  } catch (e) { /* the table may not be there yet */ }
+  try {
+    const words = coasterNameWords(key).sort((a, b) => b.length - a.length);
+    if (words.length && /^[a-z0-9]+$/.test(words[0])) {
+      const rows = (await sbGet(env, 'vp_licensed_venues', 'au_state=eq.' + state + '&name=ilike.' + enc('*' + words[0] + '*') + '&select=id,name,suburb&limit=60')) || [];
+      const l = rows.find((x) => x && x.id && coasterListedName(x.name) && coasterNameKey(x.name) === key && coasterNameKey(x.suburb) === sub);
+      if (l) return { place: 'l:' + l.id, name: l.name, suburb: l.suburb || '' };
+    }
+  } catch (e) { /* not listed, as far as we can tell */ }
+  return null;
+}
 /* What the player is told: ok and added, plus the board to play on when it has one (never for a flagged name). */
 function coasterLeadAnswer(row, name, nowMs) {
   const out = { ok: true, added: true };
@@ -4143,7 +4171,7 @@ async function coasterLeadBefore194(env, o) {
 /* POST /coaster/start { name, mobile, place, seen } or { name, mobile, code } (a mate's "Challenge your mates" link).
    The Worker draws the five (coasterDraw); qids from a phone (pages before 21 Nov 2026) are not used. The answer is
    { ..., qids, questions: [[id, question, options], x5] }: never a right answer. */
-async function handleCoasterStart(request, env, json) {
+async function handleCoasterStart(request, env, json, ctx) {
   const b = await readJson(request);
   const first = coasterFirstName(b.name);
   if (!first) return json({ error: 'Type your first name.' }, 400);
@@ -4187,7 +4215,7 @@ async function handleCoasterStart(request, env, json) {
       }
     }
     if (!row) return json({ error: 'That did not start. Try again.' }, 500);
-    if (where.listed) await coasterPlayAlert(env, where, t, nowMs);   // Jobs 532: a listed pub's first round of the night raises one HQ ticket
+    if (where.listed) coasterAlertOffPath(ctx, env, where, t, nowMs);   // Jobs 532: a listed pub's first round of the night raises one HQ ticket (Jobs 536: after the answer goes, never on the way)
     const out = { ok: true, play: row.id, token: token, code: row.code, place: where.place, name: first,
                   venue: { name: where.name, suburb: where.suburb, logo_url: where.logo_url, slides: where.slides || [], on: !!where.on }, qids: qids,
                   questions: five.map((q) => [q[0], q[1], q[2].slice()]), base: COASTER_BASE };   // never q[3], the right answer
@@ -4211,6 +4239,15 @@ async function handleCoasterStart(request, env, json) {
      - already a venueplay customer: nothing;
      - a 'v:' venueplay venue, a 'c:' coaster or typed venue: never reaches here.
    Best effort: a failed read or write never touches the round. */
+/* Jobs 536: the alert runs AFTER the round's answer has gone (ctx.waitUntil), so a slow or failing alert never delays or fails
+   /coaster/start. coasterPlayAlert never throws; the catch here is the second net. Without a ctx (a caller that has none) it
+   still starts, unawaited. */
+function coasterAlertOffPath(ctx, env, where, t, nowMs) {
+  try {
+    const p = Promise.resolve().then(function () { return coasterPlayAlert(env, where, t, nowMs); }).catch(function () { return 'failed'; });
+    if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(p);
+  } catch (e) { /* the round is never touched */ }
+}
 const ALERT_ONCE_COL = ['em' + 'ail', 'message', 'id'].join('_');
 async function coasterPlayAlert(env, where, t, nowMs) {
   try {
@@ -4232,7 +4269,10 @@ async function coasterPlayAlert(env, where, t, nowMs) {
         known = cv.some((c) => c.name_key === key);
       }
     }
-    const plays = (await sbGet(env, 'vp_coaster_plays', 'board=eq.' + enc(where.place) + '&night=eq.' + enc(t.night) + '&select=id&limit=200')) || [];
+    const plays = (await sbGet(env, 'vp_coaster_plays', 'board=eq.' + enc(where.place) + '&night=eq.' + enc(t.night) + '&select=first_name&limit=200')) || [];
+    /* PLAYERS tonight = distinct first names (a round is not a player: Jobs 536). No device or mobile is kept on a round, by design,
+       so two people with the same first name count once: the nearest honest count. */
+    const players = new Set(plays.map((x) => String(x && x.first_name || '').toLowerCase()).filter(Boolean)).size;
     const p = praffleParts(praffleTz(where.tz), nowMs);
     const clock = ('0' + p.h).slice(-2) + ':' + ('0' + p.mi).slice(-2);
     const lead = !prospect && !known;
@@ -4242,7 +4282,7 @@ async function coasterPlayAlert(env, where, t, nowMs) {
       subject: (lead ? 'NEW LEAD: Coaster Trivia played at ' : 'Coaster Trivia played at prospect ') + place,
       message: (lead ? 'A pub from our licensed list that is NOT on venueplay and is not a prospect had a Coaster Trivia round.\n' :
         'A pub that is already a prospect had a Coaster Trivia round.\n') +
-        'Pub: ' + place + '\nPlayers tonight: ' + plays.length + '\nFirst round at ' + clock + ' (' + t.night + ', venue time)\n' +
+        'Pub: ' + place + '\nPlayers tonight: ' + players + '\nFirst round at ' + clock + ' (' + t.night + ', venue time)\n' +
         (lead ? 'Not contacted by anyone. Player details stay with venueplay only (never given to the pub, never used for marketing).' : 'Nothing has been sent to the venue.'),
       venue_id: prospect ? prospect.id : null }, false);
     return lead ? 'lead' : 'prospect';

@@ -906,10 +906,11 @@ var VPCoaster = (function () {
       if (st === 400) { $('leadErr').textContent = d.error || 'Check the venue\'s details.'; if (LEAD_BOX[d.field]) $(LEAD_BOX[d.field]).focus(); return; }
       $('leadForm').hidden = true;
       /* an added venue plays on its own trivia-only board when the Worker hands one back (a real venue's stays, any other for 30 days) */
-      S.place = (st === 200 && d && /^c:/.test(d.place || '')) ? d.place : null; S.venue = null; S.optin = null; S.venueName = f.name; S.owner = false;
+      S.place = (st === 200 && d && /^[cl]:/.test(d.place || '')) ? d.place : null; S.venue = null; S.optin = null; S.venueName = f.name; S.owner = false;
+      if (d && d.existing && d.name) S.venueName = d.name;   // Jobs 536: a venue we already list is reused under ITS name, never the typed one
       /* "Added", then straight on to the name: the old search and its "no venue" line are cleared */
       $('whereIn').value = ''; $('picks').textContent = ''; $('whereHint').textContent = ''; $('notListed').hidden = false;
-      askDetails(f.name, st === 200);
+      askDetails(S.venueName, st === 200 && !(d && d.existing));
     });
   });
   $('skipWhere').addEventListener('click', function () { S.place = null; S.venue = null; S.optin = null; askDetails(null); });
