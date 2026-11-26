@@ -331,6 +331,19 @@
     color:#fff;font-size:var(--fs-base);font-weight:700}
   .st-kind-opt input:checked + span{border-color:var(--pink);background:rgba(255,31,142,.14);box-shadow:0 0 0 3px rgba(255,31,142,0.18)}
   .st-kind-opt input:focus-visible + span{outline:2px solid var(--pink);outline-offset:2px}
+  /* Find your venue (Jobs 534): results are plain buttons, 52px tall, name then suburb. */
+  .st-find-hint{margin:0;min-height:0;font-size:var(--fs-sm);color:var(--muted);line-height:1.4}
+  .st-find-hint:empty{display:none}
+  .st-picks{display:flex;flex-direction:column;gap:8px}
+  .st-picks[hidden]{display:none}
+  .st-pick{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;min-height:52px;padding:10px 14px;text-align:left;cursor:pointer;
+    border:1px solid var(--line-2);border-radius:11px;background:var(--ink);color:#fff;font-family:'Manrope',sans-serif;font-size:var(--fs-base);font-weight:700}
+  .st-pick:hover{border-color:var(--pink)}
+  .st-pick:focus-visible{outline:2px solid var(--pink);outline-offset:2px}
+  .st-pick small{font-size:var(--fs-sm);font-weight:500;color:var(--muted);text-transform:none;letter-spacing:normal}
+  .st-picked-text,.st-picked-note{margin:0;font-size:var(--fs-sm);color:var(--muted);line-height:1.5}
+  .st-picked-note{margin-top:4px}
+  .st-picked-note[hidden],.st-picked-line[hidden]{display:none}
   .st-legal{font-size:var(--fs-sm);color:var(--muted);line-height:1.5;margin:22px 0 0;text-align:center}
   .st-legal a{color:#fff}
   #st-go,#st-check{width:100%;margin-top:18px;padding:16px;font-size:var(--fs-base)}
@@ -716,15 +729,27 @@
       <div class="inner">
         <form id="st-form" class="st-step" autocomplete="on" novalidate onsubmit="return false">
           <div class="form-grid">
-            <div class="field">
+            <!-- FIND YOUR VENUE (Jobs 534, 22 Nov 2026): the coaster page's own search (game Worker GET /coaster/venues?q=, pubs first, by name or suburb).
+                 Picking a result fills the boxes below; every one stays editable, and none of this is a new field: the form sends what it always sent. -->
+            <div class="field full" id="st-find-field">
+              <label for="st-find">Find your venue <span class="st-help">Type the name or the suburb</span></label>
+              <input id="st-find" type="search" placeholder="Start typing, like Coomera" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="search" maxlength="80" aria-controls="st-picks" aria-describedby="st-find-hint">
+              <p class="st-find-hint" id="st-find-hint" role="status" aria-live="polite"></p>
+              <div class="st-picks" id="st-picks" role="group" aria-label="Venues that match" hidden></div>
+            </div>
+            <div class="field" id="st-venue-field">
               <label for="st-venue">Venue name</label>
               <input id="st-venue" name="organization" type="text" placeholder="The Royal Hotel" autocomplete="organization" maxlength="120" required>
             </div>
-            <div class="field">
+            <div class="field" id="st-postcode-field">
               <label for="st-postcode">Postcode</label>
               <input id="st-postcode" name="postal-code" type="text" placeholder="4000" autocomplete="postal-code" inputmode="numeric" pattern="[0-9]*" maxlength="4" required>
             </div>
-            <div class="field full">
+            <div class="field st-picked-line full" id="st-picked" hidden>
+              <p class="st-picked-text"><span id="st-picked-text"></span> <button type="button" class="st-link" id="st-edit-details" aria-controls="st-postcode-field st-kind-field" aria-expanded="false">change</button></p>
+              <p class="st-picked-note" id="st-picked-note" hidden>This venue is already on venueplay. If it is yours, sign in at venueplay.com.au/app.</p>
+            </div>
+            <div class="field full" id="st-kind-field">
               <span class="st-kind-lbl" id="st-kind-lbl">Is it a pub or a club?</span>
               <div class="st-kind" role="radiogroup" aria-labelledby="st-kind-lbl">
                 <label class="st-kind-opt"><input type="radio" id="st-kind-pub" name="venue-kind" value="pub" required><span>Pub</span></label>
@@ -792,6 +817,7 @@
     </div>
   </div>
 </section>
+<script src="/app/vp-venue-find.js"></script>
 <script src="/app/vp-start.js"></script>
 <script>
 /* PUB OR CLUB, ONLY WHEN WE DO NOT ALREADY KNOW (Dean, 7 Nov 2026, round 3 note 8). An email link that
@@ -1401,6 +1427,10 @@
     st.addEventListener('input', renderEstimate);
     row.appendChild(nm); row.appendChild(pc); row.appendChild(st); row.appendChild(rm);
     venueList.appendChild(row);
+    /* Find your venue (Jobs 534): a search above this row's name and postcode; the pub or club answer fills the form's one box when it is still empty. */
+    if (window.VPVenueFind) window.VPVenueFind.attach(nm, { postcode: pc, before: nm, kind: function(k){
+      var e = document.getElementById('vp-entity'); if (e && !e.value) { e.value = k === 'club' ? 'non_profit' : 'for_profit'; e.dispatchEvent(new Event('change', { bubbles: true })); }
+    } });
     refreshRemoveButtons();
   }
   addVenueBtn.addEventListener('click', function(){ if (venueRows().length >= 20) return; addVenueRow(); renderEstimate(); });

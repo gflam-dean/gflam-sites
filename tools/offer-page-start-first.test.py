@@ -398,6 +398,63 @@ ok('the page has no countdown component of its own ("days left" is not on any of
    not re.search(r'days? left|countdown\(', BODY, re.I) and '<meta name="robots" content="noindex,nofollow">' in NSW)
 ok('a row with its own last day (endsOn) ends the morning after it, Brisbane, in nsw.html', "o.endsOn" in NSW and 'Number(e[3]) + 1) - 10 * 3600 * 1000' in NSW)
 
+# Jobs 534 (22 Nov 2026): FIND YOUR VENUE on the start form. Static checks on the page and the script; the helpers are RUN under jsc.
+print('\n10. Find your venue (Jobs 534)')
+START_JS = rd('venueplay/app/vp-start.js')
+GAME_W = rd('venueplay-backend/worker/venueplay-game.js')
+fb = NSW[NSW.index('id="st-find-field"'):NSW.index('id="st-venue-field"')]
+ok('the search box is labelled "Find your venue", is a search input with no name= (so it is never part of what is sent), and the results are announced politely',
+   re.search(r'<label for="st-find">Find your venue ', fb) and re.search(r'<input id="st-find" type="search"', fb) and not re.search(r'<input id="st-find"[^>]*\bname=', fb)
+   and 'role="status" aria-live="polite"' in fb and 'id="st-picks" role="group" aria-label="Venues that match"' in fb, fb[:300])
+ok('it is the Coaster Trivia search: GET <game Worker>/coaster/venues?q=, a route the game Worker really has, three letters at least',
+   'GAME + "/coaster/venues?q="' in START_JS and re.search(r"path === '/coaster/venues'", GAME_W) and 'flat.length < 3' in START_JS, '')
+ok('the five boxes keep their ids, names and autocomplete words, and the form still sends exactly venue, postcode, kind, name, mobile, email, website, turnstile to /start/begin',
+   all(x in NSW for x in ('id="st-venue" name="organization"', 'id="st-postcode" name="postal-code"', 'id="st-name" name="name"', 'id="st-mobile" name="tel"', 'id="st-email" name="email"'))
+   and re.search(r'var body = \{ venue: d\.venue, postcode: d\.postcode, kind: d\.kind, name: d\.name, mobile: d\.mobile, email: d\.email,\s*website: val\("st-website"\), turnstile: tsToken\(\) \};', START_JS)
+   and 'post("/start/begin", body)' in START_JS, '')
+ok('the postcode and pub-or-club boxes can fold behind a small "change" button (aria-expanded), and are never removed from the form',
+   'id="st-postcode-field"' in NSW and 'id="st-kind-field"' in NSW and re.search(r'<button type="button" class="st-link" id="st-edit-details"[^>]*aria-expanded="false">change</button>', NSW)
+   and 'id="st-postcode"' in NSW and 'id="st-kind-pub"' in NSW and 'id="st-kind-club"' in NSW, '')
+# Review 22 Nov: the venue box and the postcode box are next to each other in the markup, so a pick's "Postcode 4224, a pub. change"
+# line sits UNDER the pair (not between them, which put the postcode on a row of its own below the line, and on a phone beside nothing).
+vf_end = NSW.index('</div>', NSW.index('id="st-venue-field"')) + len('</div>')
+ok('the postcode box comes straight after the venue name box (the picked line and its "change" link sit under the pair)',
+   NSW[vf_end:NSW.index('id="st-postcode-field"')].strip() == '<div class="field"' and NSW.index('id="st-postcode-field"') < NSW.index('id="st-picked"') < NSW.index('id="st-kind-field"'), NSW[vf_end:vf_end + 120])
+FM = r"""
+var SRC = %s;
+var doc = { readyState:'complete', getElementById:function(){ return null; }, addEventListener:function(){} };
+var root = { document: doc, fetch: function(){ return Promise.resolve({}); } };
+new Function('window', SRC).call(root, root);
+var F = root.VPStart._find;
+function row(n, pc, on){ return F.fromMatch({ name:n, postcode:pc, on:on }); }
+print(JSON.stringify({
+  kinds: ['Jacobs Well Hotel','The Tavern on Coomera','Coomera RSL','Surfers Paradise Bowls Club','Club Hotel Coomera','Harbourvue','Brisbane Leagues Club','Innisfail Pub','Hotelier Supplies','', null].map(F.guessKind),
+  listed: row('Jacobs Well Hotel', '', false), onvp: row('Mini Bar', '2485', true), junk: row('X Pub', '24850', false), trim: row('  Royal Hotel ', ' 4000 ', false)
+}));
+"""
+with tempfile.NamedTemporaryFile('w', suffix='.js', delete=False) as t:
+    t.write(FM % json.dumps(START_JS))
+r = subprocess.run([JSC, t.name], capture_output=True, text=True, cwd=ROOT, timeout=60)
+os.unlink(t.name)
+try: fm = json.loads(r.stdout.strip().splitlines()[-1])
+except Exception: fm = {}; print(r.stdout[-600:], r.stderr[-600:])
+ok('RUN: pub or club from the name uses the Worker\'s own words, and a pub word wins ("Club Hotel" is a pub, "Hotelier Supplies" is neither)',
+   fm.get('kinds') == ['pub', 'pub', 'club', 'club', 'pub', '', 'club', 'pub', '', '', ''], fm.get('kinds'))
+ok('RUN: a result fills the name, a postcode only when it is a real 4 digits (a licensed venue comes with none: asked, never guessed), and says if it is already on venueplay',
+   fm.get('listed') == {'venue': 'Jacobs Well Hotel', 'postcode': '', 'kind': 'pub', 'on': False} and fm.get('onvp') == {'venue': 'Mini Bar', 'postcode': '2485', 'kind': '', 'on': True}
+   and fm.get('junk', {}).get('postcode') == '' and fm.get('trim') == {'venue': 'Royal Hotel', 'postcode': '4000', 'kind': 'pub', 'on': False}, fm)
+
+# Every form that asks for a venue gets the picker (Dean, 22 Nov 2026): wired by app/vp-venue-find.js, with no markup change to the form.
+VF_JS = rd('venueplay/app/vp-venue-find.js')
+pages = {f: rd('venueplay/' + f) for f in ('nsw.html', 'index.html', 'see-a-night.html')}
+orgs = [(f, m) for f, h in pages.items() for m in re.findall(r'<input[^>]*autocomplete="organization"[^>]*>', h)]
+covered = all(('id="st-venue"' in m) or ('id="ct-venue"' in m and 'vp-venue-find.js' in pages[f]) or ('name="venue"' in m and 'vp-venue-find.js' in pages[f] and 'data-vps' in pages[f]) for f, m in orgs)
+ok('every venue name box on the offer, home and see-a-night pages is covered: the sign-up by its own search, the Talk to us form and every monthly-email form by vp-venue-find.js, and the card form\'s rows attach it',
+   orgs and covered and "window.VPVenueFind.attach(nm, { postcode: pc, before: nm" in pages['nsw.html'] and 'ct-venue' in VF_JS and 'form[data-vps]' in VF_JS, [m[:60] for f, m in orgs])
+ok('the second copy of the pub and club words (vp-venue-find.js) is the same as the sign-up\'s and the Worker\'s, and nothing is ever sent but the search (no fetch of any other path, no POST)',
+   re.search(r'var KIND_PUB = (/[^;]+/i);', VF_JS).group(1) == re.search(r'var KIND_PUB = (/[^;]+/i);', START_JS).group(1) and re.search(r'var KIND_CLUB = (/[^;]+/i);', VF_JS).group(1) == re.search(r'var KIND_CLUB = (/[^;]+/i);', START_JS).group(1)
+   and VF_JS.count('fetch(') == 1 and 'POST' not in VF_JS, '')
+ok('the Coaster Trivia player page (live-here-now.html) is untouched: no picker script, players never edit a listed pub (job 536)', 'vp-venue-find' not in rd('venueplay/live-here-now.html'))
 
 print('\n%d of %d checks passed' % (passed, passed + failed))
 sys.exit(1 if failed else 0)
