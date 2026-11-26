@@ -265,6 +265,17 @@ body.light .pmsg.no,body.light .pmsg.wait,body.light .vp-err,body.light .cerr{co
 body.light .vp-out .vp-kicker{color:#7a4f00!important}                               /* the win kicker (inline #FFD93D, 1.0:1) */
 body.light .ptotal b{color:var(--text,#191420)}                                      /* trivia running total (white on the white card) */
 body.light .pq-ring .n .pts{color:#0b7a4b}                                           /* trivia points (green on pale 1.8:1) */
+/* The bingo ticket squares have their own outline rules (#vCard .cc.on{outline:none}, .missed dashed) that beat the pink ring above, so
+   a called, just-called or missed square showed no ring. A ring that is NOT pink (pink on a pink marked square is 1:1) in the colour
+   that contrasts with that theme's squares (3:1 or more on every state), !important to win over the outline rules. */
+body #vCard .card9 .cc:focus-visible{outline:3px solid #fff!important;outline-offset:-3px}
+body #vCard .card9 .cc.justcalled:focus-visible{outline-color:#0A0A0B!important}
+body.light #vCard .card9 .cc:focus-visible{outline-color:#141019!important}
+body.light #vCard .card9 .cc.justcalled:focus-visible{outline-color:#fff!important}
+/* The light win and lose screens (review 26 Nov): the card number the winner shows the host was white on pale (1.38:1). */
+body.light .vp-out .wcard,body.light .vp-out .sharenote{color:var(--muted,#5c5666)}
+body.light .vp-out .wcard b{color:var(--text,#191420)}
+body.light .vp-out .owed{color:#08683f!important}
 /* Keyboard: a focused card square gets a ring (the squares are now buttons for a keyboard or switch). Inside the square, so
    no overflow clip hides it and no size changes. */
 .card9 .cc:focus-visible,.card5 .cc:focus-visible{outline:3px solid var(--pink,#FF1F8E);outline-offset:-3px}

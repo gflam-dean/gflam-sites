@@ -379,10 +379,10 @@
   </div>
 
   <!-- WON: the prize, the card number for the host to check, then the venue's ad -->
-  <div class="view hidden wonwrap" id="vWon" role="status">
+  <div class="view hidden wonwrap" id="vWon">
     <div class="vp-out">
       <div class="vp-kicker" style="color:#FFD93D">Musical bingo</div>
-      <div class="vp-h">You won</div>
+      <div class="vp-h" role="alert">You won</div>
       <div class="yrule"></div>
       <div class="wprize" id="wonPrize">the prize</div>
       <p class="vp-wait" id="wonSub">Show your card to the host to claim</p>
@@ -392,10 +392,10 @@
   </div>
 
   <!-- LOST (someone else won) -->
-  <div class="view hidden biglose" id="vLost" role="status">
+  <div class="view hidden biglose" id="vLost">
     <div class="vp-out">
       <div class="vp-kicker">That&#39;s the round</div>
-      <div class="vp-h">Not this time</div>
+      <div class="vp-h" role="alert">Not this time</div>
       <p class="vp-sub" style="font-size:19px"><span id="lostName">Someone</span> <span id="lostWhat">took this one.</span></p>
       <p class="vp-wait">Sit tight, the host may start another round.</p>
     </div>
@@ -1138,7 +1138,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
        joiner after it keeps the word whole (Dean, 10 Nov 2026: no hyphen breaks, ever). */
     return s.replace(/-(?=\S)/g, "-\u2060");
   }
-  function setMsg(html,cls){ var m=$("pMsg"); m.innerHTML=html; m.className="pmsg"+(cls?" "+cls:""); }
+  function setMsg(html,cls){ var m=$("pMsg"), c="pmsg"+(cls?" "+cls:""), k=c+"|"+html; if(setMsg._k===k && setMsg._m===m) return;   /* the same words and look again (every ball repaints): no write, so a screen reader is not told them twice */ setMsg._k=k; setMsg._m=m; m.innerHTML=html; m.className=c; }
   /* The answer to a BINGO! tap: in the line under the card AND in the note on the button, where the player is
      looking. Never silent. The note goes after a few seconds; a new answer replaces it. */
   var _noteT=null;
@@ -1675,6 +1675,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
   /* Enter or Space on a focused square marks it, exactly as a tap does (the click handler above). */
   $("cardGrid").addEventListener("keydown", function(e){
     if(e.key!=="Enter" && e.key!==" " && e.key!=="Spacebar") return;
+    if(e.repeat){ e.preventDefault(); return; }   // a held key must not flip the mark again and again
     var cell=e.target.closest && e.target.closest(".cc"); if(!cell || cell.classList.contains("free")) return;
     e.preventDefault(); cell.click();
   });

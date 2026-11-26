@@ -529,7 +529,7 @@
   <!-- CARD: the called number in a ring with the last five, then up to three tickets (closest first), then the claim -->
   <div class="view hidden" id="vCard">
     <div class="cardhead"><span class="pn" id="cardName">Player</span><span class="cardpat" id="cardPat">One line</span></div>
-    <div class="lastcalled" id="lastCalled" aria-live="polite">No numbers called yet</div>
+    <div class="lastcalled" id="lastCalled">No numbers called yet</div><span class="vp-sr" id="ballSay" aria-live="polite"></span>
     <div class="tension hidden" id="tension"></div>
     <div class="stagewin hidden" id="stageWin"></div>
     <div class="cardctl"><span class="czlbl hidden">Size</span></div>
@@ -539,10 +539,10 @@
   </div>
 
   <!-- WON: the prize, then the card number for the host to check -->
-  <div class="view hidden wonwrap" id="vWon" role="status">
+  <div class="view hidden wonwrap" id="vWon">
     <div class="vp-out">
       <div class="vp-kicker" style="color:#FFD93D">Bingo</div>
-      <div class="vp-h">You won</div>
+      <div class="vp-h" role="alert">You won</div>
       <div class="yrule"></div>
       <div class="wprize" id="wonPrize">the prize</div>
       <p class="vp-wait" id="wonSub">Show this screen to the host to claim</p>
@@ -554,10 +554,10 @@
   </div>
 
   <!-- LOST (someone else won) -->
-  <div class="view hidden biglose" id="vLost" role="status">
+  <div class="view hidden biglose" id="vLost">
     <div class="vp-out">
       <div class="vp-kicker">That&#39;s the game</div>
-      <div class="vp-h">Not this time</div>
+      <div class="vp-h" role="alert">Not this time</div>
       <p class="vp-sub" style="font-size:19px" id="lostSub">Good luck next round.</p>
       <p class="vp-wait">Sit tight, the host may start another round.</p>
     </div>
@@ -1348,7 +1348,7 @@
     $("cardName").textContent=P.name;
     $("cardPat").textContent=patName(P.pattern, P.pattern);
     var last=P.called.length ? P.called[P.called.length-1] : 0;
-    $("lastCalled").innerHTML = lastCalledHtml();
+    $("lastCalled").innerHTML = lastCalledHtml(); sayBall();
     var set=calledSet();
     var stack=$("cardStack"); stack.innerHTML="";
     P.builtKey=structureKey();
@@ -1430,7 +1430,7 @@
     var curCol = (lay==="align" && last) ? colOfNum(last) : -1;
     $("cardName").textContent=P.name;
     $("cardPat").textContent=patName(P.pattern, P.pattern);
-    $("lastCalled").innerHTML = lastCalledHtml();
+    $("lastCalled").innerHTML = lastCalledHtml(); sayBall();
     setHeaderBall(last);
     var stack=$("cardStack");
     pageForCalled(last);         // decide the page BEFORE painting, so it all lands in one pass
@@ -1598,6 +1598,9 @@
   }
   /* Last three numbers, newest biggest, so a player back from the bar can catch up without
      looking for the TV. Older numbers sit to the left, small and grey. */
+  /* Screen readers: one short "Number 42" when a NEW ball lands (a hidden polite line), not the whole ring after every repaint. */
+  var _ballSaid=0;
+  function sayBall(){ var n=P.called.length, v=n ? P.called[n-1] : 0; if(!v){ _ballSaid=0; return; } if(v===_ballSaid) return; _ballSaid=v; var s=$("ballSay"); if(s) s.textContent="Number "+v; }
   function lastCalledHtml(){
     var n=P.called.length; if(!n) return '<span class="lcnone">No numbers called yet</span>';
     /* THE NEW LOOK: the newest number in a ring, "N of 90 called" and the five before it, newest first (presentation only) */
@@ -1613,7 +1616,7 @@
     $("hdrBallNum").textContent=n;
     $("hdrBallCount").textContent=P.called.length+" of 90";
   }
-  function setMsg(html,cls){ var m=$("pMsg"); m.innerHTML=html; m.className="pmsg"+(cls?" "+cls:""); }
+  function setMsg(html,cls){ var m=$("pMsg"), c="pmsg"+(cls?" "+cls:""), k=c+"|"+html; if(setMsg._k===k && setMsg._m===m) return;   /* the same words and look again (every ball repaints): no write, so a screen reader is not told them twice */ setMsg._k=k; setMsg._m=m; m.innerHTML=html; m.className=c; }
 
   // ---- pages: bring the ticket holding the called number to the player ----
   // The point of paging is that you never hunt. When a number is called we work out which page
@@ -2724,6 +2727,7 @@
   /* Enter or Space on a focused square marks it, exactly as a tap does (the click handler above). */
   $("cardStack").addEventListener("keydown", function(e){
     if(e.key!=="Enter" && e.key!==" " && e.key!=="Spacebar") return;
+    if(e.repeat){ e.preventDefault(); return; }   // a held key must not flip the mark again and again
     var cell=e.target.closest && e.target.closest(".cc"); if(!cell || cell.classList.contains("blank")) return;
     e.preventDefault(); cell.click();
   });

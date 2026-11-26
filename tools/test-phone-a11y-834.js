@@ -35,6 +35,10 @@ var PAIRS = [
   ['the win kicker: #7a4f00', '#7a4f00', ['bingo', 'page'], PHONE, 'body.light .vp-out .vp-kicker{color:#7a4f00!important}'],
   ['trivia points green: #0b7a4b', '#0b7a4b', ['page', 'white'], PHONE, 'body.light .pq-ring .n .pts{color:#0b7a4b}'],
   ['trivia points green in the JS (#0b7a4b when light)', '#0b7a4b', ['page', 'white'], TRIVIA, 'document.body.classList.contains("light") ? "#0b7a4b" : "#2FD08A"'],
+  ['light win screen: card number b (dark text) on the page', '#191420', ['bingo', 'page'], PHONE, 'body.light .vp-out .wcard b{color:var(--text,#191420)}'],
+  ['light win screen: "Card" label and share note (muted)', '#4a4453', ['bingo'], PHONE, 'body.light .vp-out .wcard,body.light .vp-out .sharenote{color:var(--muted,#5c5666)}'],
+  ['light win screen: muted on the trivia and musical page', '#5c5666', ['page'], PHONE, 'body.light .vp-out .sharenote{color:var(--muted,#5c5666)}'],
+  ['light lose screen: "You won" owed line green', '#08683f', ['bingo', 'page'], PHONE, 'body.light .vp-out .owed{color:#08683f!important}'],
   ['musical text-size buttons: dark A on #EFEAF2 (was on #232329, 1.16:1)', '#191420', ['ink3'], MUSICAL, 'body.light .czbtn{color:#191420;background:#EFEAF2}']
 ];
 PAIRS.forEach(function (p) {
@@ -100,11 +104,29 @@ function has(src, id, attr) { var m = src.match(new RegExp('<div[^>]*id="' + id 
   show(p[0] + ': #roomErr is role=alert', has(p[1], 'roomErr', 'role="alert"'));
   show(p[0] + ': #joinErr is role=alert', has(p[1], 'joinErr', 'role="alert"'));
 });
-show('bingo: #pMsg (claim and bingo messages) and #lastCalled are aria-live=polite', has(BINGO, 'pMsg', 'aria-live="polite"') && has(BINGO, 'lastCalled', 'aria-live="polite"'));
+show('bingo: #pMsg (claim and bingo messages) is aria-live=polite', has(BINGO, 'pMsg', 'aria-live="polite"'));
 show('musical: #pMsg is aria-live=polite (its #bingoNote was already a live status)', has(MUSICAL, 'pMsg', 'aria-live="polite"') && has(MUSICAL, 'bingoNote', 'role="status"'));
 show('trivia: #pStatus (answer feedback) and #pResTag (the verdict) are aria-live=polite', has(TRIVIA, 'pStatus', 'aria-live="polite"') && has(TRIVIA, 'pResTag', 'aria-live="polite"'));
 show('trivia: the countdown (#pqCd, "Answer in 20s") is NOT a live region (it changes every second)', !has(TRIVIA, 'pqCd', 'aria-live') && !has(TRIVIA, 'pqCd', 'role='));
-show('win and lose screens announce themselves (bingo, musical, trivia final)', has(BINGO, 'vWon', 'role="status"') && has(BINGO, 'vLost', 'role="status"') && has(MUSICAL, 'vWon', 'role="status"') && has(MUSICAL, 'vLost', 'role="status"') && has(TRIVIA, 'vFinal', 'role="status"'));
+show('the win and lose headings are alerts (a view that appears is not a live region; the heading is announced as it shows): bingo, musical, trivia final', /<div class="vp-h" role="alert">You won<\/div>/.test(BINGO) && /<div class="vp-h" role="alert">Not this time<\/div>/.test(BINGO) && /<div class="vp-h" role="alert">You won<\/div>/.test(MUSICAL) && /<div class="vp-h" role="alert">Not this time<\/div>/.test(MUSICAL) && has(TRIVIA, 'finalBig', 'role="alert"'));
+show('the won, lost and final views themselves are not role=status any more', !has(BINGO, 'vWon', 'role=') && !has(BINGO, 'vLost', 'role=') && !has(MUSICAL, 'vWon', 'role=') && !has(MUSICAL, 'vLost', 'role=') && !has(TRIVIA, 'vFinal', 'role='));
+show('bingo: #lastCalled is quiet (no aria-live); one hidden polite #ballSay says "Number N" for a NEW ball only', !has(BINGO, 'lastCalled', 'aria-live') && /<span class="vp-sr" id="ballSay" aria-live="polite"><\/span>/.test(BINGO) && /function sayBall\(\)\{[^\n]*if\(v===_ballSaid\) return;/.test(BINGO) && (BINGO.match(/lastCalledHtml\(\); sayBall\(\);/g) || []).length === 2);
+show('both key handlers ignore a held key (e.repeat)', (BINGO.match(/if\(e\.repeat\)\{ e\.preventDefault\(\); return; \}/g) || []).length === 1 && (MUSICAL.match(/if\(e\.repeat\)\{ e\.preventDefault\(\); return; \}/g) || []).length === 1);
+show('bingo focus ring: not pink, !important over the #vCard outline rules, a dark ring on the white just-called square in dark and the reverse in light', /body #vCard \.card9 \.cc:focus-visible\{outline:3px solid #fff!important/.test(PHONE) && /\.cc\.justcalled:focus-visible\{outline-color:#0A0A0B!important\}/.test(PHONE) && /body\.light #vCard \.card9 \.cc:focus-visible\{outline-color:#141019!important\}/.test(PHONE) && /body\.light #vCard \.card9 \.cc\.justcalled:focus-visible\{outline-color:#fff!important\}/.test(PHONE));
+[['#FFFFFF', '#1C1C21'], ['#FFFFFF', '#2B0D1D'], ['#0A0A0B', '#FFFFFF'], ['#141019', '#FFFFFF'], ['#141019', '#F1EDF4'], ['#141019', '#FFE3F0'], ['#FFFFFF', '#191420']].forEach(function (r) { show('focus ring ' + r[0] + ' on square ' + r[1] + ' is ' + ratio(r[0], r[1]).toFixed(1) + ':1 (needs 3)', ratio(r[0], r[1]) >= 3); });
+// RUN setMsg from each page: the same words twice are one write
+[['bingo', BINGO], ['musical', MUSICAL]].forEach(function (pg) {
+  var m = pg[1].match(/function setMsg\(html,cls\)\{[^\n]*\}\n/), writes = 0, attrs = {}, el = { className: '', getAttribute: function (k) { return attrs[k]; }, setAttribute: function (k, v) { attrs[k] = v; } };
+  Object.defineProperty(el, 'innerHTML', { set: function (v) { writes++; this._h = v; }, get: function () { return this._h; } });
+  var $ = function () { return el; };
+  var fn = (0, eval)('(function($){' + (m ? m[0] : 'function setMsg(){}') + ' return setMsg; })')($);
+  fn('Tap a title', ''); fn('Tap a title', ''); fn('Tap a title', '');
+  show(pg[0] + ' setMsg: the same words and class three times are ONE write', writes === 1, writes);
+  fn('BINGO sent', 'wait');
+  show(pg[0] + ' setMsg: new words are written (and the class follows)', writes === 2 && el._h === 'BINGO sent' && el.className === 'pmsg wait', [writes, el._h, el.className]);
+  fn('BINGO sent', 'no');
+  show(pg[0] + ' setMsg: the same words with a different class are written', writes === 3 && el.className === 'pmsg no', [writes, el.className]);
+});
 show('no live region uses assertive (nothing interrupts a player mid-game)', !/aria-live="assertive"/.test(BINGO + MUSICAL + TRIVIA));
 show('no em dash in the new copy', ((PHONE + TONIGHT).split('PLAYER PHONE ACCESSIBILITY')[1] || '').indexOf('—') < 0);
 
