@@ -30,7 +30,7 @@
 (function (root) {
   "use strict";
   var LS = "vpKnownKeys", MAX = 8, ASK_MS = 1500;
-  var FIELDS = ["first_name", "last_name", "email", "mobile", "postcode"];
+  var FIELDS = ["first_name", "last_name", "email", "mobile", "postcode", "date_of_birth"];
   function okKey(k) { return typeof k === "string" && /^[0-9a-f]{64}$/.test(k); }
   function store() { try { return root.localStorage || null; } catch (e) { return null; } }
   function keys() {

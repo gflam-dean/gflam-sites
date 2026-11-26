@@ -1424,7 +1424,19 @@
   "counted_by": "lines"
  },
  "tools/test-retention-sweep.js": {
-  "checks": 56,
+  "checks": 59,
+  "counted_by": "lines"
+ },
+ "tools/test-dob.js": {
+  "checks": 95,
+  "counted_by": "lines"
+ },
+ "tools/test-dob-tools-source.js": {
+  "checks": 7,
+  "counted_by": "lines"
+ },
+ "tools/test-dob-api.js": {
+  "checks": 22,
   "counted_by": "lines"
  },
  "tools/test-review-buttons.js": {

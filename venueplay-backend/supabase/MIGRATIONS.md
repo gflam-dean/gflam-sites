@@ -1051,3 +1051,13 @@ its END marker. RLS-BASELINE.json on this branch is HAND-WRITTEN from the SQL (o
 added): the live dump after the paste wins. `vp_staff_venue_ids()` has no CREATE in the repo: its expected body is in
 `REFERENCE-vp-staff-venue-ids-READ-ONLY.sql` (comments + read-only selects), to be checked against live with
 pg_get_functiondef. Rollback: in the file. NUMBER: 231 (was 226 on the 19 Nov build; 228, 229, 230 are claimed). NOT RUN.
+`venueplay-229-date-of-birth.sql` (Jobs 529, Sunday 29 Nov 2026; branch `fix/venue-asks-dob-23nov`): venues can ask players for a date
+of birth, optional for the player, OFF for every venue until its owner switches "Date of birth" on. Adds
+`vp_venue_settings.collect_date_of_birth` (default false), `vp_players.date_of_birth` and `vp_captures.date_of_birth` (date), the column
+last on both halves of `v_vp_player_optins` (Worker-only view, read only by the venue's own opt-in download), and the switch in the three
+functions 82, 80 and 132 (gate, owner-only guard, join context). Nothing on `vp_known_players`. The file REFUSES to run (nothing changed) if a browser role
+can read vp_players, vp_captures or the opt-in view, if row security is off on the player tables, if migration 206 already changed the three
+functions, or if a live function or the view is not the text it was copied from. Its rollback switches the setting off FIRST. Carries the TEST guard; the live run is the statements after its END marker. Either
+order with the Worker is safe. CLASHES with migration 206 (sex + birth year, not live): both rewrite the same three functions, so the one
+that runs last decides which columns they know; main decides 206 first. NOT RUN (not on TEST, not on LIVE). After it runs:
+dump-rls-baseline.py and the COLUMNS dump.

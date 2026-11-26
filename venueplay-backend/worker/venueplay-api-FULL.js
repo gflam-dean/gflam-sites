@@ -11308,6 +11308,20 @@ async function vpaHandlePlayerFind(request, env, json) {
     opted_in_at: v.opted_in_at, downloaded_at: v.downloaded_at })) });
 }
 
+/* DATE OF BIRTH (Jobs 529, migration 229) goes too when a person asks to be removed: the same rows, BLANKED, never deleted, as the
+   90 day sweep does. Its own patch, so removal still works before 229 has run: a refusal is forgiven ONLY when a read of the
+   column is answered 400 (PostgREST's answer for a column that does not exist). Any other refusal, or a probe that cannot be
+   made, is thrown, so a removal is never reported done while a date of birth remains. The probe asks for no row (id is never
+   null), so it reads nobody's value. The known phone's row never holds it (asked and kept per venue only). */
+async function vpaBlankDateOfBirth(env, table, filter) {
+  try { await vpaPatch(env, table, filter, { date_of_birth: null }); }
+  catch (e) {
+    const probe = await fetch(env.SUPABASE_URL + '/rest/v1/' + table + '?id=is.null&select=date_of_birth&limit=1',
+      { method: 'GET', headers: vpaHeaders(env) });
+    if (probe.status !== 400) throw e;
+  }
+}
+
 async function vpaHandlePlayerRemove(request, env, json) {
   const actor = await vpaRequireAdmin(request, env, ['owner', 'accounts']);
   if (actor.error) return json({ error: actor.error }, actor.status);
@@ -11321,7 +11335,27 @@ async function vpaHandlePlayerRemove(request, env, json) {
   try { found = await vpaFindPerson(env, pq); }
   catch (e) { return json({ error: 'Could not search just now, so nothing has been changed. Try again in a moment.' }, 503); }
   const todo = found.filter((v) => !only || v.venue_id === only);
-  if (!todo.length) return json({ ok: true, removed: 0, venues: [] });
+  /* THE DATE OF BIRTH GOES AT EVERY VENUE that holds the person (the rule for every per-venue field of a person): on EVERY row
+     `found` holds, even when the removal is at one venue (their name and contact details stay one-venue, as before). The same
+     rows and the same exact match (vpaFindPerson) as the contact blanking, so nobody else is touched; blanked, never deleted.
+     It runs FIRST: if it fails, no name or contact detail has been changed yet, and HQ is told so instead of a bare 500. */
+  let dobRows = 0, dobVenues = 0;
+  try {
+    for (const v of found) {
+      for (let i = 0; i < v.player_ids.length; i += 80)
+        await vpaBlankDateOfBirth(env, 'vp_players', 'id=in.(' + v.player_ids.slice(i, i + 80).map(encodeURIComponent).join(',') + ')');
+      for (let i = 0; i < v.capture_ids.length; i += 80)
+        await vpaBlankDateOfBirth(env, 'vp_captures', 'id=in.(' + v.capture_ids.slice(i, i + 80).map(encodeURIComponent).join(',') + ')');
+      dobRows += v.player_ids.length + v.capture_ids.length;
+      if (v.player_ids.length + v.capture_ids.length) dobVenues++;
+    }
+  } catch (e) {
+    return json({ error: 'Could not finish just now. Their name and contact details have not been changed. Try again in a moment.' }, 503);
+  }
+  /* Counts only: never the address in full, never a value. */
+  if (dobRows) await vpaAudit(env, actor, 'player_date_of_birth_blanked', only ? 'venue:' + only : 'all-venues', {
+    who: pq.masked, venues: dobVenues, records: dobRows }).catch(() => {});
+  if (!todo.length) return json({ ok: true, removed: 0, venues: [], date_of_birth_blanked: dobRows });
 
   // The same fields the 90 day purge blanks, and marketing_optin false rather than null: NOT NULL.
   const BLANK = { first_name: null, last_name: null, email: null, mobile: null, postcode: null,
@@ -11372,7 +11406,7 @@ async function vpaHandlePlayerRemove(request, env, json) {
     done.push({ venue_id: v.venue_id, venue_name: v.venue_name, records: v.player_ids.length + v.capture_ids.length,
                 venue_had_downloaded: !!v.downloaded_at, venue_emailed: emailed });
   }
-  return json({ ok: true, removed: done.reduce((n, d) => n + d.records, 0), venues: done });
+  return json({ ok: true, removed: done.reduce((n, d) => n + d.records, 0), venues: done, date_of_birth_blanked: dobRows });
 }
 
 async function vpaHandleOptinApprove(request, env, json) {
@@ -22757,20 +22791,36 @@ function vpaOptinMerge(viewRows, extra) {
 /* The opt-in CSV for a set of venues. One builder, two callers: the owner's own download and
    HQ's download of anybody's. A second copy would have drifted the moment the header changed,
    and the header is the bit a venue pastes into a mail tool. */
-async function vpaOptinCsv(env, venues) {
+/* DATE OF BIRTH IN THE FILE (Jobs 529, migration 229). It is in the venue's OWN download only: opts.withDob is true for
+   /account/optin-export when the caller is the venue's own login, and NEVER for HQ's /admin/optin-export or for HQ View as
+   (the venue's customers' dates of birth are not for HQ staff to read or pull). The column "Date of birth" (YYYY-MM-DD) is added
+   to the header ONLY when at least one row in the file has one, so every venue that never asked keeps exactly the file it had.
+   Opted-in players only, like every other column here: a player who gave a date of birth and did not tick the offers box is
+   in no file. Before 229 the view has no such column and the first read is refused: it is asked again without it. */
+async function vpaOptinCsv(env, venues, opts) {
+  const withDob = !!(opts && opts.withDob);
   const ids = venues.map((v) => v.id);
   const vname = {}; venues.forEach((v) => { vname[v.id] = v.name; });
   const header = ['Venue', 'First name', 'Last name', 'Email', 'Mobile', 'Postcode', 'Opted in'];
   const out = [];
+  let dobRows = 0;   // how many rows of the file carry a date of birth (recorded in the audit row: who took the dates)
   if (ids.length) {
     /* PAGED. Unpaged, a venue with more than a thousand opt-ins downloaded the first
        thousand and was told nothing. Their own customer list, silently short. */
-    const rows = await vpaSelectAll(env, 'v_vp_player_optins',
-      'venue_id=in.(' + ids.map(encodeURIComponent).join(',') +
-      ')&select=venue_id,first_name,last_name,email,mobile,postcode,opted_in_at'
+    const optinQ = (cols) => 'venue_id=in.(' + ids.map(encodeURIComponent).join(',') +
+      ')&select=' + cols
       /* opted_in_at is NOT unique, and offset paging over a non-unique order can skip a
          row at a page boundary when two timestamps tie. The tiebreakers make it total. */
-      + '&order=opted_in_at.desc,email.asc,mobile.asc');
+      + '&order=opted_in_at.desc,email.asc,mobile.asc';
+    let rows;
+    if (withDob) {
+      /* a refusal here is "no such column yet" (before 229) OR a real fault: the second read below is the same read as always,
+         so a real fault is refused there exactly as before and a short list is never handed over */
+      try { rows = await vpaSelectAll(env, 'v_vp_player_optins', optinQ('venue_id,first_name,last_name,email,mobile,postcode,date_of_birth,opted_in_at')); }
+      catch (_) { rows = await vpaSelectAll(env, 'v_vp_player_optins', optinQ('venue_id,first_name,last_name,email,mobile,postcode,opted_in_at')); }
+    } else {
+      rows = await vpaSelectAll(env, 'v_vp_player_optins', optinQ('venue_id,first_name,last_name,email,mobile,postcode,opted_in_at'));
+    }
     /* THE DRINK COASTER'S SIGN-UPS (Dean, 12 Nov 2026, INBOX 303: "coaster / live here now sign-ups MUST
        show in the venue's player export, same opt-in rules as game players"). /coaster/optin keeps them in
        vp_captures with source 'coaster' and during_game false (the round proves the phone played, not that
@@ -22792,11 +22842,19 @@ async function vpaOptinCsv(env, venues) {
        mail tool must not email them a dozen times. Keyed on email, then mobile, then the name,
        which is the same order of trust the rest of this file uses. */
     const seen = {};
+    let anyDob = false;
     for (const r of optinRows) {
       const key = String(r.email || r.mobile || ((r.first_name || '') + '|' + (r.last_name || ''))).toLowerCase();
-      if (seen[key]) continue; seen[key] = true;
-      out.push([vname[r.venue_id] || '', r.first_name, r.last_name, r.email, r.mobile, r.postcode, r.opted_in_at]);
+      /* the newest row of a person wins, but a date of birth they gave on an earlier night is not lost to a newer row that skipped it */
+      if (seen[key]) { if (withDob && r.date_of_birth && !seen[key][7]) { seen[key][7] = String(r.date_of_birth).slice(0, 10); anyDob = true; } continue; }
+      const row = [vname[r.venue_id] || '', r.first_name, r.last_name, r.email, r.mobile, r.postcode, r.opted_in_at];
+      if (withDob) { row[7] = r.date_of_birth ? String(r.date_of_birth).slice(0, 10) : ''; if (row[7]) anyDob = true; }
+      seen[key] = row; out.push(row);
     }
+    if (withDob && anyDob) {
+      header.push('Date of birth');
+      for (const row of out) { row[7] = row[7] || ''; if (row[7]) dobRows++; }
+    } else if (withDob) { for (const row of out) row.length = 7; }
   }
   /* AND SAY WHAT IS BEING HELD BACK, rather than letting it vanish.
 
@@ -22824,7 +22882,7 @@ async function vpaOptinCsv(env, venues) {
     } catch (_) { held = 0; }
   }
   return { csv: [header].concat(out).map((cols) => cols.map(vpbCsvCell).join(',')).join('\n') + '\n',
-           count: out.length, held_unverified: held };
+           count: out.length, held_unverified: held, dob_rows: dobRows };
 }
 
 /* GET /admin/optin-export?venue_id=...   or ?founding_id=...
@@ -22967,9 +23025,11 @@ async function vpbOptinExport(request, env, json) {
   const o = g.o;
   /* o.venues is resolved from THEIR OWN staff rows, never from client input, so this stays
      scoped to their venues exactly as before. Same builder as the HQ route now. */
-  const res = await vpaOptinCsv(env, o.venues);
+  /* the date of birth only for the venue's own owner or manager login: never HQ View as (o.actingAsAdmin), and never the
+     marketing login (often an outside agency; the same line as migration 226 draws for a members list's contacts) */
+  const res = await vpaOptinCsv(env, o.venues, { withDob: !o.actingAsAdmin && o.role !== 'marketing' });
   await vpaInsert(env, 'vp_admin_audit', { ...vpbActorFields(o), action: 'optin_exported', target: 'account:' + o.account.id,
-    detail: { rows: res.count, held_unverified: res.held_unverified } }, false).catch(() => {});
+    detail: { rows: res.count, held_unverified: res.held_unverified, dob_rows: res.dob_rows || 0 } }, false).catch(() => {});
   return json({ ok: true, csv: res.csv, count: res.count, held_unverified: res.held_unverified });
 }
 
