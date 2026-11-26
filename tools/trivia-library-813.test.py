@@ -158,7 +158,7 @@ ok('Chernobyl (as it was then): Norway replaces the joke, The Soviet Union is th
 ok('the two king rows say "without a moustache" and have different words', BYQ.get('Which king in a standard deck is the only one without a moustache?') is not None and BYQ.get('In a standard deck, which king is drawn without a moustache?') is not None)
 ok('Austin Powers: Number Two replaces Mini-Me', BYQ.get('In the Austin Powers films, what is the name of the bald villain with the fluffy white cat?', {}).get('options') == ['Dr Evil', 'Number Two', 'Goldmember', 'Dr Naughty'])
 ok('Redskins is gone from the question and option text of the whole library', not [q['question'] for q in Q if re.search('redskin', q['question'] + ' '.join(q['options']), re.I)])
-ok('the Allen\'s lolly questions now say Red Ripper and the garbled third one is retired', BYQ.get("Red Ripper and Party Mix are made by which Aussie lolly brand?") is not None and BYQ.get('Which famous Australian lolly brand makes Red Ripper and Snakes Alive?') is not None and not [q for q in Q if re.search(r'makes?[^?]*Fantales', q['question'])])
+ok('the Allen\'s lolly questions now say Red Ripper and the garbled third one is retired', BYQ.get("Red Ripper and Party Mix are made by which Aussie lolly brand?") is not None and BYQ.get('Which famous Australian lolly brand makes Red Ripper?') is not None and not [q for q in Q if re.search(r'makes?[^?]*(Fantales|Snakes Alive)', q['question'])])
 
 print('the stale wording is gone')
 STALE = ['still governs', 'in development', 'currently orbiting', 'record 19 weeks', 'holds a record 19', 'Name the current lead singer',

@@ -5484,7 +5484,7 @@
     "answer": "Allen's"
    },
    "new": {
-    "question": "Which famous Australian lolly brand makes Red Ripper and Snakes Alive?",
+    "question": "Which famous Australian lolly brand makes Red Ripper?",
     "options": [
      "Pascall",
      "Allen's",
@@ -5498,7 +5498,7 @@
     "reports/trivia-live-family-safe-26nov.md (flag)",
     "INBOX 835 (main's read of the 12 high flags)"
    ],
-   "review_fix": "Fantales was discontinued by Nestle in mid-2023 (Time Out Sydney 21 Jun 2023; The New Daily 21 Jun 2023; SMH via Benzinga); Nestle said it would keep investing in Snakes Alive, Party Mix and Minties, and Nestle AU's Allen's page names Snakes Alive as an iconic Allen's line"
+   "review_fix": "Snakes Alive could not be confirmed as a current Allen's product, so it is not claimed. Red Ripper: Red Skins renamed Red Ripper, 16 Nov 2020 (The New Daily, InDaily, Nestle AU news page). Fantales ended mid-2023, so it is not claimed either."
   },
   {
    "id": "in-the-big-bang-theory-what-is-the-catchphrase-sheldon-uses--05780b",
@@ -5728,8 +5728,9 @@
     "answer": "Allen's"
    },
    "sources": [
-    "https://www.timeout.com/melbourne/news/rip-fantales-will-be-discontinued-after-93-years-062123 (Fantales ended 2023; Nestle keeps Snakes Alive, Party Mix, Minties)",
-    "https://en.wikipedia.org/wiki/Allen%27s (Jaffas, Minties, Party Mix are Allen's lines)"
+    "https://www.timeout.com/melbourne/news/rip-fantales-will-be-discontinued-after-93-years-062123 (Fantales ended 2023; Nestle keeps Party Mix and Minties)",
+    "https://www.woolworths.com.au/shop/productdetails/613465/allen-s-jaffas-family-size (Allen's Jaffas on sale now)",
+    "https://en.wikipedia.org/wiki/Allen%27s (Jaffas, Minties, Party Mix are Allen's lines; Allen's is Nestle-owned)"
    ]
   }
  ],

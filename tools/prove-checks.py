@@ -11276,7 +11276,7 @@ MUTATIONS = [
      '"The Soviet Union", "Poland", "Sweden", "The Republic of Glowington"',
      'the Chernobyl as-it-was-then row has its Glowington joke back (INBOX 835 review)'),
     ('trivia-library-813.test.py', 'venueplay-backend/data/trivia-library.json',
-     'Which famous Australian lolly brand makes Red Ripper and Snakes Alive?',
+     'Which famous Australian lolly brand makes Red Ripper?',
      'Which famous Australian lolly brand makes Red Ripper and Fantales?',
      "the Allen's question says the brand still makes Fantales, which Nestle ended in 2023"),
     ('trivia-library-813.test.py', 'venueplay-backend/data/trivia-library.json',
