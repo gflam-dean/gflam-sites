@@ -520,9 +520,11 @@ function H(o) { return helpParseEmail(mail(o)).headers; }
     ['notifications@nt1.instantly.ai', {}, false, 'robot_address'],
     ['notify@service.example', {}, false, 'robot_address'],
     ['alerts@monitor.example', {}, false, 'robot_address'],
-    ['system@tool.example', {}, false, 'robot_address'],
+    ['system@tool.example', {}, true, ''],
+    ['marketing@pub.com.au', {}, true, ''],
+    ['news@hotelgroup.com.au', {}, true, ''],
     ['automated@tool.example', {}, false, 'robot_address'],
-    ['updates@vendor.example', {}, false, 'robot_address'],
+    ['updates@vendor.example', {}, true, ''],
     ['newsletter@vendor.example', {}, false, 'robot_address'],
     // robots by DOMAIN (the vendors whose system mail becomes tickets)
     ['invoice+statements+acct_1ABC@stripe.com', {}, false, 'vendor_domain'],
@@ -561,6 +563,13 @@ function H(o) { return helpParseEmail(mail(o)).headers; }
     ['pat@royalhotel.com.au', {}, true, ''],
     ['manager@theminibar.com.au', {}, true, ''],
     ['jo@pub.com.au', {}, true, ''],
+    ['hello@pub.com.au', {}, true, ''],
+    ['support@pub.com.au', {}, true, ''],
+    ['student@uni.edu.au', {}, true, ''],
+    ['jo@google.com.au', {}, true, ''],
+    ['jo@notgoogle.com', {}, true, ''],
+    ['owner@workspace-hotel.com.au', { 'x-google-smtp-source': 'AGHT', 'received-spf': 'pass' }, true, ''],
+    ['jo@gmail.com', { 'auto-submitted': 'no' }, true, ''],
     ['bouncer@pub.com.au', {}, true, ''],
     ['replyall@gmail.com', {}, true, ''],
     ['dan@yahoo.com.au', { 'auto-submitted': 'no' }, true, ''],
@@ -646,6 +655,14 @@ function H(o) { return helpParseEmail(mail(o)).headers; }
   var dn = await inbound(VPH, mail({ from: '"No Reply - Do Not Reply" <jo@pub.com.au>', to: 'support@venueplay.com.au', subject: 'Display name', mid: '<dn1@x>' }));
   check('a display name that says no-reply does not matter: the decision is on the address and the headers, so a person with that name is thanked', dn.action === 'ticket' && ackTo('jo@pub.com.au').length === 1, dn);
   HITS = null;
+  // The 2-hour overdue digest uses the same address rules (review S2): a vendor or robot sender is never chased, a customer and our own staff ticket still are.
+  world(); HITS = {}; sent.length = 0;
+  tkt(1801, '2026-11-23T07:30', { contact_email: 'notifications@link.com' }); tkt(1802, '2026-11-23T07:30', { contact_email: 'invoice+statements+acct_1@stripe.com' });
+  tkt(1803, '2026-11-23T07:30', { contact_email: 'ana@pub.com.au' }); tkt(1804, '2026-11-23T07:30', { contact_email: 'dean@venueplay.com.au' });
+  tkt(1805, '2026-11-23T07:30', { contact_email: 'billing@bigclub.com.au' });
+  var swr = await sweep('2026-11-23T10:00');
+  check('the overdue digest lists a customer (1803), an own-domain staff ticket (1804) and a billing@ company mailbox (1805), and NOT notifications@link.com or a Stripe ticket', ((swr && swr.overdue) || []).map(function (x) { return x.ticket_no; }).sort().join() === '1803,1804,1805', swr);
+  Date.now = realNow;
   check('the skip only removes a send: nothing in this section was sent from a person or as Dean', sent.every(function (m) { return !/dean|tindale/i.test(String(m.from)); }), sent.map(function (m) { return m.from; }));
 
   print('\n' + (fails ? fails + ' OF ' + ran + ' CHECKS FAILED' : 'ALL ' + ran + ' CHECKS PASSED'));   // the one pass judge's words (tools/passwording.py)
