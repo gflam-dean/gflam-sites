@@ -280,6 +280,79 @@ function rowsOf(venueSession) { return DB.vp_players.filter(function (p) { retur
   check('the new words carry no em dash, no phone number, no .dev link', words.indexOf('\u2014') < 0 && words.indexOf('\u2013') < 0 && !/\d{2} \d{4} \d{4}/.test(words) && !/workers\.dev/.test(words) && words.split(' | ').every(function (w) { return w && w !== 'null'; }));
   check('/join with no staff token still reads the old way (the staff gate is behind `if (staffTok)`)', /if \(staffTok\) \{\s*const gate = await staffJoinGate/.test(GS));
 
+  print('6. REVIEW FIXES (27 Nov 2026): the seat is reserved first, a claim check that cannot read refuses, the room count and the played set skip staff');
+  /* (a) the seat is reserved BEFORE the player row: the audit write comes first, a failed write refuses and no row is made */
+  world();
+  var R = await open('trivia'); var rt = (await mint(2)).body.token;
+  var order = [];
+  var _f6 = fetch;
+  fetch = async function (url, opts) {
+    var u = String(url), m = (opts && opts.method) || 'GET';
+    if (m === 'POST' && /\/rest\/v1\/vp_admin_audit/.test(u) && /staff_join/.test(opts.body || '')) order.push('audit');
+    if (m === 'POST' && /\/rest\/v1\/vp_players$/.test(u)) order.push('player');
+    return _f6(url, opts);
+  };
+  var oj = await call(handleJoin, { code: R.join_code, name: 'Ord', pid: pid(), staff_token: rt });
+  fetch = _f6;
+  check('a staff join writes the reservation (audit row) BEFORE the player row', oj.status === 200 && order.join(',') === 'audit,player', order);
+  var _f7 = fetch, nrows = DB.vp_players.length;
+  fetch = async function (url, opts) { if (opts && opts.method === 'POST' && /\/rest\/v1\/vp_admin_audit/.test(String(url)) && /staff_join/.test(opts.body || '')) return resp(503, { message: 'down' }); return _f7(url, opts); };
+  var aj = await call(handleJoin, { code: R.join_code, name: 'NoRes', pid: pid(), staff_token: rt });
+  fetch = _f7;
+  check('the reservation write FAILS: the join is refused (403) and no player row is made (fail closed)', aj.status === 403 && DB.vp_players.length === nrows, [aj.status, DB.vp_players.length - nrows]);
+  /* the race: two phones both passed the gate when 11 seats were used; the reservation count after the write turns the 13th away */
+  world();
+  var R2 = await open('trivia'); var rt2 = (await mint(2)); var jt2 = rt2.body.jti; rt2 = rt2.body.token;
+  for (i = 0; i < 11; i++) DB.vp_admin_audit.push({ id: 'pre' + i, action: 'staff_join', target: 'venue:' + VENUE, detail: { jti: jt2, session_id: R2.id } });
+  var _f8 = fetch, gets = 0;
+  fetch = async function (url, opts) {   // the gate's own count read sees 11; a rival join lands its reservation before ours is counted
+    var u = String(url), m = (opts && opts.method) || 'GET';
+    if (m === 'GET' && /\/rest\/v1\/vp_admin_audit\?/.test(u) && /action=eq\.staff_join/.test(u)) { gets++; if (gets === 1) { var r = await _f8(url, opts); DB.vp_admin_audit.push({ id: 'rival', action: 'staff_join', target: 'venue:' + VENUE, detail: { jti: jt2, session_id: R2.id } }); return r; } }
+    return _f8(url, opts);
+  };
+  var rj12 = await call(handleJoin, { code: R2.join_code, name: 'Race', pid: pid(), staff_token: rt2 });
+  fetch = _f8;
+  check('a rival takes the 12th seat between the gate and the reservation: this join is refused (403), no player row', rj12.status === 403 && rowsOf(R2).length === 0, [rj12.status, rowsOf(R2).length]);
+
+  /* (b) isStaffSeat fails CLOSED */
+  world();
+  var C = await open('musical'); var ctk = (await mint(2)).body.token;
+  var cj = await call(handleJoin, { code: C.join_code, name: 'Real', pid: pid(), first_name: 'Real' });
+  var cg = { id: 'cccccccc-0000-4000-8000-000000000009', session_id: C.id, format: 'musical_bingo', status: 'running', seq: 1 }; DB.vp_games.push(cg);
+  var crow = DB.vp_players[DB.vp_players.length - 1]; DB.vp_cards.push({ id: 'kk1', game_id: cg.id, player_id: crow.id, card_no: 1, cells: [] });
+  var _f9 = fetch;
+  fetch = async function (url, opts) { var u = String(url); if ((!opts || !opts.method || opts.method === 'GET') && /\/rest\/v1\/vp_players\?/.test(u) && /select=is_test&limit=1/.test(u)) return resp(503, { message: 'down' }); return _f9(url, opts); };
+  var ccl = await call(handlePlayerClaim, { game_id: cg.id }, { 'x-player-token': cj.body.token });
+  fetch = _f9;
+  check('the staff-seat read fails: the claim is REFUSED (403, no claim row), not filed', ccl.status === 403 && DB.vp_claims.length === 0, ccl);
+  check('isStaffSeat answers true when it cannot read (fail closed)', await (async function () { var f = fetch; fetch = async function () { return resp(503, {}); }; try { return (await isStaffSeat(ENV, crow.id)) === true; } finally { fetch = f; } })());
+
+  /* (c) the trivia "of N" field and the played set skip staff */
+  world();
+  var T6 = await open('trivia');
+  var TG = { id: 'dddddddd-0000-4000-8000-000000000001', session_id: T6.id, format: 'trivia', status: 'running', config: {}, seq: 1 }; DB.vp_games.push(TG);
+  DB.v_vp_trivia_leaderboard = [];
+  var realTok = null;
+  for (i = 0; i < 3; i++) { var rr = await call(handleJoin, { code: T6.join_code, name: 'Team' + i, pid: pid(), first_name: 'T' }); if (i === 0) realTok = rr.body.token; }
+  var tl6 = (await mint(2)).body.token;
+  for (i = 0; i < 2; i++) await call(handleJoin, { code: T6.join_code, name: 'S' + i, pid: pid(), staff_token: tl6 });
+  DB.vp_players.forEach(function (p) { p.played_at = '2026-11-27T09:00:00Z'; });
+  globalThis.__vpScoreCache = new Map();
+  var sc = await handlePlayerScore({ url: 'https://w/player/score?game=' + TG.id, headers: { get: function (k) { return k === 'X-Player-Token' ? realTok : ''; } } }, ENV, json);
+  var fieldN = sc.body && (sc.body.players_count !== undefined ? sc.body.players_count : sc.body.playersCount);
+  check('trivia "of N": 3 real phones and 2 staff phones that all held a question = a field of 3, not 5', sc.status === 200 && fieldN === 3, sc.body);
+  DB.vp_games.push({ id: 'eeeeeeee-0000-4000-8000-000000000002', session_id: T6.id, format: 'trivia', status: 'running', seq: 2 });
+  var pset = await playerIdsWhoPlayed(ENV, T6.id);
+  var staffIds = DB.vp_players.filter(function (p) { return p.is_test === true; }).map(function (p) { return p.id; });
+  check('the played set (who is billed) holds the 3 real phones that stamped played_at and neither staff phone', pset instanceof Set && pset.size === 3 && staffIds.length === 2 && staffIds.every(function (id) { return !pset.has(id); }), pset && Array.from(pset));
+  var FULL = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
+  function slice(a, b) { var i = FULL.indexOf(a); var j = FULL.indexOf(b, i); return i < 0 || j < 0 ? '' : FULL.slice(i, j); }
+  var hq = slice('async function vpaHandleVenueHistory(', "const headcount = {};"), ow = slice('async function vpbNights(', 'const headcount = {}, devices = {};');
+  check('HQ nights headcount (api-FULL) skips staff rows and still works when is_test is missing (strict read, then a plain read)', /select=id,session_id,is_test', true\)/.test(hq) && /p\.is_test !== true/.test(hq) && /catch \(e\) \{\s*players = await vpaSelect\(env, 'vp_players',\s*'session_id=in\.\(' \+ pids \+ '\)&select=id,session_id'\)/.test(hq));
+  check('owner Account nights (vpbNights, api-FULL) skips staff rows in the headcount and the came-back figure, with a plain read when is_test is missing', /select=id,session_id,is_test&order=id\.asc/.test(ow) && /select=session_id,device_id' \+ \(hasTestCol \? ',is_test' : ''\)/.test(ow) && (ow.match(/p\.is_test !== true/g) || []).length === 2 && /hasTestCol = false;\s*players = await vpaSelectAll\(env, 'vp_players', 'session_id=in\.\(' \+ ids \+ '\)&select=id,session_id&order=id\.asc'\)/.test(ow));
+  check('the old reservation-after-the-seat writer is gone (no staffJoinAudit); the reservation runs before the insert in /join', GS.indexOf('staffJoinAudit') < 0 && GS.indexOf('staffSeatReserve(env, session, staff)') > 0 && GS.indexOf('staffSeatReserve(env, session, staff)') < GS.indexOf("inserted = await insertKeepingPlayer(env, 'vp_players', playerRow, true); }"));
+  check('a staff join never reaches knownAtJoin (the known-player row is skipped for staff)', /if \(!isDemoSession\(session\) && !staff\) \{\s*const venueYes[\s\S]{0,200}knownAtJoin\(/.test(GS));
+
   print('\n' + (FAILN ? 'FAILED: ' + FAILN + ' of ' + (PASS + FAILN) : 'ALL ' + PASS + ' CHECKS PASSED'));
   if (FAILN) throw new Error('staff join: ' + FAILN + ' checks failed');
 })().catch(function (e) { print('  FAIL the suite stopped: ' + (e && e.stack || e)); throw e; });

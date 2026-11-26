@@ -1576,7 +1576,7 @@
   "counted_by": "lines"
  },
  "tools/test-staff-join-578.js": {
-  "checks": 71,
+  "checks": 82,
   "counted_by": "lines"
  },
  "tools/test-stale-phone-and-end-once.js": {

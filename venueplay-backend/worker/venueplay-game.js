@@ -6677,6 +6677,7 @@ async function handleJoin(request, env, json) {
      refused insert is tried once more without it (the seat is then never moved by a change: the safe side). */
   if (knownRes.knownId) playerRow.known_id = knownRes.knownId;
   let inserted;
+  if (staff) { const held = await staffSeatReserve(env, session, staff); if (!held.ok) return json({ error: held.error }, held.status); }   // seat reserved BEFORE the player row
   try {
     try { inserted = await insertKeepingPlayer(env, 'vp_players', playerRow, true); }
     catch (e0) {
@@ -6703,7 +6704,6 @@ async function handleJoin(request, env, json) {
     return back;
   }
   const newPlayer = Array.isArray(inserted) ? inserted[0] : inserted;
-  if (staff) await staffJoinAudit(env, session, staff);
 
   // Remember this device's player_id so the next rapid re-join reuses this row.
   // Not awaited: a KV write is the slowest thing on this path (0.5 to 1 s) and the phone
@@ -10079,20 +10079,28 @@ async function staffJoinGate(env, session, tok) {
   } catch (e) { return bad; }
   return { ok: true, jti: t.jti, exp: t.exp };
 }
-async function staffJoinAudit(env, session, staff) {
+/* RESERVE THE SEAT BEFORE THE PLAYER ROW (review SHOULD 2, 27 Nov 2026). The audit row IS the reservation: it is written first and
+   a failed write refuses the join (fail closed), so a missed note can never loosen the cap. Then the rows for this link are counted
+   again, this one included: two phones that both passed the gate in the same instant cannot both stay once the twelfth is taken. */
+async function staffSeatReserve(env, session, staff) {
   try {
+    const target = 'venue:' + session.venue_id;
     await sbInsert(env, 'vp_admin_audit', {
-      action: 'staff_join', target: 'venue:' + session.venue_id,
+      action: 'staff_join', target: target,
       detail: { jti: staff.jti, session_id: session.id },
     }, false);
-  } catch (e) { /* the seat is made; a missed note only loosens the per-link seat cap */ }
+    const used = await sbGet(env, 'vp_admin_audit',
+      'action=eq.staff_join&target=eq.' + enc(target) + '&detail->>jti=eq.' + enc(staff.jti) + '&select=id&limit=' + (STAFF_SEATS_PER_LINK + 2));
+    if (used.length > STAFF_SEATS_PER_LINK) return { ok: false, error: 'This rehearsal link has been used by enough phones.', status: 403 };
+  } catch (e) { return { ok: false, error: STAFF_BAD_MSG, status: 403 }; }
+  return { ok: true };
 }
-/* A claimant's staff marker, read on its own. A read that fails (no column) is "not staff", exactly as before this existed. */
+/* A claimant's staff marker, read on its own. A read that fails is treated as a STAFF seat: the claim is refused, never filed. */
 async function isStaffSeat(env, playerId) {
   try {
     const r = await sbGet(env, 'vp_players', 'id=eq.' + enc(playerId) + '&select=is_test&limit=1');
     return !!(r && r[0] && r[0].is_test === true);
-  } catch (e) { return false; }
+  } catch (e) { return true; }   // FAIL CLOSED (review SHOULD 3): an unreadable seat is treated as a staff seat, so the claim is refused
 }
 // POST /admin/staff-link {key, venue_id, hours?} -> {ok, token, exp, jti}. The link is only ever in this answer.
 async function handleAdminStaffLink(request, env, json) {
