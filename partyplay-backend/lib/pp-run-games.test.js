@@ -28,7 +28,8 @@ var sent = [], toasts = [], dom = {};
 var g = {};
 g.window = g;
 g.document = {
-  getElementById: function(id){ return dom[id] || (dom[id] = { innerHTML:"", addEventListener:function(){}, querySelector:function(){ return { addEventListener:function(){} }; } }); },
+  /* style:{} on every stand-in element: run.html sets #topbtns display once signed in (audit A4, 26 Nov 2026) */
+  getElementById: function(id){ return dom[id] || (dom[id] = { innerHTML:"", style:{}, addEventListener:function(){}, querySelector:function(){ return { addEventListener:function(){} }; } }); },
   createElement: function(){ return { className:"", innerHTML:"", querySelector:function(){ return { addEventListener:function(){} }; }, remove:function(){} }; },
   body: { appendChild:function(){} },
   addEventListener: function(){}
