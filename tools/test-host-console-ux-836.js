@@ -270,6 +270,20 @@ section('3d. raffle Not here: red when armed (S3) and a double tap is not a seco
   check('members armed Not here is red in CSS', /#rollBtn\.armed\{background:#d9342b/.test(MEMBERS));
 })();
 
+section('3e. no tap on a lost bar can fall through to a draw control (second review N1)');
+(function () {
+  function rule(text, sel) { var i = text.indexOf(sel + '{'); if (i < 0) return null; return text.slice(i, text.indexOf('}', i) + 1); }
+  [['raffle', RAFFLE], ['members', MEMBERS]].forEach(function (p) {
+    var r = rule(p[1], '.errbar.overlay');
+    check(p[0] + ': the overlay bar rule exists and does NOT ignore taps (pointer-events:none would let a tap reach Claimed / Pay under it)', !!r && !/pointer-events\s*:\s*none/.test(r), r);
+    check(p[0] + ': the overlay bar has no Dismiss button (it comes down by itself)', /\.errbar\.overlay \.ex\{display:none\}/.test(p[1]));
+    check(p[0] + ': no rule anywhere gives .errbar pointer-events:none', !/\.errbar[^{}]*\{[^}]*pointer-events\s*:\s*none/.test(p[1]));
+  });
+  var b = rule(BINGO, '.errbar');
+  check('bingo: the lost bar does not ignore taps either (it sits under the header over the console)', !!b && !/pointer-events\s*:\s*none/.test(b), b);
+  check('bingo: the lost bar has no button in it', !/<div class="errbar"[^>]*>[^]*?<button/.test(BINGO.slice(BINGO.indexOf('<div class="errbar"'), BINGO.indexOf('</header>'))));
+})();
+
 /* ============================================================ 4. wake lock */
 section('4. screen wake lock (vp-session.js)');
 function wakeRig(navKind) {
@@ -318,6 +332,11 @@ function fire(W, n) { (W.listeners[n] || []).forEach(function (f) { f(); }); }
   check('and is tried again on the next beat', W.reqs === before + 1, [before, W.reqs]);
   W = wakeRig('ok'); W.live = true; W.api.setGameActive(function () { return W.live; }); W.live = false; settle();
   check('a request that lands after the game already ended is let go at once', W.sentinels.length === 0 || W.sentinels[0].released === true, W.sentinels.length);
+  W = wakeRig('ok'); W.live = true; W.api.setGameActive(function () { return W.live; }); settle();
+  var caught = 0, relCalls = 0;
+  W.sentinels[0].release = function () { relCalls++; return { catch: function (f) { caught++; } }; };
+  var phThrew = false; try { fire(W, 'pagehide'); } catch (e) { phThrew = true; }
+  check('pagehide lets the lock go and swallows a refused release (no unhandled rejection)', !phThrew && relCalls === 1 && caught === 1, [phThrew, relCalls, caught]);
   check('wired: setGameActive starts the watcher', /function setGameActive\(fn\)\s*\{[^}]*wakeStart\(\)/.test(SESSION));
   check('pagehide lets the lock go', /pagehide/.test(SESSION.slice(SESSION.indexOf('function wakeStart('), SESSION.indexOf('function wakeStart(') + 1200)));
   check('all five host pages load vp-session.js', ['venueplay/app/index.html', 'venueplay/app/trivia/host.html', 'venueplay/app/musical/host.html', 'venueplay/app/raffle/host.html', 'venueplay/app/members/host.html'].every(function (p) { return /<script src="(\.\.\/)?vp-session\.js"/.test(read(p)); }));

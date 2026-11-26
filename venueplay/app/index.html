@@ -42,10 +42,10 @@
      logo and buttons out of it, saved to the home screen or sideways. 0 in a normal tab: nothing moves. */
   header{padding-top:env(safe-area-inset-top,0px)}
   /* Lost signal bar (26 Nov 2026, INBOX 836): hangs under the header OVER the page, so nothing moves when it comes and
-     goes, and it takes no taps. Shown only by hostError() after a real drop of 8 s, taken down when the channel is back. */
-  .errbar{display:none;position:absolute;left:0;right:0;top:100%;background:rgba(80,12,30,.96);border-bottom:1px solid rgba(255,77,109,.55);pointer-events:none}
+     goes, and it takes its own taps (never pointer-events:none, a tap that falls through would reach the button under it). Shown only by hostError() after a real drop of 8 s, taken down when the channel is back. */
+  .errbar{display:none;position:absolute;left:0;right:0;top:100%;background:rgba(80,12,30,.96);border-bottom:1px solid rgba(255,77,109,.55)}
   .errbar.show{display:block}
-  .errbar .etxt{display:block;padding:8px 16px;font-size:15px;font-weight:700;line-height:1.35;color:#FFD0DA}
+  .errbar .etxt{display:block;padding:6px 16px;font-size:15px;font-weight:700;line-height:1.35;color:#FFD0DA}
   .bar{padding-left:calc(22px + env(safe-area-inset-left,0px));padding-right:calc(22px + env(safe-area-inset-right,0px))}
   .brand{display:flex;align-items:center;gap:10px}
   .brand svg{filter:drop-shadow(0 0 3px rgba(255,31,142,.9)) drop-shadow(0 0 8px rgba(255,31,142,.4))}

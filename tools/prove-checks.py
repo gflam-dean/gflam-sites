@@ -35413,6 +35413,25 @@ MUTATIONS = [
     ('test-host-console-ux-836.js', 'venueplay/app/vp-session.js',
      'catch (e) { _wakeBusy = false; return; }', 'catch (e) { return; }',
      'a wake lock request that throws at once stops every later try'),
+    # 26 Nov 2026 (INBOX 836, second review N1): a tap on the lost bar must never fall through to Claimed / Pay under it.
+    ('test-host-console-ux-836.js', 'venueplay/app/raffle/host.html',
+     '.errbar.overlay{position:absolute;left:0;right:0;top:100%;background:rgba(80,12,30,.96)}', '.errbar.overlay{position:absolute;left:0;right:0;top:100%;pointer-events:none;background:rgba(80,12,30,.96)}',
+     'a tap on the raffle lost bar falls through and records a prize claim'),
+    ('test-host-console-ux-836.js', 'venueplay/app/members/host.html',
+     '.errbar.overlay{position:absolute;left:0;right:0;top:100%;background:rgba(80,12,30,.96)}', '.errbar.overlay{position:absolute;left:0;right:0;top:100%;pointer-events:none;background:rgba(80,12,30,.96)}',
+     'a tap on the members lost bar falls through and pays the jackpot'),
+    ('test-host-console-ux-836.js', 'venueplay/app/index.html',
+     'border-bottom:1px solid rgba(255,77,109,.55)}\n  .errbar.show{display:block}', 'border-bottom:1px solid rgba(255,77,109,.55);pointer-events:none}\n  .errbar.show{display:block}',
+     'a tap on the bingo lost bar falls through to Next number or a claim button under it'),
+    ('test-host-console-ux-836.js', 'venueplay/app/raffle/host.html',
+     '  .errbar.overlay .ex{display:none}\n', '',
+     'the raffle lost bar shows a Dismiss button that sits over the winner card'),
+    ('test-host-console-ux-836.js', 'venueplay/app/members/host.html',
+     '  .errbar.overlay .ex{display:none}\n', '',
+     'the members lost bar shows a Dismiss button that sits over the winner card'),
+    ('test-host-console-ux-836.js', 'venueplay/app/vp-session.js',
+     'var rp = held.release(); if (rp && rp.catch) rp.catch(function () {});', 'var rp = held.release();',
+     'leaving the page with a refused wake lock release raises an unhandled rejection'),
 ]
 
 
