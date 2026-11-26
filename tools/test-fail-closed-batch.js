@@ -58,7 +58,9 @@ check('a 300 character name is refused', c.sent === 0 && c.out.status === 400, c
 c = contact({ name: 'Sam', email: 'sam@@pub', message: 'hi' });
 check('a malformed email is refused', c.sent === 0 && c.out.status === 400, c);
 c = contact({ name: 'Bot', email: 'b@x.com', message: 'buy pills', website: 'http://spam' });
-check('a filled honeypot is told ok and NOTHING is sent', c.sent === 0 && c.out.status === 200, c);
+/* 26 Nov 2026 (INBOX 809): a filled honeypot only SORTS now (accepted, staff email flagged [hidden field filled]); the silent drop is
+   CONTACT_HONEYPOT_DROP, proved in tools/test-contact-robot.js. */
+check('a filled honeypot is still answered ok, and the enquiry is not lost (it is flagged for staff)', c.sent === 2 && c.out.status === 200, c);
 
 /* THE THROTTLE ITSELF, not only the size caps. A script hitting /contact repeatedly from one
    IP used to send one email per request, unlimited, on the same Resend key as every invoice

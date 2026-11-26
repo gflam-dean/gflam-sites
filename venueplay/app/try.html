@@ -53,6 +53,12 @@
                 font:800 24px/1 'Hanken Grotesk',sans-serif; }
   .code{ display:inline-block; padding:10px 16px; border-radius:12px; background:var(--ink-2); border:1px solid var(--line); color:#FFFFFF;
          font:800 28px/1.2 'JetBrains Mono',ui-monospace,monospace; letter-spacing:.18em; margin:0 0 14px; }
+  .code.big{ display:block; text-align:center; padding:10px 12px; margin:0 0 10px; font-size:min(22vw,13vh); line-height:1.05; letter-spacing:.12em; text-indent:.12em; }
+  .code.big span{ display:block; }
+  .tvline{ margin:0 0 14px; font-size:17px; text-align:center; color:var(--text); }
+  .links{ display:flex; gap:18px; justify-content:center; margin:14px 0 0; }
+  .links a{ color:var(--faint); text-decoration:underline; padding:8px 2px; }
+  #phoneReady{ display:block; width:100%; }
   .err{ color:var(--pink-soft); font-size:15px; min-height:1px; margin:8px 0 0; }
   /* THE PLAY LAYOUTS, each for its size (375px phone, a tablet, 1366px laptop). */
   #play{ display:none; }
@@ -66,6 +72,14 @@
   .status{ font-size:16px; color:#FFFFFF; font-weight:700; margin:0 0 10px; }
   .phonebox{ position:relative; width:100%; height:calc(100vh - 28px); min-height:560px; border-radius:14px; overflow:hidden; border:1px solid var(--line); background:#000; }
   .phonebox iframe{ position:absolute; inset:0; width:100%; height:100%; border:0; }
+  /* NO TV HANDY, ON A PHONE (INBOX 850): the real TV page (1280 x 720) scaled down across the top, the real player under it, one screen, no scroll. */
+  .stage.stacked{ display:flex; flex-direction:column; height:100vh; height:100dvh; min-height:0; padding:8px; gap:8px; overflow:hidden; }
+  .stage.stacked .tvbox{ flex:none; }
+  .stage.stacked .tvbox iframe{ inset:auto; left:0; top:0; width:1280px; height:720px; transform-origin:0 0; }
+  .stage.stacked .phonebox{ flex:1; min-height:0; height:auto; }
+  .stackwait{ position:absolute; left:0; right:0; top:42%; margin:0; padding:0 16px; text-align:center; font-weight:700; color:#FFFFFF; }
+  .stage.stacked .side{ display:none; }
+  .stage.stacked.haserr .side{ display:block; padding:8px 12px; }
   .driver{ position:absolute; left:-10px; top:-10px; width:1px; height:1px; opacity:0; pointer-events:none; border:0; }
   @media (min-width:900px){ .stage.tv{ grid-template-columns:minmax(0,1fr) 320px; align-items:start; } .stage.tv .tvbox{ max-height:calc(100vh - 28px); } }
   @media (max-width:480px){ .wrap{ padding:22px 16px 34px; } h1,.sh{ font-size:25px; } .qr{ width:170px; height:170px; } }
@@ -102,23 +116,19 @@
 
   <!-- 3. ANOTHER DEVICE? ASK, NEVER ASSUME (INBOX 92c, 93) -->
   <div class="step" id="stepDevice" data-step="device">
-    <h2 class="sh">Have you got another device handy (a phone, or a laptop or TV)?</h2>
+    <h2 class="sh" id="deviceHead">Have you got another device handy (a phone, or a laptop or TV)?</h2>
     <p id="deviceHint"></p>
     <div class="row"><button class="btn" type="button" id="devYes">Yes</button><button class="btn ghost" type="button" id="devNo">No</button></div>
   </div>
 
   <!-- 4. ON A PHONE WITH A SECOND SCREEN: THE TV CODE (INBOX 92c) -->
   <div class="step" id="stepPhoneTv" data-step="phonetv">
-    <h2 class="sh">This phone is your player.</h2>
-    <p>For the TV part, open <b>venueplay.com.au/tv</b> on a laptop or TV and type this code:</p>
-    <div class="code" id="phoneTvCode">------</div>
+    <h2 class="sh">Your phone is the player.</h2>
+    <div class="code big" id="phoneTvCode"><span>---</span><span>---</span></div>
+    <p class="tvline">On the TV, open <b>venueplay.com.au/tv</b> and type this code.</p>
     <div id="phoneHostLine" hidden><p>On your tablet or second phone, open the host console and sign in with your mobile:</p><p><b id="phoneHostUrl"></b></p></div>
-    <div class="row" style="margin:0 0 14px">
-      <a class="btn ghost" id="textLink" href="#">Text me the link</a>
-      <a class="btn ghost" id="emailLink" href="#">Email me the link</a>
-    </div>
-    <p class="small">Only to your own mobile and email, from your own phone.</p>
     <button class="btn" type="button" id="phoneReady">I'm ready, let's play</button>
+    <p class="small links"><a id="textLink" href="#">Text me the link</a><a id="emailLink" href="#">Email me the link</a></p>
   </div>
   <p class="err" id="askErr" role="alert"></p>
 </div>
@@ -127,7 +137,7 @@
 <div id="play">
   <div class="stage" id="stage">
     <div class="tvbox" id="tvBox" hidden></div>
-    <div class="phonebox" id="phoneBox" hidden></div>
+    <div class="phonebox" id="phoneBox" hidden><p class="stackwait" id="stackWait" hidden>Getting your game ready...</p></div>
     <div class="side" id="side" hidden>
       <div id="joinPart">
         <h2 id="sideHead">Scan with your phone to play</h2>
@@ -163,6 +173,7 @@
 <script src="/app/vendor/qrcode-1.4.4.min.js"></script>
 <script src="/app/vp-qr.js"></script>
 <script src="/app/vp-demo.js"></script>
+<script src="/app/vp-trynow.js"></script>
 <script>
 (function(){
   "use strict";
@@ -175,7 +186,9 @@
   S.device=VPDemo.deviceKind(window.innerWidth, window.innerHeight, touch());
   /* ?device= for the suites and the local preview, never needed by a person */
   (function(){ var m=/[?&]device=(phone|tablet|computer)(&|$)/.exec(location.search); if(m) S.device=m[1]; })();
-  (function(){ var m=/[?&]mode=(player|host)(&|$)/.exec(location.search); if(m) S.preMode=m[1]; })();
+  /* What the address already answers (vp-demo.js readPreset): the picker's Try it now is ?mode=player&n=1&auto=1 (INBOX 850). */
+  S.preset=VPDemo.readPreset(location.search);
+  if(S.preset.mode) S.preMode=S.preset.mode;
 
   function mobileShow(p){ p=String(p||"").replace(/[^0-9]/g,""); if(/^614\d{8}$/.test(p)) p="0"+p.slice(2); return /^04\d{8}$/.test(p) ? p.slice(0,4)+" "+p.slice(4,7)+" "+p.slice(7) : ""; }
 
@@ -186,7 +199,24 @@
     S.code=String(S.venue.join_code || (VP.venueCode && S.slug ? VP.venueCode(S.slug) : "") || "");
     var u=ctx.user||{}, md=u.user_metadata||{}, mine=(ctx.staff||[]).filter(function(r){ return r && r.venue_id===S.venueId; })[0]||{};
     S.me={ name:String(mine.display_name||md.first_name||md.name||"").split(" ")[0], email:String(u.email||""), mobile:mobileShow(u.phone) };
-    if(S.preMode) pickMode(S.preMode); else show("stepMode");
+    function begin(){
+      var first=VPDemo.firstStep(S.preset, S.device);
+      if(first==="mode"){ show("stepMode"); return; }
+      S.mode=S.preset.mode;
+      if(S.preset.n){ S.n=S.preset.n; setCount(S.n); }
+      if(first==="count") pickMode(S.preMode);
+      else if(first==="device") askDevice();
+      else { S.other=true; go(); }   // a laptop or tablet that tapped Try it now: this screen is the TV, their phone joins by QR, no question
+    }
+    /* ?auto is honoured only for the same people the picker's Try it now is for (vp-trynow.js: an owner or manager, not HQ View as, not a host,
+       not a suspended venue, no game ever run). Anyone else who opens the link gets the normal asked flow, not a demo with no taps. */
+    if(S.preset.auto){
+      var noStore={ getItem:function(){ return null; } };   // a demo already played here must not stop a person who taps the button again
+      Promise.resolve(window.VPTryNow && VPTryNow.check(ctx, (VP.getClient ? VP.getClient() : null), noStore)).then(function(ok){
+        if(!ok){ S.preset={ mode:"", n:0, auto:false }; S.preMode=""; }
+        begin();
+      }, function(){ S.preset={ mode:"", n:0, auto:false }; S.preMode=""; begin(); });
+    } else begin();
   }).catch(function(){ $("signinMsg").textContent="We could not check your sign in. Reload the page to try again."; });
 
   /* ---- 1. how ---- */
@@ -205,7 +235,9 @@
 
   /* ---- 3. another device? ---- */
   function askDevice(){
-    $("deviceHint").textContent = S.device==="phone" ? "This phone will be your player. A laptop or TV can show the big screen."
+    var quick=S.preset && S.preset.auto && S.mode==="player" && S.device==="phone";
+    if(quick){ $("deviceHead").textContent="Is there a TV or laptop handy?"; }
+    $("deviceHint").textContent = quick ? "Your phone plays. A laptop or TV shows the big screen." : S.device==="phone" ? "This phone will be your player. A laptop or TV can show the big screen."
       : (S.mode==="host" ? "This screen will be the TV. A tablet or second phone runs the game, and your phone plays." : "This screen will be the TV, and your phone plays.");
     show("stepDevice");
   }
@@ -217,7 +249,7 @@
     S.plan=VPDemo.plan({ mode:S.mode, device:S.device, other:S.other });
     if(S.plan.skip){ location.href="/app/"; return; }   // no second device: straight into their account, where the wizard opens (Dean, 6 Nov)
     if(S.plan.tvCode){
-      $("phoneTvCode").textContent=S.code||"------";
+      (function(){ var g=VPDemo.codeGroups(S.code); if(g.length<2) g=["---","---"]; var box=$("phoneTvCode"); box.innerHTML=""; g.forEach(function(t){ var sp=document.createElement("span"); sp.textContent=t; box.appendChild(sp); }); })();   // two groups, no space between them: the text reads back as the plain code
       var words="venueplay: open venueplay.com.au/tv on a laptop or TV and type this code: "+(S.code||"");
       if(S.plan.hostLink){ $("phoneHostLine").hidden=false; $("phoneHostUrl").textContent=VPDemo.hostUrl(S.n).replace(/^https?:\/\//,""); words+=". Host console: "+VPDemo.hostUrl(S.n); }
       /* Their OWN mobile and email only, sent from their own phone's apps: no route of ours sends anything. */
@@ -239,8 +271,10 @@
     var p=S.plan, stage=$("stage");
     try{ localStorage.setItem("vpDemoPlayed-"+S.venueId, "1"); }catch(e){}   // the wizard's "Is this the same TV you played the demo on?"
     if(p.tv){
-      stage.classList.add("tv");
+      stage.classList.add(p.stacked ? "stacked" : "tv");
       $("tvBox").hidden=false; $("tvBox").appendChild(frame(VPDemo.tvUrl(S.slug), "", "Your TV screen"));
+      if(p.stacked){ fitTv(); window.addEventListener("resize", fitTv); }
+      if(p.stacked) $("stackWait").hidden=false;   // two black boxes until the lobby opens would look broken: one plain line
       $("side").hidden=false;
       /* The QR goes up once the demo's lobby is open (the console says so), so a phone that scans it is asked
          for the demo's details straight away. With the host on another device, the TV's code from the start. */
@@ -252,11 +286,13 @@
     }
     if(p.hostLink && p.tv){ $("hostPart").hidden=false; VPQR.draw($("hostQr"), VPDemo.hostUrl(S.n), 180); $("playStatus").textContent="Open the host console on your other device to start."; }
     if(p.driver){
-      driver=frame("/app/trivia/host.html?demo=auto&n="+S.n, "driver", "The game, running itself");
+      driver=frame("/app/trivia/host.html?demo=auto&n="+S.n+(p.player ? "&hold="+VPDemo.WATCH_PHONE_S : ""), "driver", "The game, running itself");
       driver.setAttribute("aria-hidden","true"); driver.setAttribute("tabindex","-1");
       document.body.appendChild(driver);
     }
   }
+  /* the stacked layout: the 1280 x 720 TV page is scaled to the width of its 16:9 box */
+  function fitTv(){ var b=$("tvBox"), f=b && b.querySelector("iframe"); if(!f) return; var w=b.clientWidth||window.innerWidth||360; f.style.transform="scale("+(w/1280)+")"; }
   var _pf=false;
   function playerFrame(code){
     if(_pf) return; _pf=true;
@@ -274,10 +310,12 @@
     if(e.origin!==location.origin || !e.data || e.data.vpDemo!==true || e.data.cmd) return;
     var d=e.data;
     if(d.joinCode && d.status!=="setup"){
-      if(S.plan && S.plan.tv){ $("joinPart").style.visibility=""; drawJoin(d.joinCode); }
+      if(S.plan && S.plan.tv && !S.plan.stacked){ $("joinPart").style.visibility=""; drawJoin(d.joinCode); }
       if(S.plan && S.plan.player) playerFrame(d.joinCode);
     }
     $("playErr").textContent = d.error || "";
+    if(d.status && d.status!=="setup") $("stackWait").hidden=true;   // the lobby is open: the player screen takes the box
+    $("stage").classList.toggle("haserr", !!d.error);   // the stacked phone layout shows the side strip only when there is an error to read
     if(d.status==="setup") say("Getting the game ready...");
     else if(d.status==="lobby"){ say(d.joined+" of "+d.expected+" joined. "+(d.joined>=d.expected ? "Starting..." : "Waiting for players.")); $("startNow").hidden=!(d.joined>=1 && d.joined<d.expected); }
     else if(d.status==="ready"){ $("startNow").hidden=true; say("Here comes question 1."); }

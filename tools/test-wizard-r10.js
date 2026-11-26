@@ -89,7 +89,7 @@ function page(over) {
 }
 function $(P, id) { return P.doc.getElementById(id); }
 /* the wizard's first run now has a collect step after the nights (job 416): the older flows pass straight through it */
-function passWeek(P, id) { $(P, id).click(); if ($(P, 'vpGsCollectNext')) $(P, 'vpGsCollectNext').click(); }
+function passWeek(P, id) { if ($(P, id)) $(P, id).click(); if ($(P, 'vpGsCollectNext')) $(P, 'vpGsCollectNext').click(); }   /* 26 Nov 2026 (INBOX 839): a first run no longer shows the nights or collect screens, so each is passed only when it is there */
 function T(P, id) { var e = $(P, id); return e ? seen(e) : ''; }
 function gameBtn(P, g) { return walk($(P, 'vpGsGames'), function (e) { return e.getAttribute && e.getAttribute('data-game') === g; }); }
 function srtj(o) { var r = {}; Object.keys(o || {}).sort().forEach(function (x) { r[x] = o[x]; }); return JSON.stringify(r); }
@@ -110,6 +110,8 @@ function box(P, id, v) { var e = $(P, id); if (!e) throw new Error('no box ' + i
 function chip(P, groupId, attr, val) { var b = walk($(P, groupId), function (e) { return e.getAttribute && e.getAttribute(attr) === val; }); if (!b) throw new Error('no chip ' + val); b.click(); }
 function chip2(P, groupId, val) { return walk($(P, groupId), function (e) { return e.getAttribute && e.getAttribute('data-value') === val; }); }
 function lastPost(path) { var p = posts(path); return p.length ? p[p.length - 1].body : null; }
+/* 26 Nov 2026 (INBOX 839): a first run goes from the games tick to the first game, so the nights step is opened the way the Account page opens it: a new page holding the answers just saved (and the saves so far kept for the checks that read them). */
+async function toNights(P0) { var keep = SAVED.slice(); var Q = page({ answers: lastAnswers() }); SAVED = keep; Q.GS.run(Q.ctx, Object.assign(Q.deps, { start: 'week' })); await settle(); return Q; }
 function lastAnswers() { return SAVED.length ? SAVED[SAVED.length - 1].patch.setup_answers : null; }
 function rafWeekly(P, i, v) { var b = walk($(P, 'vpGsRafWeekly_' + i), function (e) { return e.tagName === 'BUTTON' && e.getAttribute('data-value') === String(v); }); if (!b) throw new Error('no weekly ' + i); b.click(); }
 function shown(P, key) { var r = row(P, key); return !!r && r.style.display !== 'none'; }
@@ -136,6 +138,8 @@ var BILL = readFile('venueplay/app/billing.html'), INDEX = readFile('venueplay/a
   $(P, 'vpGsNext').click(); await settle();
   var sa = lastAnswers();
   check('saved: venue_kind other, the five games, both the other night and the meal deal in the one answer, meal deals noted', sa && sa.venue_kind === 'other' && sa.games.join() === 'trivia,musical,bingo,raffles,members' && sa.other === 'Karaoke, Parma night' && sa.meal_deals === true, sa);
+  /* 26 Nov 2026 (INBOX 839): a first run goes straight to the first game, so the nights step is opened the way the Account page opens it: a new page holding the answers just saved. */
+  var Pw = page({ answers: sa }); done = Pw.GS.run(Pw.ctx, Object.assign(Pw.deps, { start: 'week' })); await settle(); P = Pw;
   check('the nights step says it in one line (Dean, round 9 point 8)', T(P, 'vpGsWeek') !== '' && /^Tap every night you run each game, and give it a start time\.$/.test(seen(walk($(P, 'vpGsBody'), function (e) { return e.className === 'vpgs-lead'; }))));
   chip(P, 'vpGsWeek', 'aria-label', 'Trivia on Wednesday'); chip(P, 'vpGsWeek', 'aria-label', 'Members draws on Friday'); chip(P, 'vpGsWeek', 'aria-label', 'Karaoke on Saturday');
   check('Next waits for every start time', $(P, 'vpGsWeekNext').disabled === true);
@@ -531,7 +535,7 @@ var BILL = readFile('venueplay/app/billing.html'), INDEX = readFile('venueplay/a
   P = page({ answers: { games: ['trivia'] } }); P.GS.run(P.ctx, Object.assign(P.deps, { start: 'pick' })); await settle();
   typeOther(P, 'Wednesday steak night');
   check('note 1: the name is "Steak night" (the day words are taken out) and the tag shows its day', tagsOf(P, 'x').length === 0 && walk($(P, 'vpGsOtherList'), function (e) { return e.getAttribute && e.getAttribute('data-other') === 'Steak night'; }) && /Wed/.test(seen($(P, 'vpGsOtherList'))), seen($(P, 'vpGsOtherList')));
-  $(P, 'vpGsNext').click(); await settle();
+  $(P, 'vpGsNext').click(); await settle(); P = await toNights(P);
   check('note 1: the next step asks the day, already ticked from what they typed (Wednesday), the time still to give', dayBtn(P, 'other:steak night', 'wed').getAttribute('aria-pressed') === 'true' && dayBtn(P, 'other:steak night', 'thu').getAttribute('aria-pressed') === 'false' && !!$(P, 'vpGsWeekNext') && $(P, 'vpGsWeekNext').disabled === true);
   check('note 1: and it is already kept in the venue\'s answers (the day they typed is an answer)', JSON.stringify(lastAnswers().week) === JSON.stringify([{ day: 'wed', games: [{ game: 'other', name: 'Steak night' }] }]) && lastAnswers().other === 'Steak night', lastAnswers());
   check('note 1: the name is a box they can edit on this step', !!$(P, 'vpGsRename_1') && $(P, 'vpGsRename_1').value === 'Steak night');
@@ -541,7 +545,7 @@ var BILL = readFile('venueplay/app/billing.html'), INDEX = readFile('venueplay/a
   P = page({ answers: { games: ['trivia'] } }); P.GS.run(P.ctx, Object.assign(P.deps, { start: 'pick' })); await settle();
   typeOther(P, 'Karaoke Fri and Sat'); typeOther(P, 'Steak night every Wednesday'); typeOther(P, 'Wednesday');
   check('note 1: "Karaoke Fri and Sat" is Karaoke on Friday and Saturday, "Steak night every Wednesday" is Steak night, and a lone "Wednesday" is just kept as typed', JSON.stringify(P.GS.cleanOther('x')) !== '' && walk($(P, 'vpGsOtherList'), function (e) { return e.getAttribute && e.getAttribute('data-other') === 'Karaoke'; }) && /Fri Sat/.test(seen($(P, 'vpGsOtherList'))) && !!walk($(P, 'vpGsOtherList'), function (e) { return e.getAttribute && e.getAttribute('data-other') === 'Steak night'; }) && !!walk($(P, 'vpGsOtherList'), function (e) { return e.getAttribute && e.getAttribute('data-other') === 'Wednesday'; }), seen($(P, 'vpGsOtherList')));
-  $(P, 'vpGsNext').click(); await settle();
+  $(P, 'vpGsNext').click(); await settle(); P = await toNights(P);
   check('note 1: Karaoke is ticked on Friday and Saturday, Steak night on Wednesday', dayBtn(P, 'other:karaoke', 'fri').getAttribute('aria-pressed') === 'true' && dayBtn(P, 'other:karaoke', 'sat').getAttribute('aria-pressed') === 'true' && dayBtn(P, 'other:steak night', 'wed').getAttribute('aria-pressed') === 'true' && dayBtn(P, 'other:wednesday', 'wed').getAttribute('aria-pressed') === 'false');
   P = page({ answers: { games: ['trivia'] } }); P.GS.run(P.ctx, Object.assign(P.deps, { start: 'pick' })); await settle();
   var oi0 = $(P, 'vpGsOther'); oi0.value = 'wednesday steak'; oi0.handlers.input.forEach(function (f) { f(); }); var sg = walk($(P, 'vpGsOtherSuggest'), function (e) { return e.getAttribute && e.getAttribute('data-other') === 'Steak night'; });
@@ -663,7 +667,8 @@ var BILL = readFile('venueplay/app/billing.html'), INDEX = readFile('venueplay/a
   section('5c. WHAT DO YOU WANT TO COLLECT (Dean, 14 Nov 2026, job 416): first run only, between the nights and the games');
   function colBtn(P, k) { return $(P, 'vpGsCol_' + k); }
   function colOn(P, k) { return colBtn(P, k).getAttribute('aria-checked') === 'true'; }
-  async function toCollect(P) { P.GS.run(P.ctx, Object.assign(P.deps, { start: 'pick' })); await settle(); gameBtn(P, 'trivia').click(); $(P, 'vpGsNext').click(); await settle(); $(P, 'vpGsWeekSkip').click(); await settle(); }
+  /* 26 Nov 2026 (INBOX 839): a first run no longer passes the nights or collect screens on its way to the first game, so they are opened the way the rest of the product opens them: start: 'week' with the game already known. */
+  async function toCollect(P) { P.ctx.settings = { setup_answers: { games: ['trivia'] } }; P.GS.run(P.ctx, Object.assign(P.deps, { start: 'week' })); await settle(); $(P, 'vpGsWeekSkip').click(); await settle(); }
   COLLECTED = [];
   P = page(); await toCollect(P);
   check('first run: after the nights step comes "What do you want to collect from your customers?"', T(P, 'vpGsTitle') === 'What do you want to collect from your customers?', T(P, 'vpGsTitle'));
@@ -681,7 +686,7 @@ var BILL = readFile('venueplay/app/billing.html'), INDEX = readFile('venueplay/a
   check('Next saves exactly the patch with the ticks chosen (first name and mobile always true)', COLLECTED.length === 1 && COLLECTED[0].id === 'V1' && JSON.stringify(COLLECTED[0].patch) === '{"collect_first_name":true,"collect_mobile":true,"collect_email":false,"collect_last_name":false,"collect_postcode":true}', COLLECTED);
   check('and goes on to "Now let\'s set up your games."', T(P, 'vpGsTitle') === 'Now let\'s set up your games.', T(P, 'vpGsTitle'));
   $(P, 'vpGsBack').click(); await settle();
-  check('Back from the games step returns to the collect step', T(P, 'vpGsTitle') === 'What do you want to collect from your customers?');
+  check('Back from the games step returns to the games tick (a first run no longer passes the collect step, INBOX 839)', T(P, 'vpGsTitle') === 'What games do you play?', T(P, 'vpGsTitle'));
   P = page({ collectFail: true }); await toCollect(P); COLLECTED = []; $(P, 'vpGsCollectNext').click(); await settle();
   check('a refused save says nothing and still goes on to the games', COLLECTED.length === 1 && T(P, 'vpGsTitle') === 'Now let\'s set up your games.' && !/refus|approv|could not|error/i.test(T(P, 'vpGsBody')), T(P, 'vpGsBody'));
   P = page({ saveFail: true }); await toCollect(P); COLLECTED = []; $(P, 'vpGsCollectNext').click(); await settle();

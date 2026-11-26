@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#0A0A0B">
 <title>venueplay | Trivia, musical bingo and bingo for pubs and clubs</title>
 <meta name="description" content="Trivia, musical bingo, bingo and raffles for pubs, clubs and bowls clubs. One pub, one platform, every format on one screen. Players join from their phone, no app, no login. Simple pricing: $3 per player, per month.">
 
@@ -615,7 +616,7 @@
   .h2-phone{position:absolute;right:0;bottom:0;width:17%;min-width:0;transition:opacity .35s cubic-bezier(.22,1,.36,1),transform .35s cubic-bezier(.22,1,.36,1)}
   .h2-stage.nophone .h2-tv{width:100%}   /* advertising is the wall alone: let it have the room */
   .h2-phone.off{opacity:0;transform:translateY(10px);pointer-events:none}
-  .h2-phonebox{position:relative;aspect-ratio:390/844;overflow:hidden;border-radius:18px;border:3px solid #26262c;background:#0A0A0B radial-gradient(60% 40% at 50% 8%, rgba(255,31,142,.22), transparent 70%);box-shadow:0 18px 40px -12px rgba(0,0,0,.9)}
+  .h2-phonebox{position:relative;aspect-ratio:390/844;overflow:hidden;border-radius:14% / 6.5%;border:2px solid #26262c;background:#0A0A0B radial-gradient(60% 40% at 50% 8%, rgba(255,31,142,.22), transparent 70%);box-shadow:0 18px 40px -12px rgba(0,0,0,.9)}
   /* While the phone page fetches its fonts the frame shows the mark, not a black hole. */
   .h2-phonebox::before{content:"";position:absolute;inset:0;background:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 30'><path d='M1.12 27.35C1.12 27.92 1.42 28.44 1.91 28.72C2.40 29 3.01 28.99 3.49 28.70L24.12 16.35C24.59 16.06 24.88 15.55 24.88 15C24.88 14.45 24.59 13.94 24.12 13.65L3.49 1.30C3.01 1.01 2.40 1 1.91 1.28C1.42 1.56 1.12 2.08 1.12 2.65L1.12 27.35Z' fill='%23FF1F8E'/></svg>") center 42%/26% no-repeat;opacity:.9}
   .h2-phonebox iframe{position:absolute;top:0;left:0;width:390px;height:844px;border:0;transform-origin:top left;pointer-events:none;z-index:1;background:transparent}
@@ -1099,6 +1100,8 @@
               <textarea id="ct-message" placeholder="Tell us about your venue and what you'd like to know."></textarea>
             </div>
           </div>
+          <div class="ct-hp" aria-hidden="true" style="position:absolute;left:-10000px;top:auto;width:1px;height:1px;overflow:hidden"><label for="ct-hp-x7">Leave this empty</label><input id="ct-hp-x7" name="ct_hp_x7" type="text" tabindex="-1" autocomplete="off" data-1p-ignore="true" data-lpignore="true" data-bwignore="true" data-form-type="other" value=""></div>
+          <div id="ct-ts" data-ct-ts></div>
           <button class="btn btn-primary" id="ct-submit" type="button">Send message</button>
           <p class="form-err" id="ct-err"></p>
           <p class="form-fine">Or email us directly at <a href="mailto:sales@venueplay.com.au">sales@venueplay.com.au</a></p>
@@ -1187,6 +1190,9 @@
 <script src="/app/vp-trusted.js"></script>
 <script src="/app/vp-counts.js"></script>
 <script src="/app/vp-subscribe.js"></script>
+<script src="/app/vp-checkout-guard.js"></script>
+<script src="/app/vp-venue-find.js"></script>
+<script src="/app/vp-contact-guard.js"></script>
 <script src="https://js.stripe.com/v3/"></script>
 <script>
 (function(){
@@ -1448,6 +1454,10 @@
        receive the sign-in text, so we block it here before checkout. */
     if (!mobile) { showErr('Please enter your mobile number.'); return; }
     if (!isAuMobile(mobile)) { showErr('Please enter a valid Australian mobile (starts 04).'); return; }
+    /* CARRIED TO THE SIGN-IN PAGE (INBOX 839, 26 Nov 2026): the owner has just typed this mobile, and after the card they would type it
+       again at /app. Kept for this tab only (sessionStorage, 04 digits and the time, used for 30 minutes), read once by /app to fill its box, removed when they sign in.
+       Never in an address, never in localStorage. */
+    try { sessionStorage.setItem('vpOwnerMobile', ('0' + String(mobile).replace(/\D/g, '').replace(/^(61|0)/, '')) + ':' + Date.now()); } catch (e) {}
 
     var consentEl = document.getElementById('vp-consent');
     if (consentEl && !consentEl.checked) { showErr('Please tick the box to agree to the Terms and Privacy Policy and confirm your venue is responsible for its gaming compliance.'); return; }
@@ -1523,6 +1533,20 @@
 
   /* ---------- Return from Stripe ---------- */
   var params = new URLSearchParams(window.location.search);
+    function vpLeadSource(form) {
+      /* Where this lead came from: the page, the utm tags, the site that sent them, the offer code. Marketing attribution only:
+         no IP, nothing typed in the form. The first visit's tags are kept for the session, so a visitor who clicks round the site first still counts. Called once on page load (below) so the first page is remembered, not just the one with the form. */
+      var o = { form: form, page: location.pathname }, keys = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'], saved = null, hit = false;
+      try { var q = new URLSearchParams(location.search); keys.forEach(function (k) { var v = q.get(k); if (v && /^[A-Za-z0-9 _.+-]{1,80}$/.test(v)) { o[k] = v; hit = true; } }); } catch (e) {}
+      try { if (document.referrer) { var h = new URL(document.referrer).hostname; if (h && h !== location.hostname) { o.referrer = h; hit = true; } } } catch (e) {}
+      try { if (hit) sessionStorage.setItem('vp_lead_src', JSON.stringify(o)); else saved = JSON.parse(sessionStorage.getItem('vp_lead_src') || 'null'); } catch (e) {}
+      var su = null; try { su = JSON.parse(sessionStorage.getItem('vpsUtm') || 'null'); } catch (e) {}   // vp-subscribe.js saves the tags at page load
+    if (su && typeof su === 'object') keys.forEach(function (k) { if (su[k] && !o[k] && !(saved && saved[k]) && /^[A-Za-z0-9 _.+-]{1,80}$/.test(String(su[k]))) o[k] = String(su[k]); });
+    if (saved && typeof saved === 'object') keys.concat(['referrer']).forEach(function (k) { if (saved[k] && !o[k]) o[k] = saved[k]; });
+      try { if (window.VP_OFFER && window.VP_OFFER.code) o.offer_code = String(window.VP_OFFER.code).slice(0, 40); } catch (e) {}
+      return o;
+    }
+  try { vpLeadSource('contact'); } catch (e) {}
   if (params.get('vp') === 'success' || params.get('vp') === 'return') {
     var f = document.getElementById('vp-form'); if (f) f.style.display = 'none';
     var s = document.getElementById('vp-success'); if (s) { s.classList.add('show'); s.scrollIntoView({ behavior:'smooth', block:'center' }); }
@@ -1571,7 +1595,7 @@
     fetch(VP_WORKER + '/contact', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: name, email: email, phone: phone, venue: venue, postcode: postcode, message: message })
+      body: JSON.stringify({ name: name, email: email, phone: phone, venue: venue, postcode: postcode, message: message, source: (function () { try { return vpLeadSource('contact'); } catch (e) { return null; } })() })
     })
     .then(function(r){ if (!r.ok) throw new Error('send failed'); ctDone(); })
     .catch(function(){
@@ -1627,7 +1651,27 @@
   opacity:0;transform:translateY(16px);pointer-events:none;transition:opacity .25s ease,transform .25s ease}
 .vp-float-cta.show{opacity:1;transform:none;pointer-events:auto}
 .vp-float-cta:hover{background:#ff3d9e}
-@media(max-width:560px){.vp-float-cta{right:14px;left:14px;bottom:14px;justify-content:center;padding:15px 20px}}
+@media(max-width:560px){.vp-float-cta{right:14px;left:14px;bottom:calc(14px + env(safe-area-inset-bottom,0px));justify-content:center;padding:15px 20px}}
+/* ONE LAYOUT FOR VENUE + POSTCODE ON A PHONE (Dean, 22 Nov 2026): the venue name takes the width and the postcode sits beside it,
+   only as wide as four digits, each with its own label, the same pair as the monthly email form (.vps-pair, app/vp-subscribe.css)
+   and the venue rows in the card form. The contact form and the start form used to stack them. CSS only: the same boxes,
+   names and order. */
+@media(max-width:560px){
+  .form-grid:has(#ct-venue),.form-grid:has(#st-venue){grid-template-columns:minmax(0,1fr) 6.5em;column-gap:12px}
+  .form-grid:has(#ct-venue) > .field,.form-grid:has(#st-venue) > .field{grid-column:1 / -1;min-width:0}
+  .form-grid:has(#ct-venue) > .field:has(#ct-venue),.form-grid:has(#st-venue) > .field:has(#st-venue){grid-column:1}
+  .form-grid:has(#ct-venue) > .field:has(#ct-postcode),.form-grid:has(#st-venue) > .field:has(#st-postcode){grid-column:2}
+}
+
+/* PHONE TOOLBAR (Dean, 22 Nov 2026, iPhone Safari): the pink bar sat 14px off the bottom and Safari tinted its whole toolbar pink,
+   leaving a pink gap under the page. The page and the toolbar are the page's dark (theme-color meta, html + body background), a dark
+   strip fixed along the very bottom edge (it is what Safari sees there; the pink bar floats above it, over the safe area), and the
+   bar never covers a box being typed in (hidden while a form box has focus, JS adds .vp-typing; :has() does the same without JS). */
+html{background:#0A0A0B}
+body::after{content:"";position:fixed;left:0;right:0;bottom:0;height:calc(env(safe-area-inset-bottom,0px) + 6px);background:#0A0A0B;z-index:59;pointer-events:none}
+/* two rules, not one list: a Safari without :has() drops a whole selector list it cannot read, and the JS class is its fallback */
+html.vp-typing .vp-float-cta{opacity:0;transform:translateY(16px);pointer-events:none}
+body:has(input:focus,textarea:focus,select:focus) .vp-float-cta{opacity:0;transform:translateY(16px);pointer-events:none}
 @media(prefers-reduced-motion:reduce){.vp-float-cta{transition:opacity .25s ease}}
 
   /* ===== CENTRED THE WHOLE WAY DOWN =====
@@ -1772,11 +1816,15 @@
   function upd(){
     var y=window.pageYOffset||document.documentElement.scrollTop;
     var show=y>560;
-    if(show && (onScreen(claim) || onScreen(priceCta))) show=false;
+    if(show && (onScreen(claim) || onScreen(priceCta) || onScreen(document.querySelector('#contact .form-shell')))) show=false;
     cta.classList.toggle('show', show);
   }
   window.addEventListener('scroll', upd, {passive:true});
   window.addEventListener('resize', upd);
+  /* never over a box being typed in */
+  function typing(on){ document.documentElement.classList.toggle('vp-typing', on); }
+  document.addEventListener('focusin', function(e){ typing(/^(INPUT|TEXTAREA|SELECT)$/.test((e.target||{}).tagName||'')); });
+  document.addEventListener('focusout', function(){ typing(false); });
   upd();
 })();
 </script>

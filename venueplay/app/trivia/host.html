@@ -218,6 +218,15 @@
     body.vp-live .since{margin:0 0 4px}
     body.vp-live .btnrow{margin-top:10px}
   }
+  /* A SHORT PHONE WITH A LONG QUESTION (phone-fit check 19 Nov 2026, INBOX 729/752): a six-line question on a 320x568
+     screen pushed Reveal answer below the fold. On a short phone during a game the question text is a touch smaller and
+     the answer rows a touch tighter. Same words, same order; presentation only. Text stays 15px or more. */
+  @media (max-width:640px) and (max-height:600px){
+    body.vp-live .qwrap{padding:10px 12px;margin-bottom:8px}
+    body.vp-live .qtext-h{font-size:16px;line-height:1.22;margin-bottom:8px}
+    body.vp-live .opt{padding:6px 10px;margin-bottom:5px}
+    body.vp-live .btnrow{margin-top:8px}
+  }
 
   /* ---- Shared console classes (design review, 1 Oct 2026; moved 16 Oct 2026) ----
      What used to be the same style="" attribute on every console, so a size is set once
@@ -237,7 +246,10 @@
   .vp-warn{margin:0 0 14px;padding:12px 16px;background:rgba(245,165,36,.14);border:1px solid rgba(245,165,36,.5);border-radius:12px;color:#F5A524;font-weight:600;font-size:14px}
   .vp-week{margin:0 0 12px;padding:12px 14px;background:rgba(245,165,36,.12);border:1px solid rgba(245,165,36,.45);border-radius:11px;color:#F5A524;font-size:13.5px;line-height:1.5}
   .vp-navlink.vp-navlink{font-family:'Hanken Grotesk',sans-serif;font-weight:700;font-size:12.5px;color:var(--muted);text-decoration:none;margin-right:10px;white-space:nowrap}
-  .vp-hdrbtn.vp-hdrbtn{background:none;border:1px solid var(--line-2,var(--line));border-radius:10px;padding:10px 14px;min-height:42px;font-size:13px;font-weight:700;color:var(--muted);cursor:pointer;margin-right:18px;white-space:nowrap}
+  /* TAP SIZE ON A PHONE (phone-fit 26 Nov 2026, INBOX 798.D): "< Play" is a 19px text link. The hit area grows to 44px
+     high with an invisible pseudo-element, so nothing moves and nothing looks different. */
+  @media (max-width:640px){ .vp-navlink.vp-navlink{position:relative} .vp-navlink.vp-navlink::after{content:"";position:absolute;left:-8px;right:-8px;top:50%;height:44px;transform:translateY(-50%)} }
+  .vp-hdrbtn.vp-hdrbtn{background:none;border:1px solid var(--line-2,var(--line));border-radius:10px;padding:10px 14px;min-height:44px;font-size:13px;font-weight:700;color:var(--muted);cursor:pointer;margin-right:18px;white-space:nowrap}
   .vp-inl.vp-inl{display:inline-block;text-decoration:none;margin-top:6px}
   .vp-bigin.vp-bigin{width:100%;min-height:48px;font-size:20px;text-align:center}
   .vp-err{color:var(--roll);font-size:13px;min-height:18px;margin-top:6px}
@@ -495,6 +507,7 @@
      Worker marks is_demo: never billed, nothing remembered (migration 172). Off without ?demo=, and then this
      console is exactly as it was. */
   var DEMO=(function(){ var m=/[?&]demo=(auto|host)(&|$)/.exec(window.location.search||""); return (m && window.VPDemo) ? m[1] : ""; })();
+  var DEMO_HOLD=window.VPDemo ? VPDemo.holdMs(window.location.search||"") : 6000;   // 6 s on the laptop route, 20 s when the player is on this phone (try.html says so with &hold=20)
   var DEMO_N=(function(){ var m=/[?&]n=([0-9]{1,3})(&|$)/.exec(window.location.search||""); return window.VPDemo ? VPDemo.clampPlayers(m ? m[1] : 1) : 1; })();
   function el(tag,cls,html){ var e=document.createElement(tag); if(cls)e.className=cls; if(html!=null)e.innerHTML=html; return e; }
   function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g,function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
@@ -2106,6 +2119,10 @@
         if(!want && !mine.length){ var gk=-1, gkN=-1; for(var j=0;j<sel.options.length;j++){ var oj=sel.options[j];
           if(/^general knowledge$/i.test(String(oj.getAttribute("data-title")||"").trim())){ var nj=parseInt(oj.getAttribute("data-count"),10)||0; if(nj>gkN){ gk=j; gkN=nj; } } }
           if(gk>=0) sel.selectedIndex=gk; }
+        /* A FIRST-TIME HOST NEVER HITS "Pick a category first" (INBOX 839 add, 26 Nov 2026): whatever the choices above did, when there is a
+           category and none is chosen, the first one in the list is, so it is Open lobby, Start round, First question. Nothing starts by itself. */
+        var chosen=sel.options[sel.selectedIndex];
+        if(!chosen || !chosen.value){ for(var q=0;q<sel.options.length;q++){ if(sel.options[q].value){ sel.selectedIndex=q; break; } } }
         syncSetCount();
       }, function(){ sel.innerHTML='<option value="">Could not load the categories</option>'; });
   }
@@ -2645,9 +2662,9 @@
               qtotal:G.qtotal||VPDemo.QUESTIONS, left:(G.status==="question" ? remainingSecs() : null), joinCode:G.joinCode||"", error:(($("hostErrBar") && $("hostErrBar").classList.contains("show")) ? (($("hostErrText")||{}).textContent||"").trim() : "") });   // only a shown error, in its own words
     if(G.busy) return;
     if(G.status==="setup"){ if(G.questionCount>0 && since>800 && !_demo.opened){ _demo.opened=true; openLobby(); } return; }
-    if(G.status==="lobby"){ if(joined>=1 && (joined>=DEMO_N || _demo.start)) startRound(); return; }
+    if(G.status==="lobby"){ if((joined>=1 && (joined>=DEMO_N || _demo.start)) || VPDemo.watchStart(since, joined, DEMO_N, DEMO_HOLD)) startRound(); return; }   // one player expected and nobody in after the short watch hold: it starts by itself (INBOX 850)
     if(G.status==="ready"){ if(since>=3000) firstQuestion(); return; }   // the show plays at the first question, as on a real night (16 Nov 2026)
-    if(G.status==="question"){ if(VPDemo.shouldReveal(remainingSecs(), answeredCount(), DEMO_N, joined)) reveal(); return; }   // joined: the server's count as well as this console's roster, so one answer never stands for two phones
+    if(G.status==="question"){ if(VPDemo.shouldReveal(remainingSecs(), answeredCount(), DEMO_N, joined) || VPDemo.watchReveal(since, joined)) reveal(); return; }   // joined: the server's count as well as this console's roster, so one answer never stands for two phones
     if(G.status==="reveal"){
       var last=G.qtotal && G.current && (G.current.qi||G.current.qseq)>=G.qtotal;
       if(last){ if(since>=6000 && now-(_demo.fin||0)>=6000){ _demo.fin=now; finish(); } }   // finish() can stay on reveal (a board that did not load): try again every 6 s, never in a burst
@@ -2661,6 +2678,10 @@
     window.addEventListener("message", function(e){ if(e.origin===window.location.origin && e.data && e.data.vpDemo && e.data.cmd==="start") _demo.start=true; });
     setInterval(demoStep, 500);
   }
+  /* ONLY WHEN try.html (or the quick demo) FRAMES THIS CONSOLE (INBOX 850, review S1): /app/trivia/host.html?demo=auto typed straight into the address
+     bar is not a demo that runs itself. The self-running loop needs a same-origin page above this one; on its own, or framed by another site, this
+     is the normal console (the lobby does not open and nothing starts). The server limits for a demo stay as they were. */
+  function demoFramed(){ try{ return window.parent!==window && window.parent.location.origin===window.location.origin; }catch(e){ return false; } }
   function showSignIn(msg){ if(msg) $("signinSub").textContent=msg; $("signinView").classList.remove("hidden"); $("connectView").classList.add("hidden"); if($("runHelp")) $("runHelp").classList.add("hidden"); }
   function setFromUrl(){ var m=/[?&]set=([^&]+)/.exec(window.location.search); if(!m) return ""; var v=decodeURIComponent(m[1]); return /^[0-9a-f-]{36}$/i.test(v)?v:""; }
   function tvFromUrl(){ var m=/[?&]tv=([^&]+)/.exec(window.location.search); if(!m) return ""; var c=decodeURIComponent(m[1]).toUpperCase().replace(/[^ACDEFGHJKMNPQRSTUVWXYZ2345679]/g,"").slice(0,6); return CODE_RE.test(c)?c:""; }
@@ -2706,7 +2727,7 @@
         if(tv){ connect(tv); }
         else if(slug && window.VP && VP.venueCode){ connect(VP.venueCode("trivia-"+slug)); }   // auto-pair by venue (game-namespaced so it can't collide with bingo)
         else { $("connectView").classList.remove("hidden"); }                          // fallback: manual code entry
-        if(DEMO==="auto") demoDrive();
+        if(DEMO==="auto" && demoFramed()) demoDrive();
       });
     }).catch(function(){ showSignIn("Could not check your sign in. Try reloading."); });
   } else {
