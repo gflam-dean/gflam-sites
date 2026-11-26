@@ -6677,7 +6677,8 @@ async function handleJoin(request, env, json) {
      refused insert is tried once more without it (the seat is then never moved by a change: the safe side). */
   if (knownRes.knownId) playerRow.known_id = knownRes.knownId;
   let inserted;
-  if (staff) { const held = await staffSeatReserve(env, session, staff); if (!held.ok) return json({ error: held.error }, held.status); }   // seat reserved BEFORE the player row
+  let staffRow = null;
+  if (staff) { const held = await staffSeatReserve(env, session, staff); if (!held.ok) return json({ error: held.error }, held.status); staffRow = held.rowId; }   // seat reserved BEFORE the player row
   try {
     try { inserted = await insertKeepingPlayer(env, 'vp_players', playerRow, true); }
     catch (e0) {
@@ -6690,6 +6691,7 @@ async function handleJoin(request, env, json) {
       inserted = await insertKeepingPlayer(env, 'vp_players', playerRow, true);
     }
   } catch (e) {
+    if (staffRow) await staffSeatRelease(env, staffRow);   // no seat was made: give the reservation back
     /* THE UNIQUE INDEX SAYS THIS PHONE IS ALREADY IN (migration 192). sbInsert turns PostgREST's 409 (23505) into a
        409 of its own; for a phone that sent a device id that is "already joined", not a fault: the other join won the
        race, so this one is taken back onto that row, the same answer a plain re-join gets. Before the index exists
@@ -10020,6 +10022,7 @@ const STAFF_SEATS_PER_LINK = 12;
 const STAFF_BAD_MSG = 'This rehearsal link is not valid.';
 const STAFF_FORMAT_MSG = 'Rehearsal seats can only join a trivia or musical bingo game.';
 const STAFF_NO_CLAIM_MSG = 'Rehearsal seats cannot claim a prize.';
+const STAFF_CHECK_FAIL_MSG = 'We could not check that just now. Please tap again.';   // a read error on the claim check: plain words, no staff wording, no number
 function staffEligibleFormat(session) {
   const lf = String((session && session.lobby_format) || '');
   return (lf === 'trivia' || lf === 'musical_bingo') && !isDemoSession(session);
@@ -10083,24 +10086,35 @@ async function staffJoinGate(env, session, tok) {
    a failed write refuses the join (fail closed), so a missed note can never loosen the cap. Then the rows for this link are counted
    again, this one included: two phones that both passed the gate in the same instant cannot both stay once the twelfth is taken. */
 async function staffSeatReserve(env, session, staff) {
+  let rowId = null;
   try {
     const target = 'venue:' + session.venue_id;
-    await sbInsert(env, 'vp_admin_audit', {
+    const made = await sbInsert(env, 'vp_admin_audit', {
       action: 'staff_join', target: target,
       detail: { jti: staff.jti, session_id: session.id },
-    }, false);
+    }, true);
+    rowId = Array.isArray(made) && made[0] && made[0].id ? made[0].id : null;
     const used = await sbGet(env, 'vp_admin_audit',
       'action=eq.staff_join&target=eq.' + enc(target) + '&detail->>jti=eq.' + enc(staff.jti) + '&select=id&limit=' + (STAFF_SEATS_PER_LINK + 2));
     if (used.length > STAFF_SEATS_PER_LINK) return { ok: false, error: 'This rehearsal link has been used by enough phones.', status: 403 };
   } catch (e) { return { ok: false, error: STAFF_BAD_MSG, status: 403 }; }
-  return { ok: true };
+  return { ok: true, rowId: rowId };
 }
-/* A claimant's staff marker, read on its own. A read that fails is treated as a STAFF seat: the claim is refused, never filed. */
+/* GIVE THE SEAT BACK (second round, 27 Nov 2026): the player insert failed after the reservation was written, so the seat was never
+   made. The reservation row is deleted; if the delete is refused it is relabelled 'staff_join_released', which no count reads (every
+   count asks for action=staff_join). Best effort and silent: the join is already failing, and a seat left behind only costs one of 12. */
+async function staffSeatRelease(env, rowId) {
+  if (!rowId) return;
+  try { await sbDelete(env, 'vp_admin_audit', 'id=eq.' + enc(rowId)); return; } catch (e) { /* try the relabel */ }
+  try { await sbPatch(env, 'vp_admin_audit', 'id=eq.' + enc(rowId), { action: 'staff_join_released' }); } catch (e) { /* nothing more to do */ }
+}
+/* A claimant's staff marker, read on its own. true = a staff seat; false = a real seat; 'error' = could not read. 'error' is truthy, so any
+   caller that only asks "is it staff?" still refuses (fail closed); the claim route alone tells it apart to answer in plain words. */
 async function isStaffSeat(env, playerId) {
   try {
     const r = await sbGet(env, 'vp_players', 'id=eq.' + enc(playerId) + '&select=is_test&limit=1');
     return !!(r && r[0] && r[0].is_test === true);
-  } catch (e) { return true; }   // FAIL CLOSED (review SHOULD 3): an unreadable seat is treated as a staff seat, so the claim is refused
+  } catch (e) { return 'error'; }   // FAIL CLOSED (review SHOULD 3): an unreadable seat is truthy, so the claim is refused
 }
 // POST /admin/staff-link {key, venue_id, hours?} -> {ok, token, exp, jti}. The link is only ever in this answer.
 async function handleAdminStaffLink(request, env, json) {
@@ -12176,7 +12190,9 @@ async function handlePlayerClaim(request, env, json) {
   if (game.status !== 'running') return json({ error: 'This game is not running' }, 409);
 
   /* A STAFF SEAT CANNOT CLAIM A PRIZE (INBOX 876): refused before any claim row is written. */
-  if (await isStaffSeat(env, player.id)) return json({ error: STAFF_NO_CLAIM_MSG }, 403);
+  const staffSeat = await isStaffSeat(env, player.id);
+  if (staffSeat === 'error') return json({ error: STAFF_CHECK_FAIL_MSG }, 503);   // could not read: plain words, nothing filed
+  if (staffSeat) return json({ error: STAFF_NO_CLAIM_MSG }, 403);
 
   const session = await getSession(env, game.session_id);
   // L9: and never on a closed session.

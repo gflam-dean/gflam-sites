@@ -275,7 +275,7 @@ function rowsOf(venueSession) { return DB.vp_players.filter(function (p) { retur
   check('the trivia page\'s rename re-join carries it too (else the staff label would be lost)', /if\(st\) rj\.staff_token=st;/.test(TR));
   check('the front page keeps the token across its hop to the trivia or musical page', /url\+="&st="\+stm\[1\]/.test(RT) && /function hopToApp\(url\)\{[\s\S]*?window\.location\.replace\(url\)/.test(RT));
   function konst(n) { var m = new RegExp("^const " + n + " = '([^']*)';", 'm').exec(GS); return m ? m[1] : null; }
-  var words = ['STAFF_NAME', 'STAFF_BAD_MSG', 'STAFF_FORMAT_MSG', 'STAFF_NO_CLAIM_MSG'].map(konst).concat(['This rehearsal link has been used by enough phones.']).join(' | ');
+  var words = ['STAFF_NAME', 'STAFF_BAD_MSG', 'STAFF_FORMAT_MSG', 'STAFF_NO_CLAIM_MSG', 'STAFF_CHECK_FAIL_MSG'].map(konst).concat(['This rehearsal link has been used by enough phones.']).join(' | ');
   check('the label is lowercase "venueplay staff" (INBOX 884 item 5; the spec said "VP staff")', konst('STAFF_NAME') === 'venueplay staff' && staffSeatName('') === 'venueplay staff' && !/VP staff/.test(words));
   check('the new words carry no em dash, no phone number, no .dev link', words.indexOf('\u2014') < 0 && words.indexOf('\u2013') < 0 && !/\d{2} \d{4} \d{4}/.test(words) && !/workers\.dev/.test(words) && words.split(' | ').every(function (w) { return w && w !== 'null'; }));
   check('/join with no staff token still reads the old way (the staff gate is behind `if (staffTok)`)', /if \(staffTok\) \{\s*const gate = await staffJoinGate/.test(GS));
@@ -324,8 +324,49 @@ function rowsOf(venueSession) { return DB.vp_players.filter(function (p) { retur
   fetch = async function (url, opts) { var u = String(url); if ((!opts || !opts.method || opts.method === 'GET') && /\/rest\/v1\/vp_players\?/.test(u) && /select=is_test&limit=1/.test(u)) return resp(503, { message: 'down' }); return _f9(url, opts); };
   var ccl = await call(handlePlayerClaim, { game_id: cg.id }, { 'x-player-token': cj.body.token });
   fetch = _f9;
-  check('the staff-seat read fails: the claim is REFUSED (403, no claim row), not filed', ccl.status === 403 && DB.vp_claims.length === 0, ccl);
-  check('isStaffSeat answers true when it cannot read (fail closed)', await (async function () { var f = fetch; fetch = async function () { return resp(503, {}); }; try { return (await isStaffSeat(ENV, crow.id)) === true; } finally { fetch = f; } })());
+  check('the staff-seat read fails: the claim is REFUSED (503, plain words, no claim row), not filed', ccl.status === 503 && DB.vp_claims.length === 0, ccl);
+  check('the read-error refusal says "We could not check that just now. Please tap again." and never the word Rehearsal or staff', ccl.body && ccl.body.error === 'We could not check that just now. Please tap again.' && !/rehearsal|staff/i.test(JSON.stringify(ccl.body)), ccl.body);
+  check('isStaffSeat answers a truthy "error" when it cannot read (any other caller still treats it as staff: fail closed)', await (async function () { var f = fetch; fetch = async function () { return resp(503, {}); }; try { var v = await isStaffSeat(ENV, crow.id); return v === 'error' && !!v; } finally { fetch = f; } })());
+  /* a real staff seat still gets the 403 and the staff words */
+  var sj = await call(handleJoin, { code: C.join_code, name: 'Stf', pid: pid(), staff_token: ctk });
+  var srow = DB.vp_players.filter(function (p) { return p.is_test === true; })[0];
+  DB.vp_cards.push({ id: 'kk2', game_id: cg.id, player_id: srow.id, card_no: 2, cells: [] });
+  var scl = await call(handlePlayerClaim, { game_id: cg.id }, { 'x-player-token': sj.body.token });
+  check('a real staff seat still gets 403 "Rehearsal seats cannot claim a prize." and no claim row', sj.status === 200 && scl.status === 403 && scl.body.error === 'Rehearsal seats cannot claim a prize.' && DB.vp_claims.length === 0, [sj.status, scl.status, scl.body]);
+  check('a real seat can still be read as not staff (isStaffSeat false)', (await isStaffSeat(ENV, crow.id)) === false);
+
+  /* (b2) a player insert that fails AFTER the reservation gives the seat back */
+  world();
+  var RL = await open('trivia'); var rl = await mint(2); var jtl = rl.body.jti; rl = rl.body.token;
+  for (i = 0; i < 10; i++) DB.vp_admin_audit.push({ id: 'old' + i, action: 'staff_join', target: 'venue:' + VENUE, detail: { jti: jtl, session_id: RL.id } });
+  var cnt = function () { return DB.vp_admin_audit.filter(function (a) { return a.action === 'staff_join' && a.detail.jti === jtl; }).length; };
+  var _fa = fetch, failIns = true;
+  fetch = async function (url, opts) { if (failIns && opts && opts.method === 'POST' && /\/rest\/v1\/vp_players$/.test(String(url))) return resp(503, { message: 'down' }); return _fa(url, opts); };
+  var fj = await call(handleJoin, { code: RL.join_code, name: 'Fail', pid: pid(), staff_token: rl });
+  failIns = false;
+  check('the player insert fails after the reservation: the join fails, no seat, and the reservation is given back (10 rows still)', fj.status >= 400 && rowsOf(RL).length === 0 && cnt() === 10, [fj.status, rowsOf(RL).length, cnt()]);
+  var n1 = await call(handleJoin, { code: RL.join_code, name: 'Next1', pid: pid(), staff_token: rl });
+  var n2 = await call(handleJoin, { code: RL.join_code, name: 'Next2', pid: pid(), staff_token: rl });
+  var n3 = await call(handleJoin, { code: RL.join_code, name: 'Next3', pid: pid(), staff_token: rl });
+  check('the next joins get the seat: 11th and 12th are admitted, the 13th is still refused (cap stays 12)', n1.status === 200 && n2.status === 200 && n3.status === 403 && cnt() === 12, [n1.status, n2.status, n3.status, cnt()]);
+  /* when the delete is refused the row is relabelled and no count reads it */
+  world();
+  var RM = await open('trivia'); var rmm = await mint(2); var jtm = rmm.body.jti; rmm = rmm.body.token;
+  for (i = 0; i < 11; i++) DB.vp_admin_audit.push({ id: 'o' + i, action: 'staff_join', target: 'venue:' + VENUE, detail: { jti: jtm, session_id: RM.id } });
+  var _fb = fetch, failIns2 = true;
+  fetch = async function (url, opts) {
+    var u = String(url), m2 = (opts && opts.method) || 'GET';
+    if (failIns2 && m2 === 'POST' && /\/rest\/v1\/vp_players$/.test(u)) return resp(503, { message: 'down' });
+    if (m2 === 'DELETE' && /vp_admin_audit/.test(u)) return resp(500, { message: 'no delete' });
+    return _fb(url, opts);
+  };
+  await call(handleJoin, { code: RM.join_code, name: 'Fail2', pid: pid(), staff_token: rmm });
+  failIns2 = false;
+  var live = DB.vp_admin_audit.filter(function (a) { return a.action === 'staff_join'; }).length, rel = DB.vp_admin_audit.filter(function (a) { return a.action === 'staff_join_released'; }).length;
+  var m1 = await call(handleJoin, { code: RM.join_code, name: 'Take12', pid: pid(), staff_token: rmm });
+  var m2r = await call(handleJoin, { code: RM.join_code, name: 'Take13', pid: pid(), staff_token: rmm });
+  fetch = _fb;
+  check('the delete refused: the reservation is relabelled staff_join_released (11 live, 1 released), the 12th is admitted and the 13th refused', live === 11 && rel === 1 && m1.status === 200 && m2r.status === 403, [live, rel, m1.status, m2r.status]);
 
   /* (c) the trivia "of N" field and the played set skip staff */
   world();
