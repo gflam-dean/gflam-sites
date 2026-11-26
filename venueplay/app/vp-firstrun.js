@@ -641,7 +641,7 @@
        the host's login and texts them their own sign-in link; nothing here sends a text itself. Hosts sign
        in by mobile, never email (Dean, 29 Oct). Optional: a venue whose owner hosts can skip it. */
     STEP.hosts = function () {
-      body.appendChild(el("p", TEXT, "Who runs the games on the night? Add a host with their name and mobile and we text them their own sign-in link, with nothing to install and no password. Or tap I'll host if that's you."));
+      body.appendChild(el("p", TEXT, "Who runs the games on the night? Add a host with their name and mobile and we text them where to sign in, and they sign in with their own mobile, with nothing to install and no password. Or tap I'll host if that's you."));
       var list = el("div", "margin:0 0 14px"); list.id = "vpFrHostList"; body.appendChild(list);
       var added = 0;
       function row(name, sub) {

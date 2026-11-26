@@ -58,5 +58,32 @@ check('the public Help page strips the phone (venue_public mode gets no number)'
 check('the musical host console offers only library playlists, Surprise Mix and All songs', /PL_OPTS\.push\(\{id:"surprise",name:"Surprise Mix"/.test(rd('venueplay/app/musical/host.html')) && /PL_OPTS\.push\(\{id:"all",name:"All songs"/.test(rd('venueplay/app/musical/host.html')));
 check('trivia ties share a rank (no tie-break round)', /sharedRanks/.test(rd('venueplay/app/trivia/screen.html')) && !/tie-?break/i.test(rd('venueplay/app/trivia/host.html')));
 check('the raffle console says the venue sells its own paper tickets', /The venue sells its own paper tickets/.test(rd('venueplay/app/raffle/host.html')));
+
+/* ---- INBOX 826: claims audit part 2 (help FAQ, saved replies, emails, settings), true wording ---- */
+section('826 help FAQ, settings and saved replies (words, not the database)');
+var FAQ = JSON.parse(rd('venueplay/data/help-faq.json'));
+function faqA(set, q) { var it = FAQ[set].items.filter(function (i) { return i.q === q; })[0]; return it ? it.a : ''; }
+var PA = faqA('patron', 'What happens to my details?'), VA = faqA('venue', "Your players' details"), CA = faqA('venue', 'Contacting us');
+check('patron FAQ: every venue asks first name and mobile, trivia, musical bingo and bingo join with just a name, three senders, venueplay keeps the profile', /^Every venue asks for your first name and mobile, and you can still join trivia, musical bingo and bingo with just a name\./.test(PA) && /venueplay, the venue and, when one is running the game, a visiting host/.test(PA) && /venueplay keeps your first name and mobile so you are not asked again/.test(PA) && !/only need a name/.test(PA), PA);
+check('venue FAQ: first name and mobile are always asked, the tick is an unticked box, no "off until you switch it on"', /Every player is asked for a first name and mobile\./.test(VA) && /unticked box to hear from your venue/.test(VA) && !/off until you switch it on/.test(VA), VA);
+check('venue FAQ "Contacting us": billing is email only (the billing menu option is not proved)', /For billing, email accounts@venueplay\.com\.au\.$/.test(CA) && !/press 4/.test(CA), CA);
+var SET = rd('venueplay/app/settings.html');
+check('settings: the opt-in switch says players always see an unticked box and the switch adds the yeses to the list', /Players always see an unticked box to hear from your venue\. Switch this on to add the players who tick it to your marketing list\./.test(SET) && !/Off unless you turn it on/.test(SET));
+var HQ = rd('venueplay/app/vp-helpdesk-hq.js');
+check('saved replies: remove-my-details also offers venueplay\'s list; sign-in is mobile only; refunds are "as soon as they can"', /off venueplay's list too if you'd like/.test(HQ) && /Put in your mobile number\.\\n3\./.test(HQ) && !/if that's how your login was set up/.test(HQ) && !/come back to you within one business day/.test(HQ) && (HQ.match(/as soon as they can, usually within a business day/g) || []).length === 2);
+var MIG = rd('venueplay-backend/supabase/venueplay-232-help-claims-26nov.sql');
+check('migration 232 carries the three FAQ rows and four saved replies, each guarded by the words it replaces, NOT RUN', (MIG.match(/update public\.vp_help_faq/g) || []).length === 3 && (MIG.match(/update public\.vp_help_saved_replies/g) || []).length === 4 && (MIG.match(/\n   and (answer|body) = /g) || []).length === 7 && /NOT RUN/.test(MIG));
+section('826 emails, first-run text, monthly footer, training');
+var REM = rd('venueplay/emails/prospect-reminder.html');
+check('last-day reminder says what we keep if they come back, with no number of days anywhere in the file', /Here&#39;s what we keep for you if you come back:/.test(REM) && !/90|ninety/i.test(REM.replace(/#[0-9A-Fa-f]{3,6}\b|rgba?\([^)]*\)/g, '')), (REM.match(/.{20}90.{20}/) || [])[0]);
+var FR = rd('venueplay/app/vp-firstrun.js');
+check('first-run hosts step: a text says where to sign in, no personal link is promised', /we text them where to sign in, and they sign in with their own mobile/.test(FR) && !/we text them their own sign-in link/.test(FR));
+check('the monthly report footer says "the one news email"', /This is the one news email we send you each month\./.test(rd('venueplay-backend/worker/venueplay-api-FULL.js')));
+var TRN = rd('venueplay/training.html');
+check('training: balls light up on the TV board and on a phone that has Mark numbers for me on', /lights up on the TV board, and on a phone that has Mark numbers for me on\./.test(TRN) && !/marks itself on any phone/.test(TRN));
+check('the code agrees: marking is the player\'s own switch', /Mark numbers for me/.test(rd('venueplay/play.html')) && /assistChk/.test(rd('venueplay/play.html')));
+section('826 whole-tree sweep: the same false claims on any public page, llms.txt or structured data');
+var PUB = ['venueplay/index.html', 'venueplay/nsw.html', 'venueplay/llms.txt', 'venueplay/help.html', 'venueplay/training.html', 'venueplay/data/help-faq.json'].concat(LBS);
+check('no public page says "only need a name", "their own sign-in link", "marks itself on any phone", or "next 90 days"', PUB.every(function (f) { var h = rd(f); return !/only need a name|we text them their own sign-in link|marks itself on any phone|next 90 days/.test(h); }));
 print(''); print(bad ? 'FAILED: ' + bad + ' check(s)' : 'ALL CHECKS PASSED');
 if (bad) throw new Error('failed');

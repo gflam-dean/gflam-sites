@@ -444,7 +444,7 @@ function world() {
   check('one email: the report first, then the news', rm && rm.html.indexOf('Compared with September') !== -1 && rm.html.indexOf('What\'s new at venueplay') > rm.html.indexOf('Compared with September'), rm && rm.subject);
   check('the same news in every venue\'s email (four venues: the test venue is left out)', sent.every(function (m) { return m.html.indexOf('Melbourne Cup is on 3 November') !== -1; }) && sent.length === 4);
   check('what HQ typed is escaped, never run', rm.html.indexOf('<script>') === -1 && rm.html.indexOf('&lt;script&gt;') !== -1);
-  check('it says it is the one email a month, and the report is always in the account', /the one email we send you each month/.test(rm.html) && /always in your account/.test(rm.html));
+  check('it says it is the one email a month, and the report is always in the account', /the one news email we send you each month/.test(rm.html) && /always in your account/.test(rm.html));
   check('the send records that news went with it', DB.vp_admin_audit.filter(function (a) { return a.action === 'monthly_report_sent' && a.detail.news === 3; }).length === 4);
   world();
   DB.vp_monthly_news = [{ month: '2026-10', items: GOOD, ready: false }];

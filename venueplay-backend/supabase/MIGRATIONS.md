@@ -1017,3 +1017,10 @@ moved. Library sets only, found by title exactly once (refuses otherwise); refus
 running. DATA-ONLY: no table, column, policy or grant, so check-migrations-live.py says "(data change only)" and the code does
 not depend on it. DEAN PASTES IT AFTER SUNDAY IS LIVE, WHEN NO TRIVIA RUNS (daytime). Safe to run twice (the second run moves
 nothing). The file has NO rollback block (undo = move the same question ids back by hand). NOT RUN (not on TEST, not on LIVE).
+
+`venueplay-232-help-claims-26nov.sql` (Dean, 26 Nov 2026, INBOX 826, claims audit part 2): words only, in `vp_help_faq` (patron
+"What happens to my details?", venue "Your players' details", venue "Contacting us") and `vp_help_saved_replies` (venue-signin,
+venue-refund, player-details, pp-refund), each only if it still holds the words it replaces (an HQ edit is left alone). Since
+22 Nov every player is asked a first name and mobile and sees the three consent boxes. tools/help-seed-matches-faq.test.py and
+tools/test-help-saved-replies.js apply it after the earlier ones. No table, policy or grant, so RLS-BASELINE.json does not change.
+NOT RUN. Waits for Dean's 'wording yes' on branch fix/player-data-faq-26nov. Either order with the site and Workers.

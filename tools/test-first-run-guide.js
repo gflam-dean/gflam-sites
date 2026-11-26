@@ -148,7 +148,7 @@ function heading(el) { var h = walk(el, function (e) { return e.tagName === 'H3'
     { auth_user_id: 'h2', label: 'Elsewhere Host', role: 'host', venue_ids: ['V9'], mobile_last3: '456' },
     { auth_user_id: 'm1', label: 'Mia Manager', role: 'manager', venue_ids: ['V1'] }] });
   var RH = PH.FR.open(ctxFor('owner'), PH.deps); await RH.ready; await RH.go('hosts'); await settle();
-  check('step 2 of 3, "Who\'s hosting?", and it says each host gets a text with their own sign-in link', T(PH, 'vpFrTitle') === "Who's hosting?" && T(PH, 'vpFrCount') === 'Step 2 of 3' && /we text them their own sign-in link/.test(T(PH, 'vpFrBody')), T(PH, 'vpFrBody'));
+  check('step 2 of 3, "Who\'s hosting?", and it says each host gets a text with where to sign in (not a personal link)', T(PH, 'vpFrTitle') === "Who's hosting?" && T(PH, 'vpFrCount') === 'Step 2 of 3' && /we text them where to sign in, and they sign in with their own mobile/.test(T(PH, 'vpFrBody')), T(PH, 'vpFrBody'));
   var hl = CALLS.filter(function (c) { return /\/account\/hosts$/.test(c.url); })[0];
   check('it asks the billing Worker who is on, signed in, for this venue', hl && hl.opts.headers.Authorization === 'Bearer TOKEN-1' && hl.opts.headers['X-VP-Venue'] === 'V1', hl && hl.opts.headers);
   var rows = []; each($(PH, 'vpFrHostList'), function (e) { if (e.getAttribute('data-host') === '1') rows.push(seen(e)); });

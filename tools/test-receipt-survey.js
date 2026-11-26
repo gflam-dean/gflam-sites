@@ -236,10 +236,10 @@ async function main() {
   var wkX = rem('last', null, 8), wkY = rem('last', { ok: false }, 8);
   check('numbers that could not be read say nothing: no stats line and no first-night line', [wkX, wkY].every(function (t) { return t.indexOf('In your first month') === -1 && t.indexOf('first night') === -1; }));
   var fd = rem('final', ST, 1);
-  check('the last day: "Today is the last day", "We\'d be sad to see you go.", their numbers, the pause tonight, what they keep for 90 days, Add my card',
+  check('the last day: "Today is the last day", "We\'d be sad to see you go.", their numbers, the pause tonight, what we keep for them, Add my card',
     fd.indexOf("Today is the last day of your first month") !== -1 && fd.indexOf("We'd be sad to see you go. In your first month, The Royal ran: 6 games 148 players") !== -1 &&
     fd.indexOf("If there's no card by tonight Your account pauses tonight: your games switch off and your TV keeps showing your ads. Nothing is lost") !== -1 &&
-    /Here's what you still have for the next 90 days: .*Your members list .*Your ad slides .*Your raffle and members draw history .*Your billing page, ready for your card .*Add my card/.test(fd), fd.slice(0, 1200));
+    /Here's what we keep for you if you come back: .*Your members list .*Your ad slides .*Your raffle and members draw history .*Your billing page, ready for your card .*Add my card/.test(fd), fd.slice(0, 1200));
   var e3 = rem('early', ST, 27);
   check('the day-3 note is as it was: no numbers, no last-day words', e3.indexOf("How's it going?") !== -1 && e3.indexOf('In your first month') === -1 && e3.indexOf('Today is the last day') === -1);
   check('the sweep reads the numbers only for the one-week and last-day emails', /stats: kind !== 'early' \? await vpaVenueStats\(env, v\.id/.test(src));
