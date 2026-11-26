@@ -1768,7 +1768,7 @@
   "counted_by": "lines"
  },
  "tools/test-vp-demo.js": {
-  "checks": 52,
+  "checks": 53,
   "counted_by": "lines"
  },
  "tools/test-vp-draw-11.js": {
@@ -2597,6 +2597,26 @@
  },
  "tools/test-host-recruit-page.js": {
   "checks": 47,
+  "counted_by": "lines"
+ },
+ "tools/test-first60-850-1-trynow.js": {
+  "checks": 33,
+  "counted_by": "lines"
+ },
+ "tools/test-first60-850-2-preset.js": {
+  "checks": 37,
+  "counted_by": "lines"
+ },
+ "tools/test-first60-850-3-bigcode.js": {
+  "checks": 21,
+  "counted_by": "lines"
+ },
+ "tools/test-first60-850-4-watch.js": {
+  "checks": 40,
+  "counted_by": "lines"
+ },
+ "tools/test-first60-850-5-stacked.js": {
+  "checks": 28,
   "counted_by": "lines"
  }
 }

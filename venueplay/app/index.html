@@ -136,6 +136,10 @@
   .playvenue .playat{color:var(--muted)}
   .playvenue b{font-weight:800;color:#fff}
   .picker{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin:8px 0 24px}
+  .trynow{margin:8px 0 4px}
+  .trynow .btn{display:block;text-align:center;text-decoration:none;box-sizing:border-box;min-height:56px;font-size:17px}
+  .trynow[hidden]{display:none}
+  .trynowsub{margin:8px 0 0;font-size:14px;color:var(--muted);text-align:center}
   .pk{padding:22px 20px;min-height:88px;border:1px solid var(--line);background:var(--ink-3);color:#fff;border-radius:16px;
     font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:18px;cursor:pointer;transition:.15s;text-align:left;
     display:flex;flex-direction:column;justify-content:center;gap:3px}
@@ -592,6 +596,11 @@
 
     <!-- game selection landing: /app opens here, you pick a game, every game's "Play" button comes back here -->
     <div id="gameSelect">
+      <!-- FIRST GAME IN 60 SECONDS (INBOX 850): shown by vp-trynow.js only to a venue that has never run a real game or played the demo -->
+      <div id="tryNow" class="trynow" hidden>
+        <a class="btn pink big" id="tryNowBtn" href="/app/try.html?mode=player&n=1&auto=1">Try it now</a>
+        <p class="trynowsub">A quick trivia round on your own screen. It takes about a minute.</p>
+      </div>
       <div id="gamePicker" class="picker">
         <!-- GAME ORDER (Dean, 2 Nov 2026): trivia, musical bingo, bingo, then raffles and the members draw.
              Bingo never leads. The purchase raffle sits with the raffle it belongs to. -->
@@ -860,6 +869,7 @@
 <script src="vp-gamesetup.js"></script>
 <script src="vp-tvpaired.js"></script>
 <script src="vp-firstrun.js"></script>
+<script src="vp-trynow.js"></script>
 <script src="vp-about-you.js"></script>
 <script src="vp-updates-optin.js"></script>
 <script src="vp-gaming.js"></script>
@@ -4910,6 +4920,7 @@
     $("headerTag").textContent="Play";
     var btns=document.querySelectorAll("#gamePicker .pk");
     for(var i=0;i<btns.length;i++){ btns[i].classList.remove("on"); }
+    if(window.VPTryNow && window.VP && VP.getClient){ try{ VPTryNow.mount(__ctx, { client:VP.getClient() }); }catch(e){} }   // "Try it now", only for a venue that has never run a game (INBOX 850)
   }
   $("gamePicker").addEventListener("click", function(e){ var b=e.target.closest("button.pk[data-game]"); if(b){ _hostPicked=true; selectGame(b.getAttribute("data-game")); } });
   $("gamesBack").addEventListener("click", function(){ _hostPicked=false; showGameSelect(); });
