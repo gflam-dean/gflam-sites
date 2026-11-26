@@ -25,12 +25,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Hanken+Grotesk:wght@400;500;700;800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
-<!-- THE HOST PAGE (Jobs row 269, INBOX 123a; 18 Nov 2026). For trivia hosts only, never mixed into the venue
-     pages, no phone number (public page). EVERY CLAIM IS TRUE ON main TODAY: phone sign-in, one login across the
-     venues that add you (vp-venuepick.js), Hosted by (vp-hostedby.js, migration 181), our nights or your own
-     (trivia builder), trivia + musical bingo. The host
-     plan ($2.50 a team, host sign-up, host picks games) is NOT built, so it is not on this page; add its
-     section only once it is live (reports/host-marketing-11nov/PLAN.html). No offer, no price. -->
+<!-- THE HOST PAGE (Jobs row 269). For trivia hosts only, never mixed into the venue pages, no phone number.
+     EVERY CLAIM IS TRUE ON main TODAY: phone sign-in, one login across the venues that add you, Hosted by
+     (the venue switches it on), our nights or your own questions, trivia + musical bingo. No offer, no price:
+     add a price or plan section only once it is built and approved. -->
 <style>
   :root{--ink:#0A0A0B;--ink-2:#121214;--ink-3:#17171B;--pink:#FF1F8E;--white:#FFFFFF;--muted:#9A9AA4;--muted-2:#8E8E98;
     --line:rgba(255,255,255,0.08);--line-2:rgba(255,255,255,0.14);--glow:rgba(255,31,142,0.55);--maxw:1120px;
@@ -112,6 +110,7 @@
 </style>
 <script src="/app/vp-analytics.js"></script>
 <script src="/app/vp-pixel.js"></script>
+<script src="/app/vp-quick-config.js"></script>
 <link rel="stylesheet" href="/app/vp-footer.css">
 <link rel="stylesheet" href="/app/vp-skip.css">
 </head>
@@ -141,10 +140,10 @@
     <h1>Your night. Your mic. <span class="accent">We'll do the marking.</span></h1>
     <p class="lede">You bring the questions, the jokes and the room. venueplay puts it all on the TV, teams answer on their phones and the scores are done for you.</p>
     <div class="hero-cta">
-      <a class="btn btn-primary" href="/see-a-night">See a night</a>
+      <a class="btn btn-primary" href="/quick?src=website" data-cta="hosts-quick-game" data-vpq-label>Play a quick game</a>
       <button class="btn btn-ghost" type="button" id="shareVenue">Send this to your venue</button>
     </div>
-    <p class="hero-note" id="shareNote" hidden></p>
+    <p class="hero-note" id="shareNote" role="status" hidden></p>
   </div>
 </section>
 
@@ -176,8 +175,7 @@
       <li><b>They add you on their account.</b> Your name and mobile. You get a text to sign in.</li>
       <li><b>Run your night.</b> Open the host screen on your phone and the TV follows you.</li>
     </ol>
-    <!-- "Free for you" (a host added by a venue pays nothing) is OFF until Dean says yes in writing (open question 70c,
-         18 Nov 2026: the record says hosts pay $2.50 a team). It returns here on Dean's yes. No price on this page. -->
+    <!-- No price and no "free" line on this page until it is approved and built. -->
   </div>
 </section>
 
@@ -197,7 +195,7 @@
   <div class="wrap">
     <p class="closer">You're the reason people come back on trivia night. venueplay just makes the night easier to run.</p>
     <div class="hero-cta center">
-      <a class="btn btn-primary" href="/see-a-night">See a night</a>
+      <a class="btn btn-primary" href="/quick?src=website" data-cta="hosts-close-quick-game" data-vpq-label>Play a quick game</a>
     </div>
   </div>
 </section>
@@ -213,7 +211,7 @@
       <div class="foot-social"><a href="https://www.facebook.com/people/VenuePlay/61589892656207/" target="_blank" rel="noopener" aria-label="venueplay on Facebook" title="Facebook"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M13.5 22v-8h2.7l.4-3.2h-3.1V8.8c0-.9.3-1.5 1.6-1.5h1.7V4.4c-.3 0-1.3-.1-2.4-.1-2.4 0-4 1.5-4 4.1v2.4H7.6V14h2.8v8h3.1z"/></svg></a><a href="https://www.instagram.com/venueplay/" target="_blank" rel="noopener" aria-label="venueplay on Instagram" title="Instagram"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 7.4a4.6 4.6 0 1 0 0 9.2 4.6 4.6 0 0 0 0-9.2zm0 7.6a3 3 0 1 1 0-6 3 3 0 0 1 0 6zm5.9-7.8a1.1 1.1 0 1 1-2.2 0 1.1 1.1 0 0 1 2.2 0zM12 3.8c2.7 0 3 0 4 .1 1 0 1.5.2 1.9.3.5.2.8.4 1.2.8.4.4.6.7.8 1.2.1.4.3.9.3 1.9.1 1 .1 1.4.1 4s0 3-.1 4c0 1-.2 1.5-.3 1.9-.2.5-.4.8-.8 1.2-.4.4-.7.6-1.2.8-.4.1-.9.3-1.9.3-1 .1-1.4.1-4 .1s-3 0-4-.1c-1 0-1.5-.2-1.9-.3a3.2 3.2 0 0 1-1.2-.8 3.2 3.2 0 0 1-.8-1.2c-.1-.4-.3-.9-.3-1.9-.1-1-.1-1.4-.1-4s0-3 .1-4c0-1 .2-1.5.3-1.9.2-.5.4-.8.8-1.2.4-.4.7-.6 1.2-.8.4-.1.9-.3 1.9-.3 1-.1 1.4-.1 4-.1zM12 2c-2.7 0-3.1 0-4.1.1-1.1 0-1.8.2-2.4.5-.7.2-1.2.6-1.8 1.1-.5.6-.9 1.1-1.1 1.8-.3.6-.5 1.3-.5 2.4C2 8.9 2 9.3 2 12s0 3.1.1 4.1c0 1.1.2 1.8.5 2.4.2.7.6 1.2 1.1 1.8.6.5 1.1.9 1.8 1.1.6.3 1.3.5 2.4.5 1 .1 1.4.1 4.1.1s3.1 0 4.1-.1c1.1 0 1.8-.2 2.4-.5.7-.2 1.2-.6 1.8-1.1.5-.6.9-1.1 1.1-1.8.3-.6.5-1.3.5-2.4.1-1 .1-1.4.1-4.1s0-3.1-.1-4.1c0-1.1-.2-1.8-.5-2.4a4.9 4.9 0 0 0-1.1-1.8 4.9 4.9 0 0 0-1.8-1.1c-.6-.3-1.3-.5-2.4-.5C15.1 2 14.7 2 12 2z"/></svg></a></div>
     </div>
     <div class="foot-meta">
-      <span class="foot-links"><span class="fg"><a href="/play">Play</a><span class="dot" aria-hidden="true"> · </span><a href="/#modes">Game modes</a></span><span class="dot" aria-hidden="true"> · </span><span class="fg"><a href="/#faq">FAQs</a><span class="dot" aria-hidden="true"> · </span><a href="/help">Help</a><span class="dot" aria-hidden="true"> · </span><a href="/#contact">Contact</a></span><span class="dot" aria-hidden="true"> · </span><span class="fg"><a href="/privacy">Privacy</a><span class="dot" aria-hidden="true"> · </span><a href="/terms">Terms</a></span></span><br>
+      <span class="foot-links"><span class="fg"><a href="/play">Play</a><span class="dot" aria-hidden="true"> · </span><a href="/#modes">Game modes</a><span class="dot" aria-hidden="true"> · </span><a href="/#offer">Pricing</a></span><span class="dot" aria-hidden="true"> · </span><span class="fg"><a href="/#faq">FAQs</a><span class="dot" aria-hidden="true"> · </span><a href="/help">Help</a><span class="dot" aria-hidden="true"> · </span><a href="/#contact">Contact</a></span><span class="dot" aria-hidden="true"> · </span><span class="fg"><a href="/privacy">Privacy</a><span class="dot" aria-hidden="true"> · </span><a href="/terms">Terms</a></span></span><br>
       <a href="mailto:hello@venueplay.com.au">hello@venueplay.com.au</a><br>
       &copy; <span id="vp-year"></span> Gflam Group Pty Ltd, trading as venueplay
     </div>
