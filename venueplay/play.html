@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#0A0A0B">
 <title>venueplay: Play</title>
+<!-- DORMANT EARLY HOP (INBOX 838, 26 Nov 2026): NO TV BUILDS A g= QR YET (no screen.html adds g=trivia or g=musical, and venue TVs show /play?venue=SLUG with no room), so today this script never fires. If a link did carry g=trivia or g=musical and room=, the phone would go straight to that game's own page, before this page's fonts, styles and 21 scripts load (instead of loading all of this, asking /join/info, then hopping = two page loads). No g, g=bingo, no room, a demo: nothing happens and the page works as it always did. -->
+<script id="vpEarlyHop">(function(){try{var q=location.search,g=/[?&]g=(trivia|musical)(?:&|$)/.exec(q);if(!g||/[?&]demo=1(?:&|$)/.test(q)||!/[?&]room=[^&]+/.test(q))return;var rest=q.replace(/[?&]g=(?:trivia|musical)(?=&|$)/,"").replace(/^&/,"?");if(rest.charAt(0)!=="?"&&rest)rest="?"+rest.replace(/^&/,"");location.replace("/app/"+g[1]+"/play"+rest+location.hash);}catch(e){}})();</script>
 <meta name="description" content="Playing at a venue that runs venueplay? Enter the game code from the TV to join the trivia, musical bingo, bingo or raffle on your phone. No app, no account.">
 <link rel="icon" href="/favicon.ico?v=f4" sizes="any">
 <link rel="icon" href="/favicon.svg?v=f4" type="image/svg+xml">
