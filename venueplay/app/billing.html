@@ -2591,7 +2591,7 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
     cancel.addEventListener("click", function(){ panel.style.display = "none"; inp.value = ""; msg.textContent = ""; });
     function go(){
       var A = window.VPAboutYou, e164 = (A && A.mobileE164) ? A.mobileE164(inp.value) : "";
-      if (!e164){ msg.textContent = String(inp.value || "").trim() ? "That doesn't look like an Australian mobile. It should start 04." : "Type their new mobile first."; return Promise.resolve(false); }
+      if (!e164){ msg.textContent = String(inp.value || "").trim() ? "That mobile number doesn\u2019t look right. An Australian mobile starts 04 and has 10 digits." : "Type their new mobile first."; return Promise.resolve(false); }
       if (save.disabled) return Promise.resolve(false);
       save.disabled = true; save.textContent = "Saving…"; msg.textContent = "";
       return post("/account/host-mobile", { auth_user_id: h.auth_user_id, mobile: e164 }).then(function(r){

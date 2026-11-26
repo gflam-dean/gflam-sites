@@ -1582,7 +1582,7 @@ async function handleCreateSession(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);           // ENFORCED: valid host JWT
   const b = await readJson(request);
   const venueId = String(b.venue_id || '').trim();
-  if (!venueId) return json({ error: 'Missing venue_id' }, 400);
+  if (!venueId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(venueId, 'venue_id');                                // reject anything that is not a UUID before it reaches PostgREST
 
   /* 'host': the reader is the venue's own host, so a switched-off venue answers in the host's words, never the
@@ -1706,7 +1706,7 @@ async function handleCreateSession(request, env, json) {
     if (res.status === 409) continue;   // join_code (or one-live-session) clash, try another code
     throw dbError('insert', 'vp_sessions', await res.text());   // M5: log detail, return generic + code
   }
-  if (!session) return json({ error: 'Could not allocate a unique join code, or a session is already live for this venue' }, 409);
+  if (!session) return json({ error: 'Could not open the game. One may already be running for this venue. Reload the page and try again.' }, 409);
   if (b.format) await noteLobbyFormat(env, session.id, b.format);
   if (callerAsked !== null) await noteCallerBingo(env, session, callerAsked);
 
@@ -2833,10 +2833,10 @@ async function handleJoinKnown(request, env, json) {
   const ipHash = await abuseIpHash(request, env);
   if (ipHash) {
     const rl = await rateLimit(env, 'known:ip:' + ipHash, JOIN_MAX_PER_IP, 60);
-    if (!rl.ok) return json({ error: 'Too many requests from this network right now' }, 429);
+    if (!rl.ok) return json({ error: 'Too many requests right now. Wait a minute and try again.' }, 429);
   }
   const code = String(b.code || '').trim().toUpperCase();
-  if (!/^[A-Z0-9]{4,12}$/.test(code)) return json({ error: 'Missing code' }, 400);
+  if (!/^[A-Z0-9]{4,12}$/.test(code)) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   let session = null, venueId = null;
   const ss = await sbGet(env, 'vp_sessions', 'join_code=eq.' + enc(code) + '&status=in.(lobby,running,paused)&select=id,venue_id,created_by,is_demo&order=created_at.desc&limit=1');
   if (ss.length) { session = ss[0]; venueId = session.venue_id; }
@@ -2922,11 +2922,11 @@ async function handleNumberStart(request, env, json) {
   const ipHash = await abuseIpHash(request, env);
   if (ipHash) {
     const rl = await rateLimit(env, 'numchg:ip:' + ipHash, NUMBER_CHANGE.perIpPerHour, 3600);
-    if (!rl.ok) return json({ error: 'Too many tries from this network. Please try again later.' }, 429);
+    if (!rl.ok) return json({ error: 'Too many tries. Wait a few minutes and try again.' }, 429);
   }
   if (!numberChangeOn(env)) return json({ error: 'Changing your number is not available right now.', off: true }, 503);
   const k = await knownFor(env, null, knownKeysFrom(b.keys));
-  if (!k) return json({ error: 'We could not find your details on this phone.' }, 404);
+  if (!k) return json({ error: 'We could not find your details on this phone. Enter your mobile to sign in again.' }, 404);
   const to = praffleNormPhone(b.mobile);
   if (!to) return json({ error: 'Please check the mobile number.' }, 400);
   if (to === k.row.mobile) return json({ error: 'That is the number we already have.' }, 400);
@@ -2972,11 +2972,11 @@ async function handleNumberVerify(request, env, json) {
   const ipHash = await abuseIpHash(request, env);
   if (ipHash) {
     const rl = await rateLimit(env, 'numok:ip:' + ipHash, NUMBER_CHANGE.perIpPerHour * NUMBER_CHANGE.maxTries, 3600);
-    if (!rl.ok) return json({ error: 'Too many tries from this network. Please try again later.' }, 429);
+    if (!rl.ok) return json({ error: 'Too many tries. Wait a few minutes and try again.' }, 429);
   }
   if (!numberChangeOn(env)) return json({ error: 'Changing your number is not available right now.', off: true }, 503);
   const k = await knownFor(env, null, knownKeysFrom(b.keys));
-  if (!k) return json({ error: 'We could not find your details on this phone.' }, 404);
+  if (!k) return json({ error: 'We could not find your details on this phone. Enter your mobile to sign in again.' }, 404);
   const cid = String(b.change_id || ''), code = String(b.sms_code || '').replace(/\s+/g, '');
   if (!UUID_RE.test(cid)) return json({ error: 'Please start again.' }, 400);
   if (!/^[0-9]{6}$/.test(code)) return json({ error: 'The code is the six numbers in the text.' }, 400);
@@ -3027,7 +3027,7 @@ async function handleJoinList(request, env, json) {
   const ipHash = await abuseIpHash(request, env);
   if (ipHash) {
     const rl = await rateLimit(env, 'list:ip:' + ipHash, LIST_MAX_PER_IP, 60);
-    if (!rl.ok) return json({ error: 'Too many sign-ups from this network right now' }, 429);
+    if (!rl.ok) return json({ error: 'Too many sign-ups right now. Wait a minute and try again.' }, 429);
   }
   const pid = String(b.pid || '').trim();
   if (/^[A-Za-z0-9_-]{8,64}$/.test(pid)) {
@@ -3038,11 +3038,11 @@ async function handleJoinList(request, env, json) {
   const email = String(b.email || '').trim().toLowerCase().slice(0, 200);
   const mobile = String(b.mobile || '').replace(/[^0-9+]/g, '').slice(0, 20);
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return json({ error: 'That email does not look right' }, 400);
-  if (mobile && !/^\+?[0-9]{8,15}$/.test(mobile)) return json({ error: 'That mobile does not look right' }, 400);
+  if (mobile && !/^\+?[0-9]{8,15}$/.test(mobile)) return json({ error: 'That mobile does not look right. Check the number and try again.' }, 400);
   if (!email && !mobile) return json({ error: 'That email does not look right' }, 400);
   const consentVersion = String(b.consent_version || '').trim().slice(0, 20);
   const code = String(b.code || '').trim().toUpperCase();
-  if (!/^[A-Z0-9]{4,12}$/.test(code)) return json({ error: 'Missing code' }, 400);
+  if (!/^[A-Z0-9]{4,12}$/.test(code)) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   // The venue: a room's join code (any session, live or not: the night may be over) or the venue's permanent code.
   let venueId = null;
   const ss = await sbGet(env, 'vp_sessions', 'join_code=eq.' + enc(code) + '&select=venue_id&order=created_at.desc&limit=1');
@@ -3089,7 +3089,7 @@ async function handleCapture(request, env, json) {
   const ipHash = await abuseIpHash(request, env);
   if (ipHash) {
     const rl = await rateLimit(env, 'capture:ip:' + ipHash, CAPTURE_MAX_PER_IP, 60);
-    if (!rl.ok) return json({ error: 'Too many sign-ups from this network right now' }, 429);
+    if (!rl.ok) return json({ error: 'Too many sign-ups right now. Wait a minute and try again.' }, 429);
   }
   /* WHO IS THIS? A player token is minted by /join against a SESSION code, which exists only
      while that game runs and is only ever on the venue's own screen, so holding one is evidence
@@ -3400,7 +3400,7 @@ async function handleVenueCodeRefresh(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);
   const b = await readJson(request);
   const venueId = String(b.venue_id || '').trim();
-  if (!venueId) return json({ error: 'Missing venue_id' }, 400);
+  if (!venueId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(venueId, 'venue_id');
 
   const staff = await requireStaff(env, authUserId, venueId);   // staff at THIS venue (also kill-switch)
@@ -3506,7 +3506,7 @@ async function handleVenueFind(request, env, json, typed) {
   const ipHash = await abuseIpHash(request, env);
   if (ipHash) {
     const rl = await rateLimit(env, 'find:ip:' + ipHash, FIND_MAX_PER_IP, 60);
-    if (!rl.ok) return json({ matches: [], why: 'Too many searches from this network. Wait a minute and try again.' }, 429);
+    if (!rl.ok) return json({ matches: [], why: 'Too many searches. Wait a minute and try again.' }, 429);
   }
   const now = Date.now();
   if (!_findRows || now - _findAt > 60000) {
@@ -3531,7 +3531,7 @@ async function handleVenueLike(request, env, json) {
   const ipHash = await abuseIpHash(request, env);
   if (ipHash) {
     const rl = await rateLimit(env, 'like:ip:' + ipHash, LIKE_MAX_PER_IP, 60);
-    if (!rl.ok) return json({ matches: [], why: 'too many searches from this network, wait a minute' }, 429);
+    if (!rl.ok) return json({ matches: [], why: 'Too many searches. Wait a minute and try again.' }, 429);
   }
 
   /* PostgREST 'or' with a like: the slug itself, or the slug plus a dash and
@@ -3969,7 +3969,7 @@ async function handleCoasterVenues(request, env, json) {
   const typed = String(new URL(request.url).searchParams.get('q') || '').slice(0, 80);
   if (venueSearchQuery(typed).flat.length < FIND_MIN_LETTERS) return json(coasterSearch([], typed));
   if (!(await coasterLimit(request, env, 'find', COASTER_FIND_MAX_PER_IP, 60))) {
-    return json({ matches: [], why: 'Too many searches from this network. Wait a minute and try again.' }, 429);
+    return json({ matches: [], why: 'Too many searches. Wait a minute and try again.' }, 429);
   }
   let rows;
   try { rows = await coasterRows(env); } catch (e) { return json({ matches: [] }); }   // a failed search is not a failed page
@@ -4147,7 +4147,7 @@ async function handleCoasterLead(request, env, json) {
   const website = coasterWebsite(b.website);
   if (website === null) return json({ error: 'That website does not look right. Leave it empty if you are not sure.', field: 'website' }, 400);
   if (!(await coasterLimit(request, env, 'lead', COASTER_LEAD_MAX_PER_IP, 600))) {
-    return json({ error: 'Too many from this network. Wait a few minutes and try again.' }, 429);
+    return json({ error: 'Too many tries. Wait a few minutes and try again.' }, 429);
   }
   const rude = coasterRude(name) || coasterRude(suburb);
   try {
@@ -4259,13 +4259,13 @@ async function handleCoasterStart(request, env, json, ctx) {
   const mobileErr = coasterMobileError(b.mobile);
   if (mobileErr) return json({ error: mobileErr, field: 'mobile' }, 400);
   if (!(await coasterLimit(request, env, 'start', COASTER_START_MAX_PER_IP, 600))) {
-    return json({ error: 'Too many rounds from this network. Wait a few minutes and try again.' }, 429);
+    return json({ error: 'Too many rounds. Wait a few minutes and try again.' }, 429);
   }
   try {
     let board = String(b.place || '').toLowerCase(), fromCode = null;
     const code = String(b.code || '').toUpperCase();
     if (code) {
-      if (!/^[A-Z0-9]{6}$/.test(code)) return json({ error: 'That challenge link is not right.' }, 400);
+      if (!/^[A-Z0-9]{6}$/.test(code)) return json({ error: 'That challenge link is not right. Ask for a new one.' }, 400);
       const g = (await sbGet(env, 'vp_coaster_plays', 'code=eq.' + enc(code) + '&select=board&limit=1'))[0];
       if (!g) return json({ error: 'That challenge has finished. Play a fresh round.', gone: true }, 404);
       board = g.board; fromCode = code;   // the mate's board; their own five, drawn below (Dean 21 Nov 2026)
@@ -4387,7 +4387,7 @@ async function handleCoasterAnswer(request, env, json) {
   const playId = assertUuid(String(b.play || ''), 'round');
   const i = Number(b.i), a = Number(b.a);
   if (!Number.isInteger(i) || i < 0 || i >= COASTER_ROUND || !Number.isInteger(a) || a < -1 || a > 3) return json({ error: 'Which answer?' }, 400);
-  if (!(await coasterLimit(request, env, 'answer', COASTER_ANSWER_MAX_PER_IP, 600))) return json({ error: 'Too many answers from this network. Wait a few minutes.' }, 429);
+  if (!(await coasterLimit(request, env, 'answer', COASTER_ANSWER_MAX_PER_IP, 600))) return json({ error: 'Too many answers. Wait a few minutes and try again.' }, 429);
   try {
     const row = (await sbGet(env, 'vp_coaster_plays', 'id=eq.' + enc(playId) + '&select=*&limit=1'))[0];
     if (!row || (await sha256Hex(String(b.token || ''))) !== row.token_hash) return json({ error: 'That round is not yours.' }, 403);
@@ -4513,7 +4513,7 @@ async function handleCoasterOptin(request, env, json) {
   if (mobileErr) return json({ error: mobileErr, field: 'mobile' }, 400);
   const mobile = coasterMobile(b.mobile);
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return json({ error: 'That email does not look right.' }, 400);
-  if (!(await coasterLimit(request, env, 'optin', COASTER_OPTIN_MAX_PER_IP, 600))) return json({ error: 'Too many sign-ups from this network. Wait a few minutes.' }, 429);
+  if (!(await coasterLimit(request, env, 'optin', COASTER_OPTIN_MAX_PER_IP, 600))) return json({ error: 'Too many sign-ups. Wait a few minutes and try again.' }, 429);
   try {
     const row = (await sbGet(env, 'vp_coaster_plays', 'id=eq.' + enc(playId) + '&select=id,board,token_hash,first_name&limit=1'))[0];
     const proof = await sha256Hex(String(b.token || ''));   // the round's secret, as /coaster/answer checks it
@@ -4573,7 +4573,7 @@ async function handleCoasterBoardRoute(request, env, json) {
   const u = new URL(request.url);
   const period = u.searchParams.get('period') === 'week' ? 'week' : 'night';
   const play = String(u.searchParams.get('play') || '');
-  if (!(await coasterLimit(request, env, 'board', COASTER_BOARD_MAX_PER_IP, 600))) return json({ error: 'Too many from this network. Wait a few minutes.' }, 429);
+  if (!(await coasterLimit(request, env, 'board', COASTER_BOARD_MAX_PER_IP, 600))) return json({ error: 'Too many tries. Wait a few minutes and try again.' }, 429);
   try {
     const where = await coasterPlace(env, u.searchParams.get('place'));
     if (!where) return json({ error: 'No board for that place.' }, 404);
@@ -6376,7 +6376,7 @@ async function handleReport(request, env, json) {
   const ipHash = await abuseIpHash(request, env);
   if (ipHash) {
     const rl = await rateLimit(env, 'report:ip:' + ipHash, REPORT_MAX_PER_IP, 60);
-    if (!rl.ok) return json({ error: 'Too many reports from this network right now' }, 429);
+    if (!rl.ok) return json({ error: 'Too many reports right now. Wait a minute and try again.' }, 429);
   }
   /* PROVE YOU ARE THE HOST. This authorised on the venue code alone, and that code is a plain
      hash of the venue's PUBLIC slug, so anyone could write invented player counts and prize
@@ -6483,7 +6483,7 @@ async function handleJoin(request, env, json) {
   // network (generous: a whole venue shares one NAT IP) and per device hint.
   if (ipHash) {
     const rl = await rateLimit(env, 'join:ip:' + ipHash, JOIN_MAX_PER_IP, 60);
-    if (!rl.ok) return json({ error: 'Too many joins from this network right now, please wait a moment' }, 429);
+    if (!rl.ok) return json({ error: 'A lot of people are joining at once. Wait a minute and try again.' }, 429);
   }
   if (deviceHint) {
     const rl = await rateLimit(env, 'join:dev:' + deviceHint, JOIN_MAX_PER_DEVICE, 60);
@@ -6781,7 +6781,7 @@ async function handleHostGame(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);           // ENFORCED: valid host JWT
   const b = await readJson(request);
   const sessionId = String(b.session_id || '').trim();
-  if (!sessionId) return json({ error: 'Missing session_id' }, 400);
+  if (!sessionId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(sessionId, 'session_id');   // reject non-UUID before it reaches PostgREST
 
   // The format decides which per-format tables we write. Bingo is the default so the
@@ -6911,7 +6911,7 @@ async function handleHostGame(request, env, json) {
  */
 async function hostStartTrivia(env, json, b, session, staff, seq) {
   const setId = String(b.question_set_id || '').trim();
-  if (!setId) return json({ error: 'Missing question_set_id' }, 400);
+  if (!setId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(setId, 'question_set_id');
 
   const sets = await sbGet(env, 'vp_question_sets',
@@ -7320,7 +7320,7 @@ async function handleGamePrefs(request, env, json) {
   const b = isGet ? Object.fromEntries(new URL(request.url).searchParams) : await readJson(request);
   const venueId = String((b && b.venue_id) || '').trim();
   const game = String((b && b.game) || '');
-  if (!venueId) return json({ error: 'Missing venue_id' }, 400);
+  if (!venueId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   if (!Object.prototype.hasOwnProperty.call(GAME_PREFS_KEYS, game)) return json({ error: 'Unknown game' }, 400);
   await requireStaff(env, authUserId, venueId, 'host');   // staff at THIS venue, and the kill-switch
   if (isGet) {
@@ -7329,7 +7329,7 @@ async function handleGamePrefs(request, env, json) {
     return json({ game, prefs: cleanGamePrefs(game, all[game]) });
   }
   const raw = b && b.prefs;
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return json({ error: 'Missing prefs' }, 400);
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   if (JSON.stringify(raw).length > GAME_PREFS_MAX_CHARS) return json({ error: 'That is too much to save' }, 413);
   const clean = cleanGamePrefs(game, raw);
   if (!Object.keys(clean).length) return json({ error: 'Nothing to save' }, 400);
@@ -7356,7 +7356,7 @@ function hostedLogoOk(env, url) {
 async function handleHostedBy(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);
   const venueId = String(new URL(request.url).searchParams.get('venue_id') || '').trim();
-  if (!venueId) return json({ error: 'Missing venue_id' }, 400);
+  if (!venueId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   const staff = await requireStaff(env, authUserId, venueId, 'host');   // staff at THIS venue, and the kill-switch
   const none = { trivia: null, musical: null };
   if (!staff || staff.is_admin) return json(none);
@@ -7679,7 +7679,7 @@ async function handleHostDraw(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);           // ENFORCED: valid host JWT
   const b = await readJson(request);
   const gameId = String(b.game_id || '').trim();
-  if (!gameId) return json({ error: 'Missing game_id' }, 400);
+  if (!gameId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(gameId, 'game_id');
 
   const games = await sbGet(env, 'vp_games', 'id=eq.' + enc(gameId) + '&select=id,session_id,status,format,config');
@@ -7866,10 +7866,10 @@ async function handleDrawResolve(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);           // ENFORCED: valid host JWT
   const b = await readJson(request);
   const gameId = String(b.game_id || '').trim();
-  if (!gameId) return json({ error: 'Missing game_id' }, 400);
+  if (!gameId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(gameId, 'game_id');
   const seq = parseInt(b.seq, 10);
-  if (isNaN(seq)) return json({ error: 'Missing or invalid seq' }, 400);
+  if (isNaN(seq)) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   const outcome = b.outcome;
   if (outcome !== 'claimed' && outcome !== 'no_show') return json({ error: 'outcome must be "claimed" or "no_show"' }, 400);
 
@@ -7881,7 +7881,7 @@ async function handleDrawResolve(request, env, json) {
 
   const results = await sbGet(env, 'vp_raffle_results',
     'game_id=eq.' + enc(gameId) + '&seq=eq.' + seq + '&select=id,ticket_number,outcome');
-  if (!results.length) return json({ error: 'No draw with that seq' }, 404);
+  if (!results.length) return json({ error: 'That did not go through. Reload the page and try again.' }, 404);
   const tickets = results.map((r) => r.ticket_number);
 
   /* THE RECORD MOVES ONLY FROM "drawn" (INBOX 844, 26 Nov 2026). This used to write whatever the request said, so a
@@ -8041,7 +8041,7 @@ async function handleMembersDrawManyTrips(request, env, json, pre) {
   const authUserId = pre ? pre.authUserId : await verifyHostJwt(request, env);           // ENFORCED: valid host JWT
   const b = pre ? pre.b : await readJson(request);
   const drawId = String(b.draw_id || '').trim();
-  if (!drawId) return json({ error: 'Missing draw_id' }, 400);
+  if (!drawId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(drawId, 'draw_id');
 
   const draws = await sbGet(env, 'vp_member_draws',
@@ -8155,7 +8155,7 @@ async function handleMembersResolve(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);           // ENFORCED: valid host JWT
   const b = await readJson(request);
   const drawId = String(b.draw_id || '').trim();
-  if (!drawId) return json({ error: 'Missing draw_id' }, 400);
+  if (!drawId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(drawId, 'draw_id');
 
   // Accept the host words (claim / rollover) OR the raw DB enum values.
@@ -8535,7 +8535,7 @@ async function handleDrawsExport(request, env, json, cors) {
   const authUserId = await verifyHostJwt(request, env);           // ENFORCED: valid host JWT
   const url = new URL(request.url);
   const venueId = String(url.searchParams.get('venue_id') || '').trim();
-  if (!venueId) return json({ error: 'Missing venue_id' }, 400);
+  if (!venueId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(venueId, 'venue_id');
   const format = String(url.searchParams.get('format') || 'csv').toLowerCase();
   if (format !== 'csv') return json({ error: 'Only format=csv is available' }, 400);
@@ -8591,7 +8591,7 @@ async function handleGamingDeclare(request, env, json) {
   const b = await readJson(request);
 
   const venueId = String(b.venue_id || '').trim();
-  if (!venueId) return json({ error: 'Missing venue_id' }, 400);
+  if (!venueId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(venueId, 'venue_id');
 
   // Staff membership at THIS venue, so one venue cannot write records against another.
@@ -8667,7 +8667,7 @@ async function handleMembersSettings(request, env, json) {
     existing = rows[0]; venueId = existing.venue_id;
   } else {
     venueId = String(b.venue_id || '').trim();
-    if (!venueId) return json({ error: 'Missing venue_id' }, 400);
+    if (!venueId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
     assertUuid(venueId, 'venue_id');
   }
 
@@ -8798,7 +8798,7 @@ async function handleMembersRoster(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);           // ENFORCED: valid host JWT
   const b = await readJson(request);
   const memberId = String(b.member_id || '').trim();
-  if (!memberId) return json({ error: 'Missing member_id' }, 400);
+  if (!memberId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(memberId, 'member_id');
   const status = String(b.status || '').toLowerCase();
   if (status !== 'valid' && status !== 'excluded') return json({ error: 'status must be "valid" or "excluded"' }, 400);
@@ -8919,7 +8919,7 @@ async function handleMembersImport(request, env, json) {
     venueId = dr[0].venue_id; rosterId = dr[0].roster_id || null;
   } else {
     venueId = String(b.venue_id || '').trim();
-    if (!venueId) return json({ error: 'Missing venue_id' }, 400);
+    if (!venueId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
     assertUuid(venueId, 'venue_id');
   }
 
@@ -9065,7 +9065,7 @@ async function handleMembersUpdate(request, env, json) {
     venueId = dr[0].venue_id; rosterId = dr[0].roster_id || null;
   } else {
     venueId = String(b.venue_id || '').trim();
-    if (!venueId) return json({ error: 'Missing venue_id' }, 400);
+    if (!venueId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
     assertUuid(venueId, 'venue_id');
   }
 
@@ -9135,7 +9135,7 @@ async function handleMembersRemove(request, env, json) {
     venueId = dr[0].venue_id; rosterId = dr[0].roster_id || null;
   } else {
     venueId = String(b.venue_id || '').trim();
-    if (!venueId) return json({ error: 'Missing venue_id' }, 400);
+    if (!venueId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
     assertUuid(venueId, 'venue_id');
   }
 
@@ -9194,7 +9194,7 @@ async function handleDrawRemove(request, env, json) {
   const b = await readJson(request);
 
   const drawId = String(b.draw_id || '').trim();
-  if (!drawId) return json({ error: 'Missing draw_id' }, 400);
+  if (!drawId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(drawId, 'draw_id');
 
   const dr = await sbGet(env, 'vp_member_draws',
@@ -9248,7 +9248,7 @@ async function handleRafflePrizeAdd(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);
   const b = await readJson(request);
   const venueId = String(b.venue_id || '').trim();
-  if (!venueId) return json({ error: 'Missing venue_id' }, 400);
+  if (!venueId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(venueId, 'venue_id');
   const label = String(b.label || '').trim().slice(0, 120);
   if (!label) return json({ error: 'Enter a prize' }, 400);
@@ -9279,7 +9279,7 @@ async function handleRafflePrizeRemove(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);
   const b = await readJson(request);
   const prizeId = String(b.prize_id || '').trim();
-  if (!prizeId) return json({ error: 'Missing prize_id' }, 400);
+  if (!prizeId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(prizeId, 'prize_id');
   const rows = await sbGet(env, 'vp_raffle_prizes', 'id=eq.' + enc(prizeId) + '&select=id,venue_id');
   if (!rows.length) return json({ error: 'Prize not found' }, 404);
@@ -9380,7 +9380,7 @@ async function handleMusicPattern(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);
   const b = await readJson(request);
   const gameId = String(b.game_id || '').trim();
-  if (!gameId) return json({ error: 'Missing game_id' }, 400);
+  if (!gameId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(gameId, 'game_id');
   const patternMap = {
     any: 'any_line', one: 'one_line', two: 'two_lines', corners: 'four_corners', full: 'full_house',
@@ -9456,7 +9456,7 @@ async function handleTriviaSet(request, env, json) {              // create a ne
     return json({ ok: true, set_id: set.id, title });
   }
   const venueId = String(b.venue_id || '').trim();
-  if (!venueId) return json({ error: 'Missing venue_id' }, 400);
+  if (!venueId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(venueId, 'venue_id');
   await requireStaff(env, authUserId, venueId);
   const rows = await sbInsert(env, 'vp_question_sets',
@@ -9947,7 +9947,7 @@ async function handleHostAddTime(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);             // ENFORCED: valid host JWT
   const b = await readJson(request);
   const gameId = String(b.game_id || '').trim();
-  if (!gameId) return json({ error: 'Missing game_id' }, 400);
+  if (!gameId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(gameId, 'game_id');
   const seconds = Math.max(1, Math.min(60, parseInt(b.seconds, 10) || 10));
   const [games, tg] = await Promise.all([
@@ -10019,7 +10019,7 @@ async function handleAdminResolve(request, env, json) {
   const b = await readJson(request);
   { const no = await adminKeyRefusal(request, env, b, json); if (no) return no; }
   const id = String(b.id || '').trim();
-  if (!id) return json({ error: 'Missing id' }, 400);
+  if (!id) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   const status = ['approved', 'rejected', 'review'].includes(b.status) ? b.status : 'review';
   // On approve, copy the (weekly-run-improved) question into the named library theme set.
   if (status === 'approved' && b.question && Array.isArray(b.options) && b.options.length === 4 && b.correct_index >= 0 && b.correct_index <= 3) {
@@ -10200,10 +10200,10 @@ async function handleHostPlay(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);           // ENFORCED: valid host JWT
   const b = await readJson(request);
   const gameId = String(b.game_id || '').trim();
-  if (!gameId) return json({ error: 'Missing game_id' }, 400);
+  if (!gameId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(gameId, 'game_id');
   const songId = String(b.song_id || '').trim();
-  if (!songId) return json({ error: 'Missing song_id' }, 400);
+  if (!songId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(songId, 'song_id');
 
   const games = await sbGet(env, 'vp_games', 'id=eq.' + enc(gameId) + '&select=id,session_id,status,format,config');
@@ -10287,7 +10287,7 @@ async function hostTriviaRpc(request, env, json, fn) {
   const authUserId = await verifyHostJwt(request, env);           // ENFORCED: valid host JWT
   const b = await readJson(request);
   const gameId = String(b.game_id || '').trim();
-  if (!gameId) return { reply: json({ error: 'Missing game_id' }, 400) };
+  if (!gameId) return { reply: json({ error: 'That did not go through. Reload the page and try again.' }, 400) };
   assertUuid(gameId, 'game_id');
   const pre = { authUserId, b, gameId };
   /* PHASE 2: WHAT THE ROOM IS HOLDING GOES IN BEFORE ANYTHING IS SCORED.
@@ -10346,7 +10346,7 @@ async function handleHostQuestionManyTrips(request, env, json, pre) {
   const authUserId = pre ? pre.authUserId : await verifyHostJwt(request, env);           // ENFORCED: valid host JWT
   const b = pre ? pre.b : await readJson(request);
   const gameId = String(b.game_id || '').trim();
-  if (!gameId) return json({ error: 'Missing game_id' }, 400);
+  if (!gameId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(gameId, 'game_id');
 
   // Two independent reads (both keyed by the game) run in parallel to cut per-question latency.
@@ -10671,7 +10671,7 @@ async function handleHostTriviaBoard(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);           // ENFORCED: valid host JWT
   const b = await readJson(request);
   const gameId = String(b.game_id || '').trim();
-  if (!gameId) return json({ error: 'Missing game_id' }, 400);
+  if (!gameId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(gameId, 'game_id');
   const games = await sbGet(env, 'vp_games', 'id=eq.' + enc(gameId) + '&select=id,session_id,format');
   if (!games.length) return json({ error: 'Game not found' }, 404);
@@ -10688,7 +10688,7 @@ async function handleHostRevealManyTrips(request, env, json, pre) {
   const authUserId = pre ? pre.authUserId : await verifyHostJwt(request, env);           // ENFORCED: valid host JWT
   const b = pre ? pre.b : await readJson(request);
   const gameId = String(b.game_id || '').trim();
-  if (!gameId) return json({ error: 'Missing game_id' }, 400);
+  if (!gameId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(gameId, 'game_id');
 
   const games = await sbGet(env, 'vp_games', 'id=eq.' + enc(gameId) + '&select=id,session_id,status,format,config');
@@ -10852,7 +10852,7 @@ async function handleBingoSeat(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);           // ENFORCED: valid host JWT
   const b = await readJson(request);
   const sessionId = String(b.session_id || '').trim();
-  if (!sessionId) return json({ error: 'Missing session_id' }, 400);
+  if (!sessionId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(sessionId, 'session_id');
   const session = await getSession(env, sessionId);
   await requireStaff(env, authUserId, session.venue_id);          // ENFORCED: staff at the session's venue (also kill-switch)
@@ -10932,7 +10932,7 @@ async function hostDrawRpc(request, env, json, fn, extra, gate) {
   const authUserId = await verifyHostJwt(request, env);          // ENFORCED: valid host JWT
   const b = await readJson(request);
   const drawId = String(b.draw_id || '').trim();
-  if (!drawId) return { reply: json({ error: 'Missing draw_id' }, 400) };
+  if (!drawId) return { reply: json({ error: 'That did not go through. Reload the page and try again.' }, 400) };
   assertUuid(drawId, 'draw_id');
   // A check that has to run before EITHER path draws (the members draw's rules). Here, because
   // the body can only be read once and both paths start from this one.
@@ -12033,7 +12033,7 @@ async function handlePlayerClaim(request, env, json) {
   const player = await verifyPlayerToken(request, env);          // ENFORCED: valid player token
   const b = await readJson(request);
   const gameId = String(b.game_id || '').trim();
-  if (!gameId) return json({ error: 'Missing game_id' }, 400);
+  if (!gameId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(gameId, 'game_id');   // reject non-UUID before it reaches PostgREST
 
   // Anti-abuse rate limit (in this isolate's memory; see rateLimit). A joined
@@ -12146,7 +12146,7 @@ const ANSWER_STATUS = {
   time_up:         [409, 'Time is up for this question'],
   moved_on:        [409, 'That question has moved on'],
   no_question_row: [404, 'Question not found'],
-  bad_index:       [400, 'Invalid answer_index'],
+  bad_index:       [400, 'That did not go through. Reload the page and try again.'],
 };
 let answerRpcMissing = false;   // per isolate: once PostgREST says the function is not there, stop asking
 async function handlePlayerAnswer(request, env, json) {
@@ -12155,10 +12155,10 @@ async function handlePlayerAnswer(request, env, json) {
   if (!raw) throw httpError(401, 'Missing X-Player-Token');
   const b = await readJson(request);
   const gameId = String(b.game_id || '').trim();
-  if (!gameId) return json({ error: 'Missing game_id' }, 400);
+  if (!gameId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(gameId, 'game_id');
   const answerIndex = parseInt(b.answer_index, 10);
-  if (!(answerIndex >= 0 && answerIndex <= 9)) return json({ error: 'Invalid answer_index' }, 400);
+  if (!(answerIndex >= 0 && answerIndex <= 9)) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   const qseq = b.qseq != null && b.qseq !== '' ? parseInt(b.qseq, 10) : null;
   const hash = await sha256Hex(raw);
 
@@ -12204,10 +12204,10 @@ async function handlePlayerAnswerEightTrips(request, env, json, pre) {
   const player = pre && pre.raw ? await verifyPlayerTokenRaw(pre.raw, env) : await verifyPlayerToken(request, env);   // ENFORCED: valid player token
   const b = pre ? pre.b : await readJson(request);
   const gameId = String(b.game_id || '').trim();
-  if (!gameId) return json({ error: 'Missing game_id' }, 400);
+  if (!gameId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(gameId, 'game_id');
   const answerIndex = parseInt(b.answer_index, 10);
-  if (!(answerIndex >= 0 && answerIndex <= 9)) return json({ error: 'Invalid answer_index' }, 400);
+  if (!(answerIndex >= 0 && answerIndex <= 9)) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
 
   // Anti-abuse rate limit (in this isolate's memory; see rateLimit).
   const rl = await rateLimit(env, 'answer:player:' + player.id, ANSWER_MAX_PER_PLAYER, 60);
@@ -12239,7 +12239,7 @@ async function handlePlayerAnswerEightTrips(request, env, json, pre) {
   if (!qrows.length) return json({ error: 'Question not found' }, 404);
   const q = qrows[0];
   const optCount = Array.isArray(q.options) ? q.options.length : 0;
-  if (!(answerIndex < optCount)) return json({ error: 'Invalid answer_index' }, 400);
+  if (!(answerIndex < optCount)) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
 
   // First answer is final: rely on the unique index. A 409 means this player already
   // answered this question, which we report as recorded:false rather than an error.
@@ -12472,7 +12472,7 @@ async function handlePlayerScore(request, env, json) {
   const player = await verifyPlayerToken(request, env);           // ENFORCED: valid player token
   const url = new URL(request.url);
   const gameId = (url.searchParams.get('game') || '').trim();
-  if (!gameId) return json({ error: 'Missing game' }, 400);
+  if (!gameId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(gameId, 'game');
 
   /* THE WHOLE ROOM ASKS THIS AT ONCE, AND TWO OF THE FOUR ANSWERS ARE THE SAME FOR EVERYBODY.
@@ -12601,7 +12601,7 @@ async function handleClaimResolve(request, env, json) {
   const b = await readJson(request);
   const claimId = String(b.claim_id || '').trim();
   const decision = b.decision;
-  if (!claimId) return json({ error: 'Missing claim_id' }, 400);
+  if (!claimId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(claimId, 'claim_id');   // reject non-UUID before it reaches PostgREST
   if (decision !== 'confirm' && decision !== 'reject') return json({ error: 'decision must be "confirm" or "reject"' }, 400);
 
@@ -12666,7 +12666,7 @@ async function handleClaimResolve(request, env, json) {
 async function handleSnapshot(request, env, json) {
   const url = new URL(request.url);
   const sessionId = url.searchParams.get('session');
-  if (!sessionId) return json({ error: 'Missing session' }, 400);
+  if (!sessionId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   const snapshot = await getPublicSnapshot(env, sessionId);
   /* ?night=1: the bingo console's "Tonight at a glance" card. Bingo counts its own games on the
      tablet (broadcast bingo keeps no vp_games row), so the card said "Games run: 1" on a night that
@@ -12701,7 +12701,7 @@ async function handleHostRunning(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);           // ENFORCED: valid host JWT
   const b = await readJson(request);
   const venueId = String(b.venue_id || '').trim();
-  if (!venueId) return json({ error: 'Missing venue_id' }, 400);
+  if (!venueId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(venueId, 'venue_id');
   const wanted = String(b.format || '');
   if (wanted !== 'trivia' && wanted !== 'musical_bingo') return json({ error: 'Unsupported format' }, 400);
@@ -12773,10 +12773,10 @@ async function handleHostRunningTake(request, env, json) {
   const venueId = String(b.venue_id || '').trim();
   const gameId = String(b.game_id || '').trim();
   const consoleId = String(b.console_id || '');
-  if (!venueId || !gameId) return json({ error: 'Missing venue_id or game_id' }, 400);
+  if (!venueId || !gameId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(venueId, 'venue_id');
   assertUuid(gameId, 'game_id');
-  if (!/^[A-Za-z0-9_-]{8,64}$/.test(consoleId)) return json({ error: 'Missing console_id' }, 400);
+  if (!/^[A-Za-z0-9_-]{8,64}$/.test(consoleId)) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   await requireStaff(env, authUserId, venueId, 'host');           // ENFORCED: staff at this venue
   const games = await sbGet(env, 'vp_games', 'id=eq.' + enc(gameId) + '&select=id,session_id,status,format&limit=1');
   if (!games.length) return json({ error: 'Game not found' }, 404);
@@ -12917,7 +12917,7 @@ async function handleGameEnd(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);           // ENFORCED: valid host JWT
   const b = await readJson(request);
   const gameId = String(b.game_id || '').trim();
-  if (!gameId) return json({ error: 'Missing game_id' }, 400);
+  if (!gameId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(gameId, 'game_id');
 
   const games = await sbGet(env, 'vp_games', 'id=eq.' + enc(gameId) + '&select=id,session_id,status,format,config');
@@ -12955,7 +12955,7 @@ async function handleOverageAck(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);           // ENFORCED: valid host JWT
   const b = await readJson(request);
   const sessionId = String(b.session_id || '').trim();
-  if (!sessionId) return json({ error: 'Missing session_id' }, 400);
+  if (!sessionId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(sessionId, 'session_id');
   const session = await getSession(env, sessionId);
   await requireStaff(env, authUserId, session.venue_id);         // ENFORCED: staff at the session's venue (also kill-switch)
@@ -12992,7 +12992,7 @@ async function handleSessionClose(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);           // ENFORCED: valid host JWT
   const b = await readJson(request);
   const sessionId = String(b.session_id || '').trim();
-  if (!sessionId) return json({ error: 'Missing session_id' }, 400);
+  if (!sessionId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(sessionId, 'session_id');
 
   const session = await getSession(env, sessionId);
@@ -17400,7 +17400,7 @@ async function handleRoomHandover(request, env, json, auth) {
   if (venue != null && venue !== '' && !roomVenueRooms(venue).length) return json({ error: 'bad venue' }, 400);
   let who = null;
   try { who = typeof auth === 'function' ? await auth(request, env, name, venue || '') : null; } catch (e) { who = null; }
-  if (who && who.limited) return json({ error: 'too many handovers from this network, wait a minute' }, 429);
+  if (who && who.limited) return json({ error: 'Too many tries. Wait a minute and try again.' }, 429);
   /* Signed in but not allowed (not staff at this room's venue, no such venue, not yours): one plain answer for all three, and
      nobody in the room is asked, so a stranger's login reaches nothing of another venue's. */
   if (who && who.refused === true) return json({ error: 'Not allowed.' }, 403);

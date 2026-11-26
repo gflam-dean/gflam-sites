@@ -421,8 +421,8 @@
         "font:600 14px/1.45 Manrope,system-ui,sans-serif;text-align:center;border-bottom:2px solid #FF1F8E");
       bar.textContent = hq
         ? "You are viewing as HQ. HQ can look around but cannot run a game here, because the TV and phones only accept this venue's own hosts."
-        : "The TV and phones will ignore this console: it could not get this venue's security key. " +
-          "Sign out and sign back in with a host login for this venue.";
+        : "The TV and phones will ignore this console because it could not confirm this venue. " +
+          "Sign out, sign back in with a host login for this venue, then try again.";
       if (put) put("sign", bar);
       else document.body.insertBefore(bar, document.body.firstChild);
     },

@@ -112,7 +112,7 @@ var __rnd = 11;
   check('it can be skipped (Next reads "Skip for now"), and Back is hidden on step 1', $(P, 'vpFrNext').textContent === 'Skip for now' && !$(P, 'vpFrNext').disabled && $(P, 'vpFrBack').style.visibility === 'hidden');
   $(P, 'vpFrMobile').value = '07 5228 3667';
   await $(P, 'vpFrSend').click();
-  check('a landline is refused before any text is sent', /not an Australian mobile/.test(T(P, 'vpFrMsg')) && AUTH_CALLS.filter(function (a) { return a.fn === 'updateUser'; }).length === 0, T(P, 'vpFrMsg'));
+  check('a landline is refused before any text is sent', /starts 04 and has 10 digits/.test(T(P, 'vpFrMsg')) && AUTH_CALLS.filter(function (a) { return a.fn === 'updateUser'; }).length === 0, T(P, 'vpFrMsg'));
   $(P, 'vpFrMobile').value = '0400 000 009';
   await $(P, 'vpFrSend').click();
   check('a mobile already on another login: told so, nothing attached', /already on another venueplay login/.test(T(P, 'vpFrMsg')) && USER.phone === '', T(P, 'vpFrMsg'));

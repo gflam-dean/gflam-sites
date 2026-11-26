@@ -114,7 +114,7 @@ check('it says why the code: it only goes on the login once they type it', /only
 A.$('vpAyName').value = ''; A.$('vpAyMobile').value = '0452 510 904'; A.$('vpAySend').click(); settle();
 check('no name: asked for it, nothing sent', /Pop your name in first/.test(A.$('vpAyMsg').textContent) && A.calls.length === 0, A.$('vpAyMsg').textContent);
 A.$('vpAyName').value = 'Amit  <b>Shah</b> '; A.$('vpAyMobile').value = '07 5228 3667'; A.$('vpAySend').click(); settle();
-check('a landline: refused in plain words before any text is sent', /should start 04/.test(A.$('vpAyMsg').textContent) && A.calls.length === 0, A.$('vpAyMsg').textContent);
+check('a landline: refused in plain words before any text is sent', /starts 04 and has 10 digits/.test(A.$('vpAyMsg').textContent) && A.calls.length === 0, A.$('vpAyMsg').textContent);
 A.$('vpAyMobile').value = '0452 510 904'; A.$('vpAySend').click(); A.$('vpAySend').click(); settle();
 var up = A.calls.filter(function (c) { return c.fn === 'updateUser'; });
 check('"Text me a code": ONE phone change asked of Auth (twice tapped), the number as +61452510904, the name riding with it onto the login', up.length === 1 &&

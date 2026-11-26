@@ -51,7 +51,7 @@
       return true;
     }).catch(function (e) {
       if (b) b.disabled = false;
-      say(m, (e && e.message) || 'Could not download the draw record.');
+      say(m, (e && e.message) || 'Could not download the draw record. Check your connection and try again.');
       return false;
     });
   }

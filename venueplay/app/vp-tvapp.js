@@ -148,9 +148,7 @@
     build(); if (!card) return;
     if (!offlineSince) offlineSince = Date.now();
     var nm = venueName();
-    cardBody.textContent = "This TV has lost its internet connection. " + (nm ? nm + "'s screen" : "The venue screen") + " will come back by itself as soon as it is back.";
-    cardSmall.textContent = HOLD_WORDS;
-    card.className = "on";
+    /* SILENT (Dean, 7 Nov 2026: a TV never shows trouble text). The last screen stays up; offlineSince still counts so a long gap reopens the page. */
   }
   window.addEventListener("offline", showOffline);
   window.addEventListener("online", function () {

@@ -279,7 +279,7 @@
         .then(function (res) { if (res.status === 404) return { error: "The billing service cannot record permits yet. Try again later." }; return res.json(); });
     }).then(function (j) {
       btn.disabled = false;
-      if (!j || j.error) { msg.className = "vpp-msg pmsg err"; msg.textContent = (j && j.error) || "Could not save."; return; }
+      if (!j || j.error) { msg.className = "vpp-msg pmsg err"; msg.textContent = (j && j.error) || "Could not save. Check your connection and try again."; return; }
       o.permits = (j.permits && typeof j.permits === "object") ? j.permits : o.permits;
       var rec = j.recorded || {};
       var st = card.querySelector(".pstatus");
