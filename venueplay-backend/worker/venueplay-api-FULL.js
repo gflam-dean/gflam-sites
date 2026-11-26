@@ -1426,6 +1426,10 @@ async function vpaHandleStripeEvent(env, event) {
     if (st === 'unpaid') {
       await vpaSuspendForNonpayment(env, event.data.object.customer);
     }
+    // A subscription Stripe reports as canceled in an updated event (the deleted event follows or has already come): same label, same rules.
+    if (st === 'canceled') {
+      await vpaMarkAccountCancelled(env, event.data.object, event.id);
+    }
     /* THE PLAN MOVED. Told at the moment it moves, not buried in a receipt that may
        never arrive. Returns immediately unless a plan_uplift row was written in the last
        half hour, so the other quantity writes named below are silent. */
@@ -1464,6 +1468,8 @@ async function vpaHandleStripeEvent(env, event) {
        sets it on a dispute. */
     await vpaEndAfterLastNight(env, cust);
     await vpaClearCreditOnEnd(env, cust, event.id);   // the subscription is over, so the credit is too
+    // LAST, and it may throw (Stripe then retries; every step above is safe to run again): the account's own label.
+    await vpaMarkAccountCancelled(env, event.data && event.data.object, event.id);
   }
   /* A CHARGEBACK. Stripe's dispute setting is what stops the games (cancel immediately, which
      arrives here as customer.subscription.deleted). This handler does not touch money or status:
@@ -13342,7 +13348,7 @@ function vpaTaxSummaryHtml(invoice) {
    vpaUpliftNoticeHtml read, so nothing that judges a line depends on this. */
 function vpaPlainLineDesc(desc) {
   return String(desc == null ? '' : desc)
-    .replace(/\b(?:VenuePlay\s+)?Founding\s+Membership\b(?:\s*\((Monthly|Annual|Yearly)\))?/gi,
+    .replace(/\b(?:(?:VenuePlay\s+)?Founding|VenuePlan)\s+Membership\b(?:\s*\((Monthly|Annual|Yearly)\))?/gi,   /* 26 Nov 2026: Stripe's product is now named "VenuePlan Membership" (November invoices), which this did not know: receipts printed it raw and lost the "N players at $x each" line */
       function (m, per) { return 'venueplay plan' + (per ? ' (' + per.toLowerCase() + ')' : ''); })
     .replace(/\b(?:VenuePlay\s+)?Founding\s+(Monthly|Annual|Yearly)\b/gi,
       function (m, per) { return 'venueplay plan (' + per.toLowerCase() + ')'; })
@@ -14276,6 +14282,49 @@ async function vpaReactivateOnPayment(env, customerId, paidInvoice) {
     // than a 500 that makes Stripe try again.
     console.log('[reactivate] FAILED for customer ' + customerId + ': ' + (e && e.message));
     throw e;
+  }
+}
+
+/* THE ACCOUNT'S OWN LABEL WHEN ITS SUBSCRIPTION ENDS (INBOX 804/806, 26 Nov 2026).
+   venueplay_founding.status was written ONCE, 'card_on_file' at checkout, and nothing wrote it again: Stripe cancelled
+   Jolly Jess and Lizard Lounge for non-payment and Wellshot, Praze, Average Joe and a test row on request, and all six
+   accounts still said card_on_file (reports/billing-reconcile-26nov.md). The venues were handled correctly
+   (vpaEndAfterLastNight); only this label was missing.
+
+   WHAT IT DOES: sets status 'cancelled' on the ONE account whose stripe_subscription_id IS the subscription in the event
+   and whose status is still 'card_on_file' or 'active'. It touches nothing else: stripe_subscription_id and
+   stripe_customer_id stay (vpaProspectSignedUp, the billing page and the restart quote read them, so a cancelled account
+   is still a customer and never turns into a prospect), no venue is changed (a venue's status is what stops a game),
+   no credit or invoice is touched.
+   - UNKNOWN subscription id: no row matches, nothing happens.
+   - OUT OF ORDER / OLD EVENT: an old cancelled subscription cannot cancel an account that has since restarted on a new
+     subscription (checkout writes the new id and 'card_on_file' again), because the id no longer matches. A comp or
+     pending account is never matched (status filter).
+   - TWICE: the second delivery finds no card_on_file/active row and does nothing (one audit row only).
+   - past_due and unpaid do NOT change this label on purpose: the card is still on file, the subscription still exists,
+     the venue's own suspension (vpaSuspendForNonpayment) already stops the games, and 'cancelled' would drop the account
+     from venueplay_spots_taken. Only the end of the subscription is a different fact.
+   A failed read or write THROWS: the webhook answers 5xx and Stripe sends the event again. */
+async function vpaMarkAccountCancelled(env, sub, eventId) {
+  const subId = sub && typeof sub.id === 'string' ? sub.id : '';
+  if (!subId) return;
+  const where = 'stripe_subscription_id=eq.' + encodeURIComponent(subId) + '&status=in.(card_on_file,active)';
+  const res = await fetch(env.SUPABASE_URL + '/rest/v1/venueplay_founding?' + where + '&select=id,status', { headers: vpaHeaders(env) });
+  if (!res.ok) throw new Error('could not read the account for subscription ' + subId + ' (' + res.status + ')');
+  const rows = await res.json();
+  if (!Array.isArray(rows)) throw new Error('account read for subscription ' + subId + ' was not a list');
+  if (!rows.length) return;
+  const before = rows.map((r) => ({ id: r.id, status: r.status }));   // copied: what the account said BEFORE the write
+  await vpaPatch(env, 'venueplay_founding', where, { status: 'cancelled' });
+  const cd = sub && sub.cancellation_details && sub.cancellation_details.reason;
+  const why = cd ? String(cd) : (sub && sub.cancel_at_period_end ? 'cancellation_requested' : 'unknown');
+  for (const r of before) {
+    await vpaInsert(env, 'vp_admin_audit', {
+      actor_admin: null, actor_label: 'stripe',
+      action: 'account_status_cancelled',
+      target: 'account:' + r.id,
+      detail: { from: r.status, subscription: subId, reason: why, event: eventId || null },
+    }, false).catch(() => {});
   }
 }
 
