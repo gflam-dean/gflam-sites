@@ -266,6 +266,9 @@ ok('partyplay: album photos and clips come from its Worker, so img-src and media
    'https://api.partyplay.com.au' in pp['img-src'] and 'https://api.partyplay.com.au' in pp['media-src'])
 vp = csp_of('venueplay')
 ok('venueplay: venue logos come from the Supabase storage address (img-src)', 'https://' + SUPA in vp['img-src'])
+ok('venueplay: the Google Play badge on /tv is allowed (img-src), found by the browser run', 'https://play.google.com' in vp['img-src'])
+for _s in ('touring', 'drag-bingo'):
+    ok('%s: tour card pictures come from Supabase storage (img-src), found by the browser run' % _s, 'https://' + SUPA in csp_of(_s)['img-src'])
 ok('venueplay: blob images and data images allowed (QR codes, printed cards)', 'blob:' in vp['img-src'] and 'data:' in vp['img-src'])
 ok('venueplay: the service worker (vp-help-sw.js) is allowed by worker-src', "'self'" in vp['worker-src'])
 
