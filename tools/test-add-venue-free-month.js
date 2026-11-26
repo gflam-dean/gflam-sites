@@ -24,11 +24,11 @@ console = { log: function (m) { LOGS.push(String(m)); } };
 var MONTHLY = 'price_founding_monthly', ANNUAL = 'price_founding_annual';
 var ENV = { STRIPE_PRICE_MONTHLY: MONTHLY, STRIPE_PRICE_ANNUAL: ANNUAL, STRIPE_SECRET_KEY: 'x', SUPABASE_URL: 'https://example.invalid' };
 
-var calls, patched, provisioned, LASTSTATUS;
+var calls, patched, provisioned, LASTSTATUS, inserted, mailed;
 
 /* Everything below here is a stand-in for the network. vpbAddVenue is NOT stubbed. */
 function arm(opts) {
-  calls = []; patched = []; provisioned = [];
+  calls = []; patched = []; provisioned = []; inserted = []; mailed = [];
   /* Venues already on the account with the SAME NAME. vpbAddVenue reads these to work out
      whether this is a different pub that happens to share a name, a live one being added twice,
      or one coming back from a cancellation. */
@@ -63,12 +63,15 @@ function arm(opts) {
   };
   vpbStripePost = function (env, path, params, idem) {
     calls.push({ path: path, params: params, idem: idem });
+    if (opts.restoreThrows && /subscription_items/.test(path) && params.quantity === 90) return Promise.reject(new Error('network down'));
+    if (opts.restoreError && /subscription_items/.test(path) && params.quantity === 90) return Promise.resolve({ error: { message: 'rate limited' } });
     if (opts.refuseCharge && /invoiceitems/.test(path)) return Promise.resolve({ error: { message: 'card declined' } });
     if (opts.refuseCredit && /balance_transactions/.test(path)) return Promise.resolve({ error: { message: 'no' } });
     return Promise.resolve({ id: 'obj_' + calls.length });
   };
   vpaPatch = function (env, table, q, body) { patched.push({ table: table, q: q, body: body }); return Promise.resolve({}); };
-  vpaInsert = function () { return Promise.resolve({}); };
+  vpaInsert = function (env, table, row) { inserted.push({ table: table, row: row }); return Promise.resolve({}); };
+  vpaSendEmail = function (env, to, subject, html) { mailed.push({ to: to, subject: subject, html: html }); return Promise.resolve(true); };
   vpbFireVenueOnboarding = function () { return Promise.resolve(true); };
 }
 
@@ -373,6 +376,28 @@ var qty = calls.filter(function (c) { return /subscription_items/.test(c.path); 
 check('the venue cannot be made (check throws): the quantity is raised, then put back exactly (90 + 50, then 90)', qty.length === 2 && qty[0] === 140 && qty[1] === 90, qty);
 check('the venue cannot be made: 503 and "Nothing was added or charged"', LASTSTATUS === 503 && /Nothing was added or charged/.test(t1.error), [LASTSTATUS, t1]);
 check('the venue cannot be made: no free month, no invoice item, no row patched', charges().length === 0 && credits().length === 0 && patched.length === 0, [calls, patched]);
+
+/* THE QUANTITY RESTORE IS CHECKED (re-check of INBOX 846, 26 Nov 2026). */
+var HONEST = /could not reset your plan size/;
+var t2 = run({ players: 50, plan: 'monthly', provisionThrows: true, restoreError: true });
+var failRow = inserted.filter(function (i) { return i.row && i.row.action === 'add_venue_quantity_restore_failed'; });
+check('venue not made, Stripe REFUSES the restore: an honest 502, never "Nothing was added or charged"', LASTSTATUS === 502 && HONEST.test(t2.error) && !/Nothing was added or charged|Nothing was charged/.test(t2.error), [LASTSTATUS, t2]);
+check('Stripe refuses the restore: one audit row names the account, item, what it should be and what it is', failRow.length === 1 && failRow[0].row.detail.should_be === 90 && failRow[0].row.detail.is_now === 140 && failRow[0].row.target === 'account:acct_1' && /rate limited/.test(failRow[0].row.detail.why), failRow);
+check('Stripe refuses the restore: hello@ is told once, with the account and the number to set it back to', mailed.length === 1 && mailed[0].to === 'hello@venueplay.com.au' && /acct_1/.test(mailed[0].html) && /90/.test(mailed[0].html), mailed);
+var restoreCall = calls.filter(function (c) { return /subscription_items/.test(c.path) && c.params.quantity === 90; })[0];
+check('the restore is sent with an idempotency key for this change', restoreCall && /^addvenue-undo:si_1:140>90:/.test(restoreCall.idem || ''), restoreCall);
+var t3 = run({ players: 50, plan: 'monthly', provisionThrows: true, restoreThrows: true });
+failRow = inserted.filter(function (i) { return i.row && i.row.action === 'add_venue_quantity_restore_failed'; });
+check('the restore call itself FAILS (network): the same honest 502, an audit row, the alert, not a bare 500', LASTSTATUS === 502 && HONEST.test(t3.error) && failRow.length === 1 && mailed.length === 1 && /network down/.test(failRow[0].row.detail.why), [LASTSTATUS, t3, failRow]);
+/* the older path: a venue that came back "not created" */
+vpaProvisionOneVenue = null;
+var t4 = (function () { var o = { players: 50, plan: 'monthly', restoreError: true }; arm(o); vpaProvisionOneVenue = function () { return Promise.resolve({ created: false }); };
+  var _b = { name: 'The New Pub', players: 50, postcode: '4220' }; var rq = { json: function () { return Promise.resolve(_b); }, text: function () { return Promise.resolve(JSON.stringify(_b)); } };
+  var out = null; LASTSTATUS = null; vpbAddVenue(rq, ENV, function (body, status) { LASTSTATUS = status || 200; return { body: body }; }).then(function (r) { out = r; }); drainMicrotasks(); return out && out.body; })();
+failRow = inserted.filter(function (i) { return i.row && i.row.action === 'add_venue_quantity_restore_failed'; });
+check('the older path (venue not made, no throw): a refused restore gets the same audit row, alert and honest answer', LASTSTATUS === 502 && HONEST.test(t4.error) && failRow.length === 1 && mailed.length === 1, [LASTSTATUS, t4, failRow]);
+var t5 = run({ players: 50, plan: 'monthly', provisionThrows: true });
+check('the restore works: unchanged (503, nothing added or charged, no audit row, no email)', LASTSTATUS === 503 && /Nothing was added or charged/.test(t5.error) && inserted.every(function (i) { return !i.row || i.row.action !== 'add_venue_quantity_restore_failed'; }) && mailed.length === 0, [LASTSTATUS, t5, mailed]);
 print(fails ? ('FAILED ' + fails) : ('ALL ' + ran + ' CHECKS PASSED'));
 
 if (fails) { throw new Error('add-venue free month: ' + fails + ' failed'); }

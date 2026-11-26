@@ -142,6 +142,8 @@ pass("a venue's OWN old address does not block it taking a matching one", clash(
 print("\nSTORED ADDRESSES WITH A LEADING OR TRAILING HYPHEN (the review's SHOULD 1; /start can make 'venue-')");
 reset(); VENUES = [ven("royal-hotel-")];
 pass("royalhotel clashes with a stored royal-hotel-", clash("royalhotel") === true && clash("royal-hotel") === true);
+reset(); VENUES = [ven("ROYALHOTEL")];
+pass("a stored slug in CAPITALS ONLY still has its rooms counted (lowercase before the letters test)", clash("royalhotel") === true && clash("royal-hotel") === true);
 reset(); VENUES = [ven("Royal-Hotel-")];
 pass("and with a stored one that kept capitals", clash("royalhotel") === true);
 reset(); VENUES = [ven("venue-")];
@@ -221,6 +223,27 @@ names.forEach(function(a){
   });
 });
 pass("for " + pairs + " pairs of addresses the guard says clash exactly when the real room names share a room", mismatches.length === 0, mismatches.slice(0, 4).join("; "));
+
+print("\nA PAID SIGN-UP THAT COULD NOT GET ITS VENUE TELLS hello@ (once a day)");
+var fnAlert = grab(src, "async function vpaProvisionFailedAlert(");
+pass("the alert helper is in the Worker, and both sign-up failure paths call it before they write the audit row",
+     !!fnAlert && (src.match(/await vpaProvisionFailedAlert\(env, '(founding|group):'/g) || []).length === 2);
+var mails = [], seenRows = [];
+var vpaSelectKeep = vpaSelect;
+vpaSelect = function(env, table, q){ return Promise.resolve(table === "vp_admin_audit" ? seenRows : []); };
+var vpaSendEmail = function(env, to, subject, html){ mails.push({ to: to, subject: subject, html: html }); return Promise.resolve(true); };
+var vpaAlertSubject = function(k, t){ return k + ": " + t; };
+var vpaEsc = function(x){ return String(x); };
+eval(fnAlert);
+settle(vpaProvisionFailedAlert({}, "founding:f1", "venue", new Error("read vp_venues: 500")));
+pass("the first failure in a day sends one email to hello@ naming the sign-up and the step", mails.length === 1 && mails[0].to === "hello@venueplay.com.au" && /founding:f1/.test(mails[0].html) && /step venue/.test(mails[0].html), JSON.stringify(mails));
+seenRows = [{ id: 1 }]; mails = [];
+settle(vpaProvisionFailedAlert({}, "founding:f1", "venue", new Error("again")));
+pass("a retry the same day sends nothing more", mails.length === 0);
+vpaSendEmail = function(){ return Promise.reject(new Error("mail down")); }; seenRows = [];
+var okAlert = settle(vpaProvisionFailedAlert({}, "founding:f1", "venue", new Error("x")));
+pass("a failed email never throws (the retry must still happen)", okAlert.ok === true);
+vpaSelect = vpaSelectKeep;
 
 print("\nTHE HQ MOVE ASKS FIRST");
 var h = grab(src, "async function vpaHandleVenueAddress(");

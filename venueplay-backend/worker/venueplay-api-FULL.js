@@ -11818,6 +11818,7 @@ async function vpaProvisionFromCheckout(env, session) {
     // Log which step failed so a stuck venue is visible in HQ, then rethrow so
     // Stripe retries and the self-healing path above finishes it next time.
     try {
+      await vpaProvisionFailedAlert(env, 'founding:' + foundingId, step, e);
       await vpaInsert(env, 'vp_admin_audit', {
         actor_admin: null,
         actor_label: 'stripe',
@@ -11828,6 +11829,21 @@ async function vpaProvisionFromCheckout(env, session) {
     } catch (_) { /* best-effort; never mask the original error */ }
     throw e;
   }
+}
+
+/* A PAID SIGN-UP THAT COULD NOT GET ITS VENUE TELLS hello@ (re-check of INBOX 846, 26 Nov 2026).
+   The webhook throws, Stripe retries for up to 3 days, and until a retry works the customer has paid and has no venue. The only
+   record was an audit row nobody reads. Now the FIRST failure for that sign-up in a day sends one email (checked before the row is
+   written, so the row we are about to write is not what silences it). Never throws, never stops the retry. */
+async function vpaProvisionFailedAlert(env, target, step, e) {
+  try {
+    const seen = await vpaSelect(env, 'vp_admin_audit', 'target=eq.' + encodeURIComponent(target) + '&action=eq.venue_provision_failed&created_at=gte.'
+      + encodeURIComponent(new Date(Date.now() - 86400000).toISOString()) + '&select=id&limit=1');
+    if (seen && seen.length) return false;
+    return await vpaSendEmail(env, 'hello@venueplay.com.au', vpaAlertSubject('check', 'a paid sign-up could not get its venue'),
+      '<p>A customer has paid but their venue could not be made yet (' + vpaEsc(target) + ', step ' + vpaEsc(String(step || '')) + '): ' + vpaEsc(String((e && e.message) || e).slice(0, 200)) + '.</p>'
+      + '<p>Stripe will try again by itself for up to three days, and the venue is made on the first try that works. If this email repeats or you see no venue in HQ tomorrow, tell the builder.</p>');
+  } catch (_) { return false; }
 }
 
 /* ========================================================================
@@ -12251,6 +12267,7 @@ async function vpaProvisionGroup(env, session, f) {
     }
   } catch (e) {
     try {
+      await vpaProvisionFailedAlert(env, 'group:' + groupId, step, e);
       await vpaInsert(env, 'vp_admin_audit', {
         actor_admin: null, actor_label: 'stripe', action: 'venue_provision_failed',
         target: 'group:' + groupId,
@@ -15895,6 +15912,39 @@ async function vpbPlayerFlagAlert(env, o, venue, name, players, how) {
   return await vpaSendEmail(env, 'sales@venueplay.com.au', vpaAlertSubject('check', name + (how === 'signup' ? ' signed up with ' : ' added with ') + players + ' players'), html);
 }
 
+/* PUT A RAISED SUBSCRIPTION QUANTITY BACK, AND KNOW WHETHER IT WORKED (re-check of INBOX 846, 26 Nov 2026).
+   Add venue raises the quantity before the venue is made. If the venue then cannot be made, the quantity must go back, or the next
+   renewal invoice bills the extra players for a full period (the quantity is only corrected on invoice.paid, after that bill).
+   Returns true when Stripe took it. On an error answer or a failed call: a loud log line, a vp_admin_audit row
+   (add_venue_quantity_restore_failed) and ONE email to hello@ a day per account, and false, so the caller does not claim
+   "nothing was charged". The key repeats inside one minute for the same change, so a retried call is not applied twice. */
+async function vpbRestoreQuantity(env, o, itemId, wantQty, raisedQty, name, players) {
+  const want = Math.max(wantQty, 1);
+  let rb = null, thrown = null;
+  try {
+    rb = await vpbStripePost(env, 'subscription_items/' + encodeURIComponent(itemId), { quantity: want, proration_behavior: 'none' },
+      'addvenue-undo:' + itemId + ':' + raisedQty + '>' + want + ':' + Math.floor(Date.now() / 60000));
+  } catch (e) { thrown = e; }
+  if (!thrown && rb && !rb.error) return true;
+  const why = thrown ? ('the call failed: ' + String((thrown && thrown.message) || thrown).slice(0, 120)) : (!rb ? 'no answer from Stripe' : String(rb.error.message || rb.error.code || 'error').slice(0, 160));
+  console.log('[billing] add-venue: COULD NOT PUT THE QUANTITY BACK for ' + name + ' (item ' + itemId + ', should be ' + want + ', is ' + raisedQty + '): ' + why);
+  const acctId = (o.account && o.account.id) || '';
+  const target = 'account:' + acctId;
+  let seen = [];
+  try { seen = await vpaSelect(env, 'vp_admin_audit', 'target=eq.' + encodeURIComponent(target) + '&action=eq.add_venue_quantity_restore_failed&created_at=gte.'
+    + encodeURIComponent(new Date(Date.now() - 86400000).toISOString()) + '&select=id&limit=1'); } catch (_) { seen = []; }
+  await vpaInsert(env, 'vp_admin_audit', {
+    ...vpbActorFields(o), action: 'add_venue_quantity_restore_failed', target: target,
+    detail: { name: name, players: players, subscription_item: itemId, should_be: want, is_now: raisedQty, why: why, actor_user: o.authUserId || null },
+  }, false).catch(() => {});
+  if (!(seen && seen.length)) {
+    await vpaSendEmail(env, 'hello@venueplay.com.au', vpaAlertSubject('check', 'a plan size could not be put back after a venue was not added'),
+      '<p>An owner tried to add ' + vpaEsc(name) + ' (' + vpaEsc(String(players)) + ' players). The plan size was raised first, the venue could not be made, and putting the plan size back FAILED (' + vpaEsc(why) + ').</p>'
+      + '<p>Account ' + vpaEsc(acctId) + ', subscription item ' + vpaEsc(itemId) + ': it should be ' + vpaEsc(String(want)) + ' and is ' + vpaEsc(String(raisedQty)) + '. Nothing was charged today, but the next renewal would bill the extra players. Set it back to ' + vpaEsc(String(want)) + ' in Stripe.</p>').catch(() => false);
+  }
+  return false;
+}
+
 /* --- POST /account/add-venue : add a whole new venue to the account. --- */
 async function vpbAddVenue(request, env, json) {
   const o = await vpbRequireOwner(request, env);
@@ -16063,8 +16113,12 @@ async function vpbAddVenue(request, env, json) {
       });
     } catch (e) { provisionFailed = true; r = null; console.log('[billing] add-venue: the venue could not be made for ' + name + ': ' + (e && e.message)); }
     if (!r || !r.created) {
+      /* THE RESTORE IS CHECKED (re-check 26 Nov). Stripe answers an error as JSON and a failed call throws, and either way the
+         raised quantity would stay and the next renewal would bill the extra players for a period. So: it is sent with an
+         idempotency key, the answer is read, and when it did not work we say so, write the audit row and tell hello@. */
       if (preBefore != null) {
-        await vpbStripePost(env, 'subscription_items/' + encodeURIComponent(preInfo.itemId), { quantity: Math.max(preBefore, 1), proration_behavior: 'none' });
+        const back = await vpbRestoreQuantity(env, o, preInfo.itemId, preBefore, preBefore + players, name, players);
+        if (!back) return json({ error: 'We could not finish adding that venue and could not reset your plan size. We have been told and will fix it. You have not been charged.' }, 502);
       }
       if (provisionFailed) return json({ error: 'We could not add that venue just now. Nothing was added or charged. Please try again in a minute.' }, 503);
       // Nothing was added, and there is no name clash left to explain it, so do not invent one.
