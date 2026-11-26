@@ -53,6 +53,12 @@
                 font:800 24px/1 'Hanken Grotesk',sans-serif; }
   .code{ display:inline-block; padding:10px 16px; border-radius:12px; background:var(--ink-2); border:1px solid var(--line); color:#FFFFFF;
          font:800 28px/1.2 'JetBrains Mono',ui-monospace,monospace; letter-spacing:.18em; margin:0 0 14px; }
+  .code.big{ display:block; text-align:center; padding:10px 12px; margin:0 0 10px; font-size:min(22vw,13vh); line-height:1.05; letter-spacing:.12em; text-indent:.12em; }
+  .code.big span{ display:block; }
+  .tvline{ margin:0 0 14px; font-size:17px; text-align:center; color:var(--text); }
+  .links{ display:flex; gap:18px; justify-content:center; margin:14px 0 0; }
+  .links a{ color:var(--faint); text-decoration:underline; padding:8px 2px; }
+  #phoneReady{ display:block; width:100%; }
   .err{ color:var(--pink-soft); font-size:15px; min-height:1px; margin:8px 0 0; }
   /* THE PLAY LAYOUTS, each for its size (375px phone, a tablet, 1366px laptop). */
   #play{ display:none; }
@@ -109,16 +115,12 @@
 
   <!-- 4. ON A PHONE WITH A SECOND SCREEN: THE TV CODE (INBOX 92c) -->
   <div class="step" id="stepPhoneTv" data-step="phonetv">
-    <h2 class="sh">This phone is your player.</h2>
-    <p>For the TV part, open <b>venueplay.com.au/tv</b> on a laptop or TV and type this code:</p>
-    <div class="code" id="phoneTvCode">------</div>
+    <h2 class="sh">Your phone is the player.</h2>
+    <div class="code big" id="phoneTvCode"><span>---</span><span>---</span></div>
+    <p class="tvline">On the TV, open <b>venueplay.com.au/tv</b> and type this code.</p>
     <div id="phoneHostLine" hidden><p>On your tablet or second phone, open the host console and sign in with your mobile:</p><p><b id="phoneHostUrl"></b></p></div>
-    <div class="row" style="margin:0 0 14px">
-      <a class="btn ghost" id="textLink" href="#">Text me the link</a>
-      <a class="btn ghost" id="emailLink" href="#">Email me the link</a>
-    </div>
-    <p class="small">Only to your own mobile and email, from your own phone.</p>
     <button class="btn" type="button" id="phoneReady">I'm ready, let's play</button>
+    <p class="small links"><a id="textLink" href="#">Text me the link</a><a id="emailLink" href="#">Email me the link</a></p>
   </div>
   <p class="err" id="askErr" role="alert"></p>
 </div>
@@ -227,7 +229,7 @@
     S.plan=VPDemo.plan({ mode:S.mode, device:S.device, other:S.other });
     if(S.plan.skip){ location.href="/app/"; return; }   // no second device: straight into their account, where the wizard opens (Dean, 6 Nov)
     if(S.plan.tvCode){
-      $("phoneTvCode").textContent=S.code||"------";
+      (function(){ var g=VPDemo.codeGroups(S.code); if(g.length<2) g=["---","---"]; var box=$("phoneTvCode"); box.innerHTML=""; g.forEach(function(t){ var sp=document.createElement("span"); sp.textContent=t; box.appendChild(sp); }); })();   // two groups, no space between them: the text reads back as the plain code
       var words="venueplay: open venueplay.com.au/tv on a laptop or TV and type this code: "+(S.code||"");
       if(S.plan.hostLink){ $("phoneHostLine").hidden=false; $("phoneHostUrl").textContent=VPDemo.hostUrl(S.n).replace(/^https?:\/\//,""); words+=". Host console: "+VPDemo.hostUrl(S.n); }
       /* Their OWN mobile and email only, sent from their own phone's apps: no route of ours sends anything. */

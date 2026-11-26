@@ -505,6 +505,7 @@
   "the console, both Workers and the signup page agree on every venue; HQ switch audited; the signup tick makes one ticket; the welcome email says it; SA and NT members and raffle rules",
   "the demo page takes mode, player count and Try it now from its address, so a phone is asked one question and a laptop none, and the old questions still ask when nothing is preset",
   "the demo panel sets its own text colour",
+  "the demo's phone screen shows the TV code about a third of the screen high in two groups of three, one line under it, the ready button before the small text and email links, and the code reads back as the plain six characters",
   "the details step asks 18+ only inside the one offers tick",
   "the email links could be read at all",
   "the free-entry popup shows each state its own prize thresholds",

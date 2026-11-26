@@ -2522,5 +2522,9 @@
  "tools/test-first60-850-2-preset.js": {
   "checks": 27,
   "counted_by": "lines"
+ },
+ "tools/test-first60-850-3-bigcode.js": {
+  "checks": 21,
+  "counted_by": "lines"
  }
 }

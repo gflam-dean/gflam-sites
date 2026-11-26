@@ -10811,6 +10811,46 @@ MUTATIONS = [
      '"Have you got another device handy?"',
      'the one question on a phone is the long old one again'),
 
+    ("the demo's phone screen shows the TV code about a third of the screen high in two groups of three, one line under it, the ready button before the small text and email links, and the code reads back as the plain six characters", 'venueplay/app/vp-demo.js',
+     'function codeGroups(c) { var k = code(c); return k.length > 3 ? [k.slice(0, 3), k.slice(3)] : (k ? [k] : []); }',
+     'function codeGroups(c) { var k = code(c); return k ? [k] : []; }',
+     'the code goes back to one small line of six characters'),
+
+    ("the demo's phone screen shows the TV code about a third of the screen high in two groups of three, one line under it, the ready button before the small text and email links, and the code reads back as the plain six characters", 'venueplay/app/vp-demo.js',
+     'var k = code(c); return k.length',
+     "var k = String(c || ''); return k.length",
+     'a code with other characters in it reaches the TV screen as typed'),
+
+    ("the demo's phone screen shows the TV code about a third of the screen high in two groups of three, one line under it, the ready button before the small text and email links, and the code reads back as the plain six characters", 'venueplay/app/try.html',
+     'font-size:min(22vw,13vh);',
+     'font-size:28px;',
+     'the code is the old 28px line again'),
+
+    ("the demo's phone screen shows the TV code about a third of the screen high in two groups of three, one line under it, the ready button before the small text and email links, and the code reads back as the plain six characters", 'venueplay/app/try.html',
+     '<p class="tvline">On the TV, open <b>venueplay.com.au/tv</b> and type this code.</p>',
+     '<p>For the TV part, open <b>venueplay.com.au/tv</b> on a laptop or TV and type this code:</p>',
+     'the two-sentence lead-in is back'),
+
+    ("the demo's phone screen shows the TV code about a third of the screen high in two groups of three, one line under it, the ready button before the small text and email links, and the code reads back as the plain six characters", 'venueplay/app/try.html',
+     '<p class="small links"><a id="textLink" href="#">Text me the link</a><a id="emailLink" href="#">Email me the link</a></p>',
+     '<p class="small links"><a class="btn ghost" id="textLink" href="#">Text me the link</a><a id="emailLink" href="#">Email me the link</a></p>',
+     'the text link is a big grey button in front of the ready button again'),
+
+    ("the demo's phone screen shows the TV code about a third of the screen high in two groups of three, one line under it, the ready button before the small text and email links, and the code reads back as the plain six characters", 'venueplay/app/try.html',
+     '<button class="btn" type="button" id="phoneReady">I\'m ready, let\'s play</button>\n    <p class="small links"><a id="textLink" href="#">Text me the link</a><a id="emailLink" href="#">Email me the link</a></p>',
+     '<p class="small links"><a id="textLink" href="#">Text me the link</a><a id="emailLink" href="#">Email me the link</a></p>\n    <button class="btn" type="button" id="phoneReady">I\'m ready, let\'s play</button>',
+     'the links sit above the ready button'),
+
+    ("the demo's phone screen shows the TV code about a third of the screen high in two groups of three, one line under it, the ready button before the small text and email links, and the code reads back as the plain six characters", 'venueplay/app/try.html',
+     '.code.big span{ display:block; }',
+     '',
+     'the two groups sit side by side in one line again'),
+
+    ("the demo's phone screen shows the TV code about a third of the screen high in two groups of three, one line under it, the ready button before the small text and email links, and the code reads back as the plain six characters", 'venueplay/app/try.html',
+     'if(g.length<2) g=["---","---"];',
+     '',
+     'a venue with no code shows an empty box'),
+
     ("the new venue's first sign-in keeps the mobile typed at the card step", 'venueplay/index.html',
      "    try { sessionStorage.setItem('vpOwnerMobile', ('0' + String(mobile).replace(/\\D/g, '').replace(/^(61|0)/, '')) + ':' + Date.now()); } catch (e) {}\n",
      '',

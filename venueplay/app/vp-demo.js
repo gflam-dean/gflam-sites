@@ -173,12 +173,15 @@
   }
 
   function code(c) { return String(c || "").toUpperCase().replace(/[^ACDEFGHJKMNPQRSTUVWXYZ2345679]/g, "").slice(0, 6); }
+  /* THE TV CODE FOR THE EYE (INBOX 850): six characters as two groups of three, one above the other, so it can be big
+     on a phone. Read back together it is the plain code. Not a code: no groups. */
+  function codeGroups(c) { var k = code(c); return k.length > 3 ? [k.slice(0, 3), k.slice(3)] : (k ? [k] : []); }
   function playUrl(joinCode, details) { return origin() + "/app/trivia/play.html?room=" + encodeURIComponent(code(joinCode)) + (details ? prefillHash(details) : ""); }
   function hostUrl(n) { return origin() + "/app/trivia/host.html?demo=host&n=" + clampPlayers(n); }
   function tvUrl(slug) { return "/tv?venue=" + encodeURIComponent(String(slug || "")) + "&intro=0"; }
 
   root.VPDemo = { PHONE_ONLY: PHONE_ONLY, MAX: MAX, QUESTIONS: QUESTIONS, SECONDS: SECONDS, clampPlayers: clampPlayers, shouldReveal: shouldReveal,
                   deviceKind: deviceKind, readPreset: readPreset, firstStep: firstStep, plan: plan, prefillHash: prefillHash, readPrefill: readPrefill, takePrefill: takePrefill,
-                  applyPrefill: applyPrefill, playUrl: playUrl, hostUrl: hostUrl, tvUrl: tvUrl, code: code,
+                  applyPrefill: applyPrefill, playUrl: playUrl, hostUrl: hostUrl, tvUrl: tvUrl, code: code, codeGroups: codeGroups,
                   _reset: function () { _held = null; } };
 })(typeof window !== "undefined" ? window : this);
