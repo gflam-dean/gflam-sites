@@ -14675,7 +14675,7 @@ async function handlePraffleDraw(request, env, json) {
   const r = await praffleLoad(env, String(b.raffle_id || ''));
   if (r.venue_id !== g.venue.id) throw httpError(404, 'That raffle was not found.');
   if (Date.now() < new Date(r.closes_at).getTime()) {
-    return json({ error: 'Entries are still open until ' + praffleLocalWords(r.closes_at, g.venue.timezone, true) + '. A started raffle runs to its end date, so the draw can be made after that. To close it early, contact venueplay on 07 5228 3667.' }, 409);
+    return json({ error: 'Entries are still open until ' + praffleLocalWords(r.closes_at, g.venue.timezone, true) + '. A started raffle runs to its end date, so the draw can be made after that. To close it early, contact venueplay on 07 5228 3667. ' + VP_SUPPORT_HOURS_LINE }, 409);
   }
   const prizes = Array.isArray(r.prizes) && r.prizes.length ? r.prizes : [{ title: 'Prize' }];
   const draws = await sbGet(env, 'vp_purchase_raffle_draws', 'raffle_id=eq.' + enc(r.id) + '&select=id,prize_index,entrant_id,outcome,drawn_at,redrawn_at&order=drawn_at.desc,id.desc');

@@ -7126,7 +7126,7 @@ MUTATIONS = [
      'async function handleDrawResolve(request, env, json) {\n  const authUserId = await verifyHostJwt(request, env);', "async function handleDrawResolve(request, env, json) {\n  const authUserId = '11111111-1111-4111-8111-111111111111'; await request;",
      'anyone without a host login can record a draw result'),
     ('draw-journey-844.test.js', 'venueplay-backend/worker/venueplay-game.js',
-     "A started raffle runs to its end date, so the draw can be made after that. To close it early, contact venueplay on 07 5228 3667.' }, 409);", "Close entries first, then draw.' }, 409);",
+     "A started raffle runs to its end date, so the draw can be made after that. To close it early, contact venueplay on 07 5228 3667. ' + VP_SUPPORT_HOURS_LINE }, 409);", "Close entries first, then draw.' }, 409);",
      'an early Draw sends a venue to a Close entries button it no longer has'),
     ('draw-journey-844.test.js', 'venueplay/app/raffle/host.html',
      '    if(G.gameId && seq!=null) G.claimUnsaved={ gameId:G.gameId, seq:seq, nums:nums };   // the game id travels WITH the claim: a retry always posts the original claim, even after the console moved on\n', '',
