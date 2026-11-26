@@ -812,7 +812,7 @@
   "counted_by": "lines"
  },
  "tools/test-checkout-email-848.js": {
-  "checks": 37,
+  "checks": 40,
   "counted_by": "lines"
  },
  "tools/test-checkout-trial-and-duplicates.js": {

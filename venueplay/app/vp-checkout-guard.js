@@ -46,6 +46,16 @@
     if (root.turnstile) return Promise.resolve(root.turnstile);
     return new Promise(function (res) {
       try {
+        /* The contact form's guard may have added the Turnstile script already: wait for it (up to about 5 seconds) rather than adding a second one. */
+        if (typeof doc.querySelector === "function" && doc.querySelector('script[src*="challenges.cloudflare.com/turnstile"]')) {
+          var waited = 0;
+          (function poll() {
+            if (root.turnstile) return res(root.turnstile);
+            if (waited >= 5000 || typeof root.setTimeout !== "function") return res(null);
+            waited += 100; root.setTimeout(poll, 100);
+          })();
+          return;
+        }
         var sc = doc.createElement("script"); sc.async = true;
         sc.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
         sc.onload = function () { res(root.turnstile || null); }; sc.onerror = function () { res(null); };

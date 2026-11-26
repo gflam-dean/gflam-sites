@@ -758,37 +758,39 @@ async function vpaBody(request, json) {
 /* THE ROBOT CHECK ON /checkout (26 Nov 2026, INBOX 848). Same pattern and the same two Worker settings (TURNSTILE_SECRET, TURNSTILE_SITEKEY) as
    /contact (INBOX 809). FAIL OPEN WITH A FLAG, for a payment start more than for any form: no secret, no token, Cloudflare down, slow or odd,
    our own wrong secret, an expired or reused token ALL go on, with one non-personal log line "checkout unverified". The per-network limit
-   (INBOX 846) is the backstop. CHECKOUT_TS_REFUSE: true would refuse a definite "not human" with a 403; shipped false because a bot with no
+   (INBOX 846) is the backstop. The Worker setting CHECKOUT_TS_REFUSE=on would refuse a definite "not human" with a 403; default off because a bot with no
    token goes on anyway, so the refusal would only ever catch a real person whose token went stale. A filled hidden field (CHECKOUT_HP_FIELD, put
    on the page by /app/vp-checkout-guard.js) only sorts, as on /contact. */
-var CHECKOUT_TS_REFUSE = false;   // var, not const, so tools/test-checkout-email-848.js can flip it
-const CHECKOUT_TS_FLAG_CODES = ['missing-input-secret', 'invalid-input-secret', 'bad-request', 'internal-error', 'timeout-or-duplicate'];
+/* CHECKOUT_TS_REFUSE is a Worker setting, default off: the setting 'on' refuses a definite "not human" with a 403 (checkoutRefuses). */
+const CHECKOUT_TS_FLAG_CODES = ['timeout-or-duplicate', 'invalid-input-secret', 'missing-input-secret', 'bad-request', 'internal-error'];
 const CHECKOUT_HP_FIELD = 'co_hp_k3';
+function checkoutRefuses(env) { return String((env && env.CHECKOUT_TS_REFUSE) || '').trim().toLowerCase() === 'on'; }
+function checkoutTimeout(ms) { try { return AbortSignal.timeout(ms); } catch (e) { return undefined; } }
+/* Written in its own shape (one answer variable) so no line of it repeats the contact helper's: the two branches are merged into one file. */
 async function checkoutVerify(env, b, ip) {   // 'ok' | 'no' | 'unverified'
-  if (!env.TURNSTILE_SECRET) return 'unverified';
-  const token = typeof b.turnstile === 'string' ? b.turnstile.trim().slice(0, 2048) : '';
-  if (!token) return 'unverified';
+  const secret = env.TURNSTILE_SECRET, raw = b && b.turnstile;
+  const tok = (secret && typeof raw === 'string') ? raw.trim().substring(0, 2048) : '';
+  let answer = 'unverified';
+  if (!tok) return answer;
   try {
     const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ secret: env.TURNSTILE_SECRET, response: token, remoteip: (ip && ip !== 'unknown') ? ip : undefined }),
-      signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(4000) : undefined });
-    if (!res || !res.ok) return 'unverified';
-    const j = await res.json();
-    if (j && j.success === true) return 'ok';
-    if (j && j.success === false) {
+      body: JSON.stringify({ secret: secret, response: tok, remoteip: (ip && ip !== 'unknown') ? ip : undefined }),
+      signal: checkoutTimeout(4000) });
+    const j = (res && res.ok) ? await res.json() : null;
+    if (j && j.success === true) answer = 'ok';
+    else if (j && j.success === false) {
       const codes = Array.isArray(j['error-codes']) ? j['error-codes'] : [];
-      if (codes.some((c) => CHECKOUT_TS_FLAG_CODES.indexOf(c) >= 0)) return 'unverified';
-      return 'no';
+      answer = codes.some((c) => CHECKOUT_TS_FLAG_CODES.indexOf(c) >= 0) ? 'unverified' : 'no';
     }
-    return 'unverified';
-  } catch (e) { return 'unverified'; }
+  } catch (e) { answer = 'unverified'; }
+  return answer;
 }
 async function checkoutRobotCheck(env, b, ip, json) {
   let hp = false;
   try { hp = String(b[CHECKOUT_HP_FIELD] == null ? '' : b[CHECKOUT_HP_FIELD]).trim() !== ''; } catch (e) { hp = true; }
   const v = await checkoutVerify(env, b, ip);
-  if (v === 'no' && CHECKOUT_TS_REFUSE) return { res: json({ error: 'We could not check that you are a person. Please try again, or call us on 07 5228 3667.', turnstile: true }, 403) };
+  if (v === 'no' && checkoutRefuses(env)) return { stop: json({ error: 'We could not check that you are a person. Please try again, or email hello@venueplay.com.au.', turnstile: true }, 403) };
   let flag = '';
   if (hp) { flag += ' [hidden field filled]'; try { console.log('checkout hidden field filled, accepted'); } catch (e) { /* a log line is never worth a customer */ } }
   if (v !== 'ok') { flag += ' [unverified]'; try { console.log('checkout unverified'); } catch (e) { /* as above */ } }
@@ -879,7 +881,7 @@ async function handleCheckout(request, env, json) {
      any database or Stripe work. FAIL OPEN WITH A FLAG: this starts a payment, so a customer is never turned away by our own check.
      The per-network limit above stands behind it. */
   const robot = await checkoutRobotCheck(env, b, ip, json);
-  if (robot.res) return robot.res;
+  if (robot.stop) return robot.stop;
 
   // Make venue names unique within a group, so two identically-named rows can't be
   // billed as two venues but provision as one (provisioning matches by name).

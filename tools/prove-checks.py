@@ -29745,10 +29745,10 @@ MUTATIONS = [
      "a slow script stays under the minute limit all day"),
     # ---- 26 Nov 2026: INBOX 848, tools/test-checkout-email-848.js
     ('test-checkout-email-848.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
-     'var CHECKOUT_TS_REFUSE = false;', 'var CHECKOUT_TS_REFUSE = true;',
+     "function checkoutRefuses(env) { return String((env && env.CHECKOUT_TS_REFUSE) || '').trim().toLowerCase() === 'on'; }", "function checkoutRefuses(env) { return true; }",
      'a stale robot token turns a paying customer away'),
     ('test-checkout-email-848.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
-     "if (v === 'no' && CHECKOUT_TS_REFUSE)", "if (v !== 'ok')",
+     "if (v === 'no' && checkoutRefuses(env))", "if (v !== 'ok')",
      'the robot check fails closed: no token, or Cloudflare down, and nobody can start a payment'),
     ('test-checkout-email-848.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      '    /* NO EMAIL HERE (INBOX 848).', "    await vpaSendEmail(env, 'dean@venueplay.com.au', 'x', 'y');\n    /* NO EMAIL HERE (INBOX 848).",
@@ -29780,6 +29780,18 @@ MUTATIONS = [
     ('test-checkout-email-848.js', 'venueplay/app/vp-checkout-guard.js',
      'obj.co_hp_k3 = String((hp && hp.value) || "");', 'obj.co_hp_k3x = "";',
      'the hidden field is on the page but its value never reaches the Worker'),
+    ('test-checkout-email-848.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "or email hello@venueplay.com.au.', turnstile: true", "or call us on 07 5228 3667.', turnstile: true",
+     'the public sign-up page shows the support phone line'),
+    ('test-checkout-email-848.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     'signal: checkoutTimeout(4000)', 'signal: undefined',
+     'a hung Cloudflare answer holds every sign-up open'),
+    ('test-checkout-email-848.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "'<p><b>Email:</b> ' + vpaEsc(clean(d.email, 200))", "'<p><b>Email:</b> ' + clean(d.email, 200)",
+     "a stranger's typed email reaches our email as live HTML"),
+    ('test-checkout-email-848.js', 'venueplay/app/vp-checkout-guard.js',
+     'if (typeof doc.querySelector === "function" && doc.querySelector(', 'if (false && doc.querySelector(',
+     'two Turnstile scripts are added to one page'),
 ]
 
 
