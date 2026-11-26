@@ -1,8 +1,11 @@
 {
+ "note": "Reconciled to main's 823 list (reports/trivia-live-fixes-26nov.csv + reports/trivia-live-disagreements-26nov.md). Live rows are matched to this repo file by the CSV's current_question text (live ids are only labels).",
  "changed": [
   {
    "id": "what-is-the-fastest-fish-in-the-ocean-capable-of-bursts-over-df0a61",
+   "live_id": "7767e8b5",
    "kind": "reword",
+   "source": "823 csv",
    "old": {
     "question": "What is the fastest fish in the ocean, capable of bursts over 100 km/h?",
     "options": [
@@ -15,7 +18,7 @@
     "answer": "Sailfish"
    },
    "new": {
-    "question": "Which fish is most often named as the fastest in the ocean?",
+    "question": "Which fish is traditionally named as the fastest in the ocean?",
     "options": [
      "Sailfish",
      "Marlin",
@@ -28,7 +31,9 @@
   },
   {
    "id": "macadamia-nuts-are-native-to-australia-but-for-years-the-wor-a2d2c0",
+   "live_id": "2163b52a",
    "kind": "reword",
+   "source": "823 csv",
    "old": {
     "question": "Macadamia nuts are native to Australia, but for years the world's largest producer of them has often been which country?",
     "options": [
@@ -41,7 +46,7 @@
     "answer": "South Africa"
    },
    "new": {
-    "question": "Macadamia nuts are native to Australia. Which African country has been one of the world's biggest producers of them?",
+    "question": "Macadamias are native to Australia. Which country is among the biggest producers today?",
     "options": [
      "The Moon",
      "South Africa",
@@ -54,7 +59,9 @@
   },
   {
    "id": "which-australian-is-the-frontman-of-the-band-that-recorded-h-ed4903",
+   "live_id": "40ff906f",
    "kind": "reword",
+   "source": "823 csv",
    "old": {
     "question": "Which Australian is the frontman of the band that recorded 'Highway to Hell' and 'Thunderstruck'? Name the current lead singer's band.",
     "options": [
@@ -80,7 +87,9 @@
   },
   {
    "id": "a-volcano-that-is-currently-erupting-or-could-erupt-soon-is--07f25f",
+   "live_id": "f96d76da",
    "kind": "reword",
+   "source": "823 csv",
    "old": {
     "question": "A volcano that is currently erupting or could erupt soon is described as being what?",
     "options": [
@@ -93,7 +102,7 @@
     "answer": "Active"
    },
    "new": {
-    "question": "A volcano that is erupting right now is described as being what?",
+    "question": "A volcano that has erupted recently and is likely to erupt again is called what?",
     "options": [
      "Extinct",
      "Active",
@@ -106,7 +115,9 @@
   },
   {
    "id": "in-2021-which-hbo-fantasy-series-set-the-record-for-the-most-151c15",
+   "live_id": "e1bf93b6",
    "kind": "reword",
+   "source": "823 csv",
    "old": {
     "question": "In 2021, which HBO fantasy series set the record for the most Emmy wins by a single scripted series?",
     "options": [
@@ -119,7 +130,7 @@
     "answer": "Game of Thrones"
    },
    "new": {
-    "question": "Which HBO fantasy series holds the record for the most Emmy wins by a drama series?",
+    "question": "Which HBO fantasy series holds the record for the most Emmy wins by a scripted series?",
     "options": [
      "Succession",
      "Game of Thrones",
@@ -132,7 +143,9 @@
   },
   {
    "id": "which-australian-artist-won-the-aria-award-for-best-female-a-3abecc",
+   "live_id": "70c8d0e4",
    "kind": "reword",
+   "source": "823 csv",
    "old": {
     "question": "Which Australian artist won the ARIA Award for Best Female Artist a record number of times in the 2000s and is known for 'Scar'?",
     "options": [
@@ -157,34 +170,10 @@
    }
   },
   {
-   "id": "ed-sheeran-had-a-global-number-one-with-which-2017-single-fr-a656b6",
-   "kind": "reword",
-   "old": {
-    "question": "Ed Sheeran had a global number one with which 2017 single from the album 'Divide'?",
-    "options": [
-     "Perfect",
-     "Round of You",
-     "Thinking Out Loud",
-     "Shape of You"
-    ],
-    "correctIndex": 3,
-    "answer": "Shape of You"
-   },
-   "new": {
-    "question": "Which of these Ed Sheeran songs was a lead single from the album 'Divide' in January 2017?",
-    "options": [
-     "Perfect",
-     "Round of You",
-     "Thinking Out Loud",
-     "Shape of You"
-    ],
-    "correctIndex": 3,
-    "answer": "Shape of You"
-   }
-  },
-  {
    "id": "which-australian-cricketer-was-known-as-punter-a-675dad",
+   "live_id": "ef4380b0",
    "kind": "reword",
+   "source": "823 csv",
    "old": {
     "question": "Which Australian cricketer was known as 'Punter' and captained the Test team to multiple World Cup wins?",
     "options": [
@@ -197,7 +186,7 @@
     "answer": "Ricky Ponting"
    },
    "new": {
-    "question": "Which Australian cricketer, known as 'Punter', captained Australia to World Cup wins in 2003 and 2007?",
+    "question": "Which Australian cricketer, known as 'Punter', captained Australia to the 2003 and 2007 Cricket World Cups?",
     "options": [
      "Michael Clarke",
      "Ricky Ponting",
@@ -209,34 +198,10 @@
    }
   },
   {
-   "id": "what-is-the-highest-grossing-film-of-all-time-wo-91d4e2",
-   "kind": "reword",
-   "old": {
-    "question": "What is the highest-grossing film of all time worldwide, unadjusted for inflation, as of the mid-2020s?",
-    "options": [
-     "Avatar",
-     "Avengers: Endgame",
-     "Titanic",
-     "Star Wars: The Force Awakens"
-    ],
-    "correctIndex": 0,
-    "answer": "Avatar"
-   },
-   "new": {
-    "question": "Which James Cameron film overtook his own Titanic in January 2010 to become the highest-grossing film of all time?",
-    "options": [
-     "Avatar",
-     "Avengers: Endgame",
-     "Titanic",
-     "Star Wars: The Force Awakens"
-    ],
-    "correctIndex": 0,
-    "answer": "Avatar"
-   }
-  },
-  {
    "id": "which-spacecraft-launched-in-2011-is-currently-orbiting-and--220aaa",
+   "live_id": "430ecf65",
    "kind": "reword",
+   "source": "823 csv",
    "old": {
     "question": "Which spacecraft, launched in 2011, is currently orbiting and studying Jupiter?",
     "options": [
@@ -249,7 +214,7 @@
     "answer": "Juno"
    },
    "new": {
-    "question": "Which NASA spacecraft, launched in 2011, has studied Jupiter?",
+    "question": "Which spacecraft launched in 2011 has studied Jupiter?",
     "options": [
      "Juno",
      "New Horizons",
@@ -262,7 +227,9 @@
   },
   {
    "id": "australia-s-largest-national-park-famous-for-wetlands-and-ro-5ef425",
+   "live_id": "b8408714",
    "kind": "reword",
+   "source": "823 csv",
    "old": {
     "question": "Australia's largest national park, famous for wetlands and rock art, is which of these?",
     "options": [
@@ -275,7 +242,7 @@
     "answer": "Kakadu"
    },
    "new": {
-    "question": "Which of these Australian national parks is famous for its wetlands and Aboriginal rock art?",
+    "question": "Which Australian national park is famous for wetlands and rock art?",
     "options": [
      "Kosciuszko",
      "Karijini",
@@ -288,7 +255,9 @@
   },
   {
    "id": "which-lil-nas-x-song-broke-the-record-for-the-longest-run-at-b0d015",
+   "live_id": "93563959",
    "kind": "reword",
+   "source": "823 csv",
    "old": {
     "question": "Which Lil Nas X song broke the record for the longest run at number one on the US Hot 100 with 19 weeks?",
     "options": [
@@ -314,7 +283,9 @@
   },
   {
    "id": "which-is-the-largest-species-of-owl-by-weight-and-wingspan-ff669f",
+   "live_id": "7c101c02",
    "kind": "reword",
+   "source": "823 csv",
    "old": {
     "question": "Which is the largest species of owl by weight and wingspan?",
     "options": [
@@ -327,7 +298,7 @@
     "answer": "Eurasian eagle-owl"
    },
    "new": {
-    "question": "Which of these owls is the largest by weight and wingspan?",
+    "question": "Which owl is among the largest in the world?",
     "options": [
      "Snowy owl",
      "The jumbo hoot owl",
@@ -340,7 +311,9 @@
   },
   {
    "id": "what-is-the-longest-river-in-australia-8b1a83",
+   "live_id": "9c4364cf",
    "kind": "reword",
+   "source": "823 csv",
    "old": {
     "question": "What is the longest river in Australia?",
     "options": [
@@ -366,7 +339,9 @@
   },
   {
    "id": "which-is-the-longest-river-in-australia-acb674",
+   "live_id": "790a4fa8",
    "kind": "reword",
+   "source": "823 csv",
    "old": {
     "question": "Which is the longest river in Australia?",
     "options": [
@@ -392,7 +367,9 @@
   },
   {
    "id": "which-river-is-the-longest-in-australia-54038d",
+   "live_id": "a47aaac4",
    "kind": "reword",
+   "source": "823 csv",
    "old": {
     "question": "Which river is the longest in Australia?",
     "options": [
@@ -418,7 +395,9 @@
   },
   {
    "id": "which-of-these-is-the-longest-river-in-australia-c4bf09",
+   "live_id": "e39c619b",
    "kind": "reword",
+   "source": "823 csv",
    "old": {
     "question": "Which of these is the longest river in Australia?",
     "options": [
@@ -444,7 +423,9 @@
   },
   {
    "id": "which-kenyan-set-the-men-s-marathon-world-record-of-2-00-35--f4278b",
+   "live_id": "4697e4d8",
    "kind": "reword",
+   "source": "823 csv",
    "old": {
     "question": "Which Kenyan set the men's marathon world record of 2:00:35 in Chicago in 2023?",
     "options": [
@@ -457,7 +438,7 @@
     "answer": "Kelvin Kiptum"
    },
    "new": {
-    "question": "Which Kenyan set the then men's marathon world record of 2:00:35 in Chicago in 2023?",
+    "question": "Which Kenyan set the then world record of 2:00:35 in Chicago in 2023?",
     "options": [
      "Geoffrey Kamworor",
      "Chip Kiptime",
@@ -469,8 +450,38 @@
    }
   },
   {
-   "id": "miroslav-klose-holds-the-record-for-most-goals-scored-across-205cef",
+   "id": "which-cricketer-holds-the-record-for-the-most-runs-scored-in-953b6e",
+   "live_id": "e1313638",
    "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "Which cricketer holds the record for the most runs scored in a single men's ODI World Cup tournament, set in 2003?",
+    "options": [
+     "Sachin Tendulkar",
+     "Ricky Ponting",
+     "Runny McTournament",
+     "Matthew Hayden"
+    ],
+    "correctIndex": 0,
+    "answer": "Sachin Tendulkar"
+   },
+   "new": {
+    "question": "Which Indian batter scored 673 runs at the 2003 Cricket World Cup, a tournament record until 2023?",
+    "options": [
+     "Sachin Tendulkar",
+     "Ricky Ponting",
+     "Runny McTournament",
+     "Matthew Hayden"
+    ],
+    "correctIndex": 0,
+    "answer": "Sachin Tendulkar"
+   }
+  },
+  {
+   "id": "miroslav-klose-holds-the-record-for-most-goals-scored-across-205cef",
+   "live_id": "5bc4dbc6",
+   "kind": "reword",
+   "source": "823 disagreements note",
    "old": {
     "question": "Miroslav Klose holds the record for most goals scored across all World Cup tournaments. How many?",
     "options": [
@@ -483,7 +494,7 @@
     "answer": "16"
    },
    "new": {
-    "question": "How many goals did Miroslav Klose score at World Cups in his career?",
+    "question": "How many men's World Cup goals did Miroslav Klose score in his career?",
     "options": [
      "16",
      "19",
@@ -496,7 +507,9 @@
   },
   {
    "id": "which-player-holds-the-record-for-the-most-goals-scored-acro-7f81f0",
+   "live_id": "a5b298ac",
    "kind": "reword",
+   "source": "823 disagreements note",
    "old": {
     "question": "Which player holds the record for the most goals scored across all World Cup tournaments, with 16?",
     "options": [
@@ -509,7 +522,7 @@
     "answer": "Miroslav Klose"
    },
    "new": {
-    "question": "Which German striker scored 16 goals across four World Cups, from 2002 to 2014?",
+    "question": "Which German striker scored 16 goals across four World Cups (2002 to 2014)?",
     "options": [
      "Gerd Muller",
      "Golo McGoalface",
@@ -522,7 +535,9 @@
   },
   {
    "id": "which-party-did-robert-menzies-found-in-1944-which-still-gov-c0de1f",
+   "live_id": "35c7e348",
    "kind": "reword",
+   "source": "823 csv",
    "old": {
     "question": "Which party did Robert Menzies found in 1944, which still governs from the centre-right today?",
     "options": [
@@ -548,7 +563,9 @@
   },
   {
    "id": "under-what-name-does-the-host-formerly-known-as-andrew-g-now-666f17",
+   "live_id": "c600fe26",
    "kind": "reword",
+   "source": "823 csv",
    "old": {
     "question": "Under what name does the host formerly known as Andrew G now present 'The Bachelor Australia'?",
     "options": [
@@ -561,7 +578,7 @@
     "answer": "Osher Gunsberg"
    },
    "new": {
-    "question": "Under what name did the host formerly known as Andrew G present 'The Bachelor Australia'?",
+    "question": "Which host, formerly known as Andrew G, presented The Bachelor Australia from 2013 to 2023?",
     "options": [
      "Andrew the Rose Whisperer",
      "Rove McManus",
@@ -574,7 +591,9 @@
   },
   {
    "id": "which-single-spent-a-record-19-weeks-at-number-one-on-the-us-258c60",
+   "live_id": "03fee2cc",
    "kind": "reword",
+   "source": "823 csv",
    "old": {
     "question": "Which single spent a record 19 weeks at number one on the US Billboard Hot 100 in 2019?",
     "options": [
@@ -600,7 +619,9 @@
   },
   {
    "id": "whose-2019-track-old-town-road-spent-a-record-19-weeks-at-nu-10ab8c",
+   "live_id": "3aacf3a4",
    "kind": "reword",
+   "source": "823 csv",
    "old": {
     "question": "Whose 2019 track 'Old Town Road' spent a record 19 weeks at number one on the US Billboard Hot 100?",
     "options": [
@@ -626,7 +647,9 @@
   },
   {
    "id": "which-artist-released-the-2019-viral-country-tra-bdcdaf",
+   "live_id": "20a678e7",
    "kind": "reword",
+   "source": "823 csv",
    "old": {
     "question": "Which artist released the 2019 viral country-trap hit and holds a record 19 weeks at US number one with 'Old Town Road'?",
     "options": [
@@ -652,7 +675,9 @@
   },
   {
    "id": "which-irish-singer-holds-the-record-as-the-only-performer-to-a82822",
+   "live_id": "dc181f2c",
    "kind": "reword",
+   "source": "823 csv",
    "old": {
     "question": "Which Irish singer holds the record as the only performer to win Eurovision twice, in 1980 and 1987?",
     "options": [
@@ -678,7 +703,9 @@
   },
   {
    "id": "which-comedy-duo-rose-to-fame-on-fox-fm-and-now-host-radio-a-13dbc6",
+   "live_id": "06463f58",
    "kind": "reword",
+   "source": "823 csv",
    "old": {
     "question": "Which comedy duo rose to fame on Fox FM and now host radio and TV together, known simply by their first names?",
     "options": [
@@ -691,7 +718,7 @@
     "answer": "Hamish and Andy"
    },
    "new": {
-    "question": "Which comedy duo rose to fame on Fox FM and went on to host radio and TV shows together, known simply by their first names?",
+    "question": "Which comedy duo rose to fame on Fox FM and now host a hit podcast, known simply by their first names?",
     "options": [
      "Fitzy and Wippa",
      "Bert and Ernie",
@@ -704,7 +731,9 @@
   },
   {
    "id": "which-spacex-rocket-in-development-is-the-largest-and-most-p-ae248e",
+   "live_id": "eeb2adb2",
    "kind": "reword",
+   "source": "823 csv",
    "old": {
     "question": "Which SpaceX rocket, in development, is the largest and most powerful launch vehicle ever built?",
     "options": [
@@ -717,7 +746,7 @@
     "answer": "Starship"
    },
    "new": {
-    "question": "Which SpaceX rocket is the largest and most powerful launch vehicle ever built?",
+    "question": "Which SpaceX rocket is the largest and most powerful launch vehicle ever flown?",
     "options": [
      "Dragon",
      "Big Friendly Rocket",
@@ -730,7 +759,9 @@
   },
   {
    "id": "what-is-the-name-of-the-world-s-largest-owl-by-weight-found--78863e",
+   "live_id": "b8d882b0",
    "kind": "reword",
+   "source": "823 csv",
    "old": {
     "question": "What is the name of the world's largest owl by weight, found across parts of Europe and Asia?",
     "options": [
@@ -743,7 +774,7 @@
     "answer": "Eurasian eagle-owl"
    },
    "new": {
-    "question": "Which of these owls, found across parts of Europe and Asia, is the heaviest?",
+    "question": "What is the name of one of the world's largest owls, found across parts of Europe and Asia?",
     "options": [
      "The mega hoot",
      "Great grey owl",
@@ -756,7 +787,9 @@
   },
   {
    "id": "the-millau-viaduct-the-world-s-tallest-bridge-is-located-in--d714d6",
+   "live_id": "bb88f9c0",
    "kind": "reword",
+   "source": "823 csv",
    "old": {
     "question": "The Millau Viaduct, the world's tallest bridge, is located in which country?",
     "options": [
@@ -769,7 +802,7 @@
     "answer": "France"
    },
    "new": {
-    "question": "The Millau Viaduct, one of the world's tallest bridges, is located in which country?",
+    "question": "The Millau Viaduct, the world's tallest bridge structure, is located in which country?",
     "options": [
      "Italy",
      "Switzerland",
@@ -782,7 +815,9 @@
   },
   {
    "id": "the-millau-viaduct-the-world-s-tallest-bridge-is-in-which-co-196e99",
+   "live_id": "2765c55b",
    "kind": "reword",
+   "source": "823 csv",
    "old": {
     "question": "The Millau Viaduct, the world's tallest bridge, is in which country?",
     "options": [
@@ -795,7 +830,7 @@
     "answer": "France"
    },
    "new": {
-    "question": "The Millau Viaduct, one of the world's tallest bridges, is in which country?",
+    "question": "The Millau Viaduct, the world's tallest bridge structure, is in which country?",
     "options": [
      "France",
      "Switzerland",
@@ -808,7 +843,9 @@
   },
   {
    "id": "which-cyclist-holds-the-record-of-five-tour-de-f-fcb40d",
+   "live_id": "d535116e",
    "kind": "reword",
+   "source": "823 csv",
    "old": {
     "question": "Which cyclist holds the record of five Tour de France wins shared with several others, including Miguel Indurain?",
     "options": [
@@ -821,7 +858,7 @@
     "answer": "Both Merckx and Hinault"
    },
    "new": {
-    "question": "Who, like Miguel Indurain, won the Tour de France five times?",
+    "question": "Which cyclists are among the five-time Tour de France winners, alongside Miguel Indurain?",
     "options": [
      "Bernard Hinault",
      "Eddy Merckx",
@@ -834,7 +871,9 @@
   },
   {
    "id": "what-is-the-maximum-number-of-substitutions-a-team-was-gener-310734",
+   "live_id": "fdc5d50b",
    "kind": "reword",
+   "source": "823 csv",
    "old": {
     "question": "What is the maximum number of substitutions a team was generally allowed in a standard World Cup match from 2022?",
     "options": [
@@ -847,7 +886,7 @@
     "answer": "Five"
    },
    "new": {
-    "question": "What is the maximum number of substitutions a team was generally allowed in 90 minutes of a World Cup match from 2022?",
+    "question": "What is the maximum number of substitutions a team was allowed in normal time in a World Cup match from 2022?",
     "options": [
      "Seven",
      "Three",
@@ -859,35 +898,10 @@
    }
   },
   {
-   "id": "which-cricketer-holds-the-record-for-the-most-runs-scored-in-953b6e",
-   "kind": "answer-change",
-   "old": {
-    "question": "Which cricketer holds the record for the most runs scored in a single men's ODI World Cup tournament, set in 2003?",
-    "options": [
-     "Sachin Tendulkar",
-     "Ricky Ponting",
-     "Runny McTournament",
-     "Matthew Hayden"
-    ],
-    "correctIndex": 0,
-    "answer": "Sachin Tendulkar"
-   },
-   "new": {
-    "question": "Which cricketer scored 765 runs at the 2023 men's Cricket World Cup, then the most ever in a single tournament?",
-    "options": [
-     "Sachin Tendulkar",
-     "Virat Kohli",
-     "Runny McTournament",
-     "Matthew Hayden"
-    ],
-    "correctIndex": 1,
-    "answer": "Virat Kohli"
-   }
-  },
-  {
    "id": "which-player-has-scored-the-most-goals-in-world-cup-finals-t-db95cc",
+   "live_id": "18f319b5",
    "kind": "reword",
-   "wave": "822",
+   "source": "823 disagreements note",
    "old": {
     "question": "Which player has scored the most goals in World Cup finals tournaments history (as of 2022)?",
     "options": [
@@ -900,7 +914,7 @@
     "answer": "Miroslav Klose"
    },
    "new": {
-    "question": "Which player scored a total of 16 goals at the World Cup finals between 2002 and 2014?",
+    "question": "Who held the record for most men's World Cup goals going into the 2026 tournament?",
     "options": [
      "Miroslav Klose",
      "The referee, by accident",
@@ -912,36 +926,10 @@
    }
   },
   {
-   "id": "which-player-has-scored-the-most-goals-in-fifa-world-cup-fin-50d03c",
-   "kind": "reword",
-   "wave": "822",
-   "old": {
-    "question": "Which player has scored the most goals in FIFA World Cup finals tournaments history (as of 2022)?",
-    "options": [
-     "Ronaldo (Brazilian)",
-     "Miroslav Klose",
-     "Gerd Muller",
-     "A bloke who never actually played"
-    ],
-    "correctIndex": 1,
-    "answer": "Miroslav Klose"
-   },
-   "new": {
-    "question": "Which player finished his World Cup career in 2014 with 16 goals?",
-    "options": [
-     "Ronaldo (Brazilian)",
-     "Miroslav Klose",
-     "Gerd Muller",
-     "A bloke who never actually played"
-    ],
-    "correctIndex": 1,
-    "answer": "Miroslav Klose"
-   }
-  },
-  {
    "id": null,
+   "live_id": "51f2ce2e",
    "kind": "reword",
-   "wave": "822",
+   "source": "823 csv",
    "old": {
     "question": "Which planet has the most moons currently confirmed, in the region of 90 or more?",
     "options": [
@@ -954,7 +942,7 @@
     "answer": "Saturn"
    },
    "new": {
-    "question": "Which planet has the most confirmed moons, a total of well over 200?",
+    "question": "Which planet has the most confirmed moons, with well over 200?",
     "options": [
      "Jupiter",
      "Neptune",
@@ -967,8 +955,9 @@
   },
   {
    "id": "which-champion-mare-won-a-record-33-consecutive-races-before-341c2c",
+   "live_id": "5286f19c",
    "kind": "reword",
-   "wave": "822",
+   "source": "823 csv",
    "old": {
     "question": "Which champion mare won a record 33 consecutive races before retiring in 2018?",
     "options": [
@@ -994,8 +983,9 @@
   },
   {
    "id": "billie-eilish-won-a-record-tying-five-2020-grammys-largely-o-afa49c",
+   "live_id": "602523cf",
    "kind": "reword",
-   "wave": "822",
+   "source": "823 csv",
    "old": {
     "question": "Billie Eilish won a record-tying five 2020 Grammys largely off which debut album?",
     "options": [
@@ -1008,7 +998,7 @@
     "answer": "When We All Fall Asleep, Where Do We Go?"
    },
    "new": {
-    "question": "Billie Eilish won five Grammys in 2020, including all four of the biggest awards, largely off which debut album?",
+    "question": "Billie Eilish swept the big four at the 2020 Grammys largely off which debut album?",
     "options": [
      "Don't Smile at Me",
      "Happier Than Ever",
@@ -1021,8 +1011,9 @@
   },
   {
    "id": "during-the-english-civil-war-era-most-of-the-original-crown--78c22e",
+   "live_id": "0fc0ffc2",
    "kind": "reword",
-   "wave": "822",
+   "source": "823 disagreements note",
    "old": {
     "question": "During the English Civil War era, most of the original Crown Jewels were melted down or sold on the orders of which leader?",
     "options": [
@@ -1035,7 +1026,7 @@
     "answer": "Oliver Cromwell"
    },
    "new": {
-    "question": "Which Commonwealth leader is traditionally blamed for most of the original Crown Jewels being melted down or sold after the English Civil War?",
+    "question": "Which English leader, who regarded the Crown Jewels as symbols of the \"detestable rule of kings\", is linked with their destruction in 1649?",
     "options": [
      "Robin Hood",
      "Henry VIII",
@@ -1048,8 +1039,9 @@
   },
   {
    "id": "who-was-australia-s-monarch-as-head-of-state-for-37b35e",
+   "live_id": "029a88e6",
    "kind": "reword",
-   "wave": "822",
+   "source": "823 csv",
    "old": {
     "question": "Who was Australia's monarch as head of state for most of the 20th and early 21st centuries until 2022?",
     "options": [
@@ -1075,8 +1067,9 @@
   },
   {
    "id": "which-cold-ocean-current-flows-northward-along-a-cb65a9",
+   "live_id": "2e2d1c2a",
    "kind": "reword",
-   "wave": "822",
+   "source": "823 csv",
    "old": {
     "question": "Which cold ocean current flows northward along Australia's west coast, and which warm one flows south — the warm southward one off WA is called the?",
     "options": [
@@ -1098,12 +1091,14 @@
     ],
     "correctIndex": 2,
     "answer": "Leeuwin Current"
-   }
+   },
+   "live_text": "Which cold ocean current flows northward along Australia's west coast, and which warm one flows south - the warm southward one off WA is called the?"
   },
   {
    "id": "which-us-city-hosts-the-marathon-in-which-kelvin-kiptum-ran--b22b87",
+   "live_id": "521c5562",
    "kind": "reword",
-   "wave": "822",
+   "source": "823 csv",
    "old": {
     "question": "Which US city hosts the marathon in which Kelvin Kiptum ran his world-record time in 2023?",
     "options": [
@@ -1116,7 +1111,7 @@
     "answer": "Chicago"
    },
    "new": {
-    "question": "In which US city did Kelvin Kiptum set the then marathon world record in 2023?",
+    "question": "Kelvin Kiptum set a then-world-record marathon time in 2023 in which US city?",
     "options": [
      "New York",
      "Deep Dish, Illinois",
@@ -1129,8 +1124,9 @@
   },
   {
    "id": "which-australian-prime-minister-set-a-world-record-for-the-f-0f5ddb",
+   "live_id": "d6bb3e0f",
    "kind": "reword",
-   "wave": "822",
+   "source": "823 csv",
    "old": {
     "question": "Which Australian Prime Minister set a world record for the fastest drinking of a yard glass of beer while at Oxford?",
     "options": [
@@ -1143,7 +1139,7 @@
     "answer": "Bob Hawke"
    },
    "new": {
-    "question": "Which Australian Prime Minister is famous for downing a yard glass of beer while a student at Oxford?",
+    "question": "Which Australian Prime Minister famously downed a yard glass of beer in about 11 seconds while a student at Oxford?",
     "options": [
      "Kevin Rudd",
      "Bob Hawke",
@@ -1156,8 +1152,9 @@
   },
   {
    "id": "which-dutch-captain-left-an-inscribed-pewter-plate-on-a-west-79be74",
+   "live_id": "b586fbbd",
    "kind": "reword",
-   "wave": "822",
+   "source": "823 csv",
    "old": {
     "question": "Which Dutch captain left an inscribed pewter plate on a Western Australian island in 1616, the oldest known European artefact in Australia?",
     "options": [
@@ -1170,7 +1167,7 @@
     "answer": "Dirk Hartog"
    },
    "new": {
-    "question": "Which Dutch captain left an inscribed pewter plate on a Western Australian island in 1616, the oldest known written artefact from Australia's European history?",
+    "question": "Which Dutch captain left an inscribed pewter plate on a Western Australian island in 1616, the oldest known written European artefact in Australia?",
     "options": [
      "Abel Tasman",
      "Willem de Vlamingh",
@@ -1180,11 +1177,310 @@
     "correctIndex": 3,
     "answer": "Dirk Hartog"
    }
+  },
+  {
+   "id": "what-is-the-second-largest-city-in-australia-by-6b76f1",
+   "live_id": "76acbffc",
+   "kind": "reword",
+   "source": "823 disagreements note",
+   "old": {
+    "question": "What is the second-largest city in Australia by population?",
+    "options": [
+     "Melbourne",
+     "Brisbane",
+     "Adelaide",
+     "Perth"
+    ],
+    "correctIndex": 0,
+    "answer": "Melbourne"
+   },
+   "new": {
+    "question": "What is the second-largest Australian capital city by Greater Capital City Statistical Area population?",
+    "options": [
+     "Melbourne",
+     "Brisbane",
+     "Adelaide",
+     "Perth"
+    ],
+    "correctIndex": 0,
+    "answer": "Melbourne"
+   }
+  },
+  {
+   "id": "margaret-court-holds-the-all-time-record-for-most-grand-slam-9997a2",
+   "live_id": "8990dc46",
+   "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "Margaret Court holds the all-time record for most Grand Slam singles titles. How many did she win?",
+    "options": [
+     "22",
+     "24",
+     "100",
+     "18"
+    ],
+    "correctIndex": 1,
+    "answer": "24"
+   },
+   "new": {
+    "question": "Margaret Court holds the record for most women's Grand Slam singles titles. How many did she win?",
+    "options": [
+     "22",
+     "24",
+     "100",
+     "18"
+    ],
+    "correctIndex": 1,
+    "answer": "24"
+   }
+  },
+  {
+   "id": "margaret-court-holds-the-record-for-most-grand-slam-singles--75b8d6",
+   "live_id": "f3f387ab",
+   "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "Margaret Court holds the record for most Grand Slam singles titles with how many?",
+    "options": [
+     "18",
+     "20",
+     "One hundred and one",
+     "24"
+    ],
+    "correctIndex": 3,
+    "answer": "24"
+   },
+   "new": {
+    "question": "Margaret Court holds the women's record for most Grand Slam singles titles with how many?",
+    "options": [
+     "18",
+     "20",
+     "One hundred and one",
+     "24"
+    ],
+    "correctIndex": 3,
+    "answer": "24"
+   }
+  },
+  {
+   "id": "which-mock-current-affairs-comedy-character-was-a60639",
+   "live_id": "9200d7ee",
+   "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "Which mock current-affairs comedy character was played by Garry McDonald?",
+    "options": [
+     "Ted Bullpitt",
+     "Kevin the Poet",
+     "Norman Gunston",
+     "Con the Fruiterer"
+    ],
+    "correctIndex": 2,
+    "answer": "Norman Gunston"
+   },
+   "new": {
+    "question": "Which satirical TV character was played by Garry McDonald?",
+    "options": [
+     "Ted Bullpitt",
+     "Kevin the Poet",
+     "Norman Gunston",
+     "Con the Fruiterer"
+    ],
+    "correctIndex": 2,
+    "answer": "Norman Gunston"
+   }
+  },
+  {
+   "id": "which-country-does-record-breaking-marathoner-kelvin-kiptum--83f706",
+   "live_id": "a5d097b9",
+   "kind": "reword",
+   "source": "823 disagreements note",
+   "old": {
+    "question": "Which country does record-breaking marathoner Kelvin Kiptum, who set a men's world record in Chicago in 2023, come from?",
+    "options": [
+     "Ethiopia",
+     "Uganda",
+     "The Nation of Nobody Catches Me",
+     "Kenya"
+    ],
+    "correctIndex": 3,
+    "answer": "Kenya"
+   },
+   "new": {
+    "question": "Which country does Kelvin Kiptum, who set a then world record in Chicago in 2023, come from?",
+    "options": [
+     "Ethiopia",
+     "Uganda",
+     "The Nation of Nobody Catches Me",
+     "Kenya"
+    ],
+    "correctIndex": 3,
+    "answer": "Kenya"
+   }
+  },
+  {
+   "id": "which-large-australian-sauropod-one-of-the-biggest-known-din-27a1a0",
+   "live_id": "acd01079",
+   "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "Which large Australian sauropod, one of the biggest known dinosaurs, was named after a Queensland cattle station in 2021?",
+    "options": [
+     "Australotitan",
+     "Muttaburrasaurus",
+     "Minmi",
+     "Kangarooasaurus"
+    ],
+    "correctIndex": 0,
+    "answer": "Australotitan"
+   },
+   "new": {
+    "question": "Which large Australian sauropod, one of the biggest known dinosaurs, was named in 2021 from fossils found near Eromanga, Queensland?",
+    "options": [
+     "Australotitan",
+     "Muttaburrasaurus",
+     "Minmi",
+     "Kangarooasaurus"
+    ],
+    "correctIndex": 0,
+    "answer": "Australotitan"
+   }
+  },
+  {
+   "id": "what-is-the-surname-of-the-current-british-royal-family-34037a",
+   "live_id": "ae9c8d63",
+   "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "What is the surname of the current British royal family?",
+    "options": [
+     "Tudor",
+     "Von Corgi",
+     "Stuart",
+     "Windsor"
+    ],
+    "correctIndex": 3,
+    "answer": "Windsor"
+   },
+   "new": {
+    "question": "Which royal house does King Charles III head?",
+    "options": [
+     "Tudor",
+     "Von Corgi",
+     "Stuart",
+     "Windsor"
+    ],
+    "correctIndex": 3,
+    "answer": "Windsor"
+   }
+  },
+  {
+   "id": "which-mountain-the-highest-in-north-america-was-officially-r-51f019",
+   "live_id": "f6696300",
+   "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "Which mountain, the highest in North America, was officially renamed from Mount McKinley in 2015?",
+    "options": [
+     "Mount Logan",
+     "Mount Whitney",
+     "Denali",
+     "Mount Big Al"
+    ],
+    "correctIndex": 2,
+    "answer": "Denali"
+   },
+   "new": {
+    "question": "Which mountain, the highest in North America, is called Denali in Alaska?",
+    "options": [
+     "Mount Logan",
+     "Mount Whitney",
+     "Denali",
+     "Mount Big Al"
+    ],
+    "correctIndex": 2,
+    "answer": "Denali"
+   }
+  },
+  {
+   "id": null,
+   "live_id": "fec16035",
+   "kind": "reword",
+   "source": "823 disagreements note",
+   "old": {
+    "question": "Ed Sheeran's biggest global single, from the 2017 album \"÷\", was titled what?",
+    "options": [
+     "Thinking Out Loud",
+     "Photograph",
+     "Shape of You",
+     "The A Team"
+    ],
+    "correctIndex": 2,
+    "answer": "Shape of You"
+   },
+   "new": {
+    "question": "Which Ed Sheeran song from the 2017 album Divide topped the singles charts in 34 countries?",
+    "options": [
+     "Thinking Out Loud",
+     "Photograph",
+     "Shape of You",
+     "The A Team"
+    ],
+    "correctIndex": 2,
+    "answer": "Shape of You"
+   }
+  },
+  {
+   "id": null,
+   "live_id": "04e58aef",
+   "kind": "reword",
+   "source": "823 disagreements note",
+   "old": {
+    "question": "What is the name of the largest city in Australia by population?",
+    "options": [
+     "Brisbane",
+     "Melbourne",
+     "Sydney",
+     "Perth"
+    ],
+    "correctIndex": 2,
+    "answer": "Sydney"
+   },
+   "new": {
+    "question": "What is the largest Australian capital city by Greater Capital City Statistical Area population?",
+    "options": [
+     "Brisbane",
+     "Melbourne",
+     "Sydney",
+     "Perth"
+    ],
+    "correctIndex": 2,
+    "answer": "Sydney"
+   }
   }
  ],
  "retired": [
   {
+   "id": "ed-sheeran-had-a-global-number-one-with-which-2017-single-fr-a656b6",
+   "live_id": "a4ec8700",
+   "source": "823 csv",
+   "old": {
+    "question": "Ed Sheeran had a global number one with which 2017 single from the album 'Divide'?",
+    "options": [
+     "Perfect",
+     "Round of You",
+     "Thinking Out Loud",
+     "Shape of You"
+    ],
+    "correctIndex": 3,
+    "answer": "Shape of You",
+    "category": "Music, bands and number-one hits"
+   }
+  },
+  {
    "id": "what-is-australia-s-highest-mountain-10a4f8",
+   "live_id": "b5aa8bbd",
+   "source": "823 csv",
    "old": {
     "question": "What is Australia's highest mountain?",
     "options": [
@@ -1200,6 +1496,8 @@
   },
   {
    "id": "which-is-the-largest-desert-in-australia-f50793",
+   "live_id": "e31780db",
+   "source": "823 csv",
    "old": {
     "question": "Which is the largest desert in Australia?",
     "options": [
@@ -1215,6 +1513,8 @@
   },
   {
    "id": "what-is-australia-s-largest-lake-usually-a-dry-salt-pan-in-t-dcb818",
+   "live_id": "3b434d2d",
+   "source": "823 csv",
    "old": {
     "question": "What is Australia's largest lake, usually a dry salt pan in the outback?",
     "options": [
@@ -1229,7 +1529,43 @@
    }
   },
   {
+   "id": "piz-bernina-the-highest-peak-of-the-eastern-alps-lies-mainly-7b569d",
+   "live_id": "24a80c9b",
+   "source": "823 csv",
+   "old": {
+    "question": "Piz Bernina, the highest peak of the eastern Alps, lies mainly in which country?",
+    "options": [
+     "Chocolandia",
+     "Switzerland",
+     "Italy",
+     "Austria"
+    ],
+    "correctIndex": 1,
+    "answer": "Switzerland",
+    "category": "Glaciers and peaks of the Alps"
+   }
+  },
+  {
+   "id": "what-is-the-highest-grossing-film-of-all-time-wo-91d4e2",
+   "live_id": "aca77157",
+   "source": "823 csv",
+   "old": {
+    "question": "What is the highest-grossing film of all time worldwide, unadjusted for inflation, as of the mid-2020s?",
+    "options": [
+     "Avatar",
+     "Avengers: Endgame",
+     "Titanic",
+     "Star Wars: The Force Awakens"
+    ],
+    "correctIndex": 0,
+    "answer": "Avatar",
+    "category": "General Knowledge"
+   }
+  },
+  {
    "id": "which-artist-holds-the-record-for-the-most-weeks-at-number-o-42ac6c",
+   "live_id": "cf6b2ccd",
+   "source": "823 csv",
    "old": {
     "question": "Which artist holds the record for the most weeks at number one on the US Billboard 200 albums chart with the soundtrack West Side Story?",
     "options": [
@@ -1245,6 +1581,8 @@
   },
   {
    "id": "which-australian-is-featured-on-the-current-five-b57ec5",
+   "live_id": "c22572f9",
+   "source": "823 csv",
    "old": {
     "question": "Which Australian is featured on the current five dollar note as the monarch was, but who appears on the fifty dollar note as an Aboriginal author and inventor?",
     "options": [
@@ -1259,7 +1597,60 @@
    }
   },
   {
+   "id": "which-player-has-scored-the-most-goals-in-fifa-world-cup-fin-50d03c",
+   "live_id": "7c25eac6",
+   "source": "823 csv",
+   "old": {
+    "question": "Which player has scored the most goals in FIFA World Cup finals tournaments history (as of 2022)?",
+    "options": [
+     "Ronaldo (Brazilian)",
+     "Miroslav Klose",
+     "Gerd Muller",
+     "A bloke who never actually played"
+    ],
+    "correctIndex": 1,
+    "answer": "Miroslav Klose",
+    "category": "World football and the World Cup"
+   }
+  },
+  {
+   "id": "russian-free-diver-natalia-molchanova-considered-the-greates-2b0b21",
+   "live_id": "b29f3cde",
+   "source": "823 csv",
+   "old": {
+    "question": "Russian free-diver Natalia Molchanova, considered the greatest ever, held world records in how many disciplines before her disappearance in 2015?",
+    "options": [
+     "None, she was a coach",
+     "Multiple disciplines",
+     "Only one",
+     "She refused to count them"
+    ],
+    "correctIndex": 1,
+    "answer": "Multiple disciplines",
+    "category": "Famous free-divers and pearl hunting"
+   }
+  },
+  {
+   "id": "what-is-australia-s-largest-city-by-population-2b6597",
+   "live_id": "186dfd5d",
+   "source": "823 disagreements note",
+   "old": {
+    "question": "What is Australia's largest city by population?",
+    "options": [
+     "Melbourne",
+     "Perth",
+     "Brisbane",
+     "Sydney"
+    ],
+    "correctIndex": 3,
+    "answer": "Sydney",
+    "category": "Australian Geography"
+   }
+  },
+  {
    "id": "the-millau-viaduct-the-tallest-bridge-in-the-world-spans-a-v-fb5186",
+   "live_id": null,
+   "source": "branch extra (not on main list)",
    "old": {
     "question": "The Millau Viaduct, the tallest bridge in the world, spans a valley in which country?",
     "options": [
@@ -1273,5 +1664,39 @@
     "category": "Great engineering feats and megastructures"
    }
   }
- ]
+ ],
+ "proposed_answer_change": {
+  "status": "ANSWER CHANGE: needs Dean. NOT applied to the library file (main's list rewords this row and keeps Sachin Tendulkar). Outside main's list.",
+  "id": "which-cricketer-holds-the-record-for-the-most-runs-scored-in-953b6e",
+  "live_id": "e1313638",
+  "old": {
+   "question": "Which cricketer holds the record for the most runs scored in a single men's ODI World Cup tournament, set in 2003?",
+   "options": [
+    "Sachin Tendulkar",
+    "Ricky Ponting",
+    "Runny McTournament",
+    "Matthew Hayden"
+   ],
+   "correctIndex": 0,
+   "answer": "Sachin Tendulkar"
+  },
+  "main_reword": "Which Indian batter scored 673 runs at the 2003 Cricket World Cup, a tournament record until 2023?",
+  "new": {
+   "question": "Which cricketer scored 765 runs at the 2023 men's Cricket World Cup, then the most ever in a single tournament?",
+   "options": [
+    "Sachin Tendulkar",
+    "Virat Kohli",
+    "Runny McTournament",
+    "Matthew Hayden"
+   ],
+   "correctIndex": 1,
+   "answer": "Virat Kohli"
+  },
+  "sources": [
+   "https://www.icc-cricket.com/news/a-tournament-of-wonders-all-the-records-that-broke-at-the-cricket-world-cup-2023 (765 runs, beat Tendulkar 673 of 2003)",
+   "https://en.wikipedia.org/wiki/List_of_Cricket_World_Cup_records (most runs in a tournament: Kohli 765 in 2023, Tendulkar 673 in 2003)",
+   "https://www.guinnessworldrecords.com/world-records/most-runs-scored-by-a-player-in-an-icc-world-cup-tournament-(male)"
+  ],
+  "reason": "Two reliable sources agree (re-verified by two independent reviews). Main's list has 0 answer changes only because the match report had one source for it."
+ }
 }
