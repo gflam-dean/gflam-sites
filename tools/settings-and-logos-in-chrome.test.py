@@ -160,8 +160,8 @@ try:
     tid, sid = settings('qld_club')   # its stored collect_mobile is False: the page must still show and save it as always on
     pl = S.json(sid, PLAYERS)
     ok('First name and Mobile rows show "Always" and have no switch', all(pl[k] and pl[k]['always'] and pl[k]['alwaysText'] == 'Always' and not pl[k]['sw'] for k in ('first', 'mobile')), pl)
-    ok('Last name, Postcode and Email keep their switches, and only those three are switches',
-       all(pl[k] and pl[k]['sw'] and not pl[k]['always'] for k in ('last', 'post', 'email')) and sorted(pl['sws']) == ['collect_email', 'collect_last_name', 'collect_marketing_optin', 'collect_postcode'] and 'collect_mobile' not in pl['sws'] and 'collect_first_name' not in pl['sws'], pl['sws'])
+    ok('Last name, Postcode and Email keep their switches, and the five switches are date of birth, email, last name, marketing opt-in and postcode',
+       all(pl[k] and pl[k]['sw'] and not pl[k]['always'] for k in ('last', 'post', 'email')) and sorted(pl['sws']) == ['collect_date_of_birth', 'collect_email', 'collect_last_name', 'collect_marketing_optin', 'collect_postcode'] and 'collect_mobile' not in pl['sws'] and 'collect_first_name' not in pl['sws'], pl['sws'])
     ok('First name words: shown on the TV and leaderboards, asked of every player', pl['first']['d'] == 'Shown on the TV and leaderboards. Asked of every player.', pl['first']['d'])
     ok('Mobile words: asked of every player so winners can be contacted, seen once approved', pl['mobile']['d'] == 'Asked of every player, so winners can be contacted. You see mobiles once your account is approved.', pl['mobile']['d'])
     ok('the approval note reads right for the new rules (mobiles seen once approved), no em dash, lowercase venueplay',
