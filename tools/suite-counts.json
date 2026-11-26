@@ -44,7 +44,7 @@
   "counted_by": "lines"
  },
  "partyplay-backend/lib/pp-host-reload.test.js": {
-  "checks": 166,
+  "checks": 179,
   "counted_by": "lines"
  },
  "partyplay-backend/lib/pp-join-names.test.js": {
@@ -2420,7 +2420,7 @@
   "counted_by": "lines"
  },
  "tools/trivia-library-813.test.py": {
-  "checks": 166,
+  "checks": 179,
   "counted_by": "lines"
  },
  "tools/signup-player-limits-in-chrome.test.py": {

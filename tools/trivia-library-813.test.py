@@ -61,9 +61,32 @@ for c in [c for c in CH if c['kind'] == 'reword']:
     ok('%s is in the library with its new words' % short(c), q is not None and q['question'] == n['question'], q and q['question'])
     if q is None:
         continue
-    ok('%s options, order and right answer are the old ones' % short(c),
-       q['options'] == o['options'] == n['options'] and q['correctIndex'] == o['correctIndex'] == n['correctIndex']
-       and q['options'][q['correctIndex']] == o['answer'] == n['answer'] and q.get('answer', o['answer']) == o['answer'], (q['options'], q['correctIndex']))
+    oc = c.get('options_changed')
+    if oc is None:
+        ok('%s options, order and right answer are the old ones' % short(c),
+           q['options'] == o['options'] == n['options'] and q['correctIndex'] == o['correctIndex'] == n['correctIndex']
+           and q['options'][q['correctIndex']] == o['answer'] == n['answer'] and q.get('answer', o['answer']) == o['answer'], (q['options'], q['correctIndex']))
+    else:
+        # the one class of row whose WRONG options changed: a second option could be defended. Same answer text, same position.
+        ok('%s: only the wrong options named in the record changed, the right answer and its position did not' % short(c),
+           q['options'] == oc['new_options'] == n['options'] and q['correctIndex'] == o['correctIndex'] == n['correctIndex']
+           and q['options'][q['correctIndex']] == o['answer'] == n['answer'] == o['options'][o['correctIndex']] and q.get('answer', o['answer']) == o['answer']
+           and [oc['replaced'].get(x, x) for x in o['options']] == q['options'] and o['answer'] not in oc['replaced'], (q['options'], q['correctIndex']))
+        ok('%s: the replaced options are gone and two sources are recorded' % short(c), not (set(oc['replaced']) & set(q['options'])) and len(oc['sources']) >= 2 and oc['reason'])
+
+print('exactly these six rows had wrong options replaced (a second option could be defended); nothing else')
+OPTROWS = sorted(c['live_id'] for c in CH if 'options_changed' in c)
+ok('the six are fish 7767e8b5, macadamia 2163b52a, volcano f96d76da, owls 7c101c02 + b8d882b0, Tour de France d535116e', OPTROWS == sorted(['7767e8b5', '2163b52a', 'f96d76da', '7c101c02', 'b8d882b0', 'd535116e']), OPTROWS)
+EXPECT = {
+    'Which fish is traditionally named as the fastest in the ocean?': ['Sailfish', 'Clownfish', 'The turbo trout', 'Barracuda'],
+    'Macadamias are native to Australia. Which country is among the biggest producers today?': ['The Moon', 'South Africa', 'Brazil', 'Iceland'],
+    'A volcano that has erupted recently and is likely to erupt again is called what?': ['Extinct', 'Active', 'Sleepy', 'Grumpy'],
+    'Which owl is among the largest in the world?': ['Elf owl', 'The jumbo hoot owl', 'Northern pygmy owl', 'Eurasian eagle-owl'],
+    "What is the name of one of the world's largest owls, found across parts of Europe and Asia?": ['The mega hoot', 'Burrowing owl', 'Elf owl', 'Eurasian eagle-owl'],
+    'Which cyclists are among the five-time Tour de France winners, alongside Miguel Indurain?': ['Bernard Hinault and Greg LeMond', 'Eddy Merckx and Greg LeMond', 'Both Merckx and Hinault', 'Greg LeMond and Chris Froome'],
+}
+for qt, opts in EXPECT.items():
+    ok('pinned options: ' + qt[:50], qt in BYQ and BYQ[qt]['options'] == opts and BYQ[qt].get('answer', opts[BYQ[qt]['correctIndex']]) == opts[BYQ[qt]['correctIndex']], BYQ.get(qt, {}).get('options'))
 
 print('the retired questions are gone, and nothing else left')
 for r in RET:
