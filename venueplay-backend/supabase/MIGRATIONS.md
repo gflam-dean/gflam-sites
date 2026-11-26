@@ -1028,6 +1028,7 @@ of f4dd30597 ("count 0"); no other record of the 24 Nov run was found, so the re
 file has no TEST guard (it was live before the rule was applied to it) and no rollback block: none is needed, since nothing in a browser reads either
 table. Safe to run twice. Local checks: onboarding-stop.test.js step 11 reads the file and RLS-BASELINE.json (12 checks, prove rows in tools/prove-checks.py).
 COLUMNS-BASELINE.json does not list either table yet: the next real `dump-rls-baseline.py` after Dean's paste adds it (not done by hand).
+
 `venueplay-231-members-owner-manager-only.sql` (REBUILT 26 Nov 2026 as fix/members-owner-manager-only-26nov; was 226; the dates and commit ids below are the 19 Nov history; now: paste only after the live members/host.html contains v_vp_members_list, before the push that adds this file; the 208 pages are already in origin/main) (INBOX 707 + 710, one fix per 712k, 19 Nov 2026; target Sunday 22 Nov, two
 independent reviews): a members list's FULL rows (email, mobile, postcode, offers consent from 200; birth year and month from 213)
 are read by the venue's OWNER and MANAGERS only. Drops `vp_members_host_select` (any staff row via `vp_staff_venue_ids()`, no
@@ -1051,6 +1052,7 @@ its END marker. RLS-BASELINE.json on this branch is HAND-WRITTEN from the SQL (o
 added): the live dump after the paste wins. `vp_staff_venue_ids()` has no CREATE in the repo: its expected body is in
 `REFERENCE-vp-staff-venue-ids-READ-ONLY.sql` (comments + read-only selects), to be checked against live with
 pg_get_functiondef. Rollback: in the file. NUMBER: 231 (was 226 on the 19 Nov build; 228, 229, 230 are claimed). NOT RUN.
+
 `venueplay-229-date-of-birth.sql` (Jobs 529, Sunday 29 Nov 2026; branch `fix/venue-asks-dob-23nov`): venues can ask players for a date
 of birth, optional for the player, OFF for every venue until its owner switches "Date of birth" on. Adds
 `vp_venue_settings.collect_date_of_birth` (default false), `vp_players.date_of_birth` and `vp_captures.date_of_birth` (date), the column
