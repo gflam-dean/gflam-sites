@@ -548,7 +548,8 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
   // below are only for instant visual updates (played songs to daub, winner banner). The
   // Worker judges every claim against its own copy of the card and the songs actually played.
   var VP_GAME_API='https://game.venueplay.com.au';
-  function readApi(res){ return res.json().catch(function(){ return {}; }).then(function(d){ if(!res.ok){ var e=new Error((d&&d.error)||("Request failed ("+res.status+")")); e.status=res.status; throw e; } return d; }); }
+  function plainRefusal(m){ m=String(m||""); if(!m||/^Request failed/i.test(m)) return "That did not go through. Check your signal and try again."; if(/X-Player-Token|not in this game/i.test(m)) return "Your phone lost its place. Reload this page."; if(/^Invalid join code/i.test(m)) return "That join code is not right. Check it and try again."; if(/^(Missing|Invalid) [a-z_ ]+$|^Missing or invalid|^No draw with that/i.test(m)) return "That did not go through. Reload the page and try again."; return m; }
+  function readApi(res){ return res.json().catch(function(){ return {}; }).then(function(d){ if(!res.ok){ var e=new Error(plainRefusal(d&&d.error)); e.status=res.status; throw e; } return d; }); }
   /* A token the Worker no longer knows (another page re-minted it, or the night moved on) is
      dropped and the phone re-joins quietly, instead of answering into nothing all night. */
   /* AN ANSWER FOR A TOKEN THIS PAGE NO LONGER HOLDS IS NOT NEWS (13 Nov 2026). `sent` is the token the request went
@@ -1386,7 +1387,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
       send({ t:"join", pid:P.pid, name:P.name, did:vpPublicId() });   // cosmetic roster on the host + TV; did is the PUBLIC id (A1)
       return fetchCard();
     }).catch(function(e){
-      $("joinErr").textContent=(e && e.message) ? e.message : "Could not join, check the code and try again.";
+      $("joinErr").textContent=(e && e.message) ? e.message : "That join code is not right. Check it and try again.";
     }).then(function(){ btn.disabled=false; btn.textContent="Join"; route(); });
   }
   /* WHY "NOT YET" IS NOT A BUG. The pattern is checked against the songs the HOST has played,

@@ -203,7 +203,7 @@ ok('HQ is not told to sign in with a host login it does not have', !/sign (out|b
 var H = boot({ staff: ['JJ'], role: 'host' });
 H.window.VPSign._cantSignBar(true);
 var hostText = text(H.document.getElementById('vpCantSign'));
-ok('a host is told the TV and phones will ignore the console and to sign back in', /TV and phones will ignore this console/.test(hostText) && /Sign out and sign back in/.test(hostText), hostText);
+ok('a host is told the TV and phones will ignore the console and to sign back in', /TV and phones will ignore this console/.test(hostText) && /Sign out, sign back in with a host login/.test(hostText) && /then try again/.test(hostText), hostText);
 ok('a host is not told about HQ View as', !/HQ/.test(hostText), hostText);
 
 section('3. The unpaid bar names no game');

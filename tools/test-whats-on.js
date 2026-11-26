@@ -246,7 +246,7 @@ field('Starts (optional)').value = '11pm'; field('One line about it (optional)')
 var fileIn = all(form).filter(function (n) { return n.tagName === 'input' && n.attrs.type === 'file'; })[0]; fileIn.files = [{ name: 'p.jpg' }]; fileIn.onchange();
 btn('Save event').onclick(); drain();
 ok('a good weekly event is sent with only its fields (day, start, line, the uploaded picture)', saved.length === 1 && saved[0].title === 'DJ Tilly' && saved[0].day === 'sat' && saved[0].start === '23:00' && saved[0].line === 'Free entry before 11' && /new\.jpg/.test(saved[0].image_url) && saved[0].date === undefined && !saved[0].id, JSON.stringify(saved[0]));
-ok('then the form shuts, the list repaints from the Worker\'s answer, and it says it is on the TV', form.hidden && byClass(page, 'woe').length === 6 && /shows on your TV/.test(said[said.length - 1]));
+ok('then the form shuts, the list repaints from the Worker\'s answer, and it says it is on the TV', form.hidden && byClass(page, 'woe').length === 6 && said[said.length - 1] === 'Saved.');
 ed.open('e3', true);
 form = byClass(page, 'woe-form')[0];
 ok('Copy: a new event with the details, its date asked for again', /Copy of Mount Kujo/.test(form.textContent) && field('Title').value === 'Mount Kujo album launch' && field('Date').value === '');
@@ -262,7 +262,7 @@ btn('Save event').onclick(); drain();
 ok('saved under its own id', saved.length === 3 && saved[2].id === 'e1' && saved[2].day === 'fri');
 var rm = byClass(page, 'woe').filter(function (r) { return r.attrs['data-id'] === 'e4'; })[0];
 byClass(rm, 'woe-rm')[0].onclick(); drain();
-ok('Remove takes it off at once, from the Worker\'s answer', removed.join() === 'e4' && !byClass(page, 'woe').some(function (r) { return r.attrs['data-id'] === 'e4'; }) && /comes off your TV/.test(said[said.length - 1]));
+ok('Remove takes it off at once, from the Worker\'s answer', removed.join() === 'e4' && !byClass(page, 'woe').some(function (r) { return r.attrs['data-id'] === 'e4'; }) && said[said.length - 1] === 'Removed.');
 var full = new Node('div'); E.mount(full, { events: Array.apply(null, Array(30)).map(function (_, i) { return { id: 'f' + i, title: 't' + i, day: 'fri' }; }), today: TODAY, save: function () {}, remove: function () {} });
 ok('at 30 the Add button goes ("30 of 30")', byClass(full, 'woe-add')[0].hidden === true && /30 of 30/.test(texts(full, 'woe-count')));
 var empty = new Node('div'); E.mount(empty, { events: [], today: TODAY, save: function () {}, remove: function () {} });

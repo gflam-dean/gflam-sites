@@ -200,7 +200,7 @@
     function ask() {
       var n = cleanName(name.value), ph = mobileE164(mobile.value);
       if (!n) { msg.textContent = "Pop your name in first."; return Promise.resolve(false); }
-      if (!ph) { msg.textContent = mobile.value ? "That doesn't look like an Australian mobile. It should start 04." : "Pop your mobile in so we can text you a code."; return Promise.resolve(false); }
+      if (!ph) { msg.textContent = mobile.value ? "That mobile number doesn\u2019t look right. An Australian mobile starts 04 and has 10 digits." : "Pop your mobile in so we can text you a code."; return Promise.resolve(false); }
       if (sending) return Promise.resolve(false);
       sending = true; send.disabled = true; send.textContent = "Sending..."; msg.textContent = "";
       return client.auth.updateUser({ phone: ph, data: { full_name: n } }).then(function (r) {

@@ -12,7 +12,7 @@
    This suite RUNS the shipped venueplay/app/vp-tvapp.js against a stand-in window (fake clock,
    fake history, fake webOSSystem / tizen) and checks:
      - it does nothing at all without &app=tizen|webos
-     - on webOS and on Tizen the hint and the Reconnecting card say "Hold OK", never "Hold BACK"
+     - on webOS and on Tizen the hint says "Hold OK", never "Hold BACK"; the offline TV shows no card at all
      - a short BACK (461 on LG, 10009 on Samsung) shows the hint and never leaves the page
      - a second BACK while the hint is up goes to the TV's home screen (platformBack / hide)
      - a second BACK after the hint has gone shows the hint again, it does not leave
@@ -188,10 +188,10 @@ for (var ci = 0; ci < CASES.length; ci++) {
   tv8.down(13); tv8.jump(4000); tv8.down(13); tv8.up(13); tv8.advance(1500);
   pass(P + ": timers held back, OK let go at 4 s by the clock: no settings", tv8.calls.length === 0, tv8.calls.join(","));
 
-  // the Reconnecting card says the same
+  // a TV never shows trouble text (Dean, 7 Nov 2026; INBOX 833): losing the internet shows no card and no words
   var tv5 = makeTv("?venue=test-alpha&app=" + P + "&appv=1.0.0", P);
   var small = tv5.offline();
-  pass(P + ": the Reconnecting card tells staff to hold OK, never BACK", /Hold OK/.test(small) && !/Hold BACK/i.test(small), small);
+  pass(P + ": the TV says nothing when its internet drops (no Reconnecting card, no words)", small === "", small);
 }
 
 if (bad) print("\n" + bad + " of " + ran + " CHECKS FAILED");

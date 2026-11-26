@@ -1446,7 +1446,7 @@ async function handleContact(request, env, json) {
   const ip = request.headers.get('cf-connecting-ip') || '';   // Cloudflare-set; x-real-ip is client-suppliable
   // Durable across Worker instances (help desk, migration 108); this instance's memory if the database cannot be asked.
   if (ip && !(await helpIpLimit(env, 'contact', ip, CONTACT_MAX_PER_IP, 3600))) {
-    return json({ error: 'Too many messages from this network. Please try again in a while, or call us.' }, 429);
+    return json({ error: 'Too many messages. Please try again in a while, or call us.' }, 429);
   }
   const _b = await vpaBody(request, json);
   if (!_b.ok) return _b.res;
@@ -4726,7 +4726,7 @@ function vpqVenueRank(typed, rows) {
 }
 async function vpqVenues(request, env, json) {
   const ip = request.headers.get('cf-connecting-ip') || '';
-  if (!(await helpIpLimit(env, 'qvenues', ip, VPQ_VENUES_PER_IP, 60))) return json({ matches: [], why: 'Too many searches from this network. Wait a minute and try again.' }, 429);
+  if (!(await helpIpLimit(env, 'qvenues', ip, VPQ_VENUES_PER_IP, 60))) return json({ matches: [], why: 'Too many searches. Wait a minute and try again.' }, 429);
   const typed = String(new URL(request.url).searchParams.get('q') || '').slice(0, 80);
   const words = typed.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter((w) => w && w !== 'the');
   if (words.join('').length < VPQ_MIN_LETTERS) return json({ matches: [], why: 'Type at least three letters of the name.' });
@@ -24153,7 +24153,7 @@ async function helpVenueMatchRoute(request, env, json) {
 async function helpPublicTicket(request, env, json) {
   const ip = request.headers.get('cf-connecting-ip') || '';   // Cloudflare-set; kept only as a salted hash
   if (!(await helpIpLimit(env, 'tk', ip, HELP_MAX_PER_IP, 3600))) {
-    return json({ error: 'Too many messages from this network. Please try again later.' }, 429);
+    return json({ error: 'Too many messages. Wait a few minutes and try again.' }, 429);
   }
   const _b = await vpaBody(request, json);
   if (!_b.ok) return _b.res;
@@ -26181,7 +26181,7 @@ function vpsConsentBeats(sub, stopMs) {
 async function vpsHandleSubscribe(request, env, json) {
   const ip = request.headers.get('cf-connecting-ip') || '';   // Cloudflare-set; only ever a salted hash in the limits table
   if (!(await helpIpLimit(env, 'sub', ip, VPS_MAX_PER_IP, 3600))) {
-    return json({ error: 'Lots of sign-ups from this network just now. Please try again in a while.' }, 429);
+    return json({ error: 'Lots of sign-ups just now. Wait a few minutes and try again.' }, 429);
   }
   const _b = await vpaBody(request, json);
   if (!_b.ok) return _b.res;

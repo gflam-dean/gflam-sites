@@ -398,7 +398,7 @@
   // ---- countdown ----
   function stopCountdown(){ if(S.countdownTimer){ clearInterval(S.countdownTimer); S.countdownTimer=null; } }
   function updateCd(){ var cd=$("tvCd"); if(cd) cd.textContent=secsToClock(Math.max(0,S.remaining));
-    if(S.stage) S.stage.setClock(S.remaining>0 ? "Claim within "+secsToClock(Math.max(0,S.remaining)) : "Time is up. The host is deciding.");
+    if(S.stage) S.stage.setClock(S.remaining>0 ? "Claim within "+secsToClock(Math.max(0,S.remaining)) : "The host will decide shortly.");
     var bar=$("tvClaimBar"); if(bar && S.claimTotal>0) bar.style.width=Math.max(0,Math.min(100,100*S.remaining/S.claimTotal))+"%"; }
 
   // ---- confetti ----
@@ -597,7 +597,7 @@
           stopCountdown();
           /* Used to stop dead on 0:00. The host decides what happens next, so say that instead
              of leaving the room reading a frozen clock. */
-          $("tvClaim").classList.add("over"); $("tvClaimT").textContent="Time is up. The host is deciding.";
+          $("tvClaim").classList.add("over"); $("tvClaimT").textContent="The host will decide shortly.";
           $("tvPresent").classList.add("hidden"); $("tvWinStrip").classList.remove("timed");
         }
       },1000);
@@ -636,7 +636,7 @@
     _rc.setAttribute("style","position:fixed;inset:0;z-index:99999;display:flex;align-items:center;"+
       "justify-content:center;background:#0A0A0B;color:#8A8A95;text-align:center;padding:24px;"+
       "font:600 24px/1.4 system-ui,-apple-system,sans-serif");
-    _rc.textContent="Reconnecting to venueplay\u2026";
+    /* silent: a TV never shows trouble text (Dean, 7 Nov 2026); the cover stays blank while the page reloads or falls back to /tv */
     (document.body||document.documentElement).appendChild(_rc);
     /* Cap the retries. This reloaded every 4 seconds indefinitely, and the parent /tv marks the
        embed as loaded on each one, so its own 25 second deadline never fired: a blocked CDN meant
@@ -717,7 +717,7 @@
     var box=document.querySelector(".tv-status"), dot=$("statusDot"), txt=$("statusText");
     if(dot) dot.classList.toggle("on", !!connected);
     if(txt) txt.textContent = connected ? "Connected" : "Reconnecting";
-    if(box) box.hidden = !!connected;
+    if(box) box.hidden = !!connected || !/[?&]debug=1(&|$)/.test(location.search);   /* a TV never shows a drop to the room (Dean, 7 Nov 2026); ?debug=1 only */
   }
 
   /* A DEMO OPENS NO CHANNEL. This screen is embedded in a public sales page: a subscribed

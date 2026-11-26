@@ -1329,11 +1329,11 @@
     var ask = { phone:E164, token:code, type:"sms" };
     client.auth.verifyOtp(ask).then(function(res){
       btn.disabled=false; btn.textContent="Verify";
-      if(res && res.error){ $("otpErr").textContent="That code did not match"; return; }
+      if(res && res.error){ $("otpErr").textContent="That code did not match. Check the text and try again."; return; }
       try{ sessionStorage.removeItem("vpPrefillMobile"); sessionStorage.removeItem("vpShortExistingOnly"); }catch(e){}   // signed in: our link's number is done with
       try{ localStorage.setItem("vpShiftStart", String(Date.now())); }catch(e){}   // fresh 4h shift starts now
       routeAfterAuth();
-    }).catch(function(){ btn.disabled=false; btn.textContent="Verify"; $("otpErr").textContent="That code did not match"; });
+    }).catch(function(){ btn.disabled=false; btn.textContent="Verify"; $("otpErr").textContent="That did not go through. Check your signal and try again."; });
   });
   $("resendBtn").addEventListener("click", function(){
     if(!E164){ return; }

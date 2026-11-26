@@ -155,7 +155,7 @@
         if (!res || res.error) { btn.disabled = false; say((res && res.error) || "Could not remove that. Try again."); return; }
         events = W().clean(res.events || []);
         if (editing && editing.id === e.id) shut();
-        paintList(); say("Removed. It comes off your TV within a few seconds.", true);
+        paintList(); say("Removed.", true);
       }, function () { btn.disabled = false; say("Could not remove that. Check your connection and try again."); });
     }
 
@@ -364,7 +364,7 @@
           go.disabled = false; go.textContent = "Save event";
           if (!res || res.error) { err.textContent = (res && res.error) || "Could not save that. Try again."; return; }
           events = W().clean(res.events || []);
-          shut(); say("Saved. It shows on your TV within a few seconds.", true);
+          shut(); say("Saved.", true);
         }, function () { go.disabled = false; go.textContent = "Save event"; err.textContent = "Could not save that. Check your connection and try again."; });
       };
       try { title.focus({ preventScroll: true }); } catch (e) {}

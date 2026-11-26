@@ -513,7 +513,8 @@
   // broadcast, not in /snapshot while asking, and the anon key cannot read
   // vp_questions at all (RLS). Must match the deployed venueplay-game Worker URL.
   var VP_GAME_API='https://game.venueplay.com.au';
-  function readApi(res){ return res.json().catch(function(){ return {}; }).then(function(d){ if(!res.ok){ var e=new Error((d&&d.error)||("Request failed ("+res.status+")")); e.status=res.status; if(d&&d.rejoin===true) e.rejoin=true; throw e; } return d; }); }
+  function plainRefusal(m){ m=String(m||""); if(!m||/^Request failed/i.test(m)) return "That did not go through. Check your signal and try again."; if(/X-Player-Token|not in this game/i.test(m)) return "Your phone lost its place. Reload this page."; if(/^Invalid join code/i.test(m)) return "That join code is not right. Check it and try again."; if(/^(Missing|Invalid) [a-z_ ]+$|^Missing or invalid|^No draw with that/i.test(m)) return "That did not go through. Reload the page and try again."; return m; }
+  function readApi(res){ return res.json().catch(function(){ return {}; }).then(function(d){ if(!res.ok){ var e=new Error(plainRefusal(d&&d.error)); e.status=res.status; if(d&&d.rejoin===true) e.rejoin=true; throw e; } return d; }); }
   var _alive=false;
   function sayAlive(){ if(_alive || !P.token || /[?&]demo=1/.test(location.search)) return; _alive=true; try{ playerPost("/player/alive",{}).catch(function(){}); }catch(e){} }   // holding a question: billable (migration 87)
   /* A token the Worker no longer knows (another page re-minted it, or the night moved on) is
@@ -976,7 +977,7 @@
          the session_id messages, or a message it missed). Now the stale token goes, the phone re-joins
          tonight's session with the same pid and name, and the SAME tap is sent once more, while the
          question is still open. Once: a second refusal is shown as before. */
-      if(st===403 && !healed && (e.rejoin===true || /not in this game/i.test(msg)) && P.joined){
+      if(st===403 && !healed && (e.rejoin===true || /not in this game|lost its place/i.test(msg)) && P.joined){
         healed=true;
         /* A refusal for a token this phone has since replaced (13 Nov 2026) is an echo of a heal already done: keep the new token, ask again with it. */
         if(!(sentTok && P.token && P.token!==sentTok)){ dropStaleJoin(); ready=rejoinNow(); }
@@ -1623,7 +1624,7 @@
       if(P.pendingQ || P.pendingScore){ applyPending(true); }   // true: a name just typed in, not a phone coming back
       else showWait("Watch the big screen. Your questions will pop up here.");
     }).catch(function(e){
-      $("joinErr").textContent=(e && e.message) ? e.message : "Could not join, check the code and try again.";
+      $("joinErr").textContent=(e && e.message) ? e.message : "That join code is not right. Check it and try again.";
     }).then(function(){ btn.disabled=false; btn.textContent="Join"; });
   }
 

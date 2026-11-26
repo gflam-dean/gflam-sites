@@ -786,7 +786,7 @@
             return billing("/account/logo-upload", { venue_id: v.id, data: data }).then(function (r) {
               if (!r || r.error || !r.ok) { lm.style.color = C.pinkSoft; lm.textContent = (r && r.error) || "Could not upload the logo. Try again."; return false; }
               needLogo = false;
-              lm.style.color = C.ok; lm.textContent = "Saved. Your logo is on your TV now.";
+              lm.style.color = C.ok; lm.textContent = "Saved.";
               if (r.url) { lt.setAttribute("src", r.url); lt.style.display = "block"; }
               savedOne(); return true;
             });

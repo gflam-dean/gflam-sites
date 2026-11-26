@@ -263,7 +263,7 @@ function anyHtml(n) { if (n.innerHTMLSet) return true; for (var i = 0; i < n.chi
   T.$('myMobileBtn').click();
   check('Change my mobile opens the new number box', shown(T.$('cmStep1')) && shown(T.$('cmMobile')) && !shown(T.$('cmStep2')));
   T.$('cmMobile').value = '07 5555 1234'; await T.c.ask(); settle();
-  check('a landline is refused before anything is sent, in plain words', /should start 04/.test(T.$('cmMsg').textContent) && !CALLS.length, T.$('cmMsg').textContent);
+  check('a landline is refused before anything is sent, in plain words', /starts 04 and has 10 digits/.test(T.$('cmMsg').textContent) && !CALLS.length, T.$('cmMsg').textContent);
   T.$('cmMobile').value = ''; await T.c.ask();
   check('nothing typed: asked for it, nothing sent', /Type your new mobile first/.test(T.$('cmMsg').textContent) && !CALLS.length);
   T.$('cmMobile').value = '0400 000 101'; await T.c.ask();
