@@ -761,7 +761,7 @@ async function handleCheckout(request, env, json) {
      other public forms have; no address, no limit (tests, local runs). */
   const ip = request.headers.get('cf-connecting-ip') || '';
   if (ip && !(await helpIpLimit(env, 'checkout-min', ip, 6, 60))) return json({ error: 'Too many tries. Wait a minute and try again.' }, 429);
-  if (ip && !(await helpIpLimit(env, 'checkout-hr', ip, 40, 3600))) return json({ error: 'Too many tries. Please try again in an hour, or call us.' }, 429);
+  if (ip && !(await helpIpLimit(env, 'checkout-hr', ip, 40, 3600))) return json({ error: 'Too many tries. Please try again in an hour, or email hello@venueplay.com.au.' }, 429);
   const _b = await vpaBody(request, json);
   if (!_b.ok) return _b.res;
   const b = _b.body;

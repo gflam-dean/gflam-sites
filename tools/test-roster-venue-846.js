@@ -59,6 +59,7 @@ function src(file, name) {
   deny = { 'checkout-hr': true };
   c = await checkout(creq('203.0.113.9'), {}, json);
   show('over the hourly limit: 429, and it does not say a minute', c.status === 429 && !/minute/.test(c.body.error), JSON.stringify(c));
+  show('and it names the email address, no phone number (the support line is never on a public page)', c.body.error === 'Too many tries. Please try again in an hour, or email hello@venueplay.com.au.' && !/\d{4}/.test(c.body.error), JSON.stringify(c));
   deny = {}; calls = [];
   c = await checkout(creq(''), {}, json);
   show('no network address (a local run): not limited, not counted', c.body === 'PAST THE LIMIT' && calls.length === 0);
