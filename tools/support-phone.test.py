@@ -203,8 +203,8 @@ check('/help: the player part and the footer have no phone number and no tel: li
       bool(pl) and bool(foot) and no_phone(pl) and no_phone(foot), [pl[-200:], foot[-200:]])
 
 llms = read('venueplay/llms.txt')
-check('llms.txt (what an assistant reads about us) names the three mailboxes and sends the phone to the help page',
-      'support@venueplay.com.au' in llms and 'accounts@venueplay.com.au' in llms and 'sales@venueplay.com.au' in llms and 'help page' in llms and no_phone(llms))
+check('llms.txt (what an assistant reads about us) names the three mailboxes and sends the phone to the Help panel of the signed-in console (INBOX 825: the public help page never shows it)',
+      'support@venueplay.com.au' in llms and 'accounts@venueplay.com.au' in llms and 'sales@venueplay.com.au' in llms and 'Help panel of the venue console' in llms and 'help page' not in llms and no_phone(llms))
 
 faq = json.load(open(os.path.join(ROOT, 'venueplay', 'data', 'help-faq.json'), encoding='utf-8'))
 contact = [it for it in faq['venue']['items'] if it['q'] == 'Contacting us']
