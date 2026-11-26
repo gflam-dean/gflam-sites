@@ -267,6 +267,10 @@
   "checks": 55,
   "counted_by": "lines"
  },
+ "tools/gate-labels-early.test.py": {
+  "checks": 13,
+  "counted_by": "lines"
+ },
  "tools/gate-record.test.py": {
   "checks": 67,
   "counted_by": "lines"
@@ -564,7 +568,7 @@
   "counted_by": "lines"
  },
  "tools/release-lanes.test.py": {
-  "checks": 61,
+  "checks": 206,
   "counted_by": "lines"
  },
  "tools/release-push.test.py": {

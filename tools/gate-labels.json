@@ -200,6 +200,7 @@
   "game-setup-in-chrome.test.py",
   "game-sounds-in-chrome.test.py",
   "games-night.test.js",
+  "gate-labels-early.test.py",
   "gate-record.test.py",
   "gate-reliability.test.py",
   "gate-server.test.py",

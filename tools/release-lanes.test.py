@@ -290,6 +290,277 @@ say = Say()
 rc = L.urgent(Fake(clone), say, 'bingo stuck', go=False, root=clone, **KW)
 ok('refuses a game Worker hunk that mentions Stripe', rc == 1 and 'BILLING: %s' % GAME in say.text(), say.text()[-200:])
 
+# Jobs 533: the guard reads billing FILES and IDENTIFIERS, never the free word in question or comment text.
+Q = "const Q = {q: 'What has a zebra got on its coat? A stripe, a price tag, a charge of the light brigade, a refund.'};"
+bare, clone, s = fresh()
+commit(clone, {GAME: worker('a1a1a1a1', "play();\n  // the question about a stripe\n  'What has a zebra got on its coat?',")}, 'trivia question, pure comment about a stripe')
+say = Say()
+rc = L.urgent(Fake(clone), say, 'trivia question text', go=False, root=clone, **KW)
+ok('a pure // comment saying stripe and a money-free question row are NOT billing', rc == 0 and 'BILLING' not in say.text(), say.text()[-300:])
+
+bare, clone, s = fresh()
+commit(clone, {'venueplay/tv.html': '<p>Which animal has a stripe? Pay with Stripe. The price is right.</p>\n'}, 'page prose')
+say = Say()
+rc = L.urgent(Fake(clone), say, 'tv wording', go=False, root=clone, **KW)
+ok('a served page whose prose says stripe / Stripe / price is NOT billing', rc == 0 and 'BILLING' not in say.text(), say.text()[-300:])
+
+bare, clone, s = fresh()
+commit(clone, {GAME: worker('d4d4d4d4', 'play(); stripeCharge()')}, 'old billing line already on main'); push(clone)
+commit(clone, {GAME: worker('e5e5e5e5', 'play(); stripeCharge()')}, 'only the stamp line changes; the billing line is unchanged context')
+say = Say()
+rc = L.urgent(Fake(clone), say, 'stamp only', go=False, root=clone, **KW)
+ok('a billing identifier on an UNCHANGED context line next to an edit is not a billing change', rc == 0 and 'BILLING' not in say.text(), say.text()[-300:])
+
+# THE REVIEW'S HOSTILE DIFFS (23 Nov): the billing code lives in the game and api Workers, not in files named billing.
+def _case(name, path, before, after, refused):
+    bare_, clone_, s_ = fresh()
+    base_ = sh(clone_, 'rev-parse', 'HEAD').stdout.strip()
+    commit(clone_, {path: before}, 'case base ' + name); push(clone_)
+    base_ = sh(clone_, 'rev-parse', 'HEAD').stdout.strip()
+    head_ = commit(clone_, {path: after}, 'case ' + name)
+    hits = L.billing_hits(Fake(clone_), clone_, base_, head_)
+    ok('%s: %s' % ('REFUSED' if refused else 'passes', name), bool(hits) == refused, hits)
+
+
+def _js(*lines):
+    return "const BUILD = 'x';\n" + '\n'.join('  ' + l for l in lines) + '\nfunction tail() {}\n'
+
+
+_CTX = ['function a() {}', 'function b() {}', 'function c() {}']
+for _name, _b, _a, _r in [
+    ('renamed Stripe client charges.create', "client.charges.create({amount: 250});", "client.charges.create({amount: 300});", True),
+    ('PRICE_PER_TEAM changed', "const PRICE_PER_TEAM = 250;", "const PRICE_PER_TEAM = 300;", True),
+    ('VPA_STANDARD_RATE (the price) changed', "const VPA_STANDARD_RATE = 3.00;", "const VPA_STANDARD_RATE = 3.50;", True),
+    ('VPA_FREE_MONTH_DAYS changed', "const VPA_FREE_MONTH_DAYS = 30;", "const VPA_FREE_MONTH_DAYS = 60;", True),
+    ('VPA_OVERAGE_CENTS changed', "const VPA_OVERAGE_CENTS = 200;", "const VPA_OVERAGE_CENTS = 300;", True),
+    ('OVERAGE_ABSOLUTE_MAX changed', "const OVERAGE_ABSOLUTE_MAX = 500;", "const OVERAGE_ABSOLUTE_MAX = 5000;", True),
+    ('VPB_OLD_RATE_TENURE_MONTHS changed', "const VPB_OLD_RATE_TENURE_MONTHS = 6;", "const VPB_OLD_RATE_TENURE_MONTHS = 1;", True),
+    ('VPA_EXTRAS_MOVE_MAX_CENTS changed', "const VPA_EXTRAS_MOVE_MAX_CENTS = 3000;", "const VPA_EXTRAS_MOVE_MAX_CENTS = 30000;", True),
+    ('MIN_TRIAL changed', "const MIN_TRIAL = 3;", "const MIN_TRIAL = 0;", True),
+    ('TRIAL_DAYS changed', "const TRIAL_DAYS = 30;", "const TRIAL_DAYS = 60;", True),
+    ('trial_period_days changed', "p.trial_period_days = 30;", "p.trial_period_days = 90;", True),
+    ('coupon changed', "p.coupon = 'HALF';", "p.coupon = 'FREE';", True),
+    ('GST_RATE changed', "const GST_RATE = 0.1;", "const GST_RATE = 0;", True),
+    ('camelCase oldRate changed', "const oldRate = 2;", "const oldRate = 1;", True),
+    ('paid_until moved', "v.paid_until = soon(v);", "v.paid_until = later(v);", True),
+    ('discount added', "play();", "const discount = 0.5;", True),
+    ('Stripe.charges.create( chained', "play();", "Stripe.charges.create({});", True),
+    ('webhook check REMOVED (WH_SECRET)', "if (!verify(sig, env.WH_SECRET)) return bad();\n  play();", "play();", True),
+    ('a DELETED billing line (stripeCharge removed)', "stripeCharge(v);\n  play();", "play();", True),
+    ('a DELETED price line', "const priceCents = 250;\n  play();", "play();", True),
+    ('trivia-shaped row with no money word is exempt', "'x',", "['Which animal has black and white coats?', 'Zebra', 'Lion'],", False),
+    ('trivia row with stripe, price, charge REFUSES now (fail closed; no trivia data lives in the Worker)', "'x',", "'What has a zebra? A stripe, a price tag, a charge.',", True),
+    ('trivia row: a question ABOUT the band Stripe REFUSES (fail closed, decided)', "'x',", "['Is Stripe a band?', 'Yes', 'No', 'The White Stripes'],", True),
+    ('T01 row of quoted strings holding trial_days', "['a', '30'],", "['trial_days', '60'],", True),
+    ('T02 row of quoted strings holding price', "['a', '4'],", "['price', '5'],", True),
+    ('T06 Stripe form body row', "'x',", "'amount=400&currency=aud',", True),
+    ('T07 split call row invoiceitems', "'x',", "'invoiceitems',", True),
+    ('T08 select row of column names', "'x',", "'select=max_players,pending_players',", True),
+    ('T09 snake_case table row', "'x',", "'vp_venue_billing',", True),
+    ('M8 a Stripe price id alone on a string row', "'x',", "'price_1AbcDEFghiJKLmnopQRS',", True),
+    ('M8 an sk_live_ key alone on a string row', "'x',", "'sk_live_abc123',", True),
+    ('M9 a .products method chain on its own line (no other word)', "await x", "await x\n  .products", True),
+    ('N02 bare number row with a trailing neutral comment', "const PRICE_TABLE = {\n  a: 200,\n  b: 400, // per team\n};", "const PRICE_TABLE = {\n  a: 200,\n  b: 4000, // per team\n};", True),
+    ('K05 billed', "const billed = 3;", "const billed = 4;", True),
+    ('K06 credit', "const credit = 300;", "const credit = 0;", True),
+    ('K07 tax', "const TAX = 0.1;", "const TAX = 0;", True),
+    ('K08 uplift', "const UPLIFT_AFTER = 3;", "const UPLIFT_AFTER = 1;", True),
+    ('a pure // comment line saying charge the venue twice', "play();", "play();\n  // now charge the venue twice", False),
+    ('mixed line: code plus a charge comment is judged whole', "play();", "play(); // now charge the venue twice", True),
+    ('code line holding a string with stripe is judged whole', "const q = 'x';", "const q = 'What has a zebra? A stripe.';", True),
+    ('block comment saying price and trial is NOT exempt (fails closed)', "play();", "/* the price and the trial are elsewhere */\n  play();", True),
+    ('REVIEW2 H03 template ${price*2}', "const t = `total ${price}`;", "const t = `total ${price * 2}`;", True),
+    ('REVIEW2 H06 /* c */ const PRICE_PER_TEAM', "play();", "/* c */ const PRICE_PER_TEAM = 4;", True),
+    ('REVIEW2 H07 regex // then PRICE', "play();", "s.replace(/\\/\\//g, ''); const PRICE = 4;", True),
+    ('REVIEW2 H08 continuation * PRICE * 2', "const t = a *\n  PRICE;", "const t = a *\n  * PRICE * 2;", True),
+    ('REVIEW2 H09 settle constant', "const settle = 250;", "const settle = 300;", True),
+    ('REVIEW2 H10 fee constant', "const fee = 250;", "const fee = 300;", True),
+    ('REVIEW2 H11 tariff constant', "const tariff = 3;", "const tariff = 4;", True),
+    ('REVIEW2 H12 tier constant', "const tier = 3;", "const tier = 4;", True),
+    ('REVIEW2 H14 dues constant', "const dues = 3;", "const dues = 4;", True),
+    ('REVIEW2 H15 month_free constant', "const month_free = 30;", "const month_free = 60;", True),
+    ('REVIEW2 H17 number under an unchanged PRICE_TABLE line', "const PRICE_TABLE = {\n  a: 200,\n  b: 400,\n};", "const PRICE_TABLE = {\n  a: 200,\n  b: 4000,\n};", True),
+    ('REVIEW2 H18 Stripe call split over lines', "await x\n  .create(y);", "await x\n  .invoices\n  .create(z);", True),
+    ('REVIEW2 H25 // inside a kept string then price', "play();", "const u = \"//cdn\"; const price = 2;", True),
+    ('REVIEW2 H27 */ const PRICE', "play();", "*/ const PRICE = 4;", True),
+    ('tenure only (no other billing word)', "const tenureMonths = 6;", "const tenureMonths = 1;", True),
+    ('neutral: cost word', "const cost = 3;", "const cost = 4;", True),
+    ('a plain number edit under a game name passes', "const MAX_BALLS = 75;", "const MAX_BALLS = 90;", False),
+    ('pure game commit (ball call fix)', "state.balls.push(next);", "state.balls.push(next); state.lastBall = next;", False),
+    ('pure game commit (coaster name)', "const venueName = row.name;", "const venueName = row.name || 'Coaster';", False),
+]:
+    _case(_name, GAME, _js(*(_CTX + _b.split('\n  '))), _js(*(_CTX + _a.split('\n  '))), _r)
+_case('SQL migration updating vp_billing_*', 'venueplay-backend/supabase/venueplay-300-x.sql', 'select 1;\n', 'update vp_billing_accounts set a = 1;\n', True)
+_case('ANY SQL migration is refused (urgent = game fixes only): a game table', 'venueplay-backend/supabase/venueplay-301-x.sql', 'select 1;\n', 'alter table vp_bingo_draws add column note text;\n', True)
+_case('REVIEW2 H29 SQL change to a neutral column', 'venueplay-backend/supabase/venueplay-303-x.sql', 'select 1;\n', 'update vp_venues set tariff_id = 3;\n', True)
+_case('REVIEW2 H31 backend json {"plan": 4}', 'venueplay-backend/worker/plans.json', '{"plan": 3}\n', '{"plan": 4}\n', True)
+_case('worker-dir JSON with a Stripe price id', 'venueplay-backend/worker/prices.json', '{"a": 1}\n', '{"price_1MabcdefghijklmnOP": 1}\n', True)
+
+
+# ---- THIRD REVIEW: STRUCTURE (game files only; BILLING_FUNCS), on the REAL files ----
+REAL_G = io.open(os.path.join(ROOT, L.GAME_WORKER), encoding='utf-8').read()
+REAL_A = io.open(os.path.join(ROOT, 'venueplay-backend/worker/venueplay-api-FULL.js'), encoding='utf-8').read()
+APIPATH = 'venueplay-backend/worker/venueplay-api-FULL.js'
+
+
+def _real(name, path, text, lineno, expect, newline, refused):
+    """Change ONE real line (lineno, which must contain `expect`) of a real file; newline None deletes it."""
+    lines = text.split('\n')
+    assert expect in lines[lineno - 1], (name, lines[lineno - 1][:90])
+    after = lines[:lineno - 1] + ([] if newline is None else [lines[lineno - 1].replace(expect, newline)]) + lines[lineno:]
+    bare_, clone_, s_ = fresh()
+    commit(clone_, {path: text}, 'real base'); push(clone_)
+    base_ = sh(clone_, 'rev-parse', 'HEAD').stdout.strip()
+    head_ = commit(clone_, {path: '\n'.join(after)}, name)
+    hits = L.billing_hits(Fake(clone_), clone_, base_, head_)
+    ok('REAL %s: %s' % ('REFUSED' if refused else 'passes', name), bool(hits) == refused, hits)
+
+
+_real('F02 accountBilledTotal drops the cancel_at_period_end skip', L.GAME_WORKER, REAL_G, 12911, 'if (v.cancel_at_period_end) return n;', None, True)
+_real('F03 chargeNightOverage bills past what the host approved', L.GAME_WORKER, REAL_G, 13783, 'Math.min(counted, ceiling)', 'counted', True)
+_real('F04 the demo-never-billed guard deleted', L.GAME_WORKER, REAL_G, 13768, 'if (isDemoSession(session)) return;', None, True)
+_real('F09 the no-cap guard deleted', L.GAME_WORKER, REAL_G, 13771, 'if (!cap) return;', None, True)
+_real('F08 kicked filter dropped from the billed player read', L.GAME_WORKER, REAL_G, 13773, '&kicked=eq.false', '', True)
+_real('E02 the STRIPE key guard deleted', L.GAME_WORKER, REAL_G, 13769, 'if (!env.STRIPE_SECRET_KEY) return;', None, True)
+_real('F05 countPlayers device dedup removed', L.GAME_WORKER, REAL_G, 13349, 'if (d) { if (!seen.has(d)) { seen.add(d); n++; } }', 'if (d) { n++; }', True)
+_real('W03 webhook compare return diff === 0 -> return true (billing Worker, by FILE)', APIPATH, REAL_A, 1811, 'return diff === 0;', 'return true;', True)
+_real('F01 the free month length in the billing Worker (by FILE)', APIPATH, REAL_A, 1022, '30 * 24', '60 * 24', True)
+# a real, non-billing game line passes: the first plain code line of a function that is not on BILLING_FUNCS
+_gl = REAL_G.split('\n'); _pick = None; _fn = ''
+for _i, _l in enumerate(_gl):
+    _hn = L.head_name(_l)
+    if _hn:
+        _fn = _hn
+    elif _fn and _fn not in L.BILLING_FUNCS and _l.startswith('  ') and _l.rstrip().endswith(';') and not L.line_money_word(_l) \
+            and L.function_at(_gl, _i + 1) == _fn and not _l.strip().startswith(('//', '*', '/*')) and _i > 3000:
+        _pick = (_i + 1, _l); break
+_real('a plain line of a non-billing game function (%s) passes' % _fn, L.GAME_WORKER, REAL_G, _pick[0], _pick[1].strip(), _pick[1].strip() + ' // fix', False)
+
+# FOURTH REVIEW: the fetch router, brisbaneNightKey, named limits, and base-versus-head reading (REAL game.js)
+_real('the fetch router: the outbox guard line deleted', L.GAME_WORKER, REAL_G, 606, 'vpgInstall(env);', None, True)
+_real('the fetch router: a route made to return ok', L.GAME_WORKER, REAL_G, 700, REAL_G.split('\n')[699].strip()[:20], 'return json({ok:true}); //', True)
+_real('brisbaneNightKey: the night key that billing de-duplicates by', L.GAME_WORKER, REAL_G, 13362, REAL_G.split('\n')[13361].strip()[:12], REAL_G.split('\n')[13361].strip()[:12] + ' ', True)
+_real('PAPER_MAX 10 -> 1000 (a limit listed functions read)', L.GAME_WORKER, REAL_G, 262, 'PAPER_MAX = 10', 'PAPER_MAX = 1000', True)
+_real('RETENTION_DAYS 90 -> 9', L.GAME_WORKER, REAL_G, 879, 'RETENTION_DAYS = 90', 'RETENTION_DAYS = 9', True)
+_real('DEMO_MAX_PLAYERS 10 -> 500', L.GAME_WORKER, REAL_G, 1552, 'DEMO_MAX_PLAYERS = 10', 'DEMO_MAX_PLAYERS = 500', True)
+_real('JOIN_SEAT_GRACE_MS 30000 -> 3', L.GAME_WORKER, REAL_G, 330, 'JOIN_SEAT_GRACE_MS = 30000', 'JOIN_SEAT_GRACE_MS = 3', True)
+# column-0 arrow billing function, and a function head the pin test must see
+_case('a column-0 const arrow function named calcOverage is attributed (and listed names win)', GAME,
+      "const gpX = 1;\nconst chargeNightOverage = async (env, s) => {\n  const a = 1;\n  return a;\n};\n",
+      "const gpX = 1;\nconst chargeNightOverage = async (env, s) => {\n  const a = 2;\n  return a;\n};\n", True)
+# base versus head: the hunk's old line numbers are read in the BASE file, the new ones in the HEAD file
+_fill = lambda n, tag: ''.join('  x%s%d();\n' % (tag, i) for i in range(n))
+_A40 = 'function fillerA() {\n' + _fill(39, 'a') + '}\n'
+_CH = 'function chargeNightOverage(s) {\n' + _fill(8, 'c') + '  const peak = counted;\n' + _fill(8, 'd') + '}\n'
+_CH2 = _CH.replace('  const peak = counted;\n', '  const peak = counted;\n  const extra = 1;\n')   # ONE line ADDED, none removed
+_CH3 = _CH.replace('  const peak = counted;\n', '')                                                     # ONE line REMOVED, none added
+_B = 'function fillerB() {\n' + _fill(60, 'b') + '}\n'
+_case('ADDED-only line read in the HEAD file: an early addition shifts a billing line 30 down', GAME,
+      _A40 + _CH + _B, ('function fillerZ() {\n' + _fill(30, 'z') + '}\n') + _A40 + _CH2 + _B, True)
+_A70 = 'function fillerA() {\n' + _fill(69, 'a') + '}\n'
+_case('REMOVED-only line read in the BASE file: an early deletion shifts a billing line 30 up', GAME,
+      _A70 + _CH + _B, _A70.replace(_fill(30, 'a'), '', 1) + _CH3 + _B, True)
+_case('a whole billing function DELETED is refused (removed lines read in base)', GAME, _A40 + _CH + _B, _A40 + _B, True)
+_case('lines added AFTER a function that grew: the control (a non-billing function edited at the same place passes)', GAME,
+      _A40 + _CH.replace('chargeNightOverage', 'drawBall') + _B, _A40 + _CH2.replace('chargeNightOverage', 'drawBall') + _B, False)
+# DOCUMENTED HUMAN GATE (not refusable structurally; main reads the diff, U1 says so): these PASS today
+_case('HUMAN GATE (documented): a NEW function added by the diff that is not on the list passes', GAME, 'function a() { return 1; }\n', 'function a() { return 1; }\nfunction peakFor(c, k) { return c; }\n', False)
+_case('HUMAN GATE (documented): a column-0 "function" word inside a comment re-attributes what follows it', GAME,
+      "function chargeNightOverage(s) {\n  /*\nfunction inside_comment() {\n  */\n  const peak = counted;\n}\n",
+      "function chargeNightOverage(s) {\n  /*\nfunction inside_comment() {\n  */\n  const peak = counted + 1;\n}\n", False)
+
+# FIFTH REVIEW SHOULD 1: U1 NAMES the two human-gate cases and tells main to log the reason; the plan-time print says so too
+_u1 = L.__doc__[L.__doc__.index('U1. THE URGENT LANE'):L.__doc__.index('U2. stamps')]
+ok('U1 names the human-gate case: a NEW function the diff adds that is not on BILLING_FUNCS', 'NEW function' in _u1 and 'not on BILLING_FUNCS' in _u1, _u1[-400:])
+ok('U1 names the human-gate case: a column-0 "function" word inside a comment or string', 'column-0' in _u1 and 'comment' in _u1, _u1[-400:])
+ok('U1 says main reads the whole diff and logs "read the diff, no billing: <why>"', 'read the diff, no billing: <why>' in _u1)
+ok('the plan-time U1 print reminds main to read the whole diff and log the line', 'read the diff, no billing' in L.URGENT_U1_REMINDER and 'NEW function' in L.URGENT_U1_REMINDER)
+bare, clone, s = fresh()
+commit(clone, {GAME: worker('f1f1f1f1', 'play(); fixFreeze()')}, 'game fix')
+say = Say()
+rc = L.urgent(Fake(clone), say, 'trivia frozen', go=False, root=clone, **KW)
+ok('the plan print of a passing game fix carries the read-the-diff reminder', rc == 0 and 'read the diff, no billing: <why>' in say.text(), say.text()[-400:])
+
+# FIFTH REVIEW SHOULD 2: a limit defined by destructuring, or with the name and the = on different lines, is still a limit edit
+_case('a limit DESTRUCTURED: const { PAPER_MAX } = { PAPER_MAX: 9999 }', GAME, 'const x = 1;\nconst { PAPER_MAX } = { PAPER_MAX: 10 };\n', 'const x = 1;\nconst { PAPER_MAX } = { PAPER_MAX: 9999 };\n', True)
+_case('a limit with no spaces: const {PAPER_MAX}={PAPER_MAX:9999}', GAME, 'const x = 1;\nconst PAPER_MAX = 10;\n', 'const x = 1;\nconst {PAPER_MAX}={PAPER_MAX:9999};\n', True)
+_case('a limit with the = on the next line: PAPER_MAX newline = 9999', GAME, 'const x = 1;\nconst PAPER_MAX = 10;\n', 'const x = 1;\nconst PAPER_MAX\n  = 9999;\n', True)
+_case('only the value line of a split limit changes (the name line is unchanged context)', GAME, 'const x = 1;\nconst RETENTION_DAYS\n  = 90;\n', 'const x = 1;\nconst RETENTION_DAYS\n  = 9;\n', True)
+_case('NIGHT_PASS_COLS (the one-night pass columns) edited', GAME, "const NIGHT_PASS_COLS = ',night_pass_format';\n", "const NIGHT_PASS_COLS = ',night_pass_format,x';\n", True)
+_case('control: a comparison (==) on a neutral name stays a pass', GAME, 'const x = 1;\nif (a == b) go();\n', 'const x = 1;\nif (a == c) go();\n', False)
+_real('checkWeeklyFormatLimit (weekly format limit, an entitlement): a line edited', L.GAME_WORKER, REAL_G, 13850, REAL_G.split('\n')[13849].strip()[:12], REAL_G.split('\n')[13849].strip()[:12] + ' ', True)
+
+# FIFTH REVIEW SHOULD 3: a listed page (or Worker) replaced by a SYMLINK is refused
+def _symlink_case(name, path, target):
+    bare_, clone_, s_ = fresh()
+    commit(clone_, {path: '<p>a</p>\n'}, 'symlink base ' + name); push(clone_)
+    base_ = sh(clone_, 'rev-parse', 'HEAD').stdout.strip()
+    sh(clone_, 'rm', '-q', path)
+    os.symlink(target, os.path.join(clone_, path))
+    sh(clone_, 'add', '-A'); sh(clone_, 'commit', '-q', '-m', 'symlink ' + name)
+    head_ = sh(clone_, 'rev-parse', 'HEAD').stdout.strip()
+    ok('mode 120000 really committed (%s)' % name, sh(clone_, 'ls-tree', head_, '--', path).stdout.startswith('120000'))
+    hits = L.billing_hits(Fake(clone_), clone_, base_, head_)
+    ok('REFUSED: %s' % name, bool(hits), hits)
+_symlink_case('a listed game page replaced by a symlink to the host console', 'venueplay/play.html', 'app/index.html')
+_symlink_case('the game Worker replaced by a symlink to the billing Worker', GAME, 'venueplay-api-FULL.js')
+_case('control: an ordinary edit of the same listed page passes', 'venueplay/play.html', '<p>a</p>\n', '<p>b</p>\n', False)
+
+# BILLING_FUNCS is pinned: adding or removing a name is a deliberate edit of this list AND the constant
+PINNED = sorted("""accountBilledTotal applyOverageCharge brisbaneNightKey chargeNightOverage checkWeeklyFormatLimit closeAbandonedSession countPlayers countPlayersWhoPlayed
+earlierNightPlayers getPublicSnapshot handleBingoSeat handleCreateSession handleGroupOverage handleHostGame handleJoin
+handleMetering handleOverageAck handleSessionClose isDemoSession openInvoice overageCeiling paperCap playerIdsWhoPlayed
+playerKeysWhoPlayed recordOverageCrash settleInvoice stripeGet stripePost subscriptionInterval subscriptionPaymentMethod
+sweepRetention sweepStaleSessions upliftPlan upliftRate venueCanBeCharged venueInFreeMonth vpgInstall""".split() + ['export default'])
+ok('BILLING_FUNCS is exactly the pinned list (a change must be a deliberate edit of both)', sorted(L.BILLING_FUNCS) == PINNED, sorted(set(L.BILLING_FUNCS) ^ set(PINNED)))
+_defs = {L.head_name(l) for l in _gl if L.head_name(l)}
+ok('BILLING_CONSTS is exactly the pinned list (a change must be a deliberate edit of both)', sorted(L.BILLING_CONSTS) == sorted('PAPER_MAX DEMO_MAX_PLAYERS RETENTION_DAYS JOIN_SEAT_GRACE_MS OVERAGE_ABSOLUTE_MAX NIGHT_PASS_COLS'.split()), L.BILLING_CONSTS)
+ok('every constant on BILLING_CONSTS is still defined in venueplay-game.js', all(re.search(r'(?m)^(?:export\s+)?(?:const|let|var)\s+%s\b' % c, REAL_G) for c in L.BILLING_CONSTS), L.BILLING_CONSTS)
+ok('every function on BILLING_FUNCS still exists in venueplay-game.js', L.BILLING_FUNCS <= _defs, sorted(L.BILLING_FUNCS - _defs))
+# every function that calls a Stripe or billing helper, or touches plan_cap_at_start / pending_players, is on the list
+_CALLS = re.compile(r"\b(?:stripePost|stripeGet|openInvoice|settleInvoice|chargeNightOverage|applyOverageCharge|accountBilledTotal|upliftRate|upliftPlan|"
+                    r"overageCeiling|countPlayers|countPlayersWhoPlayed|playerIdsWhoPlayed)\(|plan_cap_at_start|pending_players|api\.stripe\.com|vp_venue_billing|free_month")
+_starts = [(i, L.head_name(l)) for i, l in enumerate(_gl) if L.head_name(l)]
+_unlisted = []
+for _k, (_i, _n) in enumerate(_starts):
+    _e = _starts[_k + 1][0] if _k + 1 < len(_starts) else len(_gl)
+    # the region ends at the first column-0 closing brace (the same rule as the tool: nothing after a function is lumped into it)
+    _e = min([_e] + [_j + 1 for _j in range(_i + 1, _e) if _gl[_j].startswith('}')])
+    _body = '\n'.join(x for x in _gl[_i + 1:_e] if not x.strip().startswith(('//', '*', '/*')))
+    if _CALLS.search(_body) and _n not in L.BILLING_FUNCS:
+        _unlisted.append(_n)
+ok('every function that calls a billing helper or reads plan_cap_at_start / pending_players is on BILLING_FUNCS (a new one cannot appear unlisted)', not _unlisted, _unlisted)
+
+# synthetic function cases: the same edit refuses inside a billing function and passes outside it
+for _fname, _r in (('chargeNightOverage', True), ('drawBall', False)):
+    _case('synthetic: peak ceiling removed inside %s' % _fname, GAME,
+          "function %s(session) {\n  const total = a + b;\n  const peak = Math.min(counted, ceiling);\n  return peak;\n}\n" % _fname,
+          "function %s(session) {\n  const total = a + b;\n  const peak = counted;\n  return peak;\n}\n" % _fname, _r)
+_case('a top-level line AFTER a billing function closes is not inside it', GAME,
+      "function chargeNightOverage(session) {\n  return 1;\n}\nconst GAME_LIMIT_X = 3;\n", "function chargeNightOverage(session) {\n  return 1;\n}\nconst GAME_LIMIT_X = 4;\n", False)
+_case('every other Worker is out: venueplay-sms-hook.js by FILE', 'venueplay-backend/worker/venueplay-sms-hook.js', 'x();\n', 'y();\n', True)
+_case('wrangler.toml cron is out', 'venueplay-backend/worker/deploy-api/wrangler.toml', 'crons = ["0 * * * *"]\n', 'crons = ["*/1 * * * *"]\n', True)
+_case('a room Worker change (game file) passes', 'venueplay-backend/worker/venueplay-room.js', 'function a() { return 1; }\n', 'function a() { return 2; }\n', False)
+_case('the TV page (a game page) passes', 'venueplay/tv.html', '<p>a</p>\n', '<p>b</p>\n', False)
+_case('a trivia player page passes', 'venueplay/app/trivia/play.html', '<p>a</p>\n', '<p>b</p>\n', False)
+_case('a game vp-* script (vp-podium.js) passes', 'venueplay/app/vp-podium.js', 'var a = 1;\n', 'var a = 2;\n', False)
+for _pg in ('venueplay/app/index.html', 'venueplay/app/trivia/host.html', 'venueplay/app/musical/host.html', 'venueplay/app/vp-firstrun.js',
+            'venueplay/app/vp-subscribe.js', 'venueplay/app/vp-offer.js', 'venueplay/app/vp-session.js', 'venueplay/app/vp-prospects-hq.js',
+            'venueplay/app/vp-site.css', 'venueplay/app/vp-tvhold.js', 'venueplay/quick.html', 'venueplay/app/play-quick.html'):
+    _case('NOT an urgent page (host console, account, sign-in, offer, session, hq, sign-up): ' + _pg, _pg, 'var a = 1;\n', 'var a = 2;\n', True)
+_ng = [f for f in os.listdir(os.path.join(ROOT, 'venueplay/app')) if f.startswith('vp-')]
+ok('every game page on the urgent list still exists in the repo', all(os.path.isfile(os.path.join(ROOT, g)) for g in L.GAME_PAGES), [g for g in L.GAME_PAGES if not os.path.isfile(os.path.join(ROOT, g))])
+ok('GAME_PAGES holds no billing/account/sign-in/offer/session/hq/subscribe/firstrun file', not [g for g in L.GAME_PAGES if re.search(r'billing|account|signin|sign-in|subscribe|offer|session|hq|firstrun|onboard|site|host\.html|index\.html|quick', g)], sorted(L.GAME_PAGES))
+ok('GAME_PAGES is 22 named files (a new one is a deliberate edit)', len(L.GAME_PAGES) == 22, len(L.GAME_PAGES))
+_case('the onboarding page is not a game page', 'venueplay/app/onboard.html', '<p>a</p>\n', '<p>b</p>\n', True)
+
+for ident in ("const k = 'sk_live_51Habcdef';", "fetch('/billing/portal');", "const p = 'price_1MabcdefghijklmnOP';", "let x = stripeCustomer;", "async function createInvoice() {}", "row.invoice_id = 1;"):
+    bare2, clone2, s2 = fresh()
+    commit(clone2, {GAME: worker('c3c3c3c3', 'play(); ' + ident)}, 'worker touches ' + ident)
+    say = Say()
+    rc = L.urgent(Fake(clone2), say, 'game fix', go=False, root=clone2, **KW)
+    ok('a Worker change holding the billing identifier %r IS refused' % ident, rc == 1 and 'BILLING: %s' % GAME in say.text(), say.text()[-200:])
+
 bare, clone, s = fresh()
 commit(clone, {GAME: worker('eeeeeeee', 'play(); fixFreeze()')}, 'game fix')
 say = Say()
