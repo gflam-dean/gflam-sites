@@ -407,6 +407,20 @@ step(function () {
   ok('every create is "if not exists" and every alter that adds a column is "add column if not exists"', stmts.every(function (x) { return !/^create (table|index|unique index)/i.test(x) || /if not exists/i.test(x); }) && stmts.every(function (x) { return !/add column/i.test(x) || /add column if not exists/i.test(x); }), stmts.join(' ;; ').slice(0, 300));
   ok('stop_at is added by an alter ... add column if not exists (so an older 228 gets it on a re-run)', stmts.some(function (x) { return /^alter table public\.vp_onboarding_stops add column if not exists stop_at timestamptz$/i.test(x); }));
   ok('re-running changes nothing else: policies and comments are not created twice', stmts.every(function (x) { return !/^create policy/i.test(x); }));
+  // 26 Nov 2026 (review of fix/228-revoke-browser-grants-24nov): the revoke is LIVE, and these checks keep the written file and the
+  // written-down locks (RLS-BASELINE.json) from drifting off it. 228 is already run, so these only READ; they change no behaviour.
+  var base = JSON.parse(readFile(findFile('venueplay-backend/supabase/RLS-BASELINE.json')));
+  ['vp_onboarding_stops', 'vp_onboarding_sync'].forEach(function (t) {
+    var has = function (re) { return stmts.some(function (x) { return re.test(x); }); };
+    ok(t + ': the file revokes ALL from public, anon and authenticated', has(new RegExp('^revoke all on public\\.' + t + ' from public, anon, authenticated$', 'i')));
+    ok(t + ': the file grants service_role select, insert, update and delete', has(new RegExp('^grant select, insert, update, delete on public\\.' + t + ' to service_role$', 'i')));
+    ok(t + ': no statement grants anything to anon, authenticated or public', stmts.every(function (x) { return !/^grant /i.test(x) || !/ to .*\b(anon|authenticated|public)\b/i.test(x); }));
+    ok(t + ': row level security is enabled by the file', has(new RegExp('^alter table public\\.' + t + ' enable row level security$', 'i')));
+    ok(t + ': RLS-BASELINE.json records it with row level security ON', !!(base.rls && base.rls[t] && base.rls[t].enabled === true), JSON.stringify(base.rls && base.rls[t]));
+    var g = (base.grants || []).filter(function (x) { return x.indexOf(t + ' ') === 0; });
+    var pol = Object.keys(base.policies || {}).filter(function (x) { return x.indexOf(t + '.') === 0; });
+    ok(t + ': RLS-BASELINE.json lists no grants and no policies for it (service role only)', g.length === 0 && pol.length === 0, g.concat(pol).join(', '));
+  });
   return Promise.resolve();
 });
 

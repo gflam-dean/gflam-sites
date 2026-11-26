@@ -1669,6 +1669,14 @@
    "enabled": true,
    "forced": false
   },
+  "vp_onboarding_stops": {
+   "enabled": true,
+   "forced": false
+  },
+  "vp_onboarding_sync": {
+   "enabled": true,
+   "forced": false
+  },
   "vp_optin_exports": {
    "enabled": true,
    "forced": false
