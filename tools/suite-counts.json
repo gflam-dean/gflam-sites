@@ -624,7 +624,7 @@
   "counted_by": "lines"
  },
  "tools/security-headers-849.test.py": {
-  "checks": 167,
+  "checks": 184,
   "counted_by": "lines"
  },
  "tools/see-a-night-phone-in-chrome.test.py": {
