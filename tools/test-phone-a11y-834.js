@@ -139,12 +139,21 @@ var ALERT = { bingo: ['roomErr', 'joinErr', 'You won', 'Not this time'], musical
 });
 // trivia #finalBig is role=alert: the same words must not be written again (the podium steps call quietFinal 2 or 3 times)
 var sb = TRIVIA.match(/function setBig\(t\)\{[^\n]*\}\n/);
-var bigWrites = 0, bigEl = { _t: '' }; Object.defineProperty(bigEl, 'textContent', { set: function (v) { bigWrites++; this._t = v; }, get: function () { return this._t; } });
-var setBigFn = (0, eval)('(function($){' + (sb ? sb[0] : 'function setBig(){}') + ' return setBig; })')(function () { return bigEl; });
-setBigFn("That's a wrap"); setBigFn("That's a wrap"); setBigFn("That's a wrap");
-show('trivia setBig: "That\'s a wrap" three times (the podium steps) is ONE write, so it is announced once', bigWrites === 1, bigWrites);
-setBigFn('2nd place!');
-show('trivia setBig: new words are written', bigWrites === 2 && bigEl._t === '2nd place!', [bigWrites, bigEl._t]);
+var shipped = ((TRIVIA.match(/id="finalBig"[^>]*>([^<]*)</) || [])[1] || '').replace(/&#39;/g, "'");   // the words the HTML already ships in #finalBig
+function bigRig() {   // a fresh page: #finalBig already holds the shipped words; count every write to it
+  var r = { writes: 0, el: { _t: shipped } };
+  Object.defineProperty(r.el, 'textContent', { set: function (v) { r.writes++; this._t = v; }, get: function () { return this._t; } });
+  r.fn = (0, eval)('(function($){' + (sb ? sb[0] : 'function setBig(){}') + ' return setBig; })')(function () { return r.el; });
+  return r;
+}
+var b1 = bigRig(); b1.fn(shipped);
+show('trivia setBig 1: the FIRST call with the same words the HTML already ships ("' + shipped + '", the 4th place and below and quietFinal case) still writes, so the alert announces', shipped === "That's a wrap" && b1.writes === 1, [shipped, b1.writes]);
+var b2 = bigRig(); b2.fn(shipped); b2.fn(shipped); b2.fn(shipped);
+show('trivia setBig 2: the same words again (the podium steps call quietFinal 2 or 3 times) are NOT written again: ONE write in all', b2.writes === 1, b2.writes);
+var b3 = bigRig(); b3.fn(shipped); b3.fn('2nd place!');
+show('trivia setBig 3: new words are written', b3.writes === 2 && b3.el._t === '2nd place!', [b3.writes, b3.el._t]);
+var b4 = bigRig(); b4.fn('2nd place!'); b4.fn('YOU WON!'); b4.fn('YOU WON!');
+show('trivia setBig 4: a winner change (2nd place to YOU WON!) is written, and the repeat is not', b4.writes === 2 && b4.el._t === 'YOU WON!', [b4.writes, b4.el._t]);
 show('trivia: no raw $("finalBig").textContent write is left (all go through setBig)', !/\$\("finalBig"\)\.textContent\s*=/.test(TRIVIA) && (TRIVIA.match(/setBig\(/g) || []).length === 5, (TRIVIA.match(/setBig\(/g) || []).length);
 show('no em dash in the new copy', ((PHONE + TONIGHT).split('PLAYER PHONE ACCESSIBILITY')[1] || '').indexOf('—') < 0);
 

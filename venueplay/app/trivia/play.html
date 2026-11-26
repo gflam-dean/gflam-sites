@@ -1158,8 +1158,8 @@
   function celebrate(){ if(_celebrated) return; _celebrated=true; buzz([0,90,60,90,60,150]); playFanfare(); confettiBurst(); }
   function ordinal(n){ var s=["th","st","nd","rd"], v=n%100; return n+(s[(v-20)%10]||s[v]||s[0]); }
 
-  /* #finalBig is role=alert: writing the same words again re-announces them (the podium steps call quietFinal 2 or 3 times), so only a CHANGED text is written. */
-  function setBig(t){ var e=$("finalBig"); if(e && e.textContent!==t) e.textContent=t; }
+  /* #finalBig is role=alert: writing the same words again re-announces them (the podium steps call quietFinal 2 or 3 times), so only a CHANGED text is written. The last value is held in JS (setBig.last), not read from textContent: the HTML already says "That's a wrap", so a textContent compare would skip the first announce for 4th place and below. */
+  function setBig(t){ var e=$("finalBig"); if(e && setBig.last!==t){ setBig.last=t; e.textContent=t; } }
   function decorateFinal(){
     /* NO WIN ON 0 POINTS (live play, 15 Nov 2026): a night where nobody scored ranked every team 1st, and the phone said
        "YOU WON! 0 points" with the trophy and the fanfare. First place needs points: 0 points is "That's a wrap, thanks for
