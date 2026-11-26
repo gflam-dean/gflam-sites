@@ -1027,6 +1027,10 @@
   "checks": 80,
   "counted_by": "lines"
  },
+ "tools/test-help-supplier-mail-913.js": {
+  "checks": 47,
+  "counted_by": "lines"
+ },
  "tools/test-help-triage-truth.js": {
   "checks": 22,
   "counted_by": "lines"

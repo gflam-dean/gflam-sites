@@ -26430,6 +26430,39 @@ async function helpReadRaw(message) {
   const text = await new Response(message.raw).text();
   return text.slice(0, 2000000);
 }
+/* SUPPLIER MAIL (row 913, 27 Nov 2026). The test is the From ADDRESS only (helpAddress reads the <angle> part,
+   never the display name), exact on the domain or a real subdomain: nt1.instantly.ai yes; notinstantly.ai,
+   instantly.ai.evil.com and "Instantly <a@evil.com>" no. Reply-To is never looked at: it is the sender's to write.
+   Instantly's positive-reply alert is a sales LEAD (Dean, 3 Nov 2026) and stays a ticket: HELP_SUPPLIER_KEEP_LEADS. */
+const HELP_SUPPLIERS = [{ key: 'instantly', domains: ['instantly.ai', 'instantly.com'] }];
+const HELP_SUPPLIER_KEEP_LEADS = true;
+function helpSupplierOf(mail) {
+  const domain = helpDomainOf(mail && mail.from && mail.from.email);
+  if (!domain) return '';
+  const hit = HELP_SUPPLIERS.filter((s) => helpOnDomain(domain, s.domains))[0];
+  return hit ? hit.key : '';
+}
+function helpIsSupplierMail(mail) {
+  if (!helpSupplierOf(mail)) return false;
+  if (HELP_SUPPLIER_KEEP_LEADS && helpIsInstantlyLead(mail)) return false;
+  return true;
+}
+/* Kept as one vp_admin_audit row (no migration; HQ > Audit > Help desk, search "supplier"): action help_supplier_mail,
+   target <supplier>:<message id>. A retry of the same message id is not stored twice. No ticket, no ack, no alert. */
+async function helpFileSupplierMail(env, to, mail) {
+  const supplier = helpSupplierOf(mail), mid = mail.message_id || '';
+  const target = supplier + ':' + (mid || 'no-id');
+  if (mid) {
+    const have = await vpaSelect(env, 'vp_admin_audit', 'action=eq.help_supplier_mail&target=eq.' + encodeURIComponent(target) + '&select=id&limit=1');
+    if (have && have.length) return { action: 'supplier', supplier: supplier, duplicate: true };
+  }
+  const h = mail.headers || {};
+  const ok = await vpaAudit(env, { actorId: null, label: 'automatic (help desk email-in)' }, 'help_supplier_mail', target, {
+    supplier: supplier, from: mail.from.email, from_name: mail.from.name || '', subject: mail.title || '(no subject)',
+    date: h.date || '', message_id: mid, to: String(to || ''), body: String(mail.text || '').slice(0, 20000) });
+  if (!ok) throw new Error('supplier mail not stored');   // helpInboundEmail logs it; Migadu still has its copy
+  return { action: 'supplier', supplier: supplier };
+}
 async function helpTicketFromEmail(env, to, mail) {
   /* BLOCKED SENDER: filed as spam, silently. Before the duplicate check, the reply-tag check and
      everything else: no ticket, no note on an old ticket, no acknowledgement, no alert. First of all
@@ -26439,6 +26472,11 @@ async function helpTicketFromEmail(env, to, mail) {
     console.log('[help] blocked sender filed as spam: ' + mail.from.email);
     return { action: 'spam', why: 'blocked sender' };
   }
+  /* SUPPLIER MAIL IS NOT SUPPORT (Dean, 27 Nov 2026, "Can I stop getting instantly stuff in support?", row 913):
+     anything from instantly.ai / instantly.com (receipts, payment notices, Joseph and Hector in the support chat)
+     is KEPT, never deleted, in the audit log where Fable reads Instantly's advice, and never becomes a ticket,
+     a Needs reply, an acknowledgement or an alert. Before helpIgnoreEmail, which would drop their notices unstored. */
+  if (helpIsSupplierMail(mail)) return await helpFileSupplierMail(env, to, mail);
   const why = helpIgnoreEmail(mail);
   if (why) return { action: 'ignored', why: why };
   const mid = mail.message_id || null;
