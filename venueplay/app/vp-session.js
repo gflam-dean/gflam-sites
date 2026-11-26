@@ -850,8 +850,57 @@
   // player data); only the session close is held back, so the host can sign straight back in and
   // pick the same night up where it was.
   var _gameActive = null;
-  function setGameActive(fn) { _gameActive = (typeof fn === 'function') ? fn : null; }
+  function setGameActive(fn) { _gameActive = (typeof fn === 'function') ? fn : null; wakeStart(); }
   function gameIsLive() { try { return !!(_gameActive && _gameActive()); } catch (e) { return false; } }
+
+  // SCREEN WAKE LOCK (26 Nov 2026, INBOX 836). A phone left on the bar locked after about 30 seconds, took the console
+  // to the background and, between rounds, let the TV fall back to ads without a word on the phone. While a game is
+  // live on a host console (the same test the shift timer uses: the page's setGameActive) the screen is asked to stay
+  // on. Where it is supported (Chrome and Android, iOS Safari 16.4 and later, secure pages only) the browser lets the
+  // lock go when the tab is hidden, so it is asked for again when the tab comes back. No API, a refusal (battery
+  // saver) or any error is silent: the console behaves exactly as it did. Released the moment the game is not live.
+  // Only pages that call setGameActive (the five host consoles) ever start this; sign-in, settings and HQ never do.
+  var _wakeSentinel = null, _wakeBusy = false, _wakeStarted = false;
+  var WAKE_POLL_MS = 5000;
+  function wakeWanted() {
+    if (!gameIsLive()) return false;
+    try { if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return false; } catch (e) {}
+    return true;
+  }
+  function wakeSync() {
+    try {
+      var nav = (typeof navigator !== 'undefined') ? navigator : null;
+      if (!nav || !nav.wakeLock || typeof nav.wakeLock.request !== 'function') return;
+      if (wakeWanted()) {
+        if (_wakeSentinel || _wakeBusy) return;
+        _wakeBusy = true;
+        nav.wakeLock.request('screen').then(function (s) {
+          _wakeBusy = false;
+          if (!s) return;
+          if (!gameIsLive()) { try { var r0 = s.release(); if (r0 && r0.catch) r0.catch(function () {}); } catch (e) {} return; }
+          _wakeSentinel = s;
+          try { if (s.addEventListener) s.addEventListener('release', function () { if (_wakeSentinel === s) _wakeSentinel = null; }); } catch (e) {}
+        }, function () { _wakeBusy = false; });
+      } else if (_wakeSentinel) {
+        var held = _wakeSentinel; _wakeSentinel = null;
+        try { var r = held.release(); if (r && r.catch) r.catch(function () {}); } catch (e) {}
+      }
+    } catch (e) {}
+  }
+  function wakeStart() {
+    if (_wakeStarted) { wakeSync(); return; }
+    _wakeStarted = true;
+    try {
+      if (typeof navigator === 'undefined' || !navigator.wakeLock) return;
+      document.addEventListener('visibilitychange', wakeSync);
+      window.addEventListener('pagehide', function () {
+        var held = _wakeSentinel; _wakeSentinel = null;
+        try { if (held) held.release(); } catch (e) {}
+      });
+      setInterval(wakeSync, WAKE_POLL_MS);
+    } catch (e) {}
+    wakeSync();
+  }
 
   var _shiftIv = null;
   function endShift() {

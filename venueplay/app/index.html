@@ -41,6 +41,11 @@
   /* THE ISLAND (Dean, 3 Nov 2026): viewport-fit=cover lets the page draw under it, so the header keeps its
      logo and buttons out of it, saved to the home screen or sideways. 0 in a normal tab: nothing moves. */
   header{padding-top:env(safe-area-inset-top,0px)}
+  /* Lost signal bar (26 Nov 2026, INBOX 836): hangs under the header OVER the page, so nothing moves when it comes and
+     goes, and it takes no taps. Shown only by hostError() after a real drop of 8 s, taken down when the channel is back. */
+  .errbar{display:none;position:absolute;left:0;right:0;top:100%;background:rgba(80,12,30,.96);border-bottom:1px solid rgba(255,77,109,.55);pointer-events:none}
+  .errbar.show{display:block}
+  .errbar .etxt{display:block;padding:8px 16px;font-size:15px;font-weight:700;line-height:1.35;color:#FFD0DA}
   .bar{padding-left:calc(22px + env(safe-area-inset-left,0px));padding-right:calc(22px + env(safe-area-inset-right,0px))}
   .brand{display:flex;align-items:center;gap:10px}
   .brand svg{filter:drop-shadow(0 0 3px rgba(255,31,142,.9)) drop-shadow(0 0 8px rgba(255,31,142,.4))}
@@ -506,6 +511,7 @@
       <button type="button" id="signoutBtn" class="hact">Sign out</button>
     </span>
   </div>
+  <div class="errbar" id="hostErrBar" role="alert" aria-live="assertive"><span class="etxt" id="hostErrText"></span></div>
 </header>
 <div id="greetToast" class="gtoast" role="status" aria-live="polite"></div>
 
@@ -3978,6 +3984,32 @@
     box.style.display = (G.undo && G.status==="running" && G.idx<0) ? "" : "none";
   }
   (function(){ var b=$("undoNewGameBtn"); if(b) b.addEventListener("click", function(){ undoNewGame(false); }); })();
+  /* END GAME ASKS FIRST (26 Nov 2026, INBOX 836). With no claim waiting, the one tap ended the night, closed the
+     session and put ads on the TV, two centimetres from New game. It is the same two step musical already has
+     (musical/host.html, endGame): the first tap only arms the button and it reads what the next tap does, for
+     fifteen seconds; a second tap inside that ends the game; a double tap (under 0.6 s) is not a second thought.
+     Not a browser dialog: those block a kiosk tablet and the room is waiting. With a claim waiting, endGame()
+     below keeps its own warning step, so the tap goes straight to it. */
+  var END_ARM_MS=15000, END_BOUNCE_MS=600, END_LABEL="End game / Back to ads";
+  function endArmReset(){
+    G._endArmed=0;
+    if(G._endBtnT){ clearTimeout(G._endBtnT); G._endBtnT=0; }
+    var b=$("endGameBtn"); if(b) b.textContent=END_LABEL;
+  }
+  function tapEndGame(){
+    if(G.claims && G.claims.length && !G.won){ endGame(); return; }
+    var now=Date.now();
+    if(!G._endArmed || (now-G._endArmed)>END_ARM_MS){
+      G._endArmed=now;
+      var b=$("endGameBtn"); if(b) b.textContent="Tap again to end game";
+      if(G._endBtnT) clearTimeout(G._endBtnT);
+      G._endBtnT=setTimeout(endArmReset, END_ARM_MS);
+      return;
+    }
+    if((now-G._endArmed)<END_BOUNCE_MS) return;
+    endArmReset();
+    endGame();
+  }
   function endGame(){
     if(G.undo) undoNewGame(true);   // a new game with nothing called never happened: end the last real one
     /* A CONFIRMED WINNER MUST NOT BE LOST BY ENDING THE NIGHT.
@@ -4800,12 +4832,39 @@
     }
   }
 
+  /* THE HOST IS TOLD WHEN THE LINK TO THE PLAYERS' PHONES IS DOWN (26 Nov 2026, INBOX 836). Trivia and musical have said
+     this since 27 Sep (LOST_MSG); bingo only changed a small pill to "Reconnecting", so a host kept tapping Next number
+     into a dead socket. Same words, same 8 seconds, same rule: nothing for a blip that heals, nothing with no game open
+     (nothing to hold off on), taken down when the channel is back. One surface, hostError(), keyed so it only ever takes
+     down its own message. */
+  var LOST_MSG="Lost the connection to the players' phones. Reconnecting: hold off on the next number for a moment.";
+  var gLostT=null, gLostShown=false;
+  var _errKey="";
+  function hostError(msg, key){
+    _errKey=key||"";
+    var t=$("hostErrText"), b=$("hostErrBar"); if(!t||!b) return;
+    t.textContent=msg||"Something went wrong"; b.classList.add("show");
+  }
+  function clearHostErrorIf(key){ if(key && _errKey===key){ _errKey=""; var b=$("hostErrBar"); if(b) b.classList.remove("show"); } }
+  function lostArm(){
+    if(gLostT) return;
+    gLostT=setTimeout(function(){
+      gLostT=null;
+      if(!subscribed && gameOpenHere()){ gLostShown=true; hostError(LOST_MSG, "lost"); }
+    }, 8000);
+  }
+  function lostClear(){
+    if(gLostT){ clearTimeout(gLostT); gLostT=null; }
+    if(gLostShown){ gLostShown=false; clearHostErrorIf("lost"); }
+  }
+
   // ================= CONNECT =================
   /* CONNECTED SAYS NOTHING (Dean, 7 and 11 Nov 2026, INBOX 194: "We only ever need to know if there's an
      error"). No "Connected", no "Ready", no "· connected" chip and no dot: the header keeps only HQ View as's
      own label, and the chip stays empty. A real drop still says "Reconnecting" in both places. */
   var HQ_LABEL="";
   function connQuiet(state){
+    lostClear();
     $("statusDot").classList.add("on");
     $("statusText").textContent=HQ_LABEL; $("statusText").setAttribute("data-conn", state||"up");
     $("pairedChip").textContent="";
@@ -4873,7 +4932,7 @@
               }
             } else {
               subscribed=false;
-              $("statusDot").classList.remove("on"); $("statusText").textContent="Reconnecting"; $("pairedChip").textContent="Reconnecting...";
+              $("statusDot").classList.remove("on"); $("statusText").textContent="Reconnecting"; $("pairedChip").textContent="Reconnecting..."; lostArm();
             }
           }
         });
@@ -4910,6 +4969,7 @@
         subscribed=false;
         $("statusDot").classList.remove("on"); $("statusText").textContent="Reconnecting";
         $("pairedChip").textContent="Reconnecting...";
+        lostArm();
       }
     });
     }
@@ -5101,7 +5161,7 @@
     grid.addEventListener("contextmenu", function(e){ if(e && e.preventDefault) e.preventDefault(); });
   })();
   $("newGameBtn").addEventListener("click", newGamePrompt);
-  $("endGameBtn").addEventListener("click", endGame);
+  $("endGameBtn").addEventListener("click", tapEndGame);
   $("claimQueue").addEventListener("click", function(e){
     var b=e.target.closest("button[data-act]"); if(!b) return;
     var act=b.getAttribute("data-act"), i=parseInt(b.getAttribute("data-i"),10);

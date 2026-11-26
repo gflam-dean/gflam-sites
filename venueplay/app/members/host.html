@@ -69,6 +69,8 @@
   .btn.win:hover{filter:brightness(1.08)}
   .btn.roll{background:var(--roll);color:#1a1000}
   .btn.roll:hover{filter:brightness(1.08)}
+  #rollBtn.armed{background:#d9342b;border-color:#d9342b;color:#fff;animation:armpulse 1s ease-in-out infinite}   /* Not here, armed: the next tap rolls the jackpot over */
+  @keyframes armpulse{50%{filter:brightness(1.25)}}
   .btn.big{width:100%;padding:16px;font-size:16px;text-transform:uppercase;letter-spacing:.04em}
   .btn.big.again{background:var(--ink-3);color:var(--gold);border:1px solid var(--gold);box-shadow:none;text-transform:none;letter-spacing:0}
   .btn:disabled{opacity:.4;cursor:not-allowed;box-shadow:none}
@@ -546,7 +548,7 @@
     if(left>0){ cd.className="t"; cd.innerHTML="<span>Claim within</span><b>"+mmss(left)+"</b>"; $("wcCdRow").classList.remove("nobar"); }
     else { cd.className="t msg"; cd.textContent = noPresent() ? ("Playing for "+money(G.round.prizeCents)) : "Time is up. Your call."; $("wcCdRow").classList.add("nobar"); }
     if(G.round.total>0) $("wcBar").style.width=Math.max(0,Math.min(100,100*left/G.round.total))+"%";
-    var rb=$("rollBtn"); if(rb) rb.textContent = G.round.locked ? ("Not here (in "+mmss(left)+")") : "Not here";
+    var rb=$("rollBtn"); if(rb && !_rollArm) rb.textContent = G.round.locked ? ("Not here (in "+mmss(left)+")") : "Not here";
   }
   /* THE STEP THE HOST IS ON (the new look, 6 Nov 2026): 1 Pick, 2 Draw from the tap until they are paid or the
      jackpot rolls over, 3 Pay with the outcome centred, until the host moves on. Only what the card shows follows
@@ -862,7 +864,7 @@
     return true;
   }
   function clearTimers(){ if(G.drawTimer){ clearTimeout(G.drawTimer); G.drawTimer=null; } if(G.idleTimer){ clearTimeout(G.idleTimer); G.idleTimer=null; } stopClaimTimer(); }
-  function hideWinnerCard(){ $("winnerCard").classList.remove("show"); $("rollBtn").classList.remove("pulse"); $("claimBtn").classList.remove("pulse"); }
+  function hideWinnerCard(){ disarmRoll(); $("winnerCard").classList.remove("show"); $("rollBtn").classList.remove("pulse"); $("claimBtn").classList.remove("pulse"); }
   /* A draw runs once a week, so once it has been drawn tonight the button says so. It must
      NOT be disabled: last_drawn_date is stamped by the Worker at DRAW time, before anyone has
      claimed, so a lost reply on bad wifi (or a tablet that reloaded with nothing saved) left
@@ -1017,6 +1019,7 @@
   }
   function onClaim(){
     if(!G.round) return;
+    disarmRoll();   // a Not here that was armed is off the moment the host pays
     var cb=$("claimBtn"), rb=$("rollBtn"); if(cb.disabled) return; cb.disabled=true; rb.disabled=true;   // guard double-tap
     stopClaimTimer();
     var round=G.round, d=curDraw();
@@ -1032,6 +1035,31 @@
         scheduleIdle(CLAIM_HOLD_MS);
       })
       .catch(function(e){ cb.disabled=false; rb.disabled=!!(G.round && G.round.locked); hostError(e.message||"Could not record the claim. The jackpot has NOT been reset: try again."); });
+  }
+  /* "NOT HERE" ASKS FIRST (26 Nov 2026, INBOX 836). It rolled the jackpot over on one tap, directly under the big pay
+     button, and a rollover is recorded and cannot be taken back: a mis-tap while the winner walks up from the beer
+     garden moved real money. Same two tap as the raffle's "Not here, draw again": the first tap arms the button for four
+     seconds and says what the next tap does, the second does it. A double tap (under 0.5 s) is not a second thought.
+     Not a browser dialog: those block a kiosk tablet and the TV countdown keeps running behind them. onRollover()
+     itself is unchanged. */
+  var ROLL_ARM_MS=4000, ROLL_BOUNCE_MS=500, _rollArm=null, _rollAt=0;
+  function disarmRoll(){
+    if(_rollArm){ clearTimeout(_rollArm); _rollArm=null; }
+    _rollAt=0;
+    var b=$("rollBtn"); if(b){ b.classList.remove("armed"); if(G.round) updateClaimCd(); else b.textContent="Not here"; }
+  }
+  function tapRoll(){
+    var b=$("rollBtn");
+    if(!G.round || !b || b.disabled) return;
+    if(_rollArm){
+      if(Date.now()-_rollAt<ROLL_BOUNCE_MS) return;
+      disarmRoll(); onRollover(); return;
+    }
+    _rollAt=Date.now();
+    b.textContent="Tap again to roll over";
+    b.classList.add("armed");
+    var c=$("claimBtn"); if(c) c.classList.remove("pulse");   // only one thing moves at a time
+    _rollArm=setTimeout(function(){ _rollArm=null; disarmRoll(); var c2=$("claimBtn"); if(c2 && G.round && !c2.disabled) c2.classList.add("pulse"); }, ROLL_ARM_MS);
   }
   function onRollover(){
     if(!G.round) return;
@@ -1284,7 +1312,7 @@
         if(status !== "SUBSCRIBED" && _leaving) return;   // the page is going: nothing to tell the host
       if(status==="SUBSCRIBED"){
         subscribed=true; send({ t:"host_here" }); if(TVC.onAir()) send({ t:"mode", mode:"members", claim:1 }); flushQueue();   // back on the wall after a drop, ONLY if this console had taken it (vp-tvclaim.js)
-        $("statusDot").classList.remove("on"); $("statusText").textContent=""; $("statusText").setAttribute("data-conn","up");   // no words while all is well (Dean, 11 Nov 2026, INBOX 194)
+        lostClear(); $("statusDot").classList.remove("on"); $("statusText").textContent=""; $("statusText").setAttribute("data-conn","up");   // no words while all is well (Dean, 11 Nov 2026, INBOX 194)
         sendState();
       /* CLOSED BELONGS HERE, and leaving it out is the fault that blinded a live venue's telly
          all day on 16 Sep. The branch above already resets `subscribed` on CLOSED, so sends
@@ -1293,9 +1321,26 @@
          looking at a console that says it is connected does not reload it. Trivia has had
          CLOSED in this list all along; musical, raffle and members did not. */
       } else if(status==="CHANNEL_ERROR"||status==="TIMED_OUT"||status==="CLOSED"){
-        $("statusDot").classList.remove("on"); $("statusText").textContent="Reconnecting";
+        $("statusDot").classList.remove("on"); $("statusText").textContent="Reconnecting"; lostArm();
       }
     });
+  }
+  /* THE HOST IS TOLD WHEN THE LINK TO THE PLAYERS' PHONES IS DOWN (26 Nov 2026, INBOX 836). Trivia and musical say this
+     (LOST_MSG, 27 Sep); here only the small pill changed to "Reconnecting", so a host kept tapping Draw into a dead
+     socket. Same words, same 8 seconds: a blip that heals says nothing, leaving the page is not a drop, and the bar comes
+     down when the channel is back. Keyed "lost" so it only ever takes down its own message. */
+  var LOST_MSG="Lost the connection to the players' phones. Reconnecting: hold off on the next draw for a moment.";
+  var gLostT=null, gLostShown=false;
+  function lostArm(){
+    if(gLostT || _leaving) return;
+    gLostT=setTimeout(function(){
+      gLostT=null;
+      if(!subscribed && !_leaving && G.code){ gLostShown=true; hostError(LOST_MSG, "lost"); }
+    }, 8000);
+  }
+  function lostClear(){
+    if(gLostT){ clearTimeout(gLostT); gLostT=null; }
+    if(gLostShown){ gLostShown=false; clearHostErrorIf("lost"); }
   }
   function connect(code){
     G.code=code;
@@ -1449,7 +1494,7 @@
     document.addEventListener("keydown", function(e){ if(e.key==="Escape" && a && !a.classList.contains("hidden")) closeDrawAgain(); });
   })();
   $("claimBtn").addEventListener("click", onClaim);
-  $("rollBtn").addEventListener("click", onRollover);
+  $("rollBtn").addEventListener("click", tapRoll);
   $("saveSettingsBtn").addEventListener("click", saveSettings);
   ["setMax","setCur","setStart"].forEach(function(id){ $(id).addEventListener("input", renderCapAdvice); });
   /* S: the draw day fills itself from the start date (and stays typeable). */

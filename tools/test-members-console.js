@@ -129,13 +129,14 @@ var LIFTED = ['money', 'todayWeekday', 'mmss', 'stopClaimTimer', 'updateClaimCd'
  'capLineText', 'renderCapLine', 'stateLimit', 'capAdvice', 'numOrNull', 'renderCapAdvice',
  'renderStats', 'renderDrawSelect', 'renderMembers', 'renderSettings', 'applyRoleGates', 'alreadyDrawnTonight',
  'drawBtnIdle', 'loadAll', 'loadDraws', 'loadAllMembers', 'loadRoster', 'saveSettings', 'startDraw',
- 'revealWinner', 'onClaim', 'onRollover', 'winnerMsg', 'currentLook',
+ 'revealWinner', 'onClaim', 'onRollover', 'disarmRoll', 'winnerMsg', 'currentLook',
  // SA/NT (22 Oct 2026): an SA pub's drawn member has won with no present-to-win countdown, and
  // a claim adds the state's after-win reminder
  'noPresent', 'winReminder',
  // the new look (9 Nov 2026): the step card, the draws as chips, the list's age, the outcome box, the claim button's words
  'curStep', 'syncStep', 'nextDrawText', 'advSumText', 'renderDrawChips', 'renderListAge', 'nice', 'renderDone', 'minClaim', 'applyPresentRule'];
 /* ...and the SA note those read, lifted as the page writes it. */
+eval(liftVar(/var ROLL_ARM_MS=[^\n]*/));   // updateClaimCd reads _rollArm (Not here asks first; its own suite is tools/test-host-console-ux-836.js)
 eval(liftVar(/var NO_PRESENT_NOTE=[^\n]*/) || (function () { throw new Error('NO_PRESENT_NOTE is not in the page any more'); })());
 /* The TV claim (/app/vp-tvclaim.js, 12 Nov 2026) is its own suite (tools/test-tv-takeover-12nov.js). Lifted
    console code calls it; here it is the console that has already taken the TV, which is what these checks are about. */
@@ -249,6 +250,7 @@ client.channel = function (name) {
 };
 client.removeChannel = function (c) { if (c.cb) c.cb('CLOSED'); };   // what supabase-js does, inside the call
 function flushQueue() {} function onPair() {} function reassertToTv() {} function rawSend() {}
+function lostArm() {} function lostClear() {}   // the lost signal bar has its own suite: tools/test-host-console-ux-836.js
 var hasOpen = H.indexOf('function openChannel(') >= 0;
 if (hasOpen) eval(lift('openChannel'));
 eval(liftVar(/var _leaving=false, _closed=false;/));

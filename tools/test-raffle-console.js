@@ -273,6 +273,7 @@ var client = {
 var ch = null, subscribed = false, sendQueue = [];
 function flushQueue() {}
 function onPair() {}
+function lostArm() {} function lostClear() {}   // the lost signal bar has its own suite: tools/test-host-console-ux-836.js
 function reassertToTv() {}
 function renderPresets() {} function renderPrizeList() {} function renderResults() {}
 var hasOpen = H.indexOf('function openChannel(') >= 0;

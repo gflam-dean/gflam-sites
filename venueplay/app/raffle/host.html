@@ -1593,7 +1593,7 @@
         if(status !== "SUBSCRIBED" && _leaving) return;   // the page is going: nothing to tell the host
       if(status==="SUBSCRIBED"){
         subscribed=true; send({ t:"host_here" }); if(TVC.onAir()) send({ t:"mode", mode:"raffle", claim:1 }); flushQueue();   // back on the wall after a drop, ONLY if this console had taken it (vp-tvclaim.js)
-        $("statusDot").classList.remove("on"); $("statusText").textContent=""; $("statusText").setAttribute("data-conn","up");   // no words while all is well (Dean, 11 Nov 2026, INBOX 194)
+        lostClear(); $("statusDot").classList.remove("on"); $("statusText").textContent=""; $("statusText").setAttribute("data-conn","up");   // no words while all is well (Dean, 11 Nov 2026, INBOX 194)
       /* CLOSED BELONGS HERE, and leaving it out is the fault that blinded a live venue's telly
          all day on 16 Sep. The branch above already resets `subscribed` on CLOSED, so sends
          start queueing correctly. What was missing is TELLING THE HOST: the dot stayed green
@@ -1601,9 +1601,26 @@
          looking at a console that says it is connected does not reload it. Trivia has had
          CLOSED in this list all along; musical, raffle and members did not. */
       } else if(status==="CHANNEL_ERROR"||status==="TIMED_OUT"||status==="CLOSED"){
-        $("statusDot").classList.remove("on"); $("statusText").textContent="Reconnecting";
+        $("statusDot").classList.remove("on"); $("statusText").textContent="Reconnecting"; lostArm();
       }
     });
+  }
+  /* THE HOST IS TOLD WHEN THE LINK TO THE PLAYERS' PHONES IS DOWN (26 Nov 2026, INBOX 836). Trivia and musical say this
+     (LOST_MSG, 27 Sep); here only the small pill changed to "Reconnecting", so a host kept tapping Draw into a dead
+     socket. Same words, same 8 seconds: a blip that heals says nothing, leaving the page is not a drop, and the bar comes
+     down when the channel is back. Keyed "lost" so it only ever takes down its own message. */
+  var LOST_MSG="Lost the connection to the players' phones. Reconnecting: hold off on the next draw for a moment.";
+  var gLostT=null, gLostShown=false;
+  function lostArm(){
+    if(gLostT || _leaving) return;
+    gLostT=setTimeout(function(){
+      gLostT=null;
+      if(!subscribed && !_leaving && G.code){ gLostShown=true; hostError(LOST_MSG, "lost"); }
+    }, 8000);
+  }
+  function lostClear(){
+    if(gLostT){ clearTimeout(gLostT); gLostT=null; }
+    if(gLostShown){ gLostShown=false; clearHostErrorIf("lost"); }
   }
   function connect(code){
     G.code=code;

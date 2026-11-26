@@ -1079,6 +1079,10 @@
   "checks": 16,
   "counted_by": "lines"
  },
+ "tools/test-host-console-ux-836.js": {
+  "checks": 61,
+  "counted_by": "lines"
+ },
  "tools/test-host-updates-optin.js": {
   "checks": 58,
   "counted_by": "lines"

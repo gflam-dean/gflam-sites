@@ -200,8 +200,10 @@ var NAMES = ['oneTabOn', 'oneTabKey', 'standingDown', 'rawSend', 'send', 'flushQ
              // SA/NT (22 Oct 2026): selectGame asks whether number bingo is hidden for this venue
              'numberBingoOff',
              // 11 Nov 2026 (INBOX 194): a healthy connection is a quiet header, set in one place
-             'connQuiet'];
-var SRC = NAMES.map(function (n) { return lift(CONSOLE, n, 'index.html'); }).join('');
+             'connQuiet',
+             // 26 Nov 2026 (INBOX 836): connQuiet takes the lost signal bar down
+             'lostArm', 'lostClear'];
+var SRC = 'var gLostT = null, gLostShown = false; function hostError() {} function clearHostErrorIf() {}\n' + NAMES.map(function (n) { return lift(CONSOLE, n, 'index.html'); }).join('');
 var ROOM = [];   // every broadcast that left any tab: { tab, t }
 function makeConsole(name, win) {
   var els = {};
