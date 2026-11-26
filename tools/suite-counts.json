@@ -2512,7 +2512,7 @@
   "counted_by": "lines"
  },
  "tools/test-host-recruit-page.js": {
-  "checks": 40,
+  "checks": 41,
   "counted_by": "lines"
  }
 }

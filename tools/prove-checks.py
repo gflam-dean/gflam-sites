@@ -29726,6 +29726,10 @@ MUTATIONS = [
      'a bounced address typed in another case is mailed again'),
     # 26 Nov 2026 (Jobs row 269, host recruit page rebuilt on origin/main): tools/test-host-recruit-page.js, each row proven red by hand.
     ('test-host-recruit-page.js', 'venueplay/hosts.html',
+     'list-style:none;min-height:44px;padding:10px 0;display:block}',
+     'list-style:none;min-height:24px}',
+     'a question line is a 28px tap on a phone'),
+    ('test-host-recruit-page.js', 'venueplay/hosts.html',
      '<p class="label">For trivia hosts</p>',
      '<p class="label">For trivia hosts</p><p class="lede">Only $2.50 a team a month.</p>',
      'a price goes public on a page that has none approved'),

@@ -62,6 +62,7 @@ check('the share image is ours and exists', /og:image" content="https:\/\/venuep
 check('every image has alt text and the inline wordmark is hidden from readers behind the link label', (NOCOMMENT.match(/<img [^>]*>/g) || []).every(function (i) { return /\balt="[^"]+"/.test(i); }) && /aria-label="venueplay home"/.test(H));
 check('skip link goes to main, and main exists', /class="vp-skip" href="#main"/.test(H) && /<main id="main">/.test(H));
 check('the social links open safely with a name for readers', /aria-label="venueplay on Facebook"/.test(H) && /aria-label="venueplay on Instagram"/.test(H) && (NOCOMMENT.match(/target="_blank"/g) || []).length === (NOCOMMENT.match(/target="_blank" rel="noopener"/g) || []).length);
+check('a question line is a 44px tap on a phone', /\.q summary\{[^}]*min-height:44px/.test(H));
 check('the page has no form, so it collects nothing itself (no honeypot or bot check needed)', !/<form|<input|<textarea|<select/.test(NOCOMMENT));
 check('the header nav is the same six links as the home page', ['/play', '/#modes', '/#offer', '/#faq', '/help', '/#contact'].every(function (l) { return H.indexOf('<a href="' + l + '">') >= 0; }));
 check('the footer has the same links as the home page, with Pricing', /<a href="\/#offer">Pricing<\/a>/.test(H.slice(H.indexOf('foot-links'))));
