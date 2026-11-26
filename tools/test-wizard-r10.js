@@ -89,7 +89,7 @@ function page(over) {
 }
 function $(P, id) { return P.doc.getElementById(id); }
 /* the wizard's first run now has a collect step after the nights (job 416): the older flows pass straight through it */
-function passWeek(P, id) { $(P, id).click(); if ($(P, 'vpGsCollectNext')) $(P, 'vpGsCollectNext').click(); }
+function passWeek(P, id) { if ($(P, id)) $(P, id).click(); if ($(P, 'vpGsCollectNext')) $(P, 'vpGsCollectNext').click(); }   /* 26 Nov 2026 (INBOX 839): a first run no longer shows the nights or collect screens, so each is passed only when it is there */
 function T(P, id) { var e = $(P, id); return e ? seen(e) : ''; }
 function gameBtn(P, g) { return walk($(P, 'vpGsGames'), function (e) { return e.getAttribute && e.getAttribute('data-game') === g; }); }
 function srtj(o) { var r = {}; Object.keys(o || {}).sort().forEach(function (x) { r[x] = o[x]; }); return JSON.stringify(r); }
@@ -136,6 +136,8 @@ var BILL = readFile('venueplay/app/billing.html'), INDEX = readFile('venueplay/a
   $(P, 'vpGsNext').click(); await settle();
   var sa = lastAnswers();
   check('saved: venue_kind other, the five games, both the other night and the meal deal in the one answer, meal deals noted', sa && sa.venue_kind === 'other' && sa.games.join() === 'trivia,musical,bingo,raffles,members' && sa.other === 'Karaoke, Parma night' && sa.meal_deals === true, sa);
+  /* 26 Nov 2026 (INBOX 839): a first run goes straight to the first game, so the nights step is opened the way the Account page opens it: a new page holding the answers just saved. */
+  var Pw = page({ answers: sa }); Pw.GS.run(Pw.ctx, Object.assign(Pw.deps, { start: 'week' })); await settle(); P = Pw;
   check('the nights step says it in one line (Dean, round 9 point 8)', T(P, 'vpGsWeek') !== '' && /^Tap every night you run each game, and give it a start time\.$/.test(seen(walk($(P, 'vpGsBody'), function (e) { return e.className === 'vpgs-lead'; }))));
   chip(P, 'vpGsWeek', 'aria-label', 'Trivia on Wednesday'); chip(P, 'vpGsWeek', 'aria-label', 'Members draws on Friday'); chip(P, 'vpGsWeek', 'aria-label', 'Karaoke on Saturday');
   check('Next waits for every start time', $(P, 'vpGsWeekNext').disabled === true);

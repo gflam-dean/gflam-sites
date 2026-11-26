@@ -1739,6 +1739,10 @@
   "checks": 39,
   "counted_by": "lines"
  },
+ "tools/test-new-venue-journey-839.js": {
+  "checks": 36,
+  "counted_by": "lines"
+ },
  "tools/test-welcome-is-sent-once.js": {
   "checks": 8,
   "counted_by": "lines"

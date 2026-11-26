@@ -1260,6 +1260,13 @@
      "Code not arriving?" fallback for the night texts stop (21 Oct 2026). A login with no mobile yet is
      asked for one on its first screen after signing in (vp-about-you.js). The prospect welcome for a
      mobile login opens ?signin=sms#m=04........: their number filled in, out of the address bar. */
+  /* THE MOBILE A CARD-FIRST OWNER JUST TYPED (INBOX 839, 26 Nov 2026): the home and offer pages keep it for this tab only
+     (sessionStorage "vpOwnerMobile", 04 digits) so the sign-in box is already filled when they come back from the card.
+     It only fills the box: unlike a link's number it guards nothing, they can type another. Removed once they sign in. */
+  function ownerMobileKept(){
+    var k=""; try{ k=sessionStorage.getItem("vpOwnerMobile")||""; }catch(e){}
+    return /^04\d{8}$/.test(k) ? k : "";
+  }
   var SUB_TEXT="Sign in with a text code to your mobile.";
   function openSignInStep(){
     try{ localStorage.removeItem("vpSignInWith"); sessionStorage.removeItem("vpSignInPrefill"); }catch(e){}
@@ -1275,6 +1282,8 @@
       var kept=""; try{ kept=sessionStorage.getItem("vpPrefillMobile")||""; }catch(e){}
       if(/^04\d{8}$/.test(kept)){ var mk=$("mobileIn"); if(mk && !mk.value) mk.value=prefillWords(toE164(kept)); }
       setPrefill(kept);
+      var own=kept ? "" : ownerMobileKept();
+      if(own){ var mo=$("mobileIn"); if(mo && !mo.value) mo.value=prefillWords(toE164(own)); }
     }
     $("stepCode").classList.add("hidden");
     $("emailAlt").classList.add("hidden");
@@ -1330,7 +1339,7 @@
     client.auth.verifyOtp(ask).then(function(res){
       btn.disabled=false; btn.textContent="Verify";
       if(res && res.error){ $("otpErr").textContent="That code did not match"; return; }
-      try{ sessionStorage.removeItem("vpPrefillMobile"); sessionStorage.removeItem("vpShortExistingOnly"); }catch(e){}   // signed in: our link's number is done with
+      try{ sessionStorage.removeItem("vpPrefillMobile"); sessionStorage.removeItem("vpShortExistingOnly"); sessionStorage.removeItem("vpOwnerMobile"); }catch(e){}   // signed in: our link's number and the one kept from the card step are done with
       try{ localStorage.setItem("vpShiftStart", String(Date.now())); }catch(e){}   // fresh 4h shift starts now
       routeAfterAuth();
     }).catch(function(){ btn.disabled=false; btn.textContent="Verify"; $("otpErr").textContent="That code did not match"; });
