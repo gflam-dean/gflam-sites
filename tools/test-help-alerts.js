@@ -500,6 +500,154 @@ function H(o) { return helpParseEmail(mail(o)).headers; }
   check('and a good mail is never forwarded', g.forwarded.length === 0 && DB.vp_help_tickets.length === 1, g.forwarded);
   HITS = null; Date.now = realNow;
 
+  /* ================================================================================================
+     INBOX 856 first piece (26 Nov 2026): A ROBOT IS NEVER THANKED. The ticket is still made (never dropped); only the
+     automatic "Thanks, we've got your message" is skipped, and the reason is written on the ticket and in the audit. */
+  print('11. NO AUTO ACKNOWLEDGEMENT TO A ROBOT, NO-REPLY OR SYSTEM SENDER (INBOX 856 first piece)');
+  var AA = (typeof helpAckAllowed === 'function') ? helpAckAllowed : function () { return { ok: null, reason: 'helpAckAllowed missing' }; };
+  /* [address, headers, expected ok, reason (when skipped)] */
+  var ACKTABLE = [
+    // robots by ADDRESS
+    ['no-reply@shop.example', {}, false, 'robot_address'],
+    ['noreply@bank.example', {}, false, 'robot_address'],
+    ['donotreply@pub.example', {}, false, 'robot_address'],
+    ['do-not-reply@pub.example', {}, false, 'robot_address'],
+    ['mailer-daemon@mx.example', {}, false, 'robot_address'],
+    ['postmaster@pub.example', {}, false, 'robot_address'],
+    ['bounce@mail.example', {}, false, 'robot_address'],
+    ['bounces+123@mail.example', {}, false, 'robot_address'],
+    ['notifications@email.link.com', {}, false, 'robot_address'],
+    ['notifications@nt1.instantly.ai', {}, false, 'robot_address'],
+    ['notify@service.example', {}, false, 'robot_address'],
+    ['alerts@monitor.example', {}, false, 'robot_address'],
+    ['system@tool.example', {}, false, 'robot_address'],
+    ['automated@tool.example', {}, false, 'robot_address'],
+    ['updates@vendor.example', {}, false, 'robot_address'],
+    ['newsletter@vendor.example', {}, false, 'robot_address'],
+    // robots by DOMAIN (the vendors whose system mail becomes tickets)
+    ['invoice+statements+acct_1ABC@stripe.com', {}, false, 'vendor_domain'],
+    ['receipts@mail.stripe.com', {}, false, 'vendor_domain'],
+    ['billing@resend.com', {}, false, 'vendor_domain'],
+    ['team@supabase.com', {}, false, 'vendor_domain'],
+    ['hello@supabase.io', {}, false, 'vendor_domain'],
+    ['noreply@github.com', {}, false, 'robot_address'],
+    ['support@cloudflare.com', {}, false, 'vendor_domain'],
+    ['amy@instantly.ai', {}, false, 'robot_address'],
+    ['support@instantly.ai', {}, false, 'robot_address'],
+    ['bounce+x@amazonses.com', {}, false, 'robot_address'],
+    // robots by HEADER, from an address that looks human
+    ['jo@pub.com.au', { 'auto-submitted': 'auto-generated' }, false, 'auto_submitted'],
+    ['jo@pub.com.au', { 'auto-submitted': 'auto-replied' }, false, 'auto_submitted'],
+    ['jo@pub.com.au', { 'precedence': 'bulk' }, false, 'precedence'],
+    ['jo@pub.com.au', { 'precedence': 'junk' }, false, 'precedence'],
+    ['jo@pub.com.au', { 'precedence': 'list' }, false, 'precedence'],
+    ['jo@pub.com.au', { 'list-unsubscribe': '<mailto:u@x.example>' }, false, 'list_header'],
+    ['jo@pub.com.au', { 'list-id': '<team.pub.com.au>' }, false, 'list_header'],
+    ['jo@pub.com.au', { 'x-autoreply': 'yes' }, false, 'autoreply_header'],
+    ['jo@pub.com.au', { 'x-autorespond': 'yes' }, false, 'autoreply_header'],
+    ['jo@pub.com.au', { 'return-path': '<>' }, false, 'null_return_path'],
+    ['jo@pub.com.au', { 'content-type': 'multipart/report; report-type=delivery-status; boundary=b' }, false, 'delivery_report'],
+    ['jo@pub.com.au', { 'feedback-id': '1:camp:news:esp' }, false, 'feedback_id'],
+    ['jo@pub.com.au', { 'x-mailer': 'MailChimp Mailer - **CID1**' }, false, 'bulk_mailer'],
+    // our own domains: never thanked (loop guard)
+    ['dean@venueplay.com.au', {}, false, 'own_domain'],
+    ['support@partyplay.com.au', {}, false, 'own_domain'],
+    ['x@gflam.com.au', {}, false, 'own_domain'],
+    ['hello@send.venueplay.com.au', {}, false, 'own_domain'],
+    ['x@mail.partyplay.com.au', {}, false, 'own_domain'],
+    // humans: thanked exactly as before
+    ['sarah.jones@gmail.com', {}, true, ''],
+    ['mike@outlook.com', {}, true, ''],
+    ['pat@royalhotel.com.au', {}, true, ''],
+    ['manager@theminibar.com.au', {}, true, ''],
+    ['jo@pub.com.au', {}, true, ''],
+    ['bouncer@pub.com.au', {}, true, ''],
+    ['replyall@gmail.com', {}, true, ''],
+    ['dan@yahoo.com.au', { 'auto-submitted': 'no' }, true, ''],
+    ['dan@yahoo.com.au', { 'precedence': 'first-class' }, true, ''],
+    ['info@littlepub.com.au', {}, true, ''],
+    ['admin@club.org.au', {}, true, ''],
+    ['billing@bigclub.com.au', {}, true, ''],
+    ['accounts@hotelgroup.com.au', {}, true, ''],
+    ['ping@skycommand.io', {}, true, ''],
+    ['jo@pub.com.au', { 'x-auto-response-suppress': 'DR, RN, NRN, OOF, AutoReply' }, true, ''],
+    ['jo@pub.com.au', { 'x-mailer': 'Microsoft Outlook 16.0' }, true, ''],
+    ['jo@pub.com.au', { 'return-path': '<jo@pub.com.au>' }, true, ''],
+    ['jo@pub.com.au', { 'content-type': 'multipart/alternative; boundary=b' }, true, ''],
+    ['jo@pub.com.au', { 'content-type': 'multipart/report; report-type=disposition-notification' }, false, 'delivery_report'],
+    ['support@stripe.com.au.evil.example', {}, true, ''],
+    ['jo@notstripe.com', {}, true, ''],
+    ['jo@instantly.ai.evil.example', {}, true, ''],
+    ['', {}, false, 'no_address'],
+  ];
+  var aaBad = [];
+  ACKTABLE.forEach(function (row) {
+    var d = AA(row[0], row[1]);
+    if (d.ok !== row[2] || (row[2] === false && d.reason !== row[3])) aaBad.push([row[0], JSON.stringify(row[1]), d.ok, d.reason, 'want', row[2], row[3]].join(' | '));
+  });
+  check('the decision table (' + ACKTABLE.length + ' senders and headers, robots and humans) gives the expected decision and reason code for every row', aaBad.length === 0, aaBad.slice(0, 6));
+  check('a weak signal alone (a billing@ alias, Exchange X-Auto-Response-Suppress) never skips: a human costs more than a slower reply', AA('billing@pub.com.au', { 'x-auto-response-suppress': 'All' }).ok === true);
+  check('one strong signal on top of weak ones skips', AA('billing@pub.com.au', { 'precedence': 'bulk' }).ok === false);
+  check('the decision never reads a subject or a body (it takes an address and headers only)', typeof helpAckAllowed === 'function' && helpAckAllowed.length === 2, typeof helpAckAllowed);
+  check('headers it does not know (null, undefined, a string) are no signal, never a throw', AA('jo@pub.com.au', null).ok === true && AA('jo@pub.com.au', undefined).ok === true && AA('jo@pub.com.au', 'x').ok === true);
+
+  // The sample from the spec: sender shapes of the 27 open tickets, through the real inbound handler.
+  function ackTo(addr) { return sent.filter(function (m) { return m.headers && m.headers['X-VP-Help'] === 'ack' && String(m.to).toLowerCase() === addr; }); }
+  function withHeader(raw, line) { return raw.replace('Subject:', line + '\r\nSubject:'); }
+  var SPEC = [
+    ['notifications@email.link.com', 'sys'], ['notifications@link.com', 'sys'], ['invoice+statements+acct_1TEST@stripe.com', 'sys'],
+    ['amy@instantly.ai', 'sys'], ['support@instantly.ai', 'sys'],
+    ['ping@skycommand.io', 'weak'], ['info@ecoeficiencia.fundemas.org', 'weak'], ['a21x@mu.uphsl.edu.ph', 'weak'], ['268n@itstb.edu.mx', 'weak'],
+    ['kadmus@pub.com.au', 'human'], ['pat@royalhotel.com.au', 'human'],
+  ];
+  world(); DB.vp_admin_audit = []; sent.length = 0; HITS = {}; var sn = 0;
+  for (var si = 0; si < SPEC.length; si++) {
+    sn++; var before856 = DB.vp_help_tickets.length;
+    var rs = await inbound(VPH, mail({ from: SPEC[si][0], to: 'support@venueplay.com.au', subject: 'Spec sample ' + sn, mid: '<spec' + sn + '@x>' }));
+    var made = DB.vp_help_tickets.length === before856 + 1 && rs.action === 'ticket';
+    var acked = ackTo(SPEC[si][0]).length;
+    if (SPEC[si][1] === 'sys') check('spec sample ' + SPEC[si][0] + ': ticket made, NO acknowledgement', made && acked === 0, [rs, acked]);
+    else check('spec sample ' + SPEC[si][0] + ' (' + SPEC[si][1] + '): ticket made, acknowledged as before', made && acked === 1, [rs, acked]);
+  }
+  var skipRows = auditRows('help_ack_skipped');
+  check('one audit row help_ack_skipped per skipped acknowledgement (5 system senders in the sample; the donotreply ones are already dropped before a ticket by helpIgnoreEmail)', skipRows.length === 5, skipRows.length);
+  check('the audit row holds the ticket number, the reason code and the sender DOMAIN only: no address, no subject, no body', skipRows.length > 0 && skipRows.every(function (r) { var k = Object.keys(r.detail).sort().join(','); return k === 'at,from_domain,reason,ticket_no' && /^[a-z0-9.-]+$/.test(r.detail.from_domain) && r.detail.reason; }) && JSON.stringify(skipRows).indexOf('Spec sample') === -1 && JSON.stringify(skipRows).indexOf('acct_1TEST') === -1 && JSON.stringify(skipRows).indexOf('@') === -1, skipRows[0]);
+  var robotTickets = DB.vp_help_tickets.filter(function (t2) { return /link\.com|stripe\.com|instantly\.ai|info\.net/.test(t2.contact_email); });
+  check('every skipped ticket carries a note saying no auto reply was sent and why (HQ sees it on the ticket), with no address in it', robotTickets.length === 5 && robotTickets.every(function (t2) { return DB.vp_help_ticket_notes.some(function (n) { return n.ticket_id === t2.id && n.kind === 'change' && /^No auto reply: /.test(n.body) && n.body.indexOf('@') === -1; }); }), robotTickets.length);
+  check('no note says "Acknowledgement sent" for a robot, and each of the 6 others got exactly one', DB.vp_help_ticket_notes.filter(function (n) { return /^Acknowledgement sent to .*(link\.com|stripe\.com|instantly\.ai)/.test(n.body); }).length === 0 && DB.vp_help_ticket_notes.filter(function (n) { return /^Acknowledgement sent to/.test(n.body); }).length === 6);
+  check('tickets are still created for every one of the 11 (never dropped)', DB.vp_help_tickets.length === 11, DB.vp_help_tickets.length);
+
+  // Header-only robots that the ignore list does not drop: ticket yes, thanks no.
+  world(); DB.vp_admin_audit = []; sent.length = 0; HITS = {};
+  var HDRS = [['X-Autoreply: yes', 'autoreply_header'], ['Return-Path: <>', 'null_return_path'], ['Feedback-ID: 1:c:n:esp', 'feedback_id']];
+  for (var hi = 0; hi < HDRS.length; hi++) {
+    var hn = hi + 1, rh = await inbound(VPH, withHeader(mail({ from: 'Jo <jo' + hn + '@pub.com.au>', to: 'support@venueplay.com.au', subject: 'Header ' + hn, mid: '<hd' + hn + '@x>' }), HDRS[hi][0]));
+    check('a person-looking address with the header "' + HDRS[hi][0] + '": ticket made, no thank-you, reason ' + HDRS[hi][1], rh.action === 'ticket' && ackTo('jo' + hn + '@pub.com.au').length === 0 && auditRows('help_ack_skipped').some(function (r) { return r.detail.reason === HDRS[hi][1]; }), [rh, auditRows('help_ack_skipped').length]);
+  }
+  var rw = await inbound(VPH, withHeader(mail({ from: 'Jo <jo9@pub.com.au>', to: 'support@venueplay.com.au', subject: 'Weak', mid: '<hw@x>' }), 'X-Auto-Response-Suppress: All'));
+  check('Exchange\'s X-Auto-Response-Suppress alone is a weak signal: still thanked', rw.action === 'ticket' && ackTo('jo9@pub.com.au').length === 1);
+
+  // Web form and the other tickets: the same decision on the address (no headers).
+  world(); DB.vp_admin_audit = []; sent.length = 0; HITS = {};
+  var wf = await helpAcknowledge(ENV, { id: 'tt1', ticket_no: 5001, brand: 'venueplay', category: 'sales', channel: 'web_form', contact_name: 'Ana', contact_email: 'ana@pub.com.au' });
+  check('a web form from a human is thanked as before', wf === true && ackTo('ana@pub.com.au').length === 1, wf);
+  var wr = await helpAcknowledge(ENV, { id: 'tt2', ticket_no: 5002, brand: 'venueplay', category: 'sales', channel: 'web_form', contact_name: 'Bot', contact_email: 'noreply@bot.example' });
+  check('a web form typed with a no-reply address is not thanked and says why', wr === false && ackTo('noreply@bot.example').length === 0 && auditRows('help_ack_skipped').some(function (r) { return r.detail.ticket_no === 5002 && r.detail.reason === 'robot_address'; }));
+  var wo = await helpAcknowledge(ENV, { id: 'tt3', ticket_no: 5003, brand: 'venueplay', category: 'sales', channel: 'web_form', contact_name: 'Dean', contact_email: 'dean@venueplay.com.au' });
+  check('an address on our own domain is never thanked (loop guard)', wo === false && ackTo('dean@venueplay.com.au').length === 0 && auditRows('help_ack_skipped').some(function (r) { return r.detail.reason === 'own_domain'; }));
+  var wl = await helpAcknowledge(ENV, { id: 'tt4', ticket_no: 5004, brand: 'venueplay', category: 'sales', channel: 'email', contact_name: 'Lead', contact_email: 'owner@newpub.com.au', lead: { venue_id: null, why: 'their address' } });
+  check('a known prospect still gets the "No auto reply: prospect" note, not the robot note', wl === false && DB.vp_help_ticket_notes.some(function (n) { return n.ticket_id === 'tt4' && n.body === 'No auto reply: prospect'; }) && !DB.vp_help_ticket_notes.some(function (n) { return n.ticket_id === 'tt4' && /^No auto reply: (?!prospect)/.test(n.body); }));
+  HITS['ack-skip:' + helpDayKey()] = { n: 9999, until: NOWMS + 1e9 };
+  var beforeCap = auditRows('help_ack_skipped').length;
+  await helpAcknowledge(ENV, { id: 'tt5', ticket_no: 5005, brand: 'venueplay', category: 'sales', channel: 'web_form', contact_name: 'B', contact_email: 'noreply@b.example' });
+  check('past the daily audit cap the thank-you is still skipped (only the audit row is capped)', ackTo('noreply@b.example').length === 0 && auditRows('help_ack_skipped').length === beforeCap);
+  HITS = null;
+  world(); sent.length = 0; HITS = {};
+  var dn = await inbound(VPH, mail({ from: '"No Reply - Do Not Reply" <jo@pub.com.au>', to: 'support@venueplay.com.au', subject: 'Display name', mid: '<dn1@x>' }));
+  check('a display name that says no-reply does not matter: the decision is on the address and the headers, so a person with that name is thanked', dn.action === 'ticket' && ackTo('jo@pub.com.au').length === 1, dn);
+  HITS = null;
+  check('the skip only removes a send: nothing in this section was sent from a person or as Dean', sent.every(function (m) { return !/dean|tindale/i.test(String(m.from)); }), sent.map(function (m) { return m.from; }));
+
   print('\n' + (fails ? fails + ' OF ' + ran + ' CHECKS FAILED' : 'ALL ' + ran + ' CHECKS PASSED'));   // the one pass judge's words (tools/passwording.py)
   if (fails) throw new Error(fails + ' failed');
 })().catch(function (e) { print('THREW ' + (e && e.stack || e)); throw e; });
