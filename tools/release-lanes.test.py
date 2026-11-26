@@ -403,6 +403,25 @@ REAL_A = io.open(os.path.join(ROOT, 'venueplay-backend/worker/venueplay-api-FULL
 APIPATH = 'venueplay-backend/worker/venueplay-api-FULL.js'
 
 
+def _ln(text, expect, fn=None):
+    """1-based number of the line holding `expect`, found BY ITS TEXT (line numbers move whenever a branch lands).
+    With fn: the first such line inside that top-level function (from its head to the next column-0 closing brace).
+    Without fn: the line must be the ONLY one in the file that holds the text."""
+    lines = text.split('\n')
+    if fn:
+        head = [i for i, l in enumerate(lines) if re.match(r'(async )?function %s\(' % re.escape(fn), l)]
+        assert len(head) == 1, ('function head not found exactly once', fn, len(head))
+        for i in range(head[0], len(lines)):
+            if expect in lines[i]:
+                return i + 1
+            if i > head[0] and lines[i].startswith('}'):
+                break
+        raise AssertionError(('text not inside function', fn, expect))
+    hits = [i + 1 for i, l in enumerate(lines) if expect in l]
+    assert len(hits) == 1, ('text must appear on exactly one line', expect, hits)
+    return hits[0]
+
+
 def _real(name, path, text, lineno, expect, newline, refused):
     """Change ONE real line (lineno, which must contain `expect`) of a real file; newline None deletes it."""
     lines = text.split('\n')
@@ -416,15 +435,15 @@ def _real(name, path, text, lineno, expect, newline, refused):
     ok('REAL %s: %s' % ('REFUSED' if refused else 'passes', name), bool(hits) == refused, hits)
 
 
-_real('F02 accountBilledTotal drops the cancel_at_period_end skip', L.GAME_WORKER, REAL_G, 12911, 'if (v.cancel_at_period_end) return n;', None, True)
-_real('F03 chargeNightOverage bills past what the host approved', L.GAME_WORKER, REAL_G, 13783, 'Math.min(counted, ceiling)', 'counted', True)
-_real('F04 the demo-never-billed guard deleted', L.GAME_WORKER, REAL_G, 13768, 'if (isDemoSession(session)) return;', None, True)
-_real('F09 the no-cap guard deleted', L.GAME_WORKER, REAL_G, 13771, 'if (!cap) return;', None, True)
-_real('F08 kicked filter dropped from the billed player read', L.GAME_WORKER, REAL_G, 13773, '&kicked=eq.false', '', True)
-_real('E02 the STRIPE key guard deleted', L.GAME_WORKER, REAL_G, 13769, 'if (!env.STRIPE_SECRET_KEY) return;', None, True)
-_real('F05 countPlayers device dedup removed', L.GAME_WORKER, REAL_G, 13349, 'if (d) { if (!seen.has(d)) { seen.add(d); n++; } }', 'if (d) { n++; }', True)
-_real('W03 webhook compare return diff === 0 -> return true (billing Worker, by FILE)', APIPATH, REAL_A, 1811, 'return diff === 0;', 'return true;', True)
-_real('F01 the free month length in the billing Worker (by FILE)', APIPATH, REAL_A, 1022, '30 * 24', '60 * 24', True)
+_real('F02 accountBilledTotal drops the cancel_at_period_end skip', L.GAME_WORKER, REAL_G, _ln(REAL_G, 'if (v.cancel_at_period_end) return n;', 'accountBilledTotal'), 'if (v.cancel_at_period_end) return n;', None, True)
+_real('F03 chargeNightOverage bills past what the host approved', L.GAME_WORKER, REAL_G, _ln(REAL_G, 'Math.min(counted, ceiling)', 'chargeNightOverage'), 'Math.min(counted, ceiling)', 'counted', True)
+_real('F04 the demo-never-billed guard deleted', L.GAME_WORKER, REAL_G, _ln(REAL_G, 'if (isDemoSession(session)) return;', 'chargeNightOverage'), 'if (isDemoSession(session)) return;', None, True)
+_real('F09 the no-cap guard deleted', L.GAME_WORKER, REAL_G, _ln(REAL_G, 'if (!cap) return;', 'chargeNightOverage'), 'if (!cap) return;', None, True)
+_real('F08 kicked filter dropped from the billed player read', L.GAME_WORKER, REAL_G, _ln(REAL_G, '&kicked=eq.false', 'chargeNightOverage'), '&kicked=eq.false', '', True)
+_real('E02 the STRIPE key guard deleted', L.GAME_WORKER, REAL_G, _ln(REAL_G, 'if (!env.STRIPE_SECRET_KEY) return;', 'chargeNightOverage'), 'if (!env.STRIPE_SECRET_KEY) return;', None, True)
+_real('F05 countPlayers device dedup removed', L.GAME_WORKER, REAL_G, _ln(REAL_G, 'if (d) { if (!seen.has(d)) { seen.add(d); n++; } }', 'countPlayers'), 'if (d) { if (!seen.has(d)) { seen.add(d); n++; } }', 'if (d) { n++; }', True)
+_real('W03 webhook compare return diff === 0 -> return true (billing Worker, by FILE)', APIPATH, REAL_A, _ln(REAL_A, 'return diff === 0;', 'verifyStripeSig'), 'return diff === 0;', 'return true;', True)
+_real('F01 the free month length in the billing Worker (by FILE)', APIPATH, REAL_A, _ln(REAL_A, 'const ONE_MONTH = 30 * 24'), '30 * 24', '60 * 24', True)
 # a real, non-billing game line passes: the first plain code line of a function that is not on BILLING_FUNCS
 _gl = REAL_G.split('\n'); _pick = None; _fn = ''
 for _i, _l in enumerate(_gl):
@@ -437,13 +456,13 @@ for _i, _l in enumerate(_gl):
 _real('a plain line of a non-billing game function (%s) passes' % _fn, L.GAME_WORKER, REAL_G, _pick[0], _pick[1].strip(), _pick[1].strip() + ' // fix', False)
 
 # FOURTH REVIEW: the fetch router, brisbaneNightKey, named limits, and base-versus-head reading (REAL game.js)
-_real('the fetch router: the outbox guard line deleted', L.GAME_WORKER, REAL_G, 606, 'vpgInstall(env);', None, True)
-_real('the fetch router: a route made to return ok', L.GAME_WORKER, REAL_G, 700, REAL_G.split('\n')[699].strip()[:20], 'return json({ok:true}); //', True)
-_real('brisbaneNightKey: the night key that billing de-duplicates by', L.GAME_WORKER, REAL_G, 13362, REAL_G.split('\n')[13361].strip()[:12], REAL_G.split('\n')[13361].strip()[:12] + ' ', True)
-_real('PAPER_MAX 10 -> 1000 (a limit listed functions read)', L.GAME_WORKER, REAL_G, 262, 'PAPER_MAX = 10', 'PAPER_MAX = 1000', True)
-_real('RETENTION_DAYS 90 -> 9', L.GAME_WORKER, REAL_G, 879, 'RETENTION_DAYS = 90', 'RETENTION_DAYS = 9', True)
-_real('DEMO_MAX_PLAYERS 10 -> 500', L.GAME_WORKER, REAL_G, 1552, 'DEMO_MAX_PLAYERS = 10', 'DEMO_MAX_PLAYERS = 500', True)
-_real('JOIN_SEAT_GRACE_MS 30000 -> 3', L.GAME_WORKER, REAL_G, 330, 'JOIN_SEAT_GRACE_MS = 30000', 'JOIN_SEAT_GRACE_MS = 3', True)
+_real('the fetch router: the outbox guard line deleted', L.GAME_WORKER, REAL_G, _ln(REAL_G, 'vpgInstall(env); { const vpgNo = vpgRefuse(env);'), 'vpgInstall(env);', None, True)
+_real('the fetch router: a route made to return ok', L.GAME_WORKER, REAL_G, _ln(REAL_G, "path === '/play/live'"), REAL_G.split('\n')[_ln(REAL_G, "path === '/play/live'") - 1].strip()[:20], 'return json({ok:true}); //', True)
+_real('brisbaneNightKey: the night key that billing de-duplicates by', L.GAME_WORKER, REAL_G, _ln(REAL_G, '.toISOString().slice(0, 10);', 'brisbaneNightKey'), REAL_G.split('\n')[_ln(REAL_G, '.toISOString().slice(0, 10);', 'brisbaneNightKey') - 1].strip()[:12], REAL_G.split('\n')[_ln(REAL_G, '.toISOString().slice(0, 10);', 'brisbaneNightKey') - 1].strip()[:12] + ' ', True)
+_real('PAPER_MAX 10 -> 1000 (a limit listed functions read)', L.GAME_WORKER, REAL_G, _ln(REAL_G, 'const PAPER_MAX = 10;'), 'PAPER_MAX = 10', 'PAPER_MAX = 1000', True)
+_real('RETENTION_DAYS 90 -> 9', L.GAME_WORKER, REAL_G, _ln(REAL_G, 'const RETENTION_DAYS = 90;'), 'RETENTION_DAYS = 90', 'RETENTION_DAYS = 9', True)
+_real('DEMO_MAX_PLAYERS 10 -> 500', L.GAME_WORKER, REAL_G, _ln(REAL_G, 'const DEMO_MAX_PLAYERS = 10,'), 'DEMO_MAX_PLAYERS = 10', 'DEMO_MAX_PLAYERS = 500', True)
+_real('JOIN_SEAT_GRACE_MS 30000 -> 3', L.GAME_WORKER, REAL_G, _ln(REAL_G, 'const JOIN_SEAT_GRACE_MS = 30000;'), 'JOIN_SEAT_GRACE_MS = 30000', 'JOIN_SEAT_GRACE_MS = 3', True)
 # column-0 arrow billing function, and a function head the pin test must see
 _case('a column-0 const arrow function named calcOverage is attributed (and listed names win)', GAME,
       "const gpX = 1;\nconst chargeNightOverage = async (env, s) => {\n  const a = 1;\n  return a;\n};\n",
@@ -488,7 +507,7 @@ _case('a limit with the = on the next line: PAPER_MAX newline = 9999', GAME, 'co
 _case('only the value line of a split limit changes (the name line is unchanged context)', GAME, 'const x = 1;\nconst RETENTION_DAYS\n  = 90;\n', 'const x = 1;\nconst RETENTION_DAYS\n  = 9;\n', True)
 _case('NIGHT_PASS_COLS (the one-night pass columns) edited', GAME, "const NIGHT_PASS_COLS = ',night_pass_format';\n", "const NIGHT_PASS_COLS = ',night_pass_format,x';\n", True)
 _case('control: a comparison (==) on a neutral name stays a pass', GAME, 'const x = 1;\nif (a == b) go();\n', 'const x = 1;\nif (a == c) go();\n', False)
-_real('checkWeeklyFormatLimit (weekly format limit, an entitlement): a line edited', L.GAME_WORKER, REAL_G, 13850, REAL_G.split('\n')[13849].strip()[:12], REAL_G.split('\n')[13849].strip()[:12] + ' ', True)
+_real('checkWeeklyFormatLimit (weekly format limit, an entitlement): a line edited', L.GAME_WORKER, REAL_G, _ln(REAL_G, "const col = isTrivia ? 'last_trivia'", 'checkWeeklyFormatLimit'), 'const col = ', 'const col =  ', True)
 
 # FIFTH REVIEW SHOULD 3: a listed page (or Worker) replaced by a SYMLINK is refused
 def _symlink_case(name, path, target):
