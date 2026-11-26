@@ -16545,7 +16545,7 @@ async function roomHandoverAuth(request, env, name, venueSlug) {
   let uid = null;
   try { uid = await verifyHostJwt(request, env); } catch (e) { return { signed: false }; }
   const seen = { from: null, owner: null, role: null };
-  const done = async function (verdict) { await roomHandoverAudit(env, request, name, venueSlug, uid, seen, verdict.signed === true); return verdict; };
+  const done = async function (verdict) { await roomHandoverAudit(env, request, name, venueSlug, uid, seen, verdict); return verdict; };
   const refused = { signed: false, refused: true };
   try {
     const code = String(name || '').slice(3).toUpperCase();
@@ -16598,13 +16598,21 @@ async function roomHandoverAuth(request, env, name, venueSlug) {
    could say whether a login had ever closed another venue's room. vp_admin_audit: action room_handover (allowed) or
    room_handover_refused; detail says who (login id and role), the venue the caller named, the venue that owns the room,
    the room and the time. A failed write never changes the answer: allowed stays allowed, refused stays refused. */
-async function roomHandoverAudit(env, request, name, venueSlug, uid, seen, allowed) {
+async function roomHandoverAudit(env, request, name, venueSlug, uid, seen, verdict) {
   try {
+    const allowed = verdict && verdict.signed === true;
+    /* The rooms that WILL be handed over, the same list handleRoomHandover builds: the named venue's own five (plus the named room
+       when it is that venue's session), or just the named room when no venue is named. Empty when refused. */
+    let handed = [];
+    if (allowed) {
+      handed = venueSlug ? roomVenueRooms(venueSlug).slice() : [name];
+      if (venueSlug && handed.indexOf(name) < 0 && verdict.extra === true) handed.unshift(name);
+    }
     await sbInsert(env, 'vp_admin_audit', {
       action: allowed ? 'room_handover' : 'room_handover_refused',
       target: 'room:' + String(name || '').slice(0, 90),
       detail: { by: uid, role: seen.role || null, from_venue: seen.from || null, from_slug: venueSlug ? String(venueSlug).slice(0, 80) : null,
-                owner_venue: seen.owner || null, room: String(name || '').slice(0, 90),
+                owner_venue: seen.owner || null, room: String(name || '').slice(0, 90), handed_rooms: handed,
                 soft: new URL(request.url).searchParams.get('soft') === '1',
                 at: new Date().toISOString(), outcome: allowed ? 'allowed' : 'refused' },
     }, false);

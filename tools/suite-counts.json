@@ -2204,7 +2204,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/room-handover-auth.test.js": {
-  "checks": 69,
+  "checks": 74,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/screen-endpoint.test.js": {
