@@ -62,6 +62,9 @@ H = ['-H', 'apikey: ' + ENV['NEW_SERVICE_KEY'], '-H', 'Authorization: Bearer ' +
 CLOSED_REASONS = ('ended', 'archived', 'archived_cancelling')
 PLAYER_FIELDS = ('display_name', 'email', 'first_name', 'last_name', 'mobile',
                  'postcode', 'ip_hash', 'device_id', 'device_hint')
+# DATE OF BIRTH (Jobs 529, migration 229) is a player's detail too and goes with the rest. Before 229 the column does not exist and
+# PostgREST answers an error object instead of a list: then it is simply not read or written (has_dob stays False).
+DOB_FIELD = 'date_of_birth'
 
 
 def sb(method, path, body=None, prefer=None):
@@ -97,8 +100,11 @@ def venue_data(vid):
     sess = sb('GET', 'vp_sessions?venue_id=eq.%s&select=id' % vid)
     sids = ids(sess)
     out['sessions'] = sids
-    out['players'] = sb('GET', 'vp_players?session_id=in.%s&select=id,email,mobile,first_name,last_name,display_name,postcode,ip_hash,device_id,device_hint'
-                        % inlist(sids)) if sids else []
+    sel = 'id,email,mobile,first_name,last_name,display_name,postcode,ip_hash,device_id,device_hint'
+    out['players'] = sb('GET', 'vp_players?session_id=in.%s&select=%s,%s' % (inlist(sids), sel, DOB_FIELD)) if sids else []
+    out['has_dob'] = isinstance(out['players'], list)
+    if sids and not out['has_dob']:
+        out['players'] = sb('GET', 'vp_players?session_id=in.%s&select=%s' % (inlist(sids), sel))
     out['captures'] = sb('GET', 'vp_captures?venue_id=eq.%s&select=id' % vid)
     rost = sb('GET', 'vp_member_rosters?venue_id=eq.%s&select=id' % vid)
     rids = ids(rost)
@@ -111,7 +117,7 @@ def venue_data(vid):
 
 
 def identifiable(players):
-    return [p for p in players if any(p.get(f) for f in PLAYER_FIELDS)]
+    return [p for p in players if any(p.get(f) for f in PLAYER_FIELDS + (DOB_FIELD,))]
 
 
 def main():
@@ -172,7 +178,7 @@ def main():
         if a.apply:
             if ident:
                 sb('PATCH', 'vp_players?id=in.%s' % inlist(ids(ident)),
-                   {f: None for f in PLAYER_FIELDS}, prefer='return=minimal')
+                   {f: None for f in PLAYER_FIELDS + ((DOB_FIELD,) if d.get('has_dob') else ())}, prefer='return=minimal')
             if d['captures']:
                 sb('DELETE', 'vp_captures?id=in.%s' % inlist(ids(d['captures'])), prefer='return=minimal')
             after = venue_data(v['id'])

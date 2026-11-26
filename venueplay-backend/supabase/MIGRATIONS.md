@@ -1017,3 +1017,49 @@ moved. Library sets only, found by title exactly once (refuses otherwise); refus
 running. DATA-ONLY: no table, column, policy or grant, so check-migrations-live.py says "(data change only)" and the code does
 not depend on it. DEAN PASTES IT AFTER SUNDAY IS LIVE, WHEN NO TRIVIA RUNS (daytime). Safe to run twice (the second run moves
 nothing). The file has NO rollback block (undo = move the same question ids back by hand). NOT RUN (not on TEST, not on LIVE).
+
+`venueplay-228-onboarding-stop-list.sql` (Dean, 23 Nov 2026, the onboarding stop list; revoke fix 24 Nov; branches `fix/228-revoke-browser-grants-24nov`
+f4dd30597 and `fix/228-revoke-tests-26nov`): two tables, both service role only (RLS on, no policies, `revoke all ... from public, anon, authenticated`,
+then select/insert/update/delete to service_role). `vp_onboarding_stops`: one row per venue (unique venue_id) with the login email and mobile of a
+venue that tapped "Stop these reminders" (or replied STOP) on an onboarding reminder; separate from vp_unsubscribes (cold / marketing), read
+only by the Worker's reminder routes. `vp_onboarding_sync`: the one-row heartbeat the Mac posts every sync run; the Worker's reminders hold
+(not drop) while it is over 26 hours old. Run LIVE with the 23 Nov release; the revoke lines were run live by Dean on 24 Nov, per the commit message
+of f4dd30597 ("count 0"); no other record of the 24 Nov run was found, so the read-back at the end of the file is the proof. Not checked: TEST. The
+file has no TEST guard (it was live before the rule was applied to it) and no rollback block: none is needed, since nothing in a browser reads either
+table. Safe to run twice. Local checks: onboarding-stop.test.js step 11 reads the file and RLS-BASELINE.json (12 checks, prove rows in tools/prove-checks.py).
+COLUMNS-BASELINE.json does not list either table yet: the next real `dump-rls-baseline.py` after Dean's paste adds it (not done by hand).
+
+`venueplay-231-members-owner-manager-only.sql` (REBUILT 26 Nov 2026 as fix/members-owner-manager-only-26nov; was 226; the dates and commit ids below are the 19 Nov history; now: paste only after the live members/host.html contains v_vp_members_list, before the push that adds this file; the 208 pages are already in origin/main) (INBOX 707 + 710, one fix per 712k, 19 Nov 2026; target Sunday 22 Nov, two
+independent reviews): a members list's FULL rows (email, mobile, postcode, offers consent from 200; birth year and month from 213)
+are read by the venue's OWNER and MANAGERS only. Drops `vp_members_host_select` (any staff row via `vp_staff_venue_ids()`, no
+role test, so a host or marketing login could read member contacts from the API) and creates `vp_members_owner_manager_select`
+(FOR SELECT to authenticated, rosters at the new SECURITY DEFINER helper `vp_owner_manager_venue_ids()`: role in ('owner',
+'manager'); EXECUTE authenticated + service_role, never anon). Hosts, marketing and HQ read number and names through 208's
+`v_vp_members_list` (unchanged; 231 REFUSES if it is missing or names any other column). No column grant: every login is the
+one database role authenticated, so only row security can tell a host from an owner. members/host.html now reads the view
+first (named columns; the table only as a fallback). NEEDS 208 FIRST, AND a live members/host.html that contains
+v_vp_members_list (Friday head b292c86e1 or later): the page live on 19 Nov (efc35a343) and Friday's base b0f404229 read the table
+only, so after 231 a host's list is empty and members draws refuse (review 1 M1). RULING (main, INBOX 725): a Sunday migration
+pasted in Saturday 21 Nov's paste sitting AFTER Friday is LIVE and BEFORE Sunday's push, after the read-only check that the live
+members/host.html contains v_vp_members_list; in DAYTIME and 4 h or more after Friday went live, so host tabs opened before Friday
+have signed out (INBOX 730; lock_timeout 5s is set). If Friday slips or ships without those pages, 231 waits for the release that
+carries them; it cannot ride in the same push as the pages (check-migrations-live.py refuses an added migration file whose
+function is not live, and the post-push gate compares live with this branch's RLS-BASELINE.json), so that release is SPLIT (pages
+first without this file, its tests and the baseline) or 231 is held whole: Dean's call. Between the paste and Sunday's push a live
+gate run is RED on the locks line: expected, do not roll back (review 2 S1, S2). After the paste: read-back f in the file (owner
+and host through row security, rolled back; WRONG = run the ROLLBACK). The guard block refuses on live: the live run is the statements after
+its END marker. RLS-BASELINE.json on this branch is HAND-WRITTEN from the SQL (one policy swapped, one definer function
+added): the live dump after the paste wins. `vp_staff_venue_ids()` has no CREATE in the repo: its expected body is in
+`REFERENCE-vp-staff-venue-ids-READ-ONLY.sql` (comments + read-only selects), to be checked against live with
+pg_get_functiondef. Rollback: in the file. NUMBER: 231 (was 226 on the 19 Nov build; 228, 229, 230 are claimed). NOT RUN.
+
+`venueplay-229-date-of-birth.sql` (Jobs 529, Sunday 29 Nov 2026; branch `fix/venue-asks-dob-23nov`): venues can ask players for a date
+of birth, optional for the player, OFF for every venue until its owner switches "Date of birth" on. Adds
+`vp_venue_settings.collect_date_of_birth` (default false), `vp_players.date_of_birth` and `vp_captures.date_of_birth` (date), the column
+last on both halves of `v_vp_player_optins` (Worker-only view, read only by the venue's own opt-in download), and the switch in the three
+functions 82, 80 and 132 (gate, owner-only guard, join context). Nothing on `vp_known_players`. The file REFUSES to run (nothing changed) if a browser role
+can read vp_players, vp_captures or the opt-in view, if row security is off on the player tables, if migration 206 already changed the three
+functions, or if a live function or the view is not the text it was copied from. Its rollback switches the setting off FIRST. Carries the TEST guard; the live run is the statements after its END marker. Either
+order with the Worker is safe. CLASHES with migration 206 (sex + birth year, not live): both rewrite the same three functions, so the one
+that runs last decides which columns they know; main decides 206 first. NOT RUN (not on TEST, not on LIVE). After it runs:
+dump-rls-baseline.py and the COLUMNS dump.

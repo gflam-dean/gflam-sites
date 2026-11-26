@@ -340,12 +340,40 @@ try:
            is_ended == want_ended and is_live != want_ended and not (is_ended and is_live) and (v.get('eyebrow') is None) == want_ended and right_page,
            (is_ended, is_live, v.get('eyebrow'), v.get('asked'), v.get('banner'), re.findall(r'.{25}(?:This offer ended|\$2\.50).{25}', t)[:3]))
         S.close_tab(tid)
+    print('\n548 TRACKED LINKS: /gflam/CODE and /coaster/CODE behave exactly like /gflam and /coaster (inside November, Worker says open)')
+    seen = {}
+    for path in ('/gflam', '/gflam/MPYXPG', '/coaster', '/coaster/MPYXPG'):
+        tid, sid = load(S, path, 'open', 390, 844, True, clock_ms=NOV_INSIDE_MS)
+        v = see(S, sid)
+        seen[path] = v
+        ok('%s shows today\'s live November offer, not the October "offer ended" page, and asks the Worker about OFFER-NOV-2026' % path,
+           v.get('code') == 'OFFER-NOV-2026' and v.get('ended') is None and 'This offer ended' not in v.get('all', '')
+           and any('OFFER-NOV-2026' in a for a in v.get('asked', [])), (v.get('code'), v.get('ended'), v.get('asked'), v.get('banner')))
+        S.close_tab(tid)
+    ok('the tracked pages read word for word like the plain ones (/gflam/CODE = /gflam, /coaster/CODE = /coaster)',
+       seen['/gflam/MPYXPG'].get('all') == seen['/gflam'].get('all') and seen['/coaster/MPYXPG'].get('all') == seen['/coaster'].get('all')
+       and seen['/gflam'].get('all'), '')
+
+    print('\n550 THE TYPED (NO-SCRIPT) TEXT IS UNDATED ON EVERY ADDRESS, AND THE POSTED CODE IS UNCHANGED')
+    RAW = ('(function(){var x=new XMLHttpRequest();x.open("GET",%s,false);x.send();var h=x.responseText.replace(/<script[\\s\\S]*?<\\/script>|<!--[\\s\\S]*?-->/g,"");'
+           'var m=h.match(/<span class="vpc-(?:date|day)"[^>]*>[^<]*<\\/span>/g)||[];return JSON.stringify(m.map(function(t){return t.replace(/<[^>]+>/g,"");}));})()')
+    for path in ('/offer-nov', '/offer-dec', '/offer-jan', '/offer-dec-countdown'):
+        tid, sid = load(S, path, 'open', 390, 844, True, clock_ms=NOV_INSIDE_MS)
+        raw = S.js(sid, RAW % json.dumps(path))
+        typed = json.loads(raw) if isinstance(raw, str) else None
+        ok('%s: the served HTML (what a crawler or no-script reader gets) types only "the closing date" in every date span, never 31 January or a code' % path,
+           bool(typed) and len(typed) >= 4 and all(t == 'the closing date' for t in typed), typed)
+        if path != '/offer-dec-countdown':
+            ck = signup(S, sid)
+            want = 'OFFER-DEC-2026' if path == '/offer-nov' else 'OFFER-JAN-2027'
+            ok('%s still POSTs founding_code %s' % (path, want), bool(ck) and ck['sent'].get('founding_code') == want, ck and ck['sent'].get('founding_code'))
+        S.close_tab(tid)
 finally:
     S.close()
 
 total = PASS[0] + FAIL[0]
 print('')
-EXPECTED = 69
+EXPECTED = 81
 if total != EXPECTED:
     print('EXPECTED %d checks and ran %d.' % (EXPECTED, total))
     sys.exit(1)

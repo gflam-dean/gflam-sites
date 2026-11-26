@@ -208,7 +208,7 @@
   .mart.vplogo.spin .mlogo{animation:mLogoSpin .95s cubic-bezier(.2,.7,.2,1) both}
   .mart.vplogo.pulse .mlw{animation:mLogoPulse 1.6s ease-in-out .95s infinite}
   .mart.vplogo.beaty .mlw{animation:none;transform:scale(calc(1 + var(--beat,0)*.1));filter:drop-shadow(0 0 calc(.3cqw + var(--beat,0)*1.2cqw) rgba(255,31,142,.8))}
-  @keyframes mLogoSpin{0%{transform:perspective(60cqw) rotateY(-360deg) scale(.3);opacity:0}70%{opacity:1}100%{transform:perspective(60cqw) rotateY(0) scale(1);opacity:1}}
+  @keyframes mLogoSpin{0%{transform:perspective(60cqw) rotateY(-360deg) scale(.8);opacity:0}40%{opacity:1}100%{transform:perspective(60cqw) rotateY(0) scale(1);opacity:1}}
   @keyframes mLogoPulse{0%,100%{transform:scale(1);filter:drop-shadow(0 0 .3cqw rgba(255,31,142,.35))}50%{transform:scale(1.07);filter:drop-shadow(0 0 1.4cqw rgba(255,31,142,.85))}}
   @media (prefers-reduced-motion:reduce){.mart.vplogo.spin .mlogo,.mart.vplogo.pulse .mlw{animation:none}.mart.vplogo.beaty .mlw{transform:none;filter:none}}
   .mart.vplogo .mtri,.mart.vplogo img{display:none}
@@ -1232,6 +1232,8 @@ var _backToAdsT=null, _adsKeep={ idle:1, tv_here:1, host_here:1, session:1, play
     if(m.t==="tv_here") return;                 // ignore our own presence pings
     /* The start-of-game show (/app/vp-sting.js, on unless ?sting=0). */
     if(window.VPSting && VPSting.on){ try{ VPSting.forGame(m, { l1:"LET\u2019S PLAY", l2:"MUSICAL BINGO" }, { played:1 }); }catch(e){} }
+    /* Musical bingo is a new-look game: its end show is on (26 Nov 2026; ?endshow=0 still switches it off). */
+    if(window.VPEndShow && VPEndShow.enableFor){ try{ VPEndShow.enableFor("musical"); }catch(e){} }
     /* The end-of-game show (/app/vp-endshow.js, off unless ?endshow=1): the next game's first word stops it. */
     if(window.VPEndShow && VPEndShow.on){ try{ VPEndShow.heard(m); if(m.t==="played" && !m.replay) _endArmed=true; }catch(e){} }
     if(HOST_TYPES[m.t]){ state.hostSeen=true; noteHost(); tvSend({ t:"tv_here", audio:audioState() }); soundBarIfBlocked(); try{ if(window.VPTvHold) VPTvHold.lobby($("tv"), false); }catch(e){} }   // a host: the lobby, not the waiting card

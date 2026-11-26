@@ -589,6 +589,9 @@ async function handleRoomHandover(request, env, json, auth) {
   let who = null;
   try { who = typeof auth === 'function' ? await auth(request, env, name, venue || '') : null; } catch (e) { who = null; }
   if (who && who.limited) return json({ error: 'too many handovers from this network, wait a minute' }, 429);
+  /* Signed in but not allowed (not staff at this room's venue, no such venue, not yours): one plain answer for all three, and
+     nobody in the room is asked, so a stranger's login reaches nothing of another venue's. */
+  if (who && who.refused === true) return json({ error: 'Not allowed.' }, 403);
   if (!who || who.signed !== true) {
     /* The ask goes where the console is: a screen gives up in its own format's room, and the console
        that has to hear it may be in any of the venue's rooms, so naming the venue asks all of them. */

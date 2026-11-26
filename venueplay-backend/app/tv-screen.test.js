@@ -94,6 +94,9 @@ ok("the ball message handler is still in tv.html", !!BALL_BRANCH,
    "this suite drives balls through the page's own handler, not a copy of it");
 if (!BALL_BRANCH) throw new Error("no ball branch");
 
+/* tv.html's enterEmbed reads the page address (?endshow=0, 26 Nov 2026). A real TV browser always has `location`; this jsc harness has none, so give the lifted code one (a plain /tv address, no switches). */
+var location = { search: "", pathname: "/tv", hash: "" };
+
 /* ============================ the clock ============================ */
 var now = 0, seq = 0, pendingT = {};
 function setTimeout(fn, ms){ var id = ++seq; pendingT[id] = { fn: fn, at: now + (ms || 0), id: id }; return id; }

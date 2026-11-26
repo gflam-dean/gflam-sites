@@ -88,6 +88,12 @@ function welcome(o) {
   check('a lowercase name is written as a name: "Kayla at venueplay"', k.m.from === 'Kayla at venueplay <hello@send.venueplay.com.au>', k.m.from);
   var d = await welcome({ senderName: 'Dean Tindale', senderEmail: 'dean@venueplay.online' });
   check('one of Dean\'s boxes: plain "venueplay", never Dean\'s own name on the From line', d.m.from === 'venueplay <hello@send.venueplay.com.au>', d.m.from);
+  /* 26 Nov 2026 (job list: blind check). The row above only used a dean@ mailbox, which the SECOND guard in vpaProspectFrom
+     (dean@ under any name) also catches, so deleting the first-name guard still passed. These two probe each guard alone. */
+  var dn = await welcome({ senderName: 'Dean Tindale', senderEmail: 'harry@venueplay.online' });
+  check('the NAME Dean on a mailbox that is not dean@: still plain "venueplay", never "Dean at venueplay"', dn.m.from === 'venueplay <hello@send.venueplay.com.au>' && !/Dean at venueplay/.test(dn.m.from), dn.m.from);
+  var dm = await welcome({ senderName: 'Sales Desk', senderEmail: 'dean@venueplay.online' });
+  check('Dean\'s mailbox under another display name ("Sales Desk" on dean@): still plain "venueplay"', dm.m.from === 'venueplay <hello@send.venueplay.com.au>', dm.m.from);
   var n = await welcome({});
   check('no sender given: plain "venueplay <hello@send.venueplay.com.au>"', n.m.from === 'venueplay <hello@send.venueplay.com.au>', n.m.from);
   var x = await welcome({ senderName: 'Harry', senderEmail: 'harry@gmail.com' });

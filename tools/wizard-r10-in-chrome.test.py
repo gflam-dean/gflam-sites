@@ -90,7 +90,13 @@ def new_venue(RIG):
         r.ask(sid, '(function(){ var o=document.getElementById("vpFirstRun"); if(o) o.remove(); var a=document.getElementById("vpAsk"); if(a) a.remove(); window.__gsRun=VPGameSetup.run(VP.getContext(),{}); return true; })()')
         time.sleep(0.6)
         res = [step(r, sid, '__w.c("vpGsGo")'),
-               step(r, sid, '__w.q("#vpGsGames [data-game=trivia]"); __w.q("#vpGsGames [data-game=musical]"); __w.c("vpGsNext")'),
+               step(r, sid, '__w.q("#vpGsGames [data-game=trivia]"); __w.q("#vpGsGames [data-game=musical]"); __w.c("vpGsNext")')]
+        # 26 Nov 2026 (INBOX 839): a FIRST RUN goes from the games tick straight to the first game. The nights step is still in the product (the Account
+        # page and a review open it), so it is opened here the way the Account page opens it: a new run started on the week with the games answered.
+        ok('a first run goes from the games tick straight to "Now let\'s set up your games." (no nights step, no collect screen)',
+           r.json(sid, 'JSON.stringify([(document.getElementById("vpGsTitle")||{}).textContent, !!document.getElementById("vpGsWeek"), !!document.getElementById("vpGsCollectNext")])') == ["Now let's set up your games.", False, False],
+           r.json(sid, 'JSON.stringify([(document.getElementById("vpGsTitle")||{}).textContent, !!document.getElementById("vpGsWeek"), !!document.getElementById("vpGsCollectNext")])'))
+        res += [step(r, sid, 'window.__gsRun=VPGameSetup.run(VP.getContext(),{start:"week",answers:{games:["trivia","musical"]}})'),
                step(r, sid, '__w.q("#vpGsWeek [data-game=trivia] [data-day=wed]"); __w.q("#vpGsWeek [data-game=musical] [data-day=fri]")'),
                step(r, sid, '__w.v("vpGsTime_trivia_wed","19:00"); __w.v("vpGsTime_musical_fri","19:30"); __w.c("vpGsWeekNext"); __w.c("vpGsCollectNext")'),
                step(r, sid, '__w.c("vpGsAllYes")', 1.0)]
@@ -217,7 +223,9 @@ def screens(RIG):
             ok(tag + ' first screen: one button, no Close', r.ask(sid, 'getComputedStyle(document.getElementById("vpGsClose")).visibility==="hidden" && getComputedStyle(document.getElementById("vpGsTopNext")).visibility==="hidden"') is True)
             step(r, sid, '__w.c("vpGsGo")')
             fits(tag + ' games', r.json(sid, FIT))
-            step(r, sid, '__w.q("#vpGsGames [data-game=raffles]"); __w.c("vpGsNext")'); step(r, sid, '__w.q("#vpGsWeek [data-game=raffles] [data-day=sat]")')
+            step(r, sid, '__w.q("#vpGsGames [data-game=raffles]"); __w.c("vpGsNext")')
+            step(r, sid, 'window.__gsRun=VPGameSetup.run(VP.getContext(),{start:"week",answers:{games:["raffles"]}})')   # 26 Nov 2026 (INBOX 839): the nights opened the Account page way (a first run goes straight to the first game)
+            step(r, sid, '__w.q("#vpGsWeek [data-game=raffles] [data-day=sat]")')
             fits(tag + ' nights', r.json(sid, FIT))
             ok(tag + ' the night\'s time is a half-hour list', r.ask(sid, 'document.getElementById("vpGsTime_raffles_sat").tagName') == 'SELECT')
             step(r, sid, '__w.v("vpGsTime_raffles_sat","19:00"); __w.c("vpGsWeekNext"); __w.c("vpGsCollectNext")'); step(r, sid, '__w.c("vpGsAllYes")', 0.8)

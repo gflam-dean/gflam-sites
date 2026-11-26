@@ -145,7 +145,7 @@
  * crypto.getRandomValues / crypto.subtle. Australian English throughout.
  * ----------------------------------------------------------------------------
  */
-const BUILD = '22 Nov 2026, 05:39 · 6f494c7a';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '23 Nov 2026, 16:45 · 554dd93b';   // tools/stamp-workers.py, do not edit by hand
 /* The regulated bingo code (VP-DRAW, venueplay-backend/worker/vp-draw.js) and the hash of its manifest
    (tools/regulated-manifest.json). Both on /health. tools/regulated.py writes this line; never by hand. */
 const VP_DRAW_MANIFEST = '5a38cc075ab78ca7f8454df47914fc862b204b86c0bdd44471bd7a7f1001f244';
@@ -602,7 +602,7 @@ function vpgInstall(env) {
 }
 /* OUTBOX GUARD END */
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     vpgInstall(env); { const vpgNo = vpgRefuse(env); if (vpgNo) return vpgNo; }   // OUTBOX GUARD (INBOX 357B)
     /* Reflect any venueplay.com.au origin, the same way the billing Worker does.
        This was a single origin with no list and no reflection, set by deploy note to
@@ -681,7 +681,7 @@ export default {
       /* The coaster round, /live-here-now (migration 153): public, rate limited, first names only. */
       if (method === 'GET'  && path === '/coaster/venues')     return await handleCoasterVenues(request, env, json);
       if (method === 'POST' && path === '/coaster/lead')       return await handleCoasterLead(request, env, json);
-      if (method === 'POST' && path === '/coaster/start')      return await handleCoasterStart(request, env, json);
+      if (method === 'POST' && path === '/coaster/start')      return await handleCoasterStart(request, env, json, ctx);
       if (method === 'POST' && path === '/coaster/answer')     return await handleCoasterAnswer(request, env, json);
       if (method === 'GET'  && path === '/coaster/board')      return await handleCoasterBoardRoute(request, env, json);
       if (method === 'POST' && path === '/coaster/optin')      return await handleCoasterOptin(request, env, json);
@@ -956,6 +956,7 @@ async function sweepRetention(env) {
         for (let i = 0; i < ids.length; i += 50) {
           const batch = ids.slice(i, i + 50).map(enc).join(',');
           await sbPatch(env, 'vp_players', 'session_id=in.(' + batch + ')', BLANK);
+          await blankDateOfBirth(env, 'vp_players', 'session_id=in.(' + batch + ')');
           /* LOOK BEFORE SAYING IT IS DONE. The stamp below is permanent, so it is only
              written after the database itself says nobody in this batch still has a
              contact detail. A PATCH that quietly matched nothing reads exactly like one
@@ -968,6 +969,7 @@ async function sweepRetention(env) {
       }
       // Broadcast bingo keeps its captures against the venue directly, with no session.
       await sbPatch(env, 'vp_captures', 'venue_id=eq.' + enc(v.id), BLANK_CAPTURE);
+      await blankDateOfBirth(env, 'vp_captures', 'venue_id=eq.' + enc(v.id));
       captures++;
       /* THIS VENUE'S CONSENT BOXES (migration 202, INBOX 416) go with the rest: DELETED, nothing points at them. The known
          phone's row is venueplay's (every venue's games), not this venue's, so it stays (its own keeping rule: Dean). Before
@@ -1595,7 +1597,7 @@ async function venueHasNoEmail(env, venueId) {
 /* What the demo's join screen asks: a name, email and mobile (pre-filled from sign-up on their own phone)
    and the one offers tick, so they see how venueplay builds their list. Kept: the name always; the email
    and mobile ONLY with the tick, which is the same gate (gatedCapture) a real player passes. */
-const DEMO_COLLECT = { collect_first_name: true, collect_last_name: false, collect_postcode: false,
+const DEMO_COLLECT = { collect_first_name: true, collect_last_name: false, collect_postcode: false, collect_date_of_birth: false,
                        collect_email: true, collect_mobile: true, collect_marketing_optin: true };
 function demoCapture(b) {
   const out = gatedCapture(DEMO_COLLECT, b);
@@ -2003,13 +2005,19 @@ async function joinInfoLookup(env, code, fresh) {
     return { keep: !!held, body: { collect: null, format: '', exists: !!held } };
   }
   const cfg = await joinInfoStaticRead('s:' + venueId, async () => {
-    const cols = 'collect_first_name,collect_last_name,collect_postcode,collect_email,collect_mobile,collect_marketing_optin';
+    const cols = COLLECT_COLS;
     /* THE VENUE'S GAME NIGHTS (Dean, 6 Nov 2026: the phone's "Tonight" and "Next game night" cards). Only what the venue
        told the setup wizard (migration 163, setup_answers: which nights, which games). Before 163 has run the column does
        not exist and PostgREST refuses the read, so it is asked again without it: the phone then shows no nights. */
+    /* BEFORE MIGRATION 229 (Jobs 529) the settings row has no collect_date_of_birth: the second ask drops only that switch and
+       keeps the game nights, so the phone's "Tonight" cards do not vanish while 229 is not pasted. The third ask is the
+       database before 163 (no nights). */
     let rows;
     try { rows = await sbGet(env, 'vp_venue_settings', 'venue_id=eq.' + enc(venueId) + '&select=' + cols + ',setup_answers&limit=1'); }
-    catch (e) { rows = await sbGet(env, 'vp_venue_settings', 'venue_id=eq.' + enc(venueId) + '&select=' + cols + '&limit=1'); }
+    catch (e) {
+      try { rows = await sbGet(env, 'vp_venue_settings', 'venue_id=eq.' + enc(venueId) + '&select=' + COLLECT_COLS_OLD + ',setup_answers&limit=1'); }   // before migration 229
+      catch (e2) { rows = await sbGet(env, 'vp_venue_settings', 'venue_id=eq.' + enc(venueId) + '&select=' + COLLECT_COLS_OLD + '&limit=1'); }   // before migration 163
+    }
     return (rows && rows[0]) || {};
   }, fresh);
   /* The venue's NAME, so the join screen can say who is asking for these details. A collection
@@ -2098,6 +2106,7 @@ async function joinInfoLookup(env, code, fresh) {
     first_name: true,
     last_name: !!cfg.collect_last_name,
     postcode: !!cfg.collect_postcode,
+    date_of_birth: !!cfg.collect_date_of_birth,
     email: !!cfg.collect_email,
     mobile: true,
     mobile_required: JOIN_MOBILE_REQUIRED,
@@ -2494,10 +2503,35 @@ async function handleFeedbackTally(request, env, json) {
    FAILS CLOSED. sbGet answers [] on any non-2xx, so a database wobble gives {} here and {} means
    "collect nothing but a first name", which is the safe direction. The opposite default would
    have a transient error open the whole room up. */
+/* DATE OF BIRTH (Jobs 529, Sunday 29 Nov 2026; migration 229). A venue may ask players for it; OFF for every venue until its
+   owner switches it on. COLLECT_COLS_OLD is what the settings row held before 229. */
+const COLLECT_COLS_OLD = 'collect_first_name,collect_last_name,collect_postcode,collect_email,collect_mobile,collect_marketing_optin';
+const COLLECT_COLS = COLLECT_COLS_OLD + ',collect_date_of_birth';
 async function venueCollectCfg(env, venueId) {
-  const rows = await sbGet(env, 'vp_venue_settings',
-    'venue_id=eq.' + enc(venueId) + '&select=collect_first_name,collect_last_name,collect_postcode,collect_email,collect_mobile,collect_marketing_optin&limit=1');
+  let rows;
+  try { rows = await sbGet(env, 'vp_venue_settings', 'venue_id=eq.' + enc(venueId) + '&select=' + COLLECT_COLS + '&limit=1'); }
+  catch (e) {
+    /* Before migration 229 the new column does not exist and PostgREST refuses the whole select, which would drop the venue's
+       postcode and email switches too: ask again without it (a real database fault throws here as it always did). */
+    rows = await sbGet(env, 'vp_venue_settings', 'venue_id=eq.' + enc(venueId) + '&select=' + COLLECT_COLS_OLD + '&limit=1');
+  }
   return (rows && rows[0]) || {};
+}
+/* The 90 day sweep (and HQ's remove-a-person) also BLANK the date of birth on a player's rows. Its own patch, so the sweep still
+   works before 229 has run: a refusal is forgiven ONLY when a read of the column (asking for no row) is answered 400, PostgREST's
+   answer for a column that does not exist. A probe that fails for any other reason is a failed check and is thrown, so the venue
+   is not stamped purged and is retried next tick. After a patch that worked, the database is ASKED whether any date is left
+   (LOOK BEFORE SAYING IT IS DONE): one left is thrown. */
+async function blankDateOfBirth(env, table, filter) {
+  try { await sbPatch(env, table, filter, { date_of_birth: null }); }
+  catch (e) {
+    let st = 0;   // 0 = the check itself failed (network, timeout): never "the column is absent"
+    try { st = (await fetch(env.SUPABASE_URL + '/rest/v1/' + table + '?id=is.null&select=date_of_birth&limit=1', { headers: sbHeaders(env) })).status; } catch (e2) { st = 0; }
+    if (st !== 400) throw e;
+    return;
+  }
+  const left = await sbCount(env, table, filter + '&date_of_birth=not.is.null&select=id');
+  if (left > 0) throw new Error('purge ' + table + ': ' + left + ' date(s) of birth still held after the update');
 }
 
 /* The fields a venue is allowed to keep, and nothing else. Lengths are per field rather than one
@@ -2508,6 +2542,23 @@ async function venueCollectCfg(env, venueId) {
    needs something to put on the screen when somebody wins. Everything else is off until the venue
    turns it on. marketing_optin is only ever recorded when the venue collects it AND the player
    ticked it themselves. Never pre-ticked, never defaulted on, never inferred. */
+/* DATE OF BIRTH: a real calendar date as YYYY-MM-DD, from 1900-01-01 to today minus DOB_MIN_AGE years, or nothing. It is information
+   only: there is NO age check anywhere on it and no game is ever refused or let in because of it. The floor stands for the
+   same reason the phone's date box stops there: a crafted join cannot store a child's date of birth (the one named constant,
+   as for the birth-year work). */
+const DOB_MIN_AGE = 13;
+function cleanDateOfBirth(v) {
+  const t = String(v == null ? '' : v).trim();
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(t);
+  if (!m) return null;
+  const y = +m[1], mo = +m[2], d = +m[3];
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return null;   // 31 Feb and friends
+  const now = new Date();
+  const pad = (n) => (n < 10 ? '0' : '') + n;
+  const newest = (now.getUTCFullYear() - DOB_MIN_AGE) + '-' + pad(now.getUTCMonth() + 1) + '-' + pad(now.getUTCDate());
+  return (t >= '1900-01-01' && t <= newest) ? t : null;
+}
 function gatedCapture(cfg, b) {
   const s = (v, n) => { const t = String(v == null ? '' : v).trim().slice(0, n); return t || null; };
   const out = {};
@@ -2516,6 +2567,7 @@ function gatedCapture(cfg, b) {
   if (cfg.collect_email && b.email != null)                     out.email      = s(b.email, 200);
   if (cfg.collect_mobile && b.mobile != null)                   out.mobile     = s(b.mobile, 40);
   if (cfg.collect_postcode && b.postcode != null)               out.postcode   = s(b.postcode, 10);
+  if (cfg.collect_date_of_birth && b.date_of_birth != null)     { const d = cleanDateOfBirth(b.date_of_birth); if (d) out.date_of_birth = d; }
   /* CONSENT TO BE CONTACTED, WITH NO WAY TO CONTACT THEM, IS NOT CONSENT TO ANYTHING.
 
      A venue can switch the marketing tick on and leave email and mobile off, or switch email off
@@ -2582,6 +2634,11 @@ const JOIN_MOBILE_REQUIRED = false;
 const JOIN_NOTICE = { version: 'vpn-1-19nov', before: 'By playing you agree to ', link: "venueplay's terms and privacy policy", after: '. If you give a first name and mobile, venueplay keeps them so you are not asked again.', box: ' Tick the offers box and this venue can send you offers.', href: '/privacy' };
 JOIN_NOTICE.text = JOIN_NOTICE.before + JOIN_NOTICE.link + JOIN_NOTICE.after;   // the line as every player reads it (box added only beside the tick)
 const KNOWN_FIELDS = ['first_name', 'last_name', 'email', 'mobile', 'postcode'];
+/* THE DATE OF BIRTH IS NOT A KNOWN-PHONE FIELD (Jobs 529; the same rule as the work on sex and birth year, Dean row 178 option (a)). It
+   is asked at each venue that switches it on and kept on THAT venue's own player row (blanked with it at 90 days); the known
+   row never holds it, so it is never carried or filled into another venue. While a venue has it on, a returning phone is asked
+   it every game (knownAsk puts it in "need"; vp-known.js draws the box only when "need" names it). */
+const PER_VENUE_FIELDS = ['date_of_birth'];
 const KNOWN_KEYS_MAX = 8;
 /* THE THREE BOXES ARE ON, EACH UNTICKED (Dean 21 Nov 2026: "switch them on"; ACMA: a pre-ticked box is generally not
    express consent under the Spam Act 2003, and open question 26 keeps pre-ticking off until Dean's lawyer agrees).
@@ -2628,7 +2685,8 @@ function joinCapture(cfg, b) {
 }
 /* What this venue asks every player now: the always-two plus the venue's own switches. */
 function joinAsks(cfg) {
-  return { first_name: true, mobile: true, last_name: !!(cfg && cfg.collect_last_name), email: !!(cfg && cfg.collect_email), postcode: !!(cfg && cfg.collect_postcode) };
+  return { first_name: true, mobile: true, last_name: !!(cfg && cfg.collect_last_name), email: !!(cfg && cfg.collect_email), postcode: !!(cfg && cfg.collect_postcode),
+           date_of_birth: !!(cfg && cfg.collect_date_of_birth) };
 }
 /* A CONTACT DETAIL WE HOLD IS NEVER PASSED TO A VENUE SILENTLY (Dean 16 Nov 2026, through main). Venue A asks the mobile
    that the phone gave at venue B: the player decides with ONE tap, a row "Mobile for {venue}: 04•• ••• 246  [Use this]
@@ -2670,6 +2728,7 @@ function knownAsk(cfg, row, venueId) {
       else need.push(f);
     }
   }
+  for (const f of PER_VENUE_FIELDS) if (asks[f]) need.push(f);   // never on the known row: asked here, every game
   return { need: need, confirm: confirm };
 }
 /* The phone's row for one of its keys, or null. Never throws: a database without migration 202, or any read fault, is
@@ -3130,7 +3189,7 @@ async function handleCapture(request, env, json) {
     return json(knownRes.key ? { ok: true, stored: true, known_key: knownRes.key } : { ok: true, stored: true });
   };
   try {
-    await sbInsert(env, 'vp_captures', row, false);
+    await insertKeepingPlayer(env, 'vp_captures', row, false);
     return await capReply();
   } catch (e1) {
     let e = e1;
@@ -3140,7 +3199,7 @@ async function handleCapture(request, env, json) {
     if ('known_id' in row && knownIdColumnMissing(e)) {
       knownIdMissingWarn('vp_captures');
       delete row.known_id;
-      try { await sbInsert(env, 'vp_captures', row, false); return await capReply(); } catch (e2) { e = e2; /* the older fallbacks below, as before 215 */ }
+      try { await insertKeepingPlayer(env, 'vp_captures', row, false); return await capReply(); } catch (e2) { e = e2; /* the older fallbacks below, as before 215 */ }
     }
     const msg = String((e && e.message) || e);
     if (msg.indexOf('source_ip_hash') === -1 && msg.indexOf('during_game') === -1 &&
@@ -3152,7 +3211,7 @@ async function handleCapture(request, env, json) {
     delete row.player_id;
   }
   if (!row.first_name && !row.last_name && !row.email && !row.mobile) return json({ ok: true, stored: false });
-  await sbInsert(env, 'vp_captures', row, false);
+  await insertKeepingPlayer(env, 'vp_captures', row, false);
   return await capReply();
 }
 
@@ -3664,6 +3723,24 @@ function knownIdColumnMissing(e) {
   const t = String((e && e.dbDetail) || '');
   return !!e && e.dbStatus === 400 && /known_id/.test(t) && /42703|PGRST204|does not exist|Could not find/.test(t);
 }
+/* DATE OF BIRTH (Jobs 529): a player must ALWAYS be able to join. The switch cannot be on without the column in a healthy
+   database, but a half-run or half-rolled-back migration 229 makes exactly that state, and an insert naming a column the table
+   lacks is refused whole. So an insert that carries a date is tried once more WITHOUT it when the refusal is PostgREST's "no
+   such column" naming date_of_birth (the same test as known_id: a timeout or a 5xx has no dbStatus 400 and is never tried
+   again, because a second insert after a committed first would seat the player twice). The date is dropped, the player is in. */
+function dobColumnMissing(e) {
+  const t = String((e && e.dbDetail) || '');
+  return !!e && e.dbStatus === 400 && /date_of_birth/.test(t) && /42703|PGRST204|does not exist|Could not find/.test(t);
+}
+async function insertKeepingPlayer(env, table, row, returnRep) {
+  try { return await sbInsert(env, table, row, returnRep); }
+  catch (e) {
+    if (!('date_of_birth' in row) || !dobColumnMissing(e)) throw e;
+    console.warn('[date_of_birth] column missing on ' + table + ': stored without the date (run migration 229, or reload the schema cache)');
+    delete row.date_of_birth;
+    return await sbInsert(env, table, row, returnRep);
+  }
+}
 /* One line per fallback, no personal data (no number, no name, no ids): the gap after a deploy shows in the logs. */
 function knownIdMissingWarn(table) {
   console.warn('[known_id] column missing on ' + table + ': stored without the link (run migration 215, or reload the schema cache)');
@@ -4087,9 +4164,11 @@ async function coasterFlagTicket(env, name, suburb, state) {
 async function handleCoasterLead(request, env, json) {
   const b = await readJson(request);
   const clean = (v, n) => String(v || '').replace(/[\x00-\x1f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
-  const name = clean(b.name, 60), suburb = clean(b.suburb, 60), state = clean(b.state, 3).toUpperCase();
+  /* Jobs 536: a typed venue name is plain words. Markup and brackets never reach HQ's list; a web address or an email address is not a name. */
+  const plain = (v, n) => clean(v, n).replace(/[<>{}|\\^~`]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const name = plain(b.name, 60), suburb = plain(b.suburb, 60), state = clean(b.state, 3).toUpperCase();
   const key = coasterNameKey(name);
-  if (key.replace(/ /g, '').length < 3) return json({ error: 'Type the venue\'s name.', field: 'name' }, 400);
+  if (key.replace(/ /g, '').length < 3 || (name.match(/[A-Za-z]/g) || []).length < 3 || /https?:|www\.|@/i.test(name)) return json({ error: 'Type the venue\'s name.', field: 'name' }, 400);
   if (coasterNameKey(suburb).replace(/ /g, '').length < 2) return json({ error: 'Type the suburb or town.', field: 'suburb' }, 400);
   if (COASTER_STATES.indexOf(state) < 0) return json({ error: 'Pick the state.', field: 'state' }, 400);
   const website = coasterWebsite(b.website);
@@ -4099,6 +4178,12 @@ async function handleCoasterLead(request, env, json) {
   }
   const rude = coasterRude(name) || coasterRude(suburb);
   try {
+    /* Jobs 536: a venue we already list (same name, same suburb) is REUSED, never added again under a typed name: a listed
+       pub's name is never something a player writes. Nothing is saved and nothing is raised. */
+    if (!rude) {
+      const have = await coasterExistingVenue(env, key, suburb, state);
+      if (have) return json({ ok: true, added: false, existing: true, place: have.place, name: have.name, suburb: have.suburb });
+    }
     const q = 'kind=eq.lead&venue_id=is.null&name_key=eq.' + enc(key) + '&suburb=ilike.' + enc(suburb.replace(/[*%_\\]/g, '')) +
       '&au_state=eq.' + state + '&select=id,asks,website,lead_status,board_until&limit=1';   // state is one of COASTER_STATES
     let row;
@@ -4143,6 +4228,26 @@ async function handleCoasterLead(request, env, json) {
     throw e;
   }
 }
+/* Jobs 536: the venue we already list under this name and suburb: a venue Dean added in HQ ('c:'; a lead a player added before is found by the lead lookup below this),
+   or a pub on our licensed list ('l:', same state). Same name key AND same suburb, else null. A failed read is no match (the add goes on). */
+async function coasterExistingVenue(env, key, suburb, state) {
+  const sub = coasterNameKey(suburb);
+  if (!sub) return null;
+  try {
+    const rows = (await sbGet(env, 'vp_coaster_venues', 'kind=eq.coaster&venue_id=is.null&name_key=eq.' + enc(key) + '&select=id,name,suburb,au_state&limit=20')) || [];
+    const hit = rows.find((r) => r && r.id && coasterNameKey(r.suburb) === sub && (!r.au_state || r.au_state === state));
+    if (hit) return { place: 'c:' + hit.id, name: hit.name, suburb: hit.suburb || '' };
+  } catch (e) { /* the table may not be there yet */ }
+  try {
+    const words = coasterNameWords(key).sort((a, b) => b.length - a.length);
+    if (words.length && /^[a-z0-9]+$/.test(words[0])) {
+      const rows = (await sbGet(env, 'vp_licensed_venues', 'au_state=eq.' + state + '&name=ilike.' + enc('*' + words[0] + '*') + '&select=id,name,suburb&limit=60')) || [];
+      const l = rows.find((x) => x && x.id && coasterListedName(x.name) && coasterNameKey(x.name) === key && coasterNameKey(x.suburb) === sub);
+      if (l) return { place: 'l:' + l.id, name: l.name, suburb: l.suburb || '' };
+    }
+  } catch (e) { /* not listed, as far as we can tell */ }
+  return null;
+}
 /* What the player is told: ok and added, plus the board to play on when it has one (never for a flagged name). */
 function coasterLeadAnswer(row, name, nowMs) {
   const out = { ok: true, added: true };
@@ -4172,7 +4277,7 @@ async function coasterLeadBefore194(env, o) {
 /* POST /coaster/start { name, mobile, place, seen } or { name, mobile, code } (a mate's "Challenge your mates" link).
    The Worker draws the five (coasterDraw); qids from a phone (pages before 21 Nov 2026) are not used. The answer is
    { ..., qids, questions: [[id, question, options], x5] }: never a right answer. */
-async function handleCoasterStart(request, env, json) {
+async function handleCoasterStart(request, env, json, ctx) {
   const b = await readJson(request);
   const first = coasterFirstName(b.name);
   if (!first) return json({ error: 'Type your first name.' }, 400);
@@ -4216,7 +4321,7 @@ async function handleCoasterStart(request, env, json) {
       }
     }
     if (!row) return json({ error: 'That did not start. Try again.' }, 500);
-    if (where.listed) await coasterPlayAlert(env, where, t, nowMs);   // Jobs 532: a listed pub's first round of the night raises one HQ ticket
+    if (where.listed) coasterAlertOffPath(ctx, env, where, t, nowMs);   // Jobs 532: a listed pub's first round of the night raises one HQ ticket (Jobs 536: after the answer goes, never on the way)
     const out = { ok: true, play: row.id, token: token, code: row.code, place: where.place, name: first,
                   venue: { name: where.name, suburb: where.suburb, logo_url: where.logo_url, slides: where.slides || [], on: !!where.on }, qids: qids,
                   questions: five.map((q) => [q[0], q[1], q[2].slice()]), base: COASTER_BASE };   // never q[3], the right answer
@@ -4240,6 +4345,15 @@ async function handleCoasterStart(request, env, json) {
      - already a venueplay customer: nothing;
      - a 'v:' venueplay venue, a 'c:' coaster or typed venue: never reaches here.
    Best effort: a failed read or write never touches the round. */
+/* Jobs 536: the alert runs AFTER the round's answer has gone (ctx.waitUntil), so a slow or failing alert never delays or fails
+   /coaster/start. coasterPlayAlert never throws; the catch here is the second net. Without a ctx (a caller that has none) it
+   still starts, unawaited. */
+function coasterAlertOffPath(ctx, env, where, t, nowMs) {
+  try {
+    const p = Promise.resolve().then(function () { return coasterPlayAlert(env, where, t, nowMs); }).catch(function () { return 'failed'; });
+    if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(p);
+  } catch (e) { /* the round is never touched */ }
+}
 const ALERT_ONCE_COL = ['em' + 'ail', 'message', 'id'].join('_');
 async function coasterPlayAlert(env, where, t, nowMs) {
   try {
@@ -4261,7 +4375,10 @@ async function coasterPlayAlert(env, where, t, nowMs) {
         known = cv.some((c) => c.name_key === key);
       }
     }
-    const plays = (await sbGet(env, 'vp_coaster_plays', 'board=eq.' + enc(where.place) + '&night=eq.' + enc(t.night) + '&select=id&limit=200')) || [];
+    const plays = (await sbGet(env, 'vp_coaster_plays', 'board=eq.' + enc(where.place) + '&night=eq.' + enc(t.night) + '&select=first_name&limit=200')) || [];
+    /* PLAYERS tonight = distinct first names (a round is not a player: Jobs 536). No device or mobile is kept on a round, by design,
+       so two people with the same first name count once: the nearest honest count. */
+    const players = new Set(plays.map((x) => String(x && x.first_name || '').toLowerCase()).filter(Boolean)).size;
     const p = praffleParts(praffleTz(where.tz), nowMs);
     const clock = ('0' + p.h).slice(-2) + ':' + ('0' + p.mi).slice(-2);
     const lead = !prospect && !known;
@@ -4271,7 +4388,7 @@ async function coasterPlayAlert(env, where, t, nowMs) {
       subject: (lead ? 'NEW LEAD: Coaster Trivia played at ' : 'Coaster Trivia played at prospect ') + place,
       message: (lead ? 'A pub from our licensed list that is NOT on venueplay and is not a prospect had a Coaster Trivia round.\n' :
         'A pub that is already a prospect had a Coaster Trivia round.\n') +
-        'Pub: ' + place + '\nPlayers tonight: ' + plays.length + '\nFirst round at ' + clock + ' (' + t.night + ', venue time)\n' +
+        'Pub: ' + place + '\nPlayers tonight: ' + players + '\nFirst round at ' + clock + ' (' + t.night + ', venue time)\n' +
         (lead ? 'Not contacted by anyone. Player details stay with venueplay only (never given to the pub, never used for marketing).' : 'Nothing has been sent to the venue.'),
       venue_id: prospect ? prospect.id : null }, false);
     return lead ? 'lead' : 'prospect';
@@ -4434,7 +4551,7 @@ async function handleCoasterOptin(request, env, json) {
     const ask = await coasterOptinAsk(env, where);
     const cfg = await venueCollectCfg(env, where.venue_id);
     /* the first name and the mobile always; the rest only where the venue's coaster sign-up is on and it collects them */
-    const gate = Object.assign({}, cfg, { collect_first_name: true, collect_mobile: true, collect_postcode: false });
+    const gate = Object.assign({}, cfg, { collect_first_name: true, collect_mobile: true, collect_postcode: false, collect_date_of_birth: false });
     if (!ask) { gate.collect_email = false; gate.collect_last_name = false; gate.collect_marketing_optin = false; }
     const lastName = String(b.last_name || '').replace(/[\x00-\x1f]+/g, ' ').trim().slice(0, 40);
     const cap = gatedCapture(gate, { marketing_optin: b.marketing_optin === true, email: email || null, mobile: mobile,
@@ -6574,7 +6691,7 @@ async function handleJoin(request, env, json) {
   if (knownRes.knownId) playerRow.known_id = knownRes.knownId;
   let inserted;
   try {
-    try { inserted = await sbInsert(env, 'vp_players', playerRow, true); }
+    try { inserted = await insertKeepingPlayer(env, 'vp_players', playerRow, true); }
     catch (e0) {
       /* ONLY "no such column known_id" is tried again (review F-A, 18 Nov 2026). A timeout or a 5xx may come AFTER the
          seat was committed; a second insert then makes a second (billed) seat. Every other error goes on exactly as it
@@ -6582,7 +6699,7 @@ async function handleJoin(request, env, json) {
       if (!('known_id' in playerRow) || !knownIdColumnMissing(e0)) throw e0;
       knownIdMissingWarn('vp_players');
       delete playerRow.known_id;
-      inserted = await sbInsert(env, 'vp_players', playerRow, true);
+      inserted = await insertKeepingPlayer(env, 'vp_players', playerRow, true);
     }
   } catch (e) {
     /* THE UNIQUE INDEX SAYS THIS PHONE IS ALREADY IN (migration 192). sbInsert turns PostgREST's 409 (23505) into a
@@ -8614,7 +8731,12 @@ async function handleMembersSettings(request, env, json) {
     else if (/^\d{4}-\d{2}-\d{2}$/.test(ds)) patch.date_started = ds;
   }
   if (b.roster_id != null && String(b.roster_id).trim()) {
-    const rid = String(b.roster_id).trim(); assertUuid(rid, 'roster_id'); patch.roster_id = rid;
+    const rid = String(b.roster_id).trim(); assertUuid(rid, 'roster_id');
+    /* The list has to be this venue's own (INBOX 846): a roster id from another venue would make this draw pick from, and show,
+       that venue's members. Filtered by the draw's venue, whatever state either venue is in; no row, no change. */
+    const own = await sbGet(env, 'vp_member_rosters', 'id=eq.' + enc(rid) + '&venue_id=eq.' + enc(venueId) + '&select=id&limit=1');
+    if (!own || !own.length) return json({ error: 'That list is not this venue\'s.' }, 400);
+    patch.roster_id = rid;
   }
 
   /* THE MAXIMUM JACKPOT (migration 101; Anisimoff Legal 1 Oct 2026 point 10, 8 Oct 2026 point 6).
@@ -15723,7 +15845,7 @@ async function handlePaperScore(request, env, json) {
 /* NO RUDE SONG ON A PUB CARD (Dean, 16 Nov 2026). The SAME word list as /app/vp-songsafe.js (tools/test-song-safe.js is red when they
    differ): a song whose title or artist has one of these words is never materialised for a new card set or dealt, by any path. A set of
    cards already printed keeps its songs (the cards on the tables cannot change); the console stopped offering these songs the same day. */
-const SONG_RUDE_WORDS = "f+u+c+k[a-z]*|f[*@]+k[a-z]*|sh[i1*]t[a-z]*|bitch[a-z]*|biatch|cunts?|motherf[a-z]*|thots?|n[i1]gg[a-z]*|fags?|faggot[a-z]*|twats?|wank[a-z]*|slut[a-z]*|whore[a-z]*|pussy|pussies|cocks?|cocksuck[a-z]*|dicks?|dickhead[a-z]*|bastards?|bollocks|arsehole[a-z]*|assholes?|tits|titties|porn[a-z]*|cum|dildo[a-z]*|blowjob[a-z]*|piss|pissed|pissing";
+const SONG_RUDE_WORDS = "f+[uv]+c+k[a-z]*|f[*@]+[a-z*]*k[a-z]*|sh[i1*!]t[a-z]*|bullsh[i1*!]t[a-z]*|b[i!1*]+tch[a-z]*|biatch|cunts?|motherf[a-z]*|thots?|n[i1*]+gg[a-z]*|fags?|faggot[a-z]*|twats?|wank[a-z]*|slut[a-z]*|whore[a-z]*|p[u*]+[s$*]+y|pussies|cocks?|cocksuck[a-z]*|dicks?|dickhead[a-z]*|bastards?|bollocks|arsehole[a-z]*|assholes?|tits|titties|porn[a-z]*|cum|dildo[a-z]*|blowjob[a-z]*|piss|pissed|pissing|asses|ass|jackass[a-z]*|hoes|retards?|retarded|cocaine|heroin|suicid[a-z]*|hookers|horny|strippers?|orgy|orgasm[a-z]*|rapes?|rapist[a-z]*|overdose[a-z]*|junkies?|sex[ ]+(?:machine|you|candy|lies|action|type|tape|toy|slave|symbol|[&]|and[ ]+candy)|(?:about|no|invented|birthday|having|casual|safe|phone|cyber)[ ]+sex";
 const SONG_RUDE_RX = new RegExp('(^|[^a-z])(' + SONG_RUDE_WORDS + ')([^a-z]|$)', 'i');
 function songIsRude(title, artist) { return SONG_RUDE_RX.test(String(title == null ? '' : title)) || SONG_RUDE_RX.test(String(artist == null ? '' : artist)); }
 function cleanInlineSongs(raw) {
@@ -16555,7 +16677,9 @@ function dbError(op, target, detail) {
         belongs to, or an HQ admin (requireStaff, the same answer every host route gets).
         The venue is the one named (venue=<slug>), else the room's own code (a venue's join
         code, or a session's join code). A room no venue owns (a TV paired by its own code)
-        takes staff at any venue, or an admin: still somebody signed in and accountable.
+        takes an HQ owner or accounts admin only (26 Nov 2026: it used to take staff at ANY venue, which let one
+        venue's login close another venue's format room). Signed in and refused is 403, and every handover, allowed or
+        refused, is written to vp_admin_audit (roomHandoverAudit).
      3. A players' room named beside a venue goes with it only when it is that venue's
         session (extra), so a host of one venue cannot name another venue's room.
    Never throws: a failed read is "not signed", which is the safe way round. */
@@ -16567,39 +16691,83 @@ async function roomHandoverAuth(request, env, name, venueSlug) {
   const rl = await rateLimit(env, ipKey, HANDOVER_MAX_PER_IP, 60);
   if (!rl.ok) return { limited: true };
   if (!/^Bearer\s+\S/i.test(request.headers.get('Authorization') || '')) return { signed: false };
+  /* Signed in from here on: every way out below writes its row first (done). A refusal is { signed: false, refused: true }:
+     the handler answers 403 with one plain message for "no such venue", "not your room" and "not staff", and asks nobody. */
+  let uid = null;
+  try { uid = await verifyHostJwt(request, env); } catch (e) { return { signed: false }; }
+  const seen = { from: null, owner: null, role: null };
+  const done = async function (verdict) { await roomHandoverAudit(env, request, name, venueSlug, uid, seen, verdict); return verdict; };
+  const refused = { signed: false, refused: true };
   try {
-    const uid = await verifyHostJwt(request, env);
     const code = String(name || '').slice(3).toUpperCase();
     let venueId = null;
     if (venueSlug) {
       const rows = await sbGet(env, 'vp_venues', 'slug=eq.' + enc(String(venueSlug).toLowerCase()) + '&select=id&limit=1');
       venueId = (rows && rows[0] && rows[0].id) || null;
-      if (!venueId) return { signed: false };
-    } else if (JOIN_CODE_RE.test(code)) {
+      seen.from = venueId;
+      if (!venueId) return await done(refused);
+    }
+    /* Who owns this room by its code (a venue's join code, or a session's), whatever state the venue is in. With a venue named, only a
+       room that is not one of its own five is looked up, and an owner that is not the named venue is a cross-venue try. A room
+       nobody owns stays as it was: only the named venue's own rooms are handed over, never that one. */
+    if (JOIN_CODE_RE.test(code) && (!venueSlug || roomVenueRooms(venueSlug).indexOf(name) < 0)) {
+      const named = venueId;
       venueId = await venueByCode(env, code, { includeSuspended: true });
       if (!venueId) {
         const ss = await sbGet(env, 'vp_sessions', 'join_code=eq.' + enc(code) + '&select=venue_id&order=created_at.desc&limit=1');
         venueId = (ss && ss[0] && ss[0].venue_id) || null;
       }
+      seen.owner = venueId;
+      if (venueSlug) {
+        if (venueId && venueId !== named) return await done(refused);
+        venueId = named;
+      }
     }
     if (venueId) {
-      await requireStaff(env, uid, venueId);
+      const staff = await requireStaff(env, uid, venueId);
+      seen.role = staff.is_admin ? 'hq_admin' : staff.role;
       let extra = false;
       if (venueSlug && roomVenueRooms(venueSlug).indexOf(name) < 0 && JOIN_CODE_RE.test(code)) {
         const ss = await sbGet(env, 'vp_sessions', 'join_code=eq.' + enc(code) + '&venue_id=eq.' + enc(venueId) + '&select=id&limit=1');
         extra = !!(ss && ss.length);
       }
-      return { signed: true, extra: extra, user: uid };
+      return await done({ signed: true, extra: extra, user: uid });
     }
+    /* No venue named and none owns this room (a format room is a hash of a slug, so it cannot be traced back without one):
+       only an HQ owner or accounts admin may hand it over. A console always names its venue (vp-room.js venueQ). */
     assertUuid(uid, 'user');
-    const staff = await sbGet(env, 'vp_venue_staff', 'auth_user_id=eq.' + enc(uid) + '&role=in.(owner,manager,host)&select=id&limit=1');
-    if (staff && staff.length) return { signed: true, extra: false, user: uid };
     const admins = await sbGet(env, 'vp_platform_admins', 'auth_user_id=eq.' + enc(uid) + '&role=in.(owner,accounts)&select=auth_user_id&limit=1');
-    if (admins && admins.length) return { signed: true, extra: false, user: uid };
-    return { signed: false };
+    if (admins && admins.length) { seen.role = 'hq_admin'; return await done({ signed: true, extra: false, user: uid }); }
+    return await done(refused);
   } catch (e) {
-    return { signed: false };
+    if (e && e.status === 403) return await done(refused);
+    return { signed: false };      // the database did not answer: nothing known, nothing written, only an ask
   }
+}
+
+/* ONE ROW PER SIGNED HANDOVER AND PER REFUSED ONE (26 Nov 2026, Jobs 846). Until now a handover left no trace, so nobody
+   could say whether a login had ever closed another venue's room. vp_admin_audit: action room_handover (allowed) or
+   room_handover_refused; detail says who (login id and role), the venue the caller named, the venue that owns the room,
+   the room and the time. A failed write never changes the answer: allowed stays allowed, refused stays refused. */
+async function roomHandoverAudit(env, request, name, venueSlug, uid, seen, verdict) {
+  try {
+    const allowed = verdict && verdict.signed === true;
+    /* The rooms that WILL be handed over, the same list handleRoomHandover builds: the named venue's own five (plus the named room
+       when it is that venue's session), or just the named room when no venue is named. Empty when refused. */
+    let handed = [];
+    if (allowed) {
+      handed = venueSlug ? roomVenueRooms(venueSlug).slice() : [name];
+      if (venueSlug && handed.indexOf(name) < 0 && verdict.extra === true) handed.unshift(name);
+    }
+    await sbInsert(env, 'vp_admin_audit', {
+      action: allowed ? 'room_handover' : 'room_handover_refused',
+      target: 'room:' + String(name || '').slice(0, 90),
+      detail: { by: uid, role: seen.role || null, from_venue: seen.from || null, from_slug: venueSlug ? String(venueSlug).slice(0, 80) : null,
+                owner_venue: seen.owner || null, room: String(name || '').slice(0, 90), handed_rooms: handed,
+                soft: new URL(request.url).searchParams.get('soft') === '1',
+                at: new Date().toISOString(), outcome: allowed ? 'allowed' : 'refused' },
+    }, false);
+  } catch (e) { /* the record is best effort; the answer is not */ }
 }
 
 /* POST /room/ticket?room=vp-XXXXXX[&venue=<slug>]  (security review 13 Nov 2026, A3)
@@ -17238,6 +17406,9 @@ async function handleRoomHandover(request, env, json, auth) {
   let who = null;
   try { who = typeof auth === 'function' ? await auth(request, env, name, venue || '') : null; } catch (e) { who = null; }
   if (who && who.limited) return json({ error: 'too many handovers from this network, wait a minute' }, 429);
+  /* Signed in but not allowed (not staff at this room's venue, no such venue, not yours): one plain answer for all three, and
+     nobody in the room is asked, so a stranger's login reaches nothing of another venue's. */
+  if (who && who.refused === true) return json({ error: 'Not allowed.' }, 403);
   if (!who || who.signed !== true) {
     /* The ask goes where the console is: a screen gives up in its own format's room, and the console
        that has to hear it may be in any of the venue's rooms, so naming the venue asks all of them. */

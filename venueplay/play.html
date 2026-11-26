@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#0A0A0B">
 <title>venueplay: Play</title>
 <meta name="description" content="Playing at a venue that runs venueplay? Enter the game code from the TV to join the trivia, musical bingo, bingo or raffle on your phone. No app, no account.">
 <link rel="icon" href="/favicon.ico?v=f4" sizes="any">
@@ -11,6 +12,11 @@
 <link rel="icon" href="/favicon-48.png?v=f4" type="image/png" sizes="48x48">
 <link rel="icon" href="/icon-192.png?v=f4" type="image/png" sizes="192x192">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=f4">
+<link rel="manifest" href="/app/player.webmanifest">   <!-- Add to Home Screen opens this page full screen (2 Nov 2026) -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="venueplay">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Hanken+Grotesk:wght@500;700;800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
@@ -524,6 +530,8 @@
     <!-- WHICH GAME IS ON IS ASKED FIRST (live play, 15 Nov 2026): a phone that has played here before used to say "You're in,
          Next Bingo Tonight" while a TRIVIA lobby was open, until the lookup moved it. Until the Worker has answered, this. -->
     <div class="vp-in hidden" id="waitFind" role="status"><div class="vp-h" style="font-size:40px">One moment</div><p class="vp-wait">Finding tonight&#39;s game here&hellip;</p></div>
+    <!-- Full screen on Android and iPad; shown and wired by /app/vp-fullscreen.js, hidden everywhere else -->
+    <button type="button" class="vp-fsbtn" data-vp-fs style="display:none"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>Full screen</button>
   </div>
 
   <!-- CARD: the called number in a ring with the last five, then up to three tickets (closest first), then the claim -->
@@ -611,6 +619,7 @@
 <script src="/app/vp-venuelogo.js"></script>
 <script src="/app/vp-connbar.js"></script>   <!-- the status dot beside the logo, and a slim Reconnecting bar only while down (2 Nov 2026) -->
 <script src="/app/vp-venueurl.js"></script>
+<script src="/app/vp-fullscreen.js"></script>   <!-- Full screen button + iPhone home screen tip (2 Nov 2026) -->
 <script src="/app/vp-consent.js"></script>   <!-- "Your details": one tick, "Send me offers from {venue}" (14 Nov 2026, no age words) -->
 <script src="/app/vp-details.js"></script>   <!-- "Your details" as a real form with name= and autocomplete on every box, so iPhone and Android autofill work (5 Nov 2026) -->
 <script src="/app/vp-known.js"></script>   <!-- a known phone: never asked the same details twice at a venue (INBOX 416, 22 Nov 2026) -->
@@ -1815,6 +1824,7 @@
     var fn=$("xFirst"), cap={ first_name:((fn && fn.value.trim()) || nm).slice(0,80) }, v;
     if((v=$("xLast"))&&v.value.trim())  cap.last_name=v.value.trim();
     if((v=$("xPost"))&&v.value.trim())  cap.postcode=v.value.trim();
+    if((v=$("xDob"))&&v.value)          cap.date_of_birth=v.value;
     if((v=$("xEmail"))&&v.value.trim()) cap.email=v.value.trim();
     if((v=$("xMobile"))&&v.value.trim())cap.mobile=v.value.trim();
     if(typeof VPConsent==="object" && VPConsent.optedIn(cap)){ cap.marketing_optin=true; cap.consent_version=VPConsent.VERSION; }   // the one offers tick ONLY, and only with a contact method (/app/vp-consent.js)
@@ -2704,7 +2714,10 @@
     var fsel=d.fullscreenElement||d.webkitFullscreenElement;
     if(!fsel){ var rq=el.requestFullscreen||el.webkitRequestFullscreen; if(rq){ try{ rq.call(el); }catch(e){} } }
     else { var ex=d.exitFullscreen||d.webkitExitFullscreen; if(ex){ try{ ex.call(d); }catch(e){} } }
-  });
+  });   // the menu's own Full screen item (kept as on the base); the waiting-screen button and the iPhone tip are vp-fullscreen.js
+  /* Full screen: the waiting-screen button (data-vp-fs) and the iPhone home screen tip are /app/vp-fullscreen.js.
+     The tip only on the end-of-game screen (see the note at the top of that file). */
+  try{ if(window.VPFullscreen) VPFullscreen.init({ quiet:function(){ return !$("vLost").classList.contains("hidden"); } }); }catch(e){}
   $("cardStack").addEventListener("click", function(e){
     var tab=e.target.closest(".pagetab");
     if(tab){ P.page=parseInt(tab.getAttribute("data-page"),10)||0; paintCards(); return; }

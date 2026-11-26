@@ -46,6 +46,20 @@ function vpaSelect(env, table, q){
   var slug = m ? decodeURIComponent(m[1]) : "";
   return Promise.resolve(TAKEN[slug] ? [{ id: "x" }] : []);
 }
+/* vpaSlugTaken also asks whether another address has the same letters and numbers (slug-room-clash.test.js
+   tests that in full); here the pretend database holds no such venue, so it answers none. */
+var VPA_ROOM_FORMATS = ['trivia', 'musical', 'raffle', 'members'];
+function lifted(head){
+  var i = src.indexOf(head); if (i < 0) return null;
+  var depth = 0, started = false;
+  for (var j = i; j < src.length; j++){
+    if (src[j] === "{"){ depth++; started = true; }
+    else if (src[j] === "}"){ depth--; if (started && depth === 0) return src.slice(i, j + 1); }
+  }
+  return null;
+}
+["function vpaRoomVenueCode(", "function vpaRoomNames(", "async function vpaRoomRead(", "async function vpaRoomIndex(",
+ "function vpaRoomClashIn(", "async function vpaSlugRoomClash("].forEach(function(h){ var f = lifted(h); pass("the Worker still has " + h.replace(/^(async )?function /, "").replace("(", ""), !!f); (0, eval)(f); });
 eval(fnTaken);
 eval(fnSlug);
 

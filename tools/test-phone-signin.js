@@ -431,6 +431,20 @@ function liveLinks(user) { var now = Date.now(); return DB.vp_signin_links.filte
   check('the sign-in link email also replies to hello@ and is signed by the team, not Dean', (sent[0] || {}).reply_to === 'hello@venueplay.com.au' && /Cheers, the venueplay team venueplay\.com\.au/.test(visibleText((sent[0] || {}).html)) &&
     !/Dean/.test(visibleText((sent[0] || {}).html)), (sent[0] || {}).reply_to);
 
+  section('3d2. The junk line (Dean, 26 Nov 2026, INBOX 797): the account email carries it beside the sign-in button, html and text; the text-message sign-in never does');
+  var JUNKL = "Can't see it? Check your junk or spam folder.";
+  var JV = [['mobile login (texted code)', { mobile: '0497605423', mobileLogin: true }], ['one-click token', { signinToken: 'a'.repeat(43) }], ['short link (code by text)', { signinToken: 'AB2CD7KMNPQR' }], ['no token (email link)', {}]];
+  for (var jv = 0; jv < JV.length; jv++) {
+    var jh = await vpaRenderProspectWelcome(ENV, Object.assign({ email: 'a@b.example', venueName: 'X', slides: 0, seats: 10 }, JV[jv][1]));
+    var jt = helpPlainFromHtml(jh), jb = jh.indexOf('Open your venueplay'), jl = jh.indexOf('Can&#39;t see it? Check your junk or spam folder.');
+    check('the account email (' + JV[jv][0] + ') has the junk line once in the html, right under the sign-in button', jb > 0 && jl > jb && jl - jb < 900 && jh.split('Can&#39;t see it?').length === 2, jl - jb);
+    check('and in the plain-text part, the exact words', jt.indexOf(JUNKL) >= 0 && jt.split(JUNKL).length === 2, jt.slice(0, 300));
+    check('and no em dash in the line', !/[\u2014\u2013]/.test(JUNKL));
+  }
+  /* INBOX 857 (26 Nov 2026): the Worker now holds the words in ONE constant, for the day-3 nudge email only (onboarding-stop.test.js pins where it sits). Still never in a text message, and never typed a second time. */
+  var WK = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
+  check('the Worker holds the junk words once (one constant), word for word the same as the template, used only by the nudge email, never in a text message', WK.split('junk or spam').length === 2 && WK.indexOf("const VPA_JUNK_LINE_HTML = 'Can&#39;t see it? Check your junk or spam folder.';") > 0 && WK.split('VPA_JUNK_LINE_HTML').length === 3 && !/vpaSendSms\([^\n]*VPA_JUNK_LINE_HTML|vpaSigninTextBody[^\n]*VPA_JUNK_LINE_HTML/.test(WK));
+
   section('3e. Nothing anywhere opens the email-code sign-in first');
   check('no page, script, email or Worker carries ?signin=email any more', ['venueplay/app/index.html', 'venueplay/app/go.html', 'venueplay/app/vp-oneclick.js', 'venueplay/emails/welcome-prospect.html',
     'venueplay-backend/worker/venueplay-api-FULL.js'].every(function (f) { return readFile(f).indexOf('signin=email') === -1; }));
