@@ -456,5 +456,21 @@ ok('the second copy of the pub and club words (vp-venue-find.js) is the same as 
    and VF_JS.count('fetch(') == 1 and 'POST' not in VF_JS, '')
 ok('the Coaster Trivia player page (live-here-now.html) is untouched: no picker script, players never edit a listed pub (job 536)', 'vp-venue-find' not in rd('venueplay/live-here-now.html'))
 
+print('12. THE VENUE SEARCH SAYS PLAINLY WHEN IT IS DOWN (INBOX 807, 26 Nov 2026)')
+_MSG = 'Search isn’t working right now. Type your venue name and postcode instead.'
+_VS, _VF = rd('venueplay/app/vp-start.js'), rd('venueplay/app/vp-venue-find.js')
+ok('12. both search scripts say "%s" when the search answers with an error and when it cannot be reached (two places each)' % _MSG,
+   _VS.count('hint.textContent = "' + _MSG + '"') == 2 and _VF.count('hint.textContent = "' + _MSG + '"') == 2, (_VS.count(_MSG), _VF.count(_MSG)))
+ok('12. the playful wording is gone from the offer search: no "having a rest", no "Type your venue below" after a failure',
+   'having a rest' not in _VS and 'having a rest' not in _VF and 'The search is' not in _VS + _VF)
+ok('12. the state is unchanged: only a non-200 answer or a failed request shows it, and each still empties the picks and leaves the typed boxes alone (no disabling, no hiding of the form)',
+   'if (j._status !== 200) { renderPicks([]); if (hint) hint.textContent = "' + _MSG + '"; return; }' in _VS
+   and 'if (mine !== S.seq) return; renderPicks([]); if (hint) hint.textContent = "' + _MSG + '"; });' in _VS
+   and 'if (j._status !== 200) { render([]); hint.textContent = "' + _MSG + '"; return; }' in _VF
+   and 'if (mine !== seq) return; render([]); hint.textContent = "' + _MSG + '"; });' in _VF
+   and 'if (j._status === 429)' in _VS and 'Lots of searches on this wifi. Wait a minute, or type your venue below.' in _VS)
+ok('12. the message follows the house style: no em dash, no price, lowercase venueplay, and the apostrophe is the curly one the start form already uses',
+   '—' not in _MSG and '$' not in _MSG and 'VenuePlay' not in _MSG and 'We’ve sent a new code.' in _VS)
+
 print('\n%d of %d checks passed' % (passed, passed + failed))
 sys.exit(1 if failed else 0)

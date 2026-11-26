@@ -93,10 +93,10 @@
       }).then(function (j) {
         if (mine !== seq) return;
         if (j._status === 429) { render([]); hint.textContent = "Lots of searches on this wifi. Wait a minute, or type your venue below."; return; }
-        if (j._status !== 200) { render([]); hint.textContent = "The search is having a rest. Type your venue below."; return; }
+        if (j._status !== 200) { render([]); hint.textContent = "Search isn’t working right now. Type your venue name and postcode instead."; return; }
         var m = j.matches || []; render(m);
         hint.textContent = m.length ? (j.more ? "More match. Keep typing to narrow it." : "") : "Not on our list? Type your venue below.";
-      }, function () { if (mine !== seq) return; render([]); hint.textContent = "The search is having a rest. Type your venue below."; });
+      }, function () { if (mine !== seq) return; render([]); hint.textContent = "Search isn’t working right now. Type your venue name and postcode instead."; });
     }
     input.addEventListener("input", function () {
       root.clearTimeout(timer);
