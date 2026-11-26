@@ -5,10 +5,12 @@
    trivia room of "royal-hotel". A login at one of them could hand over, and get a host ticket for, the other's rooms.
    Existing room names cannot change (live TVs and phones), so the sign-up and the HQ move refuse the new address.
 
-   This lifts the real functions out of the billing Worker and runs them against a pretend database that understands
-   the same "letters in order with anything between" filter the Worker sends. It also lifts the REAL room-name
-   function from the game Worker's room copy and holds the guard to it: whenever the guard says "clash", the two venues
-   really do share a room name; whenever it says "free", they really do not.
+   This lifts the real functions out of the billing Worker and runs them against a pretend database that pages the way
+   PostgREST does (limit, offset, a max-rows below the page size). The guard is EXACT: it works out the rooms a new
+   address would have, with a byte-for-byte copy of the room server's derivation, and refuses it when any one of them is a
+   room of another venue's current or old address. That also stops two unrelated names that meet by chance in the 6
+   character hash (the-pub-4uxoy and royal-hotel, found by brute force). The test holds the copy to venueplay-room.js and
+   venueplay-game.js, and the guard to the REAL roomVenueRooms for hundreds of pairs.
 
    Run: jsc venueplay-backend/worker/slug-room-clash.test.js
 */
@@ -33,13 +35,17 @@ function grab(text, head){
   }
   return null;
 }
-var fnKey = grab(src, "function vpaSlugRoomKey("), fnKeys = grab(src, "function vpaSlugRoomClashKeys("),
-    fnClash = grab(src, "async function vpaSlugRoomClash("), fnTaken = grab(src, "async function vpaSlugTaken("),
-    fnSlug = grab(src, "async function vpaUniqueSlug("), fnSel = grab(src, "async function vpaSelect(");
+var fnCode = grab(src, "function vpaRoomVenueCode("), fnNames = grab(src, "function vpaRoomNames("),
+    fnRead = grab(src, "async function vpaRoomRead("), fnIndex = grab(src, "async function vpaRoomIndex("),
+    fnIn = grab(src, "function vpaRoomClashIn("), fnClash = grab(src, "async function vpaSlugRoomClash("),
+    fnTaken = grab(src, "async function vpaSlugTaken("), fnSlug = grab(src, "async function vpaUniqueSlug("),
+    fnSel = grab(src, "async function vpaSelect(");
 var fmtLine = /const VPA_ROOM_FORMATS = (\[[^\]]*\]);/.exec(src);
-pass("the guard functions are in the billing Worker", !!(fnKey && fnKeys && fnClash && fnTaken && fnSlug && fmtLine));
+var all = !!(fnCode && fnNames && fnRead && fnIndex && fnIn && fnClash && fnTaken && fnSlug && fmtLine);
+pass("the guard functions are in the billing Worker", all);
 pass("vpaSelect can be told to stop on a failed read", !!fnSel && /strict/.test(fnSel));
-if (!(fnKey && fnKeys && fnClash && fnTaken && fnSlug && fmtLine)) throw new Error("missing functions");
+pass("the old string-matching guard is gone (one exact check replaces it)", src.indexOf("vpaSlugRoomClashKeys") < 0 && src.indexOf("slug.ilike.") < 0);
+if (!all) throw new Error("missing functions");
 
 /* The real room names, from the game Worker's room copy. */
 var fmtRoom = /const ROOM_FORMATS = (\[[^\]]*\]);/.exec(roomSrc), fmtGame = /const ROOM_FORMATS = (\[[^\]]*\]);/.exec(gameSrc);
@@ -50,45 +56,51 @@ eval(grab(roomSrc, "function roomVenueRooms("));
 pass("the guard's format words are the room server's format words (both Workers)",
      JSON.stringify(eval(fmtLine[1])) === JSON.stringify(ROOM_FORMATS) && (!fmtGame || JSON.stringify(eval(fmtGame[1])) === JSON.stringify(ROOM_FORMATS)),
      fmtLine[1] + " / " + fmtRoom[1]);
+/* ONE SOURCE OF TRUTH: the hash is copied, so the copies must be the same text. */
+function norm(t){ return String(t).replace(/\s+/g, " ").replace(/vpaRoomVenueCode/g, "roomVenueCode"); }
+pass("the hash in the billing Worker is the room server's, character for character",
+     norm(fnCode) === norm(grab(roomSrc, "function roomVenueCode(")), "");
+pass("the hash in the billing Worker is the game Worker's copy, character for character",
+     norm(fnCode) === norm(grab(gameSrc, "function roomVenueCode(")), "");
+pass("the room server's own two copies (room.js and game.js) agree",
+     norm(grab(roomSrc, "function roomVenueRooms(")) === norm(grab(gameSrc, "function roomVenueRooms(")));
 
-/* The pretend database. */
-var VENUES = [], ALIASES = [], FAIL = null, FAILONLY = null, ODD = null, LAST = [];
-function ilike(pattern, value){
-  var re = new RegExp("^" + pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*") + "$", "i");
-  return re.test(value);
-}
-function orPatterns(q){
-  var m = /(?:^|&)or=([^&]*)/.exec(q); if (!m) return null;
-  var inner = decodeURIComponent(m[1]).replace(/^\(|\)$/g, "");
-  return inner.split(",").map(function(p){ return p.replace(/^slug\.ilike\./, ""); });
-}
+/* The pretend database: pages like PostgREST (order, offset, limit) and has a max-rows that may sit below the page size. */
+var VENUES = [], ALIASES = [], FAIL = null, FAILONLY = null, ODD = null, MAXROWS = 100000, LAST = [], READS = 0;
+function qv(q, k){ var m = new RegExp("(?:^|&)" + k + "=([^&]*)").exec(q); return m ? decodeURIComponent(m[1]) : null; }
 function vpaSelect(env, table, q, strict){
   LAST.push(table + "?" + q);
-  var m = /slug=eq\.([^&]+)/.exec(q);
   var rows = table === "vp_venues" ? VENUES : table === "vp_venue_slug_aliases" ? ALIASES : [];
+  var m = /slug=eq\.([^&]+)/.exec(q);
   if (m){ var s = decodeURIComponent(m[1]); return Promise.resolve(rows.filter(function(r){ return r.slug === s; }).map(function(r){ return { id: r.id || "x" }; })); }
-  var pats = orPatterns(q);
-  if (pats){
-    if (FAIL && (!FAILONLY || FAILONLY === table)) {
-      if (strict) { var e = new Error("read " + table + ": " + FAIL); e.status = FAIL; return Promise.reject(e); }
-      return Promise.resolve([]);
-    }
-    if (ODD) return Promise.resolve(ODD(table));
-    return Promise.resolve(rows.filter(function(r){ return pats.some(function(p){ return ilike(p, r.slug); }); }));
+  if (qv(q, "limit") === null) return Promise.resolve([]);
+  READS++;
+  if (FAIL && (!FAILONLY || FAILONLY === table)) {
+    if (strict) { var e = new Error("read " + table + ": " + FAIL); e.status = FAIL; return Promise.reject(e); }
+    return Promise.resolve([]);
   }
-  return Promise.resolve([]);
+  if (ODD) return Promise.resolve(ODD(table));
+  var off = parseInt(qv(q, "offset") || "0", 10), lim = Math.min(parseInt(qv(q, "limit"), 10), MAXROWS);
+  return Promise.resolve(rows.slice(off, off + lim));
 }
 eval("var VPA_ROOM_FORMATS = " + fmtLine[1] + ";");
-eval(fnKey); eval(fnKeys); eval(fnClash); eval(fnTaken); eval(fnSlug);
+eval(fnCode); eval(fnNames); eval(fnRead); eval(fnIndex); eval(fnIn); eval(fnClash); eval(fnTaken); eval(fnSlug);
 
 function ven(slug, id){ return { id: id || ("v-" + slug), slug: slug }; }
 function settle(p){ var out = { ok: false }; p.then(function(v){ out = { ok: true, v: v }; }, function(e){ out = { ok: false, err: e }; }); drainMicrotasks(); return out; }
 function clash(slug, own){ var r = settle(vpaSlugRoomClash({}, slug, own)); return r.ok ? r.v : "ERR"; }
 function taken(slug){ var r = settle(vpaSlugTaken({}, slug)); return r.ok ? r.v : "ERR"; }
 function unique(base, pc){ var r = settle(vpaUniqueSlug({}, base, "seed-abcdef", pc || "2026")); return r.ok ? r.v : "ERR"; }
-function reset(){ VENUES = []; ALIASES = []; FAIL = null; FAILONLY = null; ODD = null; LAST = []; }
+function reset(){ VENUES = []; ALIASES = []; FAIL = null; FAILONLY = null; ODD = null; MAXROWS = 100000; LAST = []; READS = 0; }
 
-print("THE HOLE, AS THE REVIEW FOUND IT");
+print("THE ROOM NAMES ARE THE ROOM SERVER'S");
+var sample = ["royal-hotel", "royalhotel", "the-pub-4uxoy", "a1", "trivia-royal-hotel", "x".repeat(40), "royal-hotel-2026-2"];
+pass("for slugs the room server serves, the guard's rooms are exactly roomVenueRooms",
+     sample.every(function(s){ return JSON.stringify(vpaRoomNames(s)) === JSON.stringify(roomVenueRooms(s)) && roomVenueRooms(s).length === 5; }));
+pass("an odd stored slug still gets rooms worked out (trailing hyphen, capitals), a slug with no letters gets none",
+     vpaRoomNames("royal-hotel-").length === 5 && vpaRoomNames("Royal-Hotel").length === 5 && vpaRoomNames("---").length === 0 && vpaRoomNames(null).length === 0);
+
+print("\nTHE HOLE, AS THE REVIEW FOUND IT");
 reset(); VENUES = [ven("royal-hotel")];
 pass("royalhotel (hyphen removed) clashes with royal-hotel", clash("royalhotel") === true);
 pass("royal-hotel is taken as an exact match too, as before", taken("royal-hotel") === true);
@@ -99,17 +111,25 @@ pass("r-o-y-a-l-h-o-t-e-l clashes (hyphen anywhere)", clash("r-o-y-a-l-h-o-t-e-l
 pass("trivia-royal-hotel clashes (its main room is royal-hotel's trivia room)", clash("trivia-royal-hotel") === true);
 pass("triviaroyalhotel, musical-royal-hotel, raffle-royal-hotel, members-royal-hotel all clash",
      ["triviaroyalhotel", "musical-royal-hotel", "raffle-royal-hotel", "members-royal-hotel"].every(function(s){ return clash(s) === true; }));
-
 reset(); VENUES = [ven("trivia-royal-hotel")];
 pass("the other way round: royal-hotel clashes with an existing trivia-royal-hotel", clash("royal-hotel") === true);
 reset(); VENUES = [ven("members-club")];
 pass("club clashes with an existing members-club", clash("club") === true);
 
+print("\nTHE 6 CHARACTER HASH (found by brute force in the review)");
+reset(); VENUES = [ven("royal-hotel")];
+pass("the real room server agrees the two share a room (the-pub-4uxoy's trivia room is royal-hotel's raffle room)",
+     roomVenueRooms("the-pub-4uxoy").some(function(n){ return roomVenueRooms("royal-hotel").indexOf(n) >= 0; }));
+pass("the-pub-4uxoy is REFUSED next to royal-hotel", clash("the-pub-4uxoy") === true && taken("the-pub-4uxoy") === true);
+pass("sign-up steps past it to a name with its own rooms", unique("the-pub-4uxoy", "2026") === "the-pub-4uxoy-2026");
+reset(); VENUES = [ven("the-pub-4uxoy")];
+pass("and the other way round: royal-hotel is refused next to an existing the-pub-4uxoy", clash("royal-hotel") === true);
+
 print("\nWHAT STAYS ALLOWED");
 reset(); VENUES = [ven("royal-hotel")];
 pass("a genuinely different address is free", clash("royal-hotel-2026") === false && clash("the-commercial") === false && clash("crown-hotel") === false);
 pass("a longer name that merely starts the same is free (royal-hotel-2026)", taken("royal-hotel-2026") === false);
-pass("a different format word is free (musicalroyal... is not royal-hotel's room)", clash("musical-royal") === false);
+pass("a different format word is free (musical-royal is not royal-hotel's room)", clash("musical-royal") === false);
 pass("an empty address is refused rather than waved through", clash("") === true && clash("---") === true);
 reset();
 pass("with no venues at all, anything is free", clash("royal-hotel") === false && taken("royal-hotel") === false);
@@ -118,6 +138,16 @@ pass("a venue's own address does not clash with itself (HQ move: royalhotel for 
 pass("...but another venue's id does clash", clash("royalhotel", "someone-else") === true);
 reset(); ALIASES = [{ slug: "old-royal", venue_id: "own" }];
 pass("a venue's OWN old address does not block it taking a matching one", clash("oldroyal", "own") === false);
+
+print("\nSTORED ADDRESSES WITH A LEADING OR TRAILING HYPHEN (the review's SHOULD 1; /start can make 'venue-')");
+reset(); VENUES = [ven("royal-hotel-")];
+pass("royalhotel clashes with a stored royal-hotel-", clash("royalhotel") === true && clash("royal-hotel") === true);
+reset(); VENUES = [ven("Royal-Hotel-")];
+pass("and with a stored one that kept capitals", clash("royalhotel") === true);
+reset(); VENUES = [ven("venue-")];
+pass("a stored 'venue-' blocks 'venue' and nothing else", clash("venue") === true && clash("venues") === false);
+reset(); VENUES = [ven("-royal-hotel")];
+pass("a stored leading hyphen is found too", clash("royalhotel") === true);
 
 print("\nOLD ADDRESSES COUNT (they still forward, TVs still use them)");
 reset(); ALIASES = [{ slug: "the-lunatic", venue_id: "v9" }];
@@ -132,10 +162,28 @@ pass("a database error: the clash check throws, it does not say free", clash("so
 pass("a database error: sign-up's vpaUniqueSlug does not hand out a name", unique("somewhere-new") === "ERR");
 reset(); FAIL = 503; FAILONLY = "vp_venue_slug_aliases";
 pass("an error on the old-address read stops it too", clash("somewhere-new") === "ERR");
+reset(); FAIL = 404; FAILONLY = "vp_venues";
+pass("a 404 on the venues table is NOT waved through (only the old-address table may be missing)", clash("somewhere-new") === "ERR");
 reset(); ODD = function(){ return { message: "oops" }; };
 pass("an answer that is not a list stops it", clash("somewhere-new") === "ERR");
-reset(); ODD = function(){ var a = []; for (var i = 0; i < 1000; i++) a.push({ id: "x" + i, slug: "a-b" + i }); return a; };
-pass("a full page (a list that may be cut short) stops it", clash("somewhere-new") === "ERR");
+
+print("\nA FULL PAGE IS NOT AN ERROR: READ THE NEXT ONE (3,500 venues)");
+reset();
+for (var vi = 0; vi < 3500; vi++) VENUES.push(ven("pub-" + vi + "-name", "id-" + vi));
+VENUES.push(ven("far-end-hotel", "id-far"));
+var t0 = Date.now();
+pass("a clash on the LAST page is found (royal rooms of far-end-hotel, 3,501 venues)", clash("farendhotel") === true && clash("trivia-far-end-hotel") === true);
+pass("a free name next to 3,501 venues is free", clash("somewhere-new") === false);
+pass("it read 4 pages of venues and 1 of old addresses each time, not one capped page", READS >= 5 * 3, String(READS));
+pass("it is fast enough for a sign-up (3 full reads of 3,501 venues in under 4 seconds)", Date.now() - t0 < 4000, (Date.now() - t0) + " ms");
+reset(); MAXROWS = 700;
+for (vi = 0; vi < 2100; vi++) VENUES.push(ven("pub-" + vi + "-name", "id-" + vi));
+VENUES.push(ven("far-end-hotel", "id-far"));
+VENUES[800] = ven("mid-gap-hotel", "id-mid");   // in the part a page-number offset would skip
+pass("a database that cuts every page short (max rows 700 under the 1,000 asked) is still read to the end, nothing skipped",
+     clash("farendhotel") === true && clash("midgaphotel") === true);
+reset(); ODD = function(){ return [{ id: "x", slug: "same-row" }]; };
+pass("a database that never ends its list stops at the page cap, it does not loop for ever", clash("somewhere-new") === "ERR");
 
 print("\nTHE SIGN-UP LADDER STEPS PAST A CLASH");
 reset(); VENUES = [ven("royal-hotel")];
@@ -145,19 +193,31 @@ pass("a free name is used as it is", unique("crown-hotel", "2026") === "crown-ho
 pass("an exact match still steps to the postcode name, same as before", unique("royal-hotel", "2026") === "royal-hotel-2026");
 reset(); VENUES = [ven("royal-hotel"), ven("royalhotel2026")];
 pass("the postcode name is checked too: royalhotel steps on to the next free one", unique("royalhotel", "2026") === "royalhotel-2026-2", unique("royalhotel", "2026"));
+reset(); VENUES = [ven("royal-hotel")];
+var rdBefore;
+unique("royalhotel", "2026"); rdBefore = READS;
+pass("the whole ladder reads the lists ONCE (2 reads: venues, old addresses), not once per candidate", rdBefore === 3, String(rdBefore));
+reset(); VENUES = [ven("x-1")];
+/* every candidate taken: nine suffixes and the tail names */
+var allTaken = ["x", "x-2026"]; for (var tn = 2; tn <= 9; tn++) allTaken.push("x-2026-" + tn);
+reset(); allTaken.forEach(function(sl){ VENUES.push(ven(sl)); });
+pass("a bare 'x' next to 10 taken names gets a name with its own tail, checked", /^x-2026-seedab/.test(unique("x", "2026")), unique("x", "2026"));
+for (tn = 0; tn < 5; tn++) VENUES.push(ven("x-2026-seedab" + (tn ? "-" + (tn + 1) : "")));
+pass("if even the tail names are taken it STOPS (an unchecked name is never handed out)", unique("x", "2026") === "ERR");
 
 print("\nTHE GUARD AND THE REAL ROOM NAMES AGREE");
 var names = ["royal-hotel", "royalhotel", "royal-hotel-2026", "trivia-royal-hotel", "triviaroyalhotel", "musical-royal-hotel", "members-club", "club",
-             "raffle-club", "the-commercial", "commercial", "the-commercial-hotel", "crown", "crown-hotel", "trivia", "musical", "a-b", "ab", "triviatrivia", "trivia-trivia"];
+             "raffle-club", "the-commercial", "commercial", "the-commercial-hotel", "crown", "crown-hotel", "trivia", "musical", "a-b", "ab", "triviatrivia", "trivia-trivia",
+             "the-pub-4uxoy", "royal-hotel-", "venue-", "venue"];
 var mismatches = [], pairs = 0;
-function overlap(a, b){ var ra = roomVenueRooms(a), rb = roomVenueRooms(b); return ra.some(function(x){ return rb.indexOf(x) >= 0; }); }
+function overlap(a, b){ var ra = vpaRoomNames(a), rb = vpaRoomNames(b); return ra.some(function(x){ return rb.indexOf(x) >= 0; }); }
 names.forEach(function(a){
   names.forEach(function(b){
     if (a === b) return;
     pairs++;
     reset(); VENUES = [ven(b)];
-    var guard = clash(a);
-    if (guard !== overlap(a, b)) mismatches.push(a + " vs " + b + " guard=" + guard + " rooms=" + overlap(a, b));
+    var guard = clash(a), real = (ROOM_SLUG_RE.test(a) && ROOM_SLUG_RE.test(b)) ? (roomVenueRooms(a).some(function(x){ return roomVenueRooms(b).indexOf(x) >= 0; })) : overlap(a, b);
+    if (guard !== real) mismatches.push(a + " vs " + b + " guard=" + guard + " rooms=" + real);
   });
 });
 pass("for " + pairs + " pairs of addresses the guard says clash exactly when the real room names share a room", mismatches.length === 0, mismatches.slice(0, 4).join("; "));
@@ -171,12 +231,20 @@ pass("a clash is refused 409 and a failed check 503", /room_clash[\s\S]{0,40}409
 pass("a preview that cannot check answers 503, never a made-up name", /room_unchecked[\s\S]{0,80}503/.test((h || "").slice(h.indexOf("preview === true"), h.indexOf("preview === true") + 900)));
 pass("the preview passes the venue's own id so it is not blocked by itself", /vpaUniqueSlug\(env, stem, venueId, v\.postcode, venueId\)/.test(h || ""));
 
-print("\nEVERY NEW VENUE GOES THROUGH THE GUARD");
+print("\nEVERY NEW VENUE GOES THROUGH THE GUARD, AND A THROW LEAVES NOTHING BEHIND");
 var callers = (src.match(/vpaUniqueSlug\(env,/g) || []).length;
 pass("the Worker still has its venue creators on vpaUniqueSlug (the definition, 4 creators, the preview)", callers === 6, String(callers));
-pass("a venue insert never takes a slug from anywhere else",
-     (src.match(/vpaInsert\(env, 'vp_venues'/g) || []).length === 4);
-pass("the words an owner reads have no dash, no price", !/—|\$/.test(((/room_clash: '[^\n]*/.exec(src) || [""])[0]) + ((/room_unchecked: '[^\n]*/.exec(src) || [""])[0])));
+pass("a venue insert never takes a slug from anywhere else", (src.match(/vpaInsert\(env, 'vp_venues'/g) || []).length === 4);
+var iStart = src.indexOf("const NONE = ' Nothing was created.';");
+var iSlugS = src.indexOf("vpaUniqueSlug(env, vpaSlugify(name), name, postcode)", iStart), iFound = src.indexOf("vpaInsert(env, 'venueplay_founding'", iStart);
+pass("/start works out the TV address BEFORE it makes the account row (no orphan row when the check throws)", iSlugS > 0 && iFound > iSlugS, iSlugS + " < " + iFound);
+pass("/start answers 503 and no row when the check throws", /try \{ slug = await vpaUniqueSlug\(env, vpaSlugify\(name\), name, postcode\); \}\s*catch \(e\) \{ return json\(\{ error: [^\n]*503\)/.test(src));
+pass("HQ Add venue answers 503 before it makes anything when the check throws", /try \{ slug = await vpaUniqueSlug\(env, slugIn, name,[^\n]*\n\s*catch \(e\) \{ return json\(\{ error: [^\n]*503\)/.test(src));
+var iAdd = src.indexOf("async function vpbAddVenue("), iProv = src.indexOf("r = await vpaProvisionOneVenue(env, {", iAdd), iBefore = src.lastIndexOf("try {", iProv);
+pass("owner Add venue wraps making the venue in a try, after the quantity was raised, and rolls it back with a 503", iAdd > 0 && iBefore > src.indexOf("quantity: before + players", iAdd) && /provisionFailed\) return json\(\{ error: [^\n]*Nothing was added or charged[^\n]*503\)/.test(src));
+pass("sign-up (single venue) and group sign-up let the throw out: the webhook answers non-2xx and Stripe retries (the existing path for a failed insert)",
+     /real failure -> non-2xx -> Stripe retries/.test(src));
+pass("the words an owner reads have no dash, no price", !/\u2014|\$/.test(((/room_clash: '[^\n]*/.exec(src) || [""])[0]) + ((/room_unchecked: '[^\n]*/.exec(src) || [""])[0])));
 
 print(bad ? ("  " + bad + " FAILED") : ("ALL " + checksRan + " CHECKS PASSED"));
 if (bad) throw new Error(bad + " failed");

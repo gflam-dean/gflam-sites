@@ -696,7 +696,7 @@
   "counted_by": "lines"
  },
  "tools/test-add-venue-free-month.js": {
-  "checks": 80,
+  "checks": 83,
   "counted_by": "lines"
  },
  "tools/test-added-time-keeps-the-bonus-honest.js": {
@@ -2232,11 +2232,11 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/slug-ladder.test.js": {
-  "checks": 10,
+  "checks": 16,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/slug-room-clash.test.js": {
-  "checks": 43,
+  "checks": 71,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/sms-hook-failover.test.js": {

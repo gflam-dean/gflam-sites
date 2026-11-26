@@ -24,7 +24,7 @@ console = { log: function (m) { LOGS.push(String(m)); } };
 var MONTHLY = 'price_founding_monthly', ANNUAL = 'price_founding_annual';
 var ENV = { STRIPE_PRICE_MONTHLY: MONTHLY, STRIPE_PRICE_ANNUAL: ANNUAL, STRIPE_SECRET_KEY: 'x', SUPABASE_URL: 'https://example.invalid' };
 
-var calls, patched, provisioned;
+var calls, patched, provisioned, LASTSTATUS;
 
 /* Everything below here is a stand-in for the network. vpbAddVenue is NOT stubbed. */
 function arm(opts) {
@@ -51,7 +51,7 @@ function arm(opts) {
       venues: [{ id: 'v_existing' }], perms: null, owner: true, adminActor: null, authUserId: 'user_1',
     });
   };
-  vpaProvisionOneVenue = function (env, o) { provisioned.push(o); return Promise.resolve({ created: true, venue: { id: opts.newId || 'v_new', slug: 'new-venue' } }); };
+  vpaProvisionOneVenue = function (env, o) { provisioned.push(o); if (opts.provisionThrows) return Promise.reject(new Error('the TV address check could not read the database')); return Promise.resolve({ created: true, venue: { id: opts.newId || 'v_new', slug: 'new-venue' } }); };
   vpbAccountTotal = function () { return Promise.resolve(90); };
   vpbSubItem = function () {
     return Promise.resolve({
@@ -83,7 +83,8 @@ function run(opts) {
   var req = { json: function () { return Promise.resolve(_body); },
               text: function () { return Promise.resolve(JSON.stringify(_body)); } };
   var out = null;
-  vpbAddVenue(req, opts.env || ENV, function (body) { return { body: body }; }).then(function (r) { out = r; });
+  LASTSTATUS = null;
+  vpbAddVenue(req, opts.env || ENV, function (body, status) { LASTSTATUS = status || 200; return { body: body }; }).then(function (r) { out = r; });
   drainMicrotasks();
   return out && out.body;
 }
@@ -363,6 +364,15 @@ var c10 = run({ players: 30, plan: 'monthly', priceId: 'price_standard', periodE
 check('switch on, credit refused: logged loudly and the page is not told they got one', LOGS.some(function (l) { return /FREE MONTH CREDIT FAILED/.test(l); }) && c10.free_month_cents === 0, [LOGS, c10]);
 check('switch on, credit refused: the venue row still records the free month, with nothing credited', patched.some(function (p) { return !!p.body.free_month_at && p.body.free_month_cents === 0; }), patched);
 unpin();
+
+/* THE TV ADDRESS CHECK THROWS AFTER THE QUANTITY WAS RAISED (security review of INBOX 846, 26 Nov 2026).
+   vpbAddVenue raises the Stripe quantity BEFORE it makes the venue. A throw from the venue making (the address check cannot
+   read the database) used to leave that raise standing and answer a bare 500: charged for a venue that was never made. */
+var t1 = run({ players: 50, plan: 'monthly', provisionThrows: true });
+var qty = calls.filter(function (c) { return /subscription_items/.test(c.path); }).map(function (c) { return c.params.quantity; });
+check('the venue cannot be made (check throws): the quantity is raised, then put back exactly (90 + 50, then 90)', qty.length === 2 && qty[0] === 140 && qty[1] === 90, qty);
+check('the venue cannot be made: 503 and "Nothing was added or charged"', LASTSTATUS === 503 && /Nothing was added or charged/.test(t1.error), [LASTSTATUS, t1]);
+check('the venue cannot be made: no free month, no invoice item, no row patched', charges().length === 0 && credits().length === 0 && patched.length === 0, [calls, patched]);
 print(fails ? ('FAILED ' + fails) : ('ALL ' + ran + ' CHECKS PASSED'));
 
 if (fails) { throw new Error('add-venue free month: ' + fails + ' failed'); }

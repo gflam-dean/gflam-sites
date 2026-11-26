@@ -4,10 +4,12 @@
 -- WHY. A venue's rooms (its own, trivia, musical, raffle, members) are named from a hash of its slug with every character that is
 -- not a letter or a number REMOVED. So royalhotel and royal-hotel get the SAME rooms. The billing Worker now refuses such an
 -- address at sign-up and at HQ "Move TV address" (builds/slug-collision-846-26nov.md). This index is the second lock, in the
--- database, so no other route (a hand-made row, a later code path) can create the same pair. It does NOT cover the format-word
--- case (trivia-royal-hotel vs royal-hotel); only the Worker guard does.
+-- database, so no other route (a hand-made row, a later code path, two sign-ups racing) can create the same pair.
+-- WHAT IT DOES NOT COVER (only the Worker's exact room-overlap check does): old addresses (vp_venue_slug_aliases), the format-word
+-- case (trivia-royal-hotel vs royal-hotel), and two unrelated names that meet by chance in the 6 character room code
+-- (the-pub-4uxoy vs royal-hotel). It is a cheap extra lock, not the guard.
 -- NO EXISTING ROOM NAME CHANGES. Nothing is renamed or rewritten here: it adds one index and nothing else.
--- RUN ONLY AFTER builds/slug-clash-live-check-26nov.sql query 1 returns ZERO rows on LIVE. If two venues already clash, the index
+-- RUN ONLY AFTER builds/slug-clash-live-check-26nov.sql queries 1, 2 and 3 return ZERO rows on LIVE. If two venues already clash, the index
 -- cannot be built; the block below REFUSES first and lists them, changing nothing. Main decides what to do with a real pair
 -- (rename one venue and re-key its TVs); do not force this file past a refusal.
 -- ORDER. Independent of the Worker: either order is safe (the Worker guard works without the index).

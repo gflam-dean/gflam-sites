@@ -44,12 +44,16 @@ vpaSelect = async function (env, table, query, strict) {
     var rows = db.venues.slice(), idq = q(query, 'id'), sl = q(query, 'slug');
     if (idq) rows = rows.filter(function (v) { return v.id === idq.slice(3); });
     if (sl) rows = rows.filter(function (v) { return v.slug === sl.slice(3); });
+    var voff = q(query, 'offset'), vlim = q(query, 'limit');
+    if (voff !== null) rows = rows.slice(+voff, +voff + +vlim);   // paged like PostgREST, or a paged read never ends
     return rows.map(function (v) { return Object.assign({}, v); });
   }
   if (table === 'vp_venue_slug_aliases') {
     var a = db.aliases.slice(), s2 = q(query, 'slug'), vq = q(query, 'venue_id');
     if (s2) a = a.filter(function (r) { return r.slug === s2.slice(3); });
     if (vq) a = a.filter(function (r) { return r.venue_id === vq.slice(3); });
+    var aoff = q(query, 'offset'), alim = q(query, 'limit');
+    if (aoff !== null) a = a.slice(+aoff, +aoff + +alim);
     return a.map(function (r) { return Object.assign({}, r); });
   }
   return [];
@@ -134,7 +138,7 @@ print('\nTWO ADDRESSES MUST NOT SHARE ROOMS (INBOX 846: royalhotel and royal-hot
 reset(); r = call('u-owner', { venue_id: V1, slug: 'lunatichotel' });
 check('a venue may move to its own letters (no other venue involved): the move goes ahead', r.status === 200 && rpcCalls.length === 1, r);
 reset(); FAILREAD = true; r = call('u-owner', { venue_id: V1, slug: 'the-lunatic-4220' }); FAILREAD = false;
-check('the clash check cannot read: 503 "Nothing changed", the database never asked', r.status === 503 && /Nothing changed/.test(r.body.error) && rpcCalls.length === 0, [r, rpcCalls]);
+check('the clash check cannot read: 503 "could not be checked", the database never asked', r.status === 503 && /could not be checked/.test(r.body.error) && rpcCalls.length === 0, [r, rpcCalls]);
 reset(); FAILREAD = true; r = call('u-owner', { venue_id: V1, preview: true }); FAILREAD = false;
 check('the preview cannot read the clash check: 503, not a made-up name', r.status === 503 && r.body.reason === 'room_unchecked', r);
 

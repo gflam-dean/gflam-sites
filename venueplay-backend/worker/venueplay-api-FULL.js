@@ -2277,89 +2277,119 @@ function vpTeamTally(boards) {
        royal-hotel-2026-a1b2c3    nine of them, which does not
 
    Existing venues are untouched. This only decides the name a NEW venue gets. */
-/* TWO ADDRESSES, ONE SET OF ROOMS (INBOX 846, security review 26 Nov 2026).
-   Every room a venue has (its own, and trivia, musical, raffle, members) is named from a hash of its slug with every
-   character that is not a letter or a number REMOVED: royalhotel and royal-hotel get the SAME rooms, and the main room of
-   "trivia-royal-hotel" is the trivia room of "royal-hotel". Two venues on those rooms share TVs, phones and host
-   tickets. Existing room names cannot change (live TVs), so the guard is at the door: a new address may not have the
-   same letters-and-numbers as another venue's current or old address, nor be that plus a format word in front, nor
-   that with a format word taken off. The format words are the game Worker's ROOM_FORMATS; a test holds both lists equal.
-   Throws when the database cannot be read: a sign-up or a move that cannot be checked must not go ahead. */
+/* TWO ADDRESSES, ONE SET OF ROOMS (INBOX 846, security reviews 26 Nov 2026).
+   Every room a venue has (its own, and trivia, musical, raffle, members) is named "vp-" + a 6 character hash of the slug with
+   every character that is not a letter or a number REMOVED (roomVenueCode / roomVenueRooms in venueplay-room.js, copied into
+   the game Worker). So royalhotel and royal-hotel have the SAME rooms, the main room of trivia-royal-hotel is the trivia room
+   of royal-hotel, and two unrelated names can even meet by chance in the 6 characters (a brute force found the-pub-4uxoy,
+   whose trivia room is royal-hotel's raffle room). Two venues on one room share TVs, phones and host tickets.
+   Existing room names cannot change (live TVs), so the guard is at the door and it is EXACT: work out the rooms the new
+   address would have, with this copy of the room server's own derivation, and refuse it if ANY of them is a room of ANY other
+   venue's current or old address. The stripped-equal and format-word cases are just cases of that. The two functions below
+   are copies; slug-room-clash.test.js fails if they differ from venueplay-room.js or venueplay-game.js.
+   The lists are read in full, page after page (a full page only means "read the next one"). A read that fails THROWS: a sign-up
+   or a move that cannot be checked must not go ahead (callers that charge first undo it, see vpbAddVenue). */
 const VPA_ROOM_FORMATS = ['trivia', 'musical', 'raffle', 'members'];
-function vpaSlugRoomKey(slug) { return String(slug == null ? '' : slug).toLowerCase().replace(/[^a-z0-9]/g, ''); }
-function vpaSlugRoomClashKeys(key) {
-  const keys = [key];
-  VPA_ROOM_FORMATS.forEach(function (f) {
-    keys.push(f + key);
-    if (key.length > f.length && key.indexOf(f) === 0) keys.push(key.slice(f.length));
-  });
-  return keys;
+function vpaRoomVenueCode(slug) {
+  let s = String(slug || '').toLowerCase().replace(/[^a-z0-9]/g, ''), h = 2166136261 >>> 0;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+  const A = 'ACDEFGHJKMNPQRSTUVWXYZ2345679'; let out = '', x = h || 1;
+  for (let j = 0; j < 6; j++) { x = (Math.imul(x, 1103515245) + 12345) >>> 0; out += A[x % A.length]; }
+  return out;
 }
-async function vpaSlugRoomClash(env, slug, ownVenueId) {
-  const key = vpaSlugRoomKey(slug);
-  if (!key) return true;
-  const keys = vpaSlugRoomClashKeys(key);
-  /* Only addresses whose letters and numbers can match: the same characters in the same order with anything (hyphens)
-     between them. The exact test is done below, on the rows that come back. */
-  const or = '(' + keys.map(function (k) { return 'slug.ilike.' + k.split('').join('*'); }).join(',') + ')';
-  const LIMIT = 1000;
-  const own = String(ownVenueId || '');
-  const read = async function (table, cols, optional) {
+/* roomVenueRooms without its "must look like a slug" gate: an address that room server would not serve still gets its rooms
+   worked out here, so a stored odd slug can never hide a clash. An address with no letter or number has no usable rooms: [] . */
+function vpaRoomNames(slug) {
+  const s = String(slug == null ? '' : slug).trim().toLowerCase();
+  if (!/[a-z0-9]/.test(s)) return [];
+  const out = ['vp-' + vpaRoomVenueCode(s)];
+  for (let i = 0; i < VPA_ROOM_FORMATS.length; i++) out.push('vp-' + vpaRoomVenueCode(VPA_ROOM_FORMATS[i] + '-' + s));
+  return out;
+}
+async function vpaRoomRead(env, table, cols, order, optional) {
+  const SIZE = 1000, CAP = 200, out = [];
+  for (let page = 0; page < CAP; page++) {
     let rows;
-    try { rows = await vpaSelect(env, table, 'select=' + cols + '&or=' + encodeURIComponent(or) + '&limit=' + LIMIT, true); }
+    try { rows = await vpaSelect(env, table, 'select=' + cols + '&order=' + order + '&limit=' + SIZE + '&offset=' + out.length, true); }
     catch (e) {
       /* Before migration 212 runs the old-address table is not there (404): nothing to check. Any other failure stops. */
-      if (optional && e && e.status === 404) return [];
+      if (optional && page === 0 && e && e.status === 404) return [];
       throw e;
     }
-    if (!Array.isArray(rows) || rows.length >= LIMIT) throw new Error('read ' + table + ': not a complete list');
-    return rows;
-  };
-  const venues = await read('vp_venues', 'id,slug', false);
-  const olds = await read('vp_venue_slug_aliases', 'slug,venue_id', true);
-  const mine = function (r) { return own && String(r.venue_id || r.id || '') === own; };
-  return venues.concat(olds).some(function (r) {
-    if (!r || mine(r)) return false;
-    const k2 = vpaSlugRoomKey(r.slug);
-    if (!k2) return false;
-    return k2 === key || VPA_ROOM_FORMATS.some(function (f) { return k2 === f + key || key === f + k2; });
+    if (!Array.isArray(rows)) throw new Error('read ' + table + ': the database answered with something that is not a list');
+    if (rows.length === 0) return out;   // only an EMPTY page ends the list
+    for (let i = 0; i < rows.length; i++) out.push(rows[i]);
+  }
+  throw new Error('read ' + table + ': more than ' + out.length + ' rows, page cap reached before the end of the list');
+}
+async function vpaRoomIndex(env) {
+  const venues = await vpaRoomRead(env, 'vp_venues', 'id,slug', 'id.asc', false);
+  const olds = await vpaRoomRead(env, 'vp_venue_slug_aliases', 'slug,venue_id', 'slug.asc', true);
+  const byRoom = {};
+  venues.concat(olds).forEach(function (r) {
+    if (!r) return;
+    const owner = String(r.venue_id || r.id || '');
+    vpaRoomNames(r.slug).forEach(function (n) { (byRoom[n] = byRoom[n] || []).push(owner); });
   });
+  return { byRoom: byRoom };
+}
+/* true when any room of this address is a room of an address that is NOT ownVenueId's (a venue never clashes with itself). */
+function vpaRoomClashIn(index, slug, ownVenueId) {
+  const names = vpaRoomNames(slug);
+  if (!names.length) return true;
+  const own = String(ownVenueId || '');
+  return names.some(function (n) { return (index.byRoom[n] || []).some(function (o) { return !own || o !== own; }); });
+}
+async function vpaSlugRoomClash(env, slug, ownVenueId, index) {
+  return vpaRoomClashIn(index || await vpaRoomIndex(env), slug, ownVenueId);
 }
 
-async function vpaSlugTaken(env, slug, ownVenueId) {
+async function vpaSlugTaken(env, slug, ownVenueId, index) {
   const rows = await vpaSelect(env, 'vp_venues', 'slug=eq.' + encodeURIComponent(slug) + '&select=id&limit=1');
   if (rows && rows.length) return true;
-  if (await vpaSlugRoomClash(env, slug, ownVenueId)) return true;
   /* AN OLD ADDRESS IS TAKEN FOR EVER (migration 212, Dean's open question 32). A venue that moved its TV address keeps
      the old one forwarding: printed table talkers, TV bookmarks and the TV apps carry it. A new venue handed that
      address would get the old pub's printed QR codes. Before 212 runs the table is not there, vpaSelect answers [] and
      nothing changes; after it, the database refuses the insert anyway (vp_venues_slug_alias_guard), and this keeps a
      sign-up from ever reaching that refusal. */
   const old = await vpaSelect(env, 'vp_venue_slug_aliases', 'slug=eq.' + encodeURIComponent(slug) + '&select=venue_id&limit=1');
-  return !!(old && old.length);
+  if (old && old.length) return true;
+  return await vpaSlugRoomClash(env, slug, ownVenueId, index);
 }
 
 async function vpaUniqueSlug(env, base, seed, postcode, ownVenueId) {
   const pc = String(postcode || '').replace(/\D/g, '').slice(0, 4);
   const stem = base || ('venue-' + String(seed || '').replace(/[^a-z0-9]/gi, '').slice(0, 8));
+  /* The rooms of every other address are read ONCE for the whole ladder and every candidate is tested against that copy. */
+  let index = null;
+  const taken = async function (cand) {
+    if (!index) index = await vpaRoomIndex(env);
+    return vpaSlugTaken(env, cand, ownVenueId, index);
+  };
 
-  if (!(await vpaSlugTaken(env, stem, ownVenueId))) return stem;
+  if (!(await taken(stem))) return stem;
 
   if (pc) {
     const withPc = stem + '-' + pc;
-    if (!(await vpaSlugTaken(env, withPc, ownVenueId))) return withPc;
+    if (!(await taken(withPc))) return withPc;
   }
 
   // Two venues of the same name in the same postcode. Rare, and it does happen.
   const root = pc ? stem + '-' + pc : stem;
   for (let n = 2; n <= 9; n++) {
     const cand = root + '-' + n;
-    if (!(await vpaSlugTaken(env, cand, ownVenueId))) return cand;
+    if (!(await taken(cand))) return cand;
   }
 
   /* Nine of them. Something is wrong, but a signup must not fail over a name, so
-     fall back to what cannot collide and let it be ugly. */
-  return root + '-' + String(seed || Date.now()).replace(/[^a-z0-9]/gi, '').slice(0, 6);
+     fall back to a name with a tail of its own, still checked, a few tries. If even those are
+     taken, stop: a name that was never checked must not be handed out. */
+  const tail = String(seed || Date.now()).replace(/[^a-z0-9]/gi, '').slice(0, 6).toLowerCase();
+  for (let t = 0; t < 5; t++) {
+    const cand = root + '-' + tail + (t ? '-' + (t + 1) : '');
+    if (!(await taken(cand))) return cand;
+  }
+  throw new Error('no free TV address for ' + stem);
 }
 
 // Australian mobile -> E.164 (+61...). Falls back to a bare +digits form.
@@ -2551,7 +2581,10 @@ async function vpaHandleVenue(request, env, json) {
   }
   const venueKind = kindIn || (entityType === 'non_profit' ? 'club' : 'pub');
 
-  const slug = await vpaUniqueSlug(env, slugIn, name, String((b.postcode || '')).replace(/\D/g, '').slice(0, 4));
+  /* Nothing has been made yet, so a check that cannot be read (or no free address) stops here, cleanly. */
+  let slug;
+  try { slug = await vpaUniqueSlug(env, slugIn, name, String((b.postcode || '')).replace(/\D/g, '').slice(0, 4)); }
+  catch (e) { return json({ error: 'The TV address could not be checked just now. Nothing was created. Try again in a minute.' }, 503); }
   let foundingId = null;
   let foundingRow = null;
   // HQ's Add venue form has always offered a comp/demo tick and this Worker has always ignored
@@ -4033,6 +4066,11 @@ async function vpaProspectSetUp(env, actor, b, json, opts) {
   const site = (env.SITE_URL || 'https://venueplay.com.au').replace(/\/+$/, '');
   const warnings = [];
   if (offer.warning) warnings.push(offer.warning);
+  /* THE TV ADDRESS FIRST (security review 26 Nov 2026): it reads the database and can now stop the sign-up, and nothing may
+     have been made when it does (no orphan account record, no second one on a retry). */
+  let slug;
+  try { slug = await vpaUniqueSlug(env, vpaSlugify(name), name, postcode); }
+  catch (e) { return json({ error: 'The TV address could not be checked just now.' + NONE.replace(/^\s*/, ' ') }, 503); }
   // 1. The account record: a paying founding row with no card, as /admin/venue makes one.
   const founding = await vpaInsert(env, 'venueplay_founding', {
     venue_name: name, contact_email: vpqRealEmail(email) || '', mobile: mobileRaw || null, postcode: postcode,
@@ -4041,7 +4079,6 @@ async function vpaProspectSetUp(env, actor, b, json, opts) {
   const foundingId = founding && founding.id;
   // 2. The venue. terms_required with NO compliance record: the console and the game Worker hold
   //    every game until the owner or a manager ticks section 6 themselves.
-  const slug = await vpaUniqueSlug(env, vpaSlugify(name), name, postcode);
   const venue = await vpaInsert(env, 'vp_venues', {
     name: name, slug: slug, timezone: vpaTimezoneFromPostcode(postcode), postcode: postcode, au_state: state,
     venue_kind: entityType === 'non_profit' ? 'club' : 'pub', entity_type: entityType,
@@ -10708,7 +10745,7 @@ const VPA_ADDRESS_REFUSED = {
   taken_old: 'That was another venue\'s TV address and still forwards to it, so it can never be used again.',
   code_clash: 'That address would share a screen channel with another venue. Add the suburb or postcode to it.',
   room_clash: 'That address is too close to another venue\'s TV address, so the two would share screens. Add the suburb or postcode to it.',
-  room_unchecked: 'The address could not be checked just now. Nothing changed. Try again.',
+  room_unchecked: 'The address could not be checked just now. Try again in a minute.',
   game_on: 'A game is open at this venue right now. Move the address once the night is over.',
   no_code: 'This venue has no join code of its own, so its printed code would change. Ask for help before moving it.',
   no_venue: 'That venue no longer exists.',
@@ -16016,14 +16053,20 @@ async function vpbAddVenue(request, env, json) {
     }
     // Provision the new venue under the same account + owner login. forceNew only when a
     // same-named venue exists at a DIFFERENT postcode, which the block above has just established.
-    r = await vpaProvisionOneVenue(env, {
-      foundingId: foundingId, groupId: null, name: name, seats: players, postcode: postcode,
-      authUserId: o.authUserId, forceNew: !!(sameName && sameName.length), alertSource: 'add_venue',
-    });
+    /* THE QUANTITY WAS RAISED ABOVE, so a throw from here (the TV address check cannot read the database, or no free
+       address) must put it back exactly as a venue that was not made does (security review 26 Nov 2026). */
+    let provisionFailed = false;
+    try {
+      r = await vpaProvisionOneVenue(env, {
+        foundingId: foundingId, groupId: null, name: name, seats: players, postcode: postcode,
+        authUserId: o.authUserId, forceNew: !!(sameName && sameName.length), alertSource: 'add_venue',
+      });
+    } catch (e) { provisionFailed = true; r = null; console.log('[billing] add-venue: the venue could not be made for ' + name + ': ' + (e && e.message)); }
     if (!r || !r.created) {
       if (preBefore != null) {
         await vpbStripePost(env, 'subscription_items/' + encodeURIComponent(preInfo.itemId), { quantity: Math.max(preBefore, 1), proration_behavior: 'none' });
       }
+      if (provisionFailed) return json({ error: 'We could not add that venue just now. Nothing was added or charged. Please try again in a minute.' }, 503);
       // Nothing was added, and there is no name clash left to explain it, so do not invent one.
       return json({ error: 'Could not add that venue just now. Nothing was charged. Please try again, and if it keeps happening email hello@venueplay.com.au.' }, 500);
     }

@@ -58,9 +58,8 @@ function lifted(head){
   }
   return null;
 }
-eval(lifted("function vpaSlugRoomKey("));
-eval(lifted("function vpaSlugRoomClashKeys("));
-eval(lifted("async function vpaSlugRoomClash("));
+["function vpaRoomVenueCode(", "function vpaRoomNames(", "async function vpaRoomRead(", "async function vpaRoomIndex(",
+ "function vpaRoomClashIn(", "async function vpaSlugRoomClash("].forEach(function(h){ var f = lifted(h); pass("the Worker still has " + h.replace(/^(async )?function /, "").replace("(", ""), !!f); (0, eval)(f); });
 eval(fnTaken);
 eval(fnSlug);
 
