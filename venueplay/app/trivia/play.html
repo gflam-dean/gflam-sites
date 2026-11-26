@@ -10,11 +10,6 @@
 <link rel="icon" href="/favicon-48.png?v=f4" type="image/png" sizes="48x48">
 <link rel="icon" href="/icon-192.png?v=f4" type="image/png" sizes="192x192">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=f4">
-<link rel="manifest" href="/app/player.webmanifest">   <!-- Add to Home Screen opens this page full screen (2 Nov 2026) -->
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="venueplay">
-<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Hanken+Grotesk:wght@500;700;800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
@@ -314,8 +309,6 @@
     <!-- Dean's round 5 picks (6 Nov 2026): "You're in, <name>" with Tonight and This week here, or "No game here right now".
          Drawn by /app/vp-tonight.js; the block above is what shows without it, and for any other heading. -->
     <div class="vpt hidden" id="vpTonight"></div>
-    <!-- Full screen on Android and iPad; shown and wired by /app/vp-fullscreen.js, hidden everywhere else -->
-    <button type="button" class="vp-fsbtn" data-vp-fs style="display:none"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>Full screen</button>
   </div>
 
   <!-- QUESTION -->
@@ -440,7 +433,6 @@
 <script src="/app/vp-demo.js"></script>   <!-- the try-it demo: their own name, email and mobile from sign-up, never the tick (INBOX 82) -->   <!-- "Your details" as a real form with name= and autocomplete on every box, so iPhone and Android autofill work (5 Nov 2026) -->
 <script src="/app/vp-feedback.js"></script>
 <script src="/app/vp-celebrate.js"></script>
-<script src="/app/vp-fullscreen.js"></script>   <!-- Full screen button + iPhone home screen tip (2 Nov 2026) -->
 <script src="/app/vp-qring.js"></script>   <!-- the countdown ring, one copy with the drink coaster (12 Nov 2026) -->
 <script src="/app/vp-phonead.js"></script>
 <script src="/app/vp-whatson.js"></script>   <!-- the venue's own What's on nights: one set of date rules (INBOX 110) -->
@@ -1711,9 +1703,6 @@
   if(typeof VPDetails==="object") VPDetails.wire({ join:join, kind:"team" });
   if(typeof VPDemo==="object" && VPDemo.takePrefill()) VPDemo.applyPrefill(document);   // read once, then out of the address
   else { $("nameIn").addEventListener("keydown", function(e){ if(e.key==="Enter") join(); }); $("joinBtn").addEventListener("click", join); }
-  /* Full screen: the button (data-vp-fs) and the iPhone home screen tip are /app/vp-fullscreen.js.
-     The tip only on "That's a wrap" (see the note at the top of that file); never with a question up. */
-  try{ if(window.VPFullscreen) VPFullscreen.init({ quiet:function(){ return !$("vFinal").classList.contains("hidden"); } }); }catch(e){}
   // ---- menu (Light mode / Leave) ----
   var menuBtn=$("menuBtn"), menuPanel=$("menuPanel");
   if(menuBtn){ menuBtn.addEventListener("click", function(e){ e.stopPropagation(); menuPanel.classList.toggle("hidden"); }); }
