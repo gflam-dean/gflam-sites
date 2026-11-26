@@ -2751,7 +2751,7 @@ MUTATIONS = [
      'An Australian alcohol vending machine',
      'llms.txt calls the unapproved machine Australian again'),
     ('gflam-claims-26nov.test.py', 'theminibar/privacy-policy.html',
-     'our hotel partners',
+     '<<ANY:our hotel partners>>',
      'our Australian hotel partners',
      'the Mini Bar privacy page claims Australian hotel partners'),
     # THE GATE'S OWN RELIABILITY, 27 Oct 2026 (tools/gatelib.py, verify-live's Browser, the wake check).
