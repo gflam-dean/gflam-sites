@@ -12,7 +12,13 @@
 -- FAQ "Contacting us" sends venues to a billing menu option nobody has proved; four saved replies promised or
 -- implied more than we can show. tools/help-seed-matches-faq.test.py and tools/test-help-saved-replies.js apply this
 -- file after the earlier ones and hold the repo copies to it.
+--
+-- IT SAYS WHAT IT DID. An HQ-edited row is skipped on purpose, so the closing block at the end counts the rows now
+-- carrying 'migration 232', RAISES NOTICE naming every row it skipped (rewrite that one by hand against the live
+-- words), and RAISES AN EXCEPTION only when NOTHING changed (a run that did nothing at all must not look like success;
+-- 162 does the same). Read-back and rollback are at the foot of the file.
 -- =====================================================================
+
 
 update public.vp_help_faq
    set answer = 'Every venue asks for your first name and mobile, and you can still join trivia, musical bingo and bingo with just a name. Some venues also ask for a last name, email or postcode. You choose which of venueplay, the venue and, when one is running the game, a visiting host can send you news and offers. The venue holds the details given at that venue, and venueplay keeps your first name and mobile so you are not asked again. To be taken off a list, ask the venue or contact us and we will remove you. The full privacy policy is at venueplay.com.au/privacy.',
@@ -22,7 +28,7 @@ update public.vp_help_faq
    and answer = 'To play you only need a name. Some venues also ask for an email, a mobile or a postcode, and may ask whether you would like to hear from them; that is always your choice and is never needed to play. Those details belong to the venue. To be taken off a venue''s list, ask the venue or contact us and we will remove you. The full privacy policy is at venueplay.com.au/privacy.';
 
 update public.vp_help_faq
-   set answer = 'Player details collected at your venue belong to your venue. Every player is asked for a first name and mobile. You choose whether to also ask for a last name, email or postcode. Players see an unticked box to hear from your venue, and offers go only to players who tick it. The account owner can download players who opted in. When an account is closed, the details that identify players are deleted within 90 days.',
+   set answer = 'Player details collected at your venue belong to your venue. Every player is asked for a first name and mobile. You choose whether to also ask for a last name, email or postcode. Players see an unticked box to hear from your venue, and only players who tick it are added to your marketing list, once you switch on Ask players to opt in in Settings. The account owner can download players who opted in. When an account is closed, the details that identify players are deleted within 90 days.',
        updated_at = now(),
        updated_by = 'migration 232'
  where id = '774e96e6-3a02-5cd1-b3ec-66dcda83efec'
@@ -62,3 +68,31 @@ update public.vp_help_saved_replies
        updated_by = 'migration 232'
  where seed_key = E'pp-refund'
    and body = E'Hi {first_name},\n\nThanks for getting in touch. Here\'s how refunds work: within 7 days of buying, before you press start, it\'s a full refund. After 7 days, before you press start, your licence stays ready for you for a year. Once a party has started, we can\'t refund it.\n\nI\'ve passed your request to our accounts team and they\'ll come back to you within one business day.\n\nCheers,';
+
+-- The check. Words only: it reads, never writes.
+do $$
+declare
+  done_faq int; done_rep int; skipped text := '';
+  r record;
+begin
+  select count(*) into done_faq from public.vp_help_faq where id in ('d5534a18-4428-586e-9793-f9acbf9574a1','774e96e6-3a02-5cd1-b3ec-66dcda83efec','df7d1acb-f519-5a1a-8889-518c0d69cb87') and updated_by = 'migration 232';
+  select count(*) into done_rep from public.vp_help_saved_replies where seed_key in ('venue-signin','venue-refund','player-details','pp-refund') and updated_by = 'migration 232';
+  for r in select id::text as k from public.vp_help_faq where id in ('d5534a18-4428-586e-9793-f9acbf9574a1','774e96e6-3a02-5cd1-b3ec-66dcda83efec','df7d1acb-f519-5a1a-8889-518c0d69cb87') and coalesce(updated_by, '') <> 'migration 232' loop
+    skipped := skipped || ' faq ' || r.k;
+  end loop;
+  for r in select seed_key as k from public.vp_help_saved_replies where seed_key in ('venue-signin','venue-refund','player-details','pp-refund') and coalesce(updated_by, '') <> 'migration 232' loop
+    skipped := skipped || ' reply ' || r.k;
+  end loop;
+  if done_faq + done_rep = 0 then
+    raise exception 'Migration 232 changed nothing: every help FAQ row and saved reply it targets has been edited since (or the earlier migrations have not run). Rewrite the words by hand from venueplay/data/help-faq.json and venueplay/app/vp-helpdesk-hq.js.';
+  end if;
+  raise notice 'Migration 232: % of 3 FAQ rows and % of 4 saved replies changed.%', done_faq, done_rep,
+    case when skipped = '' then ' None skipped.' else ' Skipped (edited in HQ since, change by hand):' || skipped end;
+end $$;
+
+-- Read it back (read only):
+--   select id, left(answer, 60), updated_by from public.vp_help_faq where updated_by = 'migration 232';
+--   select seed_key, left(body, 60), updated_by from public.vp_help_saved_replies where updated_by = 'migration 232';
+
+-- Rollback: put back the words 126/106 and the earlier migrations left (they are the "and answer = / and body =" text of each
+-- update above), one row at a time, only where updated_by is still 'migration 232' (so a later HQ edit is never undone).

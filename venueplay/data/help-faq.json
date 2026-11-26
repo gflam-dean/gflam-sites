@@ -59,7 +59,7 @@
       },
       {
         "q": "Your players' details",
-        "a": "Player details collected at your venue belong to your venue. Every player is asked for a first name and mobile. You choose whether to also ask for a last name, email or postcode. Players see an unticked box to hear from your venue, and offers go only to players who tick it. The account owner can download players who opted in. When an account is closed, the details that identify players are deleted within 90 days."
+        "a": "Player details collected at your venue belong to your venue. Every player is asked for a first name and mobile. You choose whether to also ask for a last name, email or postcode. Players see an unticked box to hear from your venue, and only players who tick it are added to your marketing list, once you switch on Ask players to opt in in Settings. The account owner can download players who opted in. When an account is closed, the details that identify players are deleted within 90 days."
       },
       {
         "q": "Contacting us",
