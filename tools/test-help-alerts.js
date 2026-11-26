@@ -303,16 +303,16 @@ function H(o) { return helpParseEmail(mail(o)).headers; }
   var al = failAlerts();
   check('ONE alert email goes to hello@venueplay.com.au', al.length === 1 && al[0].to.join() === 'hello@venueplay.com.au', sent.map(function (m) { return [m.to, m.subject]; }));
   check('it names the sender and the subject and says what failed', al[0] && /pat@royalhotel\.com\.au/.test(al[0].html) && /Our TV is black/.test(al[0].html) && /ticket/i.test(al[0].html), al[0] && al[0].html.slice(0, 600));
-  check('it says the original is still in the hello@ mailbox', al[0] && /hello@ mailbox/i.test(al[0].html));
+  check('it says where the original should be, that a straight-to-help.* mail skips Migadu, and gives the Message-ID', al[0] && /should be in the Migadu mailbox/i.test(al[0].html) && /may skip|skips Migadu/i.test(al[0].html) && /&lt;f1@x&gt;/.test(al[0].html));
   check('it carries the X-VP-Help header and comes from the send. domain (so it can never come back in as a ticket)', al[0] && al[0].headers['X-VP-Help'] === 'alert' && /@send\.venueplay\.com\.au>?$/.test(al[0].from), al[0] && al[0].from);
   check('nothing at all went to the sender', sent.every(function (m) { return m.to.join().indexOf('royalhotel') === -1; }), sent.map(function (m) { return m.to; }));
-  var ar = auditRows('inbound_email_failed');
+  var ar = auditRows('help_inbound_email_failed');
   check('one audit row: from, subject, reason and time, no body', ar.length === 1 && ar[0].detail.from === 'pat@royalhotel.com.au' && ar[0].detail.subject === 'Our TV is black' && !!ar[0].detail.reason && !!ar[0].detail.at && JSON.stringify(ar[0]).indexOf('Hello there') === -1, ar[0]);
-  check('the audit row holds exactly these fields and no others (never a body)', ar[0] && Object.keys(ar[0].detail).sort().join() === 'at,error,from,reason,stage,subject,to', ar[0] && Object.keys(ar[0].detail));
+  check('the audit row holds exactly these fields and no others (never a body)', ar[0] && Object.keys(ar[0].detail).sort().join() === 'at,error,from,message_id,reason,stage,subject,to', ar[0] && Object.keys(ar[0].detail));
   check('the audit row is an automatic one (no actor)', ar[0] && !ar[0].actor_admin && /automatic/i.test(ar[0].actor_label), ar[0]);
   FAIL['vp_help_tickets:POST'] = 1; sent.length = 0;
   await inbound(VPH, mail({ from: 'Sam <sam@pub.com.au>', to: 'support@venueplay.com.au', subject: 'Second failure', mid: '<f2@x>' }));
-  check('a second failure for the same reason within the hour: audit row yes, second email no', failAlerts().length === 0 && auditRows('inbound_email_failed').length === 2, [failAlerts().length, auditRows('inbound_email_failed').length]);
+  check('a second failure for the same reason within the hour: audit row yes, second email no', failAlerts().length === 0 && auditRows('help_inbound_email_failed').length === 2, [failAlerts().length, auditRows('help_inbound_email_failed').length]);
   setNow(Date.parse('2026-11-26T02:05:00Z')); FAIL['vp_help_tickets:POST'] = 1;
   await inbound(VPH, mail({ from: 'Sam <sam@pub.com.au>', to: 'support@venueplay.com.au', subject: 'Third failure', mid: '<f3@x>' }));
   check('an hour later the same reason alerts again', failAlerts().length === 1, failAlerts().length);
@@ -328,7 +328,7 @@ function H(o) { return helpParseEmail(mail(o)).headers; }
   check('a parse error is its own reason, alerted, and the envelope sender is still named', rp2 && rp2.action === 'failed' && failAlerts().length === 1 && /bounce@srs\.migadu\.com/.test(failAlerts()[0].html), [rp2, failAlerts().length]);
   sent.length = 0;
   var ns = await inbound(VPH, ['From: ', 'To: support@venueplay.com.au', 'Subject: Hi I need help', 'Message-ID: <ns@x>', 'Content-Type: text/plain', '', 'Hello'].join('\r\n'));
-  check('an email with no readable sender is not made a ticket, is alerted and audited (a real person may be behind it)', ns.action === 'ignored' && DB.vp_help_tickets.length === 0 && failAlerts().length === 1 && auditRows('inbound_email_failed').some(function (r) { return /no readable sender/i.test(r.detail.reason); }), [ns, failAlerts().length]);
+  check('an email with no readable sender is not made a ticket, is alerted and audited (a real person may be behind it)', ns.action === 'ignored' && DB.vp_help_tickets.length === 0 && failAlerts().length === 1 && auditRows('help_inbound_email_failed').some(function (r) { return /no readable sender/i.test(r.detail.reason) && r.detail.to === VPH && r.detail.message_id === '<ns@x>'; }) && failAlerts()[0].html.indexOf(VPH) !== -1, [ns, failAlerts().length]);
   world(); DB.vp_admin_audit = []; sent.length = 0; setNow(Date.parse('2026-11-26T05:00:00Z'));
   FAIL['vp_help_tickets:POST'] = 1; FAIL['vp_admin_audit:POST'] = 1;
   var f4 = await inbound(VPH, mail({ from: 'Kim <kim@club.com.au>', subject: 'Both down', mid: '<f4@x>' }));
@@ -336,7 +336,7 @@ function H(o) { return helpParseEmail(mail(o)).headers; }
   world(); DB.vp_admin_audit = []; sent.length = 0; setNow(Date.parse('2026-11-26T08:00:00Z'));
   var nokey = Object.assign({}, ENV); delete nokey.RESEND_API_KEY; FAIL['vp_help_tickets:POST'] = 1;
   var f5; try { f5 = await inbound(VPH, mail({ mid: '<f5@x>' }), nokey); } catch (e) { f5 = { threw: String(e) }; }
-  check('with the email service down (no key) the failure still never throws and is still audited', f5.action === 'failed' && auditRows('inbound_email_failed').length === 1 && sent.length === 0, [f5, sent.length]);
+  check('with the email service down (no key) the failure still never throws and is still audited', f5.action === 'failed' && auditRows('help_inbound_email_failed').length === 1 && sent.length === 0, [f5, sent.length]);
   world(); sent.length = 0;
   var okm = await inbound(VPH, mail({ from: 'Ana <ana@pub.com.au>', to: 'support@venueplay.com.au', subject: 'Fine', mid: '<ok1@x>' }));
   check('a good email still makes its ticket and sends no failure alert', okm.action === 'ticket' && failAlerts().length === 0);
@@ -344,22 +344,22 @@ function H(o) { return helpParseEmail(mail(o)).headers; }
   print('7. OTHER SILENT DROPS ARE WRITTEN DOWN (INBOX 841 part 2)');
   world(); DB.vp_admin_audit = []; sent.length = 0; HITS = {};
   var li = await helpInboundEmail({ to: VPH, from: 'x@y.z', raw: ['From: Jo <jo@pub.com.au>', 'To: support@venueplay.com.au', 'Subject: Re: our order', 'Message-ID: <l1@x>', 'List-Id: <team.pub.com.au>', 'Content-Type: text/plain', '', 'SECRETBODY'].join('\r\n') }, ENV);
-  var ir = auditRows('inbound_email_ignored');
+  var ir = auditRows('help_inbound_email_ignored');
   check('a person mail dropped as "a mailing list" leaves an audit row with from, subject and why', li.action === 'ignored' && ir.length === 1 && ir[0].detail.from === 'jo@pub.com.au' && ir[0].detail.subject === 'Re: our order' && ir[0].detail.reason === 'a mailing list', ir[0]);
   check('and sends nobody anything', sent.length === 0);
   check('no audit row carries the message body', JSON.stringify(DB.vp_admin_audit).indexOf('SECRETBODY') === -1);
   await inbound(VPH, mail({ from: 'no-reply@shop.example', mid: '<nr@x>' }));
-  check('an automatic sender is written down too', auditRows('inbound_email_ignored').some(function (r) { return r.detail.reason === 'an automatic sender'; }));
+  check('an automatic sender is written down too', auditRows('help_inbound_email_ignored').some(function (r) { return r.detail.reason === 'an automatic sender'; }));
   await inbound(VPH, mail({ from: 'Help Desk <hello@send.venueplay.com.au>', mid: '<own@x>' }));
-  check('our own mail coming round again is NOT written down (it would be one row per alert)', !auditRows('inbound_email_ignored').some(function (r) { return /our own/.test(r.detail.reason); }));
+  check('our own mail coming round again is NOT written down (it would be one row per alert)', !auditRows('help_inbound_email_ignored').some(function (r) { return /our own/.test(r.detail.reason); }));
   await inbound(VPH, mail({ from: 'reports@mail.yahoo.com', subject: 'Report Domain: venueplay.com.au Submitter: x Report-ID: 1', mid: '<dm9@x>' }));
-  check('a DMARC report is not written down either', !auditRows('inbound_email_ignored').some(function (r) { return /DMARC/.test(r.detail.reason); }));
+  check('a DMARC report is not written down either', !auditRows('help_inbound_email_ignored').some(function (r) { return /DMARC/.test(r.detail.reason); }));
   await inbound(VPH, mail({ from: '"American Express" <phish@evil.example>', subject: 'Verify your account', mid: '<ph@x>' }));
-  check('a phishing filing is written down', auditRows('inbound_email_ignored').some(function (r) { return r.detail.action === 'spam'; }), auditRows('inbound_email_ignored'));
+  check('a phishing filing is written down', auditRows('help_inbound_email_ignored').some(function (r) { return r.detail.action === 'spam'; }), auditRows('help_inbound_email_ignored'));
   HITS['ign-audit:' + helpDayKey()] = { n: 9999, until: NOWMS + 1e9 };
-  var before = auditRows('inbound_email_ignored').length;
+  var before = auditRows('help_inbound_email_ignored').length;
   await inbound(VPH, mail({ from: 'no-reply@shop2.example', mid: '<nr2@x>' }));
-  check('past the daily cap the ignored rows stop (a flood cannot fill the audit)', auditRows('inbound_email_ignored').length === before, [before, auditRows('inbound_email_ignored').length]);
+  check('past the daily cap the ignored rows stop (a flood cannot fill the audit)', auditRows('help_inbound_email_ignored').length === before, [before, auditRows('help_inbound_email_ignored').length]);
 
   print('8. A REPLY THREADS ONTO ITS TICKET (INBOX 841 part 3)');
   world(); sent.length = 0; HITS = null;
@@ -445,6 +445,59 @@ function H(o) { return helpParseEmail(mail(o)).headers; }
   setNow(B('2026-11-23T10:30'));
   try { await _d.scheduled({}, ENV, {}); } catch (e) { check('the hourly trigger runs without throwing', false, String(e)); }
   check('the hourly trigger raises an overdue ticket (the sweep is wired into scheduled())', digests().length === 1 && /1401/.test(digests()[0].html), digests().length);
+
+  print('10. REVIEW FIXES (INBOX 841 review): hostile text, customer tickets only, forward on failure');
+  world(); DB.vp_admin_audit = []; sent.length = 0; HITS = {}; setNow(Date.parse('2026-11-27T01:00:00Z'));
+  var HOST = '<img src=x onerror=1>\r\nBcc: x@evil.example\u2028\u2029Subject: boo ' + new Array(400).join('z');
+  await helpInboundFailed(ENV, { stage: 'file', from: 'a@b.example\r\nBcc: x@evil.example<script>', to: 'hello@help.venueplay.com.au\r\nBcc: y@evil.example', subject: HOST, message_id: '<m@x>\r\nBcc: z@evil.example', error: 'oops\r\n<b>' });
+  var ha = failAlerts()[0];
+  check('hostile subject, from, to and message id: the alert is still one email to staff only', failAlerts().length === 1 && ha.to.join() === 'hello@venueplay.com.au', ha && ha.to);
+  check('no line break, U+2028 or U+2029 reaches the subject line', ha && !/[\r\n\u2028\u2029]/.test(ha.subject), ha && ha.subject);
+  check('the subject is cut short (80 characters of the sender\'s subject)', ha && ha.subject.length < 200, ha && ha.subject.length);
+  check('no sender-written tag reaches the HTML unescaped', ha && ha.html.indexOf('<img src=x') === -1 && ha.html.indexOf('&lt;img src=x') !== -1 && ha.html.indexOf('<script') === -1 && ha.html.indexOf('<b>oops') === -1, ha && ha.html.slice(0, 900));
+  check('no sender-written header ends up in the headers sent', ha && Object.keys(ha.headers).join() === 'X-VP-Help' && !/Bcc/i.test(JSON.stringify(Object.keys(ha))), ha && ha.headers);
+  var hr = auditRows('help_inbound_email_failed')[0];
+  check('the audit row has no line break or tag-carrying field longer than its limit', hr && !/[\r\n\u2028\u2029]/.test(JSON.stringify(hr.detail).replace(/\\r|\\n/g, '')) && hr.detail.subject.length <= 200, hr && hr.detail.subject.length);
+  /* the digest */
+  world(); HITS = {}; sent.length = 0;
+  tkt(1501, '2026-11-23T07:00', { subject: HOST });
+  await sweep('2026-11-23T10:00');
+  var hd = digests()[0];
+  check('a hostile ticket subject in the overdue digest: escaped, one line, staff only', hd && hd.html.indexOf('<img src=x') === -1 && hd.html.indexOf('&lt;img src=x') !== -1 && !/[\r\n\u2028\u2029]/.test(hd.subject) && hd.to.join() === 'hello@venueplay.com.au', hd && hd.html.slice(0, 500));
+  /* customer tickets only */
+  world(); HITS = {}; sent.length = 0;
+  tkt(1601, '2026-11-23T07:00');
+  tkt(1602, '2026-11-23T07:00', { contact_email: null });
+  tkt(1603, '2026-11-23T07:00', { raised_by: 'automatic (player feedback)' });
+  tkt(1604, '2026-11-23T07:00', { contact_email: 'notifications@instantly.ai' });
+  tkt(1605, '2026-11-23T07:00', { contact_email: 'no-reply@shop.example' });
+  var cs = await sweep('2026-11-23T10:00');
+  check('only a ticket with a real customer address and no HQ raiser is chased: not no-address HQ tickets, raised_by tickets, Instantly leads or robots', cs.overdue.map(function (x) { return x.ticket_no; }).join() === '1601', cs.overdue);
+  /* forward on failure */
+  function fakeMsg(extraHeaders) { var m = { to: VPH, from: 'bounce@srs.migadu.com', raw: mail({ mid: '<fw@x>' }), headers: hdr(extraHeaders || {}), forwarded: [], forward: function (a, h) { m.forwarded.push([a, h]); return Promise.resolve(); } }; return m; }
+  world(); HITS = {}; sent.length = 0; DB.vp_admin_audit = [];
+  var m1 = fakeMsg(); FAIL['vp_help_tickets:POST'] = 1;
+  await helpInboundEmail(m1, ENV);
+  check('OFF by default: nothing is forwarded without the setting', m1.forwarded.length === 0);
+  var FW = Object.assign({}, ENV, { HELP_FORWARD_ON_FAILURE: 'Rescue@Example.com' });
+  var m2 = fakeMsg(); FAIL['vp_help_tickets:POST'] = 1;
+  var r2f = await helpInboundEmail(m2, FW);
+  check('with the setting, a failed mail is forwarded once to that address, and the desk still answers "failed"', r2f.action === 'failed' && m2.forwarded.length === 1 && m2.forwarded[0][0] === 'rescue@example.com', m2.forwarded);
+  var m3 = fakeMsg({ 'X-VP-Help-Failed': 'file' }); FAIL['vp_help_tickets:POST'] = 1;
+  await helpInboundEmail(m3, FW);
+  check('a mail that already carries X-VP-Help-Failed is never forwarded again', m3.forwarded.length === 0);
+  var refused = ['hello@venueplay.com.au', 'support@partyplay.com.au', 'x@help.venueplay.com.au', 'me@gflam.com.au', 'a@mail.venueplay.com.au', 'not an address', 'x@gflam.com'];
+  var anyFwd = 0;
+  for (var ri = 0; ri < refused.length; ri++) { var mm = fakeMsg(); FAIL['vp_help_tickets:POST'] = 1; await helpInboundEmail(mm, Object.assign({}, ENV, { HELP_FORWARD_ON_FAILURE: refused[ri] })); anyFwd += mm.forwarded.length; }
+  check('never forwarded to our own domains (it would loop through the desk) or to something that is not an address', anyFwd === 0, anyFwd);
+  var m4 = fakeMsg(); m4.forward = function () { return Promise.reject(new Error('not verified')); }; FAIL['vp_help_tickets:POST'] = 1;
+  var r4f; try { r4f = await helpInboundEmail(m4, FW); } catch (e) { r4f = { threw: String(e) }; }
+  check('a forward that fails (destination not verified) never throws and the alert still goes', r4f.action === 'failed' && failAlerts().length >= 1, r4f);
+  var m5 = fakeMsg(); m5.raw = ['From: ', 'To: x@y.z', 'Subject: s', 'Message-ID: <nsf@x>', '', 'hi'].join('\r\n');
+  await helpInboundEmail(m5, FW);
+  check('a mail with no readable sender is forwarded too', m5.forwarded.length === 1, m5.forwarded);
+  var g = fakeMsg(); g.raw = mail({ mid: '<good@x>', from: 'Ana <ana@pub.com.au>', to: 'support@venueplay.com.au' }); world(); await helpInboundEmail(g, FW);
+  check('and a good mail is never forwarded', g.forwarded.length === 0 && DB.vp_help_tickets.length === 1, g.forwarded);
   HITS = null; Date.now = realNow;
 
   print('\n' + (fails ? fails + ' OF ' + ran + ' CHECKS FAILED' : 'ALL ' + ran + ' CHECKS PASSED'));   // the one pass judge's words (tools/passwording.py)
