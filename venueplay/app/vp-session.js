@@ -874,7 +874,8 @@
       if (wakeWanted()) {
         if (_wakeSentinel || _wakeBusy) return;
         _wakeBusy = true;
-        nav.wakeLock.request('screen').then(function (s) {
+        var pr; try { pr = nav.wakeLock.request('screen'); } catch (e) { _wakeBusy = false; return; }
+        pr.then(function (s) {
           _wakeBusy = false;
           if (!s) return;
           if (!gameIsLive()) { try { var r0 = s.release(); if (r0 && r0.catch) r0.catch(function () {}); } catch (e) {} return; }
@@ -895,7 +896,7 @@
       document.addEventListener('visibilitychange', wakeSync);
       window.addEventListener('pagehide', function () {
         var held = _wakeSentinel; _wakeSentinel = null;
-        try { if (held) held.release(); } catch (e) {}
+        try { if (held) { var rp = held.release(); if (rp && rp.catch) rp.catch(function () {}); } } catch (e) {}
       });
       setInterval(wakeSync, WAKE_POLL_MS);
     } catch (e) {}

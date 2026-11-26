@@ -3996,6 +3996,15 @@
     if(G._endBtnT){ clearTimeout(G._endBtnT); G._endBtnT=0; }
     var b=$("endGameBtn"); if(b) b.textContent=END_LABEL;
   }
+  /* ANY OTHER TAP ON THE CONSOLE DISARMS IT (review, 26 Nov 2026): armed, then Next number, then End game inside 15 s
+     ended the night on what looked like a first tap. The second tap must follow the first with nothing in between. */
+  function endArmOther(e){
+    if(!G._endArmed) return;
+    var t=e && e.target;
+    if(t && t.closest && t.closest("#endGameBtn")) return;
+    endArmReset();
+  }
+  document.addEventListener("click", endArmOther, true);
   function tapEndGame(){
     if(G.claims && G.claims.length && !G.won){ endGame(); return; }
     var now=Date.now();
@@ -4071,7 +4080,7 @@
         G.claims[_c].decided=true; recordDecision(G.claims[_c], "dropped");
       }
     }
-    G._endAsked=0;
+    G._endAsked=0; G._endArmed=0;
     if(G._endBtnT){ clearTimeout(G._endBtnT); G._endBtnT=0; var _eb2=$("endGameBtn"); if(_eb2) _eb2.textContent="End game / Back to ads"; }
     finishDrawRecord();
     clearCallGuards();

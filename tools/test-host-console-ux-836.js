@@ -43,7 +43,9 @@ function clock() {
   C.clearTimeout = function (id) { C.timers = C.timers.filter(function (t) { return t.id !== id; }); };
   C.advance = function (ms) {
     var end = C.now + ms;
+    var guard = 0;
     for (;;) {
+      if (++guard > 5000) throw new Error('runaway timers (a timer that re-arms at zero)');
       var due = C.timers.filter(function (t) { return t.at <= end; }).sort(function (a, b) { return a.at - b.at; })[0];
       if (!due) break;
       C.timers = C.timers.filter(function (t) { return t !== due; }); C.now = due.at; due.f();
@@ -139,14 +141,14 @@ section('2. members draw: Not here asks first');
 /* ============================================================ 3. lost signal */
 section('3. lost signal on bingo, raffle and members (silent unless a real drop)');
 function lostRig(page, label, extra) {
-  var src = lift(page, 'lostArm', label) + lift(page, 'lostClear', label) + constLine(page, /var LOST_MSG="[^"]*";/) + constLine(page, /var gLostT=null, gLostShown=false;/);
+  var src = lift(page, 'lostArm', label) + lift(page, 'lostClear', label) + (page === BINGO ? '' : lift(page, 'lostBarBusy', label)) + constLine(page, /var LOST_MSG="[^"]*";/) + constLine(page, /var gLostT=null, gLostShown=false;/);
   var C = clock(), W = { C: C, errs: [], cleared: [], subscribed: false, leaving: false, live: true };
   try {
-    var f = new Function('W', 'var _leaving=false; var subscribed=false; var G={ code:"X" }; function liveNow(){ return W.live; } function gameOpenHere(){ return W.live; }' +
+    var f = new Function('W', 'var _leaving=false; var subscribed=false; var G={ code:W.code === undefined ? "X" : W.code }; var _errKey=""; function $(){ return { classList:{ contains:function(){ return !!W.barShowing; } } }; } function liveNow(){ return W.live; } function gameOpenHere(){ return W.live; }' +
       'function setTimeout(f,m){ return W.C.setTimeout(f,m); } function clearTimeout(i){ W.C.clearTimeout(i); }' +
       'function hostError(m,k){ W.errs.push([m,k]); } function clearHostErrorIf(k){ W.cleared.push(k); }' +
       (extra || '') + src +
-      ';return { arm:lostArm, clear:lostClear, set:function(s,l){ subscribed=s; _leaving=l; }, msg:function(){ return LOST_MSG; } };');
+      ';return { arm:lostArm, clear:lostClear, set:function(s,l){ subscribed=s; _leaving=l; }, setErr:function(k){ _errKey=k; }, msg:function(){ return LOST_MSG; } };');
     W.api = f(W);
   } catch (e) { W.api = { arm: function () {}, clear: function () {}, set: function () {}, msg: function () { return ''; } }; W.err = String(e); }
   return W;
@@ -179,6 +181,95 @@ function lostRig(page, label, extra) {
   check('bingo has the error bar element and hostError', /id="hostErrBar"/.test(BINGO) && /function hostError\(/.test(BINGO) && /function clearHostErrorIf\(/.test(BINGO));
 })();
 
+
+(function () {
+  [['raffle', RAFFLE], ['members', MEMBERS]].forEach(function (p) {
+    var name = p[0];
+    // the G.code guard: a console that never connected says nothing
+    var R = (function () {
+      var src = lift(p[1], 'lostArm', name) + lift(p[1], 'lostClear', name) + lift(p[1], 'lostBarBusy', name) + constLine(p[1], /var LOST_MSG="[^"]*";/) + constLine(p[1], /var gLostT=null, gLostShown=false;/);
+      var C = clock(), X = { C: C, errs: [] };
+      var f = new Function('X', 'var _leaving=false, subscribed=false, G={ code:"" }, _errKey=""; function $(){ return { classList:{ contains:function(){ return false; } } }; } function setTimeout(f,m){ return X.C.setTimeout(f,m); } function clearTimeout(i){ X.C.clearTimeout(i); } function hostError(m,k){ X.errs.push(k); } function clearHostErrorIf(){}' + src + ';return { arm:lostArm };');
+      X.api = f(X); return X;
+    })();
+    R.api.arm(); R.C.advance(9000);
+    check(name + ': a console with no code (never connected) says nothing about a lost link', R.errs.length === 0, R.errs);
+  });
+})();
+section('3b. the lost bar never wipes another message (review M1) and never moves the page (S1)');
+function barRig(page, label) {
+  var names = ['hostError', 'clearHostError', 'clearHostErrorIf', 'lostBarBusy', 'lostArm', 'lostClear'];
+  var src = names.map(function (n) { return lift(page, n, label); }).join('') + constLine(page, /var _errKey="";/) + constLine(page, /var LOST_MSG="[^"]*";/) + constLine(page, /var gLostT=null, gLostShown=false;/);
+  var C = clock(), els = {}, X = { C: C, scrolls: 0, els: els };
+  function E(id) { if (!els[id]) { els[id] = el(id); } return els[id]; }
+  try {
+    var f = new Function('X', 'var _leaving=false, subscribed=false, G={ code:"X", claimUnsaved:null }; function $(i){ return X.E(i); } var window={ scrollTo:function(){ X.scrolls++; } };' +
+      'function setTimeout(f,m){ return X.C.setTimeout(f,m); } function clearTimeout(i){ X.C.clearTimeout(i); }' + src +
+      ';return { err:hostError, clearIf:clearHostErrorIf, clear:clearHostError, arm:lostArm, lclear:lostClear, set:function(s){ subscribed=s; }, key:function(){ return _errKey; } };');
+    X.E = E; X.api = f(X);
+  } catch (e) { X.E = E; X.api = { err: function () {}, clearIf: function () {}, clear: function () {}, arm: function () {}, lclear: function () {}, set: function () {}, key: function () { return ''; } }; X.bad = String(e); }
+  return X;
+}
+[['raffle', RAFFLE, 'Ticket 089 is not saved as claimed yet. Tap the button at the bottom to save it again.', 'claimsave'], ['members', MEMBERS, 'venueplay did not answer. Check the venue wifi and try again.', '']].forEach(function (p) {
+  var name = p[0], X = barRig(p[1], name + ' host.html'), bar = function () { return X.E('hostErrBar'); }, txt = function () { return X.E('hostErrText').textContent; };
+  X.api.set(false); X.api.err(p[2], p[3]);
+  var scr0 = X.scrolls; X.api.arm(); X.C.advance(8100);
+  check(name + ': another message is in the bar when the link has been down 8 s: the lost words do NOT replace it', txt() === p[2], txt());
+  X.api.set(true); X.api.lclear();
+  check(name + ': the link comes back: the other message is still there', bar().classList.contains('show') && txt() === p[2], txt());
+  X.api.set(false); X.api.arm(); X.C.advance(8100); X.api.clear(); X.C.advance(8100);
+  check(name + ': dismissed while still down: the lost message turns up on the next beat', /^Lost the connection/.test(txt()) && bar().classList.contains('show'), txt());
+  check(name + ': the lost bar hangs over the page (overlay class) and does not scroll it', bar().classList.contains('overlay') && X.scrolls === scr0, [bar().classList.contains('overlay'), X.scrolls, scr0]);
+  X.api.err(p[2], p[3]);
+  check(name + ': a real error arriving after it takes the bar back as a normal bar (no overlay) and scrolls to it', !bar().classList.contains('overlay') && txt() === p[2] && X.scrolls === scr0 + 1, [bar().classList.contains('overlay'), X.scrolls]);
+  X.api.set(true); X.api.lclear();
+  check(name + ': and the link coming back does not take that message down', bar().classList.contains('show') && txt() === p[2], txt());
+  var Y = barRig(p[1], name + ' host.html'); Y.api.set(false); Y.api.arm(); Y.C.advance(8100); Y.api.set(true); Y.api.lclear();
+  check(name + ': the lost bar alone comes down when the link is back', !Y.E('hostErrBar').classList.contains('show'));
+});
+check('raffle and members: the lost bar is an overlay in CSS, and hostError skips the scroll for it', [RAFFLE, MEMBERS].every(function (t) { return /\.errbar\.overlay\{position:absolute/.test(t) && /if\(_errKey==="lost"\) return;\s*\n\s*try\{ window\.scrollTo/.test(t); }));
+
+section('3c. bingo End game: any other tap disarms it (review S2)');
+(function () {
+  var src = lift(BINGO, 'endArmOther', 'bingo index.html') + lift(BINGO, 'endArmReset', 'bingo index.html') + constLine(BINGO, /var END_ARM_MS=\d+, END_BOUNCE_MS=\d+, END_LABEL="[^"]*";/);
+  var btn = el('endGameBtn'); btn.textContent = 'Tap again to end game';
+  var G = { _endArmed: 1000, _endBtnT: 0 }, resets = 0;
+  var api;
+  try {
+    var f = new Function('W', 'var G=W.G; function $(){ return W.btn; } function clearTimeout(){}' + src + ';return { other:endArmOther };');
+    api = f({ G: G, btn: btn });
+  } catch (e) { api = { other: function () {} }; }
+  api.other({ target: { closest: function (q) { return q === '#endGameBtn' ? null : null; } } });
+  check('a tap on Next number (or anything else) disarms End game', G._endArmed === 0 && btn.textContent === 'End game / Back to ads', [G._endArmed, btn.textContent]);
+  G._endArmed = 1000; btn.textContent = 'Tap again to end game';
+  api.other({ target: { closest: function (q) { return q === '#endGameBtn' ? {} : null; } } });
+  check('a tap on End game itself leaves it armed', G._endArmed === 1000 && btn.textContent === 'Tap again to end game', [G._endArmed, btn.textContent]);
+  check('wired: a capturing click listener on the document calls endArmOther', /document\.addEventListener\("click", endArmOther, true\)/.test(BINGO));
+  check('endGame() clears the arm when the night ends (the claim path too)', /G\._endAsked=0; G\._endArmed=0;/.test(BINGO));
+})();
+
+section('3d. raffle Not here: red when armed (S3) and a double tap is not a second thought (S4)');
+(function () {
+  var src = lift(RAFFLE, 'tapRedraw', 'raffle host.html') + lift(RAFFLE, 'disarmRedraw', 'raffle host.html') + lift(RAFFLE, 'redrawLabelIdle', 'raffle host.html') +
+            constLine(RAFFLE, /var REDRAW_ARM_MS=\d+, REDRAW_BOUNCE_MS=\d+, _redrawArm=null, _redrawAt=0;/);
+  var C = clock(), els = { redrawBtn: el('redrawBtn'), claimBtn: el('claimBtn') }, W = { C: C, redraws: 0 };
+  els.redrawBtn.textContent = 'Not here, draw again';
+  var api;
+  try {
+    var f = new Function('W', 'var els=W.els; var G={ round:{ resolved:false, locked:false, numbers:[89], remaining:0 }, busy:false }; function $(i){ return els[i]; } var Date={ now:function(){ return W.C.now; } };' +
+      'function setTimeout(f,m){ return W.C.setTimeout(f,m); } function clearTimeout(i){ W.C.clearTimeout(i); } function pad(n){ return "0"+n; } function secsToClock(s){ return s; } function onRedraw(){ W.redraws++; }' + src + ';return { tap:tapRedraw };');
+    W.els = els; api = f(W);
+  } catch (e) { api = { tap: function () {} }; }
+  api.tap();
+  check('first tap arms and names the ticket, no redraw', W.redraws === 0 && /^Tap again to void ticket/.test(els.redrawBtn.textContent), [W.redraws, els.redrawBtn.textContent]);
+  C.advance(200); api.tap();
+  check('a double tap (0.2 s) does not void the ticket', W.redraws === 0, W.redraws);
+  C.advance(900); api.tap();
+  check('a second tap a second later redraws, once', W.redraws === 1, W.redraws);
+  check('raffle armed Not here is red in CSS (the button is btn ghost second, so the rule names #redrawBtn)', /#redrawBtn\.armed\{background:#d9342b/.test(RAFFLE) && /<button[^>]*id="redrawBtn"/.test(RAFFLE));
+  check('members armed Not here is red in CSS', /#rollBtn\.armed\{background:#d9342b/.test(MEMBERS));
+})();
+
 /* ============================================================ 4. wake lock */
 section('4. screen wake lock (vp-session.js)');
 function wakeRig(navKind) {
@@ -188,7 +279,7 @@ function wakeRig(navKind) {
             constLine(SESSION, /var _wakeSentinel = null, _wakeBusy = false, _wakeStarted = false;/) + constLine(SESSION, /var WAKE_POLL_MS = \d+;/) +
             constLine(SESSION, /var _gameActive = null;/);
   try {
-    var f = new Function('W', 'var navigator = W.navKind==="none" ? {} : { wakeLock:{ request:function(t){ W.reqs++; W.types.push(t); if(W.rejectNext>0){ W.rejectNext--; return Promise.reject(new Error("NotAllowedError")); }' +
+    var f = new Function('W', 'var navigator = W.navKind==="none" ? {} : { wakeLock:{ request:function(t){ W.reqs++; W.types.push(t); if(W.throwNext>0){ W.throwNext--; throw new Error("sync"); } if(W.rejectNext>0){ W.rejectNext--; return Promise.reject(new Error("NotAllowedError")); }' +
       ' var s={ type:t, released:false, _l:{}, addEventListener:function(n,f){ s._l[n]=f; }, release:function(){ W.released++; s.released=true; if(s._l.release) s._l.release(); return Promise.resolve(); } }; W.sentinels.push(s); return Promise.resolve(s); } } };' +
       'var document = { get visibilityState(){ return W.hidden ? "hidden" : "visible"; }, addEventListener:function(n,f){ (W.listeners[n]=W.listeners[n]||[]).push(f); } };' +
       'var window = { addEventListener:function(n,f){ (W.listeners[n]=W.listeners[n]||[]).push(f); } };' +
@@ -219,6 +310,8 @@ function fire(W, n) { (W.listeners[n] || []).forEach(function (f) { f(); }); }
   check('the game ends: the lock is released', W.released === 1, W.released);
   if (W.poll) W.poll(); settle();
   check('and stays released (not asked again for an ended game)', W.reqs === 2, W.reqs);
+  W = wakeRig('ok'); W.throwNext = 1; W.live = true; W.api.setGameActive(function () { return W.live; }); settle(); var thr = W.reqs; if (W.poll) W.poll(); settle();
+  check('a request() that throws at once does not stop later tries', W.reqs === thr + 1 && W.sentinels.length === 1, [thr, W.reqs, W.sentinels.length]);
   W = wakeRig('ok'); W.rejectNext = 1; W.live = true; W.api.setGameActive(function () { return W.live; }); settle();
   check('a refused request (battery saver) is silent', W.reqs >= 1 && !W.err, W.err);
   var before = W.reqs; if (W.poll) W.poll(); settle();

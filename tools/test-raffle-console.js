@@ -376,7 +376,7 @@ section('9. "Not here, draw again" is locked while the claim clock runs, and ope
 /* A host who taps Not here with 2:41 left voids a ticket whose holder is still walking up. The members draw
    already waited; the raffle now does too. Run on the page's own revealServer, updateCd and tapRedraw. */
 eval(lift('tapRedraw'));
-var REDRAW_ARM_MS = 4000, redrew = 0;
+var REDRAW_ARM_MS = 4000, REDRAW_BOUNCE_MS = 0, _redrawAt = 0, redrew = 0;   // the 0.6 s double-tap guard has its own checks (tools/test-host-console-ux-836.js); here two taps are one deliberate pair
 var onRedrawReal = onRedraw; onRedraw = function () { redrew++; };
 reset(); form(); readInputs();
 revealServer({ seq: 9, tickets: [20], allow_redraw: true, time_to_present: 180 });

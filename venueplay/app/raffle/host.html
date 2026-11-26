@@ -68,6 +68,7 @@
   .btn.roll{background:var(--roll);color:#1a1000}
   .btn.roll:hover{filter:brightness(1.08)}
   .btn.roll.armed{background:#d9342b;color:#fff;animation:armpulse 1s ease-in-out infinite}
+  #redrawBtn.armed{background:#d9342b;border-color:#d9342b;color:#fff;animation:armpulse 1s ease-in-out infinite}   /* the button is "btn ghost second", so the rule above never matched it */
   @keyframes armpulse{50%{filter:brightness(1.25)}}
   /* One obvious button per state. Claim is the safe one and it breathes, the same as the members
      draw console; voiding a ticket is irreversible and does not get to be the button that
@@ -148,6 +149,7 @@
      the small status pill is for connection state only. */
   .errbar{display:none;background:rgba(255,45,85,.16);border-top:1px solid rgba(255,77,109,.55)}
   .errbar.show{display:block}
+  .errbar.overlay{position:absolute;left:0;right:0;top:100%;pointer-events:none;background:rgba(80,12,30,.96)}   /* the lost-signal bar: over the page, not in it */
   .einner{max-width:1100px;margin:0 auto;padding:12px 22px;display:flex;gap:12px;align-items:flex-start}
   .errbar .etxt{flex:1;min-width:0;font-size:14px;font-weight:700;line-height:1.45;color:#FFD0DA}
   .errbar .ex{flex:none;font-family:inherit;background:none;border:1px solid rgba(255,255,255,.25);border-radius:7px;color:#FFD0DA;font-size:11.5px;font-weight:700;padding:5px 10px;cursor:pointer}
@@ -581,10 +583,11 @@
     var t=$("hostErrText"), b=$("hostErrBar");
     if(!t||!b){ $("statusText").textContent=msg||"Something went wrong"; return; }
     t.textContent=msg||"Something went wrong";
-    b.classList.add("show");
+    b.classList.add("show"); b.classList.toggle("overlay", _errKey==="lost");   // the lost bar hangs over the page: no push, no scroll
+    if(_errKey==="lost") return;
     try{ window.scrollTo({ top:0, behavior:"smooth" }); }catch(e){ window.scrollTo(0,0); }
   }
-  function clearHostError(){ _errKey=""; var b=$("hostErrBar"); if(b) b.classList.remove("show"); }
+  function clearHostError(){ _errKey=""; var b=$("hostErrBar"); if(b){ b.classList.remove("show"); b.classList.remove("overlay"); } }
   function clearHostErrorIf(key){ if(key && _errKey===key) clearHostError(); }
   (function(){ var x=$("hostErrX"); if(x) x.addEventListener("click", clearHostError); })();
 
@@ -1611,11 +1614,17 @@
      down when the channel is back. Keyed "lost" so it only ever takes down its own message. */
   var LOST_MSG="Lost the connection to the players' phones. Reconnecting: hold off on the next draw for a moment.";
   var gLostT=null, gLostShown=false;
+  /* THE LOST BAR NEVER WRITES OVER ANOTHER MESSAGE (review, 26 Nov 2026). A claim that could not be saved fails exactly
+     when the wifi is bad, and its words ("not saved as claimed yet", "not recorded") are the host's instructions.
+     If the bar is carrying something else, the lost message waits and asks again in 8 s while the link is still down. */
+  function lostBarBusy(){ var b=$("hostErrBar"); return !!(b && b.classList.contains("show") && _errKey!=="lost"); }
   function lostArm(){
     if(gLostT || _leaving) return;
     gLostT=setTimeout(function(){
       gLostT=null;
-      if(!subscribed && !_leaving && G.code){ gLostShown=true; hostError(LOST_MSG, "lost"); }
+      if(subscribed || _leaving || !G.code) return;
+      if(lostBarBusy()){ lostArm(); return; }
+      gLostShown=true; hostError(LOST_MSG, "lost");
     }, 8000);
   }
   function lostClear(){
@@ -1678,7 +1687,7 @@
      it is two taps now: the first arms the button for four seconds and names the ticket it is
      about to void, the second fires. Not a browser confirm(): those block a kiosk tablet and the
      TV countdown keeps running behind them. */
-  var REDRAW_ARM_MS=4000, _redrawArm=null;
+  var REDRAW_ARM_MS=4000, REDRAW_BOUNCE_MS=600, _redrawArm=null, _redrawAt=0;   // a double tap (under 0.6 s) is not a second thought
   function redrawLabelIdle(){ return (G.round && G.round.locked) ? ("Not here, draw again (in "+secsToClock(Math.max(0,G.round.remaining))+")") : "Not here, draw again"; }
   function disarmRedraw(){
     if(_redrawArm){ clearTimeout(_redrawArm); _redrawArm=null; }
@@ -1687,7 +1696,8 @@
   }
   function tapRedraw(){
     if(!G.round||G.round.resolved||G.busy||G.round.locked) return;   // locked until the claim clock is done
-    if(_redrawArm){ disarmRedraw(); onRedraw(false); return; }
+    if(_redrawArm){ if(Date.now()-_redrawAt<REDRAW_BOUNCE_MS) return; disarmRedraw(); onRedraw(false); return; }
+    _redrawAt=Date.now();
     var b=$("redrawBtn");
     b.textContent="Tap again to void ticket "+G.round.numbers.map(pad).join(", ");
     b.classList.add("armed");
