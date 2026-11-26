@@ -400,7 +400,7 @@
   "counted_by": "lines"
  },
  "tools/musical-newlook-in-chrome.test.py": {
-  "checks": 271,
+  "checks": 277,
   "counted_by": "lines"
  },
  "tools/musical-tv-sound-in-chrome.test.py": {
@@ -432,7 +432,7 @@
   "counted_by": "lines"
  },
  "tools/offer-ended-in-chrome.test.py": {
-  "checks": 69,
+  "checks": 81,
   "counted_by": "lines"
  },
  "tools/offer-float-done-in-chrome.test.py": {
@@ -508,7 +508,7 @@
   "counted_by": "lines"
  },
  "tools/phone-signin-in-chrome.test.py": {
-  "checks": 67,
+  "checks": 68,
   "counted_by": "lines"
  },
  "tools/pickup-in-chrome.test.py": {
@@ -2484,7 +2484,7 @@
   "counted_by": "lines"
  },
  "tools/known-phone-in-chrome.test.py": {
-  "checks": 525,
+  "checks": 645,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/winner-pin.test.js": {
