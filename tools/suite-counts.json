@@ -2532,7 +2532,7 @@
   "counted_by": "lines"
  },
  "tools/test-first60-850-5-stacked.js": {
-  "checks": 26,
+  "checks": 28,
   "counted_by": "lines"
  }
 }

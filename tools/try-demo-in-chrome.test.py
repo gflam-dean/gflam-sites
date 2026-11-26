@@ -14,10 +14,10 @@ would:
      "That's the game", then "Set up my games" goes to the console. The Worker's database afterwards: the
      session is a demo; the ticked player is on THIS venue's list with email, mobile and consent time; the
      unticked one has no contact kept; no question burned, no weekly stamp, no saved prefs, nothing charged.
-  B. NO OTHER DEVICE, on a phone or a laptop: no demo, straight into their account (Dean, 6 Nov 2026). The
-     phone-only mini demo is switched off (VPDemo.PHONE_ONLY).
-  C. ON A PHONE with another device: "This phone is your player. For the TV part, open venueplay.com.au/tv
-     on a laptop or TV and type this code", the venue's screen code, and Text me / Email me to their OWN
+  B. NO OTHER DEVICE: on a laptop no demo, straight into their account (Dean, 6 Nov 2026); on a phone the
+     stacked demo (TV strip over the player, INBOX 850.5). The phone-only mini demo is switched off (VPDemo.PHONE_ONLY).
+  C. ON A PHONE with another device: "Your phone is the player. On the TV, open venueplay.com.au/tv
+     and type this code.", the venue's screen code, and Text me / Email me to their OWN
      mobile and email only.
   D. "As the host too" on a laptop: the TV, the player QR and the host console QR, and nothing runs itself.
   E. Every step laid out for 375 px, a tablet (820 x 1180) and 1366 px: nothing wider than the screen, every
@@ -222,7 +222,7 @@ def scene_a(RIG):
 
 
 def scene_bcd(RIG):
-    print('\nB. NO OTHER DEVICE: NO DEMO, STRAIGHT INTO THEIR ACCOUNT (Dean, 6 Nov 2026)')
+    print('\nB. NO OTHER DEVICE: LAPTOP = THEIR ACCOUNT, PHONE = STACKED DEMO (Dean, 6 Nov 2026; INBOX 850.5)')
     r = RIG.Rig(host_pages=('/app/trivia/host.html', '/app/try.html'), real_qr=True)
     try:
         seed(r)
@@ -232,8 +232,13 @@ def scene_bcd(RIG):
             if dev == 'phone':
                 f = r.json(ph, FIT); ok('laid out for 375 (the first question)', f.get('wide', 1) <= 0 and not f.get('small'), f)
             to_play(r, ph, 'player', 1, False)
-            ok('on a %s, "No": straight into their account (the console home), no demo' % dev, r.until(ph, 'location.pathname==="/app/" || location.pathname==="/app/index.html"', 15) is True, r.ask(ph, 'location.href'))
-            ok('  and no demo session was opened', not any(x.get('is_demo') for x in db(r, 'vp_sessions')), db(r, 'vp_sessions'))
+            if dev == 'phone':
+                # INBOX 850.5: a phone with no TV handy plays the demo with the TV strip over the player (VPDemo.STACKED), not the account
+                ok('on a phone, "No": the stacked demo (TV strip over the player), not their account',
+                   r.until(ph, 'document.getElementById("stage").classList.contains("stacked") && location.pathname.indexOf("/app/try")===0', 15) is True, r.ask(ph, 'location.href'))
+            else:
+                ok('on a %s, "No": straight into their account (the console home), no demo' % dev, r.until(ph, 'location.pathname==="/app/" || location.pathname==="/app/index.html"', 15) is True, r.ask(ph, 'location.href'))
+                ok('  and no demo session was opened', not any(x.get('is_demo') for x in db(r, 'vp_sessions')), db(r, 'vp_sessions'))
             r.close_tab(tb)
         ok('the phone-only mini demo is switched off (VPDemo.PHONE_ONLY)', 'var PHONE_ONLY = false;' in open(os.path.join(ROOT, 'venueplay/app/vp-demo.js')).read())
 
@@ -241,8 +246,8 @@ def scene_bcd(RIG):
         tc, pc = r.open('/app/try.html?device=phone', width=375, height=812)
         r.until(pc, STEP + '==="stepMode"', 20)
         to_play(r, pc, 'player', 1, True)
-        ok('"This phone is your player. For the TV part, open venueplay.com.au/tv on a laptop or TV and type this code"',
-           r.until(pc, STEP + '==="stepPhoneTv" && /This phone is your player\\./.test(document.body.innerText) && /For the TV part, open venueplay\\.com\\.au\\/tv on a laptop or TV and type this code:/.test(document.body.innerText)', 10) is True)
+        ok('"Your phone is the player. On the TV, open venueplay.com.au/tv and type this code."',
+           r.until(pc, STEP + '==="stepPhoneTv" && /Your phone is the player\\./.test(document.body.innerText) && /On the TV, open venueplay\\.com\\.au\\/tv and type this code\\./.test(document.body.innerText)', 10) is True)
         ok('  the code is the venue\'s screen code', r.ask(pc, 'document.getElementById("phoneTvCode").textContent') == r.W.info['code'])
         links = r.json(pc, 'JSON.stringify({ t:document.getElementById("textLink").getAttribute("href"), e:document.getElementById("emailLink").getAttribute("href") })')
         ok('  "Text me the link" goes to their own mobile only', (links.get('t') or '').startswith('sms:0400000001?'), links)

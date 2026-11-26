@@ -20,7 +20,7 @@ var ran = 0, bad = 0;
 function check(n, c, saw) { ran++; if (c) print('  ok   ' + n); else { bad++; print('  FAIL ' + n + (saw !== undefined ? '   saw: ' + JSON.stringify(saw) : '')); } }
 var window = { location: { origin: 'https://venueplay.com.au', hash: '', pathname: '/app/try.html', search: '' }, history: null };
 load('venueplay/app/vp-demo.js');
-var D = window.VPDemo, TRY = readFile('venueplay/app/try.html'), HOSTP = readFile('venueplay/app/trivia/host.html');
+var D = window.VPDemo, TRY = readFile('venueplay/app/try.html'), HOSTP = readFile('venueplay/app/trivia/host.html'), CHR = readFile('tools/try-demo-in-chrome.test.py');
 
 print('1. The plan');
 check('VPDemo.STACKED exists and is on (Dean\'s question 2, default (a))', D.STACKED === true, D.STACKED);
@@ -61,6 +61,9 @@ check('...and it goes as soon as the game says anything but setup (lobby, ready,
 check('the line sits inside the player box, in white, with no em dash and no price', /\.stackwait\{[^}]*position:\s*absolute/.test(TRY) && !/Getting your game ready[^<]*(\u2014|\$)/.test(TRY));
 check('the page sends nothing of its own (no fetch, XHR or beacon)', !/fetch\(|XMLHttpRequest|sendBeacon/.test(TRY));
 check('no em dash, no price in the page or the helper', !/—|\$\s*\d/.test(TRY + readFile('venueplay/app/vp-demo.js')));
+
+check('the Chrome suite (scene B) expects the stacked demo for a phone "No", and the account only for a computer', /classList\.contains\("stacked"\)/.test(CHR) && /if dev == 'phone':\s*\n\s*# INBOX 850\.5/.test(CHR) && !/on a %s, "No": straight into their account[^\n]*\n[^\n]*\n\s*ok\('  and no demo session[^\n]*\n\s*r\.close_tab\(tb\)\n\s*ok\('the phone-only/.test(CHR));
+check('the Chrome suite (scene C) pins the sentences the page now says, and not the old two-sentence lead-in', CHR.indexOf('Your phone is the player.') >= 0 && CHR.indexOf('On the TV, open venueplay') >= 0 && CHR.indexOf('This phone is your player') < 0 && CHR.indexOf('For the TV part, open') < 0 && TRY.indexOf('Your phone is the player.') >= 0 && /On the TV, open <b>venueplay\.com\.au\/tv<\/b> and type this code\./.test(TRY));
 
 if (bad) throw new Error('first game in 60s change 5: ' + bad + ' of ' + ran + ' failed');
 print('ALL ' + ran + ' CHECKS PASSED');
