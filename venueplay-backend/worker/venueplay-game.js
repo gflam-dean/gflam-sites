@@ -16722,6 +16722,7 @@ async function roomHandoverAuth(request, env, name, venueSlug) {
    could say whether a login had ever closed another venue's room. vp_admin_audit: action room_handover (allowed) or
    room_handover_refused; detail says who (login id and role), the venue the caller named, the venue that owns the room,
    the room and the time. A failed write never changes the answer: allowed stays allowed, refused stays refused. */
+const HANDOVER_AUDIT_MS = 1500;
 async function roomHandoverAudit(env, request, name, venueSlug, uid, seen, verdict) {
   try {
     const allowed = verdict && verdict.signed === true;
@@ -16732,14 +16733,17 @@ async function roomHandoverAudit(env, request, name, venueSlug, uid, seen, verdi
       handed = venueSlug ? roomVenueRooms(venueSlug).slice() : [name];
       if (venueSlug && handed.indexOf(name) < 0 && verdict.extra === true) handed.unshift(name);
     }
-    await sbInsert(env, 'vp_admin_audit', {
+    /* TIME LIMIT (26 Nov 2026, 867): a slow database never holds up a handover in a live game. The write is still attempted
+       at once; if it has not answered in HANDOVER_AUDIT_MS the handover goes ahead without waiting (roomRace answers null,
+       and a late failure is swallowed by the race), so a timeout never throws and never changes the verdict. */
+    await roomRace(sbInsert(env, 'vp_admin_audit', {
       action: allowed ? 'room_handover' : 'room_handover_refused',
       target: 'room:' + String(name || '').slice(0, 90),
       detail: { by: uid, role: seen.role || null, from_venue: seen.from || null, from_slug: venueSlug ? String(venueSlug).slice(0, 80) : null,
                 owner_venue: seen.owner || null, room: String(name || '').slice(0, 90), handed_rooms: handed,
                 soft: new URL(request.url).searchParams.get('soft') === '1',
                 at: new Date().toISOString(), outcome: allowed ? 'allowed' : 'refused' },
-    }, false);
+    }, false), HANDOVER_AUDIT_MS);
   } catch (e) { /* the record is best effort; the answer is not */ }
 }
 

@@ -65,8 +65,13 @@ var DB = {
 };
 function sbGet(env, table, query) { reads.push(table + "?" + query); return Promise.resolve(DB[table] ? DB[table](query) : []); }
 /* the audit table: every insert is kept, and it can be told to fail (a database that is down) */
-var audits = [], auditFail = false;
+var audits = [], auditFail = false, auditSlow = false;
+/* fake timers (jsc has none): a timer only fires when the test fires it, so "slow" is exact and nothing really waits */
+var timers = [], timerSeq = 0;
+function setTimeout(fn, ms) { var id = ++timerSeq; timers.push({ id: id, fn: fn, ms: ms }); return id; }
+function clearTimeout(id) { timers = timers.filter(function (t) { return t.id !== id; }); }
 function sbInsert(env, table, obj) {
+  if (auditSlow) return new Promise(function () {});   // a database that never answers
   if (auditFail) return Promise.reject(new Error("database down"));
   audits.push({ table: table, row: obj }); return Promise.resolve(null);
 }
@@ -85,11 +90,11 @@ var SUSP = {};   // codes whose venue is suspended: venueByCode hides them unles
 function venueByCode(env, code, opts) { if (SUSP[code] && !(opts && opts.includeSuspended)) return Promise.resolve(null); return Promise.resolve(CODES[code] || null); }
 
 /* ---- the real code ---- */
-["UUID_RE", "JOIN_CODE_RE", "HANDOVER_MAX_PER_IP", "ROOM_FORMATS", "ROOM_SLUG_RE"].forEach(function (n) {
+["UUID_RE", "JOIN_CODE_RE", "HANDOVER_MAX_PER_IP", "HANDOVER_AUDIT_MS", "ROOM_FORMATS", "ROOM_SLUG_RE"].forEach(function (n) {
   var l = constLine(GAME, n); pass("the Worker still defines " + n, !!l); if (l) (0, eval)(l);
 });
 var rlMem = new Map(), rlSweptAt = 0;
-["rateLimit", "requireStaff", "assertUuid", "enc", "roomHandoverAuth", "roomHandoverAudit", "roomVenueCode", "roomVenueRooms", "handleRoomHandover", "roomHandOverAll", "roomStub"].forEach(function (n) {
+["rateLimit", "requireStaff", "assertUuid", "enc", "roomHandoverAuth", "roomHandoverAudit", "roomRace", "roomVenueCode", "roomVenueRooms", "handleRoomHandover", "roomHandOverAll", "roomStub"].forEach(function (n) {
   var b = fnbody(GAME, n); pass("the Worker still defines " + n, !!b); if (b) (0, eval)(b);
 });
 pass("the router passes roomHandoverAuth to the handover route",
@@ -262,6 +267,36 @@ var ENV = { IP_HASH_SALT: "t", ROOM: { idFromName: function (n) { return n; },
   var f2 = await handleRoomHandover(req("https://w/room/handover?room=" + trivA, "Bearer ok:" + ELSEWHERE), ENV, json, roomHandoverAuth);
   pass("a cross-venue try is STILL refused, 403, nothing closed", f2.status === 403 && roomCalls.length === 0, String(f2.status));
   auditFail = false;
+
+
+  print("== a slow audit write never holds up a handover (867) ==");
+  async function ticks() { for (var z = 0; z < 40; z++) await Promise.resolve(); }
+  pass("the audit time limit is at most 1.5 seconds", HANDOVER_AUDIT_MS > 0 && HANDOVER_AUDIT_MS <= 1500, String(HANDOVER_AUDIT_MS));
+  fresh(); audits = []; timers = []; auditSlow = true;
+  var slowDone = null;
+  var slowP = handleRoomHandover(req("https://w/room/handover?room=" + trivA + "&venue=test-alpha", "Bearer ok:" + HOST), ENV, json, roomHandoverAuth).then(function (r) { slowDone = r; return r; });
+  await ticks();
+  pass("a hung insert is raced against a timer no longer than the limit", timers.length === 1 && timers[0].ms === HANDOVER_AUDIT_MS, JSON.stringify(timers.map(function (t) { return t.ms; })));
+  pass("and nothing is closed while the audit is still being waited for (the limit, not the database, decides)", slowDone === null && handoverCalls().length === 0);
+  timers[0].fn();
+  var sr = await slowP;
+  pass("when the limit passes the venue's own handover goes ahead as normal: 200, all five rooms", sr.status === 200 && sr._json.ok === true && handoverCalls().length === 5, String(sr.status));
+  pass("and no row was kept (the insert never answered)", audits.length === 0);
+  fresh(); audits = []; timers = [];
+  var slowRef = null;
+  var slowRP = handleRoomHandover(req("https://w/room/handover?room=" + trivA, "Bearer ok:" + ELSEWHERE), ENV, json, roomHandoverAuth).then(function (r) { slowRef = r; return r; });
+  await ticks();
+  timers.length && timers[0].fn();
+  var srr = await slowRP;
+  pass("a cross-venue try with a hung audit is STILL refused 403, nothing closed", srr.status === 403 && roomCalls.length === 0, String(srr.status));
+  auditSlow = false;
+  fresh(); audits = []; timers = [];
+  var fast = await handleRoomHandover(req("https://w/room/handover?room=" + trivA + "&venue=test-alpha", "Bearer ok:" + HOST), ENV, json, roomHandoverAuth);
+  pass("a fast insert is still audited, the answer is 200 and the timer is cleared", fast.status === 200 && audits.length === 1 && audits[0].row.action === "room_handover" && timers.length === 0, audits.length + " rows, " + timers.length + " timers");
+  fresh(); audits = []; timers = []; auditFail = true;
+  var failed = await handleRoomHandover(req("https://w/room/handover?room=" + trivA + "&venue=test-alpha", "Bearer ok:" + HOST), ENV, json, roomHandoverAuth);
+  pass("a failing insert is still swallowed: 200, five rooms, no throw, timer cleared", failed.status === 200 && handoverCalls().length === 5 && timers.length === 0, String(failed.status));
+  auditFail = false; timers = [];
 
   print("== the handler and the Worker say it in both copies ==");
   var ROOMSRC = find("venueplay-backend/worker/venueplay-room.js");

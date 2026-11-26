@@ -2280,7 +2280,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/room-handover-auth.test.js": {
-  "checks": 74,
+  "checks": 84,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/screen-endpoint.test.js": {
