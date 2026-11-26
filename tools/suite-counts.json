@@ -2128,7 +2128,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/draw-journey-844.test.js": {
-  "checks": 47,
+  "checks": 58,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/founding-gate.test.js": {

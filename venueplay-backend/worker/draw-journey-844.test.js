@@ -103,6 +103,24 @@ var realVerify = verifyHostJwt, realStaff = requireStaff;
   var resolveSrc = cut(WORKER, 'handleDrawResolve') || '';
   show('the change itself is a compare and set on the stored outcome, not a read then a blind write', /sbPatchReturning\(env, 'vp_raffle_results'/.test(resolveSrc) && /outcome=eq\.drawn/.test(resolveSrc), 'handleDrawResolve');
 
+  print('resolve: losing the race with the SAME outcome is success, not a conflict');
+  NOWMS += 60000;
+  BODY = { game_id: GAME, prize: 'Gift card', prize_type: 'other' };
+  var d3 = await handleHostDraw({}, ENV, json);
+  var realPR = sbPatchReturning;
+  var racer = function (res) { return async function () { var rr = DB.vp_raffle_results.filter(function (r) { return r.seq === d3.body.seq; })[0]; rr.outcome = res; rr.status = res === 'claimed' ? 'winner' : 'no_show'; return []; }; };
+  sbPatchReturning = racer('claimed');
+  var same = await call(handleDrawResolve, { game_id: GAME, seq: d3.body.seq, outcome: 'claimed' });
+  show('a retry that races the first save and finds the same claim gets 200 already', same.status === 200 && same.body.already === true, 'status ' + same.status + ' ' + JSON.stringify(same.body));
+  NOWMS += 60000;
+  BODY = { game_id: GAME, prize: 'Gift card 2', prize_type: 'other' };
+  var d4 = await handleHostDraw({}, ENV, json);
+  racer = function (res) { return async function () { var rr = DB.vp_raffle_results.filter(function (r) { return r.seq === d4.body.seq; })[0]; rr.outcome = res; rr.status = 'no_show'; return []; }; };
+  sbPatchReturning = racer('no_show');
+  var diff = await call(handleDrawResolve, { game_id: GAME, seq: d4.body.seq, outcome: 'claimed' });
+  show('but a race lost to a DIFFERENT outcome is still a 409 and the record stands', diff.status === 409 && DB.vp_raffle_results.filter(function (r) { return r.seq === d4.body.seq; })[0].outcome === 'no_show', 'status ' + diff.status);
+  sbPatchReturning = realPR;
+
   /* ---------- 1. the console: a claim that did not save ---------- */
   print('console: a claim that did not save is kept, retried, and holds the next Draw');
   var saveSrc = cut(HOSTPAGE, 'saveClaim'), retrySrc = cut(HOSTPAGE, 'retryClaimSave'), labelSrc = cut(HOSTPAGE, 'drawLabel');
@@ -110,15 +128,15 @@ var realVerify = verifyHostJwt, realStaff = requireStaff;
   var CLAIM_TRIES = (/var CLAIM_SAVE_TRIES=(\d+)/.exec(HOSTPAGE) || [0, 0])[1] | 0;
   show('three tries, then it says so', CLAIM_TRIES === 3, 'tries ' + CLAIM_TRIES);
   if (saveSrc && retrySrc && labelSrc) {
-    var calls, replies, errs, G, btn;
+    var calls, replies, errs, G, btn, gids;
     var env2 = function () {
-      calls = []; errs = []; btn = { disabled: false, textContent: '' };
+      calls = []; gids = []; errs = []; btn = { disabled: false, textContent: '' };
       G = { gameId: 'g1', claimUnsaved: null, savingClaim: false };
     };
     var mk = new Function('apiPost', 'hostError', 'clearHostErrorIf', 'drawBtnNext', 'G', '$', 'setTimeout', 'CLAIM_SAVE_TRIES', 'CLAIM_SAVE_GAP_MS', 'ticketWords', 'pad',
       saveSrc + '\n' + retrySrc + '\nreturn { saveClaim: saveClaim, retryClaimSave: retryClaimSave };');
     function build() {
-      return mk(function (path, body) { calls.push(body.seq + ':' + body.outcome); var r = replies.shift(); return r === 'ok' ? Promise.resolve({}) : Promise.reject(r); },
+      return mk(function (path, body) { calls.push(body.seq + ':' + body.outcome); gids.push(body.game_id); var r = replies.shift(); return r === 'ok' ? Promise.resolve({}) : Promise.reject(r); },
         function (m, k) { errs.push((k || '') + '|' + m); }, function (k) { errs = errs.filter(function (e) { return e.indexOf(k + '|') !== 0; }); },
         function () { btn.disabled = false; }, G, function () { return btn; }, function (f) { f(); return 1; }, 3, 0,
         function (n) { return 'Ticket ' + n.join(', '); }, function (x) { return String(x); });
@@ -126,12 +144,12 @@ var realVerify = verifyHostJwt, realStaff = requireStaff;
     var flush = async function () { for (var i = 0; i < 20; i++) await Promise.resolve(); };
     var net = function () { var e = new Error('venueplay did not answer'); e.status = 0; return e; };
 
-    env2(); replies = [net(), net(), 'ok']; var C = build(); G.claimUnsaved = { seq: 7, nums: [87] };
-    C.saveClaim(7, [87], 3); await flush();
+    env2(); replies = [net(), net(), 'ok']; var C = build(); G.claimUnsaved = { gameId: 'g1', seq: 7, nums: [87] };
+    C.saveClaim('g1', 7, [87], 3); await flush();
     show('two blips then it lands: three calls, nothing left unsaved, no error', calls.join() === '7:claimed,7:claimed,7:claimed' && G.claimUnsaved === null && errs.length === 0, calls.join() + ' ' + JSON.stringify(G.claimUnsaved) + ' ' + errs.join());
 
-    env2(); replies = [net(), net(), net()]; C = build(); G.claimUnsaved = { seq: 7, nums: [87] };
-    C.saveClaim(7, [87], 3); await flush();
+    env2(); replies = [net(), net(), net()]; C = build(); G.claimUnsaved = { gameId: 'g1', seq: 7, nums: [87] };
+    C.saveClaim('g1', 7, [87], 3); await flush();
     show('three failures: still unsaved, and the host is told in plain words', calls.length === 3 && !!G.claimUnsaved && G.claimUnsaved.seq === 7 && errs.length === 1 && /^claimsave\|/.test(errs[0]) && /not saved/i.test(errs[0]), calls.length + ' calls; ' + errs.join());
     show('the winner is kept, never dropped or redrawn', G.claimUnsaved && G.claimUnsaved.seq === 7 && G.claimUnsaved.nums[0] === 87, JSON.stringify(G.claimUnsaved));
 
@@ -140,21 +158,44 @@ var realVerify = verifyHostJwt, realStaff = requireStaff;
     show('the Draw button then saves THE SAME round again (same seq), not a new one', calls.join() === '7:claimed' && G.claimUnsaved === null, calls.join() + ' ' + JSON.stringify(G.claimUnsaved));
     show('and the unsaved warning is taken down', errs.length === 0, errs.join());
 
-    env2(); var conflict = new Error('This draw is already recorded as not here.'); conflict.status = 409; replies = [conflict]; C = build(); G.claimUnsaved = { seq: 7, nums: [87] };
-    C.saveClaim(7, [87], 3); await flush();
+    env2(); var conflict = new Error('This draw is already recorded as not here.'); conflict.status = 409; replies = [conflict]; C = build(); G.claimUnsaved = { gameId: 'g1', seq: 7, nums: [87] };
+    C.saveClaim('g1', 7, [87], 3); await flush();
     show('a 409 (another tablet recorded it) is not retried and does not trap the host', calls.length === 1 && G.claimUnsaved === null && errs.length === 1 && /already recorded/.test(errs[0]), calls.length + ' calls; ' + errs.join());
 
-    env2(); replies = []; C = build(); G.claimUnsaved = { seq: 7, nums: [87] }; G.savingClaim = true;
+    env2(); replies = []; C = build(); G.claimUnsaved = { gameId: 'g1', seq: 7, nums: [87] }; G.savingClaim = true;
     C.retryClaimSave(); await flush();
     show('a second tap while it is saving sends nothing', calls.length === 0, calls.length + ' calls');
+
+    G.gameId = 'a-different-game'; G.savingClaim = false; replies = ['ok']; calls = []; gids = []; G.claimUnsaved = { gameId: 'g1', seq: 7, nums: [87] };
+    C.retryClaimSave(); await flush();
+    show('after the console moved on to another game, the retry still posts the ORIGINAL game and seq', gids.join() === 'g1' && calls.join() === '7:claimed' && G.claimUnsaved === null, gids.join() + ' ' + calls.join());
 
     var lbl = new Function('G', 'lower', 'drawingPrize', labelSrc + '\nreturn drawLabel;')({ claimUnsaved: { seq: 7 }, savingClaim: false, lastWin: null, prizeIdx: 0, prizes: [] }, function (s) { return s; }, function () { return ''; });
     show('the Draw button says what it will do while a claim is unsaved', /save the claim/i.test(lbl()), lbl());
   } else { show('(console checks need the functions above)', false); }
   var onClaimSrc = cut(HOSTPAGE, 'onClaim') || '';
   show('onClaim marks the claim unsaved BEFORE the save, and hands the save to saveClaim', onClaimSrc.indexOf('G.claimUnsaved=') > 0 && onClaimSrc.indexOf('G.claimUnsaved=') < onClaimSrc.indexOf('saveClaim('), 'onClaim');
-  show('onClaim saves it, whenever there is a claim to save', /if\(G\.claimUnsaved\)\{ drawBtnNext\(\); saveClaim\(seq, nums, CLAIM_SAVE_TRIES\); \}/.test(onClaimSrc), 'onClaim');
+  show('onClaim saves it, whenever there is a claim to save', /if\(G\.claimUnsaved\)\{ drawBtnNext\(\); saveClaim\(G\.claimUnsaved\.gameId, seq, nums, CLAIM_SAVE_TRIES\); \}/.test(onClaimSrc), 'onClaim');
   show('onClaim no longer posts and forgets', onClaimSrc.indexOf('apiPost("/host/draw/resolve"') < 0, 'onClaim');
+  show('the unsaved claim carries its game id', /G\.claimUnsaved=\{ gameId:G\.gameId, seq:seq, nums:nums \}/.test(onClaimSrc), 'onClaim');
+  var pickSrc = cut(HOSTPAGE, 'pickRaffle') || '', newSrc = cut(HOSTPAGE, 'newRaffle') || '';
+  show('changing raffle is refused while a claim is unsaved', /if\(G\.claimUnsaved\)\{ hostError\("Save the claim first, then change raffle\.", "claimsave"\); return; \}/.test(pickSrc), 'pickRaffle');
+  show('Start a new raffle is refused while a claim is unsaved, before it asks or clears anything', /^[^]*?if\(G\.claimUnsaved\)\{ hostError\("Save the claim first, then start a new raffle\.", "claimsave"\); return; \}/.test(newSrc) && newSrc.indexOf('G.claimUnsaved') < newSrc.indexOf('vpAsk') && newSrc.indexOf('G.claimUnsaved') < newSrc.indexOf('newRaffleNow()'), 'newRaffle');
+  if (newSrc) {
+    var cleared = 0, shown = [];
+    new Function('G', 'hostError', 'newRaffleNow', 'vpAsk', newSrc + '\nnewRaffle();')({ claimUnsaved: { gameId: 'g1', seq: 7, nums: [87] }, gameId: 'g1', drawn: {} }, function (m) { shown.push(m); }, function () { cleared++; }, function () { cleared++; return { then: function () {} }; });
+    show('run: with an unsaved claim nothing is cleared and the host is told why', cleared === 0 && shown.length === 1 && /Save the claim first/.test(shown[0]), cleared + ' ' + shown.join());
+  }
+  show('a countdown cannot be started while a claim is unsaved', /button\[data-cdm\]"\); if\(!b \|\| !CD \|\| G\.busy\) return;\s*if\(G\.claimUnsaved\)\{ hostError\("Save the claim first, then start the countdown\.", "claimsave"\); return; \}/.test(HOSTPAGE), 'cdMins');
+  var saveRSrc = cut(HOSTPAGE, 'saveRaffle');
+  if (saveRSrc) {
+    var stored = null;
+    new Function('G', 'localStorage', 'raffleKey', 'Date', saveRSrc + '\nsaveRaffle();')({ gameId: 'g1', prizes: ['A', 'B'], prizeIdx: 1, claimUnsaved: { gameId: 'g1', seq: 7, nums: [87] }, sessionId: 's' },
+      { setItem: function (k, v) { stored = JSON.parse(v); }, removeItem: function () {} }, function () { return 'k'; }, { now: function () { return 1; } });
+    show('the saved raffle remembers which claim was unsaved', stored && stored.unsavedSeq === 7 && stored.prizeIdx === 1, JSON.stringify(stored));
+  } else { show('(saveRaffle found)', false); }
+  show('a recovered round for that same claim is marked as already advanced', /p\.unsavedSeq!=null && p\.unsavedSeq===g\.last_seq\) G\.round\.advanced=true;/.test(HOSTPAGE), 'restoreRaffle');
+  show('and claiming it does not move the prize list on a second time', /var _advanced=!!G\.round\.advanced;/.test(onClaimSrc) && /if\(!_advanced\) advancePrize\(\);/.test(onClaimSrc), 'onClaim');
   var startDrawSrc = cut(HOSTPAGE, 'startDraw') || '';
   show('startDraw refuses while a claim is unsaved', /if\(G\.claimUnsaved\) return;/.test(startDrawSrc) && startDrawSrc.indexOf('G.claimUnsaved') < startDrawSrc.indexOf('readInputs()'), 'startDraw');
   show('the Draw button retries the save first, and stops there', /\$\("drawBtn"\)\.addEventListener\("click", function\(e\)\{\s*if\(G\.claimUnsaved\)\{ e\.stopImmediatePropagation\(\); retryClaimSave\(\); return; \}/.test(HOSTPAGE), 'drawBtn click');

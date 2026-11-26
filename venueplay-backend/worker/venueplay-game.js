@@ -7780,7 +7780,12 @@ async function handleDrawResolve(request, env, json) {
   patch.status = (outcome === 'no_show') ? 'no_show' : 'winner';
   /* Compare and set: only rows still "drawn" change, so two tablets answering at once cannot both win. */
   const changed = await sbPatchReturning(env, 'vp_raffle_results', 'game_id=eq.' + enc(gameId) + '&seq=eq.' + seq + '&outcome=eq.drawn', patch);
-  if (!changed.length) return json({ error: 'This draw is already recorded. Reload this page to see the current draw.', already: true }, 409);
+  if (!changed.length) {
+    /* Lost the race. If the winner was the SAME outcome (the console's retry racing its own first save), that is success. */
+    const now = await sbGet(env, 'vp_raffle_results', 'game_id=eq.' + enc(gameId) + '&seq=eq.' + seq + '&select=outcome');
+    if (now.length && now.every((r) => String(r.outcome || 'drawn') === outcome)) return json({ game_id: gameId, seq, outcome, tickets, already: true });
+    return json({ error: 'This draw is already recorded. Reload this page to see the current draw.', already: true }, 409);
+  }
 
   await emitEvent(env, session, 'raffle.result', { game_id: gameId, seq, outcome, tickets }, actorRef(staff));
   return json({ game_id: gameId, seq, outcome, tickets });
