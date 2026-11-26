@@ -4485,7 +4485,7 @@ def local_checks(which):
              'page disagree about it again'),
             ('D839. A new venue is not made to retype its mobile, wait on the nights screen, or meet a card step that names Dean',
              'test-new-venue-journey-839.js',
-             "the new venue's first sign-in keeps the mobile typed at the card step, first run goes straight to the first game, the card comes before About you, no line names Dean, a trivia category is always chosen, and an unverified checkout email never becomes a confirmed login email", 36,
+             "the new venue's first sign-in keeps the mobile typed at the card step, first run goes straight to the first game, the card comes before About you, no line names Dean, a trivia category is always chosen, and an unverified checkout email never becomes a confirmed login email", 47,
              'The sign-up path is the goal: a typed-twice mobile, a nights screen with a required time picker, an optional '
              'step in front of the card, or an email typed at checkout made a confirmed sign-in credential each cost a customer or open a hole'),
             ('D27. A signup that had to be resumed is still welcomed, once',

@@ -30,13 +30,22 @@ check('the "Sign in and set up your screen" link is still a plain /app link (the
 var fnSrc = (/function ownerMobileKept\(\)\s*\{[\s\S]*?\n  \}/.exec(APP) || [''])[0];
 check('/app has one small reader for the kept number', fnSrc.length > 40, fnSrc.length);
 function readerWith(store) {
-  var fake = { getItem: function (k) { return Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null; } };
+  var fake = { getItem: function (k) { return Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null; }, removeItem: function (k) { delete store[k]; } };
   try { return (new Function('sessionStorage', 'prefillWords', 'toE164', fnSrc + '; return ownerMobileKept();'))(fake,
     function (e) { var d = '0' + String(e).replace(/\D/g, '').slice(2); return d.slice(0, 4) + ' ' + d.slice(4, 7) + ' ' + d.slice(7); },
     function (r) { var d = String(r).replace(/\D/g, ''); return d.charAt(0) === '0' ? '+61' + d.slice(1) : '+' + d; }); } catch (e) { return 'threw ' + e; }
 }
-check('a kept 04 number comes back as the digits', readerWith({ vpOwnerMobile: '0412345678' }) === '0412345678', readerWith({ vpOwnerMobile: '0412345678' }));
-check('nothing kept gives nothing; a landline or rubbish gives nothing', readerWith({}) === '' && readerWith({ vpOwnerMobile: '0752283667' }) === '' && readerWith({ vpOwnerMobile: 'abc' }) === '', [readerWith({}), readerWith({ vpOwnerMobile: '0752283667' })]);
+var NOW1 = Date.now();
+check('a number kept a minute ago comes back as the digits', readerWith({ vpOwnerMobile: '0412345678:' + (NOW1 - 60000) }) === '0412345678', readerWith({ vpOwnerMobile: '0412345678:' + (NOW1 - 60000) }));
+var old31 = { vpOwnerMobile: '0412345678:' + (NOW1 - 31 * 60000) };
+check('a number kept 31 minutes ago is NOT used, and is removed (a shared tablet)', readerWith(old31) === '' && !('vpOwnerMobile' in old31), old31);
+var fut = { vpOwnerMobile: '0412345678:' + (NOW1 + 600000) };
+check('a time in the future is not trusted: not used, removed', readerWith(fut) === '' && !('vpOwnerMobile' in fut), fut);
+check('a number with no time (the first version of this) is not used', readerWith({ vpOwnerMobile: '0412345678' }) === '');
+check('nothing kept gives nothing; a landline or rubbish gives nothing', readerWith({}) === '' && readerWith({ vpOwnerMobile: '0752283667:' + NOW1 }) === '' && readerWith({ vpOwnerMobile: 'abc' }) === '', [readerWith({}), readerWith({ vpOwnerMobile: '0752283667:' + NOW1 })]);
+[['the home page', HOME], ['the offer page', OFFER]].forEach(function (p) { check(p[0] + ' stores the time with the number', /sessionStorage\.setItem\('vpOwnerMobile', .*\+ ':' \+ Date\.now\(\)\)/.test(p[1])); });
+var ra = APP.slice(APP.indexOf('function routeAfterAuth()'), APP.indexOf('function routeAfterAuth()') + 400);
+check('any signed-in route (code, email link, one tap) clears it: routeAfterAuth removes it', /removeItem\("vpOwnerMobile"\)/.test(ra), ra.slice(0, 120));
 var so = APP.slice(APP.indexOf('function openSignInStep()'), APP.indexOf('function openSignInStep()') + 2200);
 check('the sign-in step uses it only when no link number is there, and fills the box (no guard: it is their own number)', /ownerMobileKept\(\)/.test(so) && so.indexOf('ownerMobileKept()') > so.indexOf('vpPrefillMobile'));
 check('the number is removed from sessionStorage when the code is verified', /removeItem\("vpOwnerMobile"\)/.test(APP.slice(APP.indexOf('$("verifyBtn").addEventListener'), APP.indexOf('$("verifyBtn").addEventListener') + 1500)));
@@ -93,8 +102,17 @@ async function main() {
   check('first run: after the games tick the next screen is "Now let\'s set up your games" with a Yes for trivia', T(P, 'vpGsTitle') === "Now let's set up your games." && !!$(P, 'vpGsAllYes'), T(P, 'vpGsTitle'));
   check('no nights screen and no "what to collect" screen in the way', !$(P, 'vpGsWeekNext') && !$(P, 'vpGsCollectNext') && !$(P, 'vpGsCollect'));
   check('the games ticked are kept (and the first-time date)', P.deps.ctx.settings && true && JSON.stringify(SAVED.concat(STORE)).indexOf('trivia') >= 0, SAVED.length);
+  check('the first run saves the two always-on collect ticks the skipped screen used to write, and ONLY those (first name, mobile)', COLLECTED.length === 1 && JSON.stringify(COLLECTED[0].patch) === '{"collect_first_name":true,"collect_mobile":true}' && COLLECTED[0].id === 'V1', COLLECTED);
+  var Pf = page({ collectFail: true }); COLLECTED = []; Pf.GS.run(Pf.ctx, Pf.deps); await settle(); $(Pf, 'vpGsGo').click(); gameBtn(Pf, 'trivia').click(); $(Pf, 'vpGsNext').click(); await settle();
+  check('a refused save says nothing and the first run still goes on to the first game', COLLECTED.length === 1 && T(Pf, 'vpGsTitle') === "Now let's set up your games." && !/refus|approv|could not|error/i.test(T(Pf, 'vpGsBody')), T(Pf, 'vpGsBody'));
+  var Pt = page({}); Pt.deps.saveSettings = function () { throw new Error('boom'); }; Pt.GS.run(Pt.ctx, Pt.deps); await settle(); $(Pt, 'vpGsGo').click(); gameBtn(Pt, 'trivia').click(); $(Pt, 'vpGsNext').click(); await settle();
+  check('a save that throws at once still goes on', T(Pt, 'vpGsTitle') === "Now let's set up your games.");
+  var Pr = page({ answers: { games: ['trivia'] } }); Pr.GS.run(Pr.ctx, Object.assign(Pr.deps, { review: true, start: 'pick' })); await settle(); COLLECTED = []; $(Pr, 'vpGsNext') && $(Pr, 'vpGsNext').click(); await settle();
+  check('an existing venue\'s review writes no collect ticks (never touches its settings)', COLLECTED.length === 0, COLLECTED);
   $(P, 'vpGsBack').click(); await settle();
-  check('Back from there goes to the games tick, not to a screen that was skipped', T(P, 'vpGsTitle') === 'What games do you play?' || !!gameBtn(P, 'trivia'), T(P, 'vpGsTitle'));
+  check('Back from there goes to the games tick, not to a screen that was skipped', T(P, 'vpGsTitle') === 'What games do you play?' && gameBtn(P, 'trivia').getAttribute('aria-checked') === 'true', T(P, 'vpGsTitle'));
+  $(P, 'vpGsNext').click(); await settle();
+  check('and Next from the games tick again goes straight back to the first game (Back works both ways, no nights screen at any point)', T(P, 'vpGsTitle') === "Now let's set up your games." && !$(P, 'vpGsWeekNext') && !$(P, 'vpGsCollectNext'), T(P, 'vpGsTitle'));
   var R = page({ answers: { games: ['trivia'] } }); R.GS.run(R.ctx, Object.assign(R.deps, { review: true, start: 'pick' })); await settle();
   gameBtn(R, 'trivia') && $(R, 'vpGsNext') && $(R, 'vpGsNext').click(); await settle();
   check('CONTROL: a review (an existing venue) still goes from the games tick to the nights step, as it did', T(R, 'vpGsTitle') === 'Which nights do you run them?', T(R, 'vpGsTitle'));
@@ -117,8 +135,8 @@ async function main() {
   var order = (/var STEPS = \[([^\]]*)\]/.exec(FR) || ['', ''])[1].replace(/["\s]/g, '').split(',');
   check('STEPS: card comes before account, nothing else moved', order.join() === 'mobile,terms,pick,tv,hosts,trivia,musical,bingo,raffles,members,card,account', order.join());
   var shown = FR.replace(/\/\*[\s\S]*?\*\//g, '').split('\n').filter(function (l) { return !/^\s*\/\//.test(l); }).join('\n');
-  check('no customer-facing line in the guide says Dean will call', !/Dean will call/i.test(shown), (/.{30}Dean will call.{30}/i.exec(shown) || [''])[0]);
-  check('the help button is still there for a ticket, worded for the team', /Tap here and (our team|we) will call/.test(shown), '');
+  check('no customer-facing line in the guide says Dean will call or promises a call', !/Dean will call|will call you|team will call/i.test(shown), (/.{30}Dean will call.{30}/i.exec(shown) || [''])[0]);
+  check('the help button is still there for a ticket, worded for the team', /Tap here and we will be in touch/.test(shown), '');
   var cardSrc = FR.slice(FR.indexOf('STEP.card = function'), FR.indexOf('var api = {'));
   check('the card step is no longer hard-wired as the last step (its button follows the list)', /setNext\("Next", true\)/.test(cardSrc) && !/setNext\("Finish"/.test(cardSrc), cardSrc.length);
 

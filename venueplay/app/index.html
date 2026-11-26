@@ -1071,6 +1071,7 @@
     go("vNoVenue");
   }
   function routeAfterAuth(){
+    try{ sessionStorage.removeItem("vpOwnerMobile"); }catch(e){}   // any way of being signed in (code, email link, one tap) is done with the number kept from the card step
     if(!window.VP){ proceedVenue(); return; }   // fallback if the helper failed to load
     VP.refresh().then(applyRoute);
   }
@@ -1261,11 +1262,14 @@
      asked for one on its first screen after signing in (vp-about-you.js). The prospect welcome for a
      mobile login opens ?signin=sms#m=04........: their number filled in, out of the address bar. */
   /* THE MOBILE A CARD-FIRST OWNER JUST TYPED (INBOX 839, 26 Nov 2026): the home and offer pages keep it for this tab only
-     (sessionStorage "vpOwnerMobile", 04 digits) so the sign-in box is already filled when they come back from the card.
+     (sessionStorage "vpOwnerMobile", 04 digits, a colon and the time; good for 30 minutes) so the sign-in box is already filled when they come back from the card.
      It only fills the box: unlike a link's number it guards nothing, they can type another. Removed once they sign in. */
   function ownerMobileKept(){
     var k=""; try{ k=sessionStorage.getItem("vpOwnerMobile")||""; }catch(e){}
-    return /^04\d{8}$/.test(k) ? k : "";
+    var m=/^(04\d{8}):(\d{10,14})$/.exec(k), age=m ? Date.now()-Number(m[2]) : -1;
+    if(m && age>=0 && age<=1800000) return m[1];   // 30 minutes, then it is forgotten (a shared tablet)
+    if(k){ try{ sessionStorage.removeItem("vpOwnerMobile"); }catch(e){} }
+    return "";
   }
   var SUB_TEXT="Sign in with a text code to your mobile.";
   function openSignInStep(){

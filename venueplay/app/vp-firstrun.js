@@ -41,7 +41,7 @@
                           it has none (/account/logo-upload, which puts it on the TV). Each only when empty;
                           the step is left out when both are done. No new route, no migration.
      7. Your card         the card link for their own account (/account/card-link) and the price line,
-                          plus "Need a hand? Tap here and our team will call": a help desk ticket, "Please
+                          plus "Need a hand? Tap here and we will be in touch": a help desk ticket, "Please
                           call me", with their mobile. No typing needed.
 
    Progress is kept per venue on this device (localStorage "vpFirstRun:<venue id>"); closing it keeps
@@ -830,25 +830,25 @@
       var help = el("div", "border-top:1px solid " + C.line + ";padding-top:18px");
       help.appendChild(el("p", "margin:0 0 10px;font-size:15px;font-weight:700;color:#FFFFFF", "Need a hand?"));
       var callWrap = el("div", "display:none"); callWrap.id = "vpFrCallWrap";
-      var clbl = el("label", "display:block;font-size:15px;font-weight:700;color:" + C.muted + ";margin:0 0 6px", "Your mobile, for the call"); clbl.setAttribute("for", "vpFrCallMobile");
+      var clbl = el("label", "display:block;font-size:15px;font-weight:700;color:" + C.muted + ";margin:0 0 6px", "Your mobile number"); clbl.setAttribute("for", "vpFrCallMobile");
       var cin = el("input", INPUT); cin.id = "vpFrCallMobile"; cin.setAttribute("type", "tel"); cin.setAttribute("inputmode", "tel"); cin.setAttribute("placeholder", "04xx xxx xxx");
       callWrap.appendChild(clbl); callWrap.appendChild(cin);
-      var call = el("button", BTN_GHOST + ";width:100%", "Tap here and our team will call"); call.id = "vpFrCall"; call.setAttribute("type", "button");
+      var call = el("button", BTN_GHOST + ";width:100%", "Tap here and we will be in touch"); call.id = "vpFrCall"; call.setAttribute("type", "button");
       var callMsg = msgLine("vpFrCallMsg");
       help.appendChild(callWrap); help.appendChild(call); help.appendChild(callMsg); body.appendChild(help);
       setNext("Next", true);   // "Finish" only when the card is the last step this venue has (setNext turns Next into Finish there)
       call.addEventListener("click", function () {
         var ph = me.phone || mobileE164(cin.value);
-        if (!ph) { callWrap.style.display = "block"; call.textContent = "Call me on this number"; callMsg.textContent = cin.value ? "That is not an Australian mobile. It should start 04." : "Pop your mobile in and tap again."; return Promise.resolve(false); }
+        if (!ph) { callWrap.style.display = "block"; call.textContent = "Send us this number"; callMsg.textContent = cin.value ? "That is not an Australian mobile. It should start 04." : "Pop your mobile in and tap again."; return Promise.resolve(false); }
         call.disabled = true; callMsg.textContent = "";
         return billing("/help/venue/ticket", { venue_id: v.id, subject: "Please call me",
           message: "Please call me on " + mobileShow(ph) + ". Sent from the setup guide at " + (v.name || "the venue") + (prospect ? ", which HQ set up as a prospect." : ", a new venue."),
           category: "venue_support" }).then(function (j) {
           if (!j || j.error || !j.ok) { call.disabled = false; callMsg.textContent = (j && j.error) || "That did not send. Try again in a minute."; return false; }
           callWrap.style.display = "none";
-          call.textContent = "We will call you";
+          call.textContent = "We will be in touch";
           callMsg.style.color = C.ok;
-          callMsg.textContent = "Thanks. We will call you on " + mobileShow(ph) + (j.ticket_no ? " (ticket " + j.ticket_no + ")." : ".");
+          callMsg.textContent = "Thanks. We will be in touch on " + mobileShow(ph) + (j.ticket_no ? " (ticket " + j.ticket_no + ")." : ".");
           return true;
         });
       });

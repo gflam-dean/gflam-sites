@@ -10727,28 +10727,28 @@ MUTATIONS = [
      'musical bingo hosts in SA, VIC and TAS are told paper only, against the owner\'s ruling (21 Sep and 15 Oct 2026)'),
 
     ("the new venue's first sign-in keeps the mobile typed at the card step", 'venueplay/index.html',
-     "    try { sessionStorage.setItem('vpOwnerMobile', ('0' + String(mobile).replace(/\\D/g, '').replace(/^(61|0)/, ''))); } catch (e) {}\n",
+     "    try { sessionStorage.setItem('vpOwnerMobile', ('0' + String(mobile).replace(/\\D/g, '').replace(/^(61|0)/, '')) + ':' + Date.now()); } catch (e) {}\n",
      '',
      'the home page no longer keeps the mobile for the sign-in page, so a card-first owner retypes it'),
 
     ("the new venue's first sign-in keeps the mobile typed at the card step", 'venueplay/nsw.html',
-     "    try { sessionStorage.setItem('vpOwnerMobile', ('0' + String(mobile).replace(/\\D/g, '').replace(/^(61|0)/, ''))); } catch (e) {}\n",
+     "    try { sessionStorage.setItem('vpOwnerMobile', ('0' + String(mobile).replace(/\\D/g, '').replace(/^(61|0)/, '')) + ':' + Date.now()); } catch (e) {}\n",
      '',
      'the offer page no longer keeps the mobile for the sign-in page'),
 
     ("the new venue's first sign-in keeps the mobile typed at the card step", 'venueplay/app/index.html',
-     'return /^04\\d{8}$/.test(k) ? k : "";',
-     'return k;',
+     'if(m && age>=0 && age<=1800000) return m[1];',
+     'if(m) return m[1];',
      'the sign-in page fills its box from anything in the kept slot, a landline or rubbish included'),
 
     ("the new venue's first sign-in keeps the mobile typed at the card step", 'venueplay/app/index.html',
-     'sessionStorage.removeItem("vpOwnerMobile"); }catch(e){}',
-     '}catch(e){}',
+     'sessionStorage.removeItem("vpShortExistingOnly"); sessionStorage.removeItem("vpOwnerMobile"); }catch(e){}',
+     'sessionStorage.removeItem("vpShortExistingOnly"); }catch(e){}',
      'the kept mobile stays in the tab after sign-in'),
 
     ("the new venue's first sign-in keeps the mobile typed at the card step", 'venueplay/app/vp-gamesetup.js',
-     'if (deps.review) weekStep(); else allToday();',
-     'weekStep();',
+     'if (deps.review) weekStep(); else {',
+     'if (true) weekStep(); else {',
      'a first run goes through the nights and collect screens again before the first game'),
 
     ("the new venue's first sign-in keeps the mobile typed at the card step", 'venueplay/app/vp-gamesetup.js',
@@ -10762,7 +10762,7 @@ MUTATIONS = [
      'the optional About you step stands in front of the card again'),
 
     ("the new venue's first sign-in keeps the mobile typed at the card step", 'venueplay/app/vp-firstrun.js',
-     '"Tap here and our team will call"',
+     '"Tap here and we will be in touch"',
      '"Tap here and Dean will call"',
      'the guide promises a call from Dean again'),
 
@@ -10780,6 +10780,21 @@ MUTATIONS = [
      '          phone: mobile, phone_confirm: true, user_metadata: { venue: venueName },\n',
      '          phone: mobile, phone_confirm: true, email: f.contact_email, email_confirm: true, user_metadata: { venue: venueName },\n',
      'an email typed at checkout, never verified, becomes a confirmed login email'),
+
+    ("the new venue's first sign-in keeps the mobile typed at the card step", 'venueplay/app/index.html',
+     '  function routeAfterAuth(){\n    try{ sessionStorage.removeItem("vpOwnerMobile"); }catch(e){}   // any way of being signed in',
+     '  function routeAfterAuth(){\n    // any way of being signed in',
+     'an email or one-tap sign-in leaves the card-step mobile in the tab'),
+
+    ("the new venue's first sign-in keeps the mobile typed at the card step", 'venueplay/app/vp-gamesetup.js',
+     'try { if (typeof fc === "function") Promise.resolve(fc(vid, { collect_first_name: true, collect_mobile: true })).then(function () {}, function () {}); } catch (e) {}\n',
+     '',
+     'a new venue never has first name and mobile written as collected, so the join list drops the mobile a player typed'),
+
+    ("the new venue's first sign-in keeps the mobile typed at the card step", 'venueplay/app/vp-gamesetup.js',
+     '{ collect_first_name: true, collect_mobile: true })).then',
+     '{ collect_first_name: true, collect_mobile: true, collect_email: true })).then',
+     'the first run switches on email collection too'),
 
     ('the welcome email goes out on whichever run finishes provisioning', 'venueplay-backend/worker/venueplay-api-FULL.js',
      # 25 Sep: send() is now awaited for its outcome, so the anchor is the early return itself.
@@ -22226,8 +22241,8 @@ MUTATIONS = [
      '',
      'the members draw console never opens a skipped members draw\'s setup'),
     ("the new venue's first sign-in keeps the mobile typed at the card step", 'venueplay/app/vp-gamesetup.js',
-     '        if (deps.review) weekStep(); else allToday();',
-     '        allToday();',
+     '        if (deps.review) weekStep(); else {',
+     '        if (false) weekStep(); else {',
      'a review (an existing venue) never asks which game runs on which night'),
     ('test-game-setup.js', 'venueplay/app/vp-gamesetup.js',
      '        var t = (typeof gm.start === "string" && /^([01]\\d|2[0-3]):[0-5]\\d$/.test(gm.start)) ? gm.start : "";',
