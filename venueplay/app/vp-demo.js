@@ -32,6 +32,11 @@
      phone-only mini demo (the player and the game on one phone) is OFF: it is here, behind this switch, not finished
      or tested end to end. Turn it on only after tools/try-demo-in-chrome.test.py plays it green. */
   var PHONE_ONLY = false;
+  /* NO TV HANDY, ON A PHONE (INBOX 850, "First game in 60 seconds"; Dean's question 2, default (a) taken): answering No no longer
+     drops a phone into the account with no demo. The real TV screen is shown across the top of the phone and the real player
+     below it, on the one screen (plan().stacked; try.html draws it). This is NOT the old phone-only mini demo above, which stays off.
+     false = No goes straight into the account again, as it did before. */
+  var STACKED = true;
   var ORIGIN = "https://venueplay.com.au";
   /* The page's own origin (a local preview stays local), else venueplay.com.au. Never a .dev host. */
   function origin() {
@@ -101,7 +106,11 @@
   function plan(o) {
     o = o || {};
     var host = o.mode === "host", phone = o.device === "phone";
-    var p = { tv: false, player: false, driver: false, hostLink: false, playerQr: false, tvCode: false, phoneOnly: false, skip: false };
+    var p = { tv: false, player: false, driver: false, hostLink: false, playerQr: false, tvCode: false, phoneOnly: false, stacked: false, skip: false };
+    if (!o.other && phone && !host && STACKED && o.stacked !== false && !(o.phoneOnly === true || PHONE_ONLY)) {
+      p.tv = true; p.player = true; p.driver = true; p.stacked = true;   // the TV across the top, the player under it, the game runs itself
+      return p;
+    }
     if (!o.other && !(phone && (o.phoneOnly === true || PHONE_ONLY))) { p.skip = true; return p; }   // no second device: straight to the account
     if (phone) {
       p.player = true;
@@ -193,7 +202,7 @@
   function hostUrl(n) { return origin() + "/app/trivia/host.html?demo=host&n=" + clampPlayers(n); }
   function tvUrl(slug) { return "/tv?venue=" + encodeURIComponent(String(slug || "")) + "&intro=0"; }
 
-  root.VPDemo = { PHONE_ONLY: PHONE_ONLY, MAX: MAX, QUESTIONS: QUESTIONS, SECONDS: SECONDS, clampPlayers: clampPlayers, shouldReveal: shouldReveal,
+  root.VPDemo = { PHONE_ONLY: PHONE_ONLY, STACKED: STACKED, MAX: MAX, QUESTIONS: QUESTIONS, SECONDS: SECONDS, clampPlayers: clampPlayers, shouldReveal: shouldReveal,
                   deviceKind: deviceKind, WATCH_START_MS: WATCH_START_MS, WATCH_QUESTION_MS: WATCH_QUESTION_MS, watchStart: watchStart, watchReveal: watchReveal, readPreset: readPreset, firstStep: firstStep, plan: plan, prefillHash: prefillHash, readPrefill: readPrefill, takePrefill: takePrefill,
                   applyPrefill: applyPrefill, playUrl: playUrl, hostUrl: hostUrl, tvUrl: tvUrl, code: code, codeGroups: codeGroups,
                   _reset: function () { _held = null; } };

@@ -53,7 +53,9 @@ check('computer, NO other device: no demo, straight into their account (Dean, 6 
 p = D.plan({ mode: 'player', device: 'phone', other: true });
 check('phone, another device: this phone is the player, the TV code is shown, it runs itself', p.player && p.tvCode && p.driver && !p.tv && !p.skip, p);
 p = D.plan({ mode: 'player', device: 'phone', other: false });
-check('phone, NO other device: no demo, straight into their account', p.skip === true && !p.player && !p.driver, p);
+check('phone, NO other device: the TV across the top and the player under it on this phone (INBOX 850, Dean question 2 default; it was "no demo, into the account" and VPDemo.STACKED = false brings that back)', p.stacked === true && p.tv && p.player && p.driver && !p.skip && !p.phoneOnly, p);
+p = D.plan({ mode: 'player', device: 'phone', other: false, stacked: false });
+check('phone, NO other device, stacked switched off: no demo, straight into their account (the old rule)', p.skip === true && !p.player && !p.driver, p);
 check('the phone-only mini demo is switched OFF', D.PHONE_ONLY === false);
 p = D.plan({ mode: 'player', device: 'phone', other: false, phoneOnly: true });
 check('...and, switched on, it would be the player and the game on this phone', p.player && p.phoneOnly && p.driver && !p.tv && !p.tvCode && !p.skip, p);

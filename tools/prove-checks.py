@@ -10891,6 +10891,56 @@ MUTATIONS = [
      'if(DEMO) demoDrive();',
      'the host demo runs itself and starts rounds without the host'),
 
+    ('a phone with no other device plays the real TV scaled across the top and the real player below it on one screen, still a demo session; the host demo, a laptop and a tablet with no other device still go into the account, and VPDemo.STACKED = false turns it off', 'venueplay/app/vp-demo.js',
+     'var STACKED = true;',
+     'var STACKED = false;',
+     'a phone with no TV handy is dropped into its account with no demo again (and the switch is dead)'),
+
+    ('a phone with no other device plays the real TV scaled across the top and the real player below it on one screen, still a demo session; the host demo, a laptop and a tablet with no other device still go into the account, and VPDemo.STACKED = false turns it off', 'venueplay/app/vp-demo.js',
+     'phone && !host && STACKED',
+     'phone && STACKED',
+     'the host demo with no other device is given a stacked player screen, with nobody to host it'),
+
+    ('a phone with no other device plays the real TV scaled across the top and the real player below it on one screen, still a demo session; the host demo, a laptop and a tablet with no other device still go into the account, and VPDemo.STACKED = false turns it off', 'venueplay/app/vp-demo.js',
+     'if (!o.other && phone && !host && STACKED',
+     'if (!o.other && !host && STACKED',
+     'a laptop or tablet with no other device is stacked like a phone'),
+
+    ('a phone with no other device plays the real TV scaled across the top and the real player below it on one screen, still a demo session; the host demo, a laptop and a tablet with no other device still go into the account, and VPDemo.STACKED = false turns it off', 'venueplay/app/vp-demo.js',
+     'p.driver = true; p.stacked = true;',
+     'p.driver = true;',
+     'a stacked plan with no way to run the game'),
+
+    ('a phone with no other device plays the real TV scaled across the top and the real player below it on one screen, still a demo session; the host demo, a laptop and a tablet with no other device still go into the account, and VPDemo.STACKED = false turns it off', 'venueplay/app/try.html',
+     'stage.classList.add(p.stacked ? "stacked" : "tv");',
+     'stage.classList.add("tv");',
+     'a phone with no TV handy gets the laptop layout: a tiny TV, a QR to scan and the player pushed off the screen'),
+
+    ('a phone with no other device plays the real TV scaled across the top and the real player below it on one screen, still a demo session; the host demo, a laptop and a tablet with no other device still go into the account, and VPDemo.STACKED = false turns it off', 'venueplay/app/try.html',
+     'width:1280px; height:720px; transform-origin:0 0;',
+     'width:100%; height:100%; transform-origin:0 0;',
+     'the TV is drawn into a phone-sized box and breaks its own layout'),
+
+    ('a phone with no other device plays the real TV scaled across the top and the real player below it on one screen, still a demo session; the host demo, a laptop and a tablet with no other device still go into the account, and VPDemo.STACKED = false turns it off', 'venueplay/app/try.html',
+     '.stage.stacked .phonebox{ flex:1; min-height:0; height:auto; }',
+     '.stage.stacked .phonebox{ flex:1; min-height:560px; }',
+     'the player has to be 560px tall, so the page scrolls or the TV is pushed off'),
+
+    ('a phone with no other device plays the real TV scaled across the top and the real player below it on one screen, still a demo session; the host demo, a laptop and a tablet with no other device still go into the account, and VPDemo.STACKED = false turns it off', 'venueplay/app/try.html',
+     '.stage.stacked .side{ display:none; }',
+     '',
+     'the QR panel and codes sit between the TV and the player on a phone'),
+
+    ('a phone with no other device plays the real TV scaled across the top and the real player below it on one screen, still a demo session; the host demo, a laptop and a tablet with no other device still go into the account, and VPDemo.STACKED = false turns it off', 'venueplay/app/try.html',
+     'if(p.stacked){ fitTv(); window.addEventListener("resize", fitTv); }',
+     '',
+     'the TV stays at full size, a 1280px page cut off on a phone'),
+
+    ('a phone with no other device plays the real TV scaled across the top and the real player below it on one screen, still a demo session; the host demo, a laptop and a tablet with no other device still go into the account, and VPDemo.STACKED = false turns it off', 'venueplay/app/try.html',
+     '$("stage").classList.toggle("haserr", !!d.error);',
+     '',
+     'a game error is never shown on the stacked screen'),
+
     ("the new venue's first sign-in keeps the mobile typed at the card step", 'venueplay/index.html',
      "    try { sessionStorage.setItem('vpOwnerMobile', ('0' + String(mobile).replace(/\\D/g, '').replace(/^(61|0)/, '')) + ':' + Date.now()); } catch (e) {}\n",
      '',

@@ -1700,7 +1700,7 @@
   "counted_by": "lines"
  },
  "tools/test-vp-demo.js": {
-  "checks": 52,
+  "checks": 53,
   "counted_by": "lines"
  },
  "tools/test-vp-draw-11.js": {
@@ -2529,6 +2529,10 @@
  },
  "tools/test-first60-850-4-watch.js": {
   "checks": 30,
+  "counted_by": "lines"
+ },
+ "tools/test-first60-850-5-stacked.js": {
+  "checks": 23,
   "counted_by": "lines"
  }
 }

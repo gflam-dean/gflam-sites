@@ -72,6 +72,13 @@
   .status{ font-size:16px; color:#FFFFFF; font-weight:700; margin:0 0 10px; }
   .phonebox{ position:relative; width:100%; height:calc(100vh - 28px); min-height:560px; border-radius:14px; overflow:hidden; border:1px solid var(--line); background:#000; }
   .phonebox iframe{ position:absolute; inset:0; width:100%; height:100%; border:0; }
+  /* NO TV HANDY, ON A PHONE (INBOX 850): the real TV page (1280 x 720) scaled down across the top, the real player under it, one screen, no scroll. */
+  .stage.stacked{ display:flex; flex-direction:column; height:100vh; height:100dvh; min-height:0; padding:8px; gap:8px; overflow:hidden; }
+  .stage.stacked .tvbox{ flex:none; }
+  .stage.stacked .tvbox iframe{ inset:auto; left:0; top:0; width:1280px; height:720px; transform-origin:0 0; }
+  .stage.stacked .phonebox{ flex:1; min-height:0; height:auto; }
+  .stage.stacked .side{ display:none; }
+  .stage.stacked.haserr .side{ display:block; padding:8px 12px; }
   .driver{ position:absolute; left:-10px; top:-10px; width:1px; height:1px; opacity:0; pointer-events:none; border:0; }
   @media (min-width:900px){ .stage.tv{ grid-template-columns:minmax(0,1fr) 320px; align-items:start; } .stage.tv .tvbox{ max-height:calc(100vh - 28px); } }
   @media (max-width:480px){ .wrap{ padding:22px 16px 34px; } h1,.sh{ font-size:25px; } .qr{ width:170px; height:170px; } }
@@ -251,8 +258,9 @@
     var p=S.plan, stage=$("stage");
     try{ localStorage.setItem("vpDemoPlayed-"+S.venueId, "1"); }catch(e){}   // the wizard's "Is this the same TV you played the demo on?"
     if(p.tv){
-      stage.classList.add("tv");
+      stage.classList.add(p.stacked ? "stacked" : "tv");
       $("tvBox").hidden=false; $("tvBox").appendChild(frame(VPDemo.tvUrl(S.slug), "", "Your TV screen"));
+      if(p.stacked){ fitTv(); window.addEventListener("resize", fitTv); }
       $("side").hidden=false;
       /* The QR goes up once the demo's lobby is open (the console says so), so a phone that scans it is asked
          for the demo's details straight away. With the host on another device, the TV's code from the start. */
@@ -269,6 +277,8 @@
       document.body.appendChild(driver);
     }
   }
+  /* the stacked layout: the 1280 x 720 TV page is scaled to the width of its 16:9 box */
+  function fitTv(){ var b=$("tvBox"), f=b && b.querySelector("iframe"); if(!f) return; var w=b.clientWidth||window.innerWidth||360; f.style.transform="scale("+(w/1280)+")"; }
   var _pf=false;
   function playerFrame(code){
     if(_pf) return; _pf=true;
@@ -286,10 +296,11 @@
     if(e.origin!==location.origin || !e.data || e.data.vpDemo!==true || e.data.cmd) return;
     var d=e.data;
     if(d.joinCode && d.status!=="setup"){
-      if(S.plan && S.plan.tv){ $("joinPart").style.visibility=""; drawJoin(d.joinCode); }
+      if(S.plan && S.plan.tv && !S.plan.stacked){ $("joinPart").style.visibility=""; drawJoin(d.joinCode); }
       if(S.plan && S.plan.player) playerFrame(d.joinCode);
     }
     $("playErr").textContent = d.error || "";
+    $("stage").classList.toggle("haserr", !!d.error);   // the stacked phone layout shows the side strip only when there is an error to read
     if(d.status==="setup") say("Getting the game ready...");
     else if(d.status==="lobby"){ say(d.joined+" of "+d.expected+" joined. "+(d.joined>=d.expected ? "Starting..." : "Waiting for players.")); $("startNow").hidden=!(d.joined>=1 && d.joined<d.expected); }
     else if(d.status==="ready"){ $("startNow").hidden=true; say("Here comes question 1."); }
