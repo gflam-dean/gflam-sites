@@ -218,6 +218,22 @@ var STATES = ['QLD', 'NSW', 'ACT', 'VIC', 'TAS', 'SA', 'NT', 'WA'];
   check('first sign-in Tue 22 Dec: day 3 (Fri 25 Dec, closed) goes Mon 28 Dec', planC.split(' ')[0] === '3@2026-12-28', planC);
   setList('');
 
+
+  section('12. THE LAST-DAY EMAILS ARE MOVED BEFORE A CLOSURE, NEVER DROPPED (Opus review of 853, MUST 1)');
+  setList(XMAS);
+  var lastDay = function (signInYmd) { var ms = bne(+signInYmd.slice(0, 4), +signInYmd.slice(5, 7), +signInYmd.slice(8), 10, 0); return vpaReminderPlan(ms).filter(function (r) { return r.day === 30; })[0].date; };
+  check('first sign-in Wed 25 Nov (month ends Fri 25 Dec): the day-30 card reminder is Thu 24 Dec, not Christmas Day', lastDay('2026-11-25') === '2026-12-24', lastDay('2026-11-25'));
+  check('first sign-in Thu 26 Nov (ends Sat 26 Dec): Thu 24 Dec (Fri 25 closed, then the weekend)', lastDay('2026-11-26') === '2026-12-24', lastDay('2026-11-26'));
+  check('first sign-in Fri 27 Nov (ends Sun 27 Dec): Thu 24 Dec', lastDay('2026-11-27') === '2026-12-24', lastDay('2026-11-27'));
+  check('first sign-in Mon 30 Nov (ends Wed 30 Dec): Wed 30 Dec itself', lastDay('2026-11-30') === '2026-12-30', lastDay('2026-11-30'));
+  check('the cancelled-venue last-day email (two days before, moved back): last day Sun 27 Dec -> Thu 24 Dec; Mon 28 Dec -> Thu 24 Dec; Tue 29 Dec -> Thu 24 Dec (Sun 27, back over the weekend and the closed Friday); Wed 30 Dec -> Mon 28 Dec',
+    vpaLastDayDue('2026-12-27') === '2026-12-24' && vpaLastDayDue('2026-12-28') === '2026-12-24' && vpaLastDayDue('2026-12-29') === '2026-12-24' && vpaLastDayDue('2026-12-30') === '2026-12-28',
+    [vpaLastDayDue('2026-12-27'), vpaLastDayDue('2026-12-28'), vpaLastDayDue('2026-12-29'), vpaLastDayDue('2026-12-30')]);
+  setList('');
+  check('an EMPTY list: first sign-in Wed 25 Nov day 30 is Fri 25 Dec and the Sun 27 Dec last day is due Fri 25 Dec (exactly as before)', lastDay('2026-11-25') === '2026-12-25' && vpaLastDayDue('2026-12-27') === '2026-12-25', [lastDay('2026-11-25'), vpaLastDayDue('2026-12-27')]);
+  var rh = await rq('/help/closure', { VPA_CLOSED_DATES: '' });
+  check('GET /help/closure carries Cache-Control: public, max-age=300', rh.headers && rh.headers['Cache-Control'] === 'public, max-age=300', rh.headers);
+
   if (bad) throw new Error('christmas hours: ' + bad + ' of ' + ran + ' failed');
   print(''); print('ALL ' + ran + ' CHECKS PASSED');
 })().catch(function (e) { print('  FAIL ' + (e && e.message) + ' ' + (e && e.stack || e)); throw e; });

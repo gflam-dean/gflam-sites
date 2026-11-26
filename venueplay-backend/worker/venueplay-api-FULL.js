@@ -269,8 +269,8 @@ function vpgInstall(env) {
 /* OUTBOX GUARD END */
 export default {
   async fetch(request, env) {
-    vpaClosedInstall(env);   // INBOX 853: closed dates from VPA_CLOSED_DATES (default Fri 25 Dec 2026)
     vpgInstall(env); { const vpgNo = vpgRefuse(env); if (vpgNo) return vpgNo; }   // OUTBOX GUARD (INBOX 357B)
+    vpaClosedInstall(env);   // INBOX 853: closed dates from VPA_CLOSED_DATES (none by default), after the outbox guard (its test pins the guard as the first line)
     // Allow BOTH the apex (https://venueplay.com.au) and the www host (and any venueplay.com.au
     // subdomain) by reflecting the caller's Origin when it is a venueplay.com.au site. This stops
     // the "www vs no-www" mismatch that silently blocks the browser. Falls back to ALLOW_ORIGIN
@@ -428,7 +428,7 @@ export default {
       if (request.method === 'POST' && path === '/help/push/peek')         return await helpPushPeek(request, env, json);
       if (request.method === 'GET'  && path === '/help/content')           return await helpPublicContent(request, env, json);
       /* INBOX 853: the help widget (venueplay and PartyPlay pages) asks for the closure words. Public, nothing private. */
-      if (request.method === 'GET'  && path === '/help/closure')           { const cl = vpaClosureAt(Date.now()); return json({ closure: cl ? { text: cl.text, back_on: cl.back_on, dates: cl.dates, closed_now: cl.closed_now } : null }); }
+      if (request.method === 'GET'  && path === '/help/closure')           { const cl = vpaClosureAt(Date.now()); return new Response(JSON.stringify({ closure: cl ? { text: cl.text, back_on: cl.back_on, dates: cl.dates, closed_now: cl.closed_now } : null }), { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300', ...cors } }); }
       if (request.method === 'GET'  && path === '/help/config')            return json({ turnstile: env.TURNSTILE_SITEKEY || null });
       if (request.method === 'POST' && path === '/admin/help/contact')      return await helpAdminContactConfirm(request, env, json);
       if (request.method === 'POST' && path === '/help/triage')            return await helpTriageEvent(request, env, json);
@@ -648,8 +648,8 @@ export default {
      vpaAutoArchiveSweep). It shares vpaAutoArchiveSweep with the button, so the dry run in HQ shows precisely what
      the job will do. No separate code path to drift. */
   async scheduled(event, env, ctx) {
-    vpaClosedInstall(env);   // INBOX 853
     vpgInstall(env); if (vpgStagingProblem(env)) { console.log("[outbox-guard] scheduled run refused: " + vpgStagingProblem(env)); return; }   // OUTBOX GUARD (INBOX 357B)
+    vpaClosedInstall(env);   // INBOX 853 (after the outbox guard)
     const actor = { actorId: null, label: 'automatic (30-day archive)' };
     try {
       const res = await vpaAutoArchiveSweep(env, actor, 30, false);
@@ -17375,7 +17375,9 @@ function vpaLocalWeekday(ts, tz) {       // "Friday"
 function vpaLastDayDue(lastYmd) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(lastYmd || ''))) return '';
   let d = vpaAddDays(lastYmd, -2);
-  while (vpaWeekday(d) === 0 || vpaWeekday(d) === 6) d = vpaAddDays(d, -1);
+  /* A CLOSED DATE (VPA_CLOSED_DATES, INBOX 853) is moved back like a weekend: the last open day BEFORE it, never after (a last day that is Sun 27 or Mon 28 Dec
+     with 25 Dec closed is due Thu 24 Dec, not Fri 25 where it would be held past the end and never sent). No closed date = no change. */
+  while (vpaWeekday(d) === 0 || vpaWeekday(d) === 6 || vpaClosedOn(d)) d = vpaAddDays(d, -1);
   return d;
 }
 /* THE LAST-DAY LOCK IS CLAIMED BEFORE THE SEND (review 1 of INBOX 720, 19 Nov 2026). The audit row that stops a
