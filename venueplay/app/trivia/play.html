@@ -167,7 +167,7 @@
   .menuitem:hover{background:var(--ink-3)}
   .menuitem input{width:22px;height:22px;flex:none;accent-color:var(--pink)}
   .menuleave{color:var(--roll);font-weight:700;justify-content:flex-start}
-  body.light{ --ink:#F3EFF5; --ink-2:#FFFFFF; --ink-3:#EFEAF2; --text:#191420; --muted:#5c5666; --faint:#8b8594; --line:rgba(0,0,0,.12); --line-2:rgba(0,0,0,.06); background:#F3EFF5 }
+  body.light{ --ink:#F3EFF5; --ink-2:#FFFFFF; --ink-3:#EFEAF2; --text:#191420; --muted:#5c5666; --faint:#665e70; --line:rgba(0,0,0,.12); --line-2:rgba(0,0,0,.06); background:#F3EFF5 }
   body.light .ptop{ background:rgba(255,255,255,.92) }
   body.light .brand .word, body.light .pbig{ color:#191420 }
   body.light .pcard{ background:#FFFFFF; color:#191420 }
@@ -279,7 +279,7 @@
     <div class="pbig">Enter the<br>game code</div>
     <div class="psub">Scan the QR on the big screen, or type the 6-character code shown there.</div>
     <div class="field"><input id="roomIn" class="code" maxlength="6" aria-label="Game code" placeholder="ABC123" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
-    <div class="cerr" id="roomErr"></div>
+    <div class="cerr" id="roomErr" role="alert"></div>
     <div class="field"><button class="btn pink" id="roomBtn">Continue</button></div>
   </div>
 
@@ -289,7 +289,7 @@
     <div class="psub">You are joining room <b class="mono" id="joinCode" style="color:var(--gold)">------</b></div>
     <div class="field"><input type="text" id="nameIn" placeholder="Team name" maxlength="20" autocomplete="off"></div>
     <div id="joinExtra"></div>
-    <div class="cerr" id="joinErr"></div>
+    <div class="cerr" id="joinErr" role="alert"></div>
     <div class="field"><button class="btn pink" id="joinBtn">Join</button></div>
     <div class="pnote">No app and no account. Pick a team name, then questions pop up here when the host starts.</div>
   </div>
@@ -321,7 +321,7 @@
     <img id="pqImg" alt="" class="hidden" style="max-width:100%;max-height:30vh;object-fit:contain;border-radius:12px;margin:0 auto 16px;display:block;background:#000" onerror="this.classList.add('hidden')">
     <div class="pq-cd" id="pqCd">Answer in 20s</div>
     <div class="panswers" id="pAnswers"></div>
-    <div class="pstatus" id="pStatus">Tap your answer</div>
+    <div class="pstatus" id="pStatus" aria-live="polite">Tap your answer</div>
   </div>
 
   <!-- PUNTERS RECKON (feature/top-answers, switched off): drawn by /app/topanswers/pr-phone.js -->
@@ -338,7 +338,7 @@
       <div class="panswers rv" id="pResAnswers"></div>
       <div class="rem" id="pResEmoji">&#127881;</div>
       <div class="pcard">
-        <div><div class="rtag" id="pResTag">Correct!</div>
+        <div><div class="rtag" id="pResTag" aria-live="polite">Correct!</div>
           <div class="ptotal"><b id="pResTot">130</b> points</div></div>   <!-- the running total, small, under the verdict inside the card: it used to sit on its own line below the card and push our logo off the bottom of an 844px phone (Dean, 4 Nov 2026) -->
         <div class="rank hidden" id="pResRank">3rd of 11</div>
       </div>
@@ -394,7 +394,7 @@
   </div>
 
   <!-- FINAL -->
-  <div class="view center hidden finalwrap" id="vFinal">
+  <div class="view center hidden finalwrap" id="vFinal" role="status">
     <div style="font-size:56px" id="finalEmoji">&#127881;</div>
     <div class="fk">Trivia &middot; final scores</div>
     <div class="pbig" id="finalBig" style="color:var(--gold)">That&#39;s a wrap</div>
@@ -1023,7 +1023,7 @@
       $("pResTag").className="rtag "+(correct?"good":"bad");
       $("pResTag").textContent = correct ? "Correct!" : (answered ? "Not this time" : "No answer");
       $("pResPts").textContent = pts===null ? "" : ((pts>0)?"+":"")+(pts||0);   // null: the server could not be asked, so no number rather than a wrong one
-      $("pResPts").style.color = correct ? "#2FD08A" : "var(--faint)";
+      $("pResPts").style.color = correct ? (typeof document!=="undefined" && document.body && document.body.classList.contains("light") ? "#0b7a4b" : "#2FD08A") : "var(--faint)";
       $("pResTot").textContent = P.total;
       var rt=rankText(); $("pResRank").classList.toggle("hidden", !rt); $("pResRank").textContent=rt;
       /* Which one was right. A player who got it wrong learnt nothing before this; the reveal

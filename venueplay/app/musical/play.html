@@ -81,7 +81,7 @@
   .cardctl.nofs{grid-template-columns:1fr 1fr}
   .czbtn .czi{font-size:20px;line-height:1;font-weight:700}
   .czbtn:active{background:rgba(255,31,142,.18)}
-  body.light .czbtn{color:#191420}
+  body.light .czbtn{color:#191420;background:#EFEAF2}
   /* TALLER THAN WIDE, ON PURPOSE.
 
      These cells were square, and a square cell on a 390px phone is about 68px
@@ -190,7 +190,7 @@
   .menuleave{color:var(--roll);font-weight:700;justify-content:flex-start}
 
   /* light mode (menu toggle) */
-  body.light{ --ink:#F3EFF5; --ink-2:#FFFFFF; --ink-3:#EFEAF2; --text:#191420; --muted:#5c5666; --faint:#8b8594; --line:rgba(0,0,0,.12); --line-2:rgba(0,0,0,.06);
+  body.light{ --ink:#F3EFF5; --ink-2:#FFFFFF; --ink-3:#EFEAF2; --text:#191420; --muted:#5c5666; --faint:#665e70; --line:rgba(0,0,0,.12); --line-2:rgba(0,0,0,.06);
     background:radial-gradient(700px 420px at 80% -10%, rgba(255,31,142,.10), transparent 60%), #F3EFF5; }
   body.light .ptop{ background:rgba(255,255,255,.9) }
   body.light .brand .word, body.light .pbig, body.light .cardhead .pn{ color:#191420 }
@@ -334,7 +334,7 @@
       <p class="vp-sub">It's on the TV. Scanned the QR? You skip this step.</p>
       <div class="vp-code6" id="codeBoxes"><div class="box"></div><div class="box"></div><div class="box"></div><div class="box"></div><div class="box"></div><div class="box"></div>
         <input id="roomIn" class="code" maxlength="6" aria-label="Game code" autocomplete="off" autocapitalize="characters" spellcheck="false" inputmode="text"></div>
-      <div class="cerr vp-err" id="roomErr"></div>
+      <div class="cerr vp-err" id="roomErr" role="alert"></div>
       <div class="vp-grow"></div>
       <button class="vp-cta" id="roomBtn" disabled>Continue</button>
     </div>
@@ -347,7 +347,7 @@
       <p class="vp-notice hidden" id="joinNotice"></p>
       <input type="text" class="vp-field" id="nameIn" placeholder="Your name" maxlength="20" autocomplete="given-name">
       <div id="joinExtra"></div>
-      <div class="cerr vp-err" id="joinErr"></div>
+      <div class="cerr vp-err" id="joinErr" role="alert"></div>
       <div class="vp-grow"></div>
       <button class="vp-cta" id="joinBtn">Join the game</button>
       <span class="hidden" id="joinCode">------</span>
@@ -373,13 +373,13 @@
     <div class="cardhead"><span class="pn" id="cardName">Player</span><span class="cardpat" id="cardPat">One line across</span></div>
     <div class="prizestrip" id="prizeStrip">Playing for <b>the prize</b></div>
     <div id="cardWrap"><div class="card5" id="cardGrid"></div></div>
-    <div class="pmsg" id="pMsg">Tap a title when you hear it play.</div>
+    <div class="pmsg" id="pMsg" aria-live="polite">Tap a title when you hear it play.</div>
     <div class="noteslot" id="noteSlot"><div class="bingonote hidden" id="bingoNote" role="status" aria-live="polite"></div><div class="notehint" id="noteHint">Tap a song when you hear it.</div><div class="sizenow hidden" id="sizeNow"><span>Text size</span><button type="button" id="szDown" class="czbtn" aria-label="Smaller text">A</button><button type="button" id="szUp" class="czbtn big" aria-label="Bigger text">A</button></div></div>
     <div class="bingobar"><button class="btn pink bingoBtn" id="bingoBtn">I've got a line</button></div>
   </div>
 
   <!-- WON: the prize, the card number for the host to check, then the venue's ad -->
-  <div class="view hidden wonwrap" id="vWon">
+  <div class="view hidden wonwrap" id="vWon" role="status">
     <div class="vp-out">
       <div class="vp-kicker" style="color:#FFD93D">Musical bingo</div>
       <div class="vp-h">You won</div>
@@ -392,7 +392,7 @@
   </div>
 
   <!-- LOST (someone else won) -->
-  <div class="view hidden biglose" id="vLost">
+  <div class="view hidden biglose" id="vLost" role="status">
     <div class="vp-out">
       <div class="vp-kicker">That&#39;s the round</div>
       <div class="vp-h">Not this time</div>
@@ -1028,6 +1028,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
           wrap.appendChild(cell); continue; }
         cell.className="cc";
         cell.setAttribute("data-i",i);
+        cell.setAttribute("role","button"); cell.setAttribute("tabindex","0"); cell.setAttribute("aria-pressed","false");   // a square is a button for a keyboard, switch or screen reader (accessibility, 26 Nov 2026)
         var ct=document.createElement("span"); ct.className="ct"; ct.textContent=cardTitle(titles[i]); cell.setAttribute("aria-label", titles[i]);   // fitCells sizes it; never a hyphen; the full title for a screen reader
         cell.appendChild(ct);
         wrap.appendChild(cell);
@@ -1044,6 +1045,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
          CSS behind it either: it drew nothing, ever. */
       var wantEarly=!!(_showEarly && wantDaub && !isCovered(set,j));
       if(el.classList.contains("daub")!==wantDaub) el.classList.toggle("daub", wantDaub);
+      el.setAttribute("aria-pressed", wantDaub ? "true" : "false");
       if(el.classList.contains("early")!==wantEarly) el.classList.toggle("early", wantEarly);
     }
     if(fresh) fitCells();
@@ -1665,9 +1667,16 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
     var i=cell.getAttribute("data-i"); if(i===null) return; i=parseInt(i,10);
     if(P.daubs[i]){ delete P.daubs[i]; cell.classList.remove("daub"); cell.classList.remove("early"); }
     else { P.daubs[i]=true; cell.classList.add("daub"); }
+    cell.setAttribute("aria-pressed", P.daubs[i] ? "true" : "false");
     saveMarks();
     $("bingoBtn").classList.toggle("faint", !P.claimPending && !markedPattern());
     drawLines();
+  });
+  /* Enter or Space on a focused square marks it, exactly as a tap does (the click handler above). */
+  $("cardGrid").addEventListener("keydown", function(e){
+    if(e.key!=="Enter" && e.key!==" " && e.key!=="Spacebar") return;
+    var cell=e.target.closest && e.target.closest(".cc"); if(!cell || cell.classList.contains("free")) return;
+    e.preventDefault(); cell.click();
   });
   // ---- the catch-up list (tap the "N played" line) ----
   var _lc=$("lastCalled"); if(_lc) _lc.addEventListener("click", function(){ var mp=$("menuPanel"); if(mp) mp.classList.add("hidden"); openPlayedSheet(); });

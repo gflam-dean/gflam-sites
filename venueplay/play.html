@@ -254,7 +254,7 @@
   /* light mode (menu toggle) */
   /* Light mode is for older eyes in a bright room, and the first version was so pale the cards
      and the page were nearly the same white. Dimmer ground, whiter cards, darker text. */
-  body.light{ --ink:#DFD9E4; --ink-2:#FFFFFF; --ink-3:#FFFFFF; --text:#141019; --muted:#4a4453; --faint:#6f6878; --line:rgba(0,0,0,.20); --line-2:rgba(0,0,0,.10);
+  body.light{ --ink:#DFD9E4; --ink-2:#FFFFFF; --ink-3:#FFFFFF; --text:#141019; --muted:#4a4453; --faint:#5c5666; --line:rgba(0,0,0,.20); --line-2:rgba(0,0,0,.10);
     background:radial-gradient(700px 420px at 80% -10%, rgba(255,31,142,.10), transparent 60%), #DFD9E4; }
   body.light .ptop{ background:rgba(255,255,255,.9) }
   body.light .brand .word, body.light .pbig, body.light .cardhead .pn, body.light .lastcalled b{ color:#191420 }
@@ -483,7 +483,7 @@
       <p class="vp-sub">It's on the TV. Scanned the QR? You skip this step.</p>
       <div class="vp-code6" id="codeBoxes"><div class="box"></div><div class="box"></div><div class="box"></div><div class="box"></div><div class="box"></div><div class="box"></div>
         <input id="roomIn" class="code" maxlength="6" aria-label="Game code" autocomplete="off" autocapitalize="characters" spellcheck="false" inputmode="text"></div>
-      <div class="cerr vp-err" id="roomErr"></div>
+      <div class="cerr vp-err" id="roomErr" role="alert"></div>
       <div class="vp-grow"></div>
       <button class="vp-cta" id="roomBtn" disabled>Continue</button>
       <p class="vp-venuelink"><a href="/">Want this at your venue?</a></p>
@@ -498,7 +498,7 @@
       <p class="vp-sub">You are joining room <b class="mono" id="joinCode">------</b></p>
       <input type="text" class="vp-field" id="nameIn" placeholder="Your name" maxlength="20" autocomplete="given-name">
       <div id="joinExtra"></div>
-      <div class="cerr vp-err" id="joinErr"></div>
+      <div class="cerr vp-err" id="joinErr" role="alert"></div>
       <div class="vp-grow"></div>
       <div class="pnote hidden" id="joinHostNote">Waiting for the host to open the game. Keep this open.</div>
       <!-- Loading... until the script below has wired Join (the last line of its setup turns it into "Join").
@@ -529,17 +529,17 @@
   <!-- CARD: the called number in a ring with the last five, then up to three tickets (closest first), then the claim -->
   <div class="view hidden" id="vCard">
     <div class="cardhead"><span class="pn" id="cardName">Player</span><span class="cardpat" id="cardPat">One line</span></div>
-    <div class="lastcalled" id="lastCalled">No numbers called yet</div>
+    <div class="lastcalled" id="lastCalled" aria-live="polite">No numbers called yet</div>
     <div class="tension hidden" id="tension"></div>
     <div class="stagewin hidden" id="stageWin"></div>
     <div class="cardctl"><span class="czlbl hidden">Size</span></div>
     <div id="cardStack"></div>
-    <div class="pmsg" id="pMsg">Numbers light up as they are called.</div>
+    <div class="pmsg" id="pMsg" aria-live="polite">Numbers light up as they are called.</div>
     <div class="bingobar"><button class="btn bingoBtn" id="bingoBtn">I&#39;ve got a line</button></div>
   </div>
 
   <!-- WON: the prize, then the card number for the host to check -->
-  <div class="view hidden wonwrap" id="vWon">
+  <div class="view hidden wonwrap" id="vWon" role="status">
     <div class="vp-out">
       <div class="vp-kicker" style="color:#FFD93D">Bingo</div>
       <div class="vp-h">You won</div>
@@ -554,7 +554,7 @@
   </div>
 
   <!-- LOST (someone else won) -->
-  <div class="view hidden biglose" id="vLost">
+  <div class="view hidden biglose" id="vLost" role="status">
     <div class="vp-out">
       <div class="vp-kicker">That&#39;s the game</div>
       <div class="vp-h">Not this time</div>
@@ -1401,6 +1401,7 @@
         var n=cd.cells[r][c]; var cell=document.createElement("div");
         if(!n){ cell.className="cc blank"; grid.appendChild(cell); continue; }
         cell.className="cc"; cell.setAttribute("data-card",i); cell.setAttribute("data-n",n); cell.textContent=n;
+        cell.setAttribute("role","button"); cell.setAttribute("tabindex","0"); cell.setAttribute("aria-pressed", cd.daubs[n] ? "true" : "false");   // a square is a button for a keyboard, switch or screen reader (accessibility, 26 Nov 2026)
         if(cd.daubs[n]) cell.classList.add("daub");
         // Highlight a called number in Easy mode, OR on a PAID game (where the player dabs their own
         // card): on a paid night we never mark for them, we just glow the called-but-unmarked cells
@@ -1451,7 +1452,7 @@
       var cell=cells[i], n=+cell.getAttribute("data-n"), ci=+cell.getAttribute("data-card");
       var cd=P.cards[ci];
       var marked=!!(cd && cd.daubs[n]);
-      cell.classList.toggle("daub", marked);
+      cell.classList.toggle("daub", marked); cell.setAttribute("aria-pressed", marked ? "true" : "false");
       cell.classList.toggle("on", !!((P.assist && set[n]) || (P.paidMode && set[n] && !marked)));
       cell.classList.toggle("incol", curCol>=0 && colOfNum(n)===curCol);
       cell.classList.toggle("justcalled", n===last);
@@ -2713,11 +2714,18 @@
     var cd=P.cards[ci]; if(!cd) return;
     if(cd.daubs[n]){ delete cd.daubs[n]; cell.classList.remove("daub"); }
     else { cd.daubs[n]=true; cell.classList.add("daub"); cell.classList.remove("on"); }   // clear the paid-mode "dab me" glow the instant it is marked
+    cell.setAttribute("aria-pressed", cd.daubs[n] ? "true" : "false");
     saveDaubs();
     /* The "Missed 17, 66" line and the dashed squares were only worked out when a ball landed, so a number
        the player had just marked kept its dashed outline and stayed named as missed until the next ball
        (played in Chrome, 1 Nov 2026: a marked square still flagged after Keep playing). Work it out now. */
     updateTension(calledSet());
+  });
+  /* Enter or Space on a focused square marks it, exactly as a tap does (the click handler above). */
+  $("cardStack").addEventListener("keydown", function(e){
+    if(e.key!=="Enter" && e.key!==" " && e.key!=="Spacebar") return;
+    var cell=e.target.closest && e.target.closest(".cc"); if(!cell || cell.classList.contains("blank")) return;
+    e.preventDefault(); cell.click();
   });
   var assistChk=$("assistChk"); if(assistChk){ assistChk.addEventListener("change", function(){ setAssist(assistChk.checked); }); }
   // ---- menu (Easy mode / Light mode / Leave game) ----

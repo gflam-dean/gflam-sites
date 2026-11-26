@@ -1227,6 +1227,10 @@
   "checks": 100,
   "counted_by": "lines"
  },
+ "tools/test-phone-a11y-834.js": {
+  "checks": 75,
+  "counted_by": "lines"
+ },
  "tools/test-phone-signin.js": {
   "checks": 82,
   "counted_by": "lines"
