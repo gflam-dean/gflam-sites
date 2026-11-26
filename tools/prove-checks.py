@@ -10772,7 +10772,7 @@ MUTATIONS = [
      'the card step says Finish though About you follows it'),
 
     ("the new venue's first sign-in keeps the mobile typed at the card step", 'venueplay/app/trivia/host.html',
-     'if(sel.selectedIndex<0 || !sel.value){ for(var q=0;',
+     'if(!chosen || !chosen.value){ for(var q=0;',
      'if(false){ for(var q=0;',
      'a library with no General Knowledge leaves the category blank and the first host meets Pick a category first'),
 
