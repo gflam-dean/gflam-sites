@@ -1435,6 +1435,10 @@
   "checks": 61,
   "counted_by": "lines"
  },
+ "tools/test-quick-phase2.js": {
+  "checks": 28,
+  "counted_by": "lines"
+ },
  "tools/test-quick-start.js": {
   "checks": 61,
   "counted_by": "lines"

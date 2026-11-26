@@ -27,8 +27,8 @@
   body{ min-height:100dvh; display:flex; flex-direction:column; }
   main{ flex:1; display:flex; align-items:center; }
   main .sec{ padding:20px 0; width:100%; }
-  #qpWait,#qpPhone,#qpCode,#qpGames,#qpChoices{ display:none; }
-  #qpWait.on,#qpPhone.on,#qpCode.on,#qpGames.on,#qpChoices.on{ display:block; }
+  #qpWait,#qpPhone,#qpCode,#qpGames,#qpTry,#qpChoices{ display:none; }
+  #qpWait.on,#qpPhone.on,#qpCode.on,#qpGames.on,#qpTry.on,#qpChoices.on{ display:block; }
   .narrow{ max-width:640px; margin:0 auto; }
   .stack .btn{ display:flex; width:100%; margin:0 0 12px; padding:16px; }
   .stack .btn:last-child{ margin-bottom:0; }
@@ -64,11 +64,11 @@
   </div></div></div></section>
 
   <section class="sec" id="qpPhone"><div class="wrap narrow"><div class="form-shell"><div class="inner">
-    <h2 class="st-h">Ready for a quick game?</h2>
-    <p class="st-p">It is the real venueplay trivia, five questions.</p>
+    <h2 class="st-h" id="qpChooseHead">Where would you like to play?</h2>
+    <p class="st-p" id="qpChooseSub">It is the real venueplay trivia, five questions.</p>
     <div class="stack" style="margin-top:18px">
-      <button class="btn btn-primary" type="button" id="qpOnPhone">Play on this phone</button>
-      <button class="btn btn-ghost" type="button" id="qpNeedBig">I've got a laptop or TV here</button>
+      <button class="btn btn-primary" type="button" id="qpOnPhone">Phone as the TV</button>
+      <button class="btn btn-ghost" type="button" id="qpNeedBig">Computer as the TV</button>
     </div>
   </div></div></div></section>
 
@@ -87,6 +87,12 @@
     <div class="st-kind" id="qpChips" role="group" aria-label="Games you run now"></div>
     <p class="st-small" style="text-align:left">We'll show you how each one works on venueplay.</p>
     <button class="btn btn-primary" type="button" id="qpGamesGo">Next</button>
+  </div></div></div></section>
+
+  <section class="sec" id="qpTry"><div class="wrap narrow"><div class="form-shell"><div class="inner">
+    <h2 class="st-h" id="qpTryHead">Which would you like to try?</h2>
+    <p class="st-p" id="qpTrySub">Tap one to play it.</p>
+    <div class="stack" id="qpTryList" style="margin-top:18px"></div>
   </div></div></div></section>
 
   <section class="sec" id="qpChoices"><div class="wrap narrow"><div class="form-shell"><div class="inner">
@@ -125,7 +131,7 @@
   function touch(){ try{ return ("ontouchstart" in window) || (navigator.maxTouchPoints||0)>0; }catch(e){ return false; } }
   S.device=VPDemo.deviceKind(window.innerWidth, window.innerHeight, touch());
   (function(){ var m=/[?&]device=(phone|tablet|computer)(&|$)/.exec(location.search); if(m) S.device=m[1]; })();   // for the suites and the local preview
-  var SECTIONS=["qpWait","qpPhone","qpCode","qpGames","qpChoices"];
+  var SECTIONS=["qpWait","qpPhone","qpCode","qpGames","qpTry","qpChoices"];
   function show(id){ document.body.classList.remove("playing"); SECTIONS.forEach(function(s){ $(s).classList.toggle("on", s===id); }); window.scrollTo(0,0); }
   function mobileShow(p){ p=String(p||"").replace(/[^0-9]/g,""); if(/^614\d{8}$/.test(p)) p="0"+p.slice(2); return /^04\d{8}$/.test(p) ? p.slice(0,4)+" "+p.slice(4,7)+" "+p.slice(7) : ""; }
   /* What the real join screen is pre-filled with: first name and mobile. NEVER the login's address: a quick-game login has none of its own. */
@@ -164,13 +170,21 @@
     QSTEP=step;
     if(step==="demo") return needsChoice() ? chooser() : playOnBigScreen();
     if(step==="games") return games();
+    if(step==="try") return tryStep();
     return choices();
   }
   function after(){ run(VPQuick.next(QSTEP)); }
 
   /* A phone, or a tablet held upright, is not a TV: ask first. A laptop, or a tablet held wide, is the TV. */
   function needsChoice(){ return S.device==="phone" || (S.device==="tablet" && window.innerHeight>window.innerWidth); }
-  function chooser(){ $("qpOnPhone").textContent = S.device==="phone" ? "Play on this phone" : "Play on this tablet"; show("qpPhone"); }
+  /* Jobs 426: "Where would you like to play?" Phone as the TV = the one-phone game (the phone shows the question and plays it); Computer as the TV = a laptop or TV is the big screen and this phone plays. The words are VPQuick.cfg.WORDS. */
+  function chooser(){
+    var W=VPQuick.cfg.WORDS;
+    $("qpChooseHead").textContent=W.CHOOSE_HEAD; $("qpChooseSub").textContent=W.CHOOSE_SUB;
+    $("qpOnPhone").textContent = S.device==="phone" ? W.PHONE_AS_TV : W.TABLET_AS_TV;
+    $("qpNeedBig").textContent = W.COMPUTER_AS_TV;
+    show("qpPhone");
+  }
   /* ---- the demo: the real pages ---- */
   function frame(src, cls, title){ var f=document.createElement("iframe"); f.src=src; if(cls) f.className=cls; f.title=title; f.setAttribute("allow","autoplay; fullscreen"); return f; }
   var driver=null, stage=$("qpStage"), _pf=false;
@@ -233,11 +247,29 @@
     show("qpGames");
     $("qpGamesGo").onclick=function(){
       var picked=[].filter.call(box.querySelectorAll("input"),function(i){ return i.checked; }).map(function(i){ return i.value; });
+      try{ localStorage.setItem("vpqPicks-"+S.venueId, JSON.stringify(picked)); }catch(e){}   // kept in this browser as well, so a failed save loses nothing
       var ans={ games:picked }; if(FR&&FR.cleanAnswers) ans=FR.cleanAnswers(ans);
       var save=Promise.resolve(false);
       try{ save=Promise.resolve(VP.saveSettings(S.venueId, { setup_answers:ans })).then(function(){ return true; }, function(){ return false; }); }catch(e){}
       save.then(function(ok){ try{ localStorage.setItem("vpqGames-"+S.venueId, "1"); }catch(e){} qtrack("games_answered"); after(); });
     };
+  }
+
+  /* ---- which would you like to try? (Jobs 410): only a game with a quick demo can be tapped; the rest say Coming soon ---- */
+  function tryStep(){
+    var W=VPQuick.cfg.WORDS, box=$("qpTryList"); box.innerHTML="";
+    $("qpTryHead").textContent=W.TRY_HEAD; $("qpTrySub").textContent=W.TRY_SUB;
+    (VPQuick.cfg.TRY_GAMES||[]).forEach(function(g){
+      var b=document.createElement("button"); b.type="button"; b.id="qpTry-"+g[0];
+      if(g[2]==="live"){
+        b.className="btn btn-primary"; b.textContent=g[1];
+        b.addEventListener("click", function(){ try{ localStorage.setItem("vpqTry-"+S.venueId, g[0]); }catch(e){} after(); });
+      } else {
+        b.className="btn btn-ghost"; b.disabled=true; b.setAttribute("aria-disabled","true"); b.textContent=g[1]+": "+W.SOON;
+      }
+      box.appendChild(b);
+    });
+    show("qpTry");
   }
 
   /* ---- the choices ---- */
