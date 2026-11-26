@@ -5809,7 +5809,7 @@ async function vpaAutopilotProspectNudge(request, env, json) {
   /* NOT hq: an automatic follow-up never restarts the 90 days, and after them it sends nothing (reason 'ended'
      below): Dean decides from HQ. The HQ per-day link cap still applies (opts.hqCap). */
   const r = await vpaSendSigninLink(env, authUserId, venueId, { hqCap: true, nudge: text, subject: subjectRaw || 'Your venueplay is ready when you are',
-    tag: vpaLinkTag('account_email', vpaLinkStep(b.step, 'day3')) });
+    tag: vpaLinkTag('account_email', vpaLinkStep(b.step, 'day3')), junkLine: vpaLinkStep(b.step, 'day3') === 'day3' });
   await vpaAudit(env, actor, r.ok ? 'prospect_nudge_sent' : 'prospect_nudge_refused', 'venue:' + venueId,
     { name: p.name, to: r.to || undefined, reason: r.ok ? undefined : r.reason, expires_at: r.ok ? r.expires_at : undefined, days_left: r.ok ? r.days_left : undefined });
   if (r.ok) return json({ ok: true, to: r.to, expires_at: r.expires_at, days_left: r.days_left, shortened: !!r.shortened });
@@ -7544,6 +7544,8 @@ function vpaLinkTag(channel, step) {
   return '';
 }
 /* The step a caller names (the Mac's nudge says which), or the fallback; only the three steps. */
+/* INBOX 857 (26 Nov 2026): the junk-folder line of the account email (emails/welcome-prospect.html) and the sign-in screen, word for word. &#39; is the apostrophe; helpPlainFromHtml turns it back into ' for the text part. */
+const VPA_JUNK_LINE_HTML = 'Can&#39;t see it? Check your junk or spam folder.';
 function vpaLinkStep(raw, fallback) { const v = String(raw || ''); return VPA_LINK_STEPS.indexOf(v) >= 0 ? v : fallback; }
 /* The steps a reminder can be (23 Nov 2026). 'expiry' is gone: a request that names it is refused (vpaRetiredStep). */
 const VPA_LINK_STEPS = ['signup', 'day3', 'day27', 'final'];
@@ -8013,6 +8015,7 @@ async function vpaSendSigninLink(env, authUserId, venueId, opts) {
     const words = vpaNudgeSignoff(vpaFillDays(vpaOnbFill(opts.nudge, stopUrl, false), daysLeft, expiresAt), voice.name);
     const nudgeInner = vpaNudgeHtml(words) + BUTTON
       + '<p style="margin:0;font-size:14px;line-height:1.6;color:#6a6a74">The button opens your own account and nothing else.</p>'   // 23 Nov 2026: no "available for N days" line (the link life is never told)
+      + (opts.junkLine ? '<p style="margin:10px 0 0;font-size:14px;line-height:1.6;color:#6a6a74" data-junk-line="1">' + VPA_JUNK_LINE_HTML + '</p>' : '')   // INBOX 857 (26 Nov 2026): the day-3 email only; same words as the account email and the sign-in screen
       + vpaReplyEmailFoot(String(words).indexOf(stopUrl) >= 0 ? '' : 'Not for you? <a href="' + vpaEsc(stopUrl)
         + '" style="color:#8a8a95;text-decoration:underline">Stop these reminders</a>. Your account still works.');   // one opt-out only: the words already carry it
     const subj = vpaFillDays(opts.subject || 'Your venueplay sign-in link', daysLeft, expiresAt);

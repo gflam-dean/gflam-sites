@@ -155,7 +155,7 @@ var SMS_DOWN = { error: { status: 422, code: "sms_send_failed", message: "Error 
   pass("the phone code went to the right number", OTP_CALLS.length === 1 && OTP_CALLS[0].phone === "+61497605423", JSON.stringify(OTP_CALLS));
 
   /* ---- 3. THE EMAIL BACKUP SENDS THE MOBILE, NEVER AN ADDRESS ---- */
-  var SAID = "If there's an email saved on your profile, we've sent a sign-in link to it. It can take a minute, so check your junk folder too. No email saved? Ask your manager to send you a new sign-in.";
+  var SAID = "If there's an email saved on your profile, we've sent a sign-in link to it. It can take a minute. No email saved? Ask your manager to send you a new sign-in.";
   el("emailAltBtn").click(); await settle();
   var f = FETCHES[0] || {}, fb = {}; try { fb = JSON.parse(f.opts.body); } catch (e) {}
   pass("it calls the Worker's email-backup route", FETCHES.length === 1 && f.url === "https://api.venueplay.com.au/auth/email-backup" && f.opts.method === "POST", JSON.stringify(FETCHES));
@@ -164,6 +164,10 @@ var SMS_DOWN = { error: { status: 422, code: "sms_send_failed", message: "Error 
   pass("it shows Dean's item 67 words exactly", el("emailAltMsg").textContent === SAID && shown("emailAltMsg"), el("emailAltMsg").textContent);
   pass("and stays on the code box, where the text code can still be typed", shown("stepCode") && !shown("stepMobile"));
   pass("the junk line shows under the email-sent words", shown("emailAltJunk"));
+  /* INBOX 857 (26 Nov 2026, Dean via main): the junk folder is said ONCE on this screen, by the line under the words. */
+  var screenWords = el("emailAltMsg").textContent + " " + (junkMark ? junkMark[0].replace(/<[^>]+>/g, "") : "");
+  pass("the junk folder is named exactly once on the screen (words + line together)", (screenWords.match(/junk/gi) || []).length === 1 && screenWords.indexOf(JUNK) >= 0, screenWords);
+  pass("and the sent words no longer carry the old 'so check your junk folder too'", el("emailAltMsg").textContent.indexOf("junk") < 0 && /It can take a minute\. No email saved\?/.test(el("emailAltMsg").textContent), el("emailAltMsg").textContent);
 
   /* ---- 4. THE WORDS NEVER DEPEND ON WHETHER AN EMAIL EXISTS ---- */
   var variants = [
