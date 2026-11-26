@@ -2518,5 +2518,9 @@
  "tools/test-first60-850-1-trynow.js": {
   "checks": 32,
   "counted_by": "lines"
+ },
+ "tools/test-first60-850-2-preset.js": {
+  "checks": 27,
+  "counted_by": "lines"
  }
 }

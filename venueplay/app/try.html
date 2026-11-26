@@ -102,7 +102,7 @@
 
   <!-- 3. ANOTHER DEVICE? ASK, NEVER ASSUME (INBOX 92c, 93) -->
   <div class="step" id="stepDevice" data-step="device">
-    <h2 class="sh">Have you got another device handy (a phone, or a laptop or TV)?</h2>
+    <h2 class="sh" id="deviceHead">Have you got another device handy (a phone, or a laptop or TV)?</h2>
     <p id="deviceHint"></p>
     <div class="row"><button class="btn" type="button" id="devYes">Yes</button><button class="btn ghost" type="button" id="devNo">No</button></div>
   </div>
@@ -175,7 +175,9 @@
   S.device=VPDemo.deviceKind(window.innerWidth, window.innerHeight, touch());
   /* ?device= for the suites and the local preview, never needed by a person */
   (function(){ var m=/[?&]device=(phone|tablet|computer)(&|$)/.exec(location.search); if(m) S.device=m[1]; })();
-  (function(){ var m=/[?&]mode=(player|host)(&|$)/.exec(location.search); if(m) S.preMode=m[1]; })();
+  /* What the address already answers (vp-demo.js readPreset): the picker's Try it now is ?mode=player&n=1&auto=1 (INBOX 850). */
+  S.preset=VPDemo.readPreset(location.search);
+  if(S.preset.mode) S.preMode=S.preset.mode;
 
   function mobileShow(p){ p=String(p||"").replace(/[^0-9]/g,""); if(/^614\d{8}$/.test(p)) p="0"+p.slice(2); return /^04\d{8}$/.test(p) ? p.slice(0,4)+" "+p.slice(4,7)+" "+p.slice(7) : ""; }
 
@@ -186,7 +188,13 @@
     S.code=String(S.venue.join_code || (VP.venueCode && S.slug ? VP.venueCode(S.slug) : "") || "");
     var u=ctx.user||{}, md=u.user_metadata||{}, mine=(ctx.staff||[]).filter(function(r){ return r && r.venue_id===S.venueId; })[0]||{};
     S.me={ name:String(mine.display_name||md.first_name||md.name||"").split(" ")[0], email:String(u.email||""), mobile:mobileShow(u.phone) };
-    if(S.preMode) pickMode(S.preMode); else show("stepMode");
+    var first=VPDemo.firstStep(S.preset, S.device);
+    if(first==="mode"){ show("stepMode"); return; }
+    S.mode=S.preset.mode;
+    if(S.preset.n){ S.n=S.preset.n; setCount(S.n); }
+    if(first==="count") pickMode(S.preMode);
+    else if(first==="device") askDevice();
+    else { S.other=true; go(); }   // a laptop or tablet that tapped Try it now: this screen is the TV, their phone joins by QR, no question
   }).catch(function(){ $("signinMsg").textContent="We could not check your sign in. Reload the page to try again."; });
 
   /* ---- 1. how ---- */
@@ -205,7 +213,9 @@
 
   /* ---- 3. another device? ---- */
   function askDevice(){
-    $("deviceHint").textContent = S.device==="phone" ? "This phone will be your player. A laptop or TV can show the big screen."
+    var quick=S.preset && S.preset.auto && S.mode==="player" && S.device==="phone";
+    if(quick){ $("deviceHead").textContent="Is there a TV or laptop handy?"; }
+    $("deviceHint").textContent = quick ? "Your phone plays. A laptop or TV shows the big screen." : S.device==="phone" ? "This phone will be your player. A laptop or TV can show the big screen."
       : (S.mode==="host" ? "This screen will be the TV. A tablet or second phone runs the game, and your phone plays." : "This screen will be the TV, and your phone plays.");
     show("stepDevice");
   }

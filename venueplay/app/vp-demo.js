@@ -54,6 +54,23 @@
     return (parseInt(answered, 10) || 0) >= want;                  // everyone in has answered
   }
 
+  /* WHAT THE ADDRESS ALREADY ANSWERS (INBOX 850, "First game in 60 seconds"). /app/try.html?mode=player&n=1&auto=1 is the
+     picker's Try it now button: how (player), how many (1) and "this is a quick start" (auto) are said, so the page asks
+     only what it cannot know. Anything else in the address is not read here, and nothing read is ever put on the page as HTML. */
+  function readPreset(search) {
+    var s = String(search || ""), m = /[?&]mode=(player|host)(&|$)/.exec(s), n = /[?&]n=([0-9]{1,3})(&|$)/.exec(s);
+    return { mode: m ? m[1] : "", n: n && parseInt(n[1], 10) >= 1 ? clampPlayers(n[1]) : 0, auto: /[?&]auto=1(&|$)/.test(s) };
+  }
+  /* Which screen comes first once signed in: "mode" (how), "count" (how many), "device" (is another device handy) or
+     "play" (no question at all). Only the player demo can be auto, and only a screen that is NOT a phone can be the TV
+     without asking: a laptop or tablet is the TV (and its phone joins by QR), a phone asks for a TV or laptop. */
+  function firstStep(p, device) {
+    p = p || {};
+    if (!p.mode) return "mode";
+    if (p.auto && p.mode === "player") return device === "phone" ? "device" : "play";
+    return p.n ? "device" : "count";
+  }
+
   function deviceKind(w, h, touch) {
     w = +w || 0; h = +h || 0;
     var short = Math.min(w || h, h || w);
@@ -161,7 +178,7 @@
   function tvUrl(slug) { return "/tv?venue=" + encodeURIComponent(String(slug || "")) + "&intro=0"; }
 
   root.VPDemo = { PHONE_ONLY: PHONE_ONLY, MAX: MAX, QUESTIONS: QUESTIONS, SECONDS: SECONDS, clampPlayers: clampPlayers, shouldReveal: shouldReveal,
-                  deviceKind: deviceKind, plan: plan, prefillHash: prefillHash, readPrefill: readPrefill, takePrefill: takePrefill,
+                  deviceKind: deviceKind, readPreset: readPreset, firstStep: firstStep, plan: plan, prefillHash: prefillHash, readPrefill: readPrefill, takePrefill: takePrefill,
                   applyPrefill: applyPrefill, playUrl: playUrl, hostUrl: hostUrl, tvUrl: tvUrl, code: code,
                   _reset: function () { _held = null; } };
 })(typeof window !== "undefined" ? window : this);

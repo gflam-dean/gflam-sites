@@ -10771,6 +10771,46 @@ MUTATIONS = [
      '',
      'the game picker never asks for the button, so a new venue never sees it'),
 
+    ('the demo page takes mode, player count and Try it now from its address, so a phone is asked one question and a laptop none, and the old questions still ask when nothing is preset', 'venueplay/app/vp-demo.js',
+     'auto: /[?&]auto=1(&|$)/.test(s) };',
+     'auto: /auto=1/.test(s) };',
+     'auto=1x or auto=10 starts the quick demo'),
+
+    ('the demo page takes mode, player count and Try it now from its address, so a phone is asked one question and a laptop none, and the old questions still ask when nothing is preset', 'venueplay/app/vp-demo.js',
+     'n && parseInt(n[1], 10) >= 1 ? clampPlayers(n[1]) : 0',
+     'n ? clampPlayers(n[1]) : 0',
+     'n=0 presets one player and the count question is skipped on a nonsense address'),
+
+    ('the demo page takes mode, player count and Try it now from its address, so a phone is asked one question and a laptop none, and the old questions still ask when nothing is preset', 'venueplay/app/vp-demo.js',
+     'if (p.auto && p.mode === "player") return',
+     'if (p.auto) return',
+     'the host demo is started with no device question, so no host console can open'),
+
+    ('the demo page takes mode, player count and Try it now from its address, so a phone is asked one question and a laptop none, and the old questions still ask when nothing is preset', 'venueplay/app/vp-demo.js',
+     'device === "phone" ? "device" : "play"',
+     'device === "phone" ? "play" : "play"',
+     'a phone is never asked whether a TV is handy and starts a demo with nowhere to show it'),
+
+    ('the demo page takes mode, player count and Try it now from its address, so a phone is asked one question and a laptop none, and the old questions still ask when nothing is preset', 'venueplay/app/vp-demo.js',
+     'return p.n ? "device" : "count";',
+     'return "device";',
+     'the no-card start stops asking how many players'),
+
+    ('the demo page takes mode, player count and Try it now from its address, so a phone is asked one question and a laptop none, and the old questions still ask when nothing is preset', 'venueplay/app/try.html',
+     'var first=VPDemo.firstStep(S.preset, S.device);',
+     'var first="mode";',
+     'the page ignores its address and asks everything again'),
+
+    ('the demo page takes mode, player count and Try it now from its address, so a phone is asked one question and a laptop none, and the old questions still ask when nothing is preset', 'venueplay/app/try.html',
+     'else { S.other=true; go(); }   // a laptop',
+     'else { go(); }   // a laptop',
+     'a laptop that tapped Try it now stops at a plan with no other device and is sent into the account'),
+
+    ('the demo page takes mode, player count and Try it now from its address, so a phone is asked one question and a laptop none, and the old questions still ask when nothing is preset', 'venueplay/app/try.html',
+     '"Is there a TV or laptop handy?"',
+     '"Have you got another device handy?"',
+     'the one question on a phone is the long old one again'),
+
     ("the new venue's first sign-in keeps the mobile typed at the card step", 'venueplay/index.html',
      "    try { sessionStorage.setItem('vpOwnerMobile', ('0' + String(mobile).replace(/\\D/g, '').replace(/^(61|0)/, '')) + ':' + Date.now()); } catch (e) {}\n",
      '',

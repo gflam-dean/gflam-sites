@@ -503,6 +503,7 @@
   "the built-in starter replies equal migration 126's rows; house rules on every one; fill-ins from the ticket; HQ-only add, change, delete, reorder; before the table exists the list falls back and saving says why; a left-in fill-in or the support line on a player or PartyPlay ticket is refused with no email; send and close closes",
   "the checkout still holds the product (served files found on disk)",
   "the console, both Workers and the signup page agree on every venue; HQ switch audited; the signup tick makes one ticket; the welcome email says it; SA and NT members and raffle rules",
+  "the demo page takes mode, player count and Try it now from its address, so a phone is asked one question and a laptop none, and the old questions still ask when nothing is preset",
   "the demo panel sets its own text colour",
   "the details step asks 18+ only inside the one offers tick",
   "the email links could be read at all",
