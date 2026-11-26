@@ -178,8 +178,8 @@ async function main() {
     ['venueplay-backend/worker/venueplay-api-FULL.js', "const VP_SUPPORT_PHONE = '07 5228 3667';", 'the number\'s own definition'],
     ['venueplay-backend/worker/venueplay-api-FULL.js', "+ VP_SUPPORT_PHONE + '</a>' + (after || '') + '</span>';", 'the tappable number helper; the callers add the line'],
     ['venueplay-backend/worker/venueplay-api-FULL.js', "html).replace(/\\{\\{support_phone\\}\\}/g, VP_SUPPORT_PHONE)", 'the template filler'],
-    ['venueplay-backend/worker/venueplay-api-FULL.js', "L('P', '<a href=\"tel:' + VP_SUPPORT_TEL", 'help desk signature P line: INBOX 841 and 856 put the hours here, in their own words (the line must not be twice)'],
-    ['venueplay-backend/worker/venueplay-api-FULL.js', "If a game is on right now and something has gone wrong, call <a href=", 'help desk acknowledgement: INBOX 841 and 856 put "Phone hours are ..." here'],
+    ['venueplay-backend/worker/venueplay-api-FULL.js', "L('P', '<a href=\"tel:' + VP_SUPPORT_TEL", 'help desk signature P line: INBOX 841 and 856 put the hours here, in their own words (the line must not be twice)', 'optional'],
+    ['venueplay-backend/worker/venueplay-api-FULL.js', "If a game is on right now and something has gone wrong, call <a href=", 'help desk acknowledgement: INBOX 841 and 856 put "Phone hours are ..." here', 'optional'],
     ['venueplay-backend/worker/venueplay-api-FULL.js', "digits.indexOf(VP_SUPPORT_PHONE", 'internal: finds the number in a help desk reply\'s words, shows it to nobody'],
     ['venueplay/app/vp-help.js', 'var SUPPORT_PHONE = BRAND === "venueplay"', 'the number\'s own definition; callLine and the FAQ add the line under it (checked below)'],
     ['partyplay/lib/vp-help.js', 'var SUPPORT_PHONE = BRAND === "venueplay"', 'the same file, the twin; checked below'],
@@ -211,7 +211,8 @@ async function main() {
     }
     check(f + ': every place that shows the number (' + hits + ' lines) carries the line, or is a listed exception', bad.length === 0, bad);
   });
-  check('every listed exception was met (none is a stale excuse)', Object.keys(usedEx).length === EXCEPTIONS.length, EXCEPTIONS.filter(function (e, k) { return !usedEx[k]; }).map(function (e) { return e[1].slice(0, 50); }));
+  /* The two help desk lines are 'optional': on this branch alone they are exceptions; once 841 or 856 is merged they carry the hours themselves and need no excuse. */
+  check('every listed exception was met (none is a stale excuse)', EXCEPTIONS.every(function (e, k) { return usedEx[k] || e[3] === 'optional'; }), EXCEPTIONS.filter(function (e, k) { return !usedEx[k] && e[3] !== 'optional'; }).map(function (e) { return e[1].slice(0, 50); }));
 
   print('');
   print('The pages: the line is the same words, and the public /help page has no number and no line');
