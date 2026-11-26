@@ -128,7 +128,9 @@ function signup(utm) {
   var body = { email: 'pat@thepubhotel.com.au', name: 'Pat', mobile: '0400000000', founding_code: 'OFFER-DEC-2099',
     plan: 'monthly', venues: [{ name: 'The Pub', seats: 50, postcode: '4000' }], compliance_accepted: true };
   if (utm !== undefined) body.utm = utm;
-  var req = { json: function () { return Promise.resolve(body); }, text: function () { return Promise.resolve(JSON.stringify(body)); } };
+  var ipn = (signup.n = (signup.n || 0) + 1);   // each sign-up from its own address: /checkout is limited per address (INBOX 846)
+  var req = { json: function () { return Promise.resolve(body); }, text: function () { return Promise.resolve(JSON.stringify(body)); },
+              headers: { get: function (k) { return k === 'cf-connecting-ip' ? '198.51.100.' + ipn : null; } } };
   var out = null;
   handleCheckout(req, { FOUNDING_CODES: 'OFFER-DEC-2099', STRIPE_PRICE_MONTHLY: 'pm', STRIPE_PRICE_ANNUAL: 'pa',
     STRIPE_PRICE_STANDARD_MONTHLY: 'sm', STRIPE_PRICE_STANDARD_ANNUAL: 'sa', STRIPE_SECRET_KEY: 'x',

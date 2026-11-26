@@ -8585,7 +8585,12 @@ async function handleMembersSettings(request, env, json) {
     else if (/^\d{4}-\d{2}-\d{2}$/.test(ds)) patch.date_started = ds;
   }
   if (b.roster_id != null && String(b.roster_id).trim()) {
-    const rid = String(b.roster_id).trim(); assertUuid(rid, 'roster_id'); patch.roster_id = rid;
+    const rid = String(b.roster_id).trim(); assertUuid(rid, 'roster_id');
+    /* The list has to be this venue's own (INBOX 846): a roster id from another venue would make this draw pick from, and show,
+       that venue's members. Filtered by the draw's venue, whatever state either venue is in; no row, no change. */
+    const own = await sbGet(env, 'vp_member_rosters', 'id=eq.' + enc(rid) + '&venue_id=eq.' + enc(venueId) + '&select=id&limit=1');
+    if (!own || !own.length) return json({ error: 'That list is not this venue\'s.' }, 400);
+    patch.roster_id = rid;
   }
 
   /* THE MAXIMUM JACKPOT (migration 101; Anisimoff Legal 1 Oct 2026 point 10, 8 Oct 2026 point 6).

@@ -755,8 +755,83 @@ async function vpaBody(request, json) {
   return { ok: true, body: parsed };
 }
 
+/* THE ROBOT CHECK ON /checkout (26 Nov 2026, INBOX 848). Same pattern and the same two Worker settings (TURNSTILE_SECRET, TURNSTILE_SITEKEY) as
+   /contact (INBOX 809). FAIL OPEN WITH A FLAG, for a payment start more than for any form: no secret, no token, Cloudflare down, slow or odd,
+   our own wrong secret, an expired or reused token ALL go on, with one non-personal log line "checkout unverified". The per-network limit
+   (INBOX 846) is the backstop. The Worker setting CHECKOUT_TS_REFUSE=on would refuse a definite "not human" with a 403; default off because a bot with no
+   token goes on anyway, so the refusal would only ever catch a real person whose token went stale. A filled hidden field (CHECKOUT_HP_FIELD, put
+   on the page by /app/vp-checkout-guard.js) only sorts, as on /contact. */
+/* CHECKOUT_TS_REFUSE is a Worker setting, default off: the setting 'on' refuses a definite "not human" with a 403 (checkoutRefuses). */
+const CHECKOUT_TS_FLAG_CODES = ['timeout-or-duplicate', 'invalid-input-secret', 'missing-input-secret', 'bad-request', 'internal-error'];
+const CHECKOUT_HP_FIELD = 'co_hp_k3';
+function checkoutRefuses(env) { return String((env && env.CHECKOUT_TS_REFUSE) || '').trim().toLowerCase() === 'on'; }
+function checkoutTimeout(ms) { try { return AbortSignal.timeout(ms); } catch (e) { return undefined; } }
+/* Written in its own shape (one answer variable) so no line of it repeats the contact helper's: the two branches are merged into one file. */
+async function checkoutVerify(env, b, ip) {   // 'ok' | 'no' | 'unverified'
+  const secret = env.TURNSTILE_SECRET, raw = b && b.turnstile;
+  const tok = (secret && typeof raw === 'string') ? raw.trim().substring(0, 2048) : '';
+  let answer = 'unverified';
+  if (!tok) return answer;
+  try {
+    const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ secret: secret, response: tok, remoteip: (ip && ip !== 'unknown') ? ip : undefined }),
+      signal: checkoutTimeout(4000) });
+    const j = (res && res.ok) ? await res.json() : null;
+    if (j && j.success === true) answer = 'ok';
+    else if (j && j.success === false) {
+      const codes = Array.isArray(j['error-codes']) ? j['error-codes'] : [];
+      answer = codes.some((c) => CHECKOUT_TS_FLAG_CODES.indexOf(c) >= 0) ? 'unverified' : 'no';
+    }
+  } catch (e) { answer = 'unverified'; }
+  return answer;
+}
+async function checkoutRobotCheck(env, b, ip, json) {
+  let hp = false;
+  try { hp = String(b[CHECKOUT_HP_FIELD] == null ? '' : b[CHECKOUT_HP_FIELD]).trim() !== ''; } catch (e) { hp = true; }
+  const v = await checkoutVerify(env, b, ip);
+  if (v === 'no' && checkoutRefuses(env)) return { stop: json({ error: 'We could not check that you are a person. Please try again, or email hello@venueplay.com.au.', turnstile: true }, 403) };
+  let flag = '';
+  if (hp) { flag += ' [hidden field filled]'; try { console.log('checkout hidden field filled, accepted'); } catch (e) { /* a log line is never worth a customer */ } }
+  if (v !== 'ok') { flag += ' [unverified]'; try { console.log('checkout unverified'); } catch (e) { /* as above */ } }
+  return { flag: flag };
+}
+
+/* ONE EMAIL, WHEN A FLAGGED SIGNUP ADDS A CARD (INBOX 848). To the shared mailbox, never to Dean's own; once per account; inside the help desk's
+   shared daily alert cap; every typed field HTML-escaped and the subject cleaned of angle brackets and line breaks, because the venue name and
+   email are whatever a stranger typed. No reply-to: a typed address is not ours to reply to. Best effort: never throws, never fails a webhook. */
+async function vpaFlaggedSignupAlert(env, rowId) {
+  try {
+    if (!rowId || !env.RESEND_API_KEY) return false;
+    const rows = await vpaSelect(env, 'vp_admin_audit', 'action=eq.signup_flagged&target=eq.' + encodeURIComponent('account:' + rowId) + '&select=detail&limit=1');
+    const d = rows && rows[0] && rows[0].detail;
+    if (!d) return false;
+    if (!(await helpLimit(env, 'flagmail:' + rowId, 1, 30 * 86400))) return false;
+    if (!(await helpAlertAllowed(env))) return false;   // the shared daily cap
+    const clean = (x, n) => String(x == null ? '' : x).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);   // body: vpaEsc does the angle brackets
+    const subj = (x, n) => clean(x, n).replace(/[<>]/g, ' ');
+    const html = vpaStaffCard('<h2>Signup flagged for review</h2>'
+      + '<p>This signup email does not look like a venue, so opt-in collection is <b>LOCKED</b> until you approve it. They can still run games (team names only), but collect no player data.</p>'
+      + '<p><b>Venue:</b> ' + vpaEsc(clean(d.venue, 200)) + '</p>'
+      + '<p><b>Email:</b> ' + vpaEsc(clean(d.email, 200)) + '</p>'
+      + '<p><b>Players / plan:</b> ' + vpaEsc(clean(d.seats, 10)) + ' players, ' + vpaEsc(clean(d.plan, 20)) + '</p>'
+      + '<p>Approve them, or lock them out, in HQ under Flagged signups.</p>', 'Signup flagged for review', 'action');
+    const msg = {
+      subject: vpaAlertSubject('check', subj(d.venue, 80) + ' (' + subj(d.email, 80) + ')'),
+    };
+    return await vpaSendEmail(env, 'hello@venueplay.com.au', msg.subject, html);
+  } catch (e) { return false; }
+}
+
 /* ------------------------------ /checkout ------------------------------ */
 async function handleCheckout(request, env, json) {
+  /* Public on purpose, so a script could fill the table, Stripe and Dean's inbox (INBOX 846). Two durable limits per network, as the
+     other public forms have. */
+  /* Cloudflare always sets the address. If it ever cannot be read, everyone in that state shares ONE key ('unknown'): limited
+     together, never let through unlimited. */
+  const ip = (request.headers && typeof request.headers.get === 'function' && request.headers.get('cf-connecting-ip')) || 'unknown';
+  if (!(await helpIpLimit(env, 'checkout-min', ip, 6, 60))) return json({ error: 'Too many tries. Wait a minute and try again.' }, 429);
+  if (!(await helpIpLimit(env, 'checkout-hr', ip, 40, 3600))) return json({ error: 'Too many tries. Please try again in an hour, or email hello@venueplay.com.au.' }, 429);
   const _b = await vpaBody(request, json);
   if (!_b.ok) return _b.res;
   const b = _b.body;
@@ -801,6 +876,12 @@ async function handleCheckout(request, env, json) {
     return json({ error: 'Please tick the box to agree to the Terms and Privacy Policy and confirm your venue is responsible for its gaming compliance.' }, 400);
   }
   const acceptedAt = new Date().toISOString();
+
+  /* THE ROBOT CHECK (INBOX 848), LAST OF THE CHECKS so a post refused above never spends the visitor's one-time token, and BEFORE
+     any database or Stripe work. FAIL OPEN WITH A FLAG: this starts a payment, so a customer is never turned away by our own check.
+     The per-network limit above stands behind it. */
+  const robot = await checkoutRobotCheck(env, b, ip, json);
+  if (robot.stop) return robot.stop;
 
   // Make venue names unique within a group, so two identically-named rows can't be
   // billed as two venues but provision as one (provisioning matches by name).
@@ -1001,29 +1082,12 @@ async function handleCheckout(request, env, json) {
       await vpaInsert(env, 'vp_admin_audit', {
         action: 'signup_flagged',
         target: 'account:' + rowId,
-        detail: { reason: 'email_not_venue', email: email, venue: venues[0].name, is_group: isGroup, seats: totalSeats },
+        detail: { reason: 'email_not_venue', email: email, venue: venues[0].name, is_group: isGroup, seats: totalSeats, plan: plan, robot: robot.flag || null },
       }, false);
     } catch (e) { /* audit is best-effort, never block signup */ }
-    if (env.RESEND_API_KEY) {
-      try {
-        await fetch('https://api.resend.com/emails', {
-          method: 'POST',
-          headers: { 'Authorization': 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            from: 'venueplay <hello@send.venueplay.com.au>',
-            to: ['dean@venueplay.com.au'],
-            reply_to: email,
-            subject: vpaAlertSubject('check', venues[0].name + ' (' + email + ')'),
-            html: vpaStaffCard('<h2>Signup flagged for review</h2>'
-              + '<p>This signup email does not look like a venue, so opt-in collection is <b>LOCKED</b> until you approve it. They can still run games (team names only), but collect no player data.</p>'
-              + '<p><b>Venue:</b> ' + vpaEsc(venues[0].name) + '</p>'
-              + '<p><b>Email:</b> ' + vpaEsc(email) + '</p>'
-              + '<p><b>Players / plan:</b> ' + totalSeats + ' players, ' + plan + '</p>'
-              + '<p>Approve them, or lock them out, in HQ under Flagged signups.</p>', 'Signup flagged for review', 'action'),
-          }),
-        });
-      } catch (e) { /* email is best-effort, never block signup */ }
-    }
+    /* NO EMAIL HERE (INBOX 848). This used to email Dean's own mailbox on EVERY request, and /checkout is public: a script could spend the
+       Resend quota that sends receipts and sign-in links. The flag above is the record; the one email goes when a card is actually added
+       (vpaFlaggedSignupAlert, from the Stripe webhook). */
   }
 
   // 2) First charge fires after a rolling ONE-MONTH free trial that starts the day they sign
@@ -1291,6 +1355,8 @@ async function vpaHandleStripeEvent(env, event) {
     if (rowId) await vpqCaptureStripeEmail(env, rowId, s);
     // A prospect the free month had paused comes straight back on with their card (migration 127).
     if (rowId && typeof vpaProspectCardAdded === 'function') await vpaProspectCardAdded(env, rowId);
+    // A flagged signup that has now added a card: the one email (INBOX 848). Never throws.
+    if (rowId) await vpaFlaggedSignupAlert(env, rowId);
   }
   // On each renewal, apply any scheduled player reductions (see the billing screen).
   if (event.type === 'invoice.paid' && typeof vpbApplyPendingOnInvoice === 'function') {
