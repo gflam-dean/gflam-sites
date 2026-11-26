@@ -483,8 +483,16 @@
   "checks": 64,
   "counted_by": "lines"
  },
+ "tools/partyplay-polish.test.py": {
+  "checks": 32,
+  "counted_by": "lines"
+ },
  "tools/partyplay-resend-in-chrome.test.py": {
   "checks": 20,
+  "counted_by": "lines"
+ },
+ "tools/partyplay-run-help.test.py": {
+  "checks": 9,
   "counted_by": "lines"
  },
  "tools/passwording.test.py": {

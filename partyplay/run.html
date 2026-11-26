@@ -20,12 +20,12 @@
     padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
   .wrap{max-width:620px;margin:0 auto;padding:22px 18px 40px}
   h1,h2,h3,.num{font-family:'Hanken Grotesk',system-ui,sans-serif;font-weight:800;letter-spacing:-.02em;margin:0}
-  .top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px}
+  .top{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:18px}
   .top .l{display:flex;align-items:center;gap:10px}
   .top img{width:38px;height:33px}
   .top b{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:18px}
   .tvbtn{background:none;border:1px solid var(--line);color:var(--mute);border-radius:10px;
-    padding:9px 13px;font:inherit;font-size:14px;cursor:pointer;text-decoration:none}
+    padding:9px 13px;min-height:44px;display:inline-flex;align-items:center;font:inherit;font-size:14px;cursor:pointer;text-decoration:none;white-space:nowrap}
 
   .strip{display:flex;gap:10px;align-items:center;background:var(--ink2);border:1px solid var(--line);
     border-radius:13px;padding:13px 16px;margin-bottom:14px;flex-wrap:wrap}
@@ -44,6 +44,9 @@
   button:disabled{opacity:.45;cursor:not-allowed}
 
   .gate{text-align:center;padding:46px 18px;color:var(--mute)}
+  /* The Try again link was the browser's default blue on this dark page; now the pink of the page's buttons. */
+  .gate a.retry{display:inline-block;padding:11px 20px;border-radius:11px;background:var(--pink);color:#fff;
+    font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:15px;text-decoration:none}
   .gate .big{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:23px;color:var(--paper);margin-bottom:8px}
 
   /* ---- bingo ---- */
@@ -87,7 +90,7 @@
 <div class="wrap">
   <div class="top">
     <div class="l"><img src="/logos/partyplay-mark.svg" alt=""><b>PartyPlay</b></div>
-    <div style="display:flex;gap:8px">
+    <div id="topbtns" style="display:none;gap:8px">
       <a class="tvbtn" id="buildlink">Games</a>
       <a class="tvbtn" id="tvlink" target="_blank" rel="noopener">Open the screen</a>
     </div>
@@ -134,9 +137,11 @@
   }
 
   function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g,function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
+  function bdi(s){ return '<bdi>' + esc(s) + '</bdi>'; }
   function toast(m){ var t=$("toast"); t.textContent=m; t.classList.add("show");
     clearTimeout(toast._t); toast._t=setTimeout(function(){t.classList.remove("show");},1700); }
   function api(p,o){ return fetch(API+p,Object.assign({headers:{"content-type":"application/json"}},o||{}))
+    .catch(function(){ throw new Error("We could not reach the game. Check your wifi and try again."); })
     .then(function(r){ return r.json().then(function(j){ if(!r.ok){ var e=new Error(j.error||"Something went wrong"); e.status=r.status; throw e; } return j; }); }); }
   /* THE BROADCAST IS THE GAME, so a message that goes nowhere is a round that did not
      happen. This used to check only that `ch` EXISTED, never that it was connected, and
@@ -551,6 +556,7 @@
 
   function load(){
     if(!CODE||!KEY){ signIn(); return; }
+    $("topbtns").style.display="flex";   // dead buttons stay hidden on the sign-in page (audit A4)
     $("tvlink").href="/tv?code="+encodeURIComponent(CODE);
     $("buildlink").href="/host?code="+encodeURIComponent(CODE)+"&key="+encodeURIComponent(KEY);
     nightLoad();
@@ -576,7 +582,7 @@
           return;
         }
         $("app").innerHTML='<div class="gate">'+esc(e.message)+
-          '<p style="margin-top:14px"><a href="'+esc(location.pathname+location.search)+'">Try again</a></p></div>';
+          '<p style="margin-top:14px"><a class="retry" href="'+esc(location.pathname+location.search)+'">Try again</a></p></div>';
       });
   }
 
@@ -723,7 +729,7 @@
          '<p>'+nb.length+(nb.length===1?" player":" players")+'</p></div>'+
          '<button class="sec" id="shownight">Put it up</button></div>'+
          nb.slice(0,8).map(function(r,i){ return '<div style="display:flex;justify-content:space-between;'+
-           'padding:4px 0;color:var(--mute);font-size:15px"><span>'+(i+1)+'. '+esc(r.name)+'</span><b>'+r.score+'</b></div>'; }).join("")+
+           'padding:4px 0;color:var(--mute);font-size:15px"><span>'+(i+1)+'. '+bdi(r.name)+'</span><b>'+r.score+'</b></div>'; }).join("")+
          '<button class="sec" id="resetnight" style="width:100%;margin-top:10px">Clear the scores</button></div>';
     }
     if(PARTY.status === "live"){
@@ -1392,7 +1398,7 @@
     } else {
       var rows=gmRows();
       h='<div class="gate"><div class="big">'+(G.game.round? 'Board '+G.game.round+' done' : esc(G.game.name))+'</div>'+
-        '<p>'+(G.game.round? rows.slice(0,5).map(function(r,i){ return (i+1)+'. '+esc(r.name)+' '+r.score; }).join('<br>')
+        '<p>'+(G.game.round? rows.slice(0,5).map(function(r,i){ return (i+1)+'. '+bdi(r.name)+' '+r.score; }).join('<br>')
                             : 'A question goes up and everyone has three guesses at the top answers.')+'</p></div>'+
         '<div class="bar2"><button class="play" id="gmnext" style="flex:1">'+(G.game.round?"Next board":"First board")+'</button></div>'+
         (G.game.round? '<div class="bar2"><button class="sec" id="gmfinish" style="flex:1">Finish and show final scores</button></div>' : '');
@@ -1441,7 +1447,7 @@
           '<div class="qa">Nobody caught one. Everybody kept a straight face.</div></div>';
         if(board.length) h+='<div class="q"><div class="qn">Best liar spotters</div>'+
           board.slice(0,8).map(function(r,i){ return '<div style="display:flex;justify-content:space-between;padding:3px 0">'+
-            '<span>'+(i+1)+'. '+esc(r.name)+'</span><b>'+r.score+'</b></div>'; }).join("")+'</div>';
+            '<span>'+(i+1)+'. '+bdi(r.name)+'</span><b>'+r.score+'</b></div>'; }).join("")+'</div>';
       } else {
         var v=G.votes.filter(function(x){ return x.turn===G.turn; });
         h='<div class="q"><div class="qn">'+(G.turn+1)+' of '+G.subs.length+
@@ -1610,7 +1616,7 @@
         if(b.length){
           h+='<div class="q"><div class="qn">Scores</div>'+
              b.map(function(r,i){ return '<div style="display:flex;justify-content:space-between;padding:3px 0">'+
-               '<span>'+(i+1)+'. '+esc(r.name)+'</span><b>'+r.score+'</b></div>'; }).join("")+'</div>';
+               '<span>'+(i+1)+'. '+bdi(r.name)+'</span><b>'+r.score+'</b></div>'; }).join("")+'</div>';
         }
       }
     }
@@ -1783,5 +1789,7 @@
   load();
 })();
 </script>
+<!-- Help: a short FAQ and a contact form that makes a help desk ticket (vp-help.js, same as /host; 26 Nov 2026, the host console had no way to ask). -->
+<script src="/lib/vp-help.js" data-mode="host" data-brand="partyplay"></script>
 </body>
 </html>
