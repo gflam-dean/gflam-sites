@@ -1668,7 +1668,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
   });
   /* Full screen: the Full screen button on the waiting screen (data-vp-fs) and the iPhone home screen tip are /app/vp-fullscreen.js.
      The tip only on the end-of-game screen (see the note at the top of that file). */
-  if(window.VPFullscreen) VPFullscreen.init({ quiet:function(){ return !$("vLost").classList.contains("hidden"); } });
+  try{ if(window.VPFullscreen) VPFullscreen.init({ quiet:function(){ return !$("vLost").classList.contains("hidden"); } }); }catch(e){}
   try{ var _mz=parseFloat(localStorage.getItem("vp-mzoom")); if(_mz) cz=_mz; }catch(e){}
   applyZoom();
   $("cardGrid").addEventListener("click", function(e){

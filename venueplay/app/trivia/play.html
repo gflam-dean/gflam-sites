@@ -1710,7 +1710,7 @@
   else { $("nameIn").addEventListener("keydown", function(e){ if(e.key==="Enter") join(); }); $("joinBtn").addEventListener("click", join); }
   /* Full screen: the button (data-vp-fs) and the iPhone home screen tip are /app/vp-fullscreen.js.
      The tip only on "That's a wrap" (see the note at the top of that file); never with a question up. */
-  if(window.VPFullscreen) VPFullscreen.init({ quiet:function(){ return !$("vFinal").classList.contains("hidden"); } });
+  try{ if(window.VPFullscreen) VPFullscreen.init({ quiet:function(){ return !$("vFinal").classList.contains("hidden"); } }); }catch(e){}
   // ---- menu (Light mode / Leave) ----
   var menuBtn=$("menuBtn"), menuPanel=$("menuPanel");
   if(menuBtn){ menuBtn.addEventListener("click", function(e){ e.stopPropagation(); menuPanel.classList.toggle("hidden"); }); }

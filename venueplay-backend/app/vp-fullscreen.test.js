@@ -141,6 +141,35 @@ w = world({ api: false, touch: true, ua: "iPhone" }); w.store["vp-fs-tip-seen"] 
 w.api.init({ quiet: function(){ return true; } });
 pass("iPhone tip: once seen, never again", w.calls.intervals === 0);
 
+// 6b. a game or round is live (page not quiet): the tip never shows, however long it stays that way
+w = tipWorld(false);
+var rn = Date.now, tt = rn.call(Date);
+Date.now = function(){ return tt; }; w.api._tick();
+Date.now = function(){ return tt + 2100; }; w.api._tick();
+Date.now = function(){ return tt + 30000; }; w.api._tick();
+pass("iPhone tip: never shows while a game is live, even after 30 s", w.api.state().tipShows === 0 && w.api.state().tip === "waiting");
+// quiet for a moment, then a round starts: the clock must restart, not carry over
+w = tipWorld(true);
+Date.now = function(){ return tt; }; w.api._tick();
+w.q = false; Date.now = function(){ return tt + 1500; }; w.api._tick();
+w.q = true; Date.now = function(){ return tt + 2600; }; w.api._tick();
+pass("iPhone tip: a round starting in between restarts the quiet clock", w.api.state().tipShows === 0);
+Date.now = rn;
+
+// 6c. in-app browsers: no tip (no Add to Home Screen there)
+var IPH = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) ";
+var inAppUAs = { facebook: IPH + "Mobile/15E148 [FBAN/FBIOS;FBAV/450.0]", instagram: IPH + "Mobile/15E148 Instagram 320.0", tiktok: IPH + "Mobile/15E148 musical_ly_32.0 BytedanceWebview/d8a21c6",
+  snapchat: IPH + "Mobile/15E148 Snapchat/12.0", linkedin: IPH + "Mobile/15E148 LinkedInApp", line: IPH + "Mobile/15E148 Line/13.0.0", wechat: IPH + "Mobile/15E148 MicroMessenger/8.0", google: IPH + "Mobile/15E148 GSA/300.0 Safari/604.1" };
+Object.keys(inAppUAs).forEach(function(k){
+  var x = world({ api: false, touch: true, ua: inAppUAs[k] }); x.api.init({ quiet: function(){ return true; } });
+  pass("In-app browser (" + k + "): no tip timer, no tip", x.calls.intervals === 0 && x.api.state().tipShows === 0);
+});
+var safari = world({ api: false, touch: true, ua: IPH + "Version/17.0 Mobile/15E148 Safari/604.1" }); safari.api.init({ quiet: function(){ return true; } });
+pass("iPhone Safari still gets the tip", safari.calls.intervals === 1);
+var cri = world({ api: false, touch: true, ua: IPH + "CriOS/120.0 Mobile/15E148 Safari/604.1" }); cri.api.init({ quiet: function(){ return true; } });
+pass("iPhone Chrome (CriOS) still gets the tip", cri.calls.intervals === 1);
+pass("inApp(): false for Safari, true for Facebook", safari.win.VPFullscreen.inApp() === false && world({ api: false, touch: true, ua: inAppUAs.facebook }).win.VPFullscreen.inApp() === true);
+
 // 7. broken quiet callback does not break the page
 w = world({ api: false, touch: true, ua: "iPhone" });
 threw = false; try { w.api.init({ quiet: function(){ throw new Error("x"); } }); w.api._tick(); } catch (e) { threw = true; }

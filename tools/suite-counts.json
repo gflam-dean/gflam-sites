@@ -484,7 +484,7 @@
   "counted_by": "lines"
  },
  "tools/phone-fullscreen-in-chrome.test.py": {
-  "checks": 108,
+  "checks": 111,
   "counted_by": "lines"
  },
  "tools/phone-lobby-fit-in-chrome.test.py": {
@@ -2092,7 +2092,7 @@
   "counted_by": "total"
  },
  "venueplay-backend/app/vp-fullscreen.test.js": {
-  "checks": 26,
+  "checks": 39,
   "counted_by": "lines"
  },
  "venueplay-backend/app/vp-tvapp.test.js": {

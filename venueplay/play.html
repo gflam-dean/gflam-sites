@@ -2715,7 +2715,7 @@
   });   // the menu's own Full screen item (kept as on the base); the waiting-screen button and the iPhone tip are vp-fullscreen.js
   /* Full screen: the waiting-screen button (data-vp-fs) and the iPhone home screen tip are /app/vp-fullscreen.js.
      The tip only on the end-of-game screen (see the note at the top of that file). */
-  if(window.VPFullscreen) VPFullscreen.init({ quiet:function(){ return !$("vLost").classList.contains("hidden"); } });
+  try{ if(window.VPFullscreen) VPFullscreen.init({ quiet:function(){ return !$("vLost").classList.contains("hidden"); } }); }catch(e){}
   $("cardStack").addEventListener("click", function(e){
     var tab=e.target.closest(".pagetab");
     if(tab){ P.page=parseInt(tab.getAttribute("data-page"),10)||0; paintCards(); return; }

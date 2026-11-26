@@ -293,12 +293,13 @@ def home_screen_setup():
                        'fetch(L.href).then(function(r){return r.json();}).then(function(m){'
                        'return Promise.all([img(T.href)].concat((m.icons||[]).map(function(i){return img(new URL(i.src,L.href).href);}))).then(function(imgs){'
                        'window.__hs={display:m.display,name:m.name,start:("start_url" in m),touch:imgs[0],icons:imgs.slice(1),sizes:(m.icons||[]).map(function(i){return i.sizes;}),'
-                       'capable:meta("apple-mobile-web-app-capable"),title:meta("apple-mobile-web-app-title")};});'
+                       'capable:meta("apple-mobile-web-app-capable"),title:meta("apple-mobile-web-app-title"),theme:meta("theme-color")};});'
                        '}).catch(function(e){window.__hs={err:String(e)};});})();true'))
             hs = r.until(ph, 'window.__hs', 10) or {}
             ok('%s: a web app manifest that opens standalone, named venueplay' % label, hs.get('display') == 'standalone' and hs.get('name') == 'venueplay', hs)
             ok('%s: no start_url, so the home screen icon opens this page (this game, this room), not another' % label, hs.get('start') is False, hs)
             ok('%s: apple-mobile-web-app-capable, titled venueplay' % label, hs.get('capable') == 'yes' and hs.get('title') == 'venueplay', hs)
+            ok('%s: NO theme-color meta (it would tint every Android player\'s address bar; the manifest carries the colour for the installed app)' % label, hs.get('theme') is None, hs)
             ok('%s: the apple-touch-icon loads, 180 square' % label, (hs.get('touch') or [0, 0, 0])[1:] == [180, 180], hs.get('touch'))
             sizes = ['%dx%d' % (w, h) for (_, w, h) in (hs.get('icons') or [])]
             ok('%s: every manifest icon loads at the size it claims' % label, bool(sizes) and sizes == hs.get('sizes'), [sizes, hs.get('sizes')])
@@ -344,7 +345,7 @@ def iphone_bingo():
         ok('the tip comes up on "Nice game", after a moment', r.until(ph, TIP_SHOWN, 6) is True, r.ask(ph, STATE))
         ok('in the words agreed', r.ask(ph, 'document.querySelector("#vpFsTip p").textContent') == 'Tip: tap Share, then Add to Home Screen, for full screen next time.')
         ok('it sits under the header, over nothing: the menu, "Nice game" and the tip\'s own button are all clear',
-           r.ask(ph, '__free(document.getElementById("menuBtn")) && __free(document.querySelector("#vLost .pbig")) && __free(document.getElementById("vpFsTipOk")) && !__over(__r(document.getElementById("vpFsTip")), __r(document.querySelector(".ptop")))') is True)
+           r.ask(ph, '__free(document.getElementById("menuBtn")) && __free(document.querySelector("#vLost .vp-h")) && __free(document.getElementById("vpFsTipOk")) && !__over(__r(document.getElementById("vpFsTip")), __r(document.querySelector(".ptop")))') is True)
         shot(r, ph, '4-iphone-nice-game-tip')
         # The next game opens 2 s later: the tip goes at once, and it was not on long enough to count as read.
         time.sleep(1)
@@ -439,7 +440,7 @@ def iphone_musical():
         say(r, ph, {'t': 'winner', 'pid': 'someone-else', 'pids': ['someone-else'], 'name': 'Sam', 'names': ['Sam']})
         need('CONTROL: somebody else won: the end screen', r.until(ph, vis('vLost'), 6) is True, r.ask(ph, 'document.body.innerText.replace(/\\s+/g," ").slice(0,200)'))
         ok('the tip comes up on it', r.until(ph, TIP_SHOWN, 6) is True, r.ask(ph, STATE))
-        ok('over nothing', r.ask(ph, '__free(document.getElementById("menuBtn")) && __free(document.querySelector("#vLost .pbig")) && __free(document.getElementById("vpFsTipOk"))') is True)
+        ok('over nothing', r.ask(ph, '__free(document.getElementById("menuBtn")) && __free(document.querySelector("#vLost .vp-h")) && __free(document.getElementById("vpFsTipOk"))') is True)
         shot(r, ph, '6-iphone-musical-end-tip')
         ok('no page errors', not (r.ask(ph, 'window.__errs') or []), r.ask(ph, 'window.__errs'))
     finally:

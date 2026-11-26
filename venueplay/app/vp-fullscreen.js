@@ -29,6 +29,8 @@
   "use strict";
   var doc = root.document, nav = root.navigator || {};
   var SEEN_KEY = "vp-fs-tip-seen";
+  // THE TIP WORDS, ONE PLACE (Dean may pick: as is / "After tonight: tap Share, then Add to Home Screen, for full screen next time." / trivia only / none).
+  var TIP_TEXT = "Tip: tap Share, then Add to Home Screen, for full screen next time.";
   var QUIET_FOR_MS = 2000;      // quiet this long before the tip appears (no flash on a view change)
   var SEEN_AFTER_MS = 8000;     // on screen this long counts as read
   var S = { shows: 0, taps: 0, tip: "off", onFor: 0 };
@@ -52,12 +54,14 @@
     try{ return !!(root.matchMedia && root.matchMedia("(display-mode: standalone)").matches); }catch(e){ return false; }
   }
   function iphone(){ return /iPhone|iPod/.test(nav.userAgent || ""); }
+  // An app's own browser (Facebook, Instagram, TikTok, ...) says iPhone but has no Add to Home Screen: no tip there.
+  function inApp(){ return /FBAN|FBAV|FB_IAB|Instagram|musical_ly|BytedanceWebview|TikTok|Snapchat|LinkedInApp|Line\/|MicroMessenger|GSA\//.test(nav.userAgent || ""); }
   function isFull(){ return !!(doc.fullscreenElement || doc.webkitFullscreenElement); }
   function seen(){ try{ return root.localStorage.getItem(SEEN_KEY) === "1"; }catch(e){ return false; } }
   function markSeen(){ try{ root.localStorage.setItem(SEEN_KEY, "1"); }catch(e){} }
 
   function buttonWanted(){ return canFs() && touch() && !framed() && !standalone(); }
-  function tipWanted(){ return iphone() && !canFs() && !framed() && !standalone() && !seen(); }
+  function tipWanted(){ return iphone() && !inApp() && !canFs() && !framed() && !standalone() && !seen(); }
 
   function paintButtons(){
     var show = buttonWanted() && !isFull();
@@ -84,6 +88,7 @@
         "letter-spacing:.02em;cursor:pointer;-webkit-tap-highlight-color:transparent}" +
       ".vp-fsbtn:active{background:var(--pink,#FF1F8E);color:#fff;border-color:transparent}" +
       ".vp-fsbtn svg{width:16px;height:16px;flex:none}" +
+      "@media (max-height:600px){.vp-fsbtn{margin-top:2px;min-height:32px;padding:4px 14px}}" +
       ".vp-fstip{margin:12px 18px 0;padding:12px 14px;border-radius:14px;display:flex;align-items:center;gap:12px;" +
         "background:rgba(255,31,142,.10);border:1px solid rgba(255,31,142,.40);color:inherit;font-size:14px;line-height:1.4;text-align:left}" +
       ".vp-fstip p{flex:1;margin:0}" +
@@ -98,7 +103,7 @@
     tipEl.className = "vp-fstip"; tipEl.id = "vpFsTip"; tipEl.setAttribute("role", "note");
     tipEl.style.display = "none";
     var p = doc.createElement("p");
-    p.textContent = "Tip: tap Share, then Add to Home Screen, for full screen next time.";
+    p.textContent = TIP_TEXT;
     var b = doc.createElement("button"); b.type = "button"; b.id = "vpFsTipOk"; b.textContent = "Got it";
     b.addEventListener("click", function(){ markSeen(); hideTip(); S.tip = "seen"; stop(); });
     tipEl.appendChild(p); tipEl.appendChild(b);
@@ -155,5 +160,5 @@
              buttons: bs.length, buttonsShown: shown, tip: S.tip, tipShows: S.shows, taps: S.taps, seen: seen() };
   }
 
-  root.VPFullscreen = { init: init, state: state, enter: enter, _tick: tick };
+  root.VPFullscreen = { init: init, inApp: inApp, state: state, enter: enter, _tick: tick };
 })(window);
