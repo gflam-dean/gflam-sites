@@ -3,6 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<!-- A TRIVIA OR MUSICAL QR CARRIES g=trivia / g=musical (INBOX 838, 26 Nov 2026): the phone goes straight to that game's own page, before this page's fonts, styles and 21 scripts load (it used to load all of this, ask /join/info, then hop = two page loads). No g, g=bingo, no room, a demo: nothing happens and the page works as it always did. -->
+<script id="vpEarlyHop">(function(){try{var q=location.search,g=/[?&]g=(trivia|musical)(?:&|$)/.exec(q);if(!g||/[?&]demo=1(?:&|$)/.test(q)||!/[?&]room=[^&]+/.test(q))return;var rest=q.replace(/[?&]g=(?:trivia|musical)(?=&|$)/,"").replace(/^&/,"?");if(rest.charAt(0)!=="?"&&rest)rest="?"+rest.replace(/^&/,"");location.replace("/app/"+g[1]+"/play"+rest+location.hash);}catch(e){}})();</script>
 <title>venueplay: Play</title>
 <meta name="description" content="Playing at a venue that runs venueplay? Enter the game code from the TV to join the trivia, musical bingo, bingo or raffle on your phone. No app, no account.">
 <link rel="icon" href="/favicon.ico?v=f4" sizes="any">

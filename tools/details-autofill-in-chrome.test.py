@@ -208,7 +208,7 @@ def page(game, path):
         spec = [('xLast', 'text', 'family-name', 'family-name', None, None, 'Last name'),
                 ('xPost', 'text', 'postal-code', 'postal-code', 'numeric', '[0-9]*', 'Postcode'),
                 ('xEmail', 'email', 'email', 'email', None, None, 'Email'),
-                ('xMobile', 'tel', 'tel', 'tel', 'tel', None, 'Mobile')]
+                ('xMobile', 'tel', 'tel', 'tel', 'tel', None, 'Mobile (optional)')]   # INBOX 838: the Worker does not require it (mobile_required false), so the box says so
         for i, ty, nm, ac, im, pat, lab in spec:
             x = I.get(i, {})
             ok('B %s: %s is type=%s name=%s autocomplete=%s inputmode=%s%s' % (game, i, ty, nm, ac, im, ' pattern=' + pat if pat else ''),

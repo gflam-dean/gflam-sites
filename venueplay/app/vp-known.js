@@ -49,17 +49,53 @@
   /* The keys go on every join body, read at send time (a key kept after the first send is on the next one). */
   function addTo(body) { if (body) { var k = keys(); if (k.length) body.known_keys = k; } return body; }
 
+  /* THE LOOKUP ON A SLOW PUB WIFI (INBOX 838, 26 Nov 2026). The join screen waits at most ASK_MS for the answer (it never holds
+     the join; raised from 1500, set here so the declaration line above stays as the other branches have it), but the lookup
+     itself keeps going to LATE_MS and tries once more RETRY_MS after a failure. A late answer repaints the join screen only
+     while nothing has been typed or ticked and the player has not joined (lateAnswer below). */
+  ASK_MS = 3000;
+  var LATE_MS = 8000, RETRY_MS = 600, _joined = false;
   var _api = "", _code = "";
   function ask(api, code) {
-    var f = root.fetch;
+    var f = root.fetch, st = root.setTimeout || function (fn) { fn(); };
     _api = String(api || ""); _code = String(code || "");
     if (typeof f !== "function" || !code) return Promise.resolve(null);
-    var asked = f(api + "/join/known", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: code, keys: keys() }) })
-      .then(function (r) { return (r && r.ok) ? r.json() : null; })
-      .then(function (j) { return (j && typeof j === "object" && !j.error) ? j : null; })
-      .catch(function () { return null; });
-    var late = new Promise(function (ok) { (root.setTimeout || function (fn) { fn(); })(function () { ok(null); }, ASK_MS); });
-    return Promise.race([asked, late]);
+    var expired = false, raced = false;
+    function once() {
+      return f(api + "/join/known", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: code, keys: keys() }) })
+        .then(function (r) { return (r && r.ok) ? r.json() : null; })
+        .then(function (j) { return (j && typeof j === "object" && !j.error) ? j : null; })
+        .catch(function () { return null; });
+    }
+    var asked = once();
+    var late = new Promise(function (ok) { st(function () { ok(null); }, ASK_MS); });
+    st(function () { expired = true; }, LATE_MS);
+    /* A FAILED first try ends the wait at once (the full form, as before); ONE more try RETRY_MS later, answered late.
+       A slow first try is answered late too. An answer, even "not known", is an answer and is never retried. */
+    asked.then(function (j) {
+      if (j) { if (raced && !expired) lateAnswer(j); return; }
+      if (expired) return;
+      st(function () { if (!expired) once().then(function (j2) { if (j2 && !expired) lateAnswer(j2); }); }, RETRY_MS);
+    });
+    return Promise.race([asked, late]).then(function (j) { raced = true; return j; });
+  }
+  /* The answer came after the join screen went ahead without it: swap it in only while the form is untouched. */
+  function touched(o) {
+    var d = root.document;
+    if (o.nameIn && String(o.nameIn.value || "").trim()) return true;
+    if (d && d.activeElement && o.box && typeof o.box.contains === "function" && d.activeElement !== o.box && o.box.contains(d.activeElement)) return true;
+    var bad = false;
+    if (o.box && typeof o.box.querySelectorAll === "function") {
+      var ins = o.box.querySelectorAll("input");
+      for (var i = 0; i < ins.length; i++) if (ins[i].type === "checkbox" ? ins[i].checked : String(ins[i].value || "").trim()) bad = true;
+    }
+    return bad;
+  }
+  function lateAnswer(info) {
+    if (_joined || !_last || !_last.box || touched(_last)) return;
+    var o = {}; for (var k in _last) o[k] = _last[k];
+    o.info = info;
+    paint(o);
   }
   /* /join/info's answer with this phone's /join/known answer on it as known_info. A failed or slow known ask is null. */
   function withInfo(p, api, code) {
@@ -333,6 +369,7 @@
      name (the Worker fills the real one from the venue's row). */
   function capture(cap, kind) {
     cap = cap || {}; kind = kind || (_last && _last.kind);
+    _joined = true;   // a late lookup answer never repaints after Join was sent
     var VC = root.VPConsent, a = (VC && typeof VC.answers === "function") ? VC.answers() : null;
     if (a) cap.consent = a;
     var uf = Object.keys(_use).filter(function (f) { return _use[f] === true; });
@@ -346,5 +383,5 @@
   function isKnown() { return !!_known; }
 
   root.VPKnown = { keys: keys, keep: keep, forget: forget, addTo: addTo, ask: ask, withInfo: withInfo, paint: paint, capture: capture,
-                   boxesFor: boxesFor, isKnown: isKnown, playingMask: playingMask, LS: LS, ASK_MS: ASK_MS };
+                   boxesFor: boxesFor, isKnown: isKnown, playingMask: playingMask, LS: LS, ASK_MS: ASK_MS, LATE_MS: LATE_MS, RETRY_MS: RETRY_MS };
 })(typeof window !== "undefined" ? window : this);
