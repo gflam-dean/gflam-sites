@@ -11,7 +11,7 @@ venueplay is made by Gflam Group Pty Ltd (ABN 35 679 383 049) and operates in Au
 
 A venue signs in on a phone, tablet or laptop, opens a game, and the venue's TV
 shows the board. Punters scan the QR on the screen and play on their own phones.
-The host runs the night from their device; nothing is installed anywhere.
+The host runs the night from their device; Nothing needs installing: the TV can use its web browser, or the venueplay TV app on a Google Play TV.
 
 Formats available: 90-ball bingo, musical bingo (song-based bingo), trivia,
 raffles and members draws.

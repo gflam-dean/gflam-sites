@@ -31,5 +31,29 @@ check('the mobile is optional for a game join (JOIN_MOBILE_REQUIRED is false), s
 check('a venue can add last name, email, postcode: three settings the venue owns', /Last name<\/div>/.test(SETTINGS) && /data-k="collect_postcode"/.test(SETTINGS) && /data-k="collect_email"/.test(SETTINGS));
 check('the host login is read only on vp_venue_settings in the recorded policies (owner and manager write, host_select only reads)', (function () { var j = rd('venueplay-backend/supabase/RLS-BASELINE.json'); return /vp_venue_settings_host_select/.test(j) && /vp_venue_settings_manager_update[\s\S]{0,400}ARRAY\['owner'::text, 'manager'::text\]/.test(j); })());
 check('the Worker says a host on someone else\'s account gets none of the details', /A host running a game on someone\s+\* else's account gets none of them/.test(WORKER) || /a host running a game on someone/i.test(WORKER));
+
+/* ---- INBOX 825: the claims audit of the selling pages (reports/claims-audit-pages-26nov.md), true wording ---- */
+var LBS = ['venueplay/leave-behind.html', 'venueplay/leave-behind-club.html', 'venueplay/leave-behind-rsl.html', 'venueplay/leave-behind-pub.html'];
+var LLMS = rd('venueplay/llms.txt');
+var SUPPORT = "We are here for your first night and any time after that, by email or from the Help panel in your console. Once you are signed in, the Help panel also has our phone number, and if a game is on right now, press 2. The whole thing is built so your bar staff can run it without a tech in the room.";
+for (var p2 in PAGES) {
+  var H2 = PAGES[p2];
+  section('825 ' + p2);
+  check('support FAQ no longer says the number is on the public Help page', !/the number is on our/.test(H2) && !/We get your first night running with you/.test(H2) && H2.indexOf('<div class="a">' + SUPPORT + '</div>') > 0);
+  check('musical bingo no longer offers "your own theme" (no screen makes one)', !/bring your own theme|Built-in playlists/.test(H2) && H2.indexOf('Pick a theme from the built-in library, from Pub Classics to Country, or a surprise mix.') > 0);
+  check('trivia no longer promises tie-breaks; tied teams share the podium', !/tie-breaks/.test(H2) && H2.indexOf('Questions and scoring all handled, and tied teams share the podium. You just host.') > 0);
+  check('the trivia bank is not said to grow every week, and the captions do not say "and counting"', !/grows every week/.test(H2) && !/(questions|songs) and counting/.test(H2) && /questions ready to play/.test(H2) && /songs ready to play/.test(H2));
+  if (p2 === 'venueplay/index.html') check('NT: under 18 is a venueplay rule, not stated as the law', !/nobody under 18 can win,/.test(H2) && H2.indexOf('nobody under 18 can be given alcohol as a prize (venueplay goes further and keeps under 18s from winning)') > 0);
+  if (p2 === 'venueplay/index.html') check('the draw is described as the browser and server random generator, not "banks"', !/banks and browsers/.test(H2) && /cryptographic random generator built into every modern browser and server/.test(H2));
+}
+section('825 other public pages');
+check('leave-behinds: raffles are drawn from paper tickets the venue sells, nothing is sold by venueplay', LBS.every(function (f) { var h = rd(f); return /Draw your meat trays and raffles live on the TV, from the paper tickets you already sell\./.test(h) && !/Sell and draw/.test(h); }));
+check('leave-behinds: draws are one tap on the screen, not "run themselves"', LBS.every(function (f) { var h = rd(f); return !/run themselves|Runs itself/.test(h); }));
+check('llms.txt: nothing needs installing, the TV can use its browser or the TV app', /Nothing needs installing: the TV can use its web browser, or the venueplay TV app on a Google Play TV\./.test(LLMS) && !/nothing is installed anywhere/.test(LLMS));
+section('825 the words match the code');
+check('the public Help page strips the phone (venue_public mode gets no number)', /function phoneFor\(ctx\) \{ return ctx && ctx\.mode === "venue" \? SUPPORT_PHONE : null; \}/.test(rd('venueplay/app/vp-help.js')));
+check('the musical host console offers only library playlists, Surprise Mix and All songs', /PL_OPTS\.push\(\{id:"surprise",name:"Surprise Mix"/.test(rd('venueplay/app/musical/host.html')) && /PL_OPTS\.push\(\{id:"all",name:"All songs"/.test(rd('venueplay/app/musical/host.html')));
+check('trivia ties share a rank (no tie-break round)', /sharedRanks/.test(rd('venueplay/app/trivia/screen.html')) && !/tie-?break/i.test(rd('venueplay/app/trivia/host.html')));
+check('the raffle console says the venue sells its own paper tickets', /The venue sells its own paper tickets/.test(rd('venueplay/app/raffle/host.html')));
 print(''); print(bad ? 'FAILED: ' + bad + ' check(s)' : 'ALL CHECKS PASSED');
 if (bad) throw new Error('failed');
