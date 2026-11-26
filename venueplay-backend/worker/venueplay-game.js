@@ -16555,24 +16555,22 @@ async function roomHandoverAuth(request, env, name, venueSlug) {
       venueId = (rows && rows[0] && rows[0].id) || null;
       seen.from = venueId;
       if (!venueId) return await done(refused);
-    } else if (JOIN_CODE_RE.test(code)) {
+    }
+    /* Who owns this room by its code (a venue's join code, or a session's), a suspended venue included. With a venue named, only a
+       room that is not one of its own five is looked up, and an owner that is not the named venue is a cross-venue try. A room
+       nobody owns stays as it was: only the named venue's own rooms are handed over, never that one. */
+    if (JOIN_CODE_RE.test(code) && (!venueSlug || roomVenueRooms(venueSlug).indexOf(name) < 0)) {
+      const named = venueId;
       venueId = await venueByCode(env, code, { includeSuspended: true });
       if (!venueId) {
         const ss = await sbGet(env, 'vp_sessions', 'join_code=eq.' + enc(code) + '&select=venue_id&order=created_at.desc&limit=1');
         venueId = (ss && ss[0] && ss[0].venue_id) || null;
       }
       seen.owner = venueId;
-    }
-    if (venueSlug && roomVenueRooms(venueSlug).indexOf(name) < 0 && JOIN_CODE_RE.test(code)) {
-      /* Named beside a venue but not one of its five rooms: if another venue owns it, that is a cross-venue try. A room nobody
-         owns is left as it was (only the named venue's own rooms are handed over, never this one). */
-      let own = await venueByCode(env, code);
-      if (!own) {
-        const os = await sbGet(env, 'vp_sessions', 'join_code=eq.' + enc(code) + '&select=venue_id&order=created_at.desc&limit=1');
-        own = (os && os[0] && os[0].venue_id) || null;
+      if (venueSlug) {
+        if (venueId && venueId !== named) return await done(refused);
+        venueId = named;
       }
-      seen.owner = own;
-      if (own && own !== venueId) return await done(refused);
     }
     if (venueId) {
       const staff = await requireStaff(env, uid, venueId);

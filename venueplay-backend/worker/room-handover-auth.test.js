@@ -81,7 +81,8 @@ function verifyHostJwt(request) {
 function sha256Hex(s) { var h = 0; for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return Promise.resolve("h" + h); }
 function assertVenueActive() { return Promise.resolve(); }
 var CODES = {};
-function venueByCode(env, code) { return Promise.resolve(CODES[code] || null); }
+var SUSP = {};   // codes whose venue is suspended: venueByCode hides them unless asked with includeSuspended, as the real one does
+function venueByCode(env, code, opts) { if (SUSP[code] && !(opts && opts.includeSuspended)) return Promise.resolve(null); return Promise.resolve(CODES[code] || null); }
 
 /* ---- the real code ---- */
 ["UUID_RE", "JOIN_CODE_RE", "HANDOVER_MAX_PER_IP", "ROOM_FORMATS", "ROOM_SLUG_RE"].forEach(function (n) {
@@ -172,6 +173,20 @@ var ENV = { IP_HASH_SALT: "t", ROOM: { idFromName: function (n) { return n; },
   pass("venue A's login on B's trivia room, no venue: refused", a.signed === false && a.refused === true);
   a = await roomHandoverAuth(req("https://w/room/handover?room=" + bingo, "Bearer ok:" + HOST), ENV, bingo, "test-beta");
   pass("venue A's login naming B (not staff there): refused", a.signed === false && a.refused === true);
+
+  print("== 846 review: a room whose OWNER venue is suspended is still that venue's ==");
+  var SUSPENDED_VENUE = "33333333-3333-4333-8333-333333333333", fiveC = roomVenueRooms("test-gamma");
+  CODES[fiveC[0].slice(3)] = SUSPENDED_VENUE; SUSP[fiveC[0].slice(3)] = true;
+  fresh(); audits = [];
+  var s1 = await handleRoomHandover(req("https://w/room/handover?room=" + fiveC[0] + "&venue=test-alpha", "Bearer ok:" + HOST), ENV, json, roomHandoverAuth);
+  pass("venue A's login naming itself but a suspended venue's room: 403, nothing asked or closed", s1.status === 403 && roomCalls.length === 0, s1.status + " " + roomCalls.join(" | "));
+  pass("and the row says refused, owner = the suspended venue", audits.length === 1 && audits[0].row.action === "room_handover_refused" && audits[0].row.detail.owner_venue === SUSPENDED_VENUE, JSON.stringify(audits));
+  fresh(); audits = [];
+  var s2 = await handleRoomHandover(req("https://w/room/handover?room=" + fiveC[0], "Bearer ok:" + HOST), ENV, json, roomHandoverAuth);
+  pass("the same with no venue named: 403, nothing closed", s2.status === 403 && roomCalls.length === 0);
+  fresh();
+  var s3 = await handleRoomHandover(req("https://w/room/handover?room=" + fiveC[0] + "&venue=test-alpha", "Bearer ok:" + HOST), ENV, json, roomHandoverAuth);
+  pass("the 403 body is the same one as for any other refusal", JSON.stringify(s3._json) === NOT_ALLOWED);
 
   print("== the route: refused is 403, one message, nothing asked, nothing closed ==");
   fresh(); audits = [];
