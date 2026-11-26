@@ -2561,6 +2561,9 @@
       var off=offRecord(p).length;
       if(off && want<have) continue;
       out.push({ pid:pid, did:p.dealKey||p.did||null, want:Math.max(0, want-off) });
+      /* held: the numbers of those off-record tickets. The server has no row for them, so without this it could
+         draw one of them for the extra ticket and the phone's own ticket would be dropped (applyDeal). */
+      if(off) out[out.length-1].held=offRecord(p).map(function(c){ return c.cardNo; });
       if(out.length>=100) break;                  // the Worker takes 120 a request; the rest go on the next one
     }
     return out;
