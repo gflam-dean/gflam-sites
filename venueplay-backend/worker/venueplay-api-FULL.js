@@ -26647,22 +26647,23 @@ async function helpInboundFailed(env, info) {
   const to = helpLine(info.to, 200) || 'unknown';
   const subject = helpLine(info.subject, 200) || 'unknown';
   const err = helpLine(info.error, 160);
+  const mid = helpLine(info.message_id, 300) || 'unknown';
   const out = { audited: false, alerted: false };
   try {
-    out.audited = await vpaAudit(env, HELP_INBOUND_ACTOR, 'inbound_email_failed', null,
-      { reason: HELP_INBOUND_REASONS[key], stage: key, from: from, to: to, subject: subject, error: err, at: helpNow() });
+    out.audited = await vpaAudit(env, HELP_INBOUND_ACTOR, 'help_inbound_email_failed', null,
+      { reason: HELP_INBOUND_REASONS[key], stage: key, from: from, to: to, subject: subject, message_id: mid, error: err, at: helpNow() });
   } catch (e) { /* the alert below does not depend on it */ }
   try {
     if (await helpLimit(env, 'inbound-fail:' + key, 1, 3600)) {
       const row = (k, v) => '<p style="margin:4px 0"><b>' + k + ':</b> ' + helpHtml(v) + '</p>';
       const html = vpaStaffCard('<div style="font-family:Arial,sans-serif;font-size:14px;color:#111">' +
         '<p>An email to the help desk could not be filed as a ticket. The sender has had no reply and nobody has been told about it. ' +
-        'The original is still in the hello@ mailbox (Migadu keeps a copy of everything), so nothing is lost: open it there and ' +
-        'answer it, or add it in HQ.</p>' +
-        row('Why', HELP_INBOUND_REASONS[key]) + row('From', from) + row('Sent to', to) + row('Subject', subject) +
+        'The original should be in the Migadu mailbox it was sent to (usually hello@), so open it there and answer it, or add it in HQ. ' +
+        'Mail sent straight to a help.venueplay.com.au address skips Migadu: the Message-ID below finds it.</p>' +
+        row('Why', HELP_INBOUND_REASONS[key]) + row('From', from) + row('Sent to', to) + row('Subject', subject) + row('Message-ID', mid) +
         (err ? row('Error', err) : '') + row('Time (UTC)', helpNow()) +
         '<p style="margin-top:12px">If a ticket was made before the fault, it is in HQ already. Another failure for the same reason in the next hour is ' +
-        'written to the audit log (action inbound_email_failed) without another email.</p></div>', 'An email could not be filed', 'action');
+        'written to the audit log (action help_inbound_email_failed) without another email.</p></div>', 'An email could not be filed', 'action');
       out.alerted = await helpSendEmail(env, { to: helpStaffAlertTo(env), from: 'Help Desk <hello@send.venueplay.com.au>', reply_to: 'hello@venueplay.com.au',
         subject: vpaStaffSubject('action', '[Help desk] An email could not be filed: ' + helpLine(subject, 80)),
         html: html, headers: { 'X-VP-Help': 'alert' } });
@@ -26671,17 +26672,33 @@ async function helpInboundFailed(env, info) {
   return out;
 }
 /* The deliberate drops, written down so a wrongly dropped venue shows up in the audit within a day. Never throws. */
-async function helpInboundNoteDrop(env, mail, res) {
+/* OPTIONAL, OFF: HELP_FORWARD_ON_FAILURE (a Worker setting) = ONE address outside our own domains that is a VERIFIED destination in Cloudflare
+   Email Routing (Email > Email Routing > Destination addresses). A mail the desk could not file is then forwarded there as well, which needs neither
+   the database nor Resend, so a person still sees it when both are down. Never an address on venueplay, partyplay or gflam (hello@ or support@ would
+   go round through the desk again and loop), never a second time for a mail that already carries X-VP-Help-Failed. Never throws. */
+async function helpForwardFailed(env, message, stage) {
+  try {
+    const to = String((env && env.HELP_FORWARD_ON_FAILURE) || '').trim().toLowerCase();
+    if (!to || !HELP_EMAIL_RE.test(to) || helpOnDomain(helpDomainOf(to), HELP_OWN_DOMAINS) || !message || typeof message.forward !== 'function') return false;
+    let seen = '';
+    try { seen = message.headers && typeof message.headers.get === 'function' ? String(message.headers.get('x-vp-help-failed') || '') : ''; } catch (e) { seen = 'x'; }
+    if (seen) return false;
+    await message.forward(to, typeof Headers === 'function' ? new Headers({ 'X-VP-Help-Failed': stage }) : undefined);
+    return true;
+  } catch (e) { return false; }
+}
+async function helpInboundNoteDrop(env, mail, res, message) {
   try {
     if (!res) return;
     if (res.action === 'ignored' && res.why === 'no sender') {
-      await helpInboundFailed(env, { stage: 'nosender', from: '', to: '', subject: mail && mail.title });
+      await helpForwardFailed(env, message, 'nosender');
+      await helpInboundFailed(env, { stage: 'nosender', from: '', to: message && message.to, subject: mail && mail.title, message_id: mail && mail.message_id });
       return;
     }
     const audited = res.action === 'spam' || (res.action === 'ignored' && HELP_DROP_AUDITED.indexOf(res.why) >= 0);
     if (!audited) return;
     if (!(await helpLimit(env, 'ign-audit:' + helpDayKey(), 200, 86400))) return;
-    await vpaAudit(env, HELP_INBOUND_ACTOR, 'inbound_email_ignored', null,
+    await vpaAudit(env, HELP_INBOUND_ACTOR, 'help_inbound_email_ignored', null,
       { action: res.action, reason: helpLine(res.why, 120), from: helpLine(mail && mail.from && mail.from.email, 200), subject: helpLine(mail && mail.title, 200), at: helpNow() });
   } catch (e) { /* a note about a drop must never cost the mail anything */ }
 }
@@ -26693,16 +26710,18 @@ async function helpInboundEmail(message, env) {
     mail = helpParseEmail(raw);
     stage = 'file';
     const res = await helpTicketFromEmail(env, message.to, mail);
-    await helpInboundNoteDrop(env, mail, res);
+    await helpInboundNoteDrop(env, mail, res, message);
     return res;
   } catch (e) {
     /* Never reject the message: Migadu already has its own copy, and a bounce would tell the sender their email failed when it
        did not. Log it, write it down, tell staff, and carry on. */
     console.log('[help] inbound email not ticketed (' + stage + '): ' + String((e && e.message) || e).slice(0, 300));
-    let hdr = '';
+    let hdr = '', hmid = '';
+    try { hmid = message && message.headers && typeof message.headers.get === 'function' ? String(message.headers.get('message-id') || '') : ''; } catch (e2) { hmid = ''; }
     try { hdr = message && message.headers && typeof message.headers.get === 'function' ? String(message.headers.get('subject') || '') : ''; } catch (e2) { hdr = ''; }
+    await helpForwardFailed(env, message, stage);
     try {
-      await helpInboundFailed(env, { stage: stage, from: (mail && mail.from && mail.from.email) || (message && message.from) || '',
+      await helpInboundFailed(env, { stage: stage, message_id: (mail && mail.message_id) || hmid, from: (mail && mail.from && mail.from.email) || (message && message.from) || '',
         to: (message && message.to) || '', subject: (mail && mail.title) || hdr, error: String((e && e.message) || e) });
     } catch (e3) { /* never throw out of the failure path */ }
     return { action: 'failed' };
@@ -26747,10 +26766,14 @@ async function helpOverdueSweep(env, nowMs) {
   try {
     nowMs = Number(nowMs) || Date.now();
     if (!helpInReplyWindow(nowMs)) { res.why = 'outside the reply window'; return res; }
-    const ts = await vpaSelect(env, 'vp_help_tickets', 'status=in.(new,open)&channel=in.(patron_form,venue_form,web_form,email)'
-      + '&select=id,ticket_no,brand,category,subject,created_at&order=created_at.desc&limit=300');
+    let ts = await vpaSelect(env, 'vp_help_tickets', 'status=in.(new,open)&channel=in.(patron_form,venue_form,web_form,email)'
+      + '&select=id,ticket_no,brand,category,subject,created_at,contact_email,raised_by&order=created_at.desc&limit=300');
     if (!Array.isArray(ts) || !ts.length) return res;
     const lastIn = {}, lastOut = {};
+    /* CUSTOMER TICKETS ONLY: an HQ-raised ticket (raised_by), one with nobody to answer (no contact_email: short-link burst, bingo review, sign-up to check),
+       and a robot or Instantly lead (answered in its own thread, helpRobotAddress) are never "waiting for a reply". */
+    ts = ts.filter((t) => t.contact_email && !t.raised_by && !helpRobotAddress(t.contact_email));
+    if (!ts.length) return res;
     ts.forEach((t) => { lastIn[t.id] = Date.parse(t.created_at) || 0; lastOut[t.id] = 0; });
     for (let i = 0; i < ts.length; i += 40) {
       const ids = ts.slice(i, i + 40).map((t) => encodeURIComponent(t.id)).join(',');
