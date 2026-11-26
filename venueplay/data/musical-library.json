@@ -1696,7 +1696,7 @@
    "artist": "Justin Timberlake",
    "previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/1a/f4/7b/1af47ba3-a363-5716-4dd9-6aea4fe35e3f/mzaf_13609262275263691829.plus.aac.p.m4a",
    "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/4c/44/30/4c4430dd-150b-d393-ec70-4894975f4b16/888880422095.jpg/600x600bb.jpg",
-   "year": 2001
+   "year": 2006
   },
   {
    "id": "cry-me-a-river-justin-timberlake",
@@ -1832,7 +1832,7 @@
    "artist": "Ed Sheeran",
    "previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/d9/9f/55/d99f5592-d3f7-d2af-e671-3fce896abdcc/mzaf_4662889122966947093.plus.aac.p.m4a",
    "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/20/03/4c/20034cdb-b2b1-74a7-2ec0-521ccf471bbd/190295851286.jpg/600x600bb.jpg",
-   "year": 2009
+   "year": 2017
   },
   {
    "id": "perfect-ed-sheeran",
@@ -5014,7 +5014,9 @@
    "artist": "James Brown",
    "previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/98/bc/2d/98bc2d53-40d1-a68f-5818-aba3721f5af6/mzaf_175302098898238039.plus.aac.p.m4a",
    "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music128/v4/17/8b/05/178b05de-5855-0136-9827-a0e8a6ccf3db/00602547021656.rgb.jpg/600x600bb.jpg",
-   "year": 1970
+   "year": 1970,
+   "hidden": true,
+   "hiddenWhy": "INBOX 817/818, 26 Nov 2026 (musical library audit): sex in the title. Never on a playlist, card, TV, console or search (kept, not deleted)."
   },
   {
    "id": "living-in-america-james-brown",
@@ -5238,7 +5240,9 @@
    "artist": "Eric Clapton",
    "previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview115/v4/bc/4c/05/bc4c05fe-7981-d4bb-1a88-7439b510e609/mzaf_13253847105565151631.plus.aac.p.m4a",
    "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/e6/8b/8e/e68b8eb1-ddce-3332-4e66-5a15ccc04d6f/00600753407301.rgb.jpg/600x600bb.jpg",
-   "year": 1977
+   "year": 1977,
+   "hidden": true,
+   "hiddenWhy": "INBOX 817/818, 26 Nov 2026 (musical library audit): a drug in the title. Never on a playlist, card, TV, console or search (kept, not deleted)."
   },
   {
    "id": "tears-in-heaven-eric-clapton",
@@ -9405,7 +9409,9 @@
    "artist": "Salt-N-Pepa",
    "previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview116/v4/e9/9e/b9/e99eb977-5564-b532-3769-daa1c0eb542c/mzaf_1849196913992242562.plus.aac.p.m4a",
    "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music128/v4/52/4f/60/524f60db-790c-3714-77cc-0768aa53b4ff/00602547572301.rgb.jpg/600x600bb.jpg",
-   "year": 1990
+   "year": 1990,
+   "hidden": true,
+   "hiddenWhy": "INBOX 817/818, 26 Nov 2026 (musical library audit): sex in the title. Never on a playlist, card, TV, console or search (kept, not deleted)."
   },
   {
    "id": "don-t-let-go-love-en-vogue",
@@ -10276,7 +10282,9 @@
    "artist": "50 Cent",
    "previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview126/v4/30/05/4e/30054ea2-36b4-4a6c-f9f6-9075d239264f/mzaf_316269089098611154.plus.aac.p.m4a",
    "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music112/v4/b6/50/07/b650079b-15db-74fb-5395-ff7ef7c5a45e/17UMGIM93593.rgb.jpg/600x600bb.jpg",
-   "year": 2005
+   "year": 2005,
+   "hidden": true,
+   "hiddenWhy": "INBOX 817 independent review, 26 Nov 2026: sexual lyrics for a family night. Never on a playlist, card, TV, console or search (kept, not deleted). Undo: delete hidden and hiddenWhy and re-add the id to the playlists listed in builds/musical-library-817-26nov.md."
   },
   {
    "id": "work-it-missy-elliott",
@@ -16474,7 +16482,9 @@
    "artist": "Everclear",
    "previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/da/f8/b9/daf8b923-3b1d-bc70-4033-e954a40194a7/mzaf_7722667246696797062.plus.aac.p.m4a",
    "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/d5/c3/fc/d5c3fcfd-3851-79db-57a5-739a617beb4c/13UABIM59261.rgb.jpg/600x600bb.jpg",
-   "year": 1995
+   "year": 1995,
+   "hidden": true,
+   "hiddenWhy": "INBOX 817/818, 26 Nov 2026 (musical library audit): a drug in the title. Never on a playlist, card, TV, console or search (kept, not deleted)."
   },
   {
    "id": "good-better-than-ezra",
@@ -16626,7 +16636,9 @@
    "artist": "Marcy Playground",
    "previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/5c/c6/56/5cc65626-7557-ae52-1a8a-b8fa5ff8158d/mzaf_2198035177177381110.plus.aac.p.m4a",
    "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/57/ce/c3/57cec344-c03a-db04-c03f-c387bbcacae5/13UABIM59219.rgb.jpg/600x600bb.jpg",
-   "year": 1997
+   "year": 1997,
+   "hidden": true,
+   "hiddenWhy": "INBOX 817/818, 26 Nov 2026 (musical library audit): sex in the title. Never on a playlist, card, TV, console or search (kept, not deleted)."
   },
   {
    "id": "saint-joe-on-the-school-bus-marcy-playground",
@@ -20121,7 +20133,9 @@
    "artist": "Purple Disco Machine",
    "previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview115/v4/ad/67/45/ad6745ed-4243-c440-584f-541bfc22f235/mzaf_6848249484711443757.plus.aac.p.m4a",
    "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music124/v4/ed/ea/66/edea66f4-554a-b02f-2ed9-9c3f09760d1d/CLUBSWE105S.jpg/600x600bb.jpg",
-   "year": 2017
+   "year": 2017,
+   "hidden": true,
+   "hiddenWhy": "INBOX 817/818, 26 Nov 2026 (musical library audit): stripper in the title. Never on a playlist, card, TV, console or search (kept, not deleted)."
   },
   {
    "id": "body-funk-purple-disco-machine",
@@ -20745,7 +20759,7 @@
    "artist": "Johnny O'Keefe",
    "previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview125/v4/80/2f/10/802f101c-7e0a-a7e1-07fa-3862e303fa58/mzaf_11865377902931032899.plus.aac.p.m4a",
    "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music/62/85/b8/mzi.jrfvzvtk.jpg/600x600bb.jpg",
-   "year": 2001
+   "year": 1959
   },
   {
    "id": "move-baby-move-johnny-o-keefe",
@@ -29651,7 +29665,9 @@
    "artist": "The Rapture",
    "previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview112/v4/26/b6/a8/26b6a8ef-2931-b81b-3073-879becb6bb7b/mzaf_11514376348033625569.plus.aac.p.m4a",
    "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music112/v4/fa/2b/9c/fa2b9c66-f249-a9cd-3bef-804f28174410/859700676738.png/600x600bb.jpg",
-   "year": 2008
+   "year": 2008,
+   "hidden": true,
+   "hiddenWhy": "INBOX 817/818, 26 Nov 2026 (musical library audit): sex in the title. Never on a playlist, card, TV, console or search (kept, not deleted)."
   },
   {
    "id": "house-of-jealous-lovers-the-rapture",
@@ -30379,7 +30395,9 @@
    "artist": "Cardi B",
    "previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/d9/f8/9a/d9f89aa1-e94e-cfb8-78ee-8416f31fc8cf/mzaf_6235565286408681473.plus.aac.p.m4a",
    "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music124/v4/ec/f5/45/ecf545c0-24bd-90de-7639-3069e648c51d/075679804938.jpg/600x600bb.jpg",
-   "year": 2020
+   "year": 2020,
+   "hidden": true,
+   "hiddenWhy": "INBOX 817 independent review, 26 Nov 2026: an explicit song (WAP is an acronym for an explicit sexual phrase; no word list can catch it). Never on a playlist, card, TV, console or search (kept, not deleted). Undo: delete hidden and hiddenWhy and re-add the id to the playlists listed in builds/musical-library-817-26nov.md."
   },
   {
    "id": "whenever-mixed-megan-thee-stallion",
@@ -31005,7 +31023,9 @@
    "artist": "Violent Soho",
    "previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview125/v4/6b/40/1d/6b401d42-50b9-090e-a8ab-f9a005c7799b/mzaf_18060381288318975936.plus.aac.p.m4a",
    "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music114/v4/a2/17/26/a21726a4-3475-c563-2c0c-0e0cbfaaf929/Hungry_Ghost.jpg/600x600bb.jpg",
-   "year": 2013
+   "year": 2013,
+   "hidden": true,
+   "hiddenWhy": "INBOX 817/818, 26 Nov 2026 (musical library audit): a drug song (INBOX 817 report list). Never on a playlist, card, TV, console or search (kept, not deleted)."
   },
   {
    "id": "young-drunk-the-smith-street-band",
@@ -36604,7 +36624,9 @@
    "artist": "Them Dirty Roses",
    "previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview116/v4/6f/c8/eb/6fc8ebc5-d1f2-0ac0-8181-9aacc09c89e1/mzaf_14234753653655206124.plus.aac.p.m4a",
    "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music116/v4/be/41/61/be4161ed-d053-bea6-ca4a-028107d62840/191924354116_cover.jpg/600x600bb.jpg",
-   "year": 2014
+   "year": 2014,
+   "hidden": true,
+   "hiddenWhy": "INBOX 817/818, 26 Nov 2026 (musical library audit): a drug in the title. Never on a playlist, card, TV, console or search (kept, not deleted)."
   },
   {
    "id": "peggy-sue-buddy-holly-the-crickets",
@@ -43208,7 +43230,9 @@
    "artist": "Afroman",
    "previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/5b/32/a4/5b32a4da-6e0e-ef49-3688-c7749585efe0/mzaf_16117862968108115433.plus.aac.p.m4a",
    "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music112/v4/6e/d3/fc/6ed3fc6c-d035-8115-67f5-c35be7f747df/06UMGIM08208.rgb.jpg/600x600bb.jpg",
-   "year": 2001
+   "year": 2001,
+   "hidden": true,
+   "hiddenWhy": "INBOX 817 independent review, 26 Nov 2026: a drug song. Never on a playlist, card, TV, console or search (kept, not deleted). Undo: delete hidden and hiddenWhy and re-add the id to the playlists listed in builds/musical-library-817-26nov.md."
   },
   {
    "id": "because-you-loved-me-celine-dion",
@@ -44730,7 +44754,9 @@
    "artist": "Black Eyed Peas",
    "previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/e8/e1/21/e8e12185-075c-afc9-c72a-5dd8922788cd/mzaf_11591028289963248907.plus.aac.p.m4a",
    "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music114/v4/63/b0/47/63b0476f-3cc6-276a-f09e-ab415db818cd/00602498372425.rgb.jpg/600x600bb.jpg",
-   "year": 2005
+   "year": 2005,
+   "hidden": true,
+   "hiddenWhy": "INBOX 817 independent review, 26 Nov 2026: sexual lyrics for a family night. Never on a playlist, card, TV, console or search (kept, not deleted). Undo: delete hidden and hiddenWhy and re-add the id to the playlists listed in builds/musical-library-817-26nov.md."
   },
   {
    "id": "my-place-nelly",
@@ -46780,7 +46806,9 @@
    "artist": "Silk",
    "previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/13/0b/73/130b7305-986a-af93-151e-0cfa65a9e73b/mzaf_1804801055802990205.plus.aac.p.m4a",
    "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music124/v4/a6/44/ee/a644eec5-6bb1-95f3-f241-43c81b6dba21/mzi.xfymdvrw.jpg/600x600bb.jpg",
-   "year": 1993
+   "year": 1993,
+   "hidden": true,
+   "hiddenWhy": "INBOX 817 independent review, 26 Nov 2026: sexual lyrics for a family night. Never on a playlist, card, TV, console or search (kept, not deleted). Undo: delete hidden and hiddenWhy and re-add the id to the playlists listed in builds/musical-library-817-26nov.md."
   },
   {
    "id": "give-me-one-reason-tracy-chapman",
@@ -46902,7 +46930,9 @@
    "artist": "Mike Posner",
    "previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/3d/82/b8/3d82b867-89c7-16f5-52ad-847dd29b4456/mzaf_1781178812755795056.plus.aac.p.m4a",
    "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music114/v4/b1/ee/2f/b1ee2fbc-01e6-9f40-ab58-c9f9605f6333/16UMGIM13738.rgb.jpg/600x600bb.jpg",
-   "year": 2016
+   "year": 2016,
+   "hidden": true,
+   "hiddenWhy": "INBOX 817 independent review, 26 Nov 2026: a drug song. Never on a playlist, card, TV, console or search (kept, not deleted). Undo: delete hidden and hiddenWhy and re-add the id to the playlists listed in builds/musical-library-817-26nov.md."
   },
   {
    "id": "it-s-a-sin-to-tell-a-lie-gerry-monroe",
@@ -47494,7 +47524,9 @@
    "artist": "Color Me Badd",
    "previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/fc/17/a8/fc17a855-ec8e-dc07-2ad6-0c34a5b269e9/mzaf_11014336609280286317.plus.aac.p.m4a",
    "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music114/v4/15/6d/25/156d2579-4973-6cc4-aa8e-4ba355aca181/mzi.hfbmgjrs.jpg/600x600bb.jpg",
-   "year": 1991
+   "year": 1991,
+   "hidden": true,
+   "hiddenWhy": "INBOX 817/818, 26 Nov 2026 (musical library audit): sex in the title. Never on a playlist, card, TV, console or search (kept, not deleted)."
   },
   {
    "id": "louise-we-ll-get-it-right-jona-lewie",
@@ -50366,7 +50398,9 @@
    "artist": "Bloodhound Gang",
    "previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/4f/2d/a6/4f2da63d-5a41-379c-aeed-a1ce4e2ab8b1/mzaf_2466636765044216996.plus.aac.p.m4a",
    "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music124/v4/b5/de/41/b5de417c-5a12-a907-a627-4cd19ebc7a0e/00042288240686.rgb.jpg/600x600bb.jpg",
-   "year": 1999
+   "year": 1999,
+   "hidden": true,
+   "hiddenWhy": "INBOX 817 independent review, 26 Nov 2026: sexual lyrics for a family night. Never on a playlist, card, TV, console or search (kept, not deleted). Undo: delete hidden and hiddenWhy and re-add the id to the playlists listed in builds/musical-library-817-26nov.md."
   },
   {
    "id": "rollercoaster-machine-gun-fellatio",
@@ -54305,7 +54339,6 @@
     "cruise-florida-georgia-line",
     "sunsets-powderfinger",
     "i-feel-love-donna-summer",
-    "get-up-i-feel-like-being-a-sex-machine-feat-the-original-j-b-s-james-brown",
     "my-girl-the-temptations",
     "starboy-feat-daft-punk-the-weeknd",
     "sweet-dreams-are-made-of-this-eurythmics",
@@ -55146,7 +55179,8 @@
     "as-good-as-i-once-was-toby-keith",
     "before-he-cheats-carrie-underwood",
     "d-i-s-c-o-ottawan",
-    "are-you-ready-do-the-bus-stop-fatback-band"
+    "are-you-ready-do-the-bus-stop-fatback-band",
+    "band-of-gold-freda-payne"
    ]
   },
   {
@@ -55808,8 +55842,7 @@
     "when-the-war-is-over-cold-chisel",
     "the-dead-heart-midnight-oil",
     "things-don-t-seem-australian-crawl",
-    "can-t-help-myself-flowers",
-    "here-i-go-again-whitesnake"
+    "can-t-help-myself-flowers"
    ]
   },
   {
@@ -56211,7 +56244,6 @@
     "could-you-be-loved-bob-marley-the-wailers",
     "red-red-wine-ub40",
     "our-house-single-version-madness",
-    "here-i-go-again-whitesnake",
     "another-day-in-paradise-phil-collins",
     "cruel-summer-bananarama",
     "the-safety-dance-men-without-hats",
@@ -56225,7 +56257,8 @@
     "smalltown-boy-bronski-beat",
     "just-the-two-of-us-feat-bill-withers-grover-washington-jr",
     "true-colors-cyndi-lauper",
-    "personal-jesus-depeche-mode"
+    "personal-jesus-depeche-mode",
+    "alright-janet-jackson"
    ]
   },
   {
@@ -56265,7 +56298,6 @@
     "i-want-you-savage-garden",
     "to-the-moon-back-savage-garden",
     "november-rain-guns-n-roses",
-    "common-people-full-length-version-pulp",
     "jeremy-live-mtv-unplugged-pearl-jam",
     "sabotage-beastie-boys",
     "intergalactic-beastie-boys",
@@ -56408,7 +56440,6 @@
     "kiss-me-sixpence-none-the-richer",
     "pray-mc-hammer",
     "shoop-salt-n-pepa",
-    "let-s-talk-about-sex-salt-n-pepa",
     "don-t-let-go-love-en-vogue",
     "end-of-the-road-boyz-ii-men",
     "i-ll-make-love-to-you-boyz-ii-men",
@@ -56430,9 +56461,7 @@
     "pretty-fly-for-a-white-guy-the-offspring",
     "time-bomb-rancid",
     "santa-monica-everclear",
-    "heroin-girl-everclear",
     "let-her-cry-hootie-the-blowfish",
-    "sex-candy-marcy-playground",
     "flagpole-sitta-harvey-danger",
     "the-way-fastball",
     "walkin-on-the-sun-smash-mouth",
@@ -56583,7 +56612,6 @@
     "you-sound-like-louis-burdett-the-whitlams",
     "lover-you-should-ve-come-over-jeff-buckley",
     "mona-craig-mclachlan-check-1-2",
-    "freak-me-silk",
     "give-me-one-reason-tracy-chapman",
     "i-will-come-to-you-hanson",
     "underground-ben-folds-five",
@@ -56609,7 +56637,6 @@
     "breathe-again-toni-braxton",
     "2-times-ann-lee",
     "the-perfect-drug-nine-inch-nails",
-    "i-wanna-sex-you-up-color-me-badd",
     "moving-on-up-m-people",
     "bulls-on-parade-rage-against-the-machine",
     "stone-cold-jimmy-barnes",
@@ -56644,7 +56671,6 @@
     "got-the-life-korn",
     "it-s-oh-so-quiet-bjork",
     "pick-you-up-powderfinger",
-    "the-bad-touch-bloodhound-gang",
     "the-song-formerly-known-as-retrotech-adjustment-regurgitator",
     "about-a-girl-nirvana",
     "guerrilla-radio-rage-against-the-machine",
@@ -57440,7 +57466,6 @@
     "just-dance-feat-colby-o-donis-lady-gaga",
     "party-in-the-u-s-a-miley-cyrus",
     "this-love-maroon-5",
-    "castle-on-the-hill-acoustic-ed-sheeran",
     "where-is-the-love-black-eyed-peas",
     "i-m-outta-love-anastacia",
     "can-t-fight-the-moonlight-leann-rimes",
@@ -57624,7 +57649,6 @@
     "we-are-golden-mika",
     "get-free-the-vines",
     "heads-will-roll-yeah-yeah-yeahs",
-    "no-sex-for-ben-the-rapture",
     "two-wrongs-feat-claudette-ortiz-wyclef-jean",
     "fill-me-in-craig-david",
     "7-days-craig-david",
@@ -57682,7 +57706,6 @@
     "night-of-my-life-damien-leith",
     "ghetto-gospel-2pac",
     "she-will-be-loved-maroon-5",
-    "because-i-got-high-afroman",
     "all-the-things-she-said-t-a-t-u",
     "almost-here-feat-delta-goodrem-brian-mcfadden",
     "in-this-life-delta-goodrem",
@@ -57703,7 +57726,6 @@
     "what-you-waiting-for-gwen-stefani",
     "on-a-night-like-this-kylie-minogue",
     "just-lose-it-edited-eminem",
-    "my-humps-black-eyed-peas",
     "when-the-war-is-over-accoustic-cosima-de-vito",
     "hung-up-madonna",
     "my-place-nelly",
@@ -57893,7 +57915,6 @@
     "maybe-tomorrow-stereophonics",
     "my-friend-groove-armada",
     "just-a-lil-bit-50-cent",
-    "candy-shop-50-cent",
     "life-is-a-highway-rascal-flatts",
     "renegades-of-funk-rage-against-the-machine",
     "the-hand-that-feeds-nine-inch-nails",
@@ -57955,7 +57976,8 @@
     "heartless-kanye-west",
     "it-s-gonna-be-me-nsync",
     "fighter-christina-aguilera",
-    "welcome-to-jamrock-damian-jr-gong-marley"
+    "welcome-to-jamrock-damian-jr-gong-marley",
+    "apologize-onerepublic"
    ]
   },
   {
@@ -58169,7 +58191,6 @@
     "play-that-funky-music-wild-cherry",
     "boogie-nights-heatwave",
     "papa-s-got-a-brand-new-bag-pts-1-2-single-version-james-brown",
-    "get-up-i-feel-like-being-a-sex-machine-feat-the-original-j-b-s-james-brown",
     "living-in-america-james-brown",
     "super-freak-rick-james",
     "give-it-to-me-baby-rick-james",
@@ -58339,8 +58360,7 @@
     "oh-girl-the-chi-lites",
     "me-and-mrs-jones-billy-paul",
     "kiss-and-say-goodbye-the-manhattans",
-    "sideshow-blue-magic",
-    "hallelujah-rufus-wainwright"
+    "sideshow-blue-magic"
    ]
   },
   {
@@ -58394,7 +58414,6 @@
     "bring-it-on-home-to-me-sam-cooke",
     "a-change-is-gonna-come-sam-cooke",
     "i-don-t-want-to-know-gladys-knight",
-    "move-on-up-single-edit-curtis-mayfield",
     "superfly-curtis-mayfield",
     "theme-from-shaft-isaac-hayes",
     "when-will-i-see-you-again-the-three-degrees",
@@ -58406,15 +58425,7 @@
     "i-d-rather-go-blind-etta-james",
     "cry-to-me-solomon-burke",
     "everybody-needs-somebody-to-love-solomon-burke",
-    "fantasy-mariah-carey",
-    "we-belong-together-mariah-carey",
-    "always-be-my-baby-mariah-carey",
-    "it-s-all-coming-back-to-me-now-celine-dion",
-    "the-power-of-love-celine-dion",
-    "my-heart-will-go-on-love-theme-from-titanic-celine-dion",
     "never-too-much-luther-vandross",
-    "dance-with-my-father-luther-vandross",
-    "endless-love-with-mariah-carey-luther-vandross",
     "sweet-love-anita-baker",
     "giving-you-the-best-that-i-got-anita-baker",
     "stir-it-up-single-version-patti-labelle",
@@ -58486,8 +58497,6 @@
     "he-s-a-rebel-the-crystals",
     "heatwave-martha-reeves-the-vandellas",
     "walk-away-from-love-david-ruffin",
-    "that-s-the-way-love-goes-janet-jackson",
-    "alright-janet-jackson",
     "the-tracks-of-my-tears-single-version-mono-smokey-robinson-the-miracles",
     "midnight-train-to-georgia-gladys-knight-the-pips",
     "best-thing-that-ever-happened-to-me-gladys-knight-the-pips",
@@ -58516,7 +58525,6 @@
     "river-deep-mountain-high-ike-s-73-bolic-studios-mix-ike-and-tina-turner",
     "proud-mary-ike-and-tina-turner",
     "what-s-love-got-to-do-with-it-2015-remaster-tina-turner",
-    "the-best-tina-turner",
     "i-wish-stevie-wonder",
     "higher-ground-stevie-wonder",
     "isn-t-she-lovely-stevie-wonder",
@@ -58524,7 +58532,6 @@
     "i-got-you-i-feel-good-james-brown",
     "it-s-a-man-s-man-s-man-s-world-james-brown",
     "papa-s-got-a-brand-new-bag-pts-1-2-single-version-james-brown",
-    "get-up-i-feel-like-being-a-sex-machine-feat-the-original-j-b-s-james-brown",
     "ben-michael-jackson",
     "rock-with-you-single-version-michael-jackson",
     "september-earth-wind-fire",
@@ -58552,7 +58559,6 @@
     "perfect-ed-sheeran",
     "shivers-ed-sheeran",
     "blank-space-taylor-swift",
-    "love-story-taylor-swift",
     "shake-it-off-taylor-s-version-taylor-swift",
     "levitating-dua-lipa",
     "don-t-start-now-dua-lipa",
@@ -58589,14 +58595,7 @@
     "firework-katy-perry",
     "roar-katy-perry",
     "teenage-dream-katy-perry",
-    "just-dance-feat-colby-o-donis-lady-gaga",
-    "poker-face-lady-gaga",
-    "bad-romance-lady-gaga",
-    "umbrella-feat-ja-z-rihanna",
-    "don-t-stop-the-music-rihanna",
     "where-have-you-been-rihanna",
-    "single-ladies-put-a-ring-on-it-beyonc",
-    "halo-beyonc",
     "break-my-soul-beyonc",
     "shape-of-you-ed-sheeran",
     "gangnam-style-psy",
@@ -58619,14 +58618,8 @@
     "grenade-bruno-mars",
     "galway-girl-ed-sheeran",
     "sugar-maroon-5",
-    "this-love-maroon-5",
     "moves-like-jagger-feat-christina-aguilera-maroon-5",
     "counting-stars-onerepublic",
-    "good-life-onerepublic",
-    "apologize-onerepublic",
-    "yellow-coldplay",
-    "fix-you-coldplay",
-    "clocks-coldplay",
     "i-m-not-the-only-one-sam-smith",
     "stay-with-me-sam-smith",
     "when-he-s-gone-sam-smith",
@@ -58641,11 +58634,7 @@
     "wake-me-up-avicii",
     "hey-brother-avicii",
     "levels-avicii",
-    "uptown-funk-mark-ronson",
-    "valerie-mark-ronson",
     "can-t-stop-the-feeling-justin-timberlake",
-    "sexyback-feat-timbaland-justin-timberlake",
-    "cry-me-a-river-justin-timberlake",
     "royals-lorde",
     "green-light-lorde",
     "team-lorde",
@@ -58706,7 +58695,6 @@
     "like-i-m-gonna-lose-you-feat-john-legend-meghan-trainor",
     "me-too-meghan-trainor",
     "don-t-wanna-go-home-jason-derulo",
-    "whatcha-say-jason-derulo",
     "sucker-jonas-brothers",
     "i-m-ready-ajr",
     "gooey-glass-animals",
@@ -58726,11 +58714,9 @@
     "without-you-feat-usher-david-guetta",
     "turn-me-on-feat-nicki-minaj-david-guetta",
     "red-lights-tiesto",
-    "call-on-me-radio-mix-eric-prydz",
     "losing-it-fisher",
     "saving-up-dom-dolla",
     "dreamin-feat-daya-dom-dolla",
-    "underneath-the-radar-underworld",
     "strong-london-grammar",
     "hey-now-london-grammar",
     "back-on-74-jungle",
@@ -58748,9 +58734,6 @@
     "super-bass-nicki-minaj",
     "dancing-on-my-own-calum-scott",
     "middle-feat-bipolar-sunshine-dj-snake",
-    "love-generation-bob-sinclar",
-    "waiting-for-tonight-jennifer-lopez",
-    "are-you-gonna-go-my-way-lenny-kravitz",
     "anti-hero-taylor-swift",
     "cruel-summer-taylor-swift",
     "espresso-sabrina-carpenter",
@@ -58823,7 +58806,6 @@
     "jar-of-hearts-christina-perri",
     "good-time-owl-city-carly-rae-jepsen",
     "am-i-wrong-nico-vinz",
-    "i-took-a-pill-in-ibiza-mike-posner",
     "raise-your-glass-p-nk",
     "what-makes-you-beautiful-one-direction",
     "when-i-was-your-man-bruno-mars",
@@ -58929,7 +58911,6 @@
     "midnight-sun-zara-larsson",
     "ain-t-my-fault-zara-larsson",
     "here-alessia-cara",
-    "wap-feat-megan-thee-stallion-cardi-b",
     "sugar-feat-francesco-yates-robin-schulz",
     "this-town-niall-horan",
     "middle-of-the-night-elley-duhe",
@@ -58980,7 +58961,6 @@
     "mamma-mia-abba",
     "waterloo-abba",
     "i-gotta-feeling-black-eyed-peas",
-    "uptown-funk-mark-ronson",
     "shut-up-and-dance-walk-the-moon",
     "can-t-stop-the-feeling-justin-timberlake",
     "y-m-c-a-village-people",
@@ -59521,7 +59501,6 @@
     "jar-of-hearts-christina-perri",
     "good-time-owl-city-carly-rae-jepsen",
     "am-i-wrong-nico-vinz",
-    "i-took-a-pill-in-ibiza-mike-posner",
     "clint-eastwood-gorillaz",
     "the-streak-ray-stevens",
     "the-last-farewell-roger-whittaker-roland-shaw",
@@ -59997,7 +59976,6 @@
     "jessie-s-girl-rick-springfield",
     "the-final-countdown-europe",
     "photograph-def-leppard",
-    "common-people-full-length-version-pulp",
     "jeremy-live-mtv-unplugged-pearl-jam",
     "wonderful-tonight-eric-clapton",
     "closing-time-semisonic",
@@ -60097,7 +60075,6 @@
     "epic-faith-no-more",
     "easy-faith-no-more",
     "pretty-fly-for-a-white-guy-the-offspring",
-    "sex-candy-marcy-playground",
     "how-you-remind-me-nickelback",
     "smooth-criminal-alien-ant-farm",
     "butterfly-crazy-town",
@@ -60297,7 +60274,6 @@
     "it-s-been-a-long-day-spacey-jane",
     "pick-you-up-powderfinger",
     "sitting-up-spacey-jane",
-    "the-bad-touch-bloodhound-gang",
     "the-song-formerly-known-as-retrotech-adjustment-regurgitator",
     "guerrilla-radio-rage-against-the-machine",
     "lemon-u2",
@@ -60492,7 +60468,6 @@
     "somebody-that-i-used-to-know-gotye",
     "riptide-vance-joy",
     "wagon-wheel-darius-rucker",
-    "uptown-funk-mark-ronson",
     "shut-up-and-dance-walk-the-moon",
     "can-t-stop-the-feeling-justin-timberlake",
     "hello-adele",
@@ -60844,7 +60819,6 @@
     "jar-of-hearts-christina-perri",
     "good-time-owl-city-carly-rae-jepsen",
     "am-i-wrong-nico-vinz",
-    "i-took-a-pill-in-ibiza-mike-posner",
     "better-in-blak-thelma-plum",
     "raise-your-glass-p-nk",
     "what-makes-you-beautiful-one-direction",
@@ -61027,7 +61001,8 @@
     "bad-liar-selena-gomez",
     "oui-jeremih",
     "sober-childish-gambino",
-    "me-and-your-mama-childish-gambino"
+    "me-and-your-mama-childish-gambino",
+    "castle-on-the-hill-acoustic-ed-sheeran"
    ]
   },
   {
@@ -61162,7 +61137,6 @@
     "pray-mc-hammer",
     "push-it-salt-n-pepa",
     "shoop-salt-n-pepa",
-    "let-s-talk-about-sex-salt-n-pepa",
     "don-t-let-go-love-en-vogue",
     "end-of-the-road-boyz-ii-men",
     "i-ll-make-love-to-you-boyz-ii-men",
@@ -61256,7 +61230,6 @@
     "teardrops-womack-womack",
     "ghetto-gospel-2pac",
     "rockstar-feat-21-savage-post-malone",
-    "because-i-got-high-afroman",
     "in-my-feelings-drake",
     "i-try-macy-gray",
     "run-it-a-cappella-chris-brown",
@@ -61266,7 +61239,6 @@
     "the-monster-feat-rihanna-eminem",
     "humpin-around-bobby-brown",
     "just-lose-it-edited-eminem",
-    "my-humps-black-eyed-peas",
     "my-place-nelly",
     "the-best-things-in-life-are-free-feat-bell-biv-devoe-ralph-tresvant-luther-vandross-janet-jackson",
     "starships-nicki-minaj",
@@ -61288,7 +61260,6 @@
     "glamorous-feat-ludacris-fergie",
     "girls-want-girls-feat-lil-baby-drake",
     "dancing-on-the-ceiling-lionel-richie",
-    "freak-me-silk",
     "laugh-now-cry-later-feat-lil-durk-drake",
     "toosie-slide-drake",
     "calling-my-phone-lil-tjay-6lack",
@@ -61315,7 +61286,6 @@
     "breathe-again-toni-braxton",
     "good-feeling-flo-rida",
     "the-hills-the-weeknd",
-    "i-wanna-sex-you-up-color-me-badd",
     "disturbia-rihanna",
     "what-s-next-drake",
     "whatta-man-feat-en-vogue-salt-n-pepa",
@@ -61365,7 +61335,6 @@
     "yosemite-travis-scott",
     "finesse-drake",
     "just-a-lil-bit-50-cent",
-    "candy-shop-50-cent",
     "insane-in-the-brain-cypress-hill",
     "hits-from-the-bong-cypress-hill",
     "can-i-kick-it-a-tribe-called-quest",
@@ -61378,7 +61347,6 @@
     "mr-rager-kid-cudi",
     "location-khalid",
     "open-arms-feat-travis-scott-sza",
-    "wap-feat-megan-thee-stallion-cardi-b",
     "get-ur-freak-on-missy-elliott",
     "heartless-kanye-west",
     "we-find-love-daniel-caesar",
@@ -61503,8 +61471,6 @@
     "paranoid-2009-remaster-black-sabbath",
     "war-pigs-2009-remaster-black-sabbath",
     "papa-was-a-rollin-stone-single-version-the-temptations",
-    "move-on-up-single-edit-curtis-mayfield",
-    "get-up-i-feel-like-being-a-sex-machine-feat-the-original-j-b-s-james-brown",
     "let-s-get-it-on-remastered-2003-marvin-gaye",
     "what-s-going-on-the-detroit-mix-marvin-gaye",
     "war-edwin-starr",
@@ -61519,7 +61485,6 @@
     "i-feel-love-donna-summer",
     "don-t-leave-me-this-way-thelma-houston",
     "you-re-so-vain-carly-simon",
-    "cocaine-eric-clapton",
     "oye-como-va-santana",
     "take-a-long-line-the-angels",
     "summer-love-sherbet",
@@ -63076,7 +63041,6 @@
     "greedy-tate-mcrae",
     "dance-the-night-dua-lipa",
     "miracle-calvin-harris-and-ellie-goulding",
-    "rush-troye-sivan-pinkpantheress-and-hyunjin",
     "last-night-morgan-wallen",
     "i-had-some-help-feat-morgan-wallen-post-malone",
     "die-with-a-smile-lady-gaga-and-bruno-mars",
@@ -63248,7 +63212,6 @@
     "xs-rina-sawayama",
     "kings-queens-ava-max",
     "midnight-sun-zara-larsson",
-    "wap-feat-megan-thee-stallion-cardi-b",
     "around-me-feat-don-toliver-metro-boomin",
     "middle-of-the-night-elley-duhe",
     "just-wanna-rock-lil-uzi-vert",

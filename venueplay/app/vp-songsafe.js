@@ -15,7 +15,7 @@
    ES5, no page needed (the console, jsc and the Worker's copy all run it). */
 (function (root) {
   "use strict";
-  var WORDS = "f+u+c+k[a-z]*|f[*@]+k[a-z]*|sh[i1*]t[a-z]*|bitch[a-z]*|biatch|cunts?|motherf[a-z]*|thots?|n[i1]gg[a-z]*|fags?|faggot[a-z]*|twats?|wank[a-z]*|slut[a-z]*|whore[a-z]*|pussy|pussies|cocks?|cocksuck[a-z]*|dicks?|dickhead[a-z]*|bastards?|bollocks|arsehole[a-z]*|assholes?|tits|titties|porn[a-z]*|cum|dildo[a-z]*|blowjob[a-z]*|piss|pissed|pissing";
+  var WORDS = "f+[uv]+c+k[a-z]*|f[*@]+[a-z*]*k[a-z]*|sh[i1*!]t[a-z]*|bullsh[i1*!]t[a-z]*|b[i!1*]+tch[a-z]*|biatch|cunts?|motherf[a-z]*|thots?|n[i1*]+gg[a-z]*|fags?|faggot[a-z]*|twats?|wank[a-z]*|slut[a-z]*|whore[a-z]*|p[u*]+[s$*]+y|pussies|cocks?|cocksuck[a-z]*|dicks?|dickhead[a-z]*|bastards?|bollocks|arsehole[a-z]*|assholes?|tits|titties|porn[a-z]*|cum|dildo[a-z]*|blowjob[a-z]*|piss|pissed|pissing|asses|ass|jackass[a-z]*|hoes|retards?|retarded|cocaine|heroin|suicid[a-z]*|hookers|horny|strippers?|orgy|orgasm[a-z]*|rapes?|rapist[a-z]*|overdose[a-z]*|junkies?|sex[ ]+(?:machine|you|candy|lies|action|type|tape|toy|slave|symbol|[&]|and[ ]+candy)|(?:about|no|invented|birthday|having|casual|safe|phone|cyber)[ ]+sex";
   var RX = new RegExp("(^|[^a-z])(" + WORDS + ")([^a-z]|$)", "i");
   function isRude(title, artist) { return RX.test(String(title == null ? "" : title)) || RX.test(String(artist == null ? "" : artist)); }
   function shown(s) { return (s && typeof s.displayTitle === "string" && s.displayTitle.replace(/\s+/g, "")) ? s.displayTitle.trim() : String((s && s.title) || ""); }
