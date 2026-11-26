@@ -668,7 +668,7 @@
         faq.forEach(function (it) {
           var d = el("details"); d.appendChild(el("summary", "", wordsFor(it.q, ctx))); d.appendChild(lines(el("p"), wordsFor(it.a, ctx)));
           /* A venue's FAQ answer that names the number gets the hours line beneath it (INBOX 884). */
-          if (phoneFor(ctx) && new RegExp(LINE_RX).test(String(it.a || ""))) d.appendChild(hoursLine(phoneFor(ctx)));
+          if (phoneFor(ctx) && new RegExp(LINE_RX).test(String(it.a || "")) && !/Monday to Friday/i.test(String(it.a || ""))) d.appendChild(hoursLine(phoneFor(ctx)));   // an answer HQ edited to say the hours itself gets no second line
           det.appendChild(d);
         });
         flow.appendChild(det);

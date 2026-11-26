@@ -156,7 +156,9 @@ async function main() {
   [
     ['more than 200 players: call us', /call us on ' \+ VP_SUPPORT_PHONE\.replace\(\/ \/g, '\\u00a0'\) \+ '\. ' \+ VP_SUPPORT_HOURS_LINE \}/],
     ['could not send that just now (two places)', /We could not send that just now\. Call us on 07 5228 3667, press 2\. ' \+ VP_SUPPORT_HOURS_LINE \}/g],
-    ['restart: more than 90 days (two places)', /and we will set you up again\. ' \+ VP_SUPPORT_HOURS_LINE/g],
+    ['restart gate: more than 90 days (JSON refusal)', /and we will set you up again\. ' \+ VP_SUPPORT_HOURS_LINE, \{ held: true \}/],
+    ['held: only the JSON caller adds the line (the add-card PAGE already has it under its number)', /if \(held\) return json\(\{ error: held \+ ' ' \+ VP_SUPPORT_HOURS_LINE, held: true \}, 410\)/],
+    ['held: vpbProspectHeld itself carries no line', /and we will set you up again\.';\n\}\n\/\* The first moment/],
     ['restart: the shared call-us sentence', /const VPB_RESTART_CALL = [^\n]*and we will sort it out with you\. ' \+ VP_SUPPORT_HOURS_LINE;/],
     ['too many tries', /or call us on ' \+ VP_SUPPORT_PHONE \+ '\. ' \+ VP_SUPPORT_HOURS_LINE \}, 429/],
     ['the stop page, by hand', /and we will take you off by hand\. ' \+ VP_SUPPORT_HOURS_LINE;/]
@@ -175,6 +177,8 @@ async function main() {
     ['venueplay-backend/worker/venueplay-api-FULL.js', "page('That link has not worked', 'Call us on 07 5228 3667 and we will sort it out for you.'", 'cancel page: its FOOT (the same line) ends the page'],
     ['venueplay-backend/worker/venueplay-api-FULL.js', "page('That has not gone through', 'Call us on 07 5228 3667, press 2, and we will sort it out for you.'", 'cancel page: its FOOT (the same line) ends the page'],
     ['venueplay-backend/worker/venueplay-api-FULL.js', 'function vpaFootPhone(after, color) {', 'the tappable number helper\'s declaration; its callers add the line'],
+    ['venueplay-backend/worker/venueplay-api-FULL.js', "left, so the account is on hold and cannot be restarted from here. Call us on ' + VP_SUPPORT_PHONE + ' or email support@venueplay.com.au and we will set you up again.';", 'vpbProspectHeld: its two callers add the line once (the add-card page has it under its number; the JSON caller adds it)'],
+    ['venueplay/prospect/cancel/index.html', 'That did not go through. Please try again, or call us on 07 5228 3667, press 2.', 'cancel page error fallbacks: the page foot (the Worker\'s FOOT) already shows the line, so adding it here showed it twice'],
     ['venueplay-backend/worker/venueplay-api-FULL.js', "const VP_SUPPORT_PHONE = '07 5228 3667';", 'the number\'s own definition'],
     ['venueplay-backend/worker/venueplay-api-FULL.js', "+ VP_SUPPORT_PHONE + '</a>' + (after || '') + '</span>';", 'the tappable number helper; the callers add the line'],
     ['venueplay-backend/worker/venueplay-api-FULL.js', "html).replace(/\\{\\{support_phone\\}\\}/g, VP_SUPPORT_PHONE)", 'the template filler'],
@@ -202,6 +206,9 @@ async function main() {
     for (var i = 0; i < lines.length; i++) {
       if (!PAT.test(lines[i])) continue;
       hits++;
+      /* The line goes AFTER a "press 2" sentence in the same message, never before it, and nothing follows it but the end of the string. */
+      var hp = lines[i].search(/SUPPORT_HOURS_LINE(?!\s*=)/), pp2 = lines[i].indexOf('press 2');
+      if (hp !== -1 && pp2 !== -1 && hp < pp2) { bad.push((i + 1) + ': the line comes BEFORE "press 2"'); continue; }
       /* A footer or template puts the line on the next foot line; a message string must carry it on its own line (a neighbour's does not count). */
       var win = (/^venueplay\/emails\//.test(f) || /vpaFootPhone\(|VP_SUPPORT_TEL/.test(lines[i])) ? lines.slice(i, i + 3).join('\n') : lines[i];
       if (/SUPPORT_HOURS|Monday to Friday, 9am to 5pm|vpaSupportHoursLines|hoursLine|SUPPORT_HOURS_LINE/.test(win)) continue;
@@ -215,17 +222,50 @@ async function main() {
   check('every listed exception was met (none is a stale excuse)', EXCEPTIONS.every(function (e, k) { return usedEx[k] || e[3] === 'optional'; }), EXCEPTIONS.filter(function (e, k) { return !usedEx[k] && e[3] !== 'optional'; }).map(function (e) { return e[1].slice(0, 50); }));
 
   print('');
+  print('RENDERED SCREENS: the line once on the whole screen (the page foot plus its message, the page template plus its body)');
+  /* The cancel page, as the Worker serves it: a link that does not work (no f, no t). HTML: once. JSON (what the venueplay.com.au page shows): foot is the line, text is not. */
+  Response = function (b, init) { this.b = b; this.init = init; }; Response.prototype.text = function () { return Promise.resolve(this.b); };
+  URL = function (u) { var q = String(u).split('?')[1] || '', m = {}; q.split('&').forEach(function (kv) { var i = kv.indexOf('='); if (i > 0) m[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1)); }); this.searchParams = { get: function (k) { return k in m ? m[k] : null; } }; this.pathname = String(u).split('?')[0].replace(/^https?:\/\/[^\/]+/, ''); this.origin = 'https://api.venueplay.com.au'; };
+  var cReq = function (q, m) { return { url: 'https://api.venueplay.com.au/prospect/cancel' + q, method: m || 'GET', text: function () { return Promise.resolve(''); }, headers: { get: function () { return ''; } } }; };
+  var cHtml = (await vpaProspectCancel(cReq(''), ENV, null)).b;
+  check('the cancel page (a link that did not work), as HTML: the line once on the screen', count(visible(cHtml), CANON) === 1 && visible(cHtml).indexOf('Call us on 07 5228 3667 and we will sort it out') !== -1, visible(cHtml).slice(-260));
+  var cJson = await vpaProspectCancel(cReq('?reply=json'), ENV, function (o) { return o; });
+  check('the cancel page as JSON: the foot is the line, and the message text does not carry it (the page shows both)', cJson.foot === CANON && String(cJson.text).indexOf(HOURS_WORDS) === -1, cJson);
+  var cPage = readFile('venueplay/prospect/cancel/index.html');
+  check('the cancel page file: no message of its own carries the hours (its #foot shows the Worker\'s line), and the foot is set from the reply', cPage.indexOf('Monday to Friday') === -1 && cPage.indexOf('SUPPORT_HOURS_LINE') === -1 && /if \(a\.foot\) \$\("foot"\)\.textContent = a\.foot;/.test(cPage));
+  /* The add-card pages: a comp account's page, and the "on hold" page (the real vpbProspectHeld, a venue gone more than 90 days). */
+  var CARD_ENV = { SITE_URL: 'https://venueplay.com.au', CARD_LINK_SECRET: 'x', VPB_SELF_RESTART: '1', SUPABASE_URL: 'https://x.example', SUPABASE_SERVICE_KEY: 'k' };
+  vpaCardToken = function () { return Promise.resolve('tok12345678901234567890123456789'); };   // jsc has no crypto.subtle; the token check itself is not what is under test
+  var cardTok = await vpaCardToken(CARD_ENV, 'f1');
+  var foundingRow = { id: 'f1', venue_name: 'The Royal Hotel', contact_email: 'owner@pub.com', status: 'active', plan: 'monthly', max_seats: 40 };
+  var CARD_REQ = { url: 'https://api.venueplay.com.au/add-card?f=f1&t=' + cardTok, method: 'GET', headers: { get: function () { return ''; } } };
+  var oldSel = vpaSelect, oldRow = vpaProspectRowFor;
+  vpaSelect = function (env, table, q) {
+    if (table === 'venueplay_founding') return Promise.resolve([foundingRow]);
+    if (table === 'vp_venues') return Promise.resolve([{ id: 'v1', name: 'The Royal Hotel', status: 'suspended', closed_at: '2026-01-01T00:00:00Z', player_data_purged_at: '2026-04-01T00:00:00Z' }]);
+    return Promise.resolve([]);
+  };
+  vpaProspectRowFor = function () { return Promise.resolve({ venue_id: 'v1', paused_at: '2026-01-01T00:00:00Z' }); };
+  var heldRes = await vpaAddCardRedirect(CARD_REQ, CARD_ENV), heldHtml = heldRes && heldRes.b ? heldRes.b : '';
+  check('the add-card page "This account is on hold" (real vpbProspectHeld): the line once on the screen, the 90 days words there', heldHtml.indexOf('on hold') !== -1 && /more than 90 days/.test(visible(heldHtml)) && count(visible(heldHtml), CANON) === 1, visible(heldHtml).slice(-320));
+  foundingRow = { id: 'f1', venue_name: 'The Royal Hotel', contact_email: 'owner@pub.com', status: 'comp', plan: 'monthly', max_seats: 40 };
+  var compRes = await vpaAddCardRedirect(CARD_REQ, CARD_ENV), compHtml = compRes && compRes.b ? compRes.b : '';
+  check('the add-card page "This account is on us": the line once on the screen', compHtml.indexOf('on us') !== -1 && count(visible(compHtml), CANON) === 1, visible(compHtml).slice(-200));
+  vpaSelect = oldSel; vpaProspectRowFor = oldRow;
+  var heldJson = await vpbProspectHeld(CARD_ENV, { venue_id: 'v1', paused_at: 'x' }, Date.now());
+  check('vpbProspectHeld on its own has no line (its JSON caller adds it once)', heldJson === null || String(heldJson).indexOf(HOURS_WORDS) === -1, heldJson);
+
+  print('');
   print('The pages: the line is the same words, and the public /help page has no number and no line');
   var PAGES = [['venueplay/app/index.html', /var SUPPORT_HOURS_LINE="([^"]+)";/], ['venueplay/app/billing.html', /var SUPPORT_HOURS_LINE = "([^"]+)";/],
-    ['venueplay/app/purchase-raffle/index.html', /var SUPPORT_HOURS_LINE = "([^"]+)";/], ['venueplay/app/vp-about-you.js', /var SUPPORT_HOURS_LINE = "([^"]+)";/],
-    ['venueplay/prospect/cancel/index.html', /var SUPPORT_HOURS_LINE = "([^"]+)";/]];
+    ['venueplay/app/purchase-raffle/index.html', /var SUPPORT_HOURS_LINE = "([^"]+)";/], ['venueplay/app/vp-about-you.js', /var SUPPORT_HOURS_LINE = "([^"]+)";/]];
   PAGES.forEach(function (p) {
     var s = readFile(p[0]), m = p[1].exec(s);
     check(p[0] + ': its copy of the line is the same words, defined once', !!m && m[1] === CANON && count(s, 'SUPPORT_HOURS_LINE =') + count(s, 'SUPPORT_HOURS_LINE=') === 1, m && m[1]);
   });
   var VH = readFile('venueplay/app/vp-help.js'), PH = readFile('partyplay/lib/vp-help.js');
   check('vp-help.js: the venue\'s call box ends "press 2." then, beneath it, the line (the number a tel: link)', /press 2\. "\)\);\s*p\.appendChild\(el\("br"\)\);\s*p\.appendChild\(doc\.createTextNode\("Need a hand\? Call us on "\)\);\s*var a2 = el\("a", "", ph\.show\); a2\.href = "tel:" \+ ph\.tel;[\s\S]{0,120}", " \+ SUPPORT_HOURS \+ "\."\)\);/.test(VH));
-  check('vp-help.js: the FAQ line is added only where a venue is given the number (phoneFor), and only to an answer that names it', /if \(phoneFor\(ctx\) && new RegExp\(LINE_RX\)\.test\(String\(it\.a \|\| ""\)\)\) d\.appendChild\(hoursLine\(phoneFor\(ctx\)\)\);/.test(VH));
+  check('vp-help.js: the FAQ line is added only where a venue is given the number (phoneFor), and only to an answer that names it and does not already say the hours (HQ can edit the answers)', /if \(phoneFor\(ctx\) && new RegExp\(LINE_RX\)\.test\(String\(it\.a \|\| ""\)\) && !\/Monday to Friday\/i\.test\(String\(it\.a \|\| ""\)\)\) d\.appendChild\(hoursLine\(phoneFor\(ctx\)\)\);/.test(VH));
   check('vp-help.js: the hours words are typed once, and the line is built nowhere a player or the public page can reach', count(VH.replace(/\/\*[\s\S]*?\*\//g, ' '), HOURS_WORDS) === 1 && count(VH.replace(/\/\*[\s\S]*?\*\//g, ' '), 'Need a hand? Call us on') === 2 && /callLine\(ph, sfx\)/.test(VH) && count(VH, 'if (ph) f.appendChild(callLine(ph, sfx));') === 1 && count(VH, 'if (ph) flow.appendChild(callLine(ph, sfx));') === 1);
   check('the PartyPlay copy of vp-help.js is the same file (the twin)', VH === PH);
   var pub = readFile('venueplay/help.html');

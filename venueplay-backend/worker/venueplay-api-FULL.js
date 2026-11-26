@@ -9384,7 +9384,7 @@ async function vpbCardLink(request, env, json) {
   const prow = await vpaProspectRowFor(env, 'venue_id', venueId);
   /* AFTER 90 DAYS THE ACCOUNT IS HELD (Dean, INBOX 54 answers 1 and 3; behind VPB_SELF_RESTART): a prospect who
      left (paused or cancelled) more than 90 days ago comes back through the rejoin flow, not a card. */
-  { const held = await vpbProspectHeld(env, prow, Date.now()); if (held) return json({ error: held, held: true }, 410); }
+  { const held = await vpbProspectHeld(env, prow, Date.now()); if (held) return json({ error: held + ' ' + VP_SUPPORT_HOURS_LINE, held: true }, 410); }   // INBOX 884: the add-card PAGE (12899) has the line under its number already, so only this JSON caller adds it
   const pp = await vpaProspectPriceNow(env, prow), rate = pp.rate;   // a prospect keeps the offer they were set up on through the month and the 5-day grace
   const seats = parseInt(f.max_seats, 10) || parseInt(vr[0].max_players, 10) || VPA_PROSPECT_DEFAULT_PLAYERS;
   const out = { ok: true, has_card: !!f.stripe_subscription_id, rate: rate, seats: seats, monthly: Math.round(seats * rate * 100) / 100 };
@@ -18293,7 +18293,7 @@ async function vpbProspectHeld(env, prow, nowMs) {
   if (!v || v.status !== 'suspended') return null;
   const clock = vpbRestartClockMs(v, prow);
   if (!v.player_data_purged_at && !(isFinite(clock) && nowMs >= vpbRestartDeadlineMs(clock))) return null;
-  return 'It has been more than 90 days since ' + (v.name || 'your venue') + ' left, so the account is on hold and cannot be restarted from here. Call us on ' + VP_SUPPORT_PHONE + ' or email support@venueplay.com.au and we will set you up again. ' + VP_SUPPORT_HOURS_LINE;
+  return 'It has been more than 90 days since ' + (v.name || 'your venue') + ' left, so the account is on hold and cannot be restarted from here. Call us on ' + VP_SUPPORT_PHONE + ' or email support@venueplay.com.au and we will set you up again.';
 }
 /* The first moment a restart is refused: closed_at + 90 days, the instant the retention sweep may purge. */
 function vpbRestartDeadlineMs(clockMs) { return isFinite(clockMs) ? clockMs + VPB_RETENTION_DAYS * 86400000 : NaN; }
