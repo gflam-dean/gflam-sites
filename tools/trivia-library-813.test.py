@@ -47,7 +47,8 @@ def short(c):
 
 
 print("the record of the change (main's 823 list)")
-ok('51 rewords + 1 answer change (52 changed rows) and 12 retirements are recorded', len(CH) == 52 and sum(1 for c in CH if c['kind'] == 'reword') == 51 and sum(1 for c in CH if c['kind'] == 'answer-change') == 1 and len(RET) == 12, (len(CH), len(RET)))
+KINDS = collections.Counter(c['kind'] for c in CH)
+ok('136 changed rows (134 rewords incl. option swaps, 1 whole-row replacement, 1 answer change) and 22 retirements are recorded', len(CH) == 136 and KINDS == {'reword': 134, 'replace-row': 1, 'answer-change': 1} and len(RET) == 22, (len(CH), dict(KINDS), len(RET)))
 ok("main's list is covered: 49 CSV rewords + 2 note rewords (the 50th CSV reword, Kohli, became the answer change), 10 CSV retires + 1 note retire + 1 branch extra",
    sum(1 for c in CH if c['kind'] == 'reword' and (c['source'] == '823 csv' or c['source'] == '823 disagreements note')) == 51
    and sum(1 for r in RET if r['source'] == '823 csv') == 10 and sum(1 for r in RET if r['source'] == '823 disagreements note') == 1
@@ -55,28 +56,35 @@ ok("main's list is covered: 49 CSV rewords + 2 note rewords (the 50th CSV reword
 ok('exactly one answer change, and it is the 2023 World Cup runs row (live e1313638)', [c['live_id'] for c in CH if c['kind'] == 'answer-change'] == ['e1313638'])
 
 print('every reworded question has its new words, with the options and the right answer untouched')
-for c in [c for c in CH if c['kind'] == 'reword']:
+for c in [c for c in CH if c['kind'] in ('reword', 'replace-row')]:
     n, o = c['new'], c['old']
     q = BY.get(c['id']) if c['id'] else BYQ.get(n['question'])
     ok('%s is in the library with its new words' % short(c), q is not None and q['question'] == n['question'], q and q['question'])
     if q is None:
         continue
     oc = c.get('options_changed')
-    if oc is None:
+    if c['kind'] == 'replace-row':
+        # a whole-row replacement (Tyson Fury): new question, four new options, new index; the old words are gone
+        ok('%s: replaced whole: new options, index and answer' % short(c), q['options'] == n['options'] and q['correctIndex'] == n['correctIndex'] == n['options'].index(n['answer']) and q.get('answer', n['answer']) == n['answer'], (q['options'], q['correctIndex']))
+        ok('%s: the old question words are gone' % short(c), o['question'] not in BYQ)
+    elif oc is None:
         ok('%s options, order and right answer are the old ones' % short(c),
            q['options'] == o['options'] == n['options'] and q['correctIndex'] == o['correctIndex'] == n['correctIndex']
            and q['options'][q['correctIndex']] == o['answer'] == n['answer'] and q.get('answer', o['answer']) == o['answer'], (q['options'], q['correctIndex']))
     else:
-        # the one class of row whose WRONG options changed: a second option could be defended. Same answer text, same position.
-        ok('%s: only the wrong options named in the record changed, the right answer and its position did not' % short(c),
+        # a row whose options were swapped in place (a second option could be defended, or an option was crude/unsafe).
+        # The right answer keeps its POSITION. Its words are the same, except when the record says the answer's own words were swapped (Eskimo roll).
+        exp_ans = oc['replaced'].get(o['answer'], o['answer'])
+        ok('%s: only the options named in the record changed, in place, and the right answer kept its position' % short(c),
            q['options'] == oc['new_options'] == n['options'] and q['correctIndex'] == o['correctIndex'] == n['correctIndex']
-           and q['options'][q['correctIndex']] == o['answer'] == n['answer'] == o['options'][o['correctIndex']] and q.get('answer', o['answer']) == o['answer']
-           and [oc['replaced'].get(x, x) for x in o['options']] == q['options'] and o['answer'] not in oc['replaced'], (q['options'], q['correctIndex']))
-        ok('%s: the replaced options are gone and two sources are recorded' % short(c), not (set(oc['replaced']) & set(q['options'])) and len(oc['sources']) >= 2 and oc['reason'])
+           and [oc['replaced'].get(x, x) for x in o['options']] == q['options'] and q['options'][q['correctIndex']] == n['answer'] == exp_ans
+           and q.get('answer', exp_ans) == exp_ans, (q['options'], q['correctIndex']))
+        ok('%s: the replaced options are gone and at least one source is recorded' % short(c), not (set(oc['replaced']) & set(q['options'])) and len(oc['sources']) >= 1 and oc['reason'])
 
-print('exactly these six rows had wrong options replaced (a second option could be defended); nothing else')
-OPTROWS = sorted(c['live_id'] for c in CH if 'options_changed' in c)
-ok('the six are fish 7767e8b5, macadamia 2163b52a, volcano f96d76da, owls 7c101c02 + b8d882b0, Tour de France d535116e', OPTROWS == sorted(['7767e8b5', '2163b52a', 'f96d76da', '7c101c02', 'b8d882b0', 'd535116e']), OPTROWS)
+print('the six INBOX 831 rows: wrong options replaced (a second option could be defended); pinned exactly')
+SIX = ['7767e8b5', '2163b52a', 'f96d76da', '7c101c02', 'b8d882b0', 'd535116e']
+OPTROWS = sorted(c['live_id'] for c in CH if 'options_changed' in c and c['live_id'] in SIX)
+ok('the six INBOX 831 rows are fish 7767e8b5, macadamia 2163b52a, volcano f96d76da, owls 7c101c02 + b8d882b0, Tour de France d535116e', OPTROWS == sorted(SIX), OPTROWS)
 EXPECT = {
     'Which fish is traditionally named as the fastest in the ocean?': ['Sailfish', 'Clownfish', 'The turbo trout', 'Barracuda'],
     'Macadamias are native to Australia. Which country is among the biggest producers today?': ['The Moon', 'South Africa', 'Brazil', 'Iceland'],
@@ -91,7 +99,7 @@ for qt, opts in EXPECT.items():
 print('the retired questions are gone, and nothing else left')
 for r in RET:
     ok('%s is not in the library' % short(r), (r['id'] not in BY) if r['id'] else (r['old']['question'] not in BYQ))
-ok('the bank has exactly 32,781 questions (32,793 before, 12 retired)', len(Q) == 32781, len(Q))
+ok('the bank has exactly 32,771 questions (32,793 before, 22 retired)', len(Q) == 32771, len(Q))
 ok('the twin of each retired duplicate is still in the bank',
    all(i in BY for i in ('what-is-the-highest-mountain-on-the-australian-m-37e58c', 'what-is-the-largest-desert-in-australia-8e7ab8',
                          'lake-eyre-australia-s-largest-lake-lies-in-which-state-25d4a5', 'piz-bernina-is-the-highest-peak-of-which-section-of-the-alps-acdf4a',
@@ -128,6 +136,26 @@ for i, text in LEFT.items():
     ok('%s untouched' % i.rsplit('-', 1)[1], i in BY and BY[i]['question'] == text, BY.get(i, {}).get('question'))
 ok('the Northern Territory speed limit question is untouched (unverified, no id)', 'What is the highest posted speed limit in the Northern Territory as of recent years?' in BYQ)
 
+chg = [x for x in ((BY.get(c['id']) if c['id'] else BYQ.get(c['new']['question'])) for c in CH) if x]
+print('INBOX 823 add and 835: the extra right options and the crude or unsafe words are gone (every changed row)')
+AMBGONE = ['A caffeinated barn owl named Steve', 'Owl-on-a-swivel', 'A pig with big dreams and no thumbs', 'A pig who dreams of being a duck', 'A rat with a Michelin obsession',
+           "An elephant with a pilot's licence", 'A lion who thinks he is a supermodel', 'A pawn that thought it had gotten away', '13 plus a bloke who wandered on from the bar',
+           '13 plus a mate who wandered on', 'Both Rod Laver and Margaret Court have arenas named after them', 'A ton-up']
+ALLOPTS = collections.Counter(o for q in Q for o in q['options'])
+for g in AMBGONE:
+    ok('no question offers the joke option "%s" (it was also a right answer)' % g[:40], ALLOPTS.get(g, 0) == 0, ALLOPTS.get(g))
+VADER = BYQ.get("Which line does Darth Vader say to Luke in 'The Empire Strikes Back'?")
+ok('Vader: exactly one option says "I am your father" and it is the right one', VADER is not None and sum('I am your father' in o for o in VADER['options']) == 1 and VADER['options'][VADER['correctIndex']] == 'No, I am your father', VADER and VADER['options'])
+MONO = BYQ.get('In the game Monopoly, which colour are the two most expensive properties on the standard board?')
+ok('Monopoly: Dark blue is right and Blue is gone', MONO is not None and MONO['options'][MONO['correctIndex']] == 'Dark blue' and 'Blue' not in MONO['options'], MONO and MONO['options'])
+CRUDE = re.compile(r"bitch|bastard|shits|piss|buggery|bollocks|redskin|eskimo|fifty shade|kaboom|suicide|playboy|gypsy|ocean of tears|godzilla|horoscope hooligan|jack the (nipper|kipper)", re.I)
+crude = [(q['question'][:50], o) for q in chg for o in [q['question']] + q['options'] if CRUDE.search(o)]
+ok('no changed row still carries a crude, slur, disaster-joke or adult-novel word', not crude, crude[:3])
+for r in RET:
+    ok('retired %s is not served under its old words' % short(r), r['old']['question'] not in BYQ)
+ok('Redskins is gone from the question and option text of the whole library', not [q['question'] for q in Q if re.search('redskin', q['question'] + ' '.join(q['options']), re.I)])
+ok('the Allen\'s lolly questions now say Red Ripper and the garbled third one is retired', BYQ.get("Red Ripper and Party Mix are made by which Aussie lolly brand?") is not None and BYQ.get('Which famous Australian lolly brand makes Red Ripper and Fantales?') is not None)
+
 print('the stale wording is gone')
 STALE = ['still governs', 'in development', 'currently orbiting', 'record 19 weeks', 'holds a record 19', 'Name the current lead singer',
          'In 2021, which HBO', 'a record number of times in the 2000s', 'now present', 'bursts over 100 km/h', 'now host radio and TV',
@@ -140,7 +168,6 @@ for s in STALE:
 ok('no question says Old Town Road holds a record', not [q['id'] for q in Q if 'Old Town Road' in q['question'] and 'record' in q['question']])
 
 print('house rules on the changed rows')
-chg = [x for x in ((BY.get(c['id']) if c['id'] else BYQ.get(c['new']['question'])) for c in CH) if x]
 ok('no em dash or en dash in a changed row', not [q['question'] for q in chg if re.search(u'[–—]', json.dumps(q, ensure_ascii=False))])
 ok('four options each, the answer is the option at correctIndex', all(len(q['options']) == 4 and q['options'][q['correctIndex']] == q.get('answer', q['options'][q['correctIndex']]) for q in chg))
 ok('no two identical options', all(len(set(o.strip().lower() for o in q['options'])) == 4 for q in chg))
