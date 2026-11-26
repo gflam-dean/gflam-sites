@@ -1111,8 +1111,8 @@
   "checks": 49,
   "counted_by": "lines"
  },
- "tools/test-musical-live2-12nov.js": {
-  "checks": 12,
+ "tools/test-musical-live2-14nov.js": {
+  "checks": 14,
   "counted_by": "lines"
  },
  "tools/test-musical-newlook.js": {
