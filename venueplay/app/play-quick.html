@@ -185,7 +185,7 @@
   function playOnBigScreen(){          // a laptop or tablet: this page IS the TV, the real /tv, with its own QR, logo and room code
     S.plan={ tv:true, driver:true };
     begin("tv"); stage.appendChild(frame(VPDemo.tvUrl(S.slug), "screen", "Your TV screen"));
-    /* Nobody has joined after a while (a laptop visitor with no phone to hand): a quiet way on, the game cannot start by itself with nobody in it. */
+    /* Nobody has joined after a while (a laptop visitor with no phone to hand): a quiet way on. The demo console starts itself only when a same-origin page frames it (as here, with one player expected); a real console never does. */
     skipT=setTimeout(function(){ var a=$("qpSkip"); if(a && document.body.classList.contains("playing")) a.hidden=false; }, VPQuick.cfg.SKIP_AFTER_MS||90000);
   }
   $("qpSkip").addEventListener("click", function(e){ e.preventDefault(); qtrack("skipped_game"); endDemo(); });
