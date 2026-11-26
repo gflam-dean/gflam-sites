@@ -101,6 +101,14 @@ NEST = r"""(function(){ try{
 }catch(e){} })();"""
 
 
+def wait_host_idle(host, secs=20):
+    """pickRaffle() in host.html refuses with a toast while G.busy or G.round is set (G is private to the
+    page's IIFE, so it is read from the DOM it drives): the draw step is hidden (curStep() is not 2, i.e.
+    no round and not busy) and the Draw button is enabled again (drawBtnNext/drawBtnIdle ran). Waiting
+    here means a claim still settling cannot swallow the raffle-pick tap that follows."""
+    return R.until(host, 'document.getElementById("drawStep").classList.contains("hidden") && !document.getElementById("drawBtn").disabled', secs)
+
+
 def draw_and_claim(host, tv, prize):
     """Draw, accept the night's rules if they are asked (the rig's venue is in Queensland), claim."""
     js(host, 'setTimeout(function(){ document.getElementById("drawBtn").click(); }, 0); true')
@@ -144,6 +152,7 @@ try:
        R.until(tv, '/Two chooks/.test(' + TVPRIZES + ') && ' + EYE + '==="Chook Raffle tonight"', 20) is True, js(tv, EYE))
     draw_and_claim(host, tv, 'Two chooks')
 
+    wait_host_idle(host)
     js(host, 'document.querySelector(\'#rafflePick button[data-raffle="raf-meat01"]\').click(); true')
     ok('changing to Meat Raffle with a ticket drawn asks on the page first',
        R.until(host, '!!document.getElementById("vpAsk") && /Change to Meat Raffle/.test(document.getElementById("vpAsk").textContent)', 10) is True,
@@ -151,6 +160,7 @@ try:
     js(host, 'document.getElementById("vpAskCancel").click(); true')
     ok('Cancel keeps Chook Raffle and its prize list', R.until(host, '!document.getElementById("vpAsk")', 5) is True and js(host, PICKS).endswith('*Chook Raffle · ' + TODAY)
        and js(host, '/Two chooks/.test(document.getElementById("prizeList").textContent)') is True, js(host, PICKS))
+    wait_host_idle(host)
     js(host, 'document.querySelector(\'#rafflePick button[data-raffle="raf-meat01"]\').click(); true')
     R.until(host, '!!document.getElementById("vpAsk")', 10); js(host, 'document.getElementById("vpAskGo").click(); true')
     ok('Yes: Meat Raffle is picked, a fresh raffle (no prizes on tonight\'s list)',
