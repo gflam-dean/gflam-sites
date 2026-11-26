@@ -675,6 +675,27 @@ async function walk(fromMs, toMs, stepMs) { var out = []; for (var t = fromMs; t
   var m5; try { m5 = await firstReminder(S5); } finally { vpaSelect = realSel; }
   check('the audit table cannot be read: the reminder still goes, signed by the team, from plain venueplay', !!m5 && /Cheers,<br>the venueplay team<br>/.test(m5.html) && m5.from === PLAIN_FROM && JSON.stringify(S5.row().reminders_sent) === '[3]', m5 ? 'sent' : 'not sent');
 
+  /* 11. CHRISTMAS (INBOX 853/863, 26 Nov 2026): with 25 Dec and 1 Jan closed (Dean's list, set explicitly: the default is no date), the day-23 reminder
+     goes the working day BEFORE (Thu 24 Dec, in the window) and the last-day one on Thu 31 Dec, each saying the days left counted from the REAL dates
+     at send time, never a stale number. First sign-in Wed 2 Dec, month ends Fri 1 Jan. */
+  section('11. A closure moves the reminders to the working day before, with the true days left (Dean, INBOX 863)');
+  world(); ENV.FOUNDING_CODES = 'OFFER-NOV-2099';
+  var XM = await prospect({ name: 'Christmas Closure Hotel' });
+  var xs = bne(2026, 12, 2, 10, 0);
+  XM.row().first_signin_at = new Date(xs).toISOString(); XM.row().free_month_ends_at = new Date(vpaFreeMonthEnd(xs)).toISOString();
+  ENV.FOUNDING_CODES = '';
+  vpaClosedInstall({ VPA_CLOSED_DATES: '2026-12-25,2027-01-01' });   // after every request above: each one re-reads the variable from ENV (unset = no closed date)
+  var xg = await walk(xs, bne(2027, 1, 1, 16, 0));
+  var xdays = xg.map(function (g) { return day(g.at); }).join(' ');
+  check('three reminders: Mon 7 Dec (day 3, Sat 5 Dec moved on), Thu 24 Dec (day 23, Fri 25 closed so the working day before), Thu 31 Dec (the last day, Fri 1 Jan closed)', xdays === '2026-12-07 2026-12-24 2026-12-31', xdays);
+  check('none on Fri 25 Dec or Fri 1 Jan (closed), and every one inside the send window', xg.every(function (g) { var d = new Date(g.at + 36e6), h = d.getUTCHours(); return d.getUTCDay() >= 1 && d.getUTCDay() <= 5 && (h >= 9 && h < 12 || h >= 14 && h < 17); }) && xdays.indexOf('2026-12-25') === -1 && xdays.indexOf('2027-01-01') === -1);
+  var x23 = xg[1] && xg[1].msg, xl = xg[2] && xg[2].msg;
+  var x23txt = x23 ? (x23.subject + ' ' + (x23.text || '') + ' ' + x23.html) : '';
+  var xltxt = xl ? (xl.subject + ' ' + (xl.text || '') + ' ' + xl.html) : '';
+  check('the Thu 24 Dec reminder says 9 days left (24 Dec to the end on Fri 1 Jan, counted from the dates), never "One week left" (the 8 of an ordinary day 23)', !!x23 && /9 days left/.test(x23txt) && !/One week left/.test(x23txt), x23txt.slice(0, 200));
+  check('the Thu 31 Dec reminder says 2 days left (the true count: Thu and Fri)', !!xl && /2 days left|2 days/.test(xltxt) && !/3 days left/.test(xltxt), xltxt.slice(0, 200));
+  vpaClosedInstall({ VPA_CLOSED_DATES: '' });
+
   if (badCount()) throw new Error('prospect free month: ' + badCount() + ' of ' + ran + ' failed');
   print(''); print('ALL ' + ran + ' CHECKS PASSED');
 })().catch(function (e) { print('  FAIL ' + (e && e.message) + ' ' + (e && e.stack || e)); throw e; });

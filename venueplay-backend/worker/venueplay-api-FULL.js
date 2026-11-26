@@ -6625,8 +6625,11 @@ function vpaReminderPlan(firstMs) {
   const start = vpaBneDay(firstMs), out = [];
   VPA_REMINDER_DAYS.forEach(function (n) {
     let d = vpaAddDays(start, n), wd = vpaWeekday(d);
-    if (n < VPA_LAST_REMINDER_FROM) { while (wd === 0 || wd === 6) { d = vpaAddDays(d, 1); wd = vpaWeekday(d); } }
-    else { while (wd === 0 || wd === 6) { d = vpaAddDays(d, -1); wd = vpaWeekday(d); } }
+    /* A CLOSED DATE (VPA_CLOSED_DATES, INBOX 853/863) is moved like a weekend: day 3 on to the next open day, day 23 and the last day BACK to the
+       last open day before it, never after, so a reminder is never held past its day and its "days left" (counted from the real dates at send
+       time, vpaReminderSweep) is always true. No closed date listed = no change. */
+    if (n < VPA_LAST_REMINDER_FROM) { while (wd === 0 || wd === 6 || vpaClosedOn(d)) { d = vpaAddDays(d, 1); wd = vpaWeekday(d); } }
+    else { while (wd === 0 || wd === 6 || vpaClosedOn(d)) { d = vpaAddDays(d, -1); wd = vpaWeekday(d); } }
     const same = out.filter(function (x) { return x.date === d; })[0];
     if (same) same.day = Math.max(same.day, n); else out.push({ day: n, date: d });
   });
@@ -6664,10 +6667,10 @@ function vpaSendLocal(tz, ms) {
    in the VENUE'S OWN calendar day (vpaSendLocal ymd): everything due is HELD to the next open window by the loop
    below, nothing dropped. The list is the env var VPA_CLOSED_DATES, comma separated YYYY-MM-DD, read at the top of
    every request and every scheduled run (vpaClosedInstall): Dean's answer (add 2026-12-28, 2027-01-01) is one variable
-   edit and a redeploy-free restart is not needed beyond saving the variable. NOT SET = the default below (Fri 25 Dec
-   2026). SET TO EMPTY = no closed date at all, the window exactly as before 26 Nov. Weekends are never listed:
+   edit and a redeploy-free restart is not needed beyond saving the variable. NOT SET or SET TO EMPTY = no closed date at
+   all (INBOX 863: the dates are Dean's call), the window, the card reminders and every customer-facing word exactly as before 26 Nov. Weekends are never listed:
    they are closed already. A later option is a settings row in the database; that needs a migration, so not now. */
-const VPA_CLOSED_DEFAULT = ['2026-12-25'];
+const VPA_CLOSED_DEFAULT = [];   // NO date by default (Dean's call, 26 Nov 2026, INBOX 863): nothing changes for anyone until VPA_CLOSED_DATES is set
 let VPA_CLOSED_DATES = VPA_CLOSED_DEFAULT.slice();
 function vpaClosedParse(v) {
   const out = [];

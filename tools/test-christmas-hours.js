@@ -23,12 +23,13 @@ var OFF = { QLD: 600, NSW: 660, ACT: 660, VIC: 660, TAS: 660, SA: 630, NT: 570, 
 function local(st, y, mo, d, h, mi) { return Date.UTC(y, mo - 1, d, 0, (h * 60 + (mi || 0)) - OFF[st]); }
 function iso(ms) { return new Date(ms).toISOString(); }
 function setList(v) { vpaClosedInstall(v === undefined ? {} : { VPA_CLOSED_DATES: v }); }
+var XMAS = '2026-12-25';   // Dean has not answered yet (INBOX 863): the behaviour tests set it explicitly, the default is EMPTY
 var STATES = ['QLD', 'NSW', 'ACT', 'VIC', 'TAS', 'SA', 'NT', 'WA'];
 
 (async function () {
   section('1. The list: default, empty, set, rubbish');
   setList();
-  check('not set: the default is Fri 25 Dec 2026 only', vpaClosedList().length === 1 && vpaClosedList()[0] === '2026-12-25' && vpaClosedOn('2026-12-25') && !vpaClosedOn('2026-12-28'), vpaClosedList());
+  check('not set: the default is NO closed date (Dean\'s call, INBOX 863)', vpaClosedList().length === 0 && !vpaClosedOn('2026-12-25') && !vpaClosedOn('2026-12-28'), vpaClosedList());
   setList('');
   check('set to empty: no closed date at all (the window exactly as before 26 Nov)', vpaClosedList().length === 0 && !vpaClosedOn('2026-12-25'), vpaClosedList());
   setList('2027-01-01, 2026-12-25 2026-12-28;2026-12-25');
@@ -36,10 +37,10 @@ var STATES = ['QLD', 'NSW', 'ACT', 'VIC', 'TAS', 'SA', 'NT', 'WA'];
   setList('25 Dec, 2026-02-30, 2026-13-01, tomorrow, 2026-12-25');
   check('anything that is not a real YYYY-MM-DD is ignored (30 Feb, month 13, words), the real one stays', JSON.stringify(vpaClosedList()) === '["2026-12-25"]', vpaClosedList());
   vpaClosedInstall(null);
-  check('no env at all: the default again', JSON.stringify(vpaClosedList()) === '["2026-12-25"]');
+  check('no env at all: the default again (empty)', vpaClosedList().length === 0, vpaClosedList());
 
   section('2. Every state: Thu 24 Dec open, Fri 25 Dec closed and held to Mon 28 Dec 9am local');
-  setList();
+  setList(XMAS);
   STATES.forEach(function (st) {
     var thu9 = local(st, 2026, 12, 24, 9), thu1659 = local(st, 2026, 12, 24, 16, 59), thu17 = local(st, 2026, 12, 24, 17);
     var fri9 = local(st, 2026, 12, 25, 9), fri1030 = local(st, 2026, 12, 25, 10, 30), fri15 = local(st, 2026, 12, 25, 15), mon9 = local(st, 2026, 12, 28, 9);
@@ -55,7 +56,7 @@ var STATES = ['QLD', 'NSW', 'ACT', 'VIC', 'TAS', 'SA', 'NT', 'WA'];
   });
 
   section('3. The venue\'s OWN calendar day decides, across states');
-  setList();
+  setList(XMAS);
   /* Perth is 3 hours behind Sydney in December: Thu 24 Dec 4:30pm Perth is already Fri 25 Dec 7:30pm in Sydney. */
   var perth = local('WA', 2026, 12, 24, 16, 30);
   check('Thu 24 Dec 4:30pm Perth (Fri 25 Dec 7:30pm Sydney): a Perth venue is still on Thursday, so OPEN', vpaSendAllowedAt('WA', perth) === perth, iso(vpaSendAllowedAt('WA', perth)));
@@ -82,17 +83,17 @@ var STATES = ['QLD', 'NSW', 'ACT', 'VIC', 'TAS', 'SA', 'NT', 'WA'];
   setList('2026-12-26');
   check('a Saturday in the list changes nothing (weekends were closed already): Thu 24 Dec 4pm open, Fri 25 Dec 9am open, Mon 28 Dec 9am open', vpaInSendWindow(bne(2026, 12, 25, 9, 0), 'QLD') && vpaInSendWindow(bne(2026, 12, 28, 9, 0), 'QLD'));
 
-  section('5. Ordinary days are untouched with the default list (spot table, the 7 Nov rule)');
-  setList();
+  section('5. Ordinary days are untouched (spot table, the 7 Nov rule), with 25 Dec closed as the test list');
+  setList(XMAS);
   check('Mon 23 Nov 2026 9:00, 11:59, 14:00, 16:59 Brisbane open; 8:59, 12:00, 13:59, 17:00 not',
     [[9, 0], [11, 59], [14, 0], [16, 59]].every(function (h) { return vpaInSendWindow(bne(2026, 11, 23, h[0], h[1]), 'QLD'); }) && [[8, 59], [12, 0], [13, 59], [17, 0]].every(function (h) { return !vpaInSendWindow(bne(2026, 11, 23, h[0], h[1]), 'QLD'); }));
-  check('Wed 23 Dec 2026 and Mon 28 Dec 2026 and Tue 29 Dec 2026 at 10am are open with the default list', [23, 28, 29].every(function (d) { return vpaInSendWindow(bne(2026, 12, d, 10, 0), 'QLD'); }));
+  check('Wed 23 Dec 2026 and Mon 28 Dec 2026 and Tue 29 Dec 2026 at 10am are open with 25 Dec closed', [23, 28, 29].every(function (d) { return vpaInSendWindow(bne(2026, 12, d, 10, 0), 'QLD'); }));
   check('Thu 24 Dec 5pm held to Mon 28 Dec for the default list (Fri 25 closed)', vpaSendAllowedAt('QLD', bne(2026, 12, 24, 17, 0)) === bne(2026, 12, 28, 9, 0));
   check('daylight saving edges still right: Mon 5 Apr 2027 9am Sydney is 23:00 UTC on 4 Apr; Mon 5 Oct 2026 9am Sydney is 22:00 UTC on 4 Oct',
     vpaSendAllowedAt('NSW', utc(2027, 4, 4, 20)) === utc(2027, 4, 4, 23) && vpaSendAllowedAt('NSW', utc(2026, 10, 4, 20)) === utc(2026, 10, 4, 22));
 
   section('6. The closure words (vpaClosureAt): derived from the list, Brisbane\'s day');
-  setList();
+  setList(XMAS);
   check('Thu 17 Dec 10am (8 days ahead): nothing yet', vpaClosureAt(bne(2026, 12, 17, 10, 0)) === null);
   var c18 = vpaClosureAt(bne(2026, 12, 18, 10, 0));
   check('Fri 18 Dec (7 days ahead): the notice starts, not closed yet', c18 && c18.closed_now === false && c18.back_on === '2026-12-28' && c18.text === 'We are closed on Fri 25 Dec and will reply from Mon 28 Dec.', c18);
@@ -115,7 +116,7 @@ var STATES = ['QLD', 'NSW', 'ACT', 'VIC', 'TAS', 'SA', 'NT', 'WA'];
 
   section('7. The help desk acknowledgement');
   function ack(brand, cat, ms) { return helpAckHtml({ ticket_no: 1001, brand: brand, category: cat, contact_name: 'Jo Smith' }, ms); }
-  setList();
+  setList(XMAS);
   var aN = ack('venueplay', 'venue_support', bne(2026, 11, 26, 10, 0));
   check('an ordinary day: the same words as before, no closure line', aN.indexOf('Thanks, we\'ve got your message (ticket 1001). Someone from our team will read it and reply by email, usually the same business day.') !== -1 && aN.indexOf('We are closed') === -1);
   var aL = ack('venueplay', 'venue_support', bne(2026, 12, 21, 10, 0));
@@ -147,7 +148,7 @@ var STATES = ['QLD', 'NSW', 'ACT', 'VIC', 'TAS', 'SA', 'NT', 'WA'];
   await rq('/help/closure', { VPA_CLOSED_DATES: '2026-12-28,2027-01-01' });
   check('...and a request whose env lists two dates puts those two in', JSON.stringify(vpaClosedList()) === '["2026-12-28","2027-01-01"]', vpaClosedList());
   await rq('/help/closure', {});
-  check('...and a request with the variable not set puts the default back', JSON.stringify(vpaClosedList()) === '["2026-12-25"]', vpaClosedList());
+  check('...and a request with the variable not set puts the default back (EMPTY)', vpaClosedList().length === 0, vpaClosedList());
   setList('2026-12-25');
   var rc = await _d.fetch({ method: 'GET', url: 'https://venueplay-api.example/help/closure', headers: { get: function () { return null; } }, text: function () { return Promise.resolve(''); } }, { VPA_CLOSED_DATES: '' });
   check('/help/closure is a public GET (no sign-in asked): 200', rc.status === 200, rc.status);
@@ -185,6 +186,37 @@ var STATES = ['QLD', 'NSW', 'ACT', 'VIC', 'TAS', 'SA', 'NT', 'WA'];
   var w4 = runWidget({ closure: { text: '<img src=x onerror=alert(1)>' } }); var st4 = w4.api.strip(''); await w4.api.line();
   check('a hostile line would be set as textContent, which the widget never parses as HTML', st4.textContent.indexOf('<img') === 0 && !('innerHTML' in st4));
   check('the strip is added above the call line in buildForm', W1.indexOf('f.appendChild(closureStrip(sfx));') > 0 && W1.indexOf('f.appendChild(closureStrip(sfx));') < W1.indexOf('if (ph) f.appendChild(callLine(ph, sfx));'));
+
+
+  section('10. NO DATES BY DEFAULT (Dean\'s call, INBOX 863): an empty or unset list changes NOTHING a customer can see or feel');
+  vpaClosedInstall({});
+  var ZERO_DAYS = [bne(2026, 12, 17, 10, 0), bne(2026, 12, 18, 10, 0), bne(2026, 12, 21, 10, 0), bne(2026, 12, 24, 10, 0), bne(2026, 12, 25, 10, 0), bne(2026, 12, 26, 10, 0), bne(2026, 12, 28, 10, 0)];
+  check('unset list: no closure words on ANY day from 17 Dec to 28 Dec (vpaClosureAt is null every time)', ZERO_DAYS.every(function (t) { return vpaClosureAt(t) === null; }));
+  var plainAck = ack('venueplay', 'venue_support', bne(2026, 3, 10, 10, 0));
+  check('unset list: the acknowledgement on 25 Dec is byte for byte the ordinary one (no sentence, no dropped promise), for venueplay and PartyPlay',
+    ack('venueplay', 'venue_support', bne(2026, 12, 25, 10, 0)) === plainAck && ack('venueplay', 'venue_support', bne(2026, 12, 21, 10, 0)) === plainAck
+    && ack('partyplay', 'general', bne(2026, 12, 25, 10, 0)) === ack('partyplay', 'general', bne(2026, 3, 10, 10, 0)));
+  check('unset list: every state\'s window is open on Fri 25 Dec 9:00 and 4:30pm, and Thu 24 Dec 5pm is held to Fri 25 Dec 9:00 (as before 26 Nov)',
+    STATES.every(function (st) { return vpaSendAllowedAt(st, local(st, 2026, 12, 25, 9)) === local(st, 2026, 12, 25, 9) && vpaSendAllowedAt(st, local(st, 2026, 12, 25, 16, 30)) === local(st, 2026, 12, 25, 16, 30)
+      && vpaSendAllowedAt(st, local(st, 2026, 12, 24, 17)) === local(st, 2026, 12, 25, 9); }));
+  var planUnset = vpaReminderPlan(bne(2026, 12, 2, 10, 0)).map(function (r) { return r.day + '@' + r.date; }).join(' ');
+  check('unset list: the card reminder calendar is unchanged (first sign-in Wed 2 Dec: 3 Mon 7 Dec, 23 Fri 25 Dec, 30 Fri 1 Jan)', planUnset === '3@2026-12-07 23@2026-12-25 30@2027-01-01', planUnset);
+  var r10 = await rq('/help/closure', {});
+  check('unset list: GET /help/closure answers { closure: null } and nothing else', r10.status === 200 && JSON.stringify(JSON.parse(r10.body)) === '{"closure":null}', r10.body);
+  var r10b = await rq('/help/closure', { VPA_CLOSED_DATES: '' });
+  check('...and an EMPTY variable answers the same', JSON.stringify(JSON.parse(r10b.body)) === '{"closure":null}', r10b.body);
+
+  section('11. The card reminders around a closure: moved, never held past their day');
+  setList(XMAS);
+  var planC = vpaReminderPlan(bne(2026, 12, 2, 10, 0)).map(function (r) { return r.day + '@' + r.date; }).join(' ');
+  check('25 Dec closed, first sign-in Wed 2 Dec: day 23 (Fri 25 Dec) goes the working day BEFORE, Thu 24 Dec; day 3 and the last day are unchanged', planC === '3@2026-12-07 23@2026-12-24 30@2027-01-01', planC);
+  setList('2026-12-25,2027-01-01');
+  planC = vpaReminderPlan(bne(2026, 12, 2, 10, 0)).map(function (r) { return r.day + '@' + r.date; }).join(' ');
+  check('25 Dec and 1 Jan closed: day 23 Thu 24 Dec, the LAST day (Fri 1 Jan) Thu 31 Dec', planC === '3@2026-12-07 23@2026-12-24 30@2026-12-31', planC);
+  setList('2026-12-25');
+  planC = vpaReminderPlan(bne(2026, 12, 22, 10, 0)).map(function (r) { return r.day + '@' + r.date; }).join(' ');
+  check('first sign-in Tue 22 Dec: day 3 (Fri 25 Dec, closed) goes Mon 28 Dec', planC.split(' ')[0] === '3@2026-12-28', planC);
+  setList('');
 
   if (bad) throw new Error('christmas hours: ' + bad + ' of ' + ran + ' failed');
   print(''); print('ALL ' + ran + ' CHECKS PASSED');
