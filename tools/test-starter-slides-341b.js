@@ -62,7 +62,7 @@ ok('no customer-reachable new error string starts with Missing', !/Missing/.test
 print('the page draws one slide');
 var made = { up: [], rows: [], saved: 0 };
 function page(o) {
-  made = { up: [], rows: [], saved: 0, fills: [], drew: [] };
+  made = { up: [], rows: [], saved: 0, fills: [], drew: [], q: 0 };
   var imgObj;
   function Img() { imgObj = this; this.width = 400; this.height = 200; }
   Object.defineProperty(Img.prototype, 'src', { set: function (v) { this.s = v; if (this.onload) this.onload(); } });
@@ -70,7 +70,7 @@ function page(o) {
   var ctx = { fillStyle: '', font: '', textAlign: '', fillRect: function () {}, drawImage: function () {}, putImageData: function (id) { made.inverted = id.data[0] === 255; },
     getImageData: function () { return { data: px.slice() }; }, fillText: function (t) { made.drew.push(t); } };
   var doc = { createElement: function () { return { width: 0, height: 0, getContext: function () { return ctx; }, toDataURL: function (t) { made.type = t; return 'data:image/jpeg;base64,AAAA'; } }; } };
-  var slidesBox = { querySelector: function () { return o.hasRow ? {} : null; }, appendChild: function (r) { made.rows.push(r); } };
+  var slidesBox = { querySelector: function () { made.q = (made.q || 0) + 1; return (o.hasRow || (o.later && made.q > 1)) ? {} : null; }, appendChild: function (r) { made.rows.push(r); } };
   var f = new Function('Image', 'document', 'screenCurrent', '$', 'api', 'slideRow', 'saveScreen', SS + '; return starterSlide;')(Img, doc, { id: 'v1', name: 'The Test Pub' },
     function () { return slidesBox; }, function (p, b) { made.up.push(p); return Promise.resolve({ url: 'https://s/x.jpg' }); }, function (s) { return { s: s }; }, function () { made.saved++; });
   f('data:image/png;base64,AAAA', o.venue || 'v1');
@@ -84,6 +84,8 @@ page({ dark: true });
 ok('a black logo goes white (dark to light)', made.inverted === true);
 page({ hasRow: true });
 ok('a venue that already has a slide row on screen gets nothing', made.up.length === 0);
+page({ later: true });
+ok('a slide added while the picture was being sent: no second one', made.up.length === 1 && made.rows.length === 0 && made.saved === 0, JSON.stringify(made));
 page({ venue: 'other' });
 ok('a different venue picked meanwhile gets nothing', made.up.length === 0);
 ok('saveLogo calls it only on the Worker\'s yes', /if\(r\.starter_slide\) starterSlide\(out\.dataUrl, forVenue\);/.test(B));
