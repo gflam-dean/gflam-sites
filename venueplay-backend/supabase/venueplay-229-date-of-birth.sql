@@ -37,9 +37,11 @@
 -- After it runs: python3 venueplay-backend/tools/dump-rls-baseline.py (three function bodies and one view changed; no new
 -- table or policy) and the COLUMNS dump for COLUMNS-BASELINE.json (vp_venue_settings, vp_players, vp_captures, v_vp_player_optins).
 --
--- !! CLASH WITH THE SEX + BIRTH YEAR WORK (Jobs 456, migration 206, branch feature/sex-birthyear-456-rebased-19nov, NOT live): 206
--- redefines the SAME three functions with its own two columns. Whichever of 206 and 229 runs LAST decides which columns the
--- gate, the owner-only guard and the join context know. Dean/main must decide 206 first (see builds/NEEDS-DEAN.md, Jobs 529).
+-- STANDS ALONE (26 Nov 2026). The sex + birth year work (Jobs 456, migration 206, branch feat/sex-birthyear-sun29, NOT live, not in
+-- release/30nov) redefines the SAME three functions. This file does not depend on 206: its three function bodies are the LIVE
+-- bodies (migrations 82, 80, 132 on main 0c8b80eb4) plus the one date-of-birth line each, and nothing from 206. If 206 has run
+-- first, the comparison guard below REFUSES (nothing changed). 206 must be REBASED on 229 later (its three functions rebuilt from
+-- the 229 bodies, with its own two columns added) before it is ever run.
 -- =====================================================================
 
 -- rollback-safe: an older Worker keeps working after this runs (it never names the new columns).
