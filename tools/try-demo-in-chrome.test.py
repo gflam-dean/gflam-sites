@@ -226,7 +226,9 @@ def scene_bcd(RIG):
     r = RIG.Rig(host_pages=('/app/trivia/host.html', '/app/try.html'), real_qr=True)
     try:
         seed(r)
-        for dev, w, h in (('phone', 375, 812), ('computer', 1366, 768)):
+        # THE COMPUTER CASE RUNS FIRST (26 Nov 2026): the phone's stacked demo opens a demo session in this rig's database through its hidden
+        # console, and the computer case asserts the whole table holds no demo session, so run after the phone it raced the phone's console.
+        for dev, w, h in (('computer', 1366, 768), ('phone', 375, 812)):
             tb, ph = r.open('/app/try.html?device=%s' % dev, width=w, height=h)
             r.until(ph, STEP + '==="stepMode"', 20)
             if dev == 'phone':
@@ -236,10 +238,19 @@ def scene_bcd(RIG):
                 # INBOX 850.5: a phone with no TV handy plays the demo with the TV strip over the player (VPDemo.STACKED), not the account
                 ok('on a phone, "No": the stacked demo (TV strip over the player), not their account',
                    r.until(ph, 'document.getElementById("stage").classList.contains("stacked") && location.pathname.indexOf("/app/try")===0', 15) is True, r.ask(ph, 'location.href'))
+                # and what that demo opens is a demo: its hidden console posts /session demo:true, so the database holds a session and every one is marked is_demo
+                sess = []
+                for _ in range(100):
+                    sess = db(r, 'vp_sessions')
+                    if sess: break
+                    time.sleep(0.25)
+                ok('  and the session the stacked demo opens is a demo (is_demo), never a real game', len(sess) >= 1 and all(x.get('is_demo') is True for x in sess), sess)
             else:
                 ok('on a %s, "No": straight into their account (the console home), no demo' % dev, r.until(ph, 'location.pathname==="/app/" || location.pathname==="/app/index.html"', 15) is True, r.ask(ph, 'location.href'))
                 ok('  and no demo session was opened', not any(x.get('is_demo') for x in db(r, 'vp_sessions')), db(r, 'vp_sessions'))
             r.close_tab(tb)
+            if dev == 'phone':
+                r.W.seed('vp_sessions', [], replace=True)   # the phone's demo session is cleared so scenes C and D start from an empty table, as they did before the stacked demo
         ok('the phone-only mini demo is switched off (VPDemo.PHONE_ONLY)', 'var PHONE_ONLY = false;' in open(os.path.join(ROOT, 'venueplay/app/vp-demo.js')).read())
 
         print('\nC. ON A PHONE WITH A LAPTOP OR TV HANDY')
