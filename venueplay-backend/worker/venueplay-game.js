@@ -10102,11 +10102,11 @@ async function staffSeatReserve(env, session, staff) {
 }
 /* GIVE THE SEAT BACK (second round, 27 Nov 2026): the player insert failed after the reservation was written, so the seat was never
    made. The reservation row is deleted; if the delete is refused it is relabelled 'staff_join_released', which no count reads (every
-   count asks for action=staff_join). Best effort and silent: the join is already failing, and a seat left behind only costs one of 12. */
+   count asks for action=staff_join). Both carry the primary key AND action=staff_join, so a wrong id can never remove or relabel another kind of audit row. Best effort and silent: the join is already failing, and a seat left behind only costs one of 12. */
 async function staffSeatRelease(env, rowId) {
   if (!rowId) return;
-  try { await sbDelete(env, 'vp_admin_audit', 'id=eq.' + enc(rowId)); return; } catch (e) { /* try the relabel */ }
-  try { await sbPatch(env, 'vp_admin_audit', 'id=eq.' + enc(rowId), { action: 'staff_join_released' }); } catch (e) { /* nothing more to do */ }
+  try { await sbDelete(env, 'vp_admin_audit', 'id=eq.' + enc(rowId) + '&action=eq.staff_join'); return; } catch (e) { /* try the relabel */ }
+  try { await sbPatch(env, 'vp_admin_audit', 'id=eq.' + enc(rowId) + '&action=eq.staff_join', { action: 'staff_join_released' }); } catch (e) { /* nothing more to do */ }
 }
 /* A claimant's staff marker, read on its own. true = a staff seat; false = a real seat; 'error' = could not read. 'error' is truthy, so any
    caller that only asks "is it staff?" still refuses (fail closed); the claim route alone tells it apart to answer in plain words. */

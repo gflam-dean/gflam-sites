@@ -368,6 +368,20 @@ function rowsOf(venueSession) { return DB.vp_players.filter(function (p) { retur
   fetch = _fb;
   check('the delete refused: the reservation is relabelled staff_join_released (11 live, 1 released), the 12th is admitted and the 13th refused', live === 11 && rel === 1 && m1.status === 200 && m2r.status === 403, [live, rel, m1.status, m2r.status]);
 
+  /* the release carries the primary key AND action=staff_join (a wrong id can never remove another kind of audit row) */
+  world();
+  var RD = await open('trivia'); var rdm = await mint(2); rdm = rdm.body.token;
+  var _fd = fetch, delUrls = [], failIns3 = true;
+  fetch = async function (url, opts) {
+    var u = String(url), m3 = (opts && opts.method) || 'GET';
+    if (failIns3 && m3 === 'POST' && /\/rest\/v1\/vp_players$/.test(u)) return resp(503, { message: 'down' });
+    if (m3 === 'DELETE' && /vp_admin_audit/.test(u)) delUrls.push(u);
+    return _fd(url, opts);
+  };
+  await call(handleJoin, { code: RD.join_code, name: 'FailD', pid: pid(), staff_token: rdm });
+  failIns3 = false; fetch = _fd;
+  check('the seat release DELETE filters on the row id AND action=staff_join', delUrls.length === 1 && /[?&]id=eq\./.test(delUrls[0]) && /[?&]action=eq\.staff_join(&|$)/.test(delUrls[0]), delUrls);
+
   /* (c) the trivia "of N" field and the played set skip staff */
   world();
   var T6 = await open('trivia');
