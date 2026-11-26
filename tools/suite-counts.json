@@ -2488,7 +2488,7 @@
   "counted_by": "lines"
  },
  "tools/test-welcome-inbox.js": {
-  "checks": 39,
+  "checks": 41,
   "counted_by": "lines"
  },
  "tools/test-onboarding-same-person.js": {
