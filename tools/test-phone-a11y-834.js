@@ -18,7 +18,7 @@ var BINGO = readFile('venueplay/play.html'), MUSICAL = readFile('venueplay/app/m
 var CONSENT = readFile('venueplay/app/vp-consent.js');
 
 // the light backgrounds: bingo page, trivia and musical page, white (tickets, cards, menu sheet, lobby card), musical ink-3
-var BG = { bingo: '#DFD9E4', page: '#F3EFF5', white: '#FFFFFF', ink3: '#EFEAF2' };
+var BG = { bingo: '#DFD9E4', page: '#F3EFF5', white: '#FFFFFF', ink3: '#EFEAF2', stage: '#CAD2D6' };   // stage = the bingo green tint rgba(13,150,90,.10) over the bingo page (stagewin box, light)
 
 print('1. light screen: the greys (computed ratios; the table is the contract)');
 var PAIRS = [
@@ -39,6 +39,9 @@ var PAIRS = [
   ['light win screen: "Card" label and share note (muted)', '#4a4453', ['bingo'], PHONE, 'body.light .vp-out .wcard,body.light .vp-out .sharenote{color:var(--muted,#5c5666)}'],
   ['light win screen: muted on the trivia and musical page', '#5c5666', ['page'], PHONE, 'body.light .vp-out .sharenote{color:var(--muted,#5c5666)}'],
   ['light lose screen: "You won" owed line green', '#08683f', ['bingo', 'page'], PHONE, 'body.light .vp-out .owed{color:#08683f!important}'],
+  ['light win PIN number (bingo and musical, 22px bold): #075c37 on the bingo page, its green stage box, the musical page (was #35D07F, 1.45 and 1.76:1)', '#075c37', ['bingo', 'stage', 'page'], PHONE, 'body.light .winpin b{color:#075c37}'],
+  ['light trivia final: "N points" (22px bold) and the PIN line (17px): dark text (was white, 1.14:1)', '#191420', ['page'], PHONE, 'body.light .scorebox,body.light .finalwrap .winpin,body.light .winner #finalSub{color:var(--text,#191420)}'],
+  ['light trivia final: the winner kicker (15px) and the PIN number (22px bold): dark gold #7a4f00 (was #FFD93D, 1.21:1)', '#7a4f00', ['page'], PHONE, 'body.light .finalwrap .winpin b,body.light .finalwrap.winner .fk{color:#7a4f00}'],
   ['musical text-size buttons: dark A on #EFEAF2 (was on #232329, 1.16:1)', '#191420', ['ink3'], MUSICAL, 'body.light .czbtn{color:#191420;background:#EFEAF2}']
 ];
 PAIRS.forEach(function (p) {
@@ -127,7 +130,22 @@ show('bingo focus ring: not pink, !important over the #vCard outline rules, a da
   fn('BINGO sent', 'no');
   show(pg[0] + ' setMsg: the same words with a different class are written', writes === 3 && el.className === 'pmsg no', [writes, el.className]);
 });
-show('no live region uses assertive (nothing interrupts a player mid-game)', !/aria-live="assertive"/.test(BINGO + MUSICAL + TRIVIA));
+show('no aria-live="assertive" anywhere (the polite status lines never interrupt a player mid-game)', !/aria-live="assertive"/.test(BINGO + MUSICAL + TRIVIA));
+// role="alert" IS assertive, so it is allowed only on the join and sign-up error lines and the end-of-game headings (won, lost, trivia final), never in play
+var ALERT = { bingo: ['roomErr', 'joinErr', 'You won', 'Not this time'], musical: ['roomErr', 'joinErr', 'You won', 'Not this time'], trivia: ['roomErr', 'joinErr', 'cbErr', 'finalBig'] };
+[['bingo', BINGO], ['musical', MUSICAL], ['trivia', TRIVIA]].forEach(function (pg) {
+  var found = (pg[1].match(/<div[^>]*role="alert"[^>]*>[^<]*/g) || []).map(function (t) { var id = t.match(/id="([^"]+)"/); return id ? id[1] : t.replace(/<[^>]*>/, ''); });
+  show(pg[0] + ': role="alert" (assertive) only on ' + ALERT[pg[0]].join(', ') + ', saw ' + found.join(', '), found.length === ALERT[pg[0]].length && found.every(function (f, i) { return f === ALERT[pg[0]][i]; }), found);
+});
+// trivia #finalBig is role=alert: the same words must not be written again (the podium steps call quietFinal 2 or 3 times)
+var sb = TRIVIA.match(/function setBig\(t\)\{[^\n]*\}\n/);
+var bigWrites = 0, bigEl = { _t: '' }; Object.defineProperty(bigEl, 'textContent', { set: function (v) { bigWrites++; this._t = v; }, get: function () { return this._t; } });
+var setBigFn = (0, eval)('(function($){' + (sb ? sb[0] : 'function setBig(){}') + ' return setBig; })')(function () { return bigEl; });
+setBigFn("That's a wrap"); setBigFn("That's a wrap"); setBigFn("That's a wrap");
+show('trivia setBig: "That\'s a wrap" three times (the podium steps) is ONE write, so it is announced once', bigWrites === 1, bigWrites);
+setBigFn('2nd place!');
+show('trivia setBig: new words are written', bigWrites === 2 && bigEl._t === '2nd place!', [bigWrites, bigEl._t]);
+show('trivia: no raw $("finalBig").textContent write is left (all go through setBig)', !/\$\("finalBig"\)\.textContent\s*=/.test(TRIVIA) && (TRIVIA.match(/setBig\(/g) || []).length === 5, (TRIVIA.match(/setBig\(/g) || []).length);
 show('no em dash in the new copy', ((PHONE + TONIGHT).split('PLAYER PHONE ACCESSIBILITY')[1] || '').indexOf('—') < 0);
 
 if (bad) throw new Error('phone accessibility: ' + bad + ' of ' + ran + ' failed');

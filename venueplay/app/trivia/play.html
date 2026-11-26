@@ -1158,6 +1158,8 @@
   function celebrate(){ if(_celebrated) return; _celebrated=true; buzz([0,90,60,90,60,150]); playFanfare(); confettiBurst(); }
   function ordinal(n){ var s=["th","st","nd","rd"], v=n%100; return n+(s[(v-20)%10]||s[v]||s[0]); }
 
+  /* #finalBig is role=alert: writing the same words again re-announces them (the podium steps call quietFinal 2 or 3 times), so only a CHANGED text is written. */
+  function setBig(t){ var e=$("finalBig"); if(e && e.textContent!==t) e.textContent=t; }
   function decorateFinal(){
     /* NO WIN ON 0 POINTS (live play, 15 Nov 2026): a night where nobody scored ranked every team 1st, and the phone said
        "YOU WON! 0 points" with the trophy and the fanfare. First place needs points: 0 points is "That's a wrap, thanks for
@@ -1167,17 +1169,17 @@
     $("finalScore").textContent=P.total+" points";
     if(r===1){
       $("finalEmoji").innerHTML="&#127942;";                       // trophy
-      $("finalBig").textContent="YOU WON!"; $("finalSub").textContent="You topped the leaderboard tonight";
+      setBig("YOU WON!"); $("finalSub").textContent="You topped the leaderboard tonight";
       $("finalRank").textContent="1st place"; if(wrap) wrap.classList.add("winner");
       celebrate();                                                  // confetti + fanfare + buzz
     } else if(r===2 || r===3){
       $("finalEmoji").innerHTML = (r===2 ? "&#129352;" : "&#129353;"); // silver / bronze medal
-      $("finalBig").textContent = ordinal(r)+" place!"; $("finalSub").textContent="On the podium tonight, nicely done";
+      setBig(ordinal(r)+" place!"); $("finalSub").textContent="On the podium tonight, nicely done";
       $("finalRank").textContent = "You finished "+ordinal(r); if(wrap) wrap.classList.remove("winner");
       confettiBurst();
     } else {
       $("finalEmoji").innerHTML="&#127881;";
-      $("finalBig").textContent="That's a wrap"; $("finalSub").textContent="Thanks for playing tonight";
+      setBig("That's a wrap"); $("finalSub").textContent="Thanks for playing tonight";
       $("finalRank").textContent = r ? ("You finished "+ordinal(r)) : ""; if(wrap) wrap.classList.remove("winner");   // never "of 16" (Dean, 4 Nov 2026)
     }
     (typeof paintPin==="function" && paintPin(r));   // guarded: suites lift this function and run it alone. winner check: 1st place only, and never on 0 points (r is 0 then)
@@ -1246,7 +1248,7 @@
     (typeof paintPin==="function" && paintPin(0));   // guarded, as above: no winner PIN while the podium is still to be announced, or when the host ended the game
     $("finalScore").textContent=P.total+" points";
     $("finalEmoji").innerHTML="&#127881;";
-    $("finalBig").textContent="That's a wrap";
+    setBig("That's a wrap");
     $("finalSub").textContent="Thanks for playing tonight";
     $("finalRank").textContent="";
     var n=document.querySelector("#vFinal .pnote"); if(n) n.textContent=note||"";

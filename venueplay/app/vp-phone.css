@@ -276,6 +276,10 @@ body.light #vCard .card9 .cc.justcalled:focus-visible{outline-color:#fff!importa
 body.light .vp-out .wcard,body.light .vp-out .sharenote{color:var(--muted,#5c5666)}
 body.light .vp-out .wcard b{color:var(--text,#191420)}
 body.light .vp-out .owed{color:#08683f!important}
+/* The winner PIN and the trivia final screen in light (review 26 Nov: PIN green 1.45:1 bingo, 1.76:1 musical; trivia white and gold 1.14 to 1.21:1). Dark theme untouched. */
+body.light .winpin b{color:#075c37}
+body.light .scorebox,body.light .finalwrap .winpin,body.light .winner #finalSub{color:var(--text,#191420)}
+body.light .finalwrap .winpin b,body.light .finalwrap.winner .fk{color:#7a4f00}
 /* Keyboard: a focused card square gets a ring (the squares are now buttons for a keyboard or switch). Inside the square, so
    no overflow clip hides it and no size changes. */
 .card9 .cc:focus-visible,.card5 .cc:focus-visible{outline:3px solid var(--pink,#FF1F8E);outline-offset:-3px}
