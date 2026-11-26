@@ -139,31 +139,31 @@
 
   /* join corner (running only) */
   .tv-join{position:absolute;left:2cqw;bottom:2cqw;display:flex;align-items:center;gap:1cqw;z-index:6;background:rgba(0,0,0,.42);border:1px solid var(--line-2);border-radius:1.2cqw;padding:.8cqw 1.4cqw .8cqw .8cqw;backdrop-filter:blur(4px)}
-  .qrmini{width:clamp(44px,8cqw,96px);height:clamp(44px,8cqw,96px);background:#fff;border-radius:.6cqw;padding:.4cqw;flex:none}
+  .qrmini{width:clamp(44px,9.5cqw,220px);height:clamp(44px,9.5cqw,220px);background:#fff;border-radius:.6cqw;padding:.9cqw;flex:none}
   .qrmini canvas{display:block;width:100%!important;height:100%!important;image-rendering:pixelated}
-  .tv-join .tjl{font-family:'Hanken Grotesk',sans-serif;font-weight:700;text-transform:none;letter-spacing:0;font-size:clamp(11px,1.3cqw,20px);color:var(--muted)}
-  .tv-join .tjc{font-family:'JetBrains Mono',monospace;font-weight:700;font-size:clamp(13px,2.4cqw,24px);color:var(--gold);letter-spacing:.08em}
+  .tv-join .tjl{font-family:'Hanken Grotesk',sans-serif;font-weight:700;text-transform:none;letter-spacing:0;font-size:clamp(11px,1.8cqw,36px);color:var(--muted)}
+  .tv-join .tjc{font-family:'JetBrains Mono',monospace;font-weight:700;font-size:clamp(13px,2.4cqw,52px);color:var(--gold);letter-spacing:.08em}
 
   /* claim / win */
   .checking{font-family:'Anton',sans-serif;text-transform:uppercase;font-size:clamp(34px,10cqw,120px);color:#fff;line-height:.9;margin:1cqw 0}
-  .holdmusic{font-family:'JetBrains Mono',monospace;font-size:clamp(12px,2.6cqw,22px);color:var(--roll);letter-spacing:.04em}
+  .holdmusic{font-family:'JetBrains Mono',monospace;font-size:clamp(12px,2.6cqw,36px);color:var(--roll);letter-spacing:.04em}
   .claimname{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:clamp(18px,4cqw,44px);color:#fff;margin-top:1cqw}
   .winbingo{font-family:'Anton',sans-serif;font-size:clamp(44px,14cqw,180px);line-height:.85;margin-top:2.4cqw;
     background:linear-gradient(100deg,#E9A93A 0%,#FFC24B 28%,#FFF3D0 46%,#FFC24B 64%,#E9A93A 100%);background-size:220% auto;
     -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:transparent;
     filter:drop-shadow(0 0 38px rgba(255,194,75,.42));animation:shimmer 3.2s linear infinite, winpop .6s ease-out}
   .wname{font-family:'Anton',sans-serif;text-transform:uppercase;font-size:clamp(24px,6cqw,72px);color:var(--pink);line-height:1;margin-top:1cqw;text-shadow:0 0 36px rgba(255,31,142,.55)}
-  .winslabel{font-family:'Hanken Grotesk',sans-serif;font-weight:800;text-transform:none;letter-spacing:0;color:var(--muted);font-size:clamp(14px,2.2cqw,28px);margin-top:1.6cqw}
+  .winslabel{font-family:'Hanken Grotesk',sans-serif;font-weight:800;text-transform:none;letter-spacing:0;color:var(--muted);font-size:clamp(14px,2.2cqw,40px);margin-top:1.6cqw}
   .winprize{font-family:'Anton',sans-serif;font-size:clamp(28px,8cqw,96px);color:var(--gold);line-height:1;margin-top:.4cqw;filter:drop-shadow(0 0 24px rgba(255,194,75,.4))}
   /* THE WIN CARD GROWS WITH A BIG TELLY. Every size above stops at a pixel cap, which is the
      right look up to a 1920 wide screen and a postage stamp on a 3840 one: at 4K the winner's
      name sat in a 1025px box in the middle of the wall (live audit, 14 Oct 2026). Each cap is
      now the larger of the old pixels and the same size as a share of the width at 1920, so
      nothing changes at 1080p or below and a 4K wall gets the same composition, twice the size. */
-  #tvWin .eyebrow{font-size:clamp(14px,2.2cqw,max(28px,1.4cqw))}
+  #tvWin .eyebrow{font-size:clamp(14px,2.2cqw,max(40px,1.4cqw))}
   #tvWin .winbingo{font-size:clamp(44px,14cqw,max(180px,9.375cqw))}
   #tvWin .wname{font-size:clamp(24px,6cqw,max(72px,3.75cqw))}
-  #tvWin .winslabel{font-size:clamp(14px,2.2cqw,max(28px,1.4cqw))}
+  #tvWin .winslabel{font-size:clamp(14px,2.2cqw,max(40px,1.4cqw))}
   #tvWin .winprize{font-size:clamp(28px,8cqw,max(96px,5cqw))}
   #tvWin .jsub{font-size:clamp(11px,2cqw,max(16px,.834cqw))}
   @keyframes shimmer{to{background-position:220% center}}
@@ -242,7 +242,7 @@
   #tvRun .ptok .ptt{min-width:0;overflow:hidden;white-space:nowrap}
   #tvRun .ptok.cut .ptt{-webkit-mask-image:linear-gradient(90deg,#000 82%,transparent);mask-image:linear-gradient(90deg,#000 82%,transparent)}
   #tvRun .ptok.new{background:#1A1A1F;border-color:var(--pink);color:#fff;box-shadow:none}
-  .mstrip .mnext{flex:0 0 16.4cqw;width:16.4cqw;height:100%;border-radius:.73cqw;border:.16cqw dashed #4A4A55;display:flex;align-items:center;justify-content:center;font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:1.56cqw;color:#8A8A95}
+  .mstrip .mnext{flex:0 0 16.4cqw;width:16.4cqw;height:100%;border-radius:.73cqw;border:.16cqw dashed #4A4A55;display:flex;align-items:center;justify-content:center;font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:2.2cqw;color:#B4B4BE}
   #tvRun .pblabel,#tvRun .mpat,#tvRun .mprize{display:none}   /* the old pieces, kept for the console's words; the new wall says it in one sentence */
 </style>
 <link rel="stylesheet" href="/app/vp-tvsafe.css">   <!-- every TV screen inside a 5% title-safe margin (INBOX 287.1, 12 Nov 2026) -->
@@ -784,8 +784,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
   if(typeof supabase==="undefined" || !supabase.createClient){
     var _rc=document.createElement("div");
     _rc.setAttribute("style","position:fixed;inset:0;z-index:99999;display:flex;align-items:center;"+
-      "justify-content:center;background:#0A0A0B;color:#8A8A95;text-align:center;padding:24px;"+
-      "font:600 24px/1.4 system-ui,-apple-system,sans-serif");
+      "justify-content:center;background:#0A0A0B url(/brand/venueplay-icon-pink.svg) no-repeat center center;background-size:9vw auto;");
     /* silent: a TV never shows trouble text (Dean, 7 Nov 2026); the cover stays blank while the page reloads or falls back to /tv */
     (document.body||document.documentElement).appendChild(_rc);
     /* Cap the retries. This reloaded every 4 seconds indefinitely, and the parent /tv marks the

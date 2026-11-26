@@ -124,15 +124,15 @@
      from the window's edge plus the wall's own 2cqw. It is part of the slide, so it fades in and out with it. */
   .ad .slideqr{position:absolute;right:2cqw;bottom:2cqw;z-index:3;display:flex;align-items:center;gap:1cqw;background:rgba(0,0,0,.62);border:1px solid var(--line-2);border-radius:1.2cqw;padding:.8cqw 1.4cqw .8cqw .8cqw}
   #tvAds .ad-photo .slideqr{right:calc(5vw + 2cqw);bottom:calc(5vh + 2cqw)}
-  .ad .slideqr .qrmini{width:clamp(56px,9cqw,150px);height:clamp(56px,9cqw,150px)}
-  .ad .slideqr .sqt{font-family:'Hanken Grotesk',sans-serif;font-weight:800;text-transform:uppercase;letter-spacing:.08em;font-size:clamp(12px,1.9cqw,34px);line-height:1.05;color:#fff}
+  .ad .slideqr .qrmini{width:clamp(56px,11cqw,300px);height:clamp(56px,11cqw,300px)}
+  .ad .slideqr .sqt{font-family:'Hanken Grotesk',sans-serif;font-weight:800;text-transform:uppercase;letter-spacing:.08em;font-size:clamp(12px,1.9cqw,60px);line-height:1.05;color:#fff}
   /* #tvFloor IS NOT AN .ad (it must never fade out with the rotation), so it is named beside it here.
      It was missing, and for the first 10 to 15 seconds on a slow screen the room saw "Game on here"
      in the browser's plain 16px type (UX audit 3.1, 30 Oct 2026). */
   .ad .adtag,#tvFloor .adtag{font-family:'Hanken Grotesk',sans-serif;font-weight:700;text-transform:none;letter-spacing:0;font-size:clamp(14px,2.8cqw,30px);color:var(--pink)}   /* sentence case, no spaced capitals (no-AI-look rule; INBOX 375, 13 Nov 2026) */
   .ad .adbig,#tvFloor .adbig{font-family:'Anton',sans-serif;text-transform:uppercase;font-size:clamp(34px,9cqw,96px);color:#fff;line-height:.98;margin:1.6cqw 0}
   .ad .adsub,#tvFloor .adsub{font-family:'Manrope',sans-serif;font-weight:600;font-size:clamp(14px,3cqw,32px);color:var(--text);max-width:82cqw}
-  .ad .adhelp{position:absolute;bottom:3.5cqw;font-family:'Manrope',sans-serif;font-weight:500;font-size:clamp(11px,1.5cqw,17px);color:var(--faint)}
+  .ad .adhelp{position:absolute;bottom:3.5cqw;font-family:'Manrope',sans-serif;font-weight:500;font-size:clamp(11px,2cqw,40px);color:var(--faint)}
   /* The support line is for whoever is setting the screen up, not for the room: shown while the
      address is unconfirmed and for thirty seconds after a mouse move, a touch or a key (Dean, 30 Oct). */
   .ad .adhelp.sup{display:none}
@@ -150,7 +150,7 @@
   .wkrow{display:grid;grid-template-columns:1fr auto auto;align-items:baseline;gap:14px;padding:1.7cqw clamp(14px,2.4cqw,26px);border:1px solid var(--line);border-radius:1.2cqw;background:rgba(255,255,255,.02)}
   .wkrow.tonight{border-color:var(--gold);background:rgba(255,194,75,.08)}
   .wkday{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:clamp(15px,3.4cqw,30px);color:#fff;text-align:left}
-  .wkday .tn{font-family:'Hanken Grotesk',sans-serif;font-weight:700;font-size:clamp(11px,1.9cqw,18px);color:var(--gold);text-transform:none;letter-spacing:0;margin-left:10px}
+  .wkday .tn{font-family:'Hanken Grotesk',sans-serif;font-weight:700;font-size:clamp(11px,1.9cqw,38px);color:var(--gold);text-transform:none;letter-spacing:0;margin-left:10px}
   .wkjack{font-family:'Anton',sans-serif;font-size:clamp(20px,4.4cqw,40px);color:var(--gold);line-height:1}
   .wktime{font-family:'Hanken Grotesk',sans-serif;font-weight:700;font-size:clamp(12px,2.4cqw,24px);color:var(--muted);min-width:70px;text-align:right}   /* a time in normal type, not mono (INBOX 375) */
   /* WHAT'S ON: its look lives in /app/vp-whatson-css.js (one copy for this wall and the account page's preview, 13 Nov 2026). */
@@ -179,7 +179,7 @@
   .su-go > a{box-sizing:border-box;width:min(26cqw,440px);min-width:min(220px,100%);height:clamp(48px,5.6cqw,86px);display:flex;align-items:center;justify-content:center}
   .su-head{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:clamp(18px,2.5cqw,40px);line-height:1.15;color:#fff}
   .su-head b{color:var(--pink);font-weight:800}
-  .su-text{font-family:'Manrope',sans-serif;font-weight:600;font-size:clamp(14px,1.75cqw,28px);line-height:1.4;color:var(--text)}
+  .su-text{font-family:'Manrope',sans-serif;font-weight:600;font-size:clamp(14px,2cqw,40px);line-height:1.4;color:var(--text)}
   .su-text b{color:#fff}
   /* "Get it on Google Play": Google's own badge, unchanged, from Google's own address (Dean, 31 Oct 2026: the plain
      triangle did not show the logo properly). If it cannot load, the words version below stands in. */
@@ -191,7 +191,7 @@
   .gplay .gp-text{display:inline-flex;align-items:center;gap:1cqw}
   .gplay .gp-tri{width:0;height:0;border-top:clamp(11px,1.3cqw,22px) solid transparent;border-bottom:clamp(11px,1.3cqw,22px) solid transparent;border-left:clamp(18px,2.1cqw,36px) solid #fff;flex:none}
   .gplay .gp-words{display:flex;flex-direction:column;line-height:1.05}
-  .gplay .gp-small{font-family:'Manrope',sans-serif;font-weight:600;text-transform:uppercase;letter-spacing:.06em;font-size:clamp(10px,1.1cqw,18px)}
+  .gplay .gp-small{font-family:'Manrope',sans-serif;font-weight:600;text-transform:uppercase;letter-spacing:.06em;font-size:clamp(10px,1.5cqw,30px)}
   .gplay .gp-big{font-family:'Hanken Grotesk',sans-serif;font-weight:700;font-size:clamp(18px,2.3cqw,38px)}
   .su-btn{display:inline-block;text-align:center;text-decoration:none;background:var(--pink);color:#fff;border-radius:1cqw;padding:1cqw 2cqw;
     font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:clamp(16px,2cqw,32px)}
@@ -204,8 +204,8 @@
   .su-store{box-sizing:border-box;width:min(26cqw,440px);min-width:min(220px,100%);height:clamp(48px,5.6cqw,86px);display:flex;flex-direction:column;align-items:center;justify-content:center;
     border:2px solid var(--line);border-radius:1cqw;line-height:1.1}
   .su-store .ss-name{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:clamp(15px,1.8cqw,30px);color:#fff}
-  .su-store .ss-when{font-family:'Manrope',sans-serif;font-weight:600;font-size:clamp(11px,1.2cqw,20px);color:var(--muted)}
-  .pt-code{font-family:'JetBrains Mono',monospace;font-weight:700;font-size:clamp(11px,1.9cqw,18px);color:var(--gold);letter-spacing:.1em;margin-top:.6cqw}
+  .su-store .ss-when{font-family:'Manrope',sans-serif;font-weight:600;font-size:clamp(11px,1.6cqw,32px);color:var(--muted)}
+  .pt-code{font-family:'JetBrains Mono',monospace;font-weight:700;font-size:clamp(11px,1.9cqw,38px);color:var(--gold);letter-spacing:.1em;margin-top:.6cqw}
 
   /* ---- "SAVE THIS PAGE" (a screen that was just set up by its code) ----
      Top centre, under where the connection pill sits, only over the venue's own advertising: it goes
@@ -216,7 +216,7 @@
   .savenote .sn-text{font-family:'Manrope',sans-serif;font-weight:600;font-size:clamp(14px,1.8cqw,30px);line-height:1.4;color:var(--text)}
   .savenote .sn-text b{color:#fff;font-weight:800}
   .savenote .sn-link{display:block;margin-top:.5cqw;font-family:'JetBrains Mono',monospace;font-weight:700;font-size:clamp(15px,2.1cqw,34px);color:var(--gold);word-break:break-all}
-  .savenote .sn-hint{margin-top:.5cqw;font-family:'Manrope',sans-serif;font-size:clamp(11px,1.2cqw,18px);color:var(--muted)}
+  .savenote .sn-hint{margin-top:.5cqw;font-family:'Manrope',sans-serif;font-size:clamp(11px,1.6cqw,32px);color:var(--muted)}
 
   /* ---- wrong-link prompt (full overlay) ---- */
   .badvenue{position:absolute;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;background:rgba(5,5,6,.93);backdrop-filter:blur(4px);padding:6cqw}
@@ -376,9 +376,9 @@
      column can never reach into that corner, and it is written as the same clamp
      the badge uses so the two cannot drift apart: 2cqw of offset, .8cqw of
      padding top and bottom, the QR itself, then a little air. */
-  .runleft{flex:0 0 41%;display:flex;flex-direction:column;align-items:center;justify-content:center;padding-bottom:calc(5.1cqw + clamp(44px,8cqw,110px))}
+  .runleft{flex:0 0 41%;display:flex;flex-direction:column;align-items:center;justify-content:center;padding-bottom:calc(5.1cqw + clamp(44px,9.5cqw,220px))}
   .runright{flex:1;min-width:0}
-  .balleye{font-family:'Hanken Grotesk',sans-serif;font-weight:700;text-transform:uppercase;letter-spacing:.2em;font-size:clamp(9px,1.7cqw,14px);color:var(--muted)}
+  .balleye{font-family:'Hanken Grotesk',sans-serif;font-weight:700;text-transform:uppercase;letter-spacing:.2em;font-size:clamp(9px,1.7cqw,28px);color:var(--muted)}
   /* the resting "number called" is itself a bingo ball, so the big reveal settles into an
      identical ball with no visible handoff */
   /* HEIGHT-AWARE, because this column is a stack of things sized by WIDTH. Once the row of recent
@@ -458,9 +458,9 @@
   .bnum.cur{background:var(--gold);color:#1a1000;border-color:transparent;box-shadow:0 0 14px rgba(255,194,75,.6)}
 
   .tv-join{position:absolute;left:2cqw;bottom:2cqw;display:flex;align-items:center;gap:1cqw;z-index:6;background:rgba(0,0,0,.42);border:1px solid var(--line-2);border-radius:1.2cqw;padding:.8cqw 1.4cqw .8cqw .8cqw;backdrop-filter:blur(4px)}
-  .qrmini{width:clamp(44px,8cqw,110px);height:clamp(44px,8cqw,110px);background:#fff;border-radius:.6cqw;padding:.4cqw;flex:none}
+  .qrmini{width:clamp(44px,9.5cqw,220px);height:clamp(44px,9.5cqw,220px);background:#fff;border-radius:.6cqw;padding:.9cqw;flex:none}
   .qrmini canvas{display:block;width:100%!important;height:100%!important;image-rendering:pixelated}
-  .tv-join .tjl{font-family:'Hanken Grotesk',sans-serif;font-weight:700;text-transform:none;letter-spacing:0;font-size:clamp(10px,1.4cqw,24px);color:var(--muted)}
+  .tv-join .tjl{font-family:'Hanken Grotesk',sans-serif;font-weight:700;text-transform:none;letter-spacing:0;font-size:clamp(10px,1.8cqw,36px);color:var(--muted)}
   /* The join code a latecomer reads from across the bar. The 26px ceiling won on every 1080p TV. */
   .tv-join .tjc{font-family:'JetBrains Mono',monospace;font-weight:700;font-size:clamp(13px,2.4cqw,52px);color:var(--gold);letter-spacing:.08em}
 
@@ -474,7 +474,7 @@
     -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:transparent;
     filter:drop-shadow(0 0 38px rgba(255,194,75,.42));animation:shimmer 3.2s linear infinite, winpop .6s ease-out}
   .wname{font-family:'Anton',sans-serif;text-transform:uppercase;font-size:clamp(24px,6cqw,80px);color:var(--pink);line-height:1;margin-top:1cqw;text-shadow:0 0 36px rgba(255,31,142,.55)}
-  .winslabel{font-family:'Hanken Grotesk',sans-serif;font-weight:800;text-transform:uppercase;letter-spacing:.24em;color:var(--muted);font-size:clamp(10px,2cqw,18px);margin-top:1.6cqw}
+  .winslabel{font-family:'Hanken Grotesk',sans-serif;font-weight:800;text-transform:uppercase;letter-spacing:.24em;color:var(--muted);font-size:clamp(10px,2cqw,36px);margin-top:1.6cqw}
   .winprize{font-family:'Anton',sans-serif;font-size:clamp(28px,8cqw,110px);color:var(--gold);line-height:1;margin-top:.4cqw;filter:drop-shadow(0 0 24px rgba(255,194,75,.4))}
   @keyframes shimmer{to{background-position:220% center}}
   @keyframes winpop{0%{transform:scale(.82);opacity:0}60%{transform:scale(1.04)}100%{transform:scale(1);opacity:1}}
@@ -500,7 +500,7 @@
      and "WINS" were wide-spaced mono capitals, the AI look. Plain words in Manrope: "Last called", "Last five balls". */
   /* running */
   #tvRun.runlayer{padding:calc(9cqw) 5% 3% 5%;gap:3cqw}
-  #tvRun .runleft{flex:0 0 34%;padding-bottom:calc(5.1cqw + clamp(44px,8cqw,110px))}
+  #tvRun .runleft{flex:0 0 34%;padding-bottom:calc(5.1cqw + clamp(44px,9.5cqw,220px))}
   #tvRun .balleye{font-family:'Manrope',sans-serif;font-weight:700;text-transform:none;letter-spacing:0;text-indent:0;font-size:1.7cqw;line-height:1.2;color:#8A8A95}
   #tvRun .lastlbl{margin-top:min(2.2cqw,3vh)}
   #tvRun .curball{width:min(23cqw,32vh);aspect-ratio:1;border-radius:50%;margin:min(1.2cqw,1.6vh) 0 0;background:#0A0A0B;border:.85cqw solid var(--pink);box-shadow:none}
@@ -1982,7 +1982,7 @@
     function secsFor(i){
       var e=entries[i];
       var sec=(e && e.type==="slide" && e.slide && e.slide.seconds) ? e.slide.seconds : (e && e.secs) ? e.secs : ADS.rotationSecs;
-      return Math.max(2, sec||7)*1000;
+      return Math.max(5, sec||7)*1000;   /* 5 s floor (INBOX 837): a picture slide carries its words in the picture; about 12 words at 3 a second, plus the fade. Explicit longer seconds are untouched; the Worker saves 3 to 60, so only a 3 s or 4 s slide is lifted. */
     }
     /* EVERY SCREEN IN THE VENUE ON THE SAME SLIDE.
        Each wall used to count its own loop from the moment it loaded, so two TVs switched on a

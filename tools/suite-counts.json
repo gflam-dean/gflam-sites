@@ -1707,6 +1707,10 @@
   "checks": 80,
   "counted_by": "lines"
  },
+ "tools/test-tv-readability-837-26nov.js": {
+  "checks": 118,
+  "counted_by": "lines"
+ },
  "tools/test-tv-reload-state-17nov.js": {
   "checks": 18,
   "counted_by": "lines"
