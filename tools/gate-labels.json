@@ -148,6 +148,7 @@
   "draw-again.test.js",
   "draw-fairness.test.js",
   "draw-hold.test.js",
+  "draw-journey-844.test.js",
   "draw-looks-default-in-chrome.test.py",
   "draw-looks-snapshot.test.py",
   "draw-moments-console-in-chrome.test.py",

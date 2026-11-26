@@ -7880,14 +7880,32 @@ async function handleDrawResolve(request, env, json) {
   const staff = await requireStaff(env, authUserId, session.venue_id);   // ENFORCED: staff at the venue (also kill-switch)
 
   const results = await sbGet(env, 'vp_raffle_results',
-    'game_id=eq.' + enc(gameId) + '&seq=eq.' + seq + '&select=id,ticket_number');
+    'game_id=eq.' + enc(gameId) + '&seq=eq.' + seq + '&select=id,ticket_number,outcome');
   if (!results.length) return json({ error: 'No draw with that seq' }, 404);
+  const tickets = results.map((r) => r.ticket_number);
+
+  /* THE RECORD MOVES ONLY FROM "drawn" (INBOX 844, 26 Nov 2026). This used to write whatever the request said, so a
+     late "claimed" from a second tablet turned a redrawn (no_show) ticket back into a winner and a late "no_show"
+     overwrote a claimed prize. The redraw path already refuses that; this does the same, in the same shape. The same
+     outcome sent again (a lost reply, the console's retry) is accepted and changes nothing. */
+  const was = results.map((r) => String(r.outcome || 'drawn'));
+  if (was.every((o) => o === outcome)) return json({ game_id: gameId, seq, outcome, tickets, already: true });
+  if (was.some((o) => o !== 'drawn')) {
+    const rec = was.find((o) => o !== 'drawn');
+    return json({ error: 'This draw is already recorded as ' + (rec === 'claimed' ? 'claimed' : 'not here') + '. Reload this page to see the current draw.', already: rec }, 409);
+  }
 
   const patch = { outcome };
   patch.status = (outcome === 'no_show') ? 'no_show' : 'winner';
-  await sbPatch(env, 'vp_raffle_results', 'game_id=eq.' + enc(gameId) + '&seq=eq.' + seq, patch);
+  /* Compare and set: only rows still "drawn" change, so two tablets answering at once cannot both win. */
+  const changed = await sbPatchReturning(env, 'vp_raffle_results', 'game_id=eq.' + enc(gameId) + '&seq=eq.' + seq + '&outcome=eq.drawn', patch);
+  if (!changed.length) {
+    /* Lost the race. If the winner was the SAME outcome (the console's retry racing its own first save), that is success. */
+    const now = await sbGet(env, 'vp_raffle_results', 'game_id=eq.' + enc(gameId) + '&seq=eq.' + seq + '&select=outcome');
+    if (now.length && now.every((r) => String(r.outcome || 'drawn') === outcome)) return json({ game_id: gameId, seq, outcome, tickets, already: true });
+    return json({ error: 'This draw is already recorded. Reload this page to see the current draw.', already: true }, 409);
+  }
 
-  const tickets = results.map((r) => r.ticket_number);
   await emitEvent(env, session, 'raffle.result', { game_id: gameId, seq, outcome, tickets }, actorRef(staff));
   return json({ game_id: gameId, seq, outcome, tickets });
 }
@@ -14657,7 +14675,7 @@ async function handlePraffleDraw(request, env, json) {
   const r = await praffleLoad(env, String(b.raffle_id || ''));
   if (r.venue_id !== g.venue.id) throw httpError(404, 'That raffle was not found.');
   if (Date.now() < new Date(r.closes_at).getTime()) {
-    return json({ error: 'Entries are still open until ' + praffleLocalWords(r.closes_at, g.venue.timezone, true) + '. Close entries first, then draw.' }, 409);
+    return json({ error: 'Entries are still open until ' + praffleLocalWords(r.closes_at, g.venue.timezone, true) + '. A started raffle runs to its end date, so the draw can be made after that. To close it early, contact venueplay on 07 5228 3667.' }, 409);
   }
   const prizes = Array.isArray(r.prizes) && r.prizes.length ? r.prizes : [{ title: 'Prize' }];
   const draws = await sbGet(env, 'vp_purchase_raffle_draws', 'raffle_id=eq.' + enc(r.id) + '&select=id,prize_index,entrant_id,outcome,drawn_at,redrawn_at&order=drawn_at.desc,id.desc');
