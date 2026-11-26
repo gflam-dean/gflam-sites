@@ -815,6 +815,10 @@
   "checks": 46,
   "counted_by": "lines"
  },
+ "tools/test-christmas-hours.js": {
+  "checks": 97,
+  "counted_by": "lines"
+ },
  "tools/test-collection-gate.js": {
   "checks": 28,
   "counted_by": "lines"

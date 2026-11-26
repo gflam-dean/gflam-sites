@@ -272,6 +272,23 @@
     return p;
   }
 
+  /* CLOSURE NOTICE (INBOX 853, 26 Nov 2026, Christmas hours). One line from the Worker's closed dates, shown above every
+     form in this widget (help page, console, contact form; venueplay and PartyPlay share it, so it holds no brand word).
+     Empty and hidden on every ordinary day, and when the Worker cannot be reached: the form is never held up by it. */
+  var closureP = null;
+  function closureLine() {
+    if (!closureP) {
+      try { closureP = root.fetch(API + "/help/closure").then(function (r) { return r.json(); }).then(function (j) { return (j && j.closure && j.closure.text) || ""; }).catch(function () { return ""; }); }
+      catch (e) { closureP = Promise.resolve(""); }
+    }
+    return closureP;
+  }
+  function closureStrip(sfx) {
+    var p = el("p", "vph-call vph-closed"); p.id = "vphClosed" + (sfx || ""); p.hidden = true;
+    closureLine().then(function (t) { if (t) { p.textContent = t; p.hidden = false; } });
+    return p;
+  }
+
   /* ---- the form ---- */
   function field(label, input) { var w = el("div"); var l = el("label", "", label); if (input.id) l.setAttribute("for", input.id); w.appendChild(l); w.appendChild(input); return w; }
   function input(type, id, extra) { var i = el(type === "textarea" ? "textarea" : "input"); if (type !== "textarea") i.type = type; i.id = id; for (var k in (extra || {})) i.setAttribute(k, extra[k]); return i; }
@@ -312,6 +329,7 @@
     function input2(type, id, extra) { return input(type, id + sfx, extra); }
     var f = el("form"); f.setAttribute("novalidate", ""); f.className = "vph-form";
     var ph = phoneFor(ctx);
+    f.appendChild(closureStrip(sfx));
     if (ph) f.appendChild(callLine(ph, sfx));
     if (issue && !venueMode) { var about = el("div", "vph-about"); about.appendChild(el("span", "", "About: ")); about.appendChild(el("b", "", issue.title)); f.appendChild(about); }
     var hp = input2("text", "vphWebsite", { name: "website", tabindex: "-1", autocomplete: "off", "aria-hidden": "true" });
