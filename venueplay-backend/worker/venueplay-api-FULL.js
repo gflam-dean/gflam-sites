@@ -2087,12 +2087,16 @@ async function vpaSelectAll(env, table, query, pageSize) {
   return out;
 }
 
-async function vpaSelect(env, table, query) {
+async function vpaSelect(env, table, query, strict) {
   const res = await fetch(env.SUPABASE_URL + '/rest/v1/' + table + '?' + query, {
     method: 'GET',
     headers: vpaHeaders(env),
   });
-  if (!res.ok) return [];
+  if (!res.ok) {
+    /* strict: a caller that must NOT carry on when the read failed (the room-name clash check) asks to be told. */
+    if (strict) { const e = new Error('read ' + table + ': ' + res.status); e.status = res.status; throw e; }
+    return [];
+  }
   return await res.json();
 }
 
@@ -2273,7 +2277,74 @@ function vpTeamTally(boards) {
        royal-hotel-2026-a1b2c3    nine of them, which does not
 
    Existing venues are untouched. This only decides the name a NEW venue gets. */
-async function vpaSlugTaken(env, slug) {
+/* TWO ADDRESSES, ONE SET OF ROOMS (INBOX 846, security reviews 26 Nov 2026).
+   Every room a venue has (its own, and trivia, musical, raffle, members) is named "vp-" + a 6 character hash of the slug with
+   every character that is not a letter or a number REMOVED (roomVenueCode / roomVenueRooms in venueplay-room.js, copied into
+   the game Worker). So royalhotel and royal-hotel have the SAME rooms, the main room of trivia-royal-hotel is the trivia room
+   of royal-hotel, and two unrelated names can even meet by chance in the 6 characters (a brute force found the-pub-4uxoy,
+   whose trivia room is royal-hotel's raffle room). Two venues on one room share TVs, phones and host tickets.
+   Existing room names cannot change (live TVs), so the guard is at the door and it is EXACT: work out the rooms the new
+   address would have, with this copy of the room server's own derivation, and refuse it if ANY of them is a room of ANY other
+   venue's current or old address. The stripped-equal and format-word cases are just cases of that. The two functions below
+   are copies; slug-room-clash.test.js fails if they differ from venueplay-room.js or venueplay-game.js.
+   The lists are read in full, page after page (a full page only means "read the next one"). A read that fails THROWS: a sign-up
+   or a move that cannot be checked must not go ahead (callers that charge first undo it, see vpbAddVenue). */
+const VPA_ROOM_FORMATS = ['trivia', 'musical', 'raffle', 'members'];
+function vpaRoomVenueCode(slug) {
+  let s = String(slug || '').toLowerCase().replace(/[^a-z0-9]/g, ''), h = 2166136261 >>> 0;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+  const A = 'ACDEFGHJKMNPQRSTUVWXYZ2345679'; let out = '', x = h || 1;
+  for (let j = 0; j < 6; j++) { x = (Math.imul(x, 1103515245) + 12345) >>> 0; out += A[x % A.length]; }
+  return out;
+}
+/* roomVenueRooms without its "must look like a slug" gate: an address that room server would not serve still gets its rooms
+   worked out here, so a stored odd slug can never hide a clash. An address with no letter or number has no usable rooms: [] . */
+function vpaRoomNames(slug) {
+  const s = String(slug == null ? '' : slug).trim().toLowerCase();
+  if (!/[a-z0-9]/.test(s)) return [];
+  const out = ['vp-' + vpaRoomVenueCode(s)];
+  for (let i = 0; i < VPA_ROOM_FORMATS.length; i++) out.push('vp-' + vpaRoomVenueCode(VPA_ROOM_FORMATS[i] + '-' + s));
+  return out;
+}
+async function vpaRoomRead(env, table, cols, order, optional) {
+  const SIZE = 1000, CAP = 200, out = [];
+  for (let page = 0; page < CAP; page++) {
+    let rows;
+    try { rows = await vpaSelect(env, table, 'select=' + cols + '&order=' + order + '&limit=' + SIZE + '&offset=' + out.length, true); }
+    catch (e) {
+      /* Before migration 212 runs the old-address table is not there (404): nothing to check. Any other failure stops. */
+      if (optional && page === 0 && e && e.status === 404) return [];
+      throw e;
+    }
+    if (!Array.isArray(rows)) throw new Error('read ' + table + ': the database answered with something that is not a list');
+    if (rows.length === 0) return out;   // only an EMPTY page ends the list
+    for (let i = 0; i < rows.length; i++) out.push(rows[i]);
+  }
+  throw new Error('read ' + table + ': more than ' + out.length + ' rows, page cap reached before the end of the list');
+}
+async function vpaRoomIndex(env) {
+  const venues = await vpaRoomRead(env, 'vp_venues', 'id,slug', 'id.asc', false);
+  const olds = await vpaRoomRead(env, 'vp_venue_slug_aliases', 'slug,venue_id', 'slug.asc', true);
+  const byRoom = {};
+  venues.concat(olds).forEach(function (r) {
+    if (!r) return;
+    const owner = String(r.venue_id || r.id || '');
+    vpaRoomNames(r.slug).forEach(function (n) { (byRoom[n] = byRoom[n] || []).push(owner); });
+  });
+  return { byRoom: byRoom };
+}
+/* true when any room of this address is a room of an address that is NOT ownVenueId's (a venue never clashes with itself). */
+function vpaRoomClashIn(index, slug, ownVenueId) {
+  const names = vpaRoomNames(slug);
+  if (!names.length) return true;
+  const own = String(ownVenueId || '');
+  return names.some(function (n) { return (index.byRoom[n] || []).some(function (o) { return !own || o !== own; }); });
+}
+async function vpaSlugRoomClash(env, slug, ownVenueId, index) {
+  return vpaRoomClashIn(index || await vpaRoomIndex(env), slug, ownVenueId);
+}
+
+async function vpaSlugTaken(env, slug, ownVenueId, index) {
   const rows = await vpaSelect(env, 'vp_venues', 'slug=eq.' + encodeURIComponent(slug) + '&select=id&limit=1');
   if (rows && rows.length) return true;
   /* AN OLD ADDRESS IS TAKEN FOR EVER (migration 212, Dean's open question 32). A venue that moved its TV address keeps
@@ -2282,30 +2353,43 @@ async function vpaSlugTaken(env, slug) {
      nothing changes; after it, the database refuses the insert anyway (vp_venues_slug_alias_guard), and this keeps a
      sign-up from ever reaching that refusal. */
   const old = await vpaSelect(env, 'vp_venue_slug_aliases', 'slug=eq.' + encodeURIComponent(slug) + '&select=venue_id&limit=1');
-  return !!(old && old.length);
+  if (old && old.length) return true;
+  return await vpaSlugRoomClash(env, slug, ownVenueId, index);
 }
 
-async function vpaUniqueSlug(env, base, seed, postcode) {
+async function vpaUniqueSlug(env, base, seed, postcode, ownVenueId) {
   const pc = String(postcode || '').replace(/\D/g, '').slice(0, 4);
   const stem = base || ('venue-' + String(seed || '').replace(/[^a-z0-9]/gi, '').slice(0, 8));
+  /* The rooms of every other address are read ONCE for the whole ladder and every candidate is tested against that copy. */
+  let index = null;
+  const taken = async function (cand) {
+    if (!index) index = await vpaRoomIndex(env);
+    return vpaSlugTaken(env, cand, ownVenueId, index);
+  };
 
-  if (!(await vpaSlugTaken(env, stem))) return stem;
+  if (!(await taken(stem))) return stem;
 
   if (pc) {
     const withPc = stem + '-' + pc;
-    if (!(await vpaSlugTaken(env, withPc))) return withPc;
+    if (!(await taken(withPc))) return withPc;
   }
 
   // Two venues of the same name in the same postcode. Rare, and it does happen.
   const root = pc ? stem + '-' + pc : stem;
   for (let n = 2; n <= 9; n++) {
     const cand = root + '-' + n;
-    if (!(await vpaSlugTaken(env, cand))) return cand;
+    if (!(await taken(cand))) return cand;
   }
 
   /* Nine of them. Something is wrong, but a signup must not fail over a name, so
-     fall back to what cannot collide and let it be ugly. */
-  return root + '-' + String(seed || Date.now()).replace(/[^a-z0-9]/gi, '').slice(0, 6);
+     fall back to a name with a tail of its own, still checked, a few tries. If even those are
+     taken, stop: a name that was never checked must not be handed out. */
+  const tail = String(seed || Date.now()).replace(/[^a-z0-9]/gi, '').slice(0, 6).toLowerCase();
+  for (let t = 0; t < 5; t++) {
+    const cand = root + '-' + tail + (t ? '-' + (t + 1) : '');
+    if (!(await taken(cand))) return cand;
+  }
+  throw new Error('no free TV address for ' + stem);
 }
 
 // Australian mobile -> E.164 (+61...). Falls back to a bare +digits form.
@@ -2497,7 +2581,10 @@ async function vpaHandleVenue(request, env, json) {
   }
   const venueKind = kindIn || (entityType === 'non_profit' ? 'club' : 'pub');
 
-  const slug = await vpaUniqueSlug(env, slugIn, name, String((b.postcode || '')).replace(/\D/g, '').slice(0, 4));
+  /* Nothing has been made yet, so a check that cannot be read (or no free address) stops here, cleanly. */
+  let slug;
+  try { slug = await vpaUniqueSlug(env, slugIn, name, String((b.postcode || '')).replace(/\D/g, '').slice(0, 4)); }
+  catch (e) { return json({ error: 'The TV address could not be checked just now. Nothing was created. Try again in a minute.' }, 503); }
   let foundingId = null;
   let foundingRow = null;
   // HQ's Add venue form has always offered a comp/demo tick and this Worker has always ignored
@@ -3979,6 +4066,11 @@ async function vpaProspectSetUp(env, actor, b, json, opts) {
   const site = (env.SITE_URL || 'https://venueplay.com.au').replace(/\/+$/, '');
   const warnings = [];
   if (offer.warning) warnings.push(offer.warning);
+  /* THE TV ADDRESS FIRST (security review 26 Nov 2026): it reads the database and can now stop the sign-up, and nothing may
+     have been made when it does (no orphan account record, no second one on a retry). */
+  let slug;
+  try { slug = await vpaUniqueSlug(env, vpaSlugify(name), name, postcode); }
+  catch (e) { return json({ error: 'The TV address could not be checked just now.' + NONE.replace(/^\s*/, ' ') }, 503); }
   // 1. The account record: a paying founding row with no card, as /admin/venue makes one.
   const founding = await vpaInsert(env, 'venueplay_founding', {
     venue_name: name, contact_email: vpqRealEmail(email) || '', mobile: mobileRaw || null, postcode: postcode,
@@ -3987,7 +4079,6 @@ async function vpaProspectSetUp(env, actor, b, json, opts) {
   const foundingId = founding && founding.id;
   // 2. The venue. terms_required with NO compliance record: the console and the game Worker hold
   //    every game until the owner or a manager ticks section 6 themselves.
-  const slug = await vpaUniqueSlug(env, vpaSlugify(name), name, postcode);
   const venue = await vpaInsert(env, 'vp_venues', {
     name: name, slug: slug, timezone: vpaTimezoneFromPostcode(postcode), postcode: postcode, au_state: state,
     venue_kind: entityType === 'non_profit' ? 'club' : 'pub', entity_type: entityType,
@@ -10653,6 +10744,8 @@ const VPA_ADDRESS_REFUSED = {
   taken: 'Another venue already has that TV address.',
   taken_old: 'That was another venue\'s TV address and still forwards to it, so it can never be used again.',
   code_clash: 'That address would share a screen channel with another venue. Add the suburb or postcode to it.',
+  room_clash: 'That address is too close to another venue\'s TV address, so the two would share screens. Add the suburb or postcode to it.',
+  room_unchecked: 'The address could not be checked just now. Try again in a minute.',
   game_on: 'A game is open at this venue right now. Move the address once the night is over.',
   no_code: 'This venue has no join code of its own, so its printed code would change. Ask for help before moving it.',
   no_venue: 'That venue no longer exists.',
@@ -10683,7 +10776,8 @@ async function vpaHandleVenueAddress(request, env, json) {
     const stem = vpaSlugify(v.name);
     let proposed = stem;
     if (stem && stem !== v.slug && !olds.some(function (a) { return a.slug === stem; })) {
-      proposed = await vpaUniqueSlug(env, stem, venueId, v.postcode);
+      try { proposed = await vpaUniqueSlug(env, stem, venueId, v.postcode, venueId); }
+      catch (e) { return json({ error: VPA_ADDRESS_REFUSED.room_unchecked, reason: 'room_unchecked' }, 503); }
     }
     return json({ ok: true, venue_id: venueId, name: v.name || '', slug: v.slug || '', join_code: v.join_code || null,
                   old_addresses: olds, proposed: proposed || '', matches_name: !stem || proposed === v.slug });
@@ -10693,6 +10787,12 @@ async function vpaHandleVenueAddress(request, env, json) {
   const want = String(b.slug == null ? '' : b.slug).trim().toLowerCase();
   if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(want) || want.length < 2 || want.length > 80) return json({ error: VPA_ADDRESS_REFUSED.bad_slug }, 400);
   if (want === v.slug) return json({ error: VPA_ADDRESS_REFUSED.same }, 400);
+  /* INBOX 846: no address whose letters and numbers match another venue's (royalhotel and royal-hotel share rooms).
+     Checked here, before the database call; a check that cannot be read stops the move. */
+  let roomClash;
+  try { roomClash = await vpaSlugRoomClash(env, want, venueId); } catch (e) { roomClash = null; }
+  if (roomClash === null) return json({ error: VPA_ADDRESS_REFUSED.room_unchecked, reason: 'room_unchecked' }, 503);
+  if (roomClash) return json({ error: VPA_ADDRESS_REFUSED.room_clash, reason: 'room_clash' }, 409);
 
   const r = await vpaVenueAddressRpc(env, { p_venue_id: venueId, p_new_slug: want, p_actor_admin: actor.actorId || null, p_actor_label: actor.label || 'admin' });
   if (r.missing) return json({ error: 'Moving a TV address is not set up yet (database change 212). Nothing changed.' }, 503);
@@ -11718,6 +11818,7 @@ async function vpaProvisionFromCheckout(env, session) {
     // Log which step failed so a stuck venue is visible in HQ, then rethrow so
     // Stripe retries and the self-healing path above finishes it next time.
     try {
+      await vpaProvisionFailedAlert(env, 'founding:' + foundingId, step, e);
       await vpaInsert(env, 'vp_admin_audit', {
         actor_admin: null,
         actor_label: 'stripe',
@@ -11728,6 +11829,21 @@ async function vpaProvisionFromCheckout(env, session) {
     } catch (_) { /* best-effort; never mask the original error */ }
     throw e;
   }
+}
+
+/* A PAID SIGN-UP THAT COULD NOT GET ITS VENUE TELLS hello@ (re-check of INBOX 846, 26 Nov 2026).
+   The webhook throws, Stripe retries for up to 3 days, and until a retry works the customer has paid and has no venue. The only
+   record was an audit row nobody reads. Now the FIRST failure for that sign-up in a day sends one email (checked before the row is
+   written, so the row we are about to write is not what silences it). Never throws, never stops the retry. */
+async function vpaProvisionFailedAlert(env, target, step, e) {
+  try {
+    const seen = await vpaSelect(env, 'vp_admin_audit', 'target=eq.' + encodeURIComponent(target) + '&action=eq.venue_provision_failed&created_at=gte.'
+      + encodeURIComponent(new Date(Date.now() - 86400000).toISOString()) + '&select=id&limit=1');
+    if (seen && seen.length) return false;
+    return await vpaSendEmail(env, 'hello@venueplay.com.au', vpaAlertSubject('check', 'a paid sign-up could not get its venue'),
+      '<p>A customer has paid but their venue could not be made yet (' + vpaEsc(target) + ', step ' + vpaEsc(String(step || '')) + '): ' + vpaEsc(String((e && e.message) || e).slice(0, 200)) + '.</p>'
+      + '<p>Stripe will try again by itself for up to three days, and the venue is made on the first try that works. If this email repeats or you see no venue in HQ tomorrow, tell the builder.</p>');
+  } catch (_) { return false; }
 }
 
 /* ========================================================================
@@ -12151,6 +12267,7 @@ async function vpaProvisionGroup(env, session, f) {
     }
   } catch (e) {
     try {
+      await vpaProvisionFailedAlert(env, 'group:' + groupId, step, e);
       await vpaInsert(env, 'vp_admin_audit', {
         actor_admin: null, actor_label: 'stripe', action: 'venue_provision_failed',
         target: 'group:' + groupId,
@@ -15795,6 +15912,39 @@ async function vpbPlayerFlagAlert(env, o, venue, name, players, how) {
   return await vpaSendEmail(env, 'sales@venueplay.com.au', vpaAlertSubject('check', name + (how === 'signup' ? ' signed up with ' : ' added with ') + players + ' players'), html);
 }
 
+/* PUT A RAISED SUBSCRIPTION QUANTITY BACK, AND KNOW WHETHER IT WORKED (re-check of INBOX 846, 26 Nov 2026).
+   Add venue raises the quantity before the venue is made. If the venue then cannot be made, the quantity must go back, or the next
+   renewal invoice bills the extra players for a full period (the quantity is only corrected on invoice.paid, after that bill).
+   Returns true when Stripe took it. On an error answer or a failed call: a loud log line, a vp_admin_audit row
+   (add_venue_quantity_restore_failed) and ONE email to hello@ a day per account, and false, so the caller does not claim
+   "nothing was charged". The key repeats inside one minute for the same change, so a retried call is not applied twice. */
+async function vpbRestoreQuantity(env, o, itemId, wantQty, raisedQty, name, players) {
+  const want = Math.max(wantQty, 1);
+  let rb = null, thrown = null;
+  try {
+    rb = await vpbStripePost(env, 'subscription_items/' + encodeURIComponent(itemId), { quantity: want, proration_behavior: 'none' },
+      'addvenue-undo:' + itemId + ':' + raisedQty + '>' + want + ':' + Math.floor(Date.now() / 60000));
+  } catch (e) { thrown = e; }
+  if (!thrown && rb && !rb.error) return true;
+  const why = thrown ? ('the call failed: ' + String((thrown && thrown.message) || thrown).slice(0, 120)) : (!rb ? 'no answer from Stripe' : String(rb.error.message || rb.error.code || 'error').slice(0, 160));
+  console.log('[billing] add-venue: COULD NOT PUT THE QUANTITY BACK for ' + name + ' (item ' + itemId + ', should be ' + want + ', is ' + raisedQty + '): ' + why);
+  const acctId = (o.account && o.account.id) || '';
+  const target = 'account:' + acctId;
+  let seen = [];
+  try { seen = await vpaSelect(env, 'vp_admin_audit', 'target=eq.' + encodeURIComponent(target) + '&action=eq.add_venue_quantity_restore_failed&created_at=gte.'
+    + encodeURIComponent(new Date(Date.now() - 86400000).toISOString()) + '&select=id&limit=1'); } catch (_) { seen = []; }
+  await vpaInsert(env, 'vp_admin_audit', {
+    ...vpbActorFields(o), action: 'add_venue_quantity_restore_failed', target: target,
+    detail: { name: name, players: players, subscription_item: itemId, should_be: want, is_now: raisedQty, why: why, actor_user: o.authUserId || null },
+  }, false).catch(() => {});
+  if (!(seen && seen.length)) {
+    await vpaSendEmail(env, 'hello@venueplay.com.au', vpaAlertSubject('check', 'a plan size could not be put back after a venue was not added'),
+      '<p>An owner tried to add ' + vpaEsc(name) + ' (' + vpaEsc(String(players)) + ' players). The plan size was raised first, the venue could not be made, and putting the plan size back FAILED (' + vpaEsc(why) + ').</p>'
+      + '<p>Account ' + vpaEsc(acctId) + ', subscription item ' + vpaEsc(itemId) + ': it should be ' + vpaEsc(String(want)) + ' and is ' + vpaEsc(String(raisedQty)) + '. Nothing was charged today, but the next renewal would bill the extra players. Set it back to ' + vpaEsc(String(want)) + ' in Stripe.</p>').catch(() => false);
+  }
+  return false;
+}
+
 /* --- POST /account/add-venue : add a whole new venue to the account. --- */
 async function vpbAddVenue(request, env, json) {
   const o = await vpbRequireOwner(request, env);
@@ -15953,14 +16103,24 @@ async function vpbAddVenue(request, env, json) {
     }
     // Provision the new venue under the same account + owner login. forceNew only when a
     // same-named venue exists at a DIFFERENT postcode, which the block above has just established.
-    r = await vpaProvisionOneVenue(env, {
-      foundingId: foundingId, groupId: null, name: name, seats: players, postcode: postcode,
-      authUserId: o.authUserId, forceNew: !!(sameName && sameName.length), alertSource: 'add_venue',
-    });
+    /* THE QUANTITY WAS RAISED ABOVE, so a throw from here (the TV address check cannot read the database, or no free
+       address) must put it back exactly as a venue that was not made does (security review 26 Nov 2026). */
+    let provisionFailed = false;
+    try {
+      r = await vpaProvisionOneVenue(env, {
+        foundingId: foundingId, groupId: null, name: name, seats: players, postcode: postcode,
+        authUserId: o.authUserId, forceNew: !!(sameName && sameName.length), alertSource: 'add_venue',
+      });
+    } catch (e) { provisionFailed = true; r = null; console.log('[billing] add-venue: the venue could not be made for ' + name + ': ' + (e && e.message)); }
     if (!r || !r.created) {
+      /* THE RESTORE IS CHECKED (re-check 26 Nov). Stripe answers an error as JSON and a failed call throws, and either way the
+         raised quantity would stay and the next renewal would bill the extra players for a period. So: it is sent with an
+         idempotency key, the answer is read, and when it did not work we say so, write the audit row and tell hello@. */
       if (preBefore != null) {
-        await vpbStripePost(env, 'subscription_items/' + encodeURIComponent(preInfo.itemId), { quantity: Math.max(preBefore, 1), proration_behavior: 'none' });
+        const back = await vpbRestoreQuantity(env, o, preInfo.itemId, preBefore, preBefore + players, name, players);
+        if (!back) return json({ error: 'We could not finish adding that venue and could not reset your plan size. We have been told and will fix it. You have not been charged.' }, 502);
       }
+      if (provisionFailed) return json({ error: 'We could not add that venue just now. Nothing was added or charged. Please try again in a minute.' }, 503);
       // Nothing was added, and there is no name clash left to explain it, so do not invent one.
       return json({ error: 'Could not add that venue just now. Nothing was charged. Please try again, and if it keeps happening email hello@venueplay.com.au.' }, 500);
     }

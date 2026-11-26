@@ -696,7 +696,7 @@
   "counted_by": "lines"
  },
  "tools/test-add-venue-free-month.js": {
-  "checks": 80,
+  "checks": 90,
   "counted_by": "lines"
  },
  "tools/test-added-time-keeps-the-bonus-honest.js": {
@@ -2204,7 +2204,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/room-handover-auth.test.js": {
-  "checks": 40,
+  "checks": 74,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/screen-endpoint.test.js": {
@@ -2232,7 +2232,11 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/slug-ladder.test.js": {
-  "checks": 10,
+  "checks": 16,
+  "counted_by": "lines"
+ },
+ "venueplay-backend/worker/slug-room-clash.test.js": {
+  "checks": 76,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/sms-hook-failover.test.js": {
@@ -2428,7 +2432,7 @@
   "counted_by": "lines"
  },
  "tools/test-venue-address.js": {
-  "checks": 70,
+  "checks": 77,
   "counted_by": "lines"
  },
  "tools/test-venue-rename.js": {
