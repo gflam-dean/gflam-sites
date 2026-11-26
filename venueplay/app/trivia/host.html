@@ -2649,9 +2649,9 @@
               qtotal:G.qtotal||VPDemo.QUESTIONS, left:(G.status==="question" ? remainingSecs() : null), joinCode:G.joinCode||"", error:(($("hostErrBar") && $("hostErrBar").classList.contains("show")) ? (($("hostErrText")||{}).textContent||"").trim() : "") });   // only a shown error, in its own words
     if(G.busy) return;
     if(G.status==="setup"){ if(G.questionCount>0 && since>800 && !_demo.opened){ _demo.opened=true; openLobby(); } return; }
-    if(G.status==="lobby"){ if(joined>=1 && (joined>=DEMO_N || _demo.start)) startRound(); return; }
+    if(G.status==="lobby"){ if((joined>=1 && (joined>=DEMO_N || _demo.start)) || VPDemo.watchStart(since, joined, DEMO_N)) startRound(); return; }   // one player expected and nobody in after the short watch hold: it starts by itself (INBOX 850)
     if(G.status==="ready"){ if(since>=3000) firstQuestion(); return; }   // the show plays at the first question, as on a real night (16 Nov 2026)
-    if(G.status==="question"){ if(VPDemo.shouldReveal(remainingSecs(), answeredCount(), DEMO_N, joined)) reveal(); return; }   // joined: the server's count as well as this console's roster, so one answer never stands for two phones
+    if(G.status==="question"){ if(VPDemo.shouldReveal(remainingSecs(), answeredCount(), DEMO_N, joined) || VPDemo.watchReveal(since, joined)) reveal(); return; }   // joined: the server's count as well as this console's roster, so one answer never stands for two phones
     if(G.status==="reveal"){
       var last=G.qtotal && G.current && (G.current.qi||G.current.qseq)>=G.qtotal;
       if(last){ if(since>=6000 && now-(_demo.fin||0)>=6000){ _demo.fin=now; finish(); } }   // finish() can stay on reveal (a board that did not load): try again every 6 s, never in a burst

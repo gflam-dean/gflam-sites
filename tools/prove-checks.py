@@ -10851,6 +10851,46 @@ MUTATIONS = [
      '',
      'a venue with no code shows an empty box'),
 
+    ('the demo console, with one player expected and nobody in, starts after a 6 second hold and shows each question for 10 seconds until a phone joins; with a phone in, or more than one expected, or no ?demo=auto, nothing changes', 'venueplay/app/vp-demo.js',
+     'var WATCH_START_MS = 6000, WATCH_QUESTION_MS = 10000;',
+     'var WATCH_START_MS = 600, WATCH_QUESTION_MS = 10000;',
+     'the demo starts after 0.6 s, before the TV has anything to show'),
+
+    ('the demo console, with one player expected and nobody in, starts after a 6 second hold and shows each question for 10 seconds until a phone joins; with a phone in, or more than one expected, or no ?demo=auto, nothing changes', 'venueplay/app/vp-demo.js',
+     'var WATCH_START_MS = 6000, WATCH_QUESTION_MS = 10000;',
+     'var WATCH_START_MS = 6000, WATCH_QUESTION_MS = 1000;',
+     'a question with nobody in is up for one second'),
+
+    ('the demo console, with one player expected and nobody in, starts after a 6 second hold and shows each question for 10 seconds until a phone joins; with a phone in, or more than one expected, or no ?demo=auto, nothing changes', 'venueplay/app/vp-demo.js',
+     'parseInt(expected, 10) === 1 && sinceMs >= WATCH_START_MS',
+     'parseInt(expected, 10) >= 1 && sinceMs >= WATCH_START_MS',
+     'a three-player demo starts with nobody in it'),
+
+    ('the demo console, with one player expected and nobody in, starts after a 6 second hold and shows each question for 10 seconds until a phone joins; with a phone in, or more than one expected, or no ?demo=auto, nothing changes', 'venueplay/app/vp-demo.js',
+     'return (parseInt(joined, 10) || 0) === 0 && parseInt(expected, 10) === 1',
+     'return parseInt(expected, 10) === 1',
+     'a lobby with a phone in it is started by the watch rule over the normal one'),
+
+    ('the demo console, with one player expected and nobody in, starts after a 6 second hold and shows each question for 10 seconds until a phone joins; with a phone in, or more than one expected, or no ?demo=auto, nothing changes', 'venueplay/app/vp-demo.js',
+     'return (parseInt(joined, 10) || 0) === 0 && sinceMs >= WATCH_QUESTION_MS;',
+     'return sinceMs >= WATCH_QUESTION_MS;',
+     'a player who joined late has the answer taken at 10 s, not 30'),
+
+    ('the demo console, with one player expected and nobody in, starts after a 6 second hold and shows each question for 10 seconds until a phone joins; with a phone in, or more than one expected, or no ?demo=auto, nothing changes', 'venueplay/app/trivia/host.html',
+     '|| VPDemo.watchStart(since, joined, DEMO_N)) startRound(); return; }',
+     '|| false) startRound(); return; }',
+     'the demo waits in its lobby for a phone again'),
+
+    ('the demo console, with one player expected and nobody in, starts after a 6 second hold and shows each question for 10 seconds until a phone joins; with a phone in, or more than one expected, or no ?demo=auto, nothing changes', 'venueplay/app/trivia/host.html',
+     ' || VPDemo.watchReveal(since, joined)) reveal(); return; }',
+     '|| false) reveal(); return; }',
+     'a demo with nobody in sits on each question for 30 s'),
+
+    ('the demo console, with one player expected and nobody in, starts after a 6 second hold and shows each question for 10 seconds until a phone joins; with a phone in, or more than one expected, or no ?demo=auto, nothing changes', 'venueplay/app/trivia/host.html',
+     'if(DEMO==="auto") demoDrive();',
+     'if(DEMO) demoDrive();',
+     'the host demo runs itself and starts rounds without the host'),
+
     ("the new venue's first sign-in keeps the mobile typed at the card step", 'venueplay/index.html',
      "    try { sessionStorage.setItem('vpOwnerMobile', ('0' + String(mobile).replace(/\\D/g, '').replace(/^(61|0)/, '')) + ':' + Date.now()); } catch (e) {}\n",
      '',

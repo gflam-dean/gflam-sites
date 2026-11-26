@@ -503,6 +503,7 @@
   "the built-in starter replies equal migration 126's rows; house rules on every one; fill-ins from the ticket; HQ-only add, change, delete, reorder; before the table exists the list falls back and saving says why; a left-in fill-in or the support line on a player or PartyPlay ticket is refused with no email; send and close closes",
   "the checkout still holds the product (served files found on disk)",
   "the console, both Workers and the signup page agree on every venue; HQ switch audited; the signup tick makes one ticket; the welcome email says it; SA and NT members and raffle rules",
+  "the demo console, with one player expected and nobody in, starts after a 6 second hold and shows each question for 10 seconds until a phone joins; with a phone in, or more than one expected, or no ?demo=auto, nothing changes",
   "the demo page takes mode, player count and Try it now from its address, so a phone is asked one question and a laptop none, and the old questions still ask when nothing is preset",
   "the demo panel sets its own text colour",
   "the demo's phone screen shows the TV code about a third of the screen high in two groups of three, one line under it, the ready button before the small text and email links, and the code reads back as the plain six characters",

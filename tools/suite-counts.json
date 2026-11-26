@@ -2526,5 +2526,9 @@
  "tools/test-first60-850-3-bigcode.js": {
   "checks": 21,
   "counted_by": "lines"
+ },
+ "tools/test-first60-850-4-watch.js": {
+  "checks": 30,
+  "counted_by": "lines"
  }
 }

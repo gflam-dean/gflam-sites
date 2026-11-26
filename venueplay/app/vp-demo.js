@@ -71,6 +71,19 @@
     return p.n ? "device" : "count";
   }
 
+  /* NOBODY JOINED YET (INBOX 850, "First game in 60 seconds"). The demo console used to sit in its lobby until a phone
+     joined. With ONE player expected and nobody in, it now starts by itself after a short "watch" hold so the TV shows
+     question 1 on its own, and while nobody is in each question is shown for 10 s, not 30. A phone that joins later is
+     in the normal rules from that moment (30 s, or everyone in has answered). Only the demo console's loop
+     (host.html ?demo=auto) calls these: a real console never does. */
+  var WATCH_START_MS = 6000, WATCH_QUESTION_MS = 10000;
+  function watchStart(sinceMs, joined, expected) {
+    return (parseInt(joined, 10) || 0) === 0 && parseInt(expected, 10) === 1 && sinceMs >= WATCH_START_MS;
+  }
+  function watchReveal(sinceMs, joined) {
+    return (parseInt(joined, 10) || 0) === 0 && sinceMs >= WATCH_QUESTION_MS;
+  }
+
   function deviceKind(w, h, touch) {
     w = +w || 0; h = +h || 0;
     var short = Math.min(w || h, h || w);
@@ -181,7 +194,7 @@
   function tvUrl(slug) { return "/tv?venue=" + encodeURIComponent(String(slug || "")) + "&intro=0"; }
 
   root.VPDemo = { PHONE_ONLY: PHONE_ONLY, MAX: MAX, QUESTIONS: QUESTIONS, SECONDS: SECONDS, clampPlayers: clampPlayers, shouldReveal: shouldReveal,
-                  deviceKind: deviceKind, readPreset: readPreset, firstStep: firstStep, plan: plan, prefillHash: prefillHash, readPrefill: readPrefill, takePrefill: takePrefill,
+                  deviceKind: deviceKind, WATCH_START_MS: WATCH_START_MS, WATCH_QUESTION_MS: WATCH_QUESTION_MS, watchStart: watchStart, watchReveal: watchReveal, readPreset: readPreset, firstStep: firstStep, plan: plan, prefillHash: prefillHash, readPrefill: readPrefill, takePrefill: takePrefill,
                   applyPrefill: applyPrefill, playUrl: playUrl, hostUrl: hostUrl, tvUrl: tvUrl, code: code, codeGroups: codeGroups,
                   _reset: function () { _held = null; } };
 })(typeof window !== "undefined" ? window : this);
