@@ -21,7 +21,7 @@ What this RUNS, on the real files:
 
   python3 tools/security-headers-849.test.py
 """
-import io, os, re, subprocess, sys
+import collections, importlib.util, io, os, re, subprocess, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SITES = ['venueplay', 'partyplay', 'touring', 'vending', 'theminibar', 'group', 'drag-bingo']
@@ -89,7 +89,7 @@ def allows(sources, origin):
     """Does a CSP source list let `origin` (scheme://host) through? Exact host or *.host wildcard."""
     sch, host = origin.split('://')
     for s in sources:
-        if s == origin:
+        if s == origin or s == sch + ':':
             return True
         m = re.match(r'^(https?|wss?)://\*\.(.+)$', s)
         if m and m.group(1) == sch and host.endswith('.' + m.group(2)):
@@ -108,11 +108,8 @@ NEEDS = {
     'www.googletagmanager.com': ['script-src', 'connect-src', 'img-src'],
     'connect.facebook.net': ['script-src', 'connect-src'],
     SUPA: ['connect-src'],
-    'gpoolavkghnxedzrmtmc.supabase.co': ['connect-src'],
     'api.venueplay.com.au': ['connect-src'],
     'game.venueplay.com.au': ['connect-src'],
-    'api-staging.venueplay.com.au': ['connect-src'],
-    'game-staging.venueplay.com.au': ['connect-src'],
     'api.partyplay.com.au': ['connect-src'],
     'api.gflamtouring.com.au': ['connect-src'],
     'api.web3forms.com': ['connect-src'],
@@ -128,7 +125,8 @@ LINK_ONLY = ['www.instagram.com', 'www.tiktok.com', 'play.google.com', 'github.c
              'developer.mozilla.org', 'www.oaic.gov.au', 'tools.google.com', 'myadcenter.google.com', 'open.spotify.com',
              'en.wikipedia.org', 'billing.stripe.com', 'localhost', 'www.jsdelivr.com', 'cdn.jsdelivr.net',
              'www.whogivesacluck.org', 'www.thesanctuary.org.au', 'www.ozharvest.org', 'www.10centtom.com.au',
-             'www.facebook.com', 'www.google.com']
+             'www.facebook.com', 'www.google.com',
+             'api-staging.venueplay.com.au', 'game-staging.venueplay.com.au', 'gpoolavkghnxedzrmtmc.supabase.co']   # staging: vp-env.js only, swapped in by the staging build
 ORIGIN_RE = re.compile(r'(?:https?|wss?)://[A-Za-z0-9][A-Za-z0-9.-]*[A-Za-z0-9]')
 
 
@@ -165,8 +163,8 @@ def crawl(site):
 
 def csp_of(site):
     rules, _ = parse_headers(io.open(os.path.join(ROOT, site, '_headers'), encoding='utf-8').read())
-    v = star_headers(rules).get('content-security-policy-report-only', [''])[0]
-    return parse_csp(v)
+    v = (star_headers(rules).get('content-security-policy-report-only') or [''])[0]
+    return collections.defaultdict(list, parse_csp(v))
 
 
 # ---------------------------------------------------------------------------------------------- self-checks
@@ -196,7 +194,10 @@ for site in SITES:
     st = star_headers(rules)
     hsts = ' '.join(st.get('strict-transport-security', []))
     ms = re.search(r'max-age=(\d+)', hsts)
-    ok('%s sends HSTS of at least a year' % site, bool(ms) and int(ms.group(1)) >= 31536000, hsts)
+    if site in ('venueplay', 'partyplay'):
+        ok('%s HSTS is exactly what it was (a year, includeSubDomains)' % site, hsts == 'max-age=31536000; includeSubDomains', hsts)
+    else:
+        ok('%s sends HSTS, max-age at least 1 day (staged: 86400, then 604800, then 31536000)' % site, bool(ms) and int(ms.group(1)) >= 86400, hsts)
     ok('%s HSTS has no preload' % site, 'preload' not in hsts.lower())
     if site not in ('venueplay', 'partyplay'):
         ok('%s HSTS has no includeSubDomains (api., app., tv. not all proven https-only)' % site, 'includesubdomains' not in hsts.lower())
@@ -206,12 +207,14 @@ for site in SITES:
     names = all_header_names(rules)
     ok('%s sends NO enforcing Content-Security-Policy (report-only only)' % site, 'content-security-policy' not in names)
     ok('%s sends a Content-Security-Policy-Report-Only on /*' % site, len(st.get('content-security-policy-report-only', [])) == 1)
+    longest = max([len(l) for l in io.open(path, encoding='utf-8').read().split('\n')] or [0])
+    ok('%s: longest line %d is at least 100 under the 2000 limit' % (site, longest), longest <= 1900)
     c = csp_of(site)
     ok('%s CSP: default-src self, object-src none, base-uri self' % site,
        c.get('default-src') == ["'self'"] and c.get('object-src') == ["'none'"] and c.get('base-uri') == ["'self'"])
     ok('%s CSP: reports go to /csp-report' % site, c.get('report-uri') == ['/csp-report'])
     ok('%s CSP: no wildcard or bare scheme in script-src, no unsafe-eval' % site,
-       not any(s in ('*', 'https:', 'http:', 'data:') or s.startswith('https://*') for s in c.get('script-src', []))
+       not any(s in ('*', 'https:', 'http:', 'data:') or (s.startswith('https://*') and s != 'https://*.js.stripe.com') for s in c.get('script-src', []))
        and "'unsafe-eval'" not in ' '.join(c.get('script-src', [])))
     ok("%s CSP: inline script and style stay allowed for now (the pages are inline)" % site,
        "'unsafe-inline'" in c.get('script-src', []) and "'unsafe-inline'" in c.get('style-src', []))
@@ -242,12 +245,18 @@ for site in SITES:
     if 'www.googletagmanager.com' in found:
         ok('%s: Google Analytics reports to an allowed address (connect + img)' % site,
            allows(c.get('connect-src', []), 'https://region1.google-analytics.com') and allows(c.get('img-src', []), 'https://www.google-analytics.com'))
+        ok('%s: Google ads features (google.com and .com.au, doubleclick, pagead2, GTM frame)' % site,
+           all(allows(c.get(d, []), o) for d, o in [('connect-src', 'https://www.google.com'), ('connect-src', 'https://www.google.com.au'),
+               ('img-src', 'https://www.google.com.au'), ('connect-src', 'https://stats.g.doubleclick.net'),
+               ('connect-src', 'https://pagead2.googlesyndication.com'), ('frame-src', 'https://www.googletagmanager.com')]))
     if 'connect.facebook.net' in found:
         ok('%s: the Meta Pixel image and beacon address is allowed (img + connect)' % site,
            allows(c.get('img-src', []), 'https://www.facebook.com') and allows(c.get('connect-src', []), 'https://www.facebook.com'))
     if 'js.stripe.com' in found:
         ok('%s: Stripe embedded card form (hooks, checkout, api, images)' % site,
            allows(c.get('frame-src', []), 'https://hooks.stripe.com') and allows(c.get('frame-src', []), 'https://checkout.stripe.com')
+           and allows(c.get('frame-src', []), 'https://js.stripe.com') and allows(c.get('frame-src', []), 'https://x.js.stripe.com')
+           and allows(c.get('script-src', []), 'https://checkout.stripe.com') and allows(c.get('script-src', []), 'https://x.js.stripe.com')
            and allows(c.get('connect-src', []), 'https://api.stripe.com') and allows(c.get('img-src', []), 'https://q.stripe.com'))
     if any(f.endswith('supabase-js-2.118.0.min.js') for f in os.listdir(os.path.join(ROOT, site, 'vendor'))) if os.path.isdir(os.path.join(ROOT, site, 'vendor')) else False:
         ok('%s: supabase realtime worker blob is allowed' % site, 'blob:' in c.get('worker-src', []))
@@ -266,11 +275,29 @@ ok('partyplay: album photos and clips come from its Worker, so img-src and media
    'https://api.partyplay.com.au' in pp['img-src'] and 'https://api.partyplay.com.au' in pp['media-src'])
 vp = csp_of('venueplay')
 ok('venueplay: venue logos come from the Supabase storage address (img-src)', 'https://' + SUPA in vp['img-src'])
+ok('venueplay: Apple artwork from any mzstatic host (is1 to is5)', allows(vp['img-src'], 'https://is5-ssl.mzstatic.com'))
+ok('venueplay: the staging addresses are NOT in the live policy (the staging build swaps the live ones)', not any('staging' in x or 'gpoolav' in x for v in vp.values() for x in v))
 ok('venueplay: the Google Play badge on /tv is allowed (img-src), found by the browser run', 'https://play.google.com' in vp['img-src'])
 for _s in ('touring', 'drag-bingo'):
-    ok('%s: tour card pictures come from Supabase storage (img-src), found by the browser run' % _s, 'https://' + SUPA in csp_of(_s)['img-src'])
+    ok('%s: tour card pictures (Supabase storage and admin-typed links on any host) are allowed: img-src has https:' % _s, 'https:' in csp_of(_s)['img-src'])
 ok('venueplay: blob images and data images allowed (QR codes, printed cards)', 'blob:' in vp['img-src'] and 'data:' in vp['img-src'])
 ok('venueplay: the service worker (vp-help-sw.js) is allowed by worker-src', "'self'" in vp['worker-src'])
+
+print('   the staging build swaps the live addresses for the staging ones in the policy')
+try:
+    _sp = importlib.util.spec_from_file_location('mk', os.path.join(ROOT, 'tools', 'staging', 'make-staging-site.py'))
+    _mk = importlib.util.module_from_spec(_sp); _sp.loader.exec_module(_mk)
+    _out = os.path.join(tempfile.mkdtemp(), 'stg')
+    _r = _mk.build(os.path.join(ROOT, 'venueplay'), _out, allow_placeholder=True)
+    _h = io.open(os.path.join(_out, '_headers'), encoding='utf-8').read()
+    _rules, _ = parse_headers(_h)
+    _sc = collections.defaultdict(list, parse_csp((star_headers(_rules).get('content-security-policy-report-only') or [''])[0]))
+    _cs = ' '.join(_sc['connect-src'])
+    ok('staging _headers connect-src names the staging api, game and database (https and wss), not the live ones',
+       all(x in _cs for x in ('https://api-staging.venueplay.com.au', 'wss://api-staging.venueplay.com.au', 'https://game-staging.venueplay.com.au', 'wss://game-staging.venueplay.com.au', 'https://gpoolavkghnxedzrmtmc.supabase.co'))
+       and 'https://api.venueplay.com.au' not in _cs and SUPA not in _cs, str(_r.get('problems', ''))[:100])
+except Exception as e:
+    ok('staging build could be run for the check', False, repr(e)[:120])
 
 # ---------------------------------------------------------------------------------------------- framing
 print('6. nothing that is framed today gets blocked')
