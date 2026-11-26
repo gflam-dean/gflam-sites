@@ -62,7 +62,12 @@ function src(file, name) {
   show('and it names the email address, no phone number (the support line is never on a public page)', c.body.error === 'Too many tries. Please try again in an hour, or email hello@venueplay.com.au.' && !/\d{4}/.test(c.body.error), JSON.stringify(c));
   deny = {}; calls = [];
   c = await checkout(creq(''), {}, json);
-  show('no network address (a local run): not limited, not counted', c.body === 'PAST THE LIMIT' && calls.length === 0);
+  show('no readable address at all: still limited, under ONE shared key', c.body === 'PAST THE LIMIT' && calls.length === 2 && /^checkout-min:unknown:6:60$/.test(calls[0]) && /^checkout-hr:unknown:40:3600$/.test(calls[1]), JSON.stringify(calls));
+  deny = { 'checkout-min': true }; calls = [];
+  c = await checkout({}, {}, json);
+  show('a request with no headers object at all is limited the same way, not let through', c.status === 429 && calls.length === 1 && /^checkout-min:unknown:/.test(calls[0]), JSON.stringify(c) + JSON.stringify(calls));
+  c = await checkout({ headers: {} }, {}, json);
+  show('and so is one whose headers have no get()', c.status === 429);
   finished = true;
 })().catch(function (e) { print('  FAIL the test itself threw: ' + e + '\n' + e.stack); bad++; });
 drainMicrotasks();

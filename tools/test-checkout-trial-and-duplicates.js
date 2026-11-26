@@ -11,7 +11,7 @@ var src = readFile(SRC)
   .replace(/^export default/m, 'var _d =')
   .replace(/^export\s+(?=(async\s+)?(class|function|const|let|var)\b)/mg, '')
   .replace(/^export\s*\{[^}]*\}\s*;?/mg, '');
-var LOGS = [];
+var LOGS = [], IPN = 0;
 console = { log: function (m) { LOGS.push(String(m)); } };
 
 /* jsc is not a browser and not a Worker: it has no console, no URLSearchParams and no crypto.
@@ -100,8 +100,10 @@ function signup(opts) {
   };
   /* text() as well as json(): vpaBody() reads the body as text so it can tell an
      empty body from a malformed one, and a real Request has both. */
+  /* Each sign-up comes from its own network address: /checkout is limited per address (INBOX 846), and this file makes dozens. */
   var req = { json: function () { return Promise.resolve(body); },
-              text: function () { return Promise.resolve(JSON.stringify(body)); } };
+              text: function () { return Promise.resolve(JSON.stringify(body)); },
+              headers: { get: function (k) { return k === 'cf-connecting-ip' ? '198.51.100.' + (++IPN % 250) + '.' + Math.floor(IPN / 250) : null; } } };
   var out = null;
   handleCheckout(req, env(opts.codes), function (b, status) { return { body: b, status: status || 200 }; })
     .then(function (r) { out = r; })

@@ -29732,13 +29732,16 @@ MUTATIONS = [
      "'&venue_id=eq.' + enc(venueId) + '&select=id&limit=1');\n    if (!own", "'&select=id&limit=1');\n    if (!own",
      "the roster check looks the roster up by id only, so any venue's list passes it"),
     ('test-roster-venue-846.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
-     "  if (ip && !(await helpIpLimit(env, 'checkout-min', ip, 6, 60))) return json({ error: 'Too many tries. Wait a minute and try again.' }, 429);\n", '',
+     "  if (!(await helpIpLimit(env, 'checkout-min', ip, 6, 60))) return json({ error: 'Too many tries. Wait a minute and try again.' }, 429);\n", '',
      "a script fills the sign-up table, Stripe and the inbox with checkouts from one network"),
+    ('test-roster-venue-846.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "request.headers.get('cf-connecting-ip')) || 'unknown';", "request.headers.get('cf-connecting-ip')) || '';",
+     'a request whose address cannot be read skips the checkout limits altogether instead of sharing one key'),
     ('test-roster-venue-846.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      "try again in an hour, or email hello@venueplay.com.au.'", "try again in an hour, or call us.'",
      'the hourly refusal tells a customer to call and gives no way to'),
     ('test-roster-venue-846.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
-     "  if (ip && !(await helpIpLimit(env, 'checkout-hr', ip, 40, 3600)))", "  if (false)",
+     "  if (!(await helpIpLimit(env, 'checkout-hr', ip, 40, 3600)))", "  if (false)",
      "a slow script stays under the minute limit all day"),
 ]
 
