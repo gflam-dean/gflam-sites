@@ -172,9 +172,9 @@ begin
    where c.relname = any(v_tables)
      and a.attacl is not null
      and exists (select 1 from aclexplode(a.attacl) as x
-                  where x.grantee = 'anon'::regrole::oid and x.privilege_type in ('INSERT', 'UPDATE'));
+                  where x.grantee in ('anon'::regrole::oid, 0::oid) and x.privilege_type in ('INSERT', 'UPDATE'));
   if v_cols is not null then
-    raise exception 'REFUSED: the public key holds a column-level write grant on: %. A form may be using it. Send this line to main. Nothing was changed.', v_cols;
+    raise exception 'REFUSED: the public key holds a column-level write grant (to anon or PUBLIC) on: %. A form may be using it. Send this line to main. Nothing was changed.', v_cols;
   end if;
 
   -- 4. say what anon holds now (the BEFORE record; also in the rollback block below)
@@ -285,6 +285,7 @@ declare
     'v_touring_shows'
   ];
   v_left text;
+  v_colleft text;
 begin
   select string_agg(x.t || ':' || pr.priv, ', ') into v_left
     from unnest(v_tables || v_views || array['vp_unsubscribes']) as x(t)
@@ -292,6 +293,15 @@ begin
    where has_table_privilege('anon', 'public.' || x.t, pr.priv)
      and not (x.t = 'vp_unsubscribes' and pr.priv = 'INSERT')
      and not (x.t = any(v_views) and pr.priv in ('REFERENCES', 'TRIGGER'));
+  -- column-level too: has_any_column_privilege sees a column grant to anon OR to PUBLIC, which has_table_privilege does not
+  select string_agg(x.t || ':' || pr.priv, ', ') into v_colleft
+    from unnest(v_tables || v_views || array['vp_unsubscribes']) as x(t)
+    cross join unnest(array['INSERT', 'UPDATE']) as pr(priv)
+   where has_any_column_privilege('anon', 'public.' || x.t, pr.priv)
+     and not (x.t = 'vp_unsubscribes' and pr.priv = 'INSERT');
+  if v_colleft is not null then
+    raise exception 'READ-BACK FAILED: the public key still holds a column-level right: %. Rolled back. Send this line to main.', v_colleft;
+  end if;
   if v_left is not null then
     raise exception 'READ-BACK FAILED: the public key can still do: %. Rolled back. A grant to PUBLIC may be the reason: send this line to main.', v_left;
   end if;

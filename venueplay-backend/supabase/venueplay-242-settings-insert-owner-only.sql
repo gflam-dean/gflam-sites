@@ -10,7 +10,7 @@
 -- The file as committed carries the VP-STAGING-GUARD block, which REFUSES on the live project: the live run is the
 -- statements between the guard's END marker and the end of the file.
 --
--- THE GAP. Two BEFORE UPDATE triggers guard vp_venue_settings (77: a non-owner cannot change name_display or the six collect_*
+-- THE GAP. Two BEFORE UPDATE triggers guard vp_venue_settings (77, owner test rewritten by 80: a non-owner cannot change name_display or the six collect_*
 -- columns; 193: a manager with draws/advertising ticked off cannot move five columns). Both fire on UPDATE only. If a venue has
 -- NO settings row yet, a manager's save (VP.saveSettings upserts) is a plain INSERT and the policy vp_venue_settings_manager_insert
 -- lets it through: the manager could create the row with ANY collect_* values (what players are asked, including the
@@ -19,7 +19,7 @@
 --
 -- WHAT THIS DOES. A BEFORE INSERT trigger that refuses with 42501 unless: the caller is the Worker (no auth.uid()), HQ
 -- (vp_is_platform_admin()), the venue ALREADY has a row (an upsert onto it: the UPDATE guards 77 and 193 take over), or the
--- caller has an 'owner' row in vp_venue_staff for that venue. Nothing already stored changes; an owner's first save works
+-- caller is the venue's OWNER by the same test migrations 80 and 193 use: a vp_venue_staff row for that venue with role 'owner', or role 'manager' with permissions null (on 12 Sep 13 of 17 real owners were stored as 'manager'; a manager with permissions SET is a restricted manager and is refused; a host has a role of its own and is refused). Nothing already stored changes; an owner's first save works
 -- as before; a manager's save onto an existing row works as before.
 --
 -- WHAT A MANAGER NOW SEES. If a venue has no row and a manager (not owner) saves Game settings, the save is refused ("Only the
@@ -80,7 +80,8 @@ begin
     return new;  -- upsert onto an existing row: the UPDATE guards (77, 193) take over
   end if;
   if exists (select 1 from public.vp_venue_staff s where s.venue_id = new.venue_id
-              and s.auth_user_id = auth.uid() and s.role = 'owner') then
+              and s.auth_user_id = auth.uid()
+              and (s.role = 'owner' or (s.role = 'manager' and s.permissions is null))) then
     return new;
   end if;
   raise exception 'Only the venue owner can create venue settings' using errcode = '42501';
@@ -112,7 +113,7 @@ $post$;
 commit;
 
 -- WHAT DEAN SEES (last statement): expect one row, trigger present, BEFORE INSERT.
-select t.tgname as trigger_name, (t.tgtype & 2) = 2 as before_row, (t.tgtype & 4) = 4 as on_insert
+select t.tgname as trigger_name, (t.tgtype & 2) = 2 as is_before, (t.tgtype & 1) = 1 as is_row, (t.tgtype & 4) = 4 as on_insert
   from pg_trigger t
  where t.tgrelid = 'public.vp_venue_settings'::regclass and t.tgname = 'vp_venue_settings_insert_owner_only';
 

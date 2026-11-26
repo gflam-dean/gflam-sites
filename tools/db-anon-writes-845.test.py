@@ -257,9 +257,17 @@ ok('it is a SECURITY DEFINER trigger function with a fixed search_path, closed t
    and 'revoke all on function public.vp_settings_insert_owner_only() from public, anon, authenticated;' in c)
 ok('it lets through the Worker (no auth.uid()), HQ, an upsert onto an existing row, and an OWNER row for that venue',
    'auth.uid() is null or public.vp_is_platform_admin()' in body and 'from public.vp_venue_settings where venue_id = new.venue_id' in body
-   and "s.role = 'owner'" in body and "s.auth_user_id = auth.uid()" in body and 's.venue_id = new.venue_id' in body)
-ok('it refuses a manager (and everyone else) with 42501, and never lets a manager row create the row',
-   "errcode = '42501'" in body and "'manager'" not in body)
+   and "s.auth_user_id = auth.uid()" in body and 's.venue_id = new.venue_id' in body)
+OWNER_EXPR = "(s.role = 'owner' or (s.role = 'manager' and s.permissions is null))"
+ok('the owner test is the SAME expression migration 193 uses (an owner stored as manager with no permissions counts as the owner), copied exactly',
+   OWNER_EXPR in body and OWNER_EXPR in read(os.path.join(SQLD, 'venueplay-193-manager-ticks-guard.sql')))
+def owner_allowed(role, perms):
+    return eval(OWNER_EXPR.replace('s.role', 'role').replace('s.permissions is null', 'perms is None').replace(' = ', ' == '))
+ok('by that test: owner allowed, owner stored as manager with permissions null allowed, manager with explicit permissions refused, host refused, marketing refused',
+   [owner_allowed('owner', None), owner_allowed('manager', None), owner_allowed('manager', {'draws_raffles': False}), owner_allowed('host', None),
+    owner_allowed('marketing', None)] == [True, True, False, False, False])
+ok('the Worker (no auth.uid()) and HQ are let through, and everyone else is refused with 42501',
+   "errcode = '42501'" in body and 'if auth.uid() is null or public.vp_is_platform_admin() then return new; end if;' in body)
 ok('it is BEFORE INSERT, per row, and never reads OLD (there is no OLD on an insert)',
    re.search(r'create trigger vp_venue_settings_insert_owner_only before insert on public\.vp_venue_settings\s+for each row', c)
    and not re.search(r'\bold\.', body))
@@ -302,10 +310,45 @@ ok('240, 241 and 242 each have exactly one file and 235 to 239 are not used here
    all(len(nums.get(n, [])) == 1 for n in (240, 241, 242)) and not any(n in nums for n in range(235, 240)),
    {n: nums.get(n) for n in range(235, 243)})
 
+print('')
+print('8. the baseline knows every function, and every refusal really raises')
+fns = []
+for num, src in sorted(sqls.items()):
+    for m in re.finditer(r'create (?:or replace )?function public\.([a-z_0-9]+)\(', code_lines(src)):
+        fns.append(m.group(1))
+secdef = base['security_definer_functions']
+ok('RLS-BASELINE.json lists every function migrations 240 to 242 create, SECURITY DEFINER, closed to anon and authenticated (the gate diffs them once the file is live): %s' % ', '.join(fns),
+   fns == ['vp_settings_insert_owner_only'] and all(secdef.get(f + '()') == {'anon': False, 'authenticated': False} for f in fns), (fns, [k for k in secdef if 'insert_owner' in k]))
+PAIRS = {
+    '241': [('if v_missing is not null then', 'REFUSED: these are not in public'), ('if v_bad is not null then', 'REFUSED: a policy that could let'),
+            ('if v_cols is not null then', 'REFUSED: the public key holds a column-level'), ('if v_colleft is not null then', 'READ-BACK FAILED: the public key still holds a column-level'),
+            ('if v_left is not null then', 'READ-BACK FAILED: the public key can still do'),
+            ("if not has_table_privilege('anon', 'public.vp_unsubscribes', 'INSERT') then", 'READ-BACK FAILED: the public key lost INSERT')],
+    '240': [('if v_n <> array_length(v_art, 1) then', 'REFUSED: artists has'), ('if v_n <> array_length(v_ven, 1) then', 'REFUSED: venues has'),
+            ('if v_inv is not null then', 'REFUSED: these views'), ('if v_bad is not null then', 'READ-BACK FAILED: still readable')],
+    '242': [('if v_n <> 2 then', 'REFUSED: expected triggers'), ("if to_regprocedure('public.vp_is_platform_admin()') is null then", 'REFUSED: public.vp_is_platform_admin'),
+            ('if not v_ok then', 'READ-BACK FAILED: the BEFORE INSERT')],
+}
+bad_pairs = []
+for num, prs in PAIRS.items():
+    cs = code_lines(sqls[num])
+    for cond, msg in prs:
+        if not re.search(re.escape(cond) + r"\s+raise exception '" + re.escape(msg), cs):
+            bad_pairs.append((num, cond))
+ok('every preflight and read-back refusal is "if <its condition> then raise exception <its words>" (a notice, or a condition switched off, goes red)', bad_pairs == [], bad_pairs)
+ok('no refusal is only a notice: every REFUSED / READ-BACK FAILED text in the three files follows raise exception, and no condition is switched off',
+   all(re.search(r"raise exception '" + re.escape(w), code_lines(sqls[n])) for n in sqls for w in re.findall(r"'(REFUSED:|READ-BACK FAILED:)", code_lines(sqls[n].split('VP-STAGING-GUARD-END')[1])) [:1])
+   and not re.search(r"raise notice '(REFUSED|READ-BACK FAILED)", '\n'.join(sqls.values())) and not re.search(r'\bif (false|1 = 0|0 = 1)\b', '\n'.join(code_lines(x) for x in sqls.values())))
+ok('each file is one transaction that ends in commit, never rollback (as 217, 218, 231, 233 and 234 do): exactly one begin;, one commit;, no rollback;',
+   all(len(re.findall(r'^begin;', code_lines(x), re.M)) == 1 and len(re.findall(r'^commit;', code_lines(x), re.M)) == 1
+       and not re.search(r'^rollback;', code_lines(x), re.M) for x in sqls.values()))
+ok("241's read-back also asks has_any_column_privilege (a column-level grant to PUBLIC gets past has_table_privilege) and its column preflight counts PUBLIC (grantee 0)",
+   "has_any_column_privilege('anon', 'public.' || x.t, pr.priv)" in b and "in ('anon'::regrole::oid, 0::oid)" in b)
+
 total = PASS[0] + FAIL[0]
 print('')
 print('%d of %d checks passed' % (PASS[0], total))
-EXPECTED = 39
+EXPECTED = 46
 if total != EXPECTED:
     print('EXPECTED %d checks and ran %d.' % (EXPECTED, total))
     sys.exit(1)

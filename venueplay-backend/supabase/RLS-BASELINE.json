@@ -1759,6 +1759,10 @@
    "anon": false,
    "authenticated": false
   },
+  "vp_settings_insert_owner_only()": {
+   "anon": false,
+   "authenticated": false
+  },
   "vp_settings_manager_ticks_guard()": {
    "anon": false,
    "authenticated": false

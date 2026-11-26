@@ -203,6 +203,10 @@
   "checks": 39,
   "counted_by": "lines"
  },
+ "tools/db-anon-writes-845.test.py": {
+  "checks": 46,
+  "counted_by": "lines"
+ },
  "tools/demo-ads-in-chrome.test.py": {
   "checks": 46,
   "counted_by": "lines"
