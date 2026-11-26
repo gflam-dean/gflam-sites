@@ -456,7 +456,7 @@
   "counted_by": "lines"
  },
  "tools/old-tv-syntax.test.py": {
-  "checks": 152,
+  "checks": 204,
   "counted_by": "lines"
  },
  "tools/quick-demo-in-chrome.test.py": {
@@ -516,7 +516,7 @@
   "counted_by": "lines"
  },
  "tools/pinned-cdn.test.py": {
-  "checks": 31,
+  "checks": 33,
   "counted_by": "lines"
  },
  "tools/prefs-shapes.test.py": {
@@ -1155,7 +1155,7 @@
   "checks": 49,
   "counted_by": "lines"
  },
- "tools/test-musical-live2-14nov.js": {
+ "tools/test-musical-live2-12nov.js": {
   "checks": 14,
   "counted_by": "lines"
  },
@@ -1180,7 +1180,7 @@
   "counted_by": "lines"
  },
  "tools/test-musical-tv-10nov.js": {
-  "checks": 26,
+  "checks": 30,
   "counted_by": "lines"
  },
  "tools/test-night-pass-hq.js": {
@@ -1604,7 +1604,7 @@
   "counted_by": "lines"
  },
  "tools/test-terms-put-compliance-on-the-venue.js": {
-  "checks": 101,
+  "checks": 102,
   "counted_by": "lines"
  },
  "tools/test-touring-cards-loader.js": {
@@ -2192,7 +2192,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/coaster-page.test.js": {
-  "checks": 170,
+  "checks": 173,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/coaster-round.test.js": {
@@ -2472,7 +2472,7 @@
   "counted_by": "lines"
  },
  "tools/test-known-phone.js": {
-  "checks": 101,
+  "checks": 107,
   "counted_by": "lines"
  },
  "tools/test-player-journey-838.js": {
@@ -2480,7 +2480,7 @@
   "counted_by": "lines"
  },
  "tools/test-vp-known.js": {
-  "checks": 128,
+  "checks": 132,
   "counted_by": "lines"
  },
  "tools/known-phone-in-chrome.test.py": {
