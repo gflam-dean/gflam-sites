@@ -634,6 +634,7 @@ export default {
      (see ~/venue-enrich/HELP-DESK-EMAIL-SETUP.md). Never rejects: Migadu keeps its own copy. */
   async email(message, env, ctx) {
     vpgInstall(env);   // OUTBOX GUARD: a fresh isolate for an inbound mail has not run fetch() yet; the help desk replies from here
+    vpaClosedInstall(env);   // INBOX 853: the same isolate rule for the closed dates: the acknowledgement of an EMAILED ticket must carry the closure line (after the outbox guard)
     await helpInboundEmail(message, env);
   },
 
@@ -22222,7 +22223,8 @@ async function vprGamesSend(env, month, venues, tests) {
    Skips: a test venue, a venue that ran nothing in either month, a contact who unsubscribed. */
 function vprInSendWindow(ms) {
   const b = new Date(Number(ms) + 10 * 3600 * 1000), wd = b.getUTCDay(), h = b.getUTCHours();
-  return b.getUTCDate() <= 7 && wd >= 1 && wd <= 5 && ((h >= 9 && h < 12) || (h >= 14 && h < 17));
+  /* INBOX 853: a closed date (VPA_CLOSED_DATES) is shut here too: the January report goes on Mon 4 Jan, not New Year's Day, when 1 Jan is listed. No list = no change. */
+  return b.getUTCDate() <= 7 && wd >= 1 && wd <= 5 && ((h >= 9 && h < 12) || (h >= 14 && h < 17)) && !vpaClosedOn(b.toISOString().slice(0, 10));
 }
 async function vprMonthlySweep(env, nowMs, opts) {
   const o = opts || {};

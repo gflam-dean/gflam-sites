@@ -36,7 +36,7 @@ function brandFoot(html, pp) {
 }
 function check(name, ok, saw) { ran++; if (ok) print('  ok   ' + name); else { print('  FAIL ' + name + (saw === undefined ? '' : '   saw: ' + JSON.stringify(saw).slice(0, 400))); fails++; } }
 vpaVerifyJWT = async function (t) { return t ? { sub: t } : null; };
-/* INBOX 853 (26 Nov 2026): the acknowledgement now knows the closed dates (default Fri 25 Dec 2026) and reads the clock. This suite pins the ORDINARY
+/* INBOX 853 (26 Nov 2026): the acknowledgement now knows the closed dates (none by default, Dean's call) and reads the clock. This suite pins the ORDINARY
    words, so it runs with no closed dates; the closure words are pinned in tools/test-christmas-hours.js with fixed dates. */
 vpaClosedInstall({ VPA_CLOSED_DATES: '' });
 

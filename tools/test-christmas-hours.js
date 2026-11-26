@@ -2,7 +2,7 @@
 
    Dean's send window (7 Nov 2026) is Monday to Friday, 9 to 12 and 2 to 5 in the venue's own local time. Fri 25 Dec 2026
    is a weekday and Dean has said we are closed: with no closed date the window would send a card reminder on Christmas
-   Day. VPA_CLOSED_DATES (comma separated YYYY-MM-DD, default 2026-12-25) is read at the top of each request
+   Day. VPA_CLOSED_DATES (comma separated YYYY-MM-DD, no date by default: Dean's call, INBOX 863) is read at the top of each request
    (vpaClosedInstall), judged in the venue's own calendar day (vpaSendLocal ymd), and what is due on a closed date is
    HELD to the next open window, never dropped. The help desk's acknowledgement says when we are back
    (vpaClosureAt: shown from 7 days before the first closed date to the first open weekday).
@@ -233,6 +233,29 @@ var STATES = ['QLD', 'NSW', 'ACT', 'VIC', 'TAS', 'SA', 'NT', 'WA'];
   check('an EMPTY list: first sign-in Wed 25 Nov day 30 is Fri 25 Dec and the Sun 27 Dec last day is due Fri 25 Dec (exactly as before)', lastDay('2026-11-25') === '2026-12-25' && vpaLastDayDue('2026-12-27') === '2026-12-25', [lastDay('2026-11-25'), vpaLastDayDue('2026-12-27')]);
   var rh = await rq('/help/closure', { VPA_CLOSED_DATES: '' });
   check('GET /help/closure carries Cache-Control: public, max-age=300', rh.headers && rh.headers['Cache-Control'] === 'public, max-age=300', rh.headers);
+
+
+  section('13. The INBOUND EMAIL path reads the closed dates too (re-review MUST 1): a fresh isolate woken by an emailed ticket');
+  var realInbound = helpInboundEmail, seenAck = null;
+  helpInboundEmail = async function () { seenAck = ack('venueplay', 'sales', bne(2026, 12, 25, 10, 0)); };
+  var ENV13 = { VPA_CLOSED_DATES: '2026-12-25' };
+  vpaClosedInstall({});   // a fresh isolate: the module list is the empty default, no fetch() has run
+  await _d.email({}, ENV13, {});
+  check('email() with VPA_CLOSED_DATES set: the acknowledgement built inside it carries the closure line and not "usually the same business day"',
+    seenAck && seenAck.indexOf('We are closed on Fri 25 Dec and will reply from Mon 28 Dec.') !== -1 && seenAck.indexOf('usually the same business day') === -1, seenAck && seenAck.slice(0, 200));
+  seenAck = null; vpaClosedInstall({ VPA_CLOSED_DATES: '2026-12-25' });
+  await _d.email({}, {}, {});
+  check('email() with the variable unset: the list is EMPTY again (it re-reads the env, never keeps an earlier one) and the ack is exactly the ordinary one',
+    seenAck === ack('venueplay', 'sales', bne(2026, 3, 10, 10, 0)) && vpaClosedList().length === 0, vpaClosedList());
+  helpInboundEmail = realInbound;
+  setList('');
+
+
+  section('14. The monthly report window skips a closed date (re-review SHOULD 2)');
+  setList('2027-01-01');
+  check('with 1 Jan 2027 closed: Fri 1 Jan 9:00 is NOT inside the monthly window, Mon 4 Jan 9:00 is; Fri 1 Jan 2027 with an EMPTY list is (as before)',
+    !vprInSendWindow(bne(2027, 1, 1, 9, 0)) && vprInSendWindow(bne(2027, 1, 4, 9, 0)) && !(setList('') || false) && vprInSendWindow(bne(2027, 1, 1, 9, 0)));
+  check('the window is otherwise as before: Tue 1 Dec 2026 9:00 and 4:59pm open, noon and 5pm shut, Wed 9 Dec shut (past the 7th)', vprInSendWindow(bne(2026, 12, 1, 9, 0)) && vprInSendWindow(bne(2026, 12, 1, 16, 59)) && !vprInSendWindow(bne(2026, 12, 1, 12, 0)) && !vprInSendWindow(bne(2026, 12, 1, 17, 0)) && !vprInSendWindow(bne(2026, 12, 9, 9, 0)));
 
   if (bad) throw new Error('christmas hours: ' + bad + ' of ' + ran + ' failed');
   print(''); print('ALL ' + ran + ' CHECKS PASSED');
