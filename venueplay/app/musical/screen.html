@@ -68,7 +68,7 @@
   .hostline{font-family:'JetBrains Mono',monospace;font-size:clamp(10px,1.7cqw,14px);color:var(--faint);margin-top:1.2cqw}
   .hostline b{color:var(--pink)}
   /* THE LOBBY FOOTER LINES READ FROM THE BACK (Dean, 10 Nov 2026: tiny at 1080p). 1.17cqw = 22.5px at 1920, body font, no mono, no spacing. */
-  #tvLobby .jsub,#tvLobby .hostline{font-family:'Hanken Grotesk',sans-serif;font-weight:600;font-size:max(14px,1.17cqw);letter-spacing:0}
+  #tvLobby .jsub,#tvLobby .hostline{font-family:'Hanken Grotesk',sans-serif;font-weight:600;font-size:clamp(14px,2.2cqw,40px);letter-spacing:0}
 
   /* lobby */
   .lobbyrow{display:flex;align-items:center;gap:4cqw;margin-top:2.4cqw}
@@ -139,10 +139,10 @@
 
   /* join corner (running only) */
   .tv-join{position:absolute;left:2cqw;bottom:2cqw;display:flex;align-items:center;gap:1cqw;z-index:6;background:rgba(0,0,0,.42);border:1px solid var(--line-2);border-radius:1.2cqw;padding:.8cqw 1.4cqw .8cqw .8cqw;backdrop-filter:blur(4px)}
-  .qrmini{width:clamp(44px,9.5cqw,220px);height:clamp(44px,9.5cqw,220px);background:#fff;border-radius:.6cqw;padding:.9cqw;flex:none}
+  .qrmini{width:clamp(44px,9.5cqw,320px);height:clamp(44px,9.5cqw,320px);background:#fff;border-radius:.6cqw;padding:.9cqw;flex:none}
   .qrmini canvas{display:block;width:100%!important;height:100%!important;image-rendering:pixelated}
-  .tv-join .tjl{font-family:'Hanken Grotesk',sans-serif;font-weight:700;text-transform:none;letter-spacing:0;font-size:clamp(11px,1.8cqw,36px);color:var(--muted)}
-  .tv-join .tjc{font-family:'JetBrains Mono',monospace;font-weight:700;font-size:clamp(13px,2.4cqw,52px);color:var(--gold);letter-spacing:.08em}
+  .tv-join .tjl{font-family:'Hanken Grotesk',sans-serif;font-weight:700;text-transform:none;letter-spacing:0;font-size:clamp(11px,1.8cqw,54px);color:var(--muted)}
+  .tv-join .tjc{font-family:'JetBrains Mono',monospace;font-weight:700;font-size:clamp(13px,2.4cqw,78px);color:var(--gold);letter-spacing:.08em}
 
   /* claim / win */
   .checking{font-family:'Anton',sans-serif;text-transform:uppercase;font-size:clamp(34px,10cqw,120px);color:#fff;line-height:.9;margin:1cqw 0}
@@ -165,7 +165,7 @@
   #tvWin .wname{font-size:clamp(24px,6cqw,max(72px,3.75cqw))}
   #tvWin .winslabel{font-size:clamp(14px,2.2cqw,max(40px,1.4cqw))}
   #tvWin .winprize{font-size:clamp(28px,8cqw,max(96px,5cqw))}
-  #tvWin .jsub{font-size:clamp(11px,2cqw,max(16px,.834cqw))}
+  #tvWin .jsub{font-size:clamp(11px,2.2cqw,40px)}
   @keyframes shimmer{to{background-position:220% center}}
   @keyframes winpop{0%{transform:scale(.82);opacity:0}60%{transform:scale(1.04)}100%{transform:scale(1);opacity:1}}
   .winburst{position:absolute;inset:0;background:radial-gradient(closest-side, rgba(255,194,75,.13), transparent 68%);opacity:0;z-index:1;transition:opacity .7s ease}

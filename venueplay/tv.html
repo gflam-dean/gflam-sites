@@ -376,7 +376,7 @@
      column can never reach into that corner, and it is written as the same clamp
      the badge uses so the two cannot drift apart: 2cqw of offset, .8cqw of
      padding top and bottom, the QR itself, then a little air. */
-  .runleft{flex:0 0 41%;display:flex;flex-direction:column;align-items:center;justify-content:center;padding-bottom:calc(5.1cqw + clamp(44px,9.5cqw,220px))}
+  .runleft{flex:0 0 41%;display:flex;flex-direction:column;align-items:center;justify-content:center;padding-bottom:calc(5.1cqw + clamp(44px,9.5cqw,320px))}
   .runright{flex:1;min-width:0}
   .balleye{font-family:'Hanken Grotesk',sans-serif;font-weight:700;text-transform:uppercase;letter-spacing:.2em;font-size:clamp(9px,1.7cqw,28px);color:var(--muted)}
   /* the resting "number called" is itself a bingo ball, so the big reveal settles into an
@@ -458,11 +458,11 @@
   .bnum.cur{background:var(--gold);color:#1a1000;border-color:transparent;box-shadow:0 0 14px rgba(255,194,75,.6)}
 
   .tv-join{position:absolute;left:2cqw;bottom:2cqw;display:flex;align-items:center;gap:1cqw;z-index:6;background:rgba(0,0,0,.42);border:1px solid var(--line-2);border-radius:1.2cqw;padding:.8cqw 1.4cqw .8cqw .8cqw;backdrop-filter:blur(4px)}
-  .qrmini{width:clamp(44px,9.5cqw,220px);height:clamp(44px,9.5cqw,220px);background:#fff;border-radius:.6cqw;padding:.9cqw;flex:none}
+  .qrmini{width:clamp(44px,9.5cqw,320px);height:clamp(44px,9.5cqw,320px);background:#fff;border-radius:.6cqw;padding:.9cqw;flex:none}
   .qrmini canvas{display:block;width:100%!important;height:100%!important;image-rendering:pixelated}
-  .tv-join .tjl{font-family:'Hanken Grotesk',sans-serif;font-weight:700;text-transform:none;letter-spacing:0;font-size:clamp(10px,1.8cqw,36px);color:var(--muted)}
+  .tv-join .tjl{font-family:'Hanken Grotesk',sans-serif;font-weight:700;text-transform:none;letter-spacing:0;font-size:clamp(10px,1.8cqw,54px);color:var(--muted)}
   /* The join code a latecomer reads from across the bar. The 26px ceiling won on every 1080p TV. */
-  .tv-join .tjc{font-family:'JetBrains Mono',monospace;font-weight:700;font-size:clamp(13px,2.4cqw,52px);color:var(--gold);letter-spacing:.08em}
+  .tv-join .tjc{font-family:'JetBrains Mono',monospace;font-weight:700;font-size:clamp(13px,2.4cqw,78px);color:var(--gold);letter-spacing:.08em}
 
   /* ---- claim / win ---- */
   .claimbig{font-family:'Anton',sans-serif;font-size:clamp(40px,12cqw,150px);color:var(--pink);line-height:.9;text-shadow:0 0 40px rgba(255,31,142,.5);margin:1cqw 0}
@@ -500,7 +500,7 @@
      and "WINS" were wide-spaced mono capitals, the AI look. Plain words in Manrope: "Last called", "Last five balls". */
   /* running */
   #tvRun.runlayer{padding:calc(9cqw) 5% 3% 5%;gap:3cqw}
-  #tvRun .runleft{flex:0 0 34%;padding-bottom:calc(5.1cqw + clamp(44px,9.5cqw,220px))}
+  #tvRun .runleft{flex:0 0 34%;padding-bottom:calc(5.1cqw + clamp(44px,9.5cqw,320px))}
   #tvRun .balleye{font-family:'Manrope',sans-serif;font-weight:700;text-transform:none;letter-spacing:0;text-indent:0;font-size:1.7cqw;line-height:1.2;color:#8A8A95}
   #tvRun .lastlbl{margin-top:min(2.2cqw,3vh)}
   #tvRun .curball{width:min(23cqw,32vh);aspect-ratio:1;border-radius:50%;margin:min(1.2cqw,1.6vh) 0 0;background:#0A0A0B;border:.85cqw solid var(--pink);box-shadow:none}

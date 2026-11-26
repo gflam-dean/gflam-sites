@@ -28508,7 +28508,7 @@ MUTATIONS = [
      "font-family:'JetBrains Mono',monospace;font-size:clamp(11px,2.2cqw,40px)", "font-family:'JetBrains Mono',monospace;font-size:clamp(11px,2cqw,16px)",
      '837.2: the trivia lobby line is 16 px again'),
     ('test-tv-readability-837-26nov.js', 'venueplay/app/trivia/screen.html',
-     'clamp(13px,2.4cqw,52px);color:var(--gold)', 'clamp(13px,2.4cqw,26px);color:var(--gold)',
+     'clamp(13px,2.4cqw,78px);color:var(--gold)', 'clamp(13px,2.4cqw,26px);color:var(--gold)',
      '837.2: the trivia join corner code is 26 px again'),
     ('test-tv-readability-837-26nov.js', 'venueplay/app/musical/screen.html',
      'url(/brand/venueplay-icon-pink.svg) no-repeat center center;background-size:9vw auto;', '',
@@ -28516,6 +28516,19 @@ MUTATIONS = [
     ('test-tv-readability-837-26nov.js', 'venueplay/app/vp-tvgame.js',
      'font-size:2.2cqw;color:#C9C9D1;margin-right:2.4cqw}', 'font-size:1.67cqw;color:#8A8A95;margin-right:2.4cqw}',
      '837.2: the lobby code label is small grey again'),
+
+    ('test-tv-readability-837-26nov.js', 'venueplay/app/musical/screen.html',
+     'font-weight:600;font-size:clamp(14px,2.2cqw,40px);letter-spacing:0}', 'font-weight:600;font-size:max(14px,1.17cqw);letter-spacing:0}',
+     '837.S4: the musical lobby "Waiting for the host" line is 14 to 20 px again'),
+    ('test-tv-readability-837-26nov.js', 'venueplay/app/vp-qr.js',
+     "fb.innerHTML = '<div>Go to <b", 'fb.innerHTML = \'<div style="font-weight:800;color:#fff">Scan not available.</div><div>Go to <b',
+     '837.S5: the TV square says "Scan not available." again'),
+    ('test-tv-readability-837-26nov.js', 'venueplay/app/musical/screen.html',
+     '#tvWin .jsub{font-size:clamp(11px,2.2cqw,40px)}', '#tvWin .jsub{font-size:clamp(11px,2cqw,max(16px,.834cqw))}',
+     '837.S4: the winner instruction line is 16 px again'),
+    ('test-tv-readability-837-26nov.js', 'venueplay/tv.html',
+     '.qrmini{width:clamp(44px,9.5cqw,320px);', '.qrmini{width:clamp(44px,9.5cqw,220px);',
+     '837.S1: the 4K mini QR is capped at 220 px again (4.6% of the wall)'),
 
     # INBOX 833 (26 Nov 2026): the worst 20 messages in plain words, the TV silent
     ('test-messages-worst20-26nov.js', 'venueplay/app/musical/play.html',
