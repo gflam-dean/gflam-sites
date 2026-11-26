@@ -270,7 +270,8 @@ CALL_LINE = ('(function(){var c=document.getElementById("vphCall");if(!c)return 
 
 def call_ok(c):
     return bool(c) and c['href'] == 'tel:+61752283667' and c['link'] == '07 5228 3667' and c['shown'] and c['inside'] \
-        and c['text'] == 'Call us on 07 5228 3667. If a game is on right now, press 2.' and c['scrollW'] <= c['innerW']
+        and c['text'] == ('Call us on 07 5228 3667. If a game is on right now, press 2. '
+                         'Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).') and c['scrollW'] <= c['innerW']
 
 
 # The same, on the public help page: the call line drawn into the VENUE card, measured against that card.
