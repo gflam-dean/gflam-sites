@@ -1,6 +1,15 @@
+# SECURITY HEADERS (job 849, 26 Nov 2026). Content-Security-Policy-Report-Only: it REPORTS what it would block and
+# blocks nothing. Enforce only after a week of reports (builds/security-headers-849-26nov.md has the plan). A page that
+# needs a new outside address must add it to the matching directive here; tools/security-headers-849.test.py says which.
 /*
   Cache-Control: no-cache, no-store, must-revalidate
   Pragma: no-cache
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: SAMEORIGIN
+  Referrer-Policy: strict-origin-when-cross-origin
+  Strict-Transport-Security: max-age=31536000
+  Permissions-Policy: geolocation=(), usb=(), serial=(), hid=(), bluetooth=()
+  Content-Security-Policy-Report-Only: default-src 'self'; script-src 'self' 'unsafe-inline' https://www.googletagmanager.com https://connect.facebook.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https://www.googletagmanager.com https://*.google-analytics.com https://*.g.doubleclick.net https://www.google.com https://www.facebook.com; connect-src 'self' https://ijkzgmdtwtgfkedqspxm.supabase.co wss://ijkzgmdtwtgfkedqspxm.supabase.co https://www.googletagmanager.com https://*.google-analytics.com https://*.analytics.google.com https://*.g.doubleclick.net https://www.google.com https://api.web3forms.com https://api.gflamtouring.com.au https://www.facebook.com https://connect.facebook.net; frame-src 'none'; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; report-uri /csp-report
 
 /logo.png
   Cache-Control: public, max-age=31536000, immutable
