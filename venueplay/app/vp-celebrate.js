@@ -111,7 +111,7 @@
 
   function fanfare(opts) {
     if (isDemoPage()) return;      // a demonstration is watched, not heard
-    if (opts && VARIANTS[opts.variant]) return variant(opts);
+    if (opts && typeof opts.variant === "string" && Object.prototype.hasOwnProperty.call(VARIANTS, opts.variant)) return variant(opts);
     try {
       var p = PROFILE[(opts && opts.profile) === "pa" ? "pa" : "phone"];
       var ctx = context(opts && opts.ctx);
