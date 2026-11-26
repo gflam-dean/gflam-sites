@@ -709,6 +709,8 @@ export default {
     try { await vpaProspectDay21Sweep(env, Date.now()); } catch (e9) { /* the next tick looks again */ }
     /* A new coaster lead's phone buzz (Jobs 532): the game Worker's urgent 'coaster-play:' tickets, once each. */
     try { await vpaCoasterPlayPushSweep(env, Date.now()); } catch (e10) { /* the next tick looks again */ }
+    /* A help desk ticket that has waited 2 hours of working hours without a reply (INBOX 841): one digest to staff, at most once every 2 hours, only inside Monday to Friday 8am to 6pm, Saturday and Sunday 9am to 3pm Brisbane. Sends nothing to a customer. */
+    try { await helpOverdueSweep(env, Date.now()); } catch (e11) { /* the next tick looks again */ }
   },
 };
 
@@ -24438,12 +24440,17 @@ const HELP_EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
    threads the answer back onto the ticket. PartyPlay uses only hello@ and support@ (Dean, 2 Nov 2026:
    "return mail has to go via partyplay"; its accounts@ goes only to Dean and never threads back), so a
    PartyPlay accounts or sales ticket answers from hello@send.partyplay.com.au, Reply-To hello@partyplay.com.au. */
-function helpFromFor(category, brand) {
+function helpFromFor(category, brand, env) {
   const b = brand === 'partyplay' ? 'partyplay' : 'venueplay';
   const local = (category === 'venue_support' || category === 'patron_support') ? 'support'
               : (category === 'accounts' && b === 'venueplay') ? 'accounts' : 'hello';
   const who = HELP_BRAND_LABEL[b] + (local === 'support' ? ' Support' : local === 'accounts' ? ' Accounts' : '');
-  return { from: who + ' <' + local + '@send.' + b + '.com.au>', reply_to: local + '@' + b + '.com.au' };
+  /* INBOX 841 (26 Nov 2026), threading: an answer to a VenuePlay accounts reply reaches the desk only if the Migadu accounts@
+     alias also copies to accounts@help.venueplay.com.au. The 2 Nov memory says accounts@ goes to dean@ only, the setup doc says
+     it copies; nothing in the repo can tell. HELP_ACCOUNTS_REPLY_TO=hello (a Worker setting, nothing else is accepted) sends the
+     answer to hello@, the one mailbox that always feeds the desk, while the From stays accounts@send. Unset: unchanged. */
+  const replyLocal = (local === 'accounts' && env && String(env.HELP_ACCOUNTS_REPLY_TO || '').trim().toLowerCase() === 'hello') ? 'hello' : local;
+  return { from: who + ' <' + local + '@send.' + b + '.com.au>', reply_to: replyLocal + '@' + b + '.com.au' };
 }
 /* The address a message was sent TO decides its category and brand. Migadu copies support@,
    accounts@, sales@ and hello@ to the same name on each brand's help subdomain. */
@@ -24634,7 +24641,7 @@ function helpSignatureHtml(ticket, signer, replyTo, signedOff, named) {
     + '<p style="margin:0">' + (named ? '' : '<strong class="hd-ink" style="color:#0A0A0B;font-size:18px;line-height:1.3">' + helpHtml(signer || ('The ' + brand + ' team')) + '</strong><br>')
     + '<span style="color:#FF1F8E;font-weight:600">' + brand + '</span></p>'
     + '<p style="margin:10px 0 0">'
-    + (phone ? L('P', '<a href="tel:' + VP_SUPPORT_TEL + '" ' + HELP_LINK + '>' + VP_SUPPORT_PHONE + '</a>') + '<br>' : '')
+    + (phone ? L('P', '<a href="tel:' + VP_SUPPORT_TEL + '" ' + HELP_LINK + '>' + VP_SUPPORT_PHONE + '</a>, ' + VP_SUPPORT_HOURS) + '<br>' : '')
     + L('E', '<a href="mailto:' + replyTo + '" ' + HELP_LINK + '>' + replyTo + '</a>') + '<br>'
     + L('W', '<a href="https://' + site + '" ' + HELP_LINK + '>' + site + '</a>') + '</p>'
     + '</td></tr></table>'
@@ -25559,7 +25566,7 @@ function helpAckHtml(t, nowMs) {
        or PartyPlay. The signature's P line still goes to venue_support, accounts and sales
        (helpSignatureHtml). */
     + (!pp && t.category === 'venue_support'
-        ? P + 'If a game is on right now and something has gone wrong, call <a href="tel:' + VP_SUPPORT_TEL + '" ' + HELP_LINK + '>' + VP_SUPPORT_PHONE + '</a> and press 2.</p>' : '')
+        ? P + 'If a game is on right now and something has gone wrong, call <a href="tel:' + VP_SUPPORT_TEL + '" ' + HELP_LINK + '>' + VP_SUPPORT_PHONE + '</a> and press 2. Phone hours are ' + VP_SUPPORT_HOURS + '.</p>' : '')
     + P + 'To add anything, just reply to this email.</p>'
     + helpSignatureHtml(t, '', support, false);
   return helpEmailCard(pp, inner, helpBrandFooter(pp) + '.', 'Thanks, we\'ve got your message');
@@ -25662,7 +25669,7 @@ async function helpAcknowledge(env, t) {
    Returns the Reply-To it went from, or '' when Resend did not take it (then nothing is recorded). */
 async function helpSendTicketReply(env, t, body, signer, authorLabel, authorExtra, authorId) {
   const to = String(t.contact_email || '').toLowerCase();
-  const f = helpFromFor(t.category, t.brand);
+  const f = helpFromFor(t.category, t.brand, env);
   const subj = helpBareSubject(t.subject).replace(/^(re|fw|fwd):\s*/i, '') || 'Your request';
   const thread = await helpThreadFor(env, t).catch(() => []);
   const ok = await helpSendEmail(env, { to: to, from: f.from, reply_to: f.reply_to,
@@ -26613,16 +26620,170 @@ async function helpTicketFromEmail(env, to, mail) {
   await helpAcknowledge(env, prospect ? Object.assign({}, t, { lead: prospect }) : t);
   return { action: 'ticket', ticket_no: t.ticket_no };
 }
+/* AN EMAIL THAT CANNOT BECOME A TICKET IS NEVER LOST SILENTLY (INBOX 841, 26 Nov 2026).
+   Email arrives by Cloudflare Email Routing, which gives the Worker NO retry: a handler that returns normally is done, one that
+   throws makes the sender's mail bounce ("your email failed" when Migadu in fact holds a copy). So this path never throws and
+   never answers the sender. What it does instead, for every failure to file:
+     1. one audit row, action inbound_email_failed: from, to, subject, why, the error's first words, the time. NEVER the body.
+     2. ONE alert email to the staff address, at most once an hour per reason (helpLimit), from the send. domain with
+        X-VP-Help: alert, so it can never come back in as a ticket. The email says the original is in the hello@ mailbox.
+   The alert is separate from the daily alert cap on purpose: it must still go on the day the cap has been reached, and a
+   database that is down is the usual reason (the memory limiter then counts for this instance).
+   Mail that is dropped on PURPOSE (a mailing list, an automatic sender, a blocked or phishing sender) is written to the audit
+   too (inbound_email_ignored), capped at 200 rows a day; our own mail coming round and DMARC or service notices are not (one
+   row per alert would drown the rest). */
+const HELP_INBOUND_ACTOR = { actorId: null, label: 'automatic (help desk inbound email)' };
+const HELP_INBOUND_REASONS = {
+  read:     'the message could not be read',
+  parse:    'the message could not be understood',
+  file:     'the ticket could not be saved (a database or email service fault)',
+  nosender: 'the message has no readable sender address',
+};
+const HELP_DROP_AUDITED = ['a mailing list', 'an automatic sender', 'bulk mail', 'blocked sender'];
+function helpStaffAlertTo(env) { return (env && (env.VP_HELP_ALERT_EMAIL || env.VP_INTERNAL_EMAIL)) || 'hello@venueplay.com.au'; }
+async function helpInboundFailed(env, info) {
+  const key = HELP_INBOUND_REASONS[info.stage] ? info.stage : 'file';
+  const from = helpLine(info.from, 200) || 'unknown';
+  const to = helpLine(info.to, 200) || 'unknown';
+  const subject = helpLine(info.subject, 200) || 'unknown';
+  const err = helpLine(info.error, 160);
+  const out = { audited: false, alerted: false };
+  try {
+    out.audited = await vpaAudit(env, HELP_INBOUND_ACTOR, 'inbound_email_failed', null,
+      { reason: HELP_INBOUND_REASONS[key], stage: key, from: from, to: to, subject: subject, error: err, at: helpNow() });
+  } catch (e) { /* the alert below does not depend on it */ }
+  try {
+    if (await helpLimit(env, 'inbound-fail:' + key, 1, 3600)) {
+      const row = (k, v) => '<p style="margin:4px 0"><b>' + k + ':</b> ' + helpHtml(v) + '</p>';
+      const html = vpaStaffCard('<div style="font-family:Arial,sans-serif;font-size:14px;color:#111">' +
+        '<p>An email to the help desk could not be filed as a ticket. The sender has had no reply and nobody has been told about it. ' +
+        'The original is still in the hello@ mailbox (Migadu keeps a copy of everything), so nothing is lost: open it there and ' +
+        'answer it, or add it in HQ.</p>' +
+        row('Why', HELP_INBOUND_REASONS[key]) + row('From', from) + row('Sent to', to) + row('Subject', subject) +
+        (err ? row('Error', err) : '') + row('Time (UTC)', helpNow()) +
+        '<p style="margin-top:12px">If a ticket was made before the fault, it is in HQ already. Another failure for the same reason in the next hour is ' +
+        'written to the audit log (action inbound_email_failed) without another email.</p></div>', 'An email could not be filed', 'action');
+      out.alerted = await helpSendEmail(env, { to: helpStaffAlertTo(env), from: 'Help Desk <hello@send.venueplay.com.au>', reply_to: 'hello@venueplay.com.au',
+        subject: vpaStaffSubject('action', '[Help desk] An email could not be filed: ' + helpLine(subject, 80)),
+        html: html, headers: { 'X-VP-Help': 'alert' } });
+    }
+  } catch (e) { /* never throw out of the failure path */ }
+  return out;
+}
+/* The deliberate drops, written down so a wrongly dropped venue shows up in the audit within a day. Never throws. */
+async function helpInboundNoteDrop(env, mail, res) {
+  try {
+    if (!res) return;
+    if (res.action === 'ignored' && res.why === 'no sender') {
+      await helpInboundFailed(env, { stage: 'nosender', from: '', to: '', subject: mail && mail.title });
+      return;
+    }
+    const audited = res.action === 'spam' || (res.action === 'ignored' && HELP_DROP_AUDITED.indexOf(res.why) >= 0);
+    if (!audited) return;
+    if (!(await helpLimit(env, 'ign-audit:' + helpDayKey(), 200, 86400))) return;
+    await vpaAudit(env, HELP_INBOUND_ACTOR, 'inbound_email_ignored', null,
+      { action: res.action, reason: helpLine(res.why, 120), from: helpLine(mail && mail.from && mail.from.email, 200), subject: helpLine(mail && mail.title, 200), at: helpNow() });
+  } catch (e) { /* a note about a drop must never cost the mail anything */ }
+}
 async function helpInboundEmail(message, env) {
+  let stage = 'read', mail = null;
   try {
     const raw = await helpReadRaw(message);
-    return await helpTicketFromEmail(env, message.to, helpParseEmail(raw));
+    stage = 'parse';
+    mail = helpParseEmail(raw);
+    stage = 'file';
+    const res = await helpTicketFromEmail(env, message.to, mail);
+    await helpInboundNoteDrop(env, mail, res);
+    return res;
   } catch (e) {
-    /* Never reject the message: Migadu already has its own copy, and a bounce would tell the
-       sender their email failed when it did not. Log it and carry on. */
-    console.log('[help] inbound email not ticketed: ' + String((e && e.message) || e).slice(0, 300));
+    /* Never reject the message: Migadu already has its own copy, and a bounce would tell the sender their email failed when it
+       did not. Log it, write it down, tell staff, and carry on. */
+    console.log('[help] inbound email not ticketed (' + stage + '): ' + String((e && e.message) || e).slice(0, 300));
+    let hdr = '';
+    try { hdr = message && message.headers && typeof message.headers.get === 'function' ? String(message.headers.get('subject') || '') : ''; } catch (e2) { hdr = ''; }
+    try {
+      await helpInboundFailed(env, { stage: stage, from: (mail && mail.from && mail.from.email) || (message && message.from) || '',
+        to: (message && message.to) || '', subject: (mail && mail.title) || hdr, error: String((e && e.message) || e) });
+    } catch (e3) { /* never throw out of the failure path */ }
     return { action: 'failed' };
   }
+}
+
+/* A TICKET THAT WAITS PAST THE REPLY RULE IS RAISED (INBOX 841, 26 Nov 2026). Reply window (Dean, 19 Nov 2026): Monday to Friday
+   8am to 6pm, Saturday and Sunday 9am to 3pm, Brisbane time (UTC+10, no daylight saving). A ticket is overdue when 2 hours of
+   OPEN window time have passed since the customer's last email with no reply from us after it, so a ticket that arrives at
+   9pm is due at 10am, not at 11pm. Run from the hourly trigger: it sends nothing outside the window, and when something is
+   overdue it sends ONE digest to the staff address, at most once every 2 hours (helpLimit, claimed before the send, and only
+   once there is something to say). The digest carries ticket numbers, kind, age and subject: no customer name, address or text. */
+const HELP_REPLY_WINDOW = { weekday: [8, 18], weekend: [9, 15] };
+const HELP_OVERDUE_MINUTES = 120, HELP_OVERDUE_MAX_AGE_MS = 14 * 86400000, HELP_OVERDUE_LISTED = 20;
+function helpWindowOfDay(dayStartMs) {   // dayStartMs = a Brisbane midnight in UTC ms
+  const dow = new Date(dayStartMs + 36000000).getUTCDay();
+  const w = (dow === 0 || dow === 6) ? HELP_REPLY_WINDOW.weekend : HELP_REPLY_WINDOW.weekday;
+  return [dayStartMs + w[0] * 3600000, dayStartMs + w[1] * 3600000];
+}
+function helpBneMidnight(ms) { return Math.floor((ms + 36000000) / 86400000) * 86400000 - 36000000; }
+function helpInReplyWindow(ms) {
+  ms = Math.floor(Number(ms));
+  if (!isFinite(ms)) return false;
+  const w = helpWindowOfDay(helpBneMidnight(ms));
+  return ms >= w[0] && ms < w[1];
+}
+/* Whole minutes of open window between two moments (at most the last 31 days; backwards or equal is 0). */
+function helpWindowMinutes(fromMs, toMs) {
+  fromMs = Number(fromMs); toMs = Number(toMs);
+  if (!isFinite(fromMs) || !isFinite(toMs) || !(toMs > fromMs)) return 0;
+  fromMs = Math.max(fromMs, toMs - 31 * 86400000);
+  let total = 0;
+  for (let d = helpBneMidnight(fromMs); d < toMs; d += 86400000) {
+    const w = helpWindowOfDay(d);
+    const lo = Math.max(fromMs, w[0]), hi = Math.min(toMs, w[1]);
+    if (hi > lo) total += Math.floor((hi - lo) / 60000);
+  }
+  return total;
+}
+async function helpOverdueSweep(env, nowMs) {
+  const res = { overdue: [], sent: false };
+  try {
+    nowMs = Number(nowMs) || Date.now();
+    if (!helpInReplyWindow(nowMs)) { res.why = 'outside the reply window'; return res; }
+    const ts = await vpaSelect(env, 'vp_help_tickets', 'status=in.(new,open)&channel=in.(patron_form,venue_form,web_form,email)'
+      + '&select=id,ticket_no,brand,category,subject,created_at&order=created_at.desc&limit=300');
+    if (!Array.isArray(ts) || !ts.length) return res;
+    const lastIn = {}, lastOut = {};
+    ts.forEach((t) => { lastIn[t.id] = Date.parse(t.created_at) || 0; lastOut[t.id] = 0; });
+    for (let i = 0; i < ts.length; i += 40) {
+      const ids = ts.slice(i, i + 40).map((t) => encodeURIComponent(t.id)).join(',');
+      const ns = await vpaSelect(env, 'vp_help_ticket_notes', 'ticket_id=in.(' + ids + ')&kind=in.(email_in,reply)&select=ticket_id,kind,created_at&limit=1000');
+      (ns || []).forEach((n) => {
+        const at = Date.parse(n.created_at) || 0;
+        if (n.kind === 'email_in') lastIn[n.ticket_id] = Math.max(lastIn[n.ticket_id] || 0, at);
+        else if (n.kind === 'reply') lastOut[n.ticket_id] = Math.max(lastOut[n.ticket_id] || 0, at);
+      });
+    }
+    ts.forEach((t) => {
+      if ((lastOut[t.id] || 0) >= lastIn[t.id] || nowMs - lastIn[t.id] > HELP_OVERDUE_MAX_AGE_MS) return;
+      const mins = helpWindowMinutes(lastIn[t.id], nowMs);
+      if (mins >= HELP_OVERDUE_MINUTES) res.overdue.push({ id: t.id, ticket_no: t.ticket_no, brand: t.brand, category: t.category, subject: t.subject, minutes: mins });
+    });
+    res.overdue.sort((a, b) => b.minutes - a.minutes);
+    if (!res.overdue.length) return res;
+    if (!(await helpLimit(env, 'overdue-digest', 1, 7200))) { res.why = 'already raised in the last 2 hours'; return res; }
+    const age = (m) => Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : '');
+    const shown = res.overdue.slice(0, HELP_OVERDUE_LISTED);
+    const lines = shown.map((o) => '<p style="margin:4px 0"><b>' + helpHtml(helpTag(o.ticket_no)) + '</b> '
+      + helpHtml(helpCategoryLabel(o.category, o.brand)) + ', waiting ' + age(o.minutes) + ' of working hours: ' + helpHtml(helpLine(o.subject, 90)) + '</p>').join('');
+    const more = res.overdue.length > shown.length ? '<p style="margin:8px 0">and ' + (res.overdue.length - shown.length) + ' more.</p>' : '';
+    const n = res.overdue.length;
+    const html = vpaStaffCard('<div style="font-family:Arial,sans-serif;font-size:14px;color:#111">'
+      + '<p>' + n + (n === 1 ? ' ticket has' : ' tickets have') + ' waited 2 hours or more of working hours (Monday to Friday 8am to 6pm, Saturday and Sunday 9am to 3pm, Brisbane time) without a reply.</p>'
+      + lines + more + '<p style="margin-top:12px"><a href="https://www.venueplay.com.au/app/hq.html">Open HQ</a>. This list comes at most once every 2 hours, and only inside those hours.</p></div>',
+      n + (n === 1 ? ' ticket is' : ' tickets are') + ' waiting for a reply', 'action');
+    res.sent = await helpSendEmail(env, { to: helpStaffAlertTo(env), from: 'Help Desk <hello@send.venueplay.com.au>', reply_to: 'hello@venueplay.com.au',
+      subject: vpaStaffSubject('action', '[Help desk] ' + n + (n === 1 ? ' ticket is' : ' tickets are') + ' waiting for a reply'),
+      html: html, headers: { 'X-VP-Help': 'alert' } });
+  } catch (e) { res.why = 'failed: ' + String((e && e.message) || e).slice(0, 120); }
+  return res;
 }
 
 /* ==========================================================================================
