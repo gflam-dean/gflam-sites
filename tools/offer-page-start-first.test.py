@@ -358,7 +358,7 @@ ok('no AI look: no green status dot and no pulsing animation on the page',
 print('10. ONE DATE PER OFFER PAGE (22 Nov 2026): /offer-nov, /offer-dec, /offer-jan and /offer-dec-countdown each say one date everywhere')
 # vp-offer.js is RUN under jsc for each address; the page's own put() then fills every vpc-date / vpc-day span.
 OJS = rd('venueplay/app/vp-offer.js')
-OPATHS = ['/offer-nov', '/offer-dec', '/offer-jan', '/offer-dec-countdown']
+OPATHS = ['/offer-nov', '/offer-dec', '/offer-jan', '/offer-dec-countdown', '/gflam', '/coaster', '/gflam/MPYXPG', '/coaster/MPYXPG', '/gflam/', '/coaster/ABC123/', '/gflamx']
 t = tempfile.NamedTemporaryFile('w', suffix='.js', delete=False)
 t.write('var window = this;\n' + OJS + '\nvar out = {};\n' + ''.join(
     "out[%s] = VPOffer.forPath(%s); " % (json.dumps(x), json.dumps(x)) for x in OPATHS) +
@@ -391,6 +391,18 @@ ok('every date in nsw.html\'s body is a vpc- span the row fills (the hero line, 
    not re.search(r'\d{1,2} (?:January|February|March|April|May|June|July|August|September|October|November|December)', re.sub(r'<span class="vpc-(?:date|day)"[^>]*>[^<]*</span>', '', re.sub(r'<script.*?</script>|<!--.*?-->|<style.*?</style>', '', BODY, flags=re.S), flags=re.S)))
 ok('the hero, the pricing line and the "locked for life" answer each carry a date span, so one row fills all three',
    len(SPANS) >= 4 and 'vpc-date' in FAQ_NOLOCK and 'vpc-day' in offer.replace(sub, '') + NSW[NSW.index('class="hero-offer"'):NSW.index('class="hero-offer"') + 160], SPANS)
+ok('548: /gflam/CODE and /coaster/CODE (tracked links) pick exactly the row the plain /gflam and /coaster pick, never the ended October row, and a look-alike /gflamx is not one',
+   PICK['/gflam/MPYXPG'] == PICK['/gflam'] == PICK['/gflam/'] and PICK['/coaster/MPYXPG'] == PICK['/coaster'] == PICK['/coaster/ABC123/']
+   and PICK['/gflamx']['key'] == 'oct', [PICK.get(k) for k in ('/gflam', '/gflam/MPYXPG', '/coaster/MPYXPG', '/gflamx')])
+ok('548: the tracked forms are served by _redirects (own-line comments only) and still read as tracked by vp-offer.js isGflam/isCoaster',
+   re.search(r'^/gflam/:code\s+/nsw\s+200\s*$', red, re.M) is not None and re.search(r'^/coaster/:code\s+/nsw\s+200\s*$', red, re.M) is not None
+   and not re.search(r'^[^#\n]*\S[ \t]+#', red, re.M), 'a trailing comment drops the rule on Cloudflare')
+_TYPED = [m for m in re.findall(r'<span class="vpc-(?:date|day)"[^>]*>([^<]*)</span>', re.sub(r'<script.*?</script>|<!--.*?-->', '', NSW, flags=re.S))]
+ok('550: the typed (no-script) text of every offer address is undated: all %d date spans say "the closing date", no digit, no month, so it cannot contradict the row the script shows' % len(_TYPED),
+   len(_TYPED) >= 4 and all(t.strip() == 'the closing date' for t in _TYPED), _TYPED)
+ok('550: the code each page POSTs is unchanged: offer-nov OFFER-DEC-2026, offer-dec and offer-jan OFFER-JAN-2027, and nsw.html still sends window.VP_OFFER.code',
+   (PICK['/offer-nov']['row']['code'], PICK['/offer-dec']['row']['code'], PICK['/offer-jan']['row']['code']) == ('OFFER-DEC-2026', 'OFFER-JAN-2027', 'OFFER-JAN-2027')
+   and "standardRate ? '' : ((window.VP_OFFER || {}).code || '')" in NSW)
 ok('/offer-dec-countdown is served from /nsw as a rewrite, with its tracked-link form, and the tracker reads a code after it',
    re.search(r'^/offer-dec-countdown\s+/nsw\s+200\b', red, re.M) is not None and re.search(r'^/offer-dec-countdown/:code\s+/nsw\s+200\s*$', red, re.M) is not None
    and '(?:-countdown)?' in rd('venueplay/app/vp-track.js'))
@@ -471,6 +483,84 @@ ok('12. the state is unchanged: only a non-200 answer or a failed request shows 
    and 'if (j._status === 429)' in _VS and 'Lots of searches on this wifi. Wait a minute, or type your venue below.' in _VS)
 ok('12. the message follows the house style: no em dash, no price, lowercase venueplay, and the apostrophe is the curly one the start form already uses',
    '—' not in _MSG and '$' not in _MSG and 'VenuePlay' not in _MSG and 'We’ve sent a new code.' in _VS)
+
+print('11. THE REAL DATE ALWAYS FILLS THE "the closing date" WORDS (INBOX 807, 26 Nov 2026), on every offer address and when it cannot')
+# nsw.html's own fill script (the one with VPOffer.forPath(location.pathname)) is RUN under jsc against a fake page that holds
+# exactly the typed date spans, once per address _redirects serves from /nsw; then again with no vp-offer.js, and with a row that has no date.
+_FILL = [b for b in re.findall(r'<script>(.*?)</script>', NSW, flags=re.S) if 'VPOffer.forPath(location.pathname)' in b]
+_TYPED_SPANS = [[a, b] for a, b in re.findall(r'<span class="vpc-(date|day|month)"[^>]*>([^<]*)</span>', re.sub(r'<script.*?</script>|<!--.*?-->', '', NSW, flags=re.S))]
+_ADDR = sorted(set(re.findall(r'^(/(?:offer-[a-z-]+|nsw|gflam|coaster)(?:/:code)?)\s+/nsw\s+200\s*$', red, re.M)))
+_PATHS = []
+for a in _ADDR:
+    _PATHS.append(a.replace('/:code', ''))
+    if a.endswith('/:code'): _PATHS.append(a.replace(':code', 'MPYXPG'))
+_PATHS = sorted(set(_PATHS + ['/nsw', '/offer-oct', '/offer-nov/', '/offer-jan/MPYXPG/', '/offer-zzz', '/offer-', '/nsw.html', '/', '']))
+ok('11. the page has exactly one fill script, _redirects serves the months, the countdown, /nsw, /gflam and /coaster (and tracked codes) from /nsw, and there are date spans to fill',
+   len(_FILL) == 1 and all(x in _ADDR for x in ('/offer-nov', '/offer-dec', '/offer-jan', '/offer-dec-countdown', '/nsw/:code', '/gflam', '/coaster', '/offer-oct/:code', '/gflam/:code', '/coaster/:code')) and len(_TYPED_SPANS) >= 4,
+   (len(_FILL), _ADDR, len(_TYPED_SPANS)))
+HARNESS = r"""
+var window = this;
+%VPOFFER%
+var SPANS = %SPANS%, FILL = %FILL%, PATHS = %PATHS%, out = {};
+var spans;
+var document = { querySelectorAll: function (sel) { var c = sel.replace(/^\./, ''); return spans.filter(function (s) { return s.cls === c; }); } };
+function fresh() { spans = SPANS.map(function (x) { return { cls: 'vpc-' + x[0], textContent: x[1] }; }); }
+function snap() { return spans.map(function (s) { return s.cls + '=' + s.textContent; }); }
+function run(path) {
+  fresh(); var threw = false;
+  try { (0, eval)('var location = ' + (path === null ? '{}' : JSON.stringify({ pathname: path })) + ';\n' + FILL); } catch (e) { threw = true; }
+  return { threw: threw, texts: snap() };
+}
+PATHS.forEach(function (p) { out[p] = run(p); });
+out.__nopath = run(null);
+if (typeof VPOffer !== 'undefined') {
+  var d0 = {}, y0 = {};
+  Object.keys(VPOffer.OFFERS).forEach(function (k) { d0[k] = VPOffer.OFFERS[k].date; VPOffer.OFFERS[k].date = undefined; });
+  out.__nodate = run('/offer-jan');
+  Object.keys(d0).forEach(function (k) { VPOffer.OFFERS[k].date = d0[k]; });
+  Object.keys(VPOffer.OFFERS).forEach(function (k) { y0[k] = VPOffer.OFFERS[k].day; VPOffer.OFFERS[k].day = ''; });
+  out.__noday = run('/offer-jan');
+}
+print(JSON.stringify(out));
+"""
+def _jsc(vpoffer):
+    h = HARNESS.replace('%VPOFFER%', vpoffer).replace('%SPANS%', json.dumps(_TYPED_SPANS)).replace('%FILL%', json.dumps(_FILL[0] if _FILL else '')).replace('%PATHS%', json.dumps(_PATHS))
+    f = tempfile.NamedTemporaryFile('w', suffix='.js', delete=False); f.write(h); f.close()
+    r = subprocess.run([JSC, f.name], capture_output=True, text=True, cwd=ROOT, timeout=60); os.unlink(f.name)
+    try: return json.loads(r.stdout.strip().splitlines()[-1])
+    except Exception: return {}
+WITH = _jsc(OJS)
+NOJS = _jsc('')
+def _good(texts):
+    for t in texts:
+        k, v = t.split('=', 1)
+        if re.search(r'closing date|undefined|NaN|null', v) or not v.strip(): return False
+        if k == 'vpc-date' and not re.match(r'^\d{1,2} [A-Z][a-z]+ 20\d\d$', v): return False
+        if k == 'vpc-day' and not re.match(r'^\d{1,2} [A-Z][a-z]+$', v): return False
+    return len(texts) >= 4
+_bad = [p for p in _PATHS + ['__nopath'] if not (p in WITH and not WITH[p]['threw'] and _good(WITH[p]['texts']))]
+ok('11. EVERY offer address (%d forms: each /offer-<month>, /offer-dec-countdown, /nsw, /gflam, /coaster, with and without a tracked code, an unknown month, a bare path, no path) fills every date span with a real day and date, never "the closing date", "undefined", "null" or "NaN"' % (len(_PATHS) + 1),
+   WITH and not _bad, _bad[:3] or 'jsc gave no answer')
+_fmt = WITH.get('/offer-nov', {}).get('texts', []); _fmtj = WITH.get('/offer-jan', {}).get('texts', [])
+ok('11. the date formats: the pricing and FAQ date reads "<day> <Month> <year>" and the hero and "after" day reads "<day> <Month>"; /offer-nov shows 10 December 2026, /offer-jan 31 January 2027, and /offer-dec (already in inboxes) the January one',
+   'vpc-date=10 December 2026' in _fmt and 'vpc-day=10 December' in _fmt and 'vpc-date=31 January 2027' in _fmtj and 'vpc-day=31 January' in _fmtj and WITH.get('/offer-dec', {}).get('texts') == _fmtj, (_fmt, _fmtj))
+def _one_day(texts):
+    return len({(t.split('=', 1)[1].rsplit(' 20', 1)[0]) for t in texts if t.startswith(('vpc-date=', 'vpc-day='))}) == 1
+ok('11. each page says ONE date on every span (the hero, the pricing line and the FAQ answer agree)', all(_one_day(WITH[p]['texts']) for p in _PATHS if p in WITH), [p for p in _PATHS if p in WITH and not _one_day(WITH[p]['texts'])][:3])
+ok('11. a tracked-link, trailing-slash or bare form of an address says the same date as the plain address',
+   all(WITH.get(a, {}).get('texts') and WITH[a]['texts'] == WITH.get(b, {}).get('texts') for a, b in (('/offer-nov', '/offer-nov/MPYXPG'), ('/offer-nov', '/offer-nov/'), ('/offer-jan', '/offer-jan/MPYXPG/'), ('/offer-dec-countdown', '/offer-dec-countdown/MPYXPG'), ('/gflam', '/gflam/MPYXPG'), ('/coaster', '/coaster/MPYXPG'))), '')
+_st = NOJS.get('/offer-jan', {})
+ok('11. FALLBACK: when /app/vp-offer.js does not load, the fill stops quietly and the page keeps its typed words: every date span reads exactly "the closing date" (no empty, no digit, no undefined, no NaN)',
+   _st.get('threw') is True and len(_st.get('texts', [])) >= 4 and all(t.split('=', 1)[1] == 'the closing date' for t in _st['texts'] if t.startswith(('vpc-date=', 'vpc-day='))), _st)
+_sent = re.sub(r'<[^>]+>', '', re.search(r'<p class="sec-sub">Venues that join before.*?</p>', NSW, re.S).group(0)); _hero = re.sub(r'<[^>]+>', '', re.search(r'<p class="hero-offer">.*?</p>', NSW, re.S).group(0))
+ok('11. FALLBACK: the typed sentences read sensibly on their own ("join by the closing date", "before the closing date", "After the closing date this offer ends for you"), with the rate kept',
+   'join by the closing date.' in _hero and '$2.50' in _hero and 'before the closing date keep this rate' in _sent and 'After the closing date this offer ends for you.' in _sent
+   and not re.search(r'undefined|NaN|null|\b(?:by|before|After)\s*[.,]', _hero + _sent), (_hero, _sent))
+_nd = WITH.get('__nodate', {}); _ndy = WITH.get('__noday', {})
+ok('11. FALLBACK: a row with no date, or no day (data missing), leaves the typed "the closing date" words; it never writes "undefined" or an empty date into the page',
+   bool(_nd and _ndy) and all(t.split('=', 1)[1] == 'the closing date' for t in _nd.get('texts', []) if t.startswith('vpc-date='))
+   and all(t.split('=', 1)[1] == 'the closing date' for t in _ndy.get('texts', []) if t.startswith('vpc-day='))
+   and not any(('undefined' in t or t.endswith('=')) for t in _nd.get('texts', []) + _ndy.get('texts', [])), (_nd, _ndy))
 
 print('\n%d of %d checks passed' % (passed, passed + failed))
 sys.exit(1 if failed else 0)

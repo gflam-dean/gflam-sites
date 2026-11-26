@@ -2107,22 +2107,19 @@ def local_checks(which):
         elif not orow:
             owrong.append('nsw.html has no OFFERS row for WRITTEN_FOR %r' % wf.group(1))
         else:
-            mon3, yr, odate, oday = orow.groups()
+            # 22 Nov 2026: one file serves every /offer-<mon> address with a different row each, so no typed date can be
+            # right on all of them (it said 31 January on /offer-nov, whose row says 10 December). The typed words are
+            # UNDATED ("the closing date"); the script fills the row's own date. A digit or a month name (any case, or
+            # its three-letter short form) in any vpc- span goes red, as does a page with no spans.
             html = re.sub(r'<script.*?</script>|<!--.*?-->', '', osrc, flags=re.S)
             spans = re.findall(r'<span class="vpc-(date|day)"[^>]*>([^<]*)</span>', html)
             if not spans:
                 owrong.append('nsw.html has no vpc-date or vpc-day span to check')
             for kind, said in spans:
-                want = odate if kind == 'date' else oday
-                if said.strip() != want:
-                    owrong.append('a vpc-%s span says %r, the %s row says %r' % (kind, said.strip(), wf.group(1), want))
+                if re.search(r'\d|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)', said, re.I) or not said.strip():
+                    owrong.append('a vpc-%s span types %r; the typed fallback must be undated (the script fills the date)' % (kind, said.strip()))
                     break
-            mi = [m.upper()[:3] for m in _cal2.month_name].index(mon3) if mon3 in [m.upper()[:3] for m in _cal2.month_name] else 0
-            if mi:
-                end = _dt2.date(int(yr), mi, _cal2.monthrange(int(yr), mi)[1])
-                if _dt2.date.today() > end:
-                    owrong.append('its words are written for OFFER-%s-%s, which ended %s' % (mon3, yr, end))
-        ok('the offer page types the dates of the month it is written for', not owrong,
+        ok('the offer page types no date of its own (the typed fallback is undated)', not owrong,
            detail=(wf.group(1) if wf else ''), why='; '.join(owrong[:3]))
 
     head('D. The site says what the product does about bingo and gaming')
