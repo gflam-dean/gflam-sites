@@ -353,11 +353,12 @@ function rowsOf(venueSession) { return DB.vp_players.filter(function (p) { retur
   world();
   var RM = await open('trivia'); var rmm = await mint(2); var jtm = rmm.body.jti; rmm = rmm.body.token;
   for (i = 0; i < 11; i++) DB.vp_admin_audit.push({ id: 'o' + i, action: 'staff_join', target: 'venue:' + VENUE, detail: { jti: jtm, session_id: RM.id } });
-  var _fb = fetch, failIns2 = true;
+  var _fb = fetch, failIns2 = true, patches = [];
   fetch = async function (url, opts) {
     var u = String(url), m2 = (opts && opts.method) || 'GET';
     if (failIns2 && m2 === 'POST' && /\/rest\/v1\/vp_players$/.test(u)) return resp(503, { message: 'down' });
     if (m2 === 'DELETE' && /vp_admin_audit/.test(u)) return resp(500, { message: 'no delete' });
+    if (m2 === 'PATCH' && /vp_admin_audit/.test(u)) patches.push({ url: u, body: opts && opts.body });
     return _fb(url, opts);
   };
   await call(handleJoin, { code: RM.join_code, name: 'Fail2', pid: pid(), staff_token: rmm });
@@ -366,7 +367,10 @@ function rowsOf(venueSession) { return DB.vp_players.filter(function (p) { retur
   var m1 = await call(handleJoin, { code: RM.join_code, name: 'Take12', pid: pid(), staff_token: rmm });
   var m2r = await call(handleJoin, { code: RM.join_code, name: 'Take13', pid: pid(), staff_token: rmm });
   fetch = _fb;
-  check('the delete refused: the reservation is relabelled staff_join_released (11 live, 1 released), the 12th is admitted and the 13th refused', live === 11 && rel === 1 && m1.status === 200 && m2r.status === 403, [live, rel, m1.status, m2r.status]);
+  var pb = null; try { pb = JSON.parse(patches[0].body); } catch (e) {}
+  check('the delete refused: ONE relabel PATCH is sent, filtered on the row id AND action=staff_join, and its body sets action to staff_join_released', patches.length === 1 && /[?&]id=eq\./.test(patches[0].url) && /[?&]action=eq\.staff_join(&|$)/.test(patches[0].url) && pb && pb.action === 'staff_join_released', patches);
+  check('the delete refused: the reservation is relabelled staff_join_released (11 live, 1 released)', live === 11 && rel === 1, [live, rel]);
+  check('after the relabel the seat counts skip the row: the 12th is admitted and the 13th refused', m1.status === 200 && m2r.status === 403, [m1.status, m2r.status]);
 
   /* the release carries the primary key AND action=staff_join (a wrong id can never remove another kind of audit row) */
   world();
