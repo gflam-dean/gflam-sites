@@ -888,7 +888,7 @@
   "counted_by": "lines"
  },
  "tools/test-email-rebrand.js": {
-  "checks": 41,
+  "checks": 42,
   "counted_by": "lines"
  },
  "tools/test-email-step.js": {
