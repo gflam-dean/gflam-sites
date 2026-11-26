@@ -564,7 +564,7 @@
   "counted_by": "lines"
  },
  "tools/release-lanes.test.py": {
-  "checks": 187,
+  "checks": 206,
   "counted_by": "lines"
  },
  "tools/release-push.test.py": {

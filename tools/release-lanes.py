@@ -57,7 +57,11 @@ URGENT FIX (--urgent "<reason>"), GAME FAULTS ONLY:
       line holding a billing word (price, rate, trial, cents, fee, tier, billed, stripe, charge, webhook...), a Stripe method chain,
       a money-shaped string row, or a bare number row under a billing name. KNOWN GAPS, by design (main's reading closes them): a
       game path that newly CALLS a billing helper with a neutral name, a constant in game words outside the listed functions, a
-      disabled line (// if (!ok) return) whose removed text holds no word. Billing goes through the full release, or the rollback lane
+      disabled line (// if (!ok) return) whose removed text holds no word, and TWO HUMAN-GATE CASES the guard cannot see: (1)
+      a NEW function the diff adds that is not on BILLING_FUNCS (a billing helper added under a neutral name), (2) a column-0 "function" word
+      inside a comment or string, which re-attributes the lines after it to a function that is not on the list. For both, main's
+      reading of the whole diff is the ONLY gate (main logs "read the diff, no billing: <why>"; nothing in code enforces the log line,
+      so the plan prints a reminder). Billing goes through the full release, or the rollback lane
   U2. stamps, the regulated bingo code (regulated.py --check) and every new migration live (check-migrations-live.py)
   U3. the suites: every Chrome suite suite-impact.py says the change reaches (the branch's own changed suites, suites
       that name what it removes, suites that open the pages it changes), every Chrome suite that names a changed
@@ -522,15 +526,21 @@ CODE_EXT = ('.css', '.js', '.mjs', '.ts', '.html', '.sql', '.json', '.toml', '.y
 # (tools/release-lanes.test.py pins this list and checks it against the file), so a new billing helper cannot appear unlisted.
 ROUTER = 'export default'   # the fetch router of venueplay-game.js (every route, the outbox guard): lines 604-854, whole region refused
 BILLING_FUNCS = frozenset("""
-accountBilledTotal applyOverageCharge brisbaneNightKey chargeNightOverage closeAbandonedSession countPlayers countPlayersWhoPlayed
+accountBilledTotal applyOverageCharge brisbaneNightKey chargeNightOverage checkWeeklyFormatLimit closeAbandonedSession countPlayers countPlayersWhoPlayed
 earlierNightPlayers getPublicSnapshot handleBingoSeat handleCreateSession handleGroupOverage handleHostGame handleJoin
 handleMetering handleOverageAck handleSessionClose isDemoSession openInvoice overageCeiling paperCap playerIdsWhoPlayed
 playerKeysWhoPlayed recordOverageCrash settleInvoice stripeGet stripePost subscriptionInterval subscriptionPaymentMethod
 sweepRetention sweepStaleSessions upliftPlan upliftRate venueCanBeCharged venueInFreeMonth vpgInstall
 """.split()) | {ROUTER}
 # Module-level constants that listed functions READ (a limit, a cap, a retention): a changed line that defines one is refused.
-BILLING_CONSTS = ("PAPER_MAX", "DEMO_MAX_PLAYERS", "RETENTION_DAYS", "JOIN_SEAT_GRACE_MS", "OVERAGE_ABSOLUTE_MAX")
-BILLING_CONST_RX = re.compile(r"\b(?:" + "|".join(BILLING_CONSTS) + r")\b\s*=")
+BILLING_CONSTS = ("PAPER_MAX", "DEMO_MAX_PLAYERS", "RETENTION_DAYS", "JOIN_SEAT_GRACE_MS", "OVERAGE_ABSOLUTE_MAX", "NIGHT_PASS_COLS")
+# The bare NAME on a changed line (a plain definition, a destructure const {X}={..}, a name with the = on the next line). A line that
+# starts with = (a split definition whose value line changed) is caught in billing_hits by the line above it.
+BILLING_CONST_RX = re.compile(r"\b(?:" + "|".join(BILLING_CONSTS) + r")\b")
+SPLIT_VALUE_RX = re.compile(r"^\s*=(?![=>])")
+# Printed at the plan-time U1 step: nothing in code can enforce that main read the diff, so the plan says it every time.
+URGENT_U1_REMINDER = ('main reads the WHOLE diff and logs "read the diff, no billing: <why>" before --go. The guard cannot see (1) a NEW '
+                      'function that is not on the pinned billing list, (2) a column-0 "function" word inside a comment or string.')
 _FUNC_RX = re.compile(r'(?:export\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)')
 # Heads: a function, a column-0 const/let/var arrow or function expression, or the `export default {` router.
 FUNC_HEAD_RX = re.compile(r'(?:(?:export\s+)?(?:async\s+)?function\s*\*?\s*(?P<fn>[A-Za-z_$][\w$]*))|'
@@ -585,7 +595,15 @@ def _file_at(ops, cwd, rev, f):
 def billing_hits(ops, cwd, base, head):
     """Why this change may not ride the urgent lane, one line per reason; empty when it may."""
     hits = []
+    links = set()
+    for l in git_ok(ops, cwd, 'diff', '--raw', '--no-renames', base, head).split('\n'):
+        m = re.match(r':(\d+) (\d+) \S+ \S+ \S+\t(.+)$', l)
+        if m and '120000' in (m.group(1), m.group(2)):
+            links.add(m.group(3))
     for f in changed_between(ops, cwd, base, head):
+        if f in links:
+            hits.append('%s (a symbolic link: the urgent lane ships real files only)' % f)
+            continue
         if f.endswith(('.test.js', '.test.py')):
             continue
         if BILLING_PATH_RX.search(f):
@@ -609,10 +627,13 @@ def billing_hits(ops, cwd, base, head):
             if fn:
                 hits.append('%s, a change inside the billing function(s) %s' % (f, ', '.join(sorted(fn))))
             for hunk in hunks:
+                prev = ''
                 for l in hunk.split('\n')[1:]:
-                    if l[:1] in '+-' and not l.startswith(('+++', '---')) and BILLING_CONST_RX.search(l):
-                        hits.append('%s, a changed line defines a limit the billing functions read: %s' % (f, l[1:].strip()[:60]))
+                    split_value = l[:1] in '+-' and SPLIT_VALUE_RX.match(l[1:]) and BILLING_CONST_RX.search(prev)
+                    if l[:1] in '+-' and not l.startswith(('+++', '---')) and (BILLING_CONST_RX.search(l) or split_value):
+                        hits.append('%s, a changed line holds a limit the billing functions read: %s' % (f, l[1:].strip()[:60]))
                         break
+                    prev = l
         for hunk in hunks:
             w = money_in_hunk(hunk, page=game_page)
             if w:
@@ -960,6 +981,7 @@ def urgent(ops, say, reason, go=False, root=ROOT, workers=None, chrome=None, mac
         say('  %s on top of %s: %d file(s) changed' % (head[:8], main[:8], len(changed)))
 
         say('\nU1. no billing file in it (game faults only)')
+        say('  ' + URGENT_U1_REMINDER)
         hits = billing_hits(ops, root, main, head)
         if hits:
             for h in hits[:12]:

@@ -469,14 +469,53 @@ _case('HUMAN GATE (documented): a column-0 "function" word inside a comment re-a
       "function chargeNightOverage(s) {\n  /*\nfunction inside_comment() {\n  */\n  const peak = counted;\n}\n",
       "function chargeNightOverage(s) {\n  /*\nfunction inside_comment() {\n  */\n  const peak = counted + 1;\n}\n", False)
 
+# FIFTH REVIEW SHOULD 1: U1 NAMES the two human-gate cases and tells main to log the reason; the plan-time print says so too
+_u1 = L.__doc__[L.__doc__.index('U1. THE URGENT LANE'):L.__doc__.index('U2. stamps')]
+ok('U1 names the human-gate case: a NEW function the diff adds that is not on BILLING_FUNCS', 'NEW function' in _u1 and 'not on BILLING_FUNCS' in _u1, _u1[-400:])
+ok('U1 names the human-gate case: a column-0 "function" word inside a comment or string', 'column-0' in _u1 and 'comment' in _u1, _u1[-400:])
+ok('U1 says main reads the whole diff and logs "read the diff, no billing: <why>"', 'read the diff, no billing: <why>' in _u1)
+ok('the plan-time U1 print reminds main to read the whole diff and log the line', 'read the diff, no billing' in L.URGENT_U1_REMINDER and 'NEW function' in L.URGENT_U1_REMINDER)
+bare, clone, s = fresh()
+commit(clone, {GAME: worker('f1f1f1f1', 'play(); fixFreeze()')}, 'game fix')
+say = Say()
+rc = L.urgent(Fake(clone), say, 'trivia frozen', go=False, root=clone, **KW)
+ok('the plan print of a passing game fix carries the read-the-diff reminder', rc == 0 and 'read the diff, no billing: <why>' in say.text(), say.text()[-400:])
+
+# FIFTH REVIEW SHOULD 2: a limit defined by destructuring, or with the name and the = on different lines, is still a limit edit
+_case('a limit DESTRUCTURED: const { PAPER_MAX } = { PAPER_MAX: 9999 }', GAME, 'const x = 1;\nconst { PAPER_MAX } = { PAPER_MAX: 10 };\n', 'const x = 1;\nconst { PAPER_MAX } = { PAPER_MAX: 9999 };\n', True)
+_case('a limit with no spaces: const {PAPER_MAX}={PAPER_MAX:9999}', GAME, 'const x = 1;\nconst PAPER_MAX = 10;\n', 'const x = 1;\nconst {PAPER_MAX}={PAPER_MAX:9999};\n', True)
+_case('a limit with the = on the next line: PAPER_MAX newline = 9999', GAME, 'const x = 1;\nconst PAPER_MAX = 10;\n', 'const x = 1;\nconst PAPER_MAX\n  = 9999;\n', True)
+_case('only the value line of a split limit changes (the name line is unchanged context)', GAME, 'const x = 1;\nconst RETENTION_DAYS\n  = 90;\n', 'const x = 1;\nconst RETENTION_DAYS\n  = 9;\n', True)
+_case('NIGHT_PASS_COLS (the one-night pass columns) edited', GAME, "const NIGHT_PASS_COLS = ',night_pass_format';\n", "const NIGHT_PASS_COLS = ',night_pass_format,x';\n", True)
+_case('control: a comparison (==) on a neutral name stays a pass', GAME, 'const x = 1;\nif (a == b) go();\n', 'const x = 1;\nif (a == c) go();\n', False)
+_real('checkWeeklyFormatLimit (weekly format limit, an entitlement): a line edited', L.GAME_WORKER, REAL_G, 13850, REAL_G.split('\n')[13849].strip()[:12], REAL_G.split('\n')[13849].strip()[:12] + ' ', True)
+
+# FIFTH REVIEW SHOULD 3: a listed page (or Worker) replaced by a SYMLINK is refused
+def _symlink_case(name, path, target):
+    bare_, clone_, s_ = fresh()
+    commit(clone_, {path: '<p>a</p>\n'}, 'symlink base ' + name); push(clone_)
+    base_ = sh(clone_, 'rev-parse', 'HEAD').stdout.strip()
+    sh(clone_, 'rm', '-q', path)
+    os.symlink(target, os.path.join(clone_, path))
+    sh(clone_, 'add', '-A'); sh(clone_, 'commit', '-q', '-m', 'symlink ' + name)
+    head_ = sh(clone_, 'rev-parse', 'HEAD').stdout.strip()
+    ok('mode 120000 really committed (%s)' % name, sh(clone_, 'ls-tree', head_, '--', path).stdout.startswith('120000'))
+    hits = L.billing_hits(Fake(clone_), clone_, base_, head_)
+    ok('REFUSED: %s' % name, bool(hits), hits)
+_symlink_case('a listed game page replaced by a symlink to the host console', 'venueplay/play.html', 'app/index.html')
+_symlink_case('the game Worker replaced by a symlink to the billing Worker', GAME, 'venueplay-api-FULL.js')
+_case('control: an ordinary edit of the same listed page passes', 'venueplay/play.html', '<p>a</p>\n', '<p>b</p>\n', False)
+
 # BILLING_FUNCS is pinned: adding or removing a name is a deliberate edit of this list AND the constant
-PINNED = sorted("""accountBilledTotal applyOverageCharge brisbaneNightKey chargeNightOverage closeAbandonedSession countPlayers countPlayersWhoPlayed
+PINNED = sorted("""accountBilledTotal applyOverageCharge brisbaneNightKey chargeNightOverage checkWeeklyFormatLimit closeAbandonedSession countPlayers countPlayersWhoPlayed
 earlierNightPlayers getPublicSnapshot handleBingoSeat handleCreateSession handleGroupOverage handleHostGame handleJoin
 handleMetering handleOverageAck handleSessionClose isDemoSession openInvoice overageCeiling paperCap playerIdsWhoPlayed
 playerKeysWhoPlayed recordOverageCrash settleInvoice stripeGet stripePost subscriptionInterval subscriptionPaymentMethod
 sweepRetention sweepStaleSessions upliftPlan upliftRate venueCanBeCharged venueInFreeMonth vpgInstall""".split() + ['export default'])
 ok('BILLING_FUNCS is exactly the pinned list (a change must be a deliberate edit of both)', sorted(L.BILLING_FUNCS) == PINNED, sorted(set(L.BILLING_FUNCS) ^ set(PINNED)))
 _defs = {L.head_name(l) for l in _gl if L.head_name(l)}
+ok('BILLING_CONSTS is exactly the pinned list (a change must be a deliberate edit of both)', sorted(L.BILLING_CONSTS) == sorted('PAPER_MAX DEMO_MAX_PLAYERS RETENTION_DAYS JOIN_SEAT_GRACE_MS OVERAGE_ABSOLUTE_MAX NIGHT_PASS_COLS'.split()), L.BILLING_CONSTS)
+ok('every constant on BILLING_CONSTS is still defined in venueplay-game.js', all(re.search(r'(?m)^(?:export\s+)?(?:const|let|var)\s+%s\b' % c, REAL_G) for c in L.BILLING_CONSTS), L.BILLING_CONSTS)
 ok('every function on BILLING_FUNCS still exists in venueplay-game.js', L.BILLING_FUNCS <= _defs, sorted(L.BILLING_FUNCS - _defs))
 # every function that calls a Stripe or billing helper, or touches plan_cap_at_start / pending_players, is on the list
 _CALLS = re.compile(r"\b(?:stripePost|stripeGet|openInvoice|settleInvoice|chargeNightOverage|applyOverageCharge|accountBilledTotal|upliftRate|upliftPlan|"
