@@ -25595,7 +25595,7 @@ function helpRobotAddress(addr) {
      STRONG signals skip (reason code in brackets):
        - an address on our own domains or their send. subdomains [own_domain] (nothing of ours is ever thanked: loop guard);
        - a no-reply / mailer-daemon / bounce address (helpRobotAddress, unchanged), or a local part that only a machine
-         uses: notifications, notify, alerts, system, automated, updates, news, newsletter, mailer, marketing, daemon [robot_address];
+         uses: notifications, notify, alerts, automated, newsletter, mailer, daemon [robot_address] (system@, updates@, news@, marketing@ are WEAK: real venue mailboxes);
        - a vendor or sending-service domain whose mail is always system mail (Stripe, Link, Resend, Supabase, GitHub, Cloudflare,
          Xero, Migadu, Google, the big senders such as amazonses and sendgrid), the exact domain or a subdomain, never a look-alike [vendor_domain];
        - Auto-Submitted other than "no" [auto_submitted]; Precedence bulk, junk, list or auto_reply [precedence]; List-Id or
@@ -25609,7 +25609,7 @@ function helpRobotAddress(addr) {
 const HELP_ACK_VENDOR_DOMAINS = ['stripe.com', 'link.com', 'resend.com', 'resend.dev', 'supabase.io', 'supabase.com', 'supabase.co',
   'github.com', 'cloudflare.com', 'xero.com', 'migadu.com', 'google.com', 'facebookmail.com', 'meta.com', 'amazonses.com',
   'sendgrid.net', 'mailgun.org', 'mandrillapp.com', 'mcsv.net', 'rsgsv.net', 'sparkpostmail.com', 'postmarkapp.com'];
-const HELP_ACK_ROBOT_LOCAL = /^(notifications?|notify|alerts?|system|automated|updates?|news|newsletter|mailer|marketing|daemon)$/;
+const HELP_ACK_ROBOT_LOCAL = /^(notifications?|notify|alerts?|automated|newsletter|mailer|daemon)$/;
 const HELP_ACK_BULK_MAILER = /\b(mailchimp|sendgrid|mailgun|mandrill|sparkpost|postmark|constant ?contact|campaign ?monitor|klaviyo|sendinblue|brevo|hubspot|marketo|salesforce|amazon ses)\b/i;
 function helpAckAllowed(fromAddr, headers) {
   const a = String(fromAddr || '').trim().toLowerCase();
@@ -26835,7 +26835,10 @@ async function helpOverdueSweep(env, nowMs) {
     const lastIn = {}, lastOut = {};
     /* CUSTOMER TICKETS ONLY: an HQ-raised ticket (raised_by), one with nobody to answer (no contact_email: short-link burst, bingo review, sign-up to check),
        and a robot or Instantly lead (answered in its own thread, helpRobotAddress) are never "waiting for a reply". */
-    ts = ts.filter((t) => t.contact_email && !t.raised_by && !helpRobotAddress(t.contact_email));
+    /* A robot or a vendor's system mail is never "waiting for a reply" (INBOX 856 review S2): the same address rules as the thank-you
+       (helpAckAllowed reasons robot_address and vendor_domain). NOT own_domain: our own staff tickets are still chased. */
+    const helpSysSender = (a) => { const r = helpAckAllowed(a, {}).reason; return r === 'robot_address' || r === 'vendor_domain'; };
+    ts = ts.filter((t) => t.contact_email && !t.raised_by && !helpRobotAddress(t.contact_email) && !helpSysSender(t.contact_email));
     if (!ts.length) return res;
     ts.forEach((t) => { lastIn[t.id] = Date.parse(t.created_at) || 0; lastOut[t.id] = 0; });
     for (let i = 0; i < ts.length; i += 40) {
