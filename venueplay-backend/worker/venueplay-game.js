@@ -847,6 +847,7 @@ export default {
     }));
     ctx.waitUntil(sweepRetention(env).then(function (r) {
       if (r.error) { console.log('[retention] FAILED: ' + r.error); return; }
+      if (r.nonpayment_error) console.log('[retention] failed-card list not read (migration 233 not run?): ' + r.nonpayment_error);
       if (r.venues) console.log('[retention] cleared player details for ' + r.venues + ' closed venue(s), '
         + r.players + ' player row(s), ' + r.captures + ' capture(s)');
     }));
@@ -894,10 +895,26 @@ async function sweepRetention(env) {
          too, and its pause now stamps closed_at. A card before the 90 days clears closed_at. */
       + '&suspended_reason=in.(ended,cancelled,archived,archived_cancelling,free_month_ended)'
       + '&select=id,name,closed_at&limit=200');
-    if (!venues || !venues.length) return { venues: 0, players: 0, captures: 0 };
+    /* A FAILED CARD THAT NEVER CAME BACK (INBOX 843, 26 Nov 2026). A venue switched off for non-payment is 'nonpayment', not
+       closed: it has no closed_at (Your account must still say "update your card"), so the list above can never hold it, and
+       when Stripe leaves the subscription unpaid instead of ending it, nothing ever started its clock. Its own clock is
+       nonpayment_since (migration 233), stamped by the billing Worker the moment it was switched off and cleared when a
+       payment brings it back. The SAME 90 days, the SAME purge below, and a venue that paid in between is not suspended
+       any more, so this query cannot name it. A database without the column (233 not run) answers an error: that is
+       caught here and costs the nightly sweep nothing. */
+    let npVenues = [], nonpaymentError = null;
+    try {
+      npVenues = await sbGet(env, 'vp_venues',
+        'nonpayment_since=lt.' + enc(cutoff) + '&status=eq.suspended&suspended_reason=eq.nonpayment&player_data_purged_at=is.null'
+        + '&select=id,name,closed_at&limit=200') || [];
+    } catch (e) { npVenues = []; nonpaymentError = String((e && e.message) || e); }
+    const seen = {};
+    const all = [];
+    (venues || []).concat(npVenues).forEach(function (x) { if (x && !seen[x.id]) { seen[x.id] = 1; all.push(x); } });
+    if (!all.length) return nonpaymentError ? { venues: 0, players: 0, captures: 0, nonpayment_error: nonpaymentError } : { venues: 0, players: 0, captures: 0 };
 
     let players = 0, captures = 0, done = 0;
-    for (const v of venues) {
+    for (const v of all) {
       /* Their sessions, so their players. A venue with no sessions is normal and is not a
          reason to skip the captures below. */
       /* EVERY session, not the first thousand. This was a bare sbGet with limit=1000 and no
@@ -973,7 +990,7 @@ async function sweepRetention(env) {
         { player_data_purged_at: new Date().toISOString() });
       done++;
     }
-    return { venues: done, players: players, captures: captures };
+    return nonpaymentError ? { venues: done, players: players, captures: captures, nonpayment_error: nonpaymentError } : { venues: done, players: players, captures: captures };
   } catch (e) {
     return { error: String((e && e.message) || e) };
   }

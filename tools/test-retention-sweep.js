@@ -35,6 +35,7 @@ function arm(opts) {
   }
   sbGet = function (env, table, q) {
     gets.push(table + '?' + q);
+    if (table === 'vp_venues' && /nonpayment_since=lt\./.test(q)) return opts.noClockColumn ? Promise.reject(new Error('42703 column vp_venues.nonpayment_since does not exist')) : Promise.resolve(opts.nonpaymentVenues || []);
     if (table === 'vp_venues') return Promise.resolve(opts.venues || []);
     if (table === 'vp_sessions') return Promise.resolve(page(opts.sessions || [], q));
     if (table === 'vp_member_rosters') return Promise.resolve(page(opts.rosters || [], q));
@@ -210,6 +211,29 @@ check('before migration 202 the sweep still completes (no known tables to purge)
 var r4 = run({ venues: [{ id: 'v1', name: 'X', closed_at: '2026-01-01T00:00:00Z' }], sessions: [{ id: 's1' }], patchFails: true });
 check('a failed write stops the sweep and reports it', !!r4.error && !r4.threw, r4);
 check('and does NOT claim it purged anything', r4.venues === undefined, r4);
+
+/* 8. A FAILED CARD THAT NEVER CAME BACK (INBOX 843, migration 233): the SAME purge, on its own clock, and only a venue
+      that is still suspended for non-payment. */
+var rnp = run({ venues: [], nonpaymentVenues: [{ id: 'vnp', name: 'Dead Card Pub', closed_at: null }], sessions: [{ id: 'sn1' }] });
+var npq = gets.filter(function (g) { return /nonpayment_since/.test(g); })[0] || '';
+check('failed card: its own query asks nonpayment_since BEFORE the 90-day cutoff', /nonpayment_since=lt\./.test(npq), npq);
+check('failed card: only SUSPENDED venues whose reason is exactly nonpayment', /status=eq\.suspended/.test(npq) && /suspended_reason=eq\.nonpayment(&|$)/.test(npq), npq);
+check('failed card: never one already purged', /player_data_purged_at=is\.null/.test(npq), npq);
+check('failed card: the cutoff is the same 90 days as a closed venue (one date in both queries)',
+      (/closed_at=lt\.([^&]+)/.exec(gets[0]) || [])[1] === (/nonpayment_since=lt\.([^&]+)/.exec(npq) || [])[1], [gets[0], npq]);
+check('failed card: a due venue is purged like a closed one (players blanked by session, stamped)',
+      rnp.venues === 1 && patches.some(function (p) { return p.table === 'vp_players' && /session_id=in\.\(sn1\)/.test(p.q) && p.body.email === null; })
+      && patches.some(function (p) { return p.table === 'vp_venues' && /id=eq\.vnp/.test(p.q) && !!p.body.player_data_purged_at; }), [rnp, patches]);
+check('failed card: closed_at is NOT written by the purge (Your account keeps saying update your card until then)',
+      !patches.some(function (p) { return p.table === 'vp_venues' && 'closed_at' in p.body; }), patches);
+var rnp0 = run({ venues: [], nonpaymentVenues: [] });
+check('no failed-card venue is due: nothing touched', patches.length === 0 && rnp0.venues === 0, [rnp0, patches]);
+var rdup = run({ venues: [{ id: 'vx', name: 'Both', closed_at: '2026-01-01T00:00:00Z' }], nonpaymentVenues: [{ id: 'vx', name: 'Both' }], sessions: [{ id: 's1' }] });
+check('a venue named by both lists is purged once', rdup.venues === 1 && patches.filter(function (p) { return p.table === 'vp_venues'; }).length === 1, [rdup, patches]);
+var rcol = run({ venues: [{ id: 'v1', name: 'Closed', closed_at: '2026-01-01T00:00:00Z' }], sessions: [{ id: 's1' }], noClockColumn: true });
+check('before migration 233 the closed venues are still purged and the sweep does not fail', rcol.venues === 1 && !rcol.error && !!rcol.nonpayment_error, rcol);
+var rcol0 = run({ venues: [], noClockColumn: true });
+check('before 233 with nothing else due it still answers, with the one-line reason', !rcol0.error && rcol0.venues === 0 && !!rcol0.nonpayment_error, rcol0);
 
 print(fails ? ('FAILED ' + fails) : ('ALL ' + ran + ' CHECKS PASSED'));
 if (fails) { throw new Error('retention: ' + fails + ' failed'); }
