@@ -824,7 +824,9 @@
    "artist": "Mark Ronson",
    "previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview126/v4/62/e1/98/62e19826-cd13-6eff-390e-dbca502bb7b5/mzaf_8006535252627949661.plus.aac.p.m4a",
    "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/7e/30/c5/7e30c572-aa47-5f7b-c6fd-42d50cd2c56d/886444959797.jpg/600x600bb.jpg",
-   "year": 2014
+   "year": 2014,
+   "hidden": true,
+   "hiddenWhy": "INBOX 832/857, 26 Nov 2026 (music live fix list): duplicate of uptown-funk-feat-bruno-mars-mark-ronson (same recording, version suffix shows to players). Never on a playlist, card, TV, console or search (kept, not deleted; main 26 Nov 13:52 answer 34)."
   },
   {
    "id": "shut-up-and-dance-walk-the-moon",
@@ -1448,7 +1450,9 @@
    "artist": "Pulp",
    "previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/c7/87/4a/c7874ac9-ae71-0396-7120-5502112ecbaf/mzaf_2665746198495710244.plus.aac.p.m4a",
    "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music124/v4/a7/4c/c7/a74cc719-a64b-66f7-c8c4-ee3a23b40037/00731452416520.rgb.jpg/600x600bb.jpg",
-   "year": 1995
+   "year": 1995,
+   "hidden": true,
+   "hiddenWhy": "INBOX 832/857, 26 Nov 2026 (music live fix list): duplicate of common-people-pulp (same recording, version suffix shows to players). Never on a playlist, card, TV, console or search (kept, not deleted; main 26 Nov 13:52 answer 34)."
   },
   {
    "id": "jeremy-live-mtv-unplugged-pearl-jam",
@@ -4990,7 +4994,9 @@
    "artist": "Curtis Mayfield",
    "previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview116/v4/b8/c4/9e/b8c49e97-0dd0-1b9a-9285-f6587722398a/mzaf_4618188202080743626.plus.aac.p.m4a",
    "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/89/e0/c3/89e0c34e-0362-9f16-5e31-57ccea6716f5/603497880720.jpg/600x600bb.jpg",
-   "year": 1970
+   "year": 1970,
+   "hidden": true,
+   "hiddenWhy": "INBOX 832/857, 26 Nov 2026 (music live fix list): duplicate of move-on-up-curtis-mayfield (same recording, version suffix shows to players). Never on a playlist, card, TV, console or search (kept, not deleted; main 26 Nov 13:52 answer 34)."
   },
   {
    "id": "superfly-curtis-mayfield",
@@ -7323,7 +7329,9 @@
    "artist": "Whitesnake",
    "previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/d3/53/83/d353837f-c469-9e87-44f6-38989900788b/mzaf_5334843940903293231.plus.aac.p.m4a",
    "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/b0/67/dd/b067dd4b-7aca-9538-5034-62bafa832300/24CRGIM47909.rgb.jpg/600x600bb.jpg",
-   "year": 1982
+   "year": 1982,
+   "hidden": true,
+   "hiddenWhy": "INBOX 832/857, 26 Nov 2026 (music live fix list): duplicate of here-i-go-again-1987-version-2017-remaster-whitesnake (same recording, version suffix shows to players). Never on a playlist, card, TV, console or search (kept, not deleted; main 26 Nov 13:52 answer 34)."
   },
   {
    "id": "the-cult-of-ignorance-europe",
@@ -9651,7 +9659,9 @@
    "artist": "Girls Aloud",
    "previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/83/a7/0a/83a70afc-39a4-8c4a-7929-14c39fe48b27/mzaf_10634312565183532437.plus.aac.p.m4a",
    "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/e1/11/6c/e1116c1c-63ec-ef03-44c5-879ef485c743/26UMGIM42962.rgb.jpg/600x600bb.jpg",
-   "year": 2007
+   "year": 2007,
+   "hidden": true,
+   "hiddenWhy": "INBOX 832, 26 Nov 2026 (music live fix list): a sex word in the title (INBOX 832 optional hide). Never on a playlist, card, TV, console or search (kept, not deleted)."
   },
   {
    "id": "something-new-girls-aloud",
@@ -11273,7 +11283,9 @@
    "artist": "John Mellencamp",
    "previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview125/v4/6f/81/46/6f8146ae-6474-7a4b-4239-c03d28377228/mzaf_3603233643130295333.plus.aac.p.m4a",
    "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music123/v4/b5/e6/32/b5e63267-2ef5-51f3-fd50-606729e771e5/06UMGIM12970.rgb.jpg/600x600bb.jpg",
-   "year": 1994
+   "year": 1994,
+   "hidden": true,
+   "hiddenWhy": "INBOX 832, 26 Nov 2026 (music live fix list): a nakedness word in the title (INBOX 832 optional hide). Never on a playlist, card, TV, console or search (kept, not deleted)."
   },
   {
    "id": "wild-night-john-mellencamp",
@@ -19125,7 +19137,9 @@
    "artist": "T-Pain",
    "previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/b5/1b/a2/b51ba2f8-0eb9-cf36-d35d-eec0abc05514/mzaf_10610446741053784667.plus.aac.p.m4a",
    "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music112/v4/a6/b3/4a/a6b34a5c-e96e-9f0d-e551-5a443b4a3332/886444759632.jpg/600x600bb.jpg",
-   "year": 2011
+   "year": 2011,
+   "hidden": true,
+   "hiddenWhy": "INBOX 832, 26 Nov 2026 (music live fix list): a sexual phrase in the title (INBOX 832 optional hide). Never on a playlist, card, TV, console or search (kept, not deleted)."
   },
   {
    "id": "best-love-song-feat-chris-brown-t-pain",
@@ -25886,7 +25900,9 @@
    "artist": "Clarence Carter",
    "previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview125/v4/bf/7c/2f/bf7c2fc4-3d4b-01b2-d03c-859d4e3a55ca/mzaf_13975352979945326397.plus.aac.p.m4a",
    "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music/81/04/02/mzi.nmfcefsx.tif/600x600bb.jpg",
-   "year": 1989
+   "year": 1989,
+   "hidden": true,
+   "hiddenWhy": "INBOX 857 answer 35, 26 Nov 2026 (main 13:52): hidden (it was taken out of Soul & Motown by the music live fix list; hidden songs are not offered). Never on a playlist, card, TV, console or search (kept, not deleted)."
   },
   {
    "id": "patches-clarence-carter",
@@ -42646,7 +42662,9 @@
    "artist": "Troye Sivan, PinkPantheress & Hyunjin",
    "previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/ab/ff/53/abff53ec-cde3-3f72-2147-5878ec0e3d67/mzaf_12244894245558906170.plus.aac.p.m4a",
    "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music116/v4/66/22/a5/6622a56c-2585-3118-6767-e7742f101185/23UMGIM98727.rgb.jpg/600x600bb.jpg",
-   "year": 2023
+   "year": 2023,
+   "hidden": true,
+   "hiddenWhy": "INBOX 832/857, 26 Nov 2026 (music live fix list): duplicate of rush-troye-sivan (same recording, version suffix shows to players). Never on a playlist, card, TV, console or search (kept, not deleted; main 26 Nov 13:52 answer 34)."
   },
   {
    "id": "last-night-morgan-wallen",
@@ -54237,7 +54255,7 @@
     "celebration-single-version-kool-the-gang",
     "think-feat-the-blues-brothers-aretha-franklin",
     "blank-space-taylor-swift",
-    "uptown-funk-mark-ronson",
+    "uptown-funk-feat-bruno-mars-mark-ronson",
     "april-sun-in-cuba-dragon",
     "hey-jude-the-beatles",
     "titanium-feat-sia-david-guetta",
@@ -54647,7 +54665,7 @@
     "knock-on-wood-single-version-eddie-floyd",
     "you-don-t-know-me-feat-duane-harden-radio-edit-armand-van-helden",
     "once-bitten-twice-shy-great-white",
-    "common-people-full-length-version-pulp",
+    "common-people-pulp",
     "breathe-faith-hill",
     "numb-linkin-park",
     "ring-my-bell-anita-ward",
@@ -54819,7 +54837,7 @@
     "gentle-on-my-mind-glen-campbell",
     "this-love-maroon-5",
     "freak-a-zoid-single-version-midnight-star",
-    "move-on-up-single-edit-curtis-mayfield",
+    "move-on-up-curtis-mayfield",
     "single-ladies-put-a-ring-on-it-beyonc",
     "let-it-be-the-beatles",
     "blow-up-the-pokies-the-whitlams",
@@ -54943,7 +54961,6 @@
     "hold-me-closer-elton-john-britney-spears",
     "this-ole-house-shakin-stevens",
     "the-look-roxette",
-    "la-copa-de-la-vida-la-cancion-oficial-de-la-copa-mundial-francia-98-ricky-martin",
     "i-am-woman-helen-reddy",
     "i-can-help-billy-swan",
     "don-t-cha-the-pussycat-dolls-busta-rhymes",
@@ -55180,7 +55197,8 @@
     "before-he-cheats-carrie-underwood",
     "d-i-s-c-o-ottawan",
     "are-you-ready-do-the-bus-stop-fatback-band",
-    "band-of-gold-freda-payne"
+    "band-of-gold-freda-payne",
+    "mr-big-stuff-jean-knight"
    ]
   },
   {
@@ -55470,7 +55488,6 @@
     "kiss-from-a-rose-seal",
     "because-you-loved-me-celine-dion",
     "candle-in-the-wind-elton-john",
-    "la-copa-de-la-vida-la-cancion-oficial-de-la-copa-mundial-francia-98-ricky-martin",
     "spirit-in-the-sky-norman-greenbaum",
     "the-night-chicago-died-paper-lace",
     "some-girls-racey",
@@ -56320,7 +56337,6 @@
     "kiss-from-a-rose-seal",
     "because-you-loved-me-celine-dion",
     "candle-in-the-wind-elton-john",
-    "la-copa-de-la-vida-la-cancion-oficial-de-la-copa-mundial-francia-98-ricky-martin",
     "it-s-alright-east-17",
     "mouth-merril-bainbridge",
     "how-bizarre-omc",
@@ -58160,7 +58176,7 @@
     "the-boss-diana-ross",
     "ladies-night-rerecorded-version-kool-and-the-gang",
     "jungle-boogie-kool-and-the-gang",
-    "uptown-funk-mark-ronson",
+    "uptown-funk-feat-bruno-mars-mark-ronson",
     "get-lucky-feat-pharrell-williams-radio-edit-daft-punk",
     "happy-from-despicable-me-2-pharrell-williams",
     "can-t-stop-the-feeling-justin-timberlake",
@@ -58273,7 +58289,7 @@
     "isn-t-she-lovely-stevie-wonder",
     "master-blaster-jammin-stevie-wonder",
     "sexual-healing-marvin-gaye",
-    "uptown-funk-mark-ronson",
+    "uptown-funk-feat-bruno-mars-mark-ronson",
     "valerie-mark-ronson",
     "24k-magic-bruno-mars",
     "treasure-bruno-mars",
@@ -58342,7 +58358,7 @@
     "i-can-t-stand-the-rain-ann-peebles",
     "papa-was-a-rollin-stone-single-version-the-temptations",
     "superfly-curtis-mayfield",
-    "move-on-up-single-edit-curtis-mayfield",
+    "move-on-up-curtis-mayfield",
     "war-edwin-starr",
     "for-the-love-of-money-the-o-jays",
     "love-train-the-o-jays",
@@ -58360,7 +58376,8 @@
     "oh-girl-the-chi-lites",
     "me-and-mrs-jones-billy-paul",
     "kiss-and-say-goodbye-the-manhattans",
-    "sideshow-blue-magic"
+    "sideshow-blue-magic",
+    "hallelujah-rufus-wainwright"
    ]
   },
   {
@@ -58426,8 +58443,6 @@
     "cry-to-me-solomon-burke",
     "everybody-needs-somebody-to-love-solomon-burke",
     "never-too-much-luther-vandross",
-    "sweet-love-anita-baker",
-    "giving-you-the-best-that-i-got-anita-baker",
     "stir-it-up-single-version-patti-labelle",
     "lady-marmalade-patti-labelle",
     "band-of-gold-freda-payne",
@@ -58460,7 +58475,6 @@
     "ain-t-gonna-bump-no-more-with-no-big-fat-woman-joe-tex",
     "i-gotcha-joe-tex",
     "show-me-joe-tex",
-    "strokin-clarence-carter",
     "patches-clarence-carter",
     "slip-away-clarence-carter",
     "disco-lady-johnnie-taylor",
@@ -58529,7 +58543,6 @@
     "higher-ground-stevie-wonder",
     "isn-t-she-lovely-stevie-wonder",
     "master-blaster-jammin-stevie-wonder",
-    "i-got-you-i-feel-good-james-brown",
     "it-s-a-man-s-man-s-man-s-world-james-brown",
     "papa-s-got-a-brand-new-bag-pts-1-2-single-version-james-brown",
     "ben-michael-jackson",
@@ -59112,7 +59125,6 @@
     "you-re-so-vain-carly-simon",
     "lady-hear-me-tonight-modjo",
     "hero-enrique-iglesias",
-    "despacito-mandarin-version-feat-jj-lin-luis-fonsi",
     "give-me-everything-feat-ne-yo-afrojack-nayer-pitbull",
     "where-have-you-been-rihanna",
     "youngblood-acoustic-5-seconds-of-summer",
@@ -59242,7 +59254,6 @@
     "because-you-loved-me-celine-dion",
     "freestyler-bomfunk-mc-s",
     "7-years-lukas-graham",
-    "la-copa-de-la-vida-la-cancion-oficial-de-la-copa-mundial-francia-98-ricky-martin",
     "some-girls-racey",
     "slice-of-heaven-dave-dobbyn-herbs",
     "it-s-alright-east-17",
@@ -60405,7 +60416,7 @@
     "banana-pancakes-jack-johnson",
     "better-together-jack-johnson",
     "sitting-waiting-wishing-jack-johnson",
-    "here-i-go-again-whitesnake",
+    "here-i-go-again-1987-version-2017-remaster-whitesnake",
     "fell-on-black-days-soundgarden",
     "spoonman-soundgarden",
     "nutshell-alice-in-chains",
@@ -60577,7 +60588,6 @@
     "pumped-up-kicks-foster-the-people",
     "tongue-tied-grouplove",
     "don-t-you-worry-child-radio-edit-feat-john-martin-swedish-house-mafia",
-    "despacito-mandarin-version-feat-jj-lin-luis-fonsi",
     "give-me-everything-feat-ne-yo-afrojack-nayer-pitbull",
     "where-have-you-been-rihanna",
     "elephant-tame-impala",
@@ -61217,7 +61227,7 @@
     "sexual-healing-marvin-gaye",
     "i-wish-stevie-wonder",
     "higher-ground-stevie-wonder",
-    "uptown-funk-mark-ronson",
+    "uptown-funk-feat-bruno-mars-mark-ronson",
     "happy-from-despicable-me-2-pharrell-williams",
     "24k-magic-bruno-mars",
     "treasure-bruno-mars",
@@ -61355,7 +61365,18 @@
     "oui-jeremih",
     "super-freaky-girl-nicki-minaj",
     "sober-childish-gambino",
-    "me-and-your-mama-childish-gambino"
+    "me-and-your-mama-childish-gambino",
+    "fantasy-mariah-carey",
+    "we-belong-together-mariah-carey",
+    "always-be-my-baby-mariah-carey",
+    "it-s-all-coming-back-to-me-now-celine-dion",
+    "the-power-of-love-celine-dion",
+    "my-heart-will-go-on-love-theme-from-titanic-celine-dion",
+    "dance-with-my-father-luther-vandross",
+    "sweet-love-anita-baker",
+    "giving-you-the-best-that-i-got-anita-baker",
+    "that-s-the-way-love-goes-janet-jackson",
+    "alright-janet-jackson"
    ]
   },
   {
