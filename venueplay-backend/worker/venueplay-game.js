@@ -6794,7 +6794,7 @@ async function finishOtherRunningGames(env, sessionId, keepGameId, session) {
      close (chargeNightOverage), never here, and the line is written before the caller's game.started. A
      failed event never stops the new game starting. */
   const flipped = await sbPatchReturning(env, 'vp_games',
-    'session_id=eq.' + enc(sessionId) + '&status=eq.running&id=neq.' + enc(keepGameId),
+    'session_id=eq.' + enc(sessionId) + '&status=eq.running&id=neq.' + enc(keepGameId) + '&select=id',
     { status: 'finished', ended_at: new Date().toISOString() });
   for (let i = 0; i < trivia.length; i++) await noteTriviaNight(env, sessionId, trivia[i]);
   const sess = session || { id: sessionId };

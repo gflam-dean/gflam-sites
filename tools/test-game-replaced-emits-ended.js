@@ -46,6 +46,7 @@ var finished = false;
   await finishOtherRunningGames(ENV, S2, GN, sess());
   show('i. IDEMPOTENT: a second call finds nothing running and writes no second game.ended', before === 2 && events('game.ended').length === before, before + ' then ' + events('game.ended').length);
 
+  show('m. the flip is one compare-and-set asking for ids only (&select=id)', LOG.some(function (l) { return /^PATCH vp_games\?session_id=eq\.[^&]*&status=eq\.running&id=neq\.[^&]*&select=id$/.test(l); }), LOG.filter(function (l) { return /^PATCH/.test(l); }).join('|'));
   print('A failed event never stops the new game');
   world();
   var _emit = emitEvent;
