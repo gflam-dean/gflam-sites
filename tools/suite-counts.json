@@ -16,7 +16,7 @@
   "counted_by": "total"
  },
  "partyplay-backend/lib/pp-code-and-channel.test.js": {
-  "checks": 32,
+  "checks": 33,
   "counted_by": "lines"
  },
  "partyplay-backend/lib/pp-fixes-15-oct.test.js": {
@@ -2513,6 +2513,10 @@
  },
  "tools/test-hq-venue-contacts.js": {
   "checks": 13,
+  "counted_by": "lines"
+ },
+ "tools/test-first60-850-1-trynow.js": {
+  "checks": 32,
   "counted_by": "lines"
  }
 }

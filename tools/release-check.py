@@ -4483,6 +4483,10 @@ def local_checks(which):
              'A trivia or musical bingo player in Adelaide has their phone blanked, an ACT room is '
              'blanked (phones are allowed there, Anisimoff 8 Oct 2026), or the Worker and the phone '
              'page disagree about it again'),
+            ('D850a. A new venue that has never run a game is offered one big Try it now button, and nobody else is',
+             'test-first60-850-1-trynow.js',
+             'the game picker shows a Try it now link to the demo only to an owner or manager of a venue with no real game of any kind and no demo played here, never to HQ, a host, a suspended venue or any venue that has played, and a failed read shows nothing', 33,
+             'A venue that has run a game, or HQ looking at a venue, sent into a demo it did not ask for, or a new venue left to find Open lobby, Start round and First question alone'),
             ('D839. A new venue is not made to retype its mobile, wait on the nights screen, or meet a card step that names Dean',
              'test-new-venue-journey-839.js',
              "the new venue's first sign-in keeps the mobile typed at the card step, first run goes straight to the first game, the card comes before About you, no line names Dean, a trivia category is always chosen, and an unverified checkout email never becomes a confirmed login email", 47,

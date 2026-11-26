@@ -10726,6 +10726,51 @@ MUTATIONS = [
      "    if (format === 'musical' || format === 'musical_bingo') return 'bingo';",
      'musical bingo hosts in SA, VIC and TAS are told paper only, against the owner\'s ruling (21 Sep and 15 Oct 2026)'),
 
+    ('the game picker shows a Try it now link to the demo only to an owner or manager of a venue with no real game of any kind and no demo played here, never to HQ, a host, a suspended venue or any venue that has played, and a failed read shows nothing', 'venueplay/app/vp-trynow.js',
+     'v.status === "suspended" || ctx.isAdmin) return false;',
+     'v.status === "suspended") return false;',
+     'HQ viewing a venue is offered the demo, which would start a demo session on that venue'),
+
+    ('the game picker shows a Try it now link to the demo only to an owner or manager of a venue with no real game of any kind and no demo played here, never to HQ, a host, a suspended venue or any venue that has played, and a failed read shows nothing', 'venueplay/app/vp-trynow.js',
+     'if (!(ctx.role === "owner" || ctx.role === "manager")) return false;',
+     '',
+     'a host login is offered the demo'),
+
+    ('the game picker shows a Try it now link to the demo only to an owner or manager of a venue with no real game of any kind and no demo played here, never to HQ, a host, a suspended venue or any venue that has played, and a failed read shows nothing', 'venueplay/app/vp-trynow.js',
+     'if (v.last_trivia_at || v.last_musical_at) return false;',
+     '',
+     'a venue that has run trivia or musical bingo is still offered the demo'),
+
+    ('the game picker shows a Try it now link to the demo only to an owner or manager of a venue with no real game of any kind and no demo played here, never to HQ, a host, a suspended venue or any venue that has played, and a failed read shows nothing', 'venueplay/app/vp-trynow.js',
+     ' if (lsGet(storage || root.localStorage, "vpDemoPlayed-" + v.id) === "1") return false;',
+     '',
+     'a venue that has played the demo here is offered it again and again'),
+
+    ('the game picker shows a Try it now link to the demo only to an owner or manager of a venue with no real game of any kind and no demo played here, never to HQ, a host, a suspended venue or any venue that has played, and a failed read shows nothing', 'venueplay/app/vp-trynow.js',
+     '.neq("is_demo", true).limit(1)',
+     '.limit(1)',
+     'a demo session counts as a real game, so a demo-only venue loses the button (or the read stops being a real-game read)'),
+
+    ('the game picker shows a Try it now link to the demo only to an owner or manager of a venue with no real game of any kind and no demo played here, never to HQ, a host, a suspended venue or any venue that has played, and a failed read shows nothing', 'venueplay/app/vp-trynow.js',
+     '}, function () { return false; });',
+     '}, function () { return true; });',
+     'a rejected read shows the button instead of nothing'),
+
+    ('the game picker shows a Try it now link to the demo only to an owner or manager of a venue with no real game of any kind and no demo played here, never to HQ, a host, a suspended venue or any venue that has played, and a failed read shows nothing', 'venueplay/app/vp-trynow.js',
+     'catch (e) { return Promise.resolve(false); }\n  }\n  /* Show',
+     'catch (e) { return Promise.resolve(true); }\n  }\n  /* Show',
+     'a read that throws shows the button instead of nothing'),
+
+    ('the game picker shows a Try it now link to the demo only to an owner or manager of a venue with no real game of any kind and no demo played here, never to HQ, a host, a suspended venue or any venue that has played, and a failed read shows nothing', 'venueplay/app/index.html',
+     'href="/app/try.html?mode=player&n=1&auto=1">Try it now</a>',
+     'href="/app/try.html">Try it now</a>',
+     'the button opens the demo with all its questions again'),
+
+    ('the game picker shows a Try it now link to the demo only to an owner or manager of a venue with no real game of any kind and no demo played here, never to HQ, a host, a suspended venue or any venue that has played, and a failed read shows nothing', 'venueplay/app/index.html',
+     'try{ VPTryNow.mount(__ctx, { client:VP.getClient() }); }catch(e){}',
+     '',
+     'the game picker never asks for the button, so a new venue never sees it'),
+
     ("the new venue's first sign-in keeps the mobile typed at the card step", 'venueplay/index.html',
      "    try { sessionStorage.setItem('vpOwnerMobile', ('0' + String(mobile).replace(/\\D/g, '').replace(/^(61|0)/, '')) + ':' + Date.now()); } catch (e) {}\n",
      '',
