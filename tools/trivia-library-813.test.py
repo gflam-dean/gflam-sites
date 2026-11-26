@@ -48,7 +48,7 @@ def short(c):
 
 print("the record of the change (main's 823 list)")
 KINDS = collections.Counter(c['kind'] for c in CH)
-ok('136 changed rows (134 rewords incl. option swaps, 1 whole-row replacement, 1 answer change) and 22 retirements are recorded', len(CH) == 136 and KINDS == {'reword': 134, 'replace-row': 1, 'answer-change': 1} and len(RET) == 22, (len(CH), dict(KINDS), len(RET)))
+ok('138 changed rows (136 rewords incl. option swaps, 1 whole-row replacement, 1 answer change) and 22 retirements are recorded', len(CH) == 138 and KINDS == {'reword': 136, 'replace-row': 1, 'answer-change': 1} and len(RET) == 22, (len(CH), dict(KINDS), len(RET)))
 ok("main's list is covered: 49 CSV rewords + 2 note rewords (the 50th CSV reword, Kohli, became the answer change), 10 CSV retires + 1 note retire + 1 branch extra",
    sum(1 for c in CH if c['kind'] == 'reword' and (c['source'] == '823 csv' or c['source'] == '823 disagreements note')) == 51
    and sum(1 for r in RET if r['source'] == '823 csv') == 10 and sum(1 for r in RET if r['source'] == '823 disagreements note') == 1
@@ -140,7 +140,7 @@ chg = [x for x in ((BY.get(c['id']) if c['id'] else BYQ.get(c['new']['question']
 print('INBOX 823 add and 835: the extra right options and the crude or unsafe words are gone (every changed row)')
 AMBGONE = ['A caffeinated barn owl named Steve', 'Owl-on-a-swivel', 'A pig with big dreams and no thumbs', 'A pig who dreams of being a duck', 'A rat with a Michelin obsession',
            "An elephant with a pilot's licence", 'A lion who thinks he is a supermodel', 'A pawn that thought it had gotten away', '13 plus a bloke who wandered on from the bar',
-           '13 plus a mate who wandered on', 'Both Rod Laver and Margaret Court have arenas named after them', 'A ton-up']
+           '13 plus a mate who wandered on', 'Both Rod Laver and Margaret Court have arenas named after them', 'A ton-up', 'Bugology', 'The Republic of Glowington']
 ALLOPTS = collections.Counter(o for q in Q for o in q['options'])
 for g in AMBGONE:
     ok('no question offers the joke option "%s" (it was also a right answer)' % g[:40], ALLOPTS.get(g, 0) == 0, ALLOPTS.get(g))
@@ -153,15 +153,19 @@ crude = [(q['question'][:50], o) for q in chg for o in [q['question']] + q['opti
 ok('no changed row still carries a crude, slur, disaster-joke or adult-novel word', not crude, crude[:3])
 for r in RET:
     ok('retired %s is not served under its old words' % short(r), r['old']['question'] not in BYQ)
+CHERN = BYQ.get('The 1986 nuclear disaster at Chernobyl occurred in which country (as it was then)?')
+ok('Chernobyl (as it was then): Norway replaces the joke, The Soviet Union is the only right option, and no option is a Soviet republic', CHERN is not None and CHERN['options'][CHERN['correctIndex']] == 'The Soviet Union' and 'Norway' in CHERN['options'] and 'Lithuania' not in CHERN['options'], CHERN and CHERN['options'])
+ok('the two king rows say "without a moustache" and have different words', BYQ.get('Which king in a standard deck is the only one without a moustache?') is not None and BYQ.get('In a standard deck, which king is drawn without a moustache?') is not None)
+ok('Austin Powers: Number Two replaces Mini-Me', BYQ.get('In the Austin Powers films, what is the name of the bald villain with the fluffy white cat?', {}).get('options') == ['Dr Evil', 'Number Two', 'Goldmember', 'Dr Naughty'])
 ok('Redskins is gone from the question and option text of the whole library', not [q['question'] for q in Q if re.search('redskin', q['question'] + ' '.join(q['options']), re.I)])
-ok('the Allen\'s lolly questions now say Red Ripper and the garbled third one is retired', BYQ.get("Red Ripper and Party Mix are made by which Aussie lolly brand?") is not None and BYQ.get('Which famous Australian lolly brand makes Red Ripper and Fantales?') is not None)
+ok('the Allen\'s lolly questions now say Red Ripper and the garbled third one is retired', BYQ.get("Red Ripper and Party Mix are made by which Aussie lolly brand?") is not None and BYQ.get('Which famous Australian lolly brand makes Red Ripper and Snakes Alive?') is not None and not [q for q in Q if re.search(r'makes?[^?]*Fantales', q['question'])])
 
 print('the stale wording is gone')
 STALE = ['still governs', 'in development', 'currently orbiting', 'record 19 weeks', 'holds a record 19', 'Name the current lead singer',
          'In 2021, which HBO', 'a record number of times in the 2000s', 'now present', 'bursts over 100 km/h', 'now host radio and TV',
          "the world's tallest bridge, is", 'history (as of 2022)', 'in the region of 90 or more', 'Billie Eilish won a record-tying', 'retiring in 2018',
          'set a world record for the fastest drinking', 'ran his world-record time', 'most of the 20th and early 21st', 'the oldest known European artefact',
-         'officially renamed from Mount McKinley', 'surname of the current British royal family', 'is the second-largest city in Australia by population']
+         'Red Ripper and Fantales', "asks 'What's up' repeatedly", 'sword behind his', 'officially renamed from Mount McKinley', 'surname of the current British royal family', 'is the second-largest city in Australia by population']
 allq = ' || '.join(q['question'] for q in Q)
 for s in STALE:
     ok('no question says "%s"' % s, s not in allq)

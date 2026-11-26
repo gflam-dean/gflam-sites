@@ -2337,7 +2337,7 @@
     "options": [
      "Entomology",
      "Zoology",
-     "Bugology",
+     "Ornithology",
      "Etymology"
     ],
     "correctIndex": 0,
@@ -2353,18 +2353,19 @@
     "new_options": [
      "Entomology",
      "Zoology",
-     "Bugology",
+     "Ornithology",
      "Etymology"
     ],
     "replaced": {
-     "Buggery-ology": "Bugology"
+     "Buggery-ology": "Ornithology"
     },
-    "reason": "835 medium/low decisions #28",
+    "reason": "835 medium/low decisions #28 | INBOX 835 review fix: same as e76d9743",
     "sources": [
      "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
      "reports/trivia-live-family-safe-26nov.md"
     ]
-   }
+   },
+   "review_fix": "same as e76d9743"
   },
   {
    "id": "what-is-the-study-of-insects-called-d74761",
@@ -2388,7 +2389,7 @@
      "Entomology",
      "Zoology",
      "Etymology",
-     "Bugology"
+     "Ornithology"
     ],
     "correctIndex": 0,
     "answer": "Entomology"
@@ -2404,17 +2405,18 @@
      "Entomology",
      "Zoology",
      "Etymology",
-     "Bugology"
+     "Ornithology"
     ],
     "replaced": {
-     "Buggery": "Bugology"
+     "Buggery": "Ornithology"
     },
-    "reason": "835 medium/low decisions #29",
+    "reason": "835 medium/low decisions #29 | INBOX 835 review fix: 'Bugology' is a dictionary synonym of entomology (Merriam-Webster), so it would be a second right option; Ornithology (birds) is clearly wrong",
     "sources": [
      "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
      "reports/trivia-live-family-safe-26nov.md"
     ]
-   }
+   },
+   "review_fix": "'Bugology' is a dictionary synonym of entomology (Merriam-Webster), so it would be a second right option; Ornithology (birds) is clearly wrong"
   },
   {
    "id": "in-the-austin-powers-films-what-is-the-name-of-the-bald-vill-9b7154",
@@ -2436,7 +2438,7 @@
     "question": "In the Austin Powers films, what is the name of the bald villain with the fluffy white cat?",
     "options": [
      "Dr Evil",
-     "Mini-Me",
+     "Number Two",
      "Goldmember",
      "Dr Naughty"
     ],
@@ -2452,19 +2454,20 @@
     ],
     "new_options": [
      "Dr Evil",
-     "Mini-Me",
+     "Number Two",
      "Goldmember",
      "Dr Naughty"
     ],
     "replaced": {
-     "Fat Bastard": "Mini-Me"
+     "Fat Bastard": "Number Two"
     },
-    "reason": "835 medium/low decisions #32",
+    "reason": "835 medium/low decisions #32 | INBOX 835 review fix: Mini-Me is also a bald villain with a cat in the sequel; Number Two is neither bald nor owner of a cat",
     "sources": [
      "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
      "reports/trivia-live-family-safe-26nov.md"
     ]
-   }
+   },
+   "review_fix": "Mini-Me is also a bald villain with a cat in the sequel; Number Two is neither bald nor owner of a cat"
   },
   {
    "id": "the-space-shuttle-that-broke-apart-shortly-after-launch-in-1-7ef702",
@@ -3683,7 +3686,7 @@
     "answer": "King of hearts"
    },
    "new": {
-    "question": "Which king in a standard deck appears to hold a sword behind his own head?",
+    "question": "Which king in a standard deck is the only one without a moustache?",
     "options": [
      "King of hearts",
      "King of spades",
@@ -3696,7 +3699,8 @@
    "sources": [
     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
     "reports/trivia-live-family-safe-26nov.md"
-   ]
+   ],
+   "review_fix": "'sword behind his head' also fits the king of spades; 'the king of hearts is also the only king without a mustache' (Wikipedia King of hearts)"
   },
   {
    "id": null,
@@ -3715,7 +3719,7 @@
     "answer": "The king of hearts"
    },
    "new": {
-    "question": "Which king in a deck is traditionally drawn with a sword behind his head?",
+    "question": "In a standard deck, which king is drawn without a moustache?",
     "options": [
      "The king of clubs",
      "The king of diamonds",
@@ -3728,7 +3732,8 @@
    "sources": [
     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
     "reports/trivia-live-family-safe-26nov.md"
-   ]
+   ],
+   "review_fix": "same as 7e8e9b5d (two different wordings so the two rows do not collide)"
   },
   {
    "id": "tyson-fury-is-famously-nicknamed-the-king-480b67",
@@ -5396,7 +5401,7 @@
     "answer": "What's Up?"
    },
    "new": {
-    "question": "Which 1990s song asks 'What's up' repeatedly by 4 Non Blondes?",
+    "question": "Which 1993 4 Non Blondes hit has the chorus line 'What's going on?'",
     "options": [
      "Linger",
      "Zombie",
@@ -5427,7 +5432,8 @@
      "reports/trivia-live-family-safe-26nov.md (flag)",
      "INBOX 835 (main's read of the 12 high flags)"
     ]
-   }
+   },
+   "review_fix": "the song's title never appears in its lyrics; the chorus asks 'what's going on?' (Wikipedia What's Up? (4 Non Blondes song); Songfacts; RouteNote)"
   },
   {
    "id": "musk-sticks-and-redskins-were-made-by-which-aussie-lolly-bra-82bf17",
@@ -5478,7 +5484,7 @@
     "answer": "Allen's"
    },
    "new": {
-    "question": "Which famous Australian lolly brand makes Red Ripper and Fantales?",
+    "question": "Which famous Australian lolly brand makes Red Ripper and Snakes Alive?",
     "options": [
      "Pascall",
      "Allen's",
@@ -5491,7 +5497,8 @@
    "sources": [
     "reports/trivia-live-family-safe-26nov.md (flag)",
     "INBOX 835 (main's read of the 12 high flags)"
-   ]
+   ],
+   "review_fix": "Fantales was discontinued by Nestle in mid-2023 (Time Out Sydney 21 Jun 2023; The New Daily 21 Jun 2023; SMH via Benzinga); Nestle said it would keep investing in Snakes Alive, Party Mix and Minties, and Nestle AU's Allen's page names Snakes Alive as an iconic Allen's line"
   },
   {
    "id": "in-the-big-bang-theory-what-is-the-catchphrase-sheldon-uses--05780b",
@@ -5642,6 +5649,88 @@
      "INBOX 835 (main's read of the 12 high flags)"
     ]
    }
+  },
+  {
+   "id": "the-1986-nuclear-disaster-at-chernobyl-occurred-in-which-cou-b6dd95",
+   "live_id": "6f5cb66a",
+   "kind": "reword",
+   "source": "835 medium/low decisions #88 (missed first time: the bracket in \"(as it was then)\" tripped the matcher)",
+   "old": {
+    "question": "The 1986 nuclear disaster at Chernobyl occurred in which country (as it was then)?",
+    "options": [
+     "The Soviet Union",
+     "Poland",
+     "Sweden",
+     "The Republic of Glowington"
+    ],
+    "correctIndex": 0,
+    "answer": "The Soviet Union"
+   },
+   "new": {
+    "question": "The 1986 nuclear disaster at Chernobyl occurred in which country (as it was then)?",
+    "options": [
+     "The Soviet Union",
+     "Poland",
+     "Sweden",
+     "Norway"
+    ],
+    "correctIndex": 0,
+    "answer": "The Soviet Union"
+   },
+   "options_changed": {
+    "old_options": [
+     "The Soviet Union",
+     "Poland",
+     "Sweden",
+     "The Republic of Glowington"
+    ],
+    "new_options": [
+     "The Soviet Union",
+     "Poland",
+     "Sweden",
+     "Norway"
+    ],
+    "replaced": {
+     "The Republic of Glowington": "Norway"
+    },
+    "reason": "Main's decisions file said Lithuania, but Lithuania was itself a Soviet republic in 1986 and this question says 'as it was then'; Norway is clearly not Soviet and not the answer (The Soviet Union stays the only right option)",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md #88",
+     "https://en.wikipedia.org/wiki/Chernobyl_disaster (Pripyat, Ukrainian SSR, Soviet Union)"
+    ]
+   }
+  },
+  {
+   "id": "which-confectionery-company-makes-fantales-jaffa-0a4a35",
+   "live_id": null,
+   "kind": "reword",
+   "source": "835 review fix (same class as bf8edf65: a present-tense claim that Allen's makes Fantales, which Nestle ended in mid-2023; not on main's list, answer Allen's unchanged)",
+   "old": {
+    "question": "Which confectionery company makes Fantales, Jaffas and Minties?",
+    "options": [
+     "Mars",
+     "Darrell Lea",
+     "Allen's",
+     "Cadbury"
+    ],
+    "correctIndex": 2,
+    "answer": "Allen's"
+   },
+   "new": {
+    "question": "Which confectionery company makes Jaffas, Minties and Party Mix?",
+    "options": [
+     "Mars",
+     "Darrell Lea",
+     "Allen's",
+     "Cadbury"
+    ],
+    "correctIndex": 2,
+    "answer": "Allen's"
+   },
+   "sources": [
+    "https://www.timeout.com/melbourne/news/rip-fantales-will-be-discontinued-after-93-years-062123 (Fantales ended 2023; Nestle keeps Snakes Alive, Party Mix, Minties)",
+    "https://en.wikipedia.org/wiki/Allen%27s (Jaffas, Minties, Party Mix are Allen's lines)"
+   ]
   }
  ],
  "retired": [

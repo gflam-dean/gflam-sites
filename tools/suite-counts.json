@@ -2420,7 +2420,7 @@
   "counted_by": "lines"
  },
  "tools/trivia-library-813.test.py": {
-  "checks": 472,
+  "checks": 485,
   "counted_by": "lines"
  },
  "tools/signup-player-limits-in-chrome.test.py": {
