@@ -35301,6 +35301,15 @@ MUTATIONS = [
      "    try { await emitEvent(env, sess, 'game.ended', { game_id: g.id }, 'system'); } catch (e) { /* a log line, never a failure */ }",
      "    await emitEvent(env, sess, 'game.ended', { game_id: g.id }, 'system');",
      'a failed game.ended write stops the new game starting'),
+    # ---- 26 Nov 2026 (INBOX 857 answer 19): Coaster Trivia error words are plain, coaster-page.test.js
+    ('coaster-page.test.js', 'venueplay/live-here-now.html',
+     "<li class=\"empty\">The board isn\\u2019t loading right now. Try again in a minute.</li>",
+     "<li class=\"empty\">The board is having a rest. Try again in a minute.</li>",
+     'the Coaster Trivia board that cannot load says it is having a rest'),
+    ('coaster-page.test.js', 'venueplay/live-here-now.html',
+     "'The search isn\\u2019t working right now. Try again in a minute, or just play.'",
+     "'The search is having a rest. Try again in a minute, or just play.'",
+     'the Coaster Trivia venue search that is down says it is having a rest'),
 ]
 
 

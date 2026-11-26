@@ -859,7 +859,7 @@ var VPCoaster = (function () {
       var box = $('picks');
       box.textContent = '';
       if (st === 429) { $('whereHint').textContent = 'Lots of searches on this wifi. Wait a minute and try again.'; return; }
-      if (st !== 200) { $('whereHint').textContent = 'The search is having a rest. Try again in a minute, or just play.'; $('skipWhere').hidden = false; return; }
+      if (st !== 200) { $('whereHint').textContent = 'The search isn\u2019t working right now. Try again in a minute, or just play.'; $('skipWhere').hidden = false; return; }
       $('skipWhere').hidden = true;
       var m = d.matches || [];
       L.playableFirst(m).forEach(function (x) { box.appendChild(pickButton(x)); });
@@ -1204,7 +1204,7 @@ var VPCoaster = (function () {
     call('GET', '/coaster/board?place=' + encodeURIComponent(S.place) + '&period=' + (period === 'week' ? 'week' : 'tonight') + '&play=' + encodeURIComponent(S.play || ''), null, function (st, d) {
       if (boardPeriod !== period) return;
       if (st === 404) forgetPlace(S.place);   // no board: do not offer it again
-      if (st !== 200) { $('rows').innerHTML = '<li class="empty">The board is having a rest. Try again in a minute.</li>'; return; }
+      if (st !== 200) { $('rows').innerHTML = '<li class="empty">The board isn\u2019t loading right now. Try again in a minute.</li>'; return; }
       paintBoard(d, period);
     });
   }

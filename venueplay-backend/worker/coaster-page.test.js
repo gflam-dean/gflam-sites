@@ -174,8 +174,12 @@ pass("Time's up reads as such, not 'Not quite'", L.verdict(null, 0).text === "Ti
 print("\nPICK OR ADD A VENUE, AND TEXT YOUR MATES (INBOX 309.1)");
 pass("there is no 'Just play, no board': Play now is hidden, shown only while the search is down",
   /<button class="linkbtn" id="skipWhere" type="button" hidden>Play now<\/button>/.test(PAGE) && PAGE.indexOf("Just play, no board") < 0 &&
-  /\$\('whereHint'\)\.textContent = 'The search is having a rest\. Try again in a minute, or just play\.'; \$\('skipWhere'\)\.hidden = false; return; \}/.test(PAGE) &&
+  /\$\('whereHint'\)\.textContent = 'The search isn\\u2019t working right now\. Try again in a minute, or just play\.'; \$\('skipWhere'\)\.hidden = false; return; \}/.test(PAGE) &&
   /\$\('skipWhere'\)\.hidden = true;\n      var m = d\.matches/.test(PAGE));
+pass("PLAIN WORDS (INBOX 857 answer 19): the board that cannot load says so plainly, with what to do",
+  PAGE.indexOf("<li class=\"empty\">The board isn\\u2019t loading right now. Try again in a minute.</li>") > 0);
+pass("PLAIN WORDS: 'having a rest' is gone from the Coaster Trivia page, and neither message has a dash or a price",
+  PAGE.indexOf("having a rest") < 0 && /The search isn\\u2019t working right now\. Try again in a minute, or just play\./.test(PAGE) && !/isn\\u2019t (working|loading) right now[^<']*[\u2013\u2014$]/.test(PAGE));
 pass("the venue step asks 'What venue are you at?' (Dean 12 Nov, INBOX 309.1a), never 'Where are you playing?'",
   /<h[12] class="vp-h one" id="whereHead">What venue are you at\?<\/h[12]>/.test(PAGE) && PAGE.indexOf("Where are you playing") < 0);
 pass("not on our list: the Add your venue form drops down straight away with what they typed", /if \(!m\.length\) openLead\(typed\);/.test(PAGE));
