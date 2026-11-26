@@ -6245,7 +6245,7 @@ MUTATIONS = [
      "      action: allowed ? 'room_handover' : 'room_handover_refused',", "      action: 'room_handover',",
      'a refused cross-venue try is written down as an ordinary handover, so a query for refusals finds nothing'),
     ('room-handover-auth.test.js', 'venueplay-backend/worker/venueplay-game.js',
-     "await roomHandoverAudit(env, request, name, venueSlug, uid, seen, verdict.signed === true); ", '',
+     "await roomHandoverAudit(env, request, name, venueSlug, uid, seen, verdict); ", '',
      'a handover, allowed or refused, leaves no trace at all, as before 26 Nov'),
     ('room-handover-auth.test.js', 'venueplay-backend/worker/venueplay-game.js',
      "  } catch (e) { /* the record is best effort; the answer is not */ }", "  } catch (e) { throw e; }",
