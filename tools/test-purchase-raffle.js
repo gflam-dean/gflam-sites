@@ -314,7 +314,7 @@ function liveEntries() { return DB.vp_purchase_raffle_entries.filter(function (e
   show('before the start with no entries: the venue edits freely', s.status === 200 && raffle().name === 'Renamed' && raffle().prizes[0].title === 'A Harley', JSON.stringify(s.body));
   DB.vp_purchase_raffle_entries.push({ id: 'ev1', raffle_id: raffle().id, entrant_id: 'x', venue_id: VENUE, voided_at: '2026-10-23T02:00:00Z', venue_day: '2026-10-23' });
   s = await setup(Object.assign({ raffle_id: raffle().id, name: 'Again' }, FUT));
-  show('before the start but with an entry (even a voided one): the venue is refused with the exact words', s.status === 409 && s.body.error === 'This raffle has started, so its dates, prizes and terms are locked. To change them, contact venueplay on 07 5228 3667.' && raffle().name === 'Renamed', JSON.stringify(s.body));
+  show('before the start but with an entry (even a voided one): the venue is refused with the exact words', s.status === 409 && s.body.error === 'This raffle has started, so its dates, prizes and terms are locked. To change them, contact venueplay on 07 5228 3667. Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).' && raffle().name === 'Renamed', JSON.stringify(s.body));
   DB.vp_purchase_raffle_entries.length = 0;
   NOWMS = Date.parse('2026-10-30T05:00:00Z');
   s = await setup(Object.assign({ raffle_id: raffle().id, name: 'Late' }, FUT));

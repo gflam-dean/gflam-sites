@@ -125,7 +125,7 @@ try:
         time.sleep(0.4)
         M = S.json(sid, 'JSON.stringify((function(){var m=document.getElementById("msg"),b=m.getBoundingClientRect();return {txt:m.textContent,top:b.top,bottom:b.bottom,vh:innerHeight,sw:document.documentElement.scrollWidth,vw:innerWidth};})())') or {}
         ok('add a venue %dx%d, one venue on the account, 201 players: "call us on 07 5228 3667", in sight' % (w, h),
-           (M.get('txt') or '').replace('\u00a0', ' ') == 'For more than 200 players, call us on 07 5228 3667' and '07\u00a05228\u00a03667' in (M.get('txt') or '') and M.get('top', -1) >= 0 and M.get('bottom', 1e9) <= M.get('vh', 0) and M.get('sw', 0) <= M.get('vw', 0), M)
+           (M.get('txt') or '').replace('\u00a0', ' ') == 'For more than 200 players, call us on 07 5228 3667. Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).' and '07\u00a05228\u00a03667' in (M.get('txt') or '') and M.get('top', -1) >= 0 and M.get('bottom', 1e9) <= M.get('vh', 0) and M.get('sw', 0) <= M.get('vw', 0), M)
         ok('add a venue %dx%d: nothing made' % (w, h), len(S.W.table('vp_venues')) == before, len(S.W.table('vp_venues')))
         shot(S, sid, 'add-venue-201-%dx%d' % (w, h))
         S.close_tab(tid)

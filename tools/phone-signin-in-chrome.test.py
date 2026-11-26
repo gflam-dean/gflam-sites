@@ -193,7 +193,7 @@ try:
 
     # ------------------------------------------------------------------ 1w. our pre-filled number, changed
     print('\n1w. Our link filled in their mobile: a different number sends no code (Dean, 12 Nov 2026), at phone, iPad and laptop')
-    CHANGED = "That's not the number we have for your venue. Use that one, or call us on 07 5228 3667 (press 2) to change it."
+    CHANGED = "That's not the number we have for your venue. Use that one, or call us on 07 5228 3667 (press 2) to change it. Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time)."   # INBOX 884: the hours line comes with the number
     LAYOUT = r"""(function(){ var c=document.querySelector("#vSignIn .authcard").getBoundingClientRect(); var ids=["mobileIn","notMineBtn","wrongNum","mobileErr","sendCodeBtn"], out={card:[c.left,c.right]};
       ids.forEach(function(i){ var r=document.getElementById(i).getBoundingClientRect(); out[i]=[Math.round(r.left),Math.round(r.top),Math.round(r.right),Math.round(r.bottom)]; }); return out; })()"""
     for (wname, ww, hh) in (('phone', 390, 844), ('ipad', 820, 1180), ('laptop', 1280, 900)):

@@ -28,6 +28,8 @@
 (function (root) {
   "use strict";
   var BILLING_API = "https://api.venueplay.com.au";
+  /* The support hours, beside the number wherever this page shows it (Dean, 1 Nov 2026; INBOX 884): the same line as the cancel page foot (tools/test-support-hours-884.js). */
+  var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).";
   var LATER = "vpAboutYouLater:";   // localStorage, per login AND per sign-in: "carry on for now" holds for this sign-in only
   /* LOCAL, NOT SESSION, STORAGE (Dean, 29 Oct 2026). sessionStorage is one TAB: the card step opened Stripe,
      Stripe's back arrow came back to /app in a fresh tab, and this screen asked for his name and mobile all
@@ -212,7 +214,7 @@
              and offers the two ways on: use a different mobile here, or carry on and sort it later. */
           var taken = /already|registered|exists/i.test(m);
           msg.textContent = taken
-            ? "That mobile already signs in to another venueplay venue. If it's yours, we can put " + (v.name || "this venue") + " on the same sign-in so you can switch between them: call us on 07 5228 3667 or email support@venueplay.com.au. Or use a different mobile for " + (v.name || "this venue") + "."
+            ? "That mobile already signs in to another venueplay venue. If it's yours, we can put " + (v.name || "this venue") + " on the same sign-in so you can switch between them: call us on 07 5228 3667 or email support@venueplay.com.au. Or use a different mobile for " + (v.name || "this venue") + ". " + SUPPORT_HOURS_LINE
             : "We couldn't text that number just now. Check it and try again.";
           takenWrap.style.display = taken ? "flex" : "none";
           return false;

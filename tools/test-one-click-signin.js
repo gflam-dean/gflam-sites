@@ -151,14 +151,16 @@ check('rate-limited: told to wait, the button comes back, the link is not given 
 section('3. The sign-in page: ALWAYS the mobile and a text code first (Dean, 29 Oct 2026)');
 var INDEX = readFile('venueplay/app/index.html');
 /* The wrong-number guard's own words and helpers (Dean, 12 Nov 2026), lifted as shipped so every harness that runs Send code runs it. */
+/* The support hours line the page's messages end with (INBOX 884), lifted as shipped: the messages below are built from it. */
+var HOURS_SRC = (function () { var i = INDEX.indexOf('var SUPPORT_HOURS_LINE='); return i < 0 ? '' : INDEX.slice(i, INDEX.indexOf('\n', i)) + '\n'; })();
 var WRONG_NUMBER_SRC = (function () {
   var i = INDEX.indexOf('var WRONG_NUMBER_LINES='); if (i < 0) return '';
   var j = INDEX.indexOf('};', i) + 2;
-  return 'var WRONG_NUMBER_LINES=' + INDEX.slice(i + 'var WRONG_NUMBER_LINES='.length, j) + '\n' + ['wrongNumberLine', 'hideWrongNumber', 'prefillWords', 'setPrefill', 'ownerMobileKept'].map(function (n) { return lift(INDEX, n); }).join('\n') + '\n';
+  return HOURS_SRC + 'var WRONG_NUMBER_LINES=' + INDEX.slice(i + 'var WRONG_NUMBER_LINES='.length, j) + '\n' + ['wrongNumberLine', 'hideWrongNumber', 'prefillWords', 'setPrefill', 'ownerMobileKept'].map(function (n) { return lift(INDEX, n); }).join('\n') + '\n';
 })();
 var SHORT_ATTACH_SRC = (function () {   // the /short/attach answers (Dean, 12 Nov 2026): their words and the verdict, as shipped
   var i = INDEX.indexOf('var SHORT_ATTACH_WORDS='); if (i < 0) return 'var SHORT_ATTACH_WORDS={};\n';
-  return INDEX.slice(i, INDEX.indexOf('};', i) + 2) + '\n' + lift(INDEX, 'shortAttachVerdict') + '\n' + lift(INDEX, 'noSuchLogin') + '\n';
+  return HOURS_SRC + INDEX.slice(i, INDEX.indexOf('};', i) + 2) + '\n' + lift(INDEX, 'shortAttachVerdict') + '\n' + lift(INDEX, 'noSuchLogin') + '\n';
 })();
 function signInPage(search, ls, prefill) {
   var ids = ['stepMobile', 'stepCode', 'emailAlt', 'emailAltMsg', 'emailAltJunk', 'authSub', 'emailIn', 'mobileIn', 'notMine', 'wrongNum'], els = {};
@@ -255,7 +257,7 @@ function flowRun(hash, ssInit) {
   R.shown = function (id) { return !els[id].classList.contains('hidden'); };
   return R;
 }
-var CHANGED_LINE = "That's not the number we have for your venue. Use that one, or call us on 07 5228 3667 (press 2) to change it.";
+var CHANGED_LINE = "That's not the number we have for your venue. Use that one, or call us on 07 5228 3667 (press 2) to change it. Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).";   // INBOX 884: the hours line comes with the number
 var W0 = flowRun('#m=0452510904').send();
 check('our number, untouched: the code goes to it as always (+61452510904), on to the code step, no wrong-number line',
   W0.otps.length === 1 && W0.otps[0].phone === '+61452510904' && !W0.els.stepCode.classList.contains('hidden') && W0.line() === '', [W0.otps, W0.line()]);
@@ -283,7 +285,7 @@ check('"Not your number?" is under the box when our link filled it in', W4.shown
   INDEX.indexOf('id="notMine"') > INDEX.indexOf('id="mobileIn"') && INDEX.indexOf('id="notMine"') < INDEX.indexOf('id="sendCodeBtn"'), W4.shown('notMine'));
 W4.els.notMineBtn.click(); settle();
 check('...tapping it shows the help line (the number we have, and the phone to change it) and sends nothing',
-  W4.line() === "That's the number we have for your venue. If it's not yours, call us on 07 5228 3667 (press 2) to change it." && W4.otps.length === 0, W4.line());
+  W4.line() === "That's the number we have for your venue. If it's not yours, call us on 07 5228 3667 (press 2) to change it. Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time)." && W4.otps.length === 0, W4.line());
 W4.send('0433 999 888');
 check('...and it is not a way round: a different number after it still sends no code', W4.otps.length === 0 && W4.line() === CHANGED_LINE, [W4.otps, W4.line()]);
 var W5 = flowRun('').send('0433 999 888');
@@ -569,7 +571,7 @@ function freshLink(ttlMs, venueId, userId) {   // a second link for the same log
     R.note = els.emailAltMsg.classList.contains('hidden') ? '' : els.emailAltMsg.textContent;
     return R;
   }
-  var EMAILED = "We've emailed a sign-in link to the email address on this account. Tap it to sign in, then add your mobile. Nothing there? Check junk, or call us on 07 5228 3667 (press 2).";
+  var EMAILED = "We've emailed a sign-in link to the email address on this account. Tap it to sign in, then add your mobile. Nothing there? Check junk, or call us on 07 5228 3667 (press 2). Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).";
   var sc1 = sendCodeRun({ vpShortAttach: 'AB2CD7KMNPQR' }, { status: 200, body: { ok: false, emailed: true } });
   check('NO MOBILE HELD, the sign-in page (A5, 13 Nov 2026): /short/attach with the letters, then NO text code; it says a sign-in link went to the email on the account; the letters are forgotten',
     sc1.posts.length === 1 && /\/short\/attach$/.test(sc1.posts[0].u) && sc1.posts[0].b.code === 'AB2CD7KMNPQR' && sc1.posts[0].b.mobile === '+61433444555' &&
@@ -581,8 +583,8 @@ function freshLink(ttlMs, venueId, userId) {   // a second link for the same log
   /* Every OTHER attach answer stops too (Dean, 12 Nov 2026). It used to fall through to signInWithOtp({phone}), which
      makes a brand new login for a number that has none: the stray login on "This login is not linked to a venue yet". */
   var BUSY = 'Something went wrong. Wait a minute and try again.';
-  var USED = 'This link has already been used. Sign in with the number we have for your venue, or call us on 07 5228 3667 (press 2).';
-  var HASM = 'We already have a mobile for your venue. Sign in with that number, or call us on 07 5228 3667 (press 2) to change it.';
+  var USED = 'This link has already been used. Sign in with the number we have for your venue, or call us on 07 5228 3667 (press 2). Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).';
+  var HASM = 'We already have a mobile for your venue. Sign in with that number, or call us on 07 5228 3667 (press 2) to change it. Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).';
   var scB = sendCodeRun({ vpShortAttach: 'AB2CD7KMNPQR' }, { status: 429, body: { error: 'Too many tries. Wait a minute.', busy: true } });
   check('...429 busy: NO code (signInWithOtp never called), still on the mobile step, and "' + BUSY + '"; the letters are kept for the next try',
     scB.posts.length === 1 && scB.otps.length === 0 && !scB.stepCode && scB.err === BUSY && scB.store.vpShortAttach === 'AB2CD7KMNPQR', scB);
@@ -598,7 +600,7 @@ function freshLink(ttlMs, venueId, userId) {   // a second link for the same log
   check('...409 has_mobile (we already hold one): NO code, "' + HASM + '", letters forgotten',
     scH.otps.length === 0 && !scH.stepCode && scH.err === HASM && !('vpShortAttach' in scH.store) && scH.store.vpShortExistingOnly === 'has_mobile', scH);
   check('...the phone in all three lines is the support line, never a mobile, and none has an em or en dash',
-    SHORT_ATTACH_SRC.indexOf(BUSY) > 0 && SHORT_ATTACH_SRC.indexOf(USED) > 0 && SHORT_ATTACH_SRC.indexOf(HASM) > 0 && SHORT_ATTACH_SRC.indexOf(EMAILED) > 0 && !/\b04\d{2}\s?\d{3}\s?\d{3}\b/.test(SHORT_ATTACH_SRC) && !/[\u2013\u2014]|&mdash;|&ndash;/.test(SHORT_ATTACH_SRC), SHORT_ATTACH_SRC.slice(0, 120));
+    SHORT_ATTACH_SRC.indexOf(BUSY) > 0 && [USED, HASM, EMAILED].every(function (m) { return SHORT_ATTACH_SRC.indexOf(m.replace(' Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).', '') + ' "+SUPPORT_HOURS_LINE') > 0; }) && !/\b04\d{2}\s?\d{3}\s?\d{3}\b/.test(SHORT_ATTACH_SRC) && !/[\u2013\u2014]|&mdash;|&ndash;/.test(SHORT_ATTACH_SRC), SHORT_ATTACH_SRC.slice(0, 120));
   var scN = sendCodeRun({ vpShortExistingOnly: 'has_mobile' }, null, '0452 510 904');
   check('...after that 409, Send code again (the number we hold): no call to us, a code that can only reach a login that EXISTS (shouldCreateUser:false)',
     scN.posts.length === 0 && scN.otps.length === 1 && scN.otps[0].phone === '+61452510904' && !!scN.otps[0].options && scN.otps[0].options.shouldCreateUser === false && scN.stepCode, scN.otps);

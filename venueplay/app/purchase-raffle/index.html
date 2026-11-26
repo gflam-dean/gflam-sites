@@ -458,6 +458,8 @@
 <script>
 (function(){
   "use strict";
+  /* The support hours, beside the number wherever this page shows it (Dean, 1 Nov 2026; INBOX 884): the same line as the cancel page foot (tools/test-support-hours-884.js). */
+  var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).";
   function $(id){ return document.getElementById(id); }
   function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g,function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
   function show(id,on){ $(id).classList.toggle("hidden", !on); }
@@ -762,7 +764,7 @@
     $("saveBtn").textContent=(r?"Save changes":"Start the raffle")+venueWord();
     $("saveBtn").disabled=termsLocked;
     document.querySelectorAll("#tab-setup input, #tab-setup textarea").forEach(function(i){ i.disabled=termsLocked; });
-    $("setupMsg").textContent = locked ? "This raffle has been drawn, so its settings are part of the record." : (started ? "Started. The dates, prizes and terms are locked. To change them, contact venueplay on 07 5228 3667." : "");
+    $("setupMsg").textContent = locked ? "This raffle has been drawn, so its settings are part of the record." : (started ? "Started. The dates, prizes and terms are locked. To change them, contact venueplay on 07 5228 3667. "+SUPPORT_HOURS_LINE : "");
     show("saveBtn", !started);
     show("reasonWrap", !!(G.isAdmin && r && r.status==="open"));
     $("sReason").disabled=false;
@@ -811,7 +813,7 @@
     var next=-1; for(var i=0;i<prizes.length;i++){ if(!won[i]){ next=i; break; } }
     var open=Date.now()<new Date(r.closes_at).getTime();
     var warn="";
-    if(open) warn="Entries are still open until "+when(r.closes_at,true)+". The draw unlocks when they close. To draw early, contact venueplay on 07 5228 3667.";
+    if(open) warn="Entries are still open until "+when(r.closes_at,true)+". The draw unlocks when they close. To draw early, contact venueplay on 07 5228 3667. "+SUPPORT_HOURS_LINE;
     else if(next<0) warn="Every prize has been drawn.";
     show("drawWarn", !!warn); $("drawWarn").textContent=warn;
     $("drawBtn").disabled = G.busy || open || next<0;
