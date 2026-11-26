@@ -1502,7 +1502,7 @@
         var f=d.failed_payment || {};
         pdt.textContent = "Your payment" + (f.date ? " on " + f.date : "") +
           (f.amount ? " of " + f.amount : "") + " did not go through. Update your card and we will try it again. " +
-          "Your games keep running for now; after a couple of failed attempts the venue is paused.";
+          "Your games keep running for now. If we still cannot take the payment on our next tries, the venue is paused until it is paid, so please update your card today.";
         if(pdp){
           if(f.pay_url){ pdp.href = f.pay_url; pdp.style.display = ""; }
           else { pdp.style.display = "none"; }

@@ -779,6 +779,10 @@
   "checks": 33,
   "counted_by": "lines"
  },
+ "tools/test-busy-night-confirm-wording.js": {
+  "checks": 44,
+  "counted_by": "lines"
+ },
  "tools/test-caller-mode.js": {
   "checks": 121,
   "counted_by": "lines"
