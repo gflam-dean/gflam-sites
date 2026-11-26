@@ -10627,8 +10627,16 @@ async function vpaHandleVenueHistory(request, env, json) {
   let players = [];
   if (sessions.length) {
     const pids = sessions.map(function (x) { return encodeURIComponent(x.id); }).join(',');
-    players = await vpaSelect(env, 'vp_players',
-      'session_id=in.(' + pids + ')&select=id,session_id') || [];
+    /* A STAFF (REHEARSAL) SEAT IS NOT A PLAYER (queue 578 review, 27 Nov 2026): is_test rows are left out, as the money paths do.
+       vpaSelect turns a refusal into [], so the first read is STRICT and a database before the is_test column asks again without
+       it: the headcount keeps working (every row counts, the old rule) and never reads 0. */
+    try {
+      players = (await vpaSelect(env, 'vp_players',
+        'session_id=in.(' + pids + ')&select=id,session_id,is_test', true) || []).filter(function (p) { return p.is_test !== true; });
+    } catch (e) {
+      players = await vpaSelect(env, 'vp_players',
+        'session_id=in.(' + pids + ')&select=id,session_id') || [];
+    }
   }
   const headcount = {};
   for (const p of players) { headcount[p.session_id] = (headcount[p.session_id] || 0) + 1; }
@@ -23480,13 +23488,22 @@ async function vpbNights(request, env, json) {
     games = await vpaSelect(env, 'vp_games', 'session_id=in.(' + ids + ')&select=id,session_id,format,status,started_at&order=seq.asc') || [];
     /* PAGED. Up to 22 nights of players in one read stops at a thousand rows without a word, and
        the headcounts on the Account page are what an owner checks the bill against. */
-    players = await vpaSelectAll(env, 'vp_players', 'session_id=in.(' + ids + ')&select=id,session_id&order=id.asc') || [];
+    /* A staff (rehearsal) seat is not a player (queue 578 review, 27 Nov 2026): is_test rows are left out here and below. vpaSelectAll throws on a
+       refusal, so a database before the is_test column asks again without it and every row counts, the rule from before. */
+    let hasTestCol = true;
+    try {
+      players = (await vpaSelectAll(env, 'vp_players', 'session_id=in.(' + ids + ')&select=id,session_id,is_test&order=id.asc') || []).filter(function (p) { return p.is_test !== true; });
+    } catch (e) {
+      hasTestCol = false;
+      players = await vpaSelectAll(env, 'vp_players', 'session_id=in.(' + ids + ')&select=id,session_id&order=id.asc') || [];
+    }
     /* device_id is asked for SEPARATELY, and on purpose. vpaSelect turns any PostgREST refusal
        into an empty list, so naming a column the live database has not been given yet (migration
        39) would have returned no players at all and every night would have read "0 players".
        Split in two, a missing column costs the "came back" figure and nothing else. */
     try {
-      seenDevices = await vpaSelectAll(env, 'vp_players', 'session_id=in.(' + ids + ')&select=session_id,device_id&order=id.asc') || [];
+      seenDevices = await vpaSelectAll(env, 'vp_players', 'session_id=in.(' + ids + ')&select=session_id,device_id' + (hasTestCol ? ',is_test' : '') + '&order=id.asc') || [];
+      if (hasTestCol) seenDevices = seenDevices.filter(function (p) { return p.is_test !== true; });
     } catch (e) { seenDevices = []; }   // a missing column costs the "came back" figure and nothing else, as before
   }
   const headcount = {}, devices = {};

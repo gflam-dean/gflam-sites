@@ -1672,7 +1672,7 @@
   "counted_by": "lines"
  },
  "tools/test-try-demo-billing.js": {
-  "checks": 22,
+  "checks": 26,
   "counted_by": "lines"
  },
  "tools/test-try-demo.js": {
