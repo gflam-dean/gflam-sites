@@ -48,9 +48,9 @@ def short(c):
 
 print("the record of the change (main's 823 list)")
 KINDS = collections.Counter(c['kind'] for c in CH)
-ok('138 changed rows (136 rewords incl. option swaps, 1 whole-row replacement, 1 answer change) and 22 retirements are recorded', len(CH) == 138 and KINDS == {'reword': 136, 'replace-row': 1, 'answer-change': 1} and len(RET) == 22, (len(CH), dict(KINDS), len(RET)))
-ok("main's list is covered: 49 CSV rewords + 2 note rewords (the 50th CSV reword, Kohli, became the answer change), 10 CSV retires + 1 note retire + 1 branch extra",
-   sum(1 for c in CH if c['kind'] == 'reword' and (c['source'] == '823 csv' or c['source'] == '823 disagreements note')) == 51
+ok('137 changed rows (135 rewords incl. option swaps, 1 whole-row replacement, 1 answer change) and 23 retirements are recorded', len(CH) == 137 and KINDS == {'reword': 135, 'replace-row': 1, 'answer-change': 1} and len(RET) == 23, (len(CH), dict(KINDS), len(RET)))
+ok("main's list is covered: 48 CSV rewords + 2 note rewords (the 50th CSV reword, Kohli, became the answer change), 10 CSV retires + 1 note retire + 1 branch extra",
+   sum(1 for c in CH if c['kind'] == 'reword' and (c['source'] == '823 csv' or c['source'] == '823 disagreements note')) == 50
    and sum(1 for r in RET if r['source'] == '823 csv') == 10 and sum(1 for r in RET if r['source'] == '823 disagreements note') == 1
    and sum(1 for r in RET if r['source'].startswith('branch extra')) == 1)
 ok('exactly one answer change, and it is the 2023 World Cup runs row (live e1313638)', [c['live_id'] for c in CH if c['kind'] == 'answer-change'] == ['e1313638'])
@@ -99,7 +99,7 @@ for qt, opts in EXPECT.items():
 print('the retired questions are gone, and nothing else left')
 for r in RET:
     ok('%s is not in the library' % short(r), (r['id'] not in BY) if r['id'] else (r['old']['question'] not in BYQ))
-ok('the bank has exactly 32,771 questions (32,793 before, 22 retired)', len(Q) == 32771, len(Q))
+ok('the bank has exactly 32,770 questions (32,793 before, 23 retired)', len(Q) == 32770, len(Q))
 ok('the twin of each retired duplicate is still in the bank',
    all(i in BY for i in ('what-is-the-highest-mountain-on-the-australian-m-37e58c', 'what-is-the-largest-desert-in-australia-8e7ab8',
                          'lake-eyre-australia-s-largest-lake-lies-in-which-state-25d4a5', 'piz-bernina-is-the-highest-peak-of-which-section-of-the-alps-acdf4a',
@@ -117,6 +117,16 @@ ok('the three other options are still there and still wrong (Tendulkar 673 in 20
    sorted(K['new']['options']) == sorted(['Sachin Tendulkar', 'Virat Kohli', 'Runny McTournament', 'Matthew Hayden']))
 ok('two reliable sources are recorded (ICC and Wikipedia, plus Guinness)', len(K['sources']) >= 2 and any('icc-cricket.com' in x for x in K['sources']) and any('wikipedia.org' in x for x in K['sources']))
 ok("main's earlier 673-run wording is superseded: no question says it", not [x for x in Q if x['question'] == K['main_reword_superseded']])
+
+print('INBOX 857 (36): ONE Millau question, and the Fury row is kept (every claim has two sources)')
+MIL = [q['question'] for q in Q if 'Millau Viaduct,' in q['question'] and "world's tallest" in q['question']]
+ok("exactly one Millau row says \"one of the world's tallest bridges\" and none says \"tallest bridge structure\"", MIL == ["The Millau Viaduct, one of the world's tallest bridges, is located in which country?"] and not [q for q in Q if 'tallest bridge structure' in q['question']], MIL)
+ok('the second Millau row (live 2765c55b) is retired and gone', any(r['live_id'] == '2765c55b' for r in RET) and "The Millau Viaduct, the world's tallest bridge, is in which country?" not in BYQ)
+FURY = BYQ.get('Which British heavyweight boxer beat Wladimir Klitschko in 2015?')
+ok('Fury row kept: Fury right, Joshua (2017), Lewis (retired 2003) and Haye (lost 2011) clearly wrong', FURY is not None and FURY['options'] == ['Anthony Joshua', 'Tyson Fury', 'Lennox Lewis', 'David Haye'] and FURY['correctIndex'] == 1, FURY)
+OPT = rec['optional_retire']
+ok('six repo-only tragedy-joke rows are recorded as OPTIONAL retires, default OFF, and every one is still in the library', len(OPT['rows']) == 6 and 'OFF' in OPT['status'] and all((r['id'] in BY) if r['id'] else (r['old']['question'] in BYQ) for r in OPT['rows']), [r['id'] for r in OPT['rows']])
+ok('the optional rows are not in the retired list', not [r for r in RET if r['id'] in [o['id'] for o in OPT['rows'] if o['id']]])
 
 print('questions left alone on purpose')
 LEFT = {
@@ -163,7 +173,7 @@ ok('the Allen\'s lolly questions now say Red Ripper and the garbled third one is
 print('the stale wording is gone')
 STALE = ['still governs', 'in development', 'currently orbiting', 'record 19 weeks', 'holds a record 19', 'Name the current lead singer',
          'In 2021, which HBO', 'a record number of times in the 2000s', 'now present', 'bursts over 100 km/h', 'now host radio and TV',
-         "the world's tallest bridge, is", 'history (as of 2022)', 'in the region of 90 or more', 'Billie Eilish won a record-tying', 'retiring in 2018',
+         "the world's tallest bridge, is", 'tallest bridge structure', 'history (as of 2022)', 'in the region of 90 or more', 'Billie Eilish won a record-tying', 'retiring in 2018',
          'set a world record for the fastest drinking', 'ran his world-record time', 'most of the 20th and early 21st', 'the oldest known European artefact',
          'Red Ripper and Fantales', "asks 'What's up' repeatedly", 'sword behind his', 'officially renamed from Mount McKinley', 'surname of the current British royal family', 'is the second-largest city in Australia by population']
 allq = ' || '.join(q['question'] for q in Q)

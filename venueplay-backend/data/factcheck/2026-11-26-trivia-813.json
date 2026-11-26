@@ -922,7 +922,7 @@
     "answer": "France"
    },
    "new": {
-    "question": "The Millau Viaduct, the world's tallest bridge structure, is located in which country?",
+    "question": "The Millau Viaduct, one of the world's tallest bridges, is located in which country?",
     "options": [
      "Italy",
      "Switzerland",
@@ -931,35 +931,8 @@
     ],
     "correctIndex": 3,
     "answer": "France"
-   }
-  },
-  {
-   "id": "the-millau-viaduct-the-world-s-tallest-bridge-is-in-which-co-196e99",
-   "live_id": "2765c55b",
-   "kind": "reword",
-   "source": "823 csv",
-   "old": {
-    "question": "The Millau Viaduct, the world's tallest bridge, is in which country?",
-    "options": [
-     "France",
-     "Switzerland",
-     "Italy",
-     "Neverland"
-    ],
-    "correctIndex": 0,
-    "answer": "France"
    },
-   "new": {
-    "question": "The Millau Viaduct, the world's tallest bridge structure, is in which country?",
-    "options": [
-     "France",
-     "Switzerland",
-     "Italy",
-     "Neverland"
-    ],
-    "correctIndex": 0,
-    "answer": "France"
-   }
+   "review_fix": "INBOX 857 (36): ONE Millau question. Kept this row (options Italy / Switzerland / Narnia / France: one right answer). 'tallest bridge structure' was wrong since Changtai Yangtze River Bridge (352 m, 2025) passed Millau (336.4 m); 'one of the world's tallest bridges' stays true (Wikipedia List of tallest bridges, Millau Viaduct)."
   },
   {
    "id": "which-cyclist-holds-the-record-of-five-tour-de-f-fcb40d",
@@ -6108,6 +6081,124 @@
     "answer": "Fantales",
     "category": "Australian Geography"
    }
+  },
+  {
+   "id": "the-millau-viaduct-the-world-s-tallest-bridge-is-in-which-co-196e99",
+   "live_id": "2765c55b",
+   "source": "INBOX 857 (36): main wants ONE Millau question; this row (2765c55b, options France / Switzerland / Italy / Neverland) is the duplicate and is retired",
+   "old": {
+    "question": "The Millau Viaduct, the world's tallest bridge, is in which country?",
+    "options": [
+     "France",
+     "Switzerland",
+     "Italy",
+     "Neverland"
+    ],
+    "correctIndex": 0,
+    "answer": "France",
+    "category": "Famous bridges and tunnels"
+   }
   }
- ]
+ ],
+ "optional_retire": {
+  "status": "OPTIONAL, OFF unless Dean says: recommended retires, NOT applied. The rows stay in the library file. The live SQL has a separate block, default OFF (v_do_tragedy := false).",
+  "rows": [
+   {
+    "id": "the-2011-fukushima-nuclear-disaster-in-japan-was-triggered-b-4c09eb",
+    "old": {
+     "question": "The 2011 Fukushima nuclear disaster in Japan was triggered by an earthquake and what?",
+     "options": [
+      "Tsunami",
+      "Typhoon",
+      "Godzilla",
+      "Volcano"
+     ],
+     "correctIndex": 0,
+     "answer": "Tsunami",
+     "category": "Famous disasters and mysteries"
+    },
+    "reason": "Fukushima nuclear disaster with a Godzilla joke option"
+   },
+   {
+    "id": "the-2011-fukushima-nuclear-disaster-in-japan-was-triggered-b-ccbc4c",
+    "old": {
+     "question": "The 2011 Fukushima nuclear disaster in Japan was triggered by what natural event?",
+     "options": [
+      "A volcanic eruption",
+      "A stampede of Godzillas",
+      "An earthquake and tsunami",
+      "A typhoon"
+     ],
+     "correctIndex": 2,
+     "answer": "An earthquake and tsunami",
+     "category": "Great fires and disasters in history"
+    },
+    "reason": "Fukushima with \"A stampede of Godzillas\""
+   },
+   {
+    "id": "the-1937-new-london-school-explosion-which-killed-hundreds-o-d22257",
+    "old": {
+     "question": "The 1937 New London School explosion, which killed hundreds of children, was caused by a leak of what and occurred in which US state?",
+     "options": [
+      "Natural gas, Louisiana",
+      "Natural gas, Texas",
+      "Fairy gas, West Kaboomas",
+      "Coal dust, Oklahoma"
+     ],
+     "correctIndex": 1,
+     "answer": "Natural gas, Texas",
+     "category": "Great fires and disasters in history"
+    },
+    "reason": "New London School explosion (hundreds of children died) with the joke option \"Fairy gas, West Kaboomas\""
+   },
+   {
+    "id": "the-b-29-superfortress-that-dropped-the-atomic-bomb-on-hiros-3ba865",
+    "old": {
+     "question": "The B-29 Superfortress that dropped the atomic bomb on Hiroshima in 1945 was named what?",
+     "options": [
+      "Memphis Belle",
+      "The Big Kaboom",
+      "Enola Gay",
+      "Bockscar"
+     ],
+     "correctIndex": 2,
+     "answer": "Enola Gay",
+     "category": "Vintage aircraft and famous aviators"
+    },
+    "reason": "Hiroshima B-29 with the joke option \"The Big Kaboom\""
+   },
+   {
+    "id": "which-prime-minister-was-in-office-at-the-time-o-85bc6a",
+    "old": {
+     "question": "Which Prime Minister was in office at the time of the 1996 Port Arthur tragedy that led to gun law reform?",
+     "options": [
+      "Kim Beazley",
+      "Paul Keating",
+      "John Howard",
+      "Bob Hawke"
+     ],
+     "correctIndex": 2,
+     "answer": "John Howard",
+     "category": "Australian History"
+    },
+    "reason": "Port Arthur massacre question (main retired two other Port Arthur rows as tragedy, not for a party game)"
+   },
+   {
+    "id": null,
+    "old": {
+     "question": "Which Australian Prime Minister introduced gun law reform after the 1996 Port Arthur tragedy?",
+     "options": [
+      "Peter Costello",
+      "John Howard",
+      "Paul Keating",
+      "Kim Beazley"
+     ],
+     "correctIndex": 1,
+     "answer": "John Howard",
+     "category": "The 1990s"
+    },
+    "reason": "Port Arthur massacre question (no id in the library)"
+   }
+  ]
+ }
 }

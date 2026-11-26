@@ -11283,6 +11283,10 @@ MUTATIONS = [
      'Which king in a standard deck is the only one without a moustache?',
      'Which king in a standard deck appears to hold a sword behind his own head?',
      'the king of hearts question is back to the sword wording that also fits the king of spades'),
+    ('trivia-library-813.test.py', 'venueplay-backend/data/trivia-library.json',
+     "The Millau Viaduct, one of the world's tallest bridges, is located in which country?",
+     "The Millau Viaduct, the world's tallest bridge structure, is located in which country?",
+     "the Millau question is back to 'tallest bridge structure', false since Changtai opened in 2025"),
     # Jobs 526 (real night 20 Nov 2026): the homepage said 6,740 songs, the musical console's "All songs" 6,738.
     ('test-library-counts.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      "    if (s.hidden === true) return;   // never on a console",
