@@ -3,9 +3,12 @@
    ONE SETTING EACH, easy to change:
      LABEL  the button's words everywhere it appears (every element with data-vpq-label gets them). Dean has not picked the
             final wording; change it here and every button follows.
-     STEPS  the order of the steps AFTER the account is made. Today ["demo","games","choices"]. The later release that asks
-            "What games do you run?" BEFORE the trivia is this one line: ["games","demo","choices"]. (The form and the text
-            code always come first: the account has to exist to play on it.)
+     STEPS  the order of the steps AFTER the account is made. Phase 2 (Dean, 14 Nov; INBOX 412 / Jobs 410): ["games","try","demo","choices"],
+            "What games do you run?", then "Which would you like to try?", then the game, then the choices. The phase 1 order was
+            ["demo","games","choices"]: going back is this one line. (The form and the text code always come first: the account
+            has to exist to play on it.)
+     WORDS  the words of the "Where would you like to play?" chooser (Jobs 426) and the "Which would you like to try?" step, in one place.
+     TRY_GAMES  the games "Which would you like to try?" lists, in the game order (trivia first), each "live" (it has a quick demo) or "soon".
      PATH   where the flow starts (the page every old "see a night" link now goes to).
    Also here: the drop-off tracking (INBOX 412 UPDATE 8) and the tap counter (UPDATE 7). An event is one step name, an
    anonymous session id (random, this browser only), where it came from, and how many taps so far. NEVER a name, a mobile,
@@ -16,7 +19,18 @@
   var doc = root.document;
   var CFG = {
     LABEL: "Play a quick game",
-    STEPS: ["demo", "games", "choices"],
+    STEPS: ["games", "try", "demo", "choices"],
+    WORDS: {
+      CHOOSE_HEAD: "Where would you like to play?",
+      CHOOSE_SUB: "It is the real venueplay trivia, five questions.",
+      COMPUTER_AS_TV: "Computer as the TV",
+      PHONE_AS_TV: "Phone as the TV",
+      TABLET_AS_TV: "Tablet as the TV",
+      TRY_HEAD: "Which would you like to try?",
+      TRY_SUB: "Tap one to play it.",
+      SOON: "Coming soon"
+    },
+    TRY_GAMES: [["trivia", "Trivia", "live"], ["musical", "Musical bingo", "soon"]],
     DEMO_GAMES: ["trivia"],     // the games that have a quick demo. "Play another game" shows only when there are two or more (add "musical" on 1 Dec)
     SKIP_AFTER_MS: 90000,        // a laptop visitor with nobody joined after this long is offered a way on
     PATH: "/quick",
