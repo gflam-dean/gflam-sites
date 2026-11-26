@@ -851,6 +851,10 @@
   "checks": 12,
   "counted_by": "lines"
  },
+ "tools/test-contact-robot.js": {
+  "checks": 70,
+  "counted_by": "lines"
+ },
  "tools/test-day21-flag.js": {
   "checks": 40,
   "counted_by": "lines"

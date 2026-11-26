@@ -1523,6 +1523,8 @@ async function handleContact(request, env, json) {
   const _b = await vpaBody(request, json);
   if (!_b.ok) return _b.res;
   const b = _b.body;
+  const robot = await contactRobotCheck(env, b, ip, json);   // 26 Nov 2026 (INBOX 809): honeypot (here) + Turnstile (below, after the field checks), fail open with a flag
+  if (robot.res) return robot.res;
   const name = (b.name || '').trim();
   const email = (b.email || '').trim();
   // Optional. Capped and stripped of control characters like every other field that reaches an
@@ -1542,11 +1544,12 @@ async function handleContact(request, env, json) {
      a megabyte into two inboxes. A real enquiry fits in these with room to spare. `website` is
      a field no person ever sees or fills; anything that fills it is told it worked and
      nothing is sent. */
-  if (String(b.website || '').trim()) return json({ ok: true });
   if (name.length > 120 || email.length > 200 || message.length > 4000 || String(b.venue || '').length > 200
       || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email)) {
     return json({ error: 'That message is too long or the email address does not look right.' }, 400);
   }
+  /* TURNSTILE LAST OF THE CHECKS, so a post refused above never spends the visitor's one-time token (a retry has a good one). */
+  if (!robot.checked) { const ts = await contactTurnstile(env, b, ip, json); if (ts.res) return ts.res; if (ts.flag) robot.flag = (robot.flag || '') + ts.flag; }
 
   /* A SALES TICKET TOO (help desk, migration 106), so the enquiry is on the record and in the
      report. Best effort: before the migration is run, or on any database blip, the enquiry still
@@ -1577,7 +1580,7 @@ async function handleContact(request, env, json) {
 
   const esc = (s) => String(s).replace(/[<>&]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]));
   const html =
-    '<h2>New venueplay enquiry' + (ticketNo ? ' (ticket #' + ticketNo + ')' : '') + '</h2>' +
+    '<h2>New venueplay enquiry' + (ticketNo ? ' (ticket #' + ticketNo + ')' : '') + (robot.flag || '') + '</h2>' +
     '<p><b>Name:</b> ' + esc(name) + '</p>' +
     '<p><b>Email:</b> ' + esc(email) + '</p>' +
     (phone ? '<p><b>Phone:</b> ' + esc(phone) + '</p>' : '') +
@@ -1591,7 +1594,7 @@ async function handleContact(request, env, json) {
       from: 'venueplay <hello@send.venueplay.com.au>',   // sending domain must be verified in Resend
       to: ['sales@venueplay.com.au'],   // ONE copy, the sales mailbox (Dean, 30 Oct 2026: it came twice when it went to dean@ AND sales@)
       reply_to: email,
-      subject: vpaAlertSubject('enquiry', name + (ticketNo ? ' ' + helpTag(ticketNo) : '')),
+      subject: vpaAlertSubject('enquiry', name + (robot.flag || '') + (ticketNo ? ' ' + helpTag(ticketNo) : '')),
       html: vpaStaffCard(html, 'New venueplay enquiry', 'action'),
       text: helpPlainFromHtml(html),       // every help desk email carries a text part (28 Oct 2026)
       headers: { 'X-VP-Help': 'alert' },   // so the hello@ copy to the help subdomain is not a second ticket
@@ -1600,6 +1603,76 @@ async function handleContact(request, env, json) {
   /* The enquiry is safe once it is a ticket, so a failed email is not the visitor's problem then. */
   if (!res.ok && !ticketNo) return json({ error: 'Email send failed.' }, 502);
   return json({ ok: true, ticket_no: ticketNo });
+}
+
+/* THE ROBOT CHECK ON /contact (26 Nov 2026, INBOX 809). Before this the page never sent the honeypot and had no
+   Turnstile, so a script could post enquiries (an email on the invoice key, a ticket, a staff push) at six an hour
+   per network, for ever. Two checks:
+
+   1. THE HONEYPOT (contactRobotCheck, first thing). CONTACT_HP_FIELDS are fields no person sees: the page's neutral
+      one (named so no password manager maps it) and the two older names. It only SORTS by default (CONTACT_HONEYPOT_DROP
+      false): the enquiry is ACCEPTED and flagged [hidden field filled], with one non-personal log line. With the constant
+      true, a filled honeypot is dropped silently (thanks shown, nothing made, one log line "contact honeypot dropped")
+      unless Cloudflare vouches for the visitor.
+   2. TURNSTILE (contactTurnstile, run AFTER the field checks so a post refused for a typo never spends the token).
+      FAIL OPEN WITH A FLAG: a real enquiry is a lead and is never lost to our own check. No TURNSTILE_SECRET, no token,
+      Cloudflare unreachable/slow/odd, our own wrong secret, or an expired or reused token (what real people hit) all
+      ACCEPT and flag [unverified]. The limits (six an hour per network) and the honeypot stand behind that.
+   DEAN'S CHOICE: CONTACT_TS_REFUSE below. true = a definite "not human" answer (any other code) is refused 403; false
+   = it is accepted and flagged like the rest, and /contact never returns a 403 (the independent review advised false:
+   a bot with no token is accepted anyway, and the page never shows the 403 wording).
+   Same settings as the other forms: TURNSTILE_SECRET and TURNSTILE_SITEKEY. */
+/* DEAN'S SECOND CHOICE: CONTACT_HONEYPOT_DROP. false (default) = a filled honeypot only SORTS: the enquiry is accepted and the
+   staff email says [hidden field filled] (a password manager can fill it, and a real enquiry is never lost). true = the old
+   silent drop (thanks shown, nothing made) unless Cloudflare vouches for the visitor. */
+var CONTACT_HONEYPOT_DROP = false;   // var, not const, so tools/test-contact-robot.js can flip it and prove both settings
+var CONTACT_TS_REFUSE = true;   // var for the same reason
+const CONTACT_TS_FLAG_CODES = ['missing-input-secret', 'invalid-input-secret', 'bad-request', 'internal-error', 'timeout-or-duplicate'];
+const CONTACT_HP_FIELDS = ['ct_hp_x7', 'website_url', 'website'];
+function contactFilled(v) {
+  try {
+    if (v == null || v === false) return false;
+    if (typeof v === 'string') return v.trim() !== '';
+    return String(v).trim() !== '';
+  } catch (e) { return true; }   // an object that cannot even be turned into text is not a person's typing
+}
+async function contactVerify(env, b, ip) {   // 'ok' | 'no:<codes>' | 'unverified'
+  if (!env.TURNSTILE_SECRET) return 'unverified';
+  const token = typeof b.turnstile === 'string' ? b.turnstile.trim().slice(0, 2048) : '';
+  if (!token) return 'unverified';
+  try {
+    const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ secret: env.TURNSTILE_SECRET, response: token, remoteip: ip || undefined }),
+      signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(4000) : undefined });
+    if (!res || !res.ok) return 'unverified';
+    const j = await res.json();
+    if (j && j.success === true) return 'ok';
+    if (j && j.success === false) {
+      const codes = Array.isArray(j['error-codes']) ? j['error-codes'] : [];
+      if (codes.some((c) => CONTACT_TS_FLAG_CODES.indexOf(c) >= 0)) return 'unverified';
+      return 'no';
+    }
+    return 'unverified';
+  } catch (e) { return 'unverified'; }
+}
+async function contactRobotCheck(env, b, ip, json) {
+  let hp = false;
+  try { hp = CONTACT_HP_FIELDS.some((k) => contactFilled(b[k])); } catch (e) { hp = false; }
+  if (!hp) return {};
+  const v = await contactVerify(env, b, ip);   // asked once here, so checked:true stops it being asked again (a token is one-use)
+  if (v !== 'ok' && CONTACT_HONEYPOT_DROP) {
+    try { console.log('contact honeypot dropped'); } catch (e) { /* a log line is never worth an enquiry */ }
+    return { res: json({ ok: true, ticket_no: null }) };
+  }
+  try { console.log('contact honeypot filled, accepted'); } catch (e) { /* as above */ }
+  return { checked: true, flag: ' [hidden field filled]' + (v === 'ok' ? '' : ' [unverified]') };
+}
+async function contactTurnstile(env, b, ip, json) {
+  const v = await contactVerify(env, b, ip);
+  if (v === 'ok') return {};
+  if (v === 'no' && CONTACT_TS_REFUSE) return { res: json({ error: 'We could not check that you are a person. Please try again, or email sales@venueplay.com.au.', turnstile: true }, 403) };
+  return { flag: ' [unverified]' };
 }
 
 /* ------------------------------ Supabase helpers ------------------------------ */
