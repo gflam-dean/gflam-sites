@@ -452,8 +452,8 @@
   {
    "id": "which-cricketer-holds-the-record-for-the-most-runs-scored-in-953b6e",
    "live_id": "e1313638",
-   "kind": "reword",
-   "source": "823 csv",
+   "kind": "answer-change",
+   "source": "answer change applied under INBOX 828 (two reliable sources agree); main's 823 list had reworded this row to the 673-run version (answer Tendulkar), superseded",
    "old": {
     "question": "Which cricketer holds the record for the most runs scored in a single men's ODI World Cup tournament, set in 2003?",
     "options": [
@@ -466,16 +466,23 @@
     "answer": "Sachin Tendulkar"
    },
    "new": {
-    "question": "Which Indian batter scored 673 runs at the 2003 Cricket World Cup, a tournament record until 2023?",
+    "question": "Which cricketer scored 765 runs at the 2023 men's Cricket World Cup, then the most ever in a single tournament?",
     "options": [
      "Sachin Tendulkar",
-     "Ricky Ponting",
+     "Virat Kohli",
      "Runny McTournament",
      "Matthew Hayden"
     ],
-    "correctIndex": 0,
-    "answer": "Sachin Tendulkar"
-   }
+    "correctIndex": 1,
+    "answer": "Virat Kohli"
+   },
+   "main_reword_superseded": "Which Indian batter scored 673 runs at the 2003 Cricket World Cup, a tournament record until 2023?",
+   "sources": [
+    "https://www.icc-cricket.com/news/a-tournament-of-wonders-all-the-records-that-broke-at-the-cricket-world-cup-2023 (765 runs, beat Tendulkar 673 of 2003)",
+    "https://en.wikipedia.org/wiki/List_of_Cricket_World_Cup_records (most runs in a tournament: Kohli 765 in 2023, Tendulkar 673 in 2003)",
+    "https://www.guinnessworldrecords.com/world-records/most-runs-scored-by-a-player-in-an-icc-world-cup-tournament-(male)"
+   ],
+   "reason": "Two reliable sources agree (re-verified by two independent reviews). Main's list has 0 answer changes only because the match report had one source for it."
   },
   {
    "id": "miroslav-klose-holds-the-record-for-most-goals-scored-across-205cef",
@@ -1664,39 +1671,5 @@
     "category": "Great engineering feats and megastructures"
    }
   }
- ],
- "proposed_answer_change": {
-  "status": "ANSWER CHANGE: needs Dean. NOT applied to the library file (main's list rewords this row and keeps Sachin Tendulkar). Outside main's list.",
-  "id": "which-cricketer-holds-the-record-for-the-most-runs-scored-in-953b6e",
-  "live_id": "e1313638",
-  "old": {
-   "question": "Which cricketer holds the record for the most runs scored in a single men's ODI World Cup tournament, set in 2003?",
-   "options": [
-    "Sachin Tendulkar",
-    "Ricky Ponting",
-    "Runny McTournament",
-    "Matthew Hayden"
-   ],
-   "correctIndex": 0,
-   "answer": "Sachin Tendulkar"
-  },
-  "main_reword": "Which Indian batter scored 673 runs at the 2003 Cricket World Cup, a tournament record until 2023?",
-  "new": {
-   "question": "Which cricketer scored 765 runs at the 2023 men's Cricket World Cup, then the most ever in a single tournament?",
-   "options": [
-    "Sachin Tendulkar",
-    "Virat Kohli",
-    "Runny McTournament",
-    "Matthew Hayden"
-   ],
-   "correctIndex": 1,
-   "answer": "Virat Kohli"
-  },
-  "sources": [
-   "https://www.icc-cricket.com/news/a-tournament-of-wonders-all-the-records-that-broke-at-the-cricket-world-cup-2023 (765 runs, beat Tendulkar 673 of 2003)",
-   "https://en.wikipedia.org/wiki/List_of_Cricket_World_Cup_records (most runs in a tournament: Kohli 765 in 2023, Tendulkar 673 in 2003)",
-   "https://www.guinnessworldrecords.com/world-records/most-runs-scored-by-a-player-in-an-icc-world-cup-tournament-(male)"
-  ],
-  "reason": "Two reliable sources agree (re-verified by two independent reviews). Main's list has 0 answer changes only because the match report had one source for it."
- }
+ ]
 }

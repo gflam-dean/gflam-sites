@@ -6,10 +6,9 @@ reports/trivia-live-disagreements-26nov.md. It supersedes INBOX 813/815/816/820-
 venueplay-backend/data/trivia-library.json, table-driven from venueplay-backend/data/factcheck/2026-11-26-trivia-813.json
 (which also keeps every OLD row as history):
 
-  - every reworded question carries its new words; options, order and the right answer are UNCHANGED (no answer changes)
+  - every reworded question carries its new words; options, order and the right answer are UNCHANGED
+  - the ONE answer change (2023 World Cup runs: Tendulkar to Kohli, 765 runs; two reliable sources agree; INBOX 828) is applied, with the options and index consistent
   - every retired question is gone (so it is not served or seeded), and nothing else left
-  - the ONE answer change we propose (2023 World Cup runs: Kohli, 765) is NOT in the library: main's list rewords that row
-    and keeps Tendulkar; the proposal sits in the record file as its own labelled block for Dean to decide
   - the questions the reports could not verify are untouched
   - the stale phrases the reports flagged are gone; no em dashes, four options, answer matches; ids unique; check-trivia clean
 
@@ -40,7 +39,7 @@ Q = json.load(io.open(LIB, encoding='utf-8'))['questions']
 BY = {q['id']: q for q in Q if q.get('id')}
 BYQ = {q['question']: q for q in Q}
 rec = json.load(io.open(REC, encoding='utf-8'))
-CH, RET, PROP = rec['changed'], rec['retired'], rec['proposed_answer_change']
+CH, RET = rec['changed'], rec['retired']
 
 
 def short(c):
@@ -48,15 +47,15 @@ def short(c):
 
 
 print("the record of the change (main's 823 list)")
-ok('52 rewords and 12 retirements are recorded', len(CH) == 52 and len(RET) == 12, (len(CH), len(RET)))
-ok("main's list is covered: 50 CSV rewords + 2 note rewords, 10 CSV retires + 1 note retire + 1 branch extra",
-   sum(1 for c in CH if c['source'] == '823 csv' or c['source'] == '823 disagreements note') == 52
+ok('51 rewords + 1 answer change (52 changed rows) and 12 retirements are recorded', len(CH) == 52 and sum(1 for c in CH if c['kind'] == 'reword') == 51 and sum(1 for c in CH if c['kind'] == 'answer-change') == 1 and len(RET) == 12, (len(CH), len(RET)))
+ok("main's list is covered: 49 CSV rewords + 2 note rewords (the 50th CSV reword, Kohli, became the answer change), 10 CSV retires + 1 note retire + 1 branch extra",
+   sum(1 for c in CH if c['kind'] == 'reword' and (c['source'] == '823 csv' or c['source'] == '823 disagreements note')) == 51
    and sum(1 for r in RET if r['source'] == '823 csv') == 10 and sum(1 for r in RET if r['source'] == '823 disagreements note') == 1
    and sum(1 for r in RET if r['source'].startswith('branch extra')) == 1)
-ok('every record entry is a reword (there are NO answer changes in the library)', all(c['kind'] == 'reword' for c in CH))
+ok('exactly one answer change, and it is the 2023 World Cup runs row (live e1313638)', [c['live_id'] for c in CH if c['kind'] == 'answer-change'] == ['e1313638'])
 
 print('every reworded question has its new words, with the options and the right answer untouched')
-for c in CH:
+for c in [c for c in CH if c['kind'] == 'reword']:
     n, o = c['new'], c['old']
     q = BY.get(c['id']) if c['id'] else BYQ.get(n['question'])
     ok('%s is in the library with its new words' % short(c), q is not None and q['question'] == n['question'], q and q['question'])
@@ -75,16 +74,18 @@ ok('the twin of each retired duplicate is still in the bank',
                          'lake-eyre-australia-s-largest-lake-lies-in-which-state-25d4a5', 'piz-bernina-is-the-highest-peak-of-which-section-of-the-alps-acdf4a',
                          'the-millau-viaduct-one-of-the-tallest-bridges-in-the-world-s-d63edd')))
 
-print('THE ONE PROPOSED ANSWER CHANGE is outside main list and is not in the library file')
-k = PROP['old']
-kq = BY.get(PROP['id'])
-ok('the Kohli row carries main\'s reword and still answers Sachin Tendulkar', kq is not None and kq['question'] == PROP['main_reword'] and kq['options'][kq['correctIndex']] == 'Sachin Tendulkar', kq and kq['question'])
-ok('the proposal says needs Dean and is not applied', 'needs Dean' in PROP['status'] and 'NOT applied' in PROP['status'])
-ok('the proposal: Tendulkar to Virat Kohli (765 runs, 2023), Ponting replaced by Kohli, other options kept',
-   PROP['new']['answer'] == 'Virat Kohli' and '765' in PROP['new']['question'] and PROP['new']['options'][PROP['new']['correctIndex']] == 'Virat Kohli'
-   and sorted(PROP['new']['options']) == sorted(['Sachin Tendulkar', 'Virat Kohli', 'Runny McTournament', 'Matthew Hayden']) and k['answer'] == 'Sachin Tendulkar')
-ok('the proposal names at least two reliable sources', len(PROP['sources']) >= 2 and any('icc-cricket.com' in s for s in PROP['sources']) and any('wikipedia.org' in s or 'guinness' in s for s in PROP['sources']))
-ok('no library question says Virat Kohli scored 765 (it is not applied)', not [q['id'] for q in Q if q['question'] == PROP['new']['question']])
+print('THE ANSWER CHANGE: Kohli, 765 runs, 2023 (INBOX 828: two reliable sources agree)')
+K = [c for c in CH if c['kind'] == 'answer-change'][0]
+kq = BY.get(K['id'])
+ok('the row carries the 765-run wording, Virat Kohli at correctIndex 1 and the answer field agrees',
+   kq is not None and kq['question'] == K['new']['question'] and '765' in kq['question'] and kq['options'] == K['new']['options']
+   and kq['correctIndex'] == 1 and kq['options'][1] == 'Virat Kohli' and kq.get('answer') == 'Virat Kohli', kq)
+ok('the old answer was Sachin Tendulkar and Ricky Ponting was the replaced option',
+   K['old']['answer'] == 'Sachin Tendulkar' and 'Ricky Ponting' in K['old']['options'] and 'Ricky Ponting' not in K['new']['options'])
+ok('the three other options are still there and still wrong (Tendulkar 673 in 2003, Hayden 659 in 2007, the joke option)',
+   sorted(K['new']['options']) == sorted(['Sachin Tendulkar', 'Virat Kohli', 'Runny McTournament', 'Matthew Hayden']))
+ok('two reliable sources are recorded (ICC and Wikipedia, plus Guinness)', len(K['sources']) >= 2 and any('icc-cricket.com' in x for x in K['sources']) and any('wikipedia.org' in x for x in K['sources']))
+ok("main's earlier 673-run wording is superseded: no question says it", not [x for x in Q if x['question'] == K['main_reword_superseded']])
 
 print('questions left alone on purpose')
 LEFT = {
