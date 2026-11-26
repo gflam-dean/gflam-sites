@@ -16540,70 +16540,60 @@ async function roomHandoverAuth(request, env, name, venueSlug) {
   const rl = await rateLimit(env, ipKey, HANDOVER_MAX_PER_IP, 60);
   if (!rl.ok) return { limited: true };
   if (!/^Bearer\s+\S/i.test(request.headers.get('Authorization') || '')) return { signed: false };
+  /* Signed in from here on: every way out below writes its row first (done). A refusal is { signed: false, refused: true }:
+     the handler answers 403 with one plain message for "no such venue", "not your room" and "not staff", and asks nobody. */
   let uid = null;
   try { uid = await verifyHostJwt(request, env); } catch (e) { return { signed: false }; }
-  /* Signed in from here on. Anything refused now is { signed: false, refused: true }: the handler answers 403 with one plain
-     message (same for "no such venue", "not your room" and "not staff"), asks nobody, and the refusal is written down. */
   const seen = { from: null, owner: null, role: null };
-  let verdict = null;
+  const done = async function (verdict) { await roomHandoverAudit(env, request, name, venueSlug, uid, seen, verdict.signed === true); return verdict; };
+  const refused = { signed: false, refused: true };
   try {
     const code = String(name || '').slice(3).toUpperCase();
+    let venueId = null;
     if (venueSlug) {
       const rows = await sbGet(env, 'vp_venues', 'slug=eq.' + enc(String(venueSlug).toLowerCase()) + '&select=id&limit=1');
-      seen.from = (rows && rows[0] && rows[0].id) || null;
+      venueId = (rows && rows[0] && rows[0].id) || null;
+      seen.from = venueId;
+      if (!venueId) return await done(refused);
+    } else if (JOIN_CODE_RE.test(code)) {
+      venueId = await venueByCode(env, code, { includeSuspended: true });
+      if (!venueId) {
+        const ss = await sbGet(env, 'vp_sessions', 'join_code=eq.' + enc(code) + '&select=venue_id&order=created_at.desc&limit=1');
+        venueId = (ss && ss[0] && ss[0].venue_id) || null;
+      }
+      seen.owner = venueId;
     }
-    if (venueSlug && !seen.from) {
-      verdict = { signed: false, refused: true };
-    } else if (venueSlug) {
-      /* A room that is not one of this venue's own five and is some other venue's (its join code, or its session's) is refused.
-         A name nobody owns stays as it was: only this venue's own rooms are handed over, never the one named. */
-      if (roomVenueRooms(venueSlug).indexOf(name) < 0 && JOIN_CODE_RE.test(code)) {
-        let own = await venueByCode(env, code, { includeSuspended: true });
-        if (!own) {
-          const os = await sbGet(env, 'vp_sessions', 'join_code=eq.' + enc(code) + '&select=venue_id&order=created_at.desc&limit=1');
-          own = (os && os[0] && os[0].venue_id) || null;
-        }
-        seen.owner = own;
+    if (venueSlug && roomVenueRooms(venueSlug).indexOf(name) < 0 && JOIN_CODE_RE.test(code)) {
+      /* Named beside a venue but not one of its five rooms: if another venue owns it, that is a cross-venue try. A room nobody
+         owns is left as it was (only the named venue's own rooms are handed over, never this one). */
+      let own = await venueByCode(env, code);
+      if (!own) {
+        const os = await sbGet(env, 'vp_sessions', 'join_code=eq.' + enc(code) + '&select=venue_id&order=created_at.desc&limit=1');
+        own = (os && os[0] && os[0].venue_id) || null;
       }
-      if (seen.owner && seen.owner !== seen.from) {
-        verdict = { signed: false, refused: true };
-      } else {
-        const staff = await requireStaff(env, uid, seen.from);
-        seen.role = staff.is_admin ? 'hq_admin' : staff.role;
-        let extra = false;
-        if (roomVenueRooms(venueSlug).indexOf(name) < 0 && JOIN_CODE_RE.test(code)) {
-          const ss = await sbGet(env, 'vp_sessions', 'join_code=eq.' + enc(code) + '&venue_id=eq.' + enc(seen.from) + '&select=id&limit=1');
-          extra = !!(ss && ss.length);
-        }
-        verdict = { signed: true, extra: extra, user: uid };
-      }
-    } else {
-      if (JOIN_CODE_RE.test(code)) {
-        seen.owner = await venueByCode(env, code, { includeSuspended: true });
-        if (!seen.owner) {
-          const ss = await sbGet(env, 'vp_sessions', 'join_code=eq.' + enc(code) + '&select=venue_id&order=created_at.desc&limit=1');
-          seen.owner = (ss && ss[0] && ss[0].venue_id) || null;
-        }
-      }
-      if (seen.owner) {
-        const staff = await requireStaff(env, uid, seen.owner);
-        seen.role = staff.is_admin ? 'hq_admin' : staff.role;
-        verdict = { signed: true, extra: false, user: uid };
-      } else {
-        /* No venue named and none owns this room (a format room is a hash of a slug, so it cannot be traced back without one):
-           only an HQ owner or accounts admin may hand it over. A console always names its venue (vp-room.js venueQ). */
-        assertUuid(uid, 'user');
-        const admins = await sbGet(env, 'vp_platform_admins', 'auth_user_id=eq.' + enc(uid) + '&role=in.(owner,accounts)&select=auth_user_id&limit=1');
-        if (admins && admins.length) { seen.role = 'hq_admin'; verdict = { signed: true, extra: false, user: uid }; }
-        else verdict = { signed: false, refused: true };
-      }
+      seen.owner = own;
+      if (own && own !== venueId) return await done(refused);
     }
+    if (venueId) {
+      const staff = await requireStaff(env, uid, venueId);
+      seen.role = staff.is_admin ? 'hq_admin' : staff.role;
+      let extra = false;
+      if (venueSlug && roomVenueRooms(venueSlug).indexOf(name) < 0 && JOIN_CODE_RE.test(code)) {
+        const ss = await sbGet(env, 'vp_sessions', 'join_code=eq.' + enc(code) + '&venue_id=eq.' + enc(venueId) + '&select=id&limit=1');
+        extra = !!(ss && ss.length);
+      }
+      return await done({ signed: true, extra: extra, user: uid });
+    }
+    /* No venue named and none owns this room (a format room is a hash of a slug, so it cannot be traced back without one):
+       only an HQ owner or accounts admin may hand it over. A console always names its venue (vp-room.js venueQ). */
+    assertUuid(uid, 'user');
+    const admins = await sbGet(env, 'vp_platform_admins', 'auth_user_id=eq.' + enc(uid) + '&role=in.(owner,accounts)&select=auth_user_id&limit=1');
+    if (admins && admins.length) { seen.role = 'hq_admin'; return await done({ signed: true, extra: false, user: uid }); }
+    return await done(refused);
   } catch (e) {
-    if (e && e.status === 403) verdict = { signed: false, refused: true };
-    else return { signed: false };      // the database did not answer: nothing known, nothing written, only an ask
+    if (e && e.status === 403) return await done(refused);
+    return { signed: false };      // the database did not answer: nothing known, nothing written, only an ask
   }
-  await roomHandoverAudit(env, request, name, venueSlug, uid, seen, verdict.signed === true);
-  return verdict;
 }
 
 /* ONE ROW PER SIGNED HANDOVER AND PER REFUSED ONE (26 Nov 2026, Jobs 846). Until now a handover left no trace, so nobody
