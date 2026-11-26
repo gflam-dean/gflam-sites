@@ -29724,6 +29724,19 @@ MUTATIONS = [
      "const a = b && b.detail && String(b.detail.address || '').trim().toLowerCase();",
      "const a = b && b.detail && String(b.detail.address || '').trim();",
      'a bounced address typed in another case is mailed again'),
+    # ---- 26 Nov 2026: auth mediums, INBOX 846, tools/test-roster-venue-846.js
+    ('test-roster-venue-846.js', 'venueplay-backend/worker/venueplay-game.js',
+     "    if (!own || !own.length) return json({ error: 'That list is not this venue\\'s.' }, 400);\n", '',
+     "a manager points their draw at another venue's members list and draws, edits and removes members on it"),
+    ('test-roster-venue-846.js', 'venueplay-backend/worker/venueplay-game.js',
+     "'&venue_id=eq.' + enc(venueId) + '&select=id&limit=1');\n    if (!own", "'&select=id&limit=1');\n    if (!own",
+     "the roster check looks the roster up by id only, so any venue's list passes it"),
+    ('test-roster-venue-846.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "  if (ip && !(await helpIpLimit(env, 'checkout-min', ip, 6, 60))) return json({ error: 'Too many tries. Wait a minute and try again.' }, 429);\n", '',
+     "a script fills the sign-up table, Stripe and the inbox with checkouts from one network"),
+    ('test-roster-venue-846.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "  if (ip && !(await helpIpLimit(env, 'checkout-hr', ip, 40, 3600)))", "  if (false)",
+     "a slow script stays under the minute limit all day"),
 ]
 
 

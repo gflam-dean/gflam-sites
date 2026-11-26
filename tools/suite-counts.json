@@ -1407,6 +1407,10 @@
   "checks": 13,
   "counted_by": "lines"
  },
+ "tools/test-roster-venue-846.js": {
+  "checks": 10,
+  "counted_by": "lines"
+ },
  "tools/test-router-heals-after-a-blip.js": {
   "checks": 23,
   "counted_by": "lines"
