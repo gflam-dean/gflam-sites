@@ -218,6 +218,15 @@
     body.vp-live .since{margin:0 0 4px}
     body.vp-live .btnrow{margin-top:10px}
   }
+  /* A SHORT PHONE WITH A LONG QUESTION (phone-fit check 19 Nov 2026, INBOX 729/752): a six-line question on a 320x568
+     screen pushed Reveal answer below the fold. On a short phone during a game the question text is a touch smaller and
+     the answer rows a touch tighter. Same words, same order; presentation only. Text stays 15px or more. */
+  @media (max-width:640px) and (max-height:600px){
+    body.vp-live .qwrap{padding:10px 12px;margin-bottom:8px}
+    body.vp-live .qtext-h{font-size:16px;line-height:1.22;margin-bottom:8px}
+    body.vp-live .opt{padding:6px 10px;margin-bottom:5px}
+    body.vp-live .btnrow{margin-top:8px}
+  }
 
   /* ---- Shared console classes (design review, 1 Oct 2026; moved 16 Oct 2026) ----
      What used to be the same style="" attribute on every console, so a size is set once
@@ -237,7 +246,10 @@
   .vp-warn{margin:0 0 14px;padding:12px 16px;background:rgba(245,165,36,.14);border:1px solid rgba(245,165,36,.5);border-radius:12px;color:#F5A524;font-weight:600;font-size:14px}
   .vp-week{margin:0 0 12px;padding:12px 14px;background:rgba(245,165,36,.12);border:1px solid rgba(245,165,36,.45);border-radius:11px;color:#F5A524;font-size:13.5px;line-height:1.5}
   .vp-navlink.vp-navlink{font-family:'Hanken Grotesk',sans-serif;font-weight:700;font-size:12.5px;color:var(--muted);text-decoration:none;margin-right:10px;white-space:nowrap}
-  .vp-hdrbtn.vp-hdrbtn{background:none;border:1px solid var(--line-2,var(--line));border-radius:10px;padding:10px 14px;min-height:42px;font-size:13px;font-weight:700;color:var(--muted);cursor:pointer;margin-right:18px;white-space:nowrap}
+  /* TAP SIZE ON A PHONE (phone-fit 26 Nov 2026, INBOX 798.D): "< Play" is a 19px text link. The hit area grows to 44px
+     high with an invisible pseudo-element, so nothing moves and nothing looks different. */
+  @media (max-width:640px){ .vp-navlink.vp-navlink{position:relative} .vp-navlink.vp-navlink::after{content:"";position:absolute;left:-8px;right:-8px;top:50%;height:44px;transform:translateY(-50%)} }
+  .vp-hdrbtn.vp-hdrbtn{background:none;border:1px solid var(--line-2,var(--line));border-radius:10px;padding:10px 14px;min-height:44px;font-size:13px;font-weight:700;color:var(--muted);cursor:pointer;margin-right:18px;white-space:nowrap}
   .vp-inl.vp-inl{display:inline-block;text-decoration:none;margin-top:6px}
   .vp-bigin.vp-bigin{width:100%;min-height:48px;font-size:20px;text-align:center}
   .vp-err{color:var(--roll);font-size:13px;min-height:18px;margin-top:6px}

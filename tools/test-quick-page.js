@@ -114,6 +114,13 @@ check('no em dash or en dash', ALL.indexOf('\u2014') === -1 && ALL.indexOf('\u20
 check('venueplay is lowercase in every customer word', !/VenuePlay|Venueplay/.test(ALL.replace(/vpTryNext|VPQuick|VPFirstRun/g, '')));
 check('no Gflam, no workers.dev, no .dev link, and no phone number but the support line', !/Gflam|workers\.dev|\.dev\b/i.test(ALL) && !/0[2-9]\s?\d{4}\s?\d{4}|04\d\d\s?\d{3}\s?\d{3}/.test((QHTML + QJS).replace('0400 000 000', '')));
 check('one screen, no scroll: the page is a centred 100dvh column', /min-height:100dvh/.test(QHTML) && !/overflow-y:\s*scroll/.test(QHTML));
+/* phone-fit check 19 Nov 2026 (INBOX 729/752): vp-site.css gives #start 120px under it on a phone for the website start page's
+   floating button; /quick has none, and that 120px was the whole 27px / 126px scroll at 375x667 / 320x568. */
+check('one screen on a phone: the page\'s own style (after vp-site.css) takes back the 120px floating-button room under #start',
+  /@media\(max-width:560px\)\{ #start\{padding-bottom:120px\} \}/.test(SITECSS) &&
+  (function () { var css = QHTML.replace(/<!--[\s\S]*?-->/g, ''), st = css.indexOf('<style>'), link = css.indexOf('/app/vp-site.css'), s = css.slice(st, css.indexOf('</style>', st)).replace(/\/\*[\s\S]*?\*\//g, '');
+    var m = /@media \(max-width:560px\)\{ #start\{ padding-top:(\d+)px; padding-bottom:(\d+)px; \} \}/.exec(s);
+    return link > 0 && st > link && !!m && +m[2] <= 24 && +m[1] <= 24; })());
 
 print('');
 if (bad) print(bad + ' of ' + ran + ' checks FAILED'); else print('ALL ' + ran + ' CHECKS PASSED');
