@@ -82,8 +82,15 @@
      in the normal rules from that moment (30 s, or everyone in has answered). Only the demo console's loop
      (host.html ?demo=auto) calls these: a real console never does. */
   var WATCH_START_MS = 6000, WATCH_QUESTION_MS = 10000;
-  function watchStart(sinceMs, joined, expected) {
-    return (parseInt(joined, 10) || 0) === 0 && parseInt(expected, 10) === 1 && sinceMs >= WATCH_START_MS;
+  /* holdMs: a phone route has its player ON this phone and needs a moment to tap Join, so try.html adds &hold=20 to the console
+     address there; the laptop and tablet route has no local player and keeps the 6 s. Only 6 to 30 s is honoured. */
+  var WATCH_PHONE_S = 20;
+  function holdMs(search) {
+    var m = /[?&]hold=([0-9]{1,2})(&|$)/.exec(String(search || "")), n = m ? parseInt(m[1], 10) : 0;
+    return (n >= 6 && n <= 30) ? n * 1000 : WATCH_START_MS;
+  }
+  function watchStart(sinceMs, joined, expected, hold) {
+    return (parseInt(joined, 10) || 0) === 0 && parseInt(expected, 10) === 1 && sinceMs >= (hold > 0 ? hold : WATCH_START_MS);
   }
   function watchReveal(sinceMs, joined) {
     return (parseInt(joined, 10) || 0) === 0 && sinceMs >= WATCH_QUESTION_MS;
@@ -203,7 +210,7 @@
   function tvUrl(slug) { return "/tv?venue=" + encodeURIComponent(String(slug || "")) + "&intro=0"; }
 
   root.VPDemo = { PHONE_ONLY: PHONE_ONLY, STACKED: STACKED, MAX: MAX, QUESTIONS: QUESTIONS, SECONDS: SECONDS, clampPlayers: clampPlayers, shouldReveal: shouldReveal,
-                  deviceKind: deviceKind, WATCH_START_MS: WATCH_START_MS, WATCH_QUESTION_MS: WATCH_QUESTION_MS, watchStart: watchStart, watchReveal: watchReveal, readPreset: readPreset, firstStep: firstStep, plan: plan, prefillHash: prefillHash, readPrefill: readPrefill, takePrefill: takePrefill,
+                  deviceKind: deviceKind, WATCH_START_MS: WATCH_START_MS, WATCH_QUESTION_MS: WATCH_QUESTION_MS, watchStart: watchStart, holdMs: holdMs, WATCH_PHONE_S: WATCH_PHONE_S, watchReveal: watchReveal, readPreset: readPreset, firstStep: firstStep, plan: plan, prefillHash: prefillHash, readPrefill: readPrefill, takePrefill: takePrefill,
                   applyPrefill: applyPrefill, playUrl: playUrl, hostUrl: hostUrl, tvUrl: tvUrl, code: code, codeGroups: codeGroups,
                   _reset: function () { _held = null; } };
 })(typeof window !== "undefined" ? window : this);

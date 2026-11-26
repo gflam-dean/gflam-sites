@@ -77,6 +77,7 @@
   .stage.stacked .tvbox{ flex:none; }
   .stage.stacked .tvbox iframe{ inset:auto; left:0; top:0; width:1280px; height:720px; transform-origin:0 0; }
   .stage.stacked .phonebox{ flex:1; min-height:0; height:auto; }
+  .stackwait{ position:absolute; left:0; right:0; top:42%; margin:0; padding:0 16px; text-align:center; font-weight:700; color:#FFFFFF; }
   .stage.stacked .side{ display:none; }
   .stage.stacked.haserr .side{ display:block; padding:8px 12px; }
   .driver{ position:absolute; left:-10px; top:-10px; width:1px; height:1px; opacity:0; pointer-events:none; border:0; }
@@ -136,7 +137,7 @@
 <div id="play">
   <div class="stage" id="stage">
     <div class="tvbox" id="tvBox" hidden></div>
-    <div class="phonebox" id="phoneBox" hidden></div>
+    <div class="phonebox" id="phoneBox" hidden><p class="stackwait" id="stackWait" hidden>Getting your game ready...</p></div>
     <div class="side" id="side" hidden>
       <div id="joinPart">
         <h2 id="sideHead">Scan with your phone to play</h2>
@@ -172,6 +173,7 @@
 <script src="/app/vendor/qrcode-1.4.4.min.js"></script>
 <script src="/app/vp-qr.js"></script>
 <script src="/app/vp-demo.js"></script>
+<script src="/app/vp-trynow.js"></script>
 <script>
 (function(){
   "use strict";
@@ -197,13 +199,24 @@
     S.code=String(S.venue.join_code || (VP.venueCode && S.slug ? VP.venueCode(S.slug) : "") || "");
     var u=ctx.user||{}, md=u.user_metadata||{}, mine=(ctx.staff||[]).filter(function(r){ return r && r.venue_id===S.venueId; })[0]||{};
     S.me={ name:String(mine.display_name||md.first_name||md.name||"").split(" ")[0], email:String(u.email||""), mobile:mobileShow(u.phone) };
-    var first=VPDemo.firstStep(S.preset, S.device);
-    if(first==="mode"){ show("stepMode"); return; }
-    S.mode=S.preset.mode;
-    if(S.preset.n){ S.n=S.preset.n; setCount(S.n); }
-    if(first==="count") pickMode(S.preMode);
-    else if(first==="device") askDevice();
-    else { S.other=true; go(); }   // a laptop or tablet that tapped Try it now: this screen is the TV, their phone joins by QR, no question
+    function begin(){
+      var first=VPDemo.firstStep(S.preset, S.device);
+      if(first==="mode"){ show("stepMode"); return; }
+      S.mode=S.preset.mode;
+      if(S.preset.n){ S.n=S.preset.n; setCount(S.n); }
+      if(first==="count") pickMode(S.preMode);
+      else if(first==="device") askDevice();
+      else { S.other=true; go(); }   // a laptop or tablet that tapped Try it now: this screen is the TV, their phone joins by QR, no question
+    }
+    /* ?auto is honoured only for the same people the picker's Try it now is for (vp-trynow.js: an owner or manager, not HQ View as, not a host,
+       not a suspended venue, no game ever run). Anyone else who opens the link gets the normal asked flow, not a demo with no taps. */
+    if(S.preset.auto){
+      var noStore={ getItem:function(){ return null; } };   // a demo already played here must not stop a person who taps the button again
+      Promise.resolve(window.VPTryNow && VPTryNow.check(ctx, (VP.getClient ? VP.getClient() : null), noStore)).then(function(ok){
+        if(!ok){ S.preset={ mode:"", n:0, auto:false }; S.preMode=""; }
+        begin();
+      }, function(){ S.preset={ mode:"", n:0, auto:false }; S.preMode=""; begin(); });
+    } else begin();
   }).catch(function(){ $("signinMsg").textContent="We could not check your sign in. Reload the page to try again."; });
 
   /* ---- 1. how ---- */
@@ -261,6 +274,7 @@
       stage.classList.add(p.stacked ? "stacked" : "tv");
       $("tvBox").hidden=false; $("tvBox").appendChild(frame(VPDemo.tvUrl(S.slug), "", "Your TV screen"));
       if(p.stacked){ fitTv(); window.addEventListener("resize", fitTv); }
+      if(p.stacked) $("stackWait").hidden=false;   // two black boxes until the lobby opens would look broken: one plain line
       $("side").hidden=false;
       /* The QR goes up once the demo's lobby is open (the console says so), so a phone that scans it is asked
          for the demo's details straight away. With the host on another device, the TV's code from the start. */
@@ -272,7 +286,7 @@
     }
     if(p.hostLink && p.tv){ $("hostPart").hidden=false; VPQR.draw($("hostQr"), VPDemo.hostUrl(S.n), 180); $("playStatus").textContent="Open the host console on your other device to start."; }
     if(p.driver){
-      driver=frame("/app/trivia/host.html?demo=auto&n="+S.n, "driver", "The game, running itself");
+      driver=frame("/app/trivia/host.html?demo=auto&n="+S.n+(p.player ? "&hold="+VPDemo.WATCH_PHONE_S : ""), "driver", "The game, running itself");
       driver.setAttribute("aria-hidden","true"); driver.setAttribute("tabindex","-1");
       document.body.appendChild(driver);
     }
@@ -300,6 +314,7 @@
       if(S.plan && S.plan.player) playerFrame(d.joinCode);
     }
     $("playErr").textContent = d.error || "";
+    if(d.status && d.status!=="setup") $("stackWait").hidden=true;   // the lobby is open: the player screen takes the box
     $("stage").classList.toggle("haserr", !!d.error);   // the stacked phone layout shows the side strip only when there is an error to read
     if(d.status==="setup") say("Getting the game ready...");
     else if(d.status==="lobby"){ say(d.joined+" of "+d.expected+" joined. "+(d.joined>=d.expected ? "Starting..." : "Waiting for players.")); $("startNow").hidden=!(d.joined>=1 && d.joined<d.expected); }

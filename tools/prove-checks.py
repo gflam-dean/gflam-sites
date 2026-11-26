@@ -10862,8 +10862,8 @@ MUTATIONS = [
      'a question with nobody in is up for one second'),
 
     ('the demo console, with one player expected and nobody in, starts after a 6 second hold and shows each question for 10 seconds until a phone joins; with a phone in, or more than one expected, or no ?demo=auto, nothing changes', 'venueplay/app/vp-demo.js',
-     'parseInt(expected, 10) === 1 && sinceMs >= WATCH_START_MS',
-     'parseInt(expected, 10) >= 1 && sinceMs >= WATCH_START_MS',
+     'parseInt(expected, 10) === 1 && sinceMs >= (hold > 0 ? hold : WATCH_START_MS)',
+     'parseInt(expected, 10) >= 1 && sinceMs >= (hold > 0 ? hold : WATCH_START_MS)',
      'a three-player demo starts with nobody in it'),
 
     ('the demo console, with one player expected and nobody in, starts after a 6 second hold and shows each question for 10 seconds until a phone joins; with a phone in, or more than one expected, or no ?demo=auto, nothing changes', 'venueplay/app/vp-demo.js',
@@ -10877,7 +10877,7 @@ MUTATIONS = [
      'a player who joined late has the answer taken at 10 s, not 30'),
 
     ('the demo console, with one player expected and nobody in, starts after a 6 second hold and shows each question for 10 seconds until a phone joins; with a phone in, or more than one expected, or no ?demo=auto, nothing changes', 'venueplay/app/trivia/host.html',
-     '|| VPDemo.watchStart(since, joined, DEMO_N)) startRound(); return; }',
+     '|| VPDemo.watchStart(since, joined, DEMO_N, DEMO_HOLD)) startRound(); return; }',
      '|| false) startRound(); return; }',
      'the demo waits in its lobby for a phone again'),
 
@@ -10940,6 +10940,51 @@ MUTATIONS = [
      '$("stage").classList.toggle("haserr", !!d.error);',
      '',
      'a game error is never shown on the stacked screen'),
+
+    ('the demo page takes mode, player count and Try it now from its address, so a phone is asked one question and a laptop none, and the old questions still ask when nothing is preset', 'venueplay/app/try.html',
+     '    if(S.preset.auto){\n      var noStore',
+     '    if(false){\n      var noStore',
+     'a signed-in HQ login, host or played venue opening the auto link starts a demo with no taps'),
+
+    ('the demo page takes mode, player count and Try it now from its address, so a phone is asked one question and a laptop none, and the old questions still ask when nothing is preset', 'venueplay/app/try.html',
+     'if(!ok){ S.preset={ mode:"", n:0, auto:false }; S.preMode=""; }\n        begin();',
+     'begin();',
+     'a login the button is not for is still given the auto demo'),
+
+    ('the demo page takes mode, player count and Try it now from its address, so a phone is asked one question and a laptop none, and the old questions still ask when nothing is preset', 'venueplay/app/try.html',
+     'VPTryNow.check(ctx, (VP.getClient ? VP.getClient() : null), noStore)',
+     'true',
+     'the auto link no longer checks for a game already run'),
+
+    ('the demo console, with one player expected and nobody in, starts after a 6 second hold and shows each question for 10 seconds until a phone joins; with a phone in, or more than one expected, or no ?demo=auto, nothing changes', 'venueplay/app/try.html',
+     '(p.player ? "&hold="+VPDemo.WATCH_PHONE_S : "")',
+     '""',
+     'the phone routes start the round 6 s in, before the owner can tap Join'),
+
+    ('the demo console, with one player expected and nobody in, starts after a 6 second hold and shows each question for 10 seconds until a phone joins; with a phone in, or more than one expected, or no ?demo=auto, nothing changes', 'venueplay/app/vp-demo.js',
+     'return (n >= 6 && n <= 30) ? n * 1000 : WATCH_START_MS;',
+     'return n > 0 ? n * 1000 : WATCH_START_MS;',
+     'an address can set a hold of 99 s or 1 s'),
+
+    ('the demo console, with one player expected and nobody in, starts after a 6 second hold and shows each question for 10 seconds until a phone joins; with a phone in, or more than one expected, or no ?demo=auto, nothing changes', 'venueplay/app/trivia/host.html',
+     'VPDemo.watchStart(since, joined, DEMO_N, DEMO_HOLD)',
+     'VPDemo.watchStart(since, joined, DEMO_N)',
+     'the console ignores the longer hold'),
+
+    ('a phone with no other device plays the real TV scaled across the top and the real player below it on one screen, still a demo session; the host demo, a laptop and a tablet with no other device still go into the account, and VPDemo.STACKED = false turns it off', 'venueplay/app/try.html',
+     'if(p.stacked) $("stackWait").hidden=false;',
+     '',
+     'the stacked screen is two black boxes until the lobby opens'),
+
+    ('a phone with no other device plays the real TV scaled across the top and the real player below it on one screen, still a demo session; the host demo, a laptop and a tablet with no other device still go into the account, and VPDemo.STACKED = false turns it off', 'venueplay/app/try.html',
+     'if(d.status && d.status!=="setup") $("stackWait").hidden=true;',
+     '',
+     'the waiting line stays over the player screen'),
+
+    ('a phone with no other device plays the real TV scaled across the top and the real player below it on one screen, still a demo session; the host demo, a laptop and a tablet with no other device still go into the account, and VPDemo.STACKED = false turns it off', 'venueplay/app/trivia/host.html',
+     'demo:(DEMO ? true : undefined), road:((typeof VPRoom!=="undefined" && VPRoom.roadFor) ? VPRoom.roadFor(VP_GAME_API, _roomSlug, "trivia") : "supabase") }).then(function(r){\n        /* The server may',
+     'demo:false, road:((typeof VPRoom!=="undefined" && VPRoom.roadFor) ? VPRoom.roadFor(VP_GAME_API, _roomSlug, "trivia") : "supabase") }).then(function(r){\n        /* The server may',
+     'the demo console opens a REAL session, so the demo is billed and counted'),
 
     ("the new venue's first sign-in keeps the mobile typed at the card step", 'venueplay/index.html',
      "    try { sessionStorage.setItem('vpOwnerMobile', ('0' + String(mobile).replace(/\\D/g, '').replace(/^(61|0)/, '')) + ':' + Date.now()); } catch (e) {}\n",

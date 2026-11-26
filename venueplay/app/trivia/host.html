@@ -495,6 +495,7 @@
      Worker marks is_demo: never billed, nothing remembered (migration 172). Off without ?demo=, and then this
      console is exactly as it was. */
   var DEMO=(function(){ var m=/[?&]demo=(auto|host)(&|$)/.exec(window.location.search||""); return (m && window.VPDemo) ? m[1] : ""; })();
+  var DEMO_HOLD=window.VPDemo ? VPDemo.holdMs(window.location.search||"") : 6000;   // 6 s on the laptop route, 20 s when the player is on this phone (try.html says so with &hold=20)
   var DEMO_N=(function(){ var m=/[?&]n=([0-9]{1,3})(&|$)/.exec(window.location.search||""); return window.VPDemo ? VPDemo.clampPlayers(m ? m[1] : 1) : 1; })();
   function el(tag,cls,html){ var e=document.createElement(tag); if(cls)e.className=cls; if(html!=null)e.innerHTML=html; return e; }
   function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g,function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
@@ -2649,7 +2650,7 @@
               qtotal:G.qtotal||VPDemo.QUESTIONS, left:(G.status==="question" ? remainingSecs() : null), joinCode:G.joinCode||"", error:(($("hostErrBar") && $("hostErrBar").classList.contains("show")) ? (($("hostErrText")||{}).textContent||"").trim() : "") });   // only a shown error, in its own words
     if(G.busy) return;
     if(G.status==="setup"){ if(G.questionCount>0 && since>800 && !_demo.opened){ _demo.opened=true; openLobby(); } return; }
-    if(G.status==="lobby"){ if((joined>=1 && (joined>=DEMO_N || _demo.start)) || VPDemo.watchStart(since, joined, DEMO_N)) startRound(); return; }   // one player expected and nobody in after the short watch hold: it starts by itself (INBOX 850)
+    if(G.status==="lobby"){ if((joined>=1 && (joined>=DEMO_N || _demo.start)) || VPDemo.watchStart(since, joined, DEMO_N, DEMO_HOLD)) startRound(); return; }   // one player expected and nobody in after the short watch hold: it starts by itself (INBOX 850)
     if(G.status==="ready"){ if(since>=3000) firstQuestion(); return; }   // the show plays at the first question, as on a real night (16 Nov 2026)
     if(G.status==="question"){ if(VPDemo.shouldReveal(remainingSecs(), answeredCount(), DEMO_N, joined) || VPDemo.watchReveal(since, joined)) reveal(); return; }   // joined: the server's count as well as this console's roster, so one answer never stands for two phones
     if(G.status==="reveal"){

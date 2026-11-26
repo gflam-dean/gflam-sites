@@ -17,7 +17,7 @@ var ran = 0, bad = 0;
 function check(n, c, saw) { ran++; if (c) print('  ok   ' + n); else { bad++; print('  FAIL ' + n + (saw !== undefined ? '   saw: ' + JSON.stringify(saw) : '')); } }
 var window = { location: { origin: 'https://venueplay.com.au', hash: '', pathname: '/app/trivia/host.html', search: '?demo=auto&n=1' }, history: null };
 load('venueplay/app/vp-demo.js');
-var D = window.VPDemo, HOST = readFile('venueplay/app/trivia/host.html');
+var D = window.VPDemo, HOST = readFile('venueplay/app/trivia/host.html'), TRYP = readFile('venueplay/app/try.html');
 
 print('1. The two rules, on their own');
 check('VPDemo.watchStart and watchReveal exist', typeof D.watchStart === 'function' && typeof D.watchReveal === 'function');
@@ -31,6 +31,9 @@ check('junk is not a start: NaN time, no player count', D.watchStart(NaN, 0, 1) 
 check('a question with nobody in: reveal at 10 s, not before', D.watchReveal(9900, 0, 1) === false && D.watchReveal(10000, 0, 1) === true);
 check('a question with a player in: never the watch rule (30 s or all answered, as before)', D.watchReveal(60000, 1, 1) === false && D.watchReveal(60000, 3, 3) === false);
 check('three expected and nobody in: the 10 s still applies (nobody is watching)', D.watchReveal(10000, 0, 3) === true);
+check('the hold can be longer: 20 s on a phone route (hold given), still 6 s with none', D.watchStart(6000, 0, 1, 20000) === false && D.watchStart(19900, 0, 1, 20000) === false && D.watchStart(20000, 0, 1, 20000) === true && D.watchStart(6000, 0, 1) === true);
+check('holdMs reads &hold= in seconds, only 6 to 30 honoured, else 6 s', D.holdMs('?demo=auto&n=1&hold=20') === 20000 && D.holdMs('?demo=auto&n=1') === 6000 && D.holdMs('?hold=2') === 6000 && D.holdMs('?hold=99') === 6000 && D.holdMs('?hold=abc') === 6000 && D.holdMs('?hold=30') === 30000 && D.holdMs('?hold=6') === 6000);
+check('the phone routes ask for 20 s and the laptop route does not: try.html adds &hold only when the player is on this screen', D.WATCH_PHONE_S === 20 && /"&hold="\+VPDemo\.WATCH_PHONE_S/.test(TRYP) && /p\.player \? "&hold="/.test(TRYP));
 check('the normal rules did not move: 30 s, up to 10, reveal when all answered', D.SECONDS === 30 && D.MAX === 10 && D.shouldReveal(20, 0, 1, 1) === false && D.shouldReveal(20, 1, 1, 1) === true);
 
 print('');
@@ -42,7 +45,7 @@ function run(o) {   // o: status, joined, since, n -> what the loop did
   var calls = [], clock = 1000000;
   var G = { status: o.status, busy: false, questionCount: 5, lobbyN: 0, qtotal: 5, current: { qi: 1 }, board: [] };
   var _demo = { last: o.status, at: clock - o.since, start: !!o.start, told: false, closed: false, opened: true };
-  var stubs = { G: G, _demo: _demo, DEMO_N: o.n, VPDemo: D, Date: { now: function () { return clock; } },
+  var stubs = { G: G, _demo: _demo, DEMO_N: o.n, DEMO_HOLD: o.hold || 6000, VPDemo: D, Date: { now: function () { return clock; } },
     playerCount: function () { return o.joined; }, answeredCount: function () { return o.answered || 0; }, remainingSecs: function () { return o.left == null ? 30 : o.left; },
     demoSay: function () {}, $: function () { return null; },
     startRound: function () { calls.push('start'); }, openLobby: function () { calls.push('open'); }, firstQuestion: function () { calls.push('first'); },
@@ -53,6 +56,8 @@ function run(o) {   // o: status, joined, since, n -> what the loop did
 }
 check('lobby, one expected, nobody in, 3 s: waits', run({ status: 'lobby', joined: 0, since: 3000, n: 1 }) === '');
 check('lobby, one expected, nobody in, 6 s: starts the round on its own', run({ status: 'lobby', joined: 0, since: 6000, n: 1 }) === 'start');
+check('lobby, one expected, nobody in, phone route (20 s hold): still waiting at 6 s and 19 s, starts at 20 s', run({ status: 'lobby', joined: 0, since: 6000, n: 1, hold: 20000 }) === '' && run({ status: 'lobby', joined: 0, since: 19000, n: 1, hold: 20000 }) === '' && run({ status: 'lobby', joined: 0, since: 20000, n: 1, hold: 20000 }) === 'start');
+check('...and a phone that joins during the hold starts it at once', run({ status: 'lobby', joined: 1, since: 8000, n: 1, hold: 20000 }) === 'start');
 check('lobby, one expected, a phone is in: starts at once, as before', run({ status: 'lobby', joined: 1, since: 100, n: 1 }) === 'start');
 check('lobby, three expected, one in, no "start now": waits, as before', run({ status: 'lobby', joined: 1, since: 60000, n: 3 }) === '');
 check('lobby, three expected, one in, "start now" tapped: starts, as before', run({ status: 'lobby', joined: 1, since: 100, n: 3, start: true }) === 'start');
@@ -68,6 +73,7 @@ print('');
 print('3. A real console never runs it');
 check('demoDrive (which starts the loop) is only called when DEMO is "auto"', /if\(DEMO==="auto"\) demoDrive\(\);/.test(HOST) && (HOST.match(/demoDrive\(\)/g) || []).length === 2, (HOST.match(/demoDrive\(\)/g) || []).length);
 check('DEMO is only set by ?demo=auto or ?demo=host in the address', /var DEMO=\(function\(\)\{ var m=\/\[\?&\]demo=\(auto\|host\)\(&\|\$\)\/\.exec\(window\.location\.search\|\|""\); return \(m && window\.VPDemo\) \? m\[1\] : ""; \}\)\(\);/.test(HOST));
+check('the console reads its hold from its own address (DEMO_HOLD), 6 s by default', /var DEMO_HOLD=window\.VPDemo \? VPDemo\.holdMs\(window\.location\.search\|\|""\) : 6000;/.test(HOST) && /VPDemo\.watchStart\(since, joined, DEMO_N, DEMO_HOLD\)/.test(HOST));
 check('the watch rules are called from demoStep only, nowhere else in the console', (HOST.match(/VPDemo\.watch(Start|Reveal)\(/g) || []).length === 2 && body.indexOf('VPDemo.watchStart(') > 0 && body.indexOf('VPDemo.watchReveal(') > 0);
 check('startRound itself is unchanged: it still needs a category and still opens its own session', /function startRound\(\)\{[\s\S]*?if\(!G\.setId\)\{ hostError\("Pick a category first"\); return; \}/.test(HOST));
 check('a console with no ?demo= keeps its Start round button as the only way to start (no timer outside the demo)', !/setTimeout\([^)]*startRound/.test(HOST) && !/setInterval\([^)]*startRound/.test(HOST));

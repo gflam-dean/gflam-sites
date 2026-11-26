@@ -54,8 +54,11 @@ check('the side panel (QR, codes) is not shown in the stacked layout: only an er
 check('the TV frame is the venue\'s own screen, the same address as a TV uses', /VPDemo\.tvUrl\(S\.slug\)/.test(TRY));
 check('the player frame is the real play.html (no copy of the player drawn here)', /playerFrame\(S\.code\)|playerFrame\(d\.joinCode\)/.test(TRY));
 check('the demo runs itself through the same hidden console, one player', /host\.html\?demo=auto&n="\+S\.n/.test(TRY));
-check('the demo session is still flagged a demo by that console (never billed)', /apiPost\("\/session",\{ venue_id:G\.venueId, format:"trivia", demo:\(DEMO \? true : undefined\)/.test(HOSTP));
+check('the demo session is still flagged a demo by that console in BOTH places it opens a session (never billed)', (HOSTP.match(/apiPost\("\/session",\{ venue_id:G\.venueId, format:"trivia", demo:\(DEMO \? true : undefined\)/g) || []).length === 2 && (HOSTP.match(/apiPost\("\/session",/g) || []).length === 2);
 check('the device question\'s No now has somewhere to go on a phone (no skip on the way to the account when stacked)', /S\.plan\.skip/.test(TRY) && /VPDemo\.plan\(\{ mode:S\.mode, device:S\.device, other:S\.other \}\)/.test(TRY));
+check('the stacked screen is never two silent black boxes: one plain line "Getting your game ready..." until the lobby opens', /id="stackWait" hidden>Getting your game ready\.\.\.<\/p>/.test(TRY) && /if\(p\.stacked\) \$\("stackWait"\)\.hidden=false;/.test(TRY));
+check('...and it goes as soon as the game says anything but setup (lobby, ready, question)', /if\(d\.status && d\.status!=="setup"\) \$\("stackWait"\)\.hidden=true;/.test(TRY));
+check('the line sits inside the player box, in white, with no em dash and no price', /\.stackwait\{[^}]*position:\s*absolute/.test(TRY) && !/Getting your game ready[^<]*(\u2014|\$)/.test(TRY));
 check('the page sends nothing of its own (no fetch, XHR or beacon)', !/fetch\(|XMLHttpRequest|sendBeacon/.test(TRY));
 check('no em dash, no price in the page or the helper', !/—|\$\s*\d/.test(TRY + readFile('venueplay/app/vp-demo.js')));
 
