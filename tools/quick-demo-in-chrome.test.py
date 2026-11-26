@@ -300,15 +300,22 @@ def scene_e(RIG):
     r = RIG.Rig(host_pages=('/app/trivia/host.html', PAGE), real_qr=True)
     try:
         quick_seed(r); TD.clock_now(r)
-        HOOK = 'var __v; Object.defineProperty(window,"VPQuick",{configurable:true,get:function(){return __v;},set:function(v){ v.cfg.SKIP_AFTER_MS=4000; __v=v; }});'
+        # COMPOSES with the PHASE1 hook already in BEFORE: it reads the existing VPQuick accessor, lets it run, then puts the phase 2 order and the short wait on top.
+        HOOK = 'var __d=Object.getOwnPropertyDescriptor(window,"VPQuick"), __v; Object.defineProperty(window,"VPQuick",{configurable:true,get:function(){return __v;},set:function(v){ if(__d&&__d.set) __d.set.call(window,v); v.cfg.SKIP_AFTER_MS=4000; v.cfg.STEPS=["games","try","demo","choices"]; __v=v; }});'
         t, s = r.open(PAGE + '?device=computer', before=BEFORE + HOOK, width=1440, height=900)
+        r.until(s, 'document.getElementById("qpGames").classList.contains("on")', 40)
+        TD.clickid(r, s, 'qpGamesGo')
+        r.until(s, 'document.getElementById("qpTry").classList.contains("on")', 20)
+        TD.clickid(r, s, 'qpTry-trivia')
         r.until(s, 'document.body.classList.contains("playing")', 40)
         time.sleep(2)
         ok('with nobody joined the real TV stays on its join screen: no question starts, and no skip link yet', 'demo_q1' not in steps(r, s) and r.ask(s, 'document.getElementById("qpSkip").hidden') is True, steps(r, s))
         ok('after the wait a quiet link appears: "No phone to hand? Skip the game"', r.until(s, '!document.getElementById("qpSkip").hidden', 20) is True and 'Skip the game' in (r.ask(s, 'document.getElementById("qpSkip").textContent') or ''), r.ask(s, 'document.getElementById("qpSkip").hidden'))
         if SHOTS: r.shot(s, os.path.join(SHOTS, 'quick-tv-skip-1440.jpg'))
         TD.clickid(r, s, 'qpSkip')
-        ok('tapping it ends the demo and goes on to What games do you run now?', r.until(s, 'document.getElementById("qpGames").classList.contains("on")', 15) is True, r.ask(s, 'document.body.className'))
+        ok('tapping it ends the demo and goes on to the choices (games and try were asked before the demo): More info, Set up my venue, Add my card',
+           r.until(s, 'document.getElementById("qpChoices").classList.contains("on")', 15) is True and r.ask(s, 'document.getElementById("qpGames").classList.contains("on")') is False and r.ask(s, 'document.body.classList.contains("playing")') is False and
+           r.ask(s, '["qpInfo","qpSetup","qpCard"].filter(function(i){return !document.getElementById(i).hidden;}).map(function(i){return document.getElementById(i).textContent;}).join("|")') == "I'd like more info|Set up my venue|Add my card", r.ask(s, 'document.body.className'))
         r.close_tab(t)
     finally:
         r.close()
