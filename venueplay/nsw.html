@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"><meta name="theme-color" content="#0A0A0B">
 <title>venueplay | Trivia, musical bingo and bingo for pubs and clubs</title>
 <meta name="robots" content="noindex,nofollow">
 <meta name="description" content="Trivia, musical bingo, bingo and raffles for pubs, clubs and bowls clubs. One pub, one platform, every format on one screen. Players join from their phone, no app, no login. Venues that join this month lock in $2.50 per player, for life.">
@@ -1760,7 +1760,29 @@ footer .powered .powered-by-text{font-family:'Manrope',system-ui,sans-serif}
   opacity:0;transform:translateY(16px);pointer-events:none;transition:opacity .25s ease,transform .25s ease}
 .vp-float-cta.show{opacity:1;transform:none;pointer-events:auto}
 .vp-float-cta:hover{background:#ff3d9e}
-@media(max-width:560px){.vp-float-cta{right:14px;left:14px;bottom:14px;justify-content:center;padding:15px 20px}}
+@media(max-width:560px){.vp-float-cta{right:14px;left:14px;bottom:calc(14px + env(safe-area-inset-bottom,0px));justify-content:center;padding:15px 20px}}
+/* ONE LAYOUT FOR VENUE + POSTCODE ON A PHONE (Dean, 22 Nov 2026): the venue name takes the width and the postcode sits beside it,
+   only as wide as four digits, each with its own label, the same pair as the monthly email form (.vps-pair, app/vp-subscribe.css)
+   and the venue rows in the card form. The contact form and the start form used to stack them. CSS only: the same boxes,
+   names and order. */
+@media(max-width:560px){
+  .form-grid:has(#ct-venue),.form-grid:has(#st-venue){grid-template-columns:minmax(0,1fr) 6.5em;column-gap:12px}
+  .form-grid:has(#ct-venue) > .field,.form-grid:has(#st-venue) > .field{grid-column:1 / -1;min-width:0}
+  .form-grid:has(#ct-venue) > .field:has(#ct-venue),.form-grid:has(#st-venue) > .field:has(#st-venue){grid-column:1}
+  .form-grid:has(#ct-venue) > .field:has(#ct-postcode),.form-grid:has(#st-venue) > .field:has(#st-postcode){grid-column:2}
+  /* a picked venue whose postcode is known folds the postcode away and marks the venue box .full (vp-start.js): it takes the row */
+  .form-grid:has(#st-venue) > .field.full:has(#st-venue){grid-column:1 / -1}
+}
+
+/* PHONE TOOLBAR (Dean, 22 Nov 2026, iPhone Safari): the pink bar sat 14px off the bottom and Safari tinted its whole toolbar pink,
+   leaving a pink gap under the page. The page and the toolbar are the page's dark (theme-color meta, html + body background), a dark
+   strip fixed along the very bottom edge (it is what Safari sees there; the pink bar floats above it, over the safe area), and the
+   bar never covers a box being typed in (hidden while a form box has focus, JS adds .vp-typing; :has() does the same without JS). */
+html{background:#0A0A0B}
+body::after{content:"";position:fixed;left:0;right:0;bottom:0;height:calc(env(safe-area-inset-bottom,0px) + 6px);background:#0A0A0B;z-index:59;pointer-events:none}
+/* two rules, not one list: a Safari without :has() drops a whole selector list it cannot read, and the JS class is its fallback */
+html.vp-typing .vp-float-cta{opacity:0;transform:translateY(16px);pointer-events:none}
+body:has(input:focus,textarea:focus,select:focus) .vp-float-cta{opacity:0;transform:translateY(16px);pointer-events:none}
 @media(prefers-reduced-motion:reduce){.vp-float-cta{transition:opacity .25s ease}}
 
   /* ===== CENTRED THE WHOLE WAY DOWN =====
@@ -1859,7 +1881,7 @@ footer .powered .powered-by-text{font-family:'Manrope',system-ui,sans-serif}
   .h2-phone{position:absolute;right:0;bottom:0;width:17%;min-width:0;transition:opacity .35s cubic-bezier(.22,1,.36,1),transform .35s cubic-bezier(.22,1,.36,1)}
   .h2-stage.nophone .h2-tv{width:100%}   /* advertising is the wall alone: let it have the room */
   .h2-phone.off{opacity:0;transform:translateY(10px);pointer-events:none}
-  .h2-phonebox{position:relative;aspect-ratio:390/844;overflow:hidden;border-radius:18px;border:3px solid #26262c;background:#0A0A0B radial-gradient(60% 40% at 50% 8%, rgba(255,31,142,.22), transparent 70%);box-shadow:0 18px 40px -12px rgba(0,0,0,.9)}
+  .h2-phonebox{position:relative;aspect-ratio:390/844;overflow:hidden;border-radius:14% / 6.5%;border:2px solid #26262c;background:#0A0A0B radial-gradient(60% 40% at 50% 8%, rgba(255,31,142,.22), transparent 70%);box-shadow:0 18px 40px -12px rgba(0,0,0,.9)}
   /* While the phone page fetches its fonts the frame shows the mark, not a black hole. */
   .h2-phonebox::before{content:"";position:absolute;inset:0;background:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 30'><path d='M1.12 27.35C1.12 27.92 1.42 28.44 1.91 28.72C2.40 29 3.01 28.99 3.49 28.70L24.12 16.35C24.59 16.06 24.88 15.55 24.88 15C24.88 14.45 24.59 13.94 24.12 13.65L3.49 1.30C3.01 1.01 2.40 1 1.91 1.28C1.42 1.56 1.12 2.08 1.12 2.65L1.12 27.35Z' fill='%23FF1F8E'/></svg>") center 42%/26% no-repeat;opacity:.9}
   .h2-phonebox iframe{position:absolute;top:0;left:0;width:390px;height:844px;border:0;transform-origin:top left;pointer-events:none;z-index:1;background:transparent}
@@ -1977,10 +1999,14 @@ footer .powered .powered-by-text{font-family:'Manrope',system-ui,sans-serif}
   function upd(){
     var y=window.pageYOffset||document.documentElement.scrollTop;
     if(!started && laterStep()) started=true;
-    var show=y>560 && !started && !inView(claim) && !inView(card);
+    var show=y>560 && !started && !inView(claim) && !inView(card) && !inView(document.querySelector('#contact .form-shell'));
     cta.classList.toggle('show', show);
   }
   if(claim){ claim.addEventListener('focusin', function(){ started=true; upd(); }); }
+  /* never over a box being typed in */
+  function typing(on){ document.documentElement.classList.toggle('vp-typing', on); }
+  document.addEventListener('focusin', function(e){ typing(/^(INPUT|TEXTAREA|SELECT)$/.test((e.target||{}).tagName||'')); });
+  document.addEventListener('focusout', function(){ typing(false); });
   document.addEventListener('vp-start-done', function(){ upd(); });   /* the done screen is already showing, so upd() sees it */
   window.addEventListener('scroll', upd, {passive:true});
   window.addEventListener('resize', upd);
