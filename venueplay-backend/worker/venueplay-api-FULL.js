@@ -2087,12 +2087,16 @@ async function vpaSelectAll(env, table, query, pageSize) {
   return out;
 }
 
-async function vpaSelect(env, table, query) {
+async function vpaSelect(env, table, query, strict) {
   const res = await fetch(env.SUPABASE_URL + '/rest/v1/' + table + '?' + query, {
     method: 'GET',
     headers: vpaHeaders(env),
   });
-  if (!res.ok) return [];
+  if (!res.ok) {
+    /* strict: a caller that must NOT carry on when the read failed (the room-name clash check) asks to be told. */
+    if (strict) { const e = new Error('read ' + table + ': ' + res.status); e.status = res.status; throw e; }
+    return [];
+  }
   return await res.json();
 }
 
@@ -2273,9 +2277,59 @@ function vpTeamTally(boards) {
        royal-hotel-2026-a1b2c3    nine of them, which does not
 
    Existing venues are untouched. This only decides the name a NEW venue gets. */
-async function vpaSlugTaken(env, slug) {
+/* TWO ADDRESSES, ONE SET OF ROOMS (INBOX 846, security review 26 Nov 2026).
+   Every room a venue has (its own, and trivia, musical, raffle, members) is named from a hash of its slug with every
+   character that is not a letter or a number REMOVED: royalhotel and royal-hotel get the SAME rooms, and the main room of
+   "trivia-royal-hotel" is the trivia room of "royal-hotel". Two venues on those rooms share TVs, phones and host
+   tickets. Existing room names cannot change (live TVs), so the guard is at the door: a new address may not have the
+   same letters-and-numbers as another venue's current or old address, nor be that plus a format word in front, nor
+   that with a format word taken off. The format words are the game Worker's ROOM_FORMATS; a test holds both lists equal.
+   Throws when the database cannot be read: a sign-up or a move that cannot be checked must not go ahead. */
+const VPA_ROOM_FORMATS = ['trivia', 'musical', 'raffle', 'members'];
+function vpaSlugRoomKey(slug) { return String(slug == null ? '' : slug).toLowerCase().replace(/[^a-z0-9]/g, ''); }
+function vpaSlugRoomClashKeys(key) {
+  const keys = [key];
+  VPA_ROOM_FORMATS.forEach(function (f) {
+    keys.push(f + key);
+    if (key.length > f.length && key.indexOf(f) === 0) keys.push(key.slice(f.length));
+  });
+  return keys;
+}
+async function vpaSlugRoomClash(env, slug, ownVenueId) {
+  const key = vpaSlugRoomKey(slug);
+  if (!key) return true;
+  const keys = vpaSlugRoomClashKeys(key);
+  /* Only addresses whose letters and numbers can match: the same characters in the same order with anything (hyphens)
+     between them. The exact test is done below, on the rows that come back. */
+  const or = '(' + keys.map(function (k) { return 'slug.ilike.' + k.split('').join('*'); }).join(',') + ')';
+  const LIMIT = 1000;
+  const own = String(ownVenueId || '');
+  const read = async function (table, cols, optional) {
+    let rows;
+    try { rows = await vpaSelect(env, table, 'select=' + cols + '&or=' + encodeURIComponent(or) + '&limit=' + LIMIT, true); }
+    catch (e) {
+      /* Before migration 212 runs the old-address table is not there (404): nothing to check. Any other failure stops. */
+      if (optional && e && e.status === 404) return [];
+      throw e;
+    }
+    if (!Array.isArray(rows) || rows.length >= LIMIT) throw new Error('read ' + table + ': not a complete list');
+    return rows;
+  };
+  const venues = await read('vp_venues', 'id,slug', false);
+  const olds = await read('vp_venue_slug_aliases', 'slug,venue_id', true);
+  const mine = function (r) { return own && String(r.venue_id || r.id || '') === own; };
+  return venues.concat(olds).some(function (r) {
+    if (!r || mine(r)) return false;
+    const k2 = vpaSlugRoomKey(r.slug);
+    if (!k2) return false;
+    return k2 === key || VPA_ROOM_FORMATS.some(function (f) { return k2 === f + key || key === f + k2; });
+  });
+}
+
+async function vpaSlugTaken(env, slug, ownVenueId) {
   const rows = await vpaSelect(env, 'vp_venues', 'slug=eq.' + encodeURIComponent(slug) + '&select=id&limit=1');
   if (rows && rows.length) return true;
+  if (await vpaSlugRoomClash(env, slug, ownVenueId)) return true;
   /* AN OLD ADDRESS IS TAKEN FOR EVER (migration 212, Dean's open question 32). A venue that moved its TV address keeps
      the old one forwarding: printed table talkers, TV bookmarks and the TV apps carry it. A new venue handed that
      address would get the old pub's printed QR codes. Before 212 runs the table is not there, vpaSelect answers [] and
@@ -2285,22 +2339,22 @@ async function vpaSlugTaken(env, slug) {
   return !!(old && old.length);
 }
 
-async function vpaUniqueSlug(env, base, seed, postcode) {
+async function vpaUniqueSlug(env, base, seed, postcode, ownVenueId) {
   const pc = String(postcode || '').replace(/\D/g, '').slice(0, 4);
   const stem = base || ('venue-' + String(seed || '').replace(/[^a-z0-9]/gi, '').slice(0, 8));
 
-  if (!(await vpaSlugTaken(env, stem))) return stem;
+  if (!(await vpaSlugTaken(env, stem, ownVenueId))) return stem;
 
   if (pc) {
     const withPc = stem + '-' + pc;
-    if (!(await vpaSlugTaken(env, withPc))) return withPc;
+    if (!(await vpaSlugTaken(env, withPc, ownVenueId))) return withPc;
   }
 
   // Two venues of the same name in the same postcode. Rare, and it does happen.
   const root = pc ? stem + '-' + pc : stem;
   for (let n = 2; n <= 9; n++) {
     const cand = root + '-' + n;
-    if (!(await vpaSlugTaken(env, cand))) return cand;
+    if (!(await vpaSlugTaken(env, cand, ownVenueId))) return cand;
   }
 
   /* Nine of them. Something is wrong, but a signup must not fail over a name, so
@@ -10653,6 +10707,8 @@ const VPA_ADDRESS_REFUSED = {
   taken: 'Another venue already has that TV address.',
   taken_old: 'That was another venue\'s TV address and still forwards to it, so it can never be used again.',
   code_clash: 'That address would share a screen channel with another venue. Add the suburb or postcode to it.',
+  room_clash: 'That address is too close to another venue\'s TV address, so the two would share screens. Add the suburb or postcode to it.',
+  room_unchecked: 'The address could not be checked just now. Nothing changed. Try again.',
   game_on: 'A game is open at this venue right now. Move the address once the night is over.',
   no_code: 'This venue has no join code of its own, so its printed code would change. Ask for help before moving it.',
   no_venue: 'That venue no longer exists.',
@@ -10683,7 +10739,8 @@ async function vpaHandleVenueAddress(request, env, json) {
     const stem = vpaSlugify(v.name);
     let proposed = stem;
     if (stem && stem !== v.slug && !olds.some(function (a) { return a.slug === stem; })) {
-      proposed = await vpaUniqueSlug(env, stem, venueId, v.postcode);
+      try { proposed = await vpaUniqueSlug(env, stem, venueId, v.postcode, venueId); }
+      catch (e) { return json({ error: VPA_ADDRESS_REFUSED.room_unchecked, reason: 'room_unchecked' }, 503); }
     }
     return json({ ok: true, venue_id: venueId, name: v.name || '', slug: v.slug || '', join_code: v.join_code || null,
                   old_addresses: olds, proposed: proposed || '', matches_name: !stem || proposed === v.slug });
@@ -10693,6 +10750,12 @@ async function vpaHandleVenueAddress(request, env, json) {
   const want = String(b.slug == null ? '' : b.slug).trim().toLowerCase();
   if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(want) || want.length < 2 || want.length > 80) return json({ error: VPA_ADDRESS_REFUSED.bad_slug }, 400);
   if (want === v.slug) return json({ error: VPA_ADDRESS_REFUSED.same }, 400);
+  /* INBOX 846: no address whose letters and numbers match another venue's (royalhotel and royal-hotel share rooms).
+     Checked here, before the database call; a check that cannot be read stops the move. */
+  let roomClash;
+  try { roomClash = await vpaSlugRoomClash(env, want, venueId); } catch (e) { roomClash = null; }
+  if (roomClash === null) return json({ error: VPA_ADDRESS_REFUSED.room_unchecked, reason: 'room_unchecked' }, 503);
+  if (roomClash) return json({ error: VPA_ADDRESS_REFUSED.room_clash, reason: 'room_clash' }, 409);
 
   const r = await vpaVenueAddressRpc(env, { p_venue_id: venueId, p_new_slug: want, p_actor_admin: actor.actorId || null, p_actor_label: actor.label || 'admin' });
   if (r.missing) return json({ error: 'Moving a TV address is not set up yet (database change 212). Nothing changed.' }, 503);

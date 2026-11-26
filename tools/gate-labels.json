@@ -471,6 +471,7 @@
   "signup-tick-in-chrome.test.py",
   "site-offer-footer-in-chrome.test.py",
   "slug-ladder.test.js",
+  "slug-room-clash.test.js",
   "sms-hook-failover.test.js",
   "sms-hook-secrets.test.js",
   "song-excluded-acts.test.js",

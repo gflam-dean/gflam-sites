@@ -2235,6 +2235,10 @@
   "checks": 10,
   "counted_by": "lines"
  },
+ "venueplay-backend/worker/slug-room-clash.test.js": {
+  "checks": 43,
+  "counted_by": "lines"
+ },
  "venueplay-backend/worker/sms-hook-failover.test.js": {
   "checks": 36,
   "counted_by": "lines"
@@ -2428,7 +2432,7 @@
   "counted_by": "lines"
  },
  "tools/test-venue-address.js": {
-  "checks": 70,
+  "checks": 77,
   "counted_by": "lines"
  },
  "tools/test-venue-rename.js": {
