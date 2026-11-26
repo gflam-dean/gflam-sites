@@ -29,6 +29,9 @@
    Run from the repo root:  jsc tools/test-sant-bingo.js
 */
 load('tools/rig-billing-worker.js');
+/* /checkout is limited per network address (INBOX 846): every request this file makes comes from its own address. */
+var _REQ = REQ, _ipn = 0;
+REQ = function (body) { var r = _REQ(body), n = ++_ipn; r.headers = { get: function (k) { return k === 'cf-connecting-ip' ? '198.51.100.' + n : ''; } }; return r; };
 var fails = 0, ran = 0, finished = false;
 /* jsc has no WebCrypto; the help desk mints a reply token with getRandomValues (the Worker has it). */
 if (typeof crypto === 'undefined') { crypto = {}; }

@@ -10,6 +10,11 @@
 <link rel="icon" href="/favicon-48.png?v=f4" type="image/png" sizes="48x48">
 <link rel="icon" href="/icon-192.png?v=f4" type="image/png" sizes="192x192">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=f4">
+<link rel="manifest" href="/app/player.webmanifest">   <!-- Add to Home Screen opens this page full screen (2 Nov 2026) -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="venueplay">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Hanken+Grotesk:wght@500;700;800&family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
@@ -366,6 +371,8 @@
     <!-- Dean's round 5 pick (6 Nov 2026): "You're in, <name>", Tonight and This week here, drawn by /app/vp-tonight.js
          (shared with the trivia phone). The block above is what shows without it. -->
     <div class="vpt hidden" id="vpTonight"></div>
+    <!-- Full screen on Android and iPad; shown and wired by /app/vp-fullscreen.js, hidden everywhere else -->
+    <button type="button" class="vp-fsbtn" data-vp-fs style="display:none"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>Full screen</button>
   </div>
 
   <!-- CARD -->
@@ -458,6 +465,7 @@
 <script src="/app/vp-known.js"></script>   <!-- a known phone: never asked the same details twice at a venue (INBOX 416, 22 Nov 2026) -->
 <script src="/app/vp-feedback.js"></script>
 <script src="/app/vp-celebrate.js"></script>
+<script src="/app/vp-fullscreen.js"></script>   <!-- Full screen button + iPhone home screen tip (2 Nov 2026) -->
 <script src="/app/vp-sting.js"></script>   <!-- the start-of-game show; on unless ?sting=0 (1 Nov 2026) -->
 <script src="/app/vp-demo-clock.js"></script>   <!-- the sales-page demo's one clock, shared by the wall and the phone (7 Nov 2026) -->
 <script src="/app/vp-winpin.js"></script>   <!-- the winner check PIN on the winner's phone (5 Nov 2026) -->
@@ -1333,6 +1341,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
     var fn=$("xFirst"), cap={ first_name:((fn && fn.value.trim()) || nm).slice(0,80) }, v;
     if((v=$("xLast"))&&v.value.trim())  cap.last_name=v.value.trim();
     if((v=$("xPost"))&&v.value.trim())  cap.postcode=v.value.trim();
+    if((v=$("xDob"))&&v.value)          cap.date_of_birth=v.value;
     if((v=$("xEmail"))&&v.value.trim()) cap.email=v.value.trim();
     if((v=$("xMobile"))&&v.value.trim())cap.mobile=v.value.trim();
     if(typeof VPConsent==="object" && VPConsent.optedIn(cap)){ cap.marketing_optin=true; cap.consent_version=VPConsent.VERSION; }   // the one offers tick ONLY, and only with a contact method (/app/vp-consent.js)
@@ -1658,6 +1667,9 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
     if(!fsel){ var rq=el.requestFullscreen||el.webkitRequestFullscreen; if(rq){ try{ rq.call(el); }catch(e){} } }
     else { var ex=d.exitFullscreen||d.webkitExitFullscreen; if(ex){ try{ ex.call(d); }catch(e){} } }
   });
+  /* Full screen: the Full screen button on the waiting screen (data-vp-fs) and the iPhone home screen tip are /app/vp-fullscreen.js.
+     The tip only on the end-of-game screen (see the note at the top of that file). */
+  try{ if(window.VPFullscreen) VPFullscreen.init({ quiet:function(){ return !$("vLost").classList.contains("hidden"); } }); }catch(e){}
   try{ var _mz=parseFloat(localStorage.getItem("vp-mzoom")); if(_mz) cz=_mz; }catch(e){}
   applyZoom();
   $("cardGrid").addEventListener("click", function(e){

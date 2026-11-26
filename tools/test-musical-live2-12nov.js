@@ -83,18 +83,22 @@ pass("host.html still defines hostSetMute and hostTvOnlyChosen (the console mute
   var win = { VP_TV_APP: { platform: "tizen" } };
   var stub = function(){};
   var enter = new Function("window", "document", "$", "stopReveal", "stopAds", "stopCelebrate", "cancelHolding", "hideBingoLayers", "applyVenueLogo",
-    "sessionStorage", "VENUE_SLUG", "gameLabel", "showBingoLayer", "cancelEmbedWatch", "enterAds", "setTimeout", "EMBED_LOAD_MS", "VPSting", "VPEndShow",
+    "sessionStorage", "VENUE_SLUG", "gameLabel", "showBingoLayer", "cancelEmbedWatch", "enterAds", "setTimeout", "EMBED_LOAD_MS", "VPSting", "VPEndShow", "location",
     // embedGame and forgetLastGame came into enterEmbed with fix/tv-takeover-12nov (a later game takes the wall
     // from last bingo's winner); stubbed here like the other helpers, the app flag is what this checks.
     "var tvMode='ads', embedLoaded=false, embedT=null, embedGame='';\nfunction forgetLastGame(){}\n" + grab("enterEmbed", TV) + "\nreturn enterEmbed;");
-  function run(w){
+  function run(w, loc){
+    loc = loc || { search: "" };   // a real TV browser always has location; enterEmbed reads ?endshow=0 from it (26 Nov 2026)
     f.src = "";
     var e = enter(w, { getElementById: function(){ return f; } }, function(){ return { style: {}, classList: { add: stub, remove: stub }, textContent: "" }; },
-      stub, stub, stub, stub, stub, stub, { setItem: stub }, "the-mini-bar", function(g){ return g; }, stub, stub, stub, function(){ return 0; }, 25000, undefined, undefined);
+      stub, stub, stub, stub, stub, stub, { setItem: stub }, "the-mini-bar", function(g){ return g; }, stub, stub, stub, function(){ return 0; }, 25000, undefined, undefined, loc);
     e("musical");
     return f.src;
   }
   var inApp = run(win), inBrowser = run({});
+  var offSwitch = run({}, { search: "?venue=the-mini-bar&endshow=0" });
+  pass("a TV opened with ?endshow=0 hands &endshow=0 to the musical bingo screen inside it", /&endshow=0$/.test(offSwitch), offSwitch);
+  pass("CONTROL: without ?endshow=0 the frame address carries no endshow=0", inBrowser.indexOf("endshow=0") < 0, inBrowser);
   pass("/tv in the TV app hands &app=tizen to the musical bingo screen inside it", /^\/app\/musical\/screen\?venue=the-mini-bar.*&app=tizen$/.test(inApp), inApp);
   pass("CONTROL: a browser TV's game screen carries no app flag", inBrowser.indexOf("app=") < 0 && /^\/app\/musical\/screen\?venue=the-mini-bar/.test(inBrowser), inBrowser);
 })();

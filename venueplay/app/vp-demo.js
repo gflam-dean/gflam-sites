@@ -32,6 +32,11 @@
      phone-only mini demo (the player and the game on one phone) is OFF: it is here, behind this switch, not finished
      or tested end to end. Turn it on only after tools/try-demo-in-chrome.test.py plays it green. */
   var PHONE_ONLY = false;
+  /* NO TV HANDY, ON A PHONE (INBOX 850, "First game in 60 seconds"; Dean's question 2, default (a) taken): answering No no longer
+     drops a phone into the account with no demo. The real TV screen is shown across the top of the phone and the real player
+     below it, on the one screen (plan().stacked; try.html draws it). This is NOT the old phone-only mini demo above, which stays off.
+     false = No goes straight into the account again, as it did before. */
+  var STACKED = true;
   var ORIGIN = "https://venueplay.com.au";
   /* The page's own origin (a local preview stays local), else venueplay.com.au. Never a .dev host. */
   function origin() {
@@ -54,6 +59,43 @@
     return (parseInt(answered, 10) || 0) >= want;                  // everyone in has answered
   }
 
+  /* WHAT THE ADDRESS ALREADY ANSWERS (INBOX 850, "First game in 60 seconds"). /app/try.html?mode=player&n=1&auto=1 is the
+     picker's Try it now button: how (player), how many (1) and "this is a quick start" (auto) are said, so the page asks
+     only what it cannot know. Anything else in the address is not read here, and nothing read is ever put on the page as HTML. */
+  function readPreset(search) {
+    var s = String(search || ""), m = /[?&]mode=(player|host)(&|$)/.exec(s), n = /[?&]n=([0-9]{1,3})(&|$)/.exec(s);
+    return { mode: m ? m[1] : "", n: n && parseInt(n[1], 10) >= 1 ? clampPlayers(n[1]) : 0, auto: /[?&]auto=1(&|$)/.test(s) };
+  }
+  /* Which screen comes first once signed in: "mode" (how), "count" (how many), "device" (is another device handy) or
+     "play" (no question at all). Only the player demo can be auto, and only a screen that is NOT a phone can be the TV
+     without asking: a laptop or tablet is the TV (and its phone joins by QR), a phone asks for a TV or laptop. */
+  function firstStep(p, device) {
+    p = p || {};
+    if (!p.mode) return "mode";
+    if (p.auto && p.mode === "player") return device === "phone" ? "device" : "play";
+    return p.n ? "device" : "count";
+  }
+
+  /* NOBODY JOINED YET (INBOX 850, "First game in 60 seconds"). The demo console used to sit in its lobby until a phone
+     joined. With ONE player expected and nobody in, it now starts by itself after a short "watch" hold so the TV shows
+     question 1 on its own, and while nobody is in each question is shown for 10 s, not 30. A phone that joins later is
+     in the normal rules from that moment (30 s, or everyone in has answered). Only the demo console's loop
+     (host.html ?demo=auto) calls these: a real console never does. */
+  var WATCH_START_MS = 6000, WATCH_QUESTION_MS = 10000;
+  /* holdMs: a phone route has its player ON this phone and needs a moment to tap Join, so try.html adds &hold=20 to the console
+     address there; the laptop and tablet route has no local player and keeps the 6 s. Only 6 to 30 s is honoured. */
+  var WATCH_PHONE_S = 20;
+  function holdMs(search) {
+    var m = /[?&]hold=([0-9]{1,2})(&|$)/.exec(String(search || "")), n = m ? parseInt(m[1], 10) : 0;
+    return (n >= 6 && n <= 30) ? n * 1000 : WATCH_START_MS;
+  }
+  function watchStart(sinceMs, joined, expected, hold) {
+    return (parseInt(joined, 10) || 0) === 0 && parseInt(expected, 10) === 1 && sinceMs >= (hold > 0 ? hold : WATCH_START_MS);
+  }
+  function watchReveal(sinceMs, joined) {
+    return (parseInt(joined, 10) || 0) === 0 && sinceMs >= WATCH_QUESTION_MS;
+  }
+
   function deviceKind(w, h, touch) {
     w = +w || 0; h = +h || 0;
     var short = Math.min(w || h, h || w);
@@ -71,7 +113,11 @@
   function plan(o) {
     o = o || {};
     var host = o.mode === "host", phone = o.device === "phone";
-    var p = { tv: false, player: false, driver: false, hostLink: false, playerQr: false, tvCode: false, phoneOnly: false, skip: false };
+    var p = { tv: false, player: false, driver: false, hostLink: false, playerQr: false, tvCode: false, phoneOnly: false, stacked: false, skip: false };
+    if (!o.other && phone && !host && STACKED && o.stacked !== false && !(o.phoneOnly === true || PHONE_ONLY)) {
+      p.tv = true; p.player = true; p.driver = true; p.stacked = true;   // the TV across the top, the player under it, the game runs itself
+      return p;
+    }
     if (!o.other && !(phone && (o.phoneOnly === true || PHONE_ONLY))) { p.skip = true; return p; }   // no second device: straight to the account
     if (phone) {
       p.player = true;
@@ -156,12 +202,15 @@
   }
 
   function code(c) { return String(c || "").toUpperCase().replace(/[^ACDEFGHJKMNPQRSTUVWXYZ2345679]/g, "").slice(0, 6); }
+  /* THE TV CODE FOR THE EYE (INBOX 850): six characters as two groups of three, one above the other, so it can be big
+     on a phone. Read back together it is the plain code. Not a code: no groups. */
+  function codeGroups(c) { var k = code(c); return k.length > 3 ? [k.slice(0, 3), k.slice(3)] : (k ? [k] : []); }
   function playUrl(joinCode, details) { return origin() + "/app/trivia/play.html?room=" + encodeURIComponent(code(joinCode)) + (details ? prefillHash(details) : ""); }
   function hostUrl(n) { return origin() + "/app/trivia/host.html?demo=host&n=" + clampPlayers(n); }
   function tvUrl(slug) { return "/tv?venue=" + encodeURIComponent(String(slug || "")) + "&intro=0"; }
 
-  root.VPDemo = { PHONE_ONLY: PHONE_ONLY, MAX: MAX, QUESTIONS: QUESTIONS, SECONDS: SECONDS, clampPlayers: clampPlayers, shouldReveal: shouldReveal,
-                  deviceKind: deviceKind, plan: plan, prefillHash: prefillHash, readPrefill: readPrefill, takePrefill: takePrefill,
-                  applyPrefill: applyPrefill, playUrl: playUrl, hostUrl: hostUrl, tvUrl: tvUrl, code: code,
+  root.VPDemo = { PHONE_ONLY: PHONE_ONLY, STACKED: STACKED, MAX: MAX, QUESTIONS: QUESTIONS, SECONDS: SECONDS, clampPlayers: clampPlayers, shouldReveal: shouldReveal,
+                  deviceKind: deviceKind, WATCH_START_MS: WATCH_START_MS, WATCH_QUESTION_MS: WATCH_QUESTION_MS, watchStart: watchStart, holdMs: holdMs, WATCH_PHONE_S: WATCH_PHONE_S, watchReveal: watchReveal, readPreset: readPreset, firstStep: firstStep, plan: plan, prefillHash: prefillHash, readPrefill: readPrefill, takePrefill: takePrefill,
+                  applyPrefill: applyPrefill, playUrl: playUrl, hostUrl: hostUrl, tvUrl: tvUrl, code: code, codeGroups: codeGroups,
                   _reset: function () { _held = null; } };
 })(typeof window !== "undefined" ? window : this);

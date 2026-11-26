@@ -44,6 +44,8 @@ var BANK = (function () {
 })();
 
 /* ---- the real code, lifted ---- */
+/* Jobs 529: gatedCapture and venueCollectCfg read these module constants */
+var DOBCONSTS = ['COLLECT_COLS_OLD', 'COLLECT_COLS', 'DOB_MIN_AGE'].map(function (n) { return new RegExp('const ' + n + ' = [^\\n]*\\n').exec(GAME)[0]; }).join('');
 function lift(n) {
   var i = GAME.indexOf("\nasync function " + n + "("); if (i < 0) i = GAME.indexOf("\nfunction " + n + "(");
   if (i < 0) throw new Error("no function " + n);
@@ -112,7 +114,7 @@ function query(table, q) {
   if (p.limit != null) rows = rows.slice(0, p.limit);
   return { p: p, rows: rows };
 }
-function sbGet(env, table, q) { calls.push("GET " + table + "?" + q); return Promise.resolve().then(function () { var r = query(table, q); return r.rows.map(function (x) { return pick(x, r.p.select); }); }); }
+function sbGet(env, table, q) { calls.push("GET " + table + "?" + q); if (table === "vp_help_tickets" && DB.hangTickets) return new Promise(function () {}); if (table === "vp_help_tickets" && DB.throwTickets) return Promise.reject(new Error("boom")); return Promise.resolve().then(function () { var r = query(table, q); return r.rows.map(function (x) { return pick(x, r.p.select); }); }); }
 function sbGetAll(env, table, q) {
   calls.push("GETALL " + table + "?" + q);
   return Promise.resolve().then(function () {
@@ -204,7 +206,7 @@ function FixedDate(x) { if (!(this instanceof FixedDate)) return new RealDate(NO
 FixedDate.now = function () { return NOW; }; FixedDate.UTC = RealDate.UTC; FixedDate.parse = RealDate.parse; FixedDate.prototype = RealDate.prototype;
 
 function srcOf(block) { return SEARCH + "\n" + lift("cleanName") + lift("praffleParts") + lift("phoneSlides") + lift("praffleTz") +
-  lift("assertUuid") + lift("venueCollectCfg") + lift("gatedCapture") + lift("praffleNormPhone") + lift("memberMobile") + lift("memberIdByMobile") + (uu ? uu[0] : "") + "\n" + block +
+  lift("assertUuid") + lift("venueCollectCfg") + lift("gatedCapture") + lift("cleanDateOfBirth") + DOBCONSTS + lift("praffleNormPhone") + lift("memberMobile") + lift("memberIdByMobile") + (uu ? uu[0] : "") + "\n" + block +
   "\n;return { search: coasterSearch, venues: handleCoasterVenues, lead: handleCoasterLead, start: handleCoasterStart, answer: handleCoasterAnswer, board: handleCoasterBoardRoute, optin: handleCoasterOptin, ask: handleCoasterAsk, guard: coasterLeadGuard, site: coasterWebsite, search2: coasterSearch, safe: coasterSafeUrl, hop: coasterNextHop, siteNames: coasterWebsiteNames, same: coasterSameVenue, open: coasterLeadBoardOpen, sweep: sweepCoasterPlays, night: coasterNight, first: coasterFirstName, key: coasterNameKey, points: coasterPoints, mobile: coasterMobile, draw: coasterDraw, bank: coasterBank, reset: function () { _coasterRows = null; _coasterBank = null; } };"; }
 var SRC = srcOf(BLOCK);
 var W = new Function("sbGet", "sbGetAll", "sbInsert", "sbPatchReturning", "sbDelete", "abuseIpHash", "rateLimit", "enc", "URL", "fetch", "Date",
@@ -268,7 +270,13 @@ function fresh() {
   calls = []; limited = false; fetched = []; W.reset();
 }
 function get(fn, qs) { return fn({ url: "https://game.venueplay.com.au/coaster/x" + qs, headers: { get: function () { return null; } } }, {}, json); }
-function post(fn, body) { return fn({ url: "https://game.venueplay.com.au/coaster/x", body: body, headers: { get: function () { return null; } } }, {}, json); }
+/* Jobs 536: the Worker's ctx.waitUntil, as Cloudflare gives it: what is handed to it runs after the answer. post() waits for it so a test sees the alert's ticket;
+   postFast() does NOT wait, and hands back the answer and what was handed to waitUntil. */
+function postFast(fn, body, noCtx) {
+  var pend = [], ctx = noCtx ? undefined : { waitUntil: function (p) { pend.push(p); } };
+  return fn({ url: "https://game.venueplay.com.au/coaster/x", body: body, headers: { get: function () { return null; } } }, {}, json, ctx).then(function (r) { return { r: r, pend: pend }; });
+}
+function post(fn, body) { return postFast(fn, body).then(function (x) { return Promise.all(x.pend).then(function () { return x.r; }); }); }
 function five(n) { var o = []; for (var i = 0; i < 5; i++) o.push(BANK[(n || 0) + i][0]); return o; }
 function rightOf(id) { for (var i = 0; i < BANK.length; i++) if (BANK[i][0] === id) return BANK[i][3]; return -1; }
 /* Brisbane Fri 6 Nov 2026, 8:30pm = 10:30 UTC. */
@@ -695,8 +703,8 @@ step(function () {
   print("\nAN ADDED VENUE IS A FREE LEAD THAT CAN PLAY (INBOX 396, migration 194)");
   fresh(); NOW = FRI_830PM;
   var id1, id2, id3;
-  return post(W.lead, { name: "Bodalla Pub", suburb: "Bodalla", state: "NSW" }).then(function (r) {
-    var row = DB.vp_coaster_venues.filter(function (x) { return x.name === "Bodalla Pub" && x.kind === "lead"; })[0];
+  return post(W.lead, { name: "Bodalla Hotel", suburb: "Bodalla", state: "NSW" }).then(function (r) {
+    var row = DB.vp_coaster_venues.filter(function (x) { return x.name === "Bodalla Hotel" && x.kind === "lead"; })[0];
     pass("auto-check 1: a name on our licensed list (same telling words, same state) is VERIFIED by the licence list: a real venue, board stays, no expiry",
       row && row.lead_status === "verified" && row.checked_by === "licence list" && row.board_until == null && r.body.place === "c:" + row.id, [r.body, row]);
     id1 = row.id;
@@ -735,7 +743,7 @@ step(function () {
   }).then(function (r) {
     var left = DB.vp_coaster_venues.filter(function (x) { return x.kind === "lead"; }).map(function (x) { return x.name; });
     pass("the nightly sweep DELETES unverified leads whose 30 days are up, with their rounds; verified, flagged and legacy leads stay", r.ok === true && left.indexOf("Dingo Palace") < 0 && left.indexOf("Made Up Arms") < 0 &&
-      left.indexOf("Bodalla Pub") >= 0 && left.indexOf("The Wandering Dingo Tavern") >= 0 && left.indexOf("Leady Larry's") >= 0 &&
+      left.indexOf("Bodalla Hotel") >= 0 && left.indexOf("The Wandering Dingo Tavern") >= 0 && left.indexOf("Leady Larry's") >= 0 &&
       !DB.vp_coaster_plays.some(function (x) { return x.board === "c:" + id2; }) && DB.vp_coaster_plays.some(function (x) { return x.board === "c:" + id1; }) && r.leads_deleted === 2, [r, left]);
     pass("a lead from before migration 194 (never checked) has no board", W.open({ kind: "lead", venue_id: null }, NOW) === false && W.open({ lead_status: "flagged", venue_id: null }, NOW) === false &&
       W.open({ lead_status: "unverified", board_until: new RealDate(NOW + 1000).toISOString(), venue_id: null }, NOW) === true);
@@ -1069,7 +1077,7 @@ step(function () {
   var router = GAME.slice(GAME.indexOf("if (method === 'GET' && path === '/health')"), GAME.indexOf("return json({ error: 'not found' }, 404);"));
   ["if (method === 'GET'  && path === '/coaster/venues')     return await handleCoasterVenues(request, env, json);",
    "if (method === 'POST' && path === '/coaster/lead')       return await handleCoasterLead(request, env, json);",
-   "if (method === 'POST' && path === '/coaster/start')      return await handleCoasterStart(request, env, json);",
+   "if (method === 'POST' && path === '/coaster/start')      return await handleCoasterStart(request, env, json, ctx);",
    "if (method === 'POST' && path === '/coaster/answer')     return await handleCoasterAnswer(request, env, json);",
    "if (method === 'GET'  && path === '/coaster/board')      return await handleCoasterBoardRoute(request, env, json);",
    "if (method === 'POST' && path === '/coaster/optin')      return await handleCoasterOptin(request, env, json);",
@@ -1277,7 +1285,93 @@ step(function () {
     pass("if the ticket cannot be written the round still starts", r.status === 200 && !!r.body.play && tix().length === 5, r.body);
     pass("it never texts or emails: no outbox, no mail call, no other table written than the help desk", !calls.some(function (c) { return /^(INSERT|PATCH) (vp_outbox|vp_venues|vp_prospects|vp_licensed_venues)/.test(c); }) &&
       !/resend|sendEmail|sms/i.test(GAME.slice(GAME.indexOf("async function coasterPlayAlert("), GAME.indexOf("/* A board: the top first names"))), calls.slice(-4));
-    pass("the alert is raised for a listed pub only, after the round is made, and never on a mate's code board change", /if \(where\.listed\) await coasterPlayAlert\(/.test(GAME));
+    pass("the alert is raised for a listed pub only, after the round is made, and never on a mate's code board change", /if \(where\.listed\) coasterAlertOffPath\(ctx, env, where, t, nowMs\);/.test(GAME) && !/await coasterPlayAlert\(/.test(GAME));
+  });
+});
+
+step(function () {
+  print("\nJOBS 536: A LISTED PUB'S NAME IS NEVER TYPED; ADD A NEW VENUE = NAME + SUBURB, FOR HQ, NO ALERT");
+  fresh(); NOW = FRI_830PM;
+  DB.vp_licensed_venues.push({ id: 301, name: "Coomera Arms Hotel", suburb: "Coomera", postcode: "4209", au_state: "QLD" });
+  DB.vp_help_tickets = [];
+  var before = DB.vp_licensed_venues.length, venuesBefore = JSON.stringify(DB.vp_venues);
+  return post(W.lead, { name: "coomera arms HOTEL", suburb: "coomera", state: "QLD" }).then(function (r) {
+    pass("a listed pub typed again under the same name and suburb is REUSED: its own place and its own name come back", r.status === 200 && r.body.existing === true && r.body.added === false && r.body.place === "l:301" && r.body.name === "Coomera Arms Hotel", r.body);
+    pass("...nothing is saved: no new venue row, the licensed list and venueplay venues are untouched", DB.vp_coaster_venues.length === 3 && DB.vp_licensed_venues.length === before && JSON.stringify(DB.vp_venues) === venuesBefore &&
+      !calls.some(function (c) { return /^(INSERT|PATCH) (vp_coaster_venues|vp_licensed_venues|vp_venues)/.test(c); }), calls.filter(function (c) { return !/^GET/.test(c); }));
+    pass("...and no alert of any kind (no ticket, no outbox)", DB.vp_help_tickets.length === 0 && !calls.some(function (c) { return /vp_help_tickets|vp_outbox/.test(c); }), calls);
+    return post(W.lead, { name: "Tugun Tavern", suburb: "Tugun", state: "QLD" });
+  }).then(function (r) {
+    pass("a venue Dean added in HQ is reused the same way (its own board comes back)", r.body.existing === true && r.body.place === "c:" + C_TUGUN && r.body.name === "Tugun Tavern" && DB.vp_coaster_venues.length === 3, r.body);
+    return post(W.lead, { name: "Coomera Arms Hotel", suburb: "Nerang", state: "QLD" });
+  }).then(function (r) {
+    var row = DB.vp_coaster_venues.filter(function (x) { return x.name === "Coomera Arms Hotel"; })[0];
+    pass("the same name in ANOTHER suburb is a new venue", !r.body.existing && !!row && row.kind === "lead" && row.suburb === "Nerang", r.body);
+    return post(W.lead, { name: "Brand New Brewhouse", suburb: "Varsity Lakes", state: "QLD" });
+  }).then(function (r) {
+    var row = DB.vp_coaster_venues.filter(function (x) { return x.name === "Brand New Brewhouse"; })[0];
+    pass("Add a new venue saves ONE new venue row for HQ's review list: name + suburb (+ the phone's state), kind 'lead', never a venueplay venue or prospect", r.status === 200 && r.body.added === true && !!row && row.kind === "lead" && row.venue_id == null && row.suburb === "Varsity Lakes" && row.created_label === "coaster player", [r.body, row]);
+    pass("...it raises NO lead alert: no help-desk ticket, no outbox, no email or text, no prospect, no venue written", DB.vp_help_tickets.length === 0 && !calls.some(function (c) { return /^(INSERT|PATCH) (vp_help_tickets|vp_outbox|vp_prospects|vp_venues|vp_licensed_venues)/.test(c); }), calls.filter(function (c) { return !/^GET/.test(c); }));
+    return post(W.start, { mobile: "0412 345 678", name: "Jo", place: r.body.place, qids: five(0) });
+  }).then(function (r) {
+    pass("...a round at the added venue starts and still raises no ticket", r.status === 200 && !!r.body.play && DB.vp_help_tickets.length === 0, r.body);
+    return post(W.lead, { name: "<b>Cool</b> {Hotel}", suburb: "Tugun <i>", state: "QLD" });
+  }).then(function (r) {
+    var row = DB.vp_coaster_venues.filter(function (x) { return /Cool/.test(x.name); })[0];
+    pass("validation: markup and brackets are stripped from the name and suburb before they are kept", !!row && !/[<>{}]/.test(row.name + row.suburb), row);
+    return post(W.lead, { name: "see www.cheappills.com", suburb: "Tugun", state: "QLD" });
+  }).then(function (r) {
+    pass("validation: a web address is not a venue name", r.status === 400 && r.body.field === "name", r);
+    return post(W.lead, { name: "me@example.org", suburb: "Tugun", state: "QLD" });
+  }).then(function (r) {
+    pass("validation: an email address is not a venue name", r.status === 400 && r.body.field === "name", r);
+    return post(W.lead, { name: "1234 5678", suburb: "Tugun", state: "QLD" });
+  }).then(function (r) {
+    pass("validation: a name with fewer than three letters is refused", r.status === 400 && r.body.field === "name", r);
+    return post(W.lead, { name: new Array(200).join("a") + " Hotel", suburb: "Tugun", state: "QLD" });
+  }).then(function (r) {
+    var row = DB.vp_coaster_venues.filter(function (x) { return /^aaaa/.test(x.name); })[0];
+    pass("validation: a very long name is cut to 60 characters", !!row && row.name.length <= 60, row && row.name.length);
+    fresh(); limited = true;
+    return post(W.lead, { name: "Coomera Arms Hotel", suburb: "Coomera", state: "QLD" });
+  }).then(function (r) {
+    pass("the add limit still applies before anything is looked up or reused (6 per network per 10 minutes)", r.status === 429 && DB.vp_coaster_venues.length === 3, r);
+  });
+});
+
+step(function () {
+  print("\nJOBS 536: THE PLAY ALERT COUNTS PLAYERS, AND RUNS AFTER THE ANSWER");
+  fresh(); NOW = FRI_830PM;
+  DB.vp_licensed_venues.push({ id: 206, name: "Sixth Tavern", suburb: "Nerang", postcode: "4211", au_state: "QLD" }, { id: 201, name: "Brand New Tavern", suburb: "Coomera", postcode: "4209", au_state: "QLD" });
+  DB.vp_help_tickets = [];
+  var night = W.night("Australia/Brisbane", NOW).night;
+  ["Jo", "jo", "Jo", "Mia"].forEach(function (n, i) { DB.vp_coaster_plays.push({ id: "ff" + i, board: "l:206", first_name: n, night: night, qids: ["x"], started_at: "x" }); });
+  return post(W.start, { mobile: "0412 345 678", name: "Pat", place: "l:206", qids: five(0) }).then(function (r) {
+    var t = DB.vp_help_tickets[0];
+    pass("'Players tonight' counts DISTINCT players: Jo (3 rounds, two spellings), Mia and Pat is 3, not 5 rounds", r.status === 200 && !!t && /Players tonight: 3\n/.test(t.message), t);
+    return postFast(W.start, { mobile: "0412 345 678", name: "Sue", place: "l:201", qids: five(0) });
+  }).then(function (x) {
+    pass("the alert is handed to ctx.waitUntil (one promise), not awaited on the way", x.r.status === 200 && x.pend.length === 1, x.pend.length);
+    DB.hangTickets = true; DB.vp_help_tickets = []; NOW = FRI_830PM + 86400000;
+    var settled = false;
+    return postFast(W.start, { mobile: "0412 345 678", name: "Sue", place: "l:201", qids: five(0) }).then(function (y) {
+      y.pend.forEach(function (p) { p.then(function () { settled = true; }); });
+      pass("an alert that never answers (a hung database) does not delay or fail /coaster/start: the round comes back 200", y.r.status === 200 && !!y.r.body.play && y.r.body.questions.length === 5 && y.pend.length === 1, y.r);
+      pass("...the alert is still waiting, and the answer has already gone", settled === false);
+    });
+  }).then(function () {
+    DB.hangTickets = false; DB.throwTickets = true; NOW = FRI_830PM + 2 * 86400000;
+    return postFast(W.start, { mobile: "0412 345 678", name: "Sue", place: "l:201", qids: five(0) });
+  }).then(function (x) {
+    return Promise.all(x.pend).then(function (res) {
+      pass("an alert that throws never fails /coaster/start, and what waitUntil holds never rejects", x.r.status === 200 && !!x.r.body.play && res.length === 1, [x.r, res]);
+    });
+  }).then(function () {
+    DB.throwTickets = false; NOW = FRI_830PM + 3 * 86400000;
+    return postFast(W.start, { mobile: "0412 345 678", name: "Sue", place: "l:201", qids: five(0) }, true);
+  }).then(function (x) {
+    pass("a caller with no ctx still starts the round (the alert is best effort)", x.r.status === 200 && !!x.r.body.play, x.r);
+    pass("the Worker's fetch hands its ctx on to the start route", /async fetch\(request, env, ctx\)/.test(GAME));
   });
 });
 

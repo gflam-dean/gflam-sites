@@ -87,7 +87,7 @@ check('the page and the demo fire steps only through that door', !/\bQ\.track\(|
 
 
 section('7. On brand: the website\'s own look, the real game pages, one set of words, only true statements');
-var nswLines = NSW.split('\n'), liftBody = nswLines.slice(34, 419).join('\n');
+var nswLines = NSW.split('\n'), liftBody = nswLines.slice(34, 432).join('\n');
 check('app/vp-site.css IS the website\'s own style, lifted unchanged from nsw.html (so a change to the website is a change here)', SITECSS.indexOf(liftBody) !== -1 && liftBody.length > 15000, [liftBody.length, SITECSS.length]);
 check('/quick and the demo pages load it, and bring no look of their own: their style blocks hold layout and the website\'s own colour variables only (no hex colour, no gradient)', /vp-site\.css/.test(QHTML) && /vp-site\.css/.test(TRY) &&
   [QHTML, TRY].every(function (h) { var m = h.match(/<style>[\s\S]*?<\/style>/g) || []; return m.length === 1 && !/#[0-9a-fA-F]{3,8}\b/.test(m[0]) && !/gradient/.test(m[0]); }), [(QHTML.match(/<style>[\s\S]*?<\/style>/g) || []).join('').match(/#[0-9a-fA-F]{3,8}\b/), (TRY.match(/<style>[\s\S]*?<\/style>/g) || []).join('').match(/#[0-9a-fA-F]{3,8}\b/)]);
@@ -114,6 +114,13 @@ check('no em dash or en dash', ALL.indexOf('\u2014') === -1 && ALL.indexOf('\u20
 check('venueplay is lowercase in every customer word', !/VenuePlay|Venueplay/.test(ALL.replace(/vpTryNext|VPQuick|VPFirstRun/g, '')));
 check('no Gflam, no workers.dev, no .dev link, and no phone number but the support line', !/Gflam|workers\.dev|\.dev\b/i.test(ALL) && !/0[2-9]\s?\d{4}\s?\d{4}|04\d\d\s?\d{3}\s?\d{3}/.test((QHTML + QJS).replace('0400 000 000', '')));
 check('one screen, no scroll: the page is a centred 100dvh column', /min-height:100dvh/.test(QHTML) && !/overflow-y:\s*scroll/.test(QHTML));
+/* phone-fit check 19 Nov 2026 (INBOX 729/752): vp-site.css gives #start 120px under it on a phone for the website start page's
+   floating button; /quick has none, and that 120px was the whole 27px / 126px scroll at 375x667 / 320x568. */
+check('one screen on a phone: the page\'s own style (after vp-site.css) takes back the 120px floating-button room under #start',
+  /@media\(max-width:560px\)\{ #start\{padding-bottom:120px\} \}/.test(SITECSS) &&
+  (function () { var css = QHTML.replace(/<!--[\s\S]*?-->/g, ''), st = css.indexOf('<style>'), link = css.indexOf('/app/vp-site.css'), s = css.slice(st, css.indexOf('</style>', st)).replace(/\/\*[\s\S]*?\*\//g, '');
+    var m = /@media \(max-width:560px\)\{ #start\{ padding-top:(\d+)px; padding-bottom:(\d+)px; \} \}/.exec(s);
+    return link > 0 && st > link && !!m && +m[2] <= 24 && +m[1] <= 24; })());
 
 print('');
 if (bad) print(bad + ' of ' + ran + ' checks FAILED'); else print('ALL ' + ran + ' CHECKS PASSED');
