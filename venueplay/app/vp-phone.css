@@ -248,6 +248,41 @@ body #vJoin #vpNumIn::placeholder{color:#9A9AA4}
    375x548 the 6px more would push our logo and Help further below the screen (musical 2 -> 8px, trivia 27 -> 33px), so
    those stay 38px until the trivia "Use this" screen fits there (next release). */
 @media (min-height:600px){body #vJoin .vpk-use button{min-height:44px!important}}
+/* PLAYER PHONE ACCESSIBILITY, THE LIGHT SCREEN IN GAME (main INBOX 834, 26 Nov 2026). The light screen's join step was fixed
+   on 19 Nov; the waiting screen, the card screens and the menu still wore the dark screen's greys (#9A9AA4, #8A8A95, amber
+   #F5A524, gold, green) on a pale or white background: 1.2 to 3.4:1, measured in Chrome at 320 and 390 wide. Each is now the
+   page's own light grey (var(--muted): 5.1 to 9.4:1 on the pale backgrounds and white) or a dark amber, pink or green, 4.5:1
+   or more. EVERY rule needs body.light, so the dark screen is untouched; no colour of the brand changes (the pink stays pink
+   everywhere except the one small "One to go" line, where its light-screen text is a deeper pink). No size, spacing or
+   layout property is touched, so the one-screen fits cannot move. The pairs are pinned in tools/test-phone-a11y-834.js. */
+body.light .vp-wait,body.light .vp-sub:not(.venue-on),body.light .vp-kicker,body.light .vp-plabel,
+body.light .vp-menu .menuitem small,body.light .vp-menu .menuitem .chev,body.light .vp-menu .czlbl,
+body.light #vCard .sizenow,body.light #vCard .lcsub,body.light #vCard .lcnone,body.light #vCard .lastcalled,body.light #vCard .tension.two,
+body.light .pq-ring .n span{color:var(--muted,#5c5666)}
+body.light .tension.hot,body.light #vCard .tension.hot{color:#A80B58}               /* "One to go!" (pink on pale 2.6:1) */
+body.light .menuleave,body.light .vp-menu .menuleave{color:#8a4b00}                                        /* "Leave game" (amber on white 2.0:1) */
+body.light .pmsg.no,body.light .pmsg.wait,body.light .vp-err,body.light .cerr{color:#7a4f00}   /* amber and gold notes (1.2 to 1.8:1) */
+body.light .vp-out .vp-kicker{color:#7a4f00!important}                               /* the win kicker (inline #FFD93D, 1.0:1) */
+body.light .ptotal b{color:var(--text,#191420)}                                      /* trivia running total (white on the white card) */
+body.light .pq-ring .n .pts{color:#0b7a4b}                                           /* trivia points (green on pale 1.8:1) */
+/* The bingo ticket squares have their own outline rules (#vCard .cc.on{outline:none}, .missed dashed) that beat the pink ring above, so
+   a called, just-called or missed square showed no ring. A ring that is NOT pink (pink on a pink marked square is 1:1) in the colour
+   that contrasts with that theme's squares (3:1 or more on every state), !important to win over the outline rules. */
+body #vCard .card9 .cc:focus-visible{outline:3px solid #fff!important;outline-offset:-3px}
+body #vCard .card9 .cc.justcalled:focus-visible{outline-color:#0A0A0B!important}
+body.light #vCard .card9 .cc:focus-visible{outline-color:#141019!important}
+body.light #vCard .card9 .cc.justcalled:focus-visible{outline-color:#fff!important}
+/* The light win and lose screens (review 26 Nov): the card number the winner shows the host was white on pale (1.38:1). */
+body.light .vp-out .wcard,body.light .vp-out .sharenote{color:var(--muted,#5c5666)}
+body.light .vp-out .wcard b{color:var(--text,#191420)}
+body.light .vp-out .owed{color:#08683f!important}
+/* The winner PIN and the trivia final screen in light (review 26 Nov: PIN green 1.45:1 bingo, 1.76:1 musical; trivia white and gold 1.14 to 1.21:1). Dark theme untouched. */
+body.light .winpin b{color:#075c37}
+body.light .scorebox,body.light .finalwrap .winpin,body.light .winner #finalSub{color:var(--text,#191420)}
+body.light .finalwrap .winpin b,body.light .finalwrap.winner .fk{color:#7a4f00}
+/* Keyboard: a focused card square gets a ring (the squares are now buttons for a keyboard or switch). Inside the square, so
+   no overflow clip hides it and no size changes. */
+.card9 .cc:focus-visible,.card5 .cc:focus-visible{outline:3px solid var(--pink,#FF1F8E);outline-offset:-3px}
 /* THE LIGHT SCREEN ON THE JOIN STEP (M2 phone review, 19 Nov 2026): the pages set white or pale grey words for the dark
    screen, and on the light screen ("Light screen" in the player's menu, kept on the phone) the consent words were close to
    unreadable: the offers tick label 1.14:1 (musical) and 1.38:1 (bingo), the join notice 2.0 to 2.5:1, the room code 1.4:1,

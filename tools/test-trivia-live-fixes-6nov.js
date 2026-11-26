@@ -82,7 +82,7 @@ function makePhone(rank) {
   function celebrate() { counts.celebrate++; } function confettiBurst() { counts.confetti++; } function askHowItWent() { counts.ask++; }
   var document = { querySelector: function (s) { return $('note'); } };
   function ordinal(n) { var s = ['th', 'st', 'nd', 'rd'], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); }
-  eval(['decorateFinal', 'showFinal', 'quietFinal', 'endedFinal'].map(function (n) { return liftFrom(PLAY, n); }).join('\n'));
+  eval(['setBig', 'decorateFinal', 'showFinal', 'quietFinal', 'endedFinal'].map(function (n) { return liftFrom(PLAY, n); }).join('\n'));
   return { P: P, $: $, counts: counts, showFinal: showFinal };
 }
 var p1 = makePhone(1);

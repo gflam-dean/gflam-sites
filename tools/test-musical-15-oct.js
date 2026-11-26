@@ -308,7 +308,7 @@ print('\n== 3. a musical phone keeps its marks through a reload ==');
   var e = phone(); e.P.gameId = 'g1'; e.P.cardNo = 8; e.api.load();
   ok('nor does a different card', !e.P.daubs[0]);
   ok('the card load restores them', /P\.cardNo=r\.card_no;\s*\n\s*loadMarks\(\);/.test(MPLAY));
-  ok('a tap saves them', /cell\.classList\.add\("daub"\); \}\s*\n\s*saveMarks\(\);/.test(MPLAY));
+  ok('a tap saves them', /cell\.classList\.add\("daub"\); \}\s*\n\s*(?:cell\.setAttribute\("aria-pressed"[^\n]*\n\s*)?saveMarks\(\);/.test(MPLAY));
 })();
 
 /* ---------- 4. Play next: a fumble is refused, a deliberate tap is asked ---------- */
