@@ -2510,5 +2510,9 @@
  "tools/test-hq-venue-contacts.js": {
   "checks": 13,
   "counted_by": "lines"
+ },
+ "tools/test-player-data-faq.js": {
+  "checks": 19,
+  "counted_by": "lines"
  }
 }
