@@ -2562,5 +2562,9 @@
  "tools/test-hq-venue-contacts.js": {
   "checks": 13,
   "counted_by": "lines"
+ },
+ "tools/test-host-recruit-page.js": {
+  "checks": 47,
+  "counted_by": "lines"
  }
 }
