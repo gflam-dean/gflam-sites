@@ -10895,9 +10895,14 @@ MUTATIONS = [
      'a demo with nobody in sits on each question for 30 s'),
 
     ('the demo console, with one player expected and nobody in, starts after a 6 second hold and shows each question for 10 seconds until a phone joins; with a phone in, or more than one expected, or no ?demo=auto, nothing changes', 'venueplay/app/trivia/host.html',
-     'if(DEMO==="auto") demoDrive();',
+     'if(DEMO==="auto" && demoFramed()) demoDrive();',
      'if(DEMO) demoDrive();',
      'the host demo runs itself and starts rounds without the host'),
+
+    ('the demo console, with one player expected and nobody in, starts after a 6 second hold and shows each question for 10 seconds until a phone joins; with a phone in, or more than one expected, or no ?demo=auto, nothing changes', 'venueplay/app/trivia/host.html',
+     'if(DEMO==="auto" && demoFramed()) demoDrive();',
+     'if(DEMO==="auto") demoDrive();',
+     'a console typed straight into the address bar with ?demo=auto runs a demo by itself'),
 
     ('a phone with no other device plays the real TV scaled across the top and the real player below it on one screen, still a demo session; the host demo, a laptop and a tablet with no other device still go into the account, and VPDemo.STACKED = false turns it off', 'venueplay/app/vp-demo.js',
      'var STACKED = true;',

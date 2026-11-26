@@ -2528,7 +2528,7 @@
   "counted_by": "lines"
  },
  "tools/test-first60-850-4-watch.js": {
-  "checks": 36,
+  "checks": 40,
   "counted_by": "lines"
  },
  "tools/test-first60-850-5-stacked.js": {

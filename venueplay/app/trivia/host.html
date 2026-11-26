@@ -2666,6 +2666,10 @@
     window.addEventListener("message", function(e){ if(e.origin===window.location.origin && e.data && e.data.vpDemo && e.data.cmd==="start") _demo.start=true; });
     setInterval(demoStep, 500);
   }
+  /* ONLY WHEN try.html (or the quick demo) FRAMES THIS CONSOLE (INBOX 850, review S1): /app/trivia/host.html?demo=auto typed straight into the address
+     bar is not a demo that runs itself. The self-running loop needs a same-origin page above this one; on its own, or framed by another site, this
+     is the normal console (the lobby does not open and nothing starts). The server limits for a demo stay as they were. */
+  function demoFramed(){ try{ return window.parent!==window && window.parent.location.origin===window.location.origin; }catch(e){ return false; } }
   function showSignIn(msg){ if(msg) $("signinSub").textContent=msg; $("signinView").classList.remove("hidden"); $("connectView").classList.add("hidden"); if($("runHelp")) $("runHelp").classList.add("hidden"); }
   function setFromUrl(){ var m=/[?&]set=([^&]+)/.exec(window.location.search); if(!m) return ""; var v=decodeURIComponent(m[1]); return /^[0-9a-f-]{36}$/i.test(v)?v:""; }
   function tvFromUrl(){ var m=/[?&]tv=([^&]+)/.exec(window.location.search); if(!m) return ""; var c=decodeURIComponent(m[1]).toUpperCase().replace(/[^ACDEFGHJKMNPQRSTUVWXYZ2345679]/g,"").slice(0,6); return CODE_RE.test(c)?c:""; }
@@ -2711,7 +2715,7 @@
         if(tv){ connect(tv); }
         else if(slug && window.VP && VP.venueCode){ connect(VP.venueCode("trivia-"+slug)); }   // auto-pair by venue (game-namespaced so it can't collide with bingo)
         else { $("connectView").classList.remove("hidden"); }                          // fallback: manual code entry
-        if(DEMO==="auto") demoDrive();
+        if(DEMO==="auto" && demoFramed()) demoDrive();
       });
     }).catch(function(){ showSignIn("Could not check your sign in. Try reloading."); });
   } else {

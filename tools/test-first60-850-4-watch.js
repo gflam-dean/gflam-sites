@@ -71,12 +71,23 @@ check('ready: the first question after 3 s, as before', run({ status: 'ready', j
 
 print('');
 print('3. A real console never runs it');
-check('demoDrive (which starts the loop) is only called when DEMO is "auto"', /if\(DEMO==="auto"\) demoDrive\(\);/.test(HOST) && (HOST.match(/demoDrive\(\)/g) || []).length === 2, (HOST.match(/demoDrive\(\)/g) || []).length);
+check('demoDrive (which starts the loop) is only called when DEMO is "auto" and a same-origin page frames the console', /if\(DEMO==="auto" && demoFramed\(\)\) demoDrive\(\);/.test(HOST) && (HOST.match(/demoDrive\(\)/g) || []).length === 2, (HOST.match(/demoDrive\(\)/g) || []).length);
 check('DEMO is only set by ?demo=auto or ?demo=host in the address', /var DEMO=\(function\(\)\{ var m=\/\[\?&\]demo=\(auto\|host\)\(&\|\$\)\/\.exec\(window\.location\.search\|\|""\); return \(m && window\.VPDemo\) \? m\[1\] : ""; \}\)\(\);/.test(HOST));
 check('the console reads its hold from its own address (DEMO_HOLD), 6 s by default', /var DEMO_HOLD=window\.VPDemo \? VPDemo\.holdMs\(window\.location\.search\|\|""\) : 6000;/.test(HOST) && /VPDemo\.watchStart\(since, joined, DEMO_N, DEMO_HOLD\)/.test(HOST));
 check('the watch rules are called from demoStep only, nowhere else in the console', (HOST.match(/VPDemo\.watch(Start|Reveal)\(/g) || []).length === 2 && body.indexOf('VPDemo.watchStart(') > 0 && body.indexOf('VPDemo.watchReveal(') > 0);
 check('startRound itself is unchanged: it still needs a category and still opens its own session', /function startRound\(\)\{[\s\S]*?if\(!G\.setId\)\{ hostError\("Pick a category first"\); return; \}/.test(HOST));
 check('a console with no ?demo= keeps its Start round button as the only way to start (no timer outside the demo)', !/setTimeout\([^)]*startRound/.test(HOST) && !/setInterval\([^)]*startRound/.test(HOST));
+print('');
+print('4. Typed straight into the address bar, it is not a demo that runs itself (review S1)');
+var fm = /function demoFramed\(\)\{[^\n]*\}\n/.exec(HOST);
+check('demoFramed found in host.html', !!fm);
+function framed(win) { return new Function('window', fm[0] + '; return demoFramed();')(win); }
+var topWin = { location: { origin: 'https://venueplay.com.au' } }; topWin.parent = topWin;
+check('the console as the top page (typed in the address bar): not framed, so it does not run itself', framed(topWin) === false);
+check('framed by a page of the same site (try.html, the quick demo): runs itself', framed({ location: { origin: 'https://venueplay.com.au' }, parent: { location: { origin: 'https://venueplay.com.au' } } }) === true);
+check('framed by another site (the parent\'s address cannot be read, or differs): does not run itself',
+  framed({ location: { origin: 'https://venueplay.com.au' }, parent: { get location() { throw new Error('cross-origin'); } } }) === false &&
+  framed({ location: { origin: 'https://venueplay.com.au' }, parent: { location: { origin: 'https://example.com' } } }) === false);
 check('no em dash in the new words', !/—/.test(readFile('venueplay/app/vp-demo.js')));
 
 if (bad) throw new Error('first game in 60s change 4: ' + bad + ' of ' + ran + ' failed');
