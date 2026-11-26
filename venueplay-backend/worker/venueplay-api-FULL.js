@@ -6863,6 +6863,7 @@ function vpaRenderTrialEndNote(env, o) {
     + vpaEmailFootBlock('You are getting this because we set up venueplay for ' + vpaEsc(venue) + ' at your request.', [
         'Need a hand? Just reply to this email,',
         'or call ' + vpaFootPhone(' and press 2.'),
+        vpaSupportHoursLines()[0], vpaSupportHoursLines()[1],
         'venueplay &middot; <a href="' + site + '/terms" style="' + A + '">Terms</a> &middot; <a href="' + site + '/privacy" style="' + A + '">Privacy</a>',
         '<a href="' + site + '/unsubscribe?e=' + encodeURIComponent(String(o.email || '')) + '" style="' + A + '">Unsubscribe from product emails</a>']);
   return { subject: subject, html: vpaVenueEmailCard('To keep your games running after ' + when + ', add a card. Nothing is charged until then.', inner, subject) };
@@ -7140,7 +7141,7 @@ async function vpaProspectCancelLink(env, foundingId) {
    only a POST cancels. */
 async function vpaProspectCancel(request, env, json) {
   // Dean, 1 Nov 2026: more professional, and the line is staffed Monday to Friday only.
-  const FOOT = 'Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).';
+  const FOOT = VP_SUPPORT_HOURS_LINE;   // written once, beside the number (INBOX 884)
   let asJson = false;
   const plain = (s) => String(s).replace(/&(amp|lt|gt|quot|#39);/g, (m, k) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" }[k]));
   let screen = null;
@@ -12850,6 +12851,7 @@ async function vpaAddCardRedirect(request, env) {
     + '<p style="font-size:16px;line-height:1.6;color:#c9c7d4;margin:0">' + body + '</p>'
     + '<p style="margin:22px 0 0"><a href="mailto:hello@venueplay.com.au" style="color:#FF1F8E;font-weight:700">hello@venueplay.com.au</a></p>'
     + '<p style="margin:10px 0 0;font-size:15px;color:#c9c7d4">or call <a href="tel:' + VP_SUPPORT_TEL + '" style="color:#FF1F8E;font-weight:700">' + VP_SUPPORT_PHONE + '</a></p>'
+    + '<p style="margin:10px 0 0;font-size:13px;color:#c9c7d4">' + VP_SUPPORT_HOURS_LINE + '</p>'
     + '</div></body>',
     { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } }
   );
@@ -13331,6 +13333,8 @@ const VP_ABN = '35 679 383 049';   // also on venueplay/terms.html; keep them th
    tools/test-support-phone.py, which fails on any other number or tel: link anywhere served. */
 const VP_SUPPORT_PHONE = '07 5228 3667';
 const VP_SUPPORT_TEL = '+61752283667';
+/* The hours that go with the number wherever a customer is shown it (Dean, 1 Nov 2026; INBOX 841): the same words the billing footer uses. */
+const VP_SUPPORT_HOURS = 'Monday to Friday, 9am to 5pm (Brisbane time)';
 
 /* THE FOOT OF EVERY EMAIL (Dean, 12 Nov 2026, INBOX 276.A): "You're getting this email because ..." looked stupid
    run together with everything else. Now, in every email we send:
@@ -13342,6 +13346,17 @@ const VP_SUPPORT_TEL = '+61752283667';
    ONE builder, vpaEmailFootBlock; the site templates under /emails/ carry the same markup by hand
    (data-vp-foot="why" / "block" / "line"), and tools/email-footer-in-chrome.test.py renders EVERY email at
    320, 375 and 390 px and holds each line to one line and the number to one piece. */
+/* THE SUPPORT HOURS LINE (Dean, 1 Nov 2026; INBOX 884, 26 Nov 2026): wherever the number is shown to a customer, this
+   line comes with it, in these words and no others: "Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm
+   (Brisbane time)." It is the cancel page's own foot (vpaProspectCancel), now written once. Any "press 2" sentence stays and
+   this goes BENEATH it. The public /help page has no number and so no line. tools/test-support-hours-884.js holds every
+   customer template to it, exactly once. */
+const VP_SUPPORT_HOURS_LINE = 'Need a hand? Call us on ' + VP_SUPPORT_PHONE + ', ' + VP_SUPPORT_HOURS + '.';
+/* The same line for an email foot, the number tappable, split in two so each half is ONE line at 375 px (the foot rule,
+   tools/email-footer-in-chrome.test.py): "Need a hand? Call us on 07 5228 3667," then "Monday to Friday, 9am to 5pm (Brisbane time)." */
+function vpaSupportHoursLines() {
+  return ['Need a hand? Call us on ' + vpaFootPhone(','), VP_SUPPORT_HOURS + '.'];
+}
 /* The number, tappable, with whatever follows it ("and press 2.") held to it on one line. */
 function vpaFootPhone(after, color) {
   const c = color || '#8a8a95';
@@ -13363,7 +13378,7 @@ function vpaEmailFootBlock(why, lines) {
 /* The support lines, the same in every venue email: the number, tappable, and which key a game night wants, in
    the words they have always had, split into two lines so each is one line on a phone. */
 function vpaSupportPhoneLines() {
-  return ['Need us? Call ' + vpaFootPhone('.'), 'If a game is on right now, press 2.'];
+  return ['Need us? Call ' + vpaFootPhone('.'), 'If a game is on right now, press 2.'].concat(vpaSupportHoursLines());
 }
 function vpaSupportPhoneHtml() {
   return vpaEmailFootBlock('', vpaSupportPhoneLines());
@@ -13378,7 +13393,7 @@ function vpaVenueEmailFoot(withAbn, why) {
 /* The foot of the emails from hello@ that a person answers (sign-in links, the members list reminder): "Need a hand?
    Just reply to this email, or call 07 5228 3667 and press 2.", in the words the prospect emails use, on two lines. */
 function vpaReplyEmailFoot(why) {
-  return vpaEmailFootBlock(why || '', ['Need a hand? Just reply to this email,', 'or call ' + vpaFootPhone(' and press 2.'), 'venueplay.com.au']);
+  return vpaEmailFootBlock(why || '', ['Need a hand? Just reply to this email,', 'or call ' + vpaFootPhone(' and press 2.')].concat(vpaSupportHoursLines(), ['venueplay.com.au']));
 }
 
 /* EVERY EMAIL IS A DOCUMENT, NOT A FRAGMENT. Email audit, 23 Oct 2026: the receipt, the
@@ -16310,7 +16325,7 @@ async function vpbAddVenue(request, env, json) {
      An existing group (is_group, or already two or more venues) adds any size, no flag: the group total is what counts. */
   const addByItself = !o.account.is_group && (o.venues || []).length < 2;
   if (addByItself && players > VPB_PLAYER_CALL) {
-    return json({ error: 'For more than ' + VPB_PLAYER_CALL + ' players, call us on ' + VP_SUPPORT_PHONE.replace(/ /g, '\u00a0') }, 400);   // the number never breaks over two lines
+    return json({ error: 'For more than ' + VPB_PLAYER_CALL + ' players, call us on ' + VP_SUPPORT_PHONE.replace(/ /g, '\u00a0') + '. ' + VP_SUPPORT_HOURS_LINE }, 400);   // the number never breaks over two lines
   }
   // In-app venues are effectively unlimited for any real operator (larger than the biggest
   // Australian pub group). A high ceiling still guards against runaway/abuse.
@@ -16928,7 +16943,7 @@ async function vpbKeepRequest(request, env, json) {
   if (!venue) return json({ error: 'That venue is not on your account.' }, 403);
   let t;
   try { t = await vpaKeepTicket(env, venue, { name: o.account.contact_name || '', email: o.account.email || o.account.contact_email || '', phone: '' }, vpaCancelReasonOf(b, false)); }
-  catch (e) { return json({ error: 'We could not send that just now. Call us on 07 5228 3667, press 2.' }, 503); }
+  catch (e) { return json({ error: 'We could not send that just now. Call us on 07 5228 3667, press 2. ' + VP_SUPPORT_HOURS_LINE }, 503); }
   await vpaAudit(env, { actorId: null, label: 'the venue (cancel screen)' }, 'keep_plan_requested', 'venue:' + venue.id, { name: venue.name, ticket_no: t && t.ticket_no });
   return json({ ok: true, ticket_no: t && t.ticket_no });
 }
@@ -16946,7 +16961,7 @@ async function vpbTransferRequest(request, env, json) {
   if (nw.error) return json({ error: nw.error }, 400);
   let t;
   try { t = await vpaTransferTicket(env, venue, { name: o.account.contact_name || '', email: o.account.email || o.account.contact_email || '', phone: '' }, nw); }
-  catch (e) { return json({ error: 'We could not send that just now. Call us on 07 5228 3667, press 2.' }, 503); }
+  catch (e) { return json({ error: 'We could not send that just now. Call us on 07 5228 3667, press 2. ' + VP_SUPPORT_HOURS_LINE }, 503); }
   await vpaAudit(env, { actorId: null, label: 'the venue (cancel screen)' }, 'transfer_requested', 'venue:' + venue.id, { name: venue.name, ticket_no: t && t.ticket_no });
   return json({ ok: true, ticket_no: t && t.ticket_no });
 }
@@ -18278,7 +18293,7 @@ async function vpbProspectHeld(env, prow, nowMs) {
   if (!v || v.status !== 'suspended') return null;
   const clock = vpbRestartClockMs(v, prow);
   if (!v.player_data_purged_at && !(isFinite(clock) && nowMs >= vpbRestartDeadlineMs(clock))) return null;
-  return 'It has been more than 90 days since ' + (v.name || 'your venue') + ' left, so the account is on hold and cannot be restarted from here. Call us on ' + VP_SUPPORT_PHONE + ' or email support@venueplay.com.au and we will set you up again.';
+  return 'It has been more than 90 days since ' + (v.name || 'your venue') + ' left, so the account is on hold and cannot be restarted from here. Call us on ' + VP_SUPPORT_PHONE + ' or email support@venueplay.com.au and we will set you up again. ' + VP_SUPPORT_HOURS_LINE;
 }
 /* The first moment a restart is refused: closed_at + 90 days, the instant the retention sweep may purge. */
 function vpbRestartDeadlineMs(clockMs) { return isFinite(clockMs) ? clockMs + VPB_RETENTION_DAYS * 86400000 : NaN; }
@@ -18338,7 +18353,7 @@ function vpbCardOf(pm) {
   if (!pm || typeof pm !== 'object' || !pm.id) return null;
   return { id: pm.id, brand: (pm.card && pm.card.brand) || null, last4: (pm.card && pm.card.last4) || null };
 }
-const VPB_RESTART_CALL = 'Call us on ' + VP_SUPPORT_PHONE + ' or email support@venueplay.com.au and we will sort it out with you.';
+const VPB_RESTART_CALL = 'Call us on ' + VP_SUPPORT_PHONE + ' or email support@venueplay.com.au and we will sort it out with you. ' + VP_SUPPORT_HOURS_LINE;
 
 /* Everything a restart would do, worked out from the database and Stripe and nothing else. Reads only.
    -> { refuse: { status, error, held? } } | { already: true, venue } | { kind, ... } */
@@ -18361,7 +18376,7 @@ async function vpbRestartPlan(env, o, venueId, nowMs) {
   if (!isFinite(clockMs)) return refuse(409, 'We could not tell when ' + (venue.name || 'this venue') + ' left. ' + VPB_RESTART_CALL);
   const deadlineMs = vpbRestartDeadlineMs(clockMs);
   if (venue.player_data_purged_at || !(nowMs < deadlineMs)) {
-    return refuse(410, 'It has been more than 90 days since ' + (venue.name || 'your venue') + ' left, so the account is on hold and cannot be restarted from here. Call us on ' + VP_SUPPORT_PHONE + ' or email support@venueplay.com.au and we will set you up again.', { held: true });
+    return refuse(410, 'It has been more than 90 days since ' + (venue.name || 'your venue') + ' left, so the account is on hold and cannot be restarted from here. Call us on ' + VP_SUPPORT_PHONE + ' or email support@venueplay.com.au and we will set you up again. ' + VP_SUPPORT_HOURS_LINE, { held: true });
   }
   /* A chargeback is recorded against the account (vpaRecordDispute). Read with a query that THROWS, so a failed
      read refuses rather than lets a disputed account restart itself. */
@@ -18489,7 +18504,7 @@ async function vpbRestartGate(request, env, json, limitKey, limit) {
   const o = await vpbRequireOwner(request, env);
   if (o.error) return { res: json({ error: o.error }, o.status) };
   if (o.actingAsAdmin) return { res: json({ error: 'Restarting uses the venue\'s own card. HQ View as cannot do it.' }, 403) };
-  if (!rateLimit(limitKey + ':' + o.authUserId, limit, 3600)) return { res: json({ error: 'Too many tries. Please wait a while and try again, or call us on ' + VP_SUPPORT_PHONE + '.' }, 429) };
+  if (!rateLimit(limitKey + ':' + o.authUserId, limit, 3600)) return { res: json({ error: 'Too many tries. Please wait a while and try again, or call us on ' + VP_SUPPORT_PHONE + '. ' + VP_SUPPORT_HOURS_LINE }, 429) };
   const _b = await vpaBody(request, json);
   if (!_b.ok) return { res: _b.res };
   return { o: o, venueId: String((_b.body && _b.body.venue_id) || '').trim() };
@@ -20597,7 +20612,7 @@ async function vpaHandleOnboardingStop(request, env, path) {
   const tok = String(path.slice('/stop/'.length)).trim().toLowerCase();
   const isPost = request.method === 'POST';
   const plain = (text, status) => new Response(text, { status: status, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
-  const BY_HAND = 'Call us on ' + VP_SUPPORT_PHONE + ' or email hello@venueplay.com.au, and we will take you off by hand.';
+  const BY_HAND = 'Call us on ' + VP_SUPPORT_PHONE + ' or email hello@venueplay.com.au, and we will take you off by hand. ' + VP_SUPPORT_HOURS_LINE;
   if (!env.VP_UNSUB_SECRET || !env.SUPABASE_URL || !env.SUPABASE_SERVICE_KEY) {
     return isPost ? plain('not configured', 503) : vpaOnbPage('Something went wrong', '<p>This is having a moment. ' + BY_HAND + '</p>', 503);
   }

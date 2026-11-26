@@ -72,6 +72,18 @@
      form by phoneFor(ctx), because the help page draws a venue form and a player form side by side. */
   var SUPPORT_PHONE = BRAND === "venueplay" ? { show: "07 5228 3667", tel: "+61752283667" } : null;
   function phoneFor(ctx) { return ctx && ctx.mode === "venue" ? SUPPORT_PHONE : null; }
+  /* THE HOURS, BESIDE THE NUMBER (Dean, 1 Nov 2026; INBOX 884): wherever a venue is shown the number, this line comes with
+     it, in these words: "Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time)." (the cancel
+     page foot in the billing Worker, VP_SUPPORT_HOURS_LINE). Any "press 2" sentence stays; this goes beneath it. Only a
+     venue is ever given it (phoneFor), so the public /help page, players and PartyPlay never see the number or the line. */
+  var SUPPORT_HOURS = "Monday to Friday, 9am to 5pm (Brisbane time)";
+  function hoursLine(ph, cls) {
+    var p = doc.createElement("p"); if (cls) p.className = cls;
+    p.appendChild(doc.createTextNode("Need a hand? Call us on "));
+    var a = doc.createElement("a"); a.textContent = ph.show; a.href = "tel:" + ph.tel; p.appendChild(a);
+    p.appendChild(doc.createTextNode(", " + SUPPORT_HOURS + "."));
+    return p;
+  }
   /* THE NUMBER IN THE WORDS (INBOX 332, 12 Nov 2026). The venue FAQ answer "Contacting us" names the
      landline, and it comes from vp_help_faq, which Dean can edit in HQ. So the words are cleaned where
      they are drawn, not in the database: for every form phoneFor() gives no number to (the public
@@ -280,7 +292,11 @@
     var p = el("p", "vph-call"); p.id = "vphCall" + (sfx || "");
     p.appendChild(doc.createTextNode("Call us on "));
     var a = el("a", "", ph.show); a.href = "tel:" + ph.tel; p.appendChild(a);
-    p.appendChild(doc.createTextNode(". If a game is on right now, press 2."));
+    p.appendChild(doc.createTextNode(". If a game is on right now, press 2. "));
+    p.appendChild(el("br"));
+    p.appendChild(doc.createTextNode("Need a hand? Call us on "));
+    var a2 = el("a", "", ph.show); a2.href = "tel:" + ph.tel; p.appendChild(a2);
+    p.appendChild(doc.createTextNode(", " + SUPPORT_HOURS + "."));
     return p;
   }
 
@@ -650,7 +666,10 @@
         if (!issues.length) det.open = true;
         if (ctx.page) det.open = true;   // on the help page the answers ARE the page: open
         faq.forEach(function (it) {
-          var d = el("details"); d.appendChild(el("summary", "", wordsFor(it.q, ctx))); d.appendChild(lines(el("p"), wordsFor(it.a, ctx))); det.appendChild(d);
+          var d = el("details"); d.appendChild(el("summary", "", wordsFor(it.q, ctx))); d.appendChild(lines(el("p"), wordsFor(it.a, ctx)));
+          /* A venue's FAQ answer that names the number gets the hours line beneath it (INBOX 884). */
+          if (phoneFor(ctx) && new RegExp(LINE_RX).test(String(it.a || ""))) d.appendChild(hoursLine(phoneFor(ctx)));
+          det.appendChild(d);
         });
         flow.appendChild(det);
       }

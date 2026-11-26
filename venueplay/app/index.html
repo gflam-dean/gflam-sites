@@ -1207,10 +1207,13 @@
      always; a different one is told, once, and nothing is sent. "Not your number?" only explains; it is not a
      way round. A visit with nothing filled in (hosts, new venues, the short link with no mobile) is unchanged.
      The page does not know the venue's name from the link, so it says "your venue". */
+  /* The support hours, beside the number wherever this page shows it (Dean, 1 Nov 2026; INBOX 884): the same line as the
+     cancel page foot and the emails (VP_SUPPORT_HOURS_LINE in the billing Worker, held by tools/test-support-hours-884.js). */
+  var SUPPORT_HOURS_LINE="Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).";
   var PREFILL_E164="";
   var WRONG_NUMBER_LINES={
-    changed: "That's not the number we have for your venue. <span class=\"wnlink\" id=\"useOursBtn\" role=\"button\" tabindex=\"0\">Use that one</span>, or call us on <a href=\"tel:+61752283667\">07 5228 3667</a> (press 2) to change it.",
-    help: "That's the number we have for your venue. If it's not yours, call us on <a href=\"tel:+61752283667\">07 5228 3667</a> (press 2) to change it."
+    changed: "That's not the number we have for your venue. <span class=\"wnlink\" id=\"useOursBtn\" role=\"button\" tabindex=\"0\">Use that one</span>, or call us on <a href=\"tel:+61752283667\">07 5228 3667</a> (press 2) to change it. "+SUPPORT_HOURS_LINE,
+    help: "That's the number we have for your venue. If it's not yours, call us on <a href=\"tel:+61752283667\">07 5228 3667</a> (press 2) to change it. "+SUPPORT_HOURS_LINE
   };
   function wrongNumberLine(kind){
     var box=$("wrongNum"); if(!box) return;
@@ -1234,9 +1237,9 @@
      wait a minute. None of them sends a code. */
   var SHORT_ATTACH_WORDS={
     busy: "Something went wrong. Wait a minute and try again.",
-    used: "This link has already been used. Sign in with the number we have for your venue, or call us on 07 5228 3667 (press 2).",
-    has_mobile: "We already have a mobile for your venue. Sign in with that number, or call us on 07 5228 3667 (press 2) to change it.",
-    emailed: "We've emailed a sign-in link to the email address on this account. Tap it to sign in, then add your mobile. Nothing there? Check junk, or call us on 07 5228 3667 (press 2)."
+    used: "This link has already been used. Sign in with the number we have for your venue, or call us on 07 5228 3667 (press 2). "+SUPPORT_HOURS_LINE,
+    has_mobile: "We already have a mobile for your venue. Sign in with that number, or call us on 07 5228 3667 (press 2) to change it. "+SUPPORT_HOURS_LINE,
+    emailed: "We've emailed a sign-in link to the email address on this account. Tap it to sign in, then add your mobile. Nothing there? Check junk, or call us on 07 5228 3667 (press 2). "+SUPPORT_HOURS_LINE
   };
   function shortAttachVerdict(status, j){
     j=j||{};

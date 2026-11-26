@@ -1587,6 +1587,10 @@
   "checks": 10,
   "counted_by": "lines"
  },
+ "tools/test-support-hours-884.js": {
+  "checks": 73,
+  "counted_by": "lines"
+ },
  "tools/test-ta-match.js": {
   "checks": 16,
   "counted_by": "lines"

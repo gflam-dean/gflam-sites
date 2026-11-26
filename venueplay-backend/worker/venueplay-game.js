@@ -183,6 +183,8 @@ const PAPER_BINGO_STATES = new Set(['SA', 'VIC', 'TAS']);
 const CALLER_REASON = 'caller';
 // A caller-mode draw stores no order and so no seed: the column is not null, and this says why it is empty.
 const CALLER_NO_SEED = 'none: real balls';
+/* The support hours, beside the number wherever a venue is shown it (Dean, 1 Nov 2026; INBOX 884): the same line as VP_SUPPORT_HOURS_LINE in venueplay-api-FULL.js and the cancel page foot (tools/test-support-hours-884.js holds the two equal). */
+const VP_SUPPORT_HOURS_LINE = 'Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).';
 function callerBingoNight(session) {
   return !!(session && session.paper && typeof session.paper === 'object' &&
             session.paper.bingo && session.paper.bingo.caller === true);
@@ -8945,7 +8947,7 @@ async function handleMembersImport(request, env, json) {
   } catch (e) {
     /* Before migration 200 the database has no email or mobile column. Nothing is added rather than a half import that
        quietly drops what the venue chose to bring. */
-    if (contact) return json({ error: 'Your members list cannot take emails and mobiles just yet. Nothing was added. Please try again later or call us on 07 5228 3667.' }, 503);
+    if (contact) return json({ error: 'Your members list cannot take emails and mobiles just yet. Nothing was added. Please try again later or call us on 07 5228 3667. ' + VP_SUPPORT_HOURS_LINE }, 503);
     throw e;
   }
   const have = {}; existing.forEach((m) => { have[String(m.member_number)] = m; });
@@ -14353,7 +14355,7 @@ async function handlePraffleSave(request, env, json) {
     /* Dean 14 Nov: once a raffle has started, or has any entry (voided or not), its terms are locked for a venue login. Only HQ changes them, with a reason. */
     const anyEntry = await sbCount(env, 'vp_purchase_raffle_entries', 'raffle_id=eq.' + enc(prior.id) + '&select=id');
     if (new Date(prior.starts_at).getTime() <= Date.now() || anyEntry > 0) {
-      if (!g.staff.is_admin) return json({ error: 'This raffle has started, so its dates, prizes and terms are locked. To change them, contact venueplay on 07 5228 3667.' }, 409);
+      if (!g.staff.is_admin) return json({ error: 'This raffle has started, so its dates, prizes and terms are locked. To change them, contact venueplay on 07 5228 3667. ' + VP_SUPPORT_HOURS_LINE }, 409);
       lockReason = praffleCleanText(b.reason, 300);
       if (lockReason.length < 3) return json({ error: 'Give a reason (3 to 300 characters) for changing a raffle that has started.' }, 400);
     }
@@ -14624,7 +14626,7 @@ async function handlePraffleClose(request, env, json) {
   const b = await readJson(request);
   const g = await praffleGate(env, authUserId, String(b.venue_id || '').trim(), true);
   /* Dean 14 Nov: closing early is venueplay HQ only. A venue contacts us. */
-  if (!g.staff.is_admin) return json({ error: 'Entries close on the end date in your terms. To close early, contact venueplay on 07 5228 3667.' }, 403);
+  if (!g.staff.is_admin) return json({ error: 'Entries close on the end date in your terms. To close early, contact venueplay on 07 5228 3667. ' + VP_SUPPORT_HOURS_LINE }, 403);
   const reason = praffleCleanText(b.reason, 300);
   if (reason.length < 3) return json({ error: 'Give a reason (3 to 300 characters) for closing early.' }, 400);
   const r = await praffleLoad(env, String(b.raffle_id || ''));
