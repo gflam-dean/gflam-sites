@@ -8,8 +8,8 @@ between windows) as a brand-new venue's owner, the way the one-tap sign-in leave
      joins by the room code with the real trivia phone screen, pre-filled with first name and mobile and NEVER an email; 5 questions to the
      podium; then "What games do you run now?" (nothing ticked, the line "We'll show you how each one works on venueplay."), the choices in
      one consistent set, "I'd like more info" posts once and shows only the thank-you, "Add my card" asks for the card page and never opens it itself.
-  B. A PHONE VISITOR (390): never "scan with your phone"; first "Ready for a quick game?" with Play on this phone and I've got a laptop
-     or TV here; Play on this phone runs the real trivia phone screen (question, answers, result) on the phone itself; the other button
+  B. A PHONE VISITOR (390): never "scan with your phone"; first "Where would you like to play?" with Phone as the TV and Computer as the TV;
+     Phone as the TV runs the real trivia phone screen (question, answers, result) on the phone itself; the other button
      shows the TV code line and Text me the link (their own mobile, no email link) and then this phone is the player.
   C. THE SECTIONS AT 320, 375, 390, 430 and 1440 are the website's own components: nothing wider than the screen, buttons 44 px or taller.
 
@@ -43,7 +43,11 @@ window.fetch=function(u,o){ var s=String(u);
   return __of.apply(this,arguments); };
 window.vpTrackStepImpl=function(s,p){ window.__steps.push(s); };
 '''
-ORDER = 'var __v; Object.defineProperty(window,"VPQuick",{configurable:true,get:function(){return __v;},set:function(v){ v.cfg.STEPS=["games","demo","choices"]; __v=v; }});'
+ORDER = 'var __v; Object.defineProperty(window,"VPQuick",{configurable:true,get:function(){return __v;},set:function(v){ v.cfg.STEPS=["games","try","demo","choices"]; __v=v; }});'
+# Phase 2 made games, try, demo the default (Jobs 410). Scenes A, B, E and the tablet check below are about the demo itself, so they run with the phase 1 order
+# (the demo first); scenes C and F, and the one in quick-game-in-chrome, run the phase 2 order.
+PHASE1 = 'var __p; Object.defineProperty(window,"VPQuick",{configurable:true,get:function(){return __p;},set:function(v){ v.cfg.STEPS=["demo","games","choices"]; __p=v; }});'
+BEFORE = BEFORE + PHASE1
 FIT = r'''(function(){ var sec=document.querySelector("main section.on .form-shell"); if(!sec) return {none:true}; var r=sec.getBoundingClientRect(); var d=document.documentElement;
   var small=[].filter.call(sec.querySelectorAll("button,.btn,label.st-kind-opt span"),function(b){var q=b.getBoundingClientRect();return q.width>0&&q.height>0&&q.height<44;}).length;
   return {wide:d.scrollWidth-window.innerWidth, left:Math.round(r.left), right:Math.round(r.right), vw:window.innerWidth, small:small, top:Math.round(r.top), bottom:Math.round(r.bottom), vh:window.innerHeight}; })()'''
@@ -177,16 +181,16 @@ def scene_b(RIG):
     try:
         quick_seed(r); TD.clock_now(r)
         t, s = r.open(PAGE, before=BEFORE, width=390, height=844)
-        ok('a phone is asked first: "Ready for a quick game?" with the two buttons',
+        ok('a phone is asked first: "Where would you like to play?" with Phone as the TV and Computer as the TV',
            r.until(s, 'document.getElementById("qpPhone").classList.contains("on")', 40) is True and
-           r.ask(s, 'document.querySelector("#qpPhone .st-h").textContent') == 'Ready for a quick game?' and
-           r.ask(s, '[document.getElementById("qpOnPhone").textContent, document.getElementById("qpNeedBig").textContent].join("|")') == "Play on this phone|I've got a laptop or TV here", r.ask(s, 'document.body.className'))
+           r.ask(s, 'document.querySelector("#qpPhone .st-h").textContent') == 'Where would you like to play?' and
+           r.ask(s, '[document.getElementById("qpOnPhone").textContent, document.getElementById("qpNeedBig").textContent].join("|")') == "Phone as the TV|Computer as the TV", r.ask(s, 'document.body.className'))
         ok('  "Scan with your phone to play" is not on the page', 'scan with your phone' not in (r.ask(s, 'document.body.innerText') or '').lower())
         f = r.json(s, FIT, {})
         ok('  the question is the website\'s own card, inside the screen, buttons 44px or taller', f.get('wide', 1) <= 0 and f.get('left', -1) >= 0 and f.get('right', 9999) <= f.get('vw', 0) and f.get('small', 1) == 0, f)
         if SHOTS: r.shot(s, os.path.join(SHOTS, 'quick-phone-choose-390px.jpg'))
         TD.clickid(r, s, 'qpOnPhone')
-        ok('Play on this phone: the real trivia phone screen fills the phone (play.html), the console runs itself',
+        ok('Phone as the TV: the real trivia phone screen fills the phone (play.html), the console runs itself',
            r.until(s, '(function(){ var f=document.querySelector("#qpStage iframe.screen"); return !!f && /\\/app\\/trivia\\/play\\.html\\?room=/.test(f.getAttribute("src")); })()', 60) is True, r.ask(s, 'document.body.className'))
         IF(r, s, 'true')
         _poll(lambda: IF(r, s, '!!document.getElementById("joinBtn")') is True, 40)
@@ -213,7 +217,7 @@ def scene_b(RIG):
         t, s = r.open(PAGE, before=BEFORE, width=390, height=844)
         r.until(s, 'document.getElementById("qpPhone").classList.contains("on")', 40)
         TD.clickid(r, s, 'qpNeedBig')
-        ok('"I\'ve got a laptop or TV here": the code to type on the big screen, in the website\'s own TV-code line',
+        ok('"Computer as the TV": the code to type on the big screen, in the website\'s own TV-code line',
            r.until(s, 'document.getElementById("qpCode").classList.contains("on")', 10) is True and
            re.match(r'^[A-Z0-9]{4,8}$', r.ask(s, 'document.getElementById("qpTvCode").textContent') or '') is not None and
            'venueplay.com.au/tv' in (r.ask(s, 'document.getElementById("qpTvLine").innerText') or ''), r.ask(s, 'document.getElementById("qpCode").innerText'))
@@ -239,17 +243,26 @@ def scene_c(RIG):
             t, s = r.open(PAGE + '?device=computer', before=BEFORE + 'localStorage.removeItem("vpqGames-%s");' % r.W.info['venue'] + ORDER, width=w, height=h)   # every width is a first visit
             first = r.until(s, 'document.getElementById("qpGames").classList.contains("on")', 90)
             if w == 320:
-                ok('the LATER order (games before the demo) is one array line: the games question comes first, no game yet', first is True and not r.ask(s, 'document.body.classList.contains("playing")'), r.ask(s, 'document.body.className'))
+                ok('the phase 2 order (games, try, demo) is the config line: the games question comes first, no game yet', first is True and not r.ask(s, 'document.body.classList.contains("playing")'), r.ask(s, 'document.body.className'))
             f = r.json(s, FIT, {})
             ok('%dpx: the games card: nothing wider than the screen, inside it, buttons and choices 44px or taller' % w, first is True and f.get('wide', 1) <= 0 and f.get('left', -1) >= 0 and f.get('right', 9999) <= f.get('vw', 0) and f.get('small', 1) == 0, f)
             nb = r.json(s, '(function(){ var b=document.getElementById("qpGamesGo").getBoundingClientRect(); return {bottom:Math.round(b.bottom), vh:window.innerHeight}; })()', {})
             ok('%dpx: the Next button is on the screen without scrolling' % w, nb.get('bottom', 9999) <= nb.get('vh', 0), nb)
             if SHOTS: r.shot(s, os.path.join(SHOTS, 'quick-games-%dpx.jpg' % w))
             TD.clickid(r, s, 'qpGamesGo')
-            ok('%dpx: after the games question the real TV comes up' % w, r.until(s, '!!document.querySelector("#qpStage iframe.screen") && document.body.classList.contains("playing")', 40) is True, r.ask(s, 'document.body.className'))
+            tr = r.until(s, 'document.getElementById("qpTry").classList.contains("on")', 20)
+            f = r.json(s, FIT, {})
+            ok('%dpx: Which would you like to try? comes next: trivia to tap, musical bingo disabled and saying Coming soon; nothing wider than the screen, buttons 44px or taller' % w,
+               tr is True and r.ask(s, 'document.getElementById("qpTryHead").textContent') == 'Which would you like to try?' and
+               r.ask(s, 'document.getElementById("qpTry-trivia").disabled') is False and r.ask(s, 'document.getElementById("qpTry-musical").disabled') is True and
+               'Coming soon' in (r.ask(s, 'document.getElementById("qpTry-musical").textContent') or '') and
+               f.get('wide', 1) <= 0 and f.get('left', -1) >= 0 and f.get('right', 9999) <= f.get('vw', 0) and f.get('small', 1) == 0, f)
+            if SHOTS: r.shot(s, os.path.join(SHOTS, 'quick-try-%dpx.jpg' % w))
+            TD.clickid(r, s, 'qpTry-trivia')
+            ok('%dpx: after the games and try questions the real TV comes up' % w, r.until(s, '!!document.querySelector("#qpStage iframe.screen") && document.body.classList.contains("playing")', 40) is True, r.ask(s, 'document.body.className'))
             if w in (390, 1440) and SHOTS:
                 time.sleep(8); r.shot(s, os.path.join(SHOTS, 'quick-tv-%dpx.jpg' % w))
-            r.ask(s, 'document.body.classList.remove("playing"); document.getElementById("qpGames").classList.remove("on"); document.getElementById("qpChoices").classList.add("on"); true')
+            r.ask(s, 'document.body.classList.remove("playing"); document.getElementById("qpTry").classList.remove("on"); document.getElementById("qpChoices").classList.add("on"); true')
             ok('%dpx: the thank-you is not showing under the four buttons' % w, r.ask(s, 'getComputedStyle(document.getElementById("qpThanks")).display') == 'none', r.ask(s, 'getComputedStyle(document.getElementById("qpThanks")).display'))
             f = r.json(s, FIT, {})
             ok('%dpx: the choices card: nothing wider than the screen, buttons 44px or taller, the same four buttons' % w, f.get('wide', 1) <= 0 and f.get('left', -1) >= 0 and f.get('right', 9999) <= f.get('vw', 0) and f.get('small', 1) == 0 and
@@ -307,8 +320,8 @@ def scene_f(RIG):
     try:
         quick_seed(r); TD.clock_now(r)
         t, s = r.open(PAGE + '?device=tablet', before=BEFORE, width=820, height=1180)
-        ok('an upright tablet is asked first, like a phone: Play on this tablet / I\'ve got a laptop or TV here, no QR TV',
-           r.until(s, 'document.getElementById("qpPhone").classList.contains("on")', 40) is True and r.ask(s, 'document.getElementById("qpOnPhone").textContent') == 'Play on this tablet' and r.ask(s, 'document.body.classList.contains("playing")') is False, r.ask(s, 'document.body.className'))
+        ok('an upright tablet is asked first, like a phone: Tablet as the TV / Computer as the TV, no QR TV',
+           r.until(s, 'document.getElementById("qpPhone").classList.contains("on")', 40) is True and r.ask(s, 'document.getElementById("qpOnPhone").textContent') == 'Tablet as the TV' and r.ask(s, 'document.body.classList.contains("playing")') is False, r.ask(s, 'document.body.className'))
         if SHOTS: r.shot(s, os.path.join(SHOTS, 'quick-tablet-choose-820px.jpg'))
         r.close_tab(t)
         t, s = r.open(PAGE + '?device=tablet', before=BEFORE, width=1180, height=820)
@@ -316,7 +329,7 @@ def scene_f(RIG):
         r.close_tab(t)
         SAVED = 'localStorage.setItem("vpqGames-%s","1");' % r.W.info['venue']
         t, s = r.open(PAGE + '?device=computer', before=BEFORE + SAVED + ORDER, width=1440, height=900)
-        ok('when the games answer is already saved the question is skipped (order: games first, so straight to the demo)', r.until(s, 'document.body.classList.contains("playing")', 40) is True and r.ask(s, 'document.getElementById("qpGames").classList.contains("on")') is False, r.ask(s, 'document.body.className'))
+        ok('when the games answer is already saved the question is skipped (order: games first, so on to Which would you like to try?, then the demo)', r.until(s, 'document.getElementById("qpTry").classList.contains("on")', 40) is True and r.ask(s, 'document.body.classList.contains("playing")') is False and (TD.clickid(r, s, 'qpTry-trivia') or True) and r.until(s, 'document.body.classList.contains("playing")', 40) is True and r.ask(s, 'document.getElementById("qpGames").classList.contains("on")') is False, r.ask(s, 'document.body.className'))
         r.close_tab(t)
     finally:
         r.close()
