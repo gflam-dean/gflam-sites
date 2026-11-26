@@ -1055,9 +1055,9 @@ MUTATIONS = [
      '"prove": "no-such-suite.test.py"',
      'a never-again check nobody has broken on purpose'),
     ('never-again.test.py', 'tools/never-again-map.json',
-     '"gap_until": "2026-12-04"',
-     '"gap_until": "2026-01-01"',
-     'a never-again gap left open past its date'),
+     '{"id": "phone-total-vs-board", "inbox": "288.2", "fault": "phone final score 140 vs board 148 for the same player", "check"',
+     '{"id": "phone-total-vs-board", "inbox": "288.2", "fault": "phone final score 140 vs board 148 for the same player", "status": "gap", "gap_note": "reopened on purpose to see this go red", "gap_until": "2026-01-01", "check"',
+     'the phone-total row reopened as a gap (past its date), no longer held by the guard test'),
     # ---- 22 Nov 2026 (job list row 167): a phone night for the venue's own pattern, "Any 5 numbers", on the rig.
     # Proven 16 Nov 2026 on the test server vp-tests-1: all four broken together, each named check went red (76 of 86), restored.
     ('any5-phone-claim-in-chrome.test.py', 'venueplay/play.html',
