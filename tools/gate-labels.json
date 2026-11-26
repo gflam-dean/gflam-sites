@@ -204,6 +204,7 @@
   "gate-reliability.test.py",
   "gate-server.test.py",
   "gflam-unsub.test.py",
+  "gflam-claims-26nov.test.py",
   "git-shim.test.py",
   "group-billing.test.js",
   "health.test.js",
