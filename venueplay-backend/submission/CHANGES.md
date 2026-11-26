@@ -41,7 +41,3 @@ Why a v1.2 pack: custom bingo patterns (VP-DRAW-1.2) went live on 27 October 202
 ## What is still owed before lodgement
 
 The lodgement checklist's section A, in short: Dean's confirmations (version described, prize figure, fallback for Queensland, the two 20 October findings, opt-in capture, the scope sentence in the email), the signed forms and letter, the security statement, the test venue login, the PDF, the regenerated samples and bingo flow charts, the live SQL dump, and the phone call to the Technical Unit.
-
-## VP-DRAW-1.4 (26 November 2026) DRAFT, not approved
-
-- DRAFT, not approved by Dean, not submitted, not released. `vp-draw-1.3-to-1.4-change-summary.md`: the one-page summary of 1.4 (the ticket number the server hands out avoids the numbers the host console says the phone already holds, and the numbers of that phone's own recorded tablet tickets; nothing is voided). Manifest hash `e6faf410babcc1d124e62b07e4dfb17241645d5813d9f972809e5c387a94f356`. The generator, the draw, the tickets, the claim rule and the fallback switch are unchanged; the components whose text changed are `handleBingoDeal`, `bingoDealHands` (VP-DEAL-1) and the new `bingoHeldNumbers`.

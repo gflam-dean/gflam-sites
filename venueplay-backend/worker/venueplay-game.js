@@ -148,7 +148,7 @@
 const BUILD = '23 Nov 2026, 16:45 · 554dd93b';   // tools/stamp-workers.py, do not edit by hand
 /* The regulated bingo code (VP-DRAW, venueplay-backend/worker/vp-draw.js) and the hash of its manifest
    (tools/regulated-manifest.json). Both on /health. tools/regulated.py writes this line; never by hand. */
-const VP_DRAW_MANIFEST = 'e6faf410babcc1d124e62b07e4dfb17241645d5813d9f972809e5c387a94f356';
+const VP_DRAW_MANIFEST = '5a38cc075ab78ca7f8454df47914fc862b204b86c0bdd44471bd7a7f1001f244';
 /* ---------------------------------------------------------------------------
  * ANTI-ABUSE TUNING (soft limits; Workers KV is eventually consistent so these
  * are approximate under a burst, which is fine for abuse control). All windows
@@ -10967,19 +10967,12 @@ async function hostDrawRpc(request, env, json, fn, extra, gate) {
  * voided server ticket happens to share its random number (bingoDealHands). No change to the draw, the
  * tickets, the claim rule or the switch.
  *
- * VP-DRAW-1.4 (DRAFT, not approved, 26 Nov 2026): a ticket number the server hands out (freshCardNo, 100 to 999, a label and
- * not an outcome) now avoids the numbers the host console says the phone already holds off the record (held:
- * tablet tickets the record refused after ball 1), and the numbers of that phone's own recorded tablet tickets.
- * Nothing is voided or replaced by this. The console only
- * ever NARROWS the numbers the server may issue; it never chooses a number or a ticket's cells. No change to the
- * random number generator (randInt, shuffle1to90, generateStrip, freshCardNo), the claim rule or the switch.
- *
  * HOW IT CHANGES. Any change to this file must raise VP_DRAW_VERSION and regenerate
  * tools/regulated-manifest.json (python3 tools/regulated.py --update) in the same commit. The local gate
  * and release.py refuse anything else, and /health reports the version and the manifest hash, so what
  * is running can be checked against what was described to OLGR.
  */
-const VP_DRAW_VERSION = 'VP-DRAW-1.4';
+const VP_DRAW_VERSION = 'VP-DRAW-1.3';
 
 // Uniform random integer in [0, max) using rejection sampling over getRandomValues.
 function randInt(max) {
@@ -11568,17 +11561,6 @@ async function bingoDrawForStaff(env, authUserId, drawId) {
   return { draw: draws[0], staff };
 }
 
-// The ticket numbers a phone says it holds that the record does not (a whole number 100 to 99999, at most a
-// phone's 24, no repeats). Anything else is ignored; it can never fail a deal.
-function bingoHeldNumbers(raw) {
-  const out = [];
-  if (!Array.isArray(raw)) return out;
-  raw.slice(0, BINGO_DEAL_MAX_TICKETS).forEach(function (n) {
-    if (typeof n === 'number' && Number.isInteger(n) && n >= 100 && n < 100000 && out.indexOf(n) < 0) out.push(n);
-  });
-  return out;
-}
-
 async function handleBingoDeal(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);
   const b = await readJson(request);
@@ -11608,11 +11590,6 @@ async function handleBingoDeal(request, env, json) {
     } else {
       const want = parseInt(h.want, 10);
       hand.want = Math.max(0, Math.min(BINGO_DEAL_MAX_TICKETS, Number.isFinite(want) ? want : 0));
-      /* THE NUMBERS THIS PHONE ALREADY HOLDS THAT THE RECORD DOES NOT (VP-DRAW-1.4, 26 Nov 2026): tablet tickets the
-         record refused after ball 1 have no row here, so a fresh number could land on one and the console would drop
-         the ticket the player is marking. The console sends them as held; they are never drawn for this phone. An
-         old console sends nothing (field absent: nothing avoided, as before). */
-      hand.held = bingoHeldNumbers(h.held);
     }
     named.add(pid);
     hands.push(hand);
@@ -11714,12 +11691,6 @@ async function bingoDealHands(env, json, draw, hands, refused, paperNight, stand
       });
       return;
     }
-    /* Numbers this phone already holds off the server's list (the console's held, and its recorded tablet
-       tickets): never drawn for THIS phone's tickets (taken out of `used` again at the end of this phone). */
-    const own = [];
-    (h.held || []).concat(mine.filter((t) => t.source === 'tablet' && t.card_no != null).map((t) => t.card_no)).forEach(function (n) {
-      if (!used.has(n)) { used.add(n); own.push(n); }
-    });
     const live = mine.filter((t) => t.dealt_at && !t.voided_at);
     if (h.want > live.length) {
       let need = h.want - live.length;
@@ -11743,7 +11714,6 @@ async function bingoDealHands(env, json, draw, hands, refused, paperNight, stand
       // Fewer than they hold (a sale corrected at the bar): the newest go back. Voided, never deleted.
       live.slice(h.want).forEach((t) => voids.push(t.id));
     }
-    own.forEach((n) => used.delete(n));
   });
   try {
     if (inserts.length) await sbInsert(env, 'vp_bingo_tickets', inserts, false);
