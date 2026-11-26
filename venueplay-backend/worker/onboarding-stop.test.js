@@ -522,17 +522,24 @@ step(function () {
     ok('the Worker adds NO link-days sentence to it ("This link is available for N days, until ...", "expires in N days", 90): its only "expires" is the 3 days the Mac wrote',
        !/available for \d+ days?|link is available|\{days\}|\b90\b/i.test(m.html || '') && /expires in 3 days/.test(m.html || '') && !/expires in (?!3 days)\d+/.test(m.html || ''), (m.html || '').slice(-400));
     ok('ONE opt-out only: the words already carry the venue\'s own stop link, so the Worker adds no second "Stop these reminders" footer line', !/Stop these reminders/.test(m.html || '') && (m.html || '').indexOf('/stop/' + TOKEN) >= 0, (m.html || '').slice(-600));
+    ok('INBOX 857: the day27 email does NOT carry the junk line (day3 only, as asked)', !/junk or spam/i.test(m.html || '') && !/junk or spam/i.test(m.text || ''), (m.html || '').slice(-300));
     ok('...the button line is still there, and the link carries the day-27 tag /e7', /The button opens your own account and nothing else\./.test(m.html || '') && /\/s\/[A-Z0-9]{12}\/e7/.test(m.html || ''), (m.html || '').slice(-500));
     reset(); stubSendPath();
     return auto('POST', '/autopilot/prospect/nudge', { venue_id: VID, step: 'final', subject: 'Your venueplay account is still waiting', text: FINAL });
   }).then(function (r) {
     var m = nonAlert()[0] || {};
+    ok('INBOX 857: the final email does NOT carry the junk line (day3 only, as asked)', !/junk or spam/i.test(m.html || '') && !/junk or spam/i.test(m.text || ''), (m.html || '').slice(-300));
     ok('a final email goes (200), tagged /ef, with no Worker link-days sentence at all', r.status === 200 && !allDays(m) && /\/s\/[A-Z0-9]{12}\/ef/.test(m.html || ''), r.status + ' ' + (m.html || '').slice(-400));
     reset(); stubSendPath();
     return auto('POST', '/autopilot/prospect/nudge', { venue_id: VID, step: 'day3', subject: 'Your venueplay sign-in link again', text: 'Hey Pat,\n\nWe noticed you haven\'t logged in yet. Here\'s your sign-in link again.\n\nDon\'t want these reminders? {stop} or reply STOP.\n\nCheers,\nthe venueplay team' });
   }).then(function (r) {
     var m = nonAlert()[0] || {};
     ok('a day3 email goes with no link-days sentence from the Worker and the /e3 tag', r.status === 200 && !allDays(m) && /\/s\/[A-Z0-9]{12}\/e3/.test(m.html || ''), r.status + ' ' + (m.html || '').slice(-300));
+    var jh = m.html || '', jt = m.text || '';
+    var JUNKRE = /Can(?:'|&#39;)t see it\? Check your junk or spam folder\./g;
+    ok('INBOX 857: the day3 email says the junk line ONCE in the html and ONCE in the text part (plain apostrophe in the text), no long dash', (jh.match(JUNKRE) || []).length === 1 && jt.split("Can't see it? Check your junk or spam folder.").length === 2 && !/[\u2014\u2013]/.test(jh.slice(jh.indexOf('Can')) ), (jh || '').slice(-500));
+    ok('...it sits AFTER the button line ("The button opens your own account and nothing else.") and BEFORE the footer ("Need a hand?"), as its own 14px grey paragraph', jh.indexOf('nothing else.') > 0 && jh.indexOf('nothing else.') < jh.search(JUNKRE) && jh.search(JUNKRE) < jh.indexOf('Need a hand?') && /<p style="margin:10px 0 0;font-size:14px;line-height:1\.6;color:#6a6a74" data-junk-line="1">Can(?:'|&#39;)t see it\? Check your junk or spam folder\.<\/p>/.test(jh), (jh || '').slice(-700));
+    ok('...and the same in the plain-text part: after the button line, before "Need a hand?"', jt.indexOf('nothing else.') > 0 && jt.indexOf('nothing else.') < jt.indexOf("Check your junk or spam folder.") && jt.indexOf("Check your junk or spam folder.") < jt.indexOf('Need a hand?'), jt.slice(-500));
     reset(); stubSendPath();
     return auto('POST', '/autopilot/prospect/nudge', { venue_id: VID, step: 'expiry', subject: 'x', text: NUDGE });
   }).then(function (r) {

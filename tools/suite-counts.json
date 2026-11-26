@@ -2116,7 +2116,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/app/signin-email-fallback.test.js": {
-  "checks": 66,
+  "checks": 68,
   "counted_by": "lines"
  },
  "venueplay-backend/app/song-excluded-acts.test.js": {
@@ -2240,7 +2240,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/onboarding-stop.test.js": {
-  "checks": 132,
+  "checks": 137,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/one-game.test.js": {

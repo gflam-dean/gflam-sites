@@ -441,7 +441,9 @@ function liveLinks(user) { var now = Date.now(); return DB.vp_signin_links.filte
     check('and in the plain-text part, the exact words', jt.indexOf(JUNKL) >= 0 && jt.split(JUNKL).length === 2, jt.slice(0, 300));
     check('and no em dash in the line', !/[\u2014\u2013]/.test(JUNKL));
   }
-  check('the Worker never puts the line in a text message or any other string (it lives in the template only)', readFile('venueplay-backend/worker/venueplay-api-FULL.js').indexOf('junk or spam') === -1);
+  /* INBOX 857 (26 Nov 2026): the Worker now holds the words in ONE constant, for the day-3 nudge email only (onboarding-stop.test.js pins where it sits). Still never in a text message, and never typed a second time. */
+  var WK = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
+  check('the Worker holds the junk words once (one constant), word for word the same as the template, used only by the nudge email, never in a text message', WK.split('junk or spam').length === 2 && WK.indexOf("const VPA_JUNK_LINE_HTML = 'Can&#39;t see it? Check your junk or spam folder.';") > 0 && WK.split('VPA_JUNK_LINE_HTML').length === 3 && !/vpaSendSms\([^\n]*VPA_JUNK_LINE_HTML|vpaSigninTextBody[^\n]*VPA_JUNK_LINE_HTML/.test(WK));
 
   section('3e. Nothing anywhere opens the email-code sign-in first');
   check('no page, script, email or Worker carries ?signin=email any more', ['venueplay/app/index.html', 'venueplay/app/go.html', 'venueplay/app/vp-oneclick.js', 'venueplay/emails/welcome-prospect.html',
