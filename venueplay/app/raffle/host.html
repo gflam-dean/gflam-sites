@@ -1131,6 +1131,7 @@
      of VB) is shown exactly as they typed it; only a plain "Meat tray" is lowered. */
   function lower(p){ p=String(p||""); return (/^[A-Z][a-z]/.test(p) && !/[A-Z]/.test(p.slice(1))) ? p.charAt(0).toLowerCase()+p.slice(1) : p; }
   function drawLabel(){
+    if(G.claimUnsaved) return G.savingClaim ? "Saving the claim\u2026" : "Save the claim, then draw";
     if(G.lastWin){
       if(G.jackOn) return "Draw again";
       return (G.prizeIdx < G.prizes.length) ? ("Draw the next prize: "+lower(G.prizes[G.prizeIdx])) : (drawingPrize() ? "Draw the next prize" : "Add another prize");   // a typed prize still draws, as the quick draw always has
@@ -1290,6 +1291,7 @@
   }
   function startDraw(){
     if(G.busy) return;
+    if(G.claimUnsaved) return;   // the last winner's claim is not saved yet: the next draw would hand the same winner back
     readInputs();
     if(!validRange()){ hostError("Enter a valid ticket range first.", "range"); return; }
     if(isNaN(G.time)){ hostError("Time to claim has to be 0 for no time limit, or 30 seconds or more.", "time"); return; }
@@ -1434,6 +1436,10 @@
     G.round.resolved=true; clearTimers(); disarmRedraw();
     clearHostErrorIf("timeup");   // claimed: "Time is up on ticket N" is no longer true
     var nums=G.round.numbers.slice(), pz=G.round.prize, seq=G.round.seq;
+    /* THE CLAIM IS UNSAVED UNTIL THE SERVER SAYS IT IS (26 Nov 2026, INBOX 844). This used to post and forget: on a failed
+       post only a red line showed, the round stayed "drawn" on the server, and the next Draw was handed the same winner again.
+       Now the Draw button waits for the save (see saveClaim). */
+    if(G.gameId && seq!=null) G.claimUnsaved={ seq:seq, nums:nums };
     logResults("claimed");
     for(var i=0;i<nums.length;i++){ G.drawn[nums[i]]=true; }
     send({ t:"claimed", numbers:nums, prizeLabel:pz, pad:padWidth(), min:G.min, max:G.max });
@@ -1452,7 +1458,27 @@
     _suppressIdle=false;
     _celebrateUntil=Date.now()+CLAIM_CELEBRATE_MS;   // the 30 second heartbeat is held off too
     setTimeout(function(){ _celebrateUntil=0; if(!G.round && !G.busy) sendIdle(); }, CLAIM_CELEBRATE_MS);   // G.busy covers the whole spin, when G.round is still null
-    if(G.gameId && seq!=null){ apiPost("/host/draw/resolve",{ game_id:G.gameId, seq:seq, outcome:"claimed" }).catch(function(e){ hostError(e.message); }); }
+    if(G.claimUnsaved){ drawBtnNext(); saveClaim(seq, nums, CLAIM_SAVE_TRIES); }
+  }
+  /* Save the claim: three tries, a moment apart. A 409 means another tablet already recorded this draw, so retrying cannot
+     change it: the host is told and is not held. Any other failure leaves the claim UNSAVED: the same winner stays the
+     round, nothing is re-drawn or dropped, the Draw button reads "Save the claim, then draw" and saves it again. */
+  var CLAIM_SAVE_TRIES=3, CLAIM_SAVE_GAP_MS=1500;
+  function saveClaim(seq, nums, tries){
+    G.savingClaim=true; drawBtnNext();
+    return apiPost("/host/draw/resolve",{ game_id:G.gameId, seq:seq, outcome:"claimed" }).then(function(){
+      G.claimUnsaved=null; G.savingClaim=false; clearHostErrorIf("claimsave"); drawBtnNext(); return true;
+    }, function(e){
+      if(e && e.status===409){ G.claimUnsaved=null; G.savingClaim=false; hostError(e.message||"This draw is already recorded. Reload this page to see the current draw."); drawBtnNext(); return false; }
+      if(tries>1) return new Promise(function(res){ setTimeout(res, CLAIM_SAVE_GAP_MS); }).then(function(){ return saveClaim(seq, nums, tries-1); });
+      G.claimUnsaved={ seq:seq, nums:nums }; G.savingClaim=false; drawBtnNext();
+      hostError(ticketWords(nums)+" is not saved as claimed yet. Tap the button at the bottom to save it again. The next draw waits until it is saved.", "claimsave");
+      return false;
+    });
+  }
+  function retryClaimSave(){
+    var u=G.claimUnsaved; if(!u || G.savingClaim) return;
+    saveClaim(u.seq, u.nums, CLAIM_SAVE_TRIES);
   }
   // winner not here -> mark that round no_show on the server and draw a replacement
   function onRedraw(auto){
@@ -1614,6 +1640,7 @@
   /* waitRecord: the draw is refused by the Worker until tonight's acceptance is on the record (14 Oct 2026). */
   /* Every prize is drawn: the step 3 button reads "Add another prize" and takes the host back to the setup. */
   $("drawBtn").addEventListener("click", function(e){
+    if(G.claimUnsaved){ e.stopImmediatePropagation(); retryClaimSave(); return; }
     if(G.lastWin && !G.jackOn && G.prizeIdx>=G.prizes.length && !drawingPrize()){ e.stopImmediatePropagation(); G.lastWin=null; drawBtnIdle(); try{ $("prizeField").scrollIntoView({ block:"start" }); }catch(x){} }
   });
   $("drawBtn").addEventListener("click", function(){ if(window.VPGaming) VPGaming.gateFor("raffle", startDrawGated, { waitRecord:true, freeEntry: !!G.freeEntry }); else startDraw(); });

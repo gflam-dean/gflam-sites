@@ -512,6 +512,11 @@
   function renderDrawing(){
     cancelAdsReturn(); clearRedraw(); clearHold();
     stopCountdown(); stopCelebrate();
+    /* A HOST THAT GOES QUIET MID-DRAW (26 Nov 2026, INBOX 844). No pick and no winner used to leave this spinning for
+       ever. The same timer the winner screen uses now takes the wall back to the venue's own screen, with no words, a
+       spin plus 45 seconds out (time for the host's request to answer on slow wifi). A winner or a redraw that does
+       arrive cancels or re-arms it, so a late result is still shown. */
+    scheduleAdsReturn(((styleOn() ? (S.styleSecs||9) : (S.spinSecs||4))*1000) + 45000);
     if(styleOn()){ stopSpin(); showLayer("tvStyle"); makeStage().start(); if(S.pick) S.stage.setPick({ number:S.pick }); return; }
     $("tvDrawPrize").textContent=S.prizeLabel;
     showLayer("tvDraw");
