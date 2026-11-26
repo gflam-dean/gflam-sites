@@ -504,13 +504,16 @@ function alertSubjectChecks() {
     if (/^'Re: ' \+ helpLine\(subj, 150\) \+ ' ' \+ helpReplyTag\(t\),?$/.test(line)) { helpSubjects++; continue; }
     // The once-a-day "alerts paused" email, to us, when the help desk's daily alert cap is reached.
     if (/^vpaStaffSubject\('fyi', '\[Help desk\] Alerts paused for today: ' \+ cap \+ ' reached'\),?$/.test(line)) { helpSubjects++; continue; }
+    // INBOX 841 (26 Nov 2026): the two help desk alerts to staff, an email that could not be filed and the overdue digest (tools/test-help-alerts.js runs both).
+    if (/^vpaStaffSubject\('action', '\[Help desk\] An email could not be filed: ' \+ helpLine\(subject, 80\)\),?$/.test(line)) { helpSubjects++; continue; }
+    if (/^vpaStaffSubject\('action', '\[Help desk\] ' \+ n \+ \(n === 1 \? ' ticket is' : ' tickets are'\) \+ ' waiting for a reply'\),?$/.test(line)) { helpSubjects++; continue; }
     // The acknowledgement to whoever wrote in (23 Oct 2026): the number and the reply secret, built in one place.
     if (/^helpAckSubject\(t\),?$/.test(line)) { helpSubjects++; continue; }
     if (CUSTOMER_SUBJECTS.some(function (c) { return line.indexOf(c) >= 0; })) continue;
     uncovered.push(line.slice(0, 70));
   }
   pass("every subject line in the Worker was found", subjects.length >= 7, subjects.length + " found");
-  pass("the help desk's four emails (staff alert, reply to the asker, alerts paused, the acknowledgement) are all seen and named", helpSubjects === 4, helpSubjects + " of 4");
+  pass("the help desk's six emails (staff alert, reply to the asker, alerts paused, the acknowledgement, an email not filed, tickets waiting) are all seen and named", helpSubjects === 6, helpSubjects + " of 6");
   pass("and each one is either an alert to us or a named email to a venue",
        uncovered.length === 0, uncovered.join(" | "));
   var viaHelper = subjects.filter(function (l) { return /vpaAlertSubject/.test(l); }).length;

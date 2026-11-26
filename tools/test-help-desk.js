@@ -458,7 +458,7 @@ var PATRON = { brand: 'venueplay', kind: 'patron', name: 'Jo', email: 'Jo@Exampl
   var m = sent[0];
   check('an accounts reply goes from venueplay accounts, replies to accounts@', rp.status === 200 && m && m.from === 'venueplay Accounts <accounts@send.venueplay.com.au>' && m.reply_to === 'accounts@venueplay.com.au', m && [m.from, m.reply_to]);
   check('to the contact, the subject a person would write: "Re: <their subject> (ticket 1002, ref XXXX-XXXX)", the reference made from its secret', m && m.to.join() === 'owner@royalhotel.com.au' && m.subject === 'Re: ' + T(1002).subject + ' (ticket 1002, ref ' + helpRef(T(1002).reply_token) + ')' && m.subject.indexOf(T(1002).reply_token) === -1 && T(1002).reply_token.length === 12 && helpRef(T(1002).reply_token) !== helpRef(T(1001).reply_token), m && [m.subject, T(1002).reply_token]);
-  check('the reply has a text part beside the HTML, the same words, signed by the admin who sent it', m && m.text === helpPlainFromHtml(m.html) && m.text.indexOf('Refunded the second charge.') === 0 && /\nKind regards,\n\nDean\nvenueplay\n\nP 07 5228 3667\nE accounts@venueplay\.com\.au\nW venueplay\.com\.au\n/.test(m.text) && oneLogo(m.html, false), m && m.text);
+  check('the reply has a text part beside the HTML, the same words, signed by the admin who sent it', m && m.text === helpPlainFromHtml(m.html) && m.text.indexOf('Refunded the second charge.') === 0 && /\nKind regards,\n\nDean\nvenueplay\n\nP 07 5228 3667, Monday to Friday, 9am to 5pm \(Brisbane time\)\nE accounts@venueplay\.com\.au\nW venueplay\.com\.au\n/.test(m.text) && oneLogo(m.html, false), m && m.text);
   /* FIRST NAME ONLY, A REAL NAME REQUIRED, AND THE THREAD UNDER EVERY REPLY (Dean, 5 Nov 2026). */
   DB.vp_platform_admins.push({ auth_user_id: 'aaaaaaaa-0000-4000-8000-00000000000k', role: 'staff', label: 'Kayla Brown' }, { auth_user_id: 'aaaaaaaa-0000-4000-8000-00000000000n', role: 'staff', label: 'kayla@venueplay.com.au' });
   var tk = T(1002), nowT = Date.now();
@@ -1365,12 +1365,14 @@ var PATRON = { brand: 'venueplay', kind: 'patron', name: 'Jo', email: 'Jo@Exampl
   print('THE AUTO REPLY WORDS (Dean, 2 Nov 2026): THE GAME-ON LINE FOR VENUES ONLY, A KNOWN PROSPECT GETS NONE');
   world();
   function ackText(cat, pp) { return helpPlainFromHtml(helpAckHtml({ brand: pp ? 'partyplay' : 'venueplay', category: cat, contact_name: 'Sam Smith', ticket_no: 1042, reply_token: 'abcdEFGH1234ijkl' })); }
-  var GAME = 'If a game is on right now and something has gone wrong, call 07 5228 3667 and press 2.';
+  var HOURS = 'Monday to Friday, 9am to 5pm (Brisbane time)';   // INBOX 841: wherever the number is shown to a customer, the hours come with it
+  var GAME = 'If a game is on right now and something has gone wrong, call 07 5228 3667 and press 2. Phone hours are ' + HOURS + '.';
   var aSales = ackText('sales'), aAcc = ackText('accounts'), aVen = ackText('venue_support'), aPat = ackText('patron_support'), aGen = ackText('general'), aPp = ackText('sales', true);
   check('the acknowledgement is signed "The venueplay team" for every category, never a person', [aSales, aAcc, aVen, aPat, aGen].every(function (x) { return /\nKind regards,\n\nThe venueplay team\nvenueplay\n/.test(x) && !/\bDean\b/.test(x); }), aSales);
-  check('a sales enquiry (a prospect, a website form) is NOT told "if a game is on right now", and keeps the P line in the signature', aSales.indexOf('If a game is on') === -1 && /\nP 07 5228 3667\n/.test(aSales), aSales);
-  check('an accounts ticket is NOT told "if a game is on right now", and keeps the P line', aAcc.indexOf('If a game is on') === -1 && /\nP 07 5228 3667\n/.test(aAcc), aAcc);
-  check('venue support (an existing venue) still gets the game-on line and the P line', aVen.indexOf(GAME) !== -1 && /\nP 07 5228 3667\n/.test(aVen), aVen);
+  check('a sales enquiry (a prospect, a website form) is NOT told "if a game is on right now", and keeps the P line in the signature', aSales.indexOf('If a game is on') === -1 && /\nP 07 5228 3667, Monday to Friday, 9am to 5pm \(Brisbane time\)\n/.test(aSales), aSales);
+  check('an accounts ticket is NOT told "if a game is on right now", and keeps the P line', aAcc.indexOf('If a game is on') === -1 && /\nP 07 5228 3667, Monday to Friday, 9am to 5pm \(Brisbane time\)\n/.test(aAcc), aAcc);
+  check('venue support (an existing venue) still gets the game-on line and the P line', aVen.indexOf(GAME) !== -1 && /\nP 07 5228 3667, Monday to Friday, 9am to 5pm \(Brisbane time\)\n/.test(aVen), aVen);
+  check('every place the ack or the signature shows the number also says the hours, and an HQ reply signature too', [aSales, aAcc, aVen].every(function (x) { return (x.match(/07 5228 3667/g) || []).length === (x.match(/Monday to Friday, 9am to 5pm \(Brisbane time\)/g) || []).length; }) && helpPlainFromHtml(helpSignatureHtml({ brand: 'venueplay', category: 'venue_support' }, 'Harry', 'support@venueplay.com.au', true)).indexOf('9am to 5pm (Brisbane time)') !== -1, [aVen]);
   check('a player, a general hello@ email and PartyPlay get no game-on line', [aPat, aGen, aPp].every(function (x) { return x.indexOf('If a game is on') === -1; }), [aPat, aGen]);
 
   print('THE FORM, AND A KNOWN PROSPECT BY EMAIL');

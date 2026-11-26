@@ -32,6 +32,7 @@ function filterAllowed(f) {
   if (f === 'bad_feedback') return MIG.m137 || MIG.m144;
   return MIG.m144 && f.length <= 400 && /^(venueplay|partyplay):[a-z_]{3,20}(,(venueplay|partyplay):[a-z_]{3,20}){0,19}$/.test(f);
 }
+var HITS = null, NOWMS = Date.parse('2026-11-02T00:00:00Z');
 var realFetch = globalThis.fetch, clock = Date.parse('2026-11-02T00:00:00Z');
 function NOW() { clock += 1000; return new Date(clock).toISOString(); }
 helpNow = function () { return NOW(); };
@@ -41,7 +42,13 @@ globalThis.fetch = function (url, opts) {
     pushes.push(url);
     return Promise.resolve({ ok: true, status: 201, json: function () { return Promise.resolve({}); }, text: function () { return Promise.resolve(''); } });
   }
-  if (/\/rest\/v1\/rpc\/vp_help_hit$/.test(url)) return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve(true); } });
+  if (/\/rest\/v1\/rpc\/vp_help_hit$/.test(url)) {
+    /* HITS, when a section turns it on (26 Nov 2026): the database's own counter, one count per key per window, so a
+       "once an hour" or "once in 2 hours" limit is run for real on a fake clock. Off: every hit is allowed, as before. */
+    var hb = JSON.parse(opts.body), hv = true;
+    if (HITS) { var he = HITS[hb.p_key]; if (!he || NOWMS >= he.until) he = HITS[hb.p_key] = { n: 0, until: NOWMS + hb.p_window_secs * 1000 }; he.n++; hv = he.n <= hb.p_limit; }
+    return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve(hv); } });
+  }
   if (/\/rest\/v1\/vp_help_push_subs/.test(url) && (opts.method || 'GET') === 'POST') {
     var ps = JSON.parse(opts.body);
     if (!filterAllowed(ps.filter)) return Promise.resolve({ ok: false, status: 400, json: function () { return Promise.resolve({ code: '23514' }); },
@@ -275,6 +282,170 @@ function H(o) { return helpParseEmail(mail(o)).headers; }
   check('"payment advice" is filed the same, on its own brand', last().category === 'accounts' && last().status === 'closed' && last().brand === 'partyplay' && sent.length === 0, last());
   await inbound(VPH, mail({ from: 'ap@bigclub.com.au', to: 'accounts@venueplay.com.au', subject: 'Question about our last invoice', mid: '<rm3@x>' }));
   check('an ordinary accounts question still opens a ticket that needs a reply, with its alert', last().status === 'new' && last().category === 'accounts' && sent.some(function (m) { return m.headers && m.headers['X-VP-Help'] === 'alert'; }), last());
+
+  /* ================================================================================================
+     INBOX 841 (26 Nov 2026): THE HELP DESK JOURNEY. Part 1: an email that cannot become a ticket is never lost silently.
+     Cloudflare Email Routing gives the Worker no retry (a throw would bounce the sender), and Migadu keeps its own copy, so
+     the right behaviour is: never throw, never answer the sender, write one trimmed audit row (no body), and tell hello@ once
+     an hour per reason. */
+  print('6. AN EMAIL THAT CANNOT BECOME A TICKET IS NEVER LOST SILENTLY (INBOX 841 part 1)');
+  var realNow = Date.now; HITS = {};
+  function setNow(ms) { NOWMS = ms; Date.now = function () { return NOWMS; }; }
+  setNow(Date.parse('2026-11-26T01:00:00Z'));
+  function failAlerts() { return sent.filter(function (m) { return m.headers && m.headers['X-VP-Help'] === 'alert' && /could not be filed/i.test(m.subject); }); }
+  function auditRows(a) { return (DB.vp_admin_audit || []).filter(function (r) { return r.action === a; }); }
+  world(); DB.vp_admin_audit = [];
+  FAIL['vp_help_tickets:POST'] = 1;
+  var f1;
+  try { f1 = await inbound(VPH, mail({ from: '"Pat Venue" <pat@royalhotel.com.au>', to: 'support@venueplay.com.au', subject: 'Our TV is black', mid: '<f1@x>' })); } catch (e) { f1 = { threw: String(e) }; }
+  check('a database failure on the ticket insert never throws and is reported as failed', f1 && f1.action === 'failed' && !f1.threw, f1);
+  check('no ticket was made', DB.vp_help_tickets.length === 0);
+  var al = failAlerts();
+  check('ONE alert email goes to hello@venueplay.com.au', al.length === 1 && al[0].to.join() === 'hello@venueplay.com.au', sent.map(function (m) { return [m.to, m.subject]; }));
+  check('it names the sender and the subject and says what failed', al[0] && /pat@royalhotel\.com\.au/.test(al[0].html) && /Our TV is black/.test(al[0].html) && /ticket/i.test(al[0].html), al[0] && al[0].html.slice(0, 600));
+  check('it says the original is still in the hello@ mailbox', al[0] && /hello@ mailbox/i.test(al[0].html));
+  check('it carries the X-VP-Help header and comes from the send. domain (so it can never come back in as a ticket)', al[0] && al[0].headers['X-VP-Help'] === 'alert' && /@send\.venueplay\.com\.au>?$/.test(al[0].from), al[0] && al[0].from);
+  check('nothing at all went to the sender', sent.every(function (m) { return m.to.join().indexOf('royalhotel') === -1; }), sent.map(function (m) { return m.to; }));
+  var ar = auditRows('inbound_email_failed');
+  check('one audit row: from, subject, reason and time, no body', ar.length === 1 && ar[0].detail.from === 'pat@royalhotel.com.au' && ar[0].detail.subject === 'Our TV is black' && !!ar[0].detail.reason && !!ar[0].detail.at && JSON.stringify(ar[0]).indexOf('Hello there') === -1, ar[0]);
+  check('the audit row holds exactly these fields and no others (never a body)', ar[0] && Object.keys(ar[0].detail).sort().join() === 'at,error,from,reason,stage,subject,to', ar[0] && Object.keys(ar[0].detail));
+  check('the audit row is an automatic one (no actor)', ar[0] && !ar[0].actor_admin && /automatic/i.test(ar[0].actor_label), ar[0]);
+  FAIL['vp_help_tickets:POST'] = 1; sent.length = 0;
+  await inbound(VPH, mail({ from: 'Sam <sam@pub.com.au>', to: 'support@venueplay.com.au', subject: 'Second failure', mid: '<f2@x>' }));
+  check('a second failure for the same reason within the hour: audit row yes, second email no', failAlerts().length === 0 && auditRows('inbound_email_failed').length === 2, [failAlerts().length, auditRows('inbound_email_failed').length]);
+  setNow(Date.parse('2026-11-26T02:05:00Z')); FAIL['vp_help_tickets:POST'] = 1;
+  await inbound(VPH, mail({ from: 'Sam <sam@pub.com.au>', to: 'support@venueplay.com.au', subject: 'Third failure', mid: '<f3@x>' }));
+  check('an hour later the same reason alerts again', failAlerts().length === 1, failAlerts().length);
+  sent.length = 0;
+  var rd; var realResponse = globalThis.Response; globalThis.Response = function () { throw new Error('stream broke'); };
+  try { rd = await helpInboundEmail({ to: VPH, from: 'bounce@srs.migadu.com', raw: {} }, ENV); } catch (e) { rd = { threw: String(e) }; }
+  globalThis.Response = realResponse;
+  check('a message that cannot be read is another reason: it alerts at once (even inside the hour), never throws', rd && rd.action === 'failed' && failAlerts().length === 1 && /could not be read/i.test(failAlerts()[0].html), [rd, failAlerts().length]);
+  check('with no subject known it still says so, and names the envelope sender', failAlerts()[0] && /unknown/i.test(failAlerts()[0].html) && /bounce@srs\.migadu\.com/.test(failAlerts()[0].html), failAlerts()[0] && failAlerts()[0].html.slice(0, 500));
+  sent.length = 0; var realParse = helpParseEmail; helpParseEmail = function () { throw new Error('bad mime'); };
+  var rp2; try { rp2 = await inbound(VPH, mail({ mid: '<p1@x>' })); } catch (e) { rp2 = { threw: String(e) }; }
+  helpParseEmail = realParse;
+  check('a parse error is its own reason, alerted, and the envelope sender is still named', rp2 && rp2.action === 'failed' && failAlerts().length === 1 && /bounce@srs\.migadu\.com/.test(failAlerts()[0].html), [rp2, failAlerts().length]);
+  sent.length = 0;
+  var ns = await inbound(VPH, ['From: ', 'To: support@venueplay.com.au', 'Subject: Hi I need help', 'Message-ID: <ns@x>', 'Content-Type: text/plain', '', 'Hello'].join('\r\n'));
+  check('an email with no readable sender is not made a ticket, is alerted and audited (a real person may be behind it)', ns.action === 'ignored' && DB.vp_help_tickets.length === 0 && failAlerts().length === 1 && auditRows('inbound_email_failed').some(function (r) { return /no readable sender/i.test(r.detail.reason); }), [ns, failAlerts().length]);
+  world(); DB.vp_admin_audit = []; sent.length = 0; setNow(Date.parse('2026-11-26T05:00:00Z'));
+  FAIL['vp_help_tickets:POST'] = 1; FAIL['vp_admin_audit:POST'] = 1;
+  var f4 = await inbound(VPH, mail({ from: 'Kim <kim@club.com.au>', subject: 'Both down', mid: '<f4@x>' }));
+  check('with the audit table failing too, the email alert still goes and nothing throws', f4.action === 'failed' && failAlerts().length === 1, [f4, failAlerts().length]);
+  world(); DB.vp_admin_audit = []; sent.length = 0; setNow(Date.parse('2026-11-26T08:00:00Z'));
+  var nokey = Object.assign({}, ENV); delete nokey.RESEND_API_KEY; FAIL['vp_help_tickets:POST'] = 1;
+  var f5; try { f5 = await inbound(VPH, mail({ mid: '<f5@x>' }), nokey); } catch (e) { f5 = { threw: String(e) }; }
+  check('with the email service down (no key) the failure still never throws and is still audited', f5.action === 'failed' && auditRows('inbound_email_failed').length === 1 && sent.length === 0, [f5, sent.length]);
+  world(); sent.length = 0;
+  var okm = await inbound(VPH, mail({ from: 'Ana <ana@pub.com.au>', to: 'support@venueplay.com.au', subject: 'Fine', mid: '<ok1@x>' }));
+  check('a good email still makes its ticket and sends no failure alert', okm.action === 'ticket' && failAlerts().length === 0);
+
+  print('7. OTHER SILENT DROPS ARE WRITTEN DOWN (INBOX 841 part 2)');
+  world(); DB.vp_admin_audit = []; sent.length = 0; HITS = {};
+  var li = await helpInboundEmail({ to: VPH, from: 'x@y.z', raw: ['From: Jo <jo@pub.com.au>', 'To: support@venueplay.com.au', 'Subject: Re: our order', 'Message-ID: <l1@x>', 'List-Id: <team.pub.com.au>', 'Content-Type: text/plain', '', 'SECRETBODY'].join('\r\n') }, ENV);
+  var ir = auditRows('inbound_email_ignored');
+  check('a person mail dropped as "a mailing list" leaves an audit row with from, subject and why', li.action === 'ignored' && ir.length === 1 && ir[0].detail.from === 'jo@pub.com.au' && ir[0].detail.subject === 'Re: our order' && ir[0].detail.reason === 'a mailing list', ir[0]);
+  check('and sends nobody anything', sent.length === 0);
+  check('no audit row carries the message body', JSON.stringify(DB.vp_admin_audit).indexOf('SECRETBODY') === -1);
+  await inbound(VPH, mail({ from: 'no-reply@shop.example', mid: '<nr@x>' }));
+  check('an automatic sender is written down too', auditRows('inbound_email_ignored').some(function (r) { return r.detail.reason === 'an automatic sender'; }));
+  await inbound(VPH, mail({ from: 'Help Desk <hello@send.venueplay.com.au>', mid: '<own@x>' }));
+  check('our own mail coming round again is NOT written down (it would be one row per alert)', !auditRows('inbound_email_ignored').some(function (r) { return /our own/.test(r.detail.reason); }));
+  await inbound(VPH, mail({ from: 'reports@mail.yahoo.com', subject: 'Report Domain: venueplay.com.au Submitter: x Report-ID: 1', mid: '<dm9@x>' }));
+  check('a DMARC report is not written down either', !auditRows('inbound_email_ignored').some(function (r) { return /DMARC/.test(r.detail.reason); }));
+  await inbound(VPH, mail({ from: '"American Express" <phish@evil.example>', subject: 'Verify your account', mid: '<ph@x>' }));
+  check('a phishing filing is written down', auditRows('inbound_email_ignored').some(function (r) { return r.detail.action === 'spam'; }), auditRows('inbound_email_ignored'));
+  HITS['ign-audit:' + helpDayKey()] = { n: 9999, until: NOWMS + 1e9 };
+  var before = auditRows('inbound_email_ignored').length;
+  await inbound(VPH, mail({ from: 'no-reply@shop2.example', mid: '<nr2@x>' }));
+  check('past the daily cap the ignored rows stop (a flood cannot fill the audit)', auditRows('inbound_email_ignored').length === before, [before, auditRows('inbound_email_ignored').length]);
+
+  print('8. A REPLY THREADS ONTO ITS TICKET (INBOX 841 part 3)');
+  world(); sent.length = 0; HITS = null;
+  await inbound('accounts@help.venueplay.com.au', mail({ from: 'Fran <fran@bigclub.com.au>', to: 'accounts@venueplay.com.au', subject: 'Invoice question', mid: '<th1@x>' }));
+  var tk = last(); tk.reply_token = tk.reply_token || 'sc_s3W4TIcTU';
+  var refSubj = 'Re: Invoice question ' + helpReplyTag(tk);
+  var n0 = DB.vp_help_tickets.length;
+  var r1 = await inbound('accounts@help.venueplay.com.au', mail({ from: 'Fran <fran@bigclub.com.au>', to: 'accounts@venueplay.com.au', subject: refSubj, mid: '<th2@x>' }));
+  check('a reply to accounts@ with the ticket reference threads as a note (as before)', r1.action === 'note' && DB.vp_help_tickets.length === n0, r1);
+  var r2 = await inbound(VPH, mail({ from: 'Fran <fran@bigclub.com.au>', to: 'hello@venueplay.com.au', subject: refSubj, mid: '<th3@x>' }));
+  check('the same reply arriving through the hello@ feed (category General) still threads', r2.action === 'note' && DB.vp_help_tickets.length === n0, r2);
+  var r3 = await inbound(VPH, mail({ from: 'Fran <fran@bigclub.com.au>', to: 'hello@partyplay.com.au', subject: refSubj, mid: '<th4@x>' }));
+  check('the brand boundary stays: a VenuePlay reference sent to a PartyPlay address does not write on the VenuePlay ticket (a new PartyPlay ticket)', r3.action === 'ticket' && DB.vp_help_ticket_notes.filter(function (x) { return x.ticket_id === tk.id && x.kind === 'email_in'; }).length === 2, r3);
+  var r4 = await inbound(VPH, mail({ from: 'Fran <fran@bigclub.com.au>', to: 'hello@venueplay.com.au', subject: 'Re: Invoice question (ticket ' + tk.ticket_no + ', ref ZZZZ-ZZZZ)', mid: '<th5@x>' }));
+  check('a WRONG secret still never writes on the ticket (a new ticket instead)', r4.action === 'ticket', r4);
+  var notesOn = DB.vp_help_ticket_notes.filter(function (x) { return x.ticket_id === tk.id && x.kind === 'email_in'; }).length;
+  check('the two genuine replies are notes on the one ticket', notesOn === 2, notesOn);
+  var f = helpFromFor('accounts', 'venueplay');
+  check('default: an accounts reply is From accounts@send, Reply-To accounts@ (unchanged)', f.from.indexOf('accounts@send.venueplay.com.au') !== -1 && f.reply_to === 'accounts@venueplay.com.au', f);
+  var f2 = helpFromFor('accounts', 'venueplay', { HELP_ACCOUNTS_REPLY_TO: 'hello' });
+  check('HELP_ACCOUNTS_REPLY_TO=hello: still From accounts@send, but the answer goes to the hello@ mailbox, the feed that always reaches the desk', f2.from.indexOf('accounts@send.venueplay.com.au') !== -1 && f2.reply_to === 'hello@venueplay.com.au', f2);
+  check('any other setting value is ignored', helpFromFor('accounts', 'venueplay', { HELP_ACCOUNTS_REPLY_TO: 'dean@evil.example' }).reply_to === 'accounts@venueplay.com.au');
+  check('the setting never changes another kind or PartyPlay', helpFromFor('venue_support', 'venueplay', { HELP_ACCOUNTS_REPLY_TO: 'hello' }).reply_to === 'support@venueplay.com.au' && helpFromFor('accounts', 'partyplay', { HELP_ACCOUNTS_REPLY_TO: 'hello' }).reply_to === 'hello@partyplay.com.au');
+
+  sent.length = 0;
+  var tkAcc = Object.assign({}, tk, { contact_email: 'fran@bigclub.com.au', subject: 'Invoice question' });
+  await helpSendTicketReply(ENV, tkAcc, 'Thanks Fran.', 'Dean', 'Dean');
+  await helpSendTicketReply(Object.assign({}, ENV, { HELP_ACCOUNTS_REPLY_TO: 'hello' }), tkAcc, 'Thanks Fran.', 'Dean', 'Dean');
+  check('an HQ reply on an accounts ticket uses the setting when the Worker has it, and not otherwise', sent.length === 2 && sent[0].reply_to === 'accounts@venueplay.com.au' && sent[1].reply_to === 'hello@venueplay.com.au' && /accounts@send\.venueplay\.com\.au/.test(sent[1].from), sent.map(function (m) { return [m.from, m.reply_to]; }));
+
+  print('9. A TICKET THAT WAITS PAST THE REPLY RULE IS RAISED (INBOX 841 part 4)');
+  /* Brisbane is UTC+10 all year. Window: Monday to Friday 8am to 6pm, Saturday and Sunday 9am to 3pm. Overdue = 2 hours of OPEN window time with no reply. */
+  function B(s) { return Date.parse(s + ':00+10:00'); }   // a Brisbane wall clock, "2026-11-23T09:00"
+  check('the window: Monday 9am yes, Monday 7:59am no, Monday 6pm no, Saturday 9am yes, Saturday 3pm no, Sunday 2:59pm yes', typeof helpInReplyWindow === 'function' && helpInReplyWindow(B('2026-11-23T09:00')) && !helpInReplyWindow(B('2026-11-23T07:59')) && !helpInReplyWindow(B('2026-11-23T18:00')) && helpInReplyWindow(B('2026-11-28T09:00')) && !helpInReplyWindow(B('2026-11-28T15:00')) && helpInReplyWindow(B('2026-11-29T14:59')));
+  check('window minutes within one weekday morning', typeof helpWindowMinutes === 'function' && helpWindowMinutes(B('2026-11-23T08:30'), B('2026-11-23T10:30')) === 120);
+  check('overnight does not count: Mon 5pm to Tue 9am is 60 + 60', typeof helpWindowMinutes === 'function' && helpWindowMinutes(B('2026-11-23T17:00'), B('2026-11-24T09:00')) === 120);
+  check('a weekend: Fri 5pm to Sat 11am = 60 + 120', typeof helpWindowMinutes === 'function' && helpWindowMinutes(B('2026-11-27T17:00'), B('2026-11-28T11:00')) === 180);
+  check('Sat 3pm to Mon 8am: only Sunday counts, 9 to 3', typeof helpWindowMinutes === 'function' && helpWindowMinutes(B('2026-11-28T15:00'), B('2026-11-30T08:00')) === 360);
+  check('backwards or equal is 0', typeof helpWindowMinutes === 'function' && helpWindowMinutes(B('2026-11-24T10:00'), B('2026-11-23T10:00')) === 0);
+  function tkt(no, createdIso, o) { var id = 'T' + no; DB.vp_help_tickets.push(Object.assign({ id: id, ticket_no: no, brand: 'venueplay', category: 'venue_support', status: 'new', channel: 'email', subject: 'Subject ' + no, contact_email: 'secret' + no + '@private.example', contact_name: 'Private Person' + no, message: 'PRIVATE BODY ' + no, created_at: new Date(B(createdIso)).toISOString() }, o || {})); return id; }
+  function note(tid, kind, iso) { DB.vp_help_ticket_notes.push({ id: 'N' + DB.vp_help_ticket_notes.length, ticket_id: tid, kind: kind, body: 'PRIVATE NOTE', created_at: new Date(B(iso)).toISOString() }); }
+  function digests() { return sent.filter(function (m) { return m.headers && m.headers['X-VP-Help'] === 'alert' && /waiting for a reply/i.test(m.subject); }); }
+  async function sweep(iso) { setNow(B(iso)); try { return await helpOverdueSweep(ENV, NOWMS); } catch (e) { return { threw: String(e) }; } }
+  world(); HITS = {}; sent.length = 0;
+  tkt(1101, '2026-11-23T07:30'); tkt(1102, '2026-11-23T09:00'); tkt(1103, '2026-11-23T07:00', { status: 'waiting' }); tkt(1104, '2026-11-23T07:00', { status: 'closed' }); tkt(1105, '2026-11-23T07:00', { channel: 'phone' });
+  var rep = tkt(1106, '2026-11-23T07:00'); note(rep, 'reply', '2026-11-23T08:30');
+  var again = tkt(1107, '2026-11-23T07:00'); note(again, 'reply', '2026-11-23T08:10'); note(again, 'email_in', '2026-11-23T08:20');
+  tkt(1108, '2026-10-01T09:00');   // far too old: not chased
+  var sw = await sweep('2026-11-23T10:00');
+  var d1 = digests();
+  var nos = ((sw && sw.overdue) || []).map(function (x) { return x.ticket_no; }).sort().join();
+  check('overdue = exactly 1101 (2 h of window time, nobody answered); not 1102 (1 h), 1103 waiting, 1104 closed, 1105 phone, 1106 answered, 1107 (only 100 min since the new email), 1108 (too old)', nos === '1101', [nos, sw]);
+  check('one digest email, to hello@venueplay.com.au, naming ticket 1101, its age and its subject', d1.length === 1 && d1[0].to.join() === 'hello@venueplay.com.au' && /1101/.test(d1[0].html) && /Subject 1101/.test(d1[0].html) && /2 h/.test(d1[0].html), d1[0] && d1[0].html.slice(0, 700));
+  check('the digest has no customer address, name or message', d1[0] && !/private\.example|Private Person|PRIVATE/.test(d1[0].html + d1[0].text));
+  check('it is marked as an alert (never comes back in as a ticket) and is action-needed', d1[0] && d1[0].headers['X-VP-Help'] === 'alert' && /Action needed/.test(d1[0].subject), d1[0] && d1[0].subject);
+  sent.length = 0;
+  var sw2 = await sweep('2026-11-23T11:00');
+  check('an hour later: still overdue but no second email (at most one per 2 hours)', digests().length === 0 && sw2 && sw2.overdue && sw2.overdue.length >= 1, [digests().length, sw2]);
+  var sw3 = await sweep('2026-11-23T12:05');
+  var d3 = digests();
+  check('two hours later it is raised again, now listing 1101, 1102 and 1107', d3.length === 1 && /1101/.test(d3[0].html) && /1102/.test(d3[0].html) && /1107/.test(d3[0].html), d3[0] && d3[0].html.slice(0, 900));
+  sent.length = 0; HITS = {};
+  await sweep('2026-11-23T20:00');
+  check('outside the window (Monday 8pm) nothing is sent, however overdue', digests().length === 0, digests().length);
+  await sweep('2026-11-28T08:00');
+  check('Saturday 8am (before the weekend window) nothing is sent', digests().length === 0);
+  await sweep('2026-11-28T09:30');
+  check('Saturday 9:30am it is sent', digests().length === 1);
+  world(); HITS = {}; sent.length = 0;
+  tkt(1201, '2026-11-23T09:30');
+  var sw5 = await sweep('2026-11-23T10:00');
+  check('nothing overdue: nothing sent', digests().length === 0 && sw5 && sw5.overdue && sw5.overdue.length === 0, sw5);
+  tkt(1202, '2026-11-23T07:00');
+  var sw5b = await sweep('2026-11-23T10:05');
+  check('and the 2 hour limit was not used up by the empty run: the next overdue ticket is raised at once', digests().length === 1, [sw5b, digests().length]);
+  sent.length = 0; HITS = {}; FAIL['vp_help_tickets:GET'] = 1;
+  var sw6 = await sweep('2026-11-23T10:10');
+  check('a failed read never throws (the hourly job goes on) and sends nothing', sw6 && !sw6.threw && digests().length === 0, sw6);
+  world(); HITS = {}; sent.length = 0; for (var q = 0; q < 30; q++) tkt(1300 + q, '2026-11-23T07:00');
+  await sweep('2026-11-23T10:30');
+  check('a long list is cut to 20 lines and says how many more', digests().length === 1 && (digests()[0].html.match(/#13\d\d/g) || []).length <= 20 && /and 10 more/.test(digests()[0].html), digests()[0] && digests()[0].html.slice(0, 300));
+  world(); HITS = {}; sent.length = 0; tkt(1401, '2026-11-23T07:00');
+  setNow(B('2026-11-23T10:30'));
+  try { await _d.scheduled({}, ENV, {}); } catch (e) { check('the hourly trigger runs without throwing', false, String(e)); }
+  check('the hourly trigger raises an overdue ticket (the sweep is wired into scheduled())', digests().length === 1 && /1401/.test(digests()[0].html), digests().length);
+  HITS = null; Date.now = realNow;
 
   print('\n' + (fails ? fails + ' OF ' + ran + ' CHECKS FAILED' : 'ALL ' + ran + ' CHECKS PASSED'));   // the one pass judge's words (tools/passwording.py)
   if (fails) throw new Error(fails + ' failed');

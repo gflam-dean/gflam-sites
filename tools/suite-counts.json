@@ -1024,11 +1024,11 @@
   "counted_by": "lines"
  },
  "tools/test-help-alerts.js": {
-  "checks": 91,
+  "checks": 148,
   "counted_by": "lines"
  },
  "tools/test-help-desk.js": {
-  "checks": 509,
+  "checks": 510,
   "counted_by": "lines"
  },
  "tools/test-help-saved-replies.js": {
