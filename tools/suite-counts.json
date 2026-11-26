@@ -1236,7 +1236,7 @@
   "counted_by": "lines"
  },
  "tools/test-phone-signin.js": {
-  "checks": 82,
+  "checks": 95,
   "counted_by": "lines"
  },
  "tools/test-phones-cannot-be-impersonated.js": {
@@ -2060,7 +2060,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/app/signin-email-fallback.test.js": {
-  "checks": 57,
+  "checks": 66,
   "counted_by": "lines"
  },
  "venueplay-backend/app/song-excluded-acts.test.js": {
