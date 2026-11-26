@@ -2770,5 +2770,9 @@
  "tools/test-hq-month-949c.js": {
   "checks": 44,
   "counted_by": "lines"
+ },
+ "tools/test-starter-slides-341b.js": {
+  "checks": 28,
+  "counted_by": "lines"
  }
 }

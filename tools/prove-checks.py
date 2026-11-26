@@ -128,6 +128,18 @@ MUTATIONS = [
      "mine = (vs||[]).filter(function(v){ return ids[v.id]; });",
      "mine = (vs||[]).filter(function(v){ return ids[v.id]; }).slice(0,3);",
      'the host console venue picker stops at three venues'),
+    # 27 Nov 2026 (job row 341b): the starter slide at setup
+    ('test-starter-slides-341b.js', 'venueplay-backend/worker/venueplay-api-FULL.js', 'const VPB_STARTER_SLIDES_ON = false;', 'const VPB_STARTER_SLIDES_ON = true;', 'the starter slide ships switched on'),
+    ('test-starter-slides-341b.js', 'venueplay-backend/worker/venueplay-api-FULL.js', 'made < VPB_STARTER_FROM) return false;', 'false) return false;', 'an existing venue can get a starter slide'),
+    ('test-starter-slides-341b.js', 'venueplay-backend/worker/venueplay-api-FULL.js', 'if (alreadyMade) return false;', '', 'a venue that deleted its starter slide gets another'),
+    ('test-starter-slides-341b.js', 'venueplay-backend/worker/venueplay-api-FULL.js', 'screenRow.slides.length) return false;', 'false) return false;', 'a venue that already has slides gets a starter slide'),
+    ('test-starter-slides-341b.js', 'venueplay-backend/worker/venueplay-api-FULL.js', 'if (!was || !was.ok) return false;', '', 'an unreadable screen still gets a starter slide'),
+    ('test-starter-slides-341b.js', 'venueplay-backend/worker/venueplay-api-FULL.js', "action: 'starter_slide_made', target", "action: 'starter_slide_asked', target", 'the once-only marker is not the one the check reads'),
+    ('test-starter-slides-341b.js', 'venueplay-backend/worker/venueplay-api-FULL.js', 'vpbStarterClaim(env, g.o, g.venue, was)', 'true', 'logo-upload no longer asks the Worker whether a starter slide is wanted'),
+    ('test-starter-slides-341b.js', 'venueplay/app/billing.html', 'if(r.starter_slide) starterSlide', 'if(true) starterSlide', 'every logo upload makes a starter slide'),
+    ('test-starter-slides-341b.js', 'venueplay/app/billing.html', 'sum/n<70', 'sum/n<-1', 'a black logo stays black on the dark starter slide'),
+    ('test-starter-slides-341b.js', 'venueplay/app/billing.html', 'seconds:8 }));\n        saveScreen(true);', 'seconds:8 }));', 'the starter slide is added but never saved'),
+    ('test-starter-slides-341b.js', 'venueplay/app/billing.html', '|| $("slides").querySelector(".adslide")) return;\n        $("slides")', '|| false) return;\n        $("slides")', 'a venue that added a slide meanwhile gets a second one'),
     # ---- 18 Nov 2026: HQ reads every account through GET /admin/accounts (reports/founding-reads-18nov.md), tools/test-admin-accounts.js
     ('test-admin-accounts.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      "  const actor = await vpaRequireAdmin(request, env, ['owner', 'accounts']);\n  if (actor.error) return json({ error: actor.error }, actor.status);\n  let rows;\n  try {\n    rows = await vpaSelectAll(env, 'venueplay_founding', 'select=' + VPA_ACCOUNT_COLS",

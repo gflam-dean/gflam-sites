@@ -2947,6 +2947,35 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
       saveLogo(true);   // saved now, as chosen; Remove background is a second save
     }).catch(function(err){ showMsg((err && err.message) || "That picture could not be opened. Try a PNG or JPG."); });
   }
+  /* THE STARTER SLIDE (job row 341b, INBOX 172-174). The Worker said this brand-new venue may have one: its logo and its
+     name on a plain dark slide, drawn here (a Worker cannot draw), uploaded and saved like any slide the venue adds.
+     Dark ink goes white (the dark-to-light rule). Only if the venue still has no slide rows on screen. */
+  function starterSlide(logoData, forVenue){
+    if(!screenCurrent || screenCurrent.id!==forVenue || $("slides").querySelector(".adslide")) return;
+    var img = new Image();
+    img.onload = function(){
+      var W=1920, H=1080, c=document.createElement("canvas"); c.width=W; c.height=H; var x=c.getContext("2d");
+      x.fillStyle="#0b0b12"; x.fillRect(0,0,W,H);
+      var lc=document.createElement("canvas"), lw=img.width, lh=img.height; lc.width=lw; lc.height=lh;
+      var lx=lc.getContext("2d"); lx.drawImage(img,0,0);
+      try{
+        var id=lx.getImageData(0,0,lw,lh), d=id.data, sum=0, n=0, i;
+        for(i=0;i<d.length;i+=4){ if(d[i+3]>40){ sum+=(d[i]*0.3+d[i+1]*0.59+d[i+2]*0.11); n++; } }
+        if(n && sum/n<70){ for(i=0;i<d.length;i+=4){ d[i]=255; d[i+1]=255; d[i+2]=255; } lx.putImageData(id,0,0); }
+      }catch(e){}
+      var s=Math.min(1200/lw, 560/lh), dw=lw*s, dh=lh*s;
+      x.drawImage(lc,(W-dw)/2,200+(560-dh)/2,dw,dh);
+      x.fillStyle="#ffffff"; x.textAlign="center"; x.font="700 84px Helvetica, Arial, sans-serif";
+      x.fillText(String((screenCurrent && screenCurrent.name) || "").slice(0,40),W/2,900,1700);
+      var data=c.toDataURL("image/jpeg",0.92);
+      api("/account/screen-upload",{ venue_id:forVenue, data:data }).then(function(r){
+        if(!r || r.error || !screenCurrent || screenCurrent.id!==forVenue || $("slides").querySelector(".adslide")) return;
+        $("slides").appendChild(slideRow({ image_url:r.url, seconds:8 }));
+        saveScreen(true);
+      });
+    };
+    img.src = logoData;
+  }
   function saveLogo(auto){
     if(!screenCurrent || !logoEd.orig) return;
     auto = auto===true;
@@ -2964,6 +2993,7 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
         if(!screenCurrent || screenCurrent.id!==forVenue) return;   // they moved to another venue meanwhile
         screenLogoUrl=r.url; renderLogo(); pushToScreen();
         logoEd.savedMode = savingMode; renderUnsaved();
+        if(r.starter_slide) starterSlide(out.dataUrl, forVenue);   // a brand-new venue's first logo: its one starter slide (job 341b)
         if(auto){
           /* Keep the editor open after the automatic save, so Remove background is still one tap away. */
           var note=$("logoEditNote");

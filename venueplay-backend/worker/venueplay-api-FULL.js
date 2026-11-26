@@ -19476,6 +19476,33 @@ async function vpbStoreLogo(env, rawData, folder) {
   return { url: st.url, bytes: c.bytes, kind: c.kind };
 }
 
+/* STARTER SLIDE AT SETUP (job row 341b, INBOX 172-174; Dean 11 Nov: made ONCE at setup, new venues only).
+   A brand-new venue that uploads its logo while its TV has no slides gets ONE ordinary slide (its logo and its name)
+   in its own slides, which it can remove or replace like any other. The page draws the picture (a Worker cannot), so
+   the Worker only decides WHETHER: switch on, venue made on or after VPB_STARTER_FROM, no slides now, and never asked
+   before (one vp_admin_audit row 'starter_slide_made', so no migration). Existing venues are never eligible.
+   Socials and bistro slides are NOT built: setup does not collect either (INBOX 173 says do not add questions). */
+const VPB_STARTER_SLIDES_ON = false;
+const VPB_STARTER_FROM = '2026-11-30';
+function vpbStarterWanted(on, venue, screenRow, alreadyMade) {
+  if (!on) return false;
+  if (alreadyMade) return false;
+  const made = venue && venue.created_at ? String(venue.created_at).slice(0, 10) : '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(made) || made < VPB_STARTER_FROM) return false;
+  if (screenRow && Array.isArray(screenRow.slides) && screenRow.slides.length) return false;
+  return true;
+}
+async function vpbStarterClaim(env, o, venue, was) {
+  if (!was || !was.ok) return false;   // could not read the screen: say nothing rather than guess
+  let seen = [];
+  try { seen = await vpaSelect(env, 'vp_admin_audit', 'action=eq.starter_slide_made&target=eq.' + encodeURIComponent('venue:' + venue.id) + '&select=id&limit=1'); } catch (_) { return false; }
+  if (!vpbStarterWanted(VPB_STARTER_SLIDES_ON, venue, was.row, Array.isArray(seen) && seen.length > 0)) return false;
+  try {
+    await vpaInsert(env, 'vp_admin_audit', { ...vpbActorFields(o), action: 'starter_slide_made', target: 'venue:' + venue.id, detail: { via: 'logo-upload' } }, false);
+  } catch (_) { return false; }
+  return true;
+}
+
 /* --- POST /account/logo-upload { venue_id, data } : data is a data: URL or bare base64. --- */
 async function vpbLogoUpload(request, env, json) {
   const g = await vpbLogoDoor(request, env, json);
@@ -19491,7 +19518,8 @@ async function vpbLogoUpload(request, env, json) {
   await vpbScreenAudit(env, g.o, 'logo_set', g.venue.id, was.ok ? was.row : undefined,
     Object.assign({}, was.row || {}, { logo_url: url }),
     { bytes: bytes.length, type: kind.type, w: kind.w, h: kind.h, alpha: kind.alpha });
-  return json({ ok: true, url: url, width: kind.w, height: kind.h, transparent: kind.alpha });
+  const starter = await vpbStarterClaim(env, g.o, g.venue, was);
+  return json({ ok: true, url: url, width: kind.w, height: kind.h, transparent: kind.alpha, starter_slide: starter || undefined });
 }
 
 /* --- POST /account/logo-remove { venue_id } : the TV and the website stop showing it. --- */
