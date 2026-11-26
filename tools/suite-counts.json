@@ -964,7 +964,7 @@
   "counted_by": "lines"
  },
  "tools/test-help-desk.js": {
-  "checks": 480,
+  "checks": 509,
   "counted_by": "lines"
  },
  "tools/test-help-saved-replies.js": {
