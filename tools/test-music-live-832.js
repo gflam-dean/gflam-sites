@@ -151,7 +151,7 @@ ROWS.forEach(function (r) {
   else if (k === 'hide') { ok = s.hidden === true && !!s.hiddenWhy && inPl(i).length === 0; saw = 'hidden=' + s.hidden + ' in ' + inPl(i).join(','); }
   else if (k === 'year') { ok = s.year === r[2]; saw = s.year; }
   else if (k === 'mp-out') { ok = !has('modern-pop', i) && has(r[2], i); saw = 'modern-pop=' + has('modern-pop', i) + ' ' + r[2] + '=' + has(r[2], i); }
-  else if (k === 'soul-move' && i === 'strokin-clarence-carter') { ok = s.hidden === true && inPl(i).length === 0; saw = 'hidden=' + s.hidden + ' in ' + inPl(i).join(','); }
+  else if (k === 'soul-move' && i === 'strokin-clarence-carter') { ok = s.hidden === true && !!s.hiddenWhy && inPl(i).length === 0; saw = 'hidden=' + s.hidden + ' in ' + inPl(i).join(','); }
   else if (k === 'soul-move') { ok = !has('soul-motown', i) && has('hip-hop-r-b', i); saw = 'soul=' + has('soul-motown', i) + ' hiphop=' + has('hip-hop-r-b', i); }
   else if (k === 'soul-out') { ok = !has('soul-motown', i) && has('hip-hop-r-b', i); saw = 'soul=' + has('soul-motown', i) + ' hiphop=' + has('hip-hop-r-b', i); }
   else if (k === 'no-pl' && i.indexOf('hips-don-t-lie') === 0) { ok = JSON.stringify(inPl(i)) === JSON.stringify(['2000s', 'all-the-hits', 'pop']); saw = inPl(i).join(','); }
@@ -167,7 +167,20 @@ print('\n== 1b. main 26 Nov 13:52 answers (INBOX 857 items 34, 35) ==');
 show('answer 35 overrides CSV non-English row Hips Dont Lie (Spanish): kept in All the hits, 2000s and Pop', JSON.stringify(inPl('hips-don-t-lie-featuring-wyclef-jean-en-espa-ol-shakira')) === JSON.stringify(['2000s', 'all-the-hits', 'pop']), inPl('hips-don-t-lie-featuring-wyclef-jean-en-espa-ol-shakira').join(','));
 show('Despacito: the Mandarin row is the only Despacito and is in no playlist (out of the English ones)', LIB.songs.filter(function (s) { return /despacito/i.test(s.id); }).length === 1 && inPl('despacito-mandarin-version-feat-jj-lin-luis-fonsi').length === 0);
 show('Tonight Is the Night is kept, not hidden, in Funk and Soul & Motown', !byId['tonight-is-the-night-betty-wright'].hidden && has('funk', 'tonight-is-the-night-betty-wright') && has('soul-motown', 'tonight-is-the-night-betty-wright'));
-show('Strokin is hidden and in no playlist', byId['strokin-clarence-carter'].hidden === true && inPl('strokin-clarence-carter').length === 0);
+show('Strokin is hidden (with a reason) and in no playlist', byId['strokin-clarence-carter'].hidden === true && !!byId['strokin-clarence-carter'].hiddenWhy && inPl('strokin-clarence-carter').length === 0);
+
+// Per playlist: the kept song is in every playlist its hidden duplicate used to be in (the playlists below are what the duplicate sat in on main 0c8b80eb4).
+var DUPPL = {
+  'here-i-go-again-1987-version-2017-remaster-whitesnake': ['80s-pop', '80s-rock', 'rock'],
+  'common-people-pulp': ['90s', 'all-the-hits', 'rock'],
+  'move-on-up-curtis-mayfield': ['70s', 'all-the-hits', 'funk', 'soul-motown'],
+  'uptown-funk-feat-bruno-mars-mark-ronson': ['2010s', 'all-the-hits', 'disco', 'funk', 'hip-hop-r-b', 'modern-pop', 'pop'],
+  'rush-troye-sivan': ['2020s']
+};
+Object.keys(DUPPL).forEach(function (keep) {
+  var lost = DUPPL[keep].filter(function (pl) { return !has(pl, keep); });
+  show('the kept song ' + keep + ' is in every playlist its duplicate was in', lost.length === 0, 'missing from ' + lost.join(','));
+});
 
 print('\n== 2. whole file ==');
 var dupIds = Object.keys(idCount).filter(function (i) { return idCount[i] > 1; });

@@ -1,36 +1,36 @@
 MUSICAL LIBRARY AUDIT  (venueplay/data/musical-library.json)
-songs in file: 6735   hidden in file: 22   duplicate song ids in file: 0   playlists: 22
+songs in file: 6740   hidden in file: 28   duplicate song ids in file: 0   playlists: 22
 
 playlist         era rule                    songs  outside     noyr  foreign     rude    dupid  missing variants     xmas
-All the hits     no year rule                 1000        0        1        2        0        0        0        0        0
+All the hits     no year rule                 1000        0        1        3        0        0        0        0        0
 Pub Classics     no year rule                  421        0        1        0        0        0        0        0        2
 80s Rock         1980-1989                     228        0        0        0        0        0        0        0        0
 80s              1980-1989                     410        0        0        1        0        0        0        0        0
 90s              1990-1999                     516        0        0        1        0        0        0        0        1
 Aussie           no year rule                  410        0        0        0        0        0        0        0        0
 Country          no year rule                  208        0        2        0        0        0        0        0        0
-2000s            2000-2009                     559        0        0        2        0        0        0        0        0
+2000s            2000-2009                     560        0        0        3        0        0        0        0        0
 Disco            no year rule                  191        0        0        0        0        0        0        0        0
 Funk             no year rule                  181        0        0        0        0        0        0        0        0
 Soul & Motown    <=1985 (generator <1980)      178        0        1        0        0        0        0        0        0
 Modern Pop       2010+                         365        0        0        4        0        0        0        0        0
-Pop              no year rule                  927        0        0        7        0        0        0        0        0
+Pop              no year rule                  928        0        0        8        0        0        0        0        0
 Rock             no year rule                  597        0        1        0        0        0        0        0        0
 2010s            2010-2019                     537        0        0        2        0        0        0        0        0
-Hip-Hop & R&B    no year rule                  359        0        0        2        0        0        0        0        0
+Hip-Hop & R&B    no year rule                  358        0        0        2        0        0        0        0        0
 70s              1970-1979                     430        0        0        0        0        0        0        0        0
 Alternative      no year rule                  397        0        0        0        0        0        0        0        0
 60s              1960-1969                     395        0        0        0        0        0        0        0        0
 Dance & Club     no year rule                  277        0        1        0        0        0        0        0        0
 2020s            2020-2029                     334        0        0        5        0        0        0        0        0
 Pride            no year rule                  214        0        0        1        0        0        0        0        0
-TOTAL (rows)                                  9134        0        7       27        0        0        0        0        3
+TOTAL (rows)                                  9135        0        7       30        0        0        0        0        3
 
 Playlist rows are counted per playlist: a song in three playlists counts three times.
 
 ## all-the-hits
   noyr: lady-marmalade-patti-labelle
-  foreign: gangnam-style-psy; pink-venom-blackpink
+  foreign: hips-don-t-lie-featuring-wyclef-jean-en-espa-ol-shakira; gangnam-style-psy; pink-venom-blackpink
 ## pub-classics
   noyr: all-i-wanna-do-is-make-love-to-you-heart
   xmas: driving-home-for-christmas-chris-rea; rockin-around-the-christmas-tree-single-version-brenda-lee
@@ -42,13 +42,13 @@ Playlist rows are counted per playlist: a song in three playlists counts three t
 ## country
   noyr: i-m-so-lonesome-i-could-cry-hank-williams; lovesick-blues-hank-williams
 ## 2000s
-  foreign: jai-ho-you-are-my-destiny-feat-nicole-scherzinger-a-r-rahman-the-pussycat-dolls; gasolina-daddy-yankee
+  foreign: hips-don-t-lie-featuring-wyclef-jean-en-espa-ol-shakira; jai-ho-you-are-my-destiny-feat-nicole-scherzinger-a-r-rahman-the-pussycat-dolls; gasolina-daddy-yankee
 ## soul-motown
   noyr: lady-marmalade-patti-labelle
 ## modern-pop
   foreign: gangnam-style-psy; pink-venom-blackpink; shut-down-blackpink; my-universe-coldplay-x-bts
 ## pop
-  foreign: gangnam-style-psy; 99-luftballons-nena; jai-ho-you-are-my-destiny-feat-nicole-scherzinger-a-r-rahman-the-pussycat-dolls; the-cup-of-life-la-copa-de-la-vida-the-official-song-of-the-world-cup-france-98-ricky-martin; pink-venom-blackpink; shut-down-blackpink; my-universe-coldplay-x-bts
+  foreign: gangnam-style-psy; hips-don-t-lie-featuring-wyclef-jean-en-espa-ol-shakira; 99-luftballons-nena; jai-ho-you-are-my-destiny-feat-nicole-scherzinger-a-r-rahman-the-pussycat-dolls; the-cup-of-life-la-copa-de-la-vida-the-official-song-of-the-world-cup-france-98-ricky-martin; pink-venom-blackpink; shut-down-blackpink; my-universe-coldplay-x-bts
 ## rock
   noyr: the-sound-of-silence-simon-and-garfunkel
 ## 2010s

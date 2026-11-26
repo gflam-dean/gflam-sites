@@ -2384,7 +2384,7 @@
   "counted_by": "lines"
  },
  "tools/test-music-live-832.js": {
-  "checks": 127,
+  "checks": 132,
   "counted_by": "lines"
  },
  "tools/staging-findings-in-chrome.test.py": {

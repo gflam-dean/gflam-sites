@@ -24957,6 +24957,9 @@ MUTATIONS = [
     ('test-music-live-832.js', 'venueplay/data/musical-library.json',
      '   "hidden": true,\n   "hiddenWhy": "INBOX 832/857, 26 Nov 2026 (music live fix list): duplicate of rush-troye-sivan (same', '   "wasHidden": true,\n   "hiddenWhy": "INBOX 832/857, 26 Nov 2026 (music live fix list): duplicate of rush-troye-sivan (same',
      'the Rush duplicate row is not hidden any more'),
+    ('test-music-live-832.js', 'venueplay/data/musical-library.json',
+     '    "12-to-12-sombr",\n    "rush-troye-sivan",\n    "sending-me-ur', '    "12-to-12-sombr",\n    "sending-me-ur',
+     'the kept Rush is taken out of a playlist its duplicate was in'),
     # 12 Nov 2026 (INBOX 284): every venue on the new draw looks. tools/test-draw-looks-switch.js, tools/migration-191-sim.test.py,
     # tools/draw-looks-snapshot.test.py; and the changed labels in test-drawstyle.js / test-wizard-r10.js.
     ('test-draw-looks-switch.js', 'venueplay/app/vp-drawstyle.js',
