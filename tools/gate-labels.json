@@ -658,6 +658,7 @@
   "known-phone-in-chrome.test.py",
   "members-name-console-in-chrome.test.py",
   "trivia-reopen-tv-in-chrome.test.py",
-  "tv-flip-name-in-chrome.test.py"
+  "tv-flip-name-in-chrome.test.py",
+  "trivia-library-813.test.py"
  ]
 }
