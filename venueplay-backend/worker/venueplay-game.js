@@ -10121,7 +10121,7 @@ async function handleAdminStaffLink(request, env, json) {
   const b = await readJson(request);
   { const no = await adminKeyRefusal(request, env, b, json); if (no) return no; }
   const venueId = String(b.venue_id || '').trim();
-  if (!UUID_RE.test(venueId)) return json({ error: 'Missing or bad venue_id' }, 400);
+  if (!UUID_RE.test(venueId)) return json({ error: 'That venue code is not valid. Check it and try again.' }, 400);
   const hours = Math.max(0.1, Math.min(4, Number(b.hours) || 4));
   const made = await staffTokenMake(env, venueId, Math.floor(hours * 3600));
   if (!made) return json({ error: 'No signing key is set, so no rehearsal link can be made' }, 503);
@@ -10137,7 +10137,7 @@ async function handleAdminStaffLinkRevoke(request, env, json) {
   { const no = await adminKeyRefusal(request, env, b, json); if (no) return no; }
   const venueId = String(b.venue_id || '').trim();
   const jti = String(b.jti || '').trim();
-  if (!UUID_RE.test(venueId) || !/^[0-9a-f]{8}$/.test(jti)) return json({ error: 'Missing or bad venue_id or jti' }, 400);
+  if (!UUID_RE.test(venueId) || !/^[0-9a-f]{8}$/.test(jti)) return json({ error: 'That venue code or link code is not valid. Check both and try again.' }, 400);
   await sbInsert(env, 'vp_admin_audit', { action: 'staff_link_revoked', target: 'venue:' + venueId, detail: { jti: jti } }, false);
   return json({ ok: true, revoked: jti });
 }
