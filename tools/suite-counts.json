@@ -1019,6 +1019,10 @@
   "checks": 40,
   "counted_by": "lines"
  },
+ "tools/test-game-replaced-emits-ended.js": {
+  "checks": 11,
+  "counted_by": "lines"
+ },
  "tools/test-game-setup-advanced.js": {
   "checks": 176,
   "counted_by": "lines"

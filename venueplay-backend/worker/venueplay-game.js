@@ -6785,13 +6785,22 @@ async function handleJoin(request, env, json) {
 // Finish every OTHER game still marked running in this session (all except keepGameId), so
 // /snapshot and the ball draw point at the newest round. Run AFTER the new game row exists,
 // so a start that fails validation never touches the game already in progress.
-async function finishOtherRunningGames(env, sessionId, keepGameId) {
+async function finishOtherRunningGames(env, sessionId, keepGameId, session) {
   const trivia = await sbGet(env, 'vp_games', 'session_id=eq.' + enc(sessionId) + '&status=eq.running&format=eq.trivia&id=neq.' +
     enc(keepGameId) + '&select=id,config&limit=20');
-  await sbPatch(env, 'vp_games',
+  /* The patch hands back the rows IT flipped (a game the host ended a moment ago is not in it), and each
+     of those gets the same game.ended the End button and the idle sweep write, once. Before 26 Nov the
+     night's log had no end for a game a new one replaced. It is a log line only: billing runs at session
+     close (chargeNightOverage), never here, and the line is written before the caller's game.started. A
+     failed event never stops the new game starting. */
+  const flipped = await sbPatchReturning(env, 'vp_games',
     'session_id=eq.' + enc(sessionId) + '&status=eq.running&id=neq.' + enc(keepGameId),
     { status: 'finished', ended_at: new Date().toISOString() });
   for (let i = 0; i < trivia.length; i++) await noteTriviaNight(env, sessionId, trivia[i]);
+  const sess = session || { id: sessionId };
+  for (const g of (Array.isArray(flipped) ? flipped : [])) {
+    try { await emitEvent(env, sess, 'game.ended', { game_id: g.id }, 'system'); } catch (e) { /* a log line, never a failure */ }
+  }
 }
 
 /* A TRIVIA GAME THAT ASKED A LOT AND HEARD FROM ALMOST NO PHONES is a night played on paper that
@@ -7114,7 +7123,7 @@ async function hostStartTrivia(env, json, b, session, staff, seq) {
     started_at: new Date().toISOString(),
   }, true);
   const game = Array.isArray(gameRows) ? gameRows[0] : gameRows;
-  await finishOtherRunningGames(env, session.id, game.id);   // now safe: the new round exists
+  await finishOtherRunningGames(env, session.id, game.id, session);   // now safe: the new round exists
 
   /* Record the questions as asked ONLY now the round exists. This used to run before the insert,
      so a host double-tapping "Start round" hit the unique (session_id, seq) index, the round was
@@ -7496,7 +7505,7 @@ async function hostStartMusical(env, json, b, session, staff, seq) {
     started_at: new Date().toISOString(),
   }, true);
   const game = Array.isArray(gameRows) ? gameRows[0] : gameRows;
-  await finishOtherRunningGames(env, session.id, game.id);   // now safe: the new round exists
+  await finishOtherRunningGames(env, session.id, game.id, session);   // now safe: the new round exists
 
   await sbInsert(env, 'vp_music_games', {
     game_id: game.id, playlist_id: playlistId, pattern,
@@ -7647,7 +7656,7 @@ async function hostStartRaffle(env, json, b, session, staff, seq) {
     started_at: new Date().toISOString(),
   }, true);
   const game = Array.isArray(gameRows) ? gameRows[0] : gameRows;
-  await finishOtherRunningGames(env, session.id, game.id);   // now safe: the new round exists
+  await finishOtherRunningGames(env, session.id, game.id, session);   // now safe: the new round exists
 
   // Remember this raffle's SETUP as the venue's template (migration 51), so a weekly raffle pre-fills
   // to what they last ran instead of re-entering the range, times and settings each week. The prizes

@@ -35284,6 +35284,23 @@ MUTATIONS = [
      '" hours (an estimate)" : "not counted yet"]',
      '" hours" : "not counted yet"]',
      'SHOULD 15: the slide hours read as a measured figure'),
+    # ---- 26 Nov 2026 (INBOX 857 answer 12): a new game that replaces a running one writes game.ended for it, tools/test-game-replaced-emits-ended.js
+    ('test-game-replaced-emits-ended.js', 'venueplay-backend/worker/venueplay-game.js',
+     "    try { await emitEvent(env, sess, 'game.ended', { game_id: g.id }, 'system'); } catch (e) { /* a log line, never a failure */ }",
+     "    void g;",
+     'a game a new one replaces gets no game.ended in the night log'),
+    ('test-game-replaced-emits-ended.js', 'venueplay-backend/worker/venueplay-game.js',
+     "    try { await emitEvent(env, sess, 'game.ended', { game_id: g.id }, 'system'); } catch (e) { /* a log line, never a failure */ }",
+     "    try { await emitEvent(env, sess, 'game.ended', { game_id: g.id }, 'system'); await emitEvent(env, sess, 'game.ended', { game_id: g.id }, 'system'); } catch (e) { /* a log line, never a failure */ }",
+     'a replaced game writes game.ended twice'),
+    ('test-game-replaced-emits-ended.js', 'venueplay-backend/worker/venueplay-game.js',
+     "    try { await emitEvent(env, sess, 'game.ended', { game_id: g.id }, 'system'); } catch (e) { /* a log line, never a failure */ }",
+     "    try { await emitEvent(env, sess, 'game.ended', { game_id: g.id }, 'system'); await chargeNightOverage(env, sess); } catch (e) { /* a log line, never a failure */ }",
+     'replacing a game runs the busy-night charge before the night is over'),
+    ('test-game-replaced-emits-ended.js', 'venueplay-backend/worker/venueplay-game.js',
+     "    try { await emitEvent(env, sess, 'game.ended', { game_id: g.id }, 'system'); } catch (e) { /* a log line, never a failure */ }",
+     "    await emitEvent(env, sess, 'game.ended', { game_id: g.id }, 'system');",
+     'a failed game.ended write stops the new game starting'),
 ]
 
 
