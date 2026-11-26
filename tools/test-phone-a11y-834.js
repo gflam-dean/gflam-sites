@@ -44,10 +44,11 @@ PAIRS.forEach(function (p) {
 });
 // the rules that repoint the dark-screen greys at the page's own light grey
 ['body.light .vp-wait', 'body.light .vp-sub:not(.venue-on)', 'body.light .vp-kicker', 'body.light .vp-plabel', 'body.light .vp-menu .menuitem small',
- 'body.light .vp-menu .menuitem .chev', 'body.light #vCard .lcsub', 'body.light #vCard .lastcalled', 'body.light #vCard .tension.two', 'body.light .pq-ring .n span'
+ 'body.light .vp-menu .menuitem .chev', 'body.light #vCard .sizenow', 'body.light #vCard .lcsub', 'body.light #vCard .lastcalled', 'body.light #vCard .tension.two', 'body.light .pq-ring .n span'
 ].forEach(function (s) { show('vp-phone.css repoints ' + s + ' to var(--muted)', PHONE.indexOf(s) >= 0 && PHONE.indexOf('{color:var(--muted,#5c5666)}', PHONE.indexOf(s)) > 0 && PHONE.indexOf(s) > PHONE.indexOf('PLAYER PHONE ACCESSIBILITY, THE LIGHT')); });
 ['body.light .vpt-wait', 'body.light .vpt-night .g span', 'body.light .vpt-night .nk', 'body.light .vpt-week .k', 'body.light #vpAd .k'
 ].forEach(function (s) { show('vp-tonight.css repoints ' + s + ' to var(--muted)', TONIGHT.indexOf(s) >= 0); });
+show('vp-tonight.css: the lobby selector list ends in the page\'s muted grey, not the dark-screen grey', /body\.light #vpAd \.k\{color:var\(--muted,#5c5666\)\}/.test(TONIGHT) && /body\.light \.vpt-listform \.tk\{color:var\(--text,#191420\)\}/.test(TONIGHT));
 show('the trivia running total is not white on the white card in light', PHONE.indexOf('body.light .ptotal b{color:var(--text,#191420)}') >= 0);
 // the dark screen is untouched: every new rule needs body.light (a new rule line without it would change dark)
 var block = PHONE.slice(PHONE.indexOf('PLAYER PHONE ACCESSIBILITY, THE LIGHT SCREEN IN GAME')); block = block.slice(block.indexOf('*/') + 2); block = block.slice(0, block.indexOf('/* THE LIGHT SCREEN ON THE JOIN STEP'));

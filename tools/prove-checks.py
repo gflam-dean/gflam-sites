@@ -5156,7 +5156,7 @@ MUTATIONS = [
     ('test-phone-a11y-834.js', 'venueplay/app/musical/play.html', '$("cardGrid").addEventListener("keydown", function(e){', '$("cardGrid").addEventListener("keyup", function(e){', 'musical squares lose Enter and Space'),
     ('test-phone-a11y-834.js', 'venueplay/app/vp-phone.css', 'body.light .vp-menu .menuleave{color:#8a4b00}', 'body.light .vp-menu .menuleave{color:#F5A524}', 'Leave game is amber on white again (2.0:1)'),
     ('test-phone-a11y-834.js', 'venueplay/app/vp-phone.css', 'body.light .tension.hot,body.light #vCard .tension.hot{color:#A80B58}', 'body.light .tension.hot,body.light #vCard .tension.hot{color:#FF1F8E}', 'One to go is pink on the pale bingo page again (2.6:1)'),
-    ('test-phone-a11y-834.js', 'venueplay/app/vp-tonight.css', 'body.light .vpt-wait,', 'body.light .vpt-waitX,', 'the lobby help line is pale grey on white again'),
+    ('test-phone-a11y-834.js', 'venueplay/app/vp-tonight.css', 'body.light #vpAd .k{color:var(--muted,#5c5666)}', 'body.light #vpAd .k{color:#8A8A95}', 'the lobby help line is pale grey on white again'),
     ('test-phone-a11y-834.js', 'venueplay/play.html', '--muted:#4a4453; --faint:#5c5666;', '--muted:#4a4453; --faint:#6f6878;', 'bingo light faint grey is 3.87:1 again'),
     ('test-phone-a11y-834.js', 'venueplay/app/trivia/play.html', '--faint:#665e70', '--faint:#8b8594', 'trivia light faint grey is 3.14:1 again'),
     ('test-consent-split.js', 'venueplay/privacy.html',

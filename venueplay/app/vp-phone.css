@@ -257,10 +257,10 @@ body #vJoin #vpNumIn::placeholder{color:#9A9AA4}
    layout property is touched, so the one-screen fits cannot move. The pairs are pinned in tools/test-phone-a11y-834.js. */
 body.light .vp-wait,body.light .vp-sub:not(.venue-on),body.light .vp-kicker,body.light .vp-plabel,
 body.light .vp-menu .menuitem small,body.light .vp-menu .menuitem .chev,body.light .vp-menu .czlbl,
-body.light #vCard .lcsub,body.light #vCard .lcnone,body.light #vCard .lastcalled,body.light #vCard .tension.two,
+body.light #vCard .sizenow,body.light #vCard .lcsub,body.light #vCard .lcnone,body.light #vCard .lastcalled,body.light #vCard .tension.two,
 body.light .pq-ring .n span{color:var(--muted,#5c5666)}
 body.light .tension.hot,body.light #vCard .tension.hot{color:#A80B58}               /* "One to go!" (pink on pale 2.6:1) */
-body.light .vp-menu .menuleave{color:#8a4b00}                                        /* "Leave game" (amber on white 2.0:1) */
+body.light .menuleave,body.light .vp-menu .menuleave{color:#8a4b00}                                        /* "Leave game" (amber on white 2.0:1) */
 body.light .pmsg.no,body.light .pmsg.wait,body.light .vp-err,body.light .cerr{color:#7a4f00}   /* amber and gold notes (1.2 to 1.8:1) */
 body.light .vp-out .vp-kicker{color:#7a4f00!important}                               /* the win kicker (inline #FFD93D, 1.0:1) */
 body.light .ptotal b{color:var(--text,#191420)}                                      /* trivia running total (white on the white card) */
