@@ -8,7 +8,7 @@
      soul-move        out of Soul & Motown AND in Hip-Hop & R&B (Soul is for r&b/soul before 1980; 1980 onward is Hip-Hop & R&B)
      soul-out         out of Soul & Motown, already in Hip-Hop & R&B
      no-pl            in no playlist at all (the song stays in the file for search history)
-     dup              the removed id is in no song row and no playlist; the kept id is in every playlist the removed id was in
+     dup              (main 26 Nov 13:52 answer 34: HIDE, never delete) the duplicate row stays in the file, hidden, in no playlist; the kept id is in its place
      keep-in          Disco / Funk rows with no era rule: still in that playlist (the keeper id stands in for the Uptown Funk duplicate)
      keep-soul/keep-nonen  untouched: same playlists as before
    Plus the whole-file facts: every id once, nothing points at a missing song, no empty playlist, every playlist holds enough songs for a
@@ -21,7 +21,7 @@ var byId = {}, idCount = {}; LIB.songs.forEach(function (s) { byId[s.id] = s; id
 var PL = {}; LIB.playlists.forEach(function (p) { PL[p.id] = p.songIds; });
 function inPl(i) { return LIB.playlists.filter(function (p) { return p.songIds.indexOf(i) >= 0; }).map(function (p) { return p.id; }).sort(); }
 function has(pl, i) { return (PL[pl] || []).indexOf(i) >= 0; }
-var PINROWS = 9134;
+var PINROWS = 9135;
 var ROWS = [
   ["hide", "i-wanna-sex-you-up-color-me-badd"],
   ["hide", "let-s-talk-about-sex-salt-n-pepa"],
@@ -144,15 +144,17 @@ ROWS.forEach(function (r) {
   var k = r[0], i = r[1], s = byId[i], ok = false, saw = '';
   if (k === 'dup') {
     var keep = r[2];
-    ok = !byId[i] && inPl(i).length === 0 && !!byId[keep] && !byId[keep].hidden; saw = 'dup still: file=' + !!byId[i] + ' playlists=' + inPl(i).join(',');
+    ok = !!byId[i] && byId[i].hidden === true && !!byId[i].hiddenWhy && inPl(i).length === 0 && !!byId[keep] && !byId[keep].hidden; saw = 'dup row: file=' + !!byId[i] + ' hidden=' + (byId[i] && byId[i].hidden) + ' playlists=' + inPl(i).join(',');
   } else if (k === 'keep-in' && i === 'uptown-funk-mark-ronson') {
     ok = has(r[2], 'uptown-funk-feat-bruno-mars-mark-ronson'); saw = r[2] + ' lost the kept Uptown Funk id';
   } else if (!s) { show(k + ' ' + i, false, 'not in the file'); return; }
   else if (k === 'hide') { ok = s.hidden === true && !!s.hiddenWhy && inPl(i).length === 0; saw = 'hidden=' + s.hidden + ' in ' + inPl(i).join(','); }
   else if (k === 'year') { ok = s.year === r[2]; saw = s.year; }
   else if (k === 'mp-out') { ok = !has('modern-pop', i) && has(r[2], i); saw = 'modern-pop=' + has('modern-pop', i) + ' ' + r[2] + '=' + has(r[2], i); }
+  else if (k === 'soul-move' && i === 'strokin-clarence-carter') { ok = s.hidden === true && inPl(i).length === 0; saw = 'hidden=' + s.hidden + ' in ' + inPl(i).join(','); }
   else if (k === 'soul-move') { ok = !has('soul-motown', i) && has('hip-hop-r-b', i); saw = 'soul=' + has('soul-motown', i) + ' hiphop=' + has('hip-hop-r-b', i); }
   else if (k === 'soul-out') { ok = !has('soul-motown', i) && has('hip-hop-r-b', i); saw = 'soul=' + has('soul-motown', i) + ' hiphop=' + has('hip-hop-r-b', i); }
+  else if (k === 'no-pl' && i.indexOf('hips-don-t-lie') === 0) { ok = JSON.stringify(inPl(i)) === JSON.stringify(['2000s', 'all-the-hits', 'pop']); saw = inPl(i).join(','); }
   else if (k === 'no-pl') { ok = inPl(i).length === 0; saw = inPl(i).join(','); }
   else if (k === 'keep-in') {
     var who = i === 'uptown-funk-mark-ronson' ? 'uptown-funk-feat-bruno-mars-mark-ronson' : i;
@@ -160,6 +162,12 @@ ROWS.forEach(function (r) {
   } else { ok = JSON.stringify(inPl(i)) === JSON.stringify(r[2]); saw = inPl(i).join(',') + ' vs ' + r[2].join(','); }
   show(k + ' ' + i + (k === 'keep-in' ? ' [' + r[2] + ']' : ''), ok, saw);
 });
+
+print('\n== 1b. main 26 Nov 13:52 answers (INBOX 857 items 34, 35) ==');
+show('answer 35 overrides CSV non-English row Hips Dont Lie (Spanish): kept in All the hits, 2000s and Pop', JSON.stringify(inPl('hips-don-t-lie-featuring-wyclef-jean-en-espa-ol-shakira')) === JSON.stringify(['2000s', 'all-the-hits', 'pop']), inPl('hips-don-t-lie-featuring-wyclef-jean-en-espa-ol-shakira').join(','));
+show('Despacito: the Mandarin row is the only Despacito and is in no playlist (out of the English ones)', LIB.songs.filter(function (s) { return /despacito/i.test(s.id); }).length === 1 && inPl('despacito-mandarin-version-feat-jj-lin-luis-fonsi').length === 0);
+show('Tonight Is the Night is kept, not hidden, in Funk and Soul & Motown', !byId['tonight-is-the-night-betty-wright'].hidden && has('funk', 'tonight-is-the-night-betty-wright') && has('soul-motown', 'tonight-is-the-night-betty-wright'));
+show('Strokin is hidden and in no playlist', byId['strokin-clarence-carter'].hidden === true && inPl('strokin-clarence-carter').length === 0);
 
 print('\n== 2. whole file ==');
 var dupIds = Object.keys(idCount).filter(function (i) { return idCount[i] > 1; });
@@ -175,6 +183,6 @@ var hidden = LIB.songs.filter(function (s) { return s.hidden === true; }).length
 show('Soul & Motown holds no song stamped after 1985 (the rule is before 1980; 1980-85 hand picks are tolerated)', PL['soul-motown'].every(function (i) { return !(byId[i].year > 1985); }),
      PL['soul-motown'].filter(function (i) { return byId[i].year > 1985; }).join(', '));
 show('Modern Pop holds no song stamped before 2010', PL['modern-pop'].every(function (i) { return byId[i].year >= 2010; }), PL['modern-pop'].filter(function (i) { return byId[i].year < 2010; }).join(', '));
-show('pinned totals (INBOX 832): ' + 6735 + ' songs (5 duplicates gone), 22 hidden (19 + 3 optional), ' + PINROWS + ' playlist rows', LIB.songs.length === 6735 && hidden === 22 && rows === PINROWS, LIB.songs.length + '/' + hidden + '/' + rows);
+show('pinned totals (INBOX 832 + 857): 6740 songs (5 duplicate rows kept, hidden), 28 hidden (19 + 3 optional + 5 duplicates + Strokin), ' + PINROWS + ' playlist rows', LIB.songs.length === 6740 && hidden === 28 && rows === PINROWS, LIB.songs.length + '/' + hidden + '/' + rows);
 print('\n' + ran + ' checks, ' + bad + ' failed');
 if (bad) throw new Error(bad + ' failed');

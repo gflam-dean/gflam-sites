@@ -819,6 +819,16 @@
    "year": 2009
   },
   {
+   "id": "uptown-funk-mark-ronson",
+   "title": "Uptown Funk",
+   "artist": "Mark Ronson",
+   "previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview126/v4/62/e1/98/62e19826-cd13-6eff-390e-dbca502bb7b5/mzaf_8006535252627949661.plus.aac.p.m4a",
+   "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/7e/30/c5/7e30c572-aa47-5f7b-c6fd-42d50cd2c56d/886444959797.jpg/600x600bb.jpg",
+   "year": 2014,
+   "hidden": true,
+   "hiddenWhy": "INBOX 832/857, 26 Nov 2026 (music live fix list): duplicate of uptown-funk-feat-bruno-mars-mark-ronson (same recording, version suffix shows to players). Never on a playlist, card, TV, console or search (kept, not deleted; main 26 Nov 13:52 answer 34)."
+  },
+  {
    "id": "shut-up-and-dance-walk-the-moon",
    "title": "Shut Up and Dance",
    "artist": "WALK THE MOON",
@@ -1433,6 +1443,16 @@
    "previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/2e/71/fb/2e71fb8b-8b6e-fb93-450b-b13fbe669b55/mzaf_15222909586812927924.plus.aac.p.m4a",
    "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/00/17/f2/0017f24f-e580-b77a-71a8-1bc7b75881bf/603497822065.jpg/600x600bb.jpg",
    "year": 1984
+  },
+  {
+   "id": "common-people-full-length-version-pulp",
+   "title": "Common People (Full Length Version)",
+   "artist": "Pulp",
+   "previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/c7/87/4a/c7874ac9-ae71-0396-7120-5502112ecbaf/mzaf_2665746198495710244.plus.aac.p.m4a",
+   "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music124/v4/a7/4c/c7/a74cc719-a64b-66f7-c8c4-ee3a23b40037/00731452416520.rgb.jpg/600x600bb.jpg",
+   "year": 1995,
+   "hidden": true,
+   "hiddenWhy": "INBOX 832/857, 26 Nov 2026 (music live fix list): duplicate of common-people-pulp (same recording, version suffix shows to players). Never on a playlist, card, TV, console or search (kept, not deleted; main 26 Nov 13:52 answer 34)."
   },
   {
    "id": "jeremy-live-mtv-unplugged-pearl-jam",
@@ -4969,6 +4989,16 @@
    "year": 1972
   },
   {
+   "id": "move-on-up-single-edit-curtis-mayfield",
+   "title": "Move On Up (Single Edit)",
+   "artist": "Curtis Mayfield",
+   "previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview116/v4/b8/c4/9e/b8c49e97-0dd0-1b9a-9285-f6587722398a/mzaf_4618188202080743626.plus.aac.p.m4a",
+   "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/89/e0/c3/89e0c34e-0362-9f16-5e31-57ccea6716f5/603497880720.jpg/600x600bb.jpg",
+   "year": 1970,
+   "hidden": true,
+   "hiddenWhy": "INBOX 832/857, 26 Nov 2026 (music live fix list): duplicate of move-on-up-curtis-mayfield (same recording, version suffix shows to players). Never on a playlist, card, TV, console or search (kept, not deleted; main 26 Nov 13:52 answer 34)."
+  },
+  {
    "id": "superfly-curtis-mayfield",
    "title": "Superfly",
    "artist": "Curtis Mayfield",
@@ -7292,6 +7322,16 @@
    "previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/c3/cd/52/c3cd52f4-aad6-ae02-5908-e2b086ad28fb/mzaf_8897491195077312704.plus.aac.p.m4a",
    "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/b0/67/dd/b067dd4b-7aca-9538-5034-62bafa832300/24CRGIM47909.rgb.jpg/600x600bb.jpg",
    "year": 1987
+  },
+  {
+   "id": "here-i-go-again-whitesnake",
+   "title": "Here I Go Again",
+   "artist": "Whitesnake",
+   "previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/d3/53/83/d353837f-c469-9e87-44f6-38989900788b/mzaf_5334843940903293231.plus.aac.p.m4a",
+   "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/b0/67/dd/b067dd4b-7aca-9538-5034-62bafa832300/24CRGIM47909.rgb.jpg/600x600bb.jpg",
+   "year": 1982,
+   "hidden": true,
+   "hiddenWhy": "INBOX 832/857, 26 Nov 2026 (music live fix list): duplicate of here-i-go-again-1987-version-2017-remaster-whitesnake (same recording, version suffix shows to players). Never on a playlist, card, TV, console or search (kept, not deleted; main 26 Nov 13:52 answer 34)."
   },
   {
    "id": "the-cult-of-ignorance-europe",
@@ -25860,7 +25900,9 @@
    "artist": "Clarence Carter",
    "previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview125/v4/bf/7c/2f/bf7c2fc4-3d4b-01b2-d03c-859d4e3a55ca/mzaf_13975352979945326397.plus.aac.p.m4a",
    "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music/81/04/02/mzi.nmfcefsx.tif/600x600bb.jpg",
-   "year": 1989
+   "year": 1989,
+   "hidden": true,
+   "hiddenWhy": "INBOX 857 answer 35, 26 Nov 2026 (main 13:52): hidden (it was taken out of Soul & Motown by the music live fix list; hidden songs are not offered). Never on a playlist, card, TV, console or search (kept, not deleted)."
   },
   {
    "id": "patches-clarence-carter",
@@ -42615,6 +42657,16 @@
    "year": 2023
   },
   {
+   "id": "rush-troye-sivan-pinkpantheress-and-hyunjin",
+   "title": "Rush",
+   "artist": "Troye Sivan, PinkPantheress & Hyunjin",
+   "previewUrl": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/ab/ff/53/abff53ec-cde3-3f72-2147-5878ec0e3d67/mzaf_12244894245558906170.plus.aac.p.m4a",
+   "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music116/v4/66/22/a5/6622a56c-2585-3118-6767-e7742f101185/23UMGIM98727.rgb.jpg/600x600bb.jpg",
+   "year": 2023,
+   "hidden": true,
+   "hiddenWhy": "INBOX 832/857, 26 Nov 2026 (music live fix list): duplicate of rush-troye-sivan (same recording, version suffix shows to players). Never on a playlist, card, TV, console or search (kept, not deleted; main 26 Nov 13:52 answer 34)."
+  },
+  {
    "id": "last-night-morgan-wallen",
    "title": "Last Night",
    "artist": "Morgan Wallen",
@@ -54527,6 +54579,7 @@
     "i-remember-you-skid-row",
     "tomorrow-silverchair",
     "rattlin-bones-kasey-chambers-and-shane-nicholson",
+    "hips-don-t-lie-featuring-wyclef-jean-en-espa-ol-shakira",
     "don-t-leave-me-this-way-thelma-houston",
     "pick-up-the-pieces-average-white-band",
     "it-s-the-same-old-song-four-tops",
@@ -55145,8 +55198,7 @@
     "d-i-s-c-o-ottawan",
     "are-you-ready-do-the-bus-stop-fatback-band",
     "band-of-gold-freda-payne",
-    "mr-big-stuff-jean-knight",
-    "i-can-t-stand-the-rain-ann-peebles"
+    "mr-big-stuff-jean-knight"
    ]
   },
   {
@@ -57408,6 +57460,7 @@
     "naive-the-kooks",
     "feel-good-inc-gorillaz",
     "crazy-gnarls-barkley",
+    "hips-don-t-lie-featuring-wyclef-jean-en-espa-ol-shakira",
     "vertigo-u2",
     "yellow-coldplay",
     "fix-you-coldplay",
@@ -58972,6 +59025,7 @@
     "everybody-backstreet-s-back-radio-edit-backstreet-boys",
     "bye-bye-bye-nsync",
     "crazy-gnarls-barkley",
+    "hips-don-t-lie-featuring-wyclef-jean-en-espa-ol-shakira",
     "umbrella-feat-ja-z-rihanna",
     "sexyback-feat-timbaland-justin-timberlake",
     "cry-me-a-river-justin-timberlake",
@@ -61321,7 +61375,6 @@
     "dance-with-my-father-luther-vandross",
     "sweet-love-anita-baker",
     "giving-you-the-best-that-i-got-anita-baker",
-    "strokin-clarence-carter",
     "that-s-the-way-love-goes-janet-jackson",
     "alright-janet-jackson"
    ]
