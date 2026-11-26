@@ -242,6 +242,10 @@ check('switch OFF: it COUNTS who would be purged, so the log can say so', roff.n
 var roff2 = run({ switchOn: '0', venues: [{ id: 'v1', name: 'Closed', closed_at: '2026-01-01T00:00:00Z' }], nonpaymentVenues: [{ id: 'vnp', name: 'Dead Card Pub' }], sessions: [{ id: 's1' }] });
 check('switch OFF: a closed venue is still purged exactly as before, the failed-card one is not',
       roff2.venues === 1 && roff2.nonpayment_held === 1 && !patches.some(function (p) { return /vnp/.test(p.q); }), [roff2, patches]);
+['true', '1 ', ' 1', 'yes', '01', ''].forEach(function (val) {
+  var rv = run({ switchOn: val, venues: [], nonpaymentVenues: [{ id: 'vnp', name: 'Dead Card Pub' }], sessions: [{ id: 'sn1' }] });
+  check("switch value '" + val + "' keeps the purge OFF (only exactly '1' turns it on)", rv.venues === 0 && patches.length === 0 && rv.nonpayment_held === 1, rv);
+});
 var ron = run({ switchOn: '1', venues: [], nonpaymentVenues: [{ id: 'vnp', name: 'Dead Card Pub' }], sessions: [{ id: 'sn1' }] });
 check('switch ON: the failed-card venue is purged and nothing is held', ron.venues === 1 && !ron.nonpayment_held, ron);
 var cut = Date.parse(decodeURIComponent(/nonpayment_since=lt\.([^&]+)/.exec(gets.filter(function (g) { return /nonpayment_since/.test(g); })[0])[1]));

@@ -6902,7 +6902,7 @@ async function vpaProspectCancel(request, env, json) {
       if (cs.known) {
         try {
           let seen = [];
-          try { seen = await vpaSelect(env, 'vp_admin_audit', 'target=eq.' + encodeURIComponent('venue:' + v.id) + '&action=eq.prospect_cancel_refused&created_at=gte.'
+          try { seen = await vpaSelect(env, 'vp_admin_audit', 'target=eq.' + encodeURIComponent('venue:' + v.id) + '&action=eq.prospect_cancel_refused&detail->>why=eq.has_card_or_subscription&created_at=gte.'
             + encodeURIComponent(new Date(Date.now() - 86400000).toISOString()) + '&select=id&limit=2'); } catch (_) { seen = []; }
           if (!(seen && seen.length > 1)) {   // this POST's own row is already in; a second today is the repeat
             await vpaSendEmail(env, 'hello@venueplay.com.au', vpaAlertSubject('check', (v.name || 'A venue') + ' tried to cancel with a card on file'),
@@ -14096,7 +14096,7 @@ async function vpaSuspendForNonpayment(env, customerId, reason) {
             /* ONLY a missing column takes the plain write below. Any other fault (a timeout, a refusal) is tried once more and
                then thrown as it always was: a plain write here would leave an OLD stamp on the row (a stale clock). */
             if (/nonpayment_since|42703|PGRST204/.test(String((e && e.message) || e))) break;
-            if (attempt === 1) throw e;
+            if (attempt === 1) { console.log('[nonpayment] switching venue ' + v.id + ' off FAILED twice: ' + String((e && e.message) || e).slice(0, 160)); throw e; }
           }
         }
         if (doneStamped) { n++; continue; }

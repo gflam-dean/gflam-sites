@@ -47,6 +47,7 @@ function setDb(founding, foundingStatus, group){
 globalThis.fetch=async function(url,opts){
   opts=opts||{}; var m=/rest\/v1\/([a-z_]+)/.exec(url), t=m&&m[1], d=DB[t]||{status:404,rows:[]};
   CALLS.push({method:opts.method||"GET",url:url,body:opts.body||"",table:t});
+  if(t==="vp_admin_audit" && (opts.method||"GET")==="GET" && DB.auditReal && /why=eq\.has_card_or_subscription/.test(url)) d={status:200,rows:DB.auditReal};
   if(t==="venueplay_founding" && DB.foundingById){ var fid=/id=eq\.([^&]+)/.exec(url); var row=fid&&DB.foundingById[decodeURIComponent(fid[1])];
     d={status:200,rows:row?[row]:[]}; }
   return { ok:d.status<400, status:d.status, json:async function(){ return d.rows; }, text:async function(){ return JSON.stringify(d.rows); } };
@@ -115,8 +116,11 @@ async function main(){
   await run("POST","f=f1&t=goodtoken&reply=json");
   pass("a paying venue pressed cancel: one email to hello@, naming it, nothing sent to the venue",
        MAILS.length===1 && MAILS[0].to==="hello@venueplay.com.au" && /Test Pub/.test(MAILS[0].subj) && !/@/.test(MAILS[0].html));
-  DB.vp_admin_audit.rows=[{id:1},{id:2}]; await run("POST","f=f1&t=goodtoken&reply=json");
+  DB.vp_admin_audit.rows=[{id:1},{id:2}]; DB.auditReal=[{id:1},{id:2}]; await run("POST","f=f1&t=goodtoken&reply=json");
   pass("a second press the same day: no second email (once per venue per day)", MAILS.length===0);
+  pass("the once-a-day count asks only for refusals that were the real alert (has_card_or_subscription)", CALLS.some(function(c){ return c.method==="GET" && c.table==="vp_admin_audit" && /why=eq\.has_card_or_subscription/.test(c.url); }));
+  DB.vp_admin_audit.rows=[{id:1},{id:2}]; DB.auditReal=[{id:9}]; await run("POST","f=f1&t=goodtoken&reply=json");
+  pass("an earlier could_not_check row the same day does not suppress the real alert", MAILS.length===1);
   setDb({id:"f1",status:"trial"},500); await run("POST","f=f1&t=goodtoken&reply=json");
   pass("a lookup failure sends no email to HQ (nothing is known about the venue)", MAILS.length===0);
   /* 6c. THE VENUE'S OWN ACCOUNT, not only the link's */

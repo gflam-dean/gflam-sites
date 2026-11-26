@@ -1372,7 +1372,7 @@
   "counted_by": "lines"
  },
  "tools/test-retention-sweep.js": {
-  "checks": 72,
+  "checks": 78,
   "counted_by": "lines"
  },
  "tools/test-review-buttons.js": {
@@ -2108,7 +2108,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/cancel-link-card.test.js": {
-  "checks": 31,
+  "checks": 33,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/coaster-hq.test.js": {
@@ -2168,7 +2168,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/nonpayment-clock.test.js": {
-  "checks": 16,
+  "checks": 17,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/nights-dedup.test.js": {

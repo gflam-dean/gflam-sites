@@ -12,7 +12,7 @@ function lift(src,name){ var m=new RegExp("(?:async\\s+)?function\\s+"+name+"\\s
 var GEV=(0,eval);
 var BILL=find("venueplay-backend/worker/venueplay-api-FULL.js");
 ["vpaSuspendForNonpayment","vpaReactivateOnPayment","vpaClearNonpaymentClock","vpbRestartSwitchOn"].forEach(function(n){ GEV(lift(BILL,n)); });
-var console={log:function(){}};   // the Worker's catches log; a missing console must not be what makes a check pass or fail
+var LOGS=[]; var console={log:function(m){ LOGS.push(String(m)); }};   // the Worker's catches log; a missing console must not be what makes a check pass or fail
 async function sbUpdate(){}
 var PATCHES=[], INSERTS=[], REFUSE_COLUMN=false, OTHER_ERROR=false, VENUES=[];
 async function vpaVenuesForCustomer(){ return [VENUES,{id:"acct1"}]; }
@@ -55,6 +55,7 @@ async function main(){
   await vpaSuspendForNonpayment(env,"cus_1");
   pass("a stamped write that fails for another reason is tried ONCE more, never written plain (no stale clock left on the row)",
        PATCHES.length===2 && PATCHES.every(function(x){ return "nonpayment_since" in x.obj; }) && INSERTS.length===0);
+  pass("and that failure leaves a log line naming the venue", LOGS.some(function(l){ return /switching venue v1 off FAILED/.test(l); }));
   OTHER_ERROR=false;
   /* a refused clear never keeps a venue off, and does not throw */
   PATCHES=[]; INSERTS=[]; REFUSE_COLUMN=true; VENUES=[{id:"v1",status:"suspended",suspended_reason:"nonpayment"}];
