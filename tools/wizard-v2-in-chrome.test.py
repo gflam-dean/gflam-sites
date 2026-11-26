@@ -7,8 +7,8 @@ that has just played the demo (localStorage vpDemoPlayed-<venue> = "1", as /app/
 
   - the wizard opens on "What games do you want to set up today?" (jag the joker is not offered: not live)
   - the wizard is the games setup (10 Nov: it replaced the five ticks and the per-game steps): heads-up, the games in
-    order, the nights, "set them all up today?", "Not today"; then the guide carries on with "Put it on your TV"
-    ("Is this the same TV you played the demo on?"; Yes keeps the pairing with no code), "Who's hosting?", "About you"
+    order, "set them all up today?", "Not today"; then the guide carries on with "Put it on your TV"
+    ("Is this the same TV you played the demo on?"; Yes keeps the pairing with no code), "Who's hosting?", the card, "About you"
   - the NEXT sign-in does not ask the old "Ready to set up raffles now?" (each game's own setup opens the first time)
   - a venue that has only played the demo is not "a venue that has played": the wizard still opens
   - laid out at 375 and 1366: nothing wider than the screen
@@ -62,13 +62,13 @@ def play(RIG, width, height, label):
         if SHOTS: r.shot(c, os.path.join(SHOTS, 'wizard-pick-%d.jpg' % width))
         r.ask(c, 'document.querySelector("#vpGsGames [data-game=trivia]").click(); document.querySelector("#vpGsGames [data-game=raffles]").click(); true')
         click(r, c, 'vpGsNext')
-        ok('trivia and raffles ticked: next is "Which nights do you run them?"', r.until(c, '(document.getElementById("vpGsTitle")||{}).textContent==="Which nights do you run them?"', 10) is True,
+        # 26 Nov 2026 (INBOX 839): a FIRST RUN goes from the games tick straight to the first game. The nights and "what to collect" are not
+        # asked here any more (the one-question-a-sign-in sheet and the Account page ask the nights later; the collect ticks start at their defaults).
+        ok('trivia and raffles ticked: next is "Now let\'s set up your games." (the first game, no nights step first)', r.until(c, '(document.getElementById("vpGsTitle")||{}).textContent==="Now let\'s set up your games."', 10) is True,
            r.ask(c, '(document.getElementById("vpGsTitle")||{}).textContent'))
-        click(r, c, 'vpGsWeekSkip')
-        ok('the nights step is followed by "What do you want to collect from your customers?"', r.until(c, '(document.getElementById("vpGsTitle")||{}).textContent==="What do you want to collect from your customers?"', 10) is True,
+        ok('a first run asks neither the nights nor "What do you want to collect from your customers?"', r.ask(c, '!document.getElementById("vpGsWeek") && !document.getElementById("vpGsWeekSkip") && !document.getElementById("vpGsCollectNext")') is True,
            r.ask(c, '(document.getElementById("vpGsTitle")||{}).textContent'))
-        click(r, c, 'vpGsCollectNext')
-        ok('skipping the nights asks "set them all up today?"', r.until(c, '!!document.getElementById("vpGsAllNo")', 10) is True, r.ask(c, '(document.getElementById("vpGsTitle")||{}).textContent'))
+        ok('it asks "set them all up today?"', r.until(c, '!!document.getElementById("vpGsAllNo")', 10) is True, r.ask(c, '(document.getElementById("vpGsTitle")||{}).textContent'))
         click(r, c, 'vpGsAllNo')
         ok('"Not today" says no worries and that each game asks the first time it is opened',
            r.until(c, '!!document.getElementById("vpGsNoWorries") && /remind you when you open each of those games/.test(document.getElementById("vpGsNoWorries").innerText)', 10) is True,
@@ -84,6 +84,9 @@ def play(RIG, width, height, label):
         if SHOTS: r.shot(c, os.path.join(SHOTS, 'wizard-sametv-%d.jpg' % width))
         click(r, c, 'vpFrNext')
         ok('then "Who\'s hosting?"', r.until(c, TITLE + '==="Who\'s hosting?"', 10) is True, r.ask(c, TITLE))
+        click(r, c, 'vpFrNext')
+        # 26 Nov 2026 (INBOX 839): the card is asked straight after the games, the TV and the hosts; the optional "About you" comes after it
+        ok('then the card, before the optional "About you" (INBOX 839): "Add your card when you\'re ready"', r.until(c, TITLE + '==="Add your card when you\'re ready"', 10) is True, r.ask(c, TITLE))
         click(r, c, 'vpFrNext')
         ok('then no per-game steps (the games setup did them): "About you and your venue"', r.until(c, TITLE + '==="About you and your venue"', 10) is True, r.ask(c, TITLE))
         ok('  laid out: nothing wider than the screen', (r.ask(c, WIDE) or 0) <= 0, r.ask(c, WIDE))
