@@ -883,6 +883,303 @@
     "correctIndex": 1,
     "answer": "Virat Kohli"
    }
+  },
+  {
+   "id": "which-player-has-scored-the-most-goals-in-world-cup-finals-t-db95cc",
+   "kind": "reword",
+   "wave": "822",
+   "old": {
+    "question": "Which player has scored the most goals in World Cup finals tournaments history (as of 2022)?",
+    "options": [
+     "Miroslav Klose",
+     "The referee, by accident",
+     "Ronaldo (Brazil)",
+     "Gerd Muller"
+    ],
+    "correctIndex": 0,
+    "answer": "Miroslav Klose"
+   },
+   "new": {
+    "question": "Which player scored a total of 16 goals at the World Cup finals between 2002 and 2014?",
+    "options": [
+     "Miroslav Klose",
+     "The referee, by accident",
+     "Ronaldo (Brazil)",
+     "Gerd Muller"
+    ],
+    "correctIndex": 0,
+    "answer": "Miroslav Klose"
+   }
+  },
+  {
+   "id": "which-player-has-scored-the-most-goals-in-fifa-world-cup-fin-50d03c",
+   "kind": "reword",
+   "wave": "822",
+   "old": {
+    "question": "Which player has scored the most goals in FIFA World Cup finals tournaments history (as of 2022)?",
+    "options": [
+     "Ronaldo (Brazilian)",
+     "Miroslav Klose",
+     "Gerd Muller",
+     "A bloke who never actually played"
+    ],
+    "correctIndex": 1,
+    "answer": "Miroslav Klose"
+   },
+   "new": {
+    "question": "Which player finished his World Cup career in 2014 with 16 goals?",
+    "options": [
+     "Ronaldo (Brazilian)",
+     "Miroslav Klose",
+     "Gerd Muller",
+     "A bloke who never actually played"
+    ],
+    "correctIndex": 1,
+    "answer": "Miroslav Klose"
+   }
+  },
+  {
+   "id": null,
+   "kind": "reword",
+   "wave": "822",
+   "old": {
+    "question": "Which planet has the most moons currently confirmed, in the region of 90 or more?",
+    "options": [
+     "Jupiter",
+     "Neptune",
+     "Uranus",
+     "Saturn"
+    ],
+    "correctIndex": 3,
+    "answer": "Saturn"
+   },
+   "new": {
+    "question": "Which planet has the most confirmed moons, a total of well over 200?",
+    "options": [
+     "Jupiter",
+     "Neptune",
+     "Uranus",
+     "Saturn"
+    ],
+    "correctIndex": 3,
+    "answer": "Saturn"
+   }
+  },
+  {
+   "id": "which-champion-mare-won-a-record-33-consecutive-races-before-341c2c",
+   "kind": "reword",
+   "wave": "822",
+   "old": {
+    "question": "Which champion mare won a record 33 consecutive races before retiring in 2018?",
+    "options": [
+     "Winx",
+     "Black Caviar",
+     "Neddy the Nag",
+     "Makybe Diva"
+    ],
+    "correctIndex": 0,
+    "answer": "Winx"
+   },
+   "new": {
+    "question": "Which champion mare won a record 33 consecutive races before retiring in 2019?",
+    "options": [
+     "Winx",
+     "Black Caviar",
+     "Neddy the Nag",
+     "Makybe Diva"
+    ],
+    "correctIndex": 0,
+    "answer": "Winx"
+   }
+  },
+  {
+   "id": "billie-eilish-won-a-record-tying-five-2020-grammys-largely-o-afa49c",
+   "kind": "reword",
+   "wave": "822",
+   "old": {
+    "question": "Billie Eilish won a record-tying five 2020 Grammys largely off which debut album?",
+    "options": [
+     "Don't Smile at Me",
+     "Happier Than Ever",
+     "When We All Fall Asleep, Where Do We Go?",
+     "When We All Fall Down the Stairs"
+    ],
+    "correctIndex": 2,
+    "answer": "When We All Fall Asleep, Where Do We Go?"
+   },
+   "new": {
+    "question": "Billie Eilish won five Grammys in 2020, including all four of the biggest awards, largely off which debut album?",
+    "options": [
+     "Don't Smile at Me",
+     "Happier Than Ever",
+     "When We All Fall Asleep, Where Do We Go?",
+     "When We All Fall Down the Stairs"
+    ],
+    "correctIndex": 2,
+    "answer": "When We All Fall Asleep, Where Do We Go?"
+   }
+  },
+  {
+   "id": "during-the-english-civil-war-era-most-of-the-original-crown--78c22e",
+   "kind": "reword",
+   "wave": "822",
+   "old": {
+    "question": "During the English Civil War era, most of the original Crown Jewels were melted down or sold on the orders of which leader?",
+    "options": [
+     "Robin Hood",
+     "Henry VIII",
+     "Guy Fawkes",
+     "Oliver Cromwell"
+    ],
+    "correctIndex": 3,
+    "answer": "Oliver Cromwell"
+   },
+   "new": {
+    "question": "Which Commonwealth leader is traditionally blamed for most of the original Crown Jewels being melted down or sold after the English Civil War?",
+    "options": [
+     "Robin Hood",
+     "Henry VIII",
+     "Guy Fawkes",
+     "Oliver Cromwell"
+    ],
+    "correctIndex": 3,
+    "answer": "Oliver Cromwell"
+   }
+  },
+  {
+   "id": "who-was-australia-s-monarch-as-head-of-state-for-37b35e",
+   "kind": "reword",
+   "wave": "822",
+   "old": {
+    "question": "Who was Australia's monarch as head of state for most of the 20th and early 21st centuries until 2022?",
+    "options": [
+     "Queen Victoria",
+     "King Charles III",
+     "Queen Elizabeth II",
+     "King George VI"
+    ],
+    "correctIndex": 2,
+    "answer": "Queen Elizabeth II"
+   },
+   "new": {
+    "question": "Who was Australia's monarch and head of state from 1952 until 2022?",
+    "options": [
+     "Queen Victoria",
+     "King Charles III",
+     "Queen Elizabeth II",
+     "King George VI"
+    ],
+    "correctIndex": 2,
+    "answer": "Queen Elizabeth II"
+   }
+  },
+  {
+   "id": "which-cold-ocean-current-flows-northward-along-a-cb65a9",
+   "kind": "reword",
+   "wave": "822",
+   "old": {
+    "question": "Which cold ocean current flows northward along Australia's west coast, and which warm one flows south — the warm southward one off WA is called the?",
+    "options": [
+     "East Australian Current",
+     "Antarctic Circumpolar Current",
+     "Leeuwin Current",
+     "Zeehan Current"
+    ],
+    "correctIndex": 2,
+    "answer": "Leeuwin Current"
+   },
+   "new": {
+    "question": "Which warm ocean current flows south along the coast of Western Australia?",
+    "options": [
+     "East Australian Current",
+     "Antarctic Circumpolar Current",
+     "Leeuwin Current",
+     "Zeehan Current"
+    ],
+    "correctIndex": 2,
+    "answer": "Leeuwin Current"
+   }
+  },
+  {
+   "id": "which-us-city-hosts-the-marathon-in-which-kelvin-kiptum-ran--b22b87",
+   "kind": "reword",
+   "wave": "822",
+   "old": {
+    "question": "Which US city hosts the marathon in which Kelvin Kiptum ran his world-record time in 2023?",
+    "options": [
+     "New York",
+     "Deep Dish, Illinois",
+     "Boston",
+     "Chicago"
+    ],
+    "correctIndex": 3,
+    "answer": "Chicago"
+   },
+   "new": {
+    "question": "In which US city did Kelvin Kiptum set the then marathon world record in 2023?",
+    "options": [
+     "New York",
+     "Deep Dish, Illinois",
+     "Boston",
+     "Chicago"
+    ],
+    "correctIndex": 3,
+    "answer": "Chicago"
+   }
+  },
+  {
+   "id": "which-australian-prime-minister-set-a-world-record-for-the-f-0f5ddb",
+   "kind": "reword",
+   "wave": "822",
+   "old": {
+    "question": "Which Australian Prime Minister set a world record for the fastest drinking of a yard glass of beer while at Oxford?",
+    "options": [
+     "Kevin Rudd",
+     "Bob Hawke",
+     "Paul Keating",
+     "Gough Whitlam"
+    ],
+    "correctIndex": 1,
+    "answer": "Bob Hawke"
+   },
+   "new": {
+    "question": "Which Australian Prime Minister is famous for downing a yard glass of beer while a student at Oxford?",
+    "options": [
+     "Kevin Rudd",
+     "Bob Hawke",
+     "Paul Keating",
+     "Gough Whitlam"
+    ],
+    "correctIndex": 1,
+    "answer": "Bob Hawke"
+   }
+  },
+  {
+   "id": "which-dutch-captain-left-an-inscribed-pewter-plate-on-a-west-79be74",
+   "kind": "reword",
+   "wave": "822",
+   "old": {
+    "question": "Which Dutch captain left an inscribed pewter plate on a Western Australian island in 1616, the oldest known European artefact in Australia?",
+    "options": [
+     "Abel Tasman",
+     "Willem de Vlamingh",
+     "Platey McPlatterson",
+     "Dirk Hartog"
+    ],
+    "correctIndex": 3,
+    "answer": "Dirk Hartog"
+   },
+   "new": {
+    "question": "Which Dutch captain left an inscribed pewter plate on a Western Australian island in 1616, the oldest known written artefact from Australia's European history?",
+    "options": [
+     "Abel Tasman",
+     "Willem de Vlamingh",
+     "Platey McPlatterson",
+     "Dirk Hartog"
+    ],
+    "correctIndex": 3,
+    "answer": "Dirk Hartog"
+   }
   }
  ],
  "retired": [

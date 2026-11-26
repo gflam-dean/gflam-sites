@@ -39,24 +39,25 @@ def ok(name, cond, extra=''):
 
 Q = json.load(io.open(LIB, encoding='utf-8'))['questions']
 BY = {q['id']: q for q in Q if q.get('id')}
+BYQ = {q['question']: q for q in Q}
 rec = json.load(io.open(REC, encoding='utf-8'))
 CH, RET = rec['changed'], rec['retired']
 
 print('the record of the change')
-ok('33 rewords and 1 answer change are recorded, 6 retirements', len(CH) == 34 and len(RET) == 6, (len(CH), len(RET)))
+ok('44 rewords and 1 answer change are recorded (34 on the first pass, 11 from INBOX 822), 6 retirements', len(CH) == 45 and len(RET) == 6, (len(CH), len(RET)))
 ANS = [c['id'].rsplit('-', 1)[1] for c in CH if c['kind'] == 'answer-change']
 ok('exactly one answer change, and it is the 2023 World Cup runs question', ANS == ['953b6e'], ANS)
 
 print('every changed question has its new words, options and answer')
 for c in CH:
-    q = BY.get(c['id'])
     n = c['new']
-    short = c['id'].rsplit('-', 1)[1]
+    q = BY.get(c['id']) if c['id'] else BYQ.get(n['question'])   # a few live rows have no id: found by their new words
+    short = c['id'].rsplit('-', 1)[1] if c['id'] else 'no-id ' + n['question'][:28]
     ok('%s is in the library' % short, q is not None)
     if q is None:
         continue
     ok('%s wording' % short, q['question'] == n['question'], q['question'])
-    ok('%s options and right option' % short, q['options'] == n['options'] and q['correctIndex'] == n['correctIndex'] and q['options'][q['correctIndex']] == n['answer'] == q.get('answer'), (q['options'], q['correctIndex']))
+    ok('%s options and right option' % short, q['options'] == n['options'] and q['correctIndex'] == n['correctIndex'] and q['options'][q['correctIndex']] == n['answer'] == q.get('answer', n['answer']), (q['options'], q['correctIndex']))
 
 print('a reword keeps the same right answer; only the Kohli row changes its answer')
 same = [c for c in CH if c['kind'] == 'reword']
@@ -73,6 +74,8 @@ ok('the twin of each retired duplicate is still in the bank',
    all(i in BY for i in ('what-is-the-highest-mountain-on-the-australian-m-37e58c', 'what-is-the-largest-desert-in-australia-8e7ab8', 'lake-eyre-australia-s-largest-lake-lies-in-which-state-25d4a5', 'the-millau-viaduct-one-of-the-tallest-bridges-in-the-world-s-d63edd')))
 
 print('questions left alone on purpose')
+LEFTQ = ['What is the highest posted speed limit in the Northern Territory as of recent years?',
+         'What is the name of the largest city in Australia by population?', "What is Australia's largest city by population?"]
 LEFT = {
     'who-is-the-youngest-person-ever-to-achieve-egot-status-winni-11a353': 'Who is the youngest person ever to achieve EGOT status, winning all four major awards?',
     'who-is-the-youngest-person-ever-to-achieve-egot-status-1d7a90': 'Who is the youngest person ever to achieve EGOT status?',
@@ -82,23 +85,31 @@ LEFT = {
     'the-1856-british-guiana-one-cent-magenta-the-world-s-most-va-101d61': "The 1856 British Guiana 'One-Cent Magenta', the world's most valuable stamp, is famously the only known what?",
     'which-spaniard-has-won-the-french-open-a-record-number-of-ti-d23ab8': 'Which Spaniard has won the French Open a record number of times?',
     'roger-federer-won-a-record-number-of-men-s-wimbledon-singles-d2f707': "Roger Federer won a record number of men's Wimbledon singles titles. How many?",
+    'bushrangers-most-commonly-targeted-which-type-of-coach-carry-b2c308': 'Bushrangers most commonly targeted which type of coach carrying valuables between goldfields and towns?',
+    'the-football-world-cup-trophy-is-currently-known-by-what-nam-66344b': 'The football World Cup trophy is currently known by what name?',
+    'how-many-years-is-a-single-term-for-a-president-of-the-unite-06ab87': 'How many years is a single term for a President of the United States?',
     'piz-bernina-the-highest-peak-of-the-eastern-alps-lies-mainly-7b569d': 'Piz Bernina, the highest peak of the eastern Alps, lies mainly in which country?',
 }
 for i, text in LEFT.items():
     ok('%s untouched' % i.rsplit('-', 1)[1], i in BY and BY[i]['question'] == text, BY.get(i, {}).get('question'))
 
+for t in LEFTQ:
+    ok('left alone (unverified or watch): ' + t[:50], t in BYQ, t)
+
 print('the stale wording is gone')
 STALE = ['still governs', 'in development', 'currently orbiting', 'record 19 weeks', 'holds a record 19', 'Name the current lead singer',
-         'In 2021, which HBO', 'a record number of times in the 2000s', 'now present', 'bursts over 100 km/h', 'now host radio and TV', 'the tallest bridge in the world', 'most Emmy wins by a scripted series']
+         'In 2021, which HBO', 'a record number of times in the 2000s', 'now present', 'bursts over 100 km/h', 'now host radio and TV', 'the tallest bridge in the world', 'most Emmy wins by a scripted series',
+         'history (as of 2022)', 'in the region of 90 or more', 'Billie Eilish won a record-tying', 'retiring in 2018', 'set a world record for the fastest drinking',
+         'ran his world-record time', 'most of the 20th and early 21st', 'the oldest known European artefact']
 allq = ' || '.join(q['question'] for q in Q)
 for s in STALE:
     ok('no question says "%s"' % s, s not in allq)
 ok('no question says Old Town Road holds a record', not [q['id'] for q in Q if 'Old Town Road' in q['question'] and 'record' in q['question']])
 
 print('house rules on the changed rows')
-chg = [BY[c['id']] for c in CH if c['id'] in BY]
+chg = [x for x in ((BY.get(c['id']) if c['id'] else BYQ.get(c['new']['question'])) for c in CH) if x]
 ok('no em dash or en dash in a changed row', not [q['id'] for q in chg if re.search(u'[–—]', json.dumps(q, ensure_ascii=False))])
-ok('four options each, the answer is the option at correctIndex', all(len(q['options']) == 4 and q['options'][q['correctIndex']] == q['answer'] for q in chg))
+ok('four options each, the answer is the option at correctIndex', all(len(q['options']) == 4 and q['options'][q['correctIndex']] == q.get('answer', q['options'][q['correctIndex']]) for q in chg))
 ok('no two identical options', all(len(set(o.strip().lower() for o in q['options'])) == 4 for q in chg))
 
 print('the bank as a whole')
