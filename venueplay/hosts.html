@@ -2,6 +2,7 @@
 <html lang="en-AU">
 <head>
 <meta charset="UTF-8">
+<meta name="robots" content="noindex,nofollow">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Run trivia nights with venueplay | For trivia hosts</title>
 <meta name="description" content="For trivia hosts: you bring the questions and the room, venueplay puts it on the TV, teams answer on their phones and the scores are done for you.">
@@ -82,15 +83,13 @@
   .steps li{counter-increment:s;position:relative;padding:18px 20px 18px 64px;background:var(--ink-3);border:1px solid var(--line);border-radius:16px;color:var(--muted);font-size:var(--fs-base)}
   .steps li b{color:#fff;font-weight:700}
   .steps li::before{content:counter(s);position:absolute;left:20px;top:16px;width:30px;height:30px;border-radius:50%;background:var(--pink);color:#0A0A0B;font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:var(--fs-base);display:flex;align-items:center;justify-content:center}
-  .free{margin-top:24px;font-size:var(--fs-md);color:#D8D8DD;max-width:56ch}
-  .free b{color:#fff}
   .q{border-bottom:1px solid var(--line);padding:4px 0}
   .q summary{cursor:pointer;font-family:'Hanken Grotesk',sans-serif;font-weight:700;font-size:var(--fs-md);list-style:none;min-height:44px;padding:10px 0;display:block}
   .q summary::-webkit-details-marker{display:none}
   .q summary::after{content:"+";float:right;color:var(--pink);font-weight:800;margin-left:12px}
   .q[open] summary::after{content:"\2212"}
   .q .a{margin-top:10px;color:var(--muted);font-size:var(--fs-base);max-width:64ch}
-  .q .a a{color:var(--pink)}
+  .q .a a{color:var(--pink);display:inline-block;min-height:44px;line-height:44px}
   .closer{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:var(--fs-lg);line-height:1.35;text-align:center;max-width:36ch;margin:0 auto}
   footer{border-top:1px solid var(--line);padding:54px 0 64px;margin-top:40px}
   .foot{display:flex;justify-content:space-between;align-items:center;gap:28px;flex-wrap:wrap}
@@ -110,7 +109,6 @@
 </style>
 <script src="/app/vp-analytics.js"></script>
 <script src="/app/vp-pixel.js"></script>
-<script src="/app/vp-quick-config.js"></script>
 <link rel="stylesheet" href="/app/vp-footer.css">
 <link rel="stylesheet" href="/app/vp-skip.css">
 </head>
@@ -129,7 +127,7 @@
       <a href="/help">Help</a>
       <a href="/#contact">Contact</a>
     </nav>
-    <a class="btn btn-ghost" href="/app/index.html">Venue log in</a>
+    <a class="btn btn-ghost" href="/app/index.html">Log in</a>
   </div>
 </header>
 <main id="main">
@@ -140,7 +138,7 @@
     <h1>Your night. Your mic. <span class="accent">We'll do the marking.</span></h1>
     <p class="lede">You bring the questions, the jokes and the room. venueplay puts it all on the TV, teams answer on their phones and the scores are done for you.</p>
     <div class="hero-cta">
-      <a class="btn btn-primary" href="/quick?src=website" data-cta="hosts-quick-game" data-vpq-label>Play a quick game</a>
+      <a class="btn btn-primary" href="mailto:hello@venueplay.com.au?subject=Tell%20us%20about%20your%20nights">Tell us about your nights</a>
       <button class="btn btn-ghost" type="button" id="shareVenue">Send this to your venue</button>
     </div>
     <p class="hero-note" id="shareNote" role="status" hidden></p>
@@ -157,7 +155,7 @@
     <div class="grid">
       <div class="card"><h3>Sign in with your mobile</h3><p>A text code and you're in. No password to remember on a busy night.</p></div>
       <div class="card"><h3>One login, every venue</h3><p>Each venue adds you once. Pick the venue on your phone when you walk in.</p></div>
-      <div class="card"><h3>Hosted by you, on the TV</h3><p>Your name and logo on the screen during your nights (the venue switches it on), so the room knows whose night it is.</p></div>
+      <div class="card"><h3>Hosted by you, on the TV</h3><p>Your name, and your logo if you add one, on the screen during your nights (the venue switches it on), so the room knows whose night it is.</p></div>
       <div class="card"><h3>Our questions or yours</h3><p>Run one of our ready-made nights, or add your own questions. Questions play in a random order on the night, and the ones you write are saved to the venue you write them at.</p></div>
       <div class="card"><h3>Trivia and musical bingo</h3><p>Both from the same phone, on the TV the venue already has.</p></div>
       <div class="card"><h3>Scores done for you</h3><p>Teams answer on their phones and the leaderboard updates itself. Phones are marked for you.</p></div>
@@ -171,11 +169,11 @@
       <h2 class="sec-title">How it works</h2>
     </div>
     <ol class="steps">
-      <li><b>Your venue joins venueplay.</b> Send them this page, or the link below.</li>
+      <li><b>Your venue joins venueplay.</b> Tap Send this to your venue above, or just tell them about venueplay.</li>
       <li><b>They add you on their account.</b> Your name and mobile. You get a text to sign in.</li>
       <li><b>Run your night.</b> Open the host screen on your phone and the TV follows you.</li>
     </ol>
-    <!-- No price and no "free" line on this page until it is approved and built. -->
+    <!-- No price on this page until it is approved and built. -->
   </div>
 </section>
 
@@ -184,8 +182,8 @@
     <div class="sec-head">
       <h2 class="sec-title">Questions</h2>
     </div>
-    <details class="q"><summary>Do I keep the players' details?</summary><div class="a">No, and that's by design. A venue's player data belongs to that venue. If you run games at a venue you don't own, venueplay only ever collects a player's first and last name for the game itself: it can't switch on email, mobile, postcode or marketing opt-in, so there's no marketing list to take. Nothing is held on the side or handed over later. Each venue's opt-in players stay with that venue.</div></details>
-    <details class="q"><summary>Does the venue need new gear?</summary><div class="a">No. It runs on the TV the venue already has, and teams play on their own phones. No app for players to download.</div></details>
+    <details class="q"><summary>Where can I read how player details are handled?</summary><div class="a">Our <a href="/privacy">privacy page</a> explains it.</div></details>
+    <details class="q"><summary>What does the venue need?</summary><div class="a">A screen, an internet connection, and a way to get the display onto that screen: a smart TV with a browser, a streaming stick, or an HDMI cable from a laptop or tablet all work. Teams play on their own phones, with no app to download.</div></details>
     <details class="q"><summary>I run nights at a few venues. Do I need a login at each?</summary><div class="a">No. One login covers every venue that adds you, and your Hosted by card follows you to each one.</div></details>
     <details class="q"><summary>Who do I ask if I'm stuck?</summary><div class="a">Email <a href="mailto:hello@venueplay.com.au">hello@venueplay.com.au</a> and we'll help.</div></details>
   </div>
@@ -195,7 +193,7 @@
   <div class="wrap">
     <p class="closer">You're the reason people come back on trivia night. venueplay just makes the night easier to run.</p>
     <div class="hero-cta center">
-      <a class="btn btn-primary" href="/quick?src=website" data-cta="hosts-close-quick-game" data-vpq-label>Play a quick game</a>
+      <a class="btn btn-primary" href="mailto:hello@venueplay.com.au?subject=Tell%20us%20about%20your%20nights">Tell us about your nights</a>
     </div>
   </div>
 </section>
