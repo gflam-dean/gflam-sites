@@ -198,7 +198,7 @@ var ALL = { first_name: true, last_name: false, postcode: false, email: true, mo
 
   /* ================= 4. THE KNOWN-PHONE LOOKUP ================= */
   print('4. KNOWN-PHONE LOOKUP');
-  show('4a the join screen waits at most ASK_MS = 3000', VPKnown.ASK_MS === 3000, VPKnown.ASK_MS);
+  show('4a the join screen waits at most ASK_MS = 1500 (every phone asks, key or not, so it is not raised)', VPKnown.ASK_MS === 1500, VPKnown.ASK_MS);
   show('4b the lookup itself runs to LATE_MS = 8000, longer than the screen waits', VPKnown.LATE_MS === 8000 && VPKnown.LATE_MS > VPKnown.ASK_MS, VPKnown.LATE_MS);
   show('4c one retry, soon: RETRY_MS = 600', VPKnown.RETRY_MS === 600, VPKnown.RETRY_MS);
   var KN = { known: { hello: 'Alan', need: [], ix: 0 }, consent: { mode: 'single' }, organiser: 'The Royal' };
@@ -242,6 +242,26 @@ var ALL = { first_name: true, last_name: false, postcode: false, email: true, mo
   if (tickBox) tickBox.checked = true;
   resolveFetch(); await ticks();
   show('4j a ticked offers box is never swapped under either', !tickBox || !document.getElementById('vpKnownHi'));
+  /* 4j2: focus on the name box (tapped, nothing typed): never swapped under the finger */
+  LSD = {}; VPKnown.keep({ known_key: k('a') }); TIMERS = [];
+  pr2 = VPKnown.withInfo(Promise.resolve({ collect: ALL }), 'https://game.example', 'ABC123');
+  runTimers(function (x) { return x.ms === VPKnown.ASK_MS; }); r2 = await pr2;
+  P = page(); VPKnown.paint({ box: P.box, collect: ALL, info: r2.known_info, kind: 'person', nameIn: P.nameIn, head: P.head });
+  document.activeElement = P.nameIn;
+  resolveFetch(); await ticks();
+  show('4j2 a name box with focus (tapped, nothing typed yet) is never hidden and filled under the finger', !document.getElementById('vpKnownHi') && P.nameIn.style.display === '' && P.nameIn.value === '', [P.nameIn.style.display, P.nameIn.value]);
+  document.activeElement = null;
+  /* 4j3: another room by the time it arrives */
+  LSD = {}; VPKnown.keep({ known_key: k('a') }); TIMERS = [];
+  pr2 = VPKnown.withInfo(Promise.resolve({ collect: ALL }), 'https://game.example', 'ABC123');
+  runTimers(function (x) { return x.ms === VPKnown.ASK_MS; }); r2 = await pr2;
+  P = page(); VPKnown.paint({ box: P.box, collect: ALL, info: r2.known_info, kind: 'person', nameIn: P.nameIn, head: P.head });
+  var FETCH_KEEP = FETCH;
+  FETCH = function () { return new Promise(function () {}); };
+  VPKnown.ask('https://game.example', 'OTHER9');   // the page asks again for another room
+  FETCH = FETCH_KEEP;
+  resolveFetch(); await ticks();
+  show('4j3 an answer for a room that is no longer the one asked about is dropped', !document.getElementById('vpKnownHi'));
   /* 4k: after Join */
   LSD = {}; VPKnown.keep({ known_key: k('a') }); TIMERS = [];
   pr2 = VPKnown.withInfo(Promise.resolve({ collect: ALL }), 'https://game.example', 'ABC123');

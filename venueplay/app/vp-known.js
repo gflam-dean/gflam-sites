@@ -49,11 +49,10 @@
   /* The keys go on every join body, read at send time (a key kept after the first send is on the next one). */
   function addTo(body) { if (body) { var k = keys(); if (k.length) body.known_keys = k; } return body; }
 
-  /* THE LOOKUP ON A SLOW PUB WIFI (INBOX 838, 26 Nov 2026). The join screen waits at most ASK_MS for the answer (it never holds
-     the join; raised from 1500, set here so the declaration line above stays as the other branches have it), but the lookup
+  /* THE LOOKUP ON A SLOW PUB WIFI (INBOX 838, 26 Nov 2026). The join screen waits at most ASK_MS (1500, unchanged: every phone,
+     with or without a key, asks /join/known, so a longer wait would delay every extra box) and never holds the join. The lookup
      itself keeps going to LATE_MS and tries once more RETRY_MS after a failure. A late answer repaints the join screen only
-     while nothing has been typed or ticked and the player has not joined (lateAnswer below). */
-  ASK_MS = 3000;
+     while nothing has been typed, ticked or focused, the player has not joined and the room is the same (lateAnswer below). */
   var LATE_MS = 8000, RETRY_MS = 600, _joined = false;
   var _api = "", _code = "";
   function ask(api, code) {
@@ -73,9 +72,9 @@
     /* A FAILED first try ends the wait at once (the full form, as before); ONE more try RETRY_MS later, answered late.
        A slow first try is answered late too. An answer, even "not known", is an answer and is never retried. */
     asked.then(function (j) {
-      if (j) { if (raced && !expired) lateAnswer(j); return; }
+      if (j) { if (raced && !expired) lateAnswer(j, code); return; }
       if (expired) return;
-      st(function () { if (!expired) once().then(function (j2) { if (j2 && !expired) lateAnswer(j2); }); }, RETRY_MS);
+      st(function () { if (!expired) once().then(function (j2) { if (j2 && !expired) lateAnswer(j2, code); }); }, RETRY_MS);
     });
     return Promise.race([asked, late]).then(function (j) { raced = true; return j; });
   }
@@ -83,6 +82,9 @@
   function touched(o) {
     var d = root.document;
     if (o.nameIn && String(o.nameIn.value || "").trim()) return true;
+    /* a box the player has tapped is theirs, typed in or not: the name box is outside o.box, so it is checked by itself (the
+       keyboard is up; hiding and filling it under their finger would be the worst moment to redraw) */
+    if (d && d.activeElement && o.nameIn && d.activeElement === o.nameIn) return true;
     if (d && d.activeElement && o.box && typeof o.box.contains === "function" && d.activeElement !== o.box && o.box.contains(d.activeElement)) return true;
     var bad = false;
     if (o.box && typeof o.box.querySelectorAll === "function") {
@@ -91,8 +93,8 @@
     }
     return bad;
   }
-  function lateAnswer(info) {
-    if (_joined || !_last || !_last.box || touched(_last)) return;
+  function lateAnswer(info, forCode) {
+    if (_joined || !_last || !_last.box || String(forCode) !== _code || touched(_last)) return;   // an answer for another room is dropped
     var o = {}; for (var k in _last) o[k] = _last[k];
     o.info = info;
     paint(o);

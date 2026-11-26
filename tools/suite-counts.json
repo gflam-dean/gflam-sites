@@ -2392,7 +2392,7 @@
   "counted_by": "lines"
  },
  "tools/test-player-journey-838.js": {
-  "checks": 59,
+  "checks": 61,
   "counted_by": "lines"
  },
  "tools/test-vp-known.js": {
