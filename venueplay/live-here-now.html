@@ -565,11 +565,11 @@ var VPCoaster = (function () {
     return out;
   }
   /* the count-up: where the number stands at ms of dur, never past the total */
-  function countAt(total, ms, dur) {
-    total = Math.max(0, Math.round(+total || 0));
-    if (!(dur > 0) || ms >= dur) return total;
+  function countAt(to, ms, dur) {
+    var whole = Math.max(0, Math.round(+to || 0));
+    if (!(dur > 0) || ms >= dur) return whole;
     var k = Math.max(0, ms) / dur;
-    return Math.min(total, Math.floor(total * (1 - Math.pow(1 - k, 3))));
+    return Math.min(whole, Math.floor(whole * (1 - Math.pow(1 - k, 3))));
   }
   /* a text message with the words and the link: 'sms:?&body=' opens the messages app on iPhone and Android */
   function smsHref(text, url) { return 'sms:?&body=' + encodeURIComponent(text + ' ' + url); }
