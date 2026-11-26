@@ -67,7 +67,7 @@ function arm(opts) {
 function run(opts) {
   arm(opts);
   var out = null;
-  sweepRetention({}).then(function (r) { out = r; }).catch(function (e) { out = { threw: String(e) }; });
+  sweepRetention(opts.switchOn ? { VPB_PURGE_FAILED_CARD: opts.switchOn } : {}).then(function (r) { out = r; }).catch(function (e) { out = { threw: String(e) }; });
   drainMicrotasks();
   return out;
 }
@@ -214,7 +214,7 @@ check('and does NOT claim it purged anything', r4.venues === undefined, r4);
 
 /* 8. A FAILED CARD THAT NEVER CAME BACK (INBOX 843, migration 233): the SAME purge, on its own clock, and only a venue
       that is still suspended for non-payment. */
-var rnp = run({ venues: [], nonpaymentVenues: [{ id: 'vnp', name: 'Dead Card Pub', closed_at: null }], sessions: [{ id: 'sn1' }] });
+var rnp = run({ switchOn: '1', venues: [], nonpaymentVenues: [{ id: 'vnp', name: 'Dead Card Pub', closed_at: null }], sessions: [{ id: 'sn1' }] });
 var npq = gets.filter(function (g) { return /nonpayment_since/.test(g); })[0] || '';
 check('failed card: its own query asks nonpayment_since BEFORE the 90-day cutoff', /nonpayment_since=lt\./.test(npq), npq);
 check('failed card: only SUSPENDED venues whose reason is exactly nonpayment', /status=eq\.suspended/.test(npq) && /suspended_reason=eq\.nonpayment(&|$)/.test(npq), npq);
@@ -226,14 +226,28 @@ check('failed card: a due venue is purged like a closed one (players blanked by 
       && patches.some(function (p) { return p.table === 'vp_venues' && /id=eq\.vnp/.test(p.q) && !!p.body.player_data_purged_at; }), [rnp, patches]);
 check('failed card: closed_at is NOT written by the purge (Your account keeps saying update your card until then)',
       !patches.some(function (p) { return p.table === 'vp_venues' && 'closed_at' in p.body; }), patches);
-var rnp0 = run({ venues: [], nonpaymentVenues: [] });
+var rnp0 = run({ switchOn: '1', venues: [], nonpaymentVenues: [] });
 check('no failed-card venue is due: nothing touched', patches.length === 0 && rnp0.venues === 0, [rnp0, patches]);
-var rdup = run({ venues: [{ id: 'vx', name: 'Both', closed_at: '2026-01-01T00:00:00Z' }], nonpaymentVenues: [{ id: 'vx', name: 'Both' }], sessions: [{ id: 's1' }] });
+var rdup = run({ switchOn: '1', venues: [{ id: 'vx', name: 'Both', closed_at: '2026-01-01T00:00:00Z' }], nonpaymentVenues: [{ id: 'vx', name: 'Both' }], sessions: [{ id: 's1' }] });
 check('a venue named by both lists is purged once', rdup.venues === 1 && patches.filter(function (p) { return p.table === 'vp_venues'; }).length === 1, [rdup, patches]);
-var rcol = run({ venues: [{ id: 'v1', name: 'Closed', closed_at: '2026-01-01T00:00:00Z' }], sessions: [{ id: 's1' }], noClockColumn: true });
+var rcol = run({ switchOn: '1', venues: [{ id: 'v1', name: 'Closed', closed_at: '2026-01-01T00:00:00Z' }], sessions: [{ id: 's1' }], noClockColumn: true });
 check('before migration 233 the closed venues are still purged and the sweep does not fail', rcol.venues === 1 && !rcol.error && !!rcol.nonpayment_error, rcol);
-var rcol0 = run({ venues: [], noClockColumn: true });
+var rcol0 = run({ switchOn: '1', venues: [], noClockColumn: true });
 check('before 233 with nothing else due it still answers, with the one-line reason', !rcol0.error && rcol0.venues === 0 && !!rcol0.nonpayment_error, rcol0);
+
+/* 9. HELD UNTIL DEAN SAYS YES: the switch VPB_PURGE_FAILED_CARD is OFF by default. */
+var roff = run({ venues: [], nonpaymentVenues: [{ id: 'vnp', name: 'Dead Card Pub' }, { id: 'vnp2', name: 'Another' }], sessions: [{ id: 'sn1' }] });
+check('switch OFF (the default): nothing is purged, nothing patched at all', roff.venues === 0 && patches.length === 0 && deletes.length === 0, [roff, patches]);
+check('switch OFF: it COUNTS who would be purged, so the log can say so', roff.nonpayment_held === 2, roff);
+var roff2 = run({ switchOn: '0', venues: [{ id: 'v1', name: 'Closed', closed_at: '2026-01-01T00:00:00Z' }], nonpaymentVenues: [{ id: 'vnp', name: 'Dead Card Pub' }], sessions: [{ id: 's1' }] });
+check('switch OFF: a closed venue is still purged exactly as before, the failed-card one is not',
+      roff2.venues === 1 && roff2.nonpayment_held === 1 && !patches.some(function (p) { return /vnp/.test(p.q); }), [roff2, patches]);
+var ron = run({ switchOn: '1', venues: [], nonpaymentVenues: [{ id: 'vnp', name: 'Dead Card Pub' }], sessions: [{ id: 'sn1' }] });
+check('switch ON: the failed-card venue is purged and nothing is held', ron.venues === 1 && !ron.nonpayment_held, ron);
+var cut = Date.parse(decodeURIComponent(/nonpayment_since=lt\.([^&]+)/.exec(gets.filter(function (g) { return /nonpayment_since/.test(g); })[0])[1]));
+var want = Date.now() - 90 * 86400000;
+check('switch ON: only a stamp STRICTLY OLDER than 90 x 24 hours is asked for (lt, cutoff within a minute of now minus 90 days)', Math.abs(cut - want) < 60000, [cut, want]);
+check('the cron logs the held count', /failed-card venue\(s\) past 90 days, NOT purged/.test(src), 'log line');
 
 print(fails ? ('FAILED ' + fails) : ('ALL ' + ran + ' CHECKS PASSED'));
 if (fails) { throw new Error('retention: ' + fails + ' failed'); }

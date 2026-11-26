@@ -11,11 +11,14 @@ function lift(src,name){ var m=new RegExp("(?:async\\s+)?function\\s+"+name+"\\s
   var i=src.indexOf("{",m.index),d=0; for(var j=i;j<src.length;j++){ if(src[j]==="{")d++; else if(src[j]==="}"){d--; if(!d) return src.slice(m.index,j+1);} } return null; }
 var GEV=(0,eval);
 var BILL=find("venueplay-backend/worker/venueplay-api-FULL.js");
-["vpaSuspendForNonpayment","vpaReactivateOnPayment"].forEach(function(n){ GEV(lift(BILL,n)); });
-var PATCHES=[], INSERTS=[], REFUSE_COLUMN=false, VENUES=[];
+["vpaSuspendForNonpayment","vpaReactivateOnPayment","vpaClearNonpaymentClock","vpbRestartSwitchOn"].forEach(function(n){ GEV(lift(BILL,n)); });
+var console={log:function(){}};   // the Worker's catches log; a missing console must not be what makes a check pass or fail
+async function sbUpdate(){}
+var PATCHES=[], INSERTS=[], REFUSE_COLUMN=false, OTHER_ERROR=false, VENUES=[];
 async function vpaVenuesForCustomer(){ return [VENUES,{id:"acct1"}]; }
 async function vpaPaidInvoiceLiftsSuspension(){ return true; }
 async function vpaPatch(env,table,filter,obj){ PATCHES.push({filter:filter,obj:obj});
+  if(OTHER_ERROR && ("nonpayment_since" in obj)) throw new Error("vp_venues update failed: 503 upstream timeout");
   if(REFUSE_COLUMN && ("nonpayment_since" in obj)) throw new Error("vp_venues update failed: column nonpayment_since does not exist"); }
 async function vpaInsert(env,table,obj){ INSERTS.push(obj); return null; }
 async function main(){
@@ -47,6 +50,26 @@ async function main(){
   PATCHES=[]; REFUSE_COLUMN=false; VENUES=[{id:"v1",status:"suspended",suspended_reason:"manual"}];
   await vpaReactivateOnPayment(env,"cus_1",{});
   pass("a venue turned off by hand is not switched on by a payment", PATCHES.length===0);
+  /* review fixes (26 Nov): the plain fallback ONLY for a missing column */
+  PATCHES=[]; INSERTS=[]; REFUSE_COLUMN=false; OTHER_ERROR=true; VENUES=[{id:"v1",status:"active",suspended_reason:null}];
+  await vpaSuspendForNonpayment(env,"cus_1");
+  pass("a stamped write that fails for another reason is tried ONCE more, never written plain (no stale clock left on the row)",
+       PATCHES.length===2 && PATCHES.every(function(x){ return "nonpayment_since" in x.obj; }) && INSERTS.length===0);
+  OTHER_ERROR=false;
+  /* a refused clear never keeps a venue off, and does not throw */
+  PATCHES=[]; INSERTS=[]; REFUSE_COLUMN=true; VENUES=[{id:"v1",status:"suspended",suspended_reason:"nonpayment"}];
+  var threw=false; try{ await vpaReactivateOnPayment(env,"cus_1",{}); }catch(e){ threw=true; }
+  pass("payment with the clear refused: the venue is switched on, the audit row is written, and nothing throws", !threw && PATCHES[0].obj.status==="active" && INSERTS.length===1);
+  /* every other way a venue is switched back on clears the clock */
+  REFUSE_COLUMN=false; PATCHES=[];
+  await vpbRestartSwitchOn(env,"f1","v1","existing",null,null);
+  pass("the self-serve restart switches the venue on, then clears its failed-card clock",
+       PATCHES[0].obj.status==="active" && PATCHES[1] && PATCHES[1].obj.nonpayment_since===null);
+  var hq=lift(BILL,"vpaHandleVenueStatus");
+  pass("HQ's by-hand switch-on clears it too (status active), after the status write",
+       /await vpaPatch\(env, 'vp_venues', 'id=eq\.' \+ encodeURIComponent\(venueId\), statusPatch\);\s*if \(status === 'active'\) await vpaClearNonpaymentClock\(env, venueId\);/.test(hq));
+  var rv=BILL.slice(BILL.indexOf("const reviving = !!twin"));
+  pass("a revived twin venue clears it as well", /revived: no failed-card clock left/.test(rv));
 }
 var finished=false, failure=null;
 main().then(function(){ finished=true; }, function(e){ finished=true; failure=e; });

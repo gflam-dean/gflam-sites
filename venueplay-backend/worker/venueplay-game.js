@@ -847,6 +847,7 @@ export default {
     }));
     ctx.waitUntil(sweepRetention(env).then(function (r) {
       if (r.error) { console.log('[retention] FAILED: ' + r.error); return; }
+      if (r.nonpayment_held) console.log('[retention] ' + r.nonpayment_held + ' failed-card venue(s) past 90 days, NOT purged (VPB_PURGE_FAILED_CARD is off)');
       if (r.nonpayment_error) console.log('[retention] failed-card list not read (migration 233 not run?): ' + r.nonpayment_error);
       if (r.venues) console.log('[retention] cleared player details for ' + r.venues + ' closed venue(s), '
         + r.players + ' player row(s), ' + r.captures + ' capture(s)');
@@ -878,6 +879,8 @@ export default {
  * selectable by this query at all.
  */
 const RETENTION_DAYS = 90;
+/* The failed-card purge switch (VPB_ names as VPB_KEEP_PLAN and VPB_SELF_RESTART in the billing Worker): OFF unless exactly '1'. */
+function failedCardPurgeOn(env) { return !!(env && String(env.VPB_PURGE_FAILED_CARD || '') === '1'); }
 async function sweepRetention(env) {
   try {
     const cutoff = new Date(Date.now() - RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString();
@@ -908,10 +911,19 @@ async function sweepRetention(env) {
         'nonpayment_since=lt.' + enc(cutoff) + '&status=eq.suspended&suspended_reason=eq.nonpayment&player_data_purged_at=is.null'
         + '&select=id,name,closed_at&limit=200') || [];
     } catch (e) { npVenues = []; nonpaymentError = String((e && e.message) || e); }
+    /* HELD UNTIL DEAN SAYS YES (review of INBOX 843, 26 Nov 2026). Nothing promises this deletion: the privacy page says player
+       details go "some time after a venue closes its account" and the Terms say "may delete", and a failed-card venue has not
+       closed. It is irreversible and the venue gets no warning. So the stamp exists, but this purge is behind a switch that is
+       OFF: VPB_PURGE_FAILED_CARD = '1' turns it on. While off the sweep only COUNTS who would be purged and says so in its log. */
+    let nonpaymentHeld = 0;
+    if (!failedCardPurgeOn(env)) { nonpaymentHeld = npVenues.length; npVenues = []; }
     const seen = {};
     const all = [];
     (venues || []).concat(npVenues).forEach(function (x) { if (x && !seen[x.id]) { seen[x.id] = 1; all.push(x); } });
-    if (!all.length) return nonpaymentError ? { venues: 0, players: 0, captures: 0, nonpayment_error: nonpaymentError } : { venues: 0, players: 0, captures: 0 };
+    const extra = {};
+    if (nonpaymentError) extra.nonpayment_error = nonpaymentError;
+    if (nonpaymentHeld) extra.nonpayment_held = nonpaymentHeld;
+    if (!all.length) return Object.assign({ venues: 0, players: 0, captures: 0 }, extra);
 
     let players = 0, captures = 0, done = 0;
     for (const v of all) {
@@ -990,7 +1002,7 @@ async function sweepRetention(env) {
         { player_data_purged_at: new Date().toISOString() });
       done++;
     }
-    return nonpaymentError ? { venues: done, players: players, captures: captures, nonpayment_error: nonpaymentError } : { venues: done, players: players, captures: captures };
+    return Object.assign({ venues: done, players: players, captures: captures }, extra);
   } catch (e) {
     return { error: String((e && e.message) || e) };
   }

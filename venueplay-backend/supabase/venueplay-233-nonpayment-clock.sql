@@ -6,16 +6,15 @@
 -- WHY. The 90-day deletion of player data (game Worker sweepRetention) starts from closed_at. A venue switched off for a failed
 -- card has no closed_at ON PURPOSE (it would turn Your account into the "left" view and stop the venue updating its card), so
 -- if Stripe leaves the subscription unpaid instead of ending it, nothing ever starts the 90 days and the players' details stay
--- for ever, against the privacy promise. The billing Worker now stamps this column when it switches a venue off for non-payment
+-- for ever. (The privacy page says "some time after a venue closes its account" and the Terms say "may delete": a permission, not a promise, so the purge itself is held for Dean's yes, see below.) The billing Worker now stamps this column when it switches a venue off for non-payment
 -- and clears it when a payment brings the venue back; the nightly sweep purges a venue that is STILL suspended for non-payment
 -- 90 days after the stamp, with the same purge as a closed venue. A venue that paid in between is active, so the sweep cannot
 -- name it. closed_at is not touched by any of this.
--- BACKFILL. Venues ALREADY suspended for non-payment get the date of their latest 'venue_suspended_nonpayment' audit row
--- (the billing Worker wrote one each time), only when it is the account's latest billing row of the two kinds. A venue with no
--- such row is left null and is NOT purged by the sweep: it is counted in the closing notice for HQ to look at by hand.
--- Nothing here deletes or blanks anything; the first purge by this clock can only happen at the nightly sweep, and only for a venue
--- still suspended for non-payment 90 days after its stamp. LOOK at the list in step 1 before the Worker that reads this column
--- is deployed: the backfilled dates decide which already-off venues come due on the first night.
+-- BACKFILL. Venues ALREADY suspended for non-payment get nonpayment_since = now(): THEIR 90 DAYS START WHEN THIS FILE RUNS, not on
+-- their real (older) off date. On purpose (review 26 Nov): with real dates any venue off for more than 90 days would be due the
+-- first night, and nothing warns a venue before a purge. The sweep that reads this column is also held behind a switch that is OFF
+-- (VPB_PURGE_FAILED_CARD in the game Worker) until Dean says yes, so this file alone deletes nothing, ever.
+-- Nothing here deletes or blanks anything. LOOK at the closing list before the Worker that reads this column is deployed.
 -- ORDER. Run this BEFORE the Worker deploy. Either order is safe for billing: a Worker that cannot write the column switches the
 -- venue off anyway, and a sweep that cannot read it logs one line and carries on with the closed venues.
 -- NUMBER 233: 232 is the help claims file (fix/player-data-faq-26nov); claimed by hand in builds/MIGRATION-NUMBERS.md.
@@ -53,40 +52,16 @@ alter table public.vp_venues
 comment on column public.vp_venues.nonpayment_since is
   'When the venue was switched off for a failed card (suspended_reason nonpayment). Starts the 90-day player-data clock for a failed card that never came back. Not closed_at, on purpose.';
 
--- Backfill, guarded: only when the audit table has a created_at to date the rows by.
+-- Backfill: every venue already off for non-payment starts its clock now. Only fills null stamps, so a second run changes nothing.
 do $backfill$
 declare
-  v_has_created boolean;
   v_filled integer := 0;
 begin
-  select exists (select 1 from information_schema.columns
-                  where table_schema = 'public' and table_name = 'vp_admin_audit' and column_name = 'created_at')
-    into v_has_created;
-  if not v_has_created then
-    raise notice 'vp_admin_audit has no created_at: nothing backfilled, venues already off for non-payment have no clock until HQ sets one by hand.';
-    return;
-  end if;
-  with latest_off as (
-    select a.target, max(a.created_at) as off_at
-      from public.vp_admin_audit a
-     where a.action = 'venue_suspended_nonpayment' and a.target like 'account:%'
-     group by a.target
-  ), latest_on as (
-    select a.target, max(a.created_at) as on_at
-      from public.vp_admin_audit a
-     where a.action = 'venue_reactivated_on_payment' and a.target like 'account:%'
-     group by a.target
-  )
-  update public.vp_venues v
-     set nonpayment_since = o.off_at
-    from latest_off o
-    left join latest_on r on r.target = o.target
-   where o.target = 'account:' || v.founding_id::text
-     and v.status = 'suspended' and v.suspended_reason = 'nonpayment'
-     and v.nonpayment_since is null
-     and (r.on_at is null or r.on_at < o.off_at);
+  update public.vp_venues
+     set nonpayment_since = now()
+   where status = 'suspended' and suspended_reason = 'nonpayment' and nonpayment_since is null;
   get diagnostics v_filled = row_count;
-  raise notice 'nonpayment_since backfilled for % venue(s).', v_filled;
+  raise notice 'nonpayment_since set to now() for % venue(s) already off for non-payment.', v_filled;
 end
 $backfill$;
 
@@ -99,7 +74,7 @@ begin
   select count(*), count(*) filter (where nonpayment_since is not null)
     into v_off, v_clocked
     from public.vp_venues where status = 'suspended' and suspended_reason = 'nonpayment';
-  raise notice 'venues suspended for non-payment: %, with a clock: %, without (left alone by the sweep, HQ to look): %', v_off, v_clocked, v_off - v_clocked;
+  raise notice 'venues suspended for non-payment: %, with a clock: %, without: %', v_off, v_clocked, v_off - v_clocked;
 end
 $check$;
 

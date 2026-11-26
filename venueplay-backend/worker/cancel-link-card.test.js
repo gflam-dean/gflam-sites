@@ -31,6 +31,8 @@ async function vpaProspectTrialCancel(env,prow,venue,nowMs){ TRIAL_CANCELS++; re
 async function vpaProspectTrialResume(){ return false; }
 async function vpaTrialCancelAlert(){} async function vpaCancelScreen(){ return {}; }
 async function vpaKeepTicket(){ TICKETS++; } async function vpaTransferTicket(){ TICKETS++; } function vpaTransferFields(){ return {}; }
+var MAILS=[]; async function vpaSendEmail(env,to,subj,html){ MAILS.push({to:to,subj:subj,html:html}); return true; }
+function vpaAlertSubject(k,t){ return 'CHECK: '+t; }
 function vpaTrialCancelText(){ return "no card text"; } function vpaTrialCancelledText(n){ return "cancelled "+n; }
 function vpaTrialKeepsUntil(){ return NaN; } function vpaPlainDateWords(){ return "x"; } function vpaProspectMonthEndMs(){ return 0; }
 
@@ -45,6 +47,8 @@ function setDb(founding, foundingStatus, group){
 globalThis.fetch=async function(url,opts){
   opts=opts||{}; var m=/rest\/v1\/([a-z_]+)/.exec(url), t=m&&m[1], d=DB[t]||{status:404,rows:[]};
   CALLS.push({method:opts.method||"GET",url:url,body:opts.body||"",table:t});
+  if(t==="venueplay_founding" && DB.foundingById){ var fid=/id=eq\.([^&]+)/.exec(url); var row=fid&&DB.foundingById[decodeURIComponent(fid[1])];
+    d={status:200,rows:row?[row]:[]}; }
   return { ok:d.status<400, status:d.status, json:async function(){ return d.rows; }, text:async function(){ return JSON.stringify(d.rows); } };
 };
 var env={SUPABASE_URL:"https://db.example",SUPABASE_SERVICE_KEY:"k",SITE_URL:"https://venueplay.com.au"};
@@ -52,15 +56,17 @@ function json(o,s){ return {obj:o,status:s||200}; }
 function req(method,body){ return { method:method, url:"https://x.example/prospect/cancel?f=f1&t=goodtoken&reply=json", text:async function(){ return body||""; } }; }
 function writes(){ return CALLS.filter(function(c){ return c.method!=="GET"; }); }
 function auditRows(){ return CALLS.filter(function(c){ return c.table==="vp_admin_audit"&&c.method==="POST"; }).map(function(c){ return JSON.parse(c.body); }); }
-async function run(method,body){ CALLS=[]; TRIAL_CANCELS=0; TICKETS=0; return await vpaProspectCancel(req(method,body),env,json); }
+async function run(method,body){ CALLS=[]; MAILS=[]; TRIAL_CANCELS=0; TICKETS=0; return await vpaProspectCancel(req(method,body),env,json); }
 
 async function main(){
   /* 1. A PAYING venue: a stored Stripe subscription. */
   setDb({id:"f1",status:"active",stripe_subscription_id:"sub_123",bill_by_invoice:false});
   var r=await run("GET");
-  pass("paying venue, link opened: refused with the plain page, nothing asked to cancel", r.obj.state==="bad" && /paid plan/.test(r.obj.title) && TRIAL_CANCELS===0);
+  pass("paying venue, link opened: refused with the plain page, nothing asked to cancel", r.obj.state==="bad" && /cannot cancel/.test(r.obj.title) && TRIAL_CANCELS===0);
   pass("paying venue, link opened: zero writes of any kind", writes().length===0);
-  pass("the refusal points to Your account, Billing", /app\/billing\.html/.test(r.obj.text) && /nothing has been cancelled/.test(r.obj.text));
+  pass("the refusal points to Your account, Billing, in plain words", /Your account, then Billing/.test(r.obj.text) && /venueplay\.com\.au\/app\/billing\.html/.test(r.obj.text) && /nothing has been cancelled/.test(r.obj.text));
+  pass("THE TEXT THE PAGE PAINTS (textContent) has no angle brackets, so no HTML tag can show", r.obj.text.indexOf("<")<0 && r.obj.text.indexOf(">")<0 && r.obj.title.indexOf("<")<0);
+  pass("the wording is true for comp and card-in-the-month too: no 'paid plan' claim", !/paid plan/.test(r.obj.title+r.obj.text));
   r=await run("POST","f=f1&t=goodtoken&reason=expensive&reply=json");
   pass("paying venue, button pressed: refused, the cancel helper never called", r.obj.state==="bad" && TRIAL_CANCELS===0);
   var w=writes();
@@ -101,7 +107,27 @@ async function main(){
   /* 6. the HTML path (no reply=json) also refuses, with a real link in it */
   var htmlReq={method:"GET",url:"https://x.example/prospect/cancel?f=f1&t=goodtoken",text:async function(){return "";}};
   CALLS=[]; var h=await vpaProspectCancel(htmlReq,env,json);
-  pass("HTML page for a paying venue carries a link to the billing page", h && /href="https:\/\/venueplay\.com\.au\/app\/billing\.html"/.test(h.body) && writes().length===0);
+  pass("HTML page for a paying venue names the billing page in words and shows no raw tag from the text", h && /Your account, then Billing/.test(h.body) && !/&lt;a|&amp;lt;/.test(h.body) && writes().length===0);
+  /* 6b. THE ALERT TO HQ */
+  setDb({id:"f1",status:"card_on_file",stripe_subscription_id:"sub_9"});
+  await run("GET");
+  pass("link opened by a paying venue (a mail scanner too): no email to HQ", MAILS.length===0);
+  await run("POST","f=f1&t=goodtoken&reply=json");
+  pass("a paying venue pressed cancel: one email to hello@, naming it, nothing sent to the venue",
+       MAILS.length===1 && MAILS[0].to==="hello@venueplay.com.au" && /Test Pub/.test(MAILS[0].subj) && !/@/.test(MAILS[0].html));
+  DB.vp_admin_audit.rows=[{id:1},{id:2}]; await run("POST","f=f1&t=goodtoken&reply=json");
+  pass("a second press the same day: no second email (once per venue per day)", MAILS.length===0);
+  setDb({id:"f1",status:"trial"},500); await run("POST","f=f1&t=goodtoken&reply=json");
+  pass("a lookup failure sends no email to HQ (nothing is known about the venue)", MAILS.length===0);
+  /* 6c. THE VENUE'S OWN ACCOUNT, not only the link's */
+  setDb({id:"f1",status:"trial"}); DB.vp_venues.rows[0].founding_id="f2";
+  DB.foundingById={ f1:{id:"f1",status:"trial",stripe_subscription_id:null}, f2:{id:"f2",status:"card_on_file",stripe_subscription_id:"sub_2"} };
+  await run("POST","f=f1&t=goodtoken&reply=json");
+  pass("link's account has no card but the venue's own (moved) account does: refused", TRIAL_CANCELS===0 && !CALLS.some(function(c){ return c.method==="PATCH"; }));
+  DB.foundingById.f2={id:"f2",status:"trial",stripe_subscription_id:null}; await run("POST","f=f1&t=goodtoken&reply=json");
+  pass("both accounts without a card: still cancels", TRIAL_CANCELS===1);
+  DB.foundingById.f2=undefined; await run("POST","f=f1&t=goodtoken&reply=json");
+  pass("the venue's own account cannot be read: refused", TRIAL_CANCELS===0);
   /* 7. a bad token still refuses before any database read */
   CALLS=[]; r=await vpaProspectCancel({method:"POST",url:"https://x.example/prospect/cancel?f=f1&t=wrong&reply=json",text:async function(){return "";}},env,json);
   pass("a wrong token: refused before any lookup", CALLS.length===0 && r.obj.state==="bad");
