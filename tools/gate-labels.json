@@ -134,6 +134,7 @@
   "console-round3-6nov-in-chrome.test.py",
   "console-start-buttons-in-chrome.test.py",
   "cryptoInt() is the same in all 12 file(s)",
+  "db-anon-writes-845.test.py",
   "db-functions-on-test.test.py",
   "definition check across 198 file(s)",
   "demo-ads-in-chrome.test.py",
