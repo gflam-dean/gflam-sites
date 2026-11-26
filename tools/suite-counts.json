@@ -587,6 +587,10 @@
   "checks": 20,
   "counted_by": "lines"
  },
+ "tools/runsuites.test.py": {
+  "checks": 39,
+  "counted_by": "lines"
+ },
  "tools/room-dropout-in-chrome.test.py": {
   "checks": 85,
   "counted_by": "lines"
