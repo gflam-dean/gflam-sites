@@ -2572,6 +2572,8 @@
        musical had an empty name box (it rejoined from storage, nothing was typed), so the name was
        asked for again on the next format (live audit, 19 Oct 2026). */
     try{ var nm=(($("nameIn")||{}).value||"").trim() || String(P.name||"").trim() || String(loadName(P.room||"")||"").trim(); if(nm) sessionStorage.setItem("vpHopName", nm.slice(0,20)); }catch(e){}
+    /* A rehearsal link (INBOX 876) keeps its token across the hop to the trivia or musical page. */
+    try{ var stm=/[?&]st=(\d{10}\.[0-9a-f]{8}\.[0-9a-f]{40})(?:&|$)/.exec(window.location.search||""); if(stm && /^\/app\/(trivia|musical)\/play\?/.test(url)) url+="&st="+stm[1]; }catch(e){}
     window.location.replace(url);
   }
   /* THE FIRST LOOKUP HAS ANSWERED, AND THIS PHONE STAYS HERE (bingo, or nothing on yet): the plain lobby may name bingo now.
