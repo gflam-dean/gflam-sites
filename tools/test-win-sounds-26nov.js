@@ -50,5 +50,5 @@ show('a demo page is silent for a variant', notes({ profile: 'pa', variant: 'b' 
 var VSEC = SRC.slice(SRC.indexOf('var VARIANTS'), SRC.indexOf('/* ---- CONFETTI'));
 show('the new variant code is found', VSEC.length > 500 && VSEC.indexOf('function variant') > 0, VSEC.length);
 show('the new variant code fetches nothing (no Audio, fetch, XHR, src, decode)', !/Audio|fetch\(|XMLHttpRequest|\.src|decodeAudioData/.test(VSEC));
-print(ran + ' checks, ' + bad + ' failed');
-if (bad) throw new Error('win sounds test failed');
+if (bad) { print(ran + ' checks, ' + bad + ' failed'); throw new Error('win sounds test failed: ' + bad + ' of ' + ran); }
+print('ALL ' + ran + ' CHECKS PASSED');
