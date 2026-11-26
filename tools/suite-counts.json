@@ -1072,7 +1072,7 @@
   "counted_by": "lines"
  },
  "tools/test-messages-worst20-26nov.js": {
-  "checks": 206,
+  "checks": 208,
   "counted_by": "lines"
  },
  "tools/test-mobile-check.js": {

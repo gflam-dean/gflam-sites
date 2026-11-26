@@ -418,27 +418,6 @@ var ROWS = [
 1
 ],
 [
-"13",
-"venueplay/app/vp-whatson-edit.js",
-"say(\"Removed.\", true)",
-"say(\"Removed. It comes off your TV within a few seconds.\", true)",
-1
-],
-[
-"13",
-"venueplay/app/vp-whatson-edit.js",
-"say(\"Saved.\", true)",
-"say(\"Saved. It shows on your TV within a few seconds.\", true)",
-1
-],
-[
-"13",
-"venueplay/app/vp-firstrun.js",
-"lm.textContent = \"Saved.\";",
-"lm.textContent = \"Saved. Your logo is on your TV now.\";",
-1
-],
-[
 "15",
 "venueplay/app/vp-change-mobile.js",
 "resent: \"Sent again.\"",
@@ -535,6 +514,34 @@ var ROWS = [
 "'We could not find your details on this phone. Enter your mobile to sign in again.'",
 "'We could not find your details on this phone.'",
 2
+],
+[
+"1",
+"venueplay/play.html",
+"(\"That did not go through. Check your signal and try again.\")",
+"(\"Request failed (\"+res.status+\")\")",
+1
+],
+[
+"16",
+"venueplay/app/billing.html",
+"That mobile number doesn\\u2019t look right. An Australian mobile starts 04 and has 10 digits.",
+"That doesn't look like an Australian mobile. It should start 04.",
+1
+],
+[
+"16",
+"venueplay/app/vp-logins-hq.js",
+"That mobile number doesn\\u2019t look right. An Australian mobile starts 04 and has 10 digits.",
+"That doesn't look like an Australian mobile. It should start 04.",
+1
+],
+[
+"16",
+"venueplay/app/vp-firstrun.js",
+"That mobile number doesn\\u2019t look right. An Australian mobile starts 04 and has 10 digits.",
+"That is not an Australian mobile. It should start 04.",
+3
 ]
 ];
 for (var i = 0; i < ROWS.length; i++) {

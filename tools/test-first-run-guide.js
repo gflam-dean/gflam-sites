@@ -164,7 +164,7 @@ function heading(el) { var h = walk(el, function (e) { return e.tagName === 'H3'
   check('no name: asked for it, nothing sent', /Type the host's name first/.test(T(P0, 'vpFrHostMsg')) && adds().length === 0, T(P0, 'vpFrHostMsg'));
   $(P0, 'vpFrHostName').value = 'Sam Smith'; $(P0, 'vpFrHostMobile').value = '07 5228 3667';
   await $(P0, 'vpFrHostAdd').click();
-  check('a landline: refused (a host signs in by text), nothing sent', /not an Australian mobile/.test(T(P0, 'vpFrHostMsg')) && adds().length === 0, T(P0, 'vpFrHostMsg'));
+  check('a landline: refused (a host signs in by text), nothing sent', /starts 04 and has 10 digits/.test(T(P0, 'vpFrHostMsg')) && adds().length === 0, T(P0, 'vpFrHostMsg'));
   $(P0, 'vpFrHostMobile').value = '0412 345 678';
   var p = $(P0, 'vpFrHostAdd').click();
   check('while it is adding, the button cannot be tapped twice', $(P0, 'vpFrHostAdd').disabled === true);
@@ -256,7 +256,7 @@ function heading(el) { var h = walk(el, function (e) { return e.tagName === 'H3'
   await (lf.handlers.change[0])(); await settle();
   var lu = sent(/\/account\/logo-upload$/).pop();
   check('a PNG goes to /account/logo-upload for THIS venue, as the data URL the Account page sends', lu && lu.body.venue_id === 'V1' && lu.body.data === 'data:image/png;base64,iVBORw0KGgo' && Object.keys(lu.body).sort().join() === 'data,venue_id' && lu.opts.headers['X-VP-Venue'] === 'V1', lu && lu.body);
-  check('then says it is on the TV and shows it', T(PA, 'vpFrLogoMsg') === 'Saved.' && $(PA, 'vpFrLogoThumb').getAttribute('src') === 'https://db/storage/v1/object/public/venue-logos/V1/new.png' && $(PA, 'vpFrLogoThumb').style.display === 'block', T(PA, 'vpFrLogoMsg'));
+  check('then says it is on the TV and shows it', /Saved\. Your logo is on your TV now\./.test(T(PA, 'vpFrLogoMsg')) && $(PA, 'vpFrLogoThumb').getAttribute('src') === 'https://db/storage/v1/object/public/venue-logos/V1/new.png' && $(PA, 'vpFrLogoThumb').style.display === 'block', T(PA, 'vpFrLogoMsg'));
   var PK = page('61452510904', { noLogo: true, card: false }); var RK = PK.FR.open(ctxFor('owner', venue(), 'The Test Arms manager'), PK.deps); await RK.ready; await RK.go('account');
   check('as the last step its button reads Finish (it closes the guide); with the card step after it, "Skip for now"', RK.steps().join() === 'tv,hosts,trivia,account,card' && $(PK, 'vpFrNext').textContent === 'Skip for now', [RK.steps(), $(PK, 'vpFrNext').textContent]);
   $(PK, 'vpFrMyName').value = 'Jo Park'; await $(PK, 'vpFrNameSave').click(); await settle();

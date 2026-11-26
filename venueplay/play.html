@@ -803,7 +803,7 @@
   // the broadcasts below only give instant visual updates. Must match the
   // deployed venueplay-game Worker URL (see its header for wrangler deploy).
   var VP_GAME_API='https://game.venueplay.com.au';
-  function readApi(res){ return res.json().catch(function(){ return {}; }).then(function(d){ if(!res.ok){ var e=new Error((d&&d.error)||("Request failed ("+res.status+")")); e.status=res.status; throw e; } return d; }); }
+  function readApi(res){ return res.json().catch(function(){ return {}; }).then(function(d){ if(!res.ok){ var e=new Error((d&&d.error)||("That did not go through. Check your signal and try again.")); e.status=res.status; throw e; } return d; }); }
   /* "JOIN {VENUE}'S LIST" IN THE MENU (Dean, 6 Nov 2026), the same as the trivia and musical phones: /join/list, only where
      the venue collects the offers tick and a way to reach them, only once in, gone once on the list. */
   function onList(){ try{ return localStorage.getItem("vp-onlist-"+P.room)==="1"; }catch(e){ return false; } }

@@ -450,7 +450,7 @@
         var pending = "";
         send.addEventListener("click", function () {
           var ph = mobileE164(inp.value);
-          if (!ph) { msg.textContent = "That is not an Australian mobile. It should start 04."; return Promise.resolve(false); }
+          if (!ph) { msg.textContent = "That mobile number doesn\u2019t look right. An Australian mobile starts 04 and has 10 digits."; return Promise.resolve(false); }
           send.disabled = true; msg.textContent = "";
           return client.auth.updateUser({ phone: ph }).then(function (r) {
             send.disabled = false;
@@ -680,7 +680,7 @@
         var nm = String(name.value || "").trim(), ph = mobileE164(mob.value);
         msg.style.color = C.pinkSoft;
         if (!nm) { msg.textContent = "Type the host's name first."; return Promise.resolve(false); }
-        if (!ph) { msg.textContent = "That is not an Australian mobile. It should start 04."; return Promise.resolve(false); }
+        if (!ph) { msg.textContent = "That mobile number doesn\u2019t look right. An Australian mobile starts 04 and has 10 digits."; return Promise.resolve(false); }
         add.disabled = true; msg.textContent = "";
         return billing("/account/host-add", { label: nm.slice(0, 80), mobile: ph, venue_ids: [v.id], all_venues: false }).then(function (r) {
           add.disabled = false;
@@ -786,7 +786,7 @@
             return billing("/account/logo-upload", { venue_id: v.id, data: data }).then(function (r) {
               if (!r || r.error || !r.ok) { lm.style.color = C.pinkSoft; lm.textContent = (r && r.error) || "Could not upload the logo. Try again."; return false; }
               needLogo = false;
-              lm.style.color = C.ok; lm.textContent = "Saved.";
+              lm.style.color = C.ok; lm.textContent = "Saved. Your logo is on your TV now.";
               if (r.url) { lt.setAttribute("src", r.url); lt.style.display = "block"; }
               savedOne(); return true;
             });
@@ -837,7 +837,7 @@
       setNext("Finish", true);
       call.addEventListener("click", function () {
         var ph = me.phone || mobileE164(cin.value);
-        if (!ph) { callWrap.style.display = "block"; call.textContent = "Call me on this number"; callMsg.textContent = cin.value ? "That is not an Australian mobile. It should start 04." : "Pop your mobile in and tap again."; return Promise.resolve(false); }
+        if (!ph) { callWrap.style.display = "block"; call.textContent = "Call me on this number"; callMsg.textContent = cin.value ? "That mobile number doesn\u2019t look right. An Australian mobile starts 04 and has 10 digits." : "Pop your mobile in and tap again."; return Promise.resolve(false); }
         call.disabled = true; callMsg.textContent = "";
         return billing("/help/venue/ticket", { venue_id: v.id, subject: "Please call me",
           message: "Please call me on " + mobileShow(ph) + ". Sent from the setup guide at " + (v.name || "the venue") + (prospect ? ", which HQ set up as a prospect." : ", a new venue."),
