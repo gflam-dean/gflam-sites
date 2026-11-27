@@ -27760,7 +27760,11 @@ async function vpaHandleFeedbackHq(request, env, json) {
 
    BOUNDED. Every read has a date window (one week, or 8 weeks for one venue, plus 2 days either side for time zones),
    pages through vpaSelectAll, and a week with more than VPI_MAX_SESSIONS sessions is refused in words before any game
-   or player is counted, so a huge week cannot run the Worker out of subrequests. Test venues (the homepage rule, or
+   or player is counted, so a huge week cannot run the Worker out of subrequests. Real worst case at the cap: about 86
+   subrequests nationwide (vpaSelectAll spends one extra fetch on the empty last page: 2 auth + 2 venues + 2 audit +
+   3 sessions + 25 game chunks x 2 + 2 feedback + 25 counts), plus about 20 for one venue's 8 weeks. Workers Paid is on
+   (ROOM-SERVER.md:203, 9 Sep), so the limit is 1,000. A venue picked in a week too big for the country still gets its
+   own weeks, with the country total left out. Test venues (the homepage rule, or
    marked test in HQ) and try-it demos are left out of the nationwide numbers.
    ============================================================================================================ */
 const VPI_WEEKS_BACK = 8;
@@ -27823,7 +27827,9 @@ function vpiTally(o) {
     if (!real(r.venue_id) || !inWeek(vpfNight(r.created_at, vOf[r.venue_id].timezone))) return;
     if (r.rating === 3) fb.loved++; else if (r.rating === 2) fb.good++; else if (r.rating === 1) fb.not_for_me++;
   });
-  const bris = (iso) => vpfNight(iso, 'Australia/Brisbane');
+  /* Sign-ups and closures are calendar events, not nights: the plain Brisbane day, no 2 hour shift, so a 01:00 Monday
+     sign-up is in the new week (review 457 S3). */
+  const bris = (iso) => vpmLocalDay(iso, 'Australia/Brisbane');
   let signups = 0, closed = 0;
   (o.venues || []).forEach((v) => {
     if (!real(v.id)) return;
@@ -27853,10 +27859,11 @@ function vpiTrendWords(weeks) {
 /* Players in these sessions, counted by the database. Never a row of vp_players. Throws when it cannot tell. */
 async function vpiCountPlayers(env, sids) {
   let n = 0;
+  const countHeaders = Object.assign({}, vpaHeaders(env), { 'Prefer': 'count=exact' });
   for (let i = 0; i < sids.length; i += VPI_CHUNK) {
     const inl = sids.slice(i, i + VPI_CHUNK).map(encodeURIComponent).join(',');
     const res = await fetch(env.SUPABASE_URL + '/rest/v1/vp_players?session_id=in.(' + inl + ')&is_test=not.is.true&select=id&limit=1', {
-      method: 'HEAD', headers: Object.assign({}, vpaHeaders(env), { 'Prefer': 'count=exact' }),
+      method: 'HEAD', headers: countHeaders,
     });
     if (!res.ok) throw new Error('count vp_players: ' + res.status);
     const c = parseInt(String((res.headers && res.headers.get('content-range')) || '').split('/')[1], 10);
@@ -27889,20 +27896,30 @@ async function vpaHandleInsights(request, env, json) {
     const venues = await vpaSelectAll(env, 'vp_venues', 'select=id,name,slug,au_state,timezone,created_at,closed_at&order=id.asc');
     const tests = await vprTestVenueIds(env, venues);
     const real = venues.filter((v) => !tests.has(v.id));
-    const rd = await vpiRead(env, from, to);
-    const t = vpiTally({ from: from, to: to, venues: venues, tests: tests, sessions: rd.sessions, games: rd.games, feedback: rd.feedback });
-    const players = await vpiCountPlayers(env, t.sessions);
+    /* The country first. A week too big to count nationwide is NOT the end of the road: with a venue picked the
+       country total is left out (total null, too_big true) and the venue's own weeks are still read, so "Pick one
+       venue" always has somewhere to go (review 457 M1). Without a venue it is a 413 that still carries the venue
+       list, so the page can offer the pick. */
+    let rd = null;
+    try { rd = await vpiRead(env, from, to); } catch (e) { if (!(e && e.tooBig)) throw e; }
+    const t = rd ? vpiTally({ from: from, to: to, venues: venues, tests: tests, sessions: rd.sessions, games: rd.games, feedback: rd.feedback }) : null;
+    const list = real.map((v) => ({ id: v.id, name: v.name || '', state: v.au_state || '', games: t ? (t.games_per_venue[v.id] || 0) : null }))
+      .sort((a, c) => a.name.localeCompare(c.name));
+    if (!t && !vid) return json({ error: 'That week has more nights than this page counts in one go. Pick one venue to see it.', week: { from: from, to: to }, venues: list, too_big: true }, 413);
+    const players = t ? await vpiCountPlayers(env, t.sessions) : 0;
     const out = { ok: true, week: { from: from, to: to },
-      total: { venues_active: t.venues_active, nights: t.nights, games: t.games, players: players, by_game: t.by_game,
-        signups: t.signups, cancelled: t.cancelled, feedback: t.feedback },
-      venues: real.map((v) => ({ id: v.id, name: v.name || '', state: v.au_state || '', games: t.games_per_venue[v.id] || 0 }))
-        .sort((a, c) => a.name.localeCompare(c.name)),
+      total: t ? { venues_active: t.venues_active, nights: t.nights, games: t.games, players: players, by_game: t.by_game,
+        signups: t.signups, cancelled: t.cancelled, feedback: t.feedback } : null,
+      too_big: !t,
+      venues: list,
       venue: null };
     if (vid) {
       const v = venues.filter((x) => x.id === vid)[0];
       if (!v) return json({ error: 'That venue is not on venueplay.' }, 404);
       const start = vpiAddDays(from, -7 * (VPI_WEEKS_BACK - 1));
-      const r8 = await vpiRead(env, start, to, vid);
+      let r8;
+      try { r8 = await vpiRead(env, start, to, vid); }
+      catch (e) { if (e && e.tooBig) return json({ error: 'That venue has more sessions in these 8 weeks than this page counts in one go.' }, 413); throw e; }
       const weeks = [];
       for (let k = 0; k < VPI_WEEKS_BACK; k++) {
         const f = vpiAddDays(start, 7 * k), e = vpiAddDays(f, 6);

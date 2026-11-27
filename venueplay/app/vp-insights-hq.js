@@ -44,7 +44,7 @@
     if (nationwide) out.push({ key: "venues", label: "Venues that ran a game", value: String(t.venues_active || 0) });
     out.push({ key: "nights", label: "Nights", value: String(t.nights || 0) });
     out.push({ key: "games", label: "Games played", value: String(t.games || 0) });
-    out.push({ key: "players", label: "Players", value: String(t.players || 0) });
+    out.push({ key: "players", label: "Player visits", value: String(t.players || 0) });
     var bg = (t.by_game || []).map(function (g) { return g.game + " " + g.count; }).join(" · ");
     out.push({ key: "bygame", label: "Games by type", value: bg || "None" });
     if (nationwide) {
@@ -99,9 +99,11 @@
       + '</div>'
       + '<div id="inStatus" class="note" style="margin:0 0 10px">Reading&hellip;</div>'
       + '<div id="inTiles"></div>'
+      + '<p class="note" id="inNightNote" style="margin:8px 0 0">A night = a venue with at least one game; times up to 2 am count to the night before.</p>'
       + '<div id="inVenue"></div>'
       + '<p class="note">Counts only: no player names, mobiles or emails are read for this page. Test venues and try-it demos are left out of '
-      + 'the country numbers. A night is a venue and a night with at least one game; a 1 am finish counts as the night before. Venues never '
+      + 'the country numbers. A night is a venue and a night with at least one game; a 1 am finish counts as the night before. Player visits '
+      + 'count a player once per session, so someone at two sessions on one night counts twice (as Monthly reports do). Venues never '
       + 'see this page. Money is on the Billing tab, not here.</p>';
     $("inWeek").addEventListener("change", function () { S.week = this.value; load(); });
     $("inVenuePick").addEventListener("change", function () { S.venue = this.value; load(); });
@@ -128,7 +130,8 @@
     fillVenues(r.venues || []);
     var st = $("inStatus"), v = r.venue;
     var wk = r.week || {};
-    st.textContent = (v ? String(v.name || "A venue") + (v.state ? " (" + v.state + ")" : "") : "The whole country") + ", " + dayWords(wk.from) + " to " + dayWords(wk.to);
+    st.textContent = (v ? String(v.name || "A venue") + (v.state ? " (" + v.state + ")" : "") : "The whole country") + ", " + dayWords(wk.from) + " to " + dayWords(wk.to)
+      + (v && r.too_big ? ". The country total is too big to count this week; this venue's numbers are complete." : "");
     var vb = $("inVenue"); vb.textContent = "";
     if (!v) { paintTiles(tiles(r.total, true)); return; }
     var weeks = v.weeks || [], last = weeks[weeks.length - 1] || {};
@@ -152,7 +155,7 @@
     $("inStatus").textContent = "Reading…";
     H.post("/admin/insights", requestFor(S)).then(function (r) {
       if (my !== S.seq) return;
-      if (!r || r.error) { say((r && r.error) || "Could not load the numbers. Please try again."); return; }
+      if (!r || r.error) { if (r && r.too_big) fillVenues(r.venues || []); say((r && r.error) || "Could not load the numbers. Please try again."); return; }
       paint(r);
     }, function () { if (my === S.seq) say("Could not load the numbers. Please try again."); });
   }
