@@ -164,7 +164,7 @@ function heading(el) { var h = walk(el, function (e) { return e.tagName === 'H3'
   check('no name: asked for it, nothing sent', /Type the host's name first/.test(T(P0, 'vpFrHostMsg')) && adds().length === 0, T(P0, 'vpFrHostMsg'));
   $(P0, 'vpFrHostName').value = 'Sam Smith'; $(P0, 'vpFrHostMobile').value = '07 5228 3667';
   await $(P0, 'vpFrHostAdd').click();
-  check('a landline: refused (a host signs in by text), nothing sent', /not an Australian mobile/.test(T(P0, 'vpFrHostMsg')) && adds().length === 0, T(P0, 'vpFrHostMsg'));
+  check('a landline: refused (a host signs in by text), nothing sent', /starts 04 and has 10 digits/.test(T(P0, 'vpFrHostMsg')) && adds().length === 0, T(P0, 'vpFrHostMsg'));
   $(P0, 'vpFrHostMobile').value = '0412 345 678';
   var p = $(P0, 'vpFrHostAdd').click();
   check('while it is adding, the button cannot be tapped twice', $(P0, 'vpFrHostAdd').disabled === true);

@@ -476,7 +476,7 @@
     var c=(window.VP&&VP.getClient)?VP.getClient():client;
     return c.auth.getSession().then(function(r){ return (r&&r.data&&r.data.session&&r.data.session.access_token)||""; });
   }
-  function readApi(res){ return res.json().catch(function(){ return {}; }).then(function(d){ if(!res.ok){ var e=new Error((window.VP&&VP.hostRefusal?VP.hostRefusal(res.status,d&&d.error):(d&&d.error))||("Request failed ("+res.status+")")); e.status=res.status; throw e; } return d; }); }
+  function readApi(res){ return res.json().catch(function(){ return {}; }).then(function(d){ if(!res.ok){ var e=new Error((window.VP&&VP.hostRefusal?VP.hostRefusal(res.status,d&&d.error):(d&&d.error))||("That did not go through. Check your connection and try again.")); e.status=res.status; throw e; } return d; }); }
   function apiPost(path, body){ return getToken().then(function(t){
       /* No timeout meant a request that never settled on pub wifi left G.busy true for good, and
          every later tap on Next, Reveal, Start and Open lobby returned silently at if(G.busy).
@@ -597,7 +597,7 @@
   function saveRaffle(){
     try{
       if(!G.gameId && !G.prizes.length){ localStorage.removeItem(raffleKey()); return; }
-      localStorage.setItem(raffleKey(), JSON.stringify({ v:2, ts:Date.now(), sessionId:G.sessionId||"", prizes:G.prizes.slice(), prizeIdx:G.prizeIdx|0, raffleId:G.raffleId||"" }));
+      localStorage.setItem(raffleKey(), JSON.stringify({ v:2, ts:Date.now(), sessionId:G.sessionId||"", prizes:G.prizes.slice(), prizeIdx:G.prizeIdx|0, raffleId:G.raffleId||"", unsavedSeq:(G.claimUnsaved ? G.claimUnsaved.seq : null) }));
     }catch(e){}
   }
   function restorePrizes(p){
@@ -705,6 +705,9 @@
                             tablet locked, on the console and on the wall. */
                          time_to_present:0, recovered:true,
                          prize:(_lastPrize||g.prize||prizeLabel()) });
+          /* The claim that did not save had already moved the prize list on before the reload (it is saved with the list). Claiming
+             it again must not move the list on a second time, or the next prize is passed over. */
+          if(G.round && p.unsavedSeq!=null && p.unsavedSeq===g.last_seq) G.round.advanced=true;
           /* NOT AN ERROR. This used to go in the red error bar, where it stayed after the host had
              claimed or redrawn. It is information, so it goes on the status line and on the winner
              card, which revealServer writes for a recovered round and which goes away with it. */
@@ -957,6 +960,7 @@
   function pickRaffle(id){
     if(id===G.raffleId || !raffleById(id)) return;
     if(G.busy || G.round){ hostError("Let this draw finish, then change raffle."); return; }
+    if(G.claimUnsaved){ hostError("Save the claim first, then change raffle.", "claimsave"); return; }
     var started=!!G.gameId || Object.keys(G.drawn||{}).length>0;
     (started ? vpAsk("Change to "+(raffleById(id).label||"that raffle")+"?\n\nThe drawn tickets and the prize list are cleared, so it starts as a fresh raffle.") : Promise.resolve(true)).then(function(ok){
       if(!ok) return;
@@ -1131,6 +1135,7 @@
      of VB) is shown exactly as they typed it; only a plain "Meat tray" is lowered. */
   function lower(p){ p=String(p||""); return (/^[A-Z][a-z]/.test(p) && !/[A-Z]/.test(p.slice(1))) ? p.charAt(0).toLowerCase()+p.slice(1) : p; }
   function drawLabel(){
+    if(G.claimUnsaved) return G.savingClaim ? "Saving the claim\u2026" : "Save the claim, then draw";
     if(G.lastWin){
       if(G.jackOn) return "Draw again";
       return (G.prizeIdx < G.prizes.length) ? ("Draw the next prize: "+lower(G.prizes[G.prizeIdx])) : (drawingPrize() ? "Draw the next prize" : "Add another prize");   // a typed prize still draws, as the quick draw always has
@@ -1290,6 +1295,7 @@
   }
   function startDraw(){
     if(G.busy) return;
+    if(G.claimUnsaved) return;   // the last winner's claim is not saved yet: the next draw would hand the same winner back
     readInputs();
     if(!validRange()){ hostError("Enter a valid ticket range first.", "range"); return; }
     if(isNaN(G.time)){ hostError("Time to claim has to be 0 for no time limit, or 30 seconds or more.", "time"); return; }
@@ -1434,6 +1440,10 @@
     G.round.resolved=true; clearTimers(); disarmRedraw();
     clearHostErrorIf("timeup");   // claimed: "Time is up on ticket N" is no longer true
     var nums=G.round.numbers.slice(), pz=G.round.prize, seq=G.round.seq;
+    /* THE CLAIM IS UNSAVED UNTIL THE SERVER SAYS IT IS (26 Nov 2026, INBOX 844). This used to post and forget: on a failed
+       post only a red line showed, the round stayed "drawn" on the server, and the next Draw was handed the same winner again.
+       Now the Draw button waits for the save (see saveClaim). */
+    if(G.gameId && seq!=null) G.claimUnsaved={ gameId:G.gameId, seq:seq, nums:nums };   // the game id travels WITH the claim: a retry always posts the original claim, even after the console moved on
     logResults("claimed");
     for(var i=0;i<nums.length;i++){ G.drawn[nums[i]]=true; }
     send({ t:"claimed", numbers:nums, prizeLabel:pz, pad:padWidth(), min:G.min, max:G.max });
@@ -1442,17 +1452,39 @@
     G.lastWin={ nums:nums, prize:pz, claimed:true };
     $("doneLine").textContent=ticketWords(nums)+" collected "+(nums.length>1?"the ":"their ")+(G.jackOn?"jackpot":lower(pz));
     $("doneSub").textContent="";
+    var _advanced=!!G.round.advanced;
     G.round=null;
     /* Let the room SEE the win. advancePrize() and renderRange() both broadcast idle when there is
        no live round, and running them here sent idle in the same tick as "claimed": the screen's
        30 seconds of confetti lasted one frame before being replaced by the next-prize card.
        Update the console now, tell the screen once the celebration has run. */
     _suppressIdle=true;
-    advancePrize(); renderRange(); drawBtnNext();
+    if(!_advanced) advancePrize();
+    renderRange(); drawBtnNext();
     _suppressIdle=false;
     _celebrateUntil=Date.now()+CLAIM_CELEBRATE_MS;   // the 30 second heartbeat is held off too
     setTimeout(function(){ _celebrateUntil=0; if(!G.round && !G.busy) sendIdle(); }, CLAIM_CELEBRATE_MS);   // G.busy covers the whole spin, when G.round is still null
-    if(G.gameId && seq!=null){ apiPost("/host/draw/resolve",{ game_id:G.gameId, seq:seq, outcome:"claimed" }).catch(function(e){ hostError(e.message); }); }
+    if(G.claimUnsaved){ drawBtnNext(); saveClaim(G.claimUnsaved.gameId, seq, nums, CLAIM_SAVE_TRIES); }
+  }
+  /* Save the claim: three tries, a moment apart. A 409 means another tablet already recorded this draw, so retrying cannot
+     change it: the host is told and is not held. Any other failure leaves the claim UNSAVED: the same winner stays the
+     round, nothing is re-drawn or dropped, the Draw button reads "Save the claim, then draw" and saves it again. */
+  var CLAIM_SAVE_TRIES=3, CLAIM_SAVE_GAP_MS=1500;
+  function saveClaim(gameId, seq, nums, tries){
+    G.savingClaim=true; drawBtnNext();
+    return apiPost("/host/draw/resolve",{ game_id:gameId, seq:seq, outcome:"claimed" }).then(function(){
+      G.claimUnsaved=null; G.savingClaim=false; clearHostErrorIf("claimsave"); saveRaffle(); drawBtnNext(); return true;
+    }, function(e){
+      if(e && e.status===409){ G.claimUnsaved=null; G.savingClaim=false; hostError(e.message||"This draw is already recorded. Reload this page to see the current draw."); drawBtnNext(); return false; }
+      if(tries>1) return new Promise(function(res){ setTimeout(res, CLAIM_SAVE_GAP_MS); }).then(function(){ return saveClaim(gameId, seq, nums, tries-1); });
+      G.claimUnsaved={ gameId:gameId, seq:seq, nums:nums }; G.savingClaim=false; drawBtnNext();
+      hostError(ticketWords(nums)+" is not saved as claimed yet. Tap the button at the bottom to save it again. The next draw waits until it is saved.", "claimsave");
+      return false;
+    });
+  }
+  function retryClaimSave(){
+    var u=G.claimUnsaved; if(!u || G.savingClaim) return;
+    saveClaim(u.gameId, u.seq, u.nums, CLAIM_SAVE_TRIES);
   }
   // winner not here -> mark that round no_show on the server and draw a replacement
   function onRedraw(auto){
@@ -1482,6 +1514,7 @@
     /* Sits in the same grid as a low-stakes spin-length toggle, and wipes the drawn set AND the
        whole prize list with no undo. It also left the saved recovery pointer behind, so the next
        reload restored a dead game id and every Draw failed against it. */
+    if(G.claimUnsaved){ hostError("Save the claim first, then start a new raffle.", "claimsave"); return; }
     var started = !!G.gameId || Object.keys(G.drawn||{}).length>0;
     if(!started){ newRaffleNow(); return; }
     vpAsk("Start a brand new raffle?\n\nThe drawn tickets and the prize list are cleared. This cannot be undone.").then(function(ok){ if(ok) newRaffleNow(); });
@@ -1614,6 +1647,7 @@
   /* waitRecord: the draw is refused by the Worker until tonight's acceptance is on the record (14 Oct 2026). */
   /* Every prize is drawn: the step 3 button reads "Add another prize" and takes the host back to the setup. */
   $("drawBtn").addEventListener("click", function(e){
+    if(G.claimUnsaved){ e.stopImmediatePropagation(); retryClaimSave(); return; }
     if(G.lastWin && !G.jackOn && G.prizeIdx>=G.prizes.length && !drawingPrize()){ e.stopImmediatePropagation(); G.lastWin=null; drawBtnIdle(); try{ $("prizeField").scrollIntoView({ block:"start" }); }catch(x){} }
   });
   $("drawBtn").addEventListener("click", function(){ if(window.VPGaming) VPGaming.gateFor("raffle", startDrawGated, { waitRecord:true, freeEntry: !!G.freeEntry }); else startDraw(); });
@@ -1697,6 +1731,7 @@
   $("cdChips").addEventListener("click", function(e){ var b=e.target.closest("button[data-cdon]"); if(!b) return; G.cdOn=b.getAttribute("data-cdon")==="on"; G.momentsSet=true; if(!G.cdOn && CD) CD.cancel(); renderMoments(); queueRafflePrefs(); });
   $("cdMins").addEventListener("click", function(e){
     var b=e.target.closest("button[data-cdm]"); if(!b || !CD || G.busy) return;
+    if(G.claimUnsaved){ hostError("Save the claim first, then start the countdown.", "claimsave"); return; }
     var secs=parseInt(b.getAttribute("data-cdm"),10);
     if(typeof TVC!=="undefined") TVC.whenShowing(function(){ CD.start(secs); renderCd(); }); else { CD.start(secs); renderCd(); }   // taking the TV is a real action
   });

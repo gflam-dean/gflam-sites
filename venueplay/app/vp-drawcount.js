@@ -72,7 +72,7 @@
       if (!S.kind) { band.style.opacity = 0; dim.style.opacity = 0; big.style.opacity = 0; line.style.opacity = 0; return; }
       if (S.kind === "claim") {
         band.className = "vpdc-band vpdc-claim"; band.style.opacity = 1; dim.style.opacity = 0; big.style.opacity = 0; line.style.opacity = 0;
-        txt.innerHTML = ""; txt.appendChild(root.document.createTextNode(shown > 0 ? "Claim within " : "Time is up. Waiting on the host."));
+        txt.innerHTML = ""; txt.appendChild(root.document.createTextNode(shown > 0 ? "Claim within " : "The host will decide shortly."));
         if (shown > 0) { var cb = el("b", "", txt); cb.textContent = fmt(secs); }
         fill.style.transform = "scaleX(" + frac + ")";
         return;

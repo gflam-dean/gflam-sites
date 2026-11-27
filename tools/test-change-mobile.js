@@ -263,7 +263,7 @@ function anyHtml(n) { if (n.innerHTMLSet) return true; for (var i = 0; i < n.chi
   T.$('myMobileBtn').click();
   check('Change my mobile opens the new number box', shown(T.$('cmStep1')) && shown(T.$('cmMobile')) && !shown(T.$('cmStep2')));
   T.$('cmMobile').value = '07 5555 1234'; await T.c.ask(); settle();
-  check('a landline is refused before anything is sent, in plain words', /should start 04/.test(T.$('cmMsg').textContent) && !CALLS.length, T.$('cmMsg').textContent);
+  check('a landline is refused before anything is sent, in plain words', /starts 04 and has 10 digits/.test(T.$('cmMsg').textContent) && !CALLS.length, T.$('cmMsg').textContent);
   T.$('cmMobile').value = ''; await T.c.ask();
   check('nothing typed: asked for it, nothing sent', /Type your new mobile first/.test(T.$('cmMsg').textContent) && !CALLS.length);
   T.$('cmMobile').value = '0400 000 101'; await T.c.ask();
@@ -327,7 +327,7 @@ function anyHtml(n) { if (n.innerHTMLSet) return true; for (var i = 0; i < n.chi
   var inp = inPanel('INPUT')[0], lab = inPanel('LABEL')[0], pmsg = inPanel('P')[1];
   check('the editor starts closed and names the person', panel.style.display === 'none' && lab.textContent === 'New mobile for Sam' && lab.getAttribute('for') === inp.id);
   inp.value = '07 5555 1234'; await panel._save();
-  check('a landline is refused on the page, nothing posted', /should start 04/.test(pmsg.textContent) && !POSTS.length, pmsg.textContent);
+  check('a landline is refused on the page, nothing posted', /starts 04 and has 10 digits/.test(pmsg.textContent) && !POSTS.length, pmsg.textContent);
   inp.value = '0412 345 678'; await panel._save(); settle();
   check('a mobile posts once to /account/host-mobile, the host and the number in the sign-in format', POSTS.length === 1 && POSTS[0][0] === '/account/host-mobile' &&
     POSTS[0][1].auth_user_id === HOST && POSTS[0][1].mobile === '+61412345678', POSTS);
@@ -386,7 +386,7 @@ function anyHtml(n) { if (n.innerHTMLSet) return true; for (var i = 0; i < n.chi
   check('for anyone but an Owner, no Change mobile', !/data-loginmobile=/.test(BOXES[VU].list.innerHTML));
   HP = []; HA = [];
   var x = await VL.changeMobile(PL, VU, 'The Uuid Arms', '07 5555 1234');
-  check('a landline: told, nothing asked, nothing sent', x.invalid === true && !HA.length && !HP.length && /should start 04/.test(HT[HT.length - 1]));
+  check('a landline: told, nothing asked, nothing sent', x.invalid === true && !HA.length && !HP.length && /starts 04 and has 10 digits/.test(HT[HT.length - 1]));
   HANS = [false];
   x = await VL.changeMobile(PL, VU, 'The Uuid Arms', '0412 345 678');
   check('the question names the login, the new number, and the other venue it changes at; Cancel sends nothing', x.cancelled === true && HA.length === 1 && !HP.length &&

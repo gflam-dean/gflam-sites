@@ -114,6 +114,7 @@ var TVC = { onAir: function () { return true; }, claim: function () {}, release:
 eval(lift('renderRange')); eval(lift('startDraw')); eval(lift('revealServer'));
 eval(lift('updateCd')); eval(lift('ticketWords')); eval(lift('redrawLabelIdle'));
 eval(lift('pickOrder')); eval(lift('prizeNext')); eval(lift('announcing')); eval(lift('sendAnnounce')); var ANNOUNCE_MS = 4000;   // Dean's two choices (9 Nov 2026)
+eval(lift('saveClaim')); var CLAIM_SAVE_TRIES = 3, CLAIM_SAVE_GAP_MS = 0;   // onClaim hands the save to saveClaim (INBOX 844, 26 Nov 2026)
 eval(lift('onClaim')); eval(lift('onRedraw')); eval(lift('money'));
 eval(lift('lookNow')); eval(lift('styleKey')); eval(lift('raffleById')); eval(lift('raffleTitle')); eval(lift('drawSecsNow')); eval(lift('addLookFields')); eval(lift('winnerMsg'));   // the winner message every send uses (tv-reload fix)
 
@@ -122,7 +123,7 @@ function form(o) {
   $('rfJackOn').checked = false; $('rfJackAmt').value = '500'; $('rfAllowRedraw').checked = true; $('rfSkip').value = '';
   for (var k in (o || {})) { if (k === 'rfJackOn' || k === 'rfAllowRedraw') $(k).checked = o[k]; else $(k).value = o[k]; }
 }
-function reset() { clearHostError(); G.round = null; G.busy = false; G.drawn = {}; intervals = []; sent = []; apiCalls = []; }
+function reset() { clearHostError(); G.claimUnsaved = null; G.savingClaim = false; G.round = null; G.busy = false; G.drawn = {}; intervals = []; sent = []; apiCalls = []; }
 
 /* ================= 1. an error comes down when it stops being true ================= */
 section('1. Error bars clear themselves when their condition ends, and only then');

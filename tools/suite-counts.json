@@ -1115,6 +1115,10 @@
   "checks": 33,
   "counted_by": "lines"
  },
+ "tools/test-messages-worst20-26nov.js": {
+  "checks": 208,
+  "counted_by": "lines"
+ },
  "tools/test-mobile-check.js": {
   "checks": 27,
   "counted_by": "lines"
@@ -2203,6 +2207,10 @@
   "checks": 41,
   "counted_by": "lines"
  },
+ "venueplay-backend/worker/draw-journey-844.test.js": {
+  "checks": 58,
+  "counted_by": "lines"
+ },
  "venueplay-backend/worker/founding-gate.test.js": {
   "checks": 43,
   "counted_by": "lines"
@@ -2461,6 +2469,10 @@
  },
  "tools/test-song-safe.js": {
   "checks": 45,
+  "counted_by": "lines"
+ },
+ "tools/test-music-live-832.js": {
+  "checks": 132,
   "counted_by": "lines"
  },
  "tools/staging-findings-in-chrome.test.py": {

@@ -98,7 +98,7 @@
   }
   function changeMobile(l, venueId, venueName, raw) {
     var e164 = toE164(raw);
-    if (!e164) { H.tell(String(raw || "").trim() ? "That doesn't look like an Australian mobile. It should start 04." : "Type the new mobile first."); return Promise.resolve({ invalid: true }); }
+    if (!e164) { H.tell(String(raw || "").trim() ? "That mobile number doesn\u2019t look right. An Australian mobile starts 04 and has 10 digits." : "Type the new mobile first."); return Promise.resolve({ invalid: true }); }
     return H.ask(mobileText(l, venueName, e164)).then(function (yes) {
       if (!yes) return { cancelled: true };
       return H.post("/admin/login-mobile", { auth_user_id: l.auth_user_id, venue_id: venueId, mobile: e164, confirm: confirmValue(l) }).then(function (r) {

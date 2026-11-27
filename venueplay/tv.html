@@ -2860,7 +2860,7 @@
     var box=document.querySelector(".tv-status"), dot=$("statusDot"), txt=$("statusText");
     if(dot) dot.classList.toggle("on", !!connected);
     if(txt) txt.textContent = connected ? "Connected" : "Reconnecting";
-    if(box) box.hidden = !!connected;
+    if(box) box.hidden = !!connected || !/[?&]debug=1(&|$)/.test(location.search);   /* a TV never shows a drop to the room (Dean, 7 Nov 2026); ?debug=1 only */
   }
 
   function connectRealtime(){

@@ -277,7 +277,7 @@
       /* A remembered venue that is not this login's (another account's, or one since closed): ask again without it,
          so the Worker opens on the login's own venue, never "Pick one of your venues". Once only. */
       if(d && d.error && STATE.venue && !load._retried && /Pick one of your venues/.test(d.error)){ load._retried=true; STATE.venue=null; return load(); }
-      if(!d || d.error){ $("lede").textContent=""; $("msg").textContent=(d&&d.error)||"Could not load that month."; return; }
+      if(!d || d.error){ $("lede").textContent=""; $("msg").textContent=(d&&d.error)||"Could not load that month. Check your connection and try again."; return; }
       STATE.venue=d.venue.id; STATE.month=d.report.month;
       try{ history.replaceState(null,"","?venue="+encodeURIComponent(STATE.venue)+"&month="+STATE.month); }catch(e){}
       fillMonths(d); render(d);

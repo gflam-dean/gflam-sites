@@ -29,13 +29,13 @@
 
   var WORDS = {
     noNumber: "Type your new mobile first.",
-    notMobile: "That doesn't look like an Australian mobile. It should start 04.",
+    notMobile: "That mobile number doesn\u2019t look right. An Australian mobile starts 04 and has 10 digits.",
     same: "That's the mobile you sign in with now.",
     taken: "That mobile already signs in to venueplay on another login. Use a different mobile.",
     cantSend: "We couldn't text that number just now. Check it and try again.",
     noCode: "Type the 6-digit code from the text.",
     badCode: "That code didn't match. Check the text and try again.",
-    resent: "Sent again. It can take a minute.",
+    resent: "Sent again.",
     wait: "Give it 30 seconds, then you can ask again."
   };
 
