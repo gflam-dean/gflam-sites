@@ -182,28 +182,22 @@
   .finalwrap .frule{display:none;height:6px;background:#FFD93D;box-shadow:0 0 18px rgba(255,217,61,.55);margin:6px 0 18px}
   .finalwrap.winner .frule{display:block}
   .finalwrap .pts{font-size:18px;color:var(--muted);font-weight:500}
-  .finalwrap .placeline{color:#fff;font-family:'Manrope',sans-serif;font-weight:800;font-size:18px;line-height:1.25;margin-top:8px;overflow-wrap:break-word}
-  .finalwrap .placeline{margin-top:6px}
+  .finalwrap .placeline{color:#fff;font-family:'Manrope',sans-serif;font-weight:800;font-size:18px;line-height:1.25;margin-top:6px;overflow-wrap:break-word}
   .finalwrap .placeline b{display:inline-block;font-family:'Anton',sans-serif;font-weight:400;font-size:40px;line-height:1;background:var(--pink);color:#fff;border-radius:12px;padding:6px 12px 4px;margin:0 4px;vertical-align:middle}
   .finalwrap.winner .placeline b{background:#FFD93D;color:#0A0A0B}
   .finalwrap #scoreN.pop{animation:scorepop .9s cubic-bezier(.2,1.5,.4,1) both}
   @keyframes scorepop{0%{transform:scale(.55);opacity:0}60%{transform:scale(1.08);opacity:1}100%{transform:scale(1);opacity:1}}
   .cfetti{position:fixed;top:-14px;width:9px;height:14px;z-index:9999;pointer-events:none;border-radius:2px;will-change:transform,opacity;animation:cfall linear forwards}
   @keyframes cfall{0%{transform:translateY(0) rotate(0);opacity:1}100%{transform:translateY(106vh) rotate(560deg);opacity:.85}}
-  .finalwrap .placeline b.land{--ring:rgba(255,255,255,.6);animation:chipland .7s cubic-bezier(.2,1.6,.4,1) both}
-  .finalwrap.winner .placeline b.land{--ring:rgba(255,217,61,.8)}
+  .finalwrap .placeline b.land{--ring:rgba(255,255,255,.6);animation:chipland .7s cubic-bezier(.2,1.6,.4,1) both} .finalwrap.winner .placeline b.land{--ring:rgba(255,217,61,.8)}
   @keyframes chipland{0%{transform:scale(.4);opacity:0;box-shadow:0 0 0 0 var(--ring)}55%{transform:scale(1.18);opacity:1}100%{transform:scale(1);opacity:1;box-shadow:0 0 0 18px transparent}}
-  .finalwrap #scoreN{font-variant-numeric:tabular-nums}
-  .trail{list-style:none;display:flex;gap:8px;margin:12px 0 0;padding:0}
+  .finalwrap #scoreN{font-variant-numeric:tabular-nums} .trail{list-style:none;display:flex;gap:8px;margin:12px 0 0;padding:0}
   .trail li{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px 0;border-radius:12px;background:#1A1A1F;color:var(--muted);font-family:'Manrope',sans-serif;font-weight:800;font-size:15px}
-  .trail li.ok{color:#fff;box-shadow:inset 0 0 0 1.5px var(--green)}
-  .trail .ic{display:flex;gap:3px;align-items:center;justify-content:center;height:18px}
-  .trail svg{width:16px;height:16px;display:block}
-  .trail .t{stroke:var(--green)} .trail .x{stroke:#7A7A85} .trail .bolt{fill:#FFD93D} .trail .fire{fill:var(--pink)}
-  .trail li{animation:trailin .35s ease-out both;animation-delay:calc(var(--i)*90ms)}
-  @keyframes trailin{0%{transform:translateY(6px);opacity:0}100%{transform:none;opacity:1}}
+  .trail li.ok{color:#fff;box-shadow:inset 0 0 0 1.5px var(--green)} .trail .ic{display:flex;gap:3px;align-items:center;justify-content:center;height:18px} .trail svg{width:16px;height:16px;display:block}
+  .trail .t,.trail .x{fill:none;stroke-width:2.4;stroke-linecap:round} .trail .t{stroke:var(--green)} .trail .x{stroke:#7A7A85} .trail .bolt{fill:#FFD93D} .trail .fire{fill:var(--pink)}
+  .trail li{animation:trailin .35s ease-out both;animation-delay:calc(var(--i)*90ms)} @keyframes trailin{0%{transform:translateY(6px);opacity:0}100%{transform:none;opacity:1}}
   .tkey{margin-top:6px;color:var(--muted);font-size:15px;line-height:1.3}
-  /* reduced motion LAST: a later .trail li or b.land rule of the same weight would switch the motion back on */
+  /* reduced motion LAST */
   @media (prefers-reduced-motion: reduce){ .cfetti{display:none} .finalwrap #scoreN.pop{animation:none} .finalwrap .placeline b.land,.trail li{animation:none} }
   .finalwrap .sub{color:var(--muted);font-size:16px;margin-top:8px}
   .challenge{margin-top:14px}
@@ -272,14 +266,9 @@
     .panswers.alen-3 .ans{font-size:16px}
     .ans .l{font-size:30px}
     .pcard{min-height:48px}
-    /* the result (review 22 Nov): at 320 x 568 the trail and its key pushed Share under the fold; a smaller number keeps it on the first screen */
-    .finalwrap #scoreN{font-size:54px;margin-bottom:8px}
-    .finalwrap.winner #scoreN{font-size:64px}
-    .finalwrap .frule{margin:4px 0 10px}
-    .finalwrap .placeline b{font-size:34px}
-    .trail{margin-top:8px}
-    .challenge{margin-top:8px}
-    .challenge .cq{margin-bottom:6px}
+    /* 320 x 568: Share in view */
+    .finalwrap #scoreN{font-size:54px;margin-bottom:8px} .finalwrap.winner #scoreN{font-size:64px} .finalwrap .frule{margin:4px 0 10px}
+    .finalwrap .placeline b{font-size:34px} .trail{margin-top:8px} .challenge{margin-top:8px} .challenge .cq{margin-bottom:6px}
   }
   .view.vp-step{padding:18px 20px 16px}
   @media (max-height:900px){ .view.vp-step{padding:12px 20px 8px} }
@@ -553,7 +542,7 @@ var VPCoaster = (function () {
   function youLine(rank, venue) {
     return rank ? "You're #" + rank + ' tonight' + (venue ? ' at ' + venue : '') : "You're on the board tonight" + (venue ? ' at ' + venue : '');
   }
-  /* per question: right, FAST (under 5 s) and ON A ROLL (right after a right one). Pure. */
+  /* right, fast (under 5 s), on a roll. Pure. */
   var FAST_MS = 5000;
   function trail(results, tooks) {
     var out = [], run = 0;
@@ -564,7 +553,7 @@ var VPCoaster = (function () {
     }
     return out;
   }
-  /* the count-up: where the number stands at ms of dur, never past the total */
+  /* count-up: never past the total */
   function countAt(to, ms, dur) {
     var whole = Math.max(0, Math.round(+to || 0));
     if (!(dur > 0) || ms >= dur) return whole;
@@ -668,7 +657,7 @@ var VPCoaster = (function () {
   }
   function remember(k, v) { try { var s = store(); if (s) s.setItem(k, JSON.stringify(v)); } catch (e) {} }
   function recall(k) { try { var s = store(); return s ? JSON.parse(s.getItem(k) || 'null') : null; } catch (e) { return null; } }
-  /* the Worker says place_gone when the licensed row was removed or renamed: forget the saved place, so "Still at <old name>?" never comes back; given a place, only when that is the saved one */
+  /* place_gone: forget the saved place (if given, only that one) */
   function forgetPlace(place) { try { var s = store(); if (!s) return; if (place) { var k = JSON.parse(s.getItem(PLACE_KEY) || 'null'); if (!k || k.place !== place) return; } s.removeItem(PLACE_KEY); } catch (e) {} }
 
   /* the game Worker; a failure falls back to playing without a board */
@@ -909,7 +898,7 @@ var VPCoaster = (function () {
       $('leadForm').hidden = true;
       /* an added venue plays on its own trivia-only board when the Worker hands one back (a real venue's stays, any other for 30 days) */
       S.place = (st === 200 && d && /^[cl]:/.test(d.place || '')) ? d.place : null; S.venue = null; S.optin = null; S.venueName = f.name; S.owner = false;
-      if (d && d.existing && d.name) S.venueName = d.name;   // Jobs 536: a venue we already list is reused under ITS name, never the typed one
+      if (d && d.existing && d.name) S.venueName = d.name;   // Jobs 536: a listed venue's own name
       /* "Added", then straight on to the name: the old search and its "no venue" line are cleared */
       $('whereIn').value = ''; $('picks').textContent = ''; $('whereHint').textContent = ''; $('notListed').hidden = false;
       askDetails(S.venueName, st === 200 && !(d && d.existing));
@@ -934,8 +923,8 @@ var VPCoaster = (function () {
   }
   function placeChanged() {
     var challenge = !!S.code;
-    S.code = '';   // a challenge whose board is gone is over: the next start must not send its code again
-    if (!challenge) forgetPlace(S.place);   // a challenge's gone board is the mate's, not this phone's saved place
+    S.code = '';   // a gone challenge is over: never resend its code
+    if (!challenge) forgetPlace(S.place);   // a challenge board is the mate's
     S.place = null; S.venueName = null; S.owner = false;
     askWhere();
     $('whereHint').textContent = 'That place has changed. Please pick it again.';
@@ -957,7 +946,7 @@ var VPCoaster = (function () {
           return go('board', five);
         }
       }
-      if (st === 404 && d.place_gone) return placeChanged();   // the place is gone from the list: forget it, search again
+      if (st === 404 && d.place_gone) return placeChanged();
       if (S.code && (st === 404 || st === 400)) {   // the challenge has gone: pick a venue and play fresh
         S.code = '';
         return askWhere();
@@ -1152,7 +1141,7 @@ var VPCoaster = (function () {
       myTonight = L.topTenPlace(b.rows);
       var pl = $('scorePlace'), vn = S.venue && S.venue.name;
       pl.textContent = '';
-      if (myPl) {   // "You're" then "#4" big in a pink chip (gold for 1st), then "tonight at The Mini Bar"
+      if (myPl) {   // "You're #4 tonight at ..."
         var bb = document.createElement('b'); bb.textContent = '#' + myPl; bb.className = reduced() ? '' : 'land';
         pl.appendChild(document.createTextNode("You're ")); pl.appendChild(bb);
         pl.appendChild(document.createTextNode(' tonight' + (vn ? ' at ' + vn : '')));
@@ -1182,10 +1171,10 @@ var VPCoaster = (function () {
       if (ms >= DUR) { clearInterval(countTimer); el.parentNode.removeAttribute('data-counting'); }
     }, 40);
   }
-  var SV = { t: '<svg class="t" viewBox="0 0 16 16" fill="none" stroke-width="2.4" stroke-linecap="round"><path d="M3 8.5l3.2 3.2L13 4.8"/></svg>',
-             x: '<svg class="x" viewBox="0 0 16 16" fill="none" stroke-width="2.4" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
-             bolt: '<svg class="bolt" viewBox="0 0 16 16"><path d="M9.5 1L3 9h4l-1 6 7-8.5H9z"/></svg>',
-             fire: '<svg class="fire" viewBox="0 0 16 16"><path d="M8 1c1 3 4 4 4 8a4 4 0 0 1-8 0c0-2 1-3 2-4 0 1 .5 1.500 1 2 0-2 0-4 1-6z"/></svg>' };
+  var SV = { t: '<svg class="t" viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.8"/></svg>',
+    x: '<svg class="x" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
+    bolt: '<svg class="bolt" viewBox="0 0 16 16"><path d="M9.5 1L3 9h4l-1 6 7-8.5H9z"/></svg>',
+    fire: '<svg class="fire" viewBox="0 0 16 16"><path d="M8 1c1 3 4 4 4 8a4 4 0 0 1-8 0c0-2 1-3 2-4 0 1 .5 1.5 1 2 0-2 0-4 1-6z"/></svg>' };
   function paintTrail() {
     var tr = L.trail(results, tooks), ul = $('scoreTrail'), h = '';
     for (var i = 0; i < tr.length; i++) {
@@ -1213,7 +1202,7 @@ var VPCoaster = (function () {
     $('rows').innerHTML = '<li class="empty">Loading...</li>';
     call('GET', '/coaster/board?place=' + encodeURIComponent(S.place) + '&period=' + (period === 'week' ? 'week' : 'tonight') + '&play=' + encodeURIComponent(S.play || ''), null, function (st, d) {
       if (boardPeriod !== period) return;
-      if (st === 404) forgetPlace(S.place);   // no board for that place: do not offer it again
+      if (st === 404) forgetPlace(S.place);   // no board: do not offer it again
       if (st !== 200) { $('rows').innerHTML = '<li class="empty">The board is having a rest. Try again in a minute.</li>'; return; }
       paintBoard(d, period);
     });
