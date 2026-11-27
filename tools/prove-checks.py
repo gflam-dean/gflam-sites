@@ -4034,8 +4034,8 @@ MUTATIONS = [
      "an existing venue (venue_support) is no longer told to call and press 2 if a game is on"),
     # A known prospect writing in gets no auto reply, a Sales ticket on their venue, and HQ's "Interested lead".
     ('helpdesk-hq-in-chrome.test.py', 'venueplay/app/vp-helpdesk-hq.js',
-     '          (t.lead ? \'<span class="badge lead">Interested lead</span>\' : "") +\n          (t.priority === "urgent" ? \'<span class="badge urgent">Urgent</span>\' : "") + "</div></div>" +',
-     '          (t.priority === "urgent" ? \'<span class="badge urgent">Urgent</span>\' : "") + "</div></div>" +',
+     '          (t.lead ? \'<span class="badge lead">Interested lead</span>\' : "") +\n          (t.priority === "urgent" ? \'<span class="badge urgent">Urgent</span>\' : "") +\n          (t.junk && S.view !== "junk" ?',
+     '          (t.priority === "urgent" ? \'<span class="badge urgent">Urgent</span>\' : "") +\n          (t.junk && S.view !== "junk" ?',
      'the ticket list does not badge a prospect as "Interested lead"'),
     ('tickets from every form, rate limits, HQ-only reads, the report, email in, phone alerts', 'venueplay-backend/worker/venueplay-api-FULL.js',
      "    if (t.lead && t.channel === 'email') {\n",
