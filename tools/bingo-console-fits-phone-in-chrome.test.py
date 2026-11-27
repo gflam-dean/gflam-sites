@@ -26,7 +26,8 @@ LONG PATTERN NAMES (27 Nov 2026, queue/bingo-pattern-names): the suite's other r
 state and again with a claim waiting, the Pattern box is given each long name the console can show ('Full house', 'Custom pattern',
 'Four corners', 'Middle line', 'Bottom line') at 320x568, 360x640, 375x667 and 390x844, and: the name stays inside its own box (never
 cut, never spilling past its edge), it does not paint over the Playing box, and Next number, the last ball, the claim heading and
-its first line (and with a claim, Confirm winner / Play on) still fit as above, with the same KNOWN LIMIT under 667 tall only.
+its first line (and with a claim, Confirm winner / Play on) still fit as above, STRICT (no scroll) from 640 tall; the claim-state
+KNOWN LIMIT (one short scroll) is kept at 320x568 only. A venue's own 30-character name is checked for no spill; its fit is printed.
 
 and that the switch still works from there: opened, it is on screen, ticked (as set before the game), and a tap
 turns early calls off for the setup box too (the same G.allowEarly), and back on.
@@ -110,7 +111,7 @@ BTNS = r'''(function(){
 def _on(b, m): return bool(b) and b['top'] >= 0 and b['bottom'] <= m['ih'] and b['left'] >= 0 and b['right'] <= m['iw'] and b['hit']
 
 
-def claim_buttons(r, sid, tag, w, h):
+def claim_buttons(r, sid, tag, w, h, strict_h=667):
     """A claim is waiting: Confirm winner and Play on are tappable (nothing over them, the sticky bar is static).
     h >= 667: both wholly on screen, no scroll, exactly as the one-screen rule says.
     h < 667 (360x640, 320x568): KNOWN LIMIT. With a 3-row header they may sit under the fold and need ONE short scroll (<= SHORT_SCROLL px);
@@ -126,7 +127,7 @@ def claim_buttons(r, sid, tag, w, h):
         ok(tag + ': the End game bar is not sticky while a claim waits (it cannot cover Confirm winner / Play on)', m.get('bar') == 'static', m)
     ok(tag + ': both claim buttons exist (Confirm winner, Play on)', bool(c) and bool(p) and (not c['dis'] or 'Not a win yet' in (c.get('label') or '')), m)
     if not (c and p): return
-    if h >= 667:
+    if h >= strict_h:
         ok(tag + ': Confirm winner and Play on are wholly on screen with nothing over them, no scroll', _on(c, m) and _on(p, m), m)
         return
     if _on(c, m) and _on(p, m):
@@ -197,6 +198,9 @@ def fits(r, sid, state, first_has):
 
 LONG_PATTERNS = ('Full house', 'Custom pattern', 'Four corners', 'Middle line', 'Bottom line')
 LONG_SIZES = ((320, 568), (360, 640), (375, 667), (390, 844))
+# A venue's own pattern can be named up to 30 characters (#cpName maxlength="30"). Asserted: it stays inside its box and off the
+# Playing box. Its fit (a 3 or 4 line name) is MEASURED and printed only: no venue runs one today and the brief covers the 5 names above.
+VENUE_LONG = 'Postage stamp in every corner'
 
 # One synchronous script: put the name in the Pattern box exactly as the console does ($("livePattern").textContent=patName(..)), then
 # measure the painted TEXT (a Range over it, so a spill past the box edge is seen even with overflow:visible) against its own box and
@@ -218,7 +222,7 @@ def long_patterns(r, sid, state, first_has):
     """Each long pattern name at each size: inside its box, off the Playing box, and the one-screen rows still hold."""
     for (w, h) in LONG_SIZES:
         size(r, sid, w, h)
-        for name in LONG_PATTERNS:
+        for name in LONG_PATTERNS + (VENUE_LONG,):
             m = r.json(sid, PATSET % json.dumps(name))
             tag = '%s, Pattern "%s" at %dx%d' % (state, name, w, h)
             p = m.get('pat') or {}
@@ -229,7 +233,14 @@ def long_patterns(r, sid, state, first_has):
             ok(tag + ': the name stays inside its own box (never cut, never past its edge) and does not paint over the Playing box',
                p.get('text') == name and p['sw'] <= p['cw'] + 1 and p['tl'] >= p['bl'] - 1 and p['tr'] <= p['br'] + 1 and p['tb'] <= p['bb'] + 1
                and p.get('pll') is not None and p['tr'] <= p['pll'], p)
-            if state == 'claim' and h < 667:
+            if state == 'claim':
+                bt = r.json(sid, BTNS)
+                print('  measured %s: Confirm winner bottom %s, Play on bottom %s of %s' % (tag, (bt.get('confirm') or {}).get('bottom'), (bt.get('play') or {}).get('bottom'), bt.get('ih')))
+            if name == VENUE_LONG:
+                print('  (%s: a venue\'s own 30-character name: fit measured above, not asserted)' % tag)
+                continue
+            # The long-name rows are STRICT from 640 tall (360x640 fits with "One line", so a long name must not cost it); the KNOWN LIMIT is 320x568 only
+            if state == 'claim' and h < 640:
                 line_ok = bool(hd) and bool(f) and hd['top'] >= 0 and hd['bottom'] <= m['h'] and f['top'] < m['h']
                 what = 'the claim heading is on screen and its first line (%s) starts on screen (KNOWN LIMIT: it may end under the fold)' % first_has
             else:
@@ -239,7 +250,7 @@ def long_patterns(r, sid, state, first_has):
                m['sy'] == 0 and m['sw'] <= m['w'] and bool(n) and bool(b) and n['top'] >= 0 and b['top'] >= 0
                and n['bottom'] <= m['h'] and b['bottom'] <= m['h'] and line_ok and first_has in (m.get('firstText') or ''), m)
             if state == 'claim':
-                claim_buttons(r, sid, tag, w, h)
+                claim_buttons(r, sid, tag, w, h, strict_h=640)
                 ok(tag + ': CONTROL: the long name was still in the Pattern box when Confirm winner / Play on were measured',
                    r.ask(sid, 'document.getElementById("livePattern").textContent') == name)
             png(r, sid, 'bingo-host-%s-pattern-%s-%dx%d.png' % (state, name.lower().replace(' ', '-'), w, h))

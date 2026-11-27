@@ -421,6 +421,28 @@ section('Phone taps reach 44px on every host console, and the musical "No TV" li
   ok('none of these rules hide anything', !/display\s*:\s*none/.test((css(MU).match(/#hostNowArtist\{[^}]*\}/) || [''])[0]));
 })();
 
+/* A LONG PATTERN NAME ON A NORMAL PHONE (27 Nov 2026, queue/bingo-pattern-names): at 360x640 and 375x667 "Four corners" and
+   "Custom pattern" painted past the Pattern box over the Playing box (measured in Chrome). The fit and the no-spill are measured by
+   tools/bingo-console-fits-phone-in-chrome.test.py; this reads that the fix is ONE rule, scoped to the Pattern value of a running game,
+   on phones 420px wide and 700px tall or less, and that it lets the name wrap without hiding or shrinking anything. */
+section('Bingo: a long pattern name wraps inside its box on a 360 to 420 px short phone');
+(function () {
+  var css = readFile('venueplay/app/index.html').replace(/\/\*[\s\S]*?\*\//g, ''), head = '@media (max-width:420px) and (max-height:700px){';
+  var i = css.indexOf(head), body = null;
+  if (i >= 0) { var d = 0; for (var k = i + head.length - 1; k < css.length; k++) { if (css[k] === '{') d++; else if (css[k] === '}') { d--; if (d === 0) { body = css.slice(i + head.length, k).trim(); break; } } } }
+  var rs = []; if (body) { var re = /([^{}]+)\{([^{}]*)\}/g, m; while ((m = re.exec(body))) rs.push({ sel: m[1].trim(), body: m[2] }); }
+  ok('bingo: the 420/700 block exists once and every rule in it is for a running game (body.vp-live #bingoView)',
+     css.split(head).length === 2 && rs.length >= 1 && rs.every(function (r) { return /^body\.vp-live #bingoView[ :]/.test(r.sel); }), body);
+  ok('bingo: in it the Pattern value may wrap and break inside a long venue name (never nowrap, never cut)',
+     rs.some(function (r) { return r.sel === 'body.vp-live #bingoView #livePattern' && /white-space:normal/.test(r.body) && /overflow-wrap:anywhere/.test(r.body); }), body);
+  var nb = rs.filter(function (r) { return /#nextBtn$/.test(r.sel); }).map(function (r) { var x = /min-height:(\d+)px/.exec(r.body); return x ? +x[1] : 0; });
+  ok('bingo: in it Next number stays 44px or more, no font is set under 15px, and nothing is hidden or clipped',
+     nb.every(function (v) { return v >= 44; }) && !/font-size:(1[0-4]|[0-9])(\.\d+)?px/.test(body || '') && !/display\s*:\s*none|visibility\s*:\s*hidden|overflow\s*:\s*hidden|nowrap/.test(body || ''), [nb, body]);
+  var k640 = css.indexOf('@media (max-width:640px) and (max-height:700px){'), k340 = css.indexOf('@media (max-width:340px){');
+  ok('bingo: it comes after the short-phone block that set nowrap (so it wins there) and before the 320 block (so 320 keeps its smaller gaps)',
+     k640 >= 0 && k340 >= 0 && i > k640 && i < k340, [k640, i, k340]);
+})();
+
 print('');
 print(ran - bad + ' of ' + ran + ' checks passed');
 if (bad) throw new Error(bad + ' failed');
