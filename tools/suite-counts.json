@@ -1047,6 +1047,10 @@
   "checks": 22,
   "counted_by": "lines"
  },
+ "tools/test-help-venue-list-mail.js": {
+  "checks": 45,
+  "counted_by": "lines"
+ },
  "tools/test-host-clock-12nov.js": {
   "checks": 16,
   "counted_by": "lines"

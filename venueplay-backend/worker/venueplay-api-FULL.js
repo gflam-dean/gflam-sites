@@ -26401,6 +26401,62 @@ function helpIgnoreEmail(mail) {
   if (!helpIsInstantlyLead(mail) && /^(notifications?|notify|alerts?|security|billing-?noreply|support-?noreply)@([a-z0-9-]+\.)*(stripe\.com|resend\.com|resend\.dev|google\.com|facebookmail\.com|meta\.com|instantly\.ai|migadu\.com)$/i.test(from)) return 'a service notice';
   return '';
 }
+/* LIST-HEADED MAIL FROM SOMEONE WE KNOW (row listmail, 28 Nov 2026, from the row 581 review). A List-Unsubscribe or
+   List-Id header used to drop the mail before anything else was looked at, so a real venue owner whose mail system adds
+   one (a hosted mail service, a Google group, a shared inbox, their own newsletter tool) got no ticket and no alert.
+   Now the list header ALONE is only the last word for a sender we do not know:
+     - a reply quoting a ticket's reference still threads as a note (the reply-tag path in helpTicketFromEmail);
+     - a From address that is a venue account's contact, invoice or unconfirmed address, a group's billing address, a
+       marketing login's notify address, a PartyPlay buyer, a prospect, or on a venue account's own business domain,
+       goes down the normal path: matched, ticketed, announced;
+     - anyone else is still dropped, exactly as before, and now leaves ONE audit row (helpLogListDrop) so a drop is
+       never invisible. Every other ignore rule (no-reply senders, DMARC, service notices) still drops as before.
+   Reply-To is never looked at: it is the sender's to write (row 913). A lookup that fails counts as KNOWN: a ticket
+   too many beats a customer lost. */
+const HELP_LIST_DROP = 'a mailing list';
+function helpWithoutListHeaders(mail) {
+  return Object.assign({}, mail, { headers: Object.assign({}, (mail && mail.headers) || {}, { 'list-unsubscribe': '', 'list-id': '' }) });
+}
+/* One row there? FAILS CLOSED: a refused or thrown read answers "yes" (vpaSelect would answer [] on an error). */
+async function helpListSeen(env, table, query) {
+  try {
+    const res = await fetch(env.SUPABASE_URL + '/rest/v1/' + table + '?' + query + '&limit=1', { headers: vpaHeaders(env) });
+    if (!res.ok) return true;   // refused: counted as known
+    const found = await res.json();
+    return !Array.isArray(found) || found.length !== 0;
+  } catch (e) { return true; }   // thrown: counted as known
+}
+async function helpListSenderKnown(env, email) {
+  const addr = String(email || '').trim().toLowerCase();
+  if (!HELP_EMAIL_RE.test(addr)) return false;
+  const domain = helpDomainOf(addr), ei = vpaEmailIs(addr);
+  const byDomain = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(domain) && !helpOnDomain(domain, HELP_OWN_DOMAINS) && !helpOnDomain(domain, HELP_FREE_MAIL);   // never a free-mail or our own domain
+  const dom = byDomain ? 'ilike.' + encodeURIComponent('*@' + domain) : '';
+  if (await helpListSeen(env, 'venueplay_founding', 'select=id&or=(contact_email.' + ei + ',invoice_email.' + ei + ',unverified_email.' + ei + ')')) return true;   // a venue account
+  if (await helpListSeen(env, 'vp_venue_groups', 'billing_email=' + ei + '&select=id')) return true;      // a group's billing address
+  if (await helpListSeen(env, 'vp_venue_staff', 'notify_email=' + ei + '&select=venue_id')) return true;  // a marketing login
+  if (await helpListSeen(env, 'pp_licences', 'buyer_email=' + ei + '&select=id')) return true;            // a PartyPlay buyer
+  if (await helpListSeen(env, 'vp_prospects', 'email=' + (dom || ei) + '&select=venue_id')) return true;  // a prospect, or their business domain
+  if (dom && await helpListSeen(env, 'venueplay_founding', 'contact_email=' + dom + '&select=id')) return true;   // a venue account's business domain
+  return false;
+}
+/* The drop, written down once per Message-ID (vp_admin_audit, no migration; HQ > Audit, search "list mail"). The sender's
+   DOMAIN only, never the address, the subject or the body: enough to find the mail in the Migadu mailbox by date. */
+async function helpLogListDrop(env, mail) {
+  const h = mail.headers || {}, mid = mail.message_id || '';
+  const target = 'list:' + (mid || 'no-id');
+  try {
+    if (mid) {
+      const have = await vpaSelect(env, 'vp_admin_audit', 'action=eq.help_list_mail_dropped&target=eq.' + encodeURIComponent(target) + '&select=id&limit=1');
+      if (have && have.length) return { action: 'ignored', why: HELP_LIST_DROP, duplicate: true };
+    }
+    const ok = await vpaAudit(env, { actorId: null, label: 'automatic (help desk email-in)' }, 'help_list_mail_dropped', target, {
+      domain: helpDomainOf(mail.from && mail.from.email), header: h['list-id'] ? (h['list-unsubscribe'] ? 'both' : 'list-id') : 'list-unsubscribe',
+      list_id: helpLine(h['list-id'] || '', 200), date: helpLine(h.date || '', 100), message_id: helpLine(mid, 300) });
+    if (!ok) console.log('[help] list mail dropped and NOT logged (' + helpDomainOf(mail.from && mail.from.email) + ')');
+  } catch (e) { console.log('[help] list mail drop log failed: ' + String((e && e.message) || e).slice(0, 200)); }
+  return { action: 'ignored', why: HELP_LIST_DROP };
+}
 /* ==========================================================================================
    BLOCK SENDER AND PHISHING FILTER (Dean, 10 Nov 2026; migration 184)
 
@@ -26714,7 +26770,9 @@ async function helpTicketFromEmail(env, to, mail) {
      a Needs reply, an acknowledgement or an alert. Before helpIgnoreEmail, which would drop their notices unstored. */
   if (helpIsSupplierMail(mail)) return await helpFileSupplierMail(env, to, mail);
   const why = helpIgnoreEmail(mail);
-  if (why) return { action: 'ignored', why: why };
+  /* A list header and nothing else against it: decided below, after the reply-tag and venue match (row listmail). */
+  const listOnly = why === HELP_LIST_DROP && !helpIgnoreEmail(helpWithoutListHeaders(mail));
+  if (why && !listOnly) return { action: 'ignored', why: why };
   const mid = mail.message_id || null;
   if (mid) {
     const a = await vpaSelect(env, 'vp_help_tickets', 'email_message_id=eq.' + encodeURIComponent(mid) + '&select=ticket_no&limit=1');
@@ -26775,6 +26833,9 @@ async function helpTicketFromEmail(env, to, mail) {
       if (v && v[0]) venueId = v[0].id;
     }
   }
+  /* LIST-HEADED MAIL (row listmail): a reply on a ticket has already threaded above, a matched venue goes on; a sender we
+     do not know is dropped as before, with one audit row. */
+  if (listOnly && !venueId && !(await helpListSenderKnown(env, contact.email))) return await helpLogListDrop(env, mail);
   /* BRAND IMPERSONATION: after the reply-tag check (a genuine reply to us is never dropped) and the
      account-contact lookup (a venue we know is never dropped). */
   if (!venueId && !instantlyLead) {
