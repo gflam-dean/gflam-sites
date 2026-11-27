@@ -7134,6 +7134,27 @@ async function vpaProspectCancelLink(env, foundingId) {
   if (!t) return '';
   return vpaCustomerSite(env) + '/prospect/cancel/?f=' + encodeURIComponent(foundingId) + '&t=' + t;
 }
+/* Has this account a card, comp, invoice or group? { known, signedUp }. known=false when the founding row cannot be
+   read (an error, or no row): the caller refuses then. Reads the way the real billing code does (vpaProspectSignedUp). */
+async function vpaProspectCardState(env, venue, foundingId) {
+  if (venue && venue.group_id) return { known: true, signedUp: true };
+  /* BOTH accounts: the one the link names and the one the venue is on now (a venue moved by hand to a paying account must be
+     refused too). Any read that fails, or a missing row, is "not known": refuse. */
+  const ids = [foundingId];
+  if (venue && venue.founding_id && venue.founding_id !== foundingId) ids.push(venue.founding_id);
+  let signedUp = false;
+  try {
+    for (const id of ids) {
+      const res = await fetch(env.SUPABASE_URL + '/rest/v1/venueplay_founding?id=eq.' + encodeURIComponent(id) +
+        '&select=id,status,stripe_subscription_id,bill_by_invoice&limit=1', { headers: vpaHeaders(env) });
+      if (!res.ok) return { known: false, signedUp: false };
+      const rows = await res.json();
+      if (!rows || !rows[0]) return { known: false, signedUp: false };
+      if (vpaProspectSignedUp(venue, rows[0])) signedUp = true;
+    }
+    return { known: true, signedUp: signedUp };
+  } catch (_) { return { known: false, signedUp: false }; }
+}
 /* GET /prospect/cancel?f=&t=  asks; POST (the page's own button) does it. A mail scanner opening the
    link only ever sees the question, so nobody is cancelled by their spam filter.
    reply=json (in the query, or in the POSTed form) is the venueplay.com.au page asking: the same
@@ -7171,10 +7192,39 @@ async function vpaProspectCancel(request, env, json) {
   const want = await vpaProspectCancelToken(env, f);
   if (!f || !want || !vpaSameSecret(t, want)) return page('That link has not worked', 'Call us on 07 5228 3667 and we will sort it out for you.');
   const prow = await vpaProspectRowFor(env, 'founding_id', f);
-  const vr = prow ? await vpaSelect(env, 'vp_venues', 'id=eq.' + encodeURIComponent(prow.venue_id) + '&select=id,name,status,suspended_reason&limit=1') : [];
+  const vr = prow ? await vpaSelect(env, 'vp_venues', 'id=eq.' + encodeURIComponent(prow.venue_id) + '&select=id,name,status,suspended_reason,group_id,founding_id&limit=1') : [];
   const v = vr && vr[0];
   if (!prow || !v) return page('That link has not worked', 'Call us on 07 5228 3667 and we will sort it out for you.');
   const name = vpaEsc(v.name || 'your venue');
+  /* THE CARD CHECK (INBOX 843, 26 Nov 2026). This link is in every prospect email and never expires, so it can be
+     opened long after the venue added a card. A venue with a card, comp, invoice or group is not a prospect any more:
+     its cancel is the real one (Your account, Billing), which ends the subscription with Stripe. Here nothing is written
+     except one audit row on the button's POST. If the check cannot be made, it refuses the same way: never cancel on a doubt. */
+  const cs = await vpaProspectCardState(env, v, f);
+  if (cs.signedUp || !cs.known) {
+    const billingWords = vpaCustomerSite(env).replace(/^https:\/\//, '') + '/app/billing.html';
+    if (request.method === 'POST') {
+      await vpaAudit(env, { actorId: null, label: 'the venue (cancel link)' }, 'prospect_cancel_refused', 'venue:' + v.id,
+        { name: v.name || null, why: cs.known ? 'has_card_or_subscription' : 'could_not_check', action: postedForm.action || 'cancel' });
+      /* A venue that HAS a card pressed "cancel": it wants to leave and was sent elsewhere. Tell HQ, once per venue per day
+         (the pattern of the delete guard, vpaIgnoreOtherSubscriptionEvent). Best effort, never in the venue's way. */
+      if (cs.known) {
+        try {
+          let seen = [];
+          try { seen = await vpaSelect(env, 'vp_admin_audit', 'target=eq.' + encodeURIComponent('venue:' + v.id) + '&action=eq.prospect_cancel_refused&detail->>why=eq.has_card_or_subscription&created_at=gte.'
+            + encodeURIComponent(new Date(Date.now() - 86400000).toISOString()) + '&select=id&limit=2'); } catch (_) { seen = []; }
+          if (!(seen && seen.length > 1)) {   // this POST's own row is already in; a second today is the repeat
+            await vpaSendEmail(env, 'hello@venueplay.com.au', vpaAlertSubject('check', (v.name || 'A venue') + ' tried to cancel with a card on file'),
+              '<p>' + vpaEsc(v.name || 'A venue') + ' pressed cancel on the old free-month cancel link, but its account has a card, plan or invoice behind it, so nothing was cancelled.</p>'
+              + '<p>They may want to leave: it is worth a call. They were sent to Your account, then Billing.</p>');
+          }
+        } catch (_) { /* email is best-effort */ }
+      }
+    }
+    return cs.known
+      ? page('This link cannot cancel this venue', 'There is a card or a plan on this account, so nothing has been cancelled. To cancel or change it, sign in and open Your account, then Billing, at ' + billingWords + '.')
+      : page('We could not check just now', 'Nothing has been cancelled. Please try this link again in a few minutes, or call us on 07 5228 3667 and we will sort it out for you.');
+  }
   /* THE TRIAL CANCEL RULES (INBOX 191): the moment, read once, so the words and the write agree. */
   const nowMs = Date.now();
   if (prow.cancelled_at) {
@@ -11088,6 +11138,7 @@ async function vpaHandleVenueStatus(request, env, json) {
   if (archiving && !prior.closed_at) statusPatch.closed_at = new Date().toISOString();
   if (status === 'active') statusPatch.closed_at = null;
   await vpaPatch(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venueId), statusPatch);
+  if (status === 'active') await vpaClearNonpaymentClock(env, venueId);   // switched on by hand: no failed-card clock left (migration 233)
 
   /* Archiving has to reach Stripe, which it never used to. A venue is archived once retention has
      given up on it: the games stop and it drops off the active list. Leaving the subscription
@@ -14463,6 +14514,12 @@ async function vpaEndAfterLastNight(env, customerId) {
   } catch (_) { /* never throw out of a webhook */ }
 }
 
+/* A venue switched back on has no failed-card clock (migration 233). Best effort and AFTER the switch-on: a database without the
+   column, or a refused write, must never keep a venue off. The sweep only reads a venue that is still suspended for non-payment,
+   and a new switch-off stamps afresh, so this keeps a stale date from ever meeting a later suspension. */
+async function vpaClearNonpaymentClock(env, venueId) {
+  try { await vpaPatch(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venueId), { nonpayment_since: null }); } catch (_) { /* column not there yet, or refused */ }
+}
 async function vpaSuspendForNonpayment(env, customerId, reason) {
   try {
     const [venues, acct] = await vpaVenuesForCustomer(env, customerId);
@@ -14470,8 +14527,26 @@ async function vpaSuspendForNonpayment(env, customerId, reason) {
     let n = 0;
     for (const v of venues) {
       if (v.status === 'suspended') continue;              // already off, leave the reason alone
-      await vpaPatch(env, 'vp_venues', 'id=eq.' + encodeURIComponent(v.id),
-        { status: 'suspended', suspended_reason: reason || 'nonpayment' });
+      const susp = { status: 'suspended', suspended_reason: reason || 'nonpayment' };
+      /* THE 90-DAY CLOCK FOR A FAILED CARD (INBOX 843, migration 233): when it was switched off. Not closed_at, which would turn
+         Your account into the "left" view and stop the venue updating its card. The nightly sweep (venueplay-game.js
+         sweepRetention) reads this. Before 233 the column does not exist and the write is refused: switching the venue off
+         is what matters, so it is done again without the clock rather than not done at all. */
+      if (susp.suspended_reason === 'nonpayment') {
+        const stamped = Object.assign({ nonpayment_since: new Date().toISOString() }, susp);
+        let doneStamped = false;
+        for (let attempt = 0; attempt < 2 && !doneStamped; attempt++) {
+          try { await vpaPatch(env, 'vp_venues', 'id=eq.' + encodeURIComponent(v.id), stamped); doneStamped = true; }
+          catch (e) {
+            /* ONLY a missing column takes the plain write below. Any other fault (a timeout, a refusal) is tried once more and
+               then thrown as it always was: a plain write here would leave an OLD stamp on the row (a stale clock). */
+            if (/nonpayment_since|42703|PGRST204/.test(String((e && e.message) || e))) break;
+            if (attempt === 1) { console.log('[nonpayment] switching venue ' + v.id + ' off FAILED twice: ' + String((e && e.message) || e).slice(0, 160)); throw e; }
+          }
+        }
+        if (doneStamped) { n++; continue; }
+      }
+      await vpaPatch(env, 'vp_venues', 'id=eq.' + encodeURIComponent(v.id), susp);
       n++;
     }
     if (n) {
@@ -14524,6 +14599,7 @@ async function vpaReactivateOnPayment(env, customerId, paidInvoice) {
       if (v.status !== 'suspended' || v.suspended_reason !== 'nonpayment') continue;
       await vpaPatch(env, 'vp_venues', 'id=eq.' + encodeURIComponent(v.id),
         { status: 'active', suspended_reason: null, closed_at: null });
+      await vpaClearNonpaymentClock(env, v.id);   // its failed-card clock stops too (migration 233)
       n++;
     }
     if (n) {
@@ -16453,6 +16529,7 @@ async function vpbAddVenue(request, env, json) {
       pending_players: null,
       postcode: postcode || twin.postcode || null,
     });
+    await vpaClearNonpaymentClock(env, twin.id);   // revived: no failed-card clock left (migration 233)
     r = { created: false, revived: true, venue: { id: twin.id, name: name, slug: twin.slug } };
   } else {
     /* A NEW VENUE IS BILLED BEFORE IT EXISTS (B1, 13 Nov 2026): the subscription is raised to the total WITH
@@ -18563,6 +18640,7 @@ async function vpbRestartSwitchOn(env, foundingId, venueId, kind, subId, custome
   if (subId) await sbUpdate(env, foundingId, Object.assign({ stripe_subscription_id: subId, status: 'card_on_file' }, customerId ? { stripe_customer_id: customerId } : {}));
   await vpaPatch(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venueId) + '&status=eq.suspended',
     { status: 'active', suspended_reason: null, closed_at: null, cancel_at_period_end: false, pending_players: null });
+  await vpaClearNonpaymentClock(env, venueId);   // back on: no failed-card clock left (migration 233)
   if (kind === 'new_sub') {
     /* The account's other venues that are still off stay out of the new subscription's bill: the renewal
        reconcile (vpbApplyPendingOnInvoice, vpbAccountTotal) skips a venue flagged cancel_at_period_end. */
