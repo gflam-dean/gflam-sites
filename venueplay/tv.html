@@ -2516,8 +2516,8 @@
     /* The start-of-game show (1 Nov 2026) is on by default and switched off per TV by ?sting=0 on /tv: the
        game screen inside the frame reads its own address, so hand the off switch on or it plays there anyway. */
     if(window.VPSting && !VPSting.on) url+="&sting=0";
-    if(/[?&]endshow=0(&|$)/.test(location.search||"")) url+="&endshow=0";   // this TV's off switch reaches the game screen too
-    if(window.VPEndShow && VPEndShow.on) url+="&endshow=1";   // and the end-of-game show's switch (2 Nov 2026)
+    if(/[?&]endshow=0(&|$)/.test(location.search||"")) url+="&endshow=0";   // this TV's off switch reaches the game screen too (a musical screen switches its own show on)
+    if(window.VPEndShow && (VPEndShow.requested!==undefined ? VPEndShow.requested : VPEndShow.on)) url+="&endshow=1";   // and the end-of-game show's switch (2 Nov 2026)
     /* The venueplay TV app's flag goes to the game screen too (INBOX 282.2), so the frame knows there is no pointer to
        click with: it never asks for a click, and tells the console it is the app. */
     try{ var _app=window.VP_TV_APP && window.VP_TV_APP.platform; if(/^(tizen|webos)$/.test(_app||"")) url+="&app="+_app; }catch(e){}
@@ -2629,6 +2629,7 @@
   }
   function enterBingo(){
     stopReveal();   // a ball in the air must not paint over wherever the screen goes next
+    if(window.VPEndShow && VPEndShow.enableFor){ try{ VPEndShow.enableFor("bingo"); }catch(e){} }   // bingo is a new-look game: its end show is on (26 Nov 2026; ?endshow=0 wins)
     tvMode="bingo"; lastBingoAt=Date.now(); stopAds(); cancelHolding(); hideGameFrame();
     $("tvCorner").style.display="";
     $("adsRoot").classList.add("hidden");
@@ -3173,7 +3174,11 @@
      idle on this channel (a console whose session code is the venue's own) would otherwise tear the frame
      down mid-show. Nothing to do when the switch is off or no show is playing. */
   function embedEndShowWait(){
-    if(!(window.VPEndShow && VPEndShow.on) || tvMode!=="embed") return false;
+    if(tvMode!=="embed") return false;
+    /* A frame that switched its own end show on (musical, raffle, members) is waited for even when this page is not on */
+    var _fr=document.getElementById("gameFrame"), _fon=false;
+    try{ _fon=!!(_fr && _fr.contentWindow && _fr.contentWindow.VPEndShow && _fr.contentWindow.VPEndShow.on); }catch(e){}
+    if(!(window.VPEndShow && VPEndShow.on) && !_fon) return false;
     /* The frame hears the same idle on its own socket and may not have had it yet: give it a beat to
        start its show, then either wait for the show or go to the ads as before. */
     var f=document.getElementById("gameFrame"), src=f && f.getAttribute("src");
@@ -3184,7 +3189,14 @@
     if(tvMode!=="embed") return false;
     var f=document.getElementById("gameFrame"), w=null, src=f && f.getAttribute("src");
     try{ w=f && f.contentWindow; if(!(w && w.VPEndShow && w.VPEndShow.playing())) return false; }catch(e){ return false; }
-    w.VPEndShow.after(function(){ if(tvMode==="embed" && f.getAttribute("src")===src) enterAds(); });
+    var _done=false, _cap=null;
+    w.VPEndShow.after(function(how){ _done=true; clearTimeout(_cap);
+      if(how==="next") return;   // the next game's first word stopped the show: its lobby is coming, no flash of ads
+      if(tvMode==="embed" && f.getAttribute("src")===src) enterAds(); });
+    /* A cap of this TV's own (26 Nov 2026): a frame that reloads mid show, or says it is playing and never calls back, must not hold the
+       wall for ever. 9 s is longer than the longest show (about 6.5 s). It acts only when the SAME frame is still playing or was replaced. */
+    _cap=setTimeout(function(){ if(_done) return; var st=true; try{ st=(f.contentWindow!==w) || w.VPEndShow.playing(); }catch(e){}
+      if(st && tvMode==="embed" && f.getAttribute("src")===src) enterAds(); }, 9000);
     return true;
   }
 
