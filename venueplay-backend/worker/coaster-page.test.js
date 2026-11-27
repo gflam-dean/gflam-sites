@@ -363,7 +363,7 @@ pass("a page where reading localStorage itself throws does not crash it either",
 var pc = PAGE.slice(PAGE.indexOf("  function placeChanged() {"), PAGE.indexOf("  var startShow = false;"));
 pass("placeChanged forgets the place, opens the where search, then says 'That place has changed. Please pick it again.' (after askWhere, which blanks the hint)",
   /forgetPlace\(\);\n\s*S\.place = null; S\.venueName = null; S\.owner = false;\n\s*askWhere\(\);\n\s*\$\('whereHint'\)\.textContent = 'That place has changed\. Please pick it again\.';/.test(pc), pc);
-pass("the message has no em dash and fits the page's one hint line", !/[–—]/.test(pc) && "That place has changed. Please pick it again.".length < 60);
+pass("the message has no em dash and fits the page's one hint line", !/[\u2013\u2014]/.test(pc) && "That place has changed. Please pick it again.".length < 60);
 pass("the round start sends place_gone to placeChanged, before the challenge-gone branch", /if \(st === 404 && d\.place_gone\) return placeChanged\(\);[^\n]*\n\s*if \(S\.code && \(st === 404 \|\| st === 400\)\)/.test(PAGE) && PAGE.indexOf("return placeChanged();") > 0);
 pass("the old branch that left the saved place alone is gone", PAGE.indexOf("if (st === 404 && d.place_gone) { S.place = null; return askWhere(); }") < 0);
 pass("the board fetch and the venue ask forget the place on a 404 / place_gone", /if \(st === 404\) forgetPlace\(\);[^\n]*\n\s*if \(st !== 200\) \{ \$\('rows'\)/.test(PAGE) && /if \(st === 404 && d && d\.place_gone\) forgetPlace\(\); go\(st === 200/.test(PAGE));
