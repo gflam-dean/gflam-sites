@@ -629,11 +629,13 @@ function H(o) { return helpParseEmail(mail(o)).headers; }
   check('tickets are still created for every one of the 9 non-supplier senders (never dropped)', DB.vp_help_tickets.length === 9, DB.vp_help_tickets.length);
 
   // Header-only robots that the ignore list does not drop: ticket yes, thanks no.
+  // With 581 (help desk junk) an UNKNOWN sender with these headers is filed as a closed Junk ticket
+  // (auto_reply / bounce / bulk) before any thank-you is tried, so no help_ack_skipped row: ticket still made, never thanked.
   world(); DB.vp_admin_audit = []; sent.length = 0; HITS = {};
-  var HDRS = [['X-Autoreply: yes', 'autoreply_header'], ['Return-Path: <>', 'null_return_path'], ['Feedback-ID: 1:c:n:esp', 'feedback_id']];
+  var HDRS = [['X-Autoreply: yes', 'autoreply_header', 'auto_reply'], ['Return-Path: <>', 'null_return_path', 'bounce'], ['Feedback-ID: 1:c:n:esp', 'feedback_id', 'bulk']];
   for (var hi = 0; hi < HDRS.length; hi++) {
     var hn = hi + 1, rh = await inbound(VPH, withHeader(mail({ from: 'Jo <jo' + hn + '@pub.com.au>', to: 'support@venueplay.com.au', subject: 'Header ' + hn, mid: '<hd' + hn + '@x>' }), HDRS[hi][0]));
-    check('a person-looking address with the header "' + HDRS[hi][0] + '": ticket made, no thank-you, reason ' + HDRS[hi][1], rh.action === 'ticket' && ackTo('jo' + hn + '@pub.com.au').length === 0 && auditRows('help_ack_skipped').some(function (r) { return r.detail.reason === HDRS[hi][1]; }), [rh, auditRows('help_ack_skipped').length]);
+    check('a person-looking address with the header "' + HDRS[hi][0] + '": ticket made, no thank-you (856 reason ' + HDRS[hi][1] + '; unknown sender so 581 files it as Junk ' + HDRS[hi][2] + ')', rh.action === 'junk' && rh.why === HDRS[hi][2] && !!rh.ticket_no && DB.vp_help_tickets.some(function (t3) { return t3.ticket_no === rh.ticket_no; }) && ackTo('jo' + hn + '@pub.com.au').length === 0, [rh, auditRows('help_ack_skipped').length]);
   }
   var rw = await inbound(VPH, withHeader(mail({ from: 'Jo <jo9@pub.com.au>', to: 'support@venueplay.com.au', subject: 'Weak', mid: '<hw@x>' }), 'X-Auto-Response-Suppress: All'));
   check('Exchange\'s X-Auto-Response-Suppress alone is a weak signal: still thanked', rw.action === 'ticket' && ackTo('jo9@pub.com.au').length === 1);
