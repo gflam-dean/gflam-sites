@@ -275,7 +275,10 @@ def members_draw():
            r.ask(host, 'document.body.innerText.replace(/\\s+/g," ").slice(0,200)'))
         r.until(host, '!!document.querySelector("#tvLine .tvline-btn")', 30); click(r, host, '#tvLine .tvline-btn')
         time.sleep(2)
-        fits(r, host, 'members', 'console', {'DRAW button': '#drawBtn'}, boxes='select,input[type=text],input[type=number]', taps='#drawBtn, #toAdsBtn, #tvLine .tvline-btn', need_boxes=True)
+        fits(r, host, 'members', 'console', {'DRAW button': '#drawBtn'}, boxes='select,input[type=text],input[type=number]', taps='#drawBtn, #toAdsBtn, #tvLine .tvline-btn')
+        # the settings boxes only paint once "Draw and jackpot settings" is open: measure them there (CONTROL needs at least one)
+        r.ask(host, 'document.getElementById("membersAdv").open=true; true'); time.sleep(0.8)
+        fits(r, host, 'members', 'settings open', {}, boxes='select,input[type=text],input[type=number]', need_boxes=True)
         ok('no script errors on the members console', r.ask(host, 'window.__errs.length') == 0, r.ask(host, 'JSON.stringify(window.__errs)'))
         r.close_tab(t2); r.close_tab(t1)
     finally:
