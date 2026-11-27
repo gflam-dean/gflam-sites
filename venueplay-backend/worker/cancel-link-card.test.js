@@ -13,6 +13,7 @@ function find(rel){ var t=[rel,"../"+rel]; for(var i=0;i<t.length;i++){ try{var 
 function lift(src,name){ var m=new RegExp("(?:async\\s+)?function\\s+"+name+"\\s*\\(").exec(src); if(!m)throw new Error("not in the Worker: "+name);
   var i=src.indexOf("{",m.index),d=0; for(var j=i;j<src.length;j++){ if(src[j]==="{")d++; else if(src[j]==="}"){d--; if(!d) return src.slice(m.index,j+1);} } return null; }
 var GEV=(0,eval);
+GEV("var VP_SUPPORT_PHONE='07 5228 3667'; var VP_SUPPORT_HOURS='Monday to Friday, 9am to 5pm (Brisbane time)'; var VP_SUPPORT_HOURS_LINE='Need a hand? Call us on '+VP_SUPPORT_PHONE+', '+VP_SUPPORT_HOURS+'.';");
 var BILL=find("venueplay-backend/worker/venueplay-api-FULL.js");
 ["vpaProspectCancel","vpaProspectCardState","vpaProspectSignedUp","vpaHeaders","vpaSameSecret","vpaEsc","vpaCustomerSite",
  "vpaAudit","vpaInsert","vpaProspectRowFor","vpaSelect","vpaPatch","vpaProspectPatch","vpaCancelReasonList","vpaCancelReasonOf"].forEach(function(n){ if(n==="vpaProspectCardState"&&!/function vpaProspectCardState\(/.test(BILL)) return; GEV(lift(BILL,n)); });

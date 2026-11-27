@@ -175,6 +175,7 @@ async function main() {
   /* [file, a snippet of the line, why it is on purpose] */
   var EXCEPTIONS = [
     ['venueplay-backend/worker/venueplay-api-FULL.js', "page('That link has not worked', 'Call us on 07 5228 3667 and we will sort it out for you.'", 'cancel page: its FOOT (the same line) ends the page'],
+    ['venueplay-backend/worker/venueplay-api-FULL.js', "page('We could not check just now', 'Nothing has been cancelled. Please try this link again in a few minutes, or call us on 07 5228 3667 and we will sort it out for you.'", 'cancel page (843 card check unavailable): its FOOT (the same line) ends the page'],
     ['venueplay-backend/worker/venueplay-api-FULL.js', "page('That has not gone through', 'Call us on 07 5228 3667, press 2, and we will sort it out for you.'", 'cancel page: its FOOT (the same line) ends the page'],
     ['venueplay-backend/worker/venueplay-api-FULL.js', 'function vpaFootPhone(after, color) {', 'the tappable number helper\'s declaration; its callers add the line'],
     ['venueplay-backend/worker/venueplay-api-FULL.js', "left, so the account is on hold and cannot be restarted from here. Call us on ' + VP_SUPPORT_PHONE + ' or email support@venueplay.com.au and we will set you up again.';", 'vpbProspectHeld: its two callers add the line once (the add-card page has it under its number; the JSON caller adds it)'],

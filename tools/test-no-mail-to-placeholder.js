@@ -138,7 +138,7 @@ SECS.push(async function () {
   check('email() installs the guard on its first line', !!(m && /vpgInstall\(env\)/.test(m[1])), m && m[1]);
   var sent = boot(LIVE, true);
   var body = API.slice(API.indexOf('async email(message, env, ctx) {'), API.indexOf('\n  },', API.indexOf('async email(message, env, ctx) {')) + 5);
-  var ENTRY = (new Function('W', 'helpSendEmail', 'return (function(){ ' + SRC.replace(/^[\s\S]*$/, '') + ' var vpgInstall = W.vpgInstall; var helpInboundEmail = async function (message, env) { W.tried = await helpSendEmail(env, { to: message.from, from: "h <hello@send.venueplay.com.au>", subject: "ack", html: "x" }); }; return ({' + body.replace(/\n  \},$/, '\n  }') + '}); })()'))(W, W.helpSendEmail);
+  var ENTRY = (new Function('W', 'helpSendEmail', 'return (function(){ ' + SRC.replace(/^[\s\S]*$/, '') + ' var vpgInstall = W.vpgInstall; var vpaClosedInstall = function () {}; var helpInboundEmail = async function (message, env) { W.tried = await helpSendEmail(env, { to: message.from, from: "h <hello@send.venueplay.com.au>", subject: "ack", html: "x" }); }; return ({' + body.replace(/\n  \},$/, '\n  }') + '}); })()'))(W, W.helpSendEmail);
   var out = await ENTRY.email({ from: PH }, LIVE, {});
   check('a reply sent from the email() entry to a placeholder address is refused, nothing leaves', sent.length === 0 && W.tried === false && globalThis.__vpgInstalled === true, { sent: sent.length, tried: W.tried });
 });
