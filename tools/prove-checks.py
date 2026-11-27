@@ -33428,6 +33428,10 @@ MUTATIONS = [
      'ticket_no: (n.ticket_id && tno[n.ticket_id]) || null })),',
      'ticket_no: null })),',
      'in Chrome, "wants a reply" does not link to ticket #1042'),
+    ('help-desk-pages.test.py', 'partyplay/lib/vp-help.js',
+     'game: sales || pubVenue ? "" : gameName(ctx), device: deviceId(), website: hp.value, issue_id: issue ? issue.id : undefined };',
+     'game: sales || pubVenue ? "" : gameName(ctx), device: deviceId(), website: hp.value, issue_id: issue ? issue.id : undefined, hostkey: qs("key") };',
+     'a PartyPlay host help ticket carries the secret host key from the page address'),
 ]
 
 
