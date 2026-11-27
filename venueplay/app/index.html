@@ -1277,9 +1277,9 @@
      the page then said "we've sent a sign-in link". So a number outside Australia is never offered the email link, on
      any path (send, its catch, the code step, Resend, the link itself), and is told plainly to call us. One route only.
      28 Nov 2026 (queue/118): it ends in the support hours line (INBOX 884: the number never shows without the hours),
-     so it is defined here, after SUPPORT_HOURS_LINE. */
+     so it is defined here, after SUPPORT_HOURS_LINE. "code", not "link": a host is texted a CODE (review 118, 28 Nov). */
   var TEXT_AU_ONLY="Sign-in texts only go to Australian mobile numbers (starting 04). "+
-    "This number cannot get a sign-in link. "+SUPPORT_HOURS_LINE;
+    "This number cannot get a sign-in code. "+SUPPORT_HOURS_LINE;
   var PREFILL_E164="";
   var WRONG_NUMBER_LINES={
     changed: "That's not the number we have for your venue. <span class=\"wnlink\" id=\"useOursBtn\" role=\"button\" tabindex=\"0\">Use that one</span>, or call us on <a href=\"tel:+61752283667\">07 5228 3667</a> (press 2) to change it. "+SUPPORT_HOURS_LINE,

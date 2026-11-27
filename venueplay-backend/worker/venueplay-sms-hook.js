@@ -360,6 +360,10 @@ function vpgInstall(env) {
    returns when both providers fail. Whether Supabase shows a 4xx message to the page word for word is NOT CHECKED
    against Supabase's docs. Logs carry the source, known or new, the country prefix (two digits) and the decision,
    never a number or a code. */
+/* The support line with its hours (INBOX 884, Dean 1 Nov 2026): wherever 07 5228 3667 shows, the hours come with it.
+   This Worker cannot import, so it keeps its own copy of the billing Worker's VP_SUPPORT_HOURS_LINE, word for word
+   (sms-hook-caps.test.js holds the two to the same words). */
+const VP_SUPPORT_HOURS_LINE = 'Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).';
 const SMSG = {
   auMobile: /^614\d{8}$/,                 // digits only, after smsgDigits
   newPerNumberDay: 6,                     // a prospect needs 1 to 3
@@ -369,17 +373,20 @@ const SMSG = {
   readTimeoutMs: 800,                     // Supabase gives the whole hook about 5 s; the providers need 4.7 of it
   hour: 3600,
   day: 86400,
-  refuseCountry: 'venueplay sign-in codes go to Australian mobiles only. For help call 07 5228 3667.',
-  refuseCap: 'Too many codes have been asked for. Please try again later, or call 07 5228 3667.',
-  refuseStore: 'We could not send a code just now. Please try again in a minute, or call 07 5228 3667.'
+  refuseCountry: 'venueplay sign-in codes go to Australian mobiles only. ' + VP_SUPPORT_HOURS_LINE,
+  refuseCap: 'Too many codes have been asked for. Please try again later. ' + VP_SUPPORT_HOURS_LINE,
+  refuseStore: 'We could not send a code just now. Please try again in a minute. ' + VP_SUPPORT_HOURS_LINE
 };
-/* Digits only. 0061... and +61... lose their international prefix, 04... becomes 614..., 61... is kept, and a
-   mobile with no 0 (4 and eight digits) gains 61. */
+/* Digits only. 0061... and +61... lose their international prefix, 04... becomes 614..., 61... is kept.
+   A bare 4 and eight digits (no 0, no 61) is NOT made Australian (28 Nov 2026, review 118 SHOULD 2 = 18 Nov review 2
+   SHOULD 8): the provider is handed the string as typed, and digits with no "+" are read as international, so
+   "491234567" would go to +49. No caller sends that shape (Supabase keeps 614..., the page and the API Worker send
+   +614..., PartyPlay sends +614...), so it is refused: every string that passes is one the providers read as
+   Australian, as typed. */
 function smsgDigits(s) {
   let d = String(s == null ? '' : s).replace(/[^0-9]/g, '');
   if (d.indexOf('00') === 0) d = d.slice(2);
   else if (d.indexOf('0') === 0) d = '61' + d.slice(1);
-  else if (/^4\d{8}$/.test(d)) d = '61' + d;
   return d;
 }
 /* The characters a phone number is written with, and nothing else: "61412345678,447700900123" or a number with
@@ -653,7 +660,8 @@ export default {
       const message =
         "Your venueplay code is " + otp + ". It expires in a few minutes.";
 
-      // Both providers accept E.164, so pass Supabase's value through unchanged.
+      // Both providers accept E.164, so pass Supabase's value through unchanged. With the country rule on, it
+      // only reaches here as 614... / +614... / 04... / 0061... (a bare 4 and eight digits is refused: smsgDigits).
       const to = String(phone).trim();
 
       // custom_ref = the Supabase webhook id. It gives provider-side tracing and

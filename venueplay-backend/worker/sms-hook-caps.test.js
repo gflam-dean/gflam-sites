@@ -241,7 +241,7 @@ function noNumbersOrCode(text) {
     ["+61 412 345 678", true, "spaces"],
     ["0412345678", true, "04..."],
     ["0412 345 678", true, "04 with spaces"],
-    ["412345678", true, "a mobile with no 0"],
+    ["412345678", false, "a bare 4 and eight digits (no 0, no 61): refused, the provider would read it as international (28 Nov)"],
     ["0061412345678", true, "0061..."],
     ["61-4-1234-5678", true, "dashes"],
     ["61491570001", true, "the fiction range (the live guard fakes the send)"],
@@ -286,6 +286,41 @@ function noNumbersOrCode(text) {
   pass("the defensive payload.phone shape gets the same rule", x.status === 400 && x.sent.length === 0);
   x = await run(env(), fresh("+61412345678;x"));
   pass("an AU mobile with other characters stuck on is refused (the string checked is the string sent)", x.status === 400 && x.sent.length === 0);
+
+  /* THE BARE 4-AND-EIGHT-DIGITS SHAPE (28 Nov 2026, review 118 SHOULD 2 = 18 Nov review 2 SHOULD 8). The provider is handed
+     the string as typed, and digits with no "+" are read as international: "491234567" would go to +49. No caller sends it,
+     so it is refused, and every string that passes is one a provider reads as Australian as typed. */
+  var BARE = ["491234567", "412345678", "4 1234 5678", " 491234567 "];
+  for (i = 0; i < BARE.length; i++) {
+    ALL_NUMBER_TEXT.push(BARE[i]);
+    x = await run(env(), fresh(BARE[i]));
+    pass("country on: the bare shape '" + BARE[i] + "' is refused (400) with nothing sent", x.status === 400 && x.sent.length === 0 && wellFormedRefusal(x, 400), x.status + " " + sentTo(x));
+  }
+  x = await run(env(), known("491234567"));
+  pass("a KNOWN login with that bare shape is refused all the same (the country rule has no known-login exemption)", x.status === 400 && x.sent.length === 0, x.status);
+  x = await run(env({ SMS_COUNTRY: "watch" }), fresh("491234567"));
+  pass("SMS_COUNTRY=watch: the bare shape is sent as typed (watch is the old hook) and logged would-refuse", x.status === 200 && sentTo(x) === "491234567" && /would-refuse=country/.test(x.logs), x.status + " " + x.logs);
+  var AU_SHAPES = ["61412345678", "+61412345678", "0412345678", "+61 4 1234 5678", "0412 345 678", "0061412345678"];
+  var auAll = true, auSaw = [];
+  for (i = 0; i < AU_SHAPES.length; i++) {
+    x = await run(env(), known(AU_SHAPES[i]));
+    if (!(x.status === 200 && x.sent.length === 1 && sentTo(x) === AU_SHAPES[i].trim())) { auAll = false; auSaw.push(AU_SHAPES[i] + "=" + x.status); }
+  }
+  pass("every Australian shape a caller sends still goes, to exactly the string given", auAll, auSaw.join(", "));
+
+  /* THE REFUSAL WORDS CARRY THE SUPPORT HOURS (INBOX 884): the hook's copy of the line is the 884 line, word for word,
+     and each of the three refusals ends in it, once. (The billing Worker builds its line from parts; the game Worker, which cannot
+     import either, keeps a literal copy, as the hook now does.) */
+  var HOURS = "Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).";
+  var hl = /^const VP_SUPPORT_HOURS_LINE = '([^']+)';/m.exec(SRC), game = /^const VP_SUPPORT_HOURS_LINE = '([^']+)';/m.exec(find("venueplay-backend/worker/venueplay-game.js"));
+  pass("the hook's VP_SUPPORT_HOURS_LINE is the line test-support-hours-884 holds (the cancel page's words) and the game Worker's copy, word for word", !!hl && !!game && hl[1] === game[1] && hl[1] === HOURS, hl && hl[1]);
+  x = await run(env(), fresh("447700900123"));
+  var refMsg = function (y) { try { return JSON.parse(y.body).error.message; } catch (e) { return ""; } };
+  var m400 = refMsg(x);
+  pass("the country refusal (400) a caller gets ends in the hours line, once, with the number once", m400.slice(-HOURS.length) === HOURS && m400.split("07 5228 3667").length === 2 && m400.split("Monday to Friday").length === 2, m400);
+  pass("all three refusal words in the source end in the hours line (none types the number bare)",
+       /refuseCountry: '[^'\n]+\. ' \+ VP_SUPPORT_HOURS_LINE,/.test(SRC) && /refuseCap: '[^'\n]+\. ' \+ VP_SUPPORT_HOURS_LINE,/.test(SRC) && /refuseStore: '[^'\n]+\. ' \+ VP_SUPPORT_HOURS_LINE\n/.test(SRC)
+       && SRC.slice(SRC.indexOf("const SMSG = {"), SRC.indexOf("function smsgDigits")).indexOf("5228") < 0);
 
   /* ---- 2. THE COUNTRY SWITCH ---- */
   x = await run(env({ SMS_COUNTRY: "watch" }), fresh("447700900123"));

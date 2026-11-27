@@ -36,7 +36,7 @@ var SIGNIN = APP.slice(A, B);
 
 /* The words, exactly. If they change, change them here on purpose. */
 /* 28 Nov 2026: the call line is now the support hours line (INBOX 884), the same words as every other place showing the number. */
-var AU_ONLY = "Sign-in texts only go to Australian mobile numbers (starting 04). This number cannot get a sign-in link. Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).";
+var AU_ONLY = "Sign-in texts only go to Australian mobile numbers (starting 04). This number cannot get a sign-in code. Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).";
 var OLD_FAILED = "We could not send a text right now. Use the email option below. Still stuck? Email support@venueplay.com.au and we will get you in.";
 var OLD_THEIRS = "That number did not look right. Check it and try again.";
 
@@ -84,7 +84,7 @@ async function send(typed, answer) {
 /* What Supabase might hand the page when the hook refuses. Not checked against Supabase's docs, which is the point:
    the page must say the same thing whichever of these arrives. */
 var HOOK_REFUSALS = [
-  ["the hook's own 400 passed through", { error: { status: 400, message: "venueplay sign-in codes go to Australian mobiles only. For help call 07 5228 3667." } }],
+  ["the hook's own 400 passed through", { error: { status: 400, message: "venueplay sign-in codes go to Australian mobiles only. Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time)." } }],
   ["a generic 500", { error: { status: 500, code: "unexpected_failure", message: "Error running hook URI: https://venueplay-sms.example" } }],
   ["a hook error code", { error: { status: 422, code: "hook_payload_invalid_content_type", message: "Invalid payload sent to hook" } }],
   ["sms_send_failed", { error: { status: 422, code: "sms_send_failed", message: "Error sending confirmation OTP to provider" } }],
@@ -150,7 +150,7 @@ var HOOK_REFUSALS = [
 
   /* ---- 5. THE WORDS ---- */
   pass("the line in the page is these exact words", SIGNIN.indexOf('"Sign-in texts only go to Australian mobile numbers (starting 04). "+') > 0
-       && SIGNIN.indexOf('"This number cannot get a sign-in link. "+SUPPORT_HOURS_LINE;') > 0
+       && SIGNIN.indexOf('"This number cannot get a sign-in code. "+SUPPORT_HOURS_LINE;') > 0
        && SIGNIN.indexOf('var SUPPORT_HOURS_LINE=') < SIGNIN.indexOf('var TEXT_AU_ONLY='));   // defined after the hours line, or it reads "undefined"
   pass("no em dash, no capital VenuePlay, no phone number of a person", AU_ONLY.indexOf("\u2014") < 0 && !/VenuePlay/.test(AU_ONLY) && !/\b0[45]\d{2}\s?\d{3}\s?\d{3}\b/.test(AU_ONLY));
   x = await send("+64 21 123 4567", HOOK_REFUSALS[0][1]);

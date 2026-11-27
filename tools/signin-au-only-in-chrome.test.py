@@ -21,7 +21,7 @@ sys.path.insert(0, HERE)
 import gatelib
 
 SHOTS = os.environ.get('VP_SHOTS', '')
-AU_ONLY = ('Sign-in texts only go to Australian mobile numbers (starting 04). This number cannot get a sign-in link. '
+AU_ONLY = ('Sign-in texts only go to Australian mobile numbers (starting 04). This number cannot get a sign-in code. '
            'Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).')
 ran = bad = 0
 
