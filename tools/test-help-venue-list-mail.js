@@ -171,6 +171,81 @@ function alerted() { return sent.some(function (m) { return /Help Desk/.test(m.f
   check('helpListSenderKnown: the venue owner is known', (await helpListSenderKnown(ENV, 'owner@royalhotel.com.au')) === true);
   check('helpListSenderKnown: a stranger on gmail where a venue owner is also on gmail is not known', (await helpListSenderKnown(ENV, 'someone@gmail.com')) === false);
 
+  print('7. v2 (review fixes): THE FREE-MAIL LIST IS COMPLETE (S1)');
+  /* Each domain added on 28 Nov 2026: with a venue account AND a prospect on it, a stranger on the same domain is never
+     known by domain (it would make every newsletter from that ISP a ticket); the account's own address still is. */
+  var ADDED = ['westnet.com.au', 'dodo.com.au', 'iprimus.com.au', 'ozemail.com.au', 'adam.com.au', 'aapt.net.au', 'exetel.com.au', 'netspace.net.au',
+    'activ8me.net.au', 'people.net.au', 'spin.net.au', 'aussiebb.com.au', 'y7mail.com', 'rocketmail.com', 'mac.com', 'hotmail.co.uk',
+    'live.co.uk', 'hotmail.co.nz', 'outlook.co.nz', 'yahoo.co.nz', 'gmail.co.nz', 'xtra.co.nz', 'slingshot.co.nz', 'orcon.net.nz',
+    'vodafone.co.nz', 'gmx.com', 'mail.com', 'zoho.com', 'fastmail.com'];
+  for (var a = 0; a < ADDED.length; a++) {
+    world();
+    DB.venueplay_founding.push({ id: 'fF' + a, contact_email: 'pubowner@' + ADDED[a], status: 'card_on_file' });
+    DB.vp_prospects.push({ venue_id: null, founding_id: null, email: 'gm@' + ADDED[a], created_at: '2026-11-01T00:00:00Z' });
+    var strangerKnown = await helpListSenderKnown(ENV, 'deals@' + ADDED[a]), ownerKnown = await helpListSenderKnown(ENV, 'pubowner@' + ADDED[a]);
+    check(ADDED[a] + ': a stranger is never known by domain; the account address still is', strangerKnown === false && ownerKnown === true, [strangerKnown, ownerKnown]);
+  }
+  world(); DB.vp_prospects.push({ venue_id: null, founding_id: null, email: 'gm@ozemail.com.au', created_at: '2026-11-01T00:00:00Z' });
+  check('a stranger on a free-mail SUBDOMAIN (mail.ozemail.com.au) is not known by domain either', (await helpListSenderKnown(ENV, 'deals@mail.ozemail.com.au')) === false);
+  world(); DB.vp_prospects.push({ venue_id: null, founding_id: null, email: 'gm@westnet.com.au', created_at: '2026-11-01T00:00:00Z' });
+  var wn = await inbound(mail({ from: 'Deals <deals@westnet.com.au>', mid: '<w1@x>', headers: [LU] }));
+  check('a westnet newsletter where a prospect is on westnet: dropped with one audit row, no ticket', wn.action === 'ignored' && DB.vp_help_tickets.length === 0 && drops().length === 1, wn);
+
+  print('8. v2: PRECEDENCE: LIST (GOOGLE GROUPS, MAILMAN) IS A LIST HEADER; BULK AND JUNK UNCHANGED (S2)');
+  var PL = 'Precedence: list', GG = 'List-Id: <royal-staff.googlegroups.com>';
+  world();
+  var gg = await inbound(mail({ from: 'owner@royalhotel.com.au', mid: '<g1@x>', headers: [GG, PL] }));
+  check('the venue owner through a Google group (List-Id + Precedence: list): a ticket on the venue', gg.action === 'ticket' && DB.vp_help_tickets[0].venue_id === VA && drops().length === 0, gg);
+  world();
+  var pl = await inbound(mail({ from: 'owner@royalhotel.com.au', mid: '<g2@x>', headers: [PL] }));
+  check('the venue owner with Precedence: list alone: a ticket', pl.action === 'ticket' && DB.vp_help_tickets.length === 1, pl);
+  world();
+  var plk = await inbound(mail({ from: 'ap@pubgroup.com.au', mid: '<g3@x>', headers: [PL, LU] }));
+  check('a group billing address with Precedence: list + List-Unsubscribe: a ticket', plk.action === 'ticket', plk);
+  world();
+  var sgg = await inbound(mail({ from: 'news@brewco.com.au', mid: '<g4@x>', headers: [GG, PL] }));
+  check('a stranger through a group (List-Id + Precedence: list): dropped as a mailing list, ONE audit row', sgg.action === 'ignored' && sgg.why === 'a mailing list'
+    && DB.vp_help_tickets.length === 0 && drops().length === 1 && drops()[0].detail.header === 'list-id', [sgg, drops()]);
+  world();
+  var spl = await inbound(mail({ from: 'news@brewco.com.au', mid: '<g5@x>', headers: [PL] }));
+  check('a stranger with Precedence: list alone: dropped, ONE audit row naming the header', spl.action === 'ignored' && spl.why === 'a mailing list'
+    && DB.vp_help_tickets.length === 0 && drops().length === 1 && drops()[0].detail.header === 'precedence-list', [spl, drops()]);
+  world();
+  var pb = await inbound(mail({ from: 'owner@royalhotel.com.au', mid: '<g6@x>', headers: ['Precedence: bulk'] }));
+  check('the venue owner with Precedence: bulk alone: still ignored as bulk mail, no drop row', pb.action === 'ignored' && pb.why === 'bulk mail' && DB.vp_help_tickets.length === 0 && drops().length === 0, pb);
+  world();
+  var pbg = await inbound(mail({ from: 'owner@royalhotel.com.au', mid: '<g7@x>', headers: [GG, 'Precedence: bulk'] }));
+  check('the venue owner with List-Id + Precedence: bulk: still ignored as bulk mail', pbg.action === 'ignored' && pbg.why === 'bulk mail' && DB.vp_help_tickets.length === 0, pbg);
+  world();
+  var pj = await inbound(mail({ from: 'owner@royalhotel.com.au', mid: '<g8@x>', headers: ['Precedence: junk'] }));
+  check('the venue owner with Precedence: junk: still ignored as bulk mail', pj.action === 'ignored' && pj.why === 'bulk mail' && DB.vp_help_tickets.length === 0, pj);
+  world();
+  var sb = await inbound(mail({ from: 'news@brewco.com.au', mid: '<g9@x>', headers: ['Precedence: bulk'] }));
+  check('a stranger with Precedence: bulk: still dropped as bulk mail with no audit row (as today)', sb.action === 'ignored' && sb.why === 'bulk mail' && drops().length === 0, sb);
+  world();
+  var pla = await inbound(mail({ from: 'owner@royalhotel.com.au', mid: '<g10@x>', headers: [PL, 'Auto-Submitted: auto-replied'] }));
+  check('the venue owner\'s auto-reply with Precedence: list: still an automatic reply', pla.action === 'ignored' && pla.why === 'automatic reply' && DB.vp_help_tickets.length === 0, pla);
+  check('helpIgnoreEmail names Precedence: list "a mailing list"', helpIgnoreEmail({ from: { email: 'a@b.com.au' }, title: '', headers: { precedence: 'List' } }) === 'a mailing list');
+  check('helpWithoutListHeaders clears Precedence: list but keeps bulk', (function () {
+    var a1 = helpWithoutListHeaders({ from: { email: 'a@b.com.au' }, title: '', headers: { precedence: 'list' } });
+    var a2 = helpWithoutListHeaders({ from: { email: 'a@b.com.au' }, title: '', headers: { precedence: 'bulk' } });
+    return !a1.headers.precedence && a2.headers.precedence === 'bulk'; })());
+
+  print('9. v2: AN ADDRESS WITH A COMMA, A BRACKET OR A QUOTE IS LOOKED UP, NOT COUNTED KNOWN BY A REFUSED READ (S4)');
+  world();
+  var cm = await inbound(mail({ from: 'Brew Co <news,letter@brewco.com.au>', mid: '<c1@x>', headers: [LU] }));
+  check('a stranger whose address has a comma: dropped with one audit row (the read is answered, not refused)', cm.action === 'ignored' && DB.vp_help_tickets.length === 0 && drops().length === 1, cm);
+  world();
+  check('helpListSenderKnown: a stranger with a comma is not known', (await helpListSenderKnown(ENV, 'news,letter@gmail.com')) === false);
+  check('helpListSenderKnown: a stranger with brackets is not known', (await helpListSenderKnown(ENV, 'news(1)@gmail.com')) === false);
+  check('helpListSenderKnown: a stranger with a quote is not known', (await helpListSenderKnown(ENV, 'news"x@gmail.com')) === false);
+  check('helpListSenderKnown: a * is not a wildcard (a gmail stranger "*" does not match the gmail owner)', (await helpListSenderKnown(ENV, '*@gmail.com')) === false);
+  DB.venueplay_founding.push({ id: 'fC', contact_email: 'jo,smith@gmail.com', status: 'card_on_file' }, { id: 'fQ', invoice_email: 'books"(x)@gmail.com', status: 'card_on_file' });
+  check('helpListSenderKnown: a venue contact WITH a comma is found by the lookup', (await helpListSenderKnown(ENV, 'jo,smith@gmail.com')) === true);
+  check('helpListSenderKnown: a venue invoice address with a quote and brackets is found', (await helpListSenderKnown(ENV, 'books"(x)@gmail.com')) === true);
+  world(); FAIL['venueplay_founding:GET'] = 1;
+  check('a refused read for a comma address still counts as known (fail safe)', (await helpListSenderKnown(ENV, 'news,letter@gmail.com')) === true);
+
   print('\n' + (fails ? fails + ' OF ' + ran + ' CHECKS FAILED' : 'ALL ' + ran + ' CHECKS PASSED'));   // the one pass judge's words (tools/passwording.py)
   if (fails) throw new Error(fails + ' failed');
 })().catch(function (e) { print('THREW ' + (e && e.stack || e)); throw e; });
