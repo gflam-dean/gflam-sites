@@ -2508,7 +2508,7 @@
   "counted_by": "lines"
  },
  "tools/test-hq-feedback.js": {
-  "checks": 47,
+  "checks": 61,
   "counted_by": "lines"
  },
  "tools/test-hq-menu.js": {

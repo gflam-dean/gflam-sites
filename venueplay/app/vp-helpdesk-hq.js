@@ -1028,7 +1028,15 @@
       })(0);
     });
   }
-  root.VPHelpdesk = { venueTickets: venueTickets, _alerts: { handledNos: handledNos, clearAlerts: clearAlerts } };   // _alerts: run by tools/test-help-desk.js
+  /* Open "#help-1042" (that ticket) or "#helpdesk" (the list) now, without waiting for a hashchange: HQ > Feedback's reply
+     link calls this, because tapping a link to the address already in the bar fires no hashchange (review 936, S1 + S2). */
+  function openHash(h) {
+    var m = /^#help-(\d+)$/.exec(String(h || "")), tab = $("hdTab");
+    if (!tab || (!m && h !== "#helpdesk")) return false;
+    tab.click(); if (m) openTicket(null, m[1]);
+    return true;
+  }
+  root.VPHelpdesk = { venueTickets: venueTickets, openHash: openHash, _alerts: { handledNos: handledNos, clearAlerts: clearAlerts } };   // _alerts: run by tools/test-help-desk.js
 
   /* ---- start ---- */
   function start() {
@@ -1041,6 +1049,7 @@
     var m = /^#help-(\d+)$/.exec(root.location.hash || "");
     if (m || root.location.hash === "#helpdesk") { var tab = $("hdTab"); if (tab) tab.click(); if (m) openTicket(null, m[1]); }
     root.addEventListener("hashchange", function () {
+      if (root.location.hash === "#helpdesk") { var t0 = $("hdTab"); if (t0) t0.click(); return; }   // the list (a feedback ticket with no number)
       var h = /^#help-(\d+)$/.exec(root.location.hash || ""); if (!h || (S.open && String(S.open.ticket_no) === h[1])) return;
       var tab = $("hdTab"); if (tab) tab.click(); openTicket(null, h[1]);
     });

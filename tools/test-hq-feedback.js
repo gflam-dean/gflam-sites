@@ -9,6 +9,9 @@
      5. the page: newest first, venue, game, night, rating, tags, the words, "wants a reply" linking to #help-<no>
      6. a player's words are text, never HTML (a note that is a tag stays a tag's letters); long words wrap; empty state
      7. hq.html loads the script, has the pane and the tab, goPane opens it, and the menu puts it in Support
+     8. the reply link opens its ticket (or the help desk list) through the REAL vp-helpdesk-hq.js, even when the address
+        bar already says #help-1042, and "#helpdesk" after load shows the help desk
+     9. over 500 notes in a month: the newest 500 come back with notes_capped, and the page says so
    Run from the repo root:  jsc tools/test-hq-feedback.js */
 load('tools/rig-billing-worker.js');
 var ran = 0, fails = 0;
@@ -173,6 +176,73 @@ function allEls(x, out) { out = out || []; out.push(x); x.children.forEach(funct
     check('it is started with hq.html\'s own signed-in workerPost and venue list', /window\.VPFeedbackHQ\.init\(\{ post:workerPost, venues:function\(\)\{ return S\.venues\|\|\[\]; \} \}\)/.test(HQ));
     check('the menu puts Feedback in Support, after the help desk', /id: "support",\s+label: "Support",\s+panes: \["helpdesk", "feedback", "privacy", "team"\]/.test(MENU));
     check('the page script asks nothing but /admin/feedback, and holds no Supabase client of its own', (PAGE_SRC.match(/H\.post\("([^"]+)"/g) || []).join() === 'H.post("/admin/feedback"' && PAGE_SRC.indexOf('supabase') < 0 && PAGE_SRC.indexOf('.from(') < 0);
+
+    section('8. the reply link opens its ticket, even when the address bar already says it (review 936, S1 + S2)');
+    /* The REAL vp-helpdesk-hq.js, started on a fake HQ: every box it asks for is a do-nothing stand-in, except the ones
+       this needs to see: the Help desk tab it makes (its clicks are counted) and the Worker (its asks are kept). */
+    var HD_CLICKS = 0, HD_ASKS = [], HD_MADE = [], HD_ON = {};
+    var ANY = new Proxy(function () {}, {
+      get: function (t, k) { if (k === 'then') return undefined; if (k === Symbol.toPrimitive) return function () { return ''; }; if (k === 'length') return 0; if (k === 'hidden') return false; return ANY; },
+      set: function () { return true; }, apply: function () { return ANY; } });
+    var hdDoc = {
+      getElementById: function (i) {
+        if (i === 'app') return { style: { display: 'block' } };
+        for (var k = 0; k < HD_MADE.length; k++) if (HD_MADE[k].id === i) return HD_MADE[k];
+        return i === 'hdTab' ? null : ANY; },
+      createElement: function () { var e = { id: '', style: {}, setAttribute: function (k, v) { if (k === 'id') e.id = String(v); }, addEventListener: function () {},
+        click: function () { if (e.id === 'hdTab') HD_CLICKS++; }, classList: ANY }; HD_MADE.push(e); return e; },
+      querySelector: function () { return null; }, querySelectorAll: function () { return []; }, addEventListener: function () {}, hidden: false, body: ANY };
+    var HDW = { document: hdDoc, location: { hash: '' }, navigator: {},
+      addEventListener: function (t, f) { (HD_ON[t] = HD_ON[t] || []).push(f); },
+      fetch: function (url, o) { HD_ASKS.push([String(url).replace(/^.*(\/admin\/)/, '$1'), JSON.parse((o && o.body) || '{}')]);
+        return Promise.resolve({ status: 200, ok: true, json: function () { return Promise.resolve({ error: 'stand-in' }); } }); } };
+    (new Function('window', 'setTimeout', 'setInterval', readFile('venueplay/app/vp-helpdesk-hq.js')))(HDW, function () {}, function () {});
+    var HD = HDW.VPHelpdesk || {};
+    async function settle() { for (var q = 0; q < 8; q++) await null; }   // the help desk asks the Worker after its token promise
+    function ticketAsks() { return HD_ASKS.filter(function (x) { return x[0] === '/admin/help/get'; }).map(function (x) { return String(x[1].ticket_no); }); }
+    check('the help desk started on the fake HQ: its tab is there and it listens for the address changing', HD_MADE.some(function (e) { return e.id === 'hdTab'; }) && (HD_ON.hashchange || []).length === 1, [HD_MADE.map(function (e) { return e.id; }), Object.keys(HD_ON)]);
+    HDW.location.hash = '#helpdesk'; var c0 = HD_CLICKS; (HD_ON.hashchange || []).forEach(function (f) { f(); });
+    check('"#helpdesk" typed or tapped after HQ is open shows the help desk (it used to do nothing)', HD_CLICKS === c0 + 1 && ticketAsks().length === 0, [HD_CLICKS - c0, ticketAsks()]);
+    HDW.location.hash = '#help-1042'; (HD_ON.hashchange || []).forEach(function (f) { f(); }); await settle();
+    check('"#help-1042" in the address bar opens ticket 1042', ticketAsks().join() === '1042', HD_ASKS);
+    var oh = [HD.openHash && HD.openHash('#help-77'), HD.openHash && HD.openHash('#billing'), HD.openHash && HD.openHash('#help-x')]; await settle();
+    check('openHash opens a ticket by its link, and refuses anything else', oh.join() === 'true,false,false' && ticketAsks().join() === '1042,77', [oh, HD_ASKS]);
+
+    /* Now the Feedback page, with that help desk beside it. */
+    var PUSHED = [];
+    win.VPHelpdesk = HD; win.history = { pushState: function (s, t, u) { PUSHED.push(u); } };
+    byId.fbVenue.value = ''; byId.fbVenue.fire('change'); await LAST; await null; await null;
+    byId.fbGame.value = ''; byId.fbGame.fire('change'); await LAST; await null; await null;
+    var link = kid(cards()[1] || El('div'), 'fbreply'), stopped = 0;
+    function tap(a) { var ev = { preventDefault: function () { stopped++; } }; ((a && a.handlers.click) || []).forEach(function (f) { f.call(a, ev); }); }
+    var asks0 = ticketAsks().length, clicks0 = HD_CLICKS;
+    tap(link); await settle();
+    check('tapping "ticket #1042" opens ticket 1042 in the help desk straight away', link && ticketAsks().slice(asks0).join() === '1042' && HD_CLICKS === clicks0 + 1, [ticketAsks(), HD_CLICKS - clicks0]);
+    check('and the address bar still says #help-1042 (a refresh or Back finds it)', PUSHED.join() === '#help-1042' && stopped === 1, [PUSHED, stopped]);
+    tap(link); await settle();
+    check('tapping the same link again, with the address already #help-1042, opens it again (no hashchange needed)', ticketAsks().slice(asks0).join() === '1042,1042' && HD_CLICKS === clicks0 + 2, ticketAsks());
+    FAIL['vp_help_tickets:GET'] = 1;
+    byId.fbRefresh.fire('click'); await LAST; await null; await null;
+    var link2 = kid(cards()[1] || El('div'), 'fbreply'), clicks1 = HD_CLICKS, asks1 = ticketAsks().length;
+    tap(link2); await settle();
+    check('a ticket with no number: "ticket in the help desk" opens the help desk list', link2 && link2.getAttribute('href') === '#helpdesk' && HD_CLICKS === clicks1 + 1 && ticketAsks().length === asks1 && PUSHED[PUSHED.length - 1] === '#helpdesk', [link2 && link2.attrs, HD_CLICKS - clicks1, PUSHED]);
+    win.VPHelpdesk = undefined; stopped = 0;
+    tap(link);
+    check('with no help desk script on the page the link is left to work as a plain link', stopped === 0);
+
+    section('9. over 500 notes in a month: the newest 500, and the page says so (review 936, S3)');
+    function many(month, n) { var t0 = Date.UTC(+month.slice(0, 4), +month.slice(5) - 1, 3, 2, 0);
+      for (var i = 0; i < n; i++) { var at = new Date(t0 + i * 60000).toISOString(); note('c' + month + i, VENUE, 'trivia', 3, ['host'], 'note ' + i, at); } }
+    many('2026-09', 501); many('2026-08', 500);
+    var rc = await route({ month: '2026-09' });
+    check('501 notes: notes_capped, and 500 of them come back', rc.status === 200 && rc.body.notes_capped === true && (rc.body.notes || []).length === 500, [rc.status, rc.body.notes_capped, (rc.body.notes || []).length]);
+    check('the 500 are the newest: note 500 first, note 1 last, note 0 left out', (rc.body.notes || [])[0].note === 'note 500' && rc.body.notes[499].note === 'note 1', [(rc.body.notes || [])[0] && rc.body.notes[0].note, rc.body.notes && rc.body.notes[499] && rc.body.notes[499].note]);
+    var r500 = await route({ month: '2026-08' });
+    check('exactly 500 notes: not capped', r500.body.notes_capped === false && (r500.body.notes || []).length === 500, [r500.body.notes_capped, (r500.body.notes || []).length]);
+    byId.fbMonth.value = '2026-09'; byId.fbMonth.fire('change'); await LAST; await null; await null;
+    check('the page says it is showing the newest 500 and how to see the rest', byId.fbTotals.textContent.indexOf('Showing the newest 500 notes. Pick a venue or a game to see the rest.') > 0 && cards().length === 500, [byId.fbTotals.textContent, cards().length]);
+    byId.fbMonth.value = '2026-08'; byId.fbMonth.fire('change'); await LAST; await null; await null;
+    check('and says nothing of the kind at exactly 500', byId.fbTotals.textContent.indexOf('newest 500') < 0 && cards().length === 500, byId.fbTotals.textContent);
   } catch (e) { check('the scenes ran without throwing', false, String(e && e.stack || e)); }
   print('');
   print(fails ? (fails + ' FAILED, ' + ran + ' run') : ('ALL ' + ran + ' CHECKS PASSED'));

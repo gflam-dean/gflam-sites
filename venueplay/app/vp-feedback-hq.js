@@ -152,10 +152,19 @@
     if (v.tags) c.appendChild(el("div", "fbtags", v.tags));
     if (v.note) c.appendChild(el("div", "fbnote", v.note));
     if (v.reply) {
-      if (v.href) { var a = el("a", "fbreply", v.reply); a.setAttribute("href", v.href); c.appendChild(a); }
+      if (v.href) { var a = el("a", "fbreply", v.reply); a.setAttribute("href", v.href); c.appendChild(a); a.addEventListener("click", function (e) { openReply(v.href, e); }); }
       else c.appendChild(el("div", "fbreply", v.reply));
     }
     return c;
+  }
+  /* The reply link opens its ticket straight away and still puts it in the address bar. A plain link to "#help-1042" does
+     nothing when the bar already says #help-1042 (no hashchange), and "#helpdesk" had no listener at all (review 936). */
+  function openReply(href, e) {
+    var hd = root.VPHelpdesk;
+    if (!hd || typeof hd.openHash !== "function") return;   // no help desk script yet: the plain link does what it can
+    if (e && e.preventDefault) e.preventDefault();
+    try { root.history.pushState(null, "", href); } catch (x) {}   // pushState fires no hashchange, so nothing opens twice
+    hd.openHash(href);
   }
   function paint(r) {
     var tot = $("fbTotals"), list = $("fbList");
