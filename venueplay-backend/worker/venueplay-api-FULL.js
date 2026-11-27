@@ -26210,7 +26210,8 @@ function helpPartText(headers, body, depth) {
 }
 function helpAddress(v) {
   const s = helpWords(v || '');
-  const m = /^(.*?)<([^>]+)>/.exec(s);
+  // The address is the LAST <angle> pair (the real envelope address); an angle bracket inside a quoted display name must not be read as it (row 913 review).
+  const m = /^(.*)<([^<>]+)>[^<>]*$/.exec(s) || /^(.*?)<([^>]+)>/.exec(s);
   const email = (m ? m[2] : s).trim().toLowerCase();
   const name = m ? m[1].replace(/^\s*"|"\s*$/g, '').trim() : '';
   return { name: name, email: HELP_EMAIL_RE.test(email) ? email : '' };

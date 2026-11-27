@@ -102,6 +102,18 @@ function quiet() { return DB.vp_help_tickets.length === 0 && DB.vp_help_ticket_n
   check('helpIsSupplierMail is false for an empty sender and for a normal customer', !helpIsSupplierMail({ from: { email: '' } }) && !helpIsSupplierMail({ from: { email: 'a@pub.com.au' } }));
   check('only instantly.ai and instantly.com (and their subdomains) are suppliers', ['a@instantly.ai', 'a@instantly.com', 'a@x.instantly.com'].every(function (e) { return helpSupplierOf({ from: { email: e } }) === 'instantly'; })
     && ['a@instantly.org', 'a@notinstantly.com', 'a@instantly.com.evil.io', 'a@gmail.com'].every(function (e) { return helpSupplierOf({ from: { email: e } }) === ''; }));
+  print('5. THE ADDRESS IS THE LAST <...> PAIR');
+  world();
+  var hid = await inbound(mail({ from: '"a<b@instantly.ai>" <pub@gmail.com>', mid: '<hid@x>', subject: 'Trivia help', body: 'Our TV is stuck.' }));
+  check('an angle bracket in the display name does not hide a customer (ticket from pub@gmail.com)', hid.action === 'ticket' && DB.vp_help_tickets.length === 1 && stored().length === 0 && DB.vp_help_tickets[0].contact_email === 'pub@gmail.com', { r: hid, t: DB.vp_help_tickets[0] });
+  world();
+  var mir = await inbound(mail({ from: '"x<y@gmail.com>" <b@instantly.ai>', mid: '<mir@x>', subject: 'Payment failed' }));
+  check('the mirror case: real address b@instantly.ai is Instantly, stored not ticketed', mir.action === 'supplier' && mir.supplier === 'instantly' && quiet() && stored().length === 1, mir);
+  var ha = { 'Name <a@b.com>': ['a@b.com', 'Name'], 'a@b.com': ['a@b.com', ''], '<a@b.com>': ['a@b.com', ''], '"Last, First" <a@b.com>': ['a@b.com', 'Last, First'],
+    '"a<b@instantly.ai>" <pub@gmail.com>': ['pub@gmail.com', 'a<b@instantly.ai>'], '"x<y@gmail.com>" <b@instantly.ai>': ['b@instantly.ai', 'x<y@gmail.com>'], '': ['', ''] };
+  Object.keys(ha).forEach(function (k) { var a = helpAddress(k); check('helpAddress(' + JSON.stringify(k) + ') = ' + ha[k][0], a.email === ha[k][0] && a.name === ha[k][1], a); });
+  check('helpAddress of missing is empty, no throw', helpAddress(undefined).email === '' && helpAddress(null).email === '');
+
   print('\n' + (fails ? fails + ' OF ' + ran + ' CHECKS FAILED' : 'ALL ' + ran + ' CHECKS PASSED'));   // the one pass judge's words (tools/passwording.py)
   if (fails) throw new Error(fails + ' failed');
 })().catch(function (e) { print('THREW ' + (e && e.stack || e)); throw e; });

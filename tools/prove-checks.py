@@ -29878,6 +29878,10 @@ MUTATIONS = [
      "  if (!ok) throw new Error('supplier mail not stored');",
      "  if (false) throw new Error('supplier mail not stored');",
      'a failed store write is reported as success and the Instantly mail is lost'),
+    ('test-help-supplier-mail-913.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "  const m = /^(.*)<([^<>]+)>[^<>]*$/.exec(s) || /^(.*?)<([^>]+)>/.exec(s);",
+     "  const m = /^(.*?)<([^>]+)>/.exec(s);",
+     'an angle bracket inside a customer display name makes their mail look like Instantly and hides it from support'),
     # HELP DESK ALERTS BY TEAM AND BY BRAND (2 Nov 2026, feature/help-alerts-by-team-2nov, migration 144). D112, the gate's own line first.
     ('through the hello@ feed the original To', 'venueplay-backend/worker/venueplay-api-FULL.js',
      "    if (HELP_TEAM_LOCALS.indexOf(m[1]) >= 0) return m[1] + '@' + m[3] + '.com.au';",
