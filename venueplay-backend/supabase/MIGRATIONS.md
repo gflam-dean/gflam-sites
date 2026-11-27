@@ -1070,3 +1070,11 @@ venue-refund, player-details, pp-refund), each only if it still holds the words 
 22 Nov every player is asked a first name and mobile and sees the three consent boxes. tools/help-seed-matches-faq.test.py and
 tools/test-help-saved-replies.js apply it after the earlier ones. No table, policy or grant, so RLS-BASELINE.json does not change.
 NOT RUN. Waits for Dean's 'wording yes' on branch fix/player-data-faq-26nov. Either order with the site and Workers.
+
+`venueplay-244-help-ticket-junk.sql` (row 581, 27 Nov 2026, help desk junk sorting; branch `queue/581-helpdesk-junk`): one nullable
+column `vp_help_tickets.junk text` with a CHECK of the five reason codes or '' (null = never sorted, code = sorted as junk, '' = a person
+tapped Not junk). No backfill, no policy, no grant: existing tickets stay null and stay where they are; COLUMNS-BASELINE.json gains the
+column. Safe in either order with the billing Worker: before it runs, the Worker's junk insert is refused and the email goes in as an
+ordinary ticket, as today. Run on TEST first (builds/row-581-27nov/venueplay-244-help-ticket-junk-TEST.sql via run-on-test.py), then
+Dean pastes the LIVE copy before the Worker. Safe to run twice. NOT RUN (not on TEST, not on LIVE).
+Rollback (after the Worker is rolled back): `alter table public.vp_help_tickets drop column if exists junk;`.

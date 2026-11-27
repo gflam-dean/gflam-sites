@@ -47,7 +47,10 @@
   var CH = { patron_form: "Phone form", venue_form: "Venue form", web_form: "Website form", email: "Email", phone: "Phone call", manual: "Added by hand" };
   var ST = { "new": "New", open: "Needs reply", waiting: "Waiting on them", closed: "Closed" };
   var BR = { venueplay: "venueplay", partyplay: "PartyPlay" };
-  var VIEWS = [["needs", "Needs reply", ["new", "open"]], ["waiting", "Waiting on them", ["waiting"]], ["closed", "Closed", ["closed"]], ["all", "All", null]];
+  var VIEWS = [["needs", "Needs reply", ["new", "open"]], ["waiting", "Waiting on them", ["waiting"]], ["closed", "Closed", ["closed"]], ["all", "All", null], ["junk", "Junk", null]];
+  /* JUNK (row 581): auto-replies, bounces, bulk mail the Worker sorted (t.junk = the reason code). They show ONLY
+     under Junk, never in Needs reply or All, so the main list is clean; "Not junk" brings one back in one click. */
+  var JUNK_WORDS = { auto_reply: "An automatic reply or out-of-office", bounce: "A delivery failure notice", report: "An automatic mail report", bulk: "A newsletter or bulk mail", spam_flag: "Marked as spam by the mail filter" };
   var AUD = { venue: "venueplay venues", player: "venueplay players", partyplay: "PartyPlay", any: "Everyone" };
   function catLabel(c, b) { return (b === "partyplay" && CAT_PP[c]) || CAT[c] || c; }
   function hdEsc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
@@ -375,7 +378,7 @@
     badge();
     repliesLoad(false);
   }
-  function inView(t, v) { var def = VIEWS.filter(function (x) { return x[0] === v; })[0]; return !def || !def[2] || def[2].indexOf(t.status) !== -1; }
+  function inView(t, v) { if (v === "junk" || t.junk) return v === "junk" && !!t.junk; var def = VIEWS.filter(function (x) { return x[0] === v; })[0]; return !def || !def[2] || def[2].indexOf(t.status) !== -1; }
   function placeOf(t) { return S.venues[t.venue_id] || (t.room_code ? (t.brand === "partyplay" ? "Party " : "Room ") + t.room_code : ""); }
   function matches(t, q) {
     if (!q) return true;
@@ -395,7 +398,7 @@
       if (S.view === "needs") { var u = (b.priority === "urgent") - (a.priority === "urgent"); if (u) return u; return String(b.created_at).localeCompare(String(a.created_at)); }
       return String(b.updated_at || b.created_at).localeCompare(String(a.updated_at || a.created_at));
     });
-    var none = { needs: "Nothing needs a reply. Nice work.", waiting: "Nobody owes us a reply.", closed: "No closed tickets in these filters.", all: "No tickets match." }[S.view];
+    var none = { needs: "Nothing needs a reply. Nice work.", waiting: "Nobody owes us a reply.", closed: "No closed tickets in these filters.", all: "No tickets match.", junk: "No junk. Automatic replies and bounces land here." }[S.view];
     rows.innerHTML = list.length ? list.map(function (t) {
       var st = { "new": "gold", open: "gold", waiting: "indep", closed: "idle" }[t.status] || "idle";
       var bits = [];
@@ -457,6 +460,7 @@
           (t.lead ? '<span class="badge lead">Interested lead</span>' : "") +
           (t.priority === "urgent" ? '<span class="badge urgent">Urgent</span>' : "") + "</div>" +
         '<div class="hdtk"><div>' +
+          (t.junk ? '<div class="restrict" id="hdJunkNote" style="margin:0 0 12px">Sorted into Junk: ' + hdEsc(JUNK_WORDS[t.junk] || "automatic mail") + ". No alert and no automatic reply went. If a person wrote this, tap Not junk below.</div>" : "") +
           (t.contact_email_pending ? '<div class="restrict" id="hdPending" style="margin:0 0 12px">They asked for replies to go to <b>' + hdEsc(t.contact_email_pending) + "</b>. Nothing has been sent there. " +
             '<button class="mini" id="hdUsePending">Use ' + hdEsc(t.contact_email_pending) + '</button> <button class="mini" id="hdKeepContact">Keep ' + hdEsc(t.contact_email || "the original") + "</button></div>" : "") +
           '<div class="panel pad">' +
@@ -479,7 +483,7 @@
               '<div class="hdacts"><button class="btn ghost" id="hdtNoteGo">Add note</button></div></div>' +
             '<div class="errflash" id="hdtMsg"></div>' +
             '<div class="hdquick">' +
-              (t.status === "closed" ? '<button class="mini" id="hdReopen">Reopen</button>' : '<button class="mini" id="hdCloseT">Close ticket without replying</button>') +
+              (t.junk ? '<button class="mini" id="hdNotJunk">Not junk, move to Needs reply</button>' : t.status === "closed" ? '<button class="mini" id="hdReopen">Reopen</button>' : '<button class="mini" id="hdCloseT">Close ticket without replying</button>') +
               (t.status !== "waiting" && t.status !== "closed" ? '<button class="mini" id="hdWaitT">Waiting on them</button>' : "") +
               (blockDomain ? '<button class="mini" id="hdBlockT">Block sender</button>' : "") +
             "</div>" +
@@ -554,6 +558,9 @@
         if ($("hdBlockDom")) $("hdBlockDom").addEventListener("click", function () { blockGo("domain"); });
       }
       if ($("hdReopen")) $("hdReopen").addEventListener("click", function () { update({ status: "open" }, function () { openTicket(t.id); load(); }); });
+      if ($("hdNotJunk")) $("hdNotJunk").addEventListener("click", function () {
+        post("/admin/help/not-junk", { id: t.id }).then(function (r) { if (r.error) { say(r.error); return; } done("Ticket " + t.ticket_no + " moved to Needs reply."); openTicket(t.id); load(); });
+      });
       if ($("hdWaitT")) $("hdWaitT").addEventListener("click", function () { update({ status: "waiting" }, function () { after("Ticket " + t.ticket_no + " is waiting on them."); }); });
       $("hdtNoteGo").addEventListener("click", function () {
         post("/admin/help/note", { id: t.id, body: $("hdtNote").value }).then(function (r) { if (r.error) say(r.error); else openTicket(t.id); });

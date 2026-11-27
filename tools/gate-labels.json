@@ -680,6 +680,7 @@
   "members-name-console-in-chrome.test.py",
   "trivia-reopen-tv-in-chrome.test.py",
   "tv-flip-name-in-chrome.test.py",
-  "trivia-library-813.test.py"
+  "trivia-library-813.test.py",
+  "a machine-sorted junk email (auto-reply, bounce, report, bulk, server-flagged spam) is kept as a closed ticket under HQ's Junk tab with no alert and no thank-you; a person's lookalike subject, a venue account or its domain, a player, a prospect, an earlier ticket, our own domains and any failed lookup are never junk; before migration 244 it is an ordinary ticket; Not junk brings it back to Needs reply, HQ only"
  ]
 }

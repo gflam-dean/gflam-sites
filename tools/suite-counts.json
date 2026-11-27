@@ -1031,6 +1031,10 @@
   "checks": 510,
   "counted_by": "lines"
  },
+ "tools/test-help-junk.js": {
+  "checks": 105,
+  "counted_by": "lines"
+ },
  "tools/test-help-saved-replies.js": {
   "checks": 80,
   "counted_by": "lines"
