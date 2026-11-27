@@ -444,6 +444,7 @@ export default {
       if (request.method === 'POST' && path === '/admin/help/block')       return await helpAdminBlock(request, env, json);
       if (request.method === 'POST' && path === '/admin/help/blocklist')   return await helpAdminBlocklist(request, env, json);
       if (request.method === 'POST' && path === '/admin/help/unblock')     return await helpAdminUnblock(request, env, json);
+      if (request.method === 'POST' && path === '/admin/help/not-junk')    return await helpAdminNotJunk(request, env, json);
       if (request.method === 'POST' && path === '/admin/help/reply')       return await helpAdminReply(request, env, json);
       if (request.method === 'POST' && path === '/admin/help/log-call')    return await helpAdminLogCall(request, env, json);
       // Saved replies (Dean, 29 Oct 2026; migration 126). HQ only, like every /admin/help/ route.
@@ -24832,6 +24833,16 @@ async function helpInsertTicket(env, t) {
   if (t.lead_locality) extra.lead_locality = helpLine(t.lead_locality, 80);
   if (t.lead_website) extra.lead_website = helpLine(t.lead_website, 200);
   if (row.venue_id && ['room', 'code', 'name'].indexOf(t.venue_matched_by) >= 0) extra.venue_matched_by = t.venue_matched_by;
+  /* MIGRATION 244 (row 581): junk = the reason code. Until the column exists the database refuses the row,
+     and it goes again as an ORDINARY ticket (status new, no junk), so nothing is ever lost or hidden. */
+  if (t.junk && Object.prototype.hasOwnProperty.call(HELP_JUNK_WORDS, t.junk)) {
+    try {
+      return await vpaInsert(env, 'vp_help_tickets', Object.assign({}, row, { junk: t.junk }));
+    } catch (e) {
+      if (!/junk/.test(String(e && e.message || e))) throw e;
+      row.status = 'new'; delete row.closed_at;
+    }
+  }
   if (!Object.keys(extra).length) return await vpaInsert(env, 'vp_help_tickets', row);
   try {
     return await vpaInsert(env, 'vp_help_tickets', Object.assign({}, row, extra));
@@ -26528,11 +26539,104 @@ async function helpAdminUnblock(request, env, json) {
   if (gone.length) await vpaAudit(env, g.admin, 'help_unblock_sender', gone[0].value, { kind: gone[0].kind });
   return json({ ok: true, removed: gone.length });
 }
+/* POST /admin/help/not-junk {id} : one click out of Junk (row 581). junk becomes '' (a person said it is
+   not junk, so nothing sorts it again), the ticket is open and in Needs reply. No email is sent. */
+async function helpAdminNotJunk(request, env, json) {
+  const g = await helpAdmin(request, env, json); if (g.res) return g.res;
+  const t = await helpFindTicket(env, g.body.id);
+  if (!t) return json({ error: 'That ticket is not there any more.' }, 404);
+  if (!t.junk) return json({ ok: true, ticket: t, unchanged: true });
+  const was = t.junk;
+  const patch = { junk: '', status: 'open', closed_at: null, updated_at: helpNow() };
+  await vpaPatch(env, 'vp_help_tickets', 'id=eq.' + encodeURIComponent(t.id), patch);
+  await vpaInsert(env, 'vp_help_ticket_notes', { ticket_id: t.id, kind: 'change', body: 'Not junk: moved back to Needs reply by ' + g.admin.label,
+    author: g.admin.label, author_id: g.admin.actorId }, false);
+  await vpaAudit(env, g.admin, 'help_not_junk', 'ticket:' + t.ticket_no, { was: was });
+  return json({ ok: true, ticket: Object.assign({}, t, patch) });
+}
 /* A REMITTANCE OR PAYMENT ADVICE (Dean, 2 Nov 2026): kept, as Accounts, already closed and with no
    alert or acknowledgement, so it is on file without sitting in Needs reply. A reply on an open ticket
    still threads as normal. */
 function helpIsRemittance(mail) {
   return /\b(remittance|payment advice)\b/i.test(String((mail && mail.title) || ''));
+}
+/* ==========================================================================================
+   JUNK SORTING (row 581, 27 Nov 2026; migration 244, vp_help_tickets.junk)
+
+   helpIgnoreEmail already drops the plainest robots before any ticket (Auto-Submitted, Precedence,
+   List-Unsubscribe / List-Id, mailer-daemon / no-reply senders, DMARC and the three report types).
+   What still got through became an ordinary ticket in Needs reply, was announced and thanked:
+   Outlook "Automatic reply:" with no Auto-Submitted, "Undeliverable:" notices from a named server,
+   bulk mail with Feedback-ID / bulk X-Mailer but no List-Unsubscribe, mail Migadu's filter flagged.
+
+   Those are now KEPT as tickets (never deleted, never dropped) but SORTED: junk = a short reason
+   code, status closed, no alert, no thank-you, and HQ shows them only under the Junk tab, where
+   "Not junk" puts the ticket back in Needs reply in one click (junk = '' then: a person said so).
+
+   helpJunkReason is PURE: it reads the parsed mail only (headers, subject, the From's name), never
+   the database. The guards that make a real person safe are in helpTicketFromEmail (helpJunkSafe):
+   a reply on a ticket never gets here; a venue account (or its domain), a prospect, a player, a
+   sender with ANY earlier ticket, our own domains, an Instantly lead and a remittance are never
+   junk. Uncertain = main list, as before. HQ view only: nothing a venue, host or player sees changes.
+   ========================================================================================== */
+const HELP_JUNK_WORDS = {
+  auto_reply: 'an automatic reply or out-of-office',
+  bounce: 'a delivery failure notice',
+  report: 'an automatic mail report',
+  bulk: 'a newsletter or bulk mail',
+  spam_flag: 'marked as spam by the mail filter',
+};
+const HELP_JUNK_BULK_MAILER = /\b(mailchimp|mandrill|sendgrid|mailgun|sparkpost|postmark|constant ?contact|campaign ?monitor|klaviyo|sendinblue|brevo|hubspot|marketo|salesforce marketing|amazon ?ses|mailerlite|activecampaign|convertkit|substack)\b/i;
+function helpJunkReason(mail) {
+  const h = (mail && mail.headers) || {};
+  const subj = String((mail && mail.title) || '').trim();
+  const name = String((mail && mail.from && mail.from.name) || '').trim();
+  const has = (k) => h[k] != null && String(h[k]).trim() !== '';
+  /* AUTO REPLIES. The header names auto-responders set; then the prefix mail clients put in front of
+     the original subject, only as a PREFIX followed by a colon (or the whole subject), so "Out of office
+     next week, can you pause us?" from a person is NOT caught. */
+  if (has('x-autoreply') || has('x-autorespond') || /^yes$/i.test(String(h['x-autogenerated'] || '').trim())) return 'auto_reply';
+  const AUTO = /^(?:automatic reply|auto[- ]?reply|auto[- ]?response|automatic response|autosvar|out of (?:the )?office(?: reply| autoreply)?|ooo|away from (?:the )?office|vacation (?:reply|response))(?:\s*:|$)/i;
+  if (AUTO.test(subj)) return 'auto_reply';
+  /* BOUNCES that do not come from mailer-daemon / postmaster (those are already ignored). */
+  if (String(h['return-path'] || '').replace(/\s+/g, '') === '<>') return 'bounce';
+  if (/^(?:mail delivery (?:subsystem|system)|mail administrator|microsoft outlook|mail delivery service)$/i.test(name) &&
+      /^(?:undeliverable|undelivered|delivery|mail delivery|returned mail|failure notice|message not delivered|delayed)/i.test(subj)) return 'bounce';
+  if (/^(?:undeliverable|undelivered mail returned to sender|delivery status notification \((?:failure|delay)\)|mail delivery (?:failed|failure)|returned mail:|delivery (?:has )?failed:|failure notice$|message not delivered:|delivery delayed:)/i.test(subj)) return 'bounce';
+  /* REPORTS of a type helpIgnoreEmail does not already drop. */
+  if (/^multipart\/report\b/i.test(String(h['content-type'] || ''))) return 'report';
+  /* BULK MAIL that carries no List-Unsubscribe (that one is already ignored). */
+  if (has('feedback-id') || has('x-campaign') || has('x-campaignid') || has('x-mc-user') || has('x-sg-eid') || has('x-mailgun-tag') ||
+      HELP_JUNK_BULK_MAILER.test(String(h['x-mailer'] || ''))) return 'bulk';
+  /* SPAM FLAGGED BY THE MAIL SERVER (rspamd / SpamAssassin): only an explicit yes. */
+  if (/^yes\b/i.test(String(h['x-spam-flag'] || '').trim()) || /^yes\b/i.test(String(h['x-spam'] || '').trim()) ||
+      /^yes\b/i.test(String(h['x-spam-status'] || '').trim())) return 'spam_flag';
+  return '';
+}
+/* Does one row match? FAILS CLOSED: a refused or unreadable answer counts as "yes, someone we know",
+   because vpaSelect answers [] on an error and an error must never make a real person's email junk. */
+async function helpJunkSeen(env, table, query) {
+  try {
+    const res = await fetch(env.SUPABASE_URL + '/rest/v1/' + table + '?' + query + '&limit=1', { headers: vpaHeaders(env) });
+    if (!res.ok) return true;
+    const rows = await res.json();
+    return !Array.isArray(rows) || rows.length > 0;
+  } catch (e) { return true; }
+}
+/* Is this sender nobody we know? true only when every lookup answered and found nothing. */
+async function helpJunkSafe(env, email) {
+  const addr = String(email || '').trim().toLowerCase();
+  if (!HELP_EMAIL_RE.test(addr)) return false;
+  const domain = helpDomainOf(addr);
+  if (helpOnDomain(domain, HELP_OWN_DOMAINS)) return false;
+  if (await helpJunkSeen(env, 'vp_help_tickets', 'contact_email=' + vpaEmailIs(addr) + '&select=id')) return false;   // a ticket history
+  if (await helpJunkSeen(env, 'vp_players', 'email=' + vpaEmailIs(addr) + '&select=id')) return false;                // a player
+  if (!helpOnDomain(domain, HELP_FREE_MAIL) && /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(domain) &&
+      await helpJunkSeen(env, 'venueplay_founding', 'contact_email=ilike.' + encodeURIComponent('*@' + domain) + '&select=id')) return false;   // a venue's domain
+  /* A prospect, signed up or not (helpProspectFor reads with vpaSelect, which fails open): their address, or their domain. */
+  const pq = (!helpOnDomain(domain, HELP_FREE_MAIL) && /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(domain)) ? 'ilike.' + encodeURIComponent('*@' + domain) : vpaEmailIs(addr);
+  if (await helpJunkSeen(env, 'vp_prospects', 'email=' + pq + '&select=venue_id')) return false;
+  return true;
 }
 async function helpReadRaw(message) {
   if (typeof message.raw === 'string') return message.raw.slice(0, 2000000);
@@ -26662,10 +26766,18 @@ async function helpTicketFromEmail(env, to, mail) {
      never auto-replied. A venue we already matched by its account email is a customer, not a prospect. */
   const prospect = (brand === 'venueplay' && !venueId && !instantlyLead && !remit) ? await helpProspectFor(env, contact.email) : null;
   if (prospect && prospect.venue_id && HELP_UUID.test(String(prospect.venue_id))) venueId = prospect.venue_id;
+  /* JUNK (row 581): a machine signal AND nobody we know. A known venue, a prospect, an Instantly lead and a
+     remittance are never junk; helpJunkSafe adds earlier tickets, players, a venue's domain, our own domains. */
+  let junk = '';
+  if (!venueId && !prospect && !instantlyLead && !remit) {
+    const why = helpJunkReason(mail);
+    if (why && await helpJunkSafe(env, contact.email)) junk = why;
+  }
   let t;
   try {
     t = await helpInsertTicket(env, {
-      brand: brand, category: (instantlyLead || prospect) ? 'sales' : remit ? 'accounts' : helpCategoryForAddress(to), status: remit ? 'closed' : undefined,
+      junk: junk || undefined,
+      brand: brand, category: (instantlyLead || prospect) ? 'sales' : remit ? 'accounts' : helpCategoryForAddress(to), status: (remit || junk) ? 'closed' : undefined,
       channel: 'email', title: mail.title || '(no subject)',
       message: mail.text.slice(0, 20000), contact_name: contact.name || null, contact_email: contact.email,
       contact_email_pending: askedElsewhere, venue_id: venueId, source_address: local ? local + '@' + inboxBrand + '.com.au' : null, email_message_id: mid,
@@ -26676,6 +26788,14 @@ async function helpTicketFromEmail(env, to, mail) {
     throw e;
   }
   if (remit) return { action: 'filed', ticket_no: t.ticket_no };   // a remittance: on file, closed, nobody woken
+  /* Junk that was stored as junk: on file under HQ's Junk tab, closed, nobody woken, nobody thanked. If the
+     column is not there yet (migration 244 not run) the row went in as an ordinary ticket (t.junk unset),
+     so it falls through to the old path: announced, thanked, in Needs reply, exactly as before. */
+  if (junk && t.junk === junk) {
+    await vpaInsert(env, 'vp_help_ticket_notes', { ticket_id: t.id, kind: 'change',
+      body: 'Sorted into Junk: ' + HELP_JUNK_WORDS[junk] + '. No alert and no automatic reply. "Not junk" puts it back in Needs reply.', author: 'Help desk' }, false).catch(() => null);
+    return { action: 'junk', ticket_no: t.ticket_no, why: junk };
+  }
   await helpAnnounce(env, t, await helpVenueName(env, venueId));
   // A new ticket by email is acknowledged too; a reply on one is not. Instantly's robot is not thanked:
   // helpAcknowledge refuses every instantly.ai address itself (helpRobotAddress, 9 Nov 2026), one place for it.
