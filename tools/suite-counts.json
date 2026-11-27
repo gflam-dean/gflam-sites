@@ -652,7 +652,7 @@
   "counted_by": "lines"
  },
  "tools/signin-logo-in-chrome.test.py": {
-  "checks": 95,
+  "checks": 96,
   "counted_by": "lines"
  },
  "tools/signup-start-in-chrome.test.py": {
