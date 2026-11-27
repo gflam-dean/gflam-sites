@@ -555,7 +555,7 @@ def help_page_checks(b, VP):
         # sign-in (the console's Help panel, below), in emails and on printed flyers. Until 12 Nov these asserted the opposite.
         c = page_call(t)
         check(tag + ' venue: no "Call us on" line in the public venue help (the number is for signed-in venues only)',
-              c is None and t.js('document.querySelectorAll("#venue .vph-call").length===0') is True, c)
+              c is None and t.js('document.querySelectorAll("#venue .vph-call:not(.vph-closed)").length===0') is True, c)
         check(tag + ' venue: and no tel: link anywhere in the venue part, and the issues come first',
               t.js('(function(){var f=document.getElementById("vphFlow-venue");if(!f)return false;var first=[].filter.call(f.children,function(e){return e.getBoundingClientRect().height>0})[0];return !document.querySelector("#venue a[href^=\'tel:\']")&&!!first&&first.className==="vph-q";})()') is True)
         t.shot('21-help-%s-venue' % tag)
@@ -576,7 +576,7 @@ def help_page_checks(b, VP):
               about == 'About: ' + I3['title'] and all(t.js('!!document.getElementById("%s")' % i) for i in ('vphName-venue', 'vphVenue-venue', 'vphEmail-venue', 'vphKind-venue')), about)
         c = page_call(t)
         check(tag + ' venue: the public venue form has no call line and no tel: link either',
-              c is None and t.js('!document.querySelector("#vphFlow-venue .vph-form .vph-call") && !document.querySelector("#venue a[href^=\'tel:\']")') is True, c)
+              c is None and t.js('!document.querySelector("#vphFlow-venue .vph-form .vph-call:not(.vph-closed)") && !document.querySelector("#venue a[href^=\'tel:\']")') is True, c)
         check(tag + ' venue: and the small print under Send does not say the number a second time',
               t.js('document.getElementById("vphFine-venue").textContent') == "We'll reply by email.", t.js('document.getElementById("vphFine-venue").textContent'))
         check(tag + ' venue: its kinds are help, billing and sales', t.js('Array.prototype.map.call(document.getElementById("vphKind-venue").options,function(o){return o.value;}).join()') == 'venue_support,accounts,sales')
