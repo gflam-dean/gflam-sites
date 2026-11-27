@@ -445,6 +445,13 @@
     body.vp-live #bingoView #endBar .resolve{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
     body.vp-live #bingoView #endBar .resolve>.btn{min-height:48px;padding:6px 8px;font-size:15px;line-height:1.2;margin:0;white-space:normal}
   }
+  /* A 320 PX PHONE DURING A GAME (phone-fit 320 run, 27 Nov 2026): at 320x568 "One line" was cut in the Pattern box.
+     Phones 340px wide or less only, so 360, 375 and wider are exactly as before: the stat values are 14px with 4px side
+     padding and may wrap, so a long pattern name ("Four corners", a venue's own) wraps and is never cut. Nothing hidden. */
+  @media (max-width:340px){
+    body.vp-live #bingoView .stat .box{padding:4px 4px}
+    body.vp-live #bingoView .stat .box .v,body.vp-live #bingoView #livePattern{font-size:14px!important;white-space:normal;overflow-wrap:anywhere}
+  }
 </style>
 <!-- On-brand dropdowns: one shared rule set, linked last so it is the answer (19 Oct 2026). -->
 <link rel="stylesheet" href="/app/vp-select.css">
