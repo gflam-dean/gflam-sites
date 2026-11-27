@@ -311,6 +311,55 @@ function T(no) { return DB.vp_help_tickets.filter(function (t) { return t.ticket
   r = await inbound({ from: 'Bot <stranger@example.com>', subject: 'Automatic reply: hi' });
   check('a lookup that THROWS (the fetch itself fails) means NOT junk: fail closed', r.action === 'ticket' && !T(r.ticket_no).junk && THROWN.vp_known_players === 0, [r, THROWN]);
 
+  /* NICE: the alert email carries Auto-Submitted, and our own alert is still dropped if it ever comes back in. */
+  world();
+  r = await inbound({ from: 'Mel <mel@thecornerpub.com.au>', subject: 'Cannot sign in tonight, urgent', headers: ['X-Spam-Flag: YES'] });
+  var al = alerts();
+  check('the staff alert email carries Auto-Submitted: auto-generated (an out-of-office cannot answer the sender)', al.length === 1 && al[0].headers['Auto-Submitted'] === 'auto-generated', al.map(function (m) { return m.headers; }));
+  check('and it still carries X-VP-Help: alert, so helpIgnoreEmail drops it if it comes back in',
+    al.length === 1 && al[0].headers['X-VP-Help'] === 'alert' && helpIgnoreEmail({ from: { email: 'someone@thepub.com.au' }, headers: { 'x-vp-help': 'alert', 'auto-submitted': 'auto-generated' }, title: 'x' }) !== '');
+
+  /* SHOULD: the phone peek. A silent junk ticket is never pushed or counted; loud junk is; pre-244 rows (no junk field) unchanged. */
+  print('PART 2c: PHONE PEEK AND JUNK');
+  world();
+  var PENV = Object.assign({}, ENV, { VAPID_PUBLIC_KEY: 'BPub', VAPID_PRIVATE_JWK: JSON.stringify({ d: 'd', x: 'x', y: 'y' }) });
+  async function pcall(fn, user, body) { try { return await fn(req(user, body), PENV, J); } catch (e) { return { status: 'THREW', body: { error: String(e && e.stack || e) } }; } }
+  var EP = 'https://fcm.googleapis.com/fcm/send/junk-device';
+  var sub = await pcall(helpAdminPushSubscribe, ADMIN, { endpoint: EP, filter: 'all', device_label: 'Dean iPhone' });
+  var tok = sub.body.token;
+  function addT(no, extra) { DB.vp_help_tickets.push(Object.assign({ id: U(700 + no), ticket_no: no, brand: 'venueplay', category: 'venue_support', priority: 'normal', channel: 'email', raised_by: 'venue', status: 'new', created_at: NOW() }, extra || {})); }
+  async function peek(showing) { return (await pcall(helpPushPeek, null, { endpoint: EP, token: tok, showing: showing })).body; }
+  DB.vp_help_push_subs[0].last_peek_at = NOW();   // the database's now() the device signed up at
+  addT(2001);
+  var pk = await peek();
+  check('before migration 244 (rows with no junk field) the peek is unchanged: it names the ticket', pk.count === 1 && pk.ticket_no === 2001, pk);
+  addT(2002, { junk: 'auto_reply', status: 'closed' }); addT(2003, { junk: 'bounce', status: 'closed' });
+  pk = await peek();
+  check('a SILENT junk ticket (auto-reply, bounce) is never pushed or counted: nothing new', pk.count === 0, pk);
+  addT(2004);
+  addT(2005, { junk: 'report', status: 'closed' });
+  pk = await peek();
+  check('a real ticket after silent junk is named, and "and N more" does not count the junk', pk.count === 1 && pk.ticket_no === 2004, pk);
+  addT(2006); addT(2007, { junk: 'bounce', status: 'closed' });
+  pk = await peek();
+  check('silent junk NEWER than a real ticket does not become the named ticket', pk.count === 1 && pk.ticket_no === 2006, pk);
+  addT(2008, { junk: 'bulk', status: 'closed' });
+  pk = await peek();
+  check('LOUD junk (bulk) still pushes: the phone is told', pk.count === 1 && pk.ticket_no === 2008, pk);
+  addT(2009, { junk: 'spam_flag', status: 'closed' });
+  pk = await peek([2008]);
+  check('loud junk (spam_flag) pushes too, and the earlier loud junk banner is NOT cleared just because junk is closed', pk.ticket_no === 2009 && (pk.handled || []).indexOf(2008) < 0, pk);
+  pk = await peek([2002]);
+  check('a silent junk banner the phone still shows is handled (closed): it clears', (pk.handled || []).indexOf(2002) >= 0, pk);
+  addT(2010, { junk: '', status: 'open' });
+  pk = await peek();
+  check('a ticket HQ said was Not junk (junk "") is an ordinary ticket again: pushed', pk.count === 1 && pk.ticket_no === 2010, pk);
+  check('the peek still answers nothing personal (select=* is read in memory only)', Object.keys(pk).sort().join() === 'brand,category,count,handled,label,ticket_no,urgent', pk);
+  var srcW = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
+  var peekSrc = srcW.slice(srcW.indexOf('async function helpPushPeek'), srcW.indexOf('async function helpPushHandled'));
+  var peekRead = (/vpaSelect\(env, 'vp_help_tickets', 'created_at=gt\.'[^;]*;/.exec(peekSrc) || [''])[0];
+  check('the peek read never NAMES junk in its select (before 244 that read would 400 and no push would go)', /select=\*/.test(peekRead) && !/junk/.test(peekRead), peekRead);
+
   print('PART 2b: NOT JUNK (HQ, one click)');
   world();
   r = await inbound({ from: 'Bot <stranger@example.com>', subject: 'Automatic reply: Help' });
