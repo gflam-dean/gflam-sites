@@ -26785,7 +26785,9 @@ async function helpTicketFromEmail(env, to, mail) {
   const why = helpIgnoreEmail(mail);
   /* A list header and nothing else against it: decided below, after the reply-tag and venue match (row listmail). */
   const listOnly = why === HELP_LIST_DROP && !helpIgnoreEmail(helpWithoutListHeaders(mail));
-  if (why && !listOnly) return { action: 'ignored', why: why };
+  /* A list header AND another rule (a no-reply newsletter, a DMARC report on a list): dropped under the OTHER rule's reason, so
+     helpInboundNoteDrop audits it exactly as it would without the list header (T1 review, 28 Nov 2026). */
+  if (why && !listOnly) return { action: 'ignored', why: why === HELP_LIST_DROP ? helpIgnoreEmail(helpWithoutListHeaders(mail)) : why };
   const mid = mail.message_id || null;
   if (mid) {
     const a = await vpaSelect(env, 'vp_help_tickets', 'email_message_id=eq.' + encodeURIComponent(mid) + '&select=ticket_no&limit=1');
@@ -26914,9 +26916,12 @@ async function helpTicketFromEmail(env, to, mail) {
         X-VP-Help: alert, so it can never come back in as a ticket. The email says the original is in the hello@ mailbox.
    The alert is separate from the daily alert cap on purpose: it must still go on the day the cap has been reached, and a
    database that is down is the usual reason (the memory limiter then counts for this instance).
-   Mail that is dropped on PURPOSE (a mailing list, an automatic sender, a blocked or phishing sender) is written to the audit
+   Mail that is dropped on PURPOSE (an automatic sender, bulk mail, a blocked or phishing sender) is written to the audit
    too (inbound_email_ignored), capped at 200 rows a day; our own mail coming round and DMARC or service notices are not (one
-   row per alert would drown the rest). */
+   row per alert would drown the rest). A mailing list is NOT on this list (T1 review, 28 Nov 2026): row listmail writes its
+   own help_list_mail_dropped row for it, the sender's DOMAIN only, so a second row here would put back the full address and
+   subject listmail keeps out and fill the 200-a-day cap twice as fast. A list mail that ALSO hits another rule (a no-reply
+   newsletter) is dropped under that other reason (helpTicketFromEmail), so it is still written down here when that reason is. */
 const HELP_INBOUND_ACTOR = { actorId: null, label: 'automatic (help desk inbound email)' };
 const HELP_INBOUND_REASONS = {
   read:     'the message could not be read',
@@ -26924,7 +26929,7 @@ const HELP_INBOUND_REASONS = {
   file:     'the ticket could not be saved (a database or email service fault)',
   nosender: 'the message has no readable sender address',
 };
-const HELP_DROP_AUDITED = ['a mailing list', 'an automatic sender', 'bulk mail', 'blocked sender'];
+const HELP_DROP_AUDITED = ['an automatic sender', 'bulk mail', 'blocked sender'];
 function helpStaffAlertTo(env) { return (env && (env.VP_HELP_ALERT_EMAIL || env.VP_INTERNAL_EMAIL)) || 'hello@venueplay.com.au'; }
 async function helpInboundFailed(env, info) {
   const key = HELP_INBOUND_REASONS[info.stage] ? info.stage : 'file';
