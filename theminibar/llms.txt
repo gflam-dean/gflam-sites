@@ -1,6 +1,6 @@
 # The Mini Bar by Gflam Vending
 
-> An Australian alcohol vending machine that replaces a hotel minibar. Age is
+> An alcohol vending machine that replaces a hotel minibar. Age is
 > verified electronically before the door will open, so a venue can offer a
 > drink outside staffed hours without leaving stock unattended.
 

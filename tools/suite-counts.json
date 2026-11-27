@@ -283,6 +283,10 @@
   "checks": 161,
   "counted_by": "lines"
  },
+ "tools/gflam-claims-26nov.test.py": {
+  "checks": 78,
+  "counted_by": "lines"
+ },
  "tools/gflam-unsub.test.py": {
   "checks": 25,
   "counted_by": "lines"
