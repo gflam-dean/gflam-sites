@@ -63,7 +63,10 @@ function alerted() { return sent.some(function (m) { return /Help Desk/.test(m.f
   check('venue owner with List-Unsubscribe: a ticket', r.action === 'ticket' && DB.vp_help_tickets.length === 1, r);
   check('  matched to their venue', t && t.venue_id === VA, t);
   check('  the team is alerted', alerted(), sent.map(function (m) { return m.subject; }));
-  check('  the owner is thanked as for any new ticket', sent.some(function (m) { return (m.to || []).join() === 'owner@royalhotel.com.au'; }), sent.map(function (m) { return m.to; }));
+  // With 856 in (T1, 28 Nov) a List-Unsubscribe / List-Id header is a STRONG no-thank-you signal (helpAckAllowed list_header):
+  // the ticket, the venue match and the team alert stay; the automatic thank-you is skipped and the ticket says why.
+  // If main/Dean want a known owner thanked anyway, that is a change to helpAckAllowed, not to this test.
+  check('  the owner is not auto-thanked (856 list_header), and the ticket carries the "No auto reply" note', !sent.some(function (m) { return (m.to || []).join() === 'owner@royalhotel.com.au'; }) && DB.vp_admin_audit.some(function (x) { return x.action === 'help_ack_skipped' && x.detail && x.detail.reason === 'list_header'; }) && DB.vp_help_ticket_notes.some(function (n) { return t && n.ticket_id === t.id && /^No auto reply: /.test(n.body); }), [sent.map(function (m) { return m.to; }), DB.vp_admin_audit.map(function (x) { return x.action; })]);
   check('  no drop row written', drops().length === 0);
   world();
   var r2 = await inbound(mail({ from: 'owner@royalhotel.com.au', mid: '<k2@x>', headers: [LI] }));
