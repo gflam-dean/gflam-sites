@@ -34,10 +34,10 @@ SET = '33333333-3333-4333-8333-333333333333'
 # 27 Nov 2026 (queue/phonefit-320-suites): 360x640 and 320x568 added after 798.D. Same strict checks at every size (no known limit is documented for trivia).
 SIZES = ((375, 667), (390, 844), (360, 640), (320, 568))
 QS = [
-    # 27 Nov 2026: this one is long too (the same five lines as the Irish one at 320 wide). The Worker draws the order, and only question 1's reveal is measured, so with
+    # 27 Nov 2026: this one is six lines too. The Worker draws the order, and only question 1's reveal is measured, so with
     # one short question the reveal of the long one was measured in about half the runs (the L8 gate "flake").
     ('Australia has hosted the Summer Olympics twice, in 1956 and in 2000, when over 10,000 athletes came. '
-     'Which city hosted the 2000 Olympics?', ['Melbourne', 'Sydney', 'Brisbane', 'Perth'], 1),
+     'Which Australian city hosted the 2000 Olympics?', ['Melbourne', 'Sydney', 'Brisbane', 'Perth'], 1),
     ('In Irish legend, the giant Finn McCool is said to have created Lough Neagh, the largest lake in the British Isles. '
      'In which country is Lough Neagh?', ['Northern Ireland', 'Scotland', 'Wales', 'Republic of Ireland'], 0),
 ]   # two questions, so both are asked whatever order the Worker draws them in: a long one is always measured, on the reveal too
