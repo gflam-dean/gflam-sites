@@ -911,6 +911,10 @@
   "checks": 157,
   "counted_by": "lines"
  },
+ "tools/test-win-sounds-26nov.js": {
+  "checks": 31,
+  "counted_by": "lines"
+ },
  "tools/test-early-bingo-restore.js": {
   "checks": 8,
   "counted_by": "lines"
