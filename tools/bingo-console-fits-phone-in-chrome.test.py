@@ -22,6 +22,12 @@ Sizes: 375x667, 390x844, and (27 Nov 2026) 360x640 and 320x568. KNOWN LIMIT (cla
 them; the claim line itself may also start under the fold. Printed as a 'KNOWN LIMIT' line; every other state and every
 other check stays strict at every size.
 
+LONG PATTERN NAMES (27 Nov 2026, queue/bingo-pattern-names): the suite's other rows only ever see "One line". Here, in the calling
+state and again with a claim waiting, the Pattern box is given each long name the console can show ('Full house', 'Custom pattern',
+'Four corners', 'Middle line', 'Bottom line') at 320x568, 360x640, 375x667 and 390x844, and: the name stays inside its own box (never
+cut, never spilling past its edge), it does not paint over the Playing box, and Next number, the last ball, the claim heading and
+its first line (and with a claim, Confirm winner / Play on) still fit as above, with the same KNOWN LIMIT under 667 tall only.
+
 and that the switch still works from there: opened, it is on screen, ticked (as set before the game), and a tap
 turns early calls off for the setup box too (the same G.allowEarly), and back on.
 
@@ -189,6 +195,57 @@ def fits(r, sid, state, first_has):
         if state == 'claim': claim_buttons(r, sid, tag, w, h)
 
 
+LONG_PATTERNS = ('Full house', 'Custom pattern', 'Four corners', 'Middle line', 'Bottom line')
+LONG_SIZES = ((320, 568), (360, 640), (375, 667), (390, 844))
+
+# One synchronous script: put the name in the Pattern box exactly as the console does ($("livePattern").textContent=patName(..)), then
+# measure the painted TEXT (a Range over it, so a spill past the box edge is seen even with overflow:visible) against its own box and
+# the Playing box, plus everything MEASURE reads. No await between the write and the read, so no re-render can slip in.
+PATSET = r'''(function(name){
+  var v=document.getElementById("livePattern"); v.textContent=name;
+  var box=v.parentNode, pl=document.getElementById("livePlayers"), plBox=pl && pl.parentNode;
+  var rg=document.createRange(); rg.selectNodeContents(v); var t=rg.getBoundingClientRect(), bx=box.getBoundingClientRect(), pb=plBox ? plBox.getBoundingClientRect() : null;
+  var lines=Math.round(t.height/parseFloat(getComputedStyle(v).lineHeight||"18"));
+  var m=JSON.parse(%s);
+  m.pat={ text:v.textContent, sw:v.scrollWidth, cw:v.clientWidth, tl:Math.round(t.left), tr:Math.round(t.right), tb:Math.round(t.bottom),
+    bl:Math.round(bx.left), br:Math.round(bx.right), bb:Math.round(bx.bottom), bh:Math.round(bx.height), pll:pb ? Math.round(pb.left) : null,
+    fs:getComputedStyle(v).fontSize, ws:getComputedStyle(v).whiteSpace, lines:lines };
+  return JSON.stringify(m);
+})(%%s)''' % MEASURE
+
+
+def long_patterns(r, sid, state, first_has):
+    """Each long pattern name at each size: inside its box, off the Playing box, and the one-screen rows still hold."""
+    for (w, h) in LONG_SIZES:
+        size(r, sid, w, h)
+        for name in LONG_PATTERNS:
+            m = r.json(sid, PATSET % json.dumps(name))
+            tag = '%s, Pattern "%s" at %dx%d' % (state, name, w, h)
+            p = m.get('pat') or {}
+            n, b, hd, f = m.get('next'), m.get('ball'), m.get('head'), m.get('first')
+            print('  measured %s: pattern %s %s lines=%s text %s-%s box %s-%s (h %s) Playing box from %s; claim line bottom %s of %s'
+                  % (tag, p.get('fs'), p.get('ws'), p.get('lines'), p.get('tl'), p.get('tr'), p.get('bl'), p.get('br'), p.get('bh'), p.get('pll'),
+                     f and f['bottom'], m['h']))
+            ok(tag + ': the name stays inside its own box (never cut, never past its edge) and does not paint over the Playing box',
+               p.get('text') == name and p['sw'] <= p['cw'] + 1 and p['tl'] >= p['bl'] - 1 and p['tr'] <= p['br'] + 1 and p['tb'] <= p['bb'] + 1
+               and p.get('pll') is not None and p['tr'] <= p['pll'], p)
+            if state == 'claim' and h < 667:
+                line_ok = bool(hd) and bool(f) and hd['top'] >= 0 and hd['bottom'] <= m['h'] and f['top'] < m['h']
+                what = 'the claim heading is on screen and its first line (%s) starts on screen (KNOWN LIMIT: it may end under the fold)' % first_has
+            else:
+                line_ok = bool(hd) and bool(f) and hd['top'] >= 0 and f['bottom'] <= m['h']
+                what = 'the claim heading and its first line (%s) are on screen' % first_has
+            ok(tag + ': no scroll, nothing off the side, Next number and the last ball wholly on screen, and ' + what,
+               m['sy'] == 0 and m['sw'] <= m['w'] and bool(n) and bool(b) and n['top'] >= 0 and b['top'] >= 0
+               and n['bottom'] <= m['h'] and b['bottom'] <= m['h'] and line_ok and first_has in (m.get('firstText') or ''), m)
+            if state == 'claim':
+                claim_buttons(r, sid, tag, w, h)
+                ok(tag + ': CONTROL: the long name was still in the Pattern box when Confirm winner / Play on were measured',
+                   r.ask(sid, 'document.getElementById("livePattern").textContent') == name)
+            png(r, sid, 'bingo-host-%s-pattern-%s-%dx%d.png' % (state, name.lower().replace(' ', '-'), w, h))
+    r.ask(sid, 'document.getElementById("livePattern").textContent="One line"; window.scrollTo(0,0); true'); time.sleep(0.3)
+
+
 def call_one(r, host):
     """Next number, as the host taps it: a tap while the last ball is still settling is let go, so tap again every 2 s."""
     before = r.ask(host, HOST_N) or 0
@@ -236,6 +293,7 @@ def play():
         ok('CONTROL: two balls are called', (r.ask(host, HOST_N) or 0) >= 2, r.ask(host, HOST_N))
         time.sleep(1)
         fits(r, host, 'calling', 'No claims yet')
+        long_patterns(r, host, 'calling', 'No claims yet')
 
         # THE SWITCH STILL WORKS FROM THERE
         size(r, host, 390, 844)
@@ -260,6 +318,7 @@ def play():
            r.ask(host, 'document.getElementById("claimQueue").innerText.slice(0,200)'))
         time.sleep(1.2)
         fits(r, host, 'claim', 'Ann')
+        long_patterns(r, host, 'claim', 'Ann')
         ok('no script errors on the console', r.ask(host, 'window.__errs.length') == 0, r.ask(host, 'JSON.stringify(window.__errs)'))
         r.close_tab(ptid); r.close_tab(tid)
     finally:
