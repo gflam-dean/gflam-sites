@@ -647,6 +647,10 @@
   "checks": 30,
   "counted_by": "lines"
  },
+ "tools/signin-au-only-in-chrome.test.py": {
+  "checks": 36,
+  "counted_by": "lines"
+ },
  "tools/signin-logo-in-chrome.test.py": {
   "checks": 95,
   "counted_by": "lines"
@@ -2167,6 +2171,10 @@
   "checks": 18,
   "counted_by": "lines"
  },
+ "venueplay-backend/app/signin-au-only.test.js": {
+  "checks": 100,
+  "counted_by": "lines"
+ },
  "venueplay-backend/app/signin-blame.test.js": {
   "checks": 27,
   "counted_by": "lines"
@@ -2373,6 +2381,10 @@
  },
  "venueplay-backend/worker/slug-room-clash.test.js": {
   "checks": 76,
+  "counted_by": "lines"
+ },
+ "venueplay-backend/worker/sms-hook-caps.test.js": {
+  "checks": 112,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/sms-hook-failover.test.js": {

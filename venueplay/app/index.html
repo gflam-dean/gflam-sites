@@ -1162,13 +1162,20 @@
   // ================= SIGN IN (real Supabase phone OTP) =================
   var E164="";
   function toE164(raw){
-    var s=(raw||"").trim();
-    if(s.charAt(0)==="+") return "+"+s.slice(1).replace(/\D/g,"");
-    var d=s.replace(/\D/g,"");
-    if(!d) return "";
-    if(d.charAt(0)==="0") return "+61"+d.slice(1);   // 04xxxxxxxx becomes +614xxxxxxxx
-    if(d.slice(0,2)==="61") return "+"+d;             // already carries the country code
-    return "+61"+d;                                   // assume an Australian mobile
+    var s=(raw||"").trim(), e;
+    if(s.charAt(0)==="+") e="+"+s.slice(1).replace(/\D/g,"");
+    else {
+      var d=s.replace(/\D/g,"");
+      if(!d) return "";
+      if(d.slice(0,2)==="00") e="+"+d.slice(2);        // 0061 4xx: the international prefix, not a 0 to swap
+      else if(d.charAt(0)==="0") e="+61"+d.slice(1);   // 04xxxxxxxx becomes +614xxxxxxxx
+      else if(d.slice(0,2)==="61") e="+"+d;            // already carries the country code
+      else e="+61"+d;                                  // assume an Australian mobile
+    }
+    /* "+61 0412 345 678" (18 Nov 2026): the 0 after the country code is dropped. This shape used to make a stray
+       login, and the SMS hook now refuses it (Australian mobiles only), so dropping the 0 only mends a number that
+       never worked. Every shape that already gave +614 and eight digits comes out exactly as before. */
+    return /^\+610\d{9}$/.test(e) ? "+61"+e.slice(4) : e;
   }
   /* WHOSE FAULT WAS IT? Say so honestly, and read the ERROR CODE rather than guessing from
      the sentence.
@@ -1196,7 +1203,15 @@
     var status=Number((err&&err.status)||0);
     return !status && !code && (/fetch|network|load failed|timed? ?out|abort|connection/.test(msg) || /retryablefetch|typeerror/i.test(String((err&&err.name)||"")));
   }
-  function otpSendError(err){
+  function otpSendError(err, sentTo){
+    /* AUSTRALIAN MOBILES ONLY (18 Nov 2026). The SMS hook refuses any number that is not an Australian mobile, and
+       Supabase may turn that refusal into its own generic error, so this never reads the hook's words. It reads the
+       number this page sent: a failed send to a number that is not +614 and eight digits says why, plainly. Only
+       on the error path: nothing here stops a number being sent. An Australian mobile gets the words below as before. */
+    if(sentTo && !/^\+614\d{8}$/.test(String(sentTo))){
+      $("mobileErr").textContent=TEXT_AU_ONLY;
+      return "number";
+    }
     var msg=(err&&err.message)?String(err.message).toLowerCase():"";
     var code=String((err&&(err.code||err.error_code))||"").toLowerCase();
     var status=Number((err&&err.status)||0);
@@ -1257,6 +1272,14 @@
   /* The support hours, beside the number wherever this page shows it (Dean, 1 Nov 2026; INBOX 884): the same line as the
      cancel page foot and the emails (VP_SUPPORT_HOURS_LINE in the billing Worker, held by tools/test-support-hours-884.js). */
   var SUPPORT_HOURS_LINE="Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).";
+  /* A send that failed to a number that is not an Australian mobile (see otpSendError). NO EMAIL LINK FOR THESE
+     (18 Nov 2026): the Worker's /auth/email-backup sends nothing for a number that is not +614 and eight digits, yet
+     the page then said "we've sent a sign-in link". So a number outside Australia is never offered the email link, on
+     any path (send, its catch, the code step, Resend, the link itself), and is told plainly to call us. One route only.
+     28 Nov 2026 (queue/118): it ends in the support hours line (INBOX 884: the number never shows without the hours),
+     so it is defined here, after SUPPORT_HOURS_LINE. */
+  var TEXT_AU_ONLY="Sign-in texts only go to Australian mobile numbers (starting 04). "+
+    "This number cannot get a sign-in link. "+SUPPORT_HOURS_LINE;
   var PREFILL_E164="";
   var WRONG_NUMBER_LINES={
     changed: "That's not the number we have for your venue. <span class=\"wnlink\" id=\"useOursBtn\" role=\"button\" tabindex=\"0\">Use that one</span>, or call us on <a href=\"tel:+61752283667\">07 5228 3667</a> (press 2) to change it. "+SUPPORT_HOURS_LINE,
@@ -1307,6 +1330,7 @@
     if(PREFILL_E164 && e164!==PREFILL_E164){ $("mobileErr").textContent=""; wrongNumberLine("changed"); return; }   // no code, no login
     hideWrongNumber();
     E164=e164; $("mobileErr").textContent="";
+    if(!/^\+614\d{8}$/.test(e164)){ $("emailAlt").classList.add("hidden"); $("emailAltMsg").classList.add("hidden"); $("emailAltJunk").classList.add("hidden"); }   // an earlier Australian number's email link must not carry over
     var btn=this; btn.disabled=true; btn.textContent="Sending...";
     /* THE SHORT LINK, NO MOBILE YET (Dean, 6 Nov 2026): venueplay.com.au/s/... left its letters here (s.html). The
        billing Worker puts the number they typed on THAT account's login first, so the code below reaches the right
@@ -1330,14 +1354,14 @@
       btn.disabled=false; btn.textContent="Send code";
       if(res && res.error){
         if(existingOnly && noSuchLogin(res.error)){ $("mobileErr").textContent=SHORT_ATTACH_WORDS[existingOnly]||SHORT_ATTACH_WORDS.used; return; }
-        var k=otpSendError(res.error); if(k==="maybe") showCodeStepMaybe(e164); else if(k==="ours") showEmailAlt(); return;
+        var k=otpSendError(res.error, e164); if(k==="maybe") showCodeStepMaybe(e164); else if(k==="ours") showEmailAlt(); return;
       }
       $("sentTo").textContent=e164;
       $("stepMobile").classList.add("hidden");
       $("stepCode").classList.remove("hidden");
-      showEmailAlt();   // a text can be accepted and still never arrive
+      if(/^\+614\d{8}$/.test(e164)) showEmailAlt();   // a text can be accepted and still never arrive (an Australian mobile only: see TEXT_AU_ONLY)
       $("otpIn").focus();
-    }).catch(function(err){ btn.disabled=false; btn.textContent="Send code"; var k=otpSendError(err); if(k==="maybe") showCodeStepMaybe(e164); else if(k==="ours") showEmailAlt(); });
+    }).catch(function(err){ btn.disabled=false; btn.textContent="Send code"; var k=otpSendError(err, e164); if(k==="maybe") showCodeStepMaybe(e164); else if(k==="ours") showEmailAlt(); });
   });
   /* ALWAYS THE MOBILE FIRST (Dean, 29 Oct 2026: "When you go to venueplay.com.au/app it says email address
      for your VenuePlay login... we don't actually get the email addresses of the host so it's got to be
@@ -1390,6 +1414,7 @@
   $("emailAltBtn").addEventListener("click", function(){
     if(!E164){ return; }
     var msg=$("emailAltMsg"), link=$("emailAltBtn");
+    if(!/^\+614\d{8}$/.test(E164)){ $("emailAlt").classList.add("hidden"); $("emailAltJunk").classList.add("hidden"); msg.textContent=TEXT_AU_ONLY; msg.classList.remove("hidden"); return; }   // the Worker sends nothing for it: never "link sent"
     link.textContent="Sending..."; msg.classList.add("hidden"); $("emailAltJunk").classList.add("hidden");
     fetch("https://api.venueplay.com.au/auth/email-backup", { method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify({ mobile:E164 }) })
       .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ return { status:r.status, body:j }; }); })
@@ -1441,6 +1466,7 @@
     client.auth.signInWithOtp({ phone:E164 }).then(function(res){
       if(res && res.error){
         el.textContent="Resend code";
+        if(!/^\+614\d{8}$/.test(E164)){ $("otpErr").textContent=TEXT_AU_ONLY; return; }   // not an Australian mobile: no email link, no "if a code arrives" (see TEXT_AU_ONLY)
         if(lostReply(res.error)){ $("otpErr").textContent="If a code arrives, enter it here. No code after a minute? Get it by email below."; showEmailAlt(); return; }
         $("otpErr").textContent=TEXT_FAILED; showEmailAlt(); return;
       }
