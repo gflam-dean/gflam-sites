@@ -75,7 +75,9 @@ function quiet() { return DB.vp_help_tickets.length === 0 && DB.vp_help_ticket_n
   world();
   var failed = await (async function () { var keep = vpaAudit; vpaAudit = async function () { return false; };
     var x = await inbound(mail({ from: 'joseph@instantly.ai', mid: '<f@x>' })); vpaAudit = keep; return x; })();
-  check('if the store write fails the mail is not lost to a ticket-less silence: logged as failed, never acknowledged', failed.action === 'failed' && quiet(), failed);
+  // With 841 (help desk journey) a failed inbound email also sends ONE team alert ("An email could not be filed"); the sender still gets nothing.
+  var failAlerts = sent.filter(function (m) { return m.headers && m.headers['X-VP-Help'] === 'alert'; });
+  check('if the store write fails the mail is not lost to a ticket-less silence: logged as failed, never acknowledged (the only mail is the team alert from 841)', failed.action === 'failed' && DB.vp_help_tickets.length === 0 && DB.vp_help_ticket_notes.length === 0 && pushes.length === 0 && sent.length === 1 && failAlerts.length === 1 && String(failAlerts[0].to).indexOf('instantly') === -1 && /could not be filed/.test(failAlerts[0].subject), [failed, sent.map(function (m) { return [m.to, m.subject]; })]);
 
   print('2. EVERYONE ELSE IS A TICKET, AS BEFORE');
   var others = [['Joe <joe@notinstantly.ai>', 'notinstantly.ai'], ['x@instantly.ai.evil.com', 'instantly.ai.evil.com'], ['x@evilinstantly.com', 'evilinstantly.com'],

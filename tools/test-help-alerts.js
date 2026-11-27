@@ -605,7 +605,8 @@ function H(o) { return helpParseEmail(mail(o)).headers; }
   function withHeader(raw, line) { return raw.replace('Subject:', line + '\r\nSubject:'); }
   var SPEC = [
     ['notifications@email.link.com', 'sys'], ['notifications@link.com', 'sys'], ['invoice+statements+acct_1TEST@stripe.com', 'sys'],
-    ['amy@instantly.ai', 'sys'], ['support@instantly.ai', 'sys'],
+    // Since row 913 (in L10) instantly.ai mail is supplier mail: one audit row, no ticket, nothing sent. Kept in the sample as 'supplier'.
+    ['amy@instantly.ai', 'supplier'], ['support@instantly.ai', 'supplier'],
     ['ping@skycommand.io', 'weak'], ['info@ecoeficiencia.fundemas.org', 'weak'], ['a21x@mu.uphsl.edu.ph', 'weak'], ['268n@itstb.edu.mx', 'weak'],
     ['kadmus@pub.com.au', 'human'], ['pat@royalhotel.com.au', 'human'],
   ];
@@ -615,16 +616,17 @@ function H(o) { return helpParseEmail(mail(o)).headers; }
     var rs = await inbound(VPH, mail({ from: SPEC[si][0], to: 'support@venueplay.com.au', subject: 'Spec sample ' + sn, mid: '<spec' + sn + '@x>' }));
     var made = DB.vp_help_tickets.length === before856 + 1 && rs.action === 'ticket';
     var acked = ackTo(SPEC[si][0]).length;
-    if (SPEC[si][1] === 'sys') check('spec sample ' + SPEC[si][0] + ': ticket made, NO acknowledgement', made && acked === 0, [rs, acked]);
+    if (SPEC[si][1] === 'supplier') check('spec sample ' + SPEC[si][0] + ': supplier mail (row 913): no ticket, NO acknowledgement', rs.action === 'supplier' && DB.vp_help_tickets.length === before856 && acked === 0, [rs, acked]);
+    else if (SPEC[si][1] === 'sys') check('spec sample ' + SPEC[si][0] + ': ticket made, NO acknowledgement', made && acked === 0, [rs, acked]);
     else check('spec sample ' + SPEC[si][0] + ' (' + SPEC[si][1] + '): ticket made, acknowledged as before', made && acked === 1, [rs, acked]);
   }
   var skipRows = auditRows('help_ack_skipped');
-  check('one audit row help_ack_skipped per skipped acknowledgement (5 system senders in the sample; the donotreply ones are already dropped before a ticket by helpIgnoreEmail)', skipRows.length === 5, skipRows.length);
+  check('one audit row help_ack_skipped per skipped acknowledgement (3 system senders in the sample; the donotreply ones are already dropped before a ticket by helpIgnoreEmail; the 2 instantly.ai ones are supplier mail since row 913)', skipRows.length === 3, skipRows.length);
   check('the audit row holds the ticket number, the reason code and the sender DOMAIN only: no address, no subject, no body', skipRows.length > 0 && skipRows.every(function (r) { var k = Object.keys(r.detail).sort().join(','); return k === 'at,from_domain,reason,ticket_no' && /^[a-z0-9.-]+$/.test(r.detail.from_domain) && r.detail.reason; }) && JSON.stringify(skipRows).indexOf('Spec sample') === -1 && JSON.stringify(skipRows).indexOf('acct_1TEST') === -1 && JSON.stringify(skipRows).indexOf('@') === -1, skipRows[0]);
   var robotTickets = DB.vp_help_tickets.filter(function (t2) { return /link\.com|stripe\.com|instantly\.ai|info\.net/.test(t2.contact_email); });
-  check('every skipped ticket carries a note saying no auto reply was sent and why (HQ sees it on the ticket), with no address in it', robotTickets.length === 5 && robotTickets.every(function (t2) { return DB.vp_help_ticket_notes.some(function (n) { return n.ticket_id === t2.id && n.kind === 'change' && /^No auto reply: /.test(n.body) && n.body.indexOf('@') === -1; }); }), robotTickets.length);
+  check('every skipped ticket carries a note saying no auto reply was sent and why (HQ sees it on the ticket), with no address in it', robotTickets.length === 3 && robotTickets.every(function (t2) { return DB.vp_help_ticket_notes.some(function (n) { return n.ticket_id === t2.id && n.kind === 'change' && /^No auto reply: /.test(n.body) && n.body.indexOf('@') === -1; }); }), robotTickets.length);
   check('no note says "Acknowledgement sent" for a robot, and each of the 6 others got exactly one', DB.vp_help_ticket_notes.filter(function (n) { return /^Acknowledgement sent to .*(link\.com|stripe\.com|instantly\.ai)/.test(n.body); }).length === 0 && DB.vp_help_ticket_notes.filter(function (n) { return /^Acknowledgement sent to/.test(n.body); }).length === 6);
-  check('tickets are still created for every one of the 11 (never dropped)', DB.vp_help_tickets.length === 11, DB.vp_help_tickets.length);
+  check('tickets are still created for every one of the 9 non-supplier senders (never dropped)', DB.vp_help_tickets.length === 9, DB.vp_help_tickets.length);
 
   // Header-only robots that the ignore list does not drop: ticket yes, thanks no.
   world(); DB.vp_admin_audit = []; sent.length = 0; HITS = {};
