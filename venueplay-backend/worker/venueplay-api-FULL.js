@@ -11351,17 +11351,41 @@ async function vpaHandleVenueDetail(request, env, json) {
 
   /* ROW 919: what Stripe says was actually PAID on this account (one more read, on card open only). Failure = null =
      'not checked', never a number. billing_only=1 is the light call the cancelled list uses for its badge. */
-  let paidCents = null;
+  let paidCents = null, paidCurrency = null;
   try {
     const sid = subForBilling && subForBilling.id;
     if (sid) {
       const inv = await vpbStripeGet(env, 'invoices?subscription=' + encodeURIComponent(sid) + '&limit=100');
-      if (inv && Array.isArray(inv.data) && !inv.error) {
-        paidCents = inv.data.reduce((n, i) => n + (i && i.status === 'paid' ? (parseInt(i.amount_paid, 10) || 0) : 0), 0);
+      /* has_more = more than 100 invoices: the sum would be low, so it is 'not checked'. Mixed currencies: not checked. */
+      if (inv && Array.isArray(inv.data) && !inv.error && !inv.has_more) {
+        const cur = {};
+        let total = 0;
+        for (const i of inv.data) {
+          if (!i || i.status !== 'paid') continue;
+          const c = parseInt(i.amount_paid, 10) || 0;
+          total += c;
+          if (c > 0) cur[String(i.currency || '').toUpperCase()] = 1;
+        }
+        const curs = Object.keys(cur);
+        if (curs.length === 1 && curs[0]) { paidCents = total; paidCurrency = curs[0]; }
+        else if (curs.length === 0) {
+          paidCents = 0;
+          const first = inv.data.filter((i) => i && i.currency)[0];
+          paidCurrency = first ? String(first.currency).toUpperCase() : null;
+        }
       }
     }
-  } catch (e) { paidCents = null; }
-  const billing = vpaCardBilling(subForBilling, paidCents);
+  } catch (e) { paidCents = null; paidCurrency = null; }
+  /* How many venues share this account: Stripe's subscription status and invoices are ACCOUNT-WIDE, so on a group
+     account they are not this venue's facts. Unreadable = null = not checked. */
+  let acctVenues = null;
+  try {
+    if (v.founding_id) {
+      const sibs = await vpaSelect(env, 'vp_venues', 'founding_id=eq.' + encodeURIComponent(v.founding_id) + '&select=id');
+      if (Array.isArray(sibs)) acctVenues = sibs.length;
+    }
+  } catch (e) { acctVenues = null; }
+  const billing = vpaCardBilling(subForBilling, paidCents, acctVenues, paidCurrency);
   if (url.searchParams.get('billing_only') === '1') return json({ ok: true, venue: { id: v.id }, billing: billing });
   const stats = await vpaVenueStats(env, venueId, tz).catch(() => null);
   const months = vpaTenureMonths(v.created_at, endTs ? endTs * 1000 : null);
@@ -17336,11 +17360,13 @@ async function vpaAccountContacts(env, acct, venueId) {
  */
 async function vpaVenueStats(env, venueId, tz) {
   const out = { nights: 0, totalGames: 0, games: {}, avgPlayers: {}, totalPlayers: 0,
-                realNights: 0, realGames: {},
+                realNights: 0, realGames: {}, realPlayers: 0, realBiggest: null, realRegulars: 0, realBestNight: null,
                 biggest: null, overagePlayers: 0, overageSpendCents: 0,
                 playerGames: 0, regulars: 0, bestNight: null, ok: false };
   const _devices = {};      // device -> how many different nights it turned up on
   const _weekday = {};      // which night of the week they actually run
+  const _rdevices = {};     // row 919: same, real (not test, not kicked) players on real nights only
+  const _rweekday = {};     // row 919: same, real nights only
   try {
     const sessions = await vpaSelect(env, 'vp_sessions',
       'venue_id=eq.' + encodeURIComponent(venueId) + VPA_NOT_DEMO
@@ -17384,6 +17410,7 @@ async function vpaVenueStats(env, venueId, tz) {
            still one person on one night. */
         if (p.device_id) {
           (_devices[p.device_id] = _devices[p.device_id] || {})[p.session_id] = 1;
+          if (!p.kicked) (_rdevices[p.device_id] = _rdevices[p.device_id] || {})[p.session_id] = 1;
         }
       }
     }
@@ -17394,6 +17421,8 @@ async function vpaVenueStats(env, venueId, tz) {
       if (row.real > 0) {
         out.realNights++;
         for (const f of row.formats) out.realGames[f] = (out.realGames[f] || 0) + 1;
+        out.realPlayers += row.real;
+        if (!out.realBiggest || row.real > out.realBiggest.players) out.realBiggest = { players: row.real };
       }
       /* Which night of the week they run, in THEIR timezone. A venue in Perth whose Thursday
          night starts at 7pm is Thursday at 11am UTC, so counting on the raw timestamp would
@@ -17409,6 +17438,11 @@ async function vpaVenueStats(env, venueId, tz) {
              and that is the thing they would be giving up. Counted per night, not per game,
              so three bingo games on one Thursday is one Thursday of bingo. */
           for (const f of row.formats) w.formats[f] = (w.formats[f] || 0) + 1;
+          if (row.real > 0) {
+            const rw = _rweekday[d] = _rweekday[d] || { nights: 0, formats: {} };
+            rw.nights++;
+            for (const f of row.formats) rw.formats[f] = (rw.formats[f] || 0) + 1;
+          }
         }
       }
       out.totalPlayers += row.players;
@@ -17449,6 +17483,23 @@ async function vpaVenueStats(env, venueId, tz) {
     /* Only worth saying when it is actually a pattern. Three nights on a Thursday out of four
        is a venue's trivia night; two out of eleven spread across the week is not, and calling
        it their big night would be us telling them something untrue about their own pub. */
+    for (const dev of Object.keys(_rdevices)) {
+      if (Object.keys(_rdevices[dev]).length > 1) out.realRegulars++;
+    }
+    /* Row 919: the same pattern rule over REAL nights only, for the HQ card (a tests-only venue has no night). */
+    {
+      let rDay = null, rN = 0, rTotal = 0;
+      for (const d of Object.keys(_rweekday)) {
+        rTotal += _rweekday[d].nights;
+        if (_rweekday[d].nights > rN) { rN = _rweekday[d].nights; rDay = d; }
+      }
+      if (rDay && rTotal >= 4 && rN / rTotal >= 0.4) {
+        out.realBestNight = { day: rDay, nights: rN, format: null };
+        const rf = _rweekday[rDay].formats; let rbf = null, rbn = 0;
+        for (const f of Object.keys(rf)) if (rf[f] > rbn) { rbn = rf[f]; rbf = f; }
+        if (rbf && rbn / rN >= 0.5) out.realBestNight.format = rbf;
+      }
+    }
     let topDay = null, topN = 0, total = 0;
     for (const d of Object.keys(_weekday)) {
       total += _weekday[d].nights;
@@ -17558,14 +17609,19 @@ function vpaTenureExact(createdAt, nowMs) {
 /* ROW 919: what the card may say about money, from the subscription the route already reads plus the Stripe
    invoices total (paidCents null = could not be read). Paid means Stripe says active/past_due or an invoice was
    actually paid; a trialing subscription with nothing paid is the free trial. Never an estimate. */
-function vpaCardBilling(sub, paidCents) {
+function vpaCardBilling(sub, paidCents, venueCount, currency) {
   const known = typeof paidCents === 'number' && isFinite(paidCents);
   const st = sub && sub.status ? String(sub.status) : '';
+  const cur = currency ? String(currency).toUpperCase() : null;
+  /* More than one venue on the account: status and invoices are account-wide, not this venue's. Venue count unreadable:
+     not checked, never a claim. */
+  if (typeof venueCount !== 'number' || !(venueCount >= 1)) return { state: 'unknown', status: st || null, paid_cents: null, currency: null, venues: null };
+  if (venueCount > 1) return { state: 'group', status: st || null, paid_cents: null, currency: null, venues: venueCount };
   let state = 'unknown';
   if (known && paidCents > 0) state = 'paid';
-  else if (st === 'active' || st === 'past_due') state = 'paid';
   else if (st === 'trialing' && (!known || paidCents === 0)) state = 'trial';
-  return { state: state, status: st || null, paid_cents: known ? paidCents : null };
+  else if (st === 'active' || st === 'past_due') state = 'open';
+  return { state: state, status: st || null, paid_cents: known ? paidCents : null, currency: known ? cur : null, venues: venueCount };
 }
 function vpaTenureWords(createdAt, asAtMs) {
   const t = Date.parse(createdAt || '');

@@ -35,7 +35,7 @@ function seed(kind) {
     DB.vp_games = [{ session_id: 's1', format: 'musical_bingo' }, { session_id: 's2', format: 'musical_bingo' }];
     DB.vp_players = [];
     STRIPE = { 'subscriptions/sub_1': { id: 'sub_1', status: 'trialing', cancel_at: 1798000000, items: { data: [{ price: { unit_amount: 300, id: 'price_x' } }] } },
-               'invoices': { data: [{ status: 'paid', amount_paid: 0 }, { status: 'paid', amount_paid: 0 }, { status: 'paid', amount_paid: 0 }] } };
+               'invoices': { data: [{ status: 'paid', amount_paid: 0, currency: 'aud' }, { status: 'paid', amount_paid: 0, currency: 'aud' }, { status: 'paid', amount_paid: 0, currency: 'aud' }] } };
   } else {
     DB.vp_sessions = [1, 2, 3].map(function (i) { return { id: 'p' + i, started_at: '2026-10-0' + i + 'T09:00:00Z', opened_at: null, overage_approved_count: 0 }; });
     DB.vp_games = [{ session_id: 'p1', format: 'trivia' }, { session_id: 'p2', format: 'trivia' }, { session_id: 'p3', format: 'musical_bingo' }];
@@ -43,13 +43,14 @@ function seed(kind) {
     ['p1', 'p2', 'p3'].forEach(function (sid, i) { for (var n = 0; n < 4 + i; n++) DB.vp_players.push({ session_id: sid, device_id: 'd' + n, is_test: false, kicked: false }); });
     DB.vp_players.push({ session_id: 'p3', device_id: 'kk', is_test: false, kicked: true });
     STRIPE = { 'subscriptions/sub_1': { id: 'sub_1', status: 'active', cancel_at: 1798000000, items: { data: [{ price: { unit_amount: 300, id: 'price_x' } }] } },
-               'invoices': { data: [{ status: 'paid', amount_paid: 15000 }, { status: 'paid', amount_paid: 15000 }, { status: 'open', amount_paid: 0 }] } };
+               'invoices': { data: [{ status: 'paid', amount_paid: 15000, currency: 'aud' }, { status: 'paid', amount_paid: 15000, currency: 'aud' }, { status: 'open', amount_paid: 0, currency: 'aud' }] } };
   }
 }
 function parseEq(q, col) { var m = new RegExp('(?:^|&)' + col + '=eq\\.([^&]*)').exec(q); return m ? decodeURIComponent(m[1]) : null; }
 function fakeSelect(env, table, q) {
   var rows = DB[table] || [];
   var id = parseEq(q, 'id'); if (id) rows = rows.filter(function (r) { return r.id === id; });
+  var fid = parseEq(q, 'founding_id'); if (fid) rows = rows.filter(function (r) { return r.founding_id === fid; });
   var m = /session_id=in\.\(([^)]*)\)/.exec(q);
   if (m) { var ids = m[1].split(',').map(decodeURIComponent); rows = rows.filter(function (r) { return ids.indexOf(r.session_id) >= 0; }); }
   if (table === 'vp_players' && /is_test=not\.is\.true/.test(q)) rows = rows.filter(function (r) { return r.is_test !== true; });
@@ -95,7 +96,7 @@ check('Northcott: with us is exactly 14 minutes', n.with_us.exact === '14 minute
 check('Northcott: the card reads "With us 14 minutes", never "few weeks"', /With us 14 minutes/.test(nt) && !/few weeks/.test(nt), nt);
 check('Northcott: real nights 0 and no real games (2 sessions had games, nobody joined)', n.stats.nights === 2 && n.stats.realNights === 0 && Object.keys(n.stats.realGames).length === 0, n.stats);
 check('Northcott: the card reads "Nights run tests only" and no game line says 2', /Nights run tests only/.test(nt) && !/musical bingo 2/.test(nt) && !/Nights run 2/.test(nt), nt);
-check('Northcott: the card says Paid so far (Stripe) $0.00 and never $150', /Paid so far \(Stripe\) \$0\.00/.test(nt) && !/150/.test(nt) && !/about/i.test(nt), nt);
+check('Northcott: the card says Paid so far (Stripe, before refunds) AUD 0.00 and never $150', /Paid so far \(Stripe, before refunds\) AUD 0\.00/.test(nt) && !/150/.test(nt) && !/about/i.test(nt), nt);
 check('Northcott: the badge says free trial, never paid, not "paid period"', badgeText(n.billing) === 'On the free trial, never paid', badgeText(n.billing));
 check('Northcott: the invoices read is the one extra Stripe call, by subscription', stripeCalls.some(function (c) { return /^invoices\?subscription=sub_1/.test(c); }), stripeCalls);
 
@@ -114,7 +115,7 @@ check('paid venue: Worker says paid, 300 dollars from Stripe', p.billing.state =
 check('paid venue: badge keeps "Still inside their paid period"', badgeText(p.billing) === 'Still inside their paid period', badgeText(p.billing));
 check('paid venue: nights run 3 (real), trivia 2 and musical bingo 1', p.stats.realNights === 3 && /Nights run 3/.test(pt) && /trivia 2/.test(pt) && /musical bingo 1/.test(pt), pt);
 check('paid venue: the kicked player is not counted as real but the existing player count is unchanged', p.stats.totalPlayers === 16 && p.stats.nights === 3, p.stats);
-check('paid venue: Paid so far (Stripe) $300.00 on the card', /Paid so far \(Stripe\) \$300\.00/.test(pt), pt);
+check('paid venue: Paid so far (Stripe, before refunds) AUD 300.00 on the card', /Paid so far \(Stripe, before refunds\) AUD 300\.00/.test(pt), pt);
 check('paid venue: with us uses the months wording after 60 days', p.with_us.exact === null && /With us 6 months/.test(pt) || /With us \d+ months/.test(pt), p.with_us);
 
 /* 4. real-player rule: a session whose only players are kicked is tests only */
@@ -132,6 +133,46 @@ check('30 seconds reads 1 minute, 1 minute reads 1 minute, 59 minutes reads 59 m
 check('1 hour reads 1 hour, 23 hours reads 23 hours', ago(3600000) === '1 hour' && ago(23 * 3600000) === '23 hours', [ago(3600000), ago(23 * 3600000)]);
 check('1 day reads 1 day, 59 days reads 59 days, 60 days is left to the months wording (null)', ago(86400000) === '1 day' && ago(59 * 86400000) === '59 days' && ago(60 * 86400000) === null, [ago(86400000), ago(59 * 86400000)]);
 check('no created_at gives null (the card then shows no With us row)', TX('', NOW) === null);
+
+/* 5b. REVIEW FIXES (27 Nov) */
+function fx() { return { state: 'x' }; }
+/* (1) active or past_due with nothing paid (a failed first charge, a 100% coupon) is never "paid period" */
+seed('paid'); STRIPE['subscriptions/sub_1'].status = 'past_due'; STRIPE['invoices'] = { data: [{ status: 'open', amount_paid: 0, currency: 'aud' }] };
+var pd = call();
+check('past_due, nothing paid: state open, paid 0, badge "Account open, no payment recorded", never "paid period"', pd.billing.state === 'open' && pd.billing.paid_cents === 0 && badgeText(pd.billing) === 'Account open, no payment recorded', pd.billing);
+seed('paid'); delete STRIPE['invoices'];
+var au = call();
+check('active, invoices unreadable: badge "Account open, payment not checked", never "paid period"', au.billing.state === 'open' && au.billing.paid_cents === null && badgeText(au.billing) === 'Account open, payment not checked', au.billing);
+check('hq badge: state paid without a positive paid_cents is not "paid period"', F.words({ state: 'paid', paid_cents: 0 }) !== 'Still inside their paid period' && F.words({ state: 'paid' }) !== 'Still inside their paid period');
+/* (2) group account: more than one venue on the subscription */
+function seedGroup() { seed('northcott'); STRIPE['subscriptions/sub_1'].status = 'active'; STRIPE['invoices'] = { data: [{ status: 'paid', amount_paid: 90000, currency: 'aud' }] }; DB.vp_venues.push({ id: 'v2', name: 'sibling', slug: 'sib', status: 'active', founding_id: 'f1', created_at: '2026-01-01T00:00:00Z' }); }
+seedGroup(); var gp = call(); var gt = cardText(gp);
+check('group account: billing state group, no paid_cents, 2 venues', gp.billing.state === 'group' && gp.billing.paid_cents === null && gp.billing.venues === 2, gp.billing);
+check('group account: badge "Group account: billing is shared", never "paid period"', badgeText(gp.billing) === 'Group account: billing is shared', badgeText(gp.billing));
+check('group account: card says "Spend group account, not this venue" and shows no total', /Spend group account, not this venue/.test(gt) && !/Paid so far \(Stripe/.test(gt) && !/900/.test(gt), gt);
+seed('northcott'); DB.venueplay_founding = [];
+var nf2 = call();
+check('venue count unreadable (no account row): not checked, neutral badge, no spend', nf2.billing.state === 'unknown' && nf2.billing.paid_cents === null, nf2.billing);
+/* (3) has_more */
+seed('paid'); STRIPE['invoices'].has_more = true; var hm = call();
+check('invoices has_more: spend not checked, no low total, no "paid period"', hm.billing.paid_cents === null && /Spend not checked/.test(cardText(hm)) && badgeText(hm.billing) !== 'Still inside their paid period', hm.billing);
+/* (4) currency and refunds */
+seed('paid'); STRIPE['invoices'].data.forEach(function (i) { i.currency = 'nzd'; }); var nz = call();
+check('NZD invoices: the card says NZD 300.00, before refunds, never a bare $', nz.billing.currency === 'NZD' && /Paid so far \(Stripe, before refunds\) NZD 300\.00/.test(cardText(nz)) && !/\$/.test(cardText(nz)), cardText(nz));
+seed('paid'); STRIPE['invoices'].data[1].currency = 'nzd'; var mx = call();
+check('mixed currencies: spend not checked', mx.billing.paid_cents === null && /Spend not checked/.test(cardText(mx)), mx.billing);
+/* (5) tests-only venue with 4+ test sessions shows no Their night, Phones, Biggest room or Came back */
+seed('paid'); DB.vp_sessions = []; DB.vp_games = []; DB.vp_players = [];
+for (var q = 1; q <= 5; q++) { DB.vp_sessions.push({ id: 't' + q, started_at: '2026-10-0' + q + 'T09:00:00Z', opened_at: null, overage_approved_count: 0 }); DB.vp_games.push({ session_id: 't' + q, format: 'trivia' }); DB.vp_players.push({ session_id: 't' + q, device_id: 'dd', is_test: false, kicked: true }); }
+var to = call(); var tt = cardText(to);
+check('tests-only venue (5 sessions, only kicked players): the worker still has its old bestNight but the card shows none of Their night, Phones, Biggest room, Came back', to.stats.bestNight && !/Their night/.test(tt) && !/Phones/.test(tt) && !/Biggest room/.test(tt) && !/Came back/.test(tt) && /Nights run tests only/.test(tt), tt);
+check('tests-only venue: real fields are empty', to.stats.realPlayers === 0 && to.stats.realBiggest === null && to.stats.realRegulars === 0 && to.stats.realBestNight === null, to.stats);
+seed('paid'); var pn = call(); var pnt = cardText(pn);
+check('paid venue with real nights: Phones, Biggest room come from real players only (kicked excluded)', /Phones 15/.test(pnt) && /Biggest room 6 players/.test(pnt), pnt);
+seed('paid'); DB.vp_sessions = []; DB.vp_games = []; DB.vp_players = [];
+for (var q2 = 1; q2 <= 5; q2++) { DB.vp_sessions.push({ id: 'r' + q2, started_at: '2026-10-0' + q2 + 'T09:00:00Z', opened_at: null, overage_approved_count: 0 }); DB.vp_games.push({ session_id: 'r' + q2, format: 'trivia' }); DB.vp_players.push({ session_id: 'r' + q2, device_id: 'aa', is_test: false, kicked: false }); }
+var rn = call();
+check('five real nights on one day pattern: Their night and Came back show', rn.stats.realBestNight && /Their night/.test(cardText(rn)) && /Came back 1 people/.test(cardText(rn)), cardText(rn));
 
 /* 6. nothing else on the card changed, and no price words were added */
 check('a gone venue keeps its own badges', badgeText(null, true) === 'Subscription ended', badgeText(null, true));

@@ -2087,7 +2087,9 @@
      billing is known the badge says only that the account is still open. Billing comes from /admin/venue-detail?billing_only=1. */
   function cxBadgeWords(bill){
     var b = bill || {};
-    if (b.state === "paid") return "Still inside their paid period";
+    if (b.state === "paid" && typeof b.paid_cents === "number" && b.paid_cents > 0) return "Still inside their paid period";
+    if (b.state === "group") return "Group account: billing is shared";
+    if (b.state === "open") return b.paid_cents === 0 ? "Account open, no payment recorded" : "Account open, payment not checked";
     if (b.state === "trial") return b.paid_cents === 0 ? "On the free trial, never paid" : "On the free trial";
     return "Cancelled, account still open";
   }
@@ -2149,13 +2151,16 @@
     var nightsRun = hasReal ? st.realNights : st.nights;
     var gameCounts = hasReal ? (st.realGames || {}) : (st.games || {});
     if (st.nights) rows.push(['Nights run', nightsRun ? String(nightsRun) : 'tests only']);
-    if (st.totalPlayers) rows.push(['Phones', String(st.totalPlayers)]);
-    if (st.bestGame && st.bestGame.players) rows.push(['Biggest room', st.bestGame.players + ' players']);
-    if (st.regulars) rows.push(['Came back', st.regulars + ' people']);
-    if (st.bestNight) rows.push(['Their night', st.bestNight.day + (st.bestNight.format? ' ' + st.bestNight.format.replace(/_/g,' ') : '')]);
+    /* These four read the real-player fields too (test sessions and kicked players never count); an older Worker without them shows none. */
+    var rPhones = hasReal ? st.realPlayers : 0, rBig = hasReal ? st.realBiggest : null, rBack = hasReal ? st.realRegulars : 0, rNight = hasReal ? st.realBestNight : null;
+    if (rPhones) rows.push(['Phones', String(rPhones)]);
+    if (rBig && rBig.players) rows.push(['Biggest room', rBig.players + ' players']);
+    if (rBack) rows.push(['Came back', rBack + ' people']);
+    if (rNight) rows.push(['Their night', rNight.day + (rNight.format? ' ' + rNight.format.replace(/_/g,' ') : '')]);
     /* Row 919: no estimate. Only what Stripe says was paid on this account; otherwise "not checked". */
     var bl = d.billing || {};
-    if (typeof bl.paid_cents === 'number') rows.push(['Paid so far (Stripe)', fmtMoney(bl.paid_cents)]);
+    if (bl.state === 'group') rows.push(['Spend', 'group account, not this venue']);
+    else if (typeof bl.paid_cents === 'number' && bl.currency) rows.push(['Paid so far (Stripe, before refunds)', bl.currency + ' ' + (bl.paid_cents/100).toFixed(2)]);
     else rows.push(['Spend', 'not checked']);
     if (st.overagePlayers) rows.push(['Overages', st.overagePlayers + ' players, ' + fmtMoney(d.overage_cents)]);
     var games = Object.keys(gameCounts).sort(function(a,b){ return gameCounts[b]-gameCounts[a]; });
@@ -2174,7 +2179,7 @@
       +   '<button class="btn ghost sp" data-optincsv="'+esc(d.venue&&d.venue.id?d.venue.id:'')+'">Download player opt-ins</button>'
       +   '<span class="note" data-optinmsg="'+esc(d.venue&&d.venue.id?d.venue.id:'')+'" style="margin-left:10px"></span>'
       + '</div>'
-      + '<div class="note" style="margin:8px 0 0">Paid so far is what Stripe shows as paid on this whole account (every venue on it), never an estimate. Not checked means Stripe could not be read just now.</div>';
+      + '<div class="note" style="margin:8px 0 0">Paid so far is what Stripe shows as paid on the account, before any refunds, never an estimate. On a group account the spend is shared, so none is shown for this venue. Not checked means Stripe could not be read just now.</div>';
   }
   /* A DISCOUNT, FROM THE SCREEN WHERE YOU DECIDE TO OFFER ONE. Dean, 17 Sep 2026: "we
      should also be able to give a discount on either screen."
