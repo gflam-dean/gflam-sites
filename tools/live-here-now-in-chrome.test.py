@@ -1161,6 +1161,8 @@ def main():
         where_step(tb, 'bodalla', 'Bodalla Pub')
         FAKE['gone_board'] = set([BODALLA])
         play_round(tb, [True] * 5)
+        tb.tap_id('tabWeek')      # the page asks for a board only when a player opens a tab: the Worker answers 404 here
+        wait(tb, lambda s: 'having a rest' in ' '.join(x.get('text', '') for x in (s.get('rows') or [])))
         FAKE['gone_board'] = set()
         sv = tb.js('localStorage.getItem("vp-lhn-place")')
         check('the board answered 404 (No board for that place): the saved place is forgotten, so the next scan does not offer it', sv is None, sv)
