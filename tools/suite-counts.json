@@ -872,7 +872,7 @@
   "counted_by": "lines"
  },
  "tools/test-console-status-area.js": {
-  "checks": 95,
+  "checks": 99,
   "counted_by": "lines"
  },
  "tools/test-console-venue-from-link.js": {

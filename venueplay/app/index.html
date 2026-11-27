@@ -451,9 +451,10 @@
      420px wide or less and 700px tall or less only: the pattern name may wrap (15px, never cut; a venue's own long name breaks
      inside a word rather than spill). Called and Playing stay on one line. The wrap adds 18px, which put Play on 14px under the
      fold at 360x640 with a claim waiting, so the gaps above the claim queue give back 20px: the last ball's padding, Next number
-     52 -> 48px (44 floor kept), the gap over "Claim queue". Same words, same order, nothing hidden. Before the 340 block, so a
-     320 phone keeps that block's own (smaller) values. */
-  @media (max-width:420px) and (max-height:700px){
+     52 -> 48px (44 floor kept), the gap over "Claim queue". Same words, same order, nothing hidden. From 341px wide only: a 320
+     phone gets the 340 block alone, which already carries all five of these (with its own smaller values), so 320 renders exactly
+     as before and its prove rows keep their sensitivity (review 27 Nov). */
+  @media (min-width:341px) and (max-width:420px) and (max-height:700px){
     body.vp-live #bingoView #livePattern{white-space:normal;overflow-wrap:anywhere}
     body.vp-live #bingoView .lastball{padding-top:4px;padding-bottom:4px}
     body.vp-live #bingoView #nextBtn{min-height:48px}

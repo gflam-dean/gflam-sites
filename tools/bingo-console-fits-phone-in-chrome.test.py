@@ -29,6 +29,12 @@ cut, never spilling past its edge), it does not paint over the Playing box, and 
 its first line (and with a claim, Confirm winner / Play on) still fit as above, STRICT (no scroll) from 640 tall; the claim-state
 KNOWN LIMIT (one short scroll) is kept at 320x568 only. A venue's own 30-character name is checked for no spill; its fit is printed.
 
+ROUND 2 (27 Nov 2026, after review): the venue's own 30-character name and a LONG PRIZE ("Playing for ..." wraps, with "Custom pattern"
+in the Pattern box) are asserted through one bounded KNOWN LIMIT path (bounded_fit): nothing cut or off the side, Next number and the
+last ball on screen with no scroll, the claim heading and its first line on screen with no scroll or ONE short scroll (<= 160 px), and
+with a claim Confirm winner / Play on the same with nothing over them. Two realistic browser viewports are added to the long-name
+sizes: 390x664 (an iPhone 12 to 16 in Safari with its bars shown) and 360x672 (a Galaxy A in Chrome), both strict like 640+.
+
 and that the switch still works from there: opened, it is on screen, ticked (as set before the game), and a tap
 turns early calls off for the setup box too (the same G.allowEarly), and back on.
 
@@ -197,7 +203,9 @@ def fits(r, sid, state, first_has):
 
 
 LONG_PATTERNS = ('Full house', 'Custom pattern', 'Four corners', 'Middle line', 'Bottom line')
-LONG_SIZES = ((320, 568), (360, 640), (375, 667), (390, 844))
+LONG_SIZES = ((320, 568), (360, 640), (375, 667), (390, 844), (390, 664), (360, 672))
+# 390x664 and 360x672 (round 2, 27 Nov 2026): what a real iPhone 12 to 16 (Safari, bars shown) and a Galaxy A (Chrome) give the page,
+# not the device size. Both are 700 tall or less, so they get the short-phone blocks; the suite's other 390 row (390x844) never did.
 # A venue's own pattern can be named up to 30 characters (#cpName maxlength="30"). Asserted: it stays inside its box and off the
 # Playing box. Its fit (a 3 or 4 line name) is MEASURED and printed only: no venue runs one today and the brief covers the 5 names above.
 VENUE_LONG = 'Postage stamp in every corner'
@@ -237,7 +245,11 @@ def long_patterns(r, sid, state, first_has):
                 bt = r.json(sid, BTNS)
                 print('  measured %s: Confirm winner bottom %s, Play on bottom %s of %s' % (tag, (bt.get('confirm') or {}).get('bottom'), (bt.get('play') or {}).get('bottom'), bt.get('ih')))
             if name == VENUE_LONG:
-                print('  (%s: a venue\'s own 30-character name: fit measured above, not asserted)' % tag)
+                # Round 2: asserted through the bounded KNOWN LIMIT path (a 3 or 4 line name may cost one short scroll, never more)
+                bounded_fit(r, sid, tag, state, first_has, w, h)
+                if state == 'claim':
+                    ok(tag + ': CONTROL: the 30-character name was still in the Pattern box when it was measured',
+                       r.ask(sid, 'document.getElementById("livePattern").textContent') == name)
                 continue
             # The long-name rows are STRICT from 640 tall (360x640 fits with "One line", so a long name must not cost it); the KNOWN LIMIT is 320x568 only
             if state == 'claim' and h < 640:
@@ -255,6 +267,74 @@ def long_patterns(r, sid, state, first_has):
                    r.ask(sid, 'document.getElementById("livePattern").textContent') == name)
             png(r, sid, 'bingo-host-%s-pattern-%s-%dx%d.png' % (state, name.lower().replace(' ', '-'), w, h))
     r.ask(sid, 'document.getElementById("livePattern").textContent="One line"; window.scrollTo(0,0); true'); time.sleep(0.3)
+
+
+def bounded_fit(r, sid, tag, state, first_has, w, h):
+    """THE BOUNDED KNOWN LIMIT PATH, for venue text that can run long (a venue's own 30-character pattern name, a long prize):
+    no sideways scroll; Next number and the last ball wholly on screen with NO scroll; the claim heading and its first line wholly on
+    screen with no scroll or after ONE short scroll (<= SHORT_SCROLL px); with a claim waiting, Confirm winner / Play on the same with
+    nothing over them (claim_buttons' KNOWN LIMIT path at every size). Anything needing more scroll, or covered, is a FAIL."""
+    r.ask(sid, 'window.scrollTo(0,0); true'); time.sleep(0.3)
+    m = r.json(sid, MEASURE)
+    n, b = m.get('next'), m.get('ball')
+    ok(tag + ': KNOWN LIMIT path: nothing runs off the side, and Next number and the last ball are wholly on screen with no scroll',
+       m['sy'] == 0 and m['sw'] <= m['w'] and bool(n) and bool(b) and n['top'] >= 0 and b['top'] >= 0 and n['bottom'] <= m['h'] and b['bottom'] <= m['h'], m)
+    hd, f = m.get('head'), m.get('first')
+    def whole(mm):
+        hh, ff = mm.get('head'), mm.get('first')
+        return bool(hh) and bool(ff) and hh['top'] >= 0 and ff['top'] >= 0 and hh['bottom'] <= mm['h'] and ff['bottom'] <= mm['h'] and first_has in (mm.get('firstText') or '')
+    if whole(m):
+        good, saw = True, m
+    else:
+        r.ask(sid, 'window.scrollTo(0,%d); true' % SHORT_SCROLL); time.sleep(0.4)
+        m2 = r.json(sid, MEASURE)
+        print('  KNOWN LIMIT %s: the claim line ends at %s of %s at scroll 0: one short scroll (<= %dpx) is needed (scrolled %spx)'
+              % (tag, f and f['bottom'], m['h'], SHORT_SCROLL, m2.get('sy')))
+        good, saw = 0 < m2['sy'] <= SHORT_SCROLL and whole(m2), [m, m2]
+        r.ask(sid, 'window.scrollTo(0,0); true'); time.sleep(0.3)
+    ok(tag + ': KNOWN LIMIT path: the claim heading and its first line (%s) are wholly on screen, with no scroll or after ONE short scroll (<= %dpx)'
+       % (first_has, SHORT_SCROLL), good, saw)
+    if state == 'claim':
+        claim_buttons(r, sid, tag, w, h, strict_h=10 ** 6)
+
+
+# A LONG PRIZE (round 2, 27 Nov 2026): the prize box on the setup screen has no length limit and the console paints it in the
+# "Playing for ..." line on every render ($("prizeLine2").innerHTML="Playing for <b>"+esc(G.prize)+"</b>"). Written here the same way,
+# with the widest built-in pattern name in the Pattern box, in one synchronous script, then measured: the whole prize is shown (it may
+# wrap, never cut, nothing off the side), and the rest goes through bounded_fit.
+LONG_PRIZE = '$100 bar tab, a meat tray and a bottle of wine'
+PRIZESET = r'''(function(prize, pat){
+  document.getElementById("livePattern").textContent=pat;
+  var l=document.getElementById("prizeLine2"); l.innerHTML="Playing for <b></b>"; l.querySelector("b").textContent=prize;
+  var rg=document.createRange(); rg.selectNodeContents(l); var t=rg.getBoundingClientRect(), b=l.getBoundingClientRect();
+  var m=JSON.parse(%s);
+  m.prize={ text:l.textContent, sw:l.scrollWidth, cw:l.clientWidth, tl:Math.round(t.left), tr:Math.round(t.right), tb:Math.round(t.bottom),
+    bl:Math.round(b.left), br:Math.round(b.right), bb:Math.round(b.bottom), lines:Math.round(t.height/parseFloat(getComputedStyle(l).lineHeight||"20")),
+    vis:!!(l.checkVisibility ? l.checkVisibility() : true), ws:getComputedStyle(l).whiteSpace, ov:getComputedStyle(l).overflow };
+  return JSON.stringify(m);
+})(%%s, %%s)''' % MEASURE
+
+
+def long_prize(r, sid, state, first_has):
+    """A long prize with "Custom pattern" at each long-name size: the whole prize shows, and the bounded KNOWN LIMIT path holds."""
+    for (w, h) in LONG_SIZES:
+        size(r, sid, w, h)
+        m = r.json(sid, PRIZESET % (json.dumps(LONG_PRIZE), json.dumps('Custom pattern')))
+        tag = '%s, a long prize ("%s") with Pattern "Custom pattern" at %dx%d' % (state, LONG_PRIZE, w, h)
+        p = m.get('prize') or {}
+        f = m.get('first')
+        print('  measured %s: prize line %s lines, text %s-%s in %s-%s, bottom %s; claim line bottom %s of %s'
+              % (tag, p.get('lines'), p.get('tl'), p.get('tr'), p.get('bl'), p.get('br'), p.get('tb'), f and f['bottom'], m['h']))
+        ok(tag + ': the whole prize is shown in "Playing for ..." (it may wrap; never cut, never past its line or off the side)',
+           p.get('text') == 'Playing for ' + LONG_PRIZE and p.get('vis') is True and p['sw'] <= p['cw'] + 1 and p['tl'] >= p['bl'] - 1
+           and p['tr'] <= p['br'] + 1 and p['tb'] <= p['bb'] + 1 and p['tl'] >= 0 and p['tr'] <= m['w'], p)
+        bounded_fit(r, sid, tag, state, first_has, w, h)
+        ok(tag + ': CONTROL: the long prize and the long pattern name were still shown when the rest was measured',
+           r.ask(sid, 'document.getElementById("prizeLine2").textContent+"|"+document.getElementById("livePattern").textContent')
+           == 'Playing for ' + LONG_PRIZE + '|Custom pattern')
+        png(r, sid, 'bingo-host-%s-long-prize-%dx%d.png' % (state, w, h))
+    r.ask(sid, ('(function(){ var l=document.getElementById("prizeLine2"); l.innerHTML="Playing for <b></b>"; l.querySelector("b").textContent="Meat tray";'
+                ' document.getElementById("livePattern").textContent="One line"; window.scrollTo(0,0); return true; })()')); time.sleep(0.3)
 
 
 def call_one(r, host):
@@ -305,6 +385,7 @@ def play():
         time.sleep(1)
         fits(r, host, 'calling', 'No claims yet')
         long_patterns(r, host, 'calling', 'No claims yet')
+        long_prize(r, host, 'calling', 'No claims yet')
 
         # THE SWITCH STILL WORKS FROM THERE
         size(r, host, 390, 844)
@@ -330,6 +411,7 @@ def play():
         time.sleep(1.2)
         fits(r, host, 'claim', 'Ann')
         long_patterns(r, host, 'claim', 'Ann')
+        long_prize(r, host, 'claim', 'Ann')
         ok('no script errors on the console', r.ask(host, 'window.__errs.length') == 0, r.ask(host, 'JSON.stringify(window.__errs)'))
         r.close_tab(ptid); r.close_tab(tid)
     finally:

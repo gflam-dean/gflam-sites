@@ -427,7 +427,7 @@ section('Phone taps reach 44px on every host console, and the musical "No TV" li
    on phones 420px wide and 700px tall or less, and that it lets the name wrap without hiding or shrinking anything. */
 section('Bingo: a long pattern name wraps inside its box on a 360 to 420 px short phone');
 (function () {
-  var css = readFile('venueplay/app/index.html').replace(/\/\*[\s\S]*?\*\//g, ''), head = '@media (max-width:420px) and (max-height:700px){';
+  var css = readFile('venueplay/app/index.html').replace(/\/\*[\s\S]*?\*\//g, ''), head = '@media (min-width:341px) and (max-width:420px) and (max-height:700px){';
   var i = css.indexOf(head), body = null;
   if (i >= 0) { var d = 0; for (var k = i + head.length - 1; k < css.length; k++) { if (css[k] === '{') d++; else if (css[k] === '}') { d--; if (d === 0) { body = css.slice(i + head.length, k).trim(); break; } } } }
   var rs = []; if (body) { var re = /([^{}]+)\{([^{}]*)\}/g, m; while ((m = re.exec(body))) rs.push({ sel: m[1].trim(), body: m[2] }); }
