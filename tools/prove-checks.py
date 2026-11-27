@@ -4741,7 +4741,10 @@ MUTATIONS = [
      '    if (!verdict.ok) { await helpAckSkipped(env, t, to, verdict.reason); return false; }\n',
      '',
      'the help desk thanks robots again (Instantly alerts, donotreply_ addresses)'),
-    ('test-help-desk.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+    # T1 (28 Nov): judged by test-help-alerts.js now. With 856 the help-desk sample (notifications@nt1.instantly.ai)
+    # is also caught by HELP_ACK_ROBOT_LOCAL, so test-help-desk stayed green; the ACKTABLE rows amy@ and
+    # support@instantly.ai (robot_address) reach this line alone (helpAckAllowed called directly).
+    ('test-help-alerts.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      '  if (/(^|\\.)instantly\\.ai$/.test(dom)) return true;',
      '  if (/(^|\\.)instantly\\.zz$/.test(dom)) return true;',
      "Instantly's notification robot is mailed a thank-you for every lead (any instantly.ai address is thanked again)"),
