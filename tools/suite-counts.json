@@ -323,6 +323,10 @@
   "checks": 1086,
   "counted_by": "lines"
  },
+ "tools/hq-feedback-in-chrome.test.py": {
+  "checks": 16,
+  "counted_by": "lines"
+ },
  "tools/hq-journey-in-chrome.test.py": {
   "checks": 28,
   "counted_by": "lines"
@@ -2501,6 +2505,10 @@
  },
  "tools/test-add-card-terms.js": {
   "checks": 41,
+  "counted_by": "lines"
+ },
+ "tools/test-hq-feedback.js": {
+  "checks": 47,
   "counted_by": "lines"
  },
  "tools/test-hq-menu.js": {

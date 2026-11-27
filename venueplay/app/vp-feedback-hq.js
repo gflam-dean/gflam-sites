@@ -1,0 +1,191 @@
+/* ============================================================================
+   HQ > SUPPORT > FEEDBACK (INBOX 936, Dean 27 Nov 2026: "I've submitted feedback in games, where's that?").
+   Loaded by app/hq.html with one line; started by VPFeedbackHQ.init({ post, venues }) with hq.html's own workerPost and
+   its venue list, so this file has no login of its own.
+
+   What players said after a game, newest first, from POST /admin/feedback (the Worker's vpaHandleFeedbackHq, HQ only:
+   any signed-in Gflam admin; a venue login or no login is refused there with 401 or 403). Each note shows the venue, the
+   game, the night, the rating, the tags and the player's own words, and "wants a reply" with its help desk ticket.
+   Filters: month, venue, game (sent to the Worker, which does the filtering).
+
+   WHO SEES WHAT (memory "Player feedback rules", 1 Nov 2026): a venue sees only COUNTS of "Loved it" and "Good". HQ sees
+   everything, here. The route never returns an email or a name: "wants a reply" means the player ticked the box and left an
+   email, and that email lives only on the help desk ticket, to answer this feedback and nothing else.
+
+   A PLAYER'S WORDS ARE NEVER HTML. Every note, tag and venue name goes in with textContent, never innerHTML.
+   ========================================================================== */
+(function (root) {
+  "use strict";
+  var doc = root.document;
+  var H = { post: null, venues: function () { return []; } };
+  var S = { month: "", venue: "", game: "", loading: false, opened: false, seq: 0 };
+  var RATING = { 3: "Loved it", 2: "Good", 1: "Not for me" };
+  var GAMES = [["", "All games"], ["trivia", "Trivia"], ["musical_bingo", "Musical bingo"], ["bingo", "Bingo"]];
+  var MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  var MONTH_LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+  /* ---- pure: no page, no network (tools/test-hq-feedback.js runs these) ---- */
+  /* The month in Brisbane, "YYYY-MM", for a time in ms. */
+  function brisMonth(ms) {
+    var d = new Date(ms + 10 * 3600 * 1000);   // Brisbane is UTC+10 all year (no daylight saving)
+    return d.getUTCFullYear() + "-" + ("0" + (d.getUTCMonth() + 1)).slice(-2);
+  }
+  /* The last n months, newest first, as [value, words]. */
+  function monthsBack(ms, n) {
+    var m = brisMonth(ms), y = +m.slice(0, 4), mo = +m.slice(5, 7), out = [];
+    for (var i = 0; i < n; i++) {
+      out.push([y + "-" + ("0" + mo).slice(-2), MONTH_LONG[mo - 1] + " " + y]);
+      mo--; if (mo < 1) { mo = 12; y--; }
+    }
+    return out;
+  }
+  /* What the Worker is asked for: only filters it knows, only well-formed ones. */
+  function requestFor(st) {
+    var b = {};
+    if (/^\d{4}-(0[1-9]|1[0-2])$/.test(String(st.month || ""))) b.month = st.month;
+    if (/^[0-9a-fA-F-]{36}$/.test(String(st.venue || ""))) b.venue_id = st.venue;
+    var g = String(st.game || "");
+    for (var i = 0; i < GAMES.length; i++) if (GAMES[i][0] && GAMES[i][0] === g) b.format = g;
+    return b;
+  }
+  /* "#help-123" opens that ticket (vp-helpdesk-hq.js); a ticket the Worker could not number goes to the help desk list. */
+  function ticketHref(n) {
+    var no = n && n.ticket_no != null ? parseInt(n.ticket_no, 10) : NaN;
+    if (isFinite(no) && no > 0) return "#help-" + no;
+    return n && n.has_ticket ? "#helpdesk" : "";
+  }
+  function nightWords(night) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(night || ""));
+    return m ? (+m[3]) + " " + MON[+m[2] - 1] + " " + m[1] : "";
+  }
+  /* One note, as the plain strings the card shows. Nothing here is HTML. */
+  function noteView(n) {
+    n = n || {};
+    var href = ticketHref(n);
+    var reply = "";
+    if (n.wants_reply) reply = href === "#helpdesk" ? "Wants a reply: ticket in the help desk"
+      : href ? "Wants a reply: ticket #" + href.slice(6) : "Wants a reply (no ticket was made)";
+    return {
+      venue: String(n.venue || "A venue") + (n.state ? " (" + n.state + ")" : ""),
+      game: String(n.format || "game"),
+      night: nightWords(n.night),
+      rating: RATING[n.rating] || "Rated",
+      ratingKey: n.rating === 3 ? "loved" : n.rating === 2 ? "good" : "bad",
+      tags: (n.tags || []).map(String).join(", "),
+      note: String(n.note || ""),
+      reply: reply, href: href
+    };
+  }
+  function emptyWords(st, venueName) {
+    var m = /^(\d{4})-(\d{2})$/.exec(String(st.month || "")), when = m ? MONTH_LONG[+m[2] - 1] + " " + m[1] : "this month";
+    var g = ""; GAMES.forEach(function (x) { if (x[0] && x[0] === st.game) g = x[1].toLowerCase() + " "; });
+    return "No player " + g + "feedback for " + when + (venueName ? " at " + venueName : "") + ".";
+  }
+
+  /* ---- the page ---- */
+  function $(id) { return doc.getElementById(id); }
+  function el(tag, cls, text) { var e = doc.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function shell() {
+    var pane = $("paneFeedback"); if (!pane || pane.getAttribute("data-built")) return;
+    pane.setAttribute("data-built", "1");
+    S.month = brisMonth(Date.now());
+    var months = monthsBack(Date.now(), 12).map(function (m) { return '<option value="' + m[0] + '"' + (m[0] === S.month ? " selected" : "") + ">" + m[1] + "</option>"; }).join("");
+    var games = GAMES.map(function (g) { return '<option value="' + g[0] + '">' + g[1] + "</option>"; }).join("");
+    /* Static markup only: no player text goes through this innerHTML. */
+    pane.innerHTML =
+      '<style>'
+      + '#fbFilters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}'
+      + '#fbFilters select,#fbFilters button{min-height:44px;flex:1 1 140px;max-width:100%;box-sizing:border-box}'
+      + '#fbFilters button{flex:0 0 auto}'
+      + '#fbList{display:flex;flex-direction:column;gap:10px}'
+      + '.fbcard{padding:14px;min-width:0}'
+      + '.fbcard .fbtop{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:13px}'
+      + '.fbcard .fbwhere{font-weight:700;color:var(--white);overflow-wrap:anywhere;min-width:0}'
+      + '.fbcard .fbwhen{color:var(--muted);font-size:12px}'
+      + '.fbcard .fbrate{font-size:11px;font-weight:700;padding:3px 9px;border-radius:20px;white-space:nowrap}'
+      + '.fbrate.loved{background:rgba(53,208,127,.16);color:var(--win)}'
+      + '.fbrate.good{background:rgba(255,194,75,.16);color:var(--gold)}'
+      + '.fbrate.bad{background:rgba(255,90,90,.16);color:#FF8A8A}'
+      + '.fbcard .fbtags{color:var(--muted);font-size:12.5px;margin-top:8px;overflow-wrap:anywhere}'
+      + '.fbcard .fbnote{margin-top:8px;font-size:14px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}'
+      + '.fbcard .fbreply{display:inline-flex;align-items:center;min-height:44px;margin-top:6px;font-size:13px;font-weight:700;color:var(--gold)}'
+      + '#paneFeedback{max-width:100%;overflow-x:hidden}'
+      + '</style>'
+      + '<div class="lblk" style="margin-top:0">Player feedback: what players said after a game</div>'
+      + '<div id="fbFilters">'
+      + '<select id="fbMonth" aria-label="Month">' + months + '</select>'
+      + '<select id="fbVenue" aria-label="Venue"><option value="">All venues</option></select>'
+      + '<select id="fbGame" aria-label="Game">' + games + '</select>'
+      + '<button class="mini" id="fbRefresh" type="button">Refresh</button>'
+      + '</div>'
+      + '<div class="panel pad" id="fbTotals" style="margin-bottom:10px"><div class="note" style="margin:0">Reading&hellip;</div></div>'
+      + '<div id="fbList"></div>'
+      + '<p class="note">Newest first. Ratings with no words are counted above and not listed. "Wants a reply" means the player ticked the box and left an email; '
+      + 'the email is only on the help desk ticket, to answer this feedback and nothing else. Venues never see this page: they see only counts of Loved it and Good.</p>';
+    fillVenues();
+    $("fbMonth").addEventListener("change", function () { S.month = this.value; load(); });
+    $("fbVenue").addEventListener("change", function () { S.venue = this.value; load(); });
+    $("fbGame").addEventListener("change", function () { S.game = this.value; load(); });
+    $("fbRefresh").addEventListener("click", load);
+  }
+  function fillVenues() {
+    var sel = $("fbVenue"); if (!sel) return;
+    var have = sel.options.length > 1, list = (H.venues() || []).filter(function (v) { return v && v.id; });
+    if (have || !list.length) return;
+    list.slice().sort(function (a, b) { return String(a.name || "").localeCompare(String(b.name || "")); }).forEach(function (v) {
+      var o = doc.createElement("option"); o.value = String(v.id); o.textContent = String(v.name || "(no name)"); sel.appendChild(o);
+    });
+  }
+  function venueName(id) {
+    var list = H.venues() || [];
+    for (var i = 0; i < list.length; i++) if (list[i] && String(list[i].id) === String(id)) return String(list[i].name || "");
+    return "";
+  }
+  function card(n) {
+    var v = noteView(n), c = el("div", "panel fbcard");
+    c.setAttribute("data-fbnote", "");
+    var top = el("div", "fbtop");
+    top.appendChild(el("span", "fbwhere", v.venue + " · " + v.game));
+    top.appendChild(el("span", "fbrate " + v.ratingKey, v.rating));
+    if (v.night) top.appendChild(el("span", "fbwhen", v.night));
+    c.appendChild(top);
+    if (v.tags) c.appendChild(el("div", "fbtags", v.tags));
+    if (v.note) c.appendChild(el("div", "fbnote", v.note));
+    if (v.reply) {
+      if (v.href) { var a = el("a", "fbreply", v.reply); a.setAttribute("href", v.href); c.appendChild(a); }
+      else c.appendChild(el("div", "fbreply", v.reply));
+    }
+    return c;
+  }
+  function paint(r) {
+    var tot = $("fbTotals"), list = $("fbList");
+    tot.textContent = ""; list.textContent = "";
+    var t = r.total || {};
+    var line = el("div", null, "Loved it " + (t.loved || 0) + " · Good " + (t.good || 0) + " · Not for me " + (t.not_for_me || 0)
+      + " · " + (t.ratings || 0) + (t.ratings === 1 ? " rating" : " ratings"));
+    line.style.fontWeight = "700";
+    tot.appendChild(line);
+    if (r.missing_notes_table) tot.appendChild(el("div", "note", "The notes table is not on this database yet, so only the ratings are counted."));
+    if (r.notes_capped) tot.appendChild(el("div", "note", "Showing the newest 500 notes. Pick a venue or a game to see the rest."));
+    var notes = r.notes || [];
+    if (!notes.length) { var e = el("div", "panel pad note", emptyWords(S, venueName(S.venue))); e.id = "fbEmpty"; e.style.margin = "0"; list.appendChild(e); return; }
+    notes.forEach(function (n) { list.appendChild(card(n)); });
+  }
+  function load() {
+    if (!H.post) return;
+    fillVenues();
+    var my = ++S.seq;   // a slower answer for an older filter never paints over a newer one
+    $("fbTotals").textContent = ""; $("fbTotals").appendChild(el("div", "note", "Reading…"));
+    H.post("/admin/feedback", requestFor(S)).then(function (r) {
+      if (my !== S.seq) return;
+      if (!r || r.error) { $("fbList").textContent = ""; $("fbTotals").textContent = ""; $("fbTotals").appendChild(el("div", "note", (r && r.error) || "Could not load the feedback. Please try again.")); return; }
+      paint(r);
+    }, function () { if (my === S.seq) { $("fbTotals").textContent = ""; $("fbTotals").appendChild(el("div", "note", "Could not load the feedback. Please try again.")); } });
+  }
+  root.VPFeedbackHQ = {
+    init: function (h) { H.post = h.post; if (h.venues) H.venues = h.venues; return root.VPFeedbackHQ; },
+    open: function () { shell(); if (!S.opened) { S.opened = true; load(); } },
+    brisMonth: brisMonth, monthsBack: monthsBack, requestFor: requestFor, ticketHref: ticketHref, noteView: noteView, emptyWords: emptyWords,
+    _state: S
+  };
+})(window);

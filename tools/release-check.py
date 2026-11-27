@@ -4189,6 +4189,13 @@ def local_checks(which):
              "runs POST /admin/venue-contacts on the billing Worker: owner and accounts get every account's contact name and mobile by account id, past 1000 rows; a staff HQ login, a venue's own owner, a stranger and no login are refused with no number; nothing but name and phone leaves; a database fault is an error, never an empty list", 13,
              'Every venue contact mobile handed to a staff HQ login, or a database blip that reads as '
              '"no number on file" for every cancelled venue'),
+            # D936: HQ > Support > Feedback (INBOX 936, Dean 27 Nov 2026: "I've submitted feedback in games, where's that?"), branch queue/936-hq-feedback.
+            # The page in Chrome at 390 px: tools/hq-feedback-in-chrome.test.py.
+            ("D936. HQ can read every player's feedback, newest first, filtered by month, venue and game, with the ticket for a reply; nobody else can",
+             'test-hq-feedback.js',
+             "runs POST /admin/feedback on the billing Worker and the real vp-feedback-hq.js on a fake page wired to it: no login 401, a venue host's login 403, any HQ role allowed; the route only reads and never returns an email or a name; wants a reply carries its ticket number and a failed ticket read still returns the notes; month, venue and game filters as a pure function and through the route; the page shows the notes newest first with venue, game, night, rating, tags, words and a #help-<no> link, a player's words and a venue name as text never HTML, long notes wrapped, 44 px taps, one plain empty line; hq.html loads it, has the tab, the pane and goPane, and the menu puts Feedback in Support", 47,
+             'Feedback players wrote that nobody at HQ can find, a player\'s words run as code on an HQ screen, '
+             'an email shown beside a note, or a stranger or a venue reading what players said'),
             # D477: the HQ Team list (vp_platform_admins) is written by the Worker only (HQ admin routes review F1, 18 Nov 2026;
             # migration 217), branch fix/platform-admins-no-browser-write-18nov.
             ('D477. No HQ login can change its own role or anyone else\'s from the browser; the Team list is changed by an owner, through the Worker, audited',
