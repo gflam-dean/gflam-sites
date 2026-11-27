@@ -2666,5 +2666,9 @@
  "tools/test-player-data-faq.js": {
   "checks": 53,
   "counted_by": "lines"
+ },
+ "tools/test-social-puzzles.js": {
+  "checks": 45,
+  "counted_by": "lines"
  }
 }
