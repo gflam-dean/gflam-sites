@@ -5,7 +5,7 @@ Opens the REAL pages in headless Chrome (tools/browser-rig/admin_site.py) and pr
   a. home, the offer page and /see-a-night have ONE <main id="main">, header and footer outside it, and a skip link that is the
      first Tab stop, shows when focused and lands on the content
   b. /play, the trivia player and the musical player have exactly one h1; /play has a meta description
-  c. a keyboard user sees a ring on the 'venueplay TV app' and 'Help page' links (open the FAQ) and on the /play Continue button
+  c. a keyboard user sees a ring on the 'venueplay TV app' link (opens the FAQ) and the 'Help' link (first one in tab order) and on the /play Continue button
   d. the header links on help, terms and privacy are 44px tall on a phone, the bar keeps its height
   e. HQ's filters, search boxes and date boxes have an accessible name
   f. the in-app tab titles all read 'venueplay: <page>'
@@ -89,7 +89,7 @@ try:
     for page in ('/index.html', '/nsw.html'):
         tid, sid = load(S, page)
         S.js(sid, 'document.querySelectorAll("#faq details").forEach(function(d){d.open=true})')
-        for txt, want in (('venueplay TV app', 'e.tagName==="A"&&/venueplay TV app/.test(e.textContent)'), ('Help page', 'e.tagName==="A"&&/^Help page$/.test(e.textContent.trim())')):
+        for txt, want in (('venueplay TV app', 'e.tagName==="A"&&/venueplay TV app/.test(e.textContent)'), ('Help', 'e.tagName==="A"&&e.getAttribute("href")==="/help"&&/^Help$/.test(e.textContent.trim())')):
             r = tab_to(S, sid, want, 220)
             ok('%s: tabbing to the "%s" link shows a ring' % (page, txt), bool(r) and r['ol'] != 'none' and r['olw'] >= 2, r)
         S.close_tab(tid)
