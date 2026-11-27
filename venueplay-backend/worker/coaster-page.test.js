@@ -345,6 +345,30 @@ pass("only a venueplay venue is an owner: a pick by its place, an added venue ne
 pass("a mate's challenge asks the Worker for its venue (/coaster/ask?code=)", /call\('GET', '\/coaster\/ask\?code=' \+ encodeURIComponent\(S\.code\)/.test(PAGE) && /S\.owner = !!\(d && d\.venue && d\.venue\.owner\);/.test(PAGE));
 pass("a mobile the Worker refuses brings the details step back with its words", /d\.field === 'mobile'\)\) \{ var err = d\.error \|\| ''; askDetails\(S\.venueName \|\| null\); \$\('nameErr'\)\.textContent = err; return; \}/.test(PAGE));
 
+print("\nA PLACE THAT HAS GONE IS FORGOTTEN (place_gone, 27 Nov 2026)");
+var fpI = PAGE.indexOf("  function forgetPlace() {"), fpE = PAGE.indexOf("\n", fpI);
+var stI = PAGE.indexOf("  function store() {"), stE = PAGE.indexOf("\n", stI);
+pass("the page has forgetPlace and store as one line each", fpI > 0 && stI > 0, [fpI, stI]);
+function fakeStorage(throwing) {
+  var m = { "vp-lhn-place": '{"place":"l:1353","name":"Old Name","label":"","at":1}', "vp-lhn-name": '"Sam"' };
+  return { m: m, removeItem: function (k) { if (throwing) throw new Error("denied"); delete m[k]; }, getItem: function (k) { return m[k] === undefined ? null : m[k]; } };
+}
+function runForget(win) { return new Function("window", "var PLACE_KEY = 'vp-lhn-place';\n" + PAGE.slice(stI, stE) + "\n" + PAGE.slice(fpI, fpE) + "\nforgetPlace(); return true;")(win); }
+var fs1 = fakeStorage(false);
+pass("forgetPlace removes vp-lhn-place and leaves the other saved things (the name)", runForget({ localStorage: fs1 }) === true && fs1.getItem("vp-lhn-place") === null && fs1.getItem("vp-lhn-name") === '"Sam"', fs1.m);
+var threw = false; try { runForget({ localStorage: fakeStorage(true) }); } catch (e) { threw = true; }
+pass("a storage that throws on remove (private mode) does not crash it", !threw);
+var threw2 = false; try { runForget({ get localStorage() { throw new Error("blocked"); } }); } catch (e) { threw2 = true; }
+pass("a page where reading localStorage itself throws does not crash it either", !threw2);
+var pc = PAGE.slice(PAGE.indexOf("  function placeChanged() {"), PAGE.indexOf("  var startShow = false;"));
+pass("placeChanged forgets the place, opens the where search, then says 'That place has changed. Please pick it again.' (after askWhere, which blanks the hint)",
+  /forgetPlace\(\);\n\s*S\.place = null; S\.venueName = null; S\.owner = false;\n\s*askWhere\(\);\n\s*\$\('whereHint'\)\.textContent = 'That place has changed\. Please pick it again\.';/.test(pc), pc);
+pass("the message has no em dash and fits the page's one hint line", !/[–—]/.test(pc) && "That place has changed. Please pick it again.".length < 60);
+pass("the round start sends place_gone to placeChanged, before the challenge-gone branch", /if \(st === 404 && d\.place_gone\) return placeChanged\(\);[^\n]*\n\s*if \(S\.code && \(st === 404 \|\| st === 400\)\)/.test(PAGE) && PAGE.indexOf("return placeChanged();") > 0);
+pass("the old branch that left the saved place alone is gone", PAGE.indexOf("if (st === 404 && d.place_gone) { S.place = null; return askWhere(); }") < 0);
+pass("the board fetch and the venue ask forget the place on a 404 / place_gone", /if \(st === 404\) forgetPlace\(\);[^\n]*\n\s*if \(st !== 200\) \{ \$\('rows'\)/.test(PAGE) && /if \(st === 404 && d && d\.place_gone\) forgetPlace\(\); go\(st === 200/.test(PAGE));
+pass("only the page's own forgetPlace removes the saved place, and askWhere still reads it only within 12 hours", (PAGE.match(/removeItem\(PLACE_KEY\)/g) || []).length === 1 && /Date\.now\(\) - \(last\.at \|\| 0\) < PLACE_HOURS \* 3600000/.test(PAGE));
+
 print("");
 if (bad) { print(bad + " OF " + ran + " CHECKS FAILED"); throw new Error(bad + " failed"); }
 print("ALL " + ran + " CHECKS PASSED");

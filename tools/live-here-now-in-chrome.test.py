@@ -101,7 +101,7 @@ BODALLA = 'l:107'
 # THE STAND-IN GAME WORKER: the five /coaster routes in their real shapes.
 # ---------------------------------------------------------------------------------------------
 import random
-FAKE = {'off': False, 'rounds': {}, 'codes': {}, 'log': [], 'n': 0, 'rng': random.Random(21)}
+FAKE = {'gone': set(), 'off': False, 'rounds': {}, 'codes': {}, 'log': [], 'n': 0, 'rng': random.Random(21)}
 PLACES = [
     {'place': MINI, 'name': 'The Mini Bar', 'suburb': '', 'postcode': '2485', 'state': 'NSW', 'on': True},
     {'place': TUGUN, 'name': 'Tugun Tavern', 'suburb': 'Tugun', 'postcode': '4224', 'state': 'QLD', 'on': False},
@@ -201,6 +201,8 @@ class FakeWorker(http.server.BaseHTTPRequestHandler):
                 place = g['place']
             else:
                 place = b.get('place')
+            if place in FAKE['gone']:       # the licensed row was removed or renamed (the Jacobs Well move)
+                return self.send(404, {'error': 'That place is not on our list any more.', 'place_gone': True})
             # the Worker's draw, as coaster-round.test.js runs the real one: five at random, never one this board has
             # had or this phone says it has seen, never one of the page's public few
             had = set(x for r0 in FAKE['rounds'].values() if r0['place'] == place for x in r0['qids']) | set(b.get('seen') or []) | POOL_SEEN_ONLY[0]
@@ -1094,6 +1096,35 @@ def main():
         check('no script error with the board down', not s.get('errs'), s.get('errs'))
         to.close()
         FAKE['off'] = False
+
+        print('\nA PLACE THAT HAS GONE (place_gone): FORGOTTEN, SEARCH OPENS, PLAIN WORDS')
+        clear_storage(b, base)
+        FAKE['gone'] = set(['l:99999'])
+        tg = Tab(b, base, api, w=375, h=667)
+        tg.go('/live-here-now')
+        wait(tg, lambda s: s.get('view') == 'vWhere')
+        tg.js('localStorage.setItem("vp-lhn-place", JSON.stringify({place:"l:99999",name:"Old Name Tavern",label:"",at:Date.now()}))')
+        tg.go('/live-here-now')
+        s = wait(tg, lambda s: s.get('view') == 'vWhere' and any(p['text'].startswith('Still at Old Name Tavern?') for p in s.get('picks', [])))
+        check('a phone that played at the old place is offered "Still at Old Name Tavern?"', any(p['text'].startswith('Still at Old Name Tavern?') for p in s.get('picks', [])), s.get('picks'))
+        tg.tap(s['picks'][0]['x'], s['picks'][0]['y'])
+        PENDING[id(tg)] = 'Kit'
+        details_step(tg)
+        s = wait(tg, lambda s: s.get('view') == 'vWhere' and 'has changed' in s.get('hint', ''))
+        check('the Worker says place_gone: back at "Where are you playing?" with "That place has changed. Please pick it again."',
+              s.get('view') == 'vWhere' and s.get('hint') == 'That place has changed. Please pick it again.', (s.get('view'), s.get('hint')))
+        check('the saved place is cleared from the phone (vp-lhn-place gone)', tg.js('localStorage.getItem("vp-lhn-place")') is None, tg.js('localStorage.getItem("vp-lhn-place")'))
+        check('"Still at Old Name Tavern?" does not come back; no pick button is offered', not any(p['text'].startswith('Still at') for p in s.get('picks', [])), s.get('picks'))
+        tg.go('/live-here-now')
+        s = wait(tg, lambda s: s.get('view') == 'vWhere')
+        time.sleep(0.4)
+        s = state(tg)
+        check('a fresh scan after it does not offer the old place either, and the search is there', s.get('view') == 'vWhere' and not any(p['text'].startswith('Still at') for p in s.get('picks', [])), s.get('picks'))
+        f = waits.as_json(tg.js(FIT), {}, "FIT")
+        check('375 x 667: the message screen fits, nothing cut or wider than the phone', f['sw'] <= 375 and not f['out'] and not f['clipped'], f)
+        tg.close()
+        FAKE['gone'] = set()
+        clear_storage(b, base)
 
         print('\nTHE RING RUNS OUT (INBOX 310-312): TIME\'S UP, THEN THE RIGHT ANSWER')
         clear_storage(b, base)

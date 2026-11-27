@@ -340,7 +340,7 @@
   "counted_by": "lines"
  },
  "tools/live-here-now-in-chrome.test.py": {
-  "checks": 192,
+  "checks": 198,
   "counted_by": "lines"
  },
  "tools/livenorm.test.py": {
@@ -2112,7 +2112,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/coaster-page.test.js": {
-  "checks": 164,
+  "checks": 174,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/coaster-round.test.js": {
