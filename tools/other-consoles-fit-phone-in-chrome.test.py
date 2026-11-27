@@ -244,7 +244,7 @@ def quick_page():
         ok('CONTROL: the sign-up form loads', r.until(sid, '!!document.getElementById("qGo") && !!document.getElementById("qMobile")', 40) is True,
            r.ask(sid, 'document.body.innerText.replace(/\\s+/g," ").slice(0,160)'))
         time.sleep(1)
-        fits(r, sid, 'quick', 'start', {'Start button': '#qGo', 'last field': '#qPost'}, one_screen=True)
+        fits(r, sid, 'quick', 'start', {'Start button': '#qGo', 'last field': '#qVenue'}, one_screen=True)
         ok('no script errors on /quick', r.ask(sid, 'JSON.stringify(window.__errs||[])') == '[]', r.ask(sid, 'JSON.stringify(window.__errs||[])'))
         r.close_tab(tid)
     finally:
