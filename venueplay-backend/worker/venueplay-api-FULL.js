@@ -14132,6 +14132,25 @@ async function vpaRateHtml(env, invoice) {
   } catch (_) { return ''; }   // a receipt without the survey is still a receipt
 }
 
+/* WHO THE RECEIPT IS BILLED TO (Dean's INBOX 812, 26 Nov 2026). No legal or trading name is stored on our side: the
+   name Stripe holds on the customer (invoice.customer_name, copied onto the invoice when it was made) is the
+   billing name, so that is used first. With none, a single-venue account falls back to its venue name. A group
+   account with no Stripe name gets no line (its venues are listed below; guessing one would be wrong). Never
+   empty, never throws: a receipt without the line is still a receipt. Returns plain text, escaped by the caller. */
+async function vpaBilledToName(env, invoice) {
+  try {
+    const own = String((invoice && invoice.customer_name) || '').replace(/\s+/g, ' ').trim();
+    if (own) return own.slice(0, 120);
+    const cust = invoice && invoice.customer;
+    if (!cust) return '';
+    const rows = await vpaSelect(env, 'venueplay_founding',
+      'stripe_customer_id=eq.' + encodeURIComponent(String(cust)) + '&select=venue_name,is_group&limit=1');
+    const f = rows && rows[0];
+    if (!f || f.is_group) return '';
+    return String(f.venue_name || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  } catch (_) { return ''; }
+}
+
 async function vpaFireInvoiceEmail(env, invoice) {
   /* THE RECEIPT WROTE NOTHING DOWN, SO NOBODY COULD SAY WHETHER IT WENT.
      Dean, 11 Sep 2026, after three real charges collected on a live card: "so the
@@ -14165,18 +14184,22 @@ async function vpaFireInvoiceEmail(env, invoice) {
     const pdf = invoice.invoice_pdf || '';
     const btn = view || pdf;
     const paidTs = (invoice.status_transitions && invoice.status_transitions.paid_at) || 0;
-    /* A RECEIPT THAT LINKS THE TAX INVOICE (Dean, 5 Nov 2026: "don't call the email itself a tax invoice
-       unless it is one"). The email is the payment receipt; Stripe's hosted invoice, which is the tax
-       invoice, sits behind "View your tax invoice", and its PDF beside it. */
+    const billedTo = await vpaBilledToName(env, invoice);
+    /* THE TAX INVOICE / RECEIPT (INBOX 812, 26 Nov 2026, held for Dean's yes). This email carries what a small
+       tax invoice needs: the title, "venueplay, ABN ..." , the date, the lines, the GST and "Prices include GST",
+       and who it is billed to. Stripe's hosted invoice has no ABN and no GST line, so it is NEVER called a tax
+       invoice: it is "the Stripe payment record", linked for anyone who wants it, with its PDF beside it. */
     const html =
       '<div style="font-family:Manrope,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:520px;margin:0 auto;padding:8px 0;color:#0A0A0B">'
+      + '<p style="font-size:22px;font-weight:800;margin:0 0 8px">Tax invoice / receipt</p>'
       + '<p style="font-size:17px;font-weight:700;margin:0 0 6px">Thanks, your payment has gone through.</p>'
-      + '<p style="font-size:14px;color:#6a6a75;margin:0 0 20px">This is your receipt'
-      + (btn ? ', and your tax invoice' + (number ? ' ' + vpaEsc(number) : '') + ' is one tap away below' : '') + '.</p>'
+      + '<p style="font-size:14px;color:#6a6a75;margin:0 0 20px">This is your tax invoice and receipt'
+      + (number ? ', number ' + vpaEsc(number) : '') + '.</p>'
       + '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #eee;border-radius:12px;margin-bottom:22px"><tr><td style="padding:18px 20px">'
       +   '<p style="margin:0;font-size:13px;color:#6a6a75">Amount paid</p>'
       +   '<p style="margin:2px 0 0;font-size:26px;font-weight:800;color:#0A0A0B">' + amount + '</p>'
       +   (paidTs ? '<p style="margin:6px 0 0;font-size:13px;color:#6a6a75">Paid on ' + vpaEsc(vpaFmtDate(paidTs)) + '</p>' : '')
+      +   (billedTo ? '<p style="margin:6px 0 0;font-size:13px;color:#6a6a75">Billed to <b style="color:#0A0A0B">' + vpaEsc(billedTo) + '</b></p>' : '')
       +   (ov.nights > 0
             ? '<p style="margin:10px 0 0;padding-top:10px;border-top:1px solid #eee;font-size:13px;color:#6a6a75">Includes <b style="color:#0A0A0B">' + ov.players + ' extra player' + (ov.players === 1 ? '' : 's') + '</b> over <b style="color:#0A0A0B">' + ov.nights + ' big night' + (ov.nights === 1 ? '' : 's') + '</b> &middot; $' + (ov.cents / 100).toFixed(2) + ' ' + vpaOverageRateWords(ov) + '.</p>'
             : '')
@@ -14199,8 +14222,8 @@ async function vpaFireInvoiceEmail(env, invoice) {
       + (await vpaUpliftWarningHtml(env, invoice.customer))
       + vpaTaxSummaryHtml(invoice)
       + (ov.nights > 0 ? '<p style="font-size:13px;color:#6a6a75;margin:0 0 18px">Running over most weeks? A bigger plan usually works out cheaper than the per-night rate. You can change it any time on your billing page.</p>' : '')
-      + (btn ? vpaEmailButton(btn, 'View your tax invoice') : '')
-      + (btn && pdf && pdf !== btn ? '<p style="font-size:13px;color:#6a6a75;margin:10px 0 0">Or <a href="' + pdf + '" style="color:#C70F69;font-weight:700;text-decoration:none">download it as a PDF</a>.</p>' : '')
+      + (btn ? vpaEmailButton(btn, 'View the Stripe payment record') : '')
+      + (btn && pdf && pdf !== btn ? '<p style="font-size:13px;color:#6a6a75;margin:10px 0 0">Or <a href="' + pdf + '" style="color:#C70F69;font-weight:700;text-decoration:none">download the Stripe record as a PDF</a>.</p>' : '')
       + (await vpaRateHtml(env, invoice))
       + '<p style="font-size:14.5px;line-height:1.55;color:#0A0A0B;margin:22px 0 0"><b>Thank you for being with us.</b> If there&#39;s anything you&#39;d like to see in the games, reply and tell us'
       + (await vpaRateFeedbackLink(env, invoice).then((u) => u ? ', or tap <a href="' + u + '" style="color:#C70F69;font-weight:700;text-decoration:none">Send feedback</a>' : '', () => '')) + '.</p>'
@@ -14212,7 +14235,7 @@ async function vpaFireInvoiceEmail(env, invoice) {
       reply_to: 'accounts@venueplay.com.au', // replies reach the real monitored inbox
       to: [email],
       subject: 'Your venueplay receipt: ' + amount + ' paid',
-      html: vpaVenueEmailCard('Paid ' + amount + '. Your receipt, and your tax invoice' + (number ? ' ' + number : '') + ' one tap away.', html, 'Your venueplay receipt'),
+      html: vpaVenueEmailCard('Paid ' + amount + '. Your tax invoice and receipt' + (number ? ' ' + number : '') + '.', html, 'Your venueplay receipt'),
     };
     const heldTo = vpaBillingHold(msg);   // the receipt: 7am to 5pm Brisbane (Dean, 9 Nov 2026)
     const res = await fetch('https://api.resend.com/emails', {
@@ -17633,7 +17656,7 @@ function vpaLeavingHtml(env, opts) {
        requirement on a service notice, and a holding company's name at the bottom of
        "your last night is Friday" reads like a letter from a solicitor. The ABN stays
        where it is actually required, on the receipt, which also carries "Prices include
-       GST" and is a tax invoice. */
+       GST" and is titled "Tax invoice / receipt". */
     + vpaVenueEmailFoot(false)
     + '</div>', opts.heading);
 }

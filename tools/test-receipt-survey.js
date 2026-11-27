@@ -4,7 +4,7 @@
 /* THE 8 NOV EMAIL ROUND, RUN (Dean's notes, 5 Nov 2026 evening). RUNS the shipped billing Worker, the shipped
    /rate/ page script and the shipped vp-session.js functions; only fetch, the database and crypto are stubbed.
 
-   1. The receipt is a RECEIPT that links Stripe's tax invoice ("View your tax invoice", the PDF beside it) and
+   1. The receipt is a RECEIPT that is titled Tax invoice / receipt and links Stripe's payment record ("View the Stripe payment record", the PDF beside it) and
       carries "Let us know how we're going": three faces, each a signed link for THIS invoice to
       venueplay.com.au/rate/, then "Thank you for being with us."
    2. The /rate/ page records nothing when it opens (mail scanners open links and run JavaScript); only Send
@@ -57,13 +57,13 @@ var INV = { id: 'in_ABC123', number: 'ABC-0001', customer: 'cus_1', customer_ema
 function clone(o, extra) { var c = JSON.parse(JSON.stringify(o)); for (var k in (extra || {})) c[k] = extra[k]; return c; }
 
 async function main() {
-  print('1. The receipt: a receipt, the tax invoice one tap away, and "Let us know how we\'re going"');
+  print('1. The receipt: titled Tax invoice / receipt, the Stripe record one tap away, and "Let us know how we\'re going"');
   sent = []; await vpaFireInvoiceEmail(ENV, INV); var r = sent[0] || {}, h = String(r.html || ''), t = visible(h);
   check('CONTROL: the receipt was sent', !!r.html, r);
-  check('it says it is the receipt and the tax invoice is one tap away, and its subject says receipt', t.indexOf('Thanks, your payment has gone through. This is your receipt, and your tax invoice ABC-0001 is one tap away below.') !== -1 && r.subject === 'Your venueplay receipt: $60.00 paid', [r.subject, t.slice(0, 300)]);
+  check('it is titled Tax invoice / receipt and its subject says receipt', t.indexOf('Tax invoice / receipt Thanks, your payment has gone through. This is your tax invoice and receipt, number ABC-0001.') !== -1 && r.subject === 'Your venueplay receipt: $60.00 paid', [r.subject, t.slice(0, 300)]);
   check('it says when it was paid, from Stripe\'s own paid_at', t.indexOf('Paid on ' + vpaFmtDate(1796342400)) !== -1, t.slice(0, 400));
-  check('"View your tax invoice" is the one button, to Stripe\'s hosted invoice; the PDF is a small link beside it',
-    (h.match(/<a href="https:\/\/invoice\.stripe\.com\/i\/acct_x\/test_1"[^>]*>View your tax invoice<\/a>/g) || []).length === 1 && /<a href="https:\/\/pay\.stripe\.com\/invoice\/acct_x\/test_1\/pdf"[^>]*>download it as a PDF<\/a>/.test(h));
+  check('"View the Stripe payment record" is the one button, to Stripe\'s hosted invoice; the PDF is a small link beside it',
+    (h.match(/<a href="https:\/\/invoice\.stripe\.com\/i\/acct_x\/test_1"[^>]*>View the Stripe payment record<\/a>/g) || []).length === 1 && /<a href="https:\/\/pay\.stripe\.com\/invoice\/acct_x\/test_1\/pdf"[^>]*>download the Stripe record as a PDF<\/a>/.test(h));
   var tok = ''; vpaRateToken(ENV, 'in_ABC123').then(function (x) { tok = x; }); drain();
   var faces = [];
   h.replace(/<a href="(https:\/\/venueplay\.com\.au\/rate\/\?[^"]*&r=[^"]+)"[^>]*>([\s\S]*?)<\/a>/g, function (m, u, inner) { faces.push({ u: u.replace(/&amp;/g, '&'), w: visible(inner) }); });
@@ -82,7 +82,7 @@ async function main() {
   check('the faces always point at venueplay.com.au, even when the Worker\'s SITE_URL is a .dev address', /https:\/\/venueplay\.com\.au\/rate\/\?i=in_ABC123/.test((sent[0] || {}).html || '') && !/workers\.dev\/rate/.test((sent[0] || {}).html || ''));
   sent = []; await vpaFireInvoiceEmail({ RESEND_API_KEY: 'k', SITE_URL: 'https://venueplay.com.au' }, INV);
   var bare = String((sent[0] || {}).html || '');
-  check('with no secret to sign with, the receipt still goes, without the faces (never an unsigned link)', !!bare && bare.indexOf('/rate/') === -1 && bare.indexOf('View your tax invoice') !== -1);
+  check('with no secret to sign with, the receipt still goes, without the faces (never an unsigned link)', !!bare && bare.indexOf('/rate/') === -1 && bare.indexOf('View the Stripe payment record') !== -1);
 
   print('\n2. The /rate/ page: nothing on load, Send sends, and until /venue-rating exists the mail app takes it');
   var page = readFile('venueplay/rate/index.html');

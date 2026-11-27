@@ -1416,7 +1416,7 @@
   "counted_by": "lines"
  },
  "tools/test-receipts-plain-words.js": {
-  "checks": 67,
+  "checks": 73,
   "counted_by": "lines"
  },
  "tools/test-reconnect-fast.js": {

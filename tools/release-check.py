@@ -4141,13 +4141,14 @@ def local_checks(which):
             # never Gflam Group, never founding; 31 Oct: the paid-invoice email delivers Stripe's tax invoice and
             # says "Tax invoice"), branch
             # fix/receipts-and-host-titles-31oct. The billing page's words: tools/billing-words-in-chrome.test.py.
-            # 5 Nov 2026 (fix/email-copy-8nov): the paid-invoice email is the RECEIPT and links Stripe's tax invoice
-            # (Dean: "don't call the email itself a tax invoice unless it is one").
-            ('D99. Billing emails say venueplay plan and "venueplay, ABN", never founding or Gflam; the paid-invoice email is a receipt that links the tax invoice',
+            # 5 Nov 2026 (fix/email-copy-8nov): the paid-invoice email was the RECEIPT and linked Stripe's tax invoice
+            # (Dean: "don't call the email itself a tax invoice unless it is one"). 26 Nov 2026 (INBOX 812): it IS now
+            # titled "Tax invoice / receipt" and links "the Stripe payment record", never called a tax invoice.
+            ('D99. Billing emails say venueplay plan and "venueplay, ABN", never founding or Gflam; the paid-invoice email is the tax invoice / receipt and links the Stripe payment record',
              'test-receipts-plain-words.js',
-             'Stripe\'s "Founding Membership" lines are printed as "venueplay plan, monthly" over "N players at $x each" with Stripe\'s quantity, rate and dates; the paid-invoice email is the receipt ("Your venueplay receipt: $x paid", "Prices include GST. venueplay, ABN 35 679 383 049.", never "Tax invoice." in its small print), "View your tax invoice" opening Stripe\'s hosted invoice and the PDF beside it, ending "Thank you for being with us."; the receipt, reminder, declined card (both kinds), plan moved up and welcome carry no founding or Gflam, and the billing emails the "venueplay, ABN 35 679 383 049" line; the big-night count still reads Stripe\'s own line', 42,
-             'A venue reading "Founding Membership" or Gflam Group on a billing email, a receipt calling itself a tax '
-             'invoice, or the tax invoice no longer one tap away'),
+             'Stripe\'s "Founding Membership" lines are printed as "venueplay plan, monthly" over "N players at $x each" with Stripe\'s quantity, rate and dates; the paid-invoice email is titled "Tax invoice / receipt" ("Your venueplay receipt: $x paid", "Billed to" the customer, "Prices include GST. venueplay, ABN 35 679 383 049.", never "Tax invoice." in its small print), "View the Stripe payment record" opening Stripe\'s hosted invoice (never called a tax invoice) and the PDF beside it, ending "Thank you for being with us."; the receipt, reminder, declined card (both kinds), plan moved up and welcome carry no founding or Gflam, and the billing emails the "venueplay, ABN 35 679 383 049" line; the big-night count still reads Stripe\'s own line', 42,
+             'A venue reading "Founding Membership" or Gflam Group on a billing email, the receipt losing its "Tax invoice / receipt" '
+             'title or "Billed to", or Stripe\'s page called a tax invoice again'),
             # D100: the lobby poll answered from the Worker's memory (31 Oct 2026, after the 30 Oct live ramp bent the
             # database gateway at about 43 calls a second), branch fix/lobby-poll-31oct.
             ('D100. A lobby full of phones costs the database one read per few seconds, and still moves with the host',
@@ -4321,7 +4322,7 @@ def local_checks(which):
             # words and set the ledger to 51; this floor was left at 54 and stayed red on release/12nov.
             ('D115. The receipt asks how we are going with signed faces, Manage your plan opens Account > Billing, the reminders carry real numbers, one button style, and the grace and kept-days words stay OFF',
              'test-receipt-survey.js',
-             'runs the receipt: "View your tax invoice", the paid date, three faces signed for that invoice to venueplay.com.au/rate/ (never .dev, never unsigned) and "or tap Send feedback", "Thank you for being with us."; runs the /rate/ page: nothing sent on load, Send POSTs /venue-rating once, and until that route answers ok the mail app takes it to support@; Manage your plan is venueplay.com.au/app/billing.html#billing and a signed-out owner is brought back to it once after sign-in (30 minutes, /app pages only); the plan line in one plain line, a group split venue by venue only when it adds up; VPA_OFFER_GRACE_LIVE and VPA_PAUSED_KEEP_DAYS are off and the emails say today\'s rule; the one-week and last-day reminders carry their real numbers, the first-night version, or nothing; every button in every email is the one centred button', 51,
+             'runs the receipt: "View the Stripe payment record", the paid date, three faces signed for that invoice to venueplay.com.au/rate/ (never .dev, never unsigned) and "or tap Send feedback", "Thank you for being with us."; runs the /rate/ page: nothing sent on load, Send POSTs /venue-rating once, and until that route answers ok the mail app takes it to support@; Manage your plan is venueplay.com.au/app/billing.html#billing and a signed-out owner is brought back to it once after sign-in (30 minutes, /app pages only); the plan line in one plain line, a group split venue by venue only when it adds up; VPA_OFFER_GRACE_LIVE and VPA_PAUSED_KEEP_DAYS are off and the emails say today\'s rule; the one-week and last-day reminders carry their real numbers, the first-night version, or nothing; every button in every email is the one centred button', 51,
              'A rating page a mail scanner fills in, a survey link anyone can forge, Manage your plan landing on the '
              'console, or the emails promising a grace the billing does not give'),
             ('D186. Hosted by on the TV: one card per host login, each venue its own switch, set only by that venue\'s owner (INBOX 120)',
