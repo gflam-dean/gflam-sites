@@ -99,8 +99,8 @@ def start_caller_night(r, host, pattern, prize, numbers):
     return up
 
 def tv(r, endshow=True, width=1280, height=720):
-    _, sid = r.open('/tv?venue=' + r.W.info['slug'] + '&sting=0' + ('&endshow=1' if endshow else ''), width=width, height=height)
-    ok('the TV loads on the ads' + ('' if endshow else ' (no switch)'), r.until(sid, vis('adsRoot'), 15) is True)
+    _, sid = r.open('/tv?venue=' + r.W.info['slug'] + '&sting=0' + ('&endshow=1' if endshow else '&endshow=0'), width=width, height=height)
+    ok('the TV loads on the ads' + ('' if endshow else ' (switched off)'), r.until(sid, vis('adsRoot'), 15) is True)
     time.sleep(1.5)
     return sid
 
@@ -135,7 +135,7 @@ def bingo():
         ok('the show finishes in full, in about six seconds, and is gone', r.until(t1, 'VPEndShow.stats().last==="done"', 5) is True and r.ask(t1, '!document.getElementById("vpEndShow")') is True, r.ask(t1, STATS))
         ok('and the venue\'s ads are the wall', r.ask(t1, vis('adsRoot')) is True)
         shot(r, t1, 'endshow-1-bingo-after')
-        ok('the TV without the switch: no show, straight to the ads as before', r.ask(t0, '!document.getElementById("vpEndShow") && VPEndShow.stats().plays===0') is True and r.ask(t0, vis('adsRoot')) is True)
+        ok('the TV switched off with ?endshow=0: no show, straight to the ads as before', r.ask(t0, '!document.getElementById("vpEndShow") && VPEndShow.stats().plays===0') is True and r.ask(t0, vis('adsRoot')) is True)
 
         print('\n   the next game stops the show at once')
         ok('a second real-balls night is up', start_caller_night(r, host, 'one', 'Bar tab', [3, 9]) is True)
