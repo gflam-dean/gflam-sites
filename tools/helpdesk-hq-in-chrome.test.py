@@ -170,7 +170,7 @@ try:
     SEED = js(sid, 'window.VPHelpdeskReplies && window.VPHelpdeskReplies.SEED') or []
     print('\nThe list')
     c = counts(sid)
-    ok('each status shows its count: 4 need a reply, 1 waiting on them, 1 closed, 6 in all', c == {'needs': 4, 'waiting': 1, 'closed': 1, 'all': 6}, c)
+    ok('each status shows its count: 4 need a reply, 1 waiting on them, 1 closed, 6 in all, 0 in Junk (row 581 chip)', c == {'needs': 4, 'waiting': 1, 'closed': 1, 'all': 6, 'junk': 0}, c)
     # Looked at, 29 Oct 2026: the class was there but the selected chip's own rule painted the number pale grey on white.
     hot = js(sid, '(function(){var e=document.querySelector("[data-n=needs]"),s=getComputedStyle(e);return [e.parentNode.classList.contains("on"),s.backgroundColor,s.color];})()')
     ok('the Needs reply count is PAINTED red, white figures, while anything needs a reply (and its chip is the one selected)',
