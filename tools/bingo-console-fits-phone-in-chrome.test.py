@@ -17,6 +17,11 @@ couple of balls and again with the phone's BINGO call in the queue:
   - the Called, Pattern and Playing boxes paint their values in full ("2 of 90", "One line"), never cut to
     "2 of ..." / "One li..." at 375 px (16 Nov 2026)
 
+Sizes: 375x667, 390x844, and (27 Nov 2026) 360x640 and 320x568. KNOWN LIMIT (claim waiting, height under 667 only): with a
+3-row header Confirm winner / Play on sit just under the fold and need ONE short scroll (<= 160 px) with nothing covering
+them; the claim line itself may also start under the fold. Printed as a 'KNOWN LIMIT' line; every other state and every
+other check stays strict at every size.
+
 and that the switch still works from there: opened, it is on screen, ticked (as set before the game), and a tap
 turns early calls off for the setup box too (the same G.allowEarly), and back on.
 
@@ -33,7 +38,11 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 SHOTS = os.environ.get('VP_SHOTS', '')
 ran = bad = 0
-SIZES = ((375, 667), (390, 844))
+# 27 Nov 2026 (queue/phonefit-320-suites): 360x640 and 320x568 added after 798.D (host consoles fit a small phone).
+# Rows at h >= 667 are exactly as before. Rows at h < 667 are the SAME checks, with ONE documented exception
+# (KNOWN LIMIT, claim state only, see claim_buttons): Confirm winner / Play on may need ONE short scroll (<= SHORT_SCROLL px).
+SIZES = ((375, 667), (390, 844), (360, 640), (320, 568))
+SHORT_SCROLL = 160    # px: "one short scroll"; anything more, or anything covered, is a FAIL
 
 
 def ok(name, cond, saw=''):
@@ -82,6 +91,66 @@ def png(r, sid, name):
     except Exception as e:
         print('  (screenshot %s not saved: %s)' % (name, e))
 
+BTNS = r'''(function(){
+  function B(sel){ var e=document.querySelector(sel); if(!e) return null; var b=e.getBoundingClientRect(); if(!(b.width>0 && b.height>0)) return null;
+    var t=document.elementFromPoint(Math.round(b.left+b.width/2), Math.round(b.top+b.height/2));
+    return {top:Math.round(b.top), bottom:Math.round(b.bottom), left:Math.round(b.left), right:Math.round(b.right), hit:!!t && (t===e || e.contains(t)), over: t ? (t.id || t.tagName) : null, dis: !!e.disabled}; }
+  return JSON.stringify({ih:innerHeight, iw:innerWidth, sy:Math.round(scrollY||0),
+    confirm:B('#claimQueue .claimcard button[data-act="confirm"]'), play:B('#claimQueue .claimcard button[data-act="reject"]'),
+    bar:(function(){ var e=document.getElementById("endBar"); return e ? getComputedStyle(e).position : null; })() });
+})()'''
+
+
+def _on(b, m): return bool(b) and b['top'] >= 0 and b['bottom'] <= m['ih'] and b['left'] >= 0 and b['right'] <= m['iw'] and b['hit']
+
+
+def claim_buttons(r, sid, tag, w, h):
+    """A claim is waiting: Confirm winner and Play on are tappable (nothing over them, the sticky bar is static).
+    h >= 667: both wholly on screen, no scroll, exactly as the one-screen rule says.
+    h < 667 (360x640, 320x568): KNOWN LIMIT. With a 3-row header they may sit under the fold and need ONE short scroll (<= SHORT_SCROLL px);
+    after that scroll BOTH must be wholly on screen with nothing over them. Anything needing more, or covered, is a FAIL."""
+    m = r.json(sid, BTNS)
+    c, p = m.get('confirm'), m.get('play')
+    if h <= 700:   # the short-phone block (max-height:700px) is what un-sticks the bar; a tall phone keeps it sticky and has room
+        ok(tag + ': the End game bar is not sticky while a claim waits (it cannot cover Confirm winner / Play on)', m.get('bar') == 'static', m)
+    ok(tag + ': both claim buttons exist (Confirm winner, Play on)', bool(c) and bool(p) and not c['dis'], m)
+    if not (c and p): return
+    if h >= 667:
+        ok(tag + ': Confirm winner and Play on are wholly on screen with nothing over them, no scroll', _on(c, m) and _on(p, m), m)
+        return
+    if _on(c, m) and _on(p, m):
+        ok(tag + ': Confirm winner and Play on are wholly on screen with nothing over them, no scroll', True)
+        return
+    r.ask(sid, 'window.scrollTo(0,%d); true' % SHORT_SCROLL); time.sleep(0.4)
+    m2 = r.json(sid, BTNS)
+    c2, p2 = m2.get('confirm'), m2.get('play')
+    print('  KNOWN LIMIT %s: Confirm winner %s-%s, Play on %s-%s on a %dpx screen at scroll 0: one short scroll (<= %dpx) is needed (scrolled %dpx)'
+          % (tag, c['top'], c['bottom'], p['top'], p['bottom'], m['ih'], SHORT_SCROLL, m2['sy']))
+    ok(tag + ': KNOWN LIMIT: after one short scroll (<= %dpx) Confirm winner and Play on are wholly on screen with nothing over them' % SHORT_SCROLL,
+       0 < m2['sy'] <= SHORT_SCROLL and _on(c2, m2) and _on(p2, m2), [m, m2])
+    r.ask(sid, 'window.scrollTo(0,0); true'); time.sleep(0.3)
+
+
+NAV = r'''(function(){
+  var e=document.getElementById("gamesBack"); if(!e || !e.checkVisibility || !e.checkVisibility()) return JSON.stringify({shown:false});
+  var b=e.getBoundingClientRect(), t=document.elementFromPoint(Math.round(b.left+b.width/2), Math.round(b.top+b.height/2));
+  var below=null; [].forEach.call(document.querySelectorAll("header .vp-hdrbtn, header .hact, header .pill, header a, header button"), function(x){
+    if(x===e) return; var r=x.getBoundingClientRect(); if(r.width>0 && r.height>0 && r.top>=b.bottom-1 && (below===null || r.top<below)) below=Math.round(r.top); });
+  return JSON.stringify({shown:true, top:Math.round(b.top), bottom:Math.round(b.bottom), h:Math.round(b.height), onscreen:b.top>=0 && b.bottom<=innerHeight, hit:!!t && (t===e || e.contains(t)), nextRowTop:below});
+})()'''
+
+
+def navlink(r, sid, tag):
+    """"< Play": on screen and its centre tap lands on it. KNOWN LIMIT (798.D review SHOULD 2): its 44px invisible hit area is shared with the
+    header pills on the row under it (35px at 360/375), so only the CENTRE tap is asserted, never the 44px. Printed, not asserted."""
+    n = r.json(sid, NAV)
+    if not n.get('shown'):
+        print('  (%s: "< Play" is not shown in this state: nothing to check)' % tag); return
+    ok(tag + ': "< Play" is wholly on screen and a tap on its centre lands on it', n['onscreen'] and n['hit'], n)
+    if n.get('nextRowTop') is not None and n['nextRowTop'] - n['bottom'] < 14:
+        print('  KNOWN LIMIT %s: "< Play" is %dpx tall and the header pills start %dpx under it (its 44px tap area is shared with them; only the centre tap is asserted)'
+              % (tag, n['h'], n['nextRowTop'] - n['bottom']))
+
 
 def fits(r, sid, state, first_has):
     for (w, h) in SIZES:
@@ -93,8 +162,16 @@ def fits(r, sid, state, first_has):
         ok(tag + ': the page is not scrolled and nothing runs off the side', m['sy'] == 0 and m['sw'] <= m['w'], m)
         ok(tag + ': Next number and the last ball are wholly on screen',
            bool(n) and bool(b) and n['top'] >= 0 and b['top'] >= 0 and n['bottom'] <= m['h'] and b['bottom'] <= m['h'], m)
-        ok(tag + ': the claim queue heading and its first line (%s) are on screen' % first_has,
-           bool(hd) and bool(f) and hd['top'] >= 0 and f['bottom'] <= m['h'] and first_has in (m.get('firstText') or ''), m)
+        if state == 'claim' and h < 667:
+            # KNOWN LIMIT (documented, claim state on a short phone only): the heading must be on screen and the claim line must START on
+            # screen; its bottom may be under the fold (one short scroll, proven in claim_buttons below).
+            under = bool(f) and f['bottom'] > m['h']
+            ok(tag + ': the claim queue heading is on screen and its first line (%s) starts on screen (KNOWN LIMIT: it may end under the fold)' % first_has,
+               bool(hd) and bool(f) and hd['top'] >= 0 and hd['bottom'] <= m['h'] and f['top'] < m['h'] and first_has in (m.get('firstText') or ''), m)
+            if under: print('  KNOWN LIMIT %s: the claim line ends %dpx under the fold (one short scroll)' % (tag, f['bottom'] - m['h']))
+        else:
+            ok(tag + ': the claim queue heading and its first line (%s) are on screen' % first_has,
+               bool(hd) and bool(f) and hd['top'] >= 0 and f['bottom'] <= m['h'] and first_has in (m.get('firstText') or ''), m)
         ok(tag + ': early calls are behind one closed "Settings" control', m['open'] is False and bool(m['summary'])
            and (m['summaryText'] or '').startswith('Settings') and m['early'] is None, m)
         st = m.get('stats') or []
@@ -103,6 +180,8 @@ def fits(r, sid, state, first_has):
            and any(x['id'] == 'liveCount' and ' of 90' in x['text'] for x in st) and any(x['id'] == 'livePattern' and x['text'] == 'One line' for x in st), st)
         ok(tag + ': and that control sits below the claim queue, never above Next number',
            bool(s) and bool(m.get('queue')) and bool(n) and s['top'] >= m['queue']['bottom'] and s['top'] > n['bottom'], m)
+        navlink(r, sid, tag)
+        if state == 'claim': claim_buttons(r, sid, tag, w, h)
 
 
 def call_one(r, host):

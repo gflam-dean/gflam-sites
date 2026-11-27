@@ -6,7 +6,7 @@ make everything easier." On his phone the Time's-up buzzer, Game sounds and "Rev
 rows sat above the question card, and the green Reveal button was below the fold.
 
 This opens a REAL room on the browser rig (a signed-in trivia host, tv.html on the venue's link, the real game
-Worker in jsc), plays a two-question quiz (one of them a six-line question) on a phone-sized console, and at 375x667 and 390x844 checks, at
+Worker in jsc), plays a two-question quiz (one of them a six-line question) on a phone-sized console, and at 375x667, 390x844, 360x640 and 320x568 checks (the last two added 27 Nov 2026), at
 "First question", on both questions and on the reveal:
 
   - the page is not scrolled and has no sideways scroll
@@ -31,7 +31,8 @@ sys.path.insert(0, os.path.join(ROOT, 'tools'))
 SHOTS = os.environ.get('VP_SHOTS', '')
 ran = bad = 0
 SET = '33333333-3333-4333-8333-333333333333'
-SIZES = ((375, 667), (390, 844))
+# 27 Nov 2026 (queue/phonefit-320-suites): 360x640 and 320x568 added after 798.D. Same strict checks at every size (no known limit is documented for trivia).
+SIZES = ((375, 667), (390, 844), (360, 640), (320, 568))
 QS = [
     ('Which Australian city hosted the 2000 Summer Olympics?', ['Melbourne', 'Sydney', 'Brisbane', 'Perth'], 1),
     ('In Irish legend, the giant Finn McCool is said to have created Lough Neagh, the largest lake in the British Isles. '
