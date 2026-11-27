@@ -148,7 +148,7 @@
   "counted_by": "lines"
  },
  "tools/bingo-console-fits-phone-in-chrome.test.py": {
-  "checks": 33,
+  "checks": 76,
   "counted_by": "lines"
  },
  "tools/bingo-reveal-rings-in-chrome.test.py": {
@@ -1884,7 +1884,7 @@
   "counted_by": "lines"
  },
  "tools/trivia-console-fits-phone-in-chrome.test.py": {
-  "checks": 50,
+  "checks": 90,
   "counted_by": "lines"
  },
  "tools/trivia-demo-phone-in-chrome.test.py": {
@@ -2488,7 +2488,7 @@
   "counted_by": "lines"
  },
  "tools/musical-console-fits-phone-in-chrome.test.py": {
-  "checks": 52,
+  "checks": 96,
   "counted_by": "lines"
  },
  "tools/musical-console-sound-in-chrome.test.py": {
