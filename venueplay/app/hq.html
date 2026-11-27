@@ -2083,6 +2083,36 @@
     if(!raw || dial.replace(/\D/g,"").length<8) return '<div class="cxk" data-cxphone="none" style="color:var(--faint)">Contact phone <b>none on file</b></div>';
     return '<div class="cxk" data-cxphone="yes">Contact '+who+'<b><a class="mono" href="'+esc("tel:"+dial)+'" style="color:inherit">'+esc(raw)+'</a></b></div>';
   }
+  /* Row 919: "Still inside their paid period" only when Stripe says they paid. A free trial that was never paid says so; until the
+     billing is known the badge says only that the account is still open. Billing comes from /admin/venue-detail?billing_only=1. */
+  function cxBadgeWords(bill){
+    var b = bill || {};
+    if (b.state === "paid") return "Still inside their paid period";
+    if (b.state === "trial") return b.paid_cents === 0 ? "On the free trial, never paid" : "On the free trial";
+    return "Cancelled, account still open";
+  }
+  function cxBadgeHtml(st){
+    if (st.gone) return '<span class="badge suspend">'+(isArchived(st.v)?'Archived':'Subscription ended')+'</span>';
+    var bill = (S.bill||{})[st.venue_id] || ((S.detail||{})[st.venue_id] || {}).billing || null;
+    return '<span class="badge grouped" data-cxbadge="'+esc(st.venue_id)+'">'+esc(cxBadgeWords(bill))+'</span>';
+  }
+  function cxLoadBilling(){
+    var wrap=$("cxList"); if(!wrap || !wrap.querySelectorAll) return;
+    S.bill=S.bill||{}; S.billAsked=S.billAsked||{};
+    var ids=[].slice.call(wrap.querySelectorAll("[data-cxbadge]")).map(function(e){ return e.getAttribute("data-cxbadge"); })
+      .filter(function(id){ return id && !S.billAsked[id]; }).slice(0,30);
+    ids.forEach(function(id){ S.billAsked[id]=true; });
+    (function next(i){
+      if(i>=ids.length) return;
+      workerGet("/admin/venue-detail?billing_only=1&venue_id="+encodeURIComponent(ids[i])).then(function(r){
+        if(r && !r.error && r.billing){
+          S.bill[ids[i]]=r.billing;
+          var el=wrap.querySelector('[data-cxbadge="'+ids[i]+'"]');
+          if(el) el.textContent=cxBadgeWords(r.billing);
+        }
+      }).catch(function(){}).then(function(){ next(i+1); });
+    })(0);
+  }
   function cxPasses(st){
     if(S.cxFilter==="open" && !st.leaving) return false;
     if(S.cxFilter==="gone" && !st.gone) return false;
@@ -2109,20 +2139,29 @@
     if (d.error) return '<div class="note" style="margin:10px 0 0;color:var(--roll)">Could not read it: '+esc(d.error)+'</div>';
     var st = d.stats || {};
     var rows = [];
-    if (d.with_us && d.with_us.words) rows.push(['With us', d.with_us.words]);
+    /* Row 919: exact time from created_at under 60 days ("14 minutes", "3 days"); the months wording after that. Never "few weeks". */
+    if (d.with_us && (d.with_us.exact || d.with_us.words)) rows.push(['With us', d.with_us.exact || d.with_us.words]);
     if (d.cancel && d.cancel.requested_at) rows.push(['Hit cancel', cxWhen(d.cancel.requested_at)]);
     if (d.last_day) rows.push(['Last day', (d.last_day.day? d.last_day.day+', ':'') + d.last_day.date]);
-    if (st.nights) rows.push(['Nights run', String(st.nights)]);
+    /* Row 919: a night run is a session with at least one REAL player (not a test player, not kicked: realNights from the Worker).
+       Sessions with games but nobody real say "tests only", never a count. An older Worker without realNights falls back. */
+    var hasReal = typeof st.realNights === 'number';
+    var nightsRun = hasReal ? st.realNights : st.nights;
+    var gameCounts = hasReal ? (st.realGames || {}) : (st.games || {});
+    if (st.nights) rows.push(['Nights run', nightsRun ? String(nightsRun) : 'tests only']);
     if (st.totalPlayers) rows.push(['Phones', String(st.totalPlayers)]);
     if (st.bestGame && st.bestGame.players) rows.push(['Biggest room', st.bestGame.players + ' players']);
     if (st.regulars) rows.push(['Came back', st.regulars + ' people']);
     if (st.bestNight) rows.push(['Their night', st.bestNight.day + (st.bestNight.format? ' ' + st.bestNight.format.replace(/_/g,' ') : '')]);
-    if (d.about_spend_cents) rows.push(['Spent (about)', fmtMoney(d.about_spend_cents)]);
+    /* Row 919: no estimate. Only what Stripe says was paid on this account; otherwise "not checked". */
+    var bl = d.billing || {};
+    if (typeof bl.paid_cents === 'number') rows.push(['Paid so far (Stripe)', fmtMoney(bl.paid_cents)]);
+    else rows.push(['Spend', 'not checked']);
     if (st.overagePlayers) rows.push(['Overages', st.overagePlayers + ' players, ' + fmtMoney(d.overage_cents)]);
-    var games = Object.keys(st.games || {}).sort(function(a,b){ return st.games[b]-st.games[a]; });
+    var games = Object.keys(gameCounts).sort(function(a,b){ return gameCounts[b]-gameCounts[a]; });
     var gameLines = games.map(function(f){
       var avg = (st.avgPlayers||{})[f];
-      return '<div class="cxk">'+esc(f.replace(/_/g,' '))+' <b>'+st.games[f]+'</b>'
+      return '<div class="cxk">'+esc(f.replace(/_/g,' '))+' <b>'+gameCounts[f]+'</b>'
            + (avg? ' <span style="color:var(--faint)">'+avg+' a night</span>':'')+'</div>';
     }).join("");
     return '<div class="cxgrid" style="margin-top:10px;border-top:1px solid var(--line-2);padding-top:10px">'
@@ -2135,7 +2174,7 @@
       +   '<button class="btn ghost sp" data-optincsv="'+esc(d.venue&&d.venue.id?d.venue.id:'')+'">Download player opt-ins</button>'
       +   '<span class="note" data-optinmsg="'+esc(d.venue&&d.venue.id?d.venue.id:'')+'" style="margin-left:10px"></span>'
       + '</div>'
-      + '<div class="note" style="margin:8px 0 0">Spend is an estimate: their current rate times the players they pay for times the months they have been here. There is no invoice table to read, so cross-check Stripe before quoting it at anybody.</div>';
+      + '<div class="note" style="margin:8px 0 0">Paid so far is what Stripe shows as paid on this whole account (every venue on it), never an estimate. Not checked means Stripe could not be read just now.</div>';
   }
   /* A DISCOUNT, FROM THE SCREEN WHERE YOU DECIDE TO OFFER ONE. Dean, 17 Sep 2026: "we
      should also be able to give a discount on either screen."
@@ -2268,8 +2307,7 @@
           +   '<button class="mini" data-cxfull="'+esc(st.venue_id)+'">Open</button></div>'
           + '</div>';
       }
-      var badge = st.gone ? '<span class="badge suspend">'+(isArchived(st.v)?'Archived':'Subscription ended')+'</span>'
-                          : '<span class="badge grouped">Still inside their paid period</span>';
+      var badge = cxBadgeHtml(st);
       var ends = d.ends ? '<div class="cxk">Their last paid day <b>'+esc(d.ends)+'</b></div>' : "";
       /* THE REASON, IN THEIR WORDS. reason_label is the exact sentence the dropdown showed,
          stored alongside the key on purpose, so relabelling the dropdown later can never
@@ -2325,6 +2363,7 @@
         + '</div>'
         + '</div>';
     }).join("");
+    if(canBilling()) cxLoadBilling();   // row 919: the badge learns trial vs paid from Stripe, after the cards are drawn
   }
   /* Both buttons write an audit row and then re-read, rather than patching the screen and
      hoping. If the write did not land, the row does not appear, which is the honest answer. */

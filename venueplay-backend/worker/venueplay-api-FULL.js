@@ -11333,7 +11333,7 @@ async function vpaHandleVenueDetail(request, env, json) {
     .map((r) => ({ at: r.created_at, what: r.action, note: (r.detail && (r.detail.note || r.detail.by)) || null }));
 
   /* Their last day, and the weekday a publican actually thinks in. */
-  let endTs = 0, rateCents = 0, founding = false;
+  let endTs = 0, rateCents = 0, founding = false, subForBilling = null;
   try {
     const accts = await vpaSelect(env, 'venueplay_founding', 'id=eq.'
       + encodeURIComponent(v.founding_id || '') + '&select=id,stripe_subscription_id,contact_email,contact_name');
@@ -11342,12 +11342,27 @@ async function vpaHandleVenueDetail(request, env, json) {
       const sub = await vpbStripeGet(env, 'subscriptions/' + encodeURIComponent(acct.stripe_subscription_id));
       const item = (sub && sub.items && sub.items.data && sub.items.data[0]) || {};
       endTs = parseInt(sub.cancel_at || sub.current_period_end || item.current_period_end || 0, 10) || 0;
+      if (sub && !sub.error) subForBilling = sub;
       rateCents = (item.price && parseInt(item.price.unit_amount, 10)) || 0;
       const pid = (item.price && item.price.id) || '';
       founding = !!pid && (pid === env.STRIPE_PRICE_MONTHLY || pid === env.STRIPE_PRICE_ANNUAL);
     }
   } catch (e) { /* Stripe down: everything else is still worth showing */ }
 
+  /* ROW 919: what Stripe says was actually PAID on this account (one more read, on card open only). Failure = null =
+     'not checked', never a number. billing_only=1 is the light call the cancelled list uses for its badge. */
+  let paidCents = null;
+  try {
+    const sid = subForBilling && subForBilling.id;
+    if (sid) {
+      const inv = await vpbStripeGet(env, 'invoices?subscription=' + encodeURIComponent(sid) + '&limit=100');
+      if (inv && Array.isArray(inv.data) && !inv.error) {
+        paidCents = inv.data.reduce((n, i) => n + (i && i.status === 'paid' ? (parseInt(i.amount_paid, 10) || 0) : 0), 0);
+      }
+    }
+  } catch (e) { paidCents = null; }
+  const billing = vpaCardBilling(subForBilling, paidCents);
+  if (url.searchParams.get('billing_only') === '1') return json({ ok: true, venue: { id: v.id }, billing: billing });
   const stats = await vpaVenueStats(env, venueId, tz).catch(() => null);
   const months = vpaTenureMonths(v.created_at, endTs ? endTs * 1000 : null);
 
@@ -11355,7 +11370,9 @@ async function vpaHandleVenueDetail(request, env, json) {
     ok: true,
     venue: { id: v.id, name: v.name, slug: v.slug, status: v.status,
              cancelling: !!v.cancel_at_period_end, players: v.max_players },
-    with_us: { since: v.created_at, months: months, words: vpaTenureWords(v.created_at, endTs ? endTs * 1000 : null) },
+    with_us: { since: v.created_at, months: months, words: vpaTenureWords(v.created_at, endTs ? endTs * 1000 : null),
+               exact: vpaTenureExact(v.created_at, Date.now()) },
+    billing: billing,
     cancel: {
       requested_at: lastCancel ? lastCancel.created_at : null,
       undone_at: lastUndo ? lastUndo.created_at : null,
@@ -11365,8 +11382,8 @@ async function vpaHandleVenueDetail(request, env, json) {
     },
     last_day: endTs ? { at: endTs, date: vpaFmtDate(endTs), day: vpaLocalWeekday(endTs, tz) } : null,
     rate: { cents: rateCents, founding: founding },
-    /* about_spend_cents, not spend_cents. See the note above the function. */
-    about_spend_cents: rateCents * (v.max_players || 0) * months,
+    /* Row 919: the rate x players x months ESTIMATE that read $150 for a free trial is gone. billing.paid_cents is what
+       Stripe says was paid (null = not checked). */
     overage_cents: stats ? stats.overageSpendCents : 0,
     stats: stats,
   });
@@ -17319,6 +17336,7 @@ async function vpaAccountContacts(env, acct, venueId) {
  */
 async function vpaVenueStats(env, venueId, tz) {
   const out = { nights: 0, totalGames: 0, games: {}, avgPlayers: {}, totalPlayers: 0,
+                realNights: 0, realGames: {},
                 biggest: null, overagePlayers: 0, overageSpendCents: 0,
                 playerGames: 0, regulars: 0, bestNight: null, ok: false };
   const _devices = {};      // device -> how many different nights it turned up on
@@ -17349,10 +17367,14 @@ async function vpaVenueStats(env, venueId, tz) {
         (perSession[g.session_id] = perSession[g.session_id] || { formats: [], players: 0 }).formats.push(g.format);
       }
       const players = await vpaSelect(env, 'vp_players',
-        'session_id=in.' + inList + '&is_test=not.is.true&select=session_id,device_id&limit=20000') || [];
+        'session_id=in.' + inList + '&is_test=not.is.true&select=session_id,device_id,kicked&limit=20000') || [];
       for (const p of players) {
         if (!perSession[p.session_id]) continue;      // a session with no games is not a night
         perSession[p.session_id].players++;
+        /* Row 919: a REAL player is not a test player and not kicked (the same rule as the rest of HQ). The existing
+           counts above and below are left exactly as they were (the goodbye email reads them); the HQ card reads
+           realNights / realGames, so a solo test with games and nobody joined is never shown as a night run. */
+        if (!p.kicked) perSession[p.session_id].real = (perSession[p.session_id].real || 0) + 1;
         /* REGULARS. The same phone turning up on a different night is the strongest thing a
            venue has built with us and the hardest to replace, so it is worth telling them.
            Counted on device_id, not on name: two different Sams are two people, and one Sam
@@ -17369,6 +17391,10 @@ async function vpaVenueStats(env, venueId, tz) {
     for (const sid of Object.keys(perSession)) {
       const row = perSession[sid];
       out.nights++;
+      if (row.real > 0) {
+        out.realNights++;
+        for (const f of row.formats) out.realGames[f] = (out.realGames[f] || 0) + 1;
+      }
       /* Which night of the week they run, in THEIR timezone. A venue in Perth whose Thursday
          night starts at 7pm is Thursday at 11am UTC, so counting on the raw timestamp would
          tell a publican their big night was a Wednesday. */
@@ -17514,6 +17540,33 @@ function vpaHello(tz, contactName, venueName) {
   return vpaGreeting(tz) + (n ? ', ' + vpaEsc(n) : '') + '.';
 }
 
+/* ROW 919: time with us for the HQ cancelled-venue card, exact from created_at to NOW, never 'few weeks'.
+   Minutes under an hour, hours under a day, days under 60 days; null from 60 days (the caller then uses the
+   months wording from vpaTenureWords, unchanged). */
+function vpaTenureExact(createdAt, nowMs) {
+  const t = Date.parse(createdAt || '');
+  if (!t) return null;
+  const ms = Math.max(0, (nowMs || Date.now()) - t);
+  const mins = Math.floor(ms / 60000);
+  if (mins < 60) return (mins < 1 ? 1 : mins) + (mins <= 1 ? ' minute' : ' minutes');
+  const hrs = Math.floor(ms / 3600000);
+  if (hrs < 24) return hrs + (hrs === 1 ? ' hour' : ' hours');
+  const days = Math.floor(ms / 86400000);
+  if (days < 60) return days + (days === 1 ? ' day' : ' days');
+  return null;
+}
+/* ROW 919: what the card may say about money, from the subscription the route already reads plus the Stripe
+   invoices total (paidCents null = could not be read). Paid means Stripe says active/past_due or an invoice was
+   actually paid; a trialing subscription with nothing paid is the free trial. Never an estimate. */
+function vpaCardBilling(sub, paidCents) {
+  const known = typeof paidCents === 'number' && isFinite(paidCents);
+  const st = sub && sub.status ? String(sub.status) : '';
+  let state = 'unknown';
+  if (known && paidCents > 0) state = 'paid';
+  else if (st === 'active' || st === 'past_due') state = 'paid';
+  else if (st === 'trialing' && (!known || paidCents === 0)) state = 'trial';
+  return { state: state, status: st || null, paid_cents: known ? paidCents : null };
+}
 function vpaTenureWords(createdAt, asAtMs) {
   const t = Date.parse(createdAt || '');
   if (!t) return null;
