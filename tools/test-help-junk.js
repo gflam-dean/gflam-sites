@@ -25,7 +25,7 @@ var URL = function (u) { var m = /^(https?:\/\/[^\/?#]+)([^?#]*)(\?[^#]*)?/.exec
   this.searchParams = { get: function (k) { var hit = q.split('&').map(function (kv) { return kv.split('='); }).filter(function (kv) { return decodeURIComponent(kv[0]) === k; })[0]; return hit ? decodeURIComponent(hit[1] || '') : null; } }; };
 var Response = function (body, init) { this.body = body; this.status = (init && init.status) || 200; this.headers = (init && init.headers) || {}; };
 
-var nextNo = 1001, NO_MIG244 = false, pushes = [];
+var nextNo = 1001, NO_MIG244 = false, pushes = [], THROWN = {}, ACCOUNT_GUARD_SEES_NOTHING = false;
 var clock = Date.parse('2026-11-27T00:00:00Z');
 function NOW() { clock += 1000; return new Date(clock).toISOString(); }
 helpNow = function () { return NOW(); };
@@ -33,6 +33,12 @@ var realFetch = globalThis.fetch;
 globalThis.fetch = function (url, opts) {
   url = String(url); opts = opts || {};
   if (/^https:\/\/([a-z0-9-]+\.)*(fcm\.googleapis\.com|push\.apple\.com)\//.test(url)) { pushes.push(url); return Promise.resolve({ ok: true, status: 201, json: function () { return Promise.resolve({}); }, text: function () { return Promise.resolve(''); } }); }
+  /* THROWN[table] = n: the next n direct one-row reads of that table THROW (a network failure), not answer an error. */
+  var th = /\/rest\/v1\/([a-z_]+)\?/.exec(url);
+  if (th && THROWN[th[1]] > 0 && (opts.method || 'GET') === 'GET' && /&limit=1$/.test(url)) { THROWN[th[1]]--; return Promise.reject(new Error('network down')); }
+  /* ACCOUNT_GUARD_SEES_NOTHING: the junk guard's own exact-address account read answers [] (the caller's venue match is then
+     the only layer left, so a check can show that layer protects a venue account on its own). */
+  if (ACCOUNT_GUARD_SEES_NOTHING && /\/rest\/v1\/venueplay_founding\?or=/.test(url)) return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve([]); } });
   if (/\/rest\/v1\/rpc\/vp_help_hit$/.test(url)) return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve(true); } });
   if (/\/rest\/v1\/vp_help_tickets/.test(url) && (opts.method || 'GET') === 'POST') {
     var o = JSON.parse(opts.body);
@@ -50,7 +56,7 @@ function req(user, body) { var h = { 'cf-connecting-ip': '203.0.113.1' }; if (us
   return { headers: hdr(h), text: function () { return Promise.resolve(JSON.stringify(body || {})); } }; }
 async function call(fn, user, body) { try { return await fn(req(user, body), ENV, J); } catch (e) { return { status: 'THREW', body: { error: String(e && e.stack || e) } }; } }
 function world() {
-  DB = {}; sent.length = 0; FAIL = {}; pushes.length = 0; nextNo = 1001; NO_MIG244 = false;
+  DB = {}; sent.length = 0; FAIL = {}; THROWN = {}; ACCOUNT_GUARD_SEES_NOTHING = false; pushes.length = 0; nextNo = 1001; NO_MIG244 = false;
   DB.venueplay_founding = [{ id: 'fA', contact_email: 'owner@royalhotel.com.au', status: 'card_on_file' }];
   DB.vp_venues = [{ id: VA, name: 'The Royal Hotel', founding_id: 'fA', slug: 'royal', status: 'active', created_at: '2026-01-01T00:00:00Z' }];
   DB.vp_venue_staff = [{ auth_user_id: OWNER_A, venue_id: VA, role: 'owner' }];
@@ -65,7 +71,7 @@ function raw(o) {
   return ['From: ' + (o.from || '"Jo Bloggs" <jo@example.com>'), 'To: support@venueplay.com.au', 'Subject: ' + (o.subject || 'Help with the TV'),
     'Message-ID: ' + (o.mid || '<m' + (nextNo + Math.random()) + '@example.com>')].concat(o.headers || []).concat(['Content-Type: text/plain; charset=utf-8', '', o.body || 'The TV is blank.']).join('\r\n');
 }
-async function inbound(o) { return await helpInboundEmail({ to: 'support@help.venueplay.com.au', from: 'bounce@srs.migadu.com', raw: raw(o) }, ENV); }
+async function inbound(o) { return await helpInboundEmail({ to: o.to || 'support@help.venueplay.com.au', from: 'bounce@srs.migadu.com', raw: raw(o) }, ENV); }
 function T(no) { return DB.vp_help_tickets.filter(function (t) { return t.ticket_no === no; })[0]; }
 
 (async function () {
@@ -168,6 +174,7 @@ function T(no) { return DB.vp_help_tickets.filter(function (t) { return t.ticket
   world();
   DB.venueplay_founding.push({ id: 'fG', contact_email: 'pubowner@gmail.com', status: 'card_on_file' });
   DB.vp_venues.push({ id: U(103), name: 'The Gmail Arms', founding_id: 'fG', slug: 'arms', status: 'active', created_at: '2026-01-02T00:00:00Z' });
+  ACCOUNT_GUARD_SEES_NOTHING = true;   // only the caller's venue match is left to protect it
   r = await inbound({ from: 'Owner <pubowner@gmail.com>', subject: 'Automatic reply: your invoice' });
   check('a venue account on FREE MAIL (no domain match possible) is never junk: the venue match alone protects it', r.action === 'ticket' && !T(r.ticket_no).junk && T(r.ticket_no).venue_id === U(103), [r, T(r.ticket_no)]);
   world();
@@ -218,6 +225,92 @@ function T(no) { return DB.vp_help_tickets.filter(function (t) { return t.ticket
   r = await inbound({ from: 'Bot <x@other.example>', subject: 'Help', headers: ['Auto-Submitted: auto-replied'] });
   check('an Auto-Submitted reply is still IGNORED before any ticket (old rule unchanged)', r.action === 'ignored', r);
 
+  print('PART 2a: REVIEW FIXES (27 Nov 2026)');
+  /* MUST: bulk and spam-flagged junk still ALERTS the team (never thanks); auto-replies, bounces, reports stay silent. */
+  function alerts() { return sent.filter(function (m) { return m.headers && m.headers['X-VP-Help'] === 'alert'; }); }
+  function thanked(addr) { return sent.some(function (m) { return String(m.to).toLowerCase().indexOf(addr) !== -1; }); }
+  var LOUD = [
+    ['a real sales email sent from HubSpot', { from: 'Kate <kate@brewcrew.com.au>', subject: 'Trivia for our 4 venues?', headers: ['X-Mailer: HubSpot'] }, 'bulk'],
+    ['a real email from Salesforce Marketing Cloud', { from: 'Ops <ops@pubgroup.net.au>', subject: 'Pricing for the group', headers: ['X-Mailer: Salesforce Marketing Cloud'] }, 'bulk'],
+    ['a transactional email through Postmark', { from: 'Bookings <bookings@tableapp.com.au>', subject: 'Question about your integration', headers: ['X-Mailer: Postmark'] }, 'bulk'],
+    ['a web contact form sent through Amazon SES (Feedback-ID)', { from: 'Form <form@thepub.com.au>', subject: 'New enquiry from your website', headers: ['Feedback-ID: 1.ap-southeast-2.xyz:AmazonSES'] }, 'bulk'],
+    ['a real "cannot sign in, urgent" the filter flagged as spam', { from: 'Mel <mel@thecornerpub.com.au>', subject: 'Cannot sign in tonight, urgent', headers: ['X-Spam-Flag: YES'] }, 'spam_flag'],
+  ];
+  for (var li = 0; li < LOUD.length; li++) {
+    world();
+    var lc = LOUD[li], laddr = /<([^>]+)>/.exec(lc[1].from)[1];
+    r = await inbound(lc[1]);
+    t = T(r.ticket_no);
+    check('ALERTED junk (' + lc[2] + '): ' + lc[0] + ': sorted into Junk, the team gets ONE alert, the sender is NOT thanked',
+      r.action === 'junk' && t && t.junk === lc[2] && t.status === 'closed' && alerts().length === 1 && /In Junk, check it: /.test(alerts()[0].subject) && !thanked(laddr),
+      [r, t && t.junk, sent.map(function (m) { return m.to + ' | ' + m.subject; })]);
+    check('its note says the team was alerted', DB.vp_help_ticket_notes.some(function (n) { return n.ticket_id === t.id && /The team was alerted; no automatic reply\./.test(n.body); }), DB.vp_help_ticket_notes);
+  }
+  var QUIET = [
+    ['an out-of-office', { from: 'Away <away@example.com>', subject: 'Out of Office: your account' }, 'auto_reply'],
+    ['a bounce', { from: 'Server <it@example.com>', subject: 'Undeliverable: your login' }, 'bounce'],
+    ['a report', { from: 'Robot <robot@example.com>', subject: 'Read: your account', headers: [] , ct: true }, 'report'],
+  ];
+  for (var qi = 0; qi < QUIET.length; qi++) {
+    world();
+    var qc = QUIET[qi];
+    r = await helpTicketFromEmail(ENV, 'support@help.venueplay.com.au', M({ email: /<([^>]+)>/.exec(qc[1].from)[1], name: 'x', subject: qc[1].subject,
+      headers: qc[1].ct ? { 'content-type': 'multipart/report; report-type=x-unknown; boundary="b"' } : {} }));
+    check('SILENT junk (' + qc[2] + '): ' + qc[0] + ': no alert, no thank-you, no push', r.action === 'junk' && T(r.ticket_no).junk === qc[2] && sent.length === 0 && pushes.length === 0, [r, sent.map(function (m) { return m.to + ' | ' + m.subject; })]);
+  }
+
+  /* SHOULD 1: more never-junk addresses (each one fail-closed read), and PartyPlay mail, which has no venue or prospect match. */
+  var KNOWN = [
+    ['a venue account\'s INVOICE address', function () { DB.venueplay_founding.push({ id: 'fI', contact_email: 'x@other.com.au', invoice_email: 'books@freshbooks-agent.com', status: 'card_on_file' }); }, 'books@freshbooks-agent.com'],
+    ['a venue account\'s UNCONFIRMED new address', function () { DB.venueplay_founding.push({ id: 'fU', contact_email: 'y@other.com.au', unverified_email: 'newowner@gmail.com', status: 'card_on_file' }); }, 'newowner@gmail.com'],
+    ['a group\'s BILLING address', function () { DB.vp_venue_groups = [{ id: 'g1', billing_email: 'ap@hotelgroup.com.au' }]; }, 'ap@hotelgroup.com.au'],
+    ['a marketing login\'s NOTIFY address', function () { DB.vp_venue_staff.push({ auth_user_id: U(7), venue_id: VA, role: 'marketing', notify_email: 'social@agency.com.au' }); }, 'social@agency.com.au'],
+    ['someone on a venue\'s MEMBERS LIST', function () { DB.vp_members = [{ id: 'm1', roster_id: 'r1', email: 'member@outlook.com' }]; }, 'member@outlook.com'],
+    ['a KNOWN PLAYER', function () { DB.vp_known_players = [{ id: 'k1', email: 'known@yahoo.com' }]; }, 'known@yahoo.com'],
+  ];
+  for (var ki = 0; ki < KNOWN.length; ki++) {
+    world(); KNOWN[ki][1]();
+    r = await inbound({ from: 'Bot <' + KNOWN[ki][2].toUpperCase() + '>', subject: 'Automatic reply: hi' });
+    check('never junk: ' + KNOWN[ki][0] + ' (any case)', r.action === 'ticket' && !T(r.ticket_no).junk, [r, T(r.ticket_no)]);
+  }
+  world();
+  DB.pp_licences = [{ id: 'l1', code: 'QZXKMP', buyer_email: 'partymum@gmail.com', status: 'paid' }];
+  r = await inbound({ to: 'support@help.partyplay.com.au', from: 'Mum <partymum@gmail.com>', subject: 'Automatic reply: your party' });
+  check('PartyPlay: a PARTYPLAY BUYER\'s auto-reply is never junk', r.action === 'ticket' && T(r.ticket_no).brand === 'partyplay' && !T(r.ticket_no).junk, [r, T(r.ticket_no)]);
+  world();
+  DB.venueplay_founding.push({ id: 'fG2', contact_email: 'pubowner@gmail.com', status: 'card_on_file' });
+  r = await inbound({ to: 'support@help.partyplay.com.au', from: 'Sam <PubOwner@gmail.com>', subject: 'Automatic reply: party' });
+  check('PartyPlay: a venue ACCOUNT (free mail, so no domain guard) writing to PartyPlay is never junk (no venue match on that brand)', r.action === 'ticket' && T(r.ticket_no).brand === 'partyplay' && !T(r.ticket_no).junk, [r, T(r.ticket_no)]);
+  world();
+  r = await inbound({ to: 'support@help.partyplay.com.au', from: 'Bot <bot@robots.example>', subject: 'Automatic reply: party' });
+  check('PartyPlay: a stranger\'s auto-reply IS junk there too', r.action === 'junk' && T(r.ticket_no).brand === 'partyplay' && T(r.ticket_no).junk === 'auto_reply', [r, T(r.ticket_no)]);
+  world();
+  FAIL['pp_licences:GET'] = 5;
+  r = await inbound({ to: 'support@help.partyplay.com.au', from: 'Bot <bot@robots.example>', subject: 'Automatic reply: party' });
+  check('PartyPlay: a failed buyers read means NOT junk', r.action === 'ticket' && !T(r.ticket_no).junk, r);
+  var GUARDTABLES = ['vp_venue_groups', 'vp_venue_staff', 'vp_members', 'vp_known_players'];
+  for (var gi = 0; gi < GUARDTABLES.length; gi++) {
+    world(); FAIL[GUARDTABLES[gi] + ':GET'] = 5;
+    r = await inbound({ from: 'Bot <stranger@example.com>', subject: 'Automatic reply: hi' });
+    check('a failed ' + GUARDTABLES[gi] + ' read means NOT junk', r.action === 'ticket' && !T(r.ticket_no).junk, r);
+  }
+
+  /* SHOULD 2: an earlier JUNK ticket is not a ticket history; one a person said was Not junk still is. */
+  world();
+  DB.vp_help_tickets.push({ id: U(502), ticket_no: 998, contact_email: 'stranger@example.com', status: 'closed', brand: 'venueplay', junk: 'auto_reply', reply_token: 'zzzzzzzzzz' });
+  r = await inbound({ from: 'Bot <stranger@example.com>', subject: 'Automatic reply: hello again' });
+  check('a robot\'s SECOND auto-reply stays junk (its earlier ticket was junk)', r.action === 'junk' && T(r.ticket_no).junk === 'auto_reply' && sent.length === 0, [r, sent.length]);
+  world();
+  DB.vp_help_tickets.push({ id: U(503), ticket_no: 997, contact_email: 'stranger@example.com', status: 'open', brand: 'venueplay', junk: '', reply_token: 'zzzzzzzzzz' });
+  r = await inbound({ from: 'Jo <stranger@example.com>', subject: 'Automatic reply: hello again' });
+  check('a person with an earlier ticket HQ said was Not junk (junk "") is never junk', r.action === 'ticket' && !T(r.ticket_no).junk, r);
+
+  /* SHOULD 5: a lookup that THROWS (network), not one that answers an error, also means not junk. */
+  world();
+  THROWN.vp_known_players = 1;
+  r = await inbound({ from: 'Bot <stranger@example.com>', subject: 'Automatic reply: hi' });
+  check('a lookup that THROWS (the fetch itself fails) means NOT junk: fail closed', r.action === 'ticket' && !T(r.ticket_no).junk && THROWN.vp_known_players === 0, [r, THROWN]);
+
   print('PART 2b: NOT JUNK (HQ, one click)');
   world();
   r = await inbound({ from: 'Bot <stranger@example.com>', subject: 'Automatic reply: Help' });
@@ -250,6 +343,14 @@ function T(no) { return DB.vp_help_tickets.filter(function (t) { return t.ticket
   check('a junk ticket shows ONLY under Junk (not Needs reply, Closed or All)', inView(J1, 'junk') === true && inView(J1, 'needs') === false && inView(J1, 'closed') === false && inView(J1, 'all') === false);
   check('an ordinary ticket never shows under Junk, and shows where it did before', inView(N1, 'junk') === false && inView(N1, 'needs') === true && inView(N1, 'all') === true && inView(C1, 'closed') === true && inView(C1, 'junk') === false);
   check('a ticket a person said is Not junk (junk = "") is back in Needs reply', inView(R1, 'needs') === true && inView(R1, 'junk') === false);
+  var sh = /function shown\(t, v, q\) \{[^\n]*\}/.exec(hq);
+  var shown = sh ? eval('(' + sh[0] + ')') : function () { return null; };
+  check('a SEARCH finds a junk ticket from any view (All, Needs reply, Closed); no search keeps it under Junk only',
+    shown(J1, 'all', 'bounce') === true && shown(J1, 'needs', 'x') === true && shown(J1, 'closed', 'x') === true && shown(J1, 'all', '') === false && shown(J1, 'needs', '') === false && shown(J1, 'junk', '') === true);
+  check('a search does not pull an ordinary ticket into the wrong view', shown(C1, 'needs', 'x') === false && shown(N1, 'closed', 'x') === false && shown(N1, 'junk', 'x') === false);
+  check('the list uses that rule, and a junk ticket found outside Junk is tagged In Junk', /S\.all\.filter\(function \(t\) \{ return shown\(t, S\.view, S\.q\) && matches\(t, S\.q\); \}\)/.test(hq) && /t\.junk && S\.view !== "junk" \? '<span class="badge idle">In Junk<\/span>'/.test(hq));
+  check('the chip counts still use inView (a search never changes the counts)', /var n = S\.all\.filter\(function \(t\) \{ return inView\(t, v\[0\]\); \}\)\.length/.test(hq));
+  check('the HQ notice says the team was alerted for bulk and spam-flagged junk only', /t\.junk === "bulk" \|\| t\.junk === "spam_flag" \? "\. The team was alerted; no automatic reply went\." : "\. No alert and no automatic reply went\."/.test(hq));
   check('a junk ticket offers Not junk in place of Reopen', /t\.junk \? '<button class="mini" id="hdNotJunk">Not junk, move to Needs reply<\/button>'/.test(hq));
   check('the button posts to /admin/help/not-junk', /\$\("hdNotJunk"\)\.addEventListener\("click", function \(\) \{\s*post\("\/admin\/help\/not-junk", \{ id: t\.id \}\)/.test(hq));
   check('the ticket says it was sorted into Junk and why', /Sorted into Junk: ' \+ hdEsc\(JUNK_WORDS\[t\.junk\]/.test(hq));

@@ -4588,7 +4588,7 @@ def local_checks(which):
             # D481: help desk junk sorting (row 581, 27 Nov 2026; migration 244), branch queue/581-helpdesk-junk.
             ('D481. Auto-replies, bounces and bulk mail sort into the help desk Junk tab, never a real person',
              'test-help-junk.js',
-             "a machine-sorted junk email (auto-reply, bounce, report, bulk, server-flagged spam) is kept as a closed ticket under HQ's Junk tab with no alert and no thank-you; a person's lookalike subject, a venue account or its domain, a player, a prospect, an earlier ticket, our own domains and any failed lookup are never junk; before migration 244 it is an ordinary ticket; Not junk brings it back to Needs reply, HQ only", 100,
+             "a machine-sorted junk email (auto-reply, bounce, report, bulk, server-flagged spam) is kept as a closed ticket under HQ's Junk tab and never thanked, and only bulk and server-flagged junk still alerts the team; a person's lookalike subject, a venue account (any of its addresses) or its domain, a group's billing address, a marketing login, a members list, a player, a PartyPlay buyer, a prospect, an earlier ticket that was not junk, our own domains and any failed or thrown lookup are never junk; before migration 244 it is an ordinary ticket; Not junk brings it back to Needs reply, HQ only; an HQ search finds junk from any view", 135,
              'Out-of-office and bounce tickets burying a real venue in Needs reply, or worse, a real customer sorted away '
              'as junk with no thank-you and no alert because their subject started with Out of office'),
             ('D53. The help desk: anyone can ask, only HQ can read',

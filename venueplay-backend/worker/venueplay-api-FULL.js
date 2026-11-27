@@ -26570,7 +26570,7 @@ function helpIsRemittance(mail) {
    bulk mail with Feedback-ID / bulk X-Mailer but no List-Unsubscribe, mail Migadu's filter flagged.
 
    Those are now KEPT as tickets (never deleted, never dropped) but SORTED: junk = a short reason
-   code, status closed, no alert, no thank-you, and HQ shows them only under the Junk tab, where
+   code, status closed, no thank-you, no alert (bulk and spam-flagged junk still alerts), and HQ shows them only under the Junk tab, where
    "Not junk" puts the ticket back in Needs reply in one click (junk = '' then: a person said so).
 
    helpJunkReason is PURE: it reads the parsed mail only (headers, subject, the From's name), never
@@ -26586,6 +26586,8 @@ const HELP_JUNK_WORDS = {
   bulk: 'a newsletter or bulk mail',
   spam_flag: 'marked as spam by the mail filter',
 };
+/* Junk that still alerts the team (never thanks): header facts a real person's mail can carry. */
+const HELP_JUNK_ALERT = ['bulk', 'spam_flag'];
 const HELP_JUNK_BULK_MAILER = /\b(mailchimp|mandrill|sendgrid|mailgun|sparkpost|postmark|constant ?contact|campaign ?monitor|klaviyo|sendinblue|brevo|hubspot|marketo|salesforce marketing|amazon ?ses|mailerlite|activecampaign|convertkit|substack)\b/i;
 function helpJunkReason(mail) {
   const h = (mail && mail.headers) || {};
@@ -26623,18 +26625,29 @@ async function helpJunkSeen(env, table, query) {
     return !Array.isArray(rows) || rows.length > 0;
   } catch (e) { return true; }
 }
-/* Is this sender nobody we know? true only when every lookup answered and found nothing. */
+/* Is this sender nobody we know? true only when every lookup answered and found nothing.
+   Review fixes (27 Nov 2026): an earlier JUNK ticket is not "a ticket history" (a robot's second auto-reply stays junk; an
+   earlier ticket a person said was Not junk, junk = '', still counts), and the address is also looked up as a venue
+   account's invoice or unconfirmed address, a group's billing address, a marketing login's notify address, a members list,
+   a known player and a PartyPlay buyer. PartyPlay mail gets no venue or prospect match in the caller, so these are its guards. */
 async function helpJunkSafe(env, email) {
   const addr = String(email || '').trim().toLowerCase();
   if (!HELP_EMAIL_RE.test(addr)) return false;
   const domain = helpDomainOf(addr);
   if (helpOnDomain(domain, HELP_OWN_DOMAINS)) return false;
-  if (await helpJunkSeen(env, 'vp_help_tickets', 'contact_email=' + vpaEmailIs(addr) + '&select=id')) return false;   // a ticket history
-  if (await helpJunkSeen(env, 'vp_players', 'email=' + vpaEmailIs(addr) + '&select=id')) return false;                // a player
+  const ei = vpaEmailIs(addr);
+  if (await helpJunkSeen(env, 'vp_help_tickets', 'contact_email=' + ei + '&or=(junk.is.null,junk.eq."")&select=id')) return false;   // a ticket history (not junk)
+  if (await helpJunkSeen(env, 'vp_players', 'email=' + ei + '&select=id')) return false;                // a player
+  if (await helpJunkSeen(env, 'venueplay_founding', 'or=(contact_email.' + ei + ',invoice_email.' + ei + ',unverified_email.' + ei + ')&select=id')) return false;   // a venue account, any brand
+  if (await helpJunkSeen(env, 'vp_venue_groups', 'billing_email=' + ei + '&select=id')) return false;    // a group's billing address
+  if (await helpJunkSeen(env, 'vp_venue_staff', 'notify_email=' + ei + '&select=venue_id')) return false; // a marketing login
+  if (await helpJunkSeen(env, 'vp_members', 'email=' + ei + '&select=id')) return false;                // on a venue's members list
+  if (await helpJunkSeen(env, 'vp_known_players', 'email=' + ei + '&select=id')) return false;          // a known player
+  if (await helpJunkSeen(env, 'pp_licences', 'buyer_email=' + ei + '&select=id')) return false;         // a PartyPlay buyer
   if (!helpOnDomain(domain, HELP_FREE_MAIL) && /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(domain) &&
       await helpJunkSeen(env, 'venueplay_founding', 'contact_email=ilike.' + encodeURIComponent('*@' + domain) + '&select=id')) return false;   // a venue's domain
   /* A prospect, signed up or not (helpProspectFor reads with vpaSelect, which fails open): their address, or their domain. */
-  const pq = (!helpOnDomain(domain, HELP_FREE_MAIL) && /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(domain)) ? 'ilike.' + encodeURIComponent('*@' + domain) : vpaEmailIs(addr);
+  const pq = (!helpOnDomain(domain, HELP_FREE_MAIL) && /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(domain)) ? 'ilike.' + encodeURIComponent('*@' + domain) : ei;
   if (await helpJunkSeen(env, 'vp_prospects', 'email=' + pq + '&select=venue_id')) return false;
   return true;
 }
@@ -26792,9 +26805,14 @@ async function helpTicketFromEmail(env, to, mail) {
      column is not there yet (migration 244 not run) the row went in as an ordinary ticket (t.junk unset),
      so it falls through to the old path: announced, thanked, in Needs reply, exactly as before. */
   if (junk && t.junk === junk) {
+    /* Bulk and spam-flagged mail still ALERTS the team (review, 27 Nov 2026): a real first-time enquirer can carry those
+       header facts (a CRM's X-Mailer, Amazon SES's Feedback-ID, a filter's false positive). Nobody is thanked. Auto-replies,
+       bounces and reports stay silent. */
+    const loud = HELP_JUNK_ALERT.indexOf(junk) >= 0;
     await vpaInsert(env, 'vp_help_ticket_notes', { ticket_id: t.id, kind: 'change',
-      body: 'Sorted into Junk: ' + HELP_JUNK_WORDS[junk] + '. No alert and no automatic reply. "Not junk" puts it back in Needs reply.', author: 'Help desk' }, false).catch(() => null);
-    return { action: 'junk', ticket_no: t.ticket_no, why: junk };
+      body: 'Sorted into Junk: ' + HELP_JUNK_WORDS[junk] + (loud ? '. The team was alerted; no automatic reply.' : '. No alert and no automatic reply.') + ' "Not junk" puts it back in Needs reply.', author: 'Help desk' }, false).catch(() => null);
+    if (loud) await helpAnnounce(env, Object.assign({}, t, { subject: 'In Junk, check it: ' + (t.subject || '(no subject)') }), await helpVenueName(env, venueId));
+    return { action: 'junk', ticket_no: t.ticket_no, why: junk, alerted: loud };
   }
   await helpAnnounce(env, t, await helpVenueName(env, venueId));
   // A new ticket by email is acknowledged too; a reply on one is not. Instantly's robot is not thanked:
