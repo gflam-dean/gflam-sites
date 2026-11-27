@@ -55,7 +55,7 @@ function runPhone(opts) {
   var pressBingo = function () { throw new Error('the real claim (Worker) ran'); };
   el('bingoBtn').addEventListener('click', pressBingo);
   var fakeWin = { location: { search: '?demo=try', origin: 'https://venueplay.com.au' }, VPFeedback: { ask: function () { throw new Error('feedback posted'); } } };
-  fakeWin.parent = { postMessage: function (m, o) { posted.push([m, o]); } };
+  fakeWin.parent = opts.direct ? fakeWin : { postMessage: function (m, o) { posted.push([m, o]); } };   // direct visit: no frame, the window is its own parent
   var fakeDoc = { documentElement: docEl, querySelector: function (q) { return el('q:' + q); } };
   var P = {};
   function onMsg(m) { msgs.push(m); if (m.t === 'played') { P.played = m.played; P.playedIds = m.played_ids; } if (m.t === 'winner') { if (m.pids.indexOf(P.pid) >= 0) P.won = true; } }
@@ -92,10 +92,15 @@ var ph2 = runPhone({ T: fixedT }); ph2.advance(T.endAt() + 1);
 check('nobody claims: all 12 songs called, then time\'s up, the quick page is told once', ph2.msgs.filter(function (m) { return m.t === 'played'; }).length === T.CALLS && ph2.P.ended === true && ph2.P.noWinner === true && ph2.posted.length === 1);
 check('the time\'s up screen says so in its own words (no "the host may start another round")', ph2.els.lostName.textContent === "Time's up." && ph2.els.lostWhat.textContent === 'Nobody called a line this time.' && ph2.els['q:#vLost .vp-wait'].classList.contains('hidden'));
 check('the try block calls no Worker: no fetch, playerPost, send, fetchCard, askPin, joinCode or room channel', !/fetch\(|playerPost|\bsend\(|fetchCard|askPin\(|connect\(|VPFollow|loadJoinInfo|localStorage/.test(TRYSRC));
-check('only ?demo=try opens it, and only with the rules file loaded', /var VP_TRY = \/\[\?&\]demo=try\\b\/\.test\(window\.location\.search\|\|""\) && typeof VPMusicalTry==="object";/.test(MP) && /<script src="\/app\/vp-musical-try\.js"><\/script>/.test(MP));
-check('the try page never loads the realtime library and the stand-in client is used (as the watch demo)', /if\(\/\[\?&\]demo=\(1\|try\)\\b\/\.test\(location\.search\)\)\{/.test(MP) && /<script>if\(!\/\[\?&\]demo=\(1\|try\)\\b\/\.test\(location\.search\)\)\{ document\.write/.test(MP));
+check('only ?demo=try opens it, and only with the rules file loaded', /var VP_TRY = \/\[\?&\]demo=try\\b\/\.test\(window\.location\.search\|\|""\) && window\.parent!==window && typeof VPMusicalTry==="object";/.test(MP) && /<script src="\/app\/vp-musical-try\.js"><\/script>/.test(MP));
+check('the try page never loads the realtime library and the stand-in client is used (as the watch demo), inside the quick page\'s frame only', /if\(\/\[\?&\]demo=1\\b\/\.test\(location\.search\) \|\| \(\/\[\?&\]demo=try\\b\/\.test\(location\.search\) && window\.parent!==window\)\)\{/.test(MP) && /<script>if\(!\(\/\[\?&\]demo=1\\b\/\.test\(location\.search\) \|\| \(\/\[\?&\]demo=try\\b\/\.test\(location\.search\) && window\.parent!==window\)\)\)\{ document\.write/.test(MP));
 check('nothing is kept or reported: marks, the PIN and the alive ping skip ?demo=try as they skip ?demo=1', (MP.match(/\/\[\?&\]demo=\(1\|try\)\/\.test\(location\.search\)/g) || []).length === 3);
 check('the watch demo (?demo=1) is still there, untouched in its own branch', /var VP_DEMO = \/\[\?&\]demo=1\/\.test/.test(MP) && MP.indexOf('var VP_TRY =') < MP.indexOf('var VP_DEMO ='));
+check('the try block ends in return before the watch demo, so the normal start-up (connect, a real room from &room=, VPFollow) never runs after it', /\}\);\s*\n\s*return;\s*\n\s*\}\s*$/.test(TRYSRC));
+check('the trial shows no prize of ours: "the prize" (the page\'s own no-prize wording), never "Meat tray"', ph.P.prize === 'the prize' && !/Meat tray/.test(TRYSRC));
+var phD = runPhone({ T: fixedT, direct: true });
+check('opened directly (no frame) the trial does not run: no timers, no card dealt, no demo flag, the real claim button stays hooked', phD.timers.length === 0 && phD.P.joined === undefined && phD.P.cells === undefined && !phD.docEl.attrs['data-vp-demo'] && phD.fakeWin.VPFeedback && phD.msgs.length === 0 && phD.posted.length === 0);
+check('framed (the quick page\'s frame) the same page does run the trial: timers set, card dealt, demo flag on', ph.timers.length > 0 && ph.P.joined === true && ph.docEl.attrs['data-vp-demo'] === '1');
 check('the line under the card shows the called song in the trial and the usual hint otherwise', /\(P\.tryNow \|\| "Tap a song when you hear it\."\)/.test(MP));
 check('the called song is never hidden behind the first 30 s text size row', /szOn=!noteOn && _sizeNowOn && !P\.tryNow;/.test(MP));
 
