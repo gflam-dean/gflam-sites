@@ -622,8 +622,8 @@ var VPCoaster = (function () {
   }
   function remember(k, v) { try { var s = store(); if (s) s.setItem(k, JSON.stringify(v)); } catch (e) {} }
   function recall(k) { try { var s = store(); return s ? JSON.parse(s.getItem(k) || 'null') : null; } catch (e) { return null; } }
-  /* the Worker says place_gone when the licensed row was removed or renamed: forget the saved place, so "Still at <old name>?" never comes back */
-  function forgetPlace() { try { var s = store(); if (s) s.removeItem(PLACE_KEY); } catch (e) {} }
+  /* the Worker says place_gone when the licensed row was removed or renamed: forget the saved place, so "Still at <old name>?" never comes back; given a place, only when that is the saved one */
+  function forgetPlace(place) { try { var s = store(); if (!s) return; if (place) { var k = JSON.parse(s.getItem(PLACE_KEY) || 'null'); if (!k || k.place !== place) return; } s.removeItem(PLACE_KEY); } catch (e) {} }
 
   /* the game Worker; a failure falls back to playing without a board */
   function call(method, path, body, cb) {
@@ -805,7 +805,7 @@ var VPCoaster = (function () {
     if (!/^v:/.test(place)) return askDetails(name);
     var done = false;
     function go(o) { if (done) return; done = true; S.optin = o || null; askDetails(name); }
-    call('GET', '/coaster/ask?place=' + encodeURIComponent(place), null, function (st, d) { if (st === 404 && d && d.place_gone) forgetPlace(); go(st === 200 && d ? d.optin : null); });
+    call('GET', '/coaster/ask?place=' + encodeURIComponent(place), null, function (st, d) { go(st === 200 && d ? d.optin : null); });
     setTimeout(function () { go(null); }, 2500);   // a slow answer never holds the player up
   }
   var searchTimer = null, searchSeq = 0;
@@ -886,7 +886,9 @@ var VPCoaster = (function () {
     startRound();
   }
   function placeChanged() {
-    forgetPlace();
+    var challenge = !!S.code;
+    S.code = '';   // a challenge whose board is gone is over: the next start must not send its code again
+    if (!challenge) forgetPlace(S.place);   // a challenge's gone board is the mate's, not this phone's saved place
     S.place = null; S.venueName = null; S.owner = false;
     askWhere();
     $('whereHint').textContent = 'That place has changed. Please pick it again.';
@@ -1133,7 +1135,7 @@ var VPCoaster = (function () {
     $('rows').innerHTML = '<li class="empty">Loading...</li>';
     call('GET', '/coaster/board?place=' + encodeURIComponent(S.place) + '&period=' + (period === 'week' ? 'week' : 'tonight') + '&play=' + encodeURIComponent(S.play || ''), null, function (st, d) {
       if (boardPeriod !== period) return;
-      if (st === 404) forgetPlace();   // no board for that place: do not offer it again
+      if (st === 404) forgetPlace(S.place);   // no board for that place: do not offer it again
       if (st !== 200) { $('rows').innerHTML = '<li class="empty">The board is having a rest. Try again in a minute.</li>'; return; }
       paintBoard(d, period);
     });
