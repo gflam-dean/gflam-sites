@@ -43,6 +43,7 @@
   #qpStage iframe{ position:absolute; border:0; }
   #qpStage.tv iframe.screen{ left:0; right:0; top:0; bottom:0; margin:auto; width:min(100vw, calc(100dvh * 16 / 9)); height:min(100dvh, calc(100vw * 9 / 16)); }
   #qpStage.ph iframe.screen{ inset:0; width:100%; height:100%; }
+  #qpStage.mu iframe.screen{ top:0; bottom:0; left:0; right:0; margin:0 auto; width:min(100vw, 480px); height:100%; }   /* the musical trial: the phone card, phone wide on a laptop */
   iframe.driver{ left:-10px; top:-10px; width:1px; height:1px; opacity:0; pointer-events:none; }
   [hidden]{ display:none !important; }   /* the website's .success.show would otherwise show the thank-you before it is earned */
   @media (max-height:700px){ .nav{ height:52px; } .st-h{ font-size:var(--fs-lg); line-height:1.1; margin-bottom:6px; } .st-p{ margin-bottom:8px; } .st-kind-opt span{ min-height:44px; } .st-kind{ gap:8px; } #qpGamesGo{ margin-top:12px; padding:12px; } .stack .btn{ padding:12px; margin-bottom:8px; } .form-shell{ padding:20px; } main .sec{ padding:0; } }
@@ -168,6 +169,7 @@
   }
   function run(step){
     QSTEP=step;
+    if(step==="demo" && S.tryGame==="musical") return playMusical();   // Jobs 411: one screen, so no "Where would you like to play?"
     if(step==="demo") return needsChoice() ? chooser() : playOnBigScreen();
     if(step==="games") return games();
     if(step==="try") return tryStep();
@@ -202,6 +204,14 @@
     /* Nobody has joined after a while (a laptop visitor with no phone to hand): a quiet way on. The demo console starts itself only when a same-origin page frames it (as here, with one player expected); a real console never does. */
     skipT=setTimeout(function(){ var a=$("qpSkip"); if(a && document.body.classList.contains("playing")) a.hidden=false; }, VPQuick.cfg.SKIP_AFTER_MS||90000);
   }
+  /* THE MUSICAL BINGO TRIAL (Jobs 411; VPQuick.cfg.MUSICAL_TRY): the real musical phone on its own round, joined to nothing,
+     no sound, the song titles shown. No hidden console and no room: nothing to start, nothing billed, no text sent. */
+  function playMusical(){
+    S.plan={ musical:true }; driver=null;
+    document.body.classList.add("playing"); stage.className="mu"; stage.innerHTML="";
+    stage.appendChild(frame("/app/musical/play.html?demo=try", "screen", "Your musical bingo card"));
+    /* No skip link over it: at the foot of a phone it would sit on "I've got a line". The round ends itself in about two minutes. */
+  }
   $("qpSkip").addEventListener("click", function(e){ e.preventDefault(); qtrack("skipped_game"); endDemo(); });
   $("qpOnPhone").addEventListener("click", function(){          // a phone, no big screen: the real trivia phone screen does the lot
     S.plan={ player:true, driver:true, phoneOnly:true };
@@ -221,6 +231,7 @@
   window.addEventListener("message", function(e){
     if(e.origin!==location.origin || !e.data || e.data.vpDemo!==true || e.data.cmd) return;
     var d=e.data;
+    if(d.game==="musical"){ if(d.status==="done" && S.plan && S.plan.musical){ S.plan=null; setTimeout(endDemo, 8000); } return; }   // the win (or time's up) first, then on; no trivia funnel step
     if(d.joinCode) S.joinCode=d.joinCode;
     if(skipT && (d.joined>=1 || d.status==="question")){ clearTimeout(skipT); skipT=null; $("qpSkip").hidden=true; }
     if(d.joinCode && d.status!=="setup" && S.plan && S.plan.player) playerFrame(d.joinCode);
@@ -263,7 +274,7 @@
       var b=document.createElement("button"); b.type="button"; b.id="qpTry-"+g[0];
       if(g[2]==="live"){
         b.className="btn btn-primary"; b.textContent=g[1];
-        b.addEventListener("click", function(){ try{ localStorage.setItem("vpqTry-"+S.venueId, g[0]); }catch(e){} after(); });
+        b.addEventListener("click", function(){ S.tryGame=g[0]; try{ localStorage.setItem("vpqTry-"+S.venueId, g[0]); }catch(e){} after(); });
       } else {
         b.className="btn btn-ghost"; b.disabled=true; b.setAttribute("aria-disabled","true"); b.textContent=g[1]+": "+W.SOON;
       }
