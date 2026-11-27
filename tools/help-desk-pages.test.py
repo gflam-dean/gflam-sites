@@ -918,8 +918,10 @@ def main():
         t.close()
 
         print('PARTYPLAY HOST CONSOLE')
+        # A host key that can never occur by chance in the random device id (hex) or any other request text.
+        PP_HOST_KEY = 'HOSTKEY-NOT-HEX-ZZZ'
         t = Tab(b, 390, 800)
-        t.go(PP + '/host?code=KFP7QX&key=abc')
+        t.go(PP + '/host?code=KFP7QX&key=' + PP_HOST_KEY)
         check('partyplay host: Help sits in the top bar', t.until('(function(){var x=document.getElementById("vphLink");return !!x&&!!x.closest(".top")&&x.getBoundingClientRect().height>0;})()', 10) is True)
         panel_checks(t, 'partyplay host', len(pp_faq['host']['items']), 'hosts')
         t.shot('09-partyplay-host-panel')
@@ -930,7 +932,7 @@ def main():
         t.until('(document.querySelector(".vph-done")||{}).textContent', 8)
         post = (t.js('window.__posts') or [{}])[-1]
         body = post.get('body', {})
-        check('partyplay host: a PartyPlay host ticket with the party code, and the host key is NOT sent', body.get('brand') == 'partyplay' and body.get('kind') == 'host' and body.get('code') == 'KFP7QX' and 'abc' not in json.dumps(post), body)
+        check('partyplay host: a PartyPlay host ticket with the party code, and the host key is NOT sent', body.get('brand') == 'partyplay' and body.get('kind') == 'host' and body.get('code') == 'KFP7QX' and PP_HOST_KEY not in json.dumps(post), body)
         t.close()
 
         print('PARTYPLAY HOME PAGE CONTACT FORM')

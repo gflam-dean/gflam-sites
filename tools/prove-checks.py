@@ -33223,6 +33223,10 @@ MUTATIONS = [
      'VPCelebrate.fanfare({ profile:"phone", ctx:_ac });',
      'VPCelebrate.fanfare({ profile:"phone", ctx:_ac, variant:"b" });',
      'the player phone plays a new win sound without Dean having picked one'),
+    ('help-desk-pages.test.py', 'partyplay/lib/vp-help.js',
+     'game: sales || pubVenue ? "" : gameName(ctx), device: deviceId(), website: hp.value, issue_id: issue ? issue.id : undefined };',
+     'game: sales || pubVenue ? "" : gameName(ctx), device: deviceId(), website: hp.value, issue_id: issue ? issue.id : undefined, hostkey: qs("key") };',
+     'a PartyPlay host help ticket carries the secret host key from the page address'),
 ]
 
 
