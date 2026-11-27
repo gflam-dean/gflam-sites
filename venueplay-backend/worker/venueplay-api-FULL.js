@@ -27539,13 +27539,22 @@ async function vpaHandleFeedbackHq(request, env, json) {
     Object.keys(p.tags).forEach((k) => { total.tags[k] = (total.tags[k] || 0) + p.tags[k]; }); });
   const tagWords = (tags) => Object.keys(tags).sort((a, c) => tags[c] - tags[a]).map((k) => { const r = +k.split(':')[0], t = k.split(':')[1];
     return { rating: r, tag: t, words: (VPF_TAGS[r] || {})[t] || t, count: tags[k] }; });
+  /* THE TICKET NUMBER (INBOX 936, 27 Nov 2026): HQ > Feedback links "wants a reply" to its ticket (#help-<no>). A read of
+     vp_help_tickets' id and ticket_no only, for the notes on show; if it fails the list still comes, with no number. */
+  const shown = ns.slice().reverse().slice(0, 500), tno = {};
+  const tids = Array.from(new Set(shown.map((n) => n.ticket_id).filter(Boolean)));
+  if (tids.length) {
+    try { (await vpmInChunks(tids, (inl) => vpaSelectAll(env, 'vp_help_tickets', 'id=in.(' + inl + ')&select=id,ticket_no&order=id.asc'))).forEach((t) => { tno[t.id] = t.ticket_no; }); }
+    catch (e) { /* the notes are the job; the number is a convenience */ }
+  }
   return json({ ok: true, month: month, filters: want, missing_notes_table: missing,
     total: { loved: total.loved, good: total.good, not_for_me: total.not_for_me, ratings: total.loved + total.good + total.not_for_me, tags: tagWords(total.tags) },
     venues: Object.keys(per).map((id) => Object.assign({}, per[id], { tags: tagWords(per[id].tags) }))
       .sort((a, c) => c.not_for_me - a.not_for_me || (c.loved + c.good) - (a.loved + a.good)),
-    notes: ns.slice().reverse().slice(0, 500).map((n) => ({ venue: (vOf[n.venue_id] || {}).name || '', state: (vOf[n.venue_id] || {}).au_state || '',
+    notes: shown.map((n) => ({ venue: (vOf[n.venue_id] || {}).name || '', state: (vOf[n.venue_id] || {}).au_state || '',
       format: fmt(n.format), night: n._night, at: n.created_at, rating: n.rating, tags: vpfTagWords(n.rating, n.tags), note: n.note || '',
-      wants_reply: !!n.wants_reply, has_ticket: !!n.ticket_id })) });
+      wants_reply: !!n.wants_reply, has_ticket: !!n.ticket_id, ticket_no: (n.ticket_id && tno[n.ticket_id]) || null })),
+    notes_capped: ns.length > 500 });
 }
 
 /* ============================================================================================================

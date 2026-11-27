@@ -24,7 +24,7 @@
       counts: ["quiet"] },
     { id: "sales",     label: "Sales",     panes: ["prospects", "coaster", "journey", "flagged", "subscribers", "cancelled"],
       counts: ["prospects", "flagged", "cancelled"] },
-    { id: "support",   label: "Support",   panes: ["helpdesk", "privacy", "team"],
+    { id: "support",   label: "Support",   panes: ["helpdesk", "feedback", "privacy", "team"],
       counts: ["helpdesk"] },
     /* Reporting has NO count in step 1. The design's "group nights nobody has billed" needs a Billing tab count that
        nothing sets yet, so listing billing here only promised a number that could never show. It is a step 2 item. */
