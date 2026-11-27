@@ -30498,6 +30498,10 @@ MUTATIONS = [
     ('trivia-console-fits-phone-in-chrome.test.py', 'venueplay/app/trivia/host.html',
      '  @media (max-width:640px){\n    body.vp-live .bar{', '  @media (max-width:1px){\n    body.vp-live .bar{',
      'on a phone the header, gutters and question card do not tighten during a game'),
+    # 27 Nov 2026 (queue/trivia-fit-settle): the 320 reveal row; without it Next question ends 8 px under a 320x568 screen
+    ('trivia-console-fits-phone-in-chrome.test.py', 'venueplay/app/trivia/host.html',
+     '    body.vp-live .btnrow .btn.big{padding:10px;line-height:1.15}', '    body.vp-live .btnrow .btn.big{}',
+     'at 320 wide the reveal buttons keep their 76 px two-line label, so Next question ends under a long question below the fold'),
     # 15 Nov 2026, INBOX 413: journey tracking (feature/journey-413-15nov).
     ('test-journey-track.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      "    if ((request.headers.get('DNT') || '') === '1') return ok;",
