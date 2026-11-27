@@ -227,6 +227,13 @@
     body.vp-live .opt{padding:6px 10px;margin-bottom:5px}
     body.vp-live .btnrow{margin-top:8px}
   }
+  /* 320 WIDE, THE REVEAL (27 Nov 2026, trivia phone-fit gate flake): Next question and End round share one row, so at
+     320 each is 125 px and its label takes two lines (76 px tall). Under a six-line question that put Next question
+     8 px below a 320x568 screen. Here the two half-width buttons have a tighter label line and less padding (about
+     57 px, still well over a 44 px tap). Same words, same size text, same order; presentation only. */
+  @media (max-width:340px){
+    body.vp-live .btnrow .btn.big{padding:10px;line-height:1.15}
+  }
 
   /* ---- Shared console classes (design review, 1 Oct 2026; moved 16 Oct 2026) ----
      What used to be the same style="" attribute on every console, so a size is set once
