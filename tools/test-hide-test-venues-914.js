@@ -69,16 +69,25 @@ check('headline suspended count is now only the real paused venue', $('stSusp').
 check('headline Customer venues count is the two real active ones plus the paused one', $('stVenues').textContent === 3, $('stVenues').textContent);
 
 /* 2. THE BILLING "Payments that need a look" LIST AND ITS SUSPENDED COUNT. */
-S.health = VENUES.map(function (v, i) { return { key: 'venue:' + v.id, venue: v.name, venue_id: v.id, state: (i % 2 ? 'bad' : 'ok'), status: 'x', failures: 1, history: [] }; });
+// Rule (review fix): a marked venue's NON-bad lines are hidden; a BAD line always shows (a real failed payment never vanishes).
+S.health = VENUES.map(function (v, i) { return { key: 'venue:' + v.id, venue: v.name, venue_id: v.id, state: (v.id === 't3' ? 'bad' : (i % 2 && i >= 8 ? 'bad' : 'ok')), status: 'x', failures: 1, history: [] }; });
 S.health.push({ key: 'account:zz', venue: 'Unknown customer', venue_id: null, state: 'bad', status: 'x', history: [] });   // no venue: must stay
 S.healthAll = true; F.renderHealth();
 var html = $('healthList').innerHTML;
-check('the payments list shows none of the eight', EIGHT.every(function (n) { return html.indexOf('>' + n + '<') < 0; }), html.slice(0, 200));
+check('the payments list shows none of the marked venues with a non-bad line', EIGHT.every(function (n, i) { return i === 3 || html.indexOf('>' + n + '<') < 0; }), html.slice(0, 200));
+check('a marked venue (test2) with a BAD payment line still appears', html.indexOf('>test2<') >= 0, html.slice(0, 200));
 check('it still shows the real venues and an account line with no venue', html.indexOf('Tugun Bowls Club') >= 0 && html.indexOf('Real Paused Pub') >= 0 && html.indexOf('Unknown customer') >= 0);
-check('its "suspended venues" figure counts only the real paused venue', /suspended venues: <b>1<\/b>/.test(html), html.slice(0, 300));
-check('its "with any payment on record" figure is lines of real venues only (4 real + 1 account)', / 5 with any payment on record/.test(html), html.slice(0, 300));
+check('its "suspended venues" figure counts the real paused venue plus the marked one with a bad line', /suspended venues: <b>2<\/b>/.test(html), html.slice(0, 300));
+check('its "with any payment on record" figure is real venues (4) + account (1) + the bad marked line (1)', / 6 with any payment on record/.test(html), html.slice(0, 300));
+S.healthAll = false; F.renderHealth();
+var htmlBad = $('healthList').innerHTML;
+check('the default "need a look" list shows the marked venue with a bad line and counts it', htmlBad.indexOf('>test2<') >= 0 && /<b>\d+<\/b> venues? need/.test(htmlBad) && htmlBad.indexOf('>The Average Joe<') < 0, htmlBad.slice(0, 200));
+var nBad = S.health.filter(function (l) { return l.state === 'bad' && (l.venue_id !== 't1' && l.venue_id !== 't5' && l.venue_id !== 't7' || l.venue_id === 't3'); }).length;
+check('the "N need a look" count equals the bad lines shown (marked bad line counted, marked non-bad not)', new RegExp('<b>' + nBad + '</b> venues? need').test(htmlBad), htmlBad.slice(0, 200));
+// a marked venue with only a NON-bad line is hidden: Wellshot (t7) is ok here
+check('a marked venue with a non-bad line (Wellshot Hotel) is hidden even with every payment shown', (S.healthAll = true, F.renderHealth(), $('healthList').innerHTML.indexOf('>Wellshot Hotel<') < 0));
 F.loadTestFlags([]); F.renderHealth();
-check('UNMARKED (undo), they all come back on the payments list and the count', /suspended venues: <b>9<\/b>/.test($('healthList').innerHTML) && $('healthList').innerHTML.indexOf('test2') >= 0);
+check('UNMARKED (undo), they all come back on the payments list and the count', /suspended venues: <b>9<\/b>/.test($('healthList').innerHTML) && $('healthList').innerHTML.indexOf('Wellshot Hotel') >= 0);
 F.loadTestFlags(AUDIT);
 
 /* 3. "SHOW TEST VENUES" BRINGS THEM ALL BACK (nothing is ever invisible). */

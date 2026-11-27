@@ -3687,13 +3687,15 @@
   }
   function renderHealth(){
     var el=$("healthList"); if(!el) return;
-    var susp=S.venues.filter(function(v){ return v.status==="suspended" && !isArchived(v) && !hideAsTest(v); }).length;   // row 914: a venue marked as a test is not a suspended customer
+    /* row 914 (review fix): a marked test venue is hidden only while it has NO payment line in a bad state; a real failed payment always shows (money problems never vanish), and the suspended count follows the same rule. */
+    var badVenue={}; (S.health||[]).forEach(function(l){ if(l.state==="bad" && l.venue_id) badVenue[l.venue_id]=true; });
+    var susp=S.venues.filter(function(v){ return v.status==="suspended" && !isArchived(v) && (!hideAsTest(v) || badVenue[v.id]); }).length;   // row 914: a venue marked as a test is not a suspended customer
     if(S.health===null && S.healthErr){
       el.innerHTML='<div class="empty">Could not read the billing record: '+esc(S.healthErr)+'. Nothing here is an all-clear.</div>';
       return;
     }
     if(S.health===undefined){ el.innerHTML='<div class="empty">Loading&hellip;</div>'; return; }
-    var lines=(S.health||[]).filter(function(l){ return !hideAsTestId(l.venue_id); }), bad=lines.filter(function(l){ return l.state==="bad"; });   // row 914: a marked test venue is off the payments list too
+    var lines=(S.health||[]).filter(function(l){ return l.state==="bad" || !hideAsTestId(l.venue_id); }), bad=lines.filter(function(l){ return l.state==="bad"; });   // row 914: a marked test venue is off the payments list too
     var showAll=!!S.healthAll, list=showAll ? lines : bad;
     S.healthOpen=S.healthOpen||{};
     var head='<div class="panel pad hhead"><div class="cxk"><b>'+bad.length+'</b> '+(bad.length===1?'venue needs':'venues need')+' a look'

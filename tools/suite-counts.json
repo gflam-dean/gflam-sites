@@ -2652,7 +2652,7 @@
   "counted_by": "lines"
  },
  "tools/test-hide-test-venues-914.js": {
-  "checks": 35,
+  "checks": 39,
   "counted_by": "lines"
  },
  "tools/test-hq-feedback.js": {
