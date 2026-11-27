@@ -44,7 +44,8 @@ function lift(src, name) {
 var GAME = find("venueplay-backend/worker/venueplay-game.js");
 var NAMES = ["isDemoSession", "chargeNightOverage", "applyOverageCharge", "playerIdsWhoPlayed", "countPlayersWhoPlayed",
              "countPlayers", "overageCeiling", "brisbaneNightKey", "venueInFreeMonth", "openInvoice", "settleInvoice",
-             "stripeGet", "stripePost", "recordOverageCrash", "subscriptionPaymentMethod"];
+             "stripeGet", "stripePost", "recordOverageCrash", "subscriptionPaymentMethod",
+             "withIsTest", "isTestColumnMissing", "readPlayersCounted"];   // the one roster read (INBOX 876)
 var NEW_NAMES = ["earlierNightPlayers", "playerKeysWhoPlayed"].filter(function (n) { return !!lift(GAME, n); });
 NAMES = NAMES.concat(NEW_NAMES);
 var missing = NAMES.filter(function (n) { return !lift(GAME, n); });

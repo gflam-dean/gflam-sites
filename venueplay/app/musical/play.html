@@ -1247,6 +1247,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
     var body={ code:P.room, name:P.name, pid:deviceId(), tokens:vpHeldTokens(P.room) };   // pid = billing/rejoin device key, see deviceId(); tokens prove a seat it already has (A1)
     if(P.capture){ for(var k in P.capture){ body[k]=P.capture[k]; } }
     if(typeof VPKnown==="object") VPKnown.addTo(body);   // the keys this phone holds (INBOX 416)
+    var st=(/[?&]st=(\d{10}\.[0-9a-f]{8}\.[0-9a-f]{40})(?:&|$)/.exec((typeof window==="object"&&window.location&&window.location.search)||"")||[])[1]; if(st) body.staff_token=st;   // a rehearsal link (INBOX 876): the Worker checks it
     return playerPost("/join", body).then(function(r){
       if(typeof VPKnown==="object") VPKnown.keep(r);    // a first join hands back this venue's key
       P.token=r.token; saveToken(P.room, P.token);

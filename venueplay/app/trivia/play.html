@@ -1497,7 +1497,8 @@
     if($("waitName")) $("waitName").textContent=nm;
     if(!$("vWait").classList.contains("hidden")) $("waitMsg").textContent="Another team is already called "+was+", so you are "+nm+" tonight. Watch the big screen.";
     if(!P.room || /[?&]demo=1/.test(window.location.search||"")) return;
-    playerPost("/join",{ code:P.room, name:nm, pid:deviceId(), tokens:vpHeldTokens(P.room) }).then(function(r){
+    var rj={ code:P.room, name:nm, pid:deviceId(), tokens:vpHeldTokens(P.room) }; var st=(/[?&]st=(\d{10}\.[0-9a-f]{8}\.[0-9a-f]{40})(?:&|$)/.exec((typeof window==="object"&&window.location&&window.location.search)||"")||[])[1]; if(st) rj.staff_token=st;
+    playerPost("/join",rj).then(function(r){
       if(r && r.token){ P.token=r.token; saveToken(P.room, P.token); AR.hash=""; ansHash(); }
       announce();
     }).catch(function(){ announce(); });
@@ -1536,6 +1537,7 @@
     var body={ code:P.room, name:P.name, pid:deviceId(), tokens:vpHeldTokens(P.room) };   // pid = billing/rejoin device key, see deviceId(); tokens prove a seat it already has (A1)
     if(P.capture){ for(var k in P.capture){ body[k]=P.capture[k]; } }
     if(typeof VPKnown==="object") VPKnown.addTo(body);   // the keys this phone holds (INBOX 416)
+    var st=(/[?&]st=(\d{10}\.[0-9a-f]{8}\.[0-9a-f]{40})(?:&|$)/.exec((typeof window==="object"&&window.location&&window.location.search)||"")||[])[1]; if(st) body.staff_token=st;   // a rehearsal link (INBOX 876): the Worker checks it
     return playerPost("/join", body).then(function(r){
       if(typeof VPKnown==="object") VPKnown.keep(r);    // a first join hands back this venue's key
       P.token=r.token; saveToken(P.room, P.token);

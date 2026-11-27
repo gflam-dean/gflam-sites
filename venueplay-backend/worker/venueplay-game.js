@@ -720,6 +720,8 @@ export default {
       if (method === 'POST' && path === '/host/question/add-time')         return await handleHostAddTime(request, env, json);
       if (method === 'POST' && path === '/host/trivia/questions/from-library') return await handleTriviaFromLibrary(request, env, json);
       if (method === 'POST' && path === '/host/trivia/questions/search')       return await handleTriviaSearch(request, env, json);
+      if (method === 'POST' && path === '/admin/staff-link')                   return await handleAdminStaffLink(request, env, json);
+      if (method === 'POST' && path === '/admin/staff-link/revoke')            return await handleAdminStaffLinkRevoke(request, env, json);
       if (method === 'POST' && path === '/admin/trivia/submissions')           return await handleAdminSubmissions(request, env, json);
       if (method === 'POST' && path === '/admin/trivia/submissions/resolve')   return await handleAdminResolve(request, env, json);
       if (method === 'POST' && path === '/host/trivia/questions/remove')   return await handleTriviaRemove(request, env, json);
@@ -5831,7 +5833,7 @@ async function handleGroupOverage(request, env, json) {
          device_id - one phone is one player, however many times it joined. A report
          that quotes a different number from the one we would charge is worse than no
          report: it would be quoted to a group and then not match the invoice. */
-      const roster = await sbGet(env, 'vp_players',
+      const roster = await readPlayersCounted(env,
         'session_id=eq.' + enc(ses.id) + '&select=id,device_id&limit=2000').catch(() => null);
       if (!roster) continue;
       const peak = countPlayers(roster);
@@ -5908,8 +5910,8 @@ async function handleMetering(request, env, json) {
   for (const s of sessions) bySession[s.id] = s;
 
   // Everyone who joined, and which game rows those sessions produced.
-  const players = await sbGetAll(env, 'vp_players',
-    'session_id=in.(' + ids.join(',') + ')&kicked=eq.false&select=id,session_id,device_id&order=id.asc');
+  const players = await readPlayersCounted(env,
+    'session_id=in.(' + ids.join(',') + ')&kicked=eq.false&select=id,session_id,device_id&order=id.asc', true);
   const games = await sbGetAll(env, 'vp_games',
     'session_id=in.(' + ids.join(',') + ')&select=id,session_id&order=id.asc');
   const gameIds = games.map((g) => g.id);
@@ -6497,7 +6499,8 @@ async function handleJoin(request, env, json) {
   /* A pid starting 'paper-' is refused: that prefix belongs to printed cards (PAPER_MAX), and a
      phone sending it would be handed the paper player's row, its card and its claims. */
   const devIdValid = /^[A-Za-z0-9_-]{6,64}$/.test(devId) && !isPaperDevice(devId);
-  const name = cleanName(b.name);
+  let name = cleanName(b.name);
+  const staffTok = String(b.staff_token || '').trim();   // a rehearsal link's token (INBOX 876); '' for every ordinary join
 
   /* ONE TRIP FIRST (migration 132, 31 Oct 2026). vp_join_context reads the session for this code,
      its venue and group, the venue's collect settings, this phone's earlier row and the running
@@ -6532,6 +6535,16 @@ async function handleJoin(request, env, json) {
   }
   session = joinCtx.session; venueCheck = joinCtx.venueCheck; cfgRow = joinCtx.cfgRow;
 
+  /* A STAFF LINK (INBOX 876, variant A). A bad token is REFUSED, never joined as an ordinary player. A good one makes a seat
+     that is marked is_test, named 'venueplay staff ...', holds no contact data and is never counted or billed. */
+  let staff = null;
+  if (staffTok) {
+    const gate = await staffJoinGate(env, session, staffTok);
+    if (!gate.ok) return json({ error: gate.error }, gate.status || 403);
+    staff = gate;
+    name = staffSeatName(b.name);
+  }
+
   /* Optional player data, gated on what the VENUE has agreed to collect, not on what the join
      screen happened to render. This used to trust the request: the screen only shows the fields a
      venue has enabled, so it looked right, but a crafted POST wrote an email, a mobile, a
@@ -6539,9 +6552,9 @@ async function handleJoin(request, env, json) {
      Same rules as /capture now, out of one function, so the two cannot drift apart again. */
   /* THE THREE BOXES (INBOX 416 UPDATE 4, on unless env.CONSENT_BLOCK is 'single'): the venue's own box is the venue's marketing tick,
      kept on the player row through gatedCapture exactly as the single tick always was. */
-  const consentAns = (consentMode(env) === 'three' && b.consent && typeof b.consent === 'object') ? b.consent : null;
+  const consentAns = (!staff && consentMode(env) === 'three' && b.consent && typeof b.consent === 'object') ? b.consent : null;
   /* FIRST NAME + MOBILE AT EVERY VENUE (INBOX 416 UPDATE 2): joinCapture, never for the demo (DEMO_COLLECT). */
-  const cap = isDemoSession(session) ? demoCapture(b) : joinCapture(cfgRow, b);
+  const cap = staff ? {} : (isDemoSession(session) ? demoCapture(b) : joinCapture(cfgRow, b));   // a staff seat holds NO contact data
   if (consentAns && cap.marketing_optin) cap.consent_version = consentWordsVersion(env);
 
   // Soft dedup (LIVE only with env.RL): a rapid re-join from the same network +
@@ -6634,7 +6647,7 @@ async function handleJoin(request, env, json) {
   /* A KNOWN PHONE AT THIS VENUE (INBOX 416): its details filled in from this venue's row, server side, or a row made
      for it now. Never for the demo. Never stops a join (knownAtJoin cannot throw). */
   let knownRes = { knownId: null, key: null };
-  if (!isDemoSession(session)) {
+  if (!isDemoSession(session) && !staff) {
     const venueYes = consentAns ? consentAns.venue === true : b.marketing_optin === true;
     knownRes = await knownAtJoin(env, session.venue_id, cfgRow, cap, knownKeysFrom(b.known_keys), b.notice_version, b.use_fields, venueYes);
     optinAfterFill(cfgRow, cap, venueYes, consentAns ? consentWordsVersion(env) : String(b.consent_version || '').slice(0, 20));
@@ -6654,6 +6667,7 @@ async function handleJoin(request, env, json) {
   if (deviceHint) playerRow.device_hint = deviceHint;  // coarse fingerprint, soft dedup signal only
   if (devIdValid && !unproven) playerRow.device_id = devId;     // durable rejoin + billing key (migration 39); never on an unproven seat (A1)
   Object.assign(playerRow, cap);                        // optional first/last/email/mobile/postcode + opt-in
+  if (staff) playerRow.is_test = true;                  // the rehearsal marker: never counted, never billed. No column = the insert fails, never an ordinary seat.
   /* A MEMBER OF THIS VENUE'S LIST? (Dean, 16 Nov 2026, migration 200) Linked by the mobile they gave, never shown to them:
      the response below carries the token and the room, not this row. Only when a match is found is the column named at all,
      so a database before migration 200 never sees it. */
@@ -6663,6 +6677,8 @@ async function handleJoin(request, env, json) {
      refused insert is tried once more without it (the seat is then never moved by a change: the safe side). */
   if (knownRes.knownId) playerRow.known_id = knownRes.knownId;
   let inserted;
+  let staffRow = null;
+  if (staff) { const held = await staffSeatReserve(env, session, staff); if (!held.ok) return json({ error: held.error }, held.status); staffRow = held.rowId; }   // seat reserved BEFORE the player row
   try {
     try { inserted = await insertKeepingPlayer(env, 'vp_players', playerRow, true); }
     catch (e0) {
@@ -6675,6 +6691,7 @@ async function handleJoin(request, env, json) {
       inserted = await insertKeepingPlayer(env, 'vp_players', playerRow, true);
     }
   } catch (e) {
+    if (staffRow) await staffSeatRelease(env, staffRow);   // no seat was made: give the reservation back
     /* THE UNIQUE INDEX SAYS THIS PHONE IS ALREADY IN (migration 192). sbInsert turns PostgREST's 409 (23505) into a
        409 of its own; for a phone that sent a device id that is "already joined", not a fault: the other join won the
        race, so this one is taken back onto that row, the same answer a plain re-join gets. Before the index exists
@@ -6714,7 +6731,7 @@ async function handleJoin(request, env, json) {
      the ticker's read is handed to the snapshot, and the snapshot's session and slug come from the
      rows this request already holds, so a join is three gateway calls lighter and says the same. The
      event goes first, so the state_version the phone is handed is the one the join itself made. */
-  const players = await sbGet(env, 'vp_players', 'session_id=eq.' + enc(session.id) + '&kicked=eq.false&select=id,device_id');
+  const players = await readPlayersCounted(env, 'session_id=eq.' + enc(session.id) + '&kicked=eq.false&select=id,device_id');
   const payload = { player_count: countPlayers(players) };   // the number the host is billed on
   if (name) payload.display_name = name;       // name on TV only if the player gave one
   await emitEvent(env, session, 'player.joined', payload, 'system');
@@ -6857,7 +6874,7 @@ async function handleHostGame(request, env, json) {
   {
     const planCap = Number(session.plan_cap_at_start || 0);
     if (planCap > 0 && !demo) {
-      const roster = await sbGet(env, 'vp_players', 'session_id=eq.' + enc(sessionId) + '&kicked=eq.false&select=id,device_id');
+      const roster = await readPlayersCounted(env, 'session_id=eq.' + enc(sessionId) + '&kicked=eq.false&select=id,device_id');
       const count = countPlayers(roster);   // devices, not joins: never ask a host to approve phantom players
       /* An approval covers the number the host actually saw, plus a margin for stragglers still
          walking in. Past that we ask again rather than quietly billing on. Before this, one tap
@@ -10006,6 +10023,143 @@ async function adminKeyRefusal(request, env, b, json) {
   await rateLimit(env, key, ADMIN_KEY_TRIES, 600);
   return json({ error: 'Not authorised' }, 401);
 }
+/* =====================================================================
+ * STAFF JOIN (INBOX 876, variant A): a rehearsal seat that is never counted or billed
+ * ---------------------------------------------------------------------
+ * A staff link is minted by main with the admin key (POST /admin/staff-link), bound to ONE venue, valid for hours (never
+ * more than 4), carried to /join as `staff_token`. /join then makes the seat is_test = true, named 'venueplay staff ...',
+ * with NO contact capture (no known player, no members link, no consent rows). Every count and the bill skip is_test
+ * (countPlayers, playerKeysWhoPlayed, readPlayersCounted), so the host's figure and the bill are one rule. Trivia and
+ * musical bingo only (never bingo, raffle or members draw); a staff seat can play and can NEVER claim a prize. The key is
+ * env.STAFF_JOIN_KEY, else ROOM_TICKET_KEY, else the service key (a Worker secret), under its own domain prefix; no key
+ * means NO staff join. Every mint, revoke and join is written to vp_admin_audit.
+ * ===================================================================== */
+const STAFF_NAME = 'venueplay staff';
+const STAFF_TTL_MAX_S = 4 * 60 * 60;
+const STAFF_SEATS_PER_LINK = 12;
+const STAFF_BAD_MSG = 'This rehearsal link is not valid.';
+const STAFF_FORMAT_MSG = 'Rehearsal seats can only join a trivia or musical bingo game.';
+const STAFF_NO_CLAIM_MSG = 'Rehearsal seats cannot claim a prize.';
+const STAFF_CHECK_FAIL_MSG = 'We could not check that just now. Please tap again.';   // a read error on the claim check: plain words, no staff wording, no number
+function staffEligibleFormat(session) {
+  const lf = String((session && session.lobby_format) || '');
+  return (lf === 'trivia' || lf === 'musical_bingo') && !isDemoSession(session);
+}
+function staffSeatName(typed) {
+  let base = cleanName(typed) || '';
+  base = base.replace(/^venueplay\s+staff\s*/i, '').trim().slice(0, 12);
+  return STAFF_NAME + (base ? ' ' + base : '');
+}
+async function staffTokenSig(env, venueId, exp, jti) {
+  const secret = String((env && (env.STAFF_JOIN_KEY || env.ROOM_TICKET_KEY || env.SUPABASE_SERVICE_KEY)) || '');
+  if (!secret) return '';
+  const te = new TextEncoder();
+  const key = await crypto.subtle.importKey('raw', te.encode('vp-staff-join|' + secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = new Uint8Array(await crypto.subtle.sign('HMAC', key, te.encode('vp-staff-join-v1|' + venueId + '|' + exp + '|' + jti)));
+  let hex = '';
+  for (let i = 0; i < 20; i++) hex += (sig[i] < 16 ? '0' : '') + sig[i].toString(16);
+  return hex;
+}
+async function staffTokenMake(env, venueId, seconds, nowMs) {
+  const now = Math.floor((nowMs || Date.now()) / 1000);
+  const ttl = Math.max(60, Math.min(STAFF_TTL_MAX_S, Math.floor(Number(seconds) || STAFF_TTL_MAX_S)));
+  const exp = now + ttl;
+  const bytes = new Uint8Array(4); crypto.getRandomValues(bytes);
+  let jti = ''; for (let i = 0; i < 4; i++) jti += (bytes[i] < 16 ? '0' : '') + bytes[i].toString(16);
+  const sig = await staffTokenSig(env, venueId, exp, jti);
+  return sig ? { token: exp + '.' + jti + '.' + sig, exp: exp, jti: jti } : null;
+}
+/* { ok, exp, jti } for a token that is well formed, unexpired (and not more than the 4 hour cap ahead) and signed for THIS venue. */
+async function staffTokenCheck(env, venueId, tok, nowMs) {
+  const m = /^(\d{10})\.([0-9a-f]{8})\.([0-9a-f]{40})$/.exec(String(tok || ''));
+  if (!m || !venueId) return { ok: false };
+  const now = Math.floor((nowMs || Date.now()) / 1000);
+  const exp = parseInt(m[1], 10);
+  if (!(exp > now) || exp > now + STAFF_TTL_MAX_S + 300) return { ok: false };
+  let want = '';
+  try { want = await staffTokenSig(env, venueId, exp, m[2]); } catch (e) { return { ok: false }; }
+  if (!want) return { ok: false };
+  let diff = 0;
+  for (let i = 0; i < 40; i++) diff |= want.charCodeAt(i) ^ m[3].charCodeAt(i);
+  return diff === 0 ? { ok: true, exp: exp, jti: m[2] } : { ok: false };
+}
+/* The whole staff-join decision for a session. Fail CLOSED on every read: a failure is a refusal, never an ordinary seat. */
+async function staffJoinGate(env, session, tok) {
+  const bad = { ok: false, error: STAFF_BAD_MSG, status: 403 };
+  const t = await staffTokenCheck(env, session && session.venue_id, tok);
+  if (!t.ok) return bad;
+  if (!staffEligibleFormat(session)) return { ok: false, error: STAFF_FORMAT_MSG, status: 403 };
+  try {
+    const target = 'venue:' + session.venue_id;
+    const revoked = await sbGet(env, 'vp_admin_audit',
+      'action=eq.staff_link_revoked&target=eq.' + enc(target) + '&detail->>jti=eq.' + enc(t.jti) + '&select=id&limit=1');
+    if (revoked.length) return bad;
+    const used = await sbGet(env, 'vp_admin_audit',
+      'action=eq.staff_join&target=eq.' + enc(target) + '&detail->>jti=eq.' + enc(t.jti) + '&select=id&limit=' + (STAFF_SEATS_PER_LINK + 1));
+    if (used.length >= STAFF_SEATS_PER_LINK) return { ok: false, error: 'This rehearsal link has been used by enough phones.', status: 403 };
+  } catch (e) { return bad; }
+  return { ok: true, jti: t.jti, exp: t.exp };
+}
+/* RESERVE THE SEAT BEFORE THE PLAYER ROW (review SHOULD 2, 27 Nov 2026). The audit row IS the reservation: it is written first and
+   a failed write refuses the join (fail closed), so a missed note can never loosen the cap. Then the rows for this link are counted
+   again, this one included: two phones that both passed the gate in the same instant cannot both stay once the twelfth is taken. */
+async function staffSeatReserve(env, session, staff) {
+  let rowId = null;
+  try {
+    const target = 'venue:' + session.venue_id;
+    const made = await sbInsert(env, 'vp_admin_audit', {
+      action: 'staff_join', target: target,
+      detail: { jti: staff.jti, session_id: session.id },
+    }, true);
+    rowId = Array.isArray(made) && made[0] && made[0].id ? made[0].id : null;
+    const used = await sbGet(env, 'vp_admin_audit',
+      'action=eq.staff_join&target=eq.' + enc(target) + '&detail->>jti=eq.' + enc(staff.jti) + '&select=id&limit=' + (STAFF_SEATS_PER_LINK + 2));
+    if (used.length > STAFF_SEATS_PER_LINK) return { ok: false, error: 'This rehearsal link has been used by enough phones.', status: 403 };
+  } catch (e) { return { ok: false, error: STAFF_BAD_MSG, status: 403 }; }
+  return { ok: true, rowId: rowId };
+}
+/* GIVE THE SEAT BACK (second round, 27 Nov 2026): the player insert failed after the reservation was written, so the seat was never
+   made. The reservation row is deleted; if the delete is refused it is relabelled 'staff_join_released', which no count reads (every
+   count asks for action=staff_join). Both carry the primary key AND action=staff_join, so a wrong id can never remove or relabel another kind of audit row. Best effort and silent: the join is already failing, and a seat left behind only costs one of 12. */
+async function staffSeatRelease(env, rowId) {
+  if (!rowId) return;
+  try { await sbDelete(env, 'vp_admin_audit', 'id=eq.' + enc(rowId) + '&action=eq.staff_join'); return; } catch (e) { /* try the relabel */ }
+  try { await sbPatch(env, 'vp_admin_audit', 'id=eq.' + enc(rowId) + '&action=eq.staff_join', { action: 'staff_join_released' }); } catch (e) { /* nothing more to do */ }
+}
+/* A claimant's staff marker, read on its own. true = a staff seat; false = a real seat; 'error' = could not read. 'error' is truthy, so any
+   caller that only asks "is it staff?" still refuses (fail closed); the claim route alone tells it apart to answer in plain words. */
+async function isStaffSeat(env, playerId) {
+  try {
+    const r = await sbGet(env, 'vp_players', 'id=eq.' + enc(playerId) + '&select=is_test&limit=1');
+    return !!(r && r[0] && r[0].is_test === true);
+  } catch (e) { return 'error'; }   // FAIL CLOSED (review SHOULD 3): an unreadable seat is truthy, so the claim is refused
+}
+// POST /admin/staff-link {key, venue_id, hours?} -> {ok, token, exp, jti}. The link is only ever in this answer.
+async function handleAdminStaffLink(request, env, json) {
+  const b = await readJson(request);
+  { const no = await adminKeyRefusal(request, env, b, json); if (no) return no; }
+  const venueId = String(b.venue_id || '').trim();
+  if (!UUID_RE.test(venueId)) return json({ error: 'That venue code is not valid. Check it and try again.' }, 400);
+  const hours = Math.max(0.1, Math.min(4, Number(b.hours) || 4));
+  const made = await staffTokenMake(env, venueId, Math.floor(hours * 3600));
+  if (!made) return json({ error: 'No signing key is set, so no rehearsal link can be made' }, 503);
+  await sbInsert(env, 'vp_admin_audit', {
+    action: 'staff_link_made', target: 'venue:' + venueId,
+    detail: { jti: made.jti, exp: made.exp, hours: hours },
+  }, false);
+  return json({ ok: true, token: made.token, exp: made.exp, jti: made.jti });
+}
+// POST /admin/staff-link/revoke {key, venue_id, jti}
+async function handleAdminStaffLinkRevoke(request, env, json) {
+  const b = await readJson(request);
+  { const no = await adminKeyRefusal(request, env, b, json); if (no) return no; }
+  const venueId = String(b.venue_id || '').trim();
+  const jti = String(b.jti || '').trim();
+  if (!UUID_RE.test(venueId) || !/^[0-9a-f]{8}$/.test(jti)) return json({ error: 'That venue code or link code is not valid. Check both and try again.' }, 400);
+  await sbInsert(env, 'vp_admin_audit', { action: 'staff_link_revoked', target: 'venue:' + venueId, detail: { jti: jti } }, false);
+  return json({ ok: true, revoked: jti });
+}
+
 async function handleAdminSubmissions(request, env, json) {
   const b = await readJson(request);
   { const no = await adminKeyRefusal(request, env, b, json); if (no) return no; }
@@ -10890,7 +11044,7 @@ async function handleBingoSeat(request, env, json) {
   const out = { ok: true, seated: seated, keys: keys, fallback_off_states: fallbackOffList() };
   if (b.count === true) {
     // The very read and count chargeNightOverage makes, so the card cannot disagree with the bill.
-    const all = await sbGet(env, 'vp_players', 'session_id=eq.' + enc(sessionId) + '&kicked=eq.false&select=id,device_id');
+    const all = await readPlayersCounted(env, 'session_id=eq.' + enc(sessionId) + '&kicked=eq.false&select=id,device_id');
     out.counted = countPlayersWhoPlayed(all, await playerIdsWhoPlayed(env, sessionId));
   }
   return json(out);
@@ -12053,6 +12207,11 @@ async function handlePlayerClaim(request, env, json) {
   // L9: claims are only accepted while the game is running.
   if (game.status !== 'running') return json({ error: 'This game is not running' }, 409);
 
+  /* A STAFF SEAT CANNOT CLAIM A PRIZE (INBOX 876): refused before any claim row is written. */
+  const staffSeat = await isStaffSeat(env, player.id);
+  if (staffSeat === 'error') return json({ error: STAFF_CHECK_FAIL_MSG }, 503);   // could not read: plain words, nothing filed
+  if (staffSeat) return json({ error: STAFF_NO_CLAIM_MSG }, 403);
+
   const session = await getSession(env, game.session_id);
   // L9: and never on a closed session.
   if (session.status === 'finished' || session.status === 'cancelled') return json({ error: 'This session is closed' }, 409);
@@ -12563,8 +12722,9 @@ async function handlePlayerScore(request, env, json) {
   let room = qKey ? cached('n:' + gameId + ':' + qKey) : null;
   if (room == null) {
     try {
-      room = await sbCount(env, 'vp_players',
-        'session_id=eq.' + enc(game.session_id) + '&played_at=not.is.null&kicked=eq.false&select=id');
+      const roomQs = 'session_id=eq.' + enc(game.session_id) + '&played_at=not.is.null&kicked=eq.false&select=id';
+      try { room = await sbCount(env, 'vp_players', roomQs + '&is_test=not.is.true'); }   // a staff seat is not one of the "N" (it is not billed)
+      catch (e1) { if (!(await isTestColumnMissing(env))) throw e1; room = await sbCount(env, 'vp_players', roomQs); }
       if (qKey) cache.set('n:' + gameId + ':' + qKey, { data: room, until: nowMs + 8000 });
     } catch (e) { room = 0; }
   }
@@ -12963,7 +13123,7 @@ async function handleOverageAck(request, env, json) {
   /* Record WHAT WAS APPROVED, not just that something was. The host taps OK against a specific
      number of extra players and a specific dollar figure on screen. Storing a bare boolean meant
      the amount was whatever the count happened to be at close, hours later, with no ceiling. */
-  const roster = await sbGet(env, 'vp_players',
+  const roster = await readPlayersCounted(env,
     'session_id=eq.' + enc(sessionId) + '&kicked=eq.false&select=id,device_id');
   /* THE NUMBER THE HOST WAS SHOWN. The start check (handleHostGame) asks about every joined phone,
      countPlayers(roster), so that is what an OK agrees to. This recorded only phones that had
@@ -13450,9 +13610,9 @@ async function playerIdsWhoPlayed(env, sessionId) {
        Tolerant of the column not being there yet: then this adds nothing and the old rules
        stand. */
     try {
-      const alive = await sbGetAll(env, 'vp_players',
-        'session_id=eq.' + enc(sessionId) + '&played_at=not.is.null&kicked=eq.false&select=id&order=id.asc');
-      for (const p of alive) if (p && p.id) played.add(p.id);
+      const alive = await readPlayersCounted(env,
+        'session_id=eq.' + enc(sessionId) + '&played_at=not.is.null&kicked=eq.false&select=id&order=id.asc', true);
+      for (const p of alive) if (p && p.id && p.is_test !== true) played.add(p.id);   // a staff seat never enters the played set
     } catch (e) { /* column absent, or a read failure: the cards and answers above still count */ }
 
     /* BROADCAST BINGO LEAVES NO PER-PLAYER TRACE, AND THIS FUNCTION MADE IT FREE.
@@ -13483,10 +13643,38 @@ function countPlayersWhoPlayed(rows, played) {
   return countPlayers((rows || []).filter((p) => p && played.has(p.id)));
 }
 
+/* STAFF SEATS (INBOX 876, variant A). A rehearsal seat is a vp_players row with is_test = true, written only by /join on a
+   valid staff link. Every read that COUNTS players (the host's figure, the number the host approves, the bill, the snapshot,
+   the report previews) goes through readPlayersCounted and countPlayers/playerKeysWhoPlayed skip is_test, so the host's count
+   and the bill are one rule and cannot disagree. A row with no is_test (older read, column absent) counts, the billed side. */
+function withIsTest(qs) {
+  qs = String(qs || '');
+  if (/(^|&)select=[^&]*\bis_test\b/.test(qs)) return qs;
+  return qs.replace(/(^|&)select=([^&]*)/, function (m, a, c) { return a + 'select=' + c + ',is_test'; });
+}
+/* Whether vp_players.is_test is missing: the plain read works and the one naming the column does not. Anything else
+   (database down, a timeout) is NOT "missing", so the original error stands. */
+async function isTestColumnMissing(env) {
+  try { await sbGet(env, 'vp_players', 'select=id&limit=1'); } catch (e) { return false; }
+  try { await sbGet(env, 'vp_players', 'select=is_test&limit=1'); return false; } catch (e) { return true; }
+}
+/* The one read every count and bill makes. A billing change must not become a billing outage: with the column
+   missing the read is made again without it (nobody can be a staff seat then, the staff insert needs the column). */
+async function readPlayersCounted(env, qs, all) {
+  const get = all ? sbGetAll : sbGet;
+  try { return await get(env, 'vp_players', withIsTest(qs)); }
+  catch (e) {
+    if (!(await isTestColumnMissing(env))) throw e;
+    console.warn('vp_players.is_test missing; counting every seat');
+    return get(env, 'vp_players', qs);
+  }
+}
+
 function countPlayers(rows) {
   const seen = new Set();
   let n = 0;
   for (const p of (rows || [])) {
+    if (p && p.is_test === true) continue;   // a rehearsal (staff) seat is never counted, so never billed (INBOX 876)
     const d = p && p.device_id;
     if (d) { if (!seen.has(d)) { seen.add(d); n++; } }
     else n++;
@@ -13867,7 +14055,7 @@ async function recordOverageCrash(env, session, err, where) {
 function playerKeysWhoPlayed(rows, played) {
   const keys = new Set();
   for (const p of (rows || [])) {
-    if (!p || (played && !played.has(p.id))) continue;
+    if (!p || p.is_test === true || (played && !played.has(p.id))) continue;   // a staff seat is never counted or billed
     keys.add(p.device_id ? 'd:' + p.device_id : 'r:' + p.id);
   }
   return keys;
@@ -13892,7 +14080,7 @@ async function earlierNightPlayers(env, session) {
       const ms = Date.parse(r.opened_at || r.started_at || r.created_at || '');
       if (!ms || brisbaneNightKey(ms) !== night) continue;
       if (ms > mineMs || (ms === mineMs && String(r.id) > String(session.id))) continue;   // opened after this one
-      const players = await sbGet(env, 'vp_players', 'session_id=eq.' + enc(r.id) + '&kicked=eq.false&select=id,device_id');
+      const players = await readPlayersCounted(env, 'session_id=eq.' + enc(r.id) + '&kicked=eq.false&select=id,device_id');
       const played = await playerIdsWhoPlayed(env, r.id);
       playerKeysWhoPlayed(players, played).forEach(function (k) { keys.add(k); });
     }
@@ -13911,7 +14099,7 @@ async function chargeNightOverage(env, session) {
   if (!env.STRIPE_SECRET_KEY) return;
   const cap = Number(session.plan_cap_at_start || 0);
   if (!cap) return;
-  const players = await sbGet(env, 'vp_players',
+  const players = await readPlayersCounted(env,
     'session_id=eq.' + enc(session.id) + '&kicked=eq.false&select=id,device_id');
   const played = await playerIdsWhoPlayed(env, session.id);
   const counted = countPlayersWhoPlayed(players, played);
@@ -14984,7 +15172,7 @@ async function getPublicSnapshot(env, sessionId, pre) {
      was: the same fields, the same one-game-wins-in-this-order rule below. */
   const [sessions, players, running] = await Promise.all([
     preSession ? [preSession] : sbGet(env, 'vp_sessions', 'id=eq.' + enc(sessionId) + '&select=id,venue_id,status,state_version,join_code,plan_cap_at_start,title'),
-    pre.players || sbGet(env, 'vp_players', 'session_id=eq.' + enc(sessionId) + '&kicked=eq.false&select=id,device_id'),
+    pre.players || readPlayersCounted(env, 'session_id=eq.' + enc(sessionId) + '&kicked=eq.false&select=id,device_id'),
     Array.isArray(pre.running) ? pre.running : sbGet(env, 'vp_games', 'session_id=eq.' + enc(sessionId) + '&status=eq.running&select=id,seq,format,config,status&order=seq.desc'),
   ]);
   if (!sessions.length) throw httpError(404, 'Session not found');
