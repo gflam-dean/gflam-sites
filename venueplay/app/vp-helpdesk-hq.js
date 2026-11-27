@@ -379,6 +379,8 @@
     repliesLoad(false);
   }
   function inView(t, v) { if (v === "junk" || t.junk) return v === "junk" && !!t.junk; var def = VIEWS.filter(function (x) { return x[0] === v; })[0]; return !def || !def[2] || def[2].indexOf(t.status) !== -1; }
+  /* A search finds a junk ticket from any view (review, 27 Nov 2026); it is tagged "In Junk" there. The chip counts stay inView. */
+  function shown(t, v, q) { return inView(t, v) || (!!q && !!t.junk && v !== "junk"); }
   function placeOf(t) { return S.venues[t.venue_id] || (t.room_code ? (t.brand === "partyplay" ? "Party " : "Room ") + t.room_code : ""); }
   function matches(t, q) {
     if (!q) return true;
@@ -392,7 +394,7 @@
       if (el) { el.textContent = n; el.classList.toggle("hot", v[0] === "needs" && n > 0); }
     });
     Array.prototype.forEach.call($("hdViews").querySelectorAll("button"), function (b) { b.classList.toggle("on", b.getAttribute("data-view") === S.view); });
-    var list = S.all.filter(function (t) { return inView(t, S.view) && matches(t, S.q); });
+    var list = S.all.filter(function (t) { return shown(t, S.view, S.q) && matches(t, S.q); });
     /* Needs reply: urgent first, then the newest. Everything else: the most recently touched first. */
     list.sort(function (a, b) {
       if (S.view === "needs") { var u = (b.priority === "urgent") - (a.priority === "urgent"); if (u) return u; return String(b.created_at).localeCompare(String(a.created_at)); }
@@ -410,7 +412,8 @@
           '<span class="badge hdbrand ' + (t.brand === "partyplay" ? "pp" : "grouped") + '">' + hdEsc(BR[t.brand] || t.brand) + "</span>" +
           '<span class="vn">' + hdEsc(catLabel(t.category, t.brand)) + "</span>" +
           (t.lead ? '<span class="badge lead">Interested lead</span>' : "") +
-          (t.priority === "urgent" ? '<span class="badge urgent">Urgent</span>' : "") + "</div></div>" +
+          (t.priority === "urgent" ? '<span class="badge urgent">Urgent</span>' : "") +
+          (t.junk && S.view !== "junk" ? '<span class="badge idle">In Junk</span>' : "") + "</div></div>" +
         '<div class="side"><span class="badge ' + st + '">' + hdEsc(t.status === "new" ? "New" : ST[t.status] || t.status) + '</span><span title="' + hdEsc(when(t.created_at)) + '">' + hdEsc(ago(t.created_at)) + "</span></div></div>";
     }).join("") : '<div class="hdempty">' + hdEsc(S.q ? "No tickets match that search." : none) + "</div>";
   }
@@ -460,7 +463,7 @@
           (t.lead ? '<span class="badge lead">Interested lead</span>' : "") +
           (t.priority === "urgent" ? '<span class="badge urgent">Urgent</span>' : "") + "</div>" +
         '<div class="hdtk"><div>' +
-          (t.junk ? '<div class="restrict" id="hdJunkNote" style="margin:0 0 12px">Sorted into Junk: ' + hdEsc(JUNK_WORDS[t.junk] || "automatic mail") + ". No alert and no automatic reply went. If a person wrote this, tap Not junk below.</div>" : "") +
+          (t.junk ? '<div class="restrict" id="hdJunkNote" style="margin:0 0 12px">Sorted into Junk: ' + hdEsc(JUNK_WORDS[t.junk] || "automatic mail") + (t.junk === "bulk" || t.junk === "spam_flag" ? ". The team was alerted; no automatic reply went." : ". No alert and no automatic reply went.") + " If a person wrote this, tap Not junk below.</div>" : "") +
           (t.contact_email_pending ? '<div class="restrict" id="hdPending" style="margin:0 0 12px">They asked for replies to go to <b>' + hdEsc(t.contact_email_pending) + "</b>. Nothing has been sent there. " +
             '<button class="mini" id="hdUsePending">Use ' + hdEsc(t.contact_email_pending) + '</button> <button class="mini" id="hdKeepContact">Keep ' + hdEsc(t.contact_email || "the original") + "</button></div>" : "") +
           '<div class="panel pad">' +
