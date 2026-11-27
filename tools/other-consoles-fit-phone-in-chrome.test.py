@@ -76,9 +76,9 @@ MEASURE = r'''(function(KEYS, BOXES, TAPS){
     for(var i=0;i<pts.length;i++){ if(pts[i]<0||pts[i]>=H){ hit=false; break; } var t=document.elementFromPoint(cx,pts[i]); if(!t||!(e===t||e.contains(t)||t.contains(e))){ hit=false; break; } }
     return {top:Math.round(b.top), bottom:Math.round(b.bottom), left:Math.round(b.left), right:Math.round(b.right), h:Math.round(b.height),
             inside:b.top>=0 && b.bottom<=H && b.left>=0 && b.right<=W+1, hit:hit}; }
-  var out={h:H, w:W, sy:Math.round(scrollY||0), sw:document.documentElement.scrollWidth, sh:document.documentElement.scrollHeight, keys:{}, smallBoxes:[], smallTaps:[]};
+  var out={h:H, w:W, sy:Math.round(scrollY||0), sw:document.documentElement.scrollWidth, sh:document.documentElement.scrollHeight, keys:{}, smallBoxes:[], smallTaps:[], nBoxes:0};
   Object.keys(KEYS).forEach(function(k){ var e=document.querySelector(KEYS[k]); out.keys[k] = (e && painted(e)) ? info(e) : null; });
-  if(BOXES) [].forEach.call(document.querySelectorAll(BOXES), function(e){ if(!painted(e)) return; var b=e.getBoundingClientRect(); if(b.height<43.5) out.smallBoxes.push((e.id||e.name||e.tagName)+":"+Math.round(b.height)); });
+  if(BOXES) [].forEach.call(document.querySelectorAll(BOXES), function(e){ if(!painted(e)) return; out.nBoxes++; var b=e.getBoundingClientRect(); if(b.height<43.5) out.smallBoxes.push((e.id||e.name||e.tagName)+":"+Math.round(b.height)); });
   if(TAPS) [].forEach.call(document.querySelectorAll(TAPS), function(e){ if(!painted(e)) return; var b=e.getBoundingClientRect(); if(b.height<43.5) out.smallTaps.push((e.id||e.textContent.trim().slice(0,20))+":"+Math.round(b.height)); });
   return JSON.stringify(out);
 })'''
@@ -88,7 +88,7 @@ def measure(r, sid, keys, boxes='', taps=''):
     return r.json(sid, MEASURE + '(%s,%s,%s)' % (json.dumps(keys), json.dumps(boxes), json.dumps(taps)))
 
 
-def fits(r, sid, console, state, keys, boxes='', taps='', one_screen=False, back=(375, 667)):
+def fits(r, sid, console, state, keys, boxes='', taps='', one_screen=False, back=(375, 667), need_boxes=False):
     """The one-screen checks for this state at every size, then the window goes back to `back` for the walk to carry on."""
     for (w, h) in SIZES:
         size(r, sid, w, h)
@@ -102,6 +102,7 @@ def fits(r, sid, console, state, keys, boxes='', taps='', one_screen=False, back
             e = m['keys'].get(k)
             ok(tag + ': %s is wholly on screen with nothing over it' % k, bool(e) and e['inside'] and e['hit'], [k, e, m.get('h')])
         if taps: ok(tag + ': every button that shows (%s) is 44px or more' % taps, not m.get('smallTaps'), m.get('smallTaps'))
+        if need_boxes: ok(tag + ': CONTROL: at least one text box or dropdown was measured (the 44px row is not empty)', m.get('nBoxes', 0) >= 1, m.get('nBoxes'))
         if boxes: ok(tag + ': every text box and dropdown that shows (%s) is 44px or more' % boxes, not m.get('smallBoxes'), m.get('smallBoxes'))
     size(r, sid, back[0], back[1])
 
@@ -243,7 +244,7 @@ def quick_page():
         ok('CONTROL: the sign-up form loads', r.until(sid, '!!document.getElementById("qGo") && !!document.getElementById("qMobile")', 40) is True,
            r.ask(sid, 'document.body.innerText.replace(/\\s+/g," ").slice(0,160)'))
         time.sleep(1)
-        fits(r, sid, 'quick', 'start', {'Start button': '#qGo', 'last field': '#qMobile'}, one_screen=True)
+        fits(r, sid, 'quick', 'start', {'Start button': '#qGo', 'last field': '#qPost'}, one_screen=True)
         ok('no script errors on /quick', r.ask(sid, 'JSON.stringify(window.__errs||[])') == '[]', r.ask(sid, 'JSON.stringify(window.__errs||[])'))
         r.close_tab(tid)
     finally:
@@ -274,7 +275,7 @@ def members_draw():
            r.ask(host, 'document.body.innerText.replace(/\\s+/g," ").slice(0,200)'))
         r.until(host, '!!document.querySelector("#tvLine .tvline-btn")', 30); click(r, host, '#tvLine .tvline-btn')
         time.sleep(2)
-        fits(r, host, 'members', 'console', {'DRAW button': '#drawBtn'}, boxes='select,input[type=text],input[type=number]', taps='#drawBtn, #toAdsBtn, #tvLine .tvline-btn')
+        fits(r, host, 'members', 'console', {'DRAW button': '#drawBtn'}, boxes='select,input[type=text],input[type=number]', taps='#drawBtn, #toAdsBtn, #tvLine .tvline-btn', need_boxes=True)
         ok('no script errors on the members console', r.ask(host, 'window.__errs.length') == 0, r.ask(host, 'JSON.stringify(window.__errs)'))
         r.close_tab(t2); r.close_tab(t1)
     finally:

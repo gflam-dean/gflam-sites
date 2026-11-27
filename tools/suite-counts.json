@@ -480,7 +480,7 @@
   "counted_by": "lines"
  },
  "tools/other-consoles-fit-phone-in-chrome.test.py": {
-  "checks": 126,
+  "checks": 129,
   "counted_by": "lines"
  },
  "tools/paper-cards-v2-in-chrome.test.py": {

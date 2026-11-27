@@ -33249,6 +33249,11 @@ MUTATIONS = [
 # they read as "cannot be done, here is why" rather than "nobody got round to it",
 # which is what an unexplained gap in the list looks like.
 UNPROVABLE = {
+    # 27 Nov 2026: the four phone-fit sizes suite, written and reviewed but not yet run in Chrome.
+    'other-consoles-fit-phone-in-chrome.test.py':
+        'needs a real Chrome run; prove on first run. Its rows read real pixel positions on the rig at 375x667, 360x640 and 320x568, so a mutation '
+        'can only be judged by a Chrome run of this suite on the test server (it is skipped in a scratch copy). After the first Chrome run, add rows '
+        'that remove one CSS rule per console (raffle host, purchase raffle, /quick, members draw) and expect RED.',
     # 18 Nov 2026 (INBOX 472): the D472 gate line, proven row by row under its suite's name.
     'runs the billing Worker: a quick game sign-up with no email gets its day 3, day 23 and last-day card reminders as texts ':
         'its subject is the suite tools/test-quick-signup-warnings.js itself, proven row by row under that suite\'s own name (12 mutations: '

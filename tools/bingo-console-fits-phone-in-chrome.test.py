@@ -94,7 +94,7 @@ def png(r, sid, name):
 BTNS = r'''(function(){
   function B(sel){ var e=document.querySelector(sel); if(!e) return null; var b=e.getBoundingClientRect(); if(!(b.width>0 && b.height>0)) return null;
     var t=document.elementFromPoint(Math.round(b.left+b.width/2), Math.round(b.top+b.height/2));
-    return {top:Math.round(b.top), bottom:Math.round(b.bottom), left:Math.round(b.left), right:Math.round(b.right), hit:!!t && (t===e || e.contains(t)), over: t ? (t.id || t.tagName) : null, dis: !!e.disabled}; }
+    return {top:Math.round(b.top), bottom:Math.round(b.bottom), left:Math.round(b.left), right:Math.round(b.right), hit:!!t && (t===e || e.contains(t)), over: t ? (t.id || t.tagName) : null, dis: !!e.disabled, label: (e.textContent||'').trim().slice(0,40)}; }
   return JSON.stringify({ih:innerHeight, iw:innerWidth, sy:Math.round(scrollY||0),
     confirm:B('#claimQueue .claimcard button[data-act="confirm"]'), play:B('#claimQueue .claimcard button[data-act="reject"]'),
     bar:(function(){ var e=document.getElementById("endBar"); return e ? getComputedStyle(e).position : null; })() });
@@ -111,9 +111,14 @@ def claim_buttons(r, sid, tag, w, h):
     after that scroll BOTH must be wholly on screen with nothing over them. Anything needing more, or covered, is a FAIL."""
     m = r.json(sid, BTNS)
     c, p = m.get('confirm'), m.get('play')
+    # The claim here is an EARLY call, so Confirm is drawn disabled ("Not a win yet") by design, and for 700 ms after a resolve both buttons are
+    # drawn disabled (_hold). Wait that out; a disabled Confirm is then fine (the row is about layout), only a missing or blank one is not.
+    for _ in range(6):
+        if c and p and not p.get('dis'): break
+        time.sleep(0.5); m = r.json(sid, BTNS); c, p = m.get('confirm'), m.get('play')
     if h <= 700:   # the short-phone block (max-height:700px) is what un-sticks the bar; a tall phone keeps it sticky and has room
         ok(tag + ': the End game bar is not sticky while a claim waits (it cannot cover Confirm winner / Play on)', m.get('bar') == 'static', m)
-    ok(tag + ': both claim buttons exist (Confirm winner, Play on)', bool(c) and bool(p) and not c['dis'], m)
+    ok(tag + ': both claim buttons exist (Confirm winner, Play on)', bool(c) and bool(p) and (not c['dis'] or 'Not a win yet' in (c.get('label') or '')), m)
     if not (c and p): return
     if h >= 667:
         ok(tag + ': Confirm winner and Play on are wholly on screen with nothing over them, no scroll', _on(c, m) and _on(p, m), m)
