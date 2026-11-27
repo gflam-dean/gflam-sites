@@ -2670,5 +2670,9 @@
  "tools/test-social-puzzles.js": {
   "checks": 45,
   "counted_by": "lines"
+ },
+ "tools/test-function-nights-page.js": {
+  "checks": 30,
+  "counted_by": "lines"
  }
 }
