@@ -215,6 +215,26 @@ def extract(path):
                 if k.lower() not in SKIP_KEYS:
                     found.append((table, k, 'write body'))
 
+    # 2b. helpJunkSeen(env, 'table', 'col=' + x + '&or=(a.' + x + ',b.' + x + ')&select=id'):
+    # the query is built from several string pieces, so read the column names out of the pieces
+    # (a leading `col=`, `or=(col.` and `,col.` forms, and `select=`). It was blind to these (27 Nov).
+    for m in re.finditer(r"\bhelpJunkSeen\s*\(", src):
+        call = balanced(src, src.index('(', m.start()))
+        if call is None:
+            continue
+        tm = re.match(r"\s*env\s*,\s*'([a-z_]+)'", call)
+        if not tm:
+            continue
+        table = tm.group(1)
+        for lit in re.findall(r"'((?:[^'\\]|\\.)*)'", call[tm.end():]):
+            for sm in re.finditer(r'select=([^&]*)', lit):
+                found += select_cols(table, sm.group(1))
+            for cm in re.finditer(r'(?:^|&)([A-Za-z_]\w*)=', lit):
+                if cm.group(1) not in ('select', 'limit', 'order', 'or', 'and'):
+                    found.append((table, cm.group(1), 'filter'))
+            for cm in re.finditer(r'(?:or=\(|^,)([A-Za-z_]\w*)\.', lit):
+                found.append((table, cm.group(1), 'filter'))
+
     # 3. supabase-js .from('t').select('a,b')
     #
     # Bounded to THIS chain. A fixed 300-char tail ran into the next .from() in an

@@ -24945,7 +24945,7 @@ async function helpNotifyStaff(env, ticket, venueName, lead) {
     return await helpSendEmail(env, { to: to, from: HELP_BRAND_LABEL[brand] + ' Help Desk <hello@send.' + brand + '.com.au>',
       reply_to: ticket.contact_email || 'hello@' + brand + '.com.au',
       subject: helpAlertSubject(ticket, lead),
-      html: vpaStaffCard(html, helpAlertSubject(ticket, lead), ticket.priority === 'urgent' ? 'urgent' : 'action'), headers: { 'X-VP-Help': 'alert' } });
+      html: vpaStaffCard(html, helpAlertSubject(ticket, lead), ticket.priority === 'urgent' ? 'urgent' : 'action'), headers: { 'X-VP-Help': 'alert', 'Auto-Submitted': 'auto-generated' } });   // Auto-Submitted: a staff out-of-office must not answer the (possibly spoofed) sender in Reply-To
   } catch (e) { return false; }
 }
 
@@ -26198,6 +26198,11 @@ async function helpAdminPushUnsubscribe(request, env, json) {
 }
 /* What woke this phone up. Answers ONLY a device holding its own secret, and only with brand,
    category, number and urgency: never a name, an email, a subject or a message. */
+/* Tolerant of rows from before migration 244 (no junk field): those are never junk. */
+function helpJunkIsSilent(t) {
+  const j = t && t.junk;
+  return typeof j === 'string' && j !== '' && HELP_JUNK_ALERT.indexOf(j) < 0;
+}
 async function helpPushPeek(request, env, json) {
   const ip = request.headers.get('cf-connecting-ip') || '';
   if (!(await helpIpLimit(env, 'peek', ip, 120, 3600))) return json({ error: 'slow down' }, 429);
@@ -26224,8 +26229,11 @@ async function helpPushPeek(request, env, json) {
     return json({ count: 0, handled: handled });
   }
   const rows = await vpaSelect(env, 'vp_help_tickets', 'created_at=gt.' + encodeURIComponent(since) +
-    '&channel=in.(patron_form,venue_form,web_form,email)&select=ticket_no,brand,category,priority,raised_by,created_at&order=created_at.desc&limit=50');
-  const mine = (rows || []).filter((t) => helpPushWants(sub, t))
+    '&channel=in.(patron_form,venue_form,web_form,email)&select=*&order=created_at.desc&limit=50');
+  /* select=* on purpose: the junk column exists only after migration 244, and naming it in a select list
+     before then would 400 and vpaSelect would answer [] = no push at all. A silent junk ticket (auto-reply,
+     bounce, report) is never pushed; loud junk (bulk, spam_flag) still is. Only the fields below are answered. */
+  const mine = (rows || []).filter((t) => !helpJunkIsSilent(t) && helpPushWants(sub, t))
     .sort((x, y) => String(y.created_at).localeCompare(String(x.created_at)));
   const seen = (rows || []).reduce((m, x) => (String(x.created_at) > m ? String(x.created_at) : m), String(since));
   if (seen !== String(since)) await vpaPatch(env, 'vp_help_push_subs', 'id=eq.' + encodeURIComponent(sub.id), { last_peek_at: seen });
@@ -26247,10 +26255,12 @@ async function helpPushHandled(env, showing) {
   let rows;
   /* vpaReadPage THROWS on a failed read (vpaSelect would answer [] and every alert would look "gone"):
      a read that fails keeps every alert up rather than clearing one wrongly. */
-  try { rows = await vpaReadPage(env, 'vp_help_tickets', 'ticket_no=in.(' + nos.join(',') + ')&select=ticket_no,status,assigned_to&limit=20'); }
+  try { rows = await vpaReadPage(env, 'vp_help_tickets', 'ticket_no=in.(' + nos.join(',') + ')&select=*&limit=20'); }
   catch (e) { return []; }
   const still = {};
-  rows.forEach((r) => { if (r.status === 'new' && !r.assigned_to) still[r.ticket_no] = true; });
+  /* A loud junk ticket is closed on arrival, so it would be "handled" at once: it stays up until someone takes it. */
+  rows.forEach((r) => { if (r.status === 'new' && !r.assigned_to) still[r.ticket_no] = true;
+    else if (typeof r.junk === 'string' && HELP_JUNK_ALERT.indexOf(r.junk) >= 0 && !r.assigned_to) still[r.ticket_no] = true; });
   return nos.filter((n) => !still[n]);
 }
 
