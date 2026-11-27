@@ -847,6 +847,10 @@
   "checks": 46,
   "counted_by": "lines"
  },
+ "tools/test-christmas-hours.js": {
+  "checks": 117,
+  "counted_by": "lines"
+ },
  "tools/test-collection-gate.js": {
   "checks": 28,
   "counted_by": "lines"
@@ -1364,7 +1368,7 @@
   "counted_by": "lines"
  },
  "tools/test-prospect-free-month.js": {
-  "checks": 136,
+  "checks": 140,
   "counted_by": "lines"
  },
  "tools/test-prospect-setup.js": {

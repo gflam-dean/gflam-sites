@@ -270,6 +270,7 @@ function vpgInstall(env) {
 export default {
   async fetch(request, env) {
     vpgInstall(env); { const vpgNo = vpgRefuse(env); if (vpgNo) return vpgNo; }   // OUTBOX GUARD (INBOX 357B)
+    vpaClosedInstall(env);   // INBOX 853: closed dates from VPA_CLOSED_DATES (none by default), after the outbox guard (its test pins the guard as the first line)
     // Allow BOTH the apex (https://venueplay.com.au) and the www host (and any venueplay.com.au
     // subdomain) by reflecting the caller's Origin when it is a venueplay.com.au site. This stops
     // the "www vs no-www" mismatch that silently blocks the browser. Falls back to ALLOW_ORIGIN
@@ -426,6 +427,8 @@ export default {
       if (request.method === 'POST' && path === '/help/venue-match')       return await helpVenueMatchRoute(request, env, json);
       if (request.method === 'POST' && path === '/help/push/peek')         return await helpPushPeek(request, env, json);
       if (request.method === 'GET'  && path === '/help/content')           return await helpPublicContent(request, env, json);
+      /* INBOX 853: the help widget (venueplay and PartyPlay pages) asks for the closure words. Public, nothing private. */
+      if (request.method === 'GET'  && path === '/help/closure')           { const cl = vpaClosureAt(Date.now()); return new Response(JSON.stringify({ closure: cl ? { text: cl.text, back_on: cl.back_on, dates: cl.dates, closed_now: cl.closed_now } : null }), { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300', ...cors } }); }
       if (request.method === 'GET'  && path === '/help/config')            return json({ turnstile: env.TURNSTILE_SITEKEY || null });
       if (request.method === 'POST' && path === '/admin/help/contact')      return await helpAdminContactConfirm(request, env, json);
       if (request.method === 'POST' && path === '/help/triage')            return await helpTriageEvent(request, env, json);
@@ -631,6 +634,7 @@ export default {
      (see ~/venue-enrich/HELP-DESK-EMAIL-SETUP.md). Never rejects: Migadu keeps its own copy. */
   async email(message, env, ctx) {
     vpgInstall(env);   // OUTBOX GUARD: a fresh isolate for an inbound mail has not run fetch() yet; the help desk replies from here
+    vpaClosedInstall(env);   // INBOX 853: the same isolate rule for the closed dates: the acknowledgement of an EMAILED ticket must carry the closure line (after the outbox guard)
     await helpInboundEmail(message, env);
   },
 
@@ -646,6 +650,7 @@ export default {
      the job will do. No separate code path to drift. */
   async scheduled(event, env, ctx) {
     vpgInstall(env); if (vpgStagingProblem(env)) { console.log("[outbox-guard] scheduled run refused: " + vpgStagingProblem(env)); return; }   // OUTBOX GUARD (INBOX 357B)
+    vpaClosedInstall(env);   // INBOX 853 (after the outbox guard)
     const actor = { actorId: null, label: 'automatic (30-day archive)' };
     try {
       const res = await vpaAutoArchiveSweep(env, actor, 30, false);
@@ -6930,8 +6935,11 @@ function vpaReminderPlan(firstMs) {
   const start = vpaBneDay(firstMs), out = [];
   VPA_REMINDER_DAYS.forEach(function (n) {
     let d = vpaAddDays(start, n), wd = vpaWeekday(d);
-    if (n < VPA_LAST_REMINDER_FROM) { while (wd === 0 || wd === 6) { d = vpaAddDays(d, 1); wd = vpaWeekday(d); } }
-    else { while (wd === 0 || wd === 6) { d = vpaAddDays(d, -1); wd = vpaWeekday(d); } }
+    /* A CLOSED DATE (VPA_CLOSED_DATES, INBOX 853/863) is moved like a weekend: day 3 on to the next open day, day 23 and the last day BACK to the
+       last open day before it, never after, so a reminder is never held past its day and its "days left" (counted from the real dates at send
+       time, vpaReminderSweep) is always true. No closed date listed = no change. */
+    if (n < VPA_LAST_REMINDER_FROM) { while (wd === 0 || wd === 6 || vpaClosedOn(d)) { d = vpaAddDays(d, 1); wd = vpaWeekday(d); } }
+    else { while (wd === 0 || wd === 6 || vpaClosedOn(d)) { d = vpaAddDays(d, -1); wd = vpaWeekday(d); } }
     const same = out.filter(function (x) { return x.date === d; })[0];
     if (same) same.day = Math.max(same.day, n); else out.push({ day: n, date: d });
   });
@@ -6961,20 +6969,43 @@ const VPA_SEND_FMT = {};
 function vpaSendTz(state) { return VPA_SEND_TZ[String(state || '').trim().toUpperCase()] || 'Australia/Brisbane'; }
 function vpaSendLocal(tz, ms) {
   const f = VPA_SEND_FMT[tz] || (VPA_SEND_FMT[tz] = new Intl.DateTimeFormat('en-AU', { timeZone: tz, weekday: 'short',
-    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }));
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }));
   const o = {}; f.formatToParts(new Date(ms)).forEach(function (p) { o[p.type] = p.value; });
-  return { wd: o.weekday, h: parseInt(o.hour, 10) % 24, m: parseInt(o.minute, 10), s: parseInt(o.second, 10) };
+  return { wd: o.weekday, ymd: o.year + '-' + o.month + '-' + o.day, h: parseInt(o.hour, 10) % 24, m: parseInt(o.minute, 10), s: parseInt(o.second, 10) };
 }
-function vpaSendOpen(p) { return p.wd !== 'Sat' && p.wd !== 'Sun' && VPA_SEND_HOURS.indexOf(p.h) !== -1; }
+/* CLOSED DATES (INBOX 853, 26 Nov 2026: Christmas hours). A date we are closed is never open for an automatic send,
+   in the VENUE'S OWN calendar day (vpaSendLocal ymd): everything due is HELD to the next open window by the loop
+   below, nothing dropped. The list is the env var VPA_CLOSED_DATES, comma separated YYYY-MM-DD, read at the top of
+   every request and every scheduled run (vpaClosedInstall): Dean's answer (add 2026-12-28, 2027-01-01) is one variable
+   edit and a redeploy-free restart is not needed beyond saving the variable. NOT SET or SET TO EMPTY = no closed date at
+   all (INBOX 863: the dates are Dean's call), the window, the card reminders and every customer-facing word exactly as before 26 Nov. Weekends are never listed:
+   they are closed already. A later option is a settings row in the database; that needs a migration, so not now. */
+const VPA_CLOSED_DEFAULT = [];   // NO date by default (Dean's call, 26 Nov 2026, INBOX 863): nothing changes for anyone until VPA_CLOSED_DATES is set
+let VPA_CLOSED_DATES = VPA_CLOSED_DEFAULT.slice();
+function vpaClosedParse(v) {
+  const out = [];
+  String(v == null ? '' : v).split(/[\s,;]+/).forEach(function (x) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(x)) return;
+    const t = Date.parse(x + 'T00:00:00Z');
+    if (isFinite(t) && new Date(t).toISOString().slice(0, 10) === x && out.indexOf(x) === -1) out.push(x);
+  });
+  return out.sort();
+}
+function vpaClosedInstall(env) {
+  VPA_CLOSED_DATES = (env && env.VPA_CLOSED_DATES !== undefined && env.VPA_CLOSED_DATES !== null) ? vpaClosedParse(env.VPA_CLOSED_DATES) : VPA_CLOSED_DEFAULT.slice();
+}
+function vpaClosedList() { return VPA_CLOSED_DATES.slice(); }
+function vpaClosedOn(ymd) { return VPA_CLOSED_DATES.indexOf(ymd) !== -1; }
+function vpaSendOpen(p) { return p.wd !== 'Sat' && p.wd !== 'Sun' && VPA_SEND_HOURS.indexOf(p.h) !== -1 && !vpaClosedOn(p.ymd); }
 function vpaSendAllowedAt(state, ms) {
   const tz = vpaSendTz(state);
   let t = Math.floor(Number(ms));
   let p = vpaSendLocal(tz, t);
   if (vpaSendOpen(p)) return t;
   // Every Australian offset is a whole or half hour, so the local hour turns over at a whole UTC minute: step to the
-  // next local hour, then an hour at a time (Friday 5pm to Monday 9am is 64 steps; a daylight saving change is fine).
+  // next local hour, then an hour at a time (Friday 5pm to Monday 9am is 64 steps; a daylight saving change is fine; a closed week over Christmas is up to ~250).
   t = t - (t % 1000) - (p.m * 60 + p.s) * 1000 + 3600000;
-  for (let i = 0; i < 24 * 8; i++, t += 3600000) { if (vpaSendOpen(vpaSendLocal(tz, t))) return t; }
+  for (let i = 0; i < 24 * 45; i++, t += 3600000) { if (vpaSendOpen(vpaSendLocal(tz, t))) return t; }   // 45 days: a long Christmas closure (INBOX 853) must still land on an open hour
   return t;
 }
 /* A venue's state for its sending clock: au_state, else from its postcode, else null (Brisbane's clock). */
@@ -6985,6 +7016,33 @@ function vpaSendState(venue) {
 }
 /* Inside the window right now, at this venue? */
 function vpaInSendWindow(ms, state) { return vpaSendAllowedAt(state, ms) === Math.floor(Number(ms)); }
+/* THE CLOSURE WORDS (INBOX 853). A calendar day is 'YYYY-MM-DD'. back_on = the first weekday after a closed date that is
+   not itself closed (Fri 25 Dec closed: Mon 28 Dec; with 28 Dec closed too: Tue 29 Dec). The notice shows from 7 days
+   before the first closed date until back_on, and is derived from the list: no date is typed anywhere else.
+   vpaClosureAt(nowMs, brisbaneToday) is { dates, back_on, text, closed_now } or null (nothing closed ahead, or too early). */
+const VPA_WD_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const VPA_MON_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const VPA_CLOSURE_LEAD_DAYS = 7;
+function vpaYmdMs(ymd) { const a = String(ymd).split('-'); return Date.UTC(+a[0], +a[1] - 1, +a[2]); }
+function vpaYmdAdd(ymd, n) { return new Date(vpaYmdMs(ymd) + n * 86400000).toISOString().slice(0, 10); }
+function vpaYmdLabel(ymd) { const d = new Date(vpaYmdMs(ymd)); return VPA_WD_NAMES[d.getUTCDay()] + ' ' + d.getUTCDate() + ' ' + VPA_MON_NAMES[d.getUTCMonth()]; }
+function vpaBackOn(ymd) {
+  let d = vpaYmdAdd(ymd, 1);
+  for (let i = 0; i < 60; i++, d = vpaYmdAdd(d, 1)) { const w = new Date(vpaYmdMs(d)).getUTCDay(); if (w !== 0 && w !== 6 && !vpaClosedOn(d)) return d; }
+  return d;
+}
+function vpaClosureAt(nowMs) {
+  const today = vpaSendLocal('Australia/Brisbane', nowMs).ymd;
+  const ahead = VPA_CLOSED_DATES.filter(function (c) { return vpaBackOn(c) > today; });
+  if (!ahead.length) return null;
+  const c0 = ahead[0], back = vpaBackOn(c0);
+  if (today < vpaYmdAdd(c0, -VPA_CLOSURE_LEAD_DAYS)) return null;
+  const dates = ahead.filter(function (c) { return vpaBackOn(c) === back; });
+  const labels = dates.map(vpaYmdLabel);
+  const list = labels.length > 1 ? labels.slice(0, -1).join(', ') + ' and ' + labels[labels.length - 1] : labels[0];
+  return { dates: dates, back_on: back, closed_now: today >= c0,
+    text: 'We are closed on ' + list + ' and will reply from ' + vpaYmdLabel(back) + '.' };
+}
 /* THE PRICE A PROSPECT'S CARD IS ADDED AT. The offer they were set up on (offer_rate) holds through
    their free month even if that month's offer has since closed, and for THE 5-DAY OFFER GRACE after it
    (vpaOfferGraceEnd). Once the month is over (paused, or past its end) and the grace has run out, it is the
@@ -17949,7 +18007,9 @@ function vpaLocalWeekday(ts, tz) {       // "Friday"
 function vpaLastDayDue(lastYmd) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(lastYmd || ''))) return '';
   let d = vpaAddDays(lastYmd, -2);
-  while (vpaWeekday(d) === 0 || vpaWeekday(d) === 6) d = vpaAddDays(d, -1);
+  /* A CLOSED DATE (VPA_CLOSED_DATES, INBOX 853) is moved back like a weekend: the last open day BEFORE it, never after (a last day that is Sun 27 or Mon 28 Dec
+     with 25 Dec closed is due Thu 24 Dec, not Fri 25 where it would be held past the end and never sent). No closed date = no change. */
+  while (vpaWeekday(d) === 0 || vpaWeekday(d) === 6 || vpaClosedOn(d)) d = vpaAddDays(d, -1);
   return d;
 }
 /* THE LAST-DAY LOCK IS CLAIMED BEFORE THE SEND (review 1 of INBOX 720, 19 Nov 2026). The audit row that stops a
@@ -22795,7 +22855,8 @@ async function vprGamesSend(env, month, venues, tests) {
    Skips: a test venue, a venue that ran nothing in either month, a contact who unsubscribed. */
 function vprInSendWindow(ms) {
   const b = new Date(Number(ms) + 10 * 3600 * 1000), wd = b.getUTCDay(), h = b.getUTCHours();
-  return b.getUTCDate() <= 7 && wd >= 1 && wd <= 5 && ((h >= 9 && h < 12) || (h >= 14 && h < 17));
+  /* INBOX 853: a closed date (VPA_CLOSED_DATES) is shut here too: the January report goes on Mon 4 Jan, not New Year's Day, when 1 Jan is listed. No list = no change. */
+  return b.getUTCDate() <= 7 && wd >= 1 && wd <= 5 && ((h >= 9 && h < 12) || (h >= 14 && h < 17)) && !vpaClosedOn(b.toISOString().slice(0, 10));
 }
 async function vprMonthlySweep(env, nowMs, opts) {
   const o = opts || {};
@@ -25393,15 +25454,17 @@ function helpReplyHtml(ticket, body, replyTo, signer, thread) {
    it 'The venueplay team'. Only a real person's own reply carries their name."). Nobody wrote it, so no name is
    put to it: helpSignatureHtml with no signer prints "The venueplay team" (PartyPlay: "The PartyPlay team").
    HQ's replies (helpAdminReply) still carry the sender's own first name. */
-function helpAckHtml(t) {
+function helpAckHtml(t, nowMs) {
   const pp = t.brand === 'partyplay';
+  const closure = vpaClosureAt(nowMs == null ? Date.now() : nowMs);   // INBOX 853: Christmas hours; null on every ordinary day
   const site = pp ? 'partyplay.com.au' : 'venueplay.com.au';
   const support = 'support@' + site;
   const first = helpLine(t.contact_name, 60).split(' ')[0];
   const P = '<p style="margin:0 0 14px">';
   const inner =
       P + 'Hi ' + (first ? helpHtml(first) : 'there') + ',</p>'
-    + P + 'Thanks, we\'ve got your message' + (t.ticket_no ? ' (ticket ' + t.ticket_no + ')' : '') + '. Someone from our team will read it and reply by email, usually the same business day.</p>'
+    + P + 'Thanks, we\'ve got your message' + (t.ticket_no ? ' (ticket ' + t.ticket_no + ')' : '') + '. Someone from our team will read it and reply by email' + (closure && closure.closed_now ? '.' : ', usually the same business day.') + '</p>'
+    + (closure ? P + helpHtml(closure.text) + '</p>' : '')
     /* "If a game is on right now" goes to an EXISTING venue only, category venue_support (Dean, 2 Nov
        2026: "as a prospect, it seems very not good that they're being told if you're in the middle of
        a game call us"). Never sales (a prospect or a website enquiry has no game on), accounts, a player
@@ -25496,7 +25559,7 @@ async function helpAcknowledge(env, t) {
     const ok = await helpSendEmail(env, {
       to: to, from: HELP_BRAND_LABEL[b] + ' Support <support@send.' + b + '.com.au>', reply_to: 'support@' + b + '.com.au',
       subject: helpAckSubject(t),
-      html: helpAckHtml(t),
+      html: helpAckHtml(t, Date.now()),
       headers: { 'X-VP-Help': 'ack', 'Auto-Submitted': 'auto-replied', 'X-Auto-Response-Suppress': 'All' } });
     if (ok && t.id) {
       await vpaInsert(env, 'vp_help_ticket_notes', { ticket_id: t.id, kind: 'change', body: 'Acknowledgement sent to ' + to, author: 'Help desk' }, false).catch(() => null);

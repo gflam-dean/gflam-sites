@@ -84,6 +84,9 @@ eval("var VPA_SEND_HOURS=" + (/const VPA_SEND_HOURS = (\[[^\]]*\]);/.exec(BILL)|
 var VPA_SEND_FMT={};
 eval(lift(BILL,"vpaSendTz"));
 eval(lift(BILL,"vpaSendLocal"));
+/* INBOX 853 (26 Nov 2026): the window now skips closed dates. This suite pins the ordinary window, so it runs with none (tools/test-christmas-hours.js pins the closed dates). */
+var VPA_CLOSED_DATES=[];
+eval(lift(BILL,"vpaClosedOn"));
 eval(lift(BILL,"vpaSendOpen"));
 eval(lift(BILL,"vpaSendAllowedAt"));
 eval(lift(BILL,"vpaSendState"));
