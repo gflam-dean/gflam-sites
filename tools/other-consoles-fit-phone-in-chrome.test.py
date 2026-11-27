@@ -141,7 +141,7 @@ def raffle_host():
         click(r, host, '#prizePresets button:nth-of-type(2)'); time.sleep(0.8)
         ok('CONTROL: two prizes are on tonight\'s list', r.until(host, 'document.getElementById("prizeList").children.length>=2', 10) is True,
            r.ask(host, 'document.getElementById("prizeList").textContent'))
-        K1 = {'step tiles': '#stepTiles', 'Draw the winner': '#drawBtn'}
+        K1 = {'step line': '#stepLine', 'Draw the winner': '#drawBtn'}
         TAPS = '#drawBtn, #claimBtn, #toAdsBtn, #prizePresets button'
         fits(r, host, 'raffle', 'setup', K1, taps=TAPS)
 
@@ -150,13 +150,13 @@ def raffle_host():
         ok('CONTROL: a winner is up', r.until(host, 'document.getElementById("winnerCard").classList.contains("show")', 30) is True,
            r.ask(host, '((document.getElementById("hostErrText")||{}).textContent||"")'))
         r.until(host, '!document.getElementById("claimBtn").disabled && document.getElementById("claimBtn").offsetParent!==null', 20)
-        fits(r, host, 'raffle', 'draw', {'step tiles': '#stepTiles', 'We have a winner': '#claimBtn'}, taps=TAPS)
+        fits(r, host, 'raffle', 'draw', {'step line': '#stepLine', 'We have a winner': '#claimBtn'}, taps=TAPS)
 
         click(r, host, '#claimBtn')
         ok('CONTROL: the prize is claimed (step 3)', r.until(host, '!document.getElementById("prizeStep").classList.contains("hidden")', 25) is True,
            r.ask(host, 'document.getElementById("doneLine").textContent'))
         time.sleep(1)
-        fits(r, host, 'raffle', 'prize', {'step tiles': '#stepTiles', 'Draw the winner': '#drawBtn'}, taps=TAPS)
+        fits(r, host, 'raffle', 'prize', {'step line': '#stepLine', 'Draw the winner': '#drawBtn'}, taps=TAPS)
         ok('no script errors on the raffle console', r.ask(host, 'window.__errs.length') == 0, r.ask(host, 'JSON.stringify(window.__errs)'))
         r.close_tab(t2); r.close_tab(t1)
     finally:
