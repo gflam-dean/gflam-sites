@@ -668,6 +668,8 @@ var VPCoaster = (function () {
   }
   function remember(k, v) { try { var s = store(); if (s) s.setItem(k, JSON.stringify(v)); } catch (e) {} }
   function recall(k) { try { var s = store(); return s ? JSON.parse(s.getItem(k) || 'null') : null; } catch (e) { return null; } }
+  /* the Worker says place_gone when the licensed row was removed or renamed: forget the saved place, so "Still at <old name>?" never comes back; given a place, only when that is the saved one */
+  function forgetPlace(place) { try { var s = store(); if (!s) return; if (place) { var k = JSON.parse(s.getItem(PLACE_KEY) || 'null'); if (!k || k.place !== place) return; } s.removeItem(PLACE_KEY); } catch (e) {} }
 
   /* the game Worker; a failure falls back to playing without a board */
   function call(method, path, body, cb) {
@@ -930,6 +932,14 @@ var VPCoaster = (function () {
     }
     startRound();
   }
+  function placeChanged() {
+    var challenge = !!S.code;
+    S.code = '';   // a challenge whose board is gone is over: the next start must not send its code again
+    if (!challenge) forgetPlace(S.place);   // a challenge's gone board is the mate's, not this phone's saved place
+    S.place = null; S.venueName = null; S.owner = false;
+    askWhere();
+    $('whereHint').textContent = 'That place has changed. Please pick it again.';
+  }
   var startShow = false;
   function startRound() {
     var local = L.pickFive(BANK, Math.random, readSeen());
@@ -947,11 +957,11 @@ var VPCoaster = (function () {
           return go('board', five);
         }
       }
+      if (st === 404 && d.place_gone) return placeChanged();   // the place is gone from the list: forget it, search again
       if (S.code && (st === 404 || st === 400)) {   // the challenge has gone: pick a venue and play fresh
         S.code = '';
         return askWhere();
       }
-      if (st === 404 && d.place_gone) { S.place = null; return askWhere(); }
       if (st === 400 && (/first name/i.test(d.error || '') || d.field === 'mobile')) { var err = d.error || ''; askDetails(S.venueName || null); $('nameErr').textContent = err; return; }
       go('local', local);
     });
@@ -1203,6 +1213,7 @@ var VPCoaster = (function () {
     $('rows').innerHTML = '<li class="empty">Loading...</li>';
     call('GET', '/coaster/board?place=' + encodeURIComponent(S.place) + '&period=' + (period === 'week' ? 'week' : 'tonight') + '&play=' + encodeURIComponent(S.play || ''), null, function (st, d) {
       if (boardPeriod !== period) return;
+      if (st === 404) forgetPlace(S.place);   // no board for that place: do not offer it again
       if (st !== 200) { $('rows').innerHTML = '<li class="empty">The board is having a rest. Try again in a minute.</li>'; return; }
       paintBoard(d, period);
     });
