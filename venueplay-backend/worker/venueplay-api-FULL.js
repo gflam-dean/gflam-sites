@@ -26384,8 +26384,10 @@ function helpIgnoreEmail(mail) {
   if (/@send\.(venueplay|partyplay)\.com\.au$/.test(from)) return 'our own sending domain';
   if (h['x-vp-help']) return 'one of our help desk emails';
   if (h['auto-submitted'] && !/^no$/i.test(h['auto-submitted'])) return 'automatic reply';
-  if (/^(bulk|junk|list|auto_reply)$/i.test(h.precedence || '')) return 'bulk mail';
-  if (h['list-unsubscribe'] || h['list-id']) return 'a mailing list';
+  if (/^(bulk|junk|auto_reply)$/i.test(h.precedence || '')) return 'bulk mail';
+  /* Precedence: list is what Google Groups and Mailman add beside List-Id, so it is a LIST header, not bulk (row listmail v2):
+     a known sender writing through a group is ticketed, a stranger is dropped with an audit row (helpListSenderKnown). */
+  if (h['list-unsubscribe'] || h['list-id'] || /^list$/i.test(h.precedence || '')) return 'a mailing list';
   if (/^(mailer-daemon|postmaster|no-?reply|do-?not-?reply)@/i.test(from)) return 'an automatic sender';
   /* AUTOMATED MAIL TO hello@ (Dean, 2 Nov 2026): reports and service notices are not a customer
      waiting on a reply. Kept CONSERVATIVE, because a real person must never be dropped: only senders
@@ -26415,7 +26417,9 @@ function helpIgnoreEmail(mail) {
    too many beats a customer lost. */
 const HELP_LIST_DROP = 'a mailing list';
 function helpWithoutListHeaders(mail) {
-  return Object.assign({}, mail, { headers: Object.assign({}, (mail && mail.headers) || {}, { 'list-unsubscribe': '', 'list-id': '' }) });
+  const h = (mail && mail.headers) || {}, cut = { 'list-unsubscribe': '', 'list-id': '' };
+  if (/^list$/i.test(h.precedence || '')) cut.precedence = '';   // Precedence: list only; bulk and junk stay and still drop
+  return Object.assign({}, mail, { headers: Object.assign({}, h, cut) });
 }
 /* One row there? FAILS CLOSED: a refused or thrown read answers "yes" (vpaSelect would answer [] on an error). */
 async function helpListSeen(env, table, query) {
@@ -26430,9 +26434,12 @@ async function helpListSenderKnown(env, email) {
   const addr = String(email || '').trim().toLowerCase();
   if (!HELP_EMAIL_RE.test(addr)) return false;
   const domain = helpDomainOf(addr), ei = vpaEmailIs(addr);
+  /* Inside or=() the value is QUOTED (vpaPgq): an address with a comma, a bracket or a quote must not break the list,
+     or PostgREST refuses the read and every such list mail counts as known (row listmail v2). Wildcards as vpaEmailIs. */
+  const oq = 'ilike.' + vpaPgq(addr.replace(/[*%\\]/g, '_'));
   const byDomain = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(domain) && !helpOnDomain(domain, HELP_OWN_DOMAINS) && !helpOnDomain(domain, HELP_FREE_MAIL);   // never a free-mail or our own domain
   const dom = byDomain ? 'ilike.' + encodeURIComponent('*@' + domain) : '';
-  if (await helpListSeen(env, 'venueplay_founding', 'select=id&or=(contact_email.' + ei + ',invoice_email.' + ei + ',unverified_email.' + ei + ')')) return true;   // a venue account
+  if (await helpListSeen(env, 'venueplay_founding', 'select=id&or=' + encodeURIComponent('(contact_email.' + oq + ',invoice_email.' + oq + ',unverified_email.' + oq + ')'))) return true;   // a venue account
   if (await helpListSeen(env, 'vp_venue_groups', 'billing_email=' + ei + '&select=id')) return true;      // a group's billing address
   if (await helpListSeen(env, 'vp_venue_staff', 'notify_email=' + ei + '&select=venue_id')) return true;  // a marketing login
   if (await helpListSeen(env, 'pp_licences', 'buyer_email=' + ei + '&select=id')) return true;            // a PartyPlay buyer
@@ -26451,7 +26458,7 @@ async function helpLogListDrop(env, mail) {
       if (have && have.length) return { action: 'ignored', why: HELP_LIST_DROP, duplicate: true };
     }
     const ok = await vpaAudit(env, { actorId: null, label: 'automatic (help desk email-in)' }, 'help_list_mail_dropped', target, {
-      domain: helpDomainOf(mail.from && mail.from.email), header: h['list-id'] ? (h['list-unsubscribe'] ? 'both' : 'list-id') : 'list-unsubscribe',
+      domain: helpDomainOf(mail.from && mail.from.email), header: h['list-id'] ? (h['list-unsubscribe'] ? 'both' : 'list-id') : (h['list-unsubscribe'] ? 'list-unsubscribe' : 'precedence-list'),
       list_id: helpLine(h['list-id'] || '', 200), date: helpLine(h.date || '', 100), message_id: helpLine(mid, 300) });
     if (!ok) console.log('[help] list mail dropped and NOT logged (' + helpDomainOf(mail.from && mail.from.email) + ')');
   } catch (e) { console.log('[help] list mail drop log failed: ' + String((e && e.message) || e).slice(0, 200)); }
@@ -26481,7 +26488,13 @@ const HELP_BLOCK_SEED = [
 ];
 const HELP_FREE_MAIL = ['gmail.com', 'googlemail.com', 'outlook.com', 'outlook.com.au', 'hotmail.com', 'hotmail.com.au', 'live.com',
   'live.com.au', 'msn.com', 'yahoo.com', 'yahoo.com.au', 'ymail.com', 'icloud.com', 'me.com', 'aol.com', 'protonmail.com', 'proton.me',
-  'bigpond.com', 'bigpond.net.au', 'optusnet.com.au', 'tpg.com.au', 'iinet.net.au', 'internode.on.net', 'telstra.com'];
+  'bigpond.com', 'bigpond.net.au', 'optusnet.com.au', 'tpg.com.au', 'iinet.net.au', 'internode.on.net', 'telstra.com',
+  /* row listmail v2 (28 Nov 2026): the rest of the common Australian and NZ ISP and free-mail domains. One list: the list-mail
+     known-sender check, the prospect match, the phishing filter, Block sender and row 581's junk guard all read it. */
+  'westnet.com.au', 'dodo.com.au', 'iprimus.com.au', 'ozemail.com.au', 'adam.com.au', 'aapt.net.au', 'exetel.com.au', 'netspace.net.au',
+  'activ8me.net.au', 'people.net.au', 'spin.net.au', 'aussiebb.com.au', 'y7mail.com', 'rocketmail.com', 'mac.com', 'hotmail.co.uk',
+  'live.co.uk', 'hotmail.co.nz', 'outlook.co.nz', 'yahoo.co.nz', 'gmail.co.nz', 'xtra.co.nz', 'slingshot.co.nz', 'orcon.net.nz',
+  'vodafone.co.nz', 'gmx.com', 'mail.com', 'zoho.com', 'fastmail.com'];
 const HELP_OWN_DOMAINS = ['venueplay.com.au', 'partyplay.com.au', 'gflam.com.au', 'gflam.com'];
 /* names: how the brand writes itself (lowercase, matched on word edges); domains: where its real mail comes from. */
 const HELP_PHISH_BRANDS = [
