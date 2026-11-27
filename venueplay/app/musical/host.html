@@ -247,6 +247,23 @@
     body.vp-live .claimempty{padding:12px 10px}   /* phone-fit 26 Nov 2026: empty Claims box 8px shorter so the first claim line ends inside a 667 screen (44px taps kept) */
     body.vp-live .clipwarn{margin-top:8px;padding:8px 10px}
   }
+  /* A 320 PX PHONE DURING A GAME (phone-fit 320 run, 27 Nov 2026): at 320x568 the Claims heading started 30 to 50px under the
+     fold, because "Next song ready in 15s (tap to skip)" wrapped to three lines in an 82px Play box. Phones 340px wide or less
+     only, so 360, 375 and wider are exactly as before: the Play label is 14px on two lines in a 48px box, the cover is 40px, the
+     gaps in the now-playing card and the empty Claims line are smaller. Same buttons, same words, same order; taps 44px or more. */
+  @media (max-width:340px){
+    body.vp-live .nowbar{padding:8px 10px;margin-bottom:6px}
+    body.vp-live .nowart{width:40px;height:40px}
+    body.vp-live .clipbar{margin-top:6px}
+    body.vp-live .cliptime{margin-top:3px}
+    body.vp-live .audioctl{margin-top:6px;gap:6px}
+    body.vp-live #liveBlock .audioctl .btn{min-height:48px;padding:6px 8px;font-size:14px;line-height:1.2}
+    body.vp-live #liveBlock .audioctl .btn.wide{min-height:44px}
+    body.vp-live #flagSongBtn{margin-top:6px}
+    body.vp-live .clipwarn{margin-top:6px;padding:6px 8px}
+    body.vp-live .pinrow{margin-bottom:6px}
+    body.vp-live #claimQueue .claimempty{padding:8px 8px;margin-top:4px;line-height:1.35}
+  }
 
   /* Host-visible error bar. Sits inside the sticky header so it is on screen in every view
      and while the host is scrolled down mid-round. hostError() is the ONLY error surface:
