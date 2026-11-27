@@ -26,7 +26,7 @@
       },
       {
         "q": "What happens to my details?",
-        "a": "To play you only need a name. Some venues also ask for an email, a mobile or a postcode, and may ask whether you would like to hear from them; that is always your choice and is never needed to play. Those details belong to the venue. To be taken off a venue's list, ask the venue or contact us and we will remove you. The full privacy policy is at venueplay.com.au/privacy."
+        "a": "Every venue asks for your first name and mobile, and you can still join trivia, musical bingo and bingo with just a name. Some venues also ask for a last name, email or postcode. You choose which of venueplay, the venue and, when one is running the game, a visiting host can send you news and offers. The venue holds the details given at that venue, and venueplay keeps your first name and mobile so you are not asked again. To be taken off a list, ask the venue or contact us and we will remove you. The full privacy policy is at venueplay.com.au/privacy."
       },
       {
         "q": "How do I contact you?",
@@ -59,11 +59,11 @@
       },
       {
         "q": "Your players' details",
-        "a": "Player details collected at your venue belong to your venue. You choose what is collected, and asking for an email or a marketing tick is off until you switch it on. The account owner can download players who opted in. When an account is closed, the details that identify players are deleted within 90 days."
+        "a": "Player details collected at your venue belong to your venue. Every player is asked for a first name and mobile. You choose whether to also ask for a last name, email or postcode. Players see an unticked box to hear from your venue, and only players who tick it are added to your marketing list, once you switch on Ask players to opt in in Settings. The account owner can download players who opted in. When an account is closed, the details that identify players are deleted within 90 days."
       },
       {
         "q": "Contacting us",
-        "a": "If a game is on right now and something is going wrong, call 07 5228 3667 and press 2. For anything else, use the form below and we will reply by email (sent from your console while a game is on, it comes to us marked urgent), or email support@venueplay.com.au. For billing, email accounts@venueplay.com.au, or call and press 4."
+        "a": "If a game is on right now and something is going wrong, call 07 5228 3667 and press 2. For anything else, use the form below and we will reply by email (sent from your console while a game is on, it comes to us marked urgent), or email support@venueplay.com.au. For billing, email accounts@venueplay.com.au."
       }
     ]
   }

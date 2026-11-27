@@ -47,7 +47,7 @@ var lits = sqlStrings(ins), rows = [];
 for (var i = 0; i + 3 < lits.length; i += 4) rows.push({ key: lits[i], audience: lits[i + 1], title: lits[i + 2], body: lits[i + 3] });
 /* Later word-only updates, applied as Postgres would (126, then 156): each sets one seed row's body only if it
    still holds the words it replaces (Dean, 4 Nov 2026: the name is lowercase in all customer text). */
-var LATER = ['venueplay-backend/supabase/venueplay-156-saved-reply-lowercase-name.sql'];
+var LATER = ['venueplay-backend/supabase/venueplay-156-saved-reply-lowercase-name.sql', 'venueplay-backend/supabase/venueplay-232-help-claims-26nov.sql'];
 var laterApplied = 0;
 LATER.forEach(function (f) {
   var u = readFile(f);
@@ -64,7 +64,7 @@ check('the page carries a starter set of at least 12 saved replies', SEED.length
 check('the migration seeds exactly the same rows, in the same order, word for word',
       SEED.length > 0 && JSON.stringify(rows) === JSON.stringify(SEED.map(function (r) { return { key: r.key, audience: r.audience, title: r.title, body: r.body }; })),
       rows.length + ' vs ' + SEED.length);
-check('migration 156 changes the one prize reply it was written for (126\'s words, then lowercase venueplay)', laterApplied === 1, laterApplied);
+check('migrations 156 and 232 change the one prize reply and the four replies they were written for (126\'s words first)', laterApplied === 5, laterApplied);
 check('the seed places are 10, 20, 30... in that order', positions.length === SEED.length && positions.every(function (p, n) { return p === (n + 1) * 10; }), positions);
 check('every seed key is different', SEED.every(function (r, n) { return SEED.filter(function (x) { return x.key === r.key; }).length === 1; }));
 ['venue', 'player', 'partyplay'].forEach(function (a) {

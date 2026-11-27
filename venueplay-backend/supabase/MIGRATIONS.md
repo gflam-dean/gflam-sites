@@ -1063,3 +1063,10 @@ functions, or if a live function or the view is not the text it was copied from.
 order with the Worker is safe. CLASHES with migration 206 (sex + birth year, not live): both rewrite the same three functions, so the one
 that runs last decides which columns they know; main decides 206 first. NOT RUN (not on TEST, not on LIVE). After it runs:
 dump-rls-baseline.py and the COLUMNS dump.
+
+`venueplay-232-help-claims-26nov.sql` (Dean, 26 Nov 2026, INBOX 826, claims audit part 2): words only, in `vp_help_faq` (patron
+"What happens to my details?", venue "Your players' details", venue "Contacting us") and `vp_help_saved_replies` (venue-signin,
+venue-refund, player-details, pp-refund), each only if it still holds the words it replaces (an HQ edit is left alone). Since
+22 Nov every player is asked a first name and mobile and sees the three consent boxes. tools/help-seed-matches-faq.test.py and
+tools/test-help-saved-replies.js apply it after the earlier ones. No table, policy or grant, so RLS-BASELINE.json does not change.
+NOT RUN. Waits for Dean's 'wording yes' on branch fix/player-data-faq-26nov. Either order with the site and Workers.

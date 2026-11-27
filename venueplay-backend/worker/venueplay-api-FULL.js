@@ -22148,7 +22148,7 @@ async function vprEmailHtml(env, venue, rep, opts) {
     + '</td></tr></table>';
   body += '<p style="margin:12px 0 0;font-size:12.5px;color:' + DIM + '">A night runs until 2am. Players are counted by phone, so the same phone on two nights is one person who came back. Test players are left out.</p>';
   body += vprNewsHtml(o.news);
-  body += '<p style="margin:22px 0 0;font-size:12.5px;color:' + DIM + '">This is the one email we send you each month. Your report for any month is always in your account, whether or not you get this email.</p>';
+  body += '<p style="margin:22px 0 0;font-size:12.5px;color:' + DIM + '">This is the one news email we send you each month. Your report for any month is always in your account, whether or not you get this email.</p>';
   /* The foot (Dean, 12 Nov 2026): the why line, the gap, the logo, then the support lines and the small print. */
   body += o.to ? await vpUnsubFooterHtml(env, o.to, 'monthly-report') : vpaVenueEmailFoot(true);
   const subject = 'Your ' + mName + ' at ' + (venue.name || 'your venue');

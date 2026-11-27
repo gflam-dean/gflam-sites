@@ -300,7 +300,7 @@
   "counted_by": "lines"
  },
  "tools/help-seed-matches-faq.test.py": {
-  "checks": 19,
+  "checks": 22,
   "counted_by": "lines"
  },
  "tools/helpdesk-hq-in-chrome.test.py": {
@@ -2637,6 +2637,10 @@
  },
  "tools/test-first60-850-5-stacked.js": {
   "checks": 28,
+  "counted_by": "lines"
+ },
+ "tools/test-player-data-faq.js": {
+  "checks": 53,
   "counted_by": "lines"
  }
 }

@@ -132,8 +132,8 @@ for page in ('venueplay/index.html', 'venueplay/nsw.html'):
     form = re.search(r'<p class="form-fine">Or email us directly at <a href="mailto:sales@venueplay\.com\.au">sales@venueplay\.com\.au</a></p>', s)
     check(page + ': the contact form offers sales@venueplay.com.au and no phone number', bool(form), s[s.find('<p class="form-fine">'):s.find('<p class="form-fine">') + 200])
     faq = re.search(r'<summary>What support do I get\?.*?</details>', s, re.S)
-    check(page + ': the "What support do I get?" answer sends venues to the Help page for the number, says press 2, and carries no number itself',
-          bool(faq) and 'href="/help"' in faq.group(0) and 'press 2' in faq.group(0) and no_phone(faq.group(0)), faq and faq.group(0)[-260:])
+    check(page + ': the "What support do I get?" answer sends venues to the Help panel in their console for the number, says press 2, and carries no number itself (INBOX 825: the public Help page never shows it)',
+          bool(faq) and 'Help panel in your console' in faq.group(0) and 'href="/help"' not in faq.group(0) and 'press 2' in faq.group(0) and no_phone(faq.group(0)), faq and faq.group(0)[-260:])
 for page in ('venueplay/terms.html', 'venueplay/privacy.html'):
     s = no_comments(read(page), 'html')
     block = re.search(r'Contact us</h2>\s*<p>(.*?)</p>', s, re.S)
@@ -203,8 +203,8 @@ check('/help: the player part and the footer have no phone number and no tel: li
       bool(pl) and bool(foot) and no_phone(pl) and no_phone(foot), [pl[-200:], foot[-200:]])
 
 llms = read('venueplay/llms.txt')
-check('llms.txt (what an assistant reads about us) names the three mailboxes and sends the phone to the help page',
-      'support@venueplay.com.au' in llms and 'accounts@venueplay.com.au' in llms and 'sales@venueplay.com.au' in llms and 'help page' in llms and no_phone(llms))
+check('llms.txt (what an assistant reads about us) names the three mailboxes and sends the phone to the Help panel of the signed-in console (INBOX 825: the public help page never shows it)',
+      'support@venueplay.com.au' in llms and 'accounts@venueplay.com.au' in llms and 'sales@venueplay.com.au' in llms and 'Help panel of the venue console' in llms and 'help page' not in llms and no_phone(llms))
 
 faq = json.load(open(os.path.join(ROOT, 'venueplay', 'data', 'help-faq.json'), encoding='utf-8'))
 contact = [it for it in faq['venue']['items'] if it['q'] == 'Contacting us']

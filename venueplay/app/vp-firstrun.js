@@ -25,7 +25,7 @@
                           venueplay.com.au/tv", Dean 5 Nov). Plus a live preview of their slides
                           (/account/screen-get, the same read Your account > Screen makes).
      4. Your hosts        name and mobile; the billing Worker's /account/host-add makes the login and texts
-                          the host their own sign-in link (the same route as Account > People > Add a host).
+                          the host a text saying where to sign in (the same route as Account > People > Add a host).
      5. A first game      a test game, trivia first in three taps, or musical bingo, opening that console.
      3a. About your venue  the questions come FIRST (Dean, 5 Nov 2026, INBOX 44a): is this the right venue name,
                           how many TVs, which nights they run games. 3b. Which games do you play (trivia,
@@ -640,10 +640,10 @@
     };
     /* ADD YOUR HOSTS (Dean, 5 Nov 2026, INBOX 13). Name and mobile, one at a time, through the same billing
        Worker route as Account > People > Add a host (/account/host-add, this venue only). The Worker makes
-       the host's login and texts them their own sign-in link; nothing here sends a text itself. Hosts sign
+       the host's login and texts them where to sign in; nothing here sends a text itself. Hosts sign
        in by mobile, never email (Dean, 29 Oct). Optional: a venue whose owner hosts can skip it. */
     STEP.hosts = function () {
-      body.appendChild(el("p", TEXT, "Who runs the games on the night? Add a host with their name and mobile and we text them their own sign-in link, with nothing to install and no password. Or tap I'll host if that's you."));
+      body.appendChild(el("p", TEXT, "Who runs the games on the night? Add a host with their name and mobile and we text them where to sign in, and they sign in with their own mobile, with nothing to install and no password. Or tap I'll host if that's you."));
       var list = el("div", "margin:0 0 14px"); list.id = "vpFrHostList"; body.appendChild(list);
       var added = 0;
       function row(name, sub) {

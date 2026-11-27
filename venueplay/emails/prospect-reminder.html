@@ -2,7 +2,7 @@
   VenuePlay transactional email: A PROSPECT'S CARD REMINDER (Dean, 29 Oct 2026; migration 127).
   SCHEDULE (Dean, 5 Nov 2026 ~7pm, replacing 3/23/29): day 3 (early), one week before the free month ends (last:
   day 23, "One week left", with their stats) and the last day itself (final: day 30, "Today is the last day", stats,
-  the pause tonight, what they keep for 90 days). No day-29 email. Mon-Fri 9-12 and 2-5 venue time only; a last day on a weekend goes the
+  the pause tonight, what they keep if they come back). No day-29 email. Mon-Fri 9-12 and 2-5 venue time only; a last day on a weekend goes the
   Friday before as a "last" one, so it never says "today" on the wrong day. Earlier notes below are history.
   Sent by the billing Worker's hourly sweep (vpaProspectReminderSweep) while a prospect has no card: day 3 and
   day 23 of their free month (early), then the day before it ends (last: day 29), and no more (Dean, 30 Oct 2026),
@@ -79,7 +79,7 @@
             <p style="margin:8px 0 0;font-size:15.5px;line-height:1.6;color:#3a3a44">Your account {{pauses}}. Nothing is lost, and adding a card switches it all back on.</p>
 <!--ENDIF:nooffer-->
 <!--IF:final-->
-            <p style="margin:14px 0 0;font-size:15.5px;line-height:1.6;color:#3a3a44"><strong>Here&#39;s what you still have for the next 90 days:</strong></p>
+            <p style="margin:14px 0 0;font-size:15.5px;line-height:1.6;color:#3a3a44"><strong>Here&#39;s what we keep for you if you come back:</strong></p>
             <table role="presentation" align="center" cellpadding="0" cellspacing="0" style="margin:6px auto 0;text-align:left">
               <tr><td valign="top" style="padding:3px 10px 3px 0;color:#FF1F8E;font-weight:800">&#9656;</td><td style="padding:3px 0;font-size:15.5px;line-height:1.5;color:#3a3a44">Your members list</td></tr>
               <tr><td valign="top" style="padding:3px 10px 3px 0;color:#FF1F8E;font-weight:800">&#9656;</td><td style="padding:3px 0;font-size:15.5px;line-height:1.5;color:#3a3a44">Your ad slides</td></tr>
