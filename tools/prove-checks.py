@@ -22654,6 +22654,11 @@ MUTATIONS = [
      '  .authlogo{display:flex;align-items:center;justify-content:center;margin-bottom:30px;line-height:0}',
      '  .authlogo{display:flex;align-items:center;justify-content:center;margin-bottom:20px;line-height:0}',
      'logo to heading is 30px'),
+    # The /app/go view is measured once it has SETTLED (28 Nov 2026, builds/row-signin-logo-test-fix-28nov.md):
+    # the settle wait removed, a #goReady that flips to #goGone is measured as the hidden #goReady.
+    ('signin-logo-in-chrome.test.py', 'tools/signin-logo-in-chrome.test.py',
+     '    view = first  # settle-from-first-pick (signin-logo prove row)\n', '    return first\n',
+     'the /app/go view picker waits for the card to settle'),
     # The host console's game picker in the game order (live play, Test Alpha, 3 Nov 2026).
     ('sant-bingo-in-chrome.test.py', 'venueplay/app/index.html',
      '        <button type="button" class="pk" data-game="trivia">Trivia<span class="soon">Quiz night</span></button>\n        <button type="button" class="pk" data-game="musical-bingo">Musical Bingo<span class="soon">Name that tune</span></button>\n        <button type="button" class="pk" data-game="bingo">Bingo<span class="soon">90-ball</span></button>\n',
