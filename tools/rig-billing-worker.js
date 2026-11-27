@@ -102,6 +102,10 @@ globalThis.fetch=function(url,opts){
   if(t.indexOf('rpc/')===0) return Promise.resolve(resp(200,0));
   /* THE ONBOARDING SYNC HEARTBEAT (23 Nov 2026): fresh unless a suite sets HB_MODE = 'stale' | 'missing' | 'down'. */
   if(t==='vp_onboarding_sync'&&method==='GET'){var hbm=(typeof HB_MODE!=='undefined')?HB_MODE:'fresh'; if(hbm==='down') return Promise.resolve(resp(503,'down')); return Promise.resolve(resp(200,hbm==='missing'?[]:[{id:1,last_sync_at:new Date(Date.now()-(hbm==='stale'?27*3600000:60000)).toISOString()}]));}
+  /* A COUNT BY THE DATABASE (28 Nov 2026, HQ > Insights, Jobs 457): HEAD with Prefer: count=exact answers no rows and the
+     total in Content-Range, as PostgREST does. Until then a HEAD fell through to an empty 200 with no headers at all. */
+  if(method==='HEAD'&&/count=exact/.test(((opts&&opts.headers)||{}).Prefer||'')){var hn=tbl(t).filter(function(r){return match(r,q)}).length;
+    var hr=resp(200,''); hr.headers={get:function(h){return /^content-range$/i.test(h)?(hn?'0-0/':'*/')+hn:null;}}; return Promise.resolve(hr);}
   if(method==='GET'){var rows=tbl(t).filter(function(r){return match(r,q)});
     /* ORDER, the way PostgREST does it (added 19 Oct 2026 for the help desk, whose whole point is an order HQ
        sets): order=col.asc,col2.desc. Stable, nulls last. Without it an ordering test can neither pass nor fail. */

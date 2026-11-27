@@ -103,6 +103,7 @@ NEVER_RERUN = MONEY_SUITES + (
     # player data
     'consent-split-in-chrome.test.py', 'details-autofill-in-chrome.test.py', 'feedback-followup-in-chrome.test.py',
     'one-phone-a-night-in-chrome.test.py', 'hq-journey-in-chrome.test.py', 'hq-feedback-in-chrome.test.py',
+    'hq-insights-in-chrome.test.py',
 )
 MONEY_PATTERNS = ('*billing*', '*bill-*', '*subscri*', '*charge*', '*refund*', '*invoice*', '*stripe*', '*money*',
                   '*paid*', '*purchase*', '*payment*', '*price*', '*pricing*', '*offer*', '*free-month*', '*cancel*')

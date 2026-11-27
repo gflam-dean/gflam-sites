@@ -577,6 +577,8 @@ export default {
       if (request.method === 'POST' && path === '/admin/month-news'      && typeof vpaHandleMonthNews === 'function')      return await vpaHandleMonthNews(request, env, json);
       // HQ > Feedback: every rating, tag and word players left, per venue, state, game, month and night (HQ only).
       if (request.method === 'POST' && path === '/admin/feedback'        && typeof vpaHandleFeedbackHq === 'function')     return await vpaHandleFeedbackHq(request, env, json);
+      // HQ > Reporting > Insights (Jobs row 457): one week's counts, nationwide or one venue over 8 weeks (HQ only, read only, counts only).
+      if (request.method === 'POST' && path === '/admin/insights'        && typeof vpaHandleInsights === 'function')       return await vpaHandleInsights(request, env, json);
       if (request.method === 'POST' && path === '/admin/venue-history'   && typeof vpaHandleVenueHistory === 'function')   return await vpaHandleVenueHistory(request, env, json);
       if (request.method === 'POST' && path === '/admin/auto-archive'   && typeof vpaHandleAutoArchive === 'function')   return await vpaHandleAutoArchive(request, env, json);
       if (request.method === 'POST' && path === '/admin/venue-status'    && typeof vpaHandleVenueStatus === 'function')    return await vpaHandleVenueStatus(request, env, json);
@@ -27738,6 +27740,182 @@ async function vpaHandleFeedbackHq(request, env, json) {
       format: fmt(n.format), night: n._night, at: n.created_at, rating: n.rating, tags: vpfTagWords(n.rating, n.tags), note: n.note || '',
       wants_reply: !!n.wants_reply, has_ticket: !!n.ticket_id, ticket_no: (n.ticket_id && tno[n.ticket_id]) || null })),
     notes_capped: ns.length > 500 });
+}
+
+/* ============================================================================================================
+   HQ > REPORTING > INSIGHTS (Jobs row 457, smallest useful version, 28 Nov 2026; spec reports/hq-insights-spec-26nov.md).
+   POST /admin/insights { week?, venue_id? } : HQ ONLY (any Gflam admin, the same vpaRequireAdmin as /admin/feedback; a
+   venue's host login is not a Gflam admin and gets 403). READ ONLY: nothing is written, not even an audit row.
+
+   WHAT IT ANSWERS. One Brisbane week (Monday to Sunday, a night is the venue's own night, so a 1 am finish is the night
+   before, the same vpfNight as the feedback page), nationwide: venues that ran a game, nights, games, players, games by
+   type (trivia, musical bingo, bingo, raffle, then the rest), new venues signed up, venues that closed, and the three
+   ratings. With venue_id: that venue's last 8 weeks, week by week (nights, games, players, ratings) and one trend line.
+
+   COUNTS ONLY, NEVER A PERSON. Players are counted BY THE DATABASE (HEAD, Prefer: count=exact, the total in
+   Content-Range, a chunk of sessions at a time), so this route never reads one player row: no name, mobile, email,
+   postcode, device or player id can reach it, let alone the answer. Ratings are read as venue, rating and time only
+   (vp_game_feedback has no person on it); never a note or a tag. Venue names are business names. No money: billing
+   and Stripe figures stay on the Billing tab.
+
+   BOUNDED. Every read has a date window (one week, or 8 weeks for one venue, plus 2 days either side for time zones),
+   pages through vpaSelectAll, and a week with more than VPI_MAX_SESSIONS sessions is refused in words before any game
+   or player is counted, so a huge week cannot run the Worker out of subrequests. Test venues (the homepage rule, or
+   marked test in HQ) and try-it demos are left out of the nationwide numbers.
+   ============================================================================================================ */
+const VPI_WEEKS_BACK = 8;
+const VPI_MAX_SESSIONS = 1500;
+const VPI_CHUNK = 60;
+const VPI_GAME_ORDER = ['trivia', 'musical bingo', 'bingo', 'raffle'];
+
+function vpiGameWord(f) {
+  const s = String(f || '');
+  if (s === 'trivia') return 'trivia';
+  if (s === 'musical_bingo' || s === 'musical') return 'musical bingo';
+  if (s === 'bingo' || s === 'bingo90') return 'bingo';
+  if (s === 'raffle') return 'raffle';
+  return s.replace(/_/g, ' ') || 'game';
+}
+/* 'YYYY-MM-DD' that is a real day, or ''. */
+function vpiDay(d) {
+  const s = String(d || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return '';
+  const t = Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10));
+  return new Date(t).toISOString().slice(0, 10) === s ? s : '';
+}
+function vpiAddDays(day, n) {
+  return new Date(Date.UTC(+day.slice(0, 4), +day.slice(5, 7) - 1, +day.slice(8, 10)) + n * 86400000).toISOString().slice(0, 10);
+}
+function vpiMonday(day) {
+  const dow = (new Date(Date.UTC(+day.slice(0, 4), +day.slice(5, 7) - 1, +day.slice(8, 10))).getUTCDay() + 6) % 7;
+  return vpiAddDays(day, -dow);
+}
+/* The Monday of the week asked for (any day in it will do), never a week that has not started; else this week. */
+function vpiWeekOf(asked, nowIso) {
+  const today = vpfNight(nowIso, 'Australia/Brisbane');
+  let d = vpiDay(asked) || today;
+  if (d > today) d = today;
+  return vpiMonday(d);
+}
+/* Counts for days [from, to] inclusive. Pure: rows in, numbers out (tools/test-hq-insights.js runs it).
+   o: { from, to, venues, tests (Set of ids), sessions, games, feedback }. A night is a venue and a night with a game; the
+   sessions handed back are the ones that ran a game, the only ones whose players are counted. */
+function vpiTally(o) {
+  const vOf = {}; (o.venues || []).forEach((v) => { vOf[v.id] = v; });
+  const real = (id) => !!vOf[id] && !(o.tests && o.tests.has(id));
+  const inWeek = (n) => !!n && n >= o.from && n <= o.to;
+  const sOf = {};
+  (o.sessions || []).forEach((x) => {
+    if (!real(x.venue_id)) return;
+    const n = vpfNight(x.opened_at || x.created_at, vOf[x.venue_id].timezone);
+    if (inWeek(n)) sOf[x.id] = { venue: x.venue_id, night: n };
+  });
+  const byGame = {}, nights = {}, venues = {}, gamesPer = {}, played = {};
+  let games = 0;
+  (o.games || []).forEach((g) => {
+    const s = sOf[g.session_id]; if (!s) return;
+    games++; played[g.session_id] = true;
+    const w = vpiGameWord(g.format); byGame[w] = (byGame[w] || 0) + 1;
+    nights[s.venue + '|' + s.night] = true; venues[s.venue] = true; gamesPer[s.venue] = (gamesPer[s.venue] || 0) + 1;
+  });
+  const fb = { loved: 0, good: 0, not_for_me: 0 };
+  (o.feedback || []).forEach((r) => {
+    if (!real(r.venue_id) || !inWeek(vpfNight(r.created_at, vOf[r.venue_id].timezone))) return;
+    if (r.rating === 3) fb.loved++; else if (r.rating === 2) fb.good++; else if (r.rating === 1) fb.not_for_me++;
+  });
+  const bris = (iso) => vpfNight(iso, 'Australia/Brisbane');
+  let signups = 0, closed = 0;
+  (o.venues || []).forEach((v) => {
+    if (!real(v.id)) return;
+    if (v.created_at && inWeek(bris(v.created_at))) signups++;
+    if (v.closed_at && inWeek(bris(v.closed_at))) closed++;
+  });
+  const order = (w) => { const i = VPI_GAME_ORDER.indexOf(w); return i < 0 ? 99 : i; };
+  return {
+    venues_active: Object.keys(venues).length, nights: Object.keys(nights).length, games: games,
+    by_game: Object.keys(byGame).sort((a, b) => order(a) - order(b) || a.localeCompare(b)).map((w) => ({ game: w, count: byGame[w] })),
+    signups: signups, cancelled: closed, feedback: fb,
+    sessions: Object.keys(played).sort(),
+    games_per_venue: gamesPer,
+  };
+}
+/* This week against the weeks before it that ran a night. Pure. weeks: oldest first, the last is the week shown. */
+function vpiTrendWords(weeks) {
+  const now = weeks[weeks.length - 1] || { players: 0, nights: 0 };
+  const before = weeks.slice(0, -1).filter((w) => w.nights > 0);
+  if (!before.length) return now.nights ? 'No earlier weeks with a night to compare with yet.' : 'No nights in these weeks.';
+  const avg = Math.round(before.reduce((a, w) => a + w.players, 0) / before.length);
+  const was = before.length === 1 ? 'the one earlier week with a night' : 'the ' + before.length + ' earlier weeks with a night';
+  if (!now.nights) return 'No night this week. ' + avg + ' players a week on average over ' + was + '.';
+  const word = now.players >= avg * 1.15 ? 'Up' : now.players <= avg * 0.85 ? 'Down' : 'About the same';
+  return word + ': ' + now.players + ' players this week, ' + avg + ' a week on average over ' + was + '.';
+}
+/* Players in these sessions, counted by the database. Never a row of vp_players. Throws when it cannot tell. */
+async function vpiCountPlayers(env, sids) {
+  let n = 0;
+  for (let i = 0; i < sids.length; i += VPI_CHUNK) {
+    const inl = sids.slice(i, i + VPI_CHUNK).map(encodeURIComponent).join(',');
+    const res = await fetch(env.SUPABASE_URL + '/rest/v1/vp_players?session_id=in.(' + inl + ')&is_test=not.is.true&select=id&limit=1', {
+      method: 'HEAD', headers: Object.assign({}, vpaHeaders(env), { 'Prefer': 'count=exact' }),
+    });
+    if (!res.ok) throw new Error('count vp_players: ' + res.status);
+    const c = parseInt(String((res.headers && res.headers.get('content-range')) || '').split('/')[1], 10);
+    if (!isFinite(c) || c < 0) throw new Error('count vp_players: no count in Content-Range');
+    n += c;
+  }
+  return n;
+}
+async function vpiRead(env, from, to, venueId) {
+  const lo = vpiAddDays(from, -2) + 'T00:00:00Z', hi = vpiAddDays(to, 3) + 'T00:00:00Z';
+  const one = venueId ? '&venue_id=eq.' + venueId : '';
+  const sessions = await vpaSelectAll(env, 'vp_sessions', 'and=(created_at.gte.' + lo + ',created_at.lt.' + hi + ')' + one + VPA_NOT_DEMO
+    + '&select=id,venue_id,opened_at,created_at&order=id.asc');
+  if (sessions.length > VPI_MAX_SESSIONS) { const e = new Error('too many'); e.tooBig = true; throw e; }
+  const games = sessions.length ? await vpmInChunks(sessions.map((x) => x.id), (inl) => vpaSelectAll(env, 'vp_games',
+    'session_id=in.(' + inl + ')&select=id,session_id,format&order=id.asc')) : [];
+  const feedback = await vpaSelectAll(env, 'vp_game_feedback', 'source=eq.player&and=(created_at.gte.' + lo + ',created_at.lt.' + hi + ')' + one
+    + '&select=id,venue_id,rating,created_at&order=id.asc');
+  return { sessions: sessions, games: games, feedback: feedback };
+}
+async function vpaHandleInsights(request, env, json) {
+  const actor = await vpaRequireAdmin(request, env);
+  if (actor.error) return json({ error: actor.error }, actor.status);
+  const _b = await vpaBody(request, json);
+  if (!_b.ok) return _b.res;
+  const b = _b.body;
+  const from = vpiWeekOf(b.week, new Date().toISOString()), to = vpiAddDays(from, 6);
+  const vid = /^[0-9a-fA-F-]{36}$/.test(String(b.venue_id || '')) ? String(b.venue_id) : '';
+  try {
+    const venues = await vpaSelectAll(env, 'vp_venues', 'select=id,name,slug,au_state,timezone,created_at,closed_at&order=id.asc');
+    const tests = await vprTestVenueIds(env, venues);
+    const real = venues.filter((v) => !tests.has(v.id));
+    const rd = await vpiRead(env, from, to);
+    const t = vpiTally({ from: from, to: to, venues: venues, tests: tests, sessions: rd.sessions, games: rd.games, feedback: rd.feedback });
+    const players = await vpiCountPlayers(env, t.sessions);
+    const out = { ok: true, week: { from: from, to: to },
+      total: { venues_active: t.venues_active, nights: t.nights, games: t.games, players: players, by_game: t.by_game,
+        signups: t.signups, cancelled: t.cancelled, feedback: t.feedback },
+      venues: real.map((v) => ({ id: v.id, name: v.name || '', state: v.au_state || '', games: t.games_per_venue[v.id] || 0 }))
+        .sort((a, c) => a.name.localeCompare(c.name)),
+      venue: null };
+    if (vid) {
+      const v = venues.filter((x) => x.id === vid)[0];
+      if (!v) return json({ error: 'That venue is not on venueplay.' }, 404);
+      const start = vpiAddDays(from, -7 * (VPI_WEEKS_BACK - 1));
+      const r8 = await vpiRead(env, start, to, vid);
+      const weeks = [];
+      for (let k = 0; k < VPI_WEEKS_BACK; k++) {
+        const f = vpiAddDays(start, 7 * k), e = vpiAddDays(f, 6);
+        const w = vpiTally({ from: f, to: e, venues: [v], tests: new Set(), sessions: r8.sessions, games: r8.games, feedback: r8.feedback });
+        weeks.push({ week: f, nights: w.nights, games: w.games, players: await vpiCountPlayers(env, w.sessions), by_game: w.by_game, feedback: w.feedback });
+      }
+      out.venue = { id: v.id, name: v.name || '', state: v.au_state || '', test: tests.has(v.id), weeks: weeks, trend: vpiTrendWords(weeks) };
+    }
+    return json(out);
+  } catch (e) {
+    if (e && e.tooBig) return json({ error: 'That week has more nights than this page counts in one go. Pick one venue to see it.' }, 413);
+    return json({ error: 'Could not read the numbers just now. Please try again.' }, 503);
+  }
 }
 
 /* ============================================================================================================

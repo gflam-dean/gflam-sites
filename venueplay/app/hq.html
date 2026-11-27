@@ -382,6 +382,8 @@
     <!-- Reporting > Monthly reports (vp-reports-hq.js, 31 Oct 2026): every venue's month, who is trending down, and the
          news in the monthly email. It was "Reports". -->
     <button data-pane="reports">Monthly reports</button>
+    <!-- Reporting > Insights (vp-insights-hq.js, Jobs row 457): one week's counts, the whole country or one venue. HQ only, counts only. -->
+    <button data-pane="insights">Insights</button>
     <!-- HQ > Journey (vp-journey-hq.js, INBOX 413): the funnel step by step with the likely reason, the campaign table, and each venue's journey. -->
     <button data-pane="journey">Journey</button>
     <button data-pane="team">Team</button>
@@ -831,6 +833,8 @@
        (feature/delete-player-profile-sun29, migration 216) joins it once that branch is in. -->
   <!-- ============ FEEDBACK (vp-feedback-hq.js builds it) ============ -->
   <div id="paneFeedback" class="hidden"></div>
+  <!-- ============ INSIGHTS (vp-insights-hq.js builds it) ============ -->
+  <div id="paneInsights" class="hidden"></div>
 
   <div id="panePrivacy" class="hidden">
     <!-- A PLAYER ASKS TO COME OFF A LIST. The privacy policy says we do it and tell the venue.
@@ -903,6 +907,8 @@
 <script src="vp-journey-hq.js"></script>
 <!-- HQ > Support > Feedback (vp-feedback-hq.js, INBOX 936): HQ only; started by hq.html below. -->
 <script src="vp-feedback-hq.js"></script>
+<!-- HQ > Reporting > Insights (vp-insights-hq.js, Jobs row 457): HQ only; started by hq.html below. -->
+<script src="vp-insights-hq.js"></script>
 <!-- Sales > Website sign-ups (vp-subscribers-hq.js, 31 Oct 2026): the monthly email sign-ups. HQ only; it draws its own pane. -->
 <script src="vp-subscribers-hq.js"></script>
 <!-- HQ menu (vp-hq-menu.js, 18 Nov 2026): Venues / Sales / Support / Reporting over the same tab buttons. After the tab scripts;
@@ -1065,6 +1071,8 @@
   /* HQ > Reports: this page's own sign-in, owner test and Show-test switch (vp-reports-hq.js). */
   /* HQ > Support > Feedback: this page's own sign-in and venue list (vp-feedback-hq.js). Every HQ role, as the Worker allows. */
   if(window.VPFeedbackHQ) window.VPFeedbackHQ.init({ post:workerPost, venues:function(){ return S.venues||[]; } });
+  /* HQ > Reporting > Insights: this page's own sign-in (vp-insights-hq.js). Every HQ role, as the Worker allows. */
+  if(window.VPInsightsHQ) window.VPInsightsHQ.init({ post:workerPost });
   if(window.VPJourney) window.VPJourney.init({ post:workerPost, canSee:function(){ return S.adminRole==="owner"||S.adminRole==="accounts"; } });
   if(window.VPReports) window.VPReports.init({ post:workerPost, isOwner:function(){ return S.adminRole==="owner"||S.adminRole==="accounts"; }, showTest:function(){ return !!S.showTest; } });
 
@@ -1516,7 +1524,7 @@
   }
 
   /* ================= NAV ================= */
-  var PANES=["venues","prospects","coaster","subscribers","live","screens","quiet","cancelled","billing","groups","usage","reports","journey","team","feedback","flagged","privacy","audit"];
+  var PANES=["venues","prospects","coaster","subscribers","live","screens","quiet","cancelled","billing","groups","usage","reports","journey","team","feedback","insights","flagged","privacy","audit"];
   /* HQ > Prospects (vp-prospects-hq.js) says when its list has arrived or changed: the Venues list and the
      headline count leave its prospects out, so they are drawn again with it. */
   /* Venues > Prospects reads that same list, which the Worker gives owner and accounts only. So the option is taken out
@@ -1541,6 +1549,7 @@
     if(pane==="reports" && window.VPReports) window.VPReports.open();
     if(pane==="journey" && window.VPJourney) window.VPJourney.open();
     if(pane==="feedback" && window.VPFeedbackHQ) window.VPFeedbackHQ.open();
+    if(pane==="insights" && window.VPInsightsHQ) window.VPInsightsHQ.open();
     /* THE METER IS ASKED FOR HERE, not inside renderBilling. It used to be kicked off by the
        billing tab alone, so opening Usage first sat on "Reading the meter..." for ever and
        there was no way to tell that from a slow request. Two screens need it; the pane switch

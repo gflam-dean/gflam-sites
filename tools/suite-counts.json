@@ -2706,5 +2706,13 @@
  "tools/test-function-nights-page.js": {
   "checks": 30,
   "counted_by": "lines"
+ },
+ "tools/test-hq-insights.js": {
+  "checks": 67,
+  "counted_by": "lines"
+ },
+ "tools/hq-insights-in-chrome.test.py": {
+  "checks": 16,
+  "counted_by": "lines"
  }
 }

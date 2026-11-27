@@ -28,7 +28,7 @@
       counts: ["helpdesk"] },
     /* Reporting has NO count in step 1. The design's "group nights nobody has billed" needs a Billing tab count that
        nothing sets yet, so listing billing here only promised a number that could never show. It is a step 2 item. */
-    { id: "reporting", label: "Reporting", panes: ["billing", "usage", "reports", "audit"],
+    { id: "reporting", label: "Reporting", panes: ["billing", "usage", "reports", "insights", "audit"],
       counts: [] }
   ];
 

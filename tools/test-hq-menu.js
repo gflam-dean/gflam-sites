@@ -69,7 +69,7 @@ var DESIGN = {
   venues: ['venues', 'live', 'quiet', 'groups', 'screens', 'cancelled'],
   sales: ['prospects', 'coaster', 'journey', 'flagged', 'subscribers', 'cancelled'],
   support: ['helpdesk', 'feedback', 'privacy', 'team'],   // Feedback: INBOX 936, 27 Nov 2026
-  reporting: ['billing', 'usage', 'reports', 'audit']
+  reporting: ['billing', 'usage', 'reports', 'insights', 'audit']   // Insights: Jobs row 457, 28 Nov 2026
 };
 /* Reporting: the design's "group nights nobody has billed" needs a Billing tab count that nothing sets in step 1, so Reporting
    counts nothing until step 2 (review of 18 Nov 2026: a count that can never show is a promise, not a count). */
