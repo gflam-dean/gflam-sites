@@ -443,11 +443,12 @@
      so it gets a stand-in with the one call the page makes at startup, and the real library is
      not loaded at all. A real phone is untouched: the tag below still runs for it. -->
 <script>
-  if(/[?&]demo=1\b/.test(location.search) || (/[?&]demo=try\b/.test(location.search) && window.parent!==window)){   /* ?demo=try, the quick game's musical bingo trial, is joined to nothing as well, but only inside the quick page's frame: a direct visit is the normal page (Jobs 411) */
+  const VP_TRY_FRAMED = /[?&]demo=try\b/.test(location.search) && window.parent!==window;   /* the ONE test for the quick game's musical bingo trial (Jobs 411): ?demo=try inside the quick page's frame. Every ?demo=try branch on this page uses it; typed in directly (no frame) it is the normal page, with marks kept, the win PIN and the alive ping */
+  if(/[?&]demo=1\b/.test(location.search) || VP_TRY_FRAMED){   /* ?demo=try, the quick game's musical bingo trial, is joined to nothing as well, but only inside the quick page's frame: a direct visit is the normal page (Jobs 411) */
     window.supabase={ createClient:function(){ return { channel:function(){ return { on:function(){ return this; }, subscribe:function(){ return this; }, send:function(){}, unsubscribe:function(){} }; }, removeChannel:function(){}, auth:{ getSession:function(){ return Promise.resolve({ data:{ session:null } }); } } }; } };
   }
 </script>
-<script>if(!(/[?&]demo=1\b/.test(location.search) || (/[?&]demo=try\b/.test(location.search) && window.parent!==window))){ document.write('<script src="/app/vendor/supabase-js-2.118.0.min.js"><\/script>'); }</script>
+<script>if(!(/[?&]demo=1\b/.test(location.search) || VP_TRY_FRAMED)){ document.write('<script src="/app/vendor/supabase-js-2.118.0.min.js"><\/script>'); }</script>
 <script src="/app/vp-sign.js"></script>
 <script src="/app/vp-channel.js"></script>   <!-- the channel comes back by itself, the moment the signal does (2 Nov 2026) -->
 <script src="/app/vp-room.js"></script>
@@ -662,7 +663,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
      the game and the card they belong to, so a new deal or next week's night never inherits them. */
   function markKey(){ return "vp-mdaubs-"+(P.room||""); }
   function saveMarks(){
-    if(!P.gameId || P.cardNo==null || /[?&]demo=(1|try)/.test(location.search)) return;
+    if(!P.gameId || P.cardNo==null || /[?&]demo=1/.test(location.search) || VP_TRY_FRAMED) return;
     try{
       var out=[]; for(var k in P.daubs){ if(P.daubs[k] && +k!==12) out.push(+k); }
       localStorage.setItem(markKey(), JSON.stringify({ game:P.gameId, card:String(P.cardNo), marks:out }));
@@ -723,7 +724,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
      reaches the TV, and the PIN must never be on a TV. No answer = the win screen as before. */
   var _pinAsk=0;
   function askPin(){
-    if(!P.token || !P.gameId || !window.VPWinPin || /[?&]demo=(1|try)/.test(location.search)) return;
+    if(!P.token || !P.gameId || !window.VPWinPin || /[?&]demo=1/.test(location.search) || VP_TRY_FRAMED) return;
     var mine=++_pinAsk, gid=P.gameId, st=P.pattern||"one"; P.pin="";   // this prize's own PIN (Dean, 5 Nov 2026)
     VPWinPin.forPlayer(VP_GAME_API, P.token, { game_id:gid, stage:st }).then(function(pin){
       if(mine!==_pinAsk || !pin || gid!==P.gameId) return;
@@ -992,7 +993,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
   }
 
   var _alive=false;
-  function sayAlive(){ if(_alive || !P.token || /[?&]demo=(1|try)/.test(location.search)) return; _alive=true; try{ playerPost("/player/alive",{}).catch(function(){}); }catch(e){} }   // in the game with a card: billable (migration 87)
+  function sayAlive(){ if(_alive || !P.token || /[?&]demo=1/.test(location.search) || VP_TRY_FRAMED) return; _alive=true; try{ playerPost("/player/alive",{}).catch(function(){}); }catch(e){} }   // in the game with a card: billable (migration 87)
   function renderCard(){
     sayAlive();
     $("cardName").textContent=P.name;
@@ -1727,7 +1728,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
      ({vpDemo:true, game:"musical", status:"done"}, same origin only). OFF unless a page opens it with ?demo=try:
      the quick game offers it only when VPQuick.cfg.MUSICAL_TRY is on, and it runs only inside a frame
      (window.parent!==window): opened directly it is the normal page. */
-  var VP_TRY = /[?&]demo=try\b/.test(window.location.search||"") && window.parent!==window && typeof VPMusicalTry==="object";
+  var VP_TRY = VP_TRY_FRAMED && typeof VPMusicalTry==="object";   // VP_TRY_FRAMED: the one framed ?demo=try test, at the top of the page
   if(VP_TRY){
     document.documentElement.setAttribute("data-vp-demo","1");   // a demonstration: no fanfare out of a laptop (vp-celebrate.js)
     window.VPFeedback=null;                                       // the "How was that?" rating would post to the game Worker

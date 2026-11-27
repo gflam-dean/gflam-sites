@@ -49,6 +49,9 @@ var TRYSRC = MP.slice(MP.indexOf('  var VP_TRY ='), MP.indexOf('  /* ?demo=1 : T
 function fnSrc(h) { var i = MP.indexOf('  ' + h), nl = MP.indexOf('\n', i), line = MP.slice(i, nl); if (/\}\s*$/.test(line.replace(/\/\/.*$/, ''))) return line; return MP.slice(i, MP.indexOf('\n  }\n', i) + 4); }
 var RULES = ['function cellTitle(i)', 'function cellId(i)', 'function playedSet()', 'function isCovered(set,i)', 'function checkPattern()'].map(fnSrc).join('\n');
 var ANY = MP.slice(MP.indexOf('  var ANY_LINES='), MP.indexOf('  function lineMarks(line)'));
+/* the page's ONE framed ?demo=try test (top of the page), run for real on a fake window */
+var FRAMED_SRC = MP.slice(MP.indexOf('  const VP_TRY_FRAMED ='), MP.indexOf('\n', MP.indexOf('  const VP_TRY_FRAMED =')));
+function framedTest(win) { return new Function('location', 'window', FRAMED_SRC + '\nreturn VP_TRY_FRAMED;')(win.location, win); }
 function runPhone(opts) {
   var timers = [], now = 0, msgs = [], posted = [], routes = [], notYet = 0, els = {}, docEl = { attrs: {}, setAttribute: function (k, v) { this.attrs[k] = v; } };
   function el(id) { if (!els[id]) els[id] = { id: id, textContent: '', listeners: {}, classList: { set: {}, add: function (c) { this.set[c] = 1; }, remove: function (c) { delete this.set[c]; }, contains: function (c) { return !!this.set[c]; } }, addEventListener: function (t, f) { (this.listeners[t] = this.listeners[t] || []).push(f); }, removeEventListener: function (t, f) { this.listeners[t] = (this.listeners[t] || []).filter(function (g) { return g !== f; }); }, parentNode: null }; return els[id]; }
@@ -60,12 +63,12 @@ function runPhone(opts) {
   var P = {};
   function onMsg(m) { msgs.push(m); if (m.t === 'played') { P.played = m.played; P.playedIds = m.played_ids; } if (m.t === 'winner') { if (m.pids.indexOf(P.pid) >= 0) P.won = true; } }
   var body = RULES + '\n' + ANY + '\n' + 'H.checkPattern = checkPattern;\n' + TRYSRC;
-  var f = new Function('P', '$', 'window', 'document', 'VPMusicalTry', 'onMsg', 'route', 'paintHint', 'sayNotYet', 'pressBingo', 'setTimeout', 'clearTimeout', 'location', 'fetch', 'H',
+  var f = new Function('P', '$', 'window', 'document', 'VPMusicalTry', 'onMsg', 'route', 'paintHint', 'sayNotYet', 'pressBingo', 'setTimeout', 'clearTimeout', 'location', 'fetch', 'H', 'VP_TRY_FRAMED',
     body);
   var tid = 0, api = {};
   f(P, el, fakeWin, fakeDoc, opts.T, onMsg, function () { routes.push(P.won ? 'won' : P.ended ? 'ended' : 'card'); }, function () {}, function () { notYet++; }, pressBingo,
     function (fn, ms) { var t = { id: ++tid, fn: fn, at: ms, dead: false }; timers.push(t); return t; }, function (t) { if (t) t.dead = true; }, fakeWin.location,
-    function () { throw new Error('fetch called'); }, api);
+    function () { throw new Error('fetch called'); }, api, framedTest(fakeWin));
   function advance(to) { timers.sort(function (a, b) { return a.at - b.at; }).forEach(function (t) { if (!t.dead && !t.done && t.at <= to) { t.done = true; t.fn(); } }); now = to; }
   function tap() { (el('bingoBtn').listeners.click || []).forEach(function (g) { g(); }); }
   return { P: P, api: api, advance: advance, tap: tap, msgs: msgs, posted: posted, routes: routes, notYet: function () { return notYet; }, els: els, docEl: docEl, fakeWin: fakeWin, timers: timers };
@@ -92,9 +95,18 @@ var ph2 = runPhone({ T: fixedT }); ph2.advance(T.endAt() + 1);
 check('nobody claims: all 12 songs called, then time\'s up, the quick page is told once', ph2.msgs.filter(function (m) { return m.t === 'played'; }).length === T.CALLS && ph2.P.ended === true && ph2.P.noWinner === true && ph2.posted.length === 1);
 check('the time\'s up screen says so in its own words (no "the host may start another round")', ph2.els.lostName.textContent === "Time's up." && ph2.els.lostWhat.textContent === 'Nobody called a line this time.' && ph2.els['q:#vLost .vp-wait'].classList.contains('hidden'));
 check('the try block calls no Worker: no fetch, playerPost, send, fetchCard, askPin, joinCode or room channel', !/fetch\(|playerPost|\bsend\(|fetchCard|askPin\(|connect\(|VPFollow|loadJoinInfo|localStorage/.test(TRYSRC));
-check('only ?demo=try opens it, and only with the rules file loaded', /var VP_TRY = \/\[\?&\]demo=try\\b\/\.test\(window\.location\.search\|\|""\) && window\.parent!==window && typeof VPMusicalTry==="object";/.test(MP) && /<script src="\/app\/vp-musical-try\.js"><\/script>/.test(MP));
-check('the try page never loads the realtime library and the stand-in client is used (as the watch demo), inside the quick page\'s frame only', /if\(\/\[\?&\]demo=1\\b\/\.test\(location\.search\) \|\| \(\/\[\?&\]demo=try\\b\/\.test\(location\.search\) && window\.parent!==window\)\)\{/.test(MP) && /<script>if\(!\(\/\[\?&\]demo=1\\b\/\.test\(location\.search\) \|\| \(\/\[\?&\]demo=try\\b\/\.test\(location\.search\) && window\.parent!==window\)\)\)\{ document\.write/.test(MP));
-check('nothing is kept or reported: marks, the PIN and the alive ping skip ?demo=try as they skip ?demo=1', (MP.match(/\/\[\?&\]demo=\(1\|try\)\/\.test\(location\.search\)/g) || []).length === 3);
+check('only ?demo=try inside a frame opens it (the one framed test), and only with the rules file loaded', /\n  const VP_TRY_FRAMED = \/\[\?&\]demo=try\\b\/\.test\(location\.search\) && window\.parent!==window;/.test(MP) && /\n  var VP_TRY = VP_TRY_FRAMED && typeof VPMusicalTry==="object";/.test(MP) && /<script src="\/app\/vp-musical-try\.js"><\/script>/.test(MP));
+check('the try page never loads the realtime library and the stand-in client is used (as the watch demo), inside the quick page\'s frame only', /\n  if\(\/\[\?&\]demo=1\\b\/\.test\(location\.search\) \|\| VP_TRY_FRAMED\)\{/.test(MP) && /<script>if\(!\(\/\[\?&\]demo=1\\b\/\.test\(location\.search\) \|\| VP_TRY_FRAMED\)\)\{ document\.write/.test(MP) && MP.indexOf('const VP_TRY_FRAMED =') < MP.indexOf('<script>if(!(/[?&]demo=1'));
+check('the framed test is written once: one demo=try regexp on the page, no unframed demo=(1|try) guard left', (MP.match(/demo=try\\b\//g) || []).length === 1 && MP.indexOf('demo=(1|try)') < 0 && (MP.match(/const VP_TRY_FRAMED =/g) || []).length === 1);
+/* each guard run for real: a framed trial skips it; ?demo=try&room=CODE typed in directly (no frame) is the normal page and does not */
+function guardSkips(head, framed) {
+  var i = MP.indexOf(head), k = MP.indexOf('if(', i), line = MP.slice(k, MP.indexOf('\n', k)), m = /^if\((.*?)\) return;/.exec(line);
+  var fw = { location: { search: '?demo=try&room=AB12' }, VPWinPin: {} }; fw.parent = framed ? {} : fw;
+  return i >= 0 && !!m && new Function('P', 'window', 'location', '_alive', 'VP_TRY_FRAMED', 'return !!(' + m[1] + ');')({ gameId: 'g1', cardNo: 3, token: 't' }, fw, fw.location, false, framedTest(fw));
+}
+check('marks: the framed trial keeps none; ?demo=try&room= typed in directly keeps them (normal page)', guardSkips('  function saveMarks(', true) === true && guardSkips('  function saveMarks(', false) === false && /\|\| \/\[\?&\]demo=1\/\.test\(location\.search\) \|\| VP_TRY_FRAMED\) return;/.test(MP));
+check('PIN: the framed trial is never asked for one; typed in directly a winner is asked for the PIN', guardSkips('    if(!P.token || !P.gameId || !window.VPWinPin', true) === true && guardSkips('    if(!P.token || !P.gameId || !window.VPWinPin', false) === false);
+check('alive ping: the framed trial never reports itself alive (billable); typed in directly the phone does', guardSkips('  function sayAlive(){', true) === true && guardSkips('  function sayAlive(){', false) === false);
 check('the watch demo (?demo=1) is still there, untouched in its own branch', /var VP_DEMO = \/\[\?&\]demo=1\/\.test/.test(MP) && MP.indexOf('var VP_TRY =') < MP.indexOf('var VP_DEMO ='));
 check('the try block ends in return before the watch demo, so the normal start-up (connect, a real room from &room=, VPFollow) never runs after it', /\}\);\s*\n\s*return;\s*\n\s*\}\s*$/.test(TRYSRC));
 check('the trial shows no prize of ours: "the prize" (the page\'s own no-prize wording), never "Meat tray"', ph.P.prize === 'the prize' && !/Meat tray/.test(TRYSRC));
