@@ -30775,6 +30775,16 @@ MUTATIONS = [
     ('bingo-console-fits-phone-in-chrome.test.py', 'venueplay/app/index.html',
      '    body.vp-live #bingoView .stat{gap:6px}\n    body.vp-live #bingoView .stat .box{min-width:0;padding:6px 8px}\n    body.vp-live #bingoView .stat .box .k{font-size:13px;letter-spacing:0}\n    body.vp-live #bingoView .stat .box .v{font-size:16px!important;white-space:normal;overflow:visible;text-overflow:clip;line-height:1.2}\n', '',
      'on a phone the bingo stat boxes cut "2 of 90" and "One line" short'),
+    # THE CONSOLES ON A 320 PX PHONE (phone-fit 320 run, 27 Nov 2026): each mutation puts back exactly the CSS the first Chrome run measured RED at 320x568
+    ('bingo-console-fits-phone-in-chrome.test.py', 'venueplay/app/index.html',
+     '    body.vp-live #bingoView .stat .box{padding:4px 4px}\n    body.vp-live #bingoView .stat .box .v,body.vp-live #bingoView #livePattern{font-size:14px!important;white-space:normal;overflow-wrap:anywhere}\n', '',
+     'at 320 wide the bingo Pattern box cuts "One line" short'),
+    ('bingo-console-fits-phone-in-chrome.test.py', 'venueplay/app/index.html',
+     '    body.vp-live #bingoView .lastball{padding-top:4px;padding-bottom:4px}\n    body.vp-live #bingoView #nextBtn{min-height:48px}\n    body.vp-live #bingoView .pinrow{margin-top:8px!important;margin-bottom:4px}\n    body.vp-live #bingoView #claimLbl{margin-top:2px!important}\n    body.vp-live #bingoView #claimQueue .claimempty{padding:6px 8px;margin-top:4px;line-height:1.3}\n', '',
+     'at 320 wide the empty bingo claim line ends under the fold'),
+    ('musical-console-fits-phone-in-chrome.test.py', 'venueplay/app/musical/host.html',
+     '  @media (max-width:340px){\n    body.vp-live .nowbar{padding:8px 10px', '  @media (max-width:1px){\n    body.vp-live .nowbar{padding:8px 10px',
+     'at 320 wide the musical Claims heading starts under the fold (three-line Play box)'),
     ('tv-sting-in-chrome.test.py', 'venueplay/app/trivia/screen.html',
      '{ question:1, ta_board:1 }, undefined, { intro:1 }); }catch(e){} }', '{ question:1, ta_board:1 }, undefined, { started:1 }); }catch(e){} }',
      'in Chrome: the trivia TV plays its show at Start round again, not at First question'),
@@ -33249,6 +33259,11 @@ MUTATIONS = [
 # they read as "cannot be done, here is why" rather than "nobody got round to it",
 # which is what an unexplained gap in the list looks like.
 UNPROVABLE = {
+    # 27 Nov 2026: the four phone-fit sizes suite, written and reviewed but not yet run in Chrome.
+    'other-consoles-fit-phone-in-chrome.test.py':
+        'needs a real Chrome run; prove on first run. Its rows read real pixel positions on the rig at 375x667, 360x640 and 320x568, so a mutation '
+        'can only be judged by a Chrome run of this suite on the test server (it is skipped in a scratch copy). After the first Chrome run, add rows '
+        'that remove one CSS rule per console (raffle host, purchase raffle, /quick, members draw) and expect RED.',
     # 18 Nov 2026 (INBOX 472): the D472 gate line, proven row by row under its suite's name.
     'runs the billing Worker: a quick game sign-up with no email gets its day 3, day 23 and last-day card reminders as texts ':
         'its subject is the suite tools/test-quick-signup-warnings.js itself, proven row by row under that suite\'s own name (12 mutations: '

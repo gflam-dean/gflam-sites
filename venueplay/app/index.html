@@ -445,6 +445,19 @@
     body.vp-live #bingoView #endBar .resolve{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
     body.vp-live #bingoView #endBar .resolve>.btn{min-height:48px;padding:6px 8px;font-size:15px;line-height:1.2;margin:0;white-space:normal}
   }
+  /* A 320 PX PHONE DURING A GAME (phone-fit 320 run, 27 Nov 2026): at 320x568 "One line" was cut in the Pattern box and the empty
+     claim line ended 45px under the fold. Phones 340px wide or less only, so 360, 375 and wider are exactly as before: the stat
+     values are 14px and may wrap (a long pattern name wraps, never cut), the gaps above the claim queue and the empty line's
+     padding are smaller. Same words, same order, nothing hidden; Next number stays 48px. */
+  @media (max-width:340px){
+    body.vp-live #bingoView .stat .box{padding:4px 4px}
+    body.vp-live #bingoView .stat .box .v,body.vp-live #bingoView #livePattern{font-size:14px!important;white-space:normal;overflow-wrap:anywhere}
+    body.vp-live #bingoView .lastball{padding-top:4px;padding-bottom:4px}
+    body.vp-live #bingoView #nextBtn{min-height:48px}
+    body.vp-live #bingoView .pinrow{margin-top:8px!important;margin-bottom:4px}
+    body.vp-live #bingoView #claimLbl{margin-top:2px!important}
+    body.vp-live #bingoView #claimQueue .claimempty{padding:6px 8px;margin-top:4px;line-height:1.3}
+  }
 </style>
 <!-- On-brand dropdowns: one shared rule set, linked last so it is the answer (19 Oct 2026). -->
 <link rel="stylesheet" href="/app/vp-select.css">
