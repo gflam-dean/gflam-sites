@@ -290,9 +290,9 @@ print('\n== 3. a musical phone keeps its marks through a reload ==');
   var LS = {};
   function phone() {
     var P = { room: 'ROOM1', gameId: '', cardNo: null, daubs: { 12: true } };
-    var api = (new Function('P', 'localStorage', 'location', src + ' return { save:saveMarks, load:loadMarks };'))(P,
+    var api = (new Function('P', 'localStorage', 'location', 'VP_TRY_FRAMED', src + ' return { save:saveMarks, load:loadMarks };'))(P,
       { getItem: function (k) { return k in LS ? LS[k] : null; }, setItem: function (k, v) { LS[k] = String(v); } },
-      { search: '?room=ROOM1' });
+      { search: '?room=ROOM1' }, false);   // a real phone: not the quick game's framed trial (the page's top-of-page VP_TRY_FRAMED, Jobs 411)
     return { P: P, api: api };
   }
   var a = phone();
