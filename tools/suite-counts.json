@@ -2651,6 +2651,10 @@
   "checks": 41,
   "counted_by": "lines"
  },
+ "tools/test-hide-test-venues-914.js": {
+  "checks": 35,
+  "counted_by": "lines"
+ },
  "tools/test-hq-feedback.js": {
   "checks": 61,
   "counted_by": "lines"

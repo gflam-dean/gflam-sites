@@ -69,7 +69,7 @@ section('2. HQ finds every venue that needs a state');
 check('the venue filter offers "Needs a state"', /<option value="needsstate">Needs a state<\/option>/.test(HQ));
 S.vFilter = 'needsstate';
 var hit = VENUES.filter(function (v) { return hqFns.venuePasses(v); }).map(function (v) { return v.id; }).join(',');
-check('it lists every venue with no state, suspended, ended or test included, and none with one', hit === 'a,b,d,e', hit);
+check('it lists every venue with no state, suspended or ended, and none with one; a MARKED test venue (d) is not a compliance job unless tests are shown (row 914)', hit === 'a,b,e', hit);
 S.vSearch = 'river';
 hit = VENUES.filter(function (v) { return hqFns.venuePasses(v); }).map(function (v) { return v.id; }).join(',');
 check('the search box still narrows it', hit === 'b', hit);

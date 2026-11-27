@@ -33486,6 +33486,27 @@ MUTATIONS = [
      'game: sales || pubVenue ? "" : gameName(ctx), device: deviceId(), website: hp.value, issue_id: issue ? issue.id : undefined };',
      'game: sales || pubVenue ? "" : gameName(ctx), device: deviceId(), website: hp.value, issue_id: issue ? issue.id : undefined, hostkey: qs("key") };',
      'a PartyPlay host help ticket carries the secret host key from the page address'),
+    # ---- 27 Nov 2026: INBOX 914, tools/test-hide-test-venues-914.js (the eight suspended test venues are hidden by the existing test mark)
+    ('test-hide-test-venues-914.js', 'venueplay/app/hq.html',
+     'status==="suspended" && !isArchived(v) && !hideAsTest(v); }).length;   // row 914',
+     'status==="suspended" && !isArchived(v); }).length;   // row 914',
+     'the billing "suspended venues" count counts a marked test venue again'),
+    ('test-hide-test-venues-914.js', 'venueplay/app/hq.html',
+     'var lines=(S.health||[]).filter(function(l){ return !hideAsTestId(l.venue_id); }), bad=',
+     'var lines=(S.health||[]), bad=',
+     'the "Payments that need a look" list shows a marked test venue again'),
+    ('test-hide-test-venues-914.js', 'venueplay/app/hq.html',
+     '      if(hideAsTest(v)) return false;   // row 914: a venue marked as a test is not a compliance job',
+     '      // row 914: a venue marked as a test is not a compliance job',
+     'the Needs a state filter lists a marked test venue again'),
+    ('test-hide-test-venues-914.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "if (a.action === 'venue_marked_test') out.add(id);",
+     "if (a.action === 'venue_unmarked_test') out.add(id);",
+     'the monthly report and news forget which venues were marked as tests'),
+    ('test-hide-test-venues-914.js', 'venueplay/app/hq.html',
+     'function hideAsTest(v){ return !S.showTest && isTest(v); }',
+     'function hideAsTest(v){ return false; }',
+     'HQ stops hiding marked test venues anywhere'),
 ]
 
 

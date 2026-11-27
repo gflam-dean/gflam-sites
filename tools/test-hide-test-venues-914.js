@@ -1,0 +1,116 @@
+/* HIDE THE EIGHT SUSPENDED TEST VENUES, NEVER DELETE (INBOX 914, 27 Nov 2026; Dean chose "Hide all 8").
+
+   The Average Joe, Praze The Roof Sports Bar, The Anchor Hotel, test2, Test, Not jess, Riverside Bowls Club and Wellshot Hotel are
+   suspended venues that were tests. The marker is the one HQ already has (NO MIGRATION): a reversible vp_admin_audit row,
+   venue_marked_test / venue_unmarked_test, newest wins, read by HQ (isTest / hideAsTest) and by the Worker (vprTestVenueIds).
+   This suite RUNS the shipped HQ functions lifted from hq.html (the Venues filters, the headline counts, the billing "Payments that
+   need a look" list and its suspended count, the "Needs a state" filter) and the Worker's vprTestVenueIds, on a fake list of the
+   eight (marked) beside real venues (not marked, some suspended): a marked venue is absent from the past/suspended/archived lists,
+   the counts and the payments list; an UNMARKED suspended venue still appears everywhere; marking and unmarking only ever insert
+   audit rows (nothing is deleted or patched); "Show test venues" brings them all back.
+
+   Run from the repo root:  jsc tools/test-hide-test-venues-914.js */
+var HQ = readFile('venueplay/app/hq.html');
+var WSRC = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
+var fails = 0, ran = 0;
+function check(name, ok, saw) { ran++; if (ok) print('  ok   ' + name); else { fails++; print('  FAIL ' + name + (saw === undefined ? '' : '   saw: ' + JSON.stringify(saw).slice(0, 300))); } }
+function lift(src, name) {
+  var i = src.indexOf('function ' + name + '(');
+  if (i < 0) throw new Error('cannot find ' + name + ': a test that cannot find its subject cannot fail');
+  var d = 0, k = src.indexOf('{', i);
+  do { if (src[k] === '{') d++; else if (src[k] === '}') d--; k++; } while (d > 0 && k < src.length);
+  return src.slice(i, k);
+}
+
+var EIGHT = ['The Average Joe', 'Praze The Roof Sports Bar', 'The Anchor Hotel', 'test2', 'Test', 'Not jess', 'Riverside Bowls Club', 'Wellshot Hotel'];
+var VENUES = EIGHT.map(function (n, i) { return { id: 't' + i, name: n, slug: n.toLowerCase().replace(/[^a-z0-9]+/g, '-'), status: 'suspended', suspended_reason: null, au_state: null, group_id: null, founding_id: null }; });
+// Real venues, NOT marked: one active, one SUSPENDED (a real customer who is paused), one archived, one with no state.
+VENUES.push({ id: 'r1', name: 'Tugun Bowls Club', slug: 'tugun', status: 'active', au_state: 'QLD', group_id: null });
+VENUES.push({ id: 'r2', name: 'Real Paused Pub', slug: 'real-paused', status: 'suspended', suspended_reason: 'unpaid', au_state: 'QLD', group_id: null });
+VENUES.push({ id: 'r3', name: 'Old Gone Pub', slug: 'old-gone', status: 'suspended', suspended_reason: 'archived', au_state: 'NSW', group_id: null });
+VENUES.push({ id: 'r4', name: 'No State Inn', slug: 'no-state', status: 'active', au_state: null, group_id: null });
+
+/* ---- the audit rows exactly as HQ reads them: newest first ---- */
+var AUDIT = EIGHT.map(function (n, i) { return { action: 'venue_marked_test', target: 'venue:t' + i, created_at: '2026-11-27T0' + (i % 9) + ':00:00Z' }; }).reverse();
+var S = { venues: VENUES, vFilter: 'all', vSearch: '', showTest: false, loaded: true, prospectsKnown: true, testFlag: {}, live: {}, groups: [], cancelling: {}, health: [] };
+var els = {};
+function $(id) { return els[id] || (els[id] = { textContent: '', innerHTML: '' }); }
+var HQFN = new Function('S', '$', 'window', 'esc', 'cxWhen', 'needsStateStub',
+  lift(HQ, 'cxVenueId') + '\n' + lift(HQ, 'isArchived') + '\n' + lift(HQ, 'isTest') + '\n' + lift(HQ, 'hideAsTest') + '\n' + lift(HQ, 'venueById') + '\n' +
+  lift(HQ, 'hideAsTestId') + '\n' + lift(HQ, 'loadTestFlags') + '\n' + lift(HQ, 'hasLeft') + '\n' + lift(HQ, 'isCancelling') + '\n' + lift(HQ, 'needsState') + '\n' +
+  'var LEFT_REASONS = ["ended", "cancelled", "archived", "archived_cancelling"];\n' +
+  'function isProspect(){ return false; }\n' + lift(HQ, 'venuePasses') + '\n' + lift(HQ, 'renderStats') + '\n' + lift(HQ, 'renderHealth') + '\n' +
+  'return { loadTestFlags: loadTestFlags, venuePasses: venuePasses, renderStats: renderStats, renderHealth: renderHealth, hideAsTestId: hideAsTestId, isTest: isTest };');
+var F = HQFN(S, $, {}, function (x) { return String(x); }, function (x) { return String(x); });
+function listed(filter, search) { S.vFilter = filter; S.vSearch = search || ''; return VENUES.filter(function (v) { return F.venuePasses(v); }).map(function (v) { return v.id; }); }
+function countIn(ids, prefix) { return ids.filter(function (i) { return i.charAt(0) === prefix; }).length; }
+
+/* 0. BEFORE ANY MARK: the eight are visible (this is Dean's complaint), so the checks below are not vacuous. */
+F.loadTestFlags([]);
+var before = listed('suspended');
+check('before marking, the eight suspended venues ARE on the Suspended list (the problem is real)', countIn(before, 't') === 8 && before.indexOf('r2') >= 0, before);
+var beforeStat = (F.renderStats(), $('stSusp').textContent);
+check('before marking, the headline suspended count includes them', beforeStat === 9, beforeStat);
+
+/* 1. MARKED: the eight leave every list and count. */
+F.loadTestFlags(AUDIT);
+check('the eight are read as test venues', EIGHT.every(function (n, i) { return F.isTest(VENUES[i]); }) && !F.isTest(VENUES[8]) && !F.isTest(VENUES[9]));
+var filters = ['all', 'suspended', 'archived', 'cancelled', 'cancelling', 'grouped', 'independent', 'live'];
+filters.forEach(function (f) { var ids = listed(f); check('"' + f + '" lists none of the eight', countIn(ids, 't') === 0, ids); });
+check('"Suspended" still lists the real paused venue (UNMARKED, not hidden)', listed('suspended').indexOf('r2') >= 0 && listed('suspended').length === 1, listed('suspended'));
+check('"Archived" still lists the real archived venue', listed('archived').join() === 'r3', listed('archived'));
+check('"All venues" still lists the real active ones', listed('all').indexOf('r1') >= 0 && listed('all').indexOf('r4') >= 0 && listed('all').indexOf('r2') >= 0);
+check('"Cancelled" (the past-venues list) still lists the real archived venue and none of the eight', listed('cancelled').join() === 'r3', listed('cancelled'));
+check('a search for a marked name finds nothing while they are hidden', listed('all', 'anchor').length === 0 && listed('suspended', 'test2').length === 0);
+check('"Needs a state" lists the real no-state venue and none of the eight (they have no state)', listed('needsstate').join() === 'r4', listed('needsstate'));
+check('"Test venues" is where they are, all eight', listed('test').length === 8 && countIn(listed('test'), 't') === 8, listed('test'));
+F.renderStats();
+check('headline suspended count is now only the real paused venue', $('stSusp').textContent === 1, $('stSusp').textContent);
+check('headline Customer venues count is the two real active ones plus the paused one', $('stVenues').textContent === 3, $('stVenues').textContent);
+
+/* 2. THE BILLING "Payments that need a look" LIST AND ITS SUSPENDED COUNT. */
+S.health = VENUES.map(function (v, i) { return { key: 'venue:' + v.id, venue: v.name, venue_id: v.id, state: (i % 2 ? 'bad' : 'ok'), status: 'x', failures: 1, history: [] }; });
+S.health.push({ key: 'account:zz', venue: 'Unknown customer', venue_id: null, state: 'bad', status: 'x', history: [] });   // no venue: must stay
+S.healthAll = true; F.renderHealth();
+var html = $('healthList').innerHTML;
+check('the payments list shows none of the eight', EIGHT.every(function (n) { return html.indexOf('>' + n + '<') < 0; }), html.slice(0, 200));
+check('it still shows the real venues and an account line with no venue', html.indexOf('Tugun Bowls Club') >= 0 && html.indexOf('Real Paused Pub') >= 0 && html.indexOf('Unknown customer') >= 0);
+check('its "suspended venues" figure counts only the real paused venue', /suspended venues: <b>1<\/b>/.test(html), html.slice(0, 300));
+check('its "with any payment on record" figure is lines of real venues only (4 real + 1 account)', / 5 with any payment on record/.test(html), html.slice(0, 300));
+F.loadTestFlags([]); F.renderHealth();
+check('UNMARKED (undo), they all come back on the payments list and the count', /suspended venues: <b>9<\/b>/.test($('healthList').innerHTML) && $('healthList').innerHTML.indexOf('test2') >= 0);
+F.loadTestFlags(AUDIT);
+
+/* 3. "SHOW TEST VENUES" BRINGS THEM ALL BACK (nothing is ever invisible). */
+S.showTest = true;
+check('with Show test venues on, Suspended lists all nine again', listed('suspended').length === 9, listed('suspended'));
+check('and Needs a state lists them (they have no state)', countIn(listed('needsstate'), 't') === 8);
+F.renderHealth();
+check('and the payments list shows them', $('healthList').innerHTML.indexOf('The Anchor Hotel') >= 0);
+S.showTest = false;
+
+/* 4. UNMARK WINS WHEN NEWER; the newest row decides (reversible). */
+var undo = [{ action: 'venue_unmarked_test', target: 'venue:t3', created_at: '2026-11-28T01:00:00Z' }].concat(AUDIT);
+F.loadTestFlags(undo);
+check('a newer unmark puts one venue back on the Suspended list, the other seven stay hidden', listed('suspended').indexOf('t3') >= 0 && countIn(listed('suspended'), 't') === 1, listed('suspended'));
+F.loadTestFlags(AUDIT);
+
+/* 5. THE WORKER SIDE: monthly report/news use the same marks; names the old rule missed (test2, Not jess, the pubs) are caught by the mark. */
+var WFN = new Function('vpaSelectAll', 'VPB_TEST_SLUG_RE',
+  lift(WSRC, 'vpbTrustedVenueIsReal') + '\nasync ' + lift(WSRC, 'vprTestVenueIds') + '\nreturn vprTestVenueIds;');
+var rows = AUDIT.slice();
+var tv = WFN(function () { return Promise.resolve(rows); }, /(^|-)test(-|$)/i);
+var got = null; tv({}, VENUES).then(function (s) { got = s; });
+if (typeof drainMicrotasks === 'function') { drainMicrotasks(); drainMicrotasks(); drainMicrotasks(); }
+check('the Worker treats all eight as test venues (test2 and the pubs by the mark, not by name)', !!got && EIGHT.every(function (n, i) { return got.has('t' + i); }), got && Array.from(got));
+check('and no real unmarked venue (active, paused, archived, no state)', !!got && !got.has('r1') && !got.has('r2') && !got.has('r3') && !got.has('r4'));
+
+/* 6. HIDE NEVER DELETES: the mark is an audit INSERT; nothing in the mark path deletes or patches a venue. */
+var markBtn = HQ.slice(HQ.indexOf('var tf=e.target.closest("button[data-testflag]")'), HQ.indexOf('var pcb=e.target.closest("button[data-pcsave]")'));
+check('the Mark as a test venue button only posts an audit row (venue_marked_test / venue_unmarked_test) through /admin/audit', /workerPost\("\/admin\/audit"/.test(markBtn) && /venue_unmarked_test/.test(markBtn) && /venue_marked_test/.test(markBtn) && !/delete|\.update\(|\.remove\(|PATCH/i.test(markBtn), markBtn.slice(0, 200));
+var auditFn = lift(WSRC, 'vpaHandleAudit');
+check('the Worker audit handler is insert-only', /vpaInsert\(env, 'vp_admin_audit'/.test(auditFn) && !/vpaDelete|DELETE|PATCH|vpaUpdate/.test(auditFn));
+check('both actions are on the HQ allow-list', /VPA_HQ_AUDIT_ACTIONS[\s\S]{0,1200}'venue_marked_test', 'venue_unmarked_test'/.test(WSRC));
+check('the venue_kind list was NOT widened (no second marker)', /const VPA_VENUE_KINDS = \['pub', 'hotel', 'club', 'rsl', 'charity', 'association', 'other'\];/.test(WSRC));
+
+print((fails ? 'FAILED ' + fails + ' of ' : 'ALL ') + ran + ' checks' + (fails ? '' : ' passed'));

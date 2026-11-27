@@ -2441,6 +2441,8 @@
   function isTest(v){ return !!(S.testFlag && S.testFlag[v && v.id]); }
   // The one question every list asks: should this venue be on screen at all?
   function hideAsTest(v){ return !S.showTest && isTest(v); }
+  /* The same question for a list that only has an id (row 914, 27 Nov 2026: billing health lines carry venue_id). Still ONE rule: it asks hideAsTest. */
+  function hideAsTestId(id){ var v=id ? venueById(id) : null; return !!v && hideAsTest(v); }
   function loadTestFlags(rows){
     S.testFlag={};
     var seen={};
@@ -2480,9 +2482,11 @@
     if(prospect && !searching && S.vFilter!=="test" && S.vFilter!=="needsstate") return false;
     /* NEEDS A STATE (legal compliance matrix G19, 28 Oct 2026). A venue with no state is shown no
        state's rules and cannot charge for a game (vp-gaming.js assess), so it is a job to fix: every
-       one, test or not, left or not, so none can hide. The search still narrows it. */
+       one, left or not, so none can hide. A venue marked as a TEST is the one exception (row 914, 27 Nov 2026,
+       Dean: hide the eight suspended tests everywhere): it is not a customer, and "Show test venues" brings it back. The search still narrows it. */
     if(S.vFilter==="needsstate"){
       if(!needsState(v)) return false;
+      if(hideAsTest(v)) return false;   // row 914: a venue marked as a test is not a compliance job; "Show test venues" brings it back
       if(searching){
         var qs=S.vSearch.toLowerCase();
         return String(v.name||"").toLowerCase().indexOf(qs)>=0 || String(v.slug||"").toLowerCase().indexOf(qs)>=0;
@@ -3683,13 +3687,13 @@
   }
   function renderHealth(){
     var el=$("healthList"); if(!el) return;
-    var susp=S.venues.filter(function(v){ return v.status==="suspended" && !isArchived(v); }).length;
+    var susp=S.venues.filter(function(v){ return v.status==="suspended" && !isArchived(v) && !hideAsTest(v); }).length;   // row 914: a venue marked as a test is not a suspended customer
     if(S.health===null && S.healthErr){
       el.innerHTML='<div class="empty">Could not read the billing record: '+esc(S.healthErr)+'. Nothing here is an all-clear.</div>';
       return;
     }
     if(S.health===undefined){ el.innerHTML='<div class="empty">Loading&hellip;</div>'; return; }
-    var lines=S.health||[], bad=lines.filter(function(l){ return l.state==="bad"; });
+    var lines=(S.health||[]).filter(function(l){ return !hideAsTestId(l.venue_id); }), bad=lines.filter(function(l){ return l.state==="bad"; });   // row 914: a marked test venue is off the payments list too
     var showAll=!!S.healthAll, list=showAll ? lines : bad;
     S.healthOpen=S.healthOpen||{};
     var head='<div class="panel pad hhead"><div class="cxk"><b>'+bad.length+'</b> '+(bad.length===1?'venue needs':'venues need')+' a look'
