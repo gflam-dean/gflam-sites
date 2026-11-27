@@ -6,7 +6,7 @@ make everything easier." On his phone the Time's-up buzzer, Game sounds and "Rev
 rows sat above the question card, and the green Reveal button was below the fold.
 
 This opens a REAL room on the browser rig (a signed-in trivia host, tv.html on the venue's link, the real game
-Worker in jsc), plays a two-question quiz (one of them a six-line question) on a phone-sized console, and at 375x667, 390x844, 360x640 and 320x568 checks (the last two added 27 Nov 2026), at
+Worker in jsc), plays a two-question quiz (both six-line questions since 27 Nov 2026) on a phone-sized console, and at 375x667, 390x844, 360x640 and 320x568 checks (the last two added 27 Nov 2026), at
 "First question", on both questions and on the reveal:
 
   - the page is not scrolled and has no sideways scroll
@@ -34,10 +34,13 @@ SET = '33333333-3333-4333-8333-333333333333'
 # 27 Nov 2026 (queue/phonefit-320-suites): 360x640 and 320x568 added after 798.D. Same strict checks at every size (no known limit is documented for trivia).
 SIZES = ((375, 667), (390, 844), (360, 640), (320, 568))
 QS = [
-    ('Which Australian city hosted the 2000 Summer Olympics?', ['Melbourne', 'Sydney', 'Brisbane', 'Perth'], 1),
+    # 27 Nov 2026: this one is six lines too. The Worker draws the order, and only question 1's reveal is measured, so with
+    # one short question the reveal of the long one was measured in about half the runs (the L8 gate "flake").
+    ('Australia has hosted the Summer Olympics twice, in 1956 and in 2000, when over 10,000 athletes came. '
+     'Which Australian city hosted the 2000 Olympics?', ['Melbourne', 'Sydney', 'Brisbane', 'Perth'], 1),
     ('In Irish legend, the giant Finn McCool is said to have created Lough Neagh, the largest lake in the British Isles. '
      'In which country is Lough Neagh?', ['Northern Ireland', 'Scotland', 'Wales', 'Republic of Ireland'], 0),
-]   # two questions, so both are asked whatever order the Worker draws them in: the long one is always measured
+]   # two questions, so both are asked whatever order the Worker draws them in: a long one is always measured, on the reveal too
 
 
 def ok(name, cond, saw=''):
@@ -93,11 +96,18 @@ DIAG = r'''(function(){
   var lines=null, lh=null, bw=null;
   if(main){ var rg=document.createRange(); rg.selectNodeContents(main); var tops={}; [].forEach.call(rg.getClientRects(), function(x){ tops[Math.round(x.top)]=1; }); lines=Object.keys(tops).length;
     lh=getComputedStyle(main).lineHeight; bw=Math.round(main.getBoundingClientRect().width); }
+  /* The last question's label in the same button (a probe, removed before anything else runs): does it still fit? */
+  var lb=null;
+  if(main && main.parentElement && main.parentElement.classList.contains("btnrow")){
+    var pr=main.cloneNode(false); pr.textContent="Reveal leaderboard"; pr.style.visibility="hidden"; pr.style.position="absolute"; pr.style.flex="none"; pr.style.width=main.getBoundingClientRect().width+"px"; main.parentElement.insertBefore(pr, main);
+    var rg2=document.createRange(); rg2.selectNodeContents(pr); var t2={}; [].forEach.call(rg2.getClientRects(), function(x){ t2[Math.round(x.top)]=1; });
+    lb={lines:Object.keys(t2).length, over:pr.scrollWidth>pr.clientWidth, h:Math.round(pr.getBoundingClientRect().height)}; pr.remove();
+  }
   var qt=body && body.querySelector(".qtext-h");
   var f=document.fonts;
   return JSON.stringify({hanken: f ? f.check('700 16px "Hanken Grotesk"') : null, hanken800: f ? f.check('800 16px "Hanken Grotesk"') : null,
     fstatus: f ? f.status : null, lines:lines, lh:lh, bw:bw, q: qt ? qt.textContent.slice(0,14) : null,
-    qh: qt ? Math.round(qt.getBoundingClientRect().height) : null});
+    qh: qt ? Math.round(qt.getBoundingClientRect().height) : null, lb:lb});
 })()'''
 RECTS = []
 
@@ -139,9 +149,9 @@ def fits(r, sid, state, want):
         except Exception as e:
             d = {'err': str(e)[:60]}
         b0, c0 = m.get('main') or {}, m.get('card') or {}
-        RECTS.append('  rect %-10s %dx%d main %s-%s h%s w%s lines %s lh %s | card %s-%s qh %s q "%s" | fonts %s/%s %s | settle %s' % (
+        RECTS.append('  rect %-10s %dx%d main %s-%s h%s w%s lines %s lh %s | card %s-%s qh %s q "%s" | fonts %s/%s %s | settle %s%s' % (
             state, w, h, b0.get('top'), b0.get('bottom'), (b0.get('bottom') or 0) - (b0.get('top') or 0), d.get('bw'), d.get('lines'), d.get('lh'),
-            c0.get('top'), c0.get('bottom'), d.get('qh'), d.get('q'), d.get('hanken'), d.get('hanken800'), d.get('fstatus'), settle))
+            c0.get('top'), c0.get('bottom'), d.get('qh'), d.get('q'), d.get('hanken'), d.get('hanken800'), d.get('fstatus'), settle, (' | leaderboard label %s' % d['lb']) if d.get('lb') else ''))
         png(r, sid, 'host-%s-%dx%d.png' % (state, w, h))
         c, b = m.get('card'), m.get('main')
         ok(tag + ': the page is not scrolled and nothing runs off the side', m['sy'] == 0 and m['sw'] <= m['w'], m)
