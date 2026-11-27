@@ -1227,6 +1227,10 @@
   "checks": 16,
   "counted_by": "lines"
  },
+ "tools/test-musical-try.js": {
+  "checks": 42,
+  "counted_by": "lines"
+ },
  "tools/test-musical-tv-10nov.js": {
   "checks": 30,
   "counted_by": "lines"

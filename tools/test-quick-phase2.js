@@ -30,7 +30,9 @@ check('no phone-landscape screen is drawn or promised (the phone game runs in th
 section('3. Which would you like to try? (Jobs 410): trivia live, musical bingo coming soon');
 var G = Q.cfg.TRY_GAMES;
 check('the list is in the game order: trivia first, then musical bingo', G.length === 2 && G[0][0] === 'trivia' && G[1][0] === 'musical');
-check('only trivia has a quick demo (live); musical bingo is "soon"', G[0][2] === 'live' && G[1][2] === 'soon' && JSON.stringify(Q.cfg.DEMO_GAMES) === '["trivia"]');
+/* Jobs 411: VPQuick.cfg.MUSICAL_TRY (off) makes musical bingo live; these follow that one switch, so turning it on is one word. */
+var MON = Q.cfg.MUSICAL_TRY === true;
+check('only trivia has a quick demo (live); musical bingo is "soon" (live and a demo game only with MUSICAL_TRY on)', G[0][2] === 'live' && G[1][2] === (MON ? 'live' : 'soon') && JSON.stringify(Q.cfg.DEMO_GAMES) === (MON ? '["trivia","musical"]' : '["trivia"]'));
 check('the words are Which would you like to try? and Coming soon', W.TRY_HEAD === 'Which would you like to try?' && W.SOON === 'Coming soon');
 /* run tryStep for real with a fake page */
 var src = TRY.slice(TRY.indexOf('function tryStep()'), TRY.indexOf('/* ---- the choices ---- */'));
@@ -43,7 +45,7 @@ tryStep();
 var btns = els.qpTryList.children;
 check('the step shows its own section with the head and sub from the config', shown === 'qpTry' && els.qpTryHead.textContent === 'Which would you like to try?' && els.qpTrySub.textContent === W.TRY_SUB);
 check('two buttons, trivia then musical bingo, in that order', btns.length === 2 && btns[0].textContent === 'Trivia' && /^Musical bingo/.test(btns[1].textContent), btns.map(function (b) { return b.textContent; }));
-check('musical bingo says Coming soon, is disabled and is not wired to anything', /Coming soon/.test(btns[1].textContent) && btns[1].disabled === true && btns[1].attrs['aria-disabled'] === 'true' && !btns[1].listeners.click);
+check('musical bingo says Coming soon, is disabled and is not wired to anything (with MUSICAL_TRY on: a live button)', MON ? (btns[1].disabled !== true && !!btns[1].listeners.click) : (/Coming soon/.test(btns[1].textContent) && btns[1].disabled === true && btns[1].attrs['aria-disabled'] === 'true' && !btns[1].listeners.click));
 check('tapping trivia remembers the choice in this browser and goes on to the next step, once', (btns[0].listeners.click(), afterCalls === 1 && store['vpqTry-v1'] === 'trivia'), [afterCalls, store]);
 check('nothing else is claimed: no bingo or raffle button until they have a demo (one line in TRY_GAMES to add)', !/qpTry-bingo|qpTry-raffles/.test(TRY));
 

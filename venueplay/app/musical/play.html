@@ -443,11 +443,11 @@
      so it gets a stand-in with the one call the page makes at startup, and the real library is
      not loaded at all. A real phone is untouched: the tag below still runs for it. -->
 <script>
-  if(/[?&]demo=1\b/.test(location.search)){
+  if(/[?&]demo=(1|try)\b/.test(location.search)){   /* ?demo=try, the quick game's musical bingo trial, is joined to nothing as well (Jobs 411) */
     window.supabase={ createClient:function(){ return { channel:function(){ return { on:function(){ return this; }, subscribe:function(){ return this; }, send:function(){}, unsubscribe:function(){} }; }, removeChannel:function(){}, auth:{ getSession:function(){ return Promise.resolve({ data:{ session:null } }); } } }; } };
   }
 </script>
-<script>if(!/[?&]demo=1\b/.test(location.search)){ document.write('<script src="/app/vendor/supabase-js-2.118.0.min.js"><\/script>'); }</script>
+<script>if(!/[?&]demo=(1|try)\b/.test(location.search)){ document.write('<script src="/app/vendor/supabase-js-2.118.0.min.js"><\/script>'); }</script>
 <script src="/app/vp-sign.js"></script>
 <script src="/app/vp-channel.js"></script>   <!-- the channel comes back by itself, the moment the signal does (2 Nov 2026) -->
 <script src="/app/vp-room.js"></script>
@@ -460,6 +460,7 @@
 <script src="/app/vp-celebrate.js"></script>
 <script src="/app/vp-sting.js"></script>   <!-- the start-of-game show; on unless ?sting=0 (1 Nov 2026) -->
 <script src="/app/vp-demo-clock.js"></script>   <!-- the sales-page demo's one clock, shared by the wall and the phone (7 Nov 2026) -->
+<script src="/app/vp-musical-try.js"></script>   <!-- the quick game's musical bingo trial, ?demo=try only: the card, the calls, the line (Jobs 411) -->
 <script src="/app/vp-winpin.js"></script>   <!-- the winner check PIN on the winner's phone (5 Nov 2026) -->
 <script src="/app/vp-venuelogo.js"></script>
 <script src="/app/vp-connbar.js"></script>   <!-- the status dot beside the logo, and a slim Reconnecting bar only while down (2 Nov 2026) -->
@@ -661,7 +662,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
      the game and the card they belong to, so a new deal or next week's night never inherits them. */
   function markKey(){ return "vp-mdaubs-"+(P.room||""); }
   function saveMarks(){
-    if(!P.gameId || P.cardNo==null || /[?&]demo=1/.test(location.search)) return;
+    if(!P.gameId || P.cardNo==null || /[?&]demo=(1|try)/.test(location.search)) return;
     try{
       var out=[]; for(var k in P.daubs){ if(P.daubs[k] && +k!==12) out.push(+k); }
       localStorage.setItem(markKey(), JSON.stringify({ game:P.gameId, card:String(P.cardNo), marks:out }));
@@ -722,7 +723,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
      reaches the TV, and the PIN must never be on a TV. No answer = the win screen as before. */
   var _pinAsk=0;
   function askPin(){
-    if(!P.token || !P.gameId || !window.VPWinPin || /[?&]demo=1/.test(location.search)) return;
+    if(!P.token || !P.gameId || !window.VPWinPin || /[?&]demo=(1|try)/.test(location.search)) return;
     var mine=++_pinAsk, gid=P.gameId, st=P.pattern||"one"; P.pin="";   // this prize's own PIN (Dean, 5 Nov 2026)
     VPWinPin.forPlayer(VP_GAME_API, P.token, { game_id:gid, stage:st }).then(function(pin){
       if(mine!==_pinAsk || !pin || gid!==P.gameId) return;
@@ -991,7 +992,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
   }
 
   var _alive=false;
-  function sayAlive(){ if(_alive || !P.token || /[?&]demo=1/.test(location.search)) return; _alive=true; try{ playerPost("/player/alive",{}).catch(function(){}); }catch(e){} }   // in the game with a card: billable (migration 87)
+  function sayAlive(){ if(_alive || !P.token || /[?&]demo=(1|try)/.test(location.search)) return; _alive=true; try{ playerPost("/player/alive",{}).catch(function(){}); }catch(e){} }   // in the game with a card: billable (migration 87)
   function renderCard(){
     sayAlive();
     $("cardName").textContent=P.name;
@@ -1170,8 +1171,8 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
      is wider than the screen. Same height either way, so the card never moves. */
   function paintHint(){
     var h=$("noteHint"), n=$("bingoNote"); if(!h) return;
-    h.textContent = _aw>1.001 ? "Swipe the card sideways to see every song." : "Tap a song when you hear it.";
-    var noteOn=!!(n && !n.classList.contains("hidden")), sz=$("sizeNow"), szOn=!noteOn && _sizeNowOn;
+    h.textContent = _aw>1.001 ? "Swipe the card sideways to see every song." : (P.tryNow || "Tap a song when you hear it.");   // the trial shows the song it called (no sound): P.tryNow
+    var noteOn=!!(n && !n.classList.contains("hidden")), sz=$("sizeNow"), szOn=!noteOn && _sizeNowOn && !P.tryNow;   // the trial's called song takes the slot over the text size row
     if(sz) sz.classList.toggle("hidden", !szOn);
     h.classList.toggle("hidden", noteOn || szOn);
   }
@@ -1715,6 +1716,61 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
     if(menuPanel) menuPanel.classList.add("hidden");
     try{ if(ch) ch.unsubscribe(); }catch(e){}   // drop the realtime channel
     window.location.href = window.location.pathname;   // reload without ?room
+  }
+
+  /* ?demo=try : THE MUSICAL BINGO TRIAL IN "PLAY A QUICK GAME" (Jobs 411). The real phone and its real card, marking,
+     Easy mode and "I've got a line", on a round that runs here and nowhere else (/app/vp-musical-try.js): about 12 songs,
+     one every 8 s, and a line guaranteed within the first 9. NO SOUND: each called song is named in the line under the
+     card instead (at a venue the clip plays through the venue's PA, under its OneMusic licence; a lead on their own phone
+     is not at a licensed venue). Joined to nothing: no Worker, no room, no card fetch, no PIN, no feedback post, no marks
+     kept. The claim is checked here with the page's own checkPattern(). When it is over it tells the quick game page
+     ({vpDemo:true, game:"musical", status:"done"}, same origin only). OFF unless a page opens it with ?demo=try:
+     the quick game offers it only when VPQuick.cfg.MUSICAL_TRY is on. */
+  var VP_TRY = /[?&]demo=try\b/.test(window.location.search||"") && typeof VPMusicalTry==="object";
+  if(VP_TRY){
+    document.documentElement.setAttribute("data-vp-demo","1");   // a demonstration: no fanfare out of a laptop (vp-celebrate.js)
+    window.VPFeedback=null;                                       // the "How was that?" rating would post to the game Worker
+    var T=VPMusicalTry, round=T.deal(), tryIds=[], tryT=[], tryOver=false;
+    P.joined=true; P.name="Your card"; P.pid="try"; P.room="TRYMUS"; P.cardNo=1; P.pattern="any"; P.prize="Meat tray";
+    P.assist=false; P.cells=round.cells.slice(); P.active=true; P.daubs={}; P.daubs[12]=true; P.played=[]; P.playedIds=[];
+    var _lb=$("leaveBtn"); if(_lb) _lb.classList.add("hidden");   // nothing to leave: the quick game page has its own way on
+    $("statusText").textContent=""; var _tsd=$("statusDot"); if(_tsd && _tsd.parentNode && _tsd.parentNode.classList) _tsd.parentNode.classList.add("nostatus");
+    function tryTell(){ try{ if(window.parent && window.parent!==window) window.parent.postMessage({ vpDemo:true, game:"musical", status:"done" }, location.origin); }catch(e){} }
+    function tryEnd(won){
+      if(tryOver) return; tryOver=true;
+      tryT.forEach(clearTimeout); tryT=[];
+      if(won){
+        onMsg({ t:"winner", name:P.name, names:[P.name], pids:["try"], cardNos:[1] });
+        $("wonSub").textContent="At your venue, the winner shows this screen to the host."; $("wonSub").classList.remove("hidden");
+        var _wc=document.querySelector("#vWon .wcard"); if(_wc) _wc.classList.add("hidden");   // no card number to check in a trial
+      } else {
+        P.ended=true; P.noWinner=true; route();
+        $("lostName").textContent="Time's up."; $("lostWhat").textContent="Nobody called a line this time.";
+        var _lw=document.querySelector("#vLost .vp-wait"); if(_lw) _lw.classList.add("hidden");   // no host to start another round
+      }
+      tryTell();
+    }
+    P.tryNow="The first song is on its way.";
+    route();
+    round.calls.forEach(function(c, i){
+      tryT.push(setTimeout(function(){
+        if(tryOver) return;
+        tryIds.push(c.song_id);
+        var who=T.artist(c.song_id);
+        P.tryNow="Now playing: "+c.title+(who ? ", "+who : "");
+        onMsg({ t:"played", title:c.title, played:round.calls.slice(0, i+1).map(function(x){ return x.title; }), played_ids:tryIds.slice(), reveal:false });
+        paintHint();
+      }, T.callAt(i)));
+    });
+    tryT.push(setTimeout(function(){ tryEnd(false); }, T.endAt()));
+    /* "I've got a line": the same local check the real button makes first, then the win here (no Worker to ask). */
+    $("bingoBtn").removeEventListener("click", pressBingo);
+    $("bingoBtn").addEventListener("click", function(){
+      if(tryOver || P.won) return;
+      if(!checkPattern()){ sayNotYet(); return; }
+      tryEnd(true);
+    });
+    return;
   }
 
   /* ?demo=1 : THE REAL MUSICAL BINGO PHONE, PLAYING A SCRIPTED NIGHT, JOINED TO NOTHING.
