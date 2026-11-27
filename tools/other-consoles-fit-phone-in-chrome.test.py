@@ -137,8 +137,8 @@ def raffle_host():
            r.ask(host, 'document.body.innerText.replace(/\\s+/g," ").slice(0,200)'))
         r.until(host, '!!document.querySelector("#tvLine .tvline-btn")', 30); click(r, host, '#tvLine .tvline-btn')
         ok('CONTROL: the saved prizes show', r.until(host, 'document.querySelectorAll("#prizePresets button").length>=1', 20) is True)
-        click(r, host, '#prizePresets button'); time.sleep(0.8)
-        click(r, host, '#prizePresets button'); time.sleep(0.8)
+        click(r, host, '#prizePresets button:nth-of-type(1)'); time.sleep(0.8)
+        click(r, host, '#prizePresets button:nth-of-type(2)'); time.sleep(0.8)
         ok('CONTROL: two prizes are on tonight\'s list', r.until(host, 'document.getElementById("prizeList").children.length>=2', 10) is True,
            r.ask(host, 'document.getElementById("prizeList").textContent'))
         K1 = {'step tiles': '#stepTiles', 'Draw the winner': '#drawBtn'}
