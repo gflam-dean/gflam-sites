@@ -74,10 +74,49 @@ def wait_btn(r, sid, text, secs=25):
     return r.until(sid, '!![].filter.call(document.querySelectorAll("button"),function(x){ return x.textContent.trim()===%s && x.getBoundingClientRect().height>0; })[0]' % json.dumps(text), secs)
 
 
+# SETTLE (27 Nov 2026, the L8 gate flake: once in a -j 4 gate the reveal at 320x568 read "Next question" 8 px under the
+# fold). After a resize the page is read only once its web fonts are in (document.fonts.ready), two frames have been
+# painted, and two MEASUREs 100 ms apart agree. Capped at 2 s for the promise and ~6 s for the stable pair, so a page
+# that never settles is measured as it is (and the checks judge it), never waited on forever.
+SETTLE = r'''(function(){
+  var cap=new Promise(function(r){ setTimeout(function(){ r("cap"); }, 2000); });
+  var fr=(document.fonts && document.fonts.ready) ? document.fonts.ready : Promise.resolve();
+  var go=fr.then(function(){ return new Promise(function(r){ requestAnimationFrame(function(){ requestAnimationFrame(function(){ r("ok"); }); }); }); });
+  return Promise.race([go, cap]);
+})()'''
+
+# What the reveal flake needs to be told apart (printed, never checked): are the web fonts in, how many lines the main
+# button's label takes, the button's size, and which question is on the card (the Worker draws the order).
+DIAG = r'''(function(){
+  var body=document.getElementById("runBody");
+  var main=[].filter.call(body ? body.querySelectorAll(".btn.big") : [], function(b){ return !b.classList.contains("ghost") && b.getBoundingClientRect().height>0; })[0];
+  var lines=null, lh=null, bw=null;
+  if(main){ var rg=document.createRange(); rg.selectNodeContents(main); var tops={}; [].forEach.call(rg.getClientRects(), function(x){ tops[Math.round(x.top)]=1; }); lines=Object.keys(tops).length;
+    lh=getComputedStyle(main).lineHeight; bw=Math.round(main.getBoundingClientRect().width); }
+  var qt=body && body.querySelector(".qtext-h");
+  var f=document.fonts;
+  return JSON.stringify({hanken: f ? f.check('700 16px "Hanken Grotesk"') : null, hanken800: f ? f.check('800 16px "Hanken Grotesk"') : null,
+    fstatus: f ? f.status : null, lines:lines, lh:lh, bw:bw, q: qt ? qt.textContent.slice(0,14) : null,
+    qh: qt ? Math.round(qt.getBoundingClientRect().height) : null});
+})()'''
+RECTS = []
+
+
 def size(r, sid, w, h):
     r.B.call('Emulation.setDeviceMetricsOverride', {'width': w, 'height': h, 'deviceScaleFactor': 2, 'mobile': True}, session=sid)
     r.ask(sid, 'window.scrollTo(0,0); true')
-    time.sleep(0.6)
+    time.sleep(0.2)
+    sv = r.B.evaluate(sid, SETTLE, 8, await_promise=True)
+    how = (sv or {}).get('result', {}).get('value') if sv else 'HUNG'
+    prev, tries = None, 0
+    while tries < 30:
+        tries += 1
+        m = r.ask(sid, MEASURE)
+        if m == prev and m not in (None, 'HUNG'):
+            break
+        prev = m
+        time.sleep(0.1)
+    return '%s/%d' % (how, tries)
 
 
 def png(r, sid, name):
@@ -92,9 +131,17 @@ def png(r, sid, name):
 def fits(r, sid, state, want):
     """The one-screen checks, at both phone sizes, for this state."""
     for (w, h) in SIZES:
-        size(r, sid, w, h)
+        settle = size(r, sid, w, h)
         m = r.json(sid, MEASURE)
         tag = '%s at %dx%d' % (state, w, h)
+        try:
+            d = r.json(sid, DIAG)
+        except Exception as e:
+            d = {'err': str(e)[:60]}
+        b0, c0 = m.get('main') or {}, m.get('card') or {}
+        RECTS.append('  rect %-10s %dx%d main %s-%s h%s w%s lines %s lh %s | card %s-%s qh %s q "%s" | fonts %s/%s %s | settle %s' % (
+            state, w, h, b0.get('top'), b0.get('bottom'), (b0.get('bottom') or 0) - (b0.get('top') or 0), d.get('bw'), d.get('lines'), d.get('lh'),
+            c0.get('top'), c0.get('bottom'), d.get('qh'), d.get('q'), d.get('hanken'), d.get('hanken800'), d.get('fstatus'), settle))
         png(r, sid, 'host-%s-%dx%d.png' % (state, w, h))
         c, b = m.get('card'), m.get('main')
         ok(tag + ': the page is not scrolled and nothing runs off the side', m['sy'] == 0 and m['sw'] <= m['w'], m)
@@ -181,7 +228,12 @@ def main():
     if not gatelib.hold_lock_or_refuse('trivia-console-fits-phone-in-chrome.test.py', wait_s=int(os.environ.get('VP_WAIT_LOCK', '0') or 0)):
         print('\n0 of 1 checks passed'); sys.exit(1)
     if SHOTS: os.makedirs(SHOTS, exist_ok=True)
-    play()
+    try:
+        play()
+    finally:
+        # The measured boxes, last so they survive a 4000-character tail (measurements, not checks)
+        print('\nMEASURED (state, screen, main button top-bottom height width label-lines line-height | card | web fonts | settle)')
+        for line in RECTS: print(line)
     print('')
     print(('%d FAILED, %d run' % (bad, ran)) if bad else ('ALL %d CHECKS PASSED' % ran))
     sys.exit(1 if bad else 0)
