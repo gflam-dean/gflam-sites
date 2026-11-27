@@ -4852,6 +4852,39 @@ async function vpsAccountReady(env, row, venueId, done, opts) {
   return { texted: out.texted, emailed: out.emailed };
 }
 
+/* THE CARD SIGN-UP'S READY TEXT (Dean, 27 Nov 2026, INBOX 915: "you sign up on their own I'd want them to get the text and
+   email straight away"). The website card sign-up (Stripe checkout) already emails the welcome the moment the webhook runs;
+   it sent no text. This is the SAME text as the no-card start (vpsReadyText), from the same sender, through the same
+   opt-out check and the same once-only ledger (vp_admin_audit signup_ready_sent on venue:<id>), so /start and a card
+   sign-up can never text one venue twice. Dean's explicit exception to the 9-12 / 2-5 send window for this one moment:
+   they have just asked for the account. VPA_CARD_READY_ANY_HOUR names it; no window is applied, 03:00 included. false =
+   the text is not sent (the email still is).
+   Skipped for: a venue HQ or the autopilot set up (vp_prospects row: the Mac or HQ welcomes those), a venue already texted
+   (ledger, fails closed), a number that is not an AU mobile, an opted-out number. The ledger row is written BEFORE the send
+   so a crash between the two can never text twice. Never throws and never stops the sign-up. */
+const VPA_CARD_READY_ANY_HOUR = true;   // Dean 27 Nov 2026 (INBOX 915): the card sign-up's welcome text goes at any hour
+async function vpaCardSignupReadyText(env, o) {
+  const out = { texted: false };
+  try {
+    if (!VPA_CARD_READY_ANY_HOUR || !o || !o.venueId) return out;
+    const to = vpaNormaliseMobileAU(o.mobile);
+    if (!vpaIsAuMobileE164(to)) return Object.assign(out, { skipped: 'no AU mobile' });
+    if (!(vpaHasMobileMessage(env) || vpaHasClickSend(env))) return Object.assign(out, { skipped: 'no text provider' });
+    if (await vpsReadySentBefore(env, o.venueId)) return Object.assign(out, { skipped: 'sent before, or could not check' });
+    const pro = await vpaSelect(env, 'vp_prospects', 'venue_id=eq.' + encodeURIComponent(o.venueId) + '&select=venue_id&limit=1');
+    if (!Array.isArray(pro) || pro.length) return Object.assign(out, { skipped: 'a prospect (welcomed elsewhere), or could not check' });
+    if (await vpaSmsOptedOut(env, to)) return Object.assign(out, { skipped: 'opted out' });
+    const claimed = await vpaAudit(env, { actorId: null, label: 'Self sign-up (card)' }, VPS_READY_ACTION, 'venue:' + o.venueId,
+      { founding_id: o.foundingId || undefined, via: 'card', to_last3: to.slice(-3) });
+    if (!claimed) return Object.assign(out, { skipped: 'ledger row not written' });
+    let r;
+    try { r = await vpaSendSms(env, to, vpsReadyText(o.venueName, !!o.emailed), 'ready-' + String(o.venueId).slice(0, 8)); } catch (e) { r = { ok: false }; }
+    out.texted = !!(r && r.ok);
+    if (r && r.blocked) await vpaSmsRecordOptOut(env, to, o.venueId);
+  } catch (e) { console.log('[card ready] ' + String((e && e.message) || e).slice(0, 200)); }
+  return out;
+}
+
 /* THE DECISION, once the code to their mobile has passed. */
 async function vpsDecide(env, json, row) {
   // 1. One free month per mobile and per email. Fails closed: a read that will not answer makes nothing.
@@ -12178,6 +12211,8 @@ async function vpaProvisionFromCheckout(env, session) {
     // Welcome email once the account is whole, on whichever run got it there (see vpaWelcomeOnce).
     await vpaWelcomeOnce(env, session, foundingId, async function () {
       const r = await vpaFireWelcome(env, session, f, [{ name: venueName, seats: f.max_seats, slug: venue && venue.slug }], false);
+      /* The welcome text beside the email (Dean 27 Nov 2026, INBOX 915), only for the number their login was made on. */
+      await vpaCardSignupReadyText(env, { venueId: venue && venue.id, foundingId: foundingId, venueName: venueName, mobile: validMobile ? mobile : null, emailed: !!(r && r.sent) });
       await vpaNotifyNewSignup(env, session, f, [{ name: venueName, seats: f.max_seats }], false);
       return r;   // the welcome's own outcome, so vpaWelcomeOnce records what really happened
     });
