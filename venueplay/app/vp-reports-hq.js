@@ -86,8 +86,8 @@
     }
     var t = d.totals, c = d.compare, newRule = d.nights_rule === "players";
     var tiles = [
-      ["Venues with players", n(t.venues_with_nights), newRule ? "at least one real player" : "ran at least one game (old copy)"],
-      ["Nights with players", n(t.nights), delta(c.nights)],
+      [newRule ? "Venues with players" : "Venues with a night", n(t.venues_with_nights), newRule ? "at least one real player" : "ran at least one game (old copy)"],
+      [newRule ? "Nights with players" : "Nights", n(t.nights), delta(c.nights)],
       ["Empty or test-only nights", newRule ? n(t.empty_nights) : "-", newRule ? "a game, nobody real: not in Nights" : "not split in this copy"],
       ["Players", n(t.player_visits), delta(c.player_visits)],
       ["Different phones", n(t.unique_phones), delta(c.unique_phones)],
@@ -108,7 +108,8 @@
     if (nc && nc.house && nc.house.venues) ncBits.push(ncWords(nc.house, "house venue"));
     var ncLine = newRule ? '<div class="note" id="rpNotCounted" style="margin:8px 0 0">' + (ncBits.length ? "Not counted: " + rpEsc(ncBits.join(" · ")) + "." : "Not counted: no test or house venue ran a night this month.")
       + (t.empty_nights ? " " + rpEsc(n(t.empty_nights) + " empty or test-only night" + (t.empty_nights === 1 ? "" : "s") + " at customer venues (" + n(t.empty_games) + " game" + (t.empty_games === 1 ? "" : "s") + ") left out of Nights and the average.") : "") + '</div>'
-      : '<div class="note" id="rpOldRule" style="margin:8px 0 0;color:var(--gold)">This stored copy was made under the old rule: every night with a game counted, empty ones too, and house venues were in the totals. Refresh this month to count it the new way.</div>';
+      : '<div class="note" id="rpOldRule" style="margin:8px 0 0;color:var(--gold)">This stored copy was made under the old rule: every night with a game counted, empty ones too, and house venues were in the totals. '
+        + (d.can_refresh ? 'Refresh this month to count it the new way.' : 'An owner or accounts login can count it the new way with Refresh this month.') + '</div>';
     var show = H.showTest();
     var rows = (d.venues || []).filter(function (v) { return show || !v.test; });
     var trend = function (v) {

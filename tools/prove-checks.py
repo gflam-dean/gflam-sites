@@ -34893,6 +34893,19 @@ MUTATIONS = [
      "(v.test ? ' <span class=\"vt\">(test)</span>' : v.house ? ' <span class=\"vt\">(house, not in totals)</span>' : '')",
      "(v.test ? ' <span class=\"vt\">(test)</span>' : '')",
      "HQ > Monthly reports' table no longer tags a house venue, so it reads as a customer"),
+    # ---- 28 Nov 2026: rehearsal/tue-T2, review 949c SHOULD 1 + NIT 1: an OLD stored copy says what it counted, and who can refresh it
+    ('test-hq-month-949c.js', 'venueplay/app/vp-reports-hq.js',
+     '      [newRule ? "Venues with players" : "Venues with a night", n(t.venues_with_nights),',
+     '      ["Venues with players", n(t.venues_with_nights),',
+     'an old stored copy (every night with a game counted) titles its tile "Venues with players"'),
+    ('hq-insights-in-chrome.test.py', 'venueplay/app/vp-reports-hq.js',
+     '      [newRule ? "Nights with players" : "Nights", n(t.nights), delta(c.nights)],',
+     '      ["Nights with players", n(t.nights), delta(c.nights)],',
+     'an old stored copy (empty nights in) titles its tile "Nights with players"'),
+    ('test-hq-month-949c.js', 'venueplay/app/vp-reports-hq.js',
+     "        + (d.can_refresh ? 'Refresh this month to count it the new way.' : 'An owner or accounts login can count it the new way with Refresh this month.') + '</div>';",
+     "        + 'Refresh this month to count it the new way.' + '</div>';",
+     'an old stored copy tells a login that cannot refresh to "Refresh this month"'),
 ]
 
 
