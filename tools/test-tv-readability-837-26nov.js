@@ -50,19 +50,19 @@ var ROWS = [
  ['venueplay/tv.html', '.savenote .sn-hint{margin-top:.5cqw;font-family:\'Manrope\',sans-serif;font-size:clamp(11px,1.6cqw,32px)', 'font-size:clamp(11px,1.2cqw,18px);color:var(--muted)}'],
  ['venueplay/tv.html', '.balleye{font-family:\'Hanken Grotesk\',sans-serif;font-weight:700;text-transform:uppercase;letter-spacing:.2em;font-size:clamp(9px,1.7cqw,28px)', 'font-size:clamp(9px,1.7cqw,14px)'],
  ['venueplay/tv.html', 'color:var(--muted);font-size:clamp(10px,2cqw,36px);margin-top:1.6cqw}', 'font-size:clamp(10px,2cqw,18px);margin-top:1.6cqw}'],
- ['venueplay/tv.html', '.tv-join .tjl{font-family:\'Hanken Grotesk\',sans-serif;font-weight:700;text-transform:none;letter-spacing:0;font-size:clamp(10px,1.8cqw,54px)', 'font-size:clamp(10px,1.4cqw,24px);color:var(--muted)}'],
+ ['venueplay/tv.html', '.tv-join .tjl{font-family:\'Hanken Grotesk\',sans-serif;font-weight:700;text-transform:none;letter-spacing:0;font-size:clamp(10px,1.8cqw,68px)', 'font-size:clamp(10px,1.4cqw,24px);color:var(--muted)}'],
  ['venueplay/tv.html', 'font-size:clamp(12px,1.9cqw,60px);line-height:1.05;color:#fff}', 'font-size:clamp(12px,1.9cqw,34px);line-height:1.05'],
  ['venueplay/tv.html', '.ad .slideqr .qrmini{width:clamp(56px,11cqw,300px);height:clamp(56px,11cqw,300px)}', 'width:clamp(56px,9cqw,150px)'],
- ['venueplay/tv.html', '.qrmini{width:clamp(44px,9.5cqw,320px);height:clamp(44px,9.5cqw,320px);background:#fff;border-radius:.6cqw;padding:.9cqw;flex:none}', '.qrmini{width:clamp(44px,8cqw,110px)'],
- ['venueplay/app/trivia/screen.html', '.qrmini{width:clamp(44px,9.5cqw,320px);height:clamp(44px,9.5cqw,320px);background:#fff;border-radius:.6cqw;padding:.9cqw;flex:none}', '.qrmini{width:clamp(44px,8cqw,110px)'],
- ['venueplay/app/musical/screen.html', '.qrmini{width:clamp(44px,9.5cqw,320px);height:clamp(44px,9.5cqw,320px);background:#fff;border-radius:.6cqw;padding:.9cqw;flex:none}', 'clamp(44px,8cqw,96px)'],
+ ['venueplay/tv.html', '.qrmini{width:clamp(44px,9.5cqw,400px);height:clamp(44px,9.5cqw,400px);background:#fff;border-radius:.6cqw;padding:.9cqw;flex:none}', '.qrmini{width:clamp(44px,8cqw,110px)'],
+ ['venueplay/app/trivia/screen.html', '.qrmini{width:clamp(44px,9.5cqw,400px);height:clamp(44px,9.5cqw,400px);background:#fff;border-radius:.6cqw;padding:.9cqw;flex:none}', '.qrmini{width:clamp(44px,8cqw,110px)'],
+ ['venueplay/app/musical/screen.html', '.qrmini{width:clamp(44px,9.5cqw,400px);height:clamp(44px,9.5cqw,400px);background:#fff;border-radius:.6cqw;padding:.9cqw;flex:none}', 'clamp(44px,8cqw,96px)'],
  ['venueplay/app/trivia/screen.html', 'text-transform:none;font-size:clamp(10px,2.2cqw,40px);color:var(--muted)}', 'font-size:clamp(10px,1.9cqw,15px)'],
  ['venueplay/app/trivia/screen.html', '.jsub{font-family:\'JetBrains Mono\',monospace;font-size:clamp(11px,2.2cqw,40px)', 'font-size:clamp(11px,2cqw,16px)'],
  ['venueplay/app/trivia/screen.html', '.hostline{font-family:\'JetBrains Mono\',monospace;font-size:clamp(10px,1.9cqw,36px)', 'font-size:clamp(10px,1.7cqw,14px)'],
- ['venueplay/app/trivia/screen.html', 'font-size:clamp(10px,1.8cqw,54px);color:var(--muted)}', 'font-size:clamp(8px,1.3cqw,13px)'],
- ['venueplay/app/trivia/screen.html', 'font-size:clamp(13px,2.4cqw,78px);color:var(--gold)', 'font-size:clamp(13px,2.4cqw,26px)'],
- ['venueplay/app/musical/screen.html', '.tv-join .tjl{font-family:\'Hanken Grotesk\',sans-serif;font-weight:700;text-transform:none;letter-spacing:0;font-size:clamp(11px,1.8cqw,54px)', 'font-size:clamp(11px,1.3cqw,20px)'],
- ['venueplay/app/musical/screen.html', 'font-weight:700;font-size:clamp(13px,2.4cqw,78px);color:var(--gold);letter-spacing:.08em}', 'font-size:clamp(13px,2.4cqw,24px)'],
+ ['venueplay/app/trivia/screen.html', 'font-size:clamp(10px,1.8cqw,68px);color:var(--muted)}', 'font-size:clamp(8px,1.3cqw,13px)'],
+ ['venueplay/app/trivia/screen.html', 'font-size:clamp(13px,2.4cqw,98px);color:var(--gold)', 'font-size:clamp(13px,2.4cqw,26px)'],
+ ['venueplay/app/musical/screen.html', '.tv-join .tjl{font-family:\'Hanken Grotesk\',sans-serif;font-weight:700;text-transform:none;letter-spacing:0;font-size:clamp(11px,1.8cqw,68px)', 'font-size:clamp(11px,1.3cqw,20px)'],
+ ['venueplay/app/musical/screen.html', 'font-weight:700;font-size:clamp(13px,2.4cqw,98px);color:var(--gold);letter-spacing:.08em}', 'font-size:clamp(13px,2.4cqw,24px)'],
  ['venueplay/app/musical/screen.html', '.holdmusic{font-family:\'JetBrains Mono\',monospace;font-size:clamp(12px,2.6cqw,36px)', 'font-size:clamp(12px,2.6cqw,22px)'],
  ['venueplay/app/musical/screen.html', 'color:var(--muted);font-size:clamp(14px,2.2cqw,40px);margin-top:1.6cqw}', 'font-size:clamp(14px,2.2cqw,28px);margin-top:1.6cqw}'],
  ['venueplay/app/musical/screen.html', '#tvWin .winslabel{font-size:clamp(14px,2.2cqw,max(40px,1.4cqw))}', 'max(28px,1.4cqw)'],
@@ -88,8 +88,8 @@ ROWS.forEach(function (r, i) {
 });
 
 // the room kept for the join corner under the bingo left panel and the trivia podium rows follows the box
-ok('tv.html: both bingo left-panel reservations follow the new QR box', count(src('venueplay/tv.html'), 'padding-bottom:calc(5.1cqw + clamp(44px,9.5cqw,320px))') === 2 && count(src('venueplay/tv.html'), 'clamp(44px,8cqw') === 0);
-ok('trivia: the paper-results reservation follows the new QR box', count(src('venueplay/app/trivia/screen.html'), '#tvPR{bottom:calc(4.6cqw + clamp(44px,9.5cqw,320px) + 2px)}') === 1 && count(src('venueplay/app/trivia/screen.html'), 'clamp(44px,8cqw') === 0);
+ok('tv.html: both bingo left-panel reservations follow the new QR box', count(src('venueplay/tv.html'), 'padding-bottom:calc(5.1cqw + clamp(44px,9.5cqw,400px))') === 2 && count(src('venueplay/tv.html'), 'clamp(44px,8cqw') === 0);
+ok('trivia: the paper-results reservation follows the new QR box', count(src('venueplay/app/trivia/screen.html'), '#tvPR{bottom:calc(4.6cqw + clamp(44px,9.5cqw,400px) + 2px)}') === 1 && count(src('venueplay/app/trivia/screen.html'), 'clamp(44px,8cqw') === 0);
 
 print('\n== 4. the cover when the realtime library does not load ==');
 ['musical', 'trivia', 'members', 'raffle'].forEach(function (s) {
@@ -106,7 +106,7 @@ ok('the mark file is the pink play triangle, no text elements', /<path fill="#FF
 
 print('\n== review follow-ups (S1, S4, S5) ==');
 var MU = src('venueplay/app/musical/screen.html'), QRJ = src('venueplay/app/vp-qr.js'), QRC = src('tools/qr-fallback-in-chrome.test.py');
-ok('S1: no mini QR cap of 220 px is left (320 px now, so 4K keeps the share of the wall)', count(src('venueplay/tv.html'), '9.5cqw,220px') + count(src('venueplay/app/trivia/screen.html'), '9.5cqw,220px') + count(MU, '9.5cqw,220px') === 0 && count(src('venueplay/tv.html'), '9.5cqw,320px') === 4 && count(src('venueplay/app/trivia/screen.html'), '9.5cqw,320px') === 3 && count(MU, '9.5cqw,320px') === 2, count(src('venueplay/tv.html'), '9.5cqw,320px') + '/' + count(src('venueplay/app/trivia/screen.html'), '9.5cqw,320px') + '/' + count(MU, '9.5cqw,320px'));
+ok('S1: no mini QR cap of 220 or 320 px is left (400 px now, 28 Nov: at 3840 the box is its full 9.5cqw, 328 px, so 4K is the 1080p wall doubled)', count(src('venueplay/tv.html'), '9.5cqw,220px') + count(src('venueplay/app/trivia/screen.html'), '9.5cqw,220px') + count(MU, '9.5cqw,220px') + count(src('venueplay/tv.html'), '9.5cqw,320px') + count(src('venueplay/app/trivia/screen.html'), '9.5cqw,320px') + count(MU, '9.5cqw,320px') === 0 && count(src('venueplay/tv.html'), '9.5cqw,400px') === 4 && count(src('venueplay/app/trivia/screen.html'), '9.5cqw,400px') === 3 && count(MU, '9.5cqw,400px') === 2, count(src('venueplay/tv.html'), '9.5cqw,400px') + '/' + count(src('venueplay/app/trivia/screen.html'), '9.5cqw,400px') + '/' + count(MU, '9.5cqw,400px'));
 ok('S4: the musical lobby "Waiting for the host" line is clamp(14px,2.2cqw,40px), not max(14px,1.17cqw)', count(MU, '#tvLobby .jsub,#tvLobby .hostline{font-family:\'Hanken Grotesk\',sans-serif;font-weight:600;font-size:clamp(14px,2.2cqw,40px)') === 1 && count(MU, 'max(14px,1.17cqw)') === 0);
 ok('S4: the winner line "show your card to the host" is clamp(11px,2.2cqw,40px), not max(16px,.834cqw)', count(MU, '#tvWin .jsub{font-size:clamp(11px,2.2cqw,40px)}') === 1 && count(MU, 'max(16px,.834cqw)') === 0);
 ok('S5: vp-qr.js fallback has no "Scan not available" words in what it writes', QRJ.replace(/\/\*[\s\S]*?\*\//g, '').indexOf('Scan not available') < 0);

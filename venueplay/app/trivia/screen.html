@@ -300,10 +300,10 @@
   @media (prefers-reduced-motion:reduce){.pcol.hid .medal,.pcol.first.hid .medal,.pcol.landed .pwho{animation:none}}
   /* join corner */
   .tv-join{position:absolute;left:2cqw;bottom:2cqw;display:flex;align-items:center;gap:1cqw;z-index:6;background:rgba(0,0,0,.42);border:1px solid var(--line-2);border-radius:1.2cqw;padding:.8cqw 1.4cqw .8cqw .8cqw;backdrop-filter:blur(4px)}
-  .qrmini{width:clamp(44px,9.5cqw,320px);height:clamp(44px,9.5cqw,320px);background:#fff;border-radius:.6cqw;padding:.9cqw;flex:none}
+  .qrmini{width:clamp(44px,9.5cqw,400px);height:clamp(44px,9.5cqw,400px);background:#fff;border-radius:.6cqw;padding:.9cqw;flex:none}
   .qrmini canvas{display:block;width:100%!important;height:100%!important;image-rendering:pixelated}
-  .tv-join .tjl{font-family:'Hanken Grotesk',sans-serif;font-weight:700;text-transform:none;font-size:clamp(10px,1.8cqw,54px);color:var(--muted)}
-  .tv-join .tjc{font-family:'JetBrains Mono',monospace;font-weight:700;font-size:clamp(13px,2.4cqw,78px);color:var(--gold);letter-spacing:.08em}
+  .tv-join .tjl{font-family:'Hanken Grotesk',sans-serif;font-weight:700;text-transform:none;font-size:clamp(10px,1.8cqw,68px);color:var(--muted)}
+  .tv-join .tjc{font-family:'JetBrains Mono',monospace;font-weight:700;font-size:clamp(13px,2.4cqw,98px);color:var(--gold);letter-spacing:.08em}
   /* NOTHING UNDER THE CARD (14 Oct 2026). The card above, the VenuePlay corner and the venue's
      logo are marked data-fit-avoid, and /app/vp-fit.js moves and scales each wall the least it
      takes to keep clear of them. Punters Reckon is the exception: its board fills the whole wall
@@ -311,7 +311,7 @@
      counter sat under the card. Its layer stops above the card instead (bottom 2cqw, the card's
      QR, its .8cqw padding top and bottom, a hairline border, and 1cqw of air) and the board lays
      itself out in what is left; data-fit-self tells vp-fit not to shrink it on top of that. */
-  #tvPR{bottom:calc(4.6cqw + clamp(44px,9.5cqw,320px) + 2px)}
+  #tvPR{bottom:calc(4.6cqw + clamp(44px,9.5cqw,400px) + 2px)}
 
   .confetti{position:absolute;top:-2cqw;width:.7cqw;height:1.1cqw;min-width:7px;min-height:11px;border-radius:2px;opacity:.95;z-index:8;pointer-events:none;animation:confettiFall linear forwards}
   @keyframes confettiFall{0%{transform:translateY(-3vh) rotate(0);opacity:1}100%{transform:translateY(105vh) rotate(680deg);opacity:.85}}
