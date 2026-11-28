@@ -28529,6 +28529,14 @@ MUTATIONS = [
     ('test-tv-readability-837-26nov.js', 'venueplay/tv.html',
      '.qrmini{width:clamp(44px,9.5cqw,320px);', '.qrmini{width:clamp(44px,9.5cqw,220px);',
      '837.S1: the 4K mini QR is capped at 220 px again (4.6% of the wall)'),
+    # 837 FIX (28 Nov 2026): trivia-newlook measures the bigger join card over the scores and podium only while the
+    # page's own show() rule puts the card there (JOIN_ON_RESULTS false, tvPodium hidden). Bring it back and it is red.
+    ('trivia-newlook-in-chrome.test.py', 'venueplay/app/trivia/screen.html',
+     ' || which==="tvPodium" || VP_PREVIEW', ' || VP_PREVIEW',
+     'in Chrome, 837: the JOIN NOW card shows on the podium again and covers the winners\' steps'),
+    ('trivia-newlook-in-chrome.test.py', 'venueplay/app/trivia/screen.html',
+     '(!JOIN_ON_RESULTS && which==="tvBoard")', '(false && which==="tvBoard")',
+     'in Chrome, 837: the JOIN NOW card shows on the scores and covers the last board rows'),
 
     # INBOX 833 (26 Nov 2026): the worst 20 messages in plain words, the TV silent
     ('test-messages-worst20-26nov.js', 'venueplay/app/musical/play.html',

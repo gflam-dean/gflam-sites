@@ -11,7 +11,8 @@ Tugun Bowls Club's crest), served from this checkout, on Chrome's virtual clock,
       reveal has no "got it right" box. NO COUNTS (Dean, 4 Nov 2026): the ring holds the seconds and SECS only,
       and the phone's result shows no pick counts. No wall is moved or shrunk by vp-fit.
     - the four answer colours are coral, blue, amber and violet, and the right answer turns green
-    - the answer cards and the leaderboard stay clear of where the JOIN NOW card sits on a real night,
+    - the answer cards and the leaderboard stay clear of where the JOIN NOW card sits on a real night (the
+      scores and the podium only while the page's own show() rule puts the card there: today it does not),
       and the question starts below the venue's logo
     - no empty-state words ("No scores yet") on any wall, and the demo never makes a sound card
     - THE GAME'S NAME IS CLEAR (Dean, 3 Nov 2026): "TRIVIA" in Anton, white, at least 2.4% of the screen's
@@ -351,11 +352,23 @@ def tv(B, base, w, h, logo=''):
     gap = round(w * 0.006)
     def clear(rects):
         return bool(J) and all(r[3] + gap <= J[1] or r[0] >= J[2] + gap for r in rects)
-    ok(tag + ': and the leaderboard rows too', clear(bd.get('rows') or []) and len(bd.get('rows') or []) >= 5, [J, (bd.get('rows') or [])[:1]])
-    ok(tag + ': and the podium steps', clear(pd.get('steps') or []) and len(pd.get('steps') or []) == 3, [J, pd.get('steps')])
+    # JOIN CARD RE-AIM (837, 28 Nov 2026). The demo hides the card everywhere, so J is a hidden copy of where it
+    # would sit. On a real night the page's show() hides it on the podium always and on the scores while
+    # JOIN_ON_RESULTS is false (Dean, 5 and 6 Nov 2026), so the rows and steps only have to clear it while the
+    # page's own rule shows it there. Read from the shipped page: set JOIN_ON_RESULTS true, or take tvPodium out of
+    # the rule, and these measure the bigger 837 card again (1920: x130-521, y797-991, over the last rows and step 1).
+    _src = io.open(os.path.join(SITE, 'app/trivia/screen.html'), encoding='utf-8').read()
+    _rule = _re.search(r'\$\("tvJoinCorner"\)\.classList\.toggle\("hidden",([^;]*)\);', _src)
+    _rule = _rule.group(1) if _rule else ''   # no rule found: both count as shown, so the rows must clear the card
+    on_board = not (bool(_re.search(r'var JOIN_ON_RESULTS=false;', _src)) and '(!JOIN_ON_RESULTS && which==="tvBoard")' in _rule)
+    on_podium = 'which==="tvPodium"' not in _rule
+    ok(tag + ': and the leaderboard rows too (or the page hides the card on the scores)', (not on_board or clear(bd.get('rows') or [])) and len(bd.get('rows') or []) >= 5,
+       [on_board, J, (bd.get('rows') or [])[:1]])
+    ok(tag + ': and the podium steps (or the page hides the card on the podium)', (not on_podium or clear(pd.get('steps') or [])) and len(pd.get('steps') or []) == 3,
+       [on_podium, J, pd.get('steps')])
     ok(tag + ': sixteen teams: the wall shows the top ten', bd.get('rowsShown') == 10, bd.get('rowsShown'))
     ok(tag + ': the fullest board (the leader pinned and nine more) was measured', fn.get('layer') == 'tvBoard' and len(fn.get('rows') or []) == 10, [fn.get('layer'), len(fn.get('rows') or [])])
-    ok(tag + ': and clear of the JOIN NOW card', clear(fn.get('rows') or []), [J, (fn.get('rows') or [])[-1:]])
+    ok(tag + ': and clear of the JOIN NOW card (or the page hides the card on the scores)', not on_board or clear(fn.get('rows') or []), [on_board, J, (fn.get('rows') or [])[-1:]])
     for name, x in (('question', q), ('reveal', rv), ('scores', bd), ('podium', pd), ('the fullest board', fn)):
         top = (x.get('lblInk') or [0, 0])[1]
         ok(tag + ': %s: a proper bottom margin (nothing hard against the bottom edge)' % name,
