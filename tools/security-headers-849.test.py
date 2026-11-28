@@ -345,4 +345,6 @@ for site in SITES:
     ok('%s: all %d old lines are still present' % (site, len(old)), not lost, '; '.join(lost[:3]))
 
 print('\n%d passed, %d failed' % (PASS[0], FAIL[0]))
+if not FAIL[0]:
+    print('ALL %d CHECKS PASSED' % PASS[0])    # the pass judge (tools/passwording.py, D211) reads this last line
 sys.exit(1 if FAIL[0] else 0)

@@ -2577,6 +2577,11 @@ MUTATIONS = [
      "if (!bad) print('ALL ' + ran + ' CHECKS PASSED');\n",
      "",
      'the music live suite ends on "N checks, 0 failed" again, a line the pass judge refuses'),
+    # 28 Nov 2026 (last-line-sweep-28nov): security-headers-849 ended on '184 passed, 0 failed', refused by the judge.
+    ('security-headers-849.test.py', 'tools/security-headers-849.test.py',
+     "if not FAIL[0]:\n    print('ALL %d CHECKS PASSED' % PASS[0])",
+     "if not FAIL[0]:\n    pass",
+     'the security headers suite ends on "N passed, 0 failed" again, a line the pass judge refuses'),
     ('suite-queue.test.py', 'tools/suite-queue.py',
      "    return t if t > now else t + 86400",
      "    return t",
