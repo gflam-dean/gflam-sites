@@ -10196,6 +10196,8 @@ async function vpaHandleVenueContacts(request, env, json) {
 
    Served from the Worker rather than read in the browser because vp_game_reports is service-role
    only, and it stays that way. */
+const VPA_QUIET_MAX_COUNTS = 300;   // row 949b: the most player counts one quiet-list call makes
+const VPA_QUIET_PER_VENUE = 20;     // row 949b: and the most one venue's newest-first walk makes
 async function vpaHandleQuietVenues(request, env, json) {
   const actor = await vpaRequireAdmin(request, env, ['owner', 'accounts']);
   if (actor.error) return json({ error: actor.error }, actor.status);
@@ -10214,12 +10216,32 @@ async function vpaHandleQuietVenues(request, env, json) {
     'select=id,name,slug,status,suspended_reason,created_at&order=name.asc,id.asc');
   if (!venues || !venues.length) return json({ ok: true, days: days, venues: [] });
 
-  const latest = {};
-  const note = (id, ts) => {
+  /* ROW 949b (HQ numbers audit 28 Nov 2026, finding 6, MUST). TWO FIXES, ONE RULE EACH.
+     1. Test and house venues are not retention calls: the same rule as Insights (row 949), vprTestVenueIds = a test slug or
+        name (vpbTrustedVenueIsReal) or marked test in HQ, and in the same read HQ's house venues (ours). They are left out
+        here, at the Worker, unless HQ asks with include_test (its "Show test venues"), when they come back flagged.
+     2. Last activity is the latest session with at least ONE REAL PLAYER (not a test seat, not kicked), the same rule
+        Insights uses for a night, counted the same way (vpiCountPlayers: a HEAD count by the database, select=id, limit 1,
+        no player row and no player column ever read). A host alone in a lobby (a 0-player solo session) no longer resets the
+        clock, so a venue that never had a real night is on the call list. A bingo report counts only with players above 0.
+     THE BUDGET. Per venue, newest session first, one count per session until one has a player; before that walk, one count
+     over all its sessions in the window says whether ANY had a player, so a venue of nothing but empty sessions costs one
+     count, not one per session. At most VPA_QUIET_PER_VENUE in one venue's walk and VPA_QUIET_MAX_COUNTS counts per call (worst case about 300 + 5 reads, under the
+     1,000 subrequest limit). A venue the budget does not reach, or whose count fails, keeps the OLD answer (any session
+     counts) and says so (players_unchecked), so a database blip never invents a quiet venue. */
+  const house = new Set();
+  let tests;
+  try { tests = await vprTestVenueIds(env, venues, house); }
+  catch (e) { return json({ error: 'Could not read the test venue marks just now. Please try again.' }, 503); }
+  const withTests = b.include_test === true;
+
+  const latest = {}, anyLatest = {};
+  const note = (id, ts, map) => {
+    const m = map || latest;
     if (!id || !ts) return;
     const t = Date.parse(ts);
     if (!isFinite(t)) return;
-    if (!latest[id] || t > latest[id]) latest[id] = t;
+    if (!m[id] || t > m[id]) m[id] = t;
   };
 
   /* Bounded on purpose. This used to read EVERY session and EVERY game report ever written, on
@@ -10231,21 +10253,58 @@ async function vpaHandleQuietVenues(request, env, json) {
   const cutoffMs = nowMs - lookbackDays * 86400000;
   const cutoff = new Date(cutoffMs).toISOString();
 
-  // Sessions carry the venue directly.
+  // Sessions carry the venue directly. Row 949b: and their id, so each one's real players can be counted.
   const sessions = await vpaSelect(env, 'vp_sessions',
-    'select=venue_id,opened_at,started_at,ended_at' + VPA_NOT_DEMO +
+    'select=id,venue_id,opened_at,started_at,ended_at' + VPA_NOT_DEMO +
     '&or=(started_at.gte.' + cutoff + ',opened_at.gte.' + cutoff + ',ended_at.gte.' + cutoff + ')');
-  for (const r of (sessions || [])) { note(r.venue_id, r.started_at || r.opened_at || r.ended_at); }
-  // Broadcast bingo only ever appears here.
+  const sessOf = {};
+  for (const r of (sessions || [])) {
+    const ts = r.started_at || r.opened_at || r.ended_at;
+    note(r.venue_id, ts, anyLatest);
+    const t = Date.parse(ts || '');
+    if (r.id && isFinite(t)) (sessOf[r.venue_id] = sessOf[r.venue_id] || []).push({ id: r.id, t: t });
+  }
+  // Broadcast bingo only ever appears here. Row 949b: a report is activity only with players above 0.
   const reports = await vpaSelect(env, 'vp_game_reports',
-    'select=venue_id,ended_at,created_at' +
+    'select=venue_id,ended_at,created_at,players' +
     '&or=(ended_at.gte.' + cutoff + ',created_at.gte.' + cutoff + ')');
-  for (const r of (reports || [])) { note(r.venue_id, r.ended_at || r.created_at); }
+  for (const r of (reports || [])) {
+    note(r.venue_id, r.ended_at || r.created_at, anyLatest);
+    if ((parseInt(r.players, 10) || 0) > 0) note(r.venue_id, r.ended_at || r.created_at);
+  }
+
+  const unchecked = {};
+  let budget = VPA_QUIET_MAX_COUNTS;
+  const count = async (sids) => {
+    const need = Math.ceil(sids.length / VPI_CHUNK);
+    if (need > budget) return null;
+    budget -= need;
+    try { return await vpiCountPlayers(env, sids); } catch (e) { return null; }
+  };
+  for (const v of venues) {
+    if (!withTests && (tests.has(v.id) || house.has(v.id))) continue;
+    const list = (sessOf[v.id] || []).filter((x) => !(latest[v.id] && x.t <= latest[v.id])).sort((a, z) => z.t - a.t);
+    if (!list.length) continue;
+    const any = await count(list.map((x) => x.id));
+    if (any === null) { unchecked[v.id] = true; note(v.id, new Date(list[0].t).toISOString()); continue; }
+    if (any === 0) continue;
+    let walked = 0;
+    for (const x of list) {
+      /* One venue never starves the rest: past VPA_QUIET_PER_VENUE empty sessions in a row it keeps the old answer. */
+      const n = (++walked > VPA_QUIET_PER_VENUE) ? null : await count([x.id]);
+      if (n === null) { unchecked[v.id] = true; note(v.id, new Date(list[0].t).toISOString()); break; }
+      if (n > 0) { note(v.id, new Date(x.t).toISOString()); break; }
+    }
+  }
 
   const now = nowMs;
   const out = [];
   for (const v of venues) {
+    const isTest = tests.has(v.id), isHouse = house.has(v.id);
+    if ((isTest || isHouse) && !withTests) continue;
     const last = latest[v.id] || null;
+    // Row 949b: the newest session or report of any kind, when it is newer than the last one with a player (an empty one).
+    const lastAny = anyLatest[v.id] || null;
     const madeMs = Date.parse(v.created_at || '') || now;
     // "Never played" is only sayable about a venue we hold the FULL history for, which means one
     // set up inside the lookback window. An older venue with nothing recent has simply not played
@@ -10269,10 +10328,15 @@ async function vpaHandleQuietVenues(request, env, json) {
       never_played: neverPlayed,
       // No trace in the window, but they are older than it: we genuinely do not know.
       long_gone: !last && !neverPlayed,
+      // Row 949b: never_played now means never had a real player in the window; an empty session after the last real
+      // night is said, so HQ can tell "a host opened a lobby alone" from "nothing at all".
+      last_empty: (lastAny && (!last || lastAny > last)) ? new Date(lastAny).toISOString().slice(0, 10) : null,
+      players_unchecked: !!unchecked[v.id],
+      test: isTest, house: isHouse,
     });
   }
   out.sort((a, z) => a.days_quiet - z.days_quiet);   // soonest quiet first: the winnable ones
-  return json({ ok: true, days: days, count: out.length, venues: out });
+  return json({ ok: true, days: days, count: out.length, venues: out, partial: Object.keys(unchecked).length > 0 });
 }
 
 /* Record what a venue IS, and whether paid-entry games are unlocked for it.

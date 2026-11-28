@@ -601,10 +601,10 @@
       <button class="btn ghost" id="quietRefresh">Refresh</button>
     </div>
     <div class="panel"><div class="tscroll"><table class="qtable">
-      <thead><tr><th>Venue</th><th>Quiet for</th><th>Last game</th><th></th></tr></thead>
+      <thead><tr><th>Venue</th><th>Quiet for</th><th>Last night with players</th><th></th></tr></thead>
       <tbody id="quietRows"></tbody>
     </table></div></div>
-    <div class="note">Sorted <b>shortest quiet first</b>, because a venue that missed one week is the one you can still win back. Last game counts every format: sessions for trivia, musical bingo and raffles, and game reports for broadcast bingo, which opens no session. Bingo is recorded from the first ball, so a night the host never formally ended still counts. A venue that has never run a night is measured from the day it was set up. We only look back a year, so an older venue with nothing in that window reads <b>over a year</b> rather than never.</div>
+    <div class="note">Sorted <b>shortest quiet first</b>, because a venue that missed one week is the one you can still win back. Last night with players counts every format: sessions for trivia, musical bingo and raffles, and game reports for broadcast bingo, which opens no session. A night counts only when at least one real player was in it: a host alone in a lobby, or only staff seats, is an empty session and does not reset the clock (it shows as "empty session" with its date). Test and house venues are not on this list. A venue that has never had a player is measured from the day it was set up. We only look back a year, so an older venue with no player in that window reads <b>over a year</b> rather than never.</div>
   </div>
 
   <!-- ============ CANCELLED ============ -->
@@ -1659,6 +1659,18 @@
   }
   /* WHO IS ON THE QUIET LIST, from what /admin/quiet-venues returned. One filter for the screen and
      the tab badge, so the number on the tab is the number of rows. */
+  /* Row 949b: the Worker leaves test and house venues off the quiet list (one rule with Insights); "Show test venues" asks
+     for them back. */
+  function quietAsk(days){ return S.showTest ? { days:days, include_test:true } : { days:days }; }
+  /* Row 949b: the last-night cell. never_played now means never had a real player; an empty session newer than the last
+     night with players is said with its date, so "a host opened a lobby alone on 26 Nov" is not read as "nothing at all". */
+  function quietLastHtml(v){
+    var empty = v.last_empty ? '<div class="qstate" style="color:var(--muted)">empty session '+esc(fmtWhen(v.last_empty)||v.last_empty)+'</div>' : '';
+    var main = v.never_played ? '<span style="color:var(--roll)">never had a player</span>'
+             : v.long_gone ? '<span style="color:var(--roll)">over a year</span>'
+             : esc(fmtWhen(v.last_game)||v.last_game||"");
+    return main + empty + (v.players_unchecked ? '<div class="qstate" style="color:var(--muted)">players not checked</div>' : '');
+  }
   function quietListFrom(res){
     S.quietSince=S.quietSince||{};
     return (res.venues||[]).filter(function(v){
@@ -1690,7 +1702,7 @@
   function loadTabBadges(){
     if(canBilling()){
       var days=parseInt(($("quietDays")||{}).value,10)||7;
-      Promise.all([ workerPost("/admin/quiet-venues", { days:days }), loadQuietContacts() ]).then(function(both){
+      Promise.all([ workerPost("/admin/quiet-venues", quietAsk(days)), loadQuietContacts() ]).then(function(both){
         var res=both[0]; if(!res || res.error) return;
         setTabBadge("quiet", quietListFrom(res).filter(function(v){ return !quietContacted(v.id); }).length);
       }).catch(function(){});
@@ -1726,7 +1738,7 @@
     tb.innerHTML='<tr><td colspan="5" class="empty">Looking…</td></tr>';
     // Both, before rendering: sorting by "contacted" with the contacts still loading would put
     // the list in one order and then silently reorder it under the cursor.
-    Promise.all([ workerPost("/admin/quiet-venues", { days:days }), loadQuietContacts() ])
+    Promise.all([ workerPost("/admin/quiet-venues", quietAsk(days)), loadQuietContacts() ])
       .then(function(both){ var res=both[0];
       if(res.error){ tb.innerHTML='<tr><td colspan="5" class="empty">'+esc(res.error)+'</td></tr>'; return; }
       /* WHO IS ACTUALLY WORTH A PHONE CALL.
@@ -1753,6 +1765,7 @@
       $("quietCount").textContent = list.length
         ? (todo ? (todo+" to chase"+(todo<list.length?" of "+list.length:"")) : "all "+list.length+" contacted")
         : "none, all busy";
+      if(res.partial) $("quietCount").textContent += " (some not checked for players)";   // row 949b: the count budget ran out or a count failed
       if(!list.length){ tb.innerHTML='<tr><td colspan="4" class="empty">Nobody has been quiet that long. Good sign.</td></tr>'; return; }
       drawQuiet();
     }).catch(function(){ tb.innerHTML='<tr><td colspan="5" class="empty">Could not load that just now.</td></tr>'; });
@@ -1779,9 +1792,7 @@
         // (A second, unused copy of the Contacted cell sat here until 4 Nov 2026; the row below is the one.)
         html += '<tr'+(con?' class="qdone"':'')+'><td><b class="vn" style="display:block">'+esc(v.name||"Venue")+'</b><div class="qstate">'+state+(con?' <span class="qcon">Contacted '+esc(cxWhen(con.created_at))+(con.actor_label?' by '+esc(con.actor_label):'')+'</span>':'')+'</div></td>'
               + '<td class="mono">'+quiet+'</td>'
-              + '<td class="mono">'+(v.never_played ? '<span style="color:var(--roll)">never played</span>'
-                                    : v.long_gone ? '<span style="color:var(--roll)">over a year</span>'
-                                    : esc(fmtWhen(v.last_game)||v.last_game||""))+'</td>'
+              + '<td class="mono">'+quietLastHtml(v)+'</td>'
               + '<td><div class="actcell">'
               +   (con ? '<button class="mini" data-quncontact="'+esc(v.id)+'">Undo contacted</button>' : '<button class="mini win" data-qcontact="'+esc(v.id)+'">Contacted</button>')
               +   '<button class="mini" data-qdetail="'+esc(v.id)+'">'+(S.openQuiet===v.id ? 'Hide' : 'Details')+'</button>'
