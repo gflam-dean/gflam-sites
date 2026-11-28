@@ -2744,7 +2744,7 @@
   "counted_by": "lines"
  },
  "tools/test-hq-numbers-949.js": {
-  "checks": 43,
+  "checks": 63,
   "counted_by": "lines"
  }
 }

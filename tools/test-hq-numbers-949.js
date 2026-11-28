@@ -54,8 +54,9 @@ function workerGet(path) {
 }
 function workerPost(path, body) { ASKED.push(['POST', path]); return Promise.resolve({ ok: true }); }
 var document = { createElement: function () { return { innerHTML: '', className: '' }; } };
+var STOPW = (/\n  var BILL_STOP_WORDS=[^\n]*\n/.exec(HQ) || [''])[0];
 var HQFN = new Function('S', '$', 'workerGet', 'workerPost', 'document', 'REPAINTS',
-  lift(HQ, 'esc') + '\n' + lift(HQ, 'aud') + '\n' + lift(HQ, 'canBilling') + '\n' + lift(HQ, 'venueById') + '\n' + lift(HQ, 'venueName') + '\n' +
+  STOPW + lift(HQ, 'esc') + '\n' + lift(HQ, 'aud') + '\n' + lift(HQ, 'canBilling') + '\n' + lift(HQ, 'venueById') + '\n' + lift(HQ, 'venueName') + '\n' +
   lift(HQ, 'groupRate') + '\n' + lift(HQ, 'billStateOf') + '\n' + lift(HQ, 'chargeCellHtml') + '\n' + lift(HQ, 'billLoadFor') + '\n' +
   lift(HQ, 'billingDetailHtml') + '\n' + lift(HQ, 'usageForMonth') + '\n' + lift(HQ, 'renderUsage') + '\n' + lift(HQ, 'monthLabel') + '\n' +
   'function capList(k, list){ return { list: list, hidden: 0 }; } function moreRowHtml(){ return ""; } function discLine(){ return ""; } function discountFormHtml(){ return "<form>"; }\n' +
@@ -149,7 +150,7 @@ async function settle() { for (var i = 0; i < 60; i++) await null; }
     ];
     var BILL2 = { p1: vpaCardBilling({ status: 'active' }, 9000, 1, 'aud'), t1: vpaCardBilling({ status: 'trialing' }, 0, 1, 'aud'),
       x1: vpaCardBilling({ status: 'active' }, 3000, 1, 'aud'), u1: vpaCardBilling({ status: 'active' }, null, 1, null),
-      s1: vpaCardBilling({ status: 'past_due' }, 0, 1, 'aud'), n1: vpaCardBilling({ status: 'trialing' }, 0, 1, 'aud'),
+      s1: vpaCardBilling({ status: 'past_due' }, 9000, 1, 'aud'),   // paid before, now past due (the Jolly Jess case, review 949 M1) n1: vpaCardBilling({ status: 'trialing' }, 0, 1, 'aud'),
       m1: vpaCardBilling({ status: 'active' }, 9000, 1, 'aud'), q1: vpaCardBilling({ status: 'trialing' }, 0, 1, 'aud') };
     var MARKS = [ { action: 'venue_marked_house', target: 'venue:h1', created_at: '2026-11-28T03:00:00Z' },
                   { action: 'venue_marked_test', target: 'venue:m1', created_at: '2026-11-28T02:00:00Z' },
@@ -164,7 +165,7 @@ async function settle() { for (var i = 0; i < 60; i++) await null; }
       ['cxVenueId', 'isArchived', 'isTest', 'hideAsTest', 'loadTestFlags', 'testByName', 'isHouse', 'notCustomer', 'hasLeft', 'isCancelling',
        'canBilling', 'billStateOf', 'payWords', 'billLoadFor', 'renderStats'].map(function (n) { return lift(HQ, n); }).join('\n') + '\n' +
       'function isProspect(){ return false; } function renderBilling(){} function renderUsage(){}\n' +
-      'return { loadTestFlags: loadTestFlags, renderStats: renderStats, testByName: testByName, notCustomer: notCustomer, isHouse: isHouse, isTest: isTest };');
+      'return { payWords: payWords, billStateOf: billStateOf, loadTestFlags: loadTestFlags, renderStats: renderStats, testByName: testByName, notCustomer: notCustomer, isHouse: isHouse, isTest: isTest };');
     var G;
     function boot2(role, showTest) {
       S2 = { venues: W, adminRole: role, loaded: true, prospectsKnown: true, live: {}, groups: [], showTest: !!showTest, cancelling: { n1: true },
@@ -194,7 +195,9 @@ async function settle() { for (var i = 0; i < 60; i++) await null; }
     await settle();
     check('it asked Stripe (billing_only) only for the independent customer venues with a card account: never a test, house, cancelled, comp or group venue',
       ASK2.map(function (a) { return (/venue_id=([^&]+)/.exec(a) || [])[1]; }).join() === 'p1,t1,x1,u1,s1' && ASK2.every(function (a) { return /^\/admin\/venue-detail\?billing_only=1&venue_id=/.test(a); }), ASK2);
-    check('after Stripe: "2 paying · 1 on free trial · 1 comp · 3 not checked" (the converted trial is paying; unread and past due are not checked)', $2('stVenuesPay').textContent === '2 paying · 1 on free trial · 1 comp · 3 not checked', $2('stVenuesPay').textContent);
+    check('after Stripe: "2 paying · 1 on free trial · 1 comp · 1 not paying now · 2 not checked" (the converted trial is paying; the club that paid before and is now past due is NOT paying; unread and group are not checked)', $2('stVenuesPay').textContent === '2 paying · 1 on free trial · 1 comp · 1 not paying now · 2 not checked', $2('stVenuesPay').textContent);
+    var splitN = ($2('stVenuesPay').textContent.match(/\d+/g) || []).reduce(function (a, b) { return a + parseInt(b, 10); }, 0);
+    check('the split adds up to the headline (paying + trial + comp + not paying now + not checked + checking = 7)', splitN === parseInt($2('stVenues').textContent, 10) && splitN === 7, [splitN, $2('stVenues').textContent]);
     check('the headline number was painted exactly once, though the card is redrawn when Stripe answers (it needs no Stripe read, so it cannot jump)', PAINTS.join() === '7', PAINTS);
     check('the Suspended card still counts the unpaid customer (1)', $2('stSusp').textContent === '1', $2('stSusp').textContent);
     boot2('owner', true); G.renderStats();
@@ -210,6 +213,54 @@ async function settle() { for (var i = 0; i < 60; i++) await null; }
     check('the Worker accepts the two house marks from HQ, and names them in the Audit tab', /'venue_marked_house', 'venue_unmarked_house'\];/.test(WSRC) && /venue_marked_house: function \(d, at\)/.test(WSRC));
     check('HQ reads the house marks in the same audit query as the test marks', /\.in\("action",\["venue_marked_test","venue_unmarked_test","venue_marked_house","venue_unmarked_house"\]\)/.test(HQ));
     check('the card on the page has the split and the not-counted lines', /id="stVenuesPay"/.test(HQ) && /id="stVenuesOut"/.test(HQ));
+
+    /* ================= Review 949 M1: paying means paying NOW (Stripe status first) ================= */
+    print('');
+    print('11. Review 949 M1: each Stripe status, through the Worker\'s vpaCardBilling, in the Charge cell and the Details');
+    boot('owner');
+    var vP = vb('vP');   // a single-account venue with a $2.20 group rate: the one that would show "Estimate $X"
+    function asStripe(sub, paid, n) { S.bill = { vP: vpaCardBilling(sub, paid, n == null ? 1 : n, 'aud') }; S.billAsked = { vP: true }; S.billDone = { vP: true }; return F.chargeCellHtml(vP, 150); }
+    var CASES = [
+      ['active, paid',                    { status: 'active' }, 66000, 'paid',    'estimate',  'Estimate $150.00'],
+      ['active, nothing paid yet',        { status: 'active' }, 0,     'open',    'unchecked', 'Not checked'],
+      ['past_due after paying',           { status: 'past_due' }, 66000, 'overdue', 'overdue', 'Payment overdue'],
+      ['past_due, never paid',            { status: 'past_due' }, 0,   'overdue', 'overdue',   'Payment overdue'],
+      ['unpaid after paying',             { status: 'unpaid' }, 66000, 'overdue', 'overdue',   'Payment overdue'],
+      ['paused after paying',             { status: 'paused' }, 66000, 'stopped', 'stopped',   'Paused in Stripe'],
+      ['canceled after paying',           { status: 'canceled' }, 66000, 'stopped', 'stopped', 'Cancelled in Stripe'],
+      ['incomplete',                      { status: 'incomplete' }, 0, 'stopped', 'stopped',   'First payment not made'],
+      ['incomplete_expired',              { status: 'incomplete_expired' }, 0, 'stopped', 'stopped', 'First payment not made'],
+      ['trialing again after paying',     { status: 'trialing' }, 66000, 'trial', 'trial',     'Trial, no charge'],
+      ['trialing, never paid',            { status: 'trialing' }, 0,   'trial',   'trial',     'Trial, no charge'],
+      ['no status at all (paid before)',  null, 66000,                 'unknown', 'unchecked', 'Not checked'],
+      ['a status Stripe may add later',   { status: 'something_new' }, 66000, 'unknown', 'unchecked', 'Not checked']
+    ];
+    CASES.forEach(function (c) {
+      var h = asStripe(c[1], c[2]);
+      check(c[0] + ': state ' + c[3] + ', cell "' + c[5] + '"' + (c[3] === 'paid' ? '' : ', no dollar figure'),
+        F.billStateOf(vP) === c[3] && cellKind(h) === c[4] && text(h) === c[5] && (c[3] === 'paid' || h.indexOf('$') < 0), [F.billStateOf(vP), text(h)]);
+    });
+    var hG = asStripe({ status: 'active' }, 66000, 2);
+    check('a group account (2 venues on one card account), active and paid: Not checked, no dollar figure (the status is the group\'s)', F.billStateOf(vP) === 'group' && text(hG) === 'Not checked', [F.billStateOf(vP), text(hG)]);
+    asStripe({ status: 'past_due' }, 66000);
+    var dO = F.billingDetailHtml({ venue_id: 'vP', plan_cap: 60, overage_players: 8 }, vP, 2.2);
+    check('Details for a venue that paid before and is now past due: "Not paying now (Payment overdue)", no dollar line', /data-chgnote="notnow"/.test(dO) && /Not paying now \(Payment overdue\)\./.test(dO) && !/\$\d/.test(dO.replace(/<form>[\s\S]*/, '')), text(dO));
+    asStripe({ status: 'canceled' }, 66000);
+    var dX = F.billingDetailHtml({ venue_id: 'vP', plan_cap: 60, overage_players: 8 }, vP, 2.2);
+    check('Details for a cancelled subscription that paid before: "Not paying now (Cancelled in Stripe)", no dollar line', /Not paying now \(Cancelled in Stripe\)\./.test(dX) && !/\$\d/.test(dX.replace(/<form>[\s\S]*/, '')), text(dX));
+
+    print('');
+    print('12. Review 949 M1: the headline split counts only an active paid subscription as paying, and still adds up');
+    boot2('owner');
+    var MIX = [['active', 9000], ['active', 0], ['past_due', 9000], ['unpaid', 9000], ['paused', 9000], ['canceled', 9000], ['trialing', 9000], ['trialing', 0], [null, 9000]];
+    var LIST = MIX.map(function (m, i) { return { id: 'mx' + i, name: 'Mix ' + i, slug: 'mix-' + i, founding_id: 'fm' + i, status: 'active' }; });
+    S2.bill = {}; S2.billAsked = {}; S2.billDone = {};
+    LIST.forEach(function (v, i) { S2.bill[v.id] = vpaCardBilling(MIX[i][0] ? { status: MIX[i][0] } : null, MIX[i][1], 1, 'aud'); S2.billAsked[v.id] = true; S2.billDone[v.id] = true; });
+    var words = G.payWords(LIST);
+    check('9 venues that have all paid before (bar two): "1 paying · 2 on free trial · 4 not paying now · 2 not checked"', words === '1 paying · 2 on free trial · 4 not paying now · 2 not checked', words);
+    var wN = (words.match(/\d+/g) || []).reduce(function (a, b) { return a + parseInt(b, 10); }, 0);
+    check('the split adds up to the list (9)', wN === LIST.length, [wN, LIST.length]);
+    check('with nobody overdue or stopped, the words have no "not paying now" part (the card stays as short as before)', G.payWords(LIST.slice(0, 2)) === '1 paying · 0 on free trial · 1 not checked', G.payWords(LIST.slice(0, 2)));
   } catch (e) { check('the scenes ran without throwing', false, String(e && e.stack || e)); }
   print('');
   print(fails ? (fails + ' FAILED, ' + ran + ' run') : ('ALL ' + ran + ' CHECKS PASSED'));

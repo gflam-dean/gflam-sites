@@ -34658,6 +34658,23 @@ MUTATIONS = [
      '    if(String($("stVenues").textContent)!==String(active.length)) $("stVenues").textContent=active.length;',
      '    $("stVenues").textContent=active.length;',
      'the Customer venues number is painted again when Stripe answers'),
+    # ---- 28 Nov 2026: review 949 M1, tools/test-hq-numbers-949.js sections 11-12 (paying means an ACTIVE paid subscription, not "ever paid")
+    ('test-hq-numbers-949.js', 'venueplay/app/hq.html',
+     '    var s=String(b.status||"");\n',
+     '    if(b.state==="paid") return "paid"; var s=String(b.status||"");\n',
+     'a venue that paid before and is now past due, paused or cancelled is counted as paying, with an Estimate'),
+    ('test-hq-numbers-949.js', 'venueplay/app/hq.html',
+     '    if(s==="trialing") return "trial";\n',
+     '',
+     'a subscription trialing again after earlier payments is not shown as a free trial'),
+    ('test-hq-numbers-949.js', 'venueplay/app/hq.html',
+     "    if(st===\"overdue\") return '<span data-chg=\"overdue\"",
+     "    if(false) return '<span data-chg=\"overdue\"",
+     'a past due or unpaid venue reads "Not checked" instead of "Payment overdue"'),
+    ('test-hq-numbers-949.js', 'venueplay/app/hq.html',
+     '+(n.notnow?" · "+n.notnow+" not paying now":"")',
+     '',
+     'the headline split drops the not-paying-now venues and no longer adds up to the headline'),
 ]
 
 
