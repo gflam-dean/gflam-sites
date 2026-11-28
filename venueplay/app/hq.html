@@ -676,10 +676,10 @@
 
     <div class="lblk">This month by venue <span id="billMonth" class="mono" style="color:var(--gold)"></span></div>
     <div class="panel"><div class="tscroll"><table>
-      <thead><tr><th>Venue</th><th>Billing</th><th>Peak players</th><th>Included</th><th>Overage</th><th style="text-align:right">Est charge</th><th></th></tr></thead>
+      <thead><tr><th>Venue</th><th>Billing</th><th>Peak players</th><th>Included</th><th>Overage</th><th style="text-align:right">Charge</th><th></th></tr></thead>
       <tbody id="billingRows"></tbody>
     </table></div></div>
-    <div class="note">Peak rule: the single biggest metered night sets the month. Raffles and members draws never count. Open <b>Details</b> to apply a discount. Dollar estimates use the group's negotiated rate; independent venue rates live in the record (Worker only).</div>
+    <div class="note">Peak rule: the single biggest metered night sets the month. Raffles and members draws never count. Open <b>Details</b> to apply a discount. Charge says what Stripe says: <b>Trial, no charge</b> for a free trial, <b>Comp, no charge</b> for a comp account, an <b>Estimate</b> from the group's rate only once Stripe shows a payment (never an invoice), and <b>Not checked</b> for anything Stripe has not confirmed. Independent venue rates live in the record (Worker only).</div>
 
     <div class="lblk">GST set-aside</div>
     <div class="panel" id="gstPanel">
@@ -732,7 +732,7 @@
       <button class="btn ghost sp" id="usageCsv">Download CSV</button>
     </div>
     <div class="panel"><div class="tscroll"><table>
-      <thead><tr><th>Venue</th><th>Sessions</th><th>Peak billable</th><th>Included</th><th>Overage</th><th style="text-align:right">Est overage charge</th></tr></thead>
+      <thead><tr><th>Venue</th><th>Sessions</th><th>Peak billable</th><th>Included</th><th>Overage</th><th style="text-align:right">Overage charge</th></tr></thead>
       <tbody id="usageRows"></tbody>
     </table></div></div>
     <div class="note">Counted live from the sessions themselves, the same way an overage charge is counted, so a figure here cannot disagree with an invoice. Peak rule: the biggest metered night sets the month, so two busy Saturdays are one charge and not two. Raffles and members draws mint no players and never count. A phone that opened the page but was never dealt in is not billed.</div>
@@ -3707,6 +3707,45 @@
   function groupRate(v){ if(v.group_id && S.groupById[v.group_id] && S.groupById[v.group_id].negotiated_rate_cents!=null) return S.groupById[v.group_id].negotiated_rate_cents/100; return null; }
   function usageByVenue(id){ var rows=usageForMonth(); for(var i=0;i<rows.length;i++){ if(rows[i].venue_id===id) return rows[i]; } return null; }
 
+  /* ROW 949 (HQ numbers audit 28 Nov 2026, MUST 1): A DOLLAR FIGURE ONLY WHEN STRIPE SAYS THEY PAID. The Billing and Usage
+     tables priced every group venue as (plan cap + over) x rate under "Est charge", trial or not, free month or not: the
+     Northcott "$150 for a free trial" pattern. DISPLAY ONLY: nothing here charges, writes or changes a bill. The state is
+     the one the cancelled card already reads (/admin/venue-detail?billing_only=1, vpaCardBilling: paid, trial, open, group,
+     unknown) plus the account's own comp mark from /admin/accounts. Paid = the formula, labelled Estimate, never as fact;
+     a free trial = "Trial, no charge"; a comp account = "Comp, no charge"; anything Stripe has not confirmed = "Not checked". */
+  function billStateOf(v){
+    if(!v) return null;
+    var a=v.founding_id ? (S.acctStatus||{})[v.founding_id] : null;
+    if(a && a.status==="comp") return "comp";
+    var b=(S.bill||{})[v.id];
+    return (b && b.state) || null;
+  }
+  function chargeCellHtml(v, dollars){
+    var st=billStateOf(v);
+    if(st==="trial") return '<span data-chg="trial">Trial, no charge</span>';
+    if(st==="comp") return '<span data-chg="comp">Comp, no charge</span>';
+    if(st==="paid") return dollars!=null ? '<span data-chg="estimate" title="Worked out from the plan and the rate, not an invoice">Estimate '+aud(dollars)+'</span>'
+                                          : '<span data-chg="paying" style="color:var(--muted)">Paying: see Stripe</span>';
+    if(v && S.billAsked && S.billAsked[v.id] && !(S.billDone||{})[v.id]) return '<span data-chg="checking" style="color:var(--faint)">Checking Stripe&hellip;</span>';
+    return '<span data-chg="unchecked" style="color:var(--faint)">Not checked</span>';
+  }
+  /* Asks the billing state for venues that have their own card account (one light call each, one at a time, at most 60 a
+     page load, each venue once), then repaints once. Owner and Accounts only: the route refuses anyone else. */
+  function billLoadFor(vs){
+    if(!canBilling()) return;
+    S.bill=S.bill||{}; S.billAsked=S.billAsked||{}; S.billDone=S.billDone||{};
+    var ids=(vs||[]).filter(function(v){ return v && v.founding_id && !S.billAsked[v.id] && billStateOf(v)!=="comp"; })
+      .map(function(v){ return v.id; }).slice(0,60);
+    if(!ids.length) return;
+    ids.forEach(function(id){ S.billAsked[id]=true; });
+    (function next(i){
+      if(i>=ids.length){ renderStats(); renderBilling(); renderUsage(); return; }
+      workerGet("/admin/venue-detail?billing_only=1&venue_id="+encodeURIComponent(ids[i])).then(function(r){
+        if(r && !r.error && r.billing) S.bill[ids[i]]=r.billing;
+      }).catch(function(){}).then(function(){ S.billDone[ids[i]]=true; next(i+1); });
+    })(0);
+  }
+
   /* BILLING HEALTH, FROM OUR OWN RECORDS.
 
      What used to be here was one sentence saying payment health "is not readable from this
@@ -3865,7 +3904,7 @@
       var overCell=over>0?'<span class="badge gold">+'+over+' over</span>':'<span style="color:var(--muted)">None</span>';
       var rate=v?groupRate(v):null;
       var est= u._noUsageYet ? '<span style="color:var(--faint)">No nights yet</span>'
-             : (rate!=null ? aud(((u.plan_cap||0)+over)*rate) : '<span style="color:var(--faint)">Worker</span>');
+             : chargeCellHtml(v, rate!=null ? ((u.plan_cap||0)+over)*rate : null);   // row 949: Stripe's state decides, never the formula alone
       var hasDisc = S.discounts.some(function(d){ return d.target_type==="venue" && d.target_id===u.venue_id; });
       var tr=document.createElement("tr");
       tr.innerHTML='<td class="vn">'+esc(venueName(u.venue_id))+(hasDisc?' <span class="badge gold">Disc</span>':'')+'</td>'+
@@ -3881,16 +3920,25 @@
       b.appendChild(dt);
     });
     if(capB.hidden) b.insertAdjacentHTML("beforeend", moreRowHtml("billing", capB.hidden, 7, 100));
+    billLoadFor(rows.map(function(u){ return venueById(u.venue_id); }));   // row 949: what Stripe says, then one repaint
     renderDiscounts();
   }
   function billingDetailHtml(u,v,rate){
     var over=u.overage_players||0, h='';
     if(u._noUsageYet){
       h+='<div class="note" style="margin:0 0 6px">This venue has run no metered night in the window, so there is nothing to break down. That is a real answer now, not a missing feature. You can still set a rate for a period below and it applies from their next invoice.</div>';
-    } else if(rate!=null){
+    } else if(billStateOf(v)==="trial"){
+      // row 949: a free trial is never priced, however many players it had.
+      h+='<div class="note" style="margin:0 0 6px" data-chgnote="trial">On the free trial (Stripe): no charge. No dollar figure is worked out for a trial.</div>';
+    } else if(billStateOf(v)==="comp"){
+      h+='<div class="note" style="margin:0 0 6px" data-chgnote="comp">A comp account: no charge.</div>';
+    } else if(rate!=null && billStateOf(v)==="paid"){
       h+='<div class="bkline"><span class="l">Included ('+(u.plan_cap||0)+' x '+aud(rate)+')</span><span class="r">'+aud((u.plan_cap||0)*rate)+'</span></div>';
       if(over>0) h+='<div class="bkline"><span class="l">Peak add-on ('+over+' over x '+aud(rate)+')</span><span class="r">'+aud(over*rate)+'</span></div>';
-      h+='<div class="bkline tot"><span class="l">Estimated charge (GST inclusive)</span><span class="r">'+aud(((u.plan_cap||0)+over)*rate)+'</span></div>';
+      h+='<div class="bkline tot"><span class="l">Estimate, GST inclusive (not an invoice)</span><span class="r">'+aud(((u.plan_cap||0)+over)*rate)+'</span></div>';
+    } else if(rate!=null){
+      // row 949: the group rate is known but Stripe has not said they paid, so no dollar figure is shown as if it were a bill.
+      h+='<div class="note" style="margin:0 0 6px" data-chgnote="unchecked">Not checked against Stripe, so no dollar figure is shown. A free trial, a free month, a credit or a discount would all change it. Stripe and the invoice are the record.</div>';
     } else {
       h+='<div class="note" style="margin:0 0 6px">Dollar amounts for independent venues use the founding rate, which is not readable here. The billing Worker computes the invoice.</div>';
     }
@@ -4369,7 +4417,7 @@
     rows.forEach(function(u){
       var v=null; for(var i=0;i<S.venues.length;i++){ if(S.venues[i].id===u.venue_id){ v=S.venues[i]; break; } }
       var over=u.overage_players||0, rate=v?groupRate(v):null;
-      var est= rate!=null ? aud(over*rate) : '<span style="color:var(--faint)">Worker</span>';
+      var est= chargeCellHtml(v, rate!=null ? over*rate : null);   // row 949: same rule as the Billing table
       var tr=document.createElement("tr");
       tr.innerHTML='<td class="vn">'+esc(venueName(u.venue_id))+'</td>'+
         '<td class="num">'+(u.nights!=null?u.nights:(u.sessions_count!=null?u.sessions_count:"-"))+'</td>'+
@@ -4380,6 +4428,7 @@
       b.appendChild(tr);
     });
     if(capU.hidden) b.insertAdjacentHTML("beforeend", moreRowHtml("usage", capU.hidden, 6, 100));
+    billLoadFor(rows.map(function(u){ return venueById(u.venue_id); }));
   }
   $("usageCsv").addEventListener("click", function(){
     var rows=[["Venue","Sessions","Peak billable players","Included cap","Overage players","Period month"]];

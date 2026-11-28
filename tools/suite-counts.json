@@ -2742,5 +2742,9 @@
  "tools/hq-insights-in-chrome.test.py": {
   "checks": 16,
   "counted_by": "lines"
+ },
+ "tools/test-hq-numbers-949.js": {
+  "checks": 26,
+  "counted_by": "lines"
  }
 }
