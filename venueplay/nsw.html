@@ -1617,20 +1617,6 @@
 
   /* ---------- Return from Stripe ---------- */
   var params = new URLSearchParams(window.location.search);
-    function vpLeadSource(form) {
-      /* Where this lead came from: the page, the utm tags, the site that sent them, the offer code. Marketing attribution only:
-         no IP, nothing typed in the form. The first visit's tags are kept for the session, so a visitor who clicks round the site first still counts. Called once on page load (below) so the first page is remembered, not just the one with the form. */
-      var o = { form: form, page: location.pathname }, keys = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'], saved = null, hit = false;
-      try { var q = new URLSearchParams(location.search); keys.forEach(function (k) { var v = q.get(k); if (v && /^[A-Za-z0-9 _.+-]{1,80}$/.test(v)) { o[k] = v; hit = true; } }); } catch (e) {}
-      try { if (document.referrer) { var h = new URL(document.referrer).hostname; if (h && h !== location.hostname) { o.referrer = h; hit = true; } } } catch (e) {}
-      try { if (hit) sessionStorage.setItem('vp_lead_src', JSON.stringify(o)); else saved = JSON.parse(sessionStorage.getItem('vp_lead_src') || 'null'); } catch (e) {}
-      var su = null; try { su = JSON.parse(sessionStorage.getItem('vpsUtm') || 'null'); } catch (e) {}   // vp-subscribe.js saves the tags at page load
-    if (su && typeof su === 'object') keys.forEach(function (k) { if (su[k] && !o[k] && !(saved && saved[k]) && /^[A-Za-z0-9 _.+-]{1,80}$/.test(String(su[k]))) o[k] = String(su[k]); });
-    if (saved && typeof saved === 'object') keys.concat(['referrer']).forEach(function (k) { if (saved[k] && !o[k]) o[k] = saved[k]; });
-      try { if (window.VP_OFFER && window.VP_OFFER.code) o.offer_code = String(window.VP_OFFER.code).slice(0, 40); } catch (e) {}
-      return o;
-    }
-  try { vpLeadSource('contact'); } catch (e) {}
   if (params.get('vp') === 'success' || params.get('vp') === 'return') {
     var f = document.getElementById('vp-form'); if (f) f.style.display = 'none';
     var s = document.getElementById('vp-success'); if (s) { s.classList.add('show'); s.scrollIntoView({ behavior:'smooth', block:'center' }); }
@@ -1723,7 +1709,7 @@
     fetch(VP_WORKER + '/contact', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: name, email: email, phone: phone, venue: venue, postcode: postcode, message: message, source: (function () { try { return vpLeadSource('contact'); } catch (e) { return null; } })() })
+      body: JSON.stringify({ name: name, email: email, phone: phone, venue: venue, postcode: postcode, message: message })
     })
     .then(function(r){ if (!r.ok) throw new Error('send failed'); ctDone(); })
     .catch(function(){

@@ -376,17 +376,6 @@
     repliesLoad(false);
   }
   function inView(t, v) { var def = VIEWS.filter(function (x) { return x[0] === v; })[0]; return !def || !def[2] || def[2].indexOf(t.status) !== -1; }
-  /* Where a website lead came from (migration 230, lead_source): read only, one line. */
-  function cameFrom(src) {
-    if (!src || typeof src !== "object") return "";
-    var bits = [], utm = [src.utm_source, src.utm_medium, src.utm_campaign].filter(Boolean).join(" / ");
-    if (src.page) bits.push("page " + src.page);
-    if (utm) bits.push("utm " + utm);
-    if (src.referrer_host) bits.push("from " + src.referrer_host);
-    if (src.offer_code) bits.push("code " + src.offer_code);
-    if (src.form) bits.push("form " + src.form);
-    return bits.join(", ");
-  }
   function placeOf(t) { return S.venues[t.venue_id] || (t.room_code ? (t.brand === "partyplay" ? "Party " : "Room ") + t.room_code : ""); }
   function matches(t, q) {
     if (!q) return true;
@@ -515,7 +504,6 @@
             (t.contact_phone ? '<br><a href="tel:' + hdEsc(String(t.contact_phone).replace(/[^\d+]/g, "")) + '">' + hdEsc(t.contact_phone) + "</a>" : "") +
             (ctx.venue_name ? "<br>" + hdEsc(ctx.venue_name) : "") + (t.room_code ? "<br>" + (t.brand === "partyplay" ? "Party " : "Room ") + hdEsc(t.room_code) : "") +
             (t.source_address ? '<br><span style="color:var(--faint)">Sent to ' + hdEsc(t.source_address) + "</span>" : "") +
-            (cameFrom(t.lead_source) ? '<br><span style="color:var(--faint)" title="Where the website lead came from: marketing attribution, no personal data">Came from ' + hdEsc(cameFrom(t.lead_source)) + "</span>" : "") +
             '<br><span style="color:var(--faint)">' + hdEsc(catLabel(t.category, t.brand)) + " &middot; " + hdEsc(CH[t.channel] || t.channel) + "</span></div>" +
           '<div class="lblk">Their other tickets</div><div id="hdPast">' + (past.length ? past.map(function (x) {
             return '<button class="hdpast" data-no="' + x.ticket_no + '"><span class="no">#' + x.ticket_no + "</span>" + hdEsc(x.subject || "") + ' <span class="badge ' + ({ "new": "gold", open: "gold", waiting: "indep", closed: "idle" }[x.status] || "idle") + '">' + hdEsc(ST[x.status] || x.status) + "</span></button>";

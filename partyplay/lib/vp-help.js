@@ -125,18 +125,6 @@
   }
 
   /* ---- what this page knows about where the person is ---- */
-  /* Where a sales enquiry came from: the page, the utm tags, the site that sent them. Marketing attribution only; the Worker checks every field. */
-  function leadSource(form) {
-    var o = { form: form, page: root.location.pathname }, keys = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term"], saved = null, hit = false;
-    try { var q = new root.URLSearchParams(root.location.search); keys.forEach(function (k) { var v = q.get(k); if (v && /^[A-Za-z0-9 _.+-]{1,80}$/.test(v)) { o[k] = v; hit = true; } }); } catch (e) {}
-    try { if (doc.referrer) { var h = new root.URL(doc.referrer).hostname; if (h && h !== root.location.hostname) { o.referrer = h; hit = true; } } } catch (e) {}
-    try { if (hit) root.sessionStorage.setItem("vp_lead_src", JSON.stringify(o)); else saved = JSON.parse(root.sessionStorage.getItem("vp_lead_src") || "null"); } catch (e) {}
-    var su = null; try { su = JSON.parse(root.sessionStorage.getItem("vpsUtm") || "null"); } catch (e) {}   // vp-subscribe.js saves the tags at page load
-    if (su && typeof su === "object") keys.forEach(function (k) { if (su[k] && !o[k] && !(saved && saved[k]) && /^[A-Za-z0-9 _.+-]{1,80}$/.test(String(su[k]))) o[k] = String(su[k]); });
-    if (saved && typeof saved === "object") keys.concat(["referrer"]).forEach(function (k) { if (saved[k] && !o[k]) o[k] = saved[k]; });
-    return o;
-  }
-
   function roomCode() {
     if (BRAND === "partyplay") {
       var c = qs("code"); if (c) return c.toUpperCase();
@@ -511,7 +499,6 @@
                  phone: phone ? phone.value : "", message: m, code: roomCode(), slug: BRAND === "venueplay" ? venueSlug() : "",
                  game: sales || pubVenue ? "" : gameName(ctx), device: deviceId(), website: hp.value, issue_id: issue ? issue.id : undefined };
         if (leadName) { body.venue_name = String(leadName.value || "").trim(); body.locality = String(leadPlace.value || "").trim(); body.venue_site = String(leadSite.value || "").trim(); }
-        if (k === "sales") try { body.source = leadSource("help"); } catch (e) {}   // where this lead came from (marketing attribution, no IP)
         if (pubVenue) { body.category = kind.value; body.venue = w; }
         else if (/^[A-Za-z0-9]{6}$/.test(w)) body.code = w.toUpperCase();   // the code off the big screen
         else if (w) body.venue = w;
