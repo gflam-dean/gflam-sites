@@ -2750,5 +2750,9 @@
  "tools/test-hq-numbers-949b.js": {
   "checks": 119,
   "counted_by": "lines"
+ },
+ "tools/test-hq-month-949c.js": {
+  "checks": 41,
+  "counted_by": "lines"
  }
 }

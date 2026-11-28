@@ -22239,43 +22239,82 @@ function vprTrend(c) {
   return { level: 'steady', words: '' };
 }
 
+/* ROW 949c (HQ numbers audit 28 Nov 2026, finding 3, the Monthly report half). HQ ONLY: a night counts in HQ's month only
+   when at least one real player was there, the rule Insights has had since row 949 (not a test seat, not kicked; here the
+   monthly report's own count of that night, vprFigures night_list[].players, which also takes the billing played_at rule and a
+   broadcast-only bingo's end report, so a 40-player broadcast night is a night and a solo test is not). A night with a game
+   and nobody real is an EMPTY night: counted on its own, never a night, a venue with a night or a game, and never in the "a
+   night" average. Pure, from figures already worked out: no read, no player row, no column of a player, 0 subrequests.
+   vprFigures itself is NOT changed: it is the one answer the venue's own email and page show, and a number a venue sees
+   changes only on Dean's word (builds/row-949c-28nov.md). */
+function vprHqNights(f) {
+  const list = (f && f.night_list) || [];
+  const real = list.filter((n) => n.players > 0), empty = list.filter((n) => !(n.players > 0));
+  const formats = {};
+  real.forEach((n) => (n.formats || []).forEach((x) => { (formats[x] = formats[x] || { nights: 0 }).nights++; }));
+  const visits = (f && f.player_visits) || 0;
+  return { nights: real.length, empty_nights: empty.length,
+    games: real.reduce((t, n) => t + (n.games || 0), 0), empty_games: empty.reduce((t, n) => t + (n.games || 0), 0),
+    avg_per_night: real.length ? Math.round(visits / real.length) : 0, formats: formats };
+}
+
 /* HQ's month, every venue, worked out from scratch. Reads 13 months of every venue, so it runs
    on the 1st between 2am and 7am (vprStoreHqMonth) and on an owner's Refresh, never just because
-   somebody opened HQ (Dean, 31 Oct 2026). Throws when the reads fail. Counts only. */
+   somebody opened HQ (Dean, 31 Oct 2026). Throws when the reads fail. Counts only.
+   Row 949c: nights by vprHqNights (a real player, empty nights apart), and the customer totals leave out test AND house venues
+   (vprTestVenueIds with the house set, the Insights rule, row 949 MUST 2); each of those is added up on its own line
+   (not_counted) so nothing is lost from sight. The one extra read is the house half of the audit read vprTestVenueIds
+   already makes (the same request, two more action names): 0 extra subrequests. */
 async function vprHqReport(env, month, now) {
   const venues = await vpaSelectAll(env, 'vp_venues', 'select=id,name,slug,status,timezone,founding_id,created_at&order=id.asc');
   const reps = await vprMonth(env, venues, month, now);
-  const tests = await vprTestVenueIds(env, venues);
+  const house = new Set();
+  const tests = await vprTestVenueIds(env, venues, house);
+  const hqn = {};
   const rows = [];
   venues.forEach((v) => {
     const r = reps[v.id]; if (!r) return;
     const a = r.this_month, b = r.last_month;
+    const na = vprHqNights(a), nb = vprHqNights(b);
+    hqn[v.id] = { this_month: na, last_month: nb };
     if (!a.nights && !b.nights && v.status !== 'active') return;     // gone, and nothing to say
-    rows.push({ venue_id: v.id, name: v.name, slug: v.slug, status: v.status, test: tests.has(v.id),
-      nights: a.nights, games: a.games, player_visits: a.player_visits, avg_per_night: a.avg_per_night,
+    const isTest = tests.has(v.id), isHouse = !isTest && house.has(v.id);
+    /* The trend is HQ's (the call list), so it reads HQ's nights: a month of empty sessions is "no nights". */
+    const cmp = vprCompare(Object.assign({}, a, { nights: na.nights, avg_per_night: na.avg_per_night }),
+                           Object.assign({}, b, { nights: nb.nights, avg_per_night: nb.avg_per_night }));
+    rows.push({ venue_id: v.id, name: v.name, slug: v.slug, status: v.status, test: isTest, house: isHouse,
+      nights: na.nights, empty_nights: na.empty_nights, games: na.games, player_visits: a.player_visits, avg_per_night: na.avg_per_night,
       unique_phones: a.unique_phones, returning: a.returning, new_phones: a.new_phones, optins: a.optins,
       formats: a.formats, busiest_night: a.busiest_night, top_team: a.top_teams[0] ? a.top_teams[0].name : '',
       ads: a.ads ? { shows: a.ads.shows, minutes: a.ads.minutes, nights: a.ads.nights } : null,
-      last: { nights: b.nights, player_visits: b.player_visits, unique_phones: b.unique_phones, returning: b.returning },
-      trend: vprTrend(r.compare) });
+      last: { nights: nb.nights, empty_nights: nb.empty_nights, player_visits: b.player_visits, unique_phones: b.unique_phones, returning: b.returning },
+      trend: vprTrend(cmp) });
   });
   const sum = (list, pick) => list.reduce((t, x) => t + (pick(x) || 0), 0);
-  const real = rows.filter((r) => !r.test);
+  const real = rows.filter((r) => !r.test && !r.house);
   const totals = (key) => {
-    const list = real.map((r) => reps[r.venue_id][key]);
-    const t = { venues_with_nights: list.filter((x) => x.nights > 0).length, nights: sum(list, (x) => x.nights),
-      games: sum(list, (x) => x.games), player_visits: sum(list, (x) => x.player_visits), unique_phones: sum(list, (x) => x.unique_phones),
+    const list = real.map((r) => Object.assign({}, reps[r.venue_id][key], { hq: hqn[r.venue_id][key] }));
+    const t = { venues_with_nights: list.filter((x) => x.hq.nights > 0).length, nights: sum(list, (x) => x.hq.nights),
+      empty_nights: sum(list, (x) => x.hq.empty_nights), empty_games: sum(list, (x) => x.hq.empty_games),
+      venues_only_empty: list.filter((x) => x.hq.nights === 0 && x.hq.empty_nights > 0).length,
+      games: sum(list, (x) => x.hq.games), player_visits: sum(list, (x) => x.player_visits), unique_phones: sum(list, (x) => x.unique_phones),
       returning: sum(list, (x) => x.returning), new_phones: sum(list, (x) => x.new_phones), optins: sum(list, (x) => x.optins),
       ad_shows: sum(list, (x) => x.ad_shows), ad_minutes: sum(list, (x) => (x.ads ? x.ads.minutes : 0)),
       ad_venues: list.filter((x) => x.ads && x.ads.shows > 0).length, ads_counted: list.some((x) => !!x.ads), formats: {} };
-    list.forEach((x) => Object.keys(x.formats).forEach((f) => {
-      const a = t.formats[f] = t.formats[f] || { nights: 0, games: 0 }; a.nights += x.formats[f].nights; a.games += x.formats[f].games; }));
+    list.forEach((x) => Object.keys(x.hq.formats).forEach((f) => {
+      const a = t.formats[f] = t.formats[f] || { nights: 0 }; a.nights += x.hq.formats[f].nights; }));
     t.avg_per_night = t.nights ? Math.round(t.player_visits / t.nights) : 0;
     t.returning_pct = t.unique_phones ? Math.round(t.returning / t.unique_phones * 100) : 0;
     let big = null;
     real.forEach((r) => { const bn = reps[r.venue_id][key].busiest_night; if (bn && (!big || bn.players > big.players)) big = Object.assign({ venue_name: r.name }, bn); });
     t.biggest_night = big;
     return t;
+  };
+  /* Not counted: the test and the house venues, each added up on its own (this month only). */
+  const apart = (pick) => {
+    const list = rows.filter(pick);
+    return { venues: list.length, venues_with_nights: list.filter((r) => r.nights > 0).length, nights: sum(list, (r) => r.nights),
+      empty_nights: sum(list, (r) => r.empty_nights), player_visits: sum(list, (r) => r.player_visits) };
   };
   const tNow = totals('this_month'), tWas = totals('last_month');
   const order = { stopped: 0, down: 1, up: 3, steady: 2 };
@@ -22284,7 +22323,9 @@ async function vprHqReport(env, month, now) {
     .map((r) => ({ venue_id: r.venue_id, name: r.name, level: r.trend.level, words: r.trend.words }));
   rows.sort((a, b) => b.player_visits - a.player_visits || (a.name < b.name ? -1 : 1));
   return { ok: true, month: month, prev_month: vprPrevMonth(month), finished: vprFinished(month, now),
+    nights_rule: 'players',      // row 949c: a stored copy without this was made under the old rule (every night with a game)
     totals: tNow, last_totals: tWas, compare: vprCompare(tNow, tWas), venues: rows, churn: churn,
+    not_counted: { test: apart((r) => r.test), house: apart((r) => r.house) },
     ads_note: tNow.ads_counted ? 'Slides are counted by each TV while it shows the advertising, and sent on the poll it already makes.'
                                : 'Adverts and slides are not counted yet: migration 135 has not been run, or no TV has the new page yet.' };
 }
