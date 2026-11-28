@@ -1070,7 +1070,7 @@
   if(window.VPRename) window.VPRename.init({ post:workerPost, ask:vpAsk, askText:vpAskText, tell:vpTell, isOwner:function(){ return S.adminRole==="owner"; } });
   /* HQ > Reports: this page's own sign-in, owner test and Show-test switch (vp-reports-hq.js). */
   /* HQ > Support > Feedback: this page's own sign-in and venue list (vp-feedback-hq.js). Every HQ role, as the Worker allows. */
-  if(window.VPFeedbackHQ) window.VPFeedbackHQ.init({ post:workerPost, venues:function(){ return S.venues||[]; } });
+  if(window.VPFeedbackHQ) window.VPFeedbackHQ.init({ post:workerPost, venues:function(){ return S.venues||[]; }, showTest:function(){ return !!S.showTest; } });   // row 949b: test and house venues out of the feedback totals unless shown
   /* HQ > Reporting > Insights: this page's own sign-in (vp-insights-hq.js). Every HQ role, as the Worker allows. */
   if(window.VPInsightsHQ) window.VPInsightsHQ.init({ post:workerPost });
   if(window.VPJourney) window.VPJourney.init({ post:workerPost, canSee:function(){ return S.adminRole==="owner"||S.adminRole==="accounts"; } });
@@ -1581,6 +1581,7 @@
     S.showTest = this.checked;
     renderStats(); renderVenues(); renderBilling(); renderUsage(); renderLive();
     if(window.VPReports) window.VPReports.repaint();
+    if(window.VPFeedbackHQ && window.VPFeedbackHQ.reload) window.VPFeedbackHQ.reload();   // row 949b
     S.cancelAudit=null;
     if(!document.getElementById("paneCancelled").classList.contains("hidden")) loadCancelled(true);
     if(!document.getElementById("paneQuiet").classList.contains("hidden")) loadQuiet();

@@ -17,7 +17,7 @@
 (function (root) {
   "use strict";
   var doc = root.document;
-  var H = { post: null, venues: function () { return []; } };
+  var H = { post: null, venues: function () { return []; }, showTest: function () { return false; } };
   var S = { month: "", venue: "", game: "", loading: false, opened: false, seq: 0 };
   var RATING = { 3: "Loved it", 2: "Good", 1: "Not for me" };
   var GAMES = [["", "All games"], ["trivia", "Trivia"], ["musical_bingo", "Musical bingo"], ["bingo", "Bingo"]];
@@ -46,6 +46,7 @@
     if (/^[0-9a-fA-F-]{36}$/.test(String(st.venue || ""))) b.venue_id = st.venue;
     var g = String(st.game || "");
     for (var i = 0; i < GAMES.length; i++) if (GAMES[i][0] && GAMES[i][0] === g) b.format = g;
+    if (st.includeTest === true) b.include_test = true;   // row 949b: HQ's "Show test venues" puts test and house venues back
     return b;
   }
   /* "#help-123" opens that ticket (vp-helpdesk-hq.js); a ticket the Worker could not number goes to the help desk list. */
@@ -75,6 +76,17 @@
       note: String(n.note || ""),
       reply: reply, href: href
     };
+  }
+  /* Row 949b (HQ numbers audit, finding 5): what the totals leave out, in words. Test and house venues (ours) are not
+     player sentiment, so the all-venues totals leave them out; one picked venue is shown whole and says what it is. */
+  function leftOutWords(r) {
+    r = r || {};
+    var lo = r.left_out, p = r.picked;
+    if (p && p.test) return "A test venue: its ratings are not in the all-venues totals.";
+    if (p && p.house) return "A house venue (ours): its ratings are not in the all-venues totals.";
+    if (lo && lo.ratings) return "Not counted: " + lo.ratings + (lo.ratings === 1 ? " rating" : " ratings") + " at test or house venues"
+      + " (" + lo.test + " test, " + lo.house + " house). Pick the venue, or tick Show test venues, to see them.";
+    return "";
   }
   function emptyWords(st, venueName) {
     var m = /^(\d{4})-(\d{2})$/.exec(String(st.month || "")), when = m ? MONTH_LONG[+m[2] - 1] + " " + m[1] : "this month";
@@ -174,6 +186,8 @@
       + " · " + (t.ratings || 0) + (t.ratings === 1 ? " rating" : " ratings"));
     line.style.fontWeight = "700";
     tot.appendChild(line);
+    var lw = leftOutWords(r);
+    if (lw) { var lo = el("div", "note", lw); lo.id = "fbLeftOut"; tot.appendChild(lo); }
     if (r.missing_notes_table) tot.appendChild(el("div", "note", "The notes table is not on this database yet, so only the ratings are counted."));
     if (r.notes_capped) tot.appendChild(el("div", "note", "Showing the newest 500 notes. Pick a venue or a game to see the rest."));
     var notes = r.notes || [];
@@ -185,6 +199,7 @@
     fillVenues();
     var my = ++S.seq;   // a slower answer for an older filter never paints over a newer one
     $("fbTotals").textContent = ""; $("fbTotals").appendChild(el("div", "note", "Reading…"));
+    S.includeTest = !!H.showTest();
     H.post("/admin/feedback", requestFor(S)).then(function (r) {
       if (my !== S.seq) return;
       if (!r || r.error) { $("fbList").textContent = ""; $("fbTotals").textContent = ""; $("fbTotals").appendChild(el("div", "note", (r && r.error) || "Could not load the feedback. Please try again.")); return; }
@@ -192,9 +207,10 @@
     }, function () { if (my === S.seq) { $("fbTotals").textContent = ""; $("fbTotals").appendChild(el("div", "note", "Could not load the feedback. Please try again.")); } });
   }
   root.VPFeedbackHQ = {
-    init: function (h) { H.post = h.post; if (h.venues) H.venues = h.venues; return root.VPFeedbackHQ; },
+    init: function (h) { H.post = h.post; if (h.venues) H.venues = h.venues; if (h.showTest) H.showTest = h.showTest; return root.VPFeedbackHQ; },
+    reload: function () { if (S.opened) load(); },
     open: function () { shell(); if (!S.opened) { S.opened = true; load(); } },
-    brisMonth: brisMonth, monthsBack: monthsBack, requestFor: requestFor, ticketHref: ticketHref, noteView: noteView, emptyWords: emptyWords,
+    brisMonth: brisMonth, monthsBack: monthsBack, requestFor: requestFor, ticketHref: ticketHref, noteView: noteView, emptyWords: emptyWords, leftOutWords: leftOutWords,
     _state: S
   };
 })(window);
