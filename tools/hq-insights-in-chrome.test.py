@@ -47,6 +47,7 @@ def at(day, hh, mm=0):
     return '%sT%02d:%02d:00.000Z' % (day.isoformat(), hh, mm)
 
 TEST_ALPHA = vid(15)
+QUIET = vid(9)   # row 949: a solo session (a game, nobody joined) is an empty night, never a night or a venue that ran a game
 S = admin_site.Site(fonts=bool(A.shots), extra_db=hq_scenario.extra_db(), live_tables=['vp_admin_audit'])
 hq_scenario.seed(S)
 S.W.seed('vp_sessions', [
@@ -54,11 +55,12 @@ S.W.seed('vp_sessions', [
     {'id': 'in-s2', 'venue_id': TUGUN, 'status': 'ended', 'opened_at': at(MON, 10), 'created_at': at(MON, 10), 'is_demo': False},
     {'id': 'in-s3', 'venue_id': TEST_ALPHA, 'status': 'ended', 'opened_at': at(MON, 9), 'created_at': at(MON, 9), 'is_demo': False},
     {'id': 'in-s4', 'venue_id': DEEP, 'status': 'ended', 'opened_at': at(LAST_MON, 9), 'created_at': at(LAST_MON, 9), 'is_demo': False},
+    {'id': 'in-s5', 'venue_id': QUIET, 'status': 'ended', 'opened_at': at(MON, 9), 'created_at': at(MON, 9), 'is_demo': False},
 ])
 S.W.seed('vp_games', [
     {'id': 'in-g1', 'session_id': 'in-s1', 'seq': 1, 'format': 'trivia'}, {'id': 'in-g2', 'session_id': 'in-s1', 'seq': 2, 'format': 'musical_bingo'},
     {'id': 'in-g3', 'session_id': 'in-s2', 'seq': 1, 'format': 'bingo90'}, {'id': 'in-g4', 'session_id': 'in-s3', 'seq': 1, 'format': 'trivia'},
-    {'id': 'in-g5', 'session_id': 'in-s4', 'seq': 1, 'format': 'trivia'},
+    {'id': 'in-g5', 'session_id': 'in-s4', 'seq': 1, 'format': 'trivia'}, {'id': 'in-g6', 'session_id': 'in-s5', 'seq': 1, 'format': 'musical_bingo'},
 ])
 PL = []
 for s, n in (('in-s1', 3), ('in-s2', 2), ('in-s3', 4), ('in-s4', 6)):
@@ -109,8 +111,8 @@ try:
     ok('opening it shows the Insights pane and hides Venues', js(sid, '!document.getElementById("paneInsights").classList.contains("hidden") && document.getElementById("paneVenues").classList.contains("hidden")') is True)
     import json as _j
     t = dict(_j.loads(tiles(sid)))
-    ok('8 tiles for the country, in order', [k for k, _ in _j.loads(tiles(sid))] == ['venues', 'nights', 'games', 'players', 'bygame', 'signups', 'cancelled', 'feedback'], tiles(sid))
-    ok('2 venues ran a game, 2 nights, 3 games, 5 players (the test venue and last week left out)', (t.get('venues'), t.get('nights'), t.get('games'), t.get('players')) == ('2', '2', '3', '5'), t)
+    ok('9 tiles for the country, in order (row 949: Empty or test-only nights after Nights with players)', [k for k, _ in _j.loads(tiles(sid))] == ['venues', 'nights', 'empty', 'games', 'players', 'bygame', 'signups', 'cancelled', 'feedback'], tiles(sid))
+    ok('2 venues with players, 2 nights with players, 1 empty night (Quiet Inn\'s solo musical bingo), 3 games, 5 players (the test venue and last week left out)', (t.get('venues'), t.get('nights'), t.get('empty'), t.get('games'), t.get('players')) == ('2', '2', '1', '3', '5'), t)
     ok('games by type and the ratings in words', t.get('bygame') == 'trivia 1 · musical bingo 1 · bingo 1' and t.get('feedback') == 'Loved it 1 · Good 0 · Not for me 1', t)
 
     print('\nIt fits a phone')
@@ -124,7 +126,7 @@ try:
     pick(sid, 'inVenuePick', DEEP)
     S.until(sid, 'document.querySelectorAll("#inVenue [data-inweek]").length === 8', 20)
     t = _j.loads(tiles(sid))
-    ok('Deepwater Hotel: 5 tiles, 1 night, 2 games, 3 players', [k for k, _ in t] == ['nights', 'games', 'players', 'bygame', 'feedback'] and dict(t).get('nights') == '1' and dict(t).get('games') == '2' and dict(t).get('players') == '3', t)
+    ok('Deepwater Hotel: 6 tiles, 1 night, 2 games, 3 players', [k for k, _ in t] == ['nights', 'empty', 'games', 'players', 'bygame', 'feedback'] and dict(t).get('nights') == '1' and dict(t).get('games') == '2' and dict(t).get('players') == '3', t)
     rows = js(sid, 'JSON.stringify([].map.call(document.querySelectorAll("#inVenue [data-inweek]"), function(r){return r.querySelector(".inwords").innerText;}))')
     rows = _j.loads(rows or '[]')
     ok('8 week lines, newest first: this week, then last week\'s 6 players', len(rows) == 8 and rows[0] == '1 night · 2 games · 3 players' and rows[1] == '1 night · 1 game · 6 players', rows)
