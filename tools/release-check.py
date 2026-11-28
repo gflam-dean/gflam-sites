@@ -4517,7 +4517,7 @@ def local_checks(which):
              'A venue that never switched it on seeing paper photo marking, the answers going up with sheets still out, or a night the sheets cannot hold starting anyway'),
             ('D219. The photo of a paper answer sheet never leaves the marking phone',
              'test-paper-photo-no-upload.js',
-             'the marking phone runs the real mark.html on a drawn sheet photo, by the live camera and by Take a photo instead: every call it makes is a small JSON post with only the allowed keys (picks, sheet code or number, team name, round, game, session), no data: URL, base64, pixel run or file name; no XMLHttpRequest, sendBeacon, WebSocket, FormData, Blob, FileReader, toBlob or toDataURL in its files or its run; the phone keeps only the marking pass', 39,
+             'the marking phone runs the real mark.html on a drawn sheet photo, by the live camera and by Take a photo instead: every call it makes is a small JSON post with only the allowed keys (picks, sheet code or number, team name, round, game, session), no data: URL, base64, pixel run or file name; no XMLHttpRequest, sendBeacon, WebSocket, FormData, Blob, FileReader, toBlob or toDataURL in its files or its run; the phone keeps only the marking pass', 44,
              'A photo of a sheet, its pixels or a copy of it sent to venueplay or anyone else, which the privacy wording says never happens'),
             ('D220. A paper route sent a picture keeps none of it',
              'test-paper-photo-worker-no-image.js',

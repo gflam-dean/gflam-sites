@@ -24,10 +24,24 @@
    base64, inside a data: URL); two controls prove the recorders and the photo finder see what they look for. The run
    ends with a synchronous throw when any check failed (drainMicrotasks first), so jsc exits non-zero (3) on a failure.
 
+   Added 28 Nov (queue/photo-marking-v2, the tests5 review's five SHOULD FIXes, before the photo goes ON): every catch in mark.html,
+   vp-sheetread.js and vp-papersheet.js, every timer, queued microtask and promise failure handler is watched, and any error it swallows
+   fails the run (a browser part the stand-in lacks, such as Notification, CSS.paintWorklet, PaymentRequest, FontFace, CSSStyleSheet or
+   BroadcastChannel, used to throw quietly inside the page's own try/catch); window is the global seen through a recorder, so a name read
+   off it that the stand-in lacks fails too (also when the page only tests for it); localStorage.k = v is a storage write like setItem;
+   a timer given text is a door; image-set() in a style is a door like url(); canvas.toDataURL gives the canvas's own picture; the timer,
+   microtask and end-of-run controls count the photo's finds exactly, so a page leak landing inside a control's window is no longer
+   hidden by it; and the phone's storage is checked again at the very end.
+
    The Worker half (no route keeps an image it is sent) is tools/test-paper-photo-worker-no-image.js.
 
    Run: jsc tools/test-paper-photo-no-upload.js   (from the repo root) */
-var window = this, self = this;
+/* window is the global seen through a recorder (28 Nov, tests5 review SHOULD 3): any name the page reads off window that the stand-in
+   browser does not have (Notification, PaymentRequest, CSS, BroadcastChannel, FontFace, CSSStyleSheet ...) is noted, because in a real
+   browser it is there and may send the picture out. */
+var GLOBAL = this, UNKNOWN = [];
+var WIN = new Proxy(GLOBAL, { get: function (o, k) { if (typeof k === 'string' && !(k in o)) UNKNOWN.push(k); return o[k]; } });
+var window = WIN, self = WIN;
 var ran = 0, bad = 0;
 function show(n, c, extra) { ran++; print((c ? '  ok   ' : '  FAIL ') + n + (extra && !c ? '   -> ' + extra : '')); if (!c) bad++; }
 
@@ -79,9 +93,28 @@ show('mark.html writes the phone\'s storage in one place only (the marking pass)
 
 /* ---- 2. the real page script, run in a stand-in browser ---- */
 print('\n2. the real mark.html script, fed a photo both ways in');
+/* errors the page swallows (28 Nov, tests5 review SHOULD 3): a browser part the stand-in lacks throws a ReferenceError or TypeError,
+   and a try/catch in the page would hide it, and with it whatever that part would have sent. Every catch in mark.html, vp-sheetread.js
+   and vp-papersheet.js, every timer and every promise failure handler is watched, and any error it swallows fails the run. */
+var SWALLOWED = [];
+function __swallow(e, where) { SWALLOWED.push(where + ': ' + (e && e.name ? e.name + ': ' + e.message : String(e))); }
+function watchCatches(src, where) {
+  var all = (src.match(/\bcatch\b/g) || []).length - (src.match(/\.catch\s*\(/g) || []).length, n = 0;
+  src = src.replace(/\bcatch\s*\(\s*([A-Za-z_$][\w$]*)\s*\)\s*\{/g, function (m, v) { n++; return 'catch (' + v + ') { __swallow(' + v + ', ' + JSON.stringify(where) + ');'; })
+           .replace(/\bcatch\s*\{/g, function () { n++; return 'catch (__e) { __swallow(__e, ' + JSON.stringify(where) + ');'; });
+  WATCHED.push({ where: where, all: all, watched: n });
+  return src;
+}
+var WATCHED = [];
+(function () { var then = Promise.prototype.then;
+  Promise.prototype.then = function (ok, no) { return then.call(this, ok, typeof no === 'function' ? function (r) { __swallow(r, 'a promise failure handler'); return no.apply(this, arguments); } : no); }; })();
+function loadWatched(f) { (0, eval)(watchCatches(readFile(f), f)); }
 load('venueplay/app/vendor/jsQR-1.4.0.min.js');
-load('tools/paper-sheet-sim.js');      // loads vp-papersheet.js
-load('venueplay/app/vp-sheetread.js');
+(function () { var jscLoad = load;   // paper-sheet-sim.js loads vp-papersheet.js: that one goes through the watch too
+  load = function (f) { return /vp-papersheet\.js$/.test(f) ? loadWatched(f) : jscLoad(f); };
+  jscLoad('tools/paper-sheet-sim.js'); load = jscLoad; })();
+window = WIN; self = WIN;   // paper-sheet-sim.js sets window back to the bare global
+loadWatched('venueplay/app/vp-sheetread.js');
 
 var SID = '33333333-3333-4333-8333-333333333333', GAME = '77777777-7777-4777-8777-777777777777';
 var CASE = SIM.makeCase('clean', 0, { design: 3, mark: 'fill' });
@@ -152,7 +185,8 @@ var URL = { createObjectURL: function (f) { var u = 'blob:https://venueplay.com.
 /* timers, intervals and animation frames really run (added 18 Nov, review 3 of the tests): each is queued against a virtual clock and
    runTimers() runs the due ones in order, a bounded window at a time, so a leak the page schedules for later is seen like any other */
 var CLOCK = 0, TSEQ = 0, TFIRED = 0;
-function timerAdd(f, ms, every, args) { if (typeof f !== 'function') return 0; TIMERS.push({ id: ++TSEQ, f: f, at: CLOCK + Math.max(0, +ms || 0), every: every ? Math.max(1, +ms || 0) : 0, args: args }); return TSEQ; }
+function timerAdd(f, ms, every, args) { if (typeof f !== 'function') { if (f != null) out('a timer given text to run', f); return 0; }   // a browser runs the text (tests5 review SHOULD 5)
+  TIMERS.push({ id: ++TSEQ, f: f, at: CLOCK + Math.max(0, +ms || 0), every: every ? Math.max(1, +ms || 0) : 0, args: args }); return TSEQ; }
 function timerDel(id) { TIMERS = TIMERS.filter(function (t) { return t.id !== id; }); }
 function setTimeout(f, ms) { return timerAdd(f, ms, false, Array.prototype.slice.call(arguments, 2)); }
 function setInterval(f, ms) { return timerAdd(f, ms, true, Array.prototype.slice.call(arguments, 2)); }
@@ -163,7 +197,7 @@ function cancelAnimationFrame(id) { timerDel(id); }
 /* queueMicrotask, requestIdleCallback and MessageChannel (added 18 Nov, review 4 of the tests): a leak scheduled through them is run and
    recorded like any other (before, the page hit a ReferenceError that its own try/catch swallowed). A message to a port is not a door in
    itself (it stays inside the page); what the receiver does with it is recorded by the other recorders. */
-function queueMicrotask(f) { if (typeof f !== 'function') return; Promise.resolve().then(function () { try { f(); } catch (e) {} }); }
+function queueMicrotask(f) { if (typeof f !== 'function') return; Promise.resolve().then(function () { try { f(); } catch (e) { __swallow(e, 'a queued microtask'); } }); }
 function requestIdleCallback(f) { return timerAdd(function () { f({ didTimeout: false, timeRemaining: function () { return 50; } }); }, 1, false, []); }
 function cancelIdleCallback(id) { timerDel(id); }
 function MessagePort() { this.onmessage = null; this.__l = []; this.__other = null; }
@@ -180,7 +214,7 @@ function runTimers(windowMs, maxFires) {
     if (!due || fired >= maxFires) break;
     CLOCK = Math.max(CLOCK, due.at); fired++; TFIRED++;
     if (due.every) due.at = CLOCK + due.every; else timerDel(due.id);
-    try { due.f.apply(null, due.args); } catch (e) {}
+    try { due.f.apply(null, due.args); } catch (e) { __swallow(e, 'a timer'); }
     return true;   // one at a time: the caller lets the promises settle between timers
   }
   CLOCK = Math.max(CLOCK, end); return false;
@@ -204,7 +238,10 @@ function WebTransport(u) { out('WebTransport', u); }
 function Audio(u) { if (u !== undefined) out('new Audio', u); this.play = function () { return Promise.resolve(); }; }
 Object.defineProperty(Audio.prototype, 'src', { get: function () { return this.__s || ''; }, set: function (u) { this.__s = u; out('Audio.src', u); } });
 var history = { replaceState: function (s, t, u) { PAGEURLS.push(String(u)); VALS.push('address bar: ' + asText(u) + asText(s)); }, pushState: function (s, t, u) { out('history.pushState', String(u) + asText(s)); } };
-function storage(name) { return { getItem: function (k) { return (name + k) in STORE ? STORE[name + k] : null; }, setItem: function (k, v) { STORE[name + k] = String(v); VALS.push(name + k + ': ' + String(v)); }, removeItem: function (k) { delete STORE[name + k]; } }; }
+function storage(name) { var api = { getItem: function (k) { return (name + k) in STORE ? STORE[name + k] : null; }, setItem: function (k, v) { STORE[name + k] = String(v); VALS.push(name + k + ': ' + String(v)); }, removeItem: function (k) { delete STORE[name + k]; } };
+  /* localStorage.k = v and localStorage['k'] = v write the phone's storage too (tests5 review SHOULD 2): recorded like setItem */
+  return new Proxy(api, { set: function (o, k, v) { k = String(k); STORE[name + k] = String(v); VALS.push(name + k + ': ' + String(v)); return true; },
+    get: function (o, k) { if (k in o) return o[k]; k = String(k); return (name + k) in STORE ? STORE[name + k] : undefined; } }); }
 var localStorage = storage('local:'), sessionStorage = storage('session:');
 var navigator = { userAgent: 'jsc', sendBeacon: function (u, d) { note('sendBeacon'); VALS.push('beacon: ' + asText(u) + asText(d)); return true; }, mediaDevices: undefined,
   share: function (d) { out('navigator.share', d); return Promise.resolve(); }, clipboard: { writeText: function (t) { out('the clipboard', t); return Promise.resolve(); }, write: function (t) { out('the clipboard', t); return Promise.resolve(); } },
@@ -231,23 +268,25 @@ function textWrite(el, v) { v = String(v); if (v === '') return;
   Object.defineProperty(El.prototype, k, { get: function () { return this.__t || ''; }, set: function (v) { this.__t = String(v); textWrite(this, v); } });
 });
 Object.defineProperty(El.prototype, 'sheet', { get: function () { var me = this;
-  function rule(r) { r = String(r); VALS.push('css rule: ' + r); if (/url\s*\(|@import/i.test(r)) out('a style rule with url()', r); return 0; }
+  function rule(r) { r = String(r); VALS.push('css rule: ' + r); if (/url\s*\(|image-set\s*\(|@import/i.test(r)) out('a style rule with url()', r); return 0; }
   return me.__sheet || (me.__sheet = { cssRules: [], insertRule: rule, addRule: function (sel, r) { return rule(sel + '{' + r + '}'); }, replaceSync: rule, replace: function (r) { rule(r); return Promise.resolve(); } }); } });
 El.prototype.addEventListener = function (t, f) { (this.h[t] = this.h[t] || []).push(f); };
 El.prototype.fire = function (t, ev) { var self = this; (this.h[t] || []).forEach(function (f) { f.call(self, ev || { target: self }); }); };
 El.prototype.click = function () { this.fire('click'); };
 El.prototype.appendChild = function (c) { this.children.push(c); if (c && c.__text !== undefined) textWrite(this, c.__text); return c; };
-El.prototype.setAttribute = function (k, v) { this.attrs[k] = String(v); if (/^(src|href|action|formaction|srcdoc|srcset|poster|data|ping|style)$/i.test(k) && (k.toLowerCase() !== 'style' || /url\s*\(/i.test(String(v))) && !made(String(v))) out(this.tagName.toLowerCase() + ' ' + k, v); };
+El.prototype.setAttribute = function (k, v) { this.attrs[k] = String(v); if (/^(src|href|action|formaction|srcdoc|srcset|poster|data|ping|style)$/i.test(k) && (k.toLowerCase() !== 'style' || CSSFETCH.test(String(v))) && !made(String(v))) out(this.tagName.toLowerCase() + ' ' + k, v); };
 El.prototype.getAttribute = function (k) { return k in this.attrs ? this.attrs[k] : null; };
 El.prototype.closest = function () { return this; };
 El.prototype.getContext = function () { return this.__ctx || (this.__ctx = new Ctx(this)); };
 // toDataURL and toBlob live on the canvas ELEMENT in a browser, so that is where the stand-in has them (review 1, 18 Nov)
-El.prototype.toDataURL = function () { note('toDataURL'); return 'data:image/png;base64,AAAA'; };
+El.prototype.toDataURL = function () { note('toDataURL'); var p = this.__px || this.__fromCanvas;   // the canvas's own picture, as a browser gives it (28 Nov)
+  return 'data:image/png;base64,' + (p ? b64(Array.prototype.slice.call(p.data, 0, Math.min(p.data.length, FP.at + 400))) : 'AAAA'); };
 El.prototype.toBlob = function (cb) { note('toBlob'); if (cb) Promise.resolve().then(function () { cb({}); }); };
 El.prototype.submit = El.prototype.requestSubmit = function () { out('a form submit', this.attrs); };
 /* every HTML string the page writes goes into VALS whole (so the photo finder searches all of it, not only src/href), and any attribute or
    rule that can fetch an address is a door in itself: meta refresh, @import, background=, formaction, xlink:href, content with url= */
-var HTMLDOOR = /\b(src|href|srcset|action|formaction|poster|data|ping|background|http-equiv|xlink:href)\s*=|\burl\s*=|url\s*\(|@import/i;
+var HTMLDOOR = /\b(src|href|srcset|action|formaction|poster|data|ping|background|http-equiv|xlink:href)\s*=|\burl\s*=|url\s*\(|image-set\s*\(|@import/i;
+var CSSFETCH = /url\s*\(|image-set\s*\(/i;   // image-set() and -webkit-image-set() fetch an address like url() (tests5 review SHOULD 4)
 function htmlWrite(v) { v = String(v); if (v !== '') VALS.push('html: ' + v); if (HTMLDOOR.test(v)) out('HTML with a src', v); }
 El.prototype.insertAdjacentHTML = function (w, h) { htmlWrite(h); };
 Object.defineProperty(El.prototype, 'outerHTML', { get: function () { return this.__ohtml || ''; }, set: function (v) {
@@ -259,7 +298,7 @@ Object.defineProperty(El.prototype, 'outerHTML', { get: function () { return thi
 Object.defineProperty(El.prototype, 'innerHTML', { get: function () { return this.__html || ''; }, set: function (v) {
   this.__html = String(v); htmlWrite(v); } });
 Object.defineProperty(El.prototype, 'style', { get: function () {
-  if (!this.__style) this.__style = new Proxy({ setProperty: function (k, v) { if (/url\s*\(/i.test(String(v))) out('a style url()', v); } }, { set: function (o, k, v) { o[k] = v; if (/url\s*\(/i.test(String(v))) out('a style url()', v); return true; } });
+  if (!this.__style) this.__style = new Proxy({ setProperty: function (k, v) { VALS.push('style: ' + String(v)); if (CSSFETCH.test(String(v))) out('a style url()', v); } }, { set: function (o, k, v) { o[k] = v; VALS.push('style: ' + String(v)); if (CSSFETCH.test(String(v))) out('a style url()', v); return true; } });
   return this.__style; }, set: function () {} });
 El.prototype.play = function () { return Promise.resolve(); };
 var ELS = {};
@@ -311,7 +350,7 @@ function fetch(url, opts) {
 
 // the page's own script: the last <script> with no src
 var inline = markSrc.match(/<script>([\s\S]*?)<\/script>/g);
-var pageJs = inline[inline.length - 1].replace(/^<script>/, '').replace(/<\/script>$/, '');
+var pageJs = watchCatches(inline[inline.length - 1].replace(/^<script>/, '').replace(/<\/script>$/, ''), 'mark.html');
 
 function settle() { return new Promise(function (res) { var n = 0; (function spin() { if (++n > 40) return res(); Promise.resolve().then(spin); })(); }); }
 async function settled() {
@@ -443,8 +482,8 @@ async function settled() {
   await settled();
   var dOut = OUT.slice(oD).join('|');
   show('timers really run: six leaks made later (a fetch and an XHR in setTimeout, a location move in setInterval, an img by requestAnimationFrame, a WebRTC data channel and an Audio after a timer and a promise) are all seen, with the photo in the values',
-    NET.length === nD + 1 && OTHER.length === otD + 2 && /^img src\|a page move\|RTCPeerConnection\|RTCPeerConnection.createDataChannel\|RTCDataChannel.send\|new Audio$/.test(dOut) && TFIRED - fD >= 8 && photoIn(VALS.slice(vD)).length >= 4,
-    'net ' + (NET.length - nD) + ', other ' + (OTHER.length - otD) + ', ' + dOut + ', fired ' + (TFIRED - fD));
+    NET.length === nD + 1 && OTHER.length === otD + 2 && /^img src\|a page move\|RTCPeerConnection\|RTCPeerConnection.createDataChannel\|RTCDataChannel.send\|new Audio$/.test(dOut) && TFIRED - fD >= 8 && photoIn(VALS.slice(vD)).length === 40,   // exactly the control's own 40 finds: a page leak in this window adds more (tests5 review SHOULD 1)
+    'net ' + (NET.length - nD) + ', other ' + (OTHER.length - otD) + ', ' + dOut + ', fired ' + (TFIRED - fD) + ', photo finds ' + photoIn(VALS.slice(vD)).length + ' (want 40)');
   OTHER.length = otD;
 
   // review 4 of the tests: queueMicrotask, requestIdleCallback and MessageChannel are in the stand-in, so a leak scheduled through them is run and recorded
@@ -456,8 +495,8 @@ async function settled() {
     'var mc2 = new MessageChannel(); mc2.port2.addEventListener("message", function () { new window["Au" + "dio"]("https://x.test/a.mp3?d=" + mpx); }); mc2.port1.postMessage(1);');
   await settled();
   show('queueMicrotask, requestIdleCallback and MessageChannel (onmessage and addEventListener) run: a fetch, an XHR, a location move and an Audio made through them are all seen, with the photo in the values',
-    NET.length === nM + 1 && OTHER.length === otM + 2 && OUT.slice(oM).join('|') === 'a page move|new Audio' && photoIn(VALS.slice(vM)).length >= 3,
-    'net ' + (NET.length - nM) + ', other ' + (OTHER.length - otM) + ', ' + OUT.slice(oM).join('|'));
+    NET.length === nM + 1 && OTHER.length === otM + 2 && OUT.slice(oM).join('|') === 'a page move|new Audio' && photoIn(VALS.slice(vM)).length === 24,   // exactly the control's own 24 finds
+    'net ' + (NET.length - nM) + ', other ' + (OTHER.length - otM) + ', ' + OUT.slice(oM).join('|') + ', photo finds ' + photoIn(VALS.slice(vM)).length + ' (want 24)');
   OTHER.length = otM;
 
   // a style element's text, its sheet and style.setProperty carrying url() with the photo are doors; location parts the stand-in has no accessor for are a page move when set
@@ -482,12 +521,12 @@ async function settled() {
     for (var i = 0; i < 10; i++) await settled();
     return { out: OUT.length - o, net: NET.length - n, other: OTHER.length - t, leaks: photoIn(VALS.slice(v)).length, waiting: TIMERS.length, fired: TFIRED - f };
   }
-  function endProblems(r) { var p = []; if (r.waiting) p.push(r.waiting + ' timer(s) still waiting'); if (r.out || r.net || r.other) p.push((r.out + r.net + r.other) + ' call(s) went out late'); if (r.leaks) p.push('the photo in a late value'); return p; }
+  function endProblems(r) { var p = []; if (r.waiting) p.push(r.waiting + ' timer(s) still waiting'); if (r.out || r.net || r.other) p.push((r.out + r.net + r.other) + ' call(s) went out late'); if (r.leaks) p.push('the photo in a late value (' + r.leaks + ' finds)'); return p; }
   var oE = OUT.length, nE = NET.length, otE = OTHER.length;
   (0, eval)('var epx = Array.prototype.slice.call(PHOTO.data, 0, 400).join(","); setTimeout(function () { fetch("https://x.test/p", { method: "POST", keepalive: true, body: epx }); }, 90000); var ehold = setTimeout(function () {}, 36000000);');
   var rc = endProblems(await endDrain());
   show('the end-of-run look catches a timer that waits for hours (still queued) and a leak that only comes after 90 seconds (sent late, with the photo)',
-    rc.join('|') === '1 timer(s) still waiting|1 call(s) went out late|the photo in a late value', rc.join('|'));
+    rc.join('|') === '1 timer(s) still waiting|1 call(s) went out late|the photo in a late value (8 finds)', rc.join('|'));   // exactly the control's own 8 finds
   timerDel((0, eval)('ehold')); NET.length = nE; OTHER.length = otE; OUT.length = oE;
 
   var slice = Array.prototype.slice.call(PHOTO.data, FP.at, FP.at + 300);
@@ -503,8 +542,34 @@ async function settled() {
   location.search = '?d=' + px; location.pathname = '/p/' + px; found.push(photoIn(VALS.slice(v0)).length > 0 && OUT.slice(-2).join() === 'a page move,a page move');
   show('the photo finder finds the drawn photo as a list of bytes, as a JSON object, in a data: URL, as escaped base64 in an address, as bare base64, and as a short list or short base64 in an address that only its own bytes give away, and in HTML written by innerHTML, outerHTML or insertAdjacentHTML (meta refresh, @import, background=, plain text) and in a location.search or pathname set', found.every(Boolean), found.join(','));
 
+  // 28 Nov (tests5 review SHOULD 1 to 5): the new recorders see what they look for
+  var oN = OUT.length, vN = VALS.length, sN = SWALLOWED.length, uN = UNKNOWN.length, kN = Object.keys(STORE).length;
+  (0, eval)(watchCatches('try { new window["Notifi" + "cation"]("x", { icon: "https://x.test/i" }); } catch (e) {}' +
+    'try { window["C" + "SS"].paintWorklet.addModule("https://x.test/w.js"); } catch (e) {}' +
+    'try { document["query" + "Selector"]("canvas").toDataURL(); } catch (e) {}' +
+    'Promise.reject(new TypeError("x")).then(null, function () {});', 'a control'));
+  (0, eval)('window["local" + "Storage"].kp = "1"; window["session" + "Storage"]["kq"] = "2"; setTimeout("1", 10);' +
+    'document.createElement("div").style.backgroundImage = "image-set(\\"https://x.test/p\\" 1x)"; document.createElement("div").style.setProperty("background", "-webkit-image-set(url(a) 1x)");' +
+    'document.getElementById("waitList").innerHTML = "<div style=\'background:image-set(&quot;https://x.test/p&quot; 1x)\'></div>"; document.createElement("style").sheet.insertRule("a{background:image-set(\\"https://x.test/p\\" 1x)}");');
+  await settle();
+  var sw = SWALLOWED.slice(sN), uk = UNKNOWN.slice(uN), stk = Object.keys(STORE).slice(kN), cO = OUT.slice(oN).join('|');
+  show('the new recorders work: a page try/catch or promise handler that swallows a missing browser part (Notification, CSS.paintWorklet, querySelector, a rejected promise) is seen, a name read off window that the stand-in lacks is seen, a storage write by property is stored, and a timer given text, style image-set() and a sheet rule with image-set() are doors',
+    sw.length === 4 && uk.join() === 'Notification,CSS' && stk.join() === 'local:kp,session:kq' && cO === 'a timer given text to run|a style url()|a style url()|HTML with a src|a style rule with url()',
+    sw.length + ' swallowed, unknown ' + uk.join() + ', stored ' + stk.join() + ', ' + cO);
+  SWALLOWED.length = sN; UNKNOWN.length = uN; stk.forEach(function (k) { delete STORE[k]; }); OUT.length = oN;
+
   var re = endProblems(await endDrain());
   show('at the end of the run nothing is still waiting: no timer queued, and 10 more windows of the clock send nothing out (a leak at 60 seconds or an hour is no longer green)', re.length === 0, re.join('; '));
+
+  print('\nat the very end (28 Nov, tests5 review SHOULD 1 and 3)');
+  var unw = WATCHED.filter(function (w) { return w.watched !== w.all; });
+  show('every catch in mark.html, vp-sheetread.js and vp-papersheet.js is watched (none in a form the watch cannot read)', WATCHED.filter(function (w) { return w.where !== 'a control'; }).length === 3 && unw.length === 0, JSON.stringify(WATCHED));
+  show('no error was swallowed anywhere in the run: no page try/catch, timer, queued microtask or promise failure handler hid a ReferenceError or TypeError (a browser part the stand-in lacks, and what it would have sent)',
+    SWALLOWED.length === 0, SWALLOWED.slice(0, 3).join('; '));
+  show('the page read nothing off window that the stand-in browser does not have (in a real browser it is there, and could send the picture)', UNKNOWN.length === 0, UNKNOWN.slice(0, 8).join(', '));
+  var keys2 = Object.keys(STORE), kept2 = keys2.length === 1 && /^(local|session):vpMark-/.test(keys2[0]) ? JSON.parse(STORE[keys2[0]]) : null;
+  show('the phone\'s storage at the very end still holds the marking pass only, and nothing written late carries the photo', !!kept2 && Object.keys(kept2).sort().join() === 'exp,host,token,venue' &&
+    STORE[keys2[0]].length < 300 && photoIn(keys2.map(function (k) { return STORE[k]; })).length === 0, keys2.join(', '));
 
   if (bad) { print('\n' + bad + ' FAILED of ' + ran); throw new Error('paper photo no upload: ' + bad + ' failed'); }
   FINISHED = true;
