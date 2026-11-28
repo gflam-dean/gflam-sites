@@ -8,6 +8,11 @@ last week (6 players). Every player row carries a name, an email and a mobile, s
 Checks the Insights tab is in Reporting, the 8 country tiles and their numbers, the page fits 390 px with no sideways scroll and
 44 px taps, picking a venue shows its 5 tiles, 8 week lines and the trend line, an empty week is all zeros, there is no script
 error and no player detail on the page, and the route refuses a request with no login.
+Row 949c (28 Nov 2026): also opens Reporting > Monthly reports for LAST month and presses Refresh this month (the real
+vprHqReport on the same fake database): The Royal Arms 3 players (a real night), Connies Country Club a game with nobody
+(an empty night), Mini Bar Demo marked a house venue in HQ (5 players, out of the totals), Test Alpha (test, out). Checks
+the tiles (1 venue with players, 1 night with players, 1 empty night, 3 players), the Not counted line, the house tag in
+the table, 390 px with no sideways scroll, no script error and no player detail.
 
 Takes the heavy lock first (VP_WAIT_LOCK seconds to wait). Shots: --shots DIR.     python3 tools/hq-insights-in-chrome.test.py [--shots DIR]
 """
@@ -47,7 +52,13 @@ def at(day, hh, mm=0):
     return '%sT%02d:%02d:00.000Z' % (day.isoformat(), hh, mm)
 
 TEST_ALPHA = vid(15)
-QUIET = vid(9)   # row 949: a solo session (a game, nobody joined) is an empty night, never a night or a venue that ran a game
+QUIET = vid(9)
+ROYAL_ARMS, CONNIES, MINIBAR = vid(2), vid(4), vid(16)
+# Row 949c: LAST month on the same 2am Brisbane clock as vp-reports-hq.js's month list (now + 8 h), on its 10th and 12th:
+# never inside this week or last week, so the Insights checks above do not see them.
+_lm = NIGHT.replace(day=1) - datetime.timedelta(days=1)
+LM10, LM12 = _lm.replace(day=10), _lm.replace(day=12)
+LAST_MONTH_WORDS = _lm.strftime('%B %Y')   # row 949: a solo session (a game, nobody joined) is an empty night, never a night or a venue that ran a game
 S = admin_site.Site(fonts=bool(A.shots), extra_db=hq_scenario.extra_db(), live_tables=['vp_admin_audit'])
 hq_scenario.seed(S)
 S.W.seed('vp_sessions', [
@@ -56,19 +67,32 @@ S.W.seed('vp_sessions', [
     {'id': 'in-s3', 'venue_id': TEST_ALPHA, 'status': 'ended', 'opened_at': at(MON, 9), 'created_at': at(MON, 9), 'is_demo': False},
     {'id': 'in-s4', 'venue_id': DEEP, 'status': 'ended', 'opened_at': at(LAST_MON, 9), 'created_at': at(LAST_MON, 9), 'is_demo': False},
     {'id': 'in-s5', 'venue_id': QUIET, 'status': 'ended', 'opened_at': at(MON, 9), 'created_at': at(MON, 9), 'is_demo': False},
+    {'id': 'mr-s1', 'venue_id': ROYAL_ARMS, 'status': 'ended', 'opened_at': at(LM10, 9), 'created_at': at(LM10, 9), 'started_at': at(LM10, 9), 'is_demo': False},
+    {'id': 'mr-s2', 'venue_id': CONNIES, 'status': 'ended', 'opened_at': at(LM10, 9), 'created_at': at(LM10, 9), 'started_at': at(LM10, 9), 'is_demo': False},
+    {'id': 'mr-s3', 'venue_id': MINIBAR, 'status': 'ended', 'opened_at': at(LM12, 9), 'created_at': at(LM12, 9), 'started_at': at(LM12, 9), 'is_demo': False},
+    {'id': 'mr-s4', 'venue_id': TEST_ALPHA, 'status': 'ended', 'opened_at': at(LM12, 9), 'created_at': at(LM12, 9), 'started_at': at(LM12, 9), 'is_demo': False},
 ])
 S.W.seed('vp_games', [
     {'id': 'in-g1', 'session_id': 'in-s1', 'seq': 1, 'format': 'trivia'}, {'id': 'in-g2', 'session_id': 'in-s1', 'seq': 2, 'format': 'musical_bingo'},
     {'id': 'in-g3', 'session_id': 'in-s2', 'seq': 1, 'format': 'bingo90'}, {'id': 'in-g4', 'session_id': 'in-s3', 'seq': 1, 'format': 'trivia'},
     {'id': 'in-g5', 'session_id': 'in-s4', 'seq': 1, 'format': 'trivia'}, {'id': 'in-g6', 'session_id': 'in-s5', 'seq': 1, 'format': 'musical_bingo'},
+    {'id': 'mr-g1', 'session_id': 'mr-s1', 'seq': 1, 'format': 'bingo90', 'started_at': at(LM10, 9, 30)},
+    {'id': 'mr-g2', 'session_id': 'mr-s2', 'seq': 1, 'format': 'bingo90', 'started_at': at(LM10, 9, 30)},
+    {'id': 'mr-g3', 'session_id': 'mr-s3', 'seq': 1, 'format': 'bingo90', 'started_at': at(LM12, 9, 30)},
+    {'id': 'mr-g4', 'session_id': 'mr-s4', 'seq': 1, 'format': 'bingo90', 'started_at': at(LM12, 9, 30)},
 ])
 PL = []
-for s, n in (('in-s1', 3), ('in-s2', 2), ('in-s3', 4), ('in-s4', 6)):
+for s, n in (('in-s1', 3), ('in-s2', 2), ('in-s3', 4), ('in-s4', 6), ('mr-s1', 3), ('mr-s3', 5), ('mr-s4', 2)):
     for i in range(n):
         k = len(PL) + 1
         PL.append({'id': 'in-p%d' % k, 'session_id': s, 'is_test': False, 'display_name': 'Zelda%d' % k, 'first_name': 'Zelda', 'last_name': 'Quokka',
-                   'email': 'zelda%d@example.com' % k, 'mobile': '0412345%03d' % k, 'postcode': '4221'})
+                   'email': 'zelda%d@example.com' % k, 'mobile': '0412345%03d' % k, 'postcode': '4221', 'device_id': 'dev-%d' % k, 'kicked': False,
+                   'joined_at': at(LM10 if s == 'mr-s1' else LM12, 9, 10) if s.startswith('mr-') else None})
 S.W.seed('vp_players', PL)
+# Row 949c: Mini Bar Demo marked a house venue in HQ (ours), added to the audit rows hq_scenario already seeded.
+S.W.seed('vp_admin_audit', hq_scenario.audit_rows(S.W.info['uid']) + [
+    {'id': 'mr-a1', 'actor_admin': S.W.info['uid'], 'actor_label': 'Dean', 'action': 'venue_marked_house', 'target': 'venue:' + MINIBAR,
+     'detail': {}, 'created_at': at(LM10, 1)}])
 S.W.seed('vp_game_feedback', [
     {'id': 'in-f1', 'venue_id': DEEP, 'session_id': None, 'game_id': None, 'format': 'trivia', 'source': 'player', 'rating': 3, 'created_at': at(MON, 9, 30)},
     {'id': 'in-f2', 'venue_id': TUGUN, 'session_id': None, 'game_id': None, 'format': 'bingo', 'source': 'player', 'rating': 1, 'created_at': at(MON, 10, 30)},
@@ -145,6 +169,28 @@ try:
     ok('a week with nothing in it: 0 venues, 0 players, games by type says None', t.get('venues') == '0' and t.get('players') == '0' and t.get('bygame') == 'None', t)
     ok('no player name, email or mobile anywhere on the pane', js(sid, '!/@|Zelda|Quokka|0412345/.test(document.getElementById("paneInsights").innerText)') is True)
     ok('no script error', js(sid, 'JSON.stringify(window.__errs||[])') == '[]', js(sid, 'JSON.stringify(window.__errs||[])'))
+
+    print('\nMonthly reports, last month, after Refresh this month (row 949c)')
+    js(sid, '(function(){var b=document.querySelector(\'#hqNav button[data-pane="reports"]\'); if(b) b.click(); return !!b;})()')
+    S.until(sid, '!!document.getElementById("rpRemake")', 25)
+    js(sid, 'document.getElementById("rpRemake").click()')
+    S.until(sid, '!!document.getElementById("rpNotCounted")', 30)
+    time.sleep(0.4)
+    rtiles = js(sid, 'JSON.stringify([].map.call(document.querySelectorAll("#rpBody .scard"), function(c){return [c.querySelector(".k").innerText, c.querySelector(".v").innerText];}))') or '[]'
+    rt = dict(_j.loads(rtiles))
+    ok('tiles: 1 venue with players (The Royal Arms), 1 night with players, 1 empty or test-only night (Connies), 3 players',
+       (rt.get('Venues with players'), rt.get('Nights with players'), rt.get('Empty or test-only nights'), rt.get('Players')) == ('1', '1', '1', '3'), rt)
+    nc = js(sid, 'document.getElementById("rpNotCounted").innerText')
+    ok('the Not counted line: Test Alpha as a test venue and Mini Bar Demo as a house venue, with their numbers, and the empty night',
+       nc == 'Not counted: 1 test venue (1 night with players, 0 empty, 2 players) · 1 house venue (1 night with players, 0 empty, 5 players). 1 empty or test-only night at customer venues (1 game) left out of Nights and the average.', nc)
+    body = js(sid, 'document.getElementById("rpBody").innerText') or ''
+    ok('the table tags Mini Bar Demo "(house, not in totals)", says Connies\' "+1 empty", and has no test venue (Show test venues off)',
+       'Mini Bar Demo (house, not in totals)' in body and '+1 empty' in body and 'Test Alpha' not in body and ('3 players across 1 venues in ' + LAST_MONTH_WORDS) in body, body[:600])
+    ok('Monthly reports fits 390: no sideways scroll, every tile inside the screen', js(sid, 'document.documentElement.scrollWidth <= window.innerWidth + 1 && [].every.call(document.querySelectorAll("#rpBody .scard"), function(c){var b=c.getBoundingClientRect(); return b.left>=0 && b.right<=window.innerWidth+0.5;})') is True,
+       js(sid, '[document.documentElement.scrollWidth, window.innerWidth]'))
+    ok('no player detail and no script error on Monthly reports', js(sid, '!/@|Zelda|Quokka|0412345/.test(document.getElementById("paneReports").innerText)') is True and js(sid, 'JSON.stringify(window.__errs||[])') == '[]',
+       js(sid, 'JSON.stringify(window.__errs||[])'))
+    shot(sid, 'monthly-report-390')
     S.close_tab(tid)
 finally:
     S.close()
@@ -152,7 +198,7 @@ finally:
 total = PASS[0] + FAIL[0]
 print('')
 print('%d of %d checks passed' % (PASS[0], total))
-EXPECTED = 16
+EXPECTED = 21
 if total != EXPECTED:
     print('EXPECTED %d checks and ran %d.' % (EXPECTED, total))
     sys.exit(1)
