@@ -17,7 +17,9 @@ What this RUNS, on the real files:
   5. a CRAWL of each site's own pages and scripts: every outside address they name is either a link (listed), the
      site's own, or is allowed by the matching directive. A page that gains a new outside address is red here
   6. nothing that framed before is blocked: the sites that use iframes allow 'self' in frame-src and frame-ancestors
-  7. every line the old _headers had is still there (compared with origin/main's copy)
+  7. every line the old _headers had is still there (compared with tools/security-headers-849-old-headers.txt, a
+     committed snapshot of origin/main 0c8b80eb4 = the live headers of 26 Nov; a WARNING, not a failure, when git
+     is here and origin/main's copy has moved away from the snapshot)
 
   python3 tools/security-headers-849.test.py
 """
@@ -325,24 +327,78 @@ ok('venueplay: X-Frame-Options stays SAMEORIGIN on /* (the /tv screen frames the
 print('7. every old _headers line is still there')
 
 
-def git_old(site):
+# The old files come from a COMMITTED snapshot of origin/main 0c8b80eb4 (the live headers, 26 Nov 2026), not from git:
+# prove-checks and reviewers copy the repo without .git, and a git read there failed these checks in every proof copy
+# (T1d, 28 Nov 2026). The snapshot's own header says what it is; a missing or unreadable snapshot fails closed.
+SNAPSHOT = os.path.join(ROOT, 'tools', 'security-headers-849-old-headers.txt')
+MARK = re.compile(r'^==== (\S+)/_headers( ABSENT)? ====$')
+
+
+def read_snapshot(path):
+    """site -> old file text, or None when the snapshot marks it ABSENT. A site not in the snapshot is not a key."""
+    files, cur, buf = {}, None, []
     try:
+        lines = io.open(path, encoding='utf-8').read().split('\n')
+    except Exception:
+        return {}
+    for line in lines + ['==== END/_headers ABSENT ====']:
+        m = MARK.match(line)
+        if m:
+            if cur is not None:
+                files[cur] = '\n'.join(buf).rstrip('\n')
+            cur, buf = (None if m.group(2) else m.group(1)), []
+            if m.group(2) and m.group(1) != 'END':
+                files[m.group(1)] = None
+        elif cur is not None:
+            buf.append(line)
+    return files
+
+
+def git_old(site):
+    """origin/main's copy, only for the freshness WARNING. None where there is no git, or ROOT is not its own repo."""
+    try:
+        top = subprocess.run(['git', '-C', ROOT, 'rev-parse', '--show-toplevel'], capture_output=True, text=True, timeout=30)
+        if top.returncode != 0 or os.path.realpath(top.stdout.strip()) != os.path.realpath(ROOT):
+            return None
+        if subprocess.run(['git', '-C', ROOT, 'rev-parse', '--verify', '-q', 'origin/main^{commit}'], capture_output=True, text=True, timeout=30).returncode != 0:
+            return None
         return subprocess.run(['git', '-C', ROOT, 'show', 'origin/main:%s/_headers' % site], capture_output=True, text=True, timeout=30)
-    except Exception as e:      # git missing
+    except Exception:      # git missing
         return None
 
 
+OLD = read_snapshot(SNAPSHOT)
 for site in SITES:
-    r = git_old(site)
     new = io.open(os.path.join(ROOT, site, '_headers'), encoding='utf-8').read().split('\n')
-    if r is None or r.returncode != 0:
-        # a site whose file is new has no old copy: nothing to lose. A missing origin/main is said, not skipped.
-        ok('%s: no old _headers on origin/main (new file) or origin/main not readable here' % site, site in ('group', 'drag-bingo'), (r.stderr.strip()[:80] if r else 'git failed'))
+    if OLD.get(site) is None:
+        # a site whose file is new has no old copy: nothing to lose. A site missing from the snapshot is said, not skipped.
+        ok('%s: no old _headers on origin/main (new file) or origin/main not readable here' % site, site in ('group', 'drag-bingo') and site in OLD,
+           'marked ABSENT in the snapshot' if site in OLD else 'not in %s' % os.path.basename(SNAPSHOT))
         continue
-    old = [l for l in r.stdout.split('\n') if l.strip()]
+    old = [l for l in OLD[site].split('\n') if l.strip()]
     new_set = set(l.rstrip() for l in new)
     lost = [l for l in old if l.rstrip() not in new_set]
     ok('%s: all %d old lines are still present' % (site, len(old)), not lost, '; '.join(lost[:3]))
+
+# Freshness: the 849 change is RELATIVE TO LIVE. Where git and origin/main exist, a snapshot that no longer matches
+# origin/main is said loudly. A WARNING, not a check: it must not turn a proof copy (no git) or the ledger count.
+moved, looked = [], False
+for site in SITES:
+    r = git_old(site)
+    if r is None:
+        break
+    looked = True
+    now = r.stdout.rstrip('\n') if r.returncode == 0 else None
+    if now != OLD.get(site, 'not in the snapshot'):
+        moved.append(site)
+if not looked:
+    print('  note: snapshot freshness not checked here (no git, or no origin/main); section 7 used the committed snapshot')
+elif moved:
+    print('  WARNING (not a failure): origin/main\'s _headers differs from %s for: %s. The live headers moved since the'
+          ' snapshot (origin/main 0c8b80eb4, 26 Nov 2026); re-take it with git show origin/main:<site>/_headers and re-check'
+          ' that the 849 change still keeps every live line.' % (os.path.basename(SNAPSHOT), ', '.join(moved)))
+else:
+    print('  note: snapshot matches origin/main\'s _headers for all %d sites' % len(SITES))
 
 print('\n%d passed, %d failed' % (PASS[0], FAIL[0]))
 if not FAIL[0]:
