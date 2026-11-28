@@ -340,7 +340,7 @@
        gone. This one is painted ONCE, by renderStats, after the venue list AND the prospects list are both
        known, so it never shows one number and then another. Until then it reads "…". -->
   <div class="stats">
-    <div class="scard" data-stat="venues" title="Every venue on the list, not counting test venues, prospects who have not signed up, and venues that have left"><div class="k">Customer venues</div><div class="v" id="stVenues">&hellip;</div><div class="d" id="stVenuesD">&nbsp;</div></div>
+    <div class="scard" data-stat="venues" title="Venues on the list that are not test or house venues, not prospects who have not signed up, not venues that have left, and not venues that have cancelled and are playing out their time. Paying and free trial come from Stripe."><div class="k">Customer venues</div><div class="v" id="stVenues">&hellip;</div><div class="d" id="stVenuesD">&nbsp;</div><div class="d" id="stVenuesPay">&nbsp;</div><div class="d" id="stVenuesOut">&nbsp;</div></div>
     <div class="scard" data-stat="live"><div class="k">Live now</div><div class="v g" id="stLive">&hellip;</div><div class="d">running a game</div></div>
     <div class="scard" data-stat="groups"><div class="k">Groups</div><div class="v" id="stGroups">&hellip;</div><div class="d">pub and club groups</div></div>
     <div class="scard" data-stat="suspended"><div class="k">Suspended</div><div class="v" id="stSusp">&hellip;</div><div class="d">paused or unpaid</div></div>
@@ -1267,7 +1267,7 @@
       c.from("vp_venues").select("id,cancel_at_period_end"),
       // Which venues are ours to break. Its own query so the 250-row audit window cannot hide one.
       c.from("vp_admin_audit").select("action,target,created_at")
-       .in("action",["venue_marked_test","venue_unmarked_test"])
+       .in("action",["venue_marked_test","venue_unmarked_test","venue_marked_house","venue_unmarked_house"])
        .order("created_at",{ascending:false}).limit(500),
       // Who may collect player contact details, and how each account pays (slot 16 is folded in
       // here). Through the Worker, see readAccounts. A failure here cannot take the venue list
@@ -1399,13 +1399,23 @@
     // Archived venues are not customers, so they are not in any headline number.
     // A test venue is not a customer and was inflating every card at the top of this page.
     // Nor is a venue that has ended or cancelled (hasLeft), the same rule the Venues list uses.
-    var active=S.venues.filter(function(v){ return !hasLeft(v) && !hideAsTest(v) && !isProspect(v); });   // a prospect is not a customer yet
+    /* ROW 949 (MUST 2): the card counted free trials, Northcott (cancelled on its trial, still open), unmarked test-named and
+       house venues as customers. Now: test (marked or by name) and house venues are out, and so is a venue that has cancelled
+       and is playing out its time; each is said on its own line. The number is still painted once (it needs no Stripe read);
+       the paying / free trial split under it comes from Stripe and fills in when it has been read. */
+    var open=S.venues.filter(function(v){ return !hasLeft(v) && !isProspect(v); });   // a prospect is not a customer yet
+    var outTest=open.filter(function(v){ return notCustomer(v); });
+    var outCanc=open.filter(function(v){ return !notCustomer(v) && isCancelling(v); });
+    var active=open.filter(function(v){ return !notCustomer(v) && !isCancelling(v); });
     var grouped=active.filter(function(v){ return !!v.group_id; }).length;
     var indep=active.length-grouped;
-    var susp=active.filter(function(v){ return v.status==="suspended"; }).length;
+    var susp=open.filter(function(v){ return v.status==="suspended" && !hideAsTest(v); }).length;
     var liveN=Object.keys(S.live).length;
     $("stVenues").textContent=active.length;
     $("stVenuesD").textContent=indep+" independent, "+grouped+" grouped";
+    billLoadFor(active.filter(function(v){ return !v.group_id; }));   // asked before the words, so they say "checking", never a guess
+    $("stVenuesPay").textContent=payWords(active);
+    $("stVenuesOut").textContent="Not counted: "+outCanc.length+" cancelled, still open · "+outTest.length+" test or house";
     $("stLive").textContent=liveN;
     $("stGroups").textContent=S.groups.length;
     $("stSusp").textContent=susp;
@@ -2497,14 +2507,32 @@
   /* The same question for a list that only has an id (row 914, 27 Nov 2026: billing health lines carry venue_id). Still ONE rule: it asks hideAsTest. */
   function hideAsTestId(id){ var v=id ? venueById(id) : null; return !!v && hideAsTest(v); }
   function loadTestFlags(rows){
-    S.testFlag={};
-    var seen={};
+    S.testFlag={}; S.houseFlag={};
+    var seen={}, seenH={};
     (rows||[]).forEach(function(a){          // newest first
-      var id=cxVenueId(a.target); if(!id || seen[id]) return;
+      var id=cxVenueId(a.target); if(!id) return;
+      // Row 949: a house mark is its own newest-wins pair; it never touches the test mark.
+      if(a.action==="venue_marked_house" || a.action==="venue_unmarked_house"){
+        if(!seenH[id]){ seenH[id]=true; if(a.action==="venue_marked_house") S.houseFlag[id]=true; }
+        return;
+      }
+      if(seen[id]) return;
       seen[id]=true;
       if(a.action==="venue_marked_test") S.testFlag[id]=true;
     });
   }
+  /* ROW 949 (HQ numbers audit 28 Nov 2026, MUST 2): ONE TEST RULE FOR EVERY NUMBER. The Worker's reports (Insights, Monthly
+     report) call a venue a test when HQ marked it OR its slug or name says test (vprTestVenueIds over vpbTrustedVenueIsReal:
+     VPB_TEST_SLUG_RE and a name starting "test"). The headline card used the mark alone, so "Sarah's Test Bar" was a customer
+     here and a test there. testByName is that same rule, character for character (tools/test-hq-numbers-949.js runs both on
+     the same names). It decides the NUMBERS; the lists still hide by the mark alone (hideAsTest), as row 914 left them. */
+  var VP_TEST_SLUG_RE = /(^|-)test(-|$)/i;
+  function testByName(v){ return !!v && (VP_TEST_SLUG_RE.test(String(v.slug || '')) || /^\s*test\b/i.test(String(v.name || ''))); }
+  /* A HOUSE VENUE is ours but not a test: The Mini Bar, GFLAM GROUP and the like (the audit's list). Real nights, so it stays
+     on every list, but it is not a customer, so it is out of the customer numbers and out of the Insights country totals.
+     The mark is a vp_admin_audit row like the test mark (venue_marked_house / venue_unmarked_house), newest wins. */
+  function isHouse(v){ return !!(S.houseFlag && v && S.houseFlag[v.id]); }
+  function notCustomer(v){ return isTest(v) || testByName(v) || isHouse(v); }
   function venueById(id){
     for(var i=0;i<S.venues.length;i++){ if(S.venues[i].id===id) return S.venues[i]; }
     return null;
@@ -2669,6 +2697,8 @@
         (canBilling() ? '<button class="mini" data-signinlink="'+esc(v.id)+'">Send them a new sign-in link</button>' : '')+
         // Marks it ours. Off every count and chase list, still reachable under Test venues.
         '<button class="mini" data-testflag="'+esc(v.id)+'">'+(isTest(v)?"Not a test venue":"Mark as a test venue")+'</button>'+
+        // Row 949: ours but real (The Mini Bar, GFLAM GROUP): stays on every list, off the customer numbers and Insights totals.
+        '<button class="mini" data-houseflag="'+esc(v.id)+'">'+(isHouse(v)?"Not a house venue":"Mark as a house venue")+'</button>'+
         '<a class="mini" href="settings.html?venue='+encodeURIComponent(v.id)+'">Settings</a>'+
         /* Rename venue: HQ Owner only, the display name only (vp-rename-hq.js). */
         (window.VPRename ? window.VPRename.button(v) + window.VPRename.addressButton(v) : '');
@@ -2996,6 +3026,20 @@
           S.cancelAudit=null;
           if(!document.getElementById("paneCancelled").classList.contains("hidden")) loadCancelled(true);
           if(!document.getElementById("paneQuiet").classList.contains("hidden")) loadQuiet();
+        });
+      return;
+    }
+    var hf=e.target.closest("button[data-houseflag]");
+    if(hf){
+      var hid=hf.getAttribute("data-houseflag"), hv=venueById(hid), hwas=isHouse(hv);
+      hf.disabled=true; hf.textContent="Saving\u2026";
+      workerPost("/admin/audit", { action: hwas?"venue_unmarked_house":"venue_marked_house",
+                                   target:"venue:"+hid, detail:{ name:(hv&&hv.name)||null } })
+        .then(function(res){
+          hf.disabled=false;
+          if(res && res.error){ hf.textContent = hwas?"Not a house venue":"Mark as a house venue"; vpTell("That did not save: "+res.error); return; }
+          S.houseFlag=S.houseFlag||{}; S.houseFlag[hid] = !hwas;
+          renderStats(); renderVenues();
         });
       return;
     }
@@ -3728,6 +3772,22 @@
                                           : '<span data-chg="paying" style="color:var(--muted)">Paying: see Stripe</span>';
     if(v && S.billAsked && S.billAsked[v.id] && !(S.billDone||{})[v.id]) return '<span data-chg="checking" style="color:var(--faint)">Checking Stripe&hellip;</span>';
     return '<span data-chg="unchecked" style="color:var(--faint)">Not checked</span>';
+  }
+  /* ROW 949 (MUST 2): the headline card's split, in words. Only what Stripe said counts as paying or free trial; a group venue
+     (one invoice for the group) and anything unread is "not checked", never folded into either. */
+  function payWords(list){
+    if(!canBilling()) return "Paying or free trial: Owner and Accounts see this";
+    var n={ paid:0, trial:0, comp:0, wait:0, other:0 };
+    (list||[]).forEach(function(v){
+      var st=billStateOf(v);
+      if(st==="paid") n.paid++;
+      else if(st==="trial") n.trial++;
+      else if(st==="comp") n.comp++;
+      else if(S.billAsked && S.billAsked[v.id] && !(S.billDone||{})[v.id]) n.wait++;
+      else n.other++;
+    });
+    return n.paid+" paying · "+n.trial+" on free trial"+(n.comp?" · "+n.comp+" comp":"")+" · "+n.other+" not checked"
+      +(n.wait?" · checking Stripe for "+n.wait:"");
   }
   /* Asks the billing state for venues that have their own card account (one light call each, one at a time, at most 60 a
      page load, each venue once), then repaints once. Owner and Accounts only: the route refuses anyone else. */

@@ -344,7 +344,7 @@
   "counted_by": "lines"
  },
  "tools/hq-tabs-in-chrome.test.py": {
-  "checks": 88,
+  "checks": 90,
   "counted_by": "lines"
  },
  "tools/leave-behinds-in-chrome.test.py": {
@@ -2744,7 +2744,7 @@
   "counted_by": "lines"
  },
  "tools/test-hq-numbers-949.js": {
-  "checks": 26,
+  "checks": 43,
   "counted_by": "lines"
  }
 }

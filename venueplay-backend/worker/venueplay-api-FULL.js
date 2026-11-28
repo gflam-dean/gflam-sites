@@ -11953,7 +11953,10 @@ async function vpaAuditAuthorOk(env, row, needAdmin) {
    accepted now; every row the Worker reads back is written by the Worker itself. */
 const VPA_HQ_AUDIT_ACTIONS = ['view_as', 'screen_ads', 'screens_all',
   'venue_quiet_contacted', 'venue_quiet_uncontacted', 'venue_cancel_contacted', 'venue_cancel_uncontacted',
-  'venue_cancel_note', 'venue_marked_test', 'venue_unmarked_test'];
+  'venue_cancel_note', 'venue_marked_test', 'venue_unmarked_test',
+  /* Row 949 (HQ numbers audit, 28 Nov 2026): a house venue (ours, real nights, not a customer) is out of the customer numbers
+     and the Insights country totals. Only a mark: no Worker route acts on it but those counts. */
+  'venue_marked_house', 'venue_unmarked_house'];
 async function vpaHandleAudit(request, env, json) {
   const actor = await vpaRequireAdmin(request, env, null);
   if (actor.error) return json({ error: actor.error }, actor.status);
@@ -20115,7 +20118,7 @@ const VPA_AUDIT_KINDS = [
                                                               'paper_', 'venue_code_'] },
   { key: 'venues',  label: 'Venues joining, leaving and status', prefixes: ['venue_onboarded', 'venue_provision', 'venue_suspended',
                      'venue_reactivated', 'venue_archived', 'venue_cancel_', 'venue_quiet_', 'venue_last_day', 'venue_leaving_',
-                     'venue_marked_test', 'venue_unmarked_test', 'venue_no_login', 'venue_subscription_', 'venue_added', 'venue_readded',
+                     'venue_marked_test', 'venue_unmarked_test', 'venue_marked_house', 'venue_unmarked_house', 'venue_no_login', 'venue_subscription_', 'venue_added', 'venue_readded',
                      'venue_invited_back', 'group_', 'auto_archive_', 'last_day_sweep_', 'welcome_'] },
   { key: 'logins',  label: 'Logins and staff', prefixes: ['staff_', 'manager_', 'marketing_login_', 'view_as', 'host_'] },
   { key: 'signups', label: 'Signups and flags', prefixes: ['signup_'] },
@@ -20318,6 +20321,8 @@ const VPA_AUDIT_SAY = {
   },
   venue_marked_test: function (d, at) { return 'Marked ' + at + ' as a test venue.'; },
   venue_unmarked_test: function (d, at) { return 'Marked ' + at + ' as a real venue again.'; },
+  venue_marked_house: function (d, at) { return 'Marked ' + at + ' as a house venue (ours, not a customer).'; },
+  venue_unmarked_house: function (d, at) { return 'Marked ' + at + ' as a customer venue again (not a house venue).'; },
   auto_archive_run: function (d) { return 'The nightly job archived ' + (d.archived || 0) + ' venue' + (d.archived === 1 ? '' : 's') + ' that had left.'; },
   venue_gaming_updated: function (d, at) { return 'Changed ' + at + '\'s gaming settings.'; },
   venue_night_pass_granted: function (d, at) { return 'Let ' + at + ' run one more ' + (d.format === 'musical_bingo' ? 'musical bingo' : (d.format === 'either' ? 'trivia or musical bingo' : 'trivia')) + ' night.'; },
