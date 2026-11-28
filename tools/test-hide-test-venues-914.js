@@ -41,7 +41,7 @@ var HQFN = new Function('S', '$', 'window', 'esc', 'cxWhen', 'needsStateStub',
   'var LEFT_REASONS = ["ended", "cancelled", "archived", "archived_cancelling"];\n' +
   'function isProspect(){ return false; }\n' + lift(HQ, 'venuePasses') + '\n' + lift(HQ, 'renderStats') + '\n' + lift(HQ, 'renderHealth') + '\n' +
   /* Row 949: renderStats now also asks the one test rule by name, the house mark and the Stripe split (a staff-shaped S here, so no read). */
-  ((/\n  var VP_TEST_SLUG_RE = [^\n]*\n/.exec(HQ) || [''])[0]) + ['testByName', 'isHouse', 'notCustomer', 'canBilling', 'billStateOf', 'payWords', 'billLoadFor'].map(function (n) { return lift(HQ, n); }).join('\n') + '\n' +
+  ((/\n  var VP_TEST_SLUG_RE = [^\n]*\n/.exec(HQ) || [''])[0]) + ['testByName', 'isHouse', 'notCustomer', 'canBilling', 'billStateOf', 'billStateFromStripe', 'payWords', 'billLoadFor'].map(function (n) { return lift(HQ, n); }).join('\n') + '\n' +
   'return { loadTestFlags: loadTestFlags, venuePasses: venuePasses, renderStats: renderStats, renderHealth: renderHealth, hideAsTestId: hideAsTestId, isTest: isTest };');
 var F = HQFN(S, $, {}, function (x) { return String(x); }, function (x) { return String(x); });
 function listed(filter, search) { S.vFilter = filter; S.vSearch = search || ''; return VENUES.filter(function (v) { return F.venuePasses(v); }).map(function (v) { return v.id; }); }

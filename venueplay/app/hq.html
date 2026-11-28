@@ -2117,12 +2117,20 @@
   }
   /* Row 919: "Still inside their paid period" only when Stripe says they paid. A free trial that was never paid says so; until the
      billing is known the badge says only that the account is still open. Billing comes from /admin/venue-detail?billing_only=1. */
+  /* Review 949 M1 SHOULD (28 Nov 2026): the badge read the Worker's lifetime "state", so a cancelling venue that paid before and is
+     now past_due, unpaid, paused or canceled in Stripe said "Still inside their paid period" while Billing said "Payment overdue" or
+     "Cancelled in Stripe". It now reads Stripe's status FIRST, through billStateFromStripe (the Billing cell's own mapping, not a
+     copy): "paid period" only for an active subscription with a payment on record and collection not paused, i.e. a venue really
+     cancelling at the end of a paid period. */
   function cxBadgeWords(bill){
     var b = bill || {};
-    if (b.state === "paid" && typeof b.paid_cents === "number" && b.paid_cents > 0) return "Still inside their paid period";
-    if (b.state === "group") return "Group account: billing is shared";
-    if (b.state === "open") return b.paid_cents === 0 ? "Account open, no payment recorded" : "Account open, payment not checked";
-    if (b.state === "trial") return b.paid_cents === 0 ? "On the free trial, never paid" : "On the free trial";
+    var st = billStateFromStripe(b);
+    if (st === "group") return "Group account: billing is shared";
+    if (st === "overdue") return "Payment overdue";
+    if (st === "stopped") return billStopWords(b) || "Not paying now";
+    if (st === "paid") return "Still inside their paid period";
+    if (st === "trial") return b.paid_cents === 0 ? "On the free trial, never paid" : "On the free trial";
+    if (st === "open") return b.paid_cents === 0 ? "Account open, no payment recorded" : "Account open, payment not checked";
     return "Cancelled, account still open";
   }
   function cxBadgeHtml(st){
@@ -3784,6 +3792,12 @@
     if(a && a.status==="comp") return "comp";
     var b=(S.bill||{})[v.id];
     if(!b) return null;
+    return billStateFromStripe(b);
+  }
+  /* Review 949 M1 SHOULD (28 Nov 2026): the status mapping on its own, ONE place for the money cells and the headline
+     (billStateOf, after the comp mark) AND the Cancelled tab badge (cxBadgeWords), so the two can never disagree about a venue. */
+  function billStateFromStripe(b){
+    if(!b) return "unknown";
     if(b.state==="group" || b.venues!==1) return b.state==="group" ? "group" : "unknown";
     var s=String(b.status||"");
     if(s==="active" && b.paused_collection===true) return "stopped";   // collection paused in the Stripe dashboard: active, but Stripe bills nothing
