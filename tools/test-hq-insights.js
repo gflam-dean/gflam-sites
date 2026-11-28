@@ -132,7 +132,7 @@ async function settle() { await LAST; for (var q = 0; q < 4; q++) await null; }
     check('ratings: Loved it 1, Good 1, Not for me 1 (the test venue, last week and a host\'s rating left out)', JSON.stringify(t.feedback) === JSON.stringify({ loved: 1, good: 1, not_for_me: 1 }), t.feedback);
     var vl = r.body.venues || [];
     check('the venue pick list: real venues by name, with this week\'s games, no test venue', vl.map(function (v) { return v.name + ':' + v.games; }).join('|') === '<b>Bad</b> Pub:1|Gone Hotel:0|The Corner Pub:4', vl);
-    check('each venue in the list carries only id, name, state and games', vl.every(function (v) { return Object.keys(v).sort().join() === 'games,id,name,state'; }), vl[0]);
+    check('each venue in the list carries only id, name, state, games and (row 949) whether it is a house venue', vl.every(function (v) { return Object.keys(v).sort().join() === 'games,house,id,name,state' && v.house === false; }), vl[0]);
     check('nationwide asks for no venue detail', r.body.venue === null);
     var rn = await route({ week: '2026-11-23' });
     check('next week has the 0:30 am Tuesday night and nothing else', rn.body.total.nights === 1 && rn.body.total.players === 8 && rn.body.total.signups === 0, rn.body.total);
@@ -202,7 +202,7 @@ async function settle() { await LAST; for (var q = 0; q < 4; q++) await null; }
     var VZ = [{ id: 'v1', timezone: 'Australia/Brisbane', created_at: '2026-11-16T00:00:00Z' }];
     var tl = vpiTally({ from: '2026-11-16', to: '2026-11-22', venues: VZ, tests: new Set(), sessions: [{ id: 'a', venue_id: 'v1', opened_at: '2026-11-16T09:00:00Z' }, { id: 'b', venue_id: 'v1', opened_at: '2026-11-16T10:00:00Z' }, { id: 'c', venue_id: 'nope', opened_at: '2026-11-16T10:00:00Z' }],
       games: [{ session_id: 'a', format: 'purchase_raffle' }, { session_id: 'b', format: 'trivia' }, { session_id: 'c', format: 'trivia' }], feedback: [] });
-    check('vpiTally: two sessions on one night are one night; a session of an unknown venue is left out; an unknown game keeps its own words, last', tl.nights === 1 && tl.games === 2 && tl.signups === 1 && tl.by_game.map(function (g) { return g.game; }).join() === 'trivia,purchase raffle' && tl.sessions.join() === 'a,b', tl);
+    check('vpiTally: two sessions on one night are one night; a session of an unknown venue is left out; an unknown game keeps its own words, last', tl.nights === 1 && tl.games === 2 && tl.signups === 1 && tl.by_game.map(function (g) { return g.game; }).join() === 'trivia,purchase raffle' && JSON.stringify(tl.night_sessions) === '{"v1|2026-11-16":["a","b"]}', tl);
     var VS = [{ id: 'v2', timezone: 'Australia/Brisbane', created_at: '2026-11-22T15:00:00Z', closed_at: '2026-11-22T15:30:00Z' }];
     var sIn = vpiTally({ from: '2026-11-23', to: '2026-11-29', venues: VS, tests: new Set(), sessions: [], games: [], feedback: [] });
     var sOut = vpiTally({ from: '2026-11-16', to: '2026-11-22', venues: VS, tests: new Set(), sessions: [], games: [], feedback: [] });
@@ -214,7 +214,7 @@ async function settle() { await LAST; for (var q = 0; q < 4; q++) await null; }
     check('vpiWeekOf: a Sunday is its own week, 1 Jan 2027 (a Friday) is the week of 28 Dec, 3 am Monday is the new week and 1 am still the old night, from a fixed now', vpiWeekOf('2026-11-22', '2027-03-01T00:00:00Z') === '2026-11-16' && vpiWeekOf('2027-01-01', '2027-03-01T00:00:00Z') === '2026-12-28' && vpiWeekOf('', '2026-11-22T17:00:00Z') === '2026-11-23' && vpiWeekOf('', '2026-11-22T15:00:00Z') === '2026-11-16');
     check('weeksBack: 12 Mondays, newest first, across a new year, from a fixed time', (function () { var w = P.weeksBack(Date.UTC(2027, 0, 6), 12); return w.length === 12 && w[0][0] === '2027-01-04' && w[1][0] === '2026-12-28' && w[0][1] === 'This week, from 4 Jan 2027' && w[1][1] === 'Week of 28 Dec 2026'; })(), P.weeksBack(Date.UTC(2027, 0, 6), 2));
     check('requestFor keeps a week and a venue id, drops anything else', JSON.stringify(P.requestFor({ week: '2026-11-16', venue: A })) === JSON.stringify({ week: '2026-11-16', venue_id: A }) && JSON.stringify(P.requestFor({ week: 'soon', venue: "x' or 1=1" })) === '{}');
-    check('tiles: 8 nationwide, 5 for one venue (no venues, sign-ups or closures)', P.tiles({}, true).map(function (x) { return x.key; }).join() === 'venues,nights,games,players,bygame,signups,cancelled,feedback' && P.tiles({}, false).map(function (x) { return x.key; }).join() === 'nights,games,players,bygame,feedback');
+    check('tiles: 9 nationwide, 6 for one venue (no venues, sign-ups or closures)', P.tiles({}, true).map(function (x) { return x.key; }).join() === 'venues,nights,empty,games,players,bygame,signups,cancelled,feedback' && P.tiles({}, false).map(function (x) { return x.key; }).join() === 'nights,empty,games,players,bygame,feedback');
     check('weekLine: words with one and many, and the bar as a share of the busiest week', (function () { var l = P.weekLine({ week: '2026-11-16', nights: 1, games: 2, players: 5 }, 10); return l.when === 'Week of 16 Nov 2026' && l.words === '1 night · 2 games · 5 players' && l.bar === 50 && P.weekLine({}, 0).bar === 0; })());
 
     section('7. the page shows what the route sends');
@@ -222,14 +222,14 @@ async function settle() { await LAST; for (var q = 0; q < 4; q++) await null; }
     P.open(); await settle();
     check('it asks POST /admin/insights for this week', ASKED.length === 1 && ASKED[0][0] === '/admin/insights' && ASKED[0][1].week === thisMon && !ASKED[0][1].venue_id, ASKED);
     P._state.week = '2026-11-16'; byId.inRefresh.fire('click'); await settle();
-    check('8 tiles for the country, in order', tileKeys() === 'venues,nights,games,players,bygame,signups,cancelled,feedback', tileKeys());
+    check('9 tiles for the country, in order', tileKeys() === 'venues,nights,empty,games,players,bygame,signups,cancelled,feedback', tileKeys());
     check('the tiles say 2 venues, 4 nights, 5 games, 10 players, 1 sign-up, 1 closed', tileVal('venues') === '2' && tileVal('nights') === '4' && tileVal('games') === '5' && tileVal('players') === '10' && tileVal('signups') === '1' && tileVal('cancelled') === '1', tileKeys());
     check('games by type and the ratings in words', tileVal('bygame') === 'trivia 2 · musical bingo 1 · bingo 1 · raffle 1' && tileVal('feedback') === 'Loved it 1 · Good 1 · Not for me 1', [tileVal('bygame'), tileVal('feedback')]);
     check('the status line names the country and the week', byId.inStatus.textContent === 'The whole country, 16 Nov 2026 to 22 Nov 2026', byId.inStatus.textContent);
     check('the venue pick: the whole country, then each venue (state), from the route', byId.inVenuePick.options.map(function (o) { return o.textContent; }).join('|') === '|<b>Bad</b> Pub (WA)|Gone Hotel (NSW)|The Corner Pub (QLD)', byId.inVenuePick.options.map(function (o) { return o.textContent; }));
     byId.inVenuePick.value = A; byId.inVenuePick.fire('change'); await settle();
     check('picking a venue asks for it', ASKED[ASKED.length - 1][1].venue_id === A && ASKED[ASKED.length - 1][1].week === '2026-11-16', ASKED[ASKED.length - 1]);
-    check('its 5 tiles: 3 nights, 4 games, 6 players', tileKeys() === 'nights,games,players,bygame,feedback' && tileVal('nights') === '3' && tileVal('games') === '4' && tileVal('players') === '6', tileKeys());
+    check('its 6 tiles: 3 nights, 4 games, 6 players', tileKeys() === 'nights,empty,games,players,bygame,feedback' && tileVal('nights') === '3' && tileVal('games') === '4' && tileVal('players') === '6', tileKeys());
     var wr = weekRows();
     check('8 week lines, newest first, with words', wr.length === 8 && wr[0].getAttribute('data-inweek') === '2026-11-16' && wr[0].children[1].textContent === '3 nights · 4 games · 6 players' && wr[1].children[1].textContent === '1 night · 1 game · 10 players', wr.map(function (w) { return w.textContent; }));
     check('the busiest week has the full bar, this week 60% of it', wr[1].children[2].style.width === '100%' && wr[0].children[2].style.width === '60%', [wr[1].children[2].style.width, wr[0].children[2].style.width]);
@@ -241,7 +241,7 @@ async function settle() { await LAST; for (var q = 0; q < 4; q++) await null; }
     check('no email or player name anywhere on the page', !/@|Zelda/.test(pane.textContent));
     var css = (/<style>([\s\S]*?)<\/style>/.exec(pane.innerHTML) || [])[1] || '';
     check('review S1: the players tile says Player visits (rows per session, as Monthly reports count)', P.tiles({}, true).filter(function (x) { return x.key === 'players'; })[0].label === 'Player visits' && P.tiles({}, false).filter(function (x) { return x.key === 'players'; })[0].label === 'Player visits');
-    check('review S2: the one-line night rule sits right under the tiles', /<div id="inTiles"><\/div><p class="note" id="inNightNote"[^>]*>A night = a venue with at least one game; times up to 2 am count to the night before\.<\/p>/.test(pane.innerHTML));
+    check('review S2: the one-line night rule sits right under the tiles', /<div id="inTiles"><\/div><p class="note" id="inNightNote"[^>]*>A night = a venue with at least one game and at least one real player; times up to 2 am count to the night before\.<\/p>/.test(pane.innerHTML));
     check('the week, venue and Refresh are 44 px taps; the pane never scrolls sideways', /#inFilters select,#inFilters button\{[^}]*min-height:44px/.test(css) && /#paneInsights\{max-width:100%;overflow-x:hidden\}/.test(css), css.slice(0, 200));
     check('two tiles a row on a phone, four on a laptop, and a long value wraps', /#inTiles\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/.test(css) && /min-width:760px\)\{#inTiles\{grid-template-columns:repeat\(4/.test(css) && /\.invalue\{[^}]*overflow-wrap:anywhere/.test(css));
     byId.inVenuePick.value = ''; byId.inVenuePick.fire('change'); await settle(); for (var q2 = 0; q2 < 40; q2++) await null;
@@ -267,6 +267,49 @@ async function settle() { await LAST; for (var q = 0; q < 4; q++) await null; }
     check('it is started with hq.html\'s own signed-in workerPost', /window\.VPInsightsHQ\.init\(\{ post:workerPost \}\)/.test(HQ));
     check('the menu puts Insights in Reporting, after Monthly reports', /id: "reporting",\s+label: "Reporting",\s+panes: \["billing", "usage", "reports", "insights", "audit"\]/.test(MENU));
     check('the page script asks nothing but /admin/insights, and holds no Supabase client of its own', (PAGE_SRC.match(/H\.post\("([^"]+)"/g) || []).join() === 'H.post("/admin/insights"' && PAGE_SRC.indexOf('supabase') < 0 && PAGE_SRC.indexOf('.from(') < 0);
+
+    section('9. row 949 (HQ numbers audit, MUST 3): a night needs a real player; empty and solo nights are counted on their own');
+    var E = '00000000-0000-4000-8000-0000000000e5', HB = '00000000-0000-4000-8000-0000000000f6';
+    tbl('vp_venues').push({ id: E, name: 'Empty Arms', slug: 'empty-arms', timezone: 'Australia/Brisbane', au_state: 'QLD', created_at: '2026-08-01T00:00:00Z', closed_at: null },
+                          { id: HB, name: 'The Mini Bar', slug: 'the-mini-bar', timezone: 'Australia/Brisbane', au_state: 'QLD', created_at: '2026-08-01T00:00:00Z', closed_at: null });
+    tbl('vp_admin_audit').push({ id: 'h1', action: 'venue_marked_house', target: 'venue:' + HB, created_at: '2026-10-01T00:00:00Z' });
+    // The week of Monday 19 October 2026, Brisbane.
+    sess('e1', E, '2026-10-20T09:00:00Z'); game('ge1', 'e1', 'trivia');                                          // Tue: a solo test, nobody joined
+    sess('e2', E, '2026-10-21T09:00:00Z'); game('ge2', 'e2', 'musical_bingo'); players('e2', 1, true);         // Wed: only a test seat
+    sess('e3', E, '2026-10-22T09:00:00Z'); game('ge3', 'e3', 'bingo90');                                         // Thu: only a kicked player
+    tbl('vp_players').push({ id: 'pk1', session_id: 'e3', is_test: false, kicked: true, display_name: 'Kicked', device_id: 'devk' });
+    sess('e4', E, '2026-10-23T09:00:00Z'); game('ge4', 'e4', 'trivia'); players('e4', 2);                       // Fri: 2 real players
+    sess('e5', E, '2026-10-23T10:00:00Z'); game('ge5', 'e5', 'raffle');                                          // Fri again, same night: no one on its own, but the night had players
+    sess('h1', HB, '2026-10-24T09:00:00Z'); game('gh1', 'h1', 'trivia'); players('h1', 5);                     // a house venue's real night
+    sess('b20', B, '2026-10-25T12:00:00Z'); game('gb20', 'b20', 'trivia'); players('b20', 1);                  // one real player is a night (Perth)
+    ASKS = [];
+    var w9 = await route({ week: '2026-10-19' }), t9 = w9.body.total || {};
+    check('the country: 2 venues with players and 2 nights with players (Empty Arms on Friday, Bad Pub on Sunday); the house venue left out', t9.venues_active === 2 && t9.nights === 2, t9);
+    check('3 empty nights (a solo test, a test seat only, a kicked player only), their 3 games apart from Games played', t9.empty_nights === 3 && t9.empty_games === 3 && t9.games === 3, t9);
+    check('Games played 3 by type: trivia 2, raffle 1 (the raffle shared a night that had players)', JSON.stringify(t9.by_game) === JSON.stringify([{ game: 'trivia', count: 2 }, { game: 'raffle', count: 1 }]), t9.by_game);
+    check('3 player visits: the kicked player, the test seat and the house venue\'s 5 left out', t9.players === 3, t9.players);
+    var heads = ASKS.filter(function (a) { return /^HEAD vp_players/.test(a); });
+    check('one database count per night (5 nights with a game: Tue, Wed, Thu and Fri at Empty Arms, Sun at Bad Pub), each asks for real players only, never a row', heads.length === 5 && heads.every(function (a) { return /is_test=not\.is\.true&kicked=not\.is\.true&select=id&limit=1$/.test(a); }), heads);
+    check('a night with two sessions is counted once, in one IN list', heads.some(function (a) { return decodeURIComponent(a).indexOf('session_id=in.(e4,e5)') > 0; }), heads);
+    var hv = (w9.body.venues || []).filter(function (v) { return v.id === HB; })[0];
+    check('the house venue stays in the pick list, said to be a house venue', hv && hv.house === true && hv.name === 'The Mini Bar', hv);
+    var wh = await route({ week: '2026-10-19', venue_id: HB });
+    check('picked, the house venue shows its own night (5 players) and says it is a house venue, not a test', wh.status === 200 && wh.body.venue.house === true && wh.body.venue.test === false && wh.body.venue.weeks[7].players === 5 && wh.body.venue.weeks[7].nights === 1, wh.body.venue);
+    var we = await route({ week: '2026-10-19', venue_id: E });
+    var e7 = we.body.venue.weeks[7];
+    check('Empty Arms\' own week: 1 night with players, 3 empty nights, 2 games (trivia and the raffle), 2 players', e7.nights === 1 && e7.empty_nights === 3 && e7.games === 2 && e7.players === 2, e7);
+    check('its week line says the empty nights', P.weekLine(e7, 2).words === '1 night · 2 games · 2 players · 3 empty nights', P.weekLine(e7, 2).words);
+    check('the Empty or test-only nights tile shows the count', P.tiles(t9, true).filter(function (x) { return x.key === 'empty'; })[0].value === '3' && P.tiles(t9, true).filter(function (x) { return x.key === 'empty'; })[0].label === 'Empty or test-only nights');
+    check('the tiles say Venues with players and Nights with players', P.tiles(t9, true)[0].label === 'Venues with players' && P.tiles(t9, true)[1].label === 'Nights with players');
+    var pure = vpiTally({ from: '2026-11-16', to: '2026-11-22', venues: VZ, tests: new Set(), sessions: [{ id: 'a', venue_id: 'v1', opened_at: '2026-11-16T09:00:00Z' }, { id: 'b', venue_id: 'v1', opened_at: '2026-11-17T09:00:00Z' }],
+      games: [{ session_id: 'a', format: 'trivia' }, { session_id: 'b', format: 'trivia' }], feedback: [], withPlayers: new Set(['v1|2026-11-17']) });
+    check('vpiTally with withPlayers: only the night with a player is a night and a venue; the other is an empty night', pure.nights === 1 && pure.venues_active === 1 && pure.games === 1 && pure.empty_nights === 1 && pure.empty_games === 1, pure);
+    // bounded: over 300 nights in a week is too big, refused before any player is counted
+    for (var vi = 0; vi < 44; vi++) { var vid9 = '00000000-0000-4000-8000-0000000009' + ('00' + vi).slice(-2); tbl('vp_venues').push({ id: vid9, name: 'Busy ' + vi, slug: 'busy-' + vi, timezone: 'Australia/Brisbane', au_state: 'QLD', created_at: '2026-01-01T00:00:00Z', closed_at: null });
+      for (var di = 0; di < 7; di++) { var sid9 = 'n' + vi + '-' + di; sess(sid9, vid9, '2026-07-' + ('0' + (6 + di)).slice(-2) + 'T09:00:00Z'); game('g' + sid9, sid9, 'trivia'); } }   // 44 venues x 7 nights = 308
+    ASKS = [];
+    var big = await route({ week: '2026-07-06' });
+    check('a week with over 300 nights is refused in words ("Pick one venue"), before any player count', big.status === 413 && /Pick one venue/.test(big.body.error) && !ASKS.some(function (a) { return /vp_players/.test(a); }), [big.status, big.body.error, ASKS.filter(function (a) { return /vp_players/.test(a); }).length]);
   } catch (e) { check('the scenes ran without throwing', false, String(e && e.stack || e)); }
   print('');
   print(fails ? (fails + ' FAILED, ' + ran + ' run') : ('ALL ' + ran + ' CHECKS PASSED'));

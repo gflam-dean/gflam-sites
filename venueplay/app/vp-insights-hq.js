@@ -4,8 +4,8 @@
    has no login of its own.
 
    One week at a time, from POST /admin/insights (the Worker's vpaHandleInsights, HQ only: any signed-in Gflam admin; a
-   venue login or no login is refused there with 403 or 401). Nationwide: eight plain numbers (venues that ran a game,
-   nights, games, players, games by type, new sign-ups, venues that closed, the three ratings). Pick a venue: the same
+   venue login or no login is refused there with 403 or 401). Nationwide: nine plain numbers (venues with players,
+   nights with players, empty or test-only nights (row 949), games, players, games by type, new sign-ups, venues that closed, the three ratings). Pick a venue: the same
    numbers for that venue, and its last 8 weeks, a line each, with one trend line.
 
    COUNTS ONLY. The Worker never reads a player row (players are counted by the database), so nothing here can show a
@@ -41,8 +41,11 @@
   /* The tiles, as plain strings. t is a total (nationwide) or one venue's week. */
   function tiles(t, nationwide) {
     t = t || {}; var fb = t.feedback || {}, out = [];
-    if (nationwide) out.push({ key: "venues", label: "Venues that ran a game", value: String(t.venues_active || 0) });
-    out.push({ key: "nights", label: "Nights", value: String(t.nights || 0) });
+    /* Row 949 (HQ numbers audit, MUST 3): a night needs a real player. A solo test or an empty room is its own tile, never a
+       night or a venue that ran a game (November had 9 of 21 such sessions). */
+    if (nationwide) out.push({ key: "venues", label: "Venues with players", value: String(t.venues_active || 0) });
+    out.push({ key: "nights", label: "Nights with players", value: String(t.nights || 0) });
+    out.push({ key: "empty", label: "Empty or test-only nights", value: String(t.empty_nights || 0) });
     out.push({ key: "games", label: "Games played", value: String(t.games || 0) });
     out.push({ key: "players", label: "Player visits", value: String(t.players || 0) });
     var bg = (t.by_game || []).map(function (g) { return g.game + " " + g.count; }).join(" · ");
@@ -58,7 +61,8 @@
   function weekLine(w, most) {
     w = w || {};
     return { when: "Week of " + dayWords(w.week),
-      words: plural(w.nights || 0, "night", "nights") + " · " + plural(w.games || 0, "game", "games") + " · " + plural(w.players || 0, "player", "players"),
+      words: plural(w.nights || 0, "night", "nights") + " · " + plural(w.games || 0, "game", "games") + " · " + plural(w.players || 0, "player", "players")
+        + (w.empty_nights ? " · " + plural(w.empty_nights, "empty night", "empty nights") : ""),
       bar: most > 0 ? Math.round(100 * (w.players || 0) / most) : 0 };
   }
 
@@ -99,11 +103,12 @@
       + '</div>'
       + '<div id="inStatus" class="note" style="margin:0 0 10px">Reading&hellip;</div>'
       + '<div id="inTiles"></div>'
-      + '<p class="note" id="inNightNote" style="margin:8px 0 0">A night = a venue with at least one game; times up to 2 am count to the night before.</p>'
+      + '<p class="note" id="inNightNote" style="margin:8px 0 0">A night = a venue with at least one game and at least one real player; times up to 2 am count to the night before.</p>'
       + '<div id="inVenue"></div>'
-      + '<p class="note">Counts only: no player names, mobiles or emails are read for this page. Test venues and try-it demos are left out of '
-      + 'the country numbers. A night is a venue and a night with at least one game; a 1 am finish counts as the night before. Player visits '
-      + 'count a player once per session, so someone at two sessions on one night counts twice (as Monthly reports do). Venues never '
+      + '<p class="note">Counts only: no player names, mobiles or emails are read for this page. Test venues, house venues and try-it demos are left out of '
+      + 'the country numbers. A night is a venue and a night with at least one game and at least one real player (not a test seat, not '
+      + 'kicked out); a night with a game and nobody real is counted under Empty or test-only nights, and its games are not in Games '
+      + 'played. A 1 am finish counts as the night before. Player visits count a player once per session, so someone at two sessions on one night counts twice (as Monthly reports do). Venues never '
       + 'see this page. Money is on the Billing tab, not here.</p>';
     $("inWeek").addEventListener("change", function () { S.week = this.value; load(); });
     $("inVenuePick").addEventListener("change", function () { S.venue = this.value; load(); });
@@ -140,6 +145,7 @@
     p.appendChild(el("div", "lblk", "The last " + weeks.length + " weeks at " + String(v.name || "this venue")));
     p.appendChild(el("p", "intrend", String(v.trend || "")));
     if (v.test) p.appendChild(el("p", "note", "This is a test venue: it is not in the country numbers."));
+    else if (v.house) p.appendChild(el("p", "note", "This is a house venue (ours): it is not in the country numbers."));
     var most = 0; weeks.forEach(function (w) { if ((w.players || 0) > most) most = w.players; });
     weeks.slice().reverse().forEach(function (w) {
       var line = weekLine(w, most), row = el("div", "inweek"); row.setAttribute("data-inweek", w.week);

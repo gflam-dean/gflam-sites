@@ -22068,16 +22068,23 @@ async function vpbFeedbackCounts(request, env, json) {
     shown: l.shown, counts: l.counts, total: l.total, formats: l.formats, nights: l.nights.slice(0, 60) });
 }
 
-/* HQ's test venues: a test slug or name (the homepage rule), or marked test in HQ. */
-async function vprTestVenueIds(env, venues) {
+/* HQ's test venues: a test slug or name (the homepage rule), or marked test in HQ. Row 949: pass a Set as house and the
+   same one read also fills it with HQ's house venues (venue_marked_house, newest of the pair wins; ours, not a customer).
+   A house mark never makes a venue a test: the returned set is the test rule alone, as the monthly report has always had. */
+async function vprTestVenueIds(env, venues, house) {
   const out = new Set();
   venues.forEach((v) => { if (!vpbTrustedVenueIsReal(v)) out.add(v.id); });
   const marks = await vpaSelectAll(env, 'vp_admin_audit',
-    'action=in.(venue_marked_test,venue_unmarked_test)&select=action,target,created_at&order=created_at.desc,id.desc');
-  const seen = new Set();
+    'action=in.(venue_marked_test,venue_unmarked_test' + (house ? ',venue_marked_house,venue_unmarked_house' : '') + ')&select=action,target,created_at&order=created_at.desc,id.desc');
+  const seen = new Set(), seenH = new Set();
   marks.forEach((a) => {
     const id = String(a.target || '').replace(/^venue:/, '');
-    if (!id || seen.has(id)) return; seen.add(id);
+    if (!id) return;
+    if (a.action === 'venue_marked_house' || a.action === 'venue_unmarked_house') {
+      if (house && !seenH.has(id)) { seenH.add(id); if (a.action === 'venue_marked_house') house.add(id); }
+      return;
+    }
+    if (seen.has(id)) return; seen.add(id);
     if (a.action === 'venue_marked_test') out.add(id);
   });
   return out;
@@ -28211,25 +28218,36 @@ function vpiWeekOf(asked, nowIso) {
   return vpiMonday(d);
 }
 /* Counts for days [from, to] inclusive. Pure: rows in, numbers out (tools/test-hq-insights.js runs it).
-   o: { from, to, venues, tests (Set of ids), sessions, games, feedback }. A night is a venue and a night with a game; the
-   sessions handed back are the ones that ran a game, the only ones whose players are counted. */
+   o: { from, to, venues, tests (Set of ids), sessions, games, feedback, withPlayers? }. A night is a venue and a night with a
+   game AND (row 949) at least one real player; night_sessions hands back each night's sessions that ran a game, the only
+   ones whose players are counted. */
 function vpiTally(o) {
   const vOf = {}; (o.venues || []).forEach((v) => { vOf[v.id] = v; });
   const real = (id) => !!vOf[id] && !(o.tests && o.tests.has(id));
   const inWeek = (n) => !!n && n >= o.from && n <= o.to;
-  const sOf = {};
+  const sOf = {}, nightSessions = {};
   (o.sessions || []).forEach((x) => {
     if (!real(x.venue_id)) return;
     const n = vpfNight(x.opened_at || x.created_at, vOf[x.venue_id].timezone);
     if (inWeek(n)) sOf[x.id] = { venue: x.venue_id, night: n };
   });
-  const byGame = {}, nights = {}, venues = {}, gamesPer = {}, played = {};
-  let games = 0;
+  /* ROW 949 (HQ numbers audit 28 Nov 2026, MUST 3): a night counts only when at least one real player (not a test seat, not
+     kicked) was there. o.withPlayers is the Set of 'venue|night' keys the database counted a player on; without it (the first
+     pass) every night with a game is handed back in night_sessions so the caller can count each one. A night with a game and
+     no real player (a solo test, an empty room) is an empty night: counted on its own, never as a night or a venue that ran
+     a game, and its games are not in Games played. */
+  const byGame = {}, nights = {}, venues = {}, gamesPer = {}, empty = {};
+  let games = 0, emptyGames = 0;
   (o.games || []).forEach((g) => {
     const s = sOf[g.session_id]; if (!s) return;
-    games++; played[g.session_id] = true;
+    const key = s.venue + '|' + s.night;
+    const ns = nightSessions[key] || (nightSessions[key] = []);
+    if (ns.indexOf(g.session_id) < 0) ns.push(g.session_id);
+    gamesPer[s.venue] = (gamesPer[s.venue] || 0) + 1;
+    if (o.withPlayers && !o.withPlayers.has(key)) { empty[key] = true; emptyGames++; return; }
+    games++;
     const w = vpiGameWord(g.format); byGame[w] = (byGame[w] || 0) + 1;
-    nights[s.venue + '|' + s.night] = true; venues[s.venue] = true; gamesPer[s.venue] = (gamesPer[s.venue] || 0) + 1;
+    nights[key] = true; venues[s.venue] = true;
   });
   const fb = { loved: 0, good: 0, not_for_me: 0 };
   (o.feedback || []).forEach((r) => {
@@ -28250,7 +28268,8 @@ function vpiTally(o) {
     venues_active: Object.keys(venues).length, nights: Object.keys(nights).length, games: games,
     by_game: Object.keys(byGame).sort((a, b) => order(a) - order(b) || a.localeCompare(b)).map((w) => ({ game: w, count: byGame[w] })),
     signups: signups, cancelled: closed, feedback: fb,
-    sessions: Object.keys(played).sort(),
+    empty_nights: Object.keys(empty).length, empty_games: emptyGames,
+    night_sessions: nightSessions,
     games_per_venue: gamesPer,
   };
 }
@@ -28271,7 +28290,7 @@ async function vpiCountPlayers(env, sids) {
   const countHeaders = Object.assign({}, vpaHeaders(env), { 'Prefer': 'count=exact' });
   for (let i = 0; i < sids.length; i += VPI_CHUNK) {
     const inl = sids.slice(i, i + VPI_CHUNK).map(encodeURIComponent).join(',');
-    const res = await fetch(env.SUPABASE_URL + '/rest/v1/vp_players?session_id=in.(' + inl + ')&is_test=not.is.true&select=id&limit=1', {
+    const res = await fetch(env.SUPABASE_URL + '/rest/v1/vp_players?session_id=in.(' + inl + ')&is_test=not.is.true&kicked=not.is.true&select=id&limit=1', {
       method: 'HEAD', headers: countHeaders,
     });
     if (!res.ok) throw new Error('count vp_players: ' + res.status);
@@ -28280,6 +28299,22 @@ async function vpiCountPlayers(env, sids) {
     n += c;
   }
   return n;
+}
+/* ROW 949: each night's real players, one database count per night (its sessions in one IN list), so a night with nobody
+   is known as one. Bounded: over VPI_MAX_NIGHTS nights is "too big" (worst case about 86 - 25 + 300 subrequests for the
+   country plus about 70 for one venue's 8 weeks, under the 1,000 limit). Returns the total and the nights that had a player. */
+const VPI_MAX_NIGHTS = 300;
+async function vpiCountNights(env, nightSessions) {
+  const keys = Object.keys(nightSessions || {}).sort();
+  if (keys.length > VPI_MAX_NIGHTS) { const e = new Error('too many nights'); e.tooBig = true; throw e; }
+  const withPlayers = new Set();
+  let players = 0;
+  for (const k of keys) {
+    const n = await vpiCountPlayers(env, nightSessions[k]);
+    players += n;
+    if (n > 0) withPlayers.add(k);
+  }
+  return { players: players, withPlayers: withPlayers };
 }
 async function vpiRead(env, from, to, venueId) {
   const lo = vpiAddDays(from, -2) + 'T00:00:00Z', hi = vpiAddDays(to, 3) + 'T00:00:00Z';
@@ -28303,21 +28338,29 @@ async function vpaHandleInsights(request, env, json) {
   const vid = /^[0-9a-fA-F-]{36}$/.test(String(b.venue_id || '')) ? String(b.venue_id) : '';
   try {
     const venues = await vpaSelectAll(env, 'vp_venues', 'select=id,name,slug,au_state,timezone,created_at,closed_at&order=id.asc');
-    const tests = await vprTestVenueIds(env, venues);
-    const real = venues.filter((v) => !tests.has(v.id));
+    const house = new Set();
+    const marked = await vprTestVenueIds(env, venues, house);
+    /* Row 949: house venues (ours, real nights, not customers: The Mini Bar) are out of the country numbers like a test
+       venue, but stay in the pick list so their own weeks can be looked at. */
+    const tests = new Set([...marked, ...house]);
+    const real = venues.filter((v) => !marked.has(v.id));
     /* The country first. A week too big to count nationwide is NOT the end of the road: with a venue picked the
        country total is left out (total null, too_big true) and the venue's own weeks are still read, so "Pick one
        venue" always has somewhere to go (review 457 M1). Without a venue it is a 413 that still carries the venue
        list, so the page can offer the pick. */
     let rd = null;
     try { rd = await vpiRead(env, from, to); } catch (e) { if (!(e && e.tooBig)) throw e; }
-    const t = rd ? vpiTally({ from: from, to: to, venues: venues, tests: tests, sessions: rd.sessions, games: rd.games, feedback: rd.feedback }) : null;
-    const list = real.map((v) => ({ id: v.id, name: v.name || '', state: v.au_state || '', games: t ? (t.games_per_venue[v.id] || 0) : null }))
+    const t0 = rd ? vpiTally({ from: from, to: to, venues: venues, tests: tests, sessions: rd.sessions, games: rd.games, feedback: rd.feedback }) : null;
+    let cn = null;
+    if (t0) { try { cn = await vpiCountNights(env, t0.night_sessions); } catch (e) { if (!(e && e.tooBig)) throw e; } }
+    const t = cn ? vpiTally({ from: from, to: to, venues: venues, tests: tests, sessions: rd.sessions, games: rd.games, feedback: rd.feedback, withPlayers: cn.withPlayers }) : null;
+    const list = real.map((v) => ({ id: v.id, name: v.name || '', state: v.au_state || '', games: t ? (t.games_per_venue[v.id] || 0) : null, house: house.has(v.id) }))
       .sort((a, c) => a.name.localeCompare(c.name));
     if (!t && !vid) return json({ error: 'That week has more nights than this page counts in one go. Pick one venue to see it.', week: { from: from, to: to }, venues: list, too_big: true }, 413);
-    const players = t ? await vpiCountPlayers(env, t.sessions) : 0;
+    const players = cn ? cn.players : 0;
     const out = { ok: true, week: { from: from, to: to },
       total: t ? { venues_active: t.venues_active, nights: t.nights, games: t.games, players: players, by_game: t.by_game,
+        empty_nights: t.empty_nights, empty_games: t.empty_games,
         signups: t.signups, cancelled: t.cancelled, feedback: t.feedback } : null,
       too_big: !t,
       venues: list,
@@ -28332,10 +28375,12 @@ async function vpaHandleInsights(request, env, json) {
       const weeks = [];
       for (let k = 0; k < VPI_WEEKS_BACK; k++) {
         const f = vpiAddDays(start, 7 * k), e = vpiAddDays(f, 6);
-        const w = vpiTally({ from: f, to: e, venues: [v], tests: new Set(), sessions: r8.sessions, games: r8.games, feedback: r8.feedback });
-        weeks.push({ week: f, nights: w.nights, games: w.games, players: await vpiCountPlayers(env, w.sessions), by_game: w.by_game, feedback: w.feedback });
+        const w0 = vpiTally({ from: f, to: e, venues: [v], tests: new Set(), sessions: r8.sessions, games: r8.games, feedback: r8.feedback });
+        const wc = await vpiCountNights(env, w0.night_sessions);
+        const w = vpiTally({ from: f, to: e, venues: [v], tests: new Set(), sessions: r8.sessions, games: r8.games, feedback: r8.feedback, withPlayers: wc.withPlayers });
+        weeks.push({ week: f, nights: w.nights, games: w.games, players: wc.players, by_game: w.by_game, empty_nights: w.empty_nights, feedback: w.feedback });
       }
-      out.venue = { id: v.id, name: v.name || '', state: v.au_state || '', test: tests.has(v.id), weeks: weeks, trend: vpiTrendWords(weeks) };
+      out.venue = { id: v.id, name: v.name || '', state: v.au_state || '', test: marked.has(v.id), house: house.has(v.id), weeks: weeks, trend: vpiTrendWords(weeks) };
     }
     return json(out);
   } catch (e) {
