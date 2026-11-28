@@ -10198,6 +10198,7 @@ async function vpaHandleVenueContacts(request, env, json) {
    only, and it stays that way. */
 const VPA_QUIET_MAX_COUNTS = 300;   // row 949b: the most player counts one quiet-list call makes
 const VPA_QUIET_PER_VENUE = 20;     // row 949b: and the most one venue's newest-first walk makes
+const VPA_QUIET_LEFT = ['archived', 'archived_cancelling', 'ended', 'cancelled'];   // row 949b-fix S2: HQ's LEFT_REASONS
 async function vpaHandleQuietVenues(request, env, json) {
   const actor = await vpaRequireAdmin(request, env, ['owner', 'accounts']);
   if (actor.error) return json({ error: actor.error }, actor.status);
@@ -10224,11 +10225,19 @@ async function vpaHandleQuietVenues(request, env, json) {
         Insights uses for a night, counted the same way (vpiCountPlayers: a HEAD count by the database, select=id, limit 1,
         no player row and no player column ever read). A host alone in a lobby (a 0-player solo session) no longer resets the
         clock, so a venue that never had a real night is on the call list. A bingo report counts only with players above 0.
-     THE BUDGET. Per venue, newest session first, one count per session until one has a player; before that walk, one count
-     over all its sessions in the window says whether ANY had a player, so a venue of nothing but empty sessions costs one
-     count, not one per session. At most VPA_QUIET_PER_VENUE in one venue's walk and VPA_QUIET_MAX_COUNTS counts per call (worst case about 300 + 5 reads, under the
-     1,000 subrequest limit). A venue the budget does not reach, or whose count fails, keeps the OLD answer (any session
-     counts) and says so (players_unchecked), so a database blip never invents a quiet venue. */
+     THE BUDGET (row 949b-fix, review 28 Nov: the first cut's fallback treated a venue's NEWEST session, empty or not, as
+     activity, so a venue with more than 20 empty sessions after its last real night was HIDDEN: 45 of 60 really quiet
+     venues in the review's 100 x 40 fixture). Now two passes over one budget of VPA_QUIET_MAX_COUNTS counts per call:
+     PASS 1, ON THE LIST OR NOT, for every venue before any walk: one count over its sessions INSIDE the days window (newest
+     first, VPI_CHUNK to a count, stopping at the first chunk with a player: almost always ONE count a venue). 0 real
+     players = quiet. A venue this pass cannot finish (its count failed, or more venues than the budget) is NOT decided
+     either way: it is counted in `unchecked` and HQ says "N venues could not be checked", never "Good sign".
+     PASS 2, ONLY THE DATE, for the quiet venues, with what is left: one count over its older sessions ("any real night in
+     the year?"), then newest first one count per session, at most VPA_QUIET_PER_VENUE. When it cannot finish, the venue
+     is STILL listed (pass 1 proved it quiet) and its clock is the first session not checked: every newer one counted 0,
+     so the last real night is on or before it (date_unchecked; days_quiet is then a lower bound, never an overstatement).
+     Worst case: 1 admin + paged venues, marks, sessions, reports + 300 counts (about 310 for today's sizes), under the
+     1,000 subrequest limit. */
   const house = new Set();
   let tests;
   try { tests = await vprTestVenueIds(env, venues, house); }
@@ -10253,10 +10262,21 @@ async function vpaHandleQuietVenues(request, env, json) {
   const cutoffMs = nowMs - lookbackDays * 86400000;
   const cutoff = new Date(cutoffMs).toISOString();
 
-  // Sessions carry the venue directly. Row 949b: and their id, so each one's real players can be counted.
-  const sessions = await vpaSelect(env, 'vp_sessions',
+  /* Sessions carry the venue directly. Row 949b: and their id, so each one's real players can be counted.
+     Row 949b-fix S1: PAGED and fail closed. One vpaSelect page stops at 1,000 rows in silence (4,000 sessions listed 30
+     of 40 busy venues as quiet) and answered [] on an error (every venue listed). Now a read that fails is a 503 in
+     words and HQ shows "Could not load", never a list built from nothing. The same for the reports. */
+  let sessions, reports;
+  try {
+    sessions = await vpaSelectAll(env, 'vp_sessions',
     'select=id,venue_id,opened_at,started_at,ended_at' + VPA_NOT_DEMO +
-    '&or=(started_at.gte.' + cutoff + ',opened_at.gte.' + cutoff + ',ended_at.gte.' + cutoff + ')');
+    '&or=(started_at.gte.' + cutoff + ',opened_at.gte.' + cutoff + ',ended_at.gte.' + cutoff + ')&order=id.asc');
+    reports = await vpaSelectAll(env, 'vp_game_reports',
+      'select=id,venue_id,ended_at,created_at,players' +
+      '&or=(ended_at.gte.' + cutoff + ',created_at.gte.' + cutoff + ')&order=id.asc');
+  } catch (e) {
+    return json({ error: 'Could not read the sessions just now. Please try again.' }, 503);
+  }
   const sessOf = {};
   for (const r of (sessions || [])) {
     const ts = r.started_at || r.opened_at || r.ended_at;
@@ -10265,15 +10285,16 @@ async function vpaHandleQuietVenues(request, env, json) {
     if (r.id && isFinite(t)) (sessOf[r.venue_id] = sessOf[r.venue_id] || []).push({ id: r.id, t: t });
   }
   // Broadcast bingo only ever appears here. Row 949b: a report is activity only with players above 0.
-  const reports = await vpaSelect(env, 'vp_game_reports',
-    'select=venue_id,ended_at,created_at,players' +
-    '&or=(ended_at.gte.' + cutoff + ',created_at.gte.' + cutoff + ')');
   for (const r of (reports || [])) {
     note(r.venue_id, r.ended_at || r.created_at, anyLatest);
     if ((parseInt(r.players, 10) || 0) > 0) note(r.venue_id, r.ended_at || r.created_at);
   }
 
-  const unchecked = {};
+  /* Row 949b-fix S2: a venue that has LEFT (archived, ended, cancelled: HQ's hasLeft) is not a retention call and HQ
+     drops it anyway, so it spends no count and is not sent. */
+  const left = (v) => VPA_QUIET_LEFT.indexOf(v.suspended_reason) >= 0 ||
+    v.status === 'cancelled' || v.status === 'ended' || v.status === 'closed';
+  const skip = (v) => left(v) || (!withTests && (tests.has(v.id) || house.has(v.id)));
   let budget = VPA_QUIET_MAX_COUNTS;
   const count = async (sids) => {
     const need = Math.ceil(sids.length / VPI_CHUNK);
@@ -10281,27 +10302,63 @@ async function vpaHandleQuietVenues(request, env, json) {
     budget -= need;
     try { return await vpiCountPlayers(env, sids); } catch (e) { return null; }
   };
-  for (const v of venues) {
-    if (!withTests && (tests.has(v.id) || house.has(v.id))) continue;
-    const list = (sessOf[v.id] || []).filter((x) => !(latest[v.id] && x.t <= latest[v.id])).sort((a, z) => z.t - a.t);
-    if (!list.length) continue;
-    const any = await count(list.map((x) => x.id));
-    if (any === null) { unchecked[v.id] = true; note(v.id, new Date(list[0].t).toISOString()); continue; }
-    if (any === 0) continue;
-    let walked = 0;
-    for (const x of list) {
-      /* One venue never starves the rest: past VPA_QUIET_PER_VENUE empty sessions in a row it keeps the old answer. */
-      const n = (++walked > VPA_QUIET_PER_VENUE) ? null : await count([x.id]);
-      if (n === null) { unchecked[v.id] = true; note(v.id, new Date(list[0].t).toISOString()); break; }
-      if (n > 0) { note(v.id, new Date(x.t).toISOString()); break; }
+  /* Which VPI_CHUNK block of these sessions (newest first) holds the newest real player? Its start index, -1 for none,
+     or { stop: i } when it could not be told from block i on. Stops at the first block with a player, so a busy venue
+     costs one count. `cnt` is the counter to spend (pass 2 gives each venue its own cap). */
+  const firstBlock = async (list, cnt) => {
+    for (let i = 0; i < list.length; i += VPI_CHUNK) {
+      const n = await cnt(list.slice(i, i + VPI_CHUNK).map((x) => x.id));
+      if (n === null) return { stop: i };
+      if (n > 0) return i;
     }
+    return -1;
+  };
+  const edgeMs = nowMs - days * 86400000;   // a real night after this edge means the venue is not quiet
+  const undecided = {}, dateOpen = {}, quietSet = [];
+  // PASS 1: on the list or not, for every venue, before any walk.
+  for (const v of venues) {
+    if (skip(v)) continue;
+    if (latest[v.id] && latest[v.id] > edgeMs) continue;   // a bingo report with players inside the window: busy, no count
+    const madeMs0 = Date.parse(v.created_at || '') || nowMs;
+    if (madeMs0 > edgeMs) continue;                          // set up inside the window: cannot be quiet that long yet
+    const inWin = (sessOf[v.id] || []).filter((x) => x.t > edgeMs).sort((a, z) => z.t - a.t);
+    const hit = inWin.length ? await firstBlock(inWin, count) : -1;
+    if (typeof hit === 'object') { undecided[v.id] = true; continue; }
+    if (hit < 0) quietSet.push(v);
+  }
+  /* PASS 2: only the date of the last real night, for the venues pass 1 proved quiet, with what is left of the budget.
+     Find the first block with a player, then halve it (about 6 counts for a block of 60), so a venue with 25 or 400
+     empty sessions after its last real night still gets its real date for a dozen counts. At most VPA_QUIET_PER_VENUE
+     counts for one venue, so one venue never starves the rest. */
+  for (const v of quietSet) {
+    const list = (sessOf[v.id] || []).filter((x) => x.t <= edgeMs && !(latest[v.id] && x.t <= latest[v.id])).sort((a, z) => z.t - a.t);
+    if (!list.length) continue;
+    let spent = 0;
+    const vcount = (sids) => ((++spent > VPA_QUIET_PER_VENUE) ? null : count(sids));
+    const hit = await firstBlock(list, vcount);
+    if (hit === -1) continue;                                // no real night in the year after its last real report
+    /* lo: every session newer than list[lo] is known to have had nobody. */
+    let lo = (typeof hit === 'object') ? hit.stop : hit, open = (typeof hit === 'object');
+    let hi = Math.min(lo + VPI_CHUNK, list.length);          // the newest real session is in [lo, hi)
+    while (!open && hi - lo > 1) {
+      const mid = lo + Math.ceil((hi - lo) / 2);
+      const n = await vcount(list.slice(lo, mid).map((x) => x.id));
+      if (n === null) open = true;
+      else if (n > 0) hi = mid;
+      else lo = mid;
+    }
+    /* Found: list[lo] is the last real night. Not finished: the last real night is on or before list[lo], so its time is
+       the clock (days quiet a lower bound, never an overstatement) and the venue stays ON the list. */
+    if (open) dateOpen[v.id] = true;
+    note(v.id, new Date(list[lo].t).toISOString());
   }
 
   const now = nowMs;
   const out = [];
-  for (const v of venues) {
+  /* Row 949b-fix: only the venues pass 1 PROVED quiet (in name order). A busy one is never listed, an undecided one is
+     counted in `unchecked` and never guessed either way, and test, house and left venues never reached pass 1. */
+  for (const v of quietSet) {
     const isTest = tests.has(v.id), isHouse = house.has(v.id);
-    if ((isTest || isHouse) && !withTests) continue;
     const last = latest[v.id] || null;
     // Row 949b: the newest session or report of any kind, when it is newer than the last one with a player (an empty one).
     const lastAny = anyLatest[v.id] || null;
@@ -10331,12 +10388,16 @@ async function vpaHandleQuietVenues(request, env, json) {
       // Row 949b: never_played now means never had a real player in the window; an empty session after the last real
       // night is said, so HQ can tell "a host opened a lobby alone" from "nothing at all".
       last_empty: (lastAny && (!last || lastAny > last)) ? new Date(lastAny).toISOString().slice(0, 10) : null,
-      players_unchecked: !!unchecked[v.id],
+      // Row 949b-fix: the last real night was not fully looked for: last_game is "on or before", days_quiet at least.
+      date_unchecked: !!dateOpen[v.id],
       test: isTest, house: isHouse,
     });
   }
   out.sort((a, z) => a.days_quiet - z.days_quiet);   // soonest quiet first: the winnable ones
-  return json({ ok: true, days: days, count: out.length, venues: out, partial: Object.keys(unchecked).length > 0 });
+  /* unchecked: venues pass 1 could not decide (on the list or not). HQ must not read an empty list as an all-clear then. */
+  const unchecked = Object.keys(undecided).length, datesOpen = Object.keys(dateOpen).length;
+  return json({ ok: true, days: days, count: out.length, venues: out,
+    unchecked: unchecked, dates_unchecked: datesOpen, partial: unchecked > 0 || datesOpen > 0 });
 }
 
 /* Record what a venue IS, and whether paid-entry games are unlocked for it.
