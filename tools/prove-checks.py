@@ -34889,6 +34889,10 @@ MUTATIONS = [
      "      : '<div class=\"note\" id=\"rpOldRule\" style=\"margin:8px 0 0;color:var(--gold)\">This stored copy was made under the old rule:",
      "      : '<div class=\"note\" id=\"rpOldRule\" style=\"margin:8px 0 0;color:var(--gold)\">",
      "an old stored copy (empty nights in) is shown as if it were counted the new way"),
+    ('hq-insights-in-chrome.test.py', 'venueplay/app/vp-reports-hq.js',
+     "(v.test ? ' <span class=\"vt\">(test)</span>' : v.house ? ' <span class=\"vt\">(house, not in totals)</span>' : '')",
+     "(v.test ? ' <span class=\"vt\">(test)</span>' : '')",
+     "HQ > Monthly reports' table no longer tags a house venue, so it reads as a customer"),
 ]
 
 
