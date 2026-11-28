@@ -1669,7 +1669,16 @@
     var main = v.never_played ? '<span style="color:var(--roll)">never had a player</span>'
              : v.long_gone ? '<span style="color:var(--roll)">over a year</span>'
              : esc(fmtWhen(v.last_game)||v.last_game||"");
-    return main + empty + (v.players_unchecked ? '<div class="qstate" style="color:var(--muted)">players not checked</div>' : '');
+    /* Row 949b-fix: the last real night was not fully looked for (the count budget ran out): the date is "on or before". */
+    return main + (v.date_unchecked ? ' or earlier' : '') + empty
+      + (v.date_unchecked ? '<div class="qstate" style="color:var(--muted)">not every session checked for players</div>' : '');
+  }
+  /* Row 949b-fix (M2): venues the Worker could not decide (a player count failed, or more venues than one call can
+     count). Never an all-clear then: an empty list with this is "we could not tell", not "Good sign". */
+  function quietUncheckedWords(res){
+    var n=parseInt(res && res.unchecked,10)||0;
+    if(!(n>0)) return "";
+    return (n===1 ? "1 venue" : n+" venues")+" could not be checked for players, so some quiet venues may be missing. Refresh to try again.";
   }
   function quietListFrom(res){
     S.quietSince=S.quietSince||{};
@@ -1760,13 +1769,14 @@
          for the whole quiet list again. Without this every Details click refetched, reflowed
          and re-sorted the table under the cursor. */
       S.quietList = list;
+      S.quietWarn = quietUncheckedWords(res);
       var todo=list.filter(function(v){ return !quietContacted(v.id); }).length;
       setTabBadge("quiet", todo);
       $("quietCount").textContent = list.length
         ? (todo ? (todo+" to chase"+(todo<list.length?" of "+list.length:"")) : "all "+list.length+" contacted")
         : "none, all busy";
-      if(res.partial) $("quietCount").textContent += " (some not checked for players)";   // row 949b: the count budget ran out or a count failed
-      if(!list.length){ tb.innerHTML='<tr><td colspan="4" class="empty">Nobody has been quiet that long. Good sign.</td></tr>'; return; }
+      // Row 949b-fix (M2): an undecided venue is not "all busy".
+      if(S.quietWarn) $("quietCount").textContent = (list.length ? $("quietCount").textContent : "none found") + " (" + (parseInt(res.unchecked,10)||0) + " not checked)";
       drawQuiet();
     }).catch(function(){ tb.innerHTML='<tr><td colspan="5" class="empty">Could not load that just now.</td></tr>'; });
   }
@@ -1775,8 +1785,9 @@
   function drawQuiet(){
     var tb=$("quietRows"); if(!tb) return;
     var list=S.quietList||[];
-    if(!list.length){ tb.innerHTML='<tr><td colspan="4" class="empty">Nobody has been quiet that long. Good sign.</td></tr>'; return; }
-      var html="";
+    var warn = S.quietWarn ? '<tr><td colspan="4" class="empty" style="color:var(--roll)">'+esc(S.quietWarn)+'</td></tr>' : '';
+    if(!list.length){ tb.innerHTML = warn || '<tr><td colspan="4" class="empty">Nobody has been quiet that long. Good sign.</td></tr>'; return; }
+      var html=warn;
       list.forEach(function(v){
         var wks=Math.floor(v.days_quiet/7);
         var quiet = v.days_quiet<14 ? (v.days_quiet+" days") : (wks+" weeks");
@@ -1790,7 +1801,7 @@
         var state = stateBadgeFor(mine || { id:v.id, status:v.status, suspended_reason:v.suspended_reason });
         var con=quietContacted(v.id);
         // (A second, unused copy of the Contacted cell sat here until 4 Nov 2026; the row below is the one.)
-        html += '<tr'+(con?' class="qdone"':'')+'><td><b class="vn" style="display:block">'+esc(v.name||"Venue")+'</b><div class="qstate">'+state+(con?' <span class="qcon">Contacted '+esc(cxWhen(con.created_at))+(con.actor_label?' by '+esc(con.actor_label):'')+'</span>':'')+'</div></td>'
+        html += '<tr'+(con?' class="qdone"':'')+'><td><b class="vn" style="display:block">'+esc(v.name||"Venue")+'</b><div class="qstate">'+state+(v.test?' <span class="vt">test</span>':'')+(v.house?' <span class="vt">house</span>':'')+(con?' <span class="qcon">Contacted '+esc(cxWhen(con.created_at))+(con.actor_label?' by '+esc(con.actor_label):'')+'</span>':'')+'</div></td>'
               + '<td class="mono">'+quiet+'</td>'
               + '<td class="mono">'+quietLastHtml(v)+'</td>'
               + '<td><div class="actcell">'
