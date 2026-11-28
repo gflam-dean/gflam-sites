@@ -198,4 +198,5 @@ show('Soul & Motown holds no song stamped after 1985 (the rule is before 1980; 1
 show('Modern Pop holds no song stamped before 2010', PL['modern-pop'].every(function (i) { return byId[i].year >= 2010; }), PL['modern-pop'].filter(function (i) { return byId[i].year < 2010; }).join(', '));
 show('pinned totals (INBOX 832 + 857): 6740 songs (5 duplicate rows kept, hidden), 28 hidden (19 + 3 optional + 5 duplicates + Strokin), ' + PINROWS + ' playlist rows', LIB.songs.length === 6740 && hidden === 28 && rows === PINROWS, LIB.songs.length + '/' + hidden + '/' + rows);
 print('\n' + ran + ' checks, ' + bad + ' failed');
+if (!bad) print('ALL ' + ran + ' CHECKS PASSED');
 if (bad) throw new Error(bad + ' failed');

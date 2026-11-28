@@ -104,4 +104,5 @@ var st = readFile('venueplay/app/vp-sting.js');
 show('the start show is on unless ?sting=0', /var ON = !\/\[\?&\]sting=0\(&\|\$\)\/\.test/.test(st));
 show('ES5 only, no em dash, no capital VenuePlay in the helper block', !/—/.test(SRC) && !/=>/.test(SRC.slice(SRC.indexOf('enableFor'), SRC.indexOf('enableFor') + 700)));
 print(ran + ' checks, ' + bad + ' failed');
+if (!bad) print('ALL ' + ran + ' CHECKS PASSED');
 if (bad) throw new Error('FAILED');

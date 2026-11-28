@@ -5,8 +5,8 @@
    (JOIN_MOBILE_REQUIRED false), and a host login cannot change what players are asked (vp_venue_settings policies: owner or
    manager only; host is read only). The words below are the test's own copy of the new FAQ. Reads files only: no network,
    no Chrome. Run from the repo root:  jsc tools/test-player-data-faq.js */
-var bad = 0;
-function check(n, c, saw) { if (c) print('  ok   ' + n); else { bad++; print('  FAIL ' + n + (saw !== undefined ? '   saw: ' + String(typeof saw === 'string' ? saw : JSON.stringify(saw)).slice(0, 220) : '')); } }
+var bad = 0, ran = 0;
+function check(n, c, saw) { ran++; if (c) print('  ok   ' + n); else { bad++; print('  FAIL ' + n + (saw !== undefined ? '   saw: ' + String(typeof saw === 'string' ? saw : JSON.stringify(saw)).slice(0, 220) : '')); } }
 function section(t) { print(''); print(t); }
 function rd(p) { try { return readFile(p); } catch (e) { return readFile('../' + p); } }
 var NEW_SAFE = "Players join from their own phone with no account and no login. They are asked for a first name and a mobile number, and can join trivia, musical bingo and bingo with just a name. A venue can choose to ask for more. It's all handled under Australian privacy rules.";
@@ -87,5 +87,5 @@ check('the code agrees: marking is the player\'s own switch', /Mark numbers for 
 section('826 whole-tree sweep: the same false claims on any public page, llms.txt or structured data');
 var PUB = ['venueplay/index.html', 'venueplay/nsw.html', 'venueplay/llms.txt', 'venueplay/help.html', 'venueplay/training.html', 'venueplay/data/help-faq.json'].concat(LBS);
 check('no public page says "only need a name", "their own sign-in link", "marks itself on any phone", or "next 90 days"', PUB.every(function (f) { var h = rd(f); return !/only need a name|we text them their own sign-in link|marks itself on any phone|next 90 days/.test(h); }));
-print(''); print(bad ? 'FAILED: ' + bad + ' check(s)' : 'ALL CHECKS PASSED');
+print(''); print(bad ? 'FAILED: ' + bad + ' check(s)' : 'ALL ' + ran + ' CHECKS PASSED');
 if (bad) throw new Error('failed');

@@ -257,4 +257,5 @@ check('a body that is not JSON is passed on as it was, never broken', st.posted.
 
 print('');
 print(PASS + ' passed, ' + FAIL + ' failed');
+if (!FAIL) print('ALL ' + PASS + ' CHECKS PASSED');
 if (FAIL) throw new Error('contact robot check failed');
