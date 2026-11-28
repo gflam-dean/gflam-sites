@@ -17617,20 +17617,25 @@ function vpaTenureExact(createdAt, nowMs) {
 }
 /* ROW 919: what the card may say about money, from the subscription the route already reads plus the Stripe
    invoices total (paidCents null = could not be read). Paid means Stripe says active/past_due or an invoice was
-   actually paid; a trialing subscription with nothing paid is the free trial. Never an estimate. */
+   actually paid; a trialing subscription with nothing paid is the free trial. Never an estimate.
+   Review 949 M1 SHOULD (28 Nov 2026): paused_collection is true when the subscription Stripe already returned has
+   pause_collection set (an object: someone pressed "Pause payment collection" in the Stripe dashboard). The status stays
+   'active' while Stripe bills nothing, so HQ needs this to say "Collection paused in Stripe" and not an Estimate. Read from
+   the same subscription object: no new Stripe call. */
 function vpaCardBilling(sub, paidCents, venueCount, currency) {
   const known = typeof paidCents === 'number' && isFinite(paidCents);
   const st = sub && sub.status ? String(sub.status) : '';
   const cur = currency ? String(currency).toUpperCase() : null;
+  const pausedCollection = !!(sub && sub.pause_collection && typeof sub.pause_collection === 'object');
   /* More than one venue on the account: status and invoices are account-wide, not this venue's. Venue count unreadable:
      not checked, never a claim. */
-  if (typeof venueCount !== 'number' || !(venueCount >= 1)) return { state: 'unknown', status: st || null, paid_cents: null, currency: null, venues: null };
-  if (venueCount > 1) return { state: 'group', status: st || null, paid_cents: null, currency: null, venues: venueCount };
+  if (typeof venueCount !== 'number' || !(venueCount >= 1)) return { state: 'unknown', status: st || null, paid_cents: null, currency: null, venues: null, paused_collection: pausedCollection };
+  if (venueCount > 1) return { state: 'group', status: st || null, paid_cents: null, currency: null, venues: venueCount, paused_collection: pausedCollection };
   let state = 'unknown';
   if (known && paidCents > 0) state = 'paid';
   else if (st === 'trialing' && (!known || paidCents === 0)) state = 'trial';
   else if (st === 'active' || st === 'past_due') state = 'open';
-  return { state: state, status: st || null, paid_cents: known ? paidCents : null, currency: known ? cur : null, venues: venueCount };
+  return { state: state, status: st || null, paid_cents: known ? paidCents : null, currency: known ? cur : null, venues: venueCount, paused_collection: pausedCollection };
 }
 function vpaTenureWords(createdAt, asAtMs) {
   const t = Date.parse(createdAt || '');

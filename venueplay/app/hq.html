@@ -3774,7 +3774,10 @@
      a venue now past_due, unpaid, paused, canceled or trialing again after paying read as "paying" with an Estimate. HQ now
      reads Stripe's status first: paying = active AND a payment on record; trialing = trial (Stripe bills nothing); past_due
      or unpaid = "overdue"; paused, canceled, incomplete, incomplete_expired = "stopped"; anything else = not checked. A
-     group account keeps the Worker's answer (its status is the group's, not this venue's). */
+     group account keeps the Worker's answer (its status is the group's, not this venue's).
+     Review 949 M1 SHOULD (28 Nov 2026): an active subscription with collection paused in Stripe (paused_collection, from the
+     Worker's vpaCardBilling: the subscription's own pause_collection) bills nothing, so it is "stopped" ("Collection paused in
+     Stripe", counted "not paying now"), never "paid" with an Estimate. */
   function billStateOf(v){
     if(!v) return null;
     var a=v.founding_id ? (S.acctStatus||{})[v.founding_id] : null;
@@ -3783,6 +3786,7 @@
     if(!b) return null;
     if(b.state==="group" || b.venues!==1) return b.state==="group" ? "group" : "unknown";
     var s=String(b.status||"");
+    if(s==="active" && b.paused_collection===true) return "stopped";   // collection paused in the Stripe dashboard: active, but Stripe bills nothing
     if(s==="active") return (typeof b.paid_cents==="number" && b.paid_cents>0) ? "paid" : "open";
     if(s==="trialing") return "trial";
     if(s==="past_due" || s==="unpaid") return "overdue";
@@ -3790,12 +3794,16 @@
     return "unknown";
   }
   var BILL_STOP_WORDS={ paused:"Paused in Stripe", canceled:"Cancelled in Stripe", incomplete:"First payment not made", incomplete_expired:"First payment not made" };
+  function billStopWords(b){
+    if(b && b.paused_collection===true && String(b.status||"")==="active") return "Collection paused in Stripe";
+    return BILL_STOP_WORDS[(b||{}).status]||"";
+  }
   function chargeCellHtml(v, dollars){
     var st=billStateOf(v);
     if(st==="trial") return '<span data-chg="trial">Trial, no charge</span>';
     if(st==="comp") return '<span data-chg="comp">Comp, no charge</span>';
     if(st==="overdue") return '<span data-chg="overdue" style="color:var(--gold)">Payment overdue</span>';
-    if(st==="stopped") return '<span data-chg="stopped" style="color:var(--muted)">'+esc(BILL_STOP_WORDS[((S.bill||{})[v.id]||{}).status]||"Not paying now")+'</span>';
+    if(st==="stopped") return '<span data-chg="stopped" style="color:var(--muted)">'+esc(billStopWords((S.bill||{})[v.id])||"Not paying now")+'</span>';
     if(st==="paid") return dollars!=null ? '<span data-chg="estimate" title="Worked out from the plan and the rate, not an invoice">Estimate '+aud(dollars)+'</span>'
                                           : '<span data-chg="paying" style="color:var(--muted)">Paying: see Stripe</span>';
     if(v && S.billAsked && S.billAsked[v.id] && !(S.billDone||{})[v.id]) return '<span data-chg="checking" style="color:var(--faint)">Checking Stripe&hellip;</span>';
@@ -4023,7 +4031,7 @@
       h+='<div class="note" style="margin:0 0 6px" data-chgnote="comp">A comp account: no charge.</div>';
     } else if(billStateOf(v)==="overdue" || billStateOf(v)==="stopped"){
       // review 949 M1: Stripe says they are not paying now, whatever they paid before, so no dollar figure.
-      h+='<div class="note" style="margin:0 0 6px" data-chgnote="notnow">Not paying now ('+esc(billStateOf(v)==="overdue" ? "Payment overdue" : (BILL_STOP_WORDS[((S.bill||{})[v.id]||{}).status]||"Stripe"))+'). No dollar figure is shown, whatever was paid before. Stripe and the invoice are the record.</div>';
+      h+='<div class="note" style="margin:0 0 6px" data-chgnote="notnow">Not paying now ('+esc(billStateOf(v)==="overdue" ? "Payment overdue" : (billStopWords((S.bill||{})[v.id])||"Stripe"))+'). No dollar figure is shown, whatever was paid before. Stripe and the invoice are the record.</div>';
     } else if(rate!=null && billStateOf(v)==="paid"){
       h+='<div class="bkline"><span class="l">Included ('+(u.plan_cap||0)+' x '+aud(rate)+')</span><span class="r">'+aud((u.plan_cap||0)*rate)+'</span></div>';
       if(over>0) h+='<div class="bkline"><span class="l">Peak add-on ('+over+' over x '+aud(rate)+')</span><span class="r">'+aud(over*rate)+'</span></div>';
