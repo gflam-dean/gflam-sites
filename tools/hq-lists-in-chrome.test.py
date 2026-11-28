@@ -65,15 +65,24 @@ V = {   # name: (n, status, suspended_reason, last night (days ago) or None, can
     'Archived Hotel':     (7, 'suspended', 'archived', 200, False),
     'Leaving Lounge':     (8, 'active', None, 1, True),
     'Twice Gone Pub':     (9, 'active', None, 1, True),
+    # Row 949b (finding 6): a host alone in a lobby 2 days ago (0 players) is NOT a night; a test venue by name and a
+    # house venue are never on the quiet list. Solo Lobby Inn is rung this spell (audit below) so the badges keep their counts.
+    'Solo Lobby Inn':     (10, 'active', None, 2, False),
+    'Test Bravo Bar':     (11, 'active', None, None, False),
+    'House Bar':          (12, 'active', None, None, False),
 }
-venues, sessions, flags = [], [], []
+SOLO = {10}   # sessions with nobody in them
+venues, sessions, flags, players = [], [], [], []
 for name, (n, st, why, last, canc) in V.items():
     venues.append({'id': vid(n), 'name': name, 'slug': name.lower().replace(' ', '-'), 'status': st,
                    'suspended_reason': why, 'created_at': ago(400), 'timezone': 'Australia/Sydney',
                    'founding_id': None, 'group_id': None, 'max_players': 60, 'au_state': 'NSW', 'postcode': '2000'})
     flags.append({'id': vid(n), 'cancel_at_period_end': canc})
     if last is not None:
-        sessions.append({'venue_id': vid(n), 'opened_at': ago(last), 'started_at': ago(last), 'ended_at': ago(last)})
+        sid_ = '31000000-0000-4000-8000-%012d' % n
+        sessions.append({'id': sid_, 'venue_id': vid(n), 'opened_at': ago(last), 'started_at': ago(last), 'ended_at': ago(last)})
+        if n not in SOLO:   # row 949b: a night is a night only with a real player in it
+            players.append({'id': 'p-%d' % n, 'session_id': sid_, 'device_id': 'd-%d' % n, 'is_test': False, 'kicked': False})
 
 
 def audit(action, n, days, who='Sam'):
@@ -91,6 +100,8 @@ AUDIT = [
     audit('venue_cancel_contacted', 9, 40),         # rung about an EARLIER cancellation: not this one
     audit('venue_cancel_undone', 9, 35),
     audit('venue_cancel_scheduled', 9, 45),
+    audit('venue_quiet_contacted', 10, 1),          # row 949b: Solo Lobby Inn rung this spell (its spell began at set-up)
+    audit('venue_marked_house', 12, 50),            # row 949b: a house venue (ours)
 ]
 # venues the stand-in supabase-js answers; the cancelling flags ride in on the same table, as live
 fake_venues = [dict(v, **{'cancel_at_period_end': f['cancel_at_period_end']}) for v, f in zip(venues, flags)]
@@ -100,6 +111,7 @@ UID = S.W.info['uid']
 S.W.seed('vp_platform_admins', [{'auth_user_id': UID, 'role': 'owner', 'label': 'Dean'}])
 S.W.seed('vp_venues', venues)
 S.W.seed('vp_sessions', sessions)
+S.W.seed('vp_players', players)
 S.W.seed('vp_game_reports', [])
 S.W.seed('vp_admin_audit', AUDIT)
 
@@ -169,7 +181,16 @@ try:
     S.js(sid, 'document.querySelector(\'#hqNav button[data-pane="quiet"]\').click(); true')
     S.until(sid, '!!document.querySelector(\'#quietRows button[data-qcontact="%s"]\')' % vid(4), 15)
     rows = S.js(sid, '[].map.call(document.querySelectorAll("#quietRows tr b"), function(e){return e.textContent;})') or []
-    ok('the quiet list holds the three quiet customers and not the ended venue', sorted(rows) == ['Quiet Again Tavern', 'Quiet New Inn', 'Quiet Rung Hotel'], rows)
+    ok('the quiet list holds the three quiet customers, and the one whose only session was a host alone, and not the ended venue',
+       sorted(rows) == ['Quiet Again Tavern', 'Quiet New Inn', 'Quiet Rung Hotel', 'Solo Lobby Inn'], rows)
+    # Row 949b (finding 6): the three new checks.
+    solo_txt = S.js(sid, '(function(){var b=[].filter.call(document.querySelectorAll("#quietRows tr b"),function(e){return e.textContent==="Solo Lobby Inn";})[0];'
+                         'return b ? b.closest("tr").innerText : "";})()') or ''
+    ok('a host alone in a lobby 2 days ago did not reset Solo Lobby Inn\'s clock: over a year, with its empty session said',
+       'over a year' in solo_txt and 'empty session' in solo_txt, solo_txt)
+    ok('a test venue by name and a house venue are not on the quiet list', 'Test Bravo Bar' not in rows and 'House Bar' not in rows, rows)
+    ok('the column says Last night with players', S.js(sid, '[].map.call(document.querySelectorAll("#paneQuiet th"),function(e){return e.textContent;}).join("|")') == 'Venue|Quiet for|Last night with players|',
+       S.js(sid, '[].map.call(document.querySelectorAll("#paneQuiet th"),function(e){return e.textContent;}).join("|")'))
     ok('the one rung this spell shows who and when', 'by sam' in (S.js(sid, 'document.getElementById("quietRows").innerText') or '').lower())
     S.js(sid, 'document.querySelector(\'#quietRows button[data-qcontact="%s"]\').click(); true' % vid(4))
     S.until(sid, '!document.querySelector(\'#quietRows button[data-qcontact="%s"]\')' % vid(4), 15)
@@ -214,7 +235,7 @@ finally:
 total = PASS[0] + FAIL[0]
 print('')
 print('%d of %d checks passed' % (PASS[0], total))
-EXPECTED = 21
+EXPECTED = 24
 if total != EXPECTED:
     print('EXPECTED %d checks and ran %d.' % (EXPECTED, total))
     sys.exit(1)
