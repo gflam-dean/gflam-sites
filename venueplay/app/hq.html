@@ -1683,6 +1683,9 @@
   function quietUncheckedWords(res){
     var n=parseInt(res && res.unchecked,10)||0;
     if(!(n>0)) return "";
+    /* Row 949-final2 (review 949b-fix S2): the count budget, not a blip, left them. The same venues are left on every
+       refresh, so "Refresh to try again" would send somebody round in a circle. */
+    if(res.unchecked_reason==="budget") return "Too many venues to check in one go: "+n+(n===1 ? " was" : " were")+" not checked.";
     return (n===1 ? "1 venue" : n+" venues")+" could not be checked for players, so some quiet venues may be missing. Refresh to try again.";
   }
   function quietListFrom(res){

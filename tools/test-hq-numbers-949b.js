@@ -301,6 +301,7 @@ async function fbRoute(body) { var r = await vpaHandleFeedbackHq(RQ9(Object.assi
   var eF = row(r, 'empty');
   check('every count fails: the 4 venues with sessions in the window are undecided, neither listed nor called busy (unchecked 4)',
     r.status === 200 && r.body.unchecked === 4 && !eF && !row(r, 'solo') && !row(r, 'staff') && !row(r, 'real') && r.body.partial === true, [r.status, r.body.unchecked, r.body.partial]);
+  check('S2 reason: every count failed, so the reason is "error" (a blip: refreshing can help)', r.body.unchecked_reason === 'error', r.body.unchecked_reason);
   check('the one venue that needs no count (Bingo Empty: no session, a 0-player report) is still listed', !!row(r, 'bempty') && r.body.count === 1, r.body.venues && r.body.venues.map(function (v) { return v.name; }));
 
   section('B. Row 949b-fix M1: the review\'s fixtures (no venue hidden by the budget)');
@@ -350,6 +351,7 @@ async function fbRoute(body) { var r = await vpaHandleFeedbackHq(RQ9(Object.assi
   check('today-like scale (20 venues x 40): the 4 venues with 25 empty sessions after a real night 60 days ago are listed, with their real date',
     tl.D === 4 && r.body.venues.filter(function (v) { return FL.D.indexOf(v.id) >= 0 && v.days_quiet === 60 && !v.date_unchecked; }).length === 4, tl);
   check('and every quiet one is listed, no busy one (B 4, C 4, A 0, E 0), nothing unchecked', tl.B === 4 && tl.C === 4 && tl.A === 0 && tl.E === 0 && r.body.partial === false, [tl, r.body.partial]);
+  check('S2 reason: nothing unchecked, so no reason (null)', r.body.unchecked === 0 && r.body.unchecked_reason === null, r.body.unchecked_reason);
   /* over the budget in the FIRST pass: 320 busy venues, each one count, then 20 quiet ones */
   DB = {}; CALLS.length = 0;
   for (var ov = 0; ov < 340; ov++) {
@@ -362,6 +364,11 @@ async function fbRoute(body) { var r = await vpaHandleFeedbackHq(RQ9(Object.assi
   pc = CALLS.filter(function (c) { return /\/vp_players\?/.test(c.u); }).length;
   check('more venues with sessions in the window than one call can count: stops at 300, the other 40 said "not checked" (unchecked 40)',
     pc === 300 && r.body.unchecked === 40 && r.body.count === 0 && r.body.partial === true, [pc, r.body.unchecked, r.body.count]);
+  check('S2 reason: the budget alone left them, so the reason is "budget" (the same venues every refresh)', r.body.unchecked_reason === 'budget', r.body.unchecked_reason);
+  CALLS.length = 0; FAIL['vp_players:HEAD'] = 1;
+  r = await quiet({});
+  FAIL['vp_players:HEAD'] = 0;
+  check('S2 reason: one failed count AND the budget: "error" wins (refreshing can still help), 41 unchecked', r.body.unchecked === 41 && r.body.unchecked_reason === 'error', [r.body.unchecked, r.body.unchecked_reason]);
 
   section('B. Row 949b-fix S1, S2, S4: read errors fail closed; left venues cost nothing');
   qWorld();
@@ -417,6 +424,13 @@ async function fbRoute(body) { var r = await vpaHandleFeedbackHq(RQ9(Object.assi
   var quietUncheckedWords = (new Function(lift(HQ, 'quietUncheckedWords') + '\nreturn quietUncheckedWords;'))();
   check('M2: undecided venues are said in plain words', quietUncheckedWords({ unchecked: 3 }) === '3 venues could not be checked for players, so some quiet venues may be missing. Refresh to try again.' &&
     /^1 venue could not/.test(quietUncheckedWords({ unchecked: 1 })) && quietUncheckedWords({ unchecked: 0 }) === '' && quietUncheckedWords({}) === '');
+  check('S2 words: when the budget is the cause, "Too many venues to check in one go", never "Refresh to try again"',
+    quietUncheckedWords({ unchecked: 40, unchecked_reason: 'budget' }) === 'Too many venues to check in one go: 40 were not checked.' &&
+    quietUncheckedWords({ unchecked: 1, unchecked_reason: 'budget' }) === 'Too many venues to check in one go: 1 was not checked.',
+    quietUncheckedWords({ unchecked: 40, unchecked_reason: 'budget' }));
+  check('S2 words: a failed count, or an older Worker with no reason, keeps "Refresh to try again"',
+    /Refresh to try again\.$/.test(quietUncheckedWords({ unchecked: 3, unchecked_reason: 'error' })) && /Refresh to try again\.$/.test(quietUncheckedWords({ unchecked: 3 })) &&
+    quietUncheckedWords({ unchecked: 0, unchecked_reason: 'budget' }) === '');
   /* drawQuiet itself, with the page's helpers stubbed */
   /* Row 949-final2 (S1): the warning and "Good sign" are in #quietMsg ABOVE the table (#quietPanel), never a table cell. */
   var TB = { innerHTML: '' }, MSG = { textContent: '', hidden: true, className: '' }, PANEL = { hidden: false }, PS2 = { quietList: [], quietWarn: '' };
