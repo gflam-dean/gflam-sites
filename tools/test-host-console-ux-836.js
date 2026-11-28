@@ -278,6 +278,16 @@ section('3e. no tap on a lost bar can fall through to a draw control (second rev
     check(p[0] + ': the overlay bar rule exists and does NOT ignore taps (pointer-events:none would let a tap reach Claimed / Pay under it)', !!r && !/pointer-events\s*:\s*none/.test(r), r);
     check(p[0] + ': the overlay bar has no Dismiss button (it comes down by itself)', /\.errbar\.overlay \.ex\{display:none\}/.test(p[1]));
     check(p[0] + ': no rule anywhere gives .errbar pointer-events:none', !/\.errbar[^{}]*\{[^}]*pointer-events\s*:\s*none/.test(p[1]));
+    // The Dismiss must STAY hidden: no other rule may show an .ex again (a later display, or !important, beats display:none).
+    var shows = [], m, re = /([^{}]+)\{([^{}]*)\}/g;
+    while ((m = re.exec(p[1]))) {
+      var sels = m[1].split(',').map(function (x) { return x.trim(); }), body = m[2];
+      if (!sels.some(function (x) { return /\.ex(?![\w-])/.test(x); })) continue;
+      if (!/(^|;)\s*display\s*:/.test(body) && !/!important/.test(body)) continue;
+      if (m[1].trim() === '.errbar.overlay .ex' && /^\s*display\s*:\s*none\s*;?\s*$/.test(body)) continue;
+      shows.push(m[1].trim() + '{' + body + '}');
+    }
+    check(p[0] + ': no later rule shows the Dismiss on the lost bar again (only .errbar.overlay .ex{display:none} sets its display)', shows.length === 0, shows);
   });
   var b = rule(BINGO, '.errbar');
   check('bingo: the lost bar does not ignore taps either (it sits under the header over the console)', !!b && !/pointer-events\s*:\s*none/.test(b), b);

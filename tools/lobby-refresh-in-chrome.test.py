@@ -258,7 +258,7 @@ class Bingo(Game):
         for tag, ph in phones:
             ok('bingo: phone %s shows the same %d of 90' % (tag, calls), R.until(ph, '/%d of 90/.test((document.getElementById("hdrBallCount")||{}).textContent||"")' % calls, 8) is True,
                js(ph, '(document.getElementById("hdrBallCount")||{}).textContent'))
-        tap(host, 'endGameBtn'); answer_dialogs(host)
+        tap(host, 'endGameBtn'); time.sleep(1.3); tap(host, 'endGameBtn'); answer_dialogs(host)   # INBOX 836: one tap arms, the second ends
 
 
 # ------------------------------------------------------------------------------------------------ raffle + members draw

@@ -35432,6 +35432,26 @@ MUTATIONS = [
     ('test-host-console-ux-836.js', 'venueplay/app/vp-session.js',
      'var rp = held.release(); if (rp && rp.catch) rp.catch(function () {});', 'var rp = held.release();',
      'leaving the page with a refused wake lock release raises an unhandled rejection'),
+    # 28 Nov 2026 (INBOX 836 fix): the members Dismiss shown again by a later rule (review NIT, was BLIND), the gate's
+    # 836 line itself, and the static check that every suite taps End game twice (end-game-two-taps.test.py).
+    ('test-host-console-ux-836.js', 'venueplay/app/members/host.html',
+     '  .errbar .ex:focus-visible{', '  .errbar.overlay .ex{display:inline-block}\n  .errbar .ex:focus-visible{',
+     'a later rule shows the members lost bar Dismiss again over the winner card'),
+    ('runs the lifted functions: bingo End game arms on the first tap', 'venueplay/app/index.html',
+     '$("endGameBtn").addEventListener("click", tapEndGame);', '$("endGameBtn").addEventListener("click", endGame);',
+     "the gate's host console line stays green while bingo End game ends the night on one tap"),
+    ('end-game-two-taps.test.py', 'tools/caller-winner-in-chrome.test.py',
+     "        tap(r, host, 'endGameBtn'); time.sleep(1.3); tap(r, host, 'endGameBtn'); time.sleep(1.5)   # INBOX 836: one tap arms, the second ends\n",
+     "        tap(r, host, 'endGameBtn'); time.sleep(1.5)\n",
+     'a Chrome suite taps bingo End game once (it only arms) and the night never ends'),
+    ('end-game-two-taps.test.py', 'tools/tv-and-phone-in-chrome.test.py',
+     "    time.sleep(1.3)\n    r.ask(host, 'setTimeout(function(){ document.getElementById(\"endGameBtn\").click(); }, 0); true')   # the second tap ends\n",
+     '',
+     'the tv-and-phone End game helper clicks once in a JS string and the TV never goes to the ads'),
+    ('end-game-two-taps.test.py', 'tools/real-night-dryrun-in-chrome.test.py',
+     "tap(host, 'endGameBtn'); time.sleep(1.3); tap(host, 'endGameBtn'); answer_dialogs(host)   # INBOX 836",
+     "tap(host, 'endGameBtn'); time.sleep(0.3); tap(host, 'endGameBtn'); answer_dialogs(host)   # INBOX 836",
+     'the second End game tap lands inside the 0.6 s double-tap guard and is swallowed'),
 ]
 
 

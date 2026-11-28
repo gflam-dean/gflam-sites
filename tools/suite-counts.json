@@ -239,6 +239,10 @@
   "checks": 26,
   "counted_by": "lines"
  },
+ "tools/end-game-two-taps.test.py": {
+  "checks": 25,
+  "counted_by": "lines"
+ },
  "tools/game-prefs-snapshot.test.py": {
   "checks": 26,
   "counted_by": "lines"
@@ -1080,7 +1084,7 @@
   "counted_by": "lines"
  },
  "tools/test-host-console-ux-836.js": {
-  "checks": 97,
+  "checks": 99,
   "counted_by": "lines"
  },
  "tools/test-host-updates-optin.js": {
