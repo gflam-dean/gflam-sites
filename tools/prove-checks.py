@@ -34794,8 +34794,8 @@ MUTATIONS = [
      '    unchecked: 0, dates_unchecked: datesOpen,',
      'M2: HQ is never told how many venues could not be checked for players'),
     ('test-hq-numbers-949b.js', 'venueplay/app/hq.html',
-     "    if(!list.length){ tb.innerHTML = warn || '<tr>",
-     "    if(!list.length){ tb.innerHTML = '<tr>",
+     '    if(!list.length){ tb.innerHTML=\'\'; quietMsg(S.quietWarn || "Nobody has been quiet that long. Good sign.", !!S.quietWarn, false); return; }',
+     '    if(!list.length){ tb.innerHTML=\'\'; quietMsg("Nobody has been quiet that long. Good sign.", false, false); return; }',
      'M2: a player count outage reads as "Nobody has been quiet that long. Good sign."'),
     ('test-hq-numbers-949b.js', 'venueplay/app/hq.html',
      "  function quietUncheckedWords(res){\n    var n=parseInt(res && res.unchecked,10)||0;\n    if(!(n>0)) return \"\";",
@@ -34821,6 +34821,19 @@ MUTATIONS = [
      "+(v.test?' <span class=\"vt\">test</span>':'')",
      '',
      'S3: with Show test venues, a test venue on the Quiet list carries no test tag'),
+    # ---- 28 Nov 2026: row 949-final2, review 949b-fix S1: the Quiet warning above the table, readable at 390 px
+    ('test-hq-numbers-949b.js', 'venueplay/app/hq.html',
+     "    quietMsg(S.quietWarn, true, true);\n      var html='';",
+     "    quietMsg(\"\", true, true);\n      var html=S.quietWarn ? '<tr><td colspan=\"4\" class=\"empty\">'+esc(S.quietWarn)+'</td></tr>' : '';",
+     'S1: the Quiet warning goes back into a 560 px table cell (a sideways swipe at phone width)'),
+    ('hq-lists-in-chrome.test.py', 'venueplay/app/hq.html',
+     '  .qmsg{margin:0 0 12px;text-align:left;overflow-wrap:anywhere}',
+     '  .qmsg{margin:0 0 12px;text-align:left;white-space:nowrap}',
+     'S1: at 390 px the Quiet warning runs off the side of the screen'),
+    ('hq-lists-in-chrome.test.py', 'venueplay/app/hq.html',
+     '    <div id="quietMsg" class="empty qmsg" role="status" hidden></div>\n',
+     '',
+     'S1: the block above the Quiet table is gone, so the warning is never shown'),
 ]
 
 
