@@ -3758,17 +3758,32 @@
      the one the cancelled card already reads (/admin/venue-detail?billing_only=1, vpaCardBilling: paid, trial, open, group,
      unknown) plus the account's own comp mark from /admin/accounts. Paid = the formula, labelled Estimate, never as fact;
      a free trial = "Trial, no charge"; a comp account = "Comp, no charge"; anything Stripe has not confirmed = "Not checked". */
+  /* Review 949 M1: "paid" meant HAS EVER PAID (the Worker's vpaCardBilling looks at the lifetime total before the status), so
+     a venue now past_due, unpaid, paused, canceled or trialing again after paying read as "paying" with an Estimate. HQ now
+     reads Stripe's status first: paying = active AND a payment on record; trialing = trial (Stripe bills nothing); past_due
+     or unpaid = "overdue"; paused, canceled, incomplete, incomplete_expired = "stopped"; anything else = not checked. A
+     group account keeps the Worker's answer (its status is the group's, not this venue's). */
   function billStateOf(v){
     if(!v) return null;
     var a=v.founding_id ? (S.acctStatus||{})[v.founding_id] : null;
     if(a && a.status==="comp") return "comp";
     var b=(S.bill||{})[v.id];
-    return (b && b.state) || null;
+    if(!b) return null;
+    if(b.state==="group" || b.venues!==1) return b.state==="group" ? "group" : "unknown";
+    var s=String(b.status||"");
+    if(s==="active") return (typeof b.paid_cents==="number" && b.paid_cents>0) ? "paid" : "open";
+    if(s==="trialing") return "trial";
+    if(s==="past_due" || s==="unpaid") return "overdue";
+    if(s==="paused" || s==="canceled" || s==="incomplete" || s==="incomplete_expired") return "stopped";
+    return "unknown";
   }
+  var BILL_STOP_WORDS={ paused:"Paused in Stripe", canceled:"Cancelled in Stripe", incomplete:"First payment not made", incomplete_expired:"First payment not made" };
   function chargeCellHtml(v, dollars){
     var st=billStateOf(v);
     if(st==="trial") return '<span data-chg="trial">Trial, no charge</span>';
     if(st==="comp") return '<span data-chg="comp">Comp, no charge</span>';
+    if(st==="overdue") return '<span data-chg="overdue" style="color:var(--gold)">Payment overdue</span>';
+    if(st==="stopped") return '<span data-chg="stopped" style="color:var(--muted)">'+esc(BILL_STOP_WORDS[((S.bill||{})[v.id]||{}).status]||"Not paying now")+'</span>';
     if(st==="paid") return dollars!=null ? '<span data-chg="estimate" title="Worked out from the plan and the rate, not an invoice">Estimate '+aud(dollars)+'</span>'
                                           : '<span data-chg="paying" style="color:var(--muted)">Paying: see Stripe</span>';
     if(v && S.billAsked && S.billAsked[v.id] && !(S.billDone||{})[v.id]) return '<span data-chg="checking" style="color:var(--faint)">Checking Stripe&hellip;</span>';
@@ -3778,16 +3793,17 @@
      (one invoice for the group) and anything unread is "not checked", never folded into either. */
   function payWords(list){
     if(!canBilling()) return "Paying or free trial: Owner and Accounts see this";
-    var n={ paid:0, trial:0, comp:0, wait:0, other:0 };
+    var n={ paid:0, trial:0, comp:0, notnow:0, wait:0, other:0 };
     (list||[]).forEach(function(v){
       var st=billStateOf(v);
       if(st==="paid") n.paid++;
       else if(st==="trial") n.trial++;
       else if(st==="comp") n.comp++;
+      else if(st==="overdue" || st==="stopped") n.notnow++;   // review 949 M1: Stripe says they are not paying now (overdue, paused, cancelled)
       else if(S.billAsked && S.billAsked[v.id] && !(S.billDone||{})[v.id]) n.wait++;
       else n.other++;
     });
-    return n.paid+" paying · "+n.trial+" on free trial"+(n.comp?" · "+n.comp+" comp":"")+" · "+n.other+" not checked"
+    return n.paid+" paying · "+n.trial+" on free trial"+(n.comp?" · "+n.comp+" comp":"")+(n.notnow?" · "+n.notnow+" not paying now":"")+" · "+n.other+" not checked"
       +(n.wait?" · checking Stripe for "+n.wait:"");
   }
   /* Asks the billing state for venues that have their own card account (one light call each, one at a time, at most 60 a
@@ -3993,6 +4009,9 @@
       h+='<div class="note" style="margin:0 0 6px" data-chgnote="trial">On the free trial (Stripe): no charge. No dollar figure is worked out for a trial.</div>';
     } else if(billStateOf(v)==="comp"){
       h+='<div class="note" style="margin:0 0 6px" data-chgnote="comp">A comp account: no charge.</div>';
+    } else if(billStateOf(v)==="overdue" || billStateOf(v)==="stopped"){
+      // review 949 M1: Stripe says they are not paying now, whatever they paid before, so no dollar figure.
+      h+='<div class="note" style="margin:0 0 6px" data-chgnote="notnow">Not paying now ('+esc(billStateOf(v)==="overdue" ? "Payment overdue" : (BILL_STOP_WORDS[((S.bill||{})[v.id]||{}).status]||"Stripe"))+'). No dollar figure is shown, whatever was paid before. Stripe and the invoice are the record.</div>';
     } else if(rate!=null && billStateOf(v)==="paid"){
       h+='<div class="bkline"><span class="l">Included ('+(u.plan_cap||0)+' x '+aud(rate)+')</span><span class="r">'+aud((u.plan_cap||0)*rate)+'</span></div>';
       if(over>0) h+='<div class="bkline"><span class="l">Peak add-on ('+over+' over x '+aud(rate)+')</span><span class="r">'+aud(over*rate)+'</span></div>';
