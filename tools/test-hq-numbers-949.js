@@ -57,7 +57,7 @@ var document = { createElement: function () { return { innerHTML: '', className:
 var STOPW = (/\n  var BILL_STOP_WORDS=[^\n]*\n/.exec(HQ) || [''])[0];
 var HQFN = new Function('S', '$', 'workerGet', 'workerPost', 'document', 'REPAINTS',
   STOPW + lift(HQ, 'esc') + '\n' + lift(HQ, 'aud') + '\n' + lift(HQ, 'canBilling') + '\n' + lift(HQ, 'venueById') + '\n' + lift(HQ, 'venueName') + '\n' +
-  lift(HQ, 'groupRate') + '\n' + lift(HQ, 'billStateOf') + '\n' + lift(HQ, 'billStopWords') + '\n' + lift(HQ, 'chargeCellHtml') + '\n' + lift(HQ, 'billLoadFor') + '\n' +
+  lift(HQ, 'groupRate') + '\n' + lift(HQ, 'billStateOf') + '\n' + lift(HQ, 'billStateFromStripe') + '\n' + lift(HQ, 'billStopWords') + '\n' + lift(HQ, 'chargeCellHtml') + '\n' + lift(HQ, 'billLoadFor') + '\n' +
   lift(HQ, 'billingDetailHtml') + '\n' + lift(HQ, 'usageForMonth') + '\n' + lift(HQ, 'renderUsage') + '\n' + lift(HQ, 'monthLabel') + '\n' +
   'function capList(k, list){ return { list: list, hidden: 0 }; } function moreRowHtml(){ return ""; } function discLine(){ return ""; } function discountFormHtml(){ return "<form>"; }\n' +
   'function hideAsTest(){ return false; } function renderStats(){ REPAINTS.push("stats"); } function renderBilling(){ REPAINTS.push("billing"); }\n' +
@@ -163,7 +163,7 @@ async function settle() { for (var i = 0; i < 60; i++) await null; }
     var HQ2 = new Function('S', '$', 'workerGet', 'window',
       VAR_RE + 'var LEFT_REASONS = ["ended", "cancelled", "archived", "archived_cancelling"];\n' +
       ['cxVenueId', 'isArchived', 'isTest', 'hideAsTest', 'loadTestFlags', 'testByName', 'isHouse', 'notCustomer', 'hasLeft', 'isCancelling',
-       'canBilling', 'billStateOf', 'payWords', 'billLoadFor', 'renderStats'].map(function (n) { return lift(HQ, n); }).join('\n') + '\n' +
+       'canBilling', 'billStateOf', 'billStateFromStripe', 'payWords', 'billLoadFor', 'renderStats'].map(function (n) { return lift(HQ, n); }).join('\n') + '\n' +
       'function isProspect(){ return false; } function renderBilling(){} function renderUsage(){}\n' +
       'return { payWords: payWords, billStateOf: billStateOf, loadTestFlags: loadTestFlags, renderStats: renderStats, testByName: testByName, notCustomer: notCustomer, isHouse: isHouse, isTest: isTest };');
     var G;

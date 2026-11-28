@@ -34509,9 +34509,9 @@ MUTATIONS = [
      "rows.push(['Nights run', String(st.nights)]);",
      'the cancelled card counts test sessions as nights run'),
     ('test-cancelled-card-919.js', 'venueplay/app/hq.html',
-     '    if (b.state === "paid" && typeof b.paid_cents === "number" && b.paid_cents > 0) return',
-     '    if (b.state === "paid") return',
-     'the cancelled card says "paid period" for a venue with no payment recorded'),
+     '    var st = billStateFromStripe(b);',
+     '    var st = b.state === "paid" ? "paid" : billStateFromStripe(b);',
+     'the cancelled card says "paid period" for a venue with no payment recorded, or one Stripe says is overdue or cancelled (re-aimed 28 Nov: the badge reads the status first)'),
     ('test-cancelled-card-919.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      "else if (st === 'active' || st === 'past_due') state = 'open';",
      "else if (st === 'active' || st === 'past_due') state = 'paid';",
@@ -34762,6 +34762,19 @@ MUTATIONS = [
      '    if(b && b.paused_collection===true && String(b.status||"")==="active") return "Collection paused in Stripe";',
      '    if(false) return "Collection paused in Stripe";',
      'a paused collection does not say "Collection paused in Stripe"'),
+    # ---- 28 Nov 2026: 949 final, review 949 M1 SHOULD (b): the Cancelled tab badge reads Stripe's status first (test-cancelled-card-919 4c)
+    ('test-cancelled-card-919.js', 'venueplay/app/hq.html',
+     '    if (st === "overdue") return "Payment overdue";',
+     '',
+     'a cancelling venue whose payment is overdue in Stripe gets no "Payment overdue" badge'),
+    ('test-cancelled-card-919.js', 'venueplay/app/hq.html',
+     '    if (st === "stopped") return billStopWords(b) || "Not paying now";',
+     '',
+     'a cancelling venue cancelled or paused in Stripe gets no badge saying so'),
+    ('test-cancelled-card-919.js', 'venueplay/app/hq.html',
+     '    if(s==="paused" || s==="canceled" || s==="incomplete" || s==="incomplete_expired") return "stopped";',
+     '    if(s==="paused" || s==="incomplete" || s==="incomplete_expired") return "stopped";',
+     'the shared Stripe mapping stops reading canceled as stopped, and the badge no longer says "Cancelled in Stripe"'),
 ]
 
 

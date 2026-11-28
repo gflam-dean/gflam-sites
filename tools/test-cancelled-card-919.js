@@ -81,6 +81,7 @@ function call(qs) {
 var S = { detail: {}, bill: {}, cancelling: {} };
 function esc(x) { return String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
 var HQF = new Function('S', 'esc', 'cxWhen', 'discountHtml', 'isArchived',
+  ((/\n  var BILL_STOP_WORDS=[^\n]*\n/.exec(HQ) || [''])[0]) + lift(HQ, 'billStateFromStripe') + '\n' + lift(HQ, 'billStopWords') + '\n' +
   lift(HQ, 'fmtMoney') + '\n' + lift(HQ, 'detailHtml') + '\n' + lift(HQ, 'cxBadgeWords') + '\n' + lift(HQ, 'cxBadgeHtml') + '\nreturn { detailHtml: detailHtml, badge: cxBadgeHtml, words: cxBadgeWords };');
 var F = HQF(S, esc, function (x) { return String(x); }, function () { return ''; }, function () { return false; });
 function cardText(d) { S.detail.v1 = d; return F.detailHtml('v1').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '); }
@@ -139,7 +140,7 @@ function fx() { return { state: 'x' }; }
 /* (1) active or past_due with nothing paid (a failed first charge, a 100% coupon) is never "paid period" */
 seed('paid'); STRIPE['subscriptions/sub_1'].status = 'past_due'; STRIPE['invoices'] = { data: [{ status: 'open', amount_paid: 0, currency: 'aud' }] };
 var pd = call();
-check('past_due, nothing paid: state open, paid 0, badge "Account open, no payment recorded", never "paid period"', pd.billing.state === 'open' && pd.billing.paid_cents === 0 && badgeText(pd.billing) === 'Account open, no payment recorded', pd.billing);
+check('past_due, nothing paid: state open, paid 0, badge "Payment overdue" (Stripe status first, review 949 M1; was "Account open, no payment recorded"), never "paid period"', pd.billing.state === 'open' && pd.billing.paid_cents === 0 && badgeText(pd.billing) === 'Payment overdue', pd.billing);
 seed('paid'); delete STRIPE['invoices'];
 var au = call();
 check('active, invoices unreadable: badge "Account open, payment not checked", never "paid period"', au.billing.state === 'open' && au.billing.paid_cents === null && badgeText(au.billing) === 'Account open, payment not checked', au.billing);
@@ -168,6 +169,24 @@ check('billing_only, collection paused in Stripe: paused_collection true, status
 seed('paid'); STRIPE['subscriptions/sub_1'].pause_collection = null; var pn0 = call('&billing_only=1');
 seed('paid'); var pn1 = call('&billing_only=1');
 check('billing_only, pause_collection null or absent: paused_collection false', pn0.billing.paused_collection === false && pn1.billing.paused_collection === false, [pn0.billing, pn1.billing]);
+/* (4c) review 949 M1 SHOULD (28 Nov): the badge reads Stripe's status FIRST, through the Billing cell's own mapping (billStateFromStripe) */
+function viaRoute(sub, invoices) { seed('paid'); STRIPE['subscriptions/sub_1'] = Object.assign({ id: 'sub_1', cancel_at: 1798000000, items: { data: [{ price: { unit_amount: 300, id: 'price_x' } }] } }, sub); if (invoices) STRIPE['invoices'] = invoices; return call('&billing_only=1').billing; }
+var BADGES = [
+  ['active and paid, cancelling at period end', { status: 'active', cancel_at_period_end: true }, null, 'Still inside their paid period'],
+  ['past_due after paying', { status: 'past_due' }, null, 'Payment overdue'],
+  ['unpaid after paying', { status: 'unpaid' }, null, 'Payment overdue'],
+  ['canceled after paying', { status: 'canceled' }, null, 'Cancelled in Stripe'],
+  ['paused after paying', { status: 'paused' }, null, 'Paused in Stripe'],
+  ['active and paid, collection paused in Stripe', { status: 'active', pause_collection: { behavior: 'void', resumes_at: null } }, null, 'Collection paused in Stripe'],
+  ['incomplete, nothing paid', { status: 'incomplete' }, { data: [{ status: 'open', amount_paid: 0, currency: 'aud' }] }, 'First payment not made'],
+  ['trialing again after paying', { status: 'trialing' }, null, 'On the free trial']
+];
+BADGES.forEach(function (c) {
+  var bl = viaRoute(c[1], c[2]);
+  check('badge, ' + c[0] + ' (Worker state ' + bl.state + '): "' + c[3] + '"', badgeText(bl) === c[3], [bl, badgeText(bl)]);
+});
+check('badge: no venue whose Stripe status is past_due, unpaid, canceled or paused says "Still inside their paid period"', ['past_due', 'unpaid', 'canceled', 'paused'].every(function (st) { return badgeText(viaRoute({ status: st })) !== 'Still inside their paid period'; }));
+check('badge and Billing share ONE mapping: cxBadgeWords calls billStateFromStripe and holds no status list of its own', /billStateFromStripe\(b\)/.test(lift(HQ, 'cxBadgeWords')) && !/past_due|canceled|"paused"|trialing/.test(lift(HQ, 'cxBadgeWords')) && /return billStateFromStripe\(b\);/.test(lift(HQ, 'billStateOf')));
 /* (5) tests-only venue with 4+ test sessions shows no Their night, Phones, Biggest room or Came back */
 seed('paid'); DB.vp_sessions = []; DB.vp_games = []; DB.vp_players = [];
 for (var q = 1; q <= 5; q++) { DB.vp_sessions.push({ id: 't' + q, started_at: '2026-10-0' + q + 'T09:00:00Z', opened_at: null, overage_approved_count: 0 }); DB.vp_games.push({ session_id: 't' + q, format: 'trivia' }); DB.vp_players.push({ session_id: 't' + q, device_id: 'dd', is_test: false, kicked: true }); }
@@ -183,7 +202,7 @@ check('five real nights on one day pattern: Their night and Came back show', rn.
 
 /* 6. nothing else on the card changed, and no price words were added */
 check('a gone venue keeps its own badges', badgeText(null, true) === 'Subscription ended', badgeText(null, true));
-check('the card still has no "paid period" claim without Stripe saying paid', F.words(null) === 'Cancelled, account still open' && F.words({ state: 'trial', paid_cents: 0 }) === 'On the free trial, never paid');
+check('the card still has no "paid period" claim without Stripe saying paid', F.words(null) === 'Cancelled, account still open' && F.words({ state: 'trial', status: 'trialing', venues: 1, paid_cents: 0 }) === 'On the free trial, never paid');
 check('the card no longer tells HQ the spend is an estimate', !/is an estimate|cross-check/i.test(cardText(n)));
 check('the HQ page no longer references the estimate field', HQ.indexOf('about_spend_cents') < 0 && HQ.indexOf('Spent (about)') < 0);
 check('the Worker no longer computes rate x players x months', WSRC.indexOf('about_spend_cents') < 0);
