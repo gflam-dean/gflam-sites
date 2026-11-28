@@ -130,6 +130,86 @@ async function settle() { for (var i = 0; i < 60; i++) await null; }
     check('renderBilling and renderUsage both draw the cell with chargeCellHtml and ask billLoadFor', /chargeCellHtml\(v, rate!=null \? \(\(u\.plan_cap\|\|0\)\+over\)\*rate : null\)/.test(lift(HQ, 'renderBilling')) && /billLoadFor\(/.test(lift(HQ, 'renderBilling')) && /chargeCellHtml\(v, rate!=null \? over\*rate : null\)/.test(lift(HQ, 'renderUsage')) && /billLoadFor\(/.test(lift(HQ, 'renderUsage')));
     check('MONEY RULE: billLoadFor and chargeCellHtml hold no write and no Stripe call (only the read-only billing_only route)', ['billLoadFor', 'chargeCellHtml', 'billStateOf'].every(function (n) { var b = lift(HQ, n); return b.indexOf('workerPost') < 0 && !/stripe\.com|vpbStripe/i.test(b); }) && /billing_only=1/.test(lift(HQ, 'billLoadFor')));
     check('MONEY RULE: the Worker\'s billing_only answer returns before anything else runs, and the route writes nothing', (function () { var r = lift(WSRC, 'vpaHandleVenueDetail'); return /billing_only'\) === '1'\) return json\(/.test(r) && !/vpaPatch|vpaInsert|method: 'POST'|method: 'PATCH'|vpbStripePost/.test(r); })());
+
+    /* ================= MUST 2: the Customer venues card ================= */
+    var W = [
+      { id: 'p1', name: 'Paying Pub', slug: 'paying-pub', founding_id: 'f1', status: 'active' },
+      { id: 't1', name: 'Trial Tavern', slug: 'trial-tavern', founding_id: 'f2', status: 'active' },
+      { id: 'x1', name: 'Converted Arms', slug: 'converted-arms', founding_id: 'f3', status: 'active' },          // trial that converted and paid
+      { id: 'c1', name: 'Comp Club', slug: 'comp-club', founding_id: 'f4', status: 'active' },
+      { id: 'g1', name: 'Group Hotel', slug: 'group-hotel', founding_id: null, group_id: 'g', status: 'active' },
+      { id: 'u1', name: 'Unread Inn', slug: 'unread-inn', founding_id: 'f5', status: 'active' },
+      { id: 's1', name: 'Unpaid Club', slug: 'unpaid-club', founding_id: 'f6', status: 'suspended', suspended_reason: 'nonpayment' },
+      { id: 'n1', name: 'Northcott-like', slug: 'northcott', founding_id: 'f7', status: 'active' },               // cancelled on its trial, still open
+      { id: 'a1', name: 'Archived Hotel', slug: 'archived-hotel', founding_id: 'f8', status: 'suspended', suspended_reason: 'archived' },
+      { id: 'm1', name: 'Marked Paying', slug: 'marked-paying', founding_id: 'f9', status: 'active' },             // marked test AND paying
+      { id: 'q1', name: "Sarah's Test Bar", slug: 'sarahs-test-bar', founding_id: 'f10', status: 'active' },      // test by its slug, not marked
+      { id: 'q2', name: 'Test', slug: 'tst', founding_id: 'f11', status: 'active' },                             // test by its name, not marked
+      { id: 'h1', name: 'The Mini Bar', slug: 'the-mini-bar', founding_id: 'f12', status: 'active' }              // a house venue
+    ];
+    var BILL2 = { p1: vpaCardBilling({ status: 'active' }, 9000, 1, 'aud'), t1: vpaCardBilling({ status: 'trialing' }, 0, 1, 'aud'),
+      x1: vpaCardBilling({ status: 'active' }, 3000, 1, 'aud'), u1: vpaCardBilling({ status: 'active' }, null, 1, null),
+      s1: vpaCardBilling({ status: 'past_due' }, 0, 1, 'aud'), n1: vpaCardBilling({ status: 'trialing' }, 0, 1, 'aud'),
+      m1: vpaCardBilling({ status: 'active' }, 9000, 1, 'aud'), q1: vpaCardBilling({ status: 'trialing' }, 0, 1, 'aud') };
+    var MARKS = [ { action: 'venue_marked_house', target: 'venue:h1', created_at: '2026-11-28T03:00:00Z' },
+                  { action: 'venue_marked_test', target: 'venue:m1', created_at: '2026-11-28T02:00:00Z' },
+                  { action: 'venue_unmarked_house', target: 'venue:p1', created_at: '2026-11-28T01:30:00Z' },
+                  { action: 'venue_marked_house', target: 'venue:p1', created_at: '2026-11-28T01:00:00Z' } ];   // newest first: p1 was un-marked
+    var S2, ASK2, PAINTS, els2;
+    function $2(id) { return els2[id] || (els2[id] = { _t: '', set textContent(v) { this._t = String(v); if (id === 'stVenues') PAINTS.push(this._t); }, get textContent() { return this._t; } }); }
+    function wget2(path) { ASK2.push(path); var id = (/venue_id=([^&]+)/.exec(path) || [])[1]; return Promise.resolve(BILL2[id] ? { ok: true, billing: BILL2[id] } : { error: 'x' }); }
+    var VAR_RE = (/\n  var VP_TEST_SLUG_RE = [^\n]*\n/.exec(HQ) || [''])[0];
+    var HQ2 = new Function('S', '$', 'workerGet', 'window',
+      VAR_RE + 'var LEFT_REASONS = ["ended", "cancelled", "archived", "archived_cancelling"];\n' +
+      ['cxVenueId', 'isArchived', 'isTest', 'hideAsTest', 'loadTestFlags', 'testByName', 'isHouse', 'notCustomer', 'hasLeft', 'isCancelling',
+       'canBilling', 'billStateOf', 'payWords', 'billLoadFor', 'renderStats'].map(function (n) { return lift(HQ, n); }).join('\n') + '\n' +
+      'function isProspect(){ return false; } function renderBilling(){} function renderUsage(){}\n' +
+      'return { loadTestFlags: loadTestFlags, renderStats: renderStats, testByName: testByName, notCustomer: notCustomer, isHouse: isHouse, isTest: isTest };');
+    var G;
+    function boot2(role, showTest) {
+      S2 = { venues: W, adminRole: role, loaded: true, prospectsKnown: true, live: {}, groups: [], showTest: !!showTest, cancelling: { n1: true },
+             acctStatus: { f4: { id: 'f4', status: 'comp' } } };
+      ASK2 = []; PAINTS = []; els2 = {};
+      G = HQ2(S2, $2, wget2, {}); G.loadTestFlags(MARKS);
+    }
+
+    print('');
+    print('8. MUST 2: one test rule for the numbers, the same as the Worker\'s reports');
+    boot2('owner');
+    var WRULE = (new Function('var VPB_TEST_SLUG_RE = ' + (/const VPB_TEST_SLUG_RE = ([^;]+);/.exec(WSRC) || [])[1] + ';\n' + lift(WSRC, 'vpbTrustedVenueIsReal') + '\nreturn vpbTrustedVenueIsReal;'))();
+    var NAMES = [["Sarah's Test Bar", 'sarahs-test-bar'], ['Test', 'tst'], ['test2', 'test2'], ['Test Alpha', 'test-alpha'], ['Testing Times Tavern', 'testing-times'],
+                 ['The Contest Hotel', 'the-contest-hotel'], ['Latest Lounge', 'latest'], ['  test bar', 'x'], ['The Mini Bar', 'the-mini-bar'], ['Attest Arms', 'attest-arms']];
+    var agree = NAMES.map(function (n) { var v = { name: n[0], slug: n[1] }; return [n[0], G.testByName(v), !WRULE(v)]; });
+    check('HQ\'s testByName and the Worker\'s vpbTrustedVenueIsReal agree on every name (test-named, test-slugged, and lookalikes that are not tests)', agree.every(function (a) { return a[1] === a[2]; }) && agree.filter(function (a) { return a[1]; }).length === 4, agree);
+    check('the HQ copy of the slug rule is the Worker\'s, character for character', VAR_RE.indexOf('/(^|-)test(-|$)/i') > 0 && /const VPB_TEST_SLUG_RE = \/\(\^\|-\)test\(-\|\$\)\/i;/.test(WSRC));
+    check('house marks: newest wins (The Mini Bar marked, Paying Pub marked then un-marked), and a house mark is not a test mark', G.isHouse(W[12]) && !G.isHouse(W[0]) && !G.isTest(W[12]) && G.isTest(W[9]), [G.isHouse(W[12]), G.isHouse(W[0])]);
+
+    print('');
+    print('9. MUST 2: the headline and its split');
+    G.renderStats();
+    check('Customer venues is 7: paying, trial, converted, comp, group, unread and the suspended unpaid club', $2('stVenues').textContent === '7', $2('stVenues').textContent);
+    check('a venue marked test AND paying is out (test wins), and so are the test-named, the house venue, the cancelled-still-open and the archived one', $2('stVenuesOut').textContent === 'Not counted: 1 cancelled, still open · 4 test or house', $2('stVenuesOut').textContent);
+    check('"6 independent, 1 grouped"', $2('stVenuesD').textContent === '6 independent, 1 grouped', $2('stVenuesD').textContent);
+    check('before Stripe answers, the split says it is checking, with no paying count guessed', $2('stVenuesPay').textContent === '0 paying · 0 on free trial · 1 comp · 1 not checked · checking Stripe for 5', $2('stVenuesPay').textContent);
+    await settle();
+    check('it asked Stripe (billing_only) only for the independent customer venues with a card account: never a test, house, cancelled, comp or group venue',
+      ASK2.map(function (a) { return (/venue_id=([^&]+)/.exec(a) || [])[1]; }).join() === 'p1,t1,x1,u1,s1' && ASK2.every(function (a) { return /^\/admin\/venue-detail\?billing_only=1&venue_id=/.test(a); }), ASK2);
+    check('after Stripe: "2 paying · 1 on free trial · 1 comp · 3 not checked" (the converted trial is paying; unread and past due are not checked)', $2('stVenuesPay').textContent === '2 paying · 1 on free trial · 1 comp · 3 not checked', $2('stVenuesPay').textContent);
+    check('the headline number was painted with the same value every time (it needs no Stripe read, so it cannot jump)', PAINTS.length >= 1 && PAINTS.every(function (p) { return p === '7'; }), PAINTS);
+    check('the Suspended card still counts the unpaid customer (1)', $2('stSusp').textContent === '1', $2('stSusp').textContent);
+    boot2('owner', true); G.renderStats();
+    check('"Show test venues" on: test and house venues still stay out of the customer number (7), they are a list switch, not a count', $2('stVenues').textContent === '7', $2('stVenues').textContent);
+    await settle();
+    boot2('staff'); G.renderStats(); await settle();
+    check('a staff login: the same headline 7, no Stripe read, and the split says Owner and Accounts see it', $2('stVenues').textContent === '7' && ASK2.length === 0 && $2('stVenuesPay').textContent === 'Paying or free trial: Owner and Accounts see this', [$2('stVenues').textContent, ASK2, $2('stVenuesPay').textContent]);
+
+    print('');
+    print('10. MUST 2: the house mark is a mark, nothing more');
+    var hb = HQ.slice(HQ.indexOf('var hf=e.target.closest("button[data-houseflag]")'), HQ.indexOf('var pcb=e.target.closest("button[data-pcsave]")'));
+    check('the house button only posts venue_marked_house / venue_unmarked_house through /admin/audit', /workerPost\("\/admin\/audit", \{ action: hwas\?"venue_unmarked_house":"venue_marked_house"/.test(hb) && (hb.match(/workerPost\(/g) || []).length === 1 && !/workerGet|DELETE|PATCH/.test(hb), hb.slice(0, 200));
+    check('the Worker accepts the two house marks from HQ, and names them in the Audit tab', /'venue_marked_house', 'venue_unmarked_house'\];/.test(WSRC) && /venue_marked_house: function \(d, at\)/.test(WSRC));
+    check('HQ reads the house marks in the same audit query as the test marks', /\.in\("action",\["venue_marked_test","venue_unmarked_test","venue_marked_house","venue_unmarked_house"\]\)/.test(HQ));
+    check('the card on the page has the split and the not-counted lines', /id="stVenuesPay"/.test(HQ) && /id="stVenuesOut"/.test(HQ));
   } catch (e) { check('the scenes ran without throwing', false, String(e && e.stack || e)); }
   print('');
   print(fails ? (fails + ' FAILED, ' + ran + ' run') : ('ALL ' + ran + ' CHECKS PASSED'));

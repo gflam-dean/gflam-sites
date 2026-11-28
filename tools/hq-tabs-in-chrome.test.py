@@ -161,12 +161,18 @@ try:
     S.until(sid, '/^\\d+$/.test(document.getElementById("stVenues").textContent)', 15)
     time.sleep(2)
     paints = js(sid, 'JSON.stringify(window.__stPaints||[])')
-    # 16 venues less Ended Bowls and Archived Hotel (left) and Test Alpha (flagged test): 13, of which 5 are grouped.
+    # 16 venues less Ended Bowls and Archived Hotel (left), Test Alpha (flagged test) and, since row 949, Leaving Lounge
+    # (cancelled, still open): 12, of which 5 are grouped.
     ok('the venues number is painted exactly once, after the venue AND prospects lists are known: it cannot be seen to change',
-       paints == '["13"]', paints)
+       paints == '["12"]', paints)
     card = js(sid, '(function(){var c=document.querySelector(".stats .scard[data-stat=venues]"); return {k:c.querySelector(".k").textContent, v:c.querySelector(".v").textContent, d:c.querySelector(".d").textContent};})()')
-    ok('it is labelled: "Customer venues 13, 8 independent, 5 grouped"',
-       card and card['k'] == 'Customer venues' and card['v'] == '13' and card['d'] == '8 independent, 5 grouped', card)
+    ok('it is labelled: "Customer venues 12, 7 independent, 5 grouped"',
+       card and card['k'] == 'Customer venues' and card['v'] == '12' and card['d'] == '7 independent, 5 grouped', card)
+    out = js(sid, '({o:document.getElementById("stVenuesOut").textContent, p:document.getElementById("stVenuesPay").textContent})')
+    ok('row 949: what is not counted is said under it: "Not counted: 1 cancelled, still open · 1 test or house"',
+       out and out['o'] == 'Not counted: 1 cancelled, still open \u00b7 1 test or house', out)
+    ok('row 949: the paying / free trial line is drawn, in words, with no dollar figure',
+       out and ' paying \u00b7 ' in out['p'] and ' on free trial' in out['p'] and '$' not in out['p'], out)
     ok('there is no second venues number: the "Open now / signed up" card is gone and four cards remain',
        js(sid, '!document.getElementById("stSpots") && document.querySelector("#app > .stats").querySelectorAll(".scard").length===4 && document.body.innerText.indexOf("Open now")===-1') is True,
        js(sid, 'document.querySelector("#app > .stats").querySelectorAll(".scard").length'))
@@ -544,7 +550,7 @@ finally:
 total = PASS[0] + FAIL[0]
 print('')
 print('%d of %d checks passed' % (PASS[0], total))
-EXPECTED = 88
+EXPECTED = 90
 if total != EXPECTED:
     print('EXPECTED %d checks and ran %d.' % (EXPECTED, total))
     sys.exit(1)
