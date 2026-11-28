@@ -161,6 +161,13 @@ seed('paid'); STRIPE['invoices'].data.forEach(function (i) { i.currency = 'nzd';
 check('NZD invoices: the card says NZD 300.00, before refunds, never a bare $', nz.billing.currency === 'NZD' && /Paid so far \(Stripe, before refunds\) NZD 300\.00/.test(cardText(nz)) && !/\$/.test(cardText(nz)), cardText(nz));
 seed('paid'); STRIPE['invoices'].data[1].currency = 'nzd'; var mx = call();
 check('mixed currencies: spend not checked', mx.billing.paid_cents === null && /Spend not checked/.test(cardText(mx)), mx.billing);
+/* (4b) review 949 M1 SHOULD (28 Nov): the route passes Stripe's pause_collection through as paused_collection, from the one subscription read */
+seed('paid'); stripeCalls = []; STRIPE['subscriptions/sub_1'].pause_collection = { behavior: 'void', resumes_at: null };
+var pc = call('&billing_only=1');
+check('billing_only, collection paused in Stripe: paused_collection true, status still active, and still only the subscription + invoices reads', pc.billing.paused_collection === true && pc.billing.status === 'active' && stripeCalls.length === 2, [pc.billing, stripeCalls]);
+seed('paid'); STRIPE['subscriptions/sub_1'].pause_collection = null; var pn0 = call('&billing_only=1');
+seed('paid'); var pn1 = call('&billing_only=1');
+check('billing_only, pause_collection null or absent: paused_collection false', pn0.billing.paused_collection === false && pn1.billing.paused_collection === false, [pn0.billing, pn1.billing]);
 /* (5) tests-only venue with 4+ test sessions shows no Their night, Phones, Biggest room or Came back */
 seed('paid'); DB.vp_sessions = []; DB.vp_games = []; DB.vp_players = [];
 for (var q = 1; q <= 5; q++) { DB.vp_sessions.push({ id: 't' + q, started_at: '2026-10-0' + q + 'T09:00:00Z', opened_at: null, overage_approved_count: 0 }); DB.vp_games.push({ session_id: 't' + q, format: 'trivia' }); DB.vp_players.push({ session_id: 't' + q, device_id: 'dd', is_test: false, kicked: true }); }

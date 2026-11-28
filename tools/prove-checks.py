@@ -34745,6 +34745,23 @@ MUTATIONS = [
      '    var main = v.never_played ? \'<span style="color:var(--roll)">never had a player</span>\'',
      '    var main = v.never_played ? \'<span style="color:var(--roll)">never played</span>\'',
      'the quiet list says never played about a venue whose host ran empty sessions'),
+    # ---- 28 Nov 2026: 949 final, review 949 M1 SHOULD (a): collection paused in Stripe is not paying now (test-hq-numbers-949 section 13, test-cancelled-card-919 4b)
+    ('test-hq-numbers-949.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "  const pausedCollection = !!(sub && sub.pause_collection && typeof sub.pause_collection === 'object');",
+     "  const pausedCollection = false;",
+     'a subscription whose collection is paused in Stripe is reported as not paused, so HQ shows it as paying'),
+    ('test-cancelled-card-919.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "currency: known ? cur : null, venues: venueCount, paused_collection: pausedCollection };",
+     "currency: known ? cur : null, venues: venueCount };",
+     'the billing_only answer for a single venue drops the paused-collection flag'),
+    ('test-hq-numbers-949.js', 'venueplay/app/hq.html',
+     '    if(s==="active" && b.paused_collection===true) return "stopped";',
+     '    if(false) return "stopped";',
+     'a paid venue with collection paused in Stripe is counted as paying, with an Estimate'),
+    ('test-hq-numbers-949.js', 'venueplay/app/hq.html',
+     '    if(b && b.paused_collection===true && String(b.status||"")==="active") return "Collection paused in Stripe";',
+     '    if(false) return "Collection paused in Stripe";',
+     'a paused collection does not say "Collection paused in Stripe"'),
 ]
 
 

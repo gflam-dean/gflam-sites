@@ -57,7 +57,7 @@ var document = { createElement: function () { return { innerHTML: '', className:
 var STOPW = (/\n  var BILL_STOP_WORDS=[^\n]*\n/.exec(HQ) || [''])[0];
 var HQFN = new Function('S', '$', 'workerGet', 'workerPost', 'document', 'REPAINTS',
   STOPW + lift(HQ, 'esc') + '\n' + lift(HQ, 'aud') + '\n' + lift(HQ, 'canBilling') + '\n' + lift(HQ, 'venueById') + '\n' + lift(HQ, 'venueName') + '\n' +
-  lift(HQ, 'groupRate') + '\n' + lift(HQ, 'billStateOf') + '\n' + lift(HQ, 'chargeCellHtml') + '\n' + lift(HQ, 'billLoadFor') + '\n' +
+  lift(HQ, 'groupRate') + '\n' + lift(HQ, 'billStateOf') + '\n' + lift(HQ, 'billStopWords') + '\n' + lift(HQ, 'chargeCellHtml') + '\n' + lift(HQ, 'billLoadFor') + '\n' +
   lift(HQ, 'billingDetailHtml') + '\n' + lift(HQ, 'usageForMonth') + '\n' + lift(HQ, 'renderUsage') + '\n' + lift(HQ, 'monthLabel') + '\n' +
   'function capList(k, list){ return { list: list, hidden: 0 }; } function moreRowHtml(){ return ""; } function discLine(){ return ""; } function discountFormHtml(){ return "<form>"; }\n' +
   'function hideAsTest(){ return false; } function renderStats(){ REPAINTS.push("stats"); } function renderBilling(){ REPAINTS.push("billing"); }\n' +
@@ -261,6 +261,33 @@ async function settle() { for (var i = 0; i < 60; i++) await null; }
     var wN = (words.match(/\d+/g) || []).reduce(function (a, b) { return a + parseInt(b, 10); }, 0);
     check('the split adds up to the list (9)', wN === LIST.length, [wN, LIST.length]);
     check('with nobody overdue or stopped, the words have no "not paying now" part (the card stays as short as before)', G.payWords(LIST.slice(0, 2)) === '1 paying · 0 on free trial · 1 not checked', G.payWords(LIST.slice(0, 2)));
+
+    /* ================= Review 949 M1 SHOULD (a): collection paused in Stripe ================= */
+    print('');
+    print('13. Review 949 M1 SHOULD: an active subscription with collection paused in Stripe is not paying now');
+    var PAUSE = { behavior: 'void', resumes_at: null };   // the shape Stripe returns when "Pause payment collection" is pressed
+    var bSet = vpaCardBilling({ status: 'active', pause_collection: PAUSE }, 66000, 1, 'aud');
+    var bNull = vpaCardBilling({ status: 'active', pause_collection: null }, 66000, 1, 'aud');
+    var bAbsent = vpaCardBilling({ status: 'active' }, 66000, 1, 'aud');
+    check('the Worker: pause_collection set (an object) gives paused_collection true; null and absent give false; no sub at all gives false',
+      bSet.paused_collection === true && bNull.paused_collection === false && bAbsent.paused_collection === false && vpaCardBilling(null, null, 1, null).paused_collection === false, [bSet, bNull, bAbsent]);
+    check('the Worker: a group or unreadable account still carries the flag (false when not paused), nothing else in its answer changed',
+      vpaCardBilling({ status: 'active', pause_collection: PAUSE }, 66000, 2, 'aud').paused_collection === true && vpaCardBilling({ status: 'active' }, 66000, null, 'aud').paused_collection === false && bSet.state === 'paid' && bSet.paid_cents === 66000, bSet);
+    check('the Worker reads pause_collection from the subscription it already has: no new Stripe call in vpaCardBilling', !/vpbStripe|fetch\(/.test(lift(WSRC, 'vpaCardBilling')) && /sub\.pause_collection/.test(lift(WSRC, 'vpaCardBilling')));
+    boot('owner');
+    var hPause = asStripe({ status: 'active', pause_collection: PAUSE }, 66000);
+    check('collection paused, paid before: state stopped, cell "Collection paused in Stripe", no dollar figure', F.billStateOf(vP) === 'stopped' && cellKind(hPause) === 'stopped' && text(hPause) === 'Collection paused in Stripe' && hPause.indexOf('$') < 0, [F.billStateOf(vP), text(hPause)]);
+    var dPause = F.billingDetailHtml({ venue_id: 'vP', plan_cap: 60, overage_players: 8 }, vP, 2.2);
+    check('Details for a paused collection: "Not paying now (Collection paused in Stripe)", no dollar line', /Not paying now \(Collection paused in Stripe\)\./.test(dPause) && !/\$\d/.test(dPause.replace(/<form>[\s\S]*/, '')), text(dPause));
+    var hNull = asStripe({ status: 'active', pause_collection: null }, 66000), hAbs = asStripe({ status: 'active' }, 66000);
+    check('pause_collection null or absent, active and paid: still "Estimate $150.00" (paying)', text(hNull) === 'Estimate $150.00' && text(hAbs) === 'Estimate $150.00', [text(hNull), text(hAbs)]);
+    var hTP = asStripe({ status: 'trialing', pause_collection: PAUSE }, 0), hPD = asStripe({ status: 'past_due', pause_collection: PAUSE }, 66000);
+    check('the flag only changes an ACTIVE subscription: trialing stays "Trial, no charge", past_due stays "Payment overdue"', text(hTP) === 'Trial, no charge' && text(hPD) === 'Payment overdue', [text(hTP), text(hPD)]);
+    boot2('owner');
+    var PL = [{ id: 'pz0', name: 'Paused Arms', slug: 'paused-arms', founding_id: 'fz0', status: 'active' }, { id: 'pz1', name: 'Paying Arms', slug: 'paying-arms', founding_id: 'fz1', status: 'active' }];
+    S2.bill = { pz0: vpaCardBilling({ status: 'active', pause_collection: PAUSE }, 9000, 1, 'aud'), pz1: vpaCardBilling({ status: 'active', pause_collection: null }, 9000, 1, 'aud') };
+    S2.billAsked = { pz0: true, pz1: true }; S2.billDone = { pz0: true, pz1: true };
+    check('the headline split counts a paused collection as "not paying now", not paying: "1 paying · 0 on free trial · 1 not paying now · 0 not checked"', G.payWords(PL) === '1 paying · 0 on free trial · 1 not paying now · 0 not checked', G.payWords(PL));
   } catch (e) { check('the scenes ran without throwing', false, String(e && e.stack || e)); }
   print('');
   print(fails ? (fails + ' FAILED, ' + ran + ' run') : ('ALL ' + ran + ' CHECKS PASSED'));

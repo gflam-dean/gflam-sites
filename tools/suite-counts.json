@@ -836,7 +836,7 @@
   "counted_by": "lines"
  },
  "tools/test-cancelled-card-919.js": {
-  "checks": 44,
+  "checks": 46,
   "counted_by": "lines"
  },
  "tools/test-cant-sign-warns.js": {
@@ -2744,7 +2744,7 @@
   "counted_by": "lines"
  },
  "tools/test-hq-numbers-949.js": {
-  "checks": 63,
+  "checks": 71,
   "counted_by": "lines"
  },
  "tools/test-hq-numbers-949b.js": {
