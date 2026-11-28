@@ -34654,6 +34654,10 @@ MUTATIONS = [
      '    if (o.withPlayers && !o.withPlayers.has(key)) { empty[key] = true; emptyGames++; return; }',
      '    if (false) { empty[key] = true; emptyGames++; return; }',
      "in Chrome, Quiet Inn's solo musical bingo counts as a night"),
+    ('test-hq-numbers-949.js', 'venueplay/app/hq.html',
+     '    if(String($("stVenues").textContent)!==String(active.length)) $("stVenues").textContent=active.length;',
+     '    $("stVenues").textContent=active.length;',
+     'the Customer venues number is painted again when Stripe answers'),
 ]
 
 
