@@ -2567,6 +2567,30 @@
   "checks": 99,
   "counted_by": "lines"
  },
+ "tools/test-paper-trivia-photo.js": {
+  "checks": 132,
+  "counted_by": "lines"
+ },
+ "tools/test-paper-sheet-reader.js": {
+  "checks": 66,
+  "counted_by": "lines"
+ },
+ "tools/test-paper-photo-console.js": {
+  "checks": 38,
+  "counted_by": "lines"
+ },
+ "tools/paper-photo-in-chrome.test.py": {
+  "checks": 64,
+  "counted_by": "lines"
+ },
+ "tools/paper-mark-phone-in-chrome.test.py": {
+  "checks": 58,
+  "counted_by": "lines"
+ },
+ "tools/paper-sheet-print-in-chrome.test.py": {
+  "checks": 18,
+  "counted_by": "lines"
+ },
  "tools/musical-console-sound-in-chrome.test.py": {
   "checks": 31,
   "counted_by": "lines"

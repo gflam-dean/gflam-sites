@@ -24,6 +24,12 @@
 <noscript><p><a href="/play">Join a game</a></p></noscript>
 <script>
 (function () {
+  /* A PAPER TRIVIA ANSWER SHEET (INBOX 371): /c/T + 16 characters. Only the host's phone reads these; a player's camera is told
+     what the sheet is for, and where to play on a phone instead. Nothing is asked of the Worker. */
+  if (/^\/c\/[Tt][0-9A-Za-z]{16}\/?$/.test(location.pathname || '')) {
+    document.getElementById('say').innerHTML = '<b style="color:#fff;font-size:20px">This is a trivia answer sheet</b><br><br>Colour in one box per question. Your host takes a photo of it after each round.<br><br>Rather play on your phone? <a href="/play">venueplay.com.au/play</a>';
+    return;
+  }
   var m = /^\/c\/([0-9A-Za-z]{21})\/?$/.exec(location.pathname || '');
   var gone = function () { location.replace('/c-not-found'); };   // a path that is not a page: Pages answers with 404.html
   if (!m) { gone(); return; }

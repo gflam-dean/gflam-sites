@@ -395,6 +395,8 @@
             <div class="note" id="paperNote" style="margin-top:4px">Up to 10 teams a night. With paper teams playing, the answers go up at the end of each round, after the host has their sheets. A paper team counts as a player once its score goes on the leaderboard.</div>
             <label id="paperRoundRow" style="display:none;margin-top:8px;color:var(--text);align-items:center;gap:8px;font-size:13.5px;font-weight:600;cursor:pointer"><input type="checkbox" id="paperRound" style="width:auto;margin:0"> Play this round on paper</label>
           </div>
+          <!-- PAPER SHEETS MARKED BY PHOTO (INBOX 276 F, 371): drawn by /app/vp-paperphoto.js, only for a venue that switched it on -->
+          <div class="field hidden" id="ptField"></div>
           <!-- ADVANCED SETTINGS (Dean, 28 Oct 2026): how the night scores, set once by the venue and saved for
                the venue, closed until opened. The shared disclosure, VP.advanced in /app/vp-session.js. -->
           <details class="vp-adv" id="triviaAdv">
@@ -494,6 +496,8 @@
 <script src="/app/vp-paper-style.js"></script>   <!-- the printed look shared with the musical paper card (INBOX 384/385) -->
 <script src="/app/vp-print.js"></script>
 <script src="/app/vp-winpin.js"></script>   <!-- the winner check PIN, this console and the winner's phone only (5 Nov 2026) -->
+<script src="/app/vp-papersheet.js"></script>   <!-- the reusable paper trivia sheet, one geometry (INBOX 371) -->
+<script src="/app/vp-paperphoto.js"></script>   <!-- paper sheets marked by photo, the bar computer's half (INBOX 371) -->
 <script src="/app/vp-onetab.js"></script>
 <script src="/app/vp-pickup.js"></script>
 <script src="/app/vp-lobby.js"></script>
@@ -670,7 +674,8 @@
     players:{}, order:[],           // cosmetic roster (pid -> {name}) from phone broadcasts
     answeredPids:{}, answeredQseq:0,
     consoleId:(window.VP_PICKUP ? VP_PICKUP.newId() : ""),   // this console, so a pickup elsewhere can stand it down (vp-pickup.js)
-    busy:false, tick:null
+    busy:false, tick:null,
+    paperPhoto:false, nightRounds:4, ptSpeedOff:false   // paper sheets marked by photo (INBOX 371): the venue's switch, rounds tonight, the speed bonus pop-up's answer
   };
 
   function playerCount(){ return G.order.length; }
@@ -1385,14 +1390,18 @@
     if(G.roundType==="pr") return startPR();
     readSettings();
     if(!G.setId){ hostError("Pick a category first"); return; }
+    if(G.paperPhoto && paperThisRound() && window.VPPaperPhoto){   // paper sheets hold up to 8 rounds of 10, or 4 of 20 (INBOX 371)
+      var _pl=VPPaperPhoto.plan(Math.max(1, G.nightRounds||4), ptRoundSize());
+      if(_pl.error){ hostError(_pl.error); return; }
+    }
     G.busy=true;
     var btn=$("startBtn"); if(btn){ btn.disabled=true; btn.textContent="Starting..."; }
     openSession().then(function(){
       bcast({ t:"mode", mode:"trivia", title:G.setTitle });
       return apiPost("/host/game",{
         session_id:G.sessionId, format:"trivia", question_set_id:G.setId,
-        time_limit_s:G.timePerQ, base_points:G.base, speed_bonus:G.speedBonus, colour:G.colour,
-        question_count:G.count, round_size:G.roundSize, double_points:G.doublePoints, double_last:G.doubleLast,
+        time_limit_s:G.timePerQ, base_points:G.base, speed_bonus:((G.paperPhoto && G.ptSpeedOff && paperThisRound()) ? false : G.speedBonus), colour:G.colour,
+        question_count:G.count, round_size:((G.paperPhoto && paperThisRound()) ? ptRoundSize() : G.roundSize), double_points:G.doublePoints, double_last:G.doubleLast,
         paper:paperThisRound()   // said for THIS round: printing once no longer makes every later round paper
       });
     }).then(function(r){
@@ -1503,7 +1512,7 @@
           G.roundItems.push({ qi:qn, text:G.current.text, letter:LETTERS[r.correct_index]||"", answer:(G.current.options||[])[r.correct_index]||"", dbl:isDouble(G.current.qseq) });
         }
         savePaperRound();
-        bcast({ t:"closed", round:G.round, qi:qn });
+        bcast({ t:"closed", round:(G.paperPhoto ? ptNightRound() : G.round), qi:qn, photo:G.paperPhoto===true });
         renderConsole();
         return;
       }
@@ -2197,6 +2206,10 @@
   function savePaperRound(){ try{ localStorage.setItem(roundKey(), JSON.stringify({ round:G.round, items:G.roundItems, names:G.paperNames||{}, status:G.status })); }catch(e){} }
   function loadPaperRound(){ try{ var o=JSON.parse(localStorage.getItem(roundKey())||"{}"); G.round=o.round||1; G.roundItems=o.items||[]; G.paperNames=o.names||{}; }catch(e){ G.round=1; G.roundItems=[]; G.paperNames={}; } }
   function renderPaperSetup(){
+    /* SHEETS MARKED BY PHOTO: its own panel (#ptField, /app/vp-paperphoto.js); today's typed-score panel is not shown. */
+    var _pf=$("ptField"); if(_pf) _pf.classList.toggle("hidden", !G.paperPhoto);
+    $("paperField").style.display = G.paperPhoto ? "none" : "";
+    if(G.paperPhoto) return;
     var n=G.sessionId ? paperTeams() : 0;
     $("paperPrintBtn").textContent = n ? ("Print again ("+n+" team sheet"+(n===1?"":"s")+" tonight)") : "Print answer sheets";
     /* The sheets are printed in rounds of this size, so once they are on the tables it cannot
@@ -2226,6 +2239,7 @@
      unless the host ticks the box. */
   function paperThisRound(){
     if(DEMO) return false;   // no paper in a demo
+    if(G.paperPhoto) return !!(window.VPPaperPhoto && VPPaperPhoto.teamCount()>0);   // sheets marked by photo: every round with a paper team in
     var info=paperPrintedInfo(), n=info.teams|0;
     if(!n) return false;
     if(typeof G.paperRound==="boolean") return G.paperRound;
@@ -2310,6 +2324,44 @@
     else bcast({ t:"leaderboard", title:"Leaderboard after round "+G.round, rows:G.board });
     renderConsole();
   }
+  /* ---- SHEETS MARKED BY PHOTO (INBOX 276 F, 371) ----
+     Pens down: the TV holds the answers while the host's phone photographs every sheet; Reveal answers unlocks once every sheet
+     is in (the Worker refuses it before that), then the round's answers go up, then the leaderboard. No typed scores. */
+  /* THE NIGHT IS ONE GAME OF ROUNDS: "Questions this round" is the night's questions, split into the venue's rounds (Game
+     settings, the setup wizard's "rounds", 4 unless set), so round 3 is the Round 3 block on every sheet. */
+  function ptRounds(){ return (G.gameId && G.qtotal && G.rs) ? Math.max(1, Math.ceil(G.qtotal/G.rs)) : Math.max(1, G.nightRounds||4); }
+  function ptRoundSize(){ if(G.gameId && G.rs) return G.rs; readSettings(); return Math.max(1, Math.ceil(G.count/Math.max(1, G.nightRounds||4))); }
+  function ptNightRound(){ return G.gameId ? (G.round||1) : 1; }
+  function ptPensDown(){
+    G.status="ptwait"; savePaperRound();
+    bcast({ t:"paperwait", round:ptNightRound(), rounds:ptRounds(), "in":0, of:(window.VPPaperPhoto?VPPaperPhoto.teamCount():0), host:ptHostName() });
+    if(window.VPPaperPhoto) VPPaperPhoto.startWait();
+    renderConsole();
+  }
+  function ptHostName(){ try{ var c=window.VPHostedBy && VPHostedBy._cards ? VPHostedBy._cards().trivia : null; return (c && c.name) ? String(c.name).slice(0,40) : ""; }catch(e){ return ""; } }
+  function ptRevealed(r){
+    if(r && r.leaderboard) G.board=r.leaderboard;
+    G.status="ptanswers"; savePaperRound();
+    bcast({ t:"roundanswers", round:ptNightRound(), items:G.roundItems });
+    renderConsole();
+  }
+  if(window.VPPaperPhoto) VPPaperPhoto.init({
+    on:function(){ return G.paperPhoto===true && !DEMO; },
+    post:function(path, body){ return apiPost(path, body); },
+    venueId:function(){ return G.venueId; }, sessionId:function(){ return G.sessionId; }, gameId:function(){ return G.gameId; },
+    ensureSession:function(){ return openSession(); },
+    rounds:ptRounds, setRounds:function(n){ G.nightRounds=n; queueTriviaPrefs(); try{ VPPaperPhoto.paintSetup(); }catch(e){} },
+    per:ptRoundSize,
+    round:function(){ return G.round||1; }, nightRound:ptNightRound,
+    phoneTeams:function(){ return playerCount(); },
+    hostName:ptHostName,
+    speedOn:function(){ return G.speedBonus===true; },
+    speedOff:function(off){ G.ptSpeedOff=!!off; },
+    bcast:function(m){ bcast(m); },
+    error:function(t){ hostError(t); },
+    repaint:function(){ if(G.status==="ptwait") renderConsole(); },
+    revealed:ptRevealed
+  });
   /* What is wrong with the typed paper scores, in words for the host, or "" when nothing is. */
   function paperScoreProblem(teams, outOf, dblOutOf){
     for(var i=0;i<teams.length;i++){
@@ -2360,12 +2412,28 @@
         w.appendChild(o);
       }
       body.appendChild(w);
-      if(roundEnds(qn)){
+      if(roundEnds(qn) && G.paperPhoto){
+        var pd=el("button","btn pink big","Pens down: photograph the paper sheets"); pd.addEventListener("click", ptPensDown); body.appendChild(pd);
+      } else if(roundEnds(qn)){
         var hb=el("button","btn pink big","End of round "+G.round+": ask for the paper sheets"); hb.addEventListener("click", paperHandIn); body.appendChild(hb);
       } else {
         var nb=el("button","btn pink big","Next question"); nb.addEventListener("click", nextQuestion); body.appendChild(nb);
         var nu=nextUpPanel(); if(nu) body.appendChild(nu);
       }
+      body.appendChild(endBtn("End round"));
+      return true;
+    }
+    if(G.status==="ptwait" && window.VPPaperPhoto){
+      if(!VPPaperPhoto.waiting()) VPPaperPhoto.startWait();   // after a reload: wait again
+      VPPaperPhoto.renderWait(body);
+      body.appendChild(endBtn("End round"));
+      return true;
+    }
+    if(G.status==="ptanswers"){
+      var pa=el("div","qwrap"), its=G.roundItems||[], ph='<div class="qmeta"><span class="qn">Round '+ptNightRound()+' answers, on the TV now</span></div>';
+      for(var ai=0;ai<its.length;ai++) ph+='<div class="opt correct"><span class="ol">'+esc(its[ai].letter)+'</span><span class="otx"><b>Q'+esc(its[ai].qi)+'</b> '+esc(its[ai].answer)+'</span></div>';
+      pa.innerHTML=ph; body.appendChild(pa);
+      var lb=el("button","btn pink big","Show the leaderboard"); lb.addEventListener("click", paperRoundDone); body.appendChild(lb);
       body.appendChild(endBtn("End round"));
       return true;
     }
@@ -2528,6 +2596,7 @@
     p.sounds=G.sounds===true;   // the recorded game sounds (13 Nov 2026), OFF unless switched on
     p.double_points=!!G.doublePoints;
     p.double_last=Math.max(1, Math.min(100, parseInt(G.doubleLast,10)||10));
+    if(G.paperPhoto && G.nightRounds>=1 && G.nightRounds<=8) p.rounds=G.nightRounds;   // rounds tonight, from the paper print (INBOX 371)
     return p;
   }
   /* THE SETUP WIZARD'S TRIVIA ANSWERS ON THE CONSOLE (Dean, 6 Nov 2026): their picked categories in their own group at
@@ -2557,6 +2626,11 @@
     }
   }
   function applyTriviaPrefs(p){
+    if(p && !(typeof DEMO!=="undefined" && DEMO)){   // PAPER SHEETS MARKED BY PHOTO (INBOX 371): the venue's own switch, OFF unless switched on in Game settings (DEMO read safely: this function is also lifted on its own by tools/test-trivia-newlook.js)
+      var _pp = p.paper_photo===true; if(p.rounds>=1 && p.rounds<=8) G.nightRounds=p.rounds;
+      if(_pp!==G.paperPhoto){ G.paperPhoto=_pp; try{ renderPaperSetup(); }catch(e){} }
+      if(_pp && window.VPPaperPhoto) VPPaperPhoto.refresh();
+    }
     if(p && (typeof p.buzzer==="boolean" || p.buzzer_where)){   // the venue's own switch, even mid-quiz
       if(typeof p.buzzer==="boolean") G.buzzer=p.buzzer;
       if(p.buzzer_where==="tv" || p.buzzer_where==="device") G.buzzWhere=p.buzzer_where;

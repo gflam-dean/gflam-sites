@@ -231,6 +231,18 @@
   /* reveal / board */
   .revboard{display:none}
   /* PAPER NIGHT (Dean, 25 Sep 2026): answers held to the end of the round, then listed. */
+  /* PENS DOWN (paper sheets marked by photo): Dean's r2-tvwait.png. Every size a share of the safe box (cqw). */
+  #tvPens .pnround{position:absolute;left:20cqw;right:20cqw;top:6cqw;text-align:center;font-family:'Hanken Grotesk',sans-serif;font-weight:700;font-size:1.5cqw;color:var(--muted)}
+  #tvPens .pnwrap{position:absolute;left:6cqw;right:6cqw;top:12cqw;text-align:center}
+  #tvPens .pndone{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:2.1cqw;color:var(--pink)}
+  #tvPens .pnbig{font-family:'Anton',sans-serif;text-transform:uppercase;font-size:13cqw;line-height:1;color:#fff;margin:.6cqw 0 1.4cqw;white-space:nowrap}
+  #tvPens .pnsay{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:2.4cqw;color:#fff;line-height:1.25}
+  #tvPens .pnsub{font-family:'Hanken Grotesk',sans-serif;font-weight:700;font-size:1.6cqw;color:var(--muted);margin-top:.8cqw}
+  #tvPens .pnbar{position:absolute;left:26cqw;right:26cqw;bottom:5.5cqw}
+  #tvPens .pnrow{display:flex;justify-content:space-between;align-items:baseline;font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:1.6cqw;color:#fff;margin-bottom:.8cqw}
+  #tvPens .pnrow b{font-family:'JetBrains Mono',monospace;font-weight:700;font-size:1.9cqw}
+  #tvPens .pntrack{height:1.1cqw;border-radius:99px;background:#1c1c20;overflow:hidden}
+  #tvPens .pntrack i{display:block;height:100%;width:0;background:var(--pink);border-radius:99px;transition:width .4s ease}
   .papersub{font-family:'Hanken Grotesk',sans-serif;font-weight:700;font-size:clamp(14px,3.2cqw,34px);color:var(--muted,#bbb);max-width:80cqw;line-height:1.25}
   .paperlist{width:100%;max-width:84cqw;display:flex;flex-direction:column;gap:.6cqw;margin-top:1cqw;text-align:left}
   .prow{display:grid;grid-template-columns:6cqw 4.4cqw 1fr;gap:1.4cqw;align-items:center;padding:.55cqw 1.6cqw;border:0.18cqw solid var(--line);border-radius:1cqw;background:rgba(255,255,255,.03)}
@@ -381,6 +393,20 @@
     <div class="qround"><b class="qcount" id="tvRevCount">Question</b></div>
     <div class="vp-revmark hidden" id="tvRevMark" aria-hidden="true"><span class="vp-revletter" id="tvRevLetter"></span><span class="vp-revtick"></span></div>   <!-- the timer's spot: the right answer's letter on a green disc (Dean, 5 Nov 2026) -->
     <div class="revboard" id="tvRevBoard"></div>
+  </div>
+
+  <!-- PAPER SHEETS MARKED BY PHOTO (INBOX 276 F, 371; Dean's design reports/paper-marking-11nov img/r2-tvwait.png): pens down while
+       the host photographs every sheet. No answers and no leaderboard until the host reveals them on the bar computer. -->
+  <div class="layer hidden qgrid" id="tvPens">
+    <div class="toplbl"><span class="tl-night" id="tvPensNight">Trivia</span></div>
+    <div class="pnround" id="tvPensRound">Round 1 of 4</div>
+    <div class="pnwrap">
+      <div class="pndone" id="tvPensDone">Round 1 is done</div>
+      <div class="pnbig">Pens down</div>
+      <div class="pnsay" id="tvPensSay">Paper teams: leave your sheet face up for the host.</div>
+      <div class="pnsub">The answers come up once every sheet is photographed.</div>
+    </div>
+    <div class="pnbar"><div class="pnrow"><span>Sheets photographed</span><b id="tvPensCount">0 of 0</b></div><div class="pntrack"><i id="tvPensFill"></i></div></div>
   </div>
 
   <!-- paper night: locked in / hand in your sheets / the round's answers -->
@@ -536,11 +562,11 @@
   var rollRows=null;
 
   // ---- layers ----
-  var LAYERS=["tvLobby","tvQ","tvReveal","tvPaper","tvBoard","tvPodium","tvPR"];
+  var LAYERS=["tvLobby","tvQ","tvReveal","tvPaper","tvPens","tvBoard","tvPodium","tvPR"];
   /* The label line's first half is the game's name, TRIVIA, the same on every wall. */
   function paintNight(){
     /* The GAME's name, the same on every wall (Dean, 3 Nov 2026); the night's own title is the lobby's. */
-    var t="Trivia", ids=["tvQNight","tvRevNight","tvBoardNight","tvPodNight","tvLobbyNight"];
+    var t="Trivia", ids=["tvQNight","tvRevNight","tvBoardNight","tvPodNight","tvLobbyNight","tvPensNight"];
     for(var i=0;i<ids.length;i++){ var n=$(ids[i]); if(n) n.textContent=t; }
   }
   /* TRIVIA ON THE LOGOS' CENTRE LINE (Dean, 3 Nov 2026). The venueplay mark top right is moved to sit on a
@@ -569,7 +595,8 @@
     list.innerHTML="";
     if(m.t==="closed"){
       title.textContent="Answer locked in";
-      sub.textContent="The answers go up at the end of round "+(m.round||1)+", once the paper teams have handed in their sheets.";
+      sub.textContent = m.photo ? ("The answers go up at the end of round "+(m.round||1)+", once every paper sheet is photographed.")
+        : ("The answers go up at the end of round "+(m.round||1)+", once the paper teams have handed in their sheets.");
     } else if(m.t==="handin"){
       title.textContent="Paper teams";
       sub.textContent="Hand your round "+(m.round||1)+" sheet to the host now. The answers are next.";
@@ -586,6 +613,17 @@
       }
     }
     show("tvPaper");
+  }
+  /* PENS DOWN, while the host photographs the paper sheets (t:"paperwait" from the console: round, rounds, in, of, host). */
+  function renderPens(m){
+    var r=Math.max(1, parseInt(m.round,10)||1), rs=parseInt(m.rounds,10)||0, n=Math.max(0, parseInt(m["in"],10)||0), of=Math.max(0, parseInt(m.of,10)||0);
+    $("tvPensRound").textContent = rs>=r ? ("Round "+r+" of "+rs) : ("Round "+r);
+    $("tvPensDone").textContent = "Round "+r+" is done";
+    var host=String(m.host||"").trim().slice(0,30);
+    $("tvPensSay").textContent = "Paper teams: leave your sheet face up for "+(host || "the host")+".";
+    $("tvPensCount").textContent = Math.min(n, of)+" of "+of;
+    $("tvPensFill").style.width = (of ? Math.round(100*Math.min(n, of)/of) : 0)+"%";
+    show("tvPens");
   }
   function applyColour(container){ container.classList.toggle("neutral", !state.colour); }
 
@@ -1134,7 +1172,7 @@
     else if(status==="CHANNEL_ERROR"||status==="TIMED_OUT"||status==="CLOSED"){ tvSubscribed=false; tvStatus(false); }
   });
 
-  var HOST_TYPES={sounds:1,host_here:1,session:1,mode:1,started:1,intro:1,state:1,question:1,lock:1,buzzer:1,reveal:1,leaderboard:1,podium:1,idle:1,players:1,closed:1,handin:1,roundanswers:1,ta_board:1,ta_reveal:1,ta_showall:1,nobody:1};
+  var HOST_TYPES={sounds:1,host_here:1,session:1,mode:1,started:1,intro:1,state:1,question:1,lock:1,buzzer:1,reveal:1,leaderboard:1,podium:1,idle:1,players:1,closed:1,handin:1,roundanswers:1,paperwait:1,ta_board:1,ta_reveal:1,ta_showall:1,nobody:1};
   HOST_TYPES.finale=1;   // the end-of-night show (INBOX 77-79)
   // Unified TV: after a game ends (idle) and stays ended, drop back to /tv (the venue ads). Any
   // real game activity cancels it, so a quick next round or restart never bounces.
@@ -1289,6 +1327,11 @@
     }
     /* A PAPER NIGHT holds every answer to the end of its round, so a team on paper cannot change a
        box after seeing it here. The console sends these three instead of "reveal". */
+    else if(m.t==="paperwait"){
+      state.phase="paper";
+      stopRing();
+      renderPens(m);
+    }
     else if(m.t==="closed" || m.t==="handin" || m.t==="roundanswers"){
       state.phase="paper";
       stopRing();

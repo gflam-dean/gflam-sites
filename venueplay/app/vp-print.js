@@ -122,8 +122,8 @@
 
   /* The QR as an SVG string, drawn here from the qrcode library the console page loads. Level Q (a quarter of it can be
      smudged and it still reads), the capitals address so it stays a small code. No margin: the box round it is the quiet zone. */
-  function qrSvg(text) {
-    var q = window.QRCode && window.QRCode.create ? window.QRCode.create(text, { errorCorrectionLevel: 'Q' }) : null;
+  function qrSvg(text, level) {
+    var q = window.QRCode && window.QRCode.create ? window.QRCode.create(text, { errorCorrectionLevel: level || 'Q' }) : null;
     if (!q) return '';
     var n = q.modules.size, d = q.modules.data, path = '';
     for (var r = 0; r < n; r++) {
@@ -227,5 +227,29 @@
     return fill(w, 'Trivia answer sheets', html, teams, 'team sheet');
   }
 
-  window.VPPrint = { open: open, musical: musical, trivia: trivia, fail: fail, prepLogo: prepLogo, qrSvg: qrSvg };
+  /* PAPER TRIVIA MARKED BY PHOTO (INBOX 276 F, 371): Dean's reusable A4 sheet, drawn from ONE geometry (vp-papersheet.js, which
+     the phone's reader and the test sheets use too). sheets: [{no, layout, code}] from /host/paper/sheets. o: {host, venue}. */
+  function triviaSheets(w, sheets, o) {
+    o = o || {};
+    var S = window.VPPaperSheet;
+    if (!S) return false;
+    var origin = '';
+    try { origin = window.location.origin; } catch (e) {}
+    var html = '';
+    for (var i = 0; i < sheets.length; i++) {
+      var s = sheets[i];
+      html += S.pageHtml({ no: s.no, layout: s.layout, code: s.code, qrSvg: qrSvg(s.code, S.QR_LEVEL), host: o.host || '', venue: o.venue || '', logo: o.logo || null, origin: origin });
+    }
+    var n = sheets.length;
+    return fill(w, 'Trivia answer sheets', html, n, 'answer sheet', {
+      css: (window.VPPaperStyle ? window.VPPaperStyle.CSS : '') + S.CSS + '.pts .qr{background:#fff}', head: S.FONTS,   // the shared header and logo box (INBOX 384)
+      ready: function (win) {
+        var d = win.document, fonts = d.fonts && d.fonts.ready ? d.fonts.ready : Promise.resolve();
+        var imgs = Array.prototype.slice.call(d.images || []).map(function (im) { return im.complete ? 0 : new Promise(function (r) { im.onload = im.onerror = r; }); });
+        return Promise.all([fonts].concat(imgs));
+      }
+    });
+  }
+
+  window.VPPrint = { open: open, musical: musical, trivia: trivia, triviaSheets: triviaSheets, fail: fail, prepLogo: prepLogo, qrSvg: qrSvg };
 })();
