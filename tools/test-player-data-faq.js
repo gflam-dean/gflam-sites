@@ -68,7 +68,10 @@ check('patron FAQ: every venue asks first name and mobile, trivia, musical bingo
 check('venue FAQ: first name and mobile are always asked, the tick is an unticked box, no "off until you switch it on"', /Every player is asked for a first name and mobile\./.test(VA) && /unticked box to hear from your venue, and only players who tick it are added to your marketing list, once you switch on Ask players to opt in in Settings\./.test(VA) && !/off until you switch it on/.test(VA), VA);
 check('venue FAQ "Contacting us": billing is email only (the billing menu option is not proved)', /For billing, email accounts@venueplay\.com\.au\.$/.test(CA) && !/press 4/.test(CA), CA);
 var SET = rd('venueplay/app/settings.html');
-check('settings: the opt-in switch says players always see an unticked box and the switch adds the yeses to the list', /Players always see an unticked box to hear from your venue\. Switch this on to add the players who tick it to your marketing list\./.test(SET) && !/Off unless you turn it on/.test(SET));
+/* The "Off unless you turn it on" ban is for the opt-in row's own words (826). Since the paper photo merge (28 Nov) another row,
+   "Paper answer sheets, marked by photo", truly is off unless turned on and says so, so the ban reads the opt-in row only. */
+var OPTROW = (/<div class="n">Ask players to opt in<\/div><div class="d">([^<]*)<\/div>/.exec(SET) || [])[1];
+check('settings: the opt-in switch says players always see an unticked box and the switch adds the yeses to the list', OPTROW != null && /^Players always see an unticked box to hear from your venue\. Switch this on to add the players who tick it to your marketing list\.$/.test(OPTROW) && !/Off unless you turn it on/.test(OPTROW), OPTROW);
 var HQ = rd('venueplay/app/vp-helpdesk-hq.js');
 check('saved replies: remove-my-details also offers venueplay\'s list; sign-in is mobile only; refunds are "as soon as they can"', /off venueplay's list too if you'd like/.test(HQ) && /Put in your mobile number\.\\n3\./.test(HQ) && !/if that's how your login was set up/.test(HQ) && !/come back to you within one business day/.test(HQ) && (HQ.match(/as soon as they can, usually within a business day/g) || []).length === 2);
 var MIG = rd('venueplay-backend/supabase/venueplay-232-help-claims-26nov.sql');
