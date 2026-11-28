@@ -195,7 +195,7 @@ async function settle() { for (var i = 0; i < 60; i++) await null; }
     check('it asked Stripe (billing_only) only for the independent customer venues with a card account: never a test, house, cancelled, comp or group venue',
       ASK2.map(function (a) { return (/venue_id=([^&]+)/.exec(a) || [])[1]; }).join() === 'p1,t1,x1,u1,s1' && ASK2.every(function (a) { return /^\/admin\/venue-detail\?billing_only=1&venue_id=/.test(a); }), ASK2);
     check('after Stripe: "2 paying · 1 on free trial · 1 comp · 3 not checked" (the converted trial is paying; unread and past due are not checked)', $2('stVenuesPay').textContent === '2 paying · 1 on free trial · 1 comp · 3 not checked', $2('stVenuesPay').textContent);
-    check('the headline number was painted with the same value every time (it needs no Stripe read, so it cannot jump)', PAINTS.length >= 1 && PAINTS.every(function (p) { return p === '7'; }), PAINTS);
+    check('the headline number was painted exactly once, though the card is redrawn when Stripe answers (it needs no Stripe read, so it cannot jump)', PAINTS.join() === '7', PAINTS);
     check('the Suspended card still counts the unpaid customer (1)', $2('stSusp').textContent === '1', $2('stSusp').textContent);
     boot2('owner', true); G.renderStats();
     check('"Show test venues" on: test and house venues still stay out of the customer number (7), they are a list switch, not a count', $2('stVenues').textContent === '7', $2('stVenues').textContent);

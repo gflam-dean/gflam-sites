@@ -1411,7 +1411,8 @@
     var indep=active.length-grouped;
     var susp=open.filter(function(v){ return v.status==="suspended" && !hideAsTest(v); }).length;
     var liveN=Object.keys(S.live).length;
-    $("stVenues").textContent=active.length;
+    // Row 949: renderStats runs again when Stripe has answered; the number cannot change then, so it is only written when it differs (painted once).
+    if(String($("stVenues").textContent)!==String(active.length)) $("stVenues").textContent=active.length;
     $("stVenuesD").textContent=indep+" independent, "+grouped+" grouped";
     billLoadFor(active.filter(function(v){ return !v.group_id; }));   // asked before the words, so they say "checking", never a guess
     $("stVenuesPay").textContent=payWords(active);
