@@ -28089,7 +28089,8 @@ async function vpfAlertSweep(env, nowMs) {
   return { alerts: alerts };
 }
 
-/* --- POST /admin/feedback { venue_id?, state?, format?, month?, night? } : HQ ONLY, everything.
+/* --- POST /admin/feedback { venue_id?, state?, format?, month?, night?, include_test? } : HQ ONLY, everything.
+   Row 949b: test and house venues are out of the all-venues answer unless include_test is true (HQ's Show test venues).
    Counts per rating and per tag, per venue, and every note with its words (never an email: that is
    on the ticket, for the one person who asked to be answered). --- */
 async function vpaHandleFeedbackHq(request, env, json) {
@@ -28107,7 +28108,8 @@ async function vpaHandleFeedbackHq(request, env, json) {
     format: String(b.format || '').toLowerCase().replace(/[^a-z_]/g, ''),
     night: /^\d{4}-\d{2}-\d{2}$/.test(String(b.night || '')) ? String(b.night) : '',
   };
-  let ratings, notes = [], venues, missing = false;
+  let ratings, notes = [], venues, missing = false, marked = new Set();
+  const house = new Set();
   try {
     ratings = await vpaSelectAll(env, 'vp_game_feedback', 'source=eq.player&and=(created_at.gte.' + from + ',created_at.lt.' + to + ')'
       + (want.venue ? '&venue_id=eq.' + want.venue : '') + '&select=id,venue_id,format,rating,created_at&order=created_at.asc,id.asc');
@@ -28116,9 +28118,19 @@ async function vpaHandleFeedbackHq(request, env, json) {
         + (want.venue ? '&venue_id=eq.' + want.venue : '') + '&select=feedback_id,venue_id,format,rating,tags,note,wants_reply,ticket_id,created_at&order=created_at.asc,id.asc');
     } catch (e) { if (e && /: 404 /.test(String(e.message))) missing = true; else throw e; }
     const vids = Array.from(new Set(ratings.map((r) => r.venue_id).concat(notes.map((n) => n.venue_id))));
-    venues = vids.length ? await vpmInChunks(vids, (inl) => vpaSelectAll(env, 'vp_venues', 'id=in.(' + inl + ')&select=id,name,au_state,timezone&order=id.asc')) : [];
+    venues = vids.length ? await vpmInChunks(vids, (inl) => vpaSelectAll(env, 'vp_venues', 'id=in.(' + inl + ')&select=id,name,slug,au_state,timezone&order=id.asc')) : [];
+    /* ROW 949b (HQ numbers audit 28 Nov 2026, finding 5, MUST): the same test and house rule as Insights (row 949 MUST 3).
+       vprTestVenueIds is the one rule: a test slug or name (vpbTrustedVenueIsReal) or marked test in HQ, and, in the same
+       read, HQ's house venues (venue_marked_house, ours, not a customer). Only the venues that have feedback this month. */
+    if (venues.length) marked = await vprTestVenueIds(env, venues, house);
   } catch (e) { return json({ error: 'Could not read the feedback just now. Please try again.' }, 503); }
   const vOf = {}; venues.forEach((v) => { vOf[v.id] = v; });
+  /* All venues: a rating or a note at a test or house venue is NOT player sentiment, so it is out of the totals, the per
+     venue lines and the notes, and counted on its own line (left_out). One venue picked: that venue is shown whole, test or
+     house, as Insights shows one venue's own weeks. "Show test venues" in HQ (include_test) puts them all back. */
+  const outOf = (id) => (marked.has(id) ? 'test' : (house.has(id) ? 'house' : ''));
+  const leaveOut = !want.venue && b.include_test !== true;
+  const leftOut = { test: 0, house: 0, ratings: 0 };
   const fmt = (f) => (VPF_FORMAT_WORDS[String(f || '')] || String(f || 'game'));
   const keep = (r) => {
     const v = vOf[r.venue_id] || {};
@@ -28129,7 +28141,9 @@ async function vpaHandleFeedbackHq(request, env, json) {
     if (want.night && n !== want.night) return false;
     r._night = n; return true;
   };
-  const rs = ratings.filter(keep), ns = notes.filter(keep);
+  const rs0 = ratings.filter(keep), ns0 = notes.filter(keep);
+  const rs = leaveOut ? rs0.filter((r) => { const w = outOf(r.venue_id); if (w) { leftOut[w]++; leftOut.ratings++; } return !w; }) : rs0;
+  const ns = leaveOut ? ns0.filter((n) => !outOf(n.venue_id)) : ns0;
   const per = {};
   const blank = (id) => ({ venue_id: id, name: (vOf[id] || {}).name || '', state: (vOf[id] || {}).au_state || '', loved: 0, good: 0, not_for_me: 0, tags: {} });
   rs.forEach((r) => { const p = per[r.venue_id] = per[r.venue_id] || blank(r.venue_id); if (r.rating === 3) p.loved++; else if (r.rating === 2) p.good++; else p.not_for_me++; });
@@ -28149,8 +28163,10 @@ async function vpaHandleFeedbackHq(request, env, json) {
     catch (e) { /* the notes are the job; the number is a convenience */ }
   }
   return json({ ok: true, month: month, filters: want, missing_notes_table: missing,
+    left_out: leaveOut ? leftOut : null,
+    picked: want.venue ? { test: marked.has(want.venue), house: house.has(want.venue) } : null,
     total: { loved: total.loved, good: total.good, not_for_me: total.not_for_me, ratings: total.loved + total.good + total.not_for_me, tags: tagWords(total.tags) },
-    venues: Object.keys(per).map((id) => Object.assign({}, per[id], { tags: tagWords(per[id].tags) }))
+    venues: Object.keys(per).map((id) => Object.assign({}, per[id], { tags: tagWords(per[id].tags), test: marked.has(id), house: house.has(id) }))
       .sort((a, c) => c.not_for_me - a.not_for_me || (c.loved + c.good) - (a.loved + a.good)),
     notes: shown.map((n) => ({ venue: (vOf[n.venue_id] || {}).name || '', state: (vOf[n.venue_id] || {}).au_state || '',
       format: fmt(n.format), night: n._night, at: n.created_at, rating: n.rating, tags: vpfTagWords(n.rating, n.tags), note: n.note || '',

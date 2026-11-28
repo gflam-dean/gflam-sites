@@ -204,7 +204,9 @@ async function send(body) { dev++; body.device = body.device || ('dev' + dev); r
 
     print('\nHQ SEES EVERYTHING, NEVER AN EMAIL');
     vpaRequireAdmin = async function () { return { id: 'hq-1' }; };
-    var hq = await vpaHandleFeedbackHq(REQ({ month: new Date().toISOString().slice(0, 7) }), ENV, J);
+    /* Row 949b: these fixture venues are Test Alpha and Test Bravo, so they are out of HQ's all-venues answer by the test
+       rule; HQ's "Show test venues" (include_test) is how HQ sees them, and is what this asks. */
+    var hq = await vpaHandleFeedbackHq(REQ({ month: new Date().toISOString().slice(0, 7), include_test: true }), ENV, J);
     var ns = (hq.body && hq.body.notes) || [];
     check('HQ\'s list has the notes with their words and tags', ns.length >= 12 && ns.some(function (n) { return n.note === 'Great night, loved the host' && n.rating === 1; }), ns.slice(0, 2));
     check('and never an email or a name', JSON.stringify(ns).indexOf('@') < 0 && JSON.stringify(ns).indexOf('Sam') < 0);
