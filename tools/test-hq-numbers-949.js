@@ -150,7 +150,8 @@ async function settle() { for (var i = 0; i < 60; i++) await null; }
     ];
     var BILL2 = { p1: vpaCardBilling({ status: 'active' }, 9000, 1, 'aud'), t1: vpaCardBilling({ status: 'trialing' }, 0, 1, 'aud'),
       x1: vpaCardBilling({ status: 'active' }, 3000, 1, 'aud'), u1: vpaCardBilling({ status: 'active' }, null, 1, null),
-      s1: vpaCardBilling({ status: 'past_due' }, 9000, 1, 'aud'),   // paid before, now past due (the Jolly Jess case, review 949 M1) n1: vpaCardBilling({ status: 'trialing' }, 0, 1, 'aud'),
+      s1: vpaCardBilling({ status: 'past_due' }, 9000, 1, 'aud'),   // paid before, now past due (the Jolly Jess case, review 949 M1)
+      n1: vpaCardBilling({ status: 'trialing' }, 0, 1, 'aud'),
       m1: vpaCardBilling({ status: 'active' }, 9000, 1, 'aud'), q1: vpaCardBilling({ status: 'trialing' }, 0, 1, 'aud') };
     var MARKS = [ { action: 'venue_marked_house', target: 'venue:h1', created_at: '2026-11-28T03:00:00Z' },
                   { action: 'venue_marked_test', target: 'venue:m1', created_at: '2026-11-28T02:00:00Z' },
