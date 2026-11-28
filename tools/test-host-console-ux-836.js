@@ -354,3 +354,4 @@ function fire(W, n) { (W.listeners[n] || []).forEach(function (f) { f(); }); }
 
 print('\n' + PASS + ' passed, ' + FAIL + ' failed');
 if (FAIL) throw new Error(FAIL + ' failed');
+print('ALL ' + PASS + ' CHECKS PASSED');

@@ -35452,6 +35452,16 @@ MUTATIONS = [
      "tap(host, 'endGameBtn'); time.sleep(1.3); tap(host, 'endGameBtn'); answer_dialogs(host)   # INBOX 836",
      "tap(host, 'endGameBtn'); time.sleep(0.3); tap(host, 'endGameBtn'); answer_dialogs(host)   # INBOX 836",
      'the second End game tap lands inside the 0.6 s double-tap guard and is swallowed'),
+    # 28 Nov 2026 (review-836fix-28nov MUST 1): both 836 suites ended on 'N passed, 0 failed', a line the pass judge
+    # (tools/passwording.py) refuses, so D836, D211 and the generic suite runs were red. Each now ends on ALL N.
+    ('test-host-console-ux-836.js', 'tools/test-host-console-ux-836.js',
+     "print('ALL ' + PASS + ' CHECKS PASSED');\n",
+     "",
+     'the 836 suite ends on "N passed, 0 failed" again, a line the pass judge refuses'),
+    ('end-game-two-taps.test.py', 'tools/end-game-two-taps.test.py',
+     "print('ALL %d CHECKS PASSED' % passed)\n",
+     "",
+     'the End game two taps suite ends on "N passed, 0 failed" again, a line the pass judge refuses'),
 ]
 
 

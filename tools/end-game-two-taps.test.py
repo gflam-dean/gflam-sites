@@ -88,4 +88,6 @@ ok('a single tap marked end-tap-ok passes', faults("    tap(host, 'endGameBtn') 
 ok('a line that only reads endGameBtn is not a click', faults("    ok('x', r.ask(h, 'document.getElementById(\"endGameBtn\").disabled') is True)\n") == [])
 
 print('\n%d passed, %d failed' % (passed, failed))
-sys.exit(1 if failed else 0)
+if failed:
+    sys.exit(1)
+print('ALL %d CHECKS PASSED' % passed)
