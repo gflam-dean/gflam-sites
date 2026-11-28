@@ -28263,7 +28263,8 @@ async function vpaHandleFeedbackHq(request, env, json) {
    pages through vpaSelectAll, and a week with more than VPI_MAX_SESSIONS sessions is refused in words before any game
    or player is counted, so a huge week cannot run the Worker out of subrequests. Real worst case at the cap: about 86
    subrequests nationwide (vpaSelectAll spends one extra fetch on the empty last page: 2 auth + 2 venues + 2 audit +
-   3 sessions + 25 game chunks x 2 + 2 feedback + 25 counts), plus about 20 for one venue's 8 weeks. Workers Paid is on
+   3 sessions + 25 game chunks x 2 + 2 feedback + 25 counts), plus one venue's 8 weeks (see vpiCountNights: about 111-136
+   strict worst, not the 20 this once said). Workers Paid is on
    (ROOM-SERVER.md:203, 9 Sep), so the limit is 1,000. A venue picked in a week too big for the country still gets its
    own weeks, with the country total left out. Test venues (the homepage rule, or
    marked test in HQ) and try-it demos are left out of the nationwide numbers.
@@ -28386,8 +28387,10 @@ async function vpiCountPlayers(env, sids) {
   return n;
 }
 /* ROW 949: each night's real players, one database count per night (its sessions in one IN list), so a night with nobody
-   is known as one. Bounded: over VPI_MAX_NIGHTS nights is "too big" (worst case about 86 - 25 + 300 subrequests for the
-   country plus about 70 for one venue's 8 weeks, under the 1,000 limit). Returns the total and the nights that had a player. */
+   is known as one. Bounded: over VPI_MAX_NIGHTS nights is "too big". Strict worst case (review 949 S6, 28 Nov 2026): the
+   country about 61 + 300 night counts (+ up to 25 if a night has over 60 sessions) = 361-386; one venue's 8 weeks
+   3 sessions + 50 game pages + 2 feedback + up to 56 night counts (+ up to 25) = about 111-136 (not ~70); both in one call
+   at most about 525, under the 1,000 limit. Returns the total and the nights that had a player. */
 const VPI_MAX_NIGHTS = 300;
 async function vpiCountNights(env, nightSessions) {
   const keys = Object.keys(nightSessions || {}).sort();
