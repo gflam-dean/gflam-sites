@@ -444,6 +444,19 @@ async function fbRoute(body) { var r = await vpaHandleFeedbackHq(RQ9(Object.assi
   drawQuiet();
   check('S3: with Show test venues, a test row says test and a house row says house; a real row neither', /Test Bravo<\/b><div class="qstate">Active <span class="vt">test<\/span>/.test(TB.innerHTML) &&
     /The Mini Bar<\/b><div class="qstate">Active <span class="vt">house<\/span>/.test(TB.innerHTML) && !/Real Pub<\/b><div class="qstate">Active <span class="vt">/.test(TB.innerHTML), TB.innerHTML.slice(0, 600));
+  /* Row 949-final2 (review 949b-fix S3): the Quiet TAB BADGE during a count outage, through the real setTabBadge. */
+  var SP = null, BTN = { querySelector: function () { return SP; }, appendChild: function (x) { SP = x; } };
+  var FAKEDOC = { querySelector: function (q) { return /data-pane="quiet"/.test(q) ? BTN : null; },
+    createElement: function () { var at = {}; return { className: '', textContent: '', hidden: false, setAttribute: function (k, v) { at[k] = v; }, getAttribute: function (k) { return at[k]; } }; } };
+  var setTabBadge = (new Function('document', lift(HQ, 'setTabBadge') + '\nreturn setTabBadge;'))(FAKEDOC);
+  var quietUnsure = (new Function(lift(HQ, 'quietUnsure') + '\nreturn quietUnsure;'))();
+  function badgeOf(n, res) { SP = null; setTabBadge('quiet', n, quietUnsure(res)); return SP.hidden ? 'hidden' : SP.textContent; }
+  check('S3 badge: all checked, 3 to chase: "3"; none to chase: hidden (as before)', badgeOf(3, { unchecked: 0 }) === '3' && badgeOf(0, {}) === 'hidden', [badgeOf(3, { unchecked: 0 }), badgeOf(0, {})]);
+  check('S3 badge: 3 to chase and some venues not checked: "3+" (at least 3)', badgeOf(3, { unchecked: 5 }) === '3+', badgeOf(3, { unchecked: 5 }));
+  check('S3 badge: nothing listed because every count failed: "?", shown, never empty or 0', badgeOf(0, { unchecked: 20 }) === '?', badgeOf(0, { unchecked: 20 }));
+  check('S3 badge: over 99 stays "99+"; the label says some could not be checked', badgeOf(150, { unchecked: 2 }) === '99+' && /could not be checked/.test(SP.getAttribute('aria-label')) && /^at least 150/.test(SP.getAttribute('aria-label')));
+  check('S3 badge: BOTH Quiet badge writers pass the unchecked marker (page load and the tab)',
+    (HQ.match(/setTabBadge\("quiet", [^\n]*, quietUnsure\(res\)\);/g) || []).length === 2 && (HQ.match(/setTabBadge\("quiet",/g) || []).length === 2);
   check('the count line says how many were not checked, never "all busy" then', /if\(S\.quietWarn\) \$\("quietCount"\)\.textContent = \(list\.length \? \$\("quietCount"\)\.textContent : "none found"\) \+ " \(" \+ \(parseInt\(res\.unchecked,10\)\|\|0\) \+ " not checked\)";/.test(HQ));
 
   print('');

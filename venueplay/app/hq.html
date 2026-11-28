@@ -1704,21 +1704,26 @@
      has marked Contacted for this spell. The marks are vp_admin_audit rows (/admin/audit), so the
      count is the same for every HQ admin. Loaded with the page, so nobody has to open a tab to
      find out there is somebody to ring. */
-  function setTabBadge(pane, n){
+  /* Row 949-final2 (review 949b-fix S3): `unsure` = some venues could not be checked (the Quiet answer's unchecked > 0),
+     so the count is a floor, never "nothing to chase": "3+" (at least 3, the "99+" style) and "?" when none could be
+     listed. Without it a player count outage dropped the Quiet badge to nothing. The menu's section sum reads the digits. */
+  function setTabBadge(pane, n, unsure){
     var b=document.querySelector('#hqNav button[data-pane="'+pane+'"]'); if(!b) return;
     var sp=b.querySelector(".tabcount");
     if(!sp){ sp=document.createElement("span"); sp.className="hdbadge tabcount"; b.appendChild(sp); }
-    sp.textContent = n>99 ? "99+" : String(n||0);
-    sp.hidden = !n;
-    sp.setAttribute("aria-label", (n||0)+" not contacted yet");
+    var num = n>99 ? "99+" : String(n||0);
+    sp.textContent = unsure ? (n ? (n>99 ? "99+" : num+"+") : "?") : num;
+    sp.hidden = !n && !unsure;
+    sp.setAttribute("aria-label", unsure ? ((n ? "at least "+n : "an unknown number")+" not contacted yet: some venues could not be checked") : (n||0)+" not contacted yet");
   }
+  function quietUnsure(res){ return (parseInt(res && res.unchecked,10)||0) > 0; }
   function cancelledToChase(){ return cxStories().filter(function(st){ return !st.contacted; }).length; }
   function loadTabBadges(){
     if(canBilling()){
       var days=parseInt(($("quietDays")||{}).value,10)||7;
       Promise.all([ workerPost("/admin/quiet-venues", quietAsk(days)), loadQuietContacts() ]).then(function(both){
         var res=both[0]; if(!res || res.error) return;
-        setTabBadge("quiet", quietListFrom(res).filter(function(v){ return !quietContacted(v.id); }).length);
+        setTabBadge("quiet", quietListFrom(res).filter(function(v){ return !quietContacted(v.id); }).length, quietUnsure(res));
       }).catch(function(){});
     }
     VP.getClient().from("vp_admin_audit").select("*").in("action", CX_ACTIONS)
@@ -1778,7 +1783,7 @@
       S.quietList = list;
       S.quietWarn = quietUncheckedWords(res);
       var todo=list.filter(function(v){ return !quietContacted(v.id); }).length;
-      setTabBadge("quiet", todo);
+      setTabBadge("quiet", todo, quietUnsure(res));
       $("quietCount").textContent = list.length
         ? (todo ? (todo+" to chase"+(todo<list.length?" of "+list.length:"")) : "all "+list.length+" contacted")
         : "none, all busy";

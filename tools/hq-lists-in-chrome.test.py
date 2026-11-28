@@ -249,6 +249,10 @@ try:
     ok('it is above the table and not inside it, and no table cell repeats it', geo.get('above') is True and geo.get('inTable') is False and geo.get('rows') is False, geo)
     pg = S.json(sid, 'JSON.stringify([document.documentElement.scrollWidth, document.documentElement.clientWidth])', []) or []
     ok('no sideways scroll on the page at 390 px', len(pg) == 2 and pg[0] <= pg[1], pg)
+    # Row 949-final2 (review 949b-fix S3): the tab badge is a floor ("N+") during the outage, never dropped to nothing.
+    S.until(sid, '/^[0-9]+[+]$|^[?]$/.test(' + BADGE_JS % 'quiet' + ')', 15)
+    ok('the Quiet tab badge says "at least" (N+) while venues could not be checked, not a bare count or nothing',
+       re.match(r'^[0-9]+\+$', badge(sid, 'quiet') or '') is not None, badge(sid, 'quiet'))
     shot(sid, 'hq-quiet-warning-390')
     S.close_tab(tid)
 finally:
@@ -257,7 +261,7 @@ finally:
 total = PASS[0] + FAIL[0]
 print('')
 print('%d of %d checks passed' % (PASS[0], total))
-EXPECTED = 28
+EXPECTED = 29
 if total != EXPECTED:
     print('EXPECTED %d checks and ran %d.' % (EXPECTED, total))
     sys.exit(1)
