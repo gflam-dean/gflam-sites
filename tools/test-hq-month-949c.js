@@ -196,8 +196,16 @@ async function paint(answer) {
     check('Real Pub\'s row says 2 nights and "+2 empty"', /Real Pub .{0,40}2 \+2 empty was/.test(tx), (/Real Pub.{0,80}/.exec(tx) || [''])[0]);
     check('the note under the table says the rule, and that a venue\'s own email still counts every night', /counts only when at least one real player was there/.test(tx) && /own email and report page still count every night with a game/.test(tx));
     var old = JSON.parse(JSON.stringify(d)); delete old.nights_rule; delete old.not_counted; delete old.totals.empty_nights;
+    old.can_refresh = true;
     var oh = text(await paint(old));
     check('an old stored copy (made before 949c) says so, with Refresh to recount, and shows no empty-night number', /made under the old rule/.test(oh) && /Empty or test-only nights - /.test(oh) && oh.indexOf('Not counted:') === -1, oh.slice(0, 500));
+    check('an old stored copy titles its tiles the old way: "Venues with a night" and "Nights", never "... with players" (review 949c SHOULD 1)',
+      /Venues with a night 2 /.test(oh) && /Nights 3 /.test(oh) && oh.indexOf('Venues with players') === -1 && oh.indexOf('Nights with players') === -1, oh.slice(0, 400));
+    check('to a login that can refresh, the old-copy line says "Refresh this month to count it the new way."', /This stored copy was made under the old rule:[^<]*Refresh this month to count it the new way\./.test(oh), (/This stored copy[^]*?new way[^.]*\./.exec(oh) || [''])[0]);
+    var old2 = JSON.parse(JSON.stringify(old)); old2.can_refresh = false;
+    var oh2 = text(await paint(old2));
+    check('to a login that cannot refresh, the old-copy line says an owner or accounts login can (review 949c NIT 1)',
+      /made under the old rule/.test(oh2) && /An owner or accounts login can count it the new way with Refresh this month\./.test(oh2) && oh2.indexOf('Refresh this month to count it the new way') === -1, (/This stored copy[^]*?Refresh this month\./.exec(oh2) || [''])[0]);
     check('no player detail on the painted page', !/Privata|Persona|example\.com|0499000/.test(tx));
   } catch (e) {
     fails++; print('  FAIL the suite threw: ' + e + (e && e.stack ? '\n' + e.stack : ''));

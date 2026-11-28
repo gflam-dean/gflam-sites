@@ -191,6 +191,31 @@ try:
     ok('no player detail and no script error on Monthly reports', js(sid, '!/@|Zelda|Quokka|0412345/.test(document.getElementById("paneReports").innerText)') is True and js(sid, 'JSON.stringify(window.__errs||[])') == '[]',
        js(sid, 'JSON.stringify(window.__errs||[])'))
     shot(sid, 'monthly-report-390')
+
+    print('\nMonthly reports, an OLD stored copy (made before row 949c) for the month before (review 949c SHOULD 1 + NIT 1)')
+    stored = list(S.W.table('vp_month_reports') or [])
+    old_month = js(sid, 'document.getElementById("rpMonth").options[2].value')
+    if stored and old_month:
+        o = _j.loads(_j.dumps(stored[0]))
+        od = o.get('data') or {}
+        od.pop('nights_rule', None)
+        od.pop('not_counted', None)
+        (od.get('totals') or {}).pop('empty_nights', None)
+        od['month'] = old_month
+        o['month'] = old_month
+        S.W.seed('vp_month_reports', stored + [o])
+    pick(sid, 'rpMonth', old_month)
+    S.until(sid, '!!document.getElementById("rpOldRule")', 25)
+    time.sleep(0.4)
+    ot = dict(_j.loads(js(sid, 'JSON.stringify([].map.call(document.querySelectorAll("#rpBody .scard"), function(c){return [c.querySelector(".k").innerText, c.querySelector(".v").innerText];}))') or '[]'))
+    ok('an old stored copy titles its tiles the old way: "Venues with a night" and "Nights", never "... with players", and no empty-night number',
+       'Venues with a night' in ot and 'Nights' in ot and 'Venues with players' not in ot and 'Nights with players' not in ot and ot.get('Empty or test-only nights') == '-', ot)
+    ol = js(sid, '(document.getElementById("rpOldRule")||{}).innerText') or ''
+    ok('to the owner login the old-copy line says "Refresh this month to count it the new way." and the Refresh this month button is there',
+       ol.startswith('This stored copy was made under the old rule:') and ol.endswith('Refresh this month to count it the new way.') and js(sid, '!!document.getElementById("rpRemake")') is True, ol)
+    ok('the old copy fits 390: no sideways scroll, the gold line and every tile inside the screen, no script error',
+       js(sid, 'document.documentElement.scrollWidth <= window.innerWidth + 1 && [].every.call(document.querySelectorAll("#rpBody .scard, #rpOldRule"), function(c){var b=c.getBoundingClientRect(); return b.left>=0 && b.right<=window.innerWidth+0.5;})') is True
+       and js(sid, 'JSON.stringify(window.__errs||[])') == '[]', js(sid, '[document.documentElement.scrollWidth, window.innerWidth, JSON.stringify(window.__errs||[])]'))
     S.close_tab(tid)
 finally:
     S.close()
@@ -198,7 +223,7 @@ finally:
 total = PASS[0] + FAIL[0]
 print('')
 print('%d of %d checks passed' % (PASS[0], total))
-EXPECTED = 21
+EXPECTED = 24
 if total != EXPECTED:
     print('EXPECTED %d checks and ran %d.' % (EXPECTED, total))
     sys.exit(1)
