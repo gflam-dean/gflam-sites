@@ -10296,11 +10296,15 @@ async function vpaHandleQuietVenues(request, env, json) {
     v.status === 'cancelled' || v.status === 'ended' || v.status === 'closed';
   const skip = (v) => left(v) || (!withTests && (tests.has(v.id) || house.has(v.id)));
   let budget = VPA_QUIET_MAX_COUNTS;
+  /* Row 949-final2 (review 949b-fix S2): WHY the last count gave no answer. 'budget' = the call's count budget ran out
+     (the same late venues go unchecked on every refresh, so "Refresh to try again" will not help); 'error' = the count
+     itself failed (a blip: refreshing can help). Pass 1 stores it per undecided venue. */
+  let whyNull = null;
   const count = async (sids) => {
     const need = Math.ceil(sids.length / VPI_CHUNK);
-    if (need > budget) return null;
+    if (need > budget) { whyNull = 'budget'; return null; }
     budget -= need;
-    try { return await vpiCountPlayers(env, sids); } catch (e) { return null; }
+    try { return await vpiCountPlayers(env, sids); } catch (e) { whyNull = 'error'; return null; }
   };
   /* Which VPI_CHUNK block of these sessions (newest first) holds the newest real player? Its start index, -1 for none,
      or { stop: i } when it could not be told from block i on. Stops at the first block with a player, so a busy venue
@@ -10323,7 +10327,7 @@ async function vpaHandleQuietVenues(request, env, json) {
     if (madeMs0 > edgeMs) continue;                          // set up inside the window: cannot be quiet that long yet
     const inWin = (sessOf[v.id] || []).filter((x) => x.t > edgeMs).sort((a, z) => z.t - a.t);
     const hit = inWin.length ? await firstBlock(inWin, count) : -1;
-    if (typeof hit === 'object') { undecided[v.id] = true; continue; }
+    if (typeof hit === 'object') { undecided[v.id] = whyNull || 'error'; continue; }
     if (hit < 0) quietSet.push(v);
   }
   /* PASS 2: only the date of the last real night, for the venues pass 1 proved quiet, with what is left of the budget.
@@ -10396,8 +10400,12 @@ async function vpaHandleQuietVenues(request, env, json) {
   out.sort((a, z) => a.days_quiet - z.days_quiet);   // soonest quiet first: the winnable ones
   /* unchecked: venues pass 1 could not decide (on the list or not). HQ must not read an empty list as an all-clear then. */
   const unchecked = Object.keys(undecided).length, datesOpen = Object.keys(dateOpen).length;
+  /* Row 949-final2 (S2): 'error' when ANY undecided venue's count failed (refreshing can help), 'budget' when every one
+     was left by the count budget alone, null when nothing is unchecked. */
+  const whys = Object.keys(undecided).map((k) => undecided[k]);
+  const uncheckedReason = !unchecked ? null : (whys.indexOf('error') >= 0 ? 'error' : 'budget');
   return json({ ok: true, days: days, count: out.length, venues: out,
-    unchecked: unchecked, dates_unchecked: datesOpen, partial: unchecked > 0 || datesOpen > 0 });
+    unchecked: unchecked, unchecked_reason: uncheckedReason, dates_unchecked: datesOpen, partial: unchecked > 0 || datesOpen > 0 });
 }
 
 /* Record what a venue IS, and whether paid-entry games are unlocked for it.
