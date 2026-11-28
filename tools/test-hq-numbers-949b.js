@@ -211,7 +211,11 @@ async function fbRoute(body) { var r = await vpaHandleFeedbackHq(RQ9(Object.assi
   check('a session with only a staff seat and a kicked phone is not a real night', !!row(r, 'staff') && row(r, 'staff').never_played === true, row(r, 'staff'));
   check('a bingo report with 12 players is activity (not quiet)', !row(r, 'bingo'), row(r, 'bingo'));
   check('a bingo report with 0 players is not (quiet, never had a player)', !!row(r, 'bempty') && row(r, 'bempty').never_played === true && row(r, 'bempty').last_empty === day(1), row(r, 'bempty'));
-  check('nothing is "players not checked" and the answer is not partial', r.body.partial === false && r.body.venues.every(function (v) { return v.players_unchecked === false; }), r.body.partial);
+  check('nothing is "not checked" and the answer is not partial (unchecked 0, dates_unchecked 0)', r.body.partial === false && r.body.unchecked === 0 && r.body.dates_unchecked === 0 &&
+    r.body.venues.every(function (v) { return v.date_unchecked === false; }), [r.body.partial, r.body.unchecked, r.body.dates_unchecked]);
+  var soloIds = tbl('vp_sessions').filter(function (x) { return x.venue_id === Q.solo; }).map(function (x) { return x.id; });
+  var soloCalls = CALLS.filter(function (c) { return /\/vp_players\?/.test(c.u) && soloIds.some(function (id) { return c.u.indexOf(id) >= 0; }); }).length;
+  check('S5: a venue with one session older than the window spends ONE count on its date (2 in all: the window, then that session)', soloCalls === 2, soloCalls);
 
   section('B. Test and house venues are never on the call list');
   check('a test venue by name (Test Bravo) is not listed', !row(r, 'tname'));
@@ -243,7 +247,7 @@ async function fbRoute(body) { var r = await vpaHandleFeedbackHq(RQ9(Object.assi
     pl.filter(function (c) { return emptyIds.some(function (id) { return c.u.indexOf(id) >= 0; }); }).length === 1, pl.length);
   check('the sessions read still leaves demos out', CALLS.some(function (c) { return /\/vp_sessions\?select=id,venue_id,opened_at,started_at,ended_at&is_demo=not\.is\.true/.test(c.u); }));
   check('the route only reads (no POST, PATCH or DELETE)', CALLS.every(function (c) { return c.m === 'GET' || c.m === 'HEAD'; }));
-  /* the budget: one venue with 400 empty sessions and its only real night the oldest */
+  /* the date search: one venue with 400 empty sessions and its only real night the oldest, 160 days ago */
   qWorld();
   var big = vid(90); tbl('vp_venues').push({ id: big, name: 'Busy Empty', slug: 'busy-empty', status: 'active', suspended_reason: null, created_at: ago(300) });
   for (var bi = 0; bi < 400; bi++) tbl('vp_sessions').push({ id: '00000000-0000-4000-8000-0000007' + ('00000' + bi).slice(-5), venue_id: big, opened_at: ago(1 + (399 - bi) * 0.4), started_at: ago(1 + (399 - bi) * 0.4), ended_at: null, is_demo: false });
@@ -252,14 +256,29 @@ async function fbRoute(body) { var r = await vpaHandleFeedbackHq(RQ9(Object.assi
   r = await quiet({});
   var pc = CALLS.filter(function (c) { return /\/vp_players\?/.test(c.u); }).length;
   var bigCalls = CALLS.filter(function (c) { return /\/vp_players\?/.test(c.u) && c.u.indexOf('00000000-0000-4000-8000-0000007') >= 0; }).length;
-  check('a pathological venue stops at its own walk limit (7 chunked counts for "any player", then 20 newest first)', bigCalls === 27, bigCalls);
-  check('and the whole call stays inside the budget (at most 300 player counts)', pc > 0 && pc <= 300, pc);
-  check('and the answer says it is partial', r.body.partial === true, r.body.partial);
-  check('the venue the budget did not finish keeps the old answer (its newest session), so it is not called quiet', !row(r, 'x') && !(r.body.venues || []).some(function (v) { return v.id === big; }), (r.body.venues || []).map(function (v) { return v.name; }));
-  check('it does not starve the venues after it (Empty Inn, after it by name, still counted and quiet)', !!row(r, 'empty') && row(r, 'empty').never_played === true && row(r, 'empty').players_unchecked === false);
-  /* the whole-call budget: 16 venues each needing 21 counts (1 + 20) = 336, over the 300 */
+  var bigRow0 = (r.body.venues || []).filter(function (v) { return v.id === big; })[0];
+  check('400 empty sessions after a real night 160 days ago: listed with its REAL date, for 12 counts (1 window, 7 blocks of 60, 4 halvings)',
+    bigCalls === 12 && bigRow0 && bigRow0.days_quiet === 160 && bigRow0.date_unchecked === false && r.body.partial === false, [bigCalls, bigRow0]);
+  /* the per-venue cap: 1,300 sessions (also over one 1,000-row page), the real night the oldest, 22 blocks before it */
   qWorld();
-  for (var mv = 0; mv < 16; mv++) {
+  tbl('vp_venues').push({ id: big, name: 'Busy Empty', slug: 'busy-empty', status: 'active', suspended_reason: null, created_at: ago(364) });
+  for (var bj = 0; bj < 1300; bj++) tbl('vp_sessions').push({ id: '00000000-0000-4000-8000-0000007' + ('00000' + bj).slice(-5), venue_id: big, opened_at: ago(1 + (1299 - bj) * 0.25), started_at: ago(1 + (1299 - bj) * 0.25), ended_at: null, is_demo: false });
+  tbl('vp_players').push({ id: 'bp', session_id: '00000000-0000-4000-8000-000000700000', is_test: false, kicked: false });
+  CALLS.length = 0;
+  r = await quiet({});
+  pc = CALLS.filter(function (c) { return /\/vp_players\?/.test(c.u); }).length;
+  bigCalls = CALLS.filter(function (c) { return /\/vp_players\?/.test(c.u) && c.u.indexOf('00000000-0000-4000-8000-0000007') >= 0; }).length;
+  check('a pathological venue stops at its own limit (1 count for its window, then 20 for its date)', bigCalls === 21, bigCalls);
+  check('and the whole call stays inside the budget (at most 300 player counts)', pc > 0 && pc <= 300, pc);
+  check('and the answer says its date is partial (dates_unchecked 1), every venue decided (unchecked 0)', r.body.partial === true && r.body.dates_unchecked === 1 && r.body.unchecked === 0, [r.body.partial, r.body.dates_unchecked, r.body.unchecked]);
+  var bigRow = (r.body.venues || []).filter(function (v) { return v.id === big; })[0];
+  check('M1: the venue whose walk could not finish IS listed (its 15 sessions in the window had nobody), not hidden', !!bigRow, (r.body.venues || []).map(function (v) { return v.name; }));
+  check('its clock is the first session NOT checked (a lower bound: 307 of the real 325 days, said "date_unchecked"), never its newest session',
+    bigRow && bigRow.date_unchecked === true && bigRow.never_played === false && bigRow.days_quiet >= 7 && bigRow.days_quiet < 325, bigRow);
+  check('it does not starve the venues after it (Empty Inn, after it by name, still counted and quiet)', !!row(r, 'empty') && row(r, 'empty').never_played === true && row(r, 'empty').date_unchecked === false);
+  /* the whole-call budget: 60 venues each needing 6 counts (1 window + 1 block + 4 halvings) = 360, over the 300 */
+  qWorld();
+  for (var mv = 0; mv < 60; mv++) {
     var mid = vid(60 + mv); tbl('vp_venues').push({ id: mid, name: 'Many ' + ('0' + mv).slice(-2), slug: 'many-' + mv, status: 'active', suspended_reason: null, created_at: ago(300) });
     for (var ms = 0; ms < 25; ms++) tbl('vp_sessions').push({ id: '00000000-0000-4000-8000-000000' + ('0' + mv).slice(-2) + '8' + ('000' + ms).slice(-3), venue_id: mid, opened_at: ago(1 + ms), started_at: ago(1 + ms), ended_at: null, is_demo: false });
     tbl('vp_players').push({ id: 'mp' + mv, session_id: '00000000-0000-4000-8000-000000' + ('0' + mv).slice(-2) + '8024', is_test: false, kicked: false });
@@ -268,13 +287,116 @@ async function fbRoute(body) { var r = await vpaHandleFeedbackHq(RQ9(Object.assi
   r = await quiet({});
   pc = CALLS.filter(function (c) { return /\/vp_players\?/.test(c.u); }).length;
   check('many such venues: the call stops at exactly the 300-count budget', pc === 300, pc);
-  check('the answer is partial and no venue it could not finish is called quiet', r.body.partial === true && !(r.body.venues || []).some(function (v) { return /^Many /.test(v.name); }), (r.body.venues || []).map(function (v) { return v.name; }));
+  var many = (r.body.venues || []).filter(function (v) { return /^Many /.test(v.name); });
+  check('M1: all 60 are listed (each had nobody in its 6 sessions inside the window), none hidden by the budget', many.length === 60, many.map(function (v) { return v.name; }));
+  var manyOpen = many.filter(function (v) { return v.date_unchecked; });
+  check('the ones the budget finished have their real date (25 days); the rest a lower bound (7 to 25 days) said as such',
+    manyOpen.length > 0 && many.filter(function (v) { return !v.date_unchecked; }).every(function (v) { return v.days_quiet === 25 && v.last_game === day(25); }) &&
+    manyOpen.every(function (v) { return v.days_quiet >= 7 && v.days_quiet <= 25; }), many.map(function (v) { return [v.name, v.days_quiet, v.date_unchecked]; }));
+  check('the answer is partial for dates only: no venue undecided', r.body.partial === true && r.body.unchecked === 0 && r.body.dates_unchecked === r.body.venues.filter(function (v) { return v.date_unchecked; }).length, [r.body.unchecked, r.body.dates_unchecked]);
   qWorld();
   FAIL['vp_players:HEAD'] = 1000;
   r = await quiet({});
   FAIL['vp_players:HEAD'] = 0;
   var eF = row(r, 'empty');
-  check('a count that fails keeps the old answer and says so: never invents a quiet venue', !eF && r.body.partial === true && !!row(r, 'solo') === false, [eF, r.body.partial]);
+  check('every count fails: the 4 venues with sessions in the window are undecided, neither listed nor called busy (unchecked 4)',
+    r.status === 200 && r.body.unchecked === 4 && !eF && !row(r, 'solo') && !row(r, 'staff') && !row(r, 'real') && r.body.partial === true, [r.status, r.body.unchecked, r.body.partial]);
+  check('the one venue that needs no count (Bingo Empty: no session, a 0-player report) is still listed', !!row(r, 'bempty') && r.body.count === 1, r.body.venues && r.body.venues.map(function (v) { return v.name; }));
+
+  section('B. Row 949b-fix M1: the review\'s fixtures (no venue hidden by the budget)');
+  /* kinds as the review: A busy (a real player in every session), B never had a player (40 empty), C a real night 30 days
+     ago then 10 empty, D a real night 60 days ago then 25 empty, E busy with 3 newer empty lobbies. 40 sessions each. */
+  function fleet(perKind) {
+    DB = {}; CALLS.length = 0;
+    var kinds = ['A', 'B', 'C', 'D', 'E'], ids = { A: [], B: [], C: [], D: [], E: [] }, sn = 0;
+    kinds.forEach(function (K) {
+      for (var i = 0; i < perKind; i++) {
+        var id = '00000000-0000-4000-8' + K.charCodeAt(0) + '0-' + ('000000000000' + i).slice(-12);
+        ids[K].push(id);
+        tbl('vp_venues').push({ id: id, name: 'Fleet ' + K + ' ' + ('00' + i).slice(-3), slug: 'fleet-' + K.toLowerCase() + '-' + i, status: 'active', suspended_reason: null, created_at: ago(364) });
+        var days = [], real = {};
+        if (K === 'A') { for (var a = 0; a < 40; a++) { days.push(1 + a * 8); real[a] = true; } }
+        if (K === 'B') { for (var b2 = 0; b2 < 40; b2++) days.push(1 + b2 * 8); }
+        if (K === 'C') { for (var c = 0; c < 10; c++) days.push(2 + c * 2.5); days.push(30); real[10] = true; for (var c2 = 0; c2 < 29; c2++) { days.push(31 + c2 * 10); real[11 + c2] = (c2 % 3 === 0); } }
+        if (K === 'D') { for (var d = 0; d < 25; d++) days.push(1 + d * 2.3); days.push(60); real[25] = true; for (var d2 = 0; d2 < 14; d2++) { days.push(61 + d2 * 20); real[26 + d2] = true; } }
+        if (K === 'E') { days.push(0.2, 0.5, 0.8); for (var e2 = 0; e2 < 37; e2++) { days.push(1 + e2 * 9); real[3 + e2] = true; } }
+        days.forEach(function (dd, j) { sn++; var sid = '00000000-0000-4000-9000-' + ('000000000000' + sn).slice(-12);
+          tbl('vp_sessions').push({ id: sid, venue_id: id, opened_at: ago(dd), started_at: ago(dd), ended_at: ago(dd), is_demo: false });
+          if (real[j]) tbl('vp_players').push({ id: sid + '-p', session_id: sid, is_test: false, kicked: false }); });
+      }
+    });
+    return ids;
+  }
+  function tally(r, ids) {
+    var listed = {}; ((r.body && r.body.venues) || []).forEach(function (v) { listed[v.id] = v; });
+    var o = {}; Object.keys(ids).forEach(function (K) { o[K] = ids[K].filter(function (id) { return listed[id]; }).length; }); return o;
+  }
+  var FL = fleet(20);
+  r = await quiet({});
+  pc = CALLS.filter(function (c) { return /\/vp_players\?/.test(c.u); }).length;
+  var tl = tally(r, FL);
+  check('100 venues x 40 sessions: all 60 really quiet venues are listed (was 15: 45 of 60 hidden)', tl.B === 20 && tl.C === 20 && tl.D === 20, tl);
+  check('and no busy venue is wrongly listed (A 0, E 0)', tl.A === 0 && tl.E === 0, tl);
+  check('the whole call stays at most 300 player counts, the first pass costing ONE count a venue (100)', pc <= 300 && pc >= 100, pc);
+  check('every venue decided (unchecked 0); the budget only left some DATES open, said per row', r.body.unchecked === 0 && r.body.dates_unchecked > 0 &&
+    r.body.venues.filter(function (v) { return v.date_unchecked; }).length === r.body.dates_unchecked, [r.body.unchecked, r.body.dates_unchecked]);
+  var subs = CALLS.length + 1;   // + the admin check (stubbed here)
+  check('total database calls for the call stay far under the 1,000 subrequest limit (' + subs + ')', subs < 1000 && subs <= 320, subs);
+  var dRows = r.body.venues.filter(function (v) { return FL.D.indexOf(v.id) >= 0; });
+  check('a lower-bound date never overstates the quiet spell (D: real night 60 days ago, every row 7 to 60 days)', dRows.every(function (v) { return v.days_quiet >= 7 && v.days_quiet <= 60 && (v.date_unchecked || v.days_quiet === 60); }), dRows.map(function (v) { return v.days_quiet; }));
+  FL = fleet(4);
+  r = await quiet({});
+  tl = tally(r, FL);
+  check('today-like scale (20 venues x 40): the 4 venues with 25 empty sessions after a real night 60 days ago are listed, with their real date',
+    tl.D === 4 && r.body.venues.filter(function (v) { return FL.D.indexOf(v.id) >= 0 && v.days_quiet === 60 && !v.date_unchecked; }).length === 4, tl);
+  check('and every quiet one is listed, no busy one (B 4, C 4, A 0, E 0), nothing unchecked', tl.B === 4 && tl.C === 4 && tl.A === 0 && tl.E === 0 && r.body.partial === false, [tl, r.body.partial]);
+  /* over the budget in the FIRST pass: 320 busy venues, each one count, then 20 quiet ones */
+  DB = {}; CALLS.length = 0;
+  for (var ov = 0; ov < 340; ov++) {
+    var oid = '00000000-0000-4000-8300-' + ('000000000000' + ov).slice(-12), osid = '00000000-0000-4000-9300-' + ('000000000000' + ov).slice(-12);
+    tbl('vp_venues').push({ id: oid, name: 'Over ' + ('00' + ov).slice(-3), slug: 'over-' + ov, status: 'active', suspended_reason: null, created_at: ago(200) });
+    tbl('vp_sessions').push({ id: osid, venue_id: oid, opened_at: ago(2), started_at: ago(2), ended_at: ago(2), is_demo: false });
+    if (ov < 320) tbl('vp_players').push({ id: osid + '-p', session_id: osid, is_test: false, kicked: false });
+  }
+  r = await quiet({});
+  pc = CALLS.filter(function (c) { return /\/vp_players\?/.test(c.u); }).length;
+  check('more venues with sessions in the window than one call can count: stops at 300, the other 40 said "not checked" (unchecked 40)',
+    pc === 300 && r.body.unchecked === 40 && r.body.count === 0 && r.body.partial === true, [pc, r.body.unchecked, r.body.count]);
+
+  section('B. Row 949b-fix S1, S2, S4: read errors fail closed; left venues cost nothing');
+  qWorld();
+  FAIL['vp_sessions:GET'] = 1;
+  r = await quiet({});
+  FAIL['vp_sessions:GET'] = 0;
+  check('S4: the sessions read fails: a 503 in words, never a list (no false alarm, no false all-clear)', r.status === 503 && !r.body.venues && /Could not read the sessions/.test(r.body.error || ''), [r.status, r.body]);
+  qWorld();
+  FAIL['vp_game_reports:GET'] = 1;
+  r = await quiet({});
+  FAIL['vp_game_reports:GET'] = 0;
+  check('the reports read fails: the same 503 (Bingo Club is not listed as quiet)', r.status === 503 && !r.body.venues, [r.status, r.body && r.body.venues && r.body.venues.map(function (v) { return v.name; })]);
+  /* more than 1,000 sessions: 40 busy venues x 100 sessions, the real night the newest (the highest ids) */
+  DB = {}; CALLS.length = 0;
+  for (var kv = 0; kv < 40; kv++) {
+    var kid = '00000000-0000-4000-8400-' + ('000000000000' + kv).slice(-12);
+    tbl('vp_venues').push({ id: kid, name: 'Kilo ' + ('0' + kv).slice(-2), slug: 'kilo-' + kv, status: 'active', suspended_reason: null, created_at: ago(300) });
+  }
+  for (var ks = 0; ks < 100; ks++) for (var kv2 = 0; kv2 < 40; kv2++) {
+    var kn = ks * 40 + kv2, ksid = '00000000-0000-4000-9400-' + ('000000000000' + kn).slice(-12);
+    tbl('vp_sessions').push({ id: ksid, venue_id: '00000000-0000-4000-8400-' + ('000000000000' + kv2).slice(-12), opened_at: ago(200 - ks * 2), started_at: ago(200 - ks * 2), ended_at: null, is_demo: false });
+    if (ks === 99) tbl('vp_players').push({ id: ksid + '-p', session_id: ksid, is_test: false, kicked: false });
+  }
+  r = await quiet({});
+  check('S1: 4,000 sessions (over the 1,000-row page): every page read, so none of the 40 busy venues is listed (was 30 of 40)', r.status === 200 && r.body.count === 0 && r.body.unchecked === 0, [r.status, r.body.count]);
+  check('and the read is paged in id order', CALLS.filter(function (c) { return /\/vp_sessions\?.*order=id\.asc.*offset=/.test(c.u); }).length >= 5);
+  qWorld();
+  var gone = vid(91), arch = vid(92);
+  tbl('vp_venues').push({ id: gone, name: 'Gone Tavern', slug: 'gone-tavern', status: 'cancelled', suspended_reason: null, created_at: ago(300) },
+                        { id: arch, name: 'Archived Arms', slug: 'archived-arms', status: 'suspended', suspended_reason: 'archived', created_at: ago(300) });
+  tbl('vp_sessions').push({ id: '00000000-0000-4000-8000-000000910001', venue_id: gone, opened_at: ago(2), started_at: ago(2), ended_at: ago(2), is_demo: false },
+                          { id: '00000000-0000-4000-8000-000000920001', venue_id: arch, opened_at: ago(2), started_at: ago(2), ended_at: ago(2), is_demo: false });
+  r = await quiet({});
+  check('S2: a cancelled and an archived venue spend no count and are not sent', !CALLS.some(function (c) { return /\/vp_players\?/.test(c.u) && /0000009[12]0001/.test(c.u); }) &&
+    !(r.body.venues || []).some(function (v) { return v.id === gone || v.id === arch; }));
 
   section('B. The page');
   function lift(src, name) { var i = src.indexOf('function ' + name + '('); if (i < 0) throw new Error('cannot find ' + name);
@@ -288,10 +410,32 @@ async function fbRoute(body) { var r = await vpaHandleFeedbackHq(RQ9(Object.assi
   check('both quiet reads use it (the tab badge and the list)', (HQ.match(/workerPost\("\/admin\/quiet-venues", quietAsk\(days\)\)/g) || []).length === 2 && HQ.indexOf('workerPost("/admin/quiet-venues", { days:days })') < 0);
   check('never had a player is said in those words', /never had a player/.test(quietLastHtml({ never_played: true })) && !/never played/.test(quietLastHtml({ never_played: true })));
   check('an empty session after the last real night is shown with its date', /empty session W2026-11-26/.test(quietLastHtml({ last_game: '2026-11-01', last_empty: '2026-11-26' })) && /W2026-11-01/.test(quietLastHtml({ last_game: '2026-11-01', last_empty: '2026-11-26' })));
-  check('a venue whose players were not checked says so', /players not checked/.test(quietLastHtml({ last_game: '2026-11-01', players_unchecked: true })) && !/players not checked/.test(quietLastHtml({ last_game: '2026-11-01' })));
+  check('a venue whose last night was not fully looked for says "or earlier" and why', /W2026-11-01 or earlier/.test(quietLastHtml({ last_game: '2026-11-01', date_unchecked: true })) &&
+    /not every session checked for players/.test(quietLastHtml({ last_game: '2026-11-01', date_unchecked: true })) && !/earlier|not every/.test(quietLastHtml({ last_game: '2026-11-01' })));
   check('the table cell draws from quietLastHtml', /'<td class="mono">'\+quietLastHtml\(v\)\+'<\/td>'/.test(HQ));
   check('the column says Last night with players', /<th>Quiet for<\/th><th>Last night with players<\/th>/.test(HQ));
-  check('a partial answer is said beside the count', /if\(res\.partial\) \$\("quietCount"\)\.textContent \+= " \(some not checked for players\)";/.test(HQ));
+  var quietUncheckedWords = (new Function(lift(HQ, 'quietUncheckedWords') + '\nreturn quietUncheckedWords;'))();
+  check('M2: undecided venues are said in plain words', quietUncheckedWords({ unchecked: 3 }) === '3 venues could not be checked for players, so some quiet venues may be missing. Refresh to try again.' &&
+    /^1 venue could not/.test(quietUncheckedWords({ unchecked: 1 })) && quietUncheckedWords({ unchecked: 0 }) === '' && quietUncheckedWords({}) === '');
+  /* drawQuiet itself, with the page's helpers stubbed */
+  var TB = { innerHTML: '' }, PS2 = { quietList: [], quietWarn: '' };
+  var drawQuiet = (new Function('$', 'S', 'esc', 'venueById', 'stateBadgeFor', 'quietContacted', 'cxWhen', 'detailHtml', 'quietLastHtml',
+    lift(HQ, 'drawQuiet') + '\nreturn drawQuiet;'))(function () { return TB; }, PS2, function (x) { return String(x); }, function () { return null; },
+    function () { return 'Active'; }, function () { return null; }, function (x) { return x; }, function () { return ''; }, quietLastHtml);
+  drawQuiet();
+  check('an empty list with every venue checked is still "Good sign"', /Good sign/.test(TB.innerHTML), TB.innerHTML);
+  PS2.quietWarn = quietUncheckedWords({ unchecked: 20 });
+  drawQuiet();
+  check('M2: every count failed (empty list, 20 not checked): the warning, NEVER "Good sign"', !/Good sign/.test(TB.innerHTML) && /20 venues could not be checked for players/.test(TB.innerHTML), TB.innerHTML);
+  PS2.quietList = [{ id: 'x1', name: 'Some Pub', days_quiet: 9, last_game: '2026-11-19' }];
+  drawQuiet();
+  check('a part list: the warning row sits above the rows', TB.innerHTML.indexOf('could not be checked') >= 0 && TB.innerHTML.indexOf('could not be checked') < TB.innerHTML.indexOf('Some Pub'), TB.innerHTML.slice(0, 200));
+  check('and the warning row carries no venue name in bold (the Chrome suite reads names from "tr b")', !/<b[ >][^<]*could not/.test(TB.innerHTML));
+  PS2.quietWarn = ''; PS2.quietList = [{ id: 't1', name: 'Test Bravo', days_quiet: 9, test: true }, { id: 'h1', name: 'The Mini Bar', days_quiet: 9, house: true }, { id: 'r1', name: 'Real Pub', days_quiet: 9 }];
+  drawQuiet();
+  check('S3: with Show test venues, a test row says test and a house row says house; a real row neither', /Test Bravo<\/b><div class="qstate">Active <span class="vt">test<\/span>/.test(TB.innerHTML) &&
+    /The Mini Bar<\/b><div class="qstate">Active <span class="vt">house<\/span>/.test(TB.innerHTML) && !/Real Pub<\/b><div class="qstate">Active <span class="vt">/.test(TB.innerHTML), TB.innerHTML.slice(0, 600));
+  check('the count line says how many were not checked, never "all busy" then', /if\(S\.quietWarn\) \$\("quietCount"\)\.textContent = \(list\.length \? \$\("quietCount"\)\.textContent : "none found"\) \+ " \(" \+ \(parseInt\(res\.unchecked,10\)\|\|0\) \+ " not checked\)";/.test(HQ));
 
   print('');
   print(fails ? ('FAILED ' + fails + ' of ' + ran) : ('ALL ' + ran + ' CHECKS PASSED'));
