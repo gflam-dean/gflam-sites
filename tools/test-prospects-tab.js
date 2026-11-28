@@ -475,7 +475,7 @@ async function setUp(o, viaAutopilot) { return viaAutopilot ? call('/autopilot/p
   check('the drop-down offers it: "Prospects", after Needs a state, and the heading says so',
     /<option value="needsstate">Needs a state<\/option>[\s\S]{0,400}<option value="prospects">Prospects<\/option>\s*<\/select>/.test(HQ) && /prospects:"Prospects"/.test(lift(HQ, 'renderVenues')));
   var stats = lift(HQ, 'renderStats');
-  check('the headline Venues count leaves prospects out too', /!hasLeft\(v\) && !hideAsTest\(v\) && !isProspect\(v\)/.test(stats), stats.slice(0, 300));
+  check('the headline Venues count leaves prospects out too', /var open=S\.venues\.filter\(function\(v\)\{ return !hasLeft\(v\) && !isProspect\(v\); \}\);/.test(stats) && /var active=open\.filter\(/.test(stats), stats.slice(0, 300));   // row 949: test and house venues leave via notCustomer, from the same open list
 
   /* THE WORKED EXAMPLE IS 30 PLAYERS, AT THE PAGE'S OWN PRICE (Dean, 29 Oct 2026: so the money looks right for a smaller venue). */
   [['venueplay/nsw.html', /\$(\d+\.\d\d) a player if you join by/], ['venueplay/index.html', /sec-title">\$(\d+(?:\.\d\d)?) per player/]].forEach(function (c) {
