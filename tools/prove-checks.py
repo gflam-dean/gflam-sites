@@ -13570,7 +13570,7 @@ MUTATIONS = [
      '',
      'the badges only appear once somebody opens the tab'),
     ('hq-lists-in-chrome.test.py', 'venueplay/app/hq.html',
-     '      setTabBadge("quiet", todo);\n',
+     '      setTabBadge("quiet", todo, quietUnsure(res));\n',
      '',
      'marking a quiet venue contacted leaves the badge counting it'),
     ('hq-lists-in-chrome.test.py', 'venueplay/app/hq.html',
@@ -34834,6 +34834,19 @@ MUTATIONS = [
      '    <div id="quietMsg" class="empty qmsg" role="status" hidden></div>\n',
      '',
      'S1: the block above the Quiet table is gone, so the warning is never shown'),
+    # ---- 28 Nov 2026: row 949-final2, review 949b-fix S3: the Quiet tab badge is a floor while venues are unchecked
+    ('test-hq-numbers-949b.js', 'venueplay/app/hq.html',
+     '    sp.textContent = unsure ? (n ? (n>99 ? "99+" : num+"+") : "?") : num;',
+     '    sp.textContent = unsure ? (n ? (n>99 ? "99+" : num+"+") : "") : num;',
+     'S3: every count failed and nothing listed: the Quiet badge is empty, which reads as nobody to chase'),
+    ('test-hq-numbers-949b.js', 'venueplay/app/hq.html',
+     '    sp.hidden = !n && !unsure;',
+     '    sp.hidden = !n;',
+     'S3: during a count outage with nothing listed the Quiet badge is hidden'),
+    ('hq-lists-in-chrome.test.py', 'venueplay/app/hq.html',
+     '      setTabBadge("quiet", todo, quietUnsure(res));\n',
+     '      setTabBadge("quiet", todo);\n',
+     'S3: opening the Quiet tab during a count outage puts the badge back to a bare count'),
 ]
 
 
