@@ -249,6 +249,10 @@
   /* QUIET, READABLE (21 Oct 2026): status under the name, buttons in one tidy row. */
   .qbar{margin:0 0 12px}
   .qtable td{vertical-align:middle}
+  /* Row 949-final2 (review 949b-fix S1): the Quiet list's one-line messages sit ABOVE the table as a plain block, full
+     width and wrapping. Inside the 560 px table they needed a sideways swipe at phone width. */
+  .qmsg{margin:0 0 12px;text-align:left;overflow-wrap:anywhere}
+  .qmsg.warn{color:var(--roll)}
   .qstate{margin-top:4px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
   .qcon{font-size:11.5px;color:var(--win)}
   tr.qdone td .vn{color:var(--muted)}
@@ -600,7 +604,8 @@
       </select>
       <button class="btn ghost" id="quietRefresh">Refresh</button>
     </div>
-    <div class="panel"><div class="tscroll"><table class="qtable">
+    <div id="quietMsg" class="empty qmsg" role="status" hidden></div>
+    <div class="panel" id="quietPanel"><div class="tscroll"><table class="qtable">
       <thead><tr><th>Venue</th><th>Quiet for</th><th>Last night with players</th><th></th></tr></thead>
       <tbody id="quietRows"></tbody>
     </table></div></div>
@@ -1744,12 +1749,14 @@
   function loadQuiet(){
     var days=parseInt($("quietDays").value,10)||7;
     var tb=$("quietRows");
+    quietMsg("", false);
     tb.innerHTML='<tr><td colspan="5" class="empty">Looking…</td></tr>';
     // Both, before rendering: sorting by "contacted" with the contacts still loading would put
     // the list in one order and then silently reorder it under the cursor.
     Promise.all([ workerPost("/admin/quiet-venues", quietAsk(days)), loadQuietContacts() ])
       .then(function(both){ var res=both[0];
-      if(res.error){ tb.innerHTML='<tr><td colspan="5" class="empty">'+esc(res.error)+'</td></tr>'; return; }
+      // Row 949-final2 (S1): an error is a line too, so it goes in the block above, not a 560 px table cell.
+      if(res.error){ tb.innerHTML=''; quietMsg(res.error, true, false); return; }
       /* WHO IS ACTUALLY WORTH A PHONE CALL.
          This listed every venue the Worker returned, which included the archived ones. An
          archived venue has been quiet for ever by definition, is not a customer, and sat at the
@@ -1778,16 +1785,24 @@
       // Row 949b-fix (M2): an undecided venue is not "all busy".
       if(S.quietWarn) $("quietCount").textContent = (list.length ? $("quietCount").textContent : "none found") + " (" + (parseInt(res.unchecked,10)||0) + " not checked)";
       drawQuiet();
-    }).catch(function(){ tb.innerHTML='<tr><td colspan="5" class="empty">Could not load that just now.</td></tr>'; });
+    }).catch(function(){ tb.innerHTML=''; quietMsg("Could not load that just now.", true, false); });
   }
 
+  /* Row 949-final2 (review 949b-fix S1): the warning and "Good sign" in the plain block above the table (#quietMsg), never
+     in a table cell: at 390 px the table is 560 px wide in a 344 px scroll box, so a line in a cell needed a sideways
+     swipe. With nothing to list, the empty table goes (the block says why); a list shows the table under the warning. */
+  function quietMsg(text, warn, list){
+    var m=$("quietMsg"), p=$("quietPanel");
+    if(m){ m.textContent=text||""; m.hidden=!text; m.className="empty qmsg"+(warn?" warn":""); }
+    if(p) p.hidden = !!(text && !list);
+  }
   /* Draw only. loadQuiet fetches and then calls this; everything else calls this alone. */
   function drawQuiet(){
     var tb=$("quietRows"); if(!tb) return;
     var list=S.quietList||[];
-    var warn = S.quietWarn ? '<tr><td colspan="4" class="empty" style="color:var(--roll)">'+esc(S.quietWarn)+'</td></tr>' : '';
-    if(!list.length){ tb.innerHTML = warn || '<tr><td colspan="4" class="empty">Nobody has been quiet that long. Good sign.</td></tr>'; return; }
-      var html=warn;
+    if(!list.length){ tb.innerHTML=''; quietMsg(S.quietWarn || "Nobody has been quiet that long. Good sign.", !!S.quietWarn, false); return; }
+    quietMsg(S.quietWarn, true, true);
+      var html='';
       list.forEach(function(v){
         var wks=Math.floor(v.days_quiet/7);
         var quiet = v.days_quiet<14 ? (v.days_quiet+" days") : (wks+" weeks");

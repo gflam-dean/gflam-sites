@@ -418,19 +418,28 @@ async function fbRoute(body) { var r = await vpaHandleFeedbackHq(RQ9(Object.assi
   check('M2: undecided venues are said in plain words', quietUncheckedWords({ unchecked: 3 }) === '3 venues could not be checked for players, so some quiet venues may be missing. Refresh to try again.' &&
     /^1 venue could not/.test(quietUncheckedWords({ unchecked: 1 })) && quietUncheckedWords({ unchecked: 0 }) === '' && quietUncheckedWords({}) === '');
   /* drawQuiet itself, with the page's helpers stubbed */
-  var TB = { innerHTML: '' }, PS2 = { quietList: [], quietWarn: '' };
+  /* Row 949-final2 (S1): the warning and "Good sign" are in #quietMsg ABOVE the table (#quietPanel), never a table cell. */
+  var TB = { innerHTML: '' }, MSG = { textContent: '', hidden: true, className: '' }, PANEL = { hidden: false }, PS2 = { quietList: [], quietWarn: '' };
+  var EL = { quietRows: TB, quietMsg: MSG, quietPanel: PANEL };
   var drawQuiet = (new Function('$', 'S', 'esc', 'venueById', 'stateBadgeFor', 'quietContacted', 'cxWhen', 'detailHtml', 'quietLastHtml',
-    lift(HQ, 'drawQuiet') + '\nreturn drawQuiet;'))(function () { return TB; }, PS2, function (x) { return String(x); }, function () { return null; },
+    lift(HQ, 'quietMsg') + '\n' + lift(HQ, 'drawQuiet') + '\nreturn drawQuiet;'))(function (id) { return EL[id] || null; }, PS2, function (x) { return String(x); }, function () { return null; },
     function () { return 'Active'; }, function () { return null; }, function (x) { return x; }, function () { return ''; }, quietLastHtml);
   drawQuiet();
-  check('an empty list with every venue checked is still "Good sign"', /Good sign/.test(TB.innerHTML), TB.innerHTML);
+  check('an empty list with every venue checked is still "Good sign", in the block above the table, and the empty table goes',
+    /Good sign/.test(MSG.textContent) && MSG.hidden === false && !/warn/.test(MSG.className) && TB.innerHTML === '' && PANEL.hidden === true, [MSG.textContent, MSG.className, PANEL.hidden]);
   PS2.quietWarn = quietUncheckedWords({ unchecked: 20 });
   drawQuiet();
-  check('M2: every count failed (empty list, 20 not checked): the warning, NEVER "Good sign"', !/Good sign/.test(TB.innerHTML) && /20 venues could not be checked for players/.test(TB.innerHTML), TB.innerHTML);
+  check('M2: every count failed (empty list, 20 not checked): the warning, NEVER "Good sign"', !/Good sign/.test(MSG.textContent + TB.innerHTML) && /20 venues could not be checked for players/.test(MSG.textContent) && /warn/.test(MSG.className), [MSG.textContent, TB.innerHTML]);
   PS2.quietList = [{ id: 'x1', name: 'Some Pub', days_quiet: 9, last_game: '2026-11-19' }];
   drawQuiet();
-  check('a part list: the warning row sits above the rows', TB.innerHTML.indexOf('could not be checked') >= 0 && TB.innerHTML.indexOf('could not be checked') < TB.innerHTML.indexOf('Some Pub'), TB.innerHTML.slice(0, 200));
-  check('and the warning row carries no venue name in bold (the Chrome suite reads names from "tr b")', !/<b[ >][^<]*could not/.test(TB.innerHTML));
+  check('a part list: the warning is in the block above, and the table is shown under it with the rows', /could not be checked/.test(MSG.textContent) && MSG.hidden === false && PANEL.hidden === false && /Some Pub/.test(TB.innerHTML), [MSG.textContent, PANEL.hidden]);
+  check('phone width: and the warning is NOT in a table cell (a 560 px table at 390 px needs a sideways swipe)', !/could not be checked/.test(TB.innerHTML), TB.innerHTML.slice(0, 200));
+  PS2.quietWarn = ''; drawQuiet();
+  check('phone width: nothing to warn about: the block is hidden and the table shown', MSG.hidden === true && MSG.textContent === '' && PANEL.hidden === false, [MSG.hidden, PANEL.hidden]);
+  check('phone width: the block sits ABOVE the table in the page, and Quiet errors go there too (not a table cell)',
+    HQ.indexOf('<div id="quietMsg" class="empty qmsg" role="status" hidden></div>\n    <div class="panel" id="quietPanel">') > 0 &&
+    /if\(res\.error\)\{ tb\.innerHTML=''; quietMsg\(res\.error, true, false\); return; \}/.test(HQ) &&
+    /\.catch\(function\(\)\{ tb\.innerHTML=''; quietMsg\("Could not load that just now\.", true, false\); \}\);/.test(HQ));
   PS2.quietWarn = ''; PS2.quietList = [{ id: 't1', name: 'Test Bravo', days_quiet: 9, test: true }, { id: 'h1', name: 'The Mini Bar', days_quiet: 9, house: true }, { id: 'r1', name: 'Real Pub', days_quiet: 9 }];
   drawQuiet();
   check('S3: with Show test venues, a test row says test and a house row says house; a real row neither', /Test Bravo<\/b><div class="qstate">Active <span class="vt">test<\/span>/.test(TB.innerHTML) &&

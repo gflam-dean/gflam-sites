@@ -17,7 +17,7 @@ the page reads vp_admin_audit back from that same database, so a click is seen t
 
     python3 tools/hq-lists-in-chrome.test.py [--shots DIR]
 """
-import argparse, datetime, os, sys, time
+import argparse, datetime, os, re, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
@@ -229,13 +229,35 @@ try:
     errs = S.js(sid, 'JSON.stringify(window.__errs||[])')
     ok('no script error on the page', errs == '[]', errs)
     S.close_tab(tid)
+
+    print('\nRow 949-final2 (review 949b-fix S1): at 390 px, every player count failing, the Quiet warning reads without a sideways swipe')
+    S.W.missing('vp_players', True)      # every player count fails (404), as a column or permission change would
+    tid, sid = S.open('/app/hq.html?as=admin', 390, 844, mobile=True)
+    S.until(sid, '!!document.querySelector(\'#hqNav button[data-pane="quiet"]\')', 20)
+    time.sleep(1.0)
+    S.js(sid, 'document.querySelector(\'#hqNav button[data-pane="quiet"]\').click(); true')
+    S.until(sid, '(function(){var m=document.getElementById("quietMsg"); return !!m && !m.hidden && /could not be checked/.test(m.textContent);})()', 20)
+    time.sleep(0.5)
+    msg = S.js(sid, '(document.getElementById("quietMsg")||{}).textContent||""') or ''
+    ok('the warning says how many venues could not be checked, in the block above the table',
+       re.match(r'^\d+ venues? could not be checked for players, so some quiet venues may be missing\. Refresh to try again\.$', msg) is not None, msg)
+    geo = S.json(sid, 'JSON.stringify((function(){var m=document.getElementById("quietMsg"),p=document.getElementById("quietPanel");if(!m||!p)return {missing:true};var r=m.getBoundingClientRect();'
+                      'return {sw:m.scrollWidth,cw:m.clientWidth,left:Math.round(r.left),right:Math.round(r.right),vw:document.documentElement.clientWidth,'
+                      'above:!!(m.compareDocumentPosition(p) & 4),inTable:!!m.closest("table"),rows:/could not be checked|Good sign/.test(document.getElementById("quietRows").textContent)};})())', {}) or {}
+    ok('the warning block wraps inside its own width (scrollWidth <= clientWidth) and sits inside the screen',
+       geo.get('sw', 1e9) <= geo.get('cw', 0) and geo.get('left', -1) >= 0 and geo.get('right', 1e9) <= geo.get('vw', 0) + 1, geo)
+    ok('it is above the table and not inside it, and no table cell repeats it', geo.get('above') is True and geo.get('inTable') is False and geo.get('rows') is False, geo)
+    pg = S.json(sid, 'JSON.stringify([document.documentElement.scrollWidth, document.documentElement.clientWidth])', []) or []
+    ok('no sideways scroll on the page at 390 px', len(pg) == 2 and pg[0] <= pg[1], pg)
+    shot(sid, 'hq-quiet-warning-390')
+    S.close_tab(tid)
 finally:
     S.close()
 
 total = PASS[0] + FAIL[0]
 print('')
 print('%d of %d checks passed' % (PASS[0], total))
-EXPECTED = 24
+EXPECTED = 28
 if total != EXPECTED:
     print('EXPECTED %d checks and ran %d.' % (EXPECTED, total))
     sys.exit(1)
