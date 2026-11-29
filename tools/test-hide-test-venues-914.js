@@ -36,7 +36,7 @@ var S = { venues: VENUES, vFilter: 'all', vSearch: '', showTest: false, loaded: 
 var els = {};
 function $(id) { return els[id] || (els[id] = { textContent: '', innerHTML: '' }); }
 var HQFN = new Function('S', '$', 'window', 'esc', 'cxWhen', 'needsStateStub',
-  lift(HQ, 'cxVenueId') + '\n' + lift(HQ, 'isArchived') + '\n' + lift(HQ, 'isTest') + '\n' + lift(HQ, 'hideAsTest') + '\n' + lift(HQ, 'venueById') + '\n' +
+  lift(HQ, 'cxVenueId') + '\n' + lift(HQ, 'isArchived') + '\n' + lift(HQ, 'isTest') + '\n' + lift(HQ, 'isTestAny') + '\n' + lift(HQ, 'hideAsTest') + '\n' + lift(HQ, 'venueById') + '\n' +
   lift(HQ, 'hideAsTestId') + '\n' + lift(HQ, 'loadTestFlags') + '\n' + lift(HQ, 'hasLeft') + '\n' + lift(HQ, 'isCancelling') + '\n' + lift(HQ, 'needsState') + '\n' +
   'var LEFT_REASONS = ["ended", "cancelled", "archived", "archived_cancelling"];\n' +
   'function isProspect(){ return false; }\n' + lift(HQ, 'venuePasses') + '\n' + lift(HQ, 'renderStats') + '\n' + lift(HQ, 'renderHealth') + '\n' +
@@ -50,9 +50,12 @@ function countIn(ids, prefix) { return ids.filter(function (i) { return i.charAt
 /* 0. BEFORE ANY MARK: the eight are visible (this is Dean's complaint), so the checks below are not vacuous. */
 F.loadTestFlags([]);
 var before = listed('suspended');
-check('before marking, the eight suspended venues ARE on the Suspended list (the problem is real)', countIn(before, 't') === 8 && before.indexOf('r2') >= 0, before);
+/* Row 949-shoulds (audit finding 4): "Test" is a test BY NAME, so the lists hide it even unmarked (the numbers already did).
+   The other seven have ordinary names (test2 is not "test" as a word), so only the mark can hide them. */
+check('before marking, the seven suspended venues with ordinary names ARE on the Suspended list (the problem is real); "Test" is already hidden by its name',
+  countIn(before, 't') === 7 && before.indexOf('t4') < 0 && before.indexOf('r2') >= 0, before);
 var beforeStat = (F.renderStats(), $('stSusp').textContent);
-check('before marking, the headline suspended count includes them', beforeStat === 9, beforeStat);
+check('before marking, the headline suspended count includes the seven (not "Test", by name)', beforeStat === 8, beforeStat);
 
 /* 1. MARKED: the eight leave every list and count. */
 F.loadTestFlags(AUDIT);
@@ -89,7 +92,7 @@ check('the "N need a look" count equals the bad lines shown (marked bad line cou
 // a marked venue with only a NON-bad line is hidden: Wellshot (t7) is ok here
 check('a marked venue with a non-bad line (Wellshot Hotel) is hidden even with every payment shown', (S.healthAll = true, F.renderHealth(), $('healthList').innerHTML.indexOf('>Wellshot Hotel<') < 0));
 F.loadTestFlags([]); F.renderHealth();
-check('UNMARKED (undo), they all come back on the payments list and the count', /suspended venues: <b>9<\/b>/.test($('healthList').innerHTML) && $('healthList').innerHTML.indexOf('Wellshot Hotel') >= 0);
+check('UNMARKED (undo), the seven with ordinary names come back on the payments list and the count ("Test" stays out by name)', /suspended venues: <b>8<\/b>/.test($('healthList').innerHTML) && $('healthList').innerHTML.indexOf('Wellshot Hotel') >= 0 && $('healthList').innerHTML.indexOf('>Test<') < 0, $('healthList').innerHTML.slice(0, 300));
 F.loadTestFlags(AUDIT);
 
 /* 3. "SHOW TEST VENUES" BRINGS THEM ALL BACK (nothing is ever invisible). */
@@ -123,5 +126,37 @@ var auditFn = lift(WSRC, 'vpaHandleAudit');
 check('the Worker audit handler is insert-only', /vpaInsert\(env, 'vp_admin_audit'/.test(auditFn) && !/vpaDelete|DELETE|PATCH|vpaUpdate/.test(auditFn));
 check('both actions are on the HQ allow-list', /VPA_HQ_AUDIT_ACTIONS[\s\S]{0,1200}'venue_marked_test', 'venue_unmarked_test'/.test(WSRC));
 check('the venue_kind list was NOT widened (no second marker)', /const VPA_VENUE_KINDS = \['pub', 'hotel', 'club', 'rsl', 'charity', 'association', 'other'\];/.test(WSRC));
+
+/* 7. ROW 949-SHOULDS (HQ numbers audit finding 4): ONE TEST RULE FOR THE LISTS TOO. A venue that is a test by its name or slug
+   (testByName, the Worker's rule) is off every list the mark hides it from, with no mark; "Test venues" finds it; Show test
+   venues brings it back; a house venue stays on the lists. */
+S.venues = VENUES.concat([
+  { id: 'n1', name: 'Test Bravo Bar', slug: 'test-bravo-bar', status: 'active', au_state: 'QLD', group_id: null },
+  { id: 'n2', name: 'Sarahs Place', slug: 'sarahs-test-bar', status: 'suspended', suspended_reason: 'unpaid', au_state: 'NSW', group_id: null },
+  { id: 'n3', name: 'The Contest Hotel', slug: 'the-contest-hotel', status: 'active', au_state: 'QLD', group_id: null },
+  { id: 'h9', name: 'The Mini Bar', slug: 'the-mini-bar', status: 'active', au_state: 'QLD', group_id: null }]);
+var VENUES_ALL = S.venues;
+function listedAll(filter) { S.vFilter = filter; S.vSearch = ''; return VENUES_ALL.filter(function (v) { return F.venuePasses(v); }).map(function (v) { return v.id; }); }
+F.loadTestFlags(AUDIT.concat([{ action: 'venue_marked_house', target: 'venue:h9', created_at: '2026-11-20T00:00:00Z' }]));
+check('949-shoulds: a test-named venue (Test Bravo Bar) and a test-slugged one (sarahs-test-bar) are off All venues and Suspended with no mark',
+  listedAll('all').indexOf('n1') < 0 && listedAll('suspended').indexOf('n2') < 0 && listedAll('all').indexOf('n2') < 0, [listedAll('all'), listedAll('suspended')]);
+check('949-shoulds: a lookalike that is not a test (The Contest Hotel) and a house venue (The Mini Bar) stay on All venues',
+  listedAll('all').indexOf('n3') >= 0 && listedAll('all').indexOf('h9') >= 0, listedAll('all'));
+check('949-shoulds: "Test venues" lists the marked eight AND the two test by name, and not the lookalike or the house venue',
+  listedAll('test').length === 10 && listedAll('test').indexOf('n1') >= 0 && listedAll('test').indexOf('n2') >= 0 && listedAll('test').indexOf('n3') < 0 && listedAll('test').indexOf('h9') < 0, listedAll('test'));
+check('949-shoulds: hideAsTestId (billing health, usage) hides a test-named venue too', F.hideAsTestId('n1') === true && F.hideAsTestId('n3') === false && F.hideAsTestId('h9') === false);
+S.health = [{ key: 'venue:n2', venue: 'Sarahs Place', venue_id: 'n2', state: 'ok', status: 'x', failures: 0, history: [] },
+            { key: 'venue:n3', venue: 'The Contest Hotel', venue_id: 'n3', state: 'ok', status: 'x', failures: 0, history: [] }];
+S.healthAll = true; F.renderHealth();
+check('949-shoulds: the payments list leaves out a test-slugged venue with no bad line, and keeps the lookalike', $('healthList').innerHTML.indexOf('Sarahs Place') < 0 && $('healthList').innerHTML.indexOf('The Contest Hotel') >= 0, $('healthList').innerHTML.slice(0, 300));
+S.showTest = true;
+check('949-shoulds: Show test venues brings the test-named ones back on All venues and Suspended', listedAll('all').indexOf('n1') >= 0 && listedAll('suspended').indexOf('n2') >= 0, [listedAll('all'), listedAll('suspended')]);
+S.showTest = false;
+check('949-shoulds: a test-named venue that is not marked says why it is treated as a test ("Test by name") on its Venues row',
+  /\(isTest\(v\) \? ' <span class="badge gold">Test<\/span>' : \(testByName\(v\) \? ' <span class="badge gold" title="[^"]*">Test by name<\/span>' : ''\)\)/.test(HQ));
+check('949-shoulds: the TV types count leaves out a test by name too (the one rule)', /tvTypesSummary\(all, function\(id\)\{ return !!\(S\.testFlag && S\.testFlag\[id\]\) \|\| testByName\(venueById\(id\)\); \}, Date\.now\(\)\)/.test(HQ));
+check('949-shoulds: every list asks ONE function (hideAsTest -> isTestAny = mark or name); nothing else hides by the mark alone',
+  /function isTestAny\(v\)\{ return isTest\(v\) \|\| testByName\(v\); \}\n  function hideAsTest\(v\)\{ return !S\.showTest && isTestAny\(v\); \}/.test(HQ) && /if\(S\.vFilter==="test"\) return isTestAny\(v\);/.test(HQ));
+S.venues = VENUES; F.loadTestFlags(AUDIT);
 
 print((fails ? 'FAILED ' + fails + ' of ' : 'ALL ') + ran + ' checks' + (fails ? '' : ' passed'));

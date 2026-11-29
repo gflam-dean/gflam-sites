@@ -332,6 +332,10 @@ try:
     print('\n4. HQ: Send them a new sign-in link on the venue')
     tid, sid = tab('/app/hq.html?as=admin', {}, width=1280, height=900)
     S.until(sid, 'document.querySelectorAll("#venueRows tr").length > 0', 25)
+    # Row 949-shoulds (HQ audit finding 4): HQ's lists now hide a venue that is a test BY NAME, as its numbers do, and this
+    # fixture's venues are Test Alpha and Test Bravo (test names only, Dean 29 Oct). Show test venues brings them back.
+    js(sid, '(function(){var c=document.getElementById("showTest"); if(c && !c.checked) c.click();})()')
+    S.until(sid, '!!document.querySelector("#venueRows button[data-details]")', 10)
     js(sid, '(function(){var b=document.querySelector("#venueRows button[data-details]"); if(b) b.click();})()')
     S.until(sid, '!!document.querySelector("#venueRows button[data-signinlink]")', 10)
     ok('the venue\'s Details has "Send them a new sign-in link" beside Resend welcome', js(sid, '(function(){var b=document.querySelector("#venueRows button[data-signinlink]");return !!b && b.textContent==="Send them a new sign-in link" && b.getBoundingClientRect().width>0;})()'))
