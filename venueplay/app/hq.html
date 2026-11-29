@@ -1405,7 +1405,8 @@
        role the Worker refuses, or no answer), or when there is no prospects script at all. */
     if(!S.prospectsKnown){
       var pk=function(){ if(S.prospectsKnown) return; S.prospectsKnown=true; renderStats(); renderVenues(); };   // the event may have beaten us to it; the Venues list waits for the same flag (row 237)
-      if(window.VPProspects && VPProspects.load){ try { VPProspects.load().then(pk, pk); } catch(e){ pk(); } } else pk();
+      if(window.VPProspects && VPProspects.load){ try { VPProspects.load().then(pk, pk); } catch(e){ pk(); } setTimeout(pk, 8000); } else pk();
+      // a prospects request that never answers (no timeout in load) no longer leaves the cards and the Venues list on "Loading" for minutes: after 8 s they paint (row 237 review SHOULD)
     }
     }).catch(function(e){
       $("venueRows").innerHTML='<tr><td colspan="5" class="empty" style="border:none;background:none">Could not load venues: '+esc(e&&e.message||e)+'</td></tr>';
