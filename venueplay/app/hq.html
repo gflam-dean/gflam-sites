@@ -1404,7 +1404,7 @@
        the list is known: known when "vp-prospects" has fired, or when load() has settled either way (an HQ
        role the Worker refuses, or no answer), or when there is no prospects script at all. */
     if(!S.prospectsKnown){
-      var pk=function(){ if(S.prospectsKnown) return; S.prospectsKnown=true; renderStats(); };   // the event may have beaten us to it
+      var pk=function(){ if(S.prospectsKnown) return; S.prospectsKnown=true; renderStats(); renderVenues(); };   // the event may have beaten us to it; the Venues list waits for the same flag (row 237)
       if(window.VPProspects && VPProspects.load){ try { VPProspects.load().then(pk, pk); } catch(e){ pk(); } } else pk();
     }
     }).catch(function(e){
@@ -2711,10 +2711,20 @@
   }
   function renderVenues(){
     var b=$("venueRows"); b.innerHTML="";
+    /* NEVER A WRONG NUMBER, EVEN FOR A MOMENT (Jobs row 237; Dean, 5 Nov 2026: "the venues number first shows a bigger count,
+       then drops"). The prospects list arrives on its own (vp-prospects-hq.js), and this list, its heading and the Cancelled
+       count all leave prospects out. Drawn before it is known, they counted the prospects in and then dropped. So until it is
+       known the heading shows a quiet dash and the rows say they are loading, the same flag renderStats waits for. load() (pk,
+       on an answer, a refusal or no answer) and the "vp-prospects" event both set it and repaint, so it never waits for ever. */
+    if(!S.prospectsKnown){
+      $("venuesLbl").textContent=(({archived:"Archived venues",cancelling:"Cancelling",cancelled:"Cancelled venues",grouped:"Grouped venues",independent:"Independent venues",live:"Live now",suspended:"Suspended venues",test:"Test venues",needsstate:"Venues that need a state",prospects:"Prospects"})[S.vFilter]||"All venues")+" (\u2026)";
+      b.innerHTML='<tr><td colspan="5"><div class="empty" style="border:none;background:none">Loading venues&hellip;</div></td></tr>';
+      return;
+    }
     var list=S.venues.filter(function(v){ return venuePasses(v); });
     var pool=S.venues.filter(function(v){ return venuePasses(v, true); });
     // Say how many have left on the option itself, so an empty-looking list is never a mystery.
-    var leftN=S.venues.filter(function(v){ return hasLeft(v) && !hideAsTest(v); }).length;
+    var leftN=S.venues.filter(function(v){ return hasLeft(v) && !hideAsTest(v) && !isProspect(v); }).length;   // the same venues the Cancelled filter lists: a prospect who cancelled is on the Prospects tab, not here
     var co=document.querySelector('#venueFilter option[value="cancelled"]'); if(co) co.textContent = "Cancelled" + (leftN ? " ("+leftN+")" : "");
     /* SAY WHICH FILTER IS ON. Only "archived" ever changed this heading, so choosing
        Cancelling gave "All venues (3 of 17)", which reads as a bug in the count rather than
