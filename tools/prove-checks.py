@@ -36162,6 +36162,15 @@ MUTATIONS = [
      "'The search isn\\u2019t working right now. Try again in a minute, or just play.'",
      "'The search is having a rest. Try again in a minute, or just play.'",
      'the Coaster Trivia venue search that is down says it is having a rest'),
+    # ---- 30 Nov 2026 (review G2, S1): the Coaster Trivia size limits held on the desk too, coaster-page.test.js ----
+    ('coaster-page.test.js', 'venueplay/live-here-now.html',
+     '</body>',
+     '<!-- xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx --></body>',
+     'the Coaster Trivia page grows 400 bytes and the page plus its questions pass 100,000 bytes, unseen on the desk'),
+    ('coaster-page.test.js', 'venueplay/data/live-here-now.json',
+     '"q":',
+     '"pad":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx","q":',
+     'the Coaster Trivia questions grow 400 bytes and the page plus its questions pass 100,000 bytes, unseen on the desk'),
     # 26 Nov 2026 (INBOX 836): host console usability. Each row breaks one line of the real page or vp-session.js.
     ('test-host-console-ux-836.js', 'venueplay/app/index.html',
      '$("endGameBtn").addEventListener("click", tapEndGame);', '$("endGameBtn").addEventListener("click", endGame);',

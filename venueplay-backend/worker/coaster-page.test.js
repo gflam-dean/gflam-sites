@@ -406,6 +406,15 @@ pass("the old branch that left the saved place alone is gone", PAGE.indexOf("if 
 pass("the board fetch forgets the place it asked for (S.place) on a 404; the dead /coaster/ask place_gone line is gone (the Worker answers 200 there)", /if \(st === 404\) forgetPlace\(S\.place\);[^\n]*\n\s*if \(st !== 200\) \{ \$\('rows'\)/.test(PAGE) && !/d\.place_gone\) forgetPlace/.test(PAGE) && /function \(st, d\) \{ go\(st === 200 && d \? d\.optin : null\); \}\);/.test(PAGE));
 pass("only the page's own forgetPlace removes the saved place, and askWhere still reads it only within 12 hours", (PAGE.match(/removeItem\(PLACE_KEY\)/g) || []).length === 1 && /Date\.now\(\) - \(last\.at \|\| 0\) < PLACE_HOURS \* 3600000/.test(PAGE));
 
+/* SMALL ENOUGH FOR PUB WIFI, ON THE DESK (review G2, 30 Nov 2026, S1). The size limits were held only by the Chrome suite
+   (tools/live-here-now-in-chrome.test.py, "small enough for pub wifi"), which the local half skips, so a Coaster change that
+   pushed the page past them went red at the server gate, not here. The same three limits, in bytes (UTF-8, as served):
+   the page under 84,000, the questions under 40,000, the two together under 100,000. On G2 the two were 99,618. */
+function utf8Bytes(s) { return unescape(encodeURIComponent(s)).length; }
+var PAGE_BYTES = utf8Bytes(PAGE), DATA_BYTES = utf8Bytes(find("venueplay/data/live-here-now.json"));
+pass("small enough for pub wifi: the page under 84 KB, the questions under 40 KB, the two together under 100,000 bytes",
+  PAGE_BYTES < 84000 && DATA_BYTES < 40000 && PAGE_BYTES + DATA_BYTES < 100000, [PAGE_BYTES, DATA_BYTES, PAGE_BYTES + DATA_BYTES]);
+
 print("");
 if (bad) { print(bad + " OF " + ran + " CHECKS FAILED"); throw new Error(bad + " failed"); }
 print("ALL " + ran + " CHECKS PASSED");

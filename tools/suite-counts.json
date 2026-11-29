@@ -2296,7 +2296,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/coaster-page.test.js": {
-  "checks": 190,
+  "checks": 191,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/coaster-round.test.js": {
