@@ -29018,7 +29018,7 @@ async function vphWrite(env, method, table, query, body, prefer) {
   const res = await fetch(env.SUPABASE_URL + '/rest/v1/' + table + (query ? '?' + query : ''), {
     method: method, headers: { ...vpaHeaders(env), 'Prefer': prefer || 'return=representation' }, body: JSON.stringify(body) });
   const text = await res.text().catch(() => '');
-  if (!res.ok) { const e = new Error(table + ' ' + method + ' ' + res.status + ': ' + text.slice(0, 200)); e.status = res.status; e.dup = /23505/.test(text) || res.status === 409; throw e; }
+  if (!res.ok) { const e = new Error(table + ' ' + method + ' ' + res.status + ': ' + text.slice(0, 200)); e.status = res.status; e.dup = /23505/.test(text); throw e; }
   try { return text ? JSON.parse(text) : null; } catch (_) { return null; }
 }
 async function vphEvent(env, hostId, venueId, action, detail, actor, actorLabel) {
@@ -29085,7 +29085,7 @@ function vphPublicLink(l, venuesById) {
 async function vphVenuesById(env, ids) {
   const out = {};
   if (!ids.length) return out;
-  const rows = await vphRead(env, 'vp_venues', 'id=in.(' + ids.map(encodeURIComponent).join(',') + ')&select=id,name,founding_id,group_id,status');
+  const rows = await vphRead(env, 'vp_venues', 'id=in.(' + ids.map(encodeURIComponent).join(',') + ')&select=id,name,founding_id,group_id,status,closed_at');
   rows.forEach((r) => { out[r.id] = r; });
   return out;
 }
@@ -29102,6 +29102,11 @@ async function vphRequireHost(request, env) {
   if (!host) return { error: 'This login has no host account.', status: 403 };
   if (host.status === 'ended') return { error: 'This host account has closed. Call us if that is not right.', status: 403 };
   return { authUserId: payload.sub, host: host };
+}
+/* Changes need a host account that is setting up or live; a paused one can look but not change (review 30 Nov, finding 7). */
+function vphCanEdit(h, json) {
+  return (h.host.status === 'active' || h.host.status === 'pending') ? null
+    : json({ error: 'Your host plan is paused, so nothing can be changed just now. Call us to start it again.' }, 403);
 }
 
 async function vphRoute(request, env, json, path) {
@@ -29148,6 +29153,7 @@ async function vphMe(request, env, json) {
 async function vphVenueSave(request, env, json) {
   const h = await vphRequireHost(request, env);
   if (h.error) return json({ error: h.error }, h.status);
+  { const no = vphCanEdit(h, json); if (no) return no; }
   const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
   const b = _b.body;
   const linkId = String(b.link_id || '');
@@ -29191,6 +29197,7 @@ async function vphVenueSave(request, env, json) {
 async function vphBrandSave(request, env, json) {
   const h = await vphRequireHost(request, env);
   if (h.error) return json({ error: h.error }, h.status);
+  { const no = vphCanEdit(h, json); if (no) return no; }
   const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
   const name = vpbHostedName(_b.body.name);
   if (!name) return json({ error: 'Put in the name to show on the TV.' }, 400);
@@ -29199,6 +29206,14 @@ async function vphBrandSave(request, env, json) {
     { auth_user_id: h.authUserId, name: name, updated_at: new Date().toISOString(), updated_by: h.authUserId }, 'resolution=merge-duplicates,return=minimal');
   await vphEvent(env, h.host.id, null, 'host_brand_saved', { before: before[0] ? before[0].name : null, after: name }, h.authUserId, 'host');
   return json({ ok: true, brand: { name: name } });
+}
+
+/* A host row for the audit trail: the notes by LENGTH only, so two long notes cannot push the row past the 4,000 character
+   check on vp_host_events and lose the audit silently (review 30 Nov, finding 5). */
+function vphAuditHost(r) {
+  const o = Object.assign({}, r || {});
+  if ('notes' in o) { o.notes_chars = o.notes == null ? 0 : String(o.notes).length; delete o.notes; }
+  return o;
 }
 
 /* --- HQ --- */
@@ -29250,7 +29265,7 @@ async function vphAdminHostSave(request, env, json) {
     }
     row.updated_at = now;
     const out = await vphWrite(env, 'PATCH', 'vp_host_accounts', 'id=eq.' + encodeURIComponent(id), row);
-    await vphEvent(env, id, null, 'host_saved', { before: was, change: row }, a.actorId, a.label);
+    await vphEvent(env, id, null, 'host_saved', { before: vphAuditHost(was), change: vphAuditHost(row) }, a.actorId, a.label);
     return json({ ok: true, host: Array.isArray(out) ? out[0] : null });
   }
   const uid = String(b.auth_user_id || '');
@@ -29265,7 +29280,7 @@ async function vphAdminHostSave(request, env, json) {
   try { out = await vphWrite(env, 'POST', 'vp_host_accounts', '', row); }
   catch (e) { if (e.dup) return json({ error: 'That login already has a host account.' }, 409); throw e; }
   const made = Array.isArray(out) ? out[0] : null;
-  await vphEvent(env, made && made.id, null, 'host_created', { row: row }, a.actorId, a.label);
+  await vphEvent(env, made && made.id, null, 'host_created', { row: vphAuditHost(row) }, a.actorId, a.label);
   return json({ ok: true, host: made });
 }
 
@@ -29282,8 +29297,9 @@ async function vphAdminVenueLink(request, env, json) {
   const host = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(hostId) + '&select=id,status&limit=1'))[0];
   if (!host) return json({ error: 'No such host.' }, 404);
   if (host.status === 'ended') return json({ error: 'That host account has closed.' }, 409);
-  const venue = (await vphRead(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venueId) + '&select=id,name,founding_id,group_id,status&limit=1'))[0];
+  const venue = (await vphRead(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venueId) + '&select=id,name,founding_id,group_id,status,closed_at&limit=1'))[0];
   if (!venue) return json({ error: 'No such venue.' }, 404);
+  if (venue.closed_at) return json({ error: venue.name + ' has closed. Not linked.' }, 409);
   // Never charge twice for one venue night: a venue with its own account or group adds its host free instead.
   if (venue.founding_id || venue.group_id) {
     return json({ error: venue.name + ' has its own venueplay account, so its host is added free from that account (Account > People). Not linked.' }, 409);
@@ -29321,6 +29337,11 @@ async function vphBillInputs(env, b) {
   if (!host) return { error: 'No such host.', status: 404 };
   const links = await vphRead(env, 'vp_host_venues', 'host_id=eq.' + encodeURIComponent(hostId) + '&status=eq.active&select=id,venue_id,team_count,pending_team_count,status&order=started_at.asc,id.asc&limit=500');
   const byId = await vphVenuesById(env, links.map((l) => l.venue_id));
+  /* A linked venue that has since taken its own venueplay account or joined a group pays for itself: billing the host
+     for it too would charge one venue night twice (review 30 Nov, finding 1). A closed venue is not billed either. */
+  const stale = links.filter((l) => { const v = byId[l.venue_id]; return !v || v.founding_id || v.group_id || v.closed_at; })
+    .map((l) => (byId[l.venue_id] && byId[l.venue_id].name) || l.venue_id);
+  if (stale.length) return { error: 'End the host plan at ' + stale.join(', ') + ' first: it has its own venueplay account now, or has closed. Nothing was recorded.', status: 409 };
   return { host: host, links: links, ps: ps, pe: pe, bill: vphBillFor(links, byId) };
 }
 
@@ -29343,6 +29364,10 @@ async function vphAdminBillRecord(request, env, json) {
   if (x.host.billing_mode !== 'manual') return json({ error: 'Only hand billing exists for hosts. Nothing was recorded.' }, 409);
   const amount = typeof b.amount_cents === 'number' ? b.amount_cents : NaN;
   if (!Number.isInteger(amount) || amount < 0 || amount > 100000000) return json({ error: 'The amount billed, in cents.' }, 400);
+  // No two live bills may cover the same day (review 30 Nov, finding 2): the unique index only stops the same start date.
+  const overlap = await vphRead(env, 'vp_host_bills', 'host_id=eq.' + encodeURIComponent(x.host.id) + '&status=neq.void' +
+    '&period_start=lt.' + x.pe + '&period_end=gt.' + x.ps + '&select=id,period_start,period_end&limit=1');
+  if (overlap.length) return json({ error: 'A bill for ' + overlap[0].period_start + ' to ' + overlap[0].period_end + ' already covers part of that period. Void it first to re-record. Nothing was recorded.' }, 409);
   const row = { host_id: x.host.id, period_start: x.ps, period_end: x.pe, teams: x.bill.teams, rate_cents: x.bill.rate_cents,
     amount_cents: amount, method: 'manual', status: 'recorded', reference: vphText(b.reference, 120), venues: x.bill.venues,
     note: vphText(b.note, 1000), created_by: a.actorId, created_label: String(a.label || '').slice(0, 80) };
@@ -29350,15 +29375,23 @@ async function vphAdminBillRecord(request, env, json) {
   try { out = await vphWrite(env, 'POST', 'vp_host_bills', '', row); }
   catch (e) { if (e.dup) return json({ error: 'That period is already billed for this host. Void it first to re-record.' }, 409); throw e; }
   const bill = Array.isArray(out) ? out[0] : null;
-  const applied = [];
+  /* Each waiting decrease is applied ONLY if the link still holds the counts this bill read, so a host who changed the count
+     in between keeps their change (review 30 Nov, finding 3). One that could not be applied stays waiting, is listed back
+     to HQ and in the audit, and is applied at the next bill. */
+  const applied = [], notApplied = [];
   for (const l of x.links) {
     if (l.pending_team_count == null) continue;
-    await vphWrite(env, 'PATCH', 'vp_host_venues', 'id=eq.' + encodeURIComponent(l.id) + '&status=eq.active',
-      { team_count: l.pending_team_count, pending_team_count: null, updated_at: new Date().toISOString() }, 'return=minimal');
-    applied.push({ venue_id: l.venue_id, from: l.team_count, to: l.pending_team_count });
+    let done = null;
+    try {
+      done = await vphWrite(env, 'PATCH', 'vp_host_venues', 'id=eq.' + encodeURIComponent(l.id) + '&status=eq.active' +
+        '&team_count=eq.' + l.team_count + '&pending_team_count=eq.' + l.pending_team_count,
+        { team_count: l.pending_team_count, pending_team_count: null, updated_at: new Date().toISOString() });
+    } catch (_) { done = null; }
+    if (Array.isArray(done) && done.length) applied.push({ venue_id: l.venue_id, from: l.team_count, to: l.pending_team_count });
+    else notApplied.push({ venue_id: l.venue_id, from: l.team_count, to: l.pending_team_count });
   }
-  await vphEvent(env, x.host.id, null, 'host_bill_recorded', { bill_id: bill && bill.id, period_start: x.ps, teams: row.teams, amount_cents: amount, suggested_cents: x.bill.suggested_cents, decreases_applied: applied }, a.actorId, a.label);
-  return json({ ok: true, bill: bill, decreases_applied: applied });
+  await vphEvent(env, x.host.id, null, 'host_bill_recorded', { bill_id: bill && bill.id, period_start: x.ps, teams: row.teams, amount_cents: amount, suggested_cents: x.bill.suggested_cents, decreases_applied: applied, decreases_not_applied: notApplied }, a.actorId, a.label);
+  return json({ ok: true, bill: bill, decreases_applied: applied, decreases_not_applied: notApplied });
 }
 
 /* POST /admin/host-plan/bill-status { bill_id, status: invoiced | paid | void } */

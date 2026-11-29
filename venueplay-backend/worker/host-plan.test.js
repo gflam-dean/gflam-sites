@@ -39,7 +39,7 @@ var HOST_TABLES = ['vp_host_accounts', 'vp_host_venues', 'vp_host_bills', 'vp_ho
 /* THE DATABASE'S OWN RULES that the rig does not model: return=representation on PATCH, and the unique keys of 235
    (one host account per login, one ACTIVE host per venue, one live bill per host per period start). Only for the four
    new tables, so every other suite's rig answers are untouched. */
-var LOG = [], DOWN = {};
+var LOG = [], DOWN = {}, BEFORE_PATCH = null, FK409 = null;
 var rigFetch = globalThis.fetch;
 function RS(status, body) { return Promise.resolve({ ok: status >= 200 && status < 300, status: status, json: function () { return Promise.resolve(body); }, text: function () { return Promise.resolve(typeof body === 'string' ? body : JSON.stringify(body)); } }); }
 globalThis.fetch = function (url, opts) {
@@ -48,6 +48,8 @@ globalThis.fetch = function (url, opts) {
   var m = /\/rest\/v1\/([a-z_]+)\??(.*)$/.exec(u);
   var t = m && m[1];
   if (t && DOWN[t]) return RS(503, 'down');
+  if (t && FK409 === t && method === 'POST') return RS(409, { code: '23503', message: 'insert or update violates foreign key constraint' });
+  if (t === 'vp_host_venues' && method === 'PATCH' && BEFORE_PATCH) { var bp = BEFORE_PATCH; BEFORE_PATCH = null; bp(); }
   if (t && HOST_TABLES.indexOf(t) >= 0 && method === 'POST') {
     var o = JSON.parse(opts.body), dup = false;
     if (t === 'vp_host_accounts') dup = tbl(t).some(function (r) { return r.auth_user_id === o.auth_user_id; });
@@ -75,7 +77,7 @@ var V1 = U(101), V2 = U(102), V3 = U(103), VPAY = U(104), VGRP = U(105);
 var HA = U(201), HB = U(202), LA1 = U(301), LB1 = U(302);
 function world() {
   DB = {}; sent.length = 0; stripeCalls.length = 0; FAIL = {}; LOG = []; DOWN = {};
-  delete ENV.VPH_HOST_PLAN;
+  delete ENV.VPH_HOST_PLAN; BEFORE_PATCH = null; FK409 = null;
   DB.vp_platform_admins = [{ auth_user_id: ADMIN, label: 'Dean', role: 'owner' }, { auth_user_id: ACCTS, label: 'Accounts', role: 'accounts' }, { auth_user_id: STAFFADM, label: 'Helper', role: 'staff' }];
   DB.auth = [{ id: HOSTA, phone: '61491570001' }, { id: HOSTB, phone: '61491570002' }, { id: VENUELOGIN, phone: '61491570003' }, { id: NOBODY, phone: '61491570004' }];
   DB.vp_venues = [
@@ -200,6 +202,12 @@ var ROUTES = ['/host-plan/me', '/host-plan/venue-save', '/host-plan/brand-save',
   check('a host saves their OWN Hosted by name (cleaned)', br.status === 200 && DB.vp_host_brands.length === 1 && DB.vp_host_brands[0].auth_user_id === HOSTA && DB.vp_host_brands[0].name === 'Quiz bCo/b A', [br, DB.vp_host_brands]);
   var brv = await call('/host-plan/brand-save', { name: 'Hijack' }, VENUELOGIN);
   check('a venue login cannot write a Hosted by card here', brv.status === 403 && DB.vp_host_brands.length === 1);
+  DB.vp_host_accounts[0].status = 'paused';
+  var pz = await call('/host-plan/venue-save', { link_id: LA1, team_count: 40 }, HOSTA);
+  var pzb = await call('/host-plan/brand-save', { name: 'Paused Name' }, HOSTA);
+  var pzm = await call('/host-plan/me', {}, HOSTA);
+  check('a paused host can look but not change team counts or the TV name', pz.status === 403 && pzb.status === 403 && pzm.status === 200 && DB.vp_host_venues[0].team_count === 15 && DB.vp_host_brands[0].name === 'Quiz bCo/b A', [pz, pzb]);
+  DB.vp_host_accounts[0].status = 'active';
   DB.vp_host_accounts[1].status = 'ended';
   var ended = await call('/host-plan/me', {}, HOSTB);
   check('an ended host account is refused', ended.status === 403, ended);
@@ -245,6 +253,20 @@ var ROUTES = ['/host-plan/me', '/host-plan/venue-save', '/host-plan/brand-save',
   var vd = await call('/admin/host-plan/bill-status', { bill_id: bid, status: 'void' }, ADMIN);
   var again = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 4000 }, ADMIN);
   check('a void bill can be re-recorded', vd.status === 200 && again.status === 200 && DB.vp_host_bills.length === 2, [vd, again]);
+  var ov = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-15', period_end: '2027-01-15', amount_cents: 4000 }, ADMIN);
+  check('a period that overlaps a live bill is refused (no day billed twice)', ov.status === 409 && DB.vp_host_bills.length === 2, ov);
+  var adj = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2027-01-01', period_end: '2027-02-01', amount_cents: 4000 }, ADMIN);
+  check('the next period, starting the day the last one ends, is fine', adj.status === 200 && DB.vp_host_bills.length === 3, adj);
+  DB.vp_host_venues[0].pending_team_count = 5;
+  BEFORE_PATCH = function () { DB.vp_host_venues[0].team_count = 20; DB.vp_host_venues[0].pending_team_count = null; };
+  var race = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2027-02-01', period_end: '2027-03-01', amount_cents: 4000 }, ADMIN);
+  check('a host who raised the count while the bill was recorded keeps the raise (the decrease is not forced over it)',
+    race.status === 200 && DB.vp_host_venues[0].team_count === 20 && race.body.decreases_not_applied.length === 1 && race.body.decreases_applied.length === 0, [race, DB.vp_host_venues[0]]);
+  DB.vp_venues[0].founding_id = 'f-new';
+  var gone = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2027-03-01', period_end: '2027-04-01', amount_cents: 4000 }, ADMIN);
+  var gonep = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-03-01', period_end: '2027-04-01' }, ADMIN);
+  check('a linked venue that took its own venueplay account since is never billed to the host too', gone.status === 409 && gonep.status === 409 && DB.vp_host_bills.length === 4 && /Shell Tavern One/.test(gone.body.error), gone);
+  DB.vp_venues[0].founding_id = null;
   var endh = await call('/admin/host-plan/host-save', { id: HA, status: 'ended' }, ADMIN);
   check('a host with active venues cannot be ended', endh.status === 409 && DB.vp_host_accounts[0].status === 'active', endh);
   var ve = await call('/admin/host-plan/venue-end', { link_id: LA1, reason: 'left' }, ADMIN);
@@ -253,9 +275,24 @@ var ROUTES = ['/host-plan/me', '/host-plan/venue-save', '/host-plan/brand-save',
   check('HQ makes a host account for an existing login: pending, plan OFF', nh.status === 200 && DB.vp_host_accounts.length === 3 && DB.vp_host_accounts[2].plan_on === false && DB.vp_host_accounts[2].status === 'pending', nh);
   var nh2 = await call('/admin/host-plan/host-save', { auth_user_id: NOBODY, trading_name: 'New Quiz again' }, ADMIN);
   check('one host account per login', nh2.status === 409 && DB.vp_host_accounts.length === 3, nh2);
+  var longn = new Array(1990).join('x');
+  var ln = await call('/admin/host-plan/host-save', { id: DB.vp_host_accounts[2].id, notes: longn }, ADMIN);
+  var ln2 = await call('/admin/host-plan/host-save', { id: DB.vp_host_accounts[2].id, notes: longn + 'y' }, ADMIN);
+  var lev = ev('host_saved');
+  check('long HQ notes go in the audit by length only, so the row stays under the 4,000 character check',
+    ln.status === 200 && ln2.status === 200 && lev.length === 2 && JSON.stringify(lev[1].detail).length < 4000 && lev[1].detail.change.notes_chars === 1990 && lev[1].detail.before.notes_chars === 1989, lev[1] && JSON.stringify(lev[1].detail).length);
+  DB.vp_venues[2].closed_at = '2026-11-20T00:00:00Z';
+  DB.vp_host_venues = DB.vp_host_venues.filter(function (l) { return l.venue_id !== V3; });
+  var cl = await call('/admin/host-plan/venue-link', { host_id: HA, venue_id: V3, games: ['trivia'], team_count: 4 }, ADMIN);
+  check('a closed venue is not linked', cl.status === 409 && /closed/.test(cl.body.error), cl);
+  DB.vp_venues[2].closed_at = null;
+  FK409 = 'vp_host_venues';
+  var fk = await call('/admin/host-plan/venue-link', { host_id: HA, venue_id: V3, games: ['trivia'], team_count: 4 }, ADMIN);
+  check('a missing linked row (409 foreign key) is not reported as "already has a host"', fk.status !== 200 && !/already has a host/.test(String(fk.body.error)), fk);
+  FK409 = null;
   var ghost = await call('/admin/host-plan/host-save', { auth_user_id: U(999), trading_name: 'Ghost' }, ADMIN);
   check('a login that does not exist gets no host account', ghost.status === 404 && DB.vp_host_accounts.length === 3, ghost);
-  check('every HQ change is audited, with who did it', ev('host_venue_linked')[0].actor === ADMIN && ev('host_bill_recorded').length === 2 && ev('host_venue_ended').length === 1 && ev('host_created').length === 1);
+  check('every HQ change is audited, with who did it', ev('host_venue_linked')[0].actor === ADMIN && ev('host_bill_recorded').length === 4 && ev('host_venue_ended').length === 1 && ev('host_created').length === 1);
 
   section('5. SCOPED: the host plan tables are read and written only inside the host plan code');
   var fnRx = /\n(?:async )?function ([A-Za-z0-9_]+)\s*\(/g, starts = [], mm;
