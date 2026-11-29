@@ -20,6 +20,9 @@
 
    The painted result is in tools/trivia-endnight-in-chrome.test.py.
    Run: jsc tools/test-trivia-endnight.js   (from the repo root) */
+/* The console's "TV isn't responding" timer (Jobs row 277, /app/vp-tvack.js) is not what this suite tests:
+   the lifted send paths call it, so it is the do-nothing stand-in here. tools/test-tv-ack.js runs the real one. */
+var TVA = { stamp:function(o){ return o; }, sent:function(){}, heard:function(){ return false; }, pair:function(){}, stop:function(){}, armed:function(){ return false; } };
 var ran = 0, bad = 0;
 function show(name, cond, saw) { ran++; if (cond) print('  ok   ' + name); else { bad++; print('  FAIL ' + name + (saw !== undefined ? '   saw: ' + saw : '')); } }
 function lift(text, name, label) {

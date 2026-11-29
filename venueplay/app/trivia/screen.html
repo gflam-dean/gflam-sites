@@ -1231,7 +1231,14 @@
   /* The try/catch is not decoration: ch.send throws once the socket is gone, and
      this is called from repaint paths. Unguarded it takes the whole render with it
      and the wall goes black. tv.html had it; these three did not. */
-  function tvSend(obj){ if(tvSubscribed && ch){ try{ ch.send({ type:"broadcast", event:"msg", payload:obj }); }catch(e){} } }
+  function tvSend(obj){ if(obj && obj.t==="tv_here") obj.ack=1; if(tvSubscribed && ch){ try{ ch.send({ type:"broadcast", event:"msg", payload:obj }); }catch(e){} } }
+  /* "GOT IT" FOR THE HOST (Jobs row 277, Dean 7 Nov 2026; /app/vp-tvack.js is the console's half). Each host step
+     that goes to this screen (a question, a song, a ball, a draw) carries a step number, and the answer this screen
+     already sends back carries the same number as got, so the console knows the step landed and shows nothing.
+     ack:1 on every tv_here (tvSend) says "this TV answers steps": a console only expects got from a TV that says so.
+     No new message and no polling: the same tv_here, a few characters longer. Identical in all five screens; the
+     gate checks they stay identical. */
+  function tvGot(m, o){ o=o||{ t:"tv_here" }; var n=m && m.step; if(typeof n==="number" && n>0 && n<1e9 && n===Math.floor(n)) o.got=n; o.ack=1; return o; }
   ch.on("broadcast", { event:"msg" }, function(e){ vpGate(e.payload, function(_m){
     // The venue saved a logo or a slide on the Account page. Re-read it now rather than
     // leaving the screen showing whatever it happened to load with.
@@ -1341,7 +1348,7 @@
     /* GAME SOUNDS (INBOX 316): any host message may carry the venue's "Game sounds" switch, and where they play (the TV, or the host's device). Off until told. */
     if(typeof m.sounds==="boolean"){ SND.where=(m.sound_where==="device"?"device":"tv"); try{ if(window.VPCelebrate && VPCelebrate.setGameSounds) VPCelebrate.setGameSounds("trivia", m.sounds); }catch(e){} }
     if(m.t==="sounds") return;
-    if(HOST_TYPES[m.t]){ state.hostSeen=true; noteHost(); tvSend({ t:"tv_here" }); try{ if(window.VPTvHold) VPTvHold.lobby($("tv"), false); }catch(e){} }   // a host: the lobby, not the waiting card
+    if(HOST_TYPES[m.t]){ state.hostSeen=true; noteHost(); tvSend(tvGot(m, { t:"tv_here" })); try{ if(window.VPTvHold) VPTvHold.lobby($("tv"), false); }catch(e){} }   // a host: the lobby, not the waiting card
     if(m.t==="host_here"){ if(state.phase==="lobby") renderLobby(); return; }
     /* Anything that starts or ends a game stops the end-of-night show; a reveal without fin is a new question's. */
     if(FIN && (m.t==="question" || m.t==="started" || m.t==="idle" || m.t==="to_ads" || m.t==="podium" || m.t==="nobody" || m.t==="closed" ||

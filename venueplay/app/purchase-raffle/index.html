@@ -453,6 +453,7 @@
 <script src="/app/vp-ask.js"></script>
 <script src="/app/vp-session.js"></script>
 <script src="/app/vp-sign.js"></script>
+<script src="/app/vp-tvack.js"></script>   <!-- the TV's "got it" for each host step (Jobs row 277) -->
 <script src="/app/vp-channel.js"></script>
 <script src="/app/vp-drawrecord.js"></script>
 <script>
@@ -879,8 +880,16 @@
      console. Nothing is sent until Draw is pressed, so opening this tab never takes the TV away
      from whatever is on it. */
   var ch=null, subscribed=false, queue=[];
-  function rawSend(p){ if(subscribed && ch){ try{ ch.send({ type:"broadcast", event:"msg", payload:p }); }catch(e){} } else { queue.push(p); } }
-  function wallSend(obj){ if(window.VPSign){ VPSign.signSend(obj, rawSend); } else { rawSend(obj); } }
+  function rawSend(p){ if(subscribed && ch){ try{ ch.send({ type:"broadcast", event:"msg", payload:p }); TVA.sent(p); }catch(e){} } else { queue.push(p); } }
+  /* THE TV ISN'T RESPONDING (Jobs row 277, Dean 7 Nov 2026, /app/vp-tvack.js). The host steps below carry a step
+     number; a TV answers each one with got, and only a step with no answer in 5 seconds puts the line up. A TV
+     that has never said got (an old TV page, no TV at all) is never called silent. */
+  var TVA = window.VPTvAck ? VPTvAck.make({ steps:{ drawing:1, winner:1 },
+      show:function(msg){ var t=$("tvText"), d=$("tvDot"); if(d) d.classList.remove("on"); if(t){ _tvLine=t.textContent; t.textContent=msg; } },
+      hide:function(msg){ var t=$("tvText"); if(t && t.textContent===msg) t.textContent=_tvLine; } })
+    : { stamp:function(o){ return o; }, sent:function(){}, heard:function(){ return false; }, pair:function(){}, stop:function(){}, armed:function(){ return false; } };
+  var _tvLine="";   /* what the TV line said before the problem went up, so it goes back afterwards */
+  function wallSend(obj){ obj=TVA.stamp(obj); if(window.VPSign){ VPSign.signSend(obj, rawSend); } else { rawSend(obj); } }
   function tvDrawing(){ wallSend({ t:"drawing", kind:"entries", drawName:G.raffle?G.raffle.name:"Purchase Raffle", entriesTotal:(G.tvRound&&G.tvRound.entriesTotal)|0, spinSecs:6 }); }
   function tvWinner(){
     var d=G.tvRound&&G.tvRound.draw; if(!d) return;
@@ -891,13 +900,14 @@
   function openTv(){
     if(ch || !G.slug || !window.VP || !VP.venueCode) { if(!G.slug) $("tvText").textContent="No TV is linked to this venue yet."; return; }
     if(window.VPSign){ VPSign.initHost(VP_GAME_API, G.slug, getToken); }
-    var code=VP.venueCode("members-"+G.slug);
+    var code=VP.venueCode("members-"+G.slug); TVA.pair(code);
     ch=window.VPChannel ? VPChannel.keep(client, "vp-"+code, { config:{ broadcast:{ self:false } } }) : client.channel("vp-"+code, { config:{ broadcast:{ self:false } } });
     var mine=ch;
     ch.on("broadcast", { event:"msg" }, function(e){
       var m=e.payload||{};
       if(m.t==="tv_here"){
         $("tvDot").classList.add("on"); $("tvText").textContent="TV connected.";
+        TVA.heard(m);   // a got for a step; a missed one replaces "TV connected." with the problem (row 277)
         // A screen that has just switched over (or reloaded) is told where the draw is up to.
         if(m.hello && G.tvRound){ if(G.tvRound.phase==="winner") tvWinner(); else tvDrawing(); }
       }

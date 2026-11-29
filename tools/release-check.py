@@ -1043,7 +1043,9 @@ def local_checks(which):
     # The source is venueplay-backend/worker/vp-venue-match.js; each Worker carries a copy.
     # vpTeamTally joined on 18 Nov 2026 (Jobs row 266): the monthly report's Top teams and the TV's Team of the month
     # must name the same team. Source venueplay-backend/worker/vp-team-tally.js; each Worker carries a copy.
-    SAME = ['esc', 'cryptoInt', 'tvSend', 'tvStatus', 'vpVenueKey', 'vpVenuePostcode', 'vpVenueMatch', 'vpTeamTally']
+    # tvGot joined on 30 Nov 2026 (Jobs row 277): the TV's "got it" for a host step. One screen answering
+    # differently from the others is a console that says "The TV isn't responding" about a working wall.
+    SAME = ['esc', 'cryptoInt', 'tvSend', 'tvStatus', 'tvGot', 'vpVenueKey', 'vpVenuePostcode', 'vpVenueMatch', 'vpTeamTally']
     def fnbody(src, name):
         m = re.search(r'\n\s*function\s+' + name + r'\s*\(', src)
         if not m:

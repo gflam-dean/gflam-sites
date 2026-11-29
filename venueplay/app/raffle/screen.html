@@ -691,7 +691,14 @@
   /* The try/catch is not decoration: ch.send throws once the socket is gone, and
      this is called from repaint paths. Unguarded it takes the whole render with it
      and the wall goes black. tv.html had it; these three did not. */
-  function tvSend(obj){ if(tvSubscribed && ch){ try{ ch.send({ type:"broadcast", event:"msg", payload:obj }); }catch(e){} } }
+  function tvSend(obj){ if(obj && obj.t==="tv_here") obj.ack=1; if(tvSubscribed && ch){ try{ ch.send({ type:"broadcast", event:"msg", payload:obj }); }catch(e){} } }
+  /* "GOT IT" FOR THE HOST (Jobs row 277, Dean 7 Nov 2026; /app/vp-tvack.js is the console's half). Each host step
+     that goes to this screen (a question, a song, a ball, a draw) carries a step number, and the answer this screen
+     already sends back carries the same number as got, so the console knows the step landed and shows nothing.
+     ack:1 on every tv_here (tvSend) says "this TV answers steps": a console only expects got from a TV that says so.
+     No new message and no polling: the same tv_here, a few characters longer. Identical in all five screens; the
+     gate checks they stay identical. */
+  function tvGot(m, o){ o=o||{ t:"tv_here" }; var n=m && m.step; if(typeof n==="number" && n>0 && n<1e9 && n===Math.floor(n)) o.got=n; o.ack=1; return o; }
   ch.on("broadcast", { event:"msg" }, function(e){ vpGate(e.payload, function(_m){
     // The venue saved a logo or a slide on the Account page. Re-read it now rather than
     // leaving the screen showing whatever it happened to load with.
@@ -755,7 +762,7 @@
     if(window.VPSting && VPSting.on){ try{ VPSting.forDraw(m, { line:"<i>IT\u2019S</i> RAFFLE <i>TIME</i>" }); }catch(e){} }
     /* The end-of-game show (/app/vp-endshow.js, off unless ?endshow=1): the next draw stops it. */
     if(window.VPEndShow && VPEndShow.on){ try{ VPEndShow.heard(m); }catch(e){} }
-    if(HOST_TYPES[m.t]){ S.hostSeen=true; tvSend({ t:"tv_here", showing:"raffle" }); }
+    if(HOST_TYPES[m.t]){ S.hostSeen=true; tvSend(tvGot(m, { t:"tv_here", showing:"raffle" })); }
     if(m.t==="count"){ onCount(m); return; }
     if(m.t==="count_off"){ if(cdCtl) cdCtl.cancel(); scheduleAdsReturn(); return; }
     if(m.t==="drawing" || m.t==="winner" || m.t==="claimed" || m.t==="redraw"){ S.cdOn=!!m.cd; if(cdCtl) cdCtl.cancel(); }

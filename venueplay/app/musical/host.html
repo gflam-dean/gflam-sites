@@ -622,6 +622,7 @@
 <script src="/app/vp-weekly.js"></script>
 <script src="/app/vp-songsafe.js"></script>   <!-- no rude song on a card, the TV or a search (Dean 16 Nov 2026) -->
 <script src="/app/vp-sign.js"></script>
+<script src="/app/vp-tvack.js"></script>   <!-- the TV's "got it" for each host step (Jobs row 277) -->
 <script src="/app/vp-room.js"></script>
 <script src="/app/vp-hold.js"></script>
 <script src="/app/vp-fade.js"></script>   <!-- every clip fades in and out; Next and Pause fade quickly (INBOX 260, 11 Nov 2026) -->
@@ -857,11 +858,18 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
      view of the game is stale, and its heartbeat used to put that stale song back on the TV
      (14 Oct 2026, see /app/vp-onetab.js). */
   function standingDown(){ return !!(window.VP_ONETAB && !VP_ONETAB.live()); }
-  function rawSend(p){ if(standingDown()) return; if(subscribed && ch){ ch.send({ type:"broadcast", event:"msg", payload:p }); } else { sendQueue.push(p); } }
+  function rawSend(p){ if(standingDown()) return; if(subscribed && ch){ ch.send({ type:"broadcast", event:"msg", payload:p }); TVA.sent(p); } else { sendQueue.push(p); } }
   /* "Hosted by" (INBOX 120): a "mode" message carries this host's card for the TV, if the venue has it on.
      Tagged BEFORE signing, so the card rides inside the signature the TV checks (/app/vp-hostedby.js). */
-  function send(obj){ if(window.VPHostedBy) obj=VPHostedBy.tag(obj, "musical"); if(window.VPSign){ VPSign.signSend(obj, rawSend); } else { rawSend(obj); } }
-  function flushQueue(){ while(sendQueue.length && ch){ ch.send({ type:"broadcast", event:"msg", payload:sendQueue.shift() }); } }
+  function send(obj){ obj=TVA.stamp(obj); if(window.VPHostedBy) obj=VPHostedBy.tag(obj, "musical"); if(window.VPSign){ VPSign.signSend(obj, rawSend); } else { rawSend(obj); } }
+  function flushQueue(){ while(sendQueue.length && ch){ var _q=sendQueue.shift(); ch.send({ type:"broadcast", event:"msg", payload:_q }); TVA.sent(_q); } }
+  /* THE TV ISN'T RESPONDING (Jobs row 277, Dean 7 Nov 2026, /app/vp-tvack.js). The host steps below carry a step
+     number; a TV answers each one with got, and only a step with no answer in 5 seconds puts the line up. A TV
+     that has never said got (an old TV page, no TV at all) is never called silent. */
+  var TVA = window.VPTvAck ? VPTvAck.make({ steps:{ played:1, winner:1, started:1, claim_pending:1 },
+      show:function(msg){ var d=$("statusDot"); if(d) d.classList.remove("on"); var st=$("statusText"); if(st) st.setAttribute("data-conn","tv-silent"); hostError(msg); },
+      hide:function(msg){ var t=$("hostErrText"); if(t && t.textContent===msg) clearHostError(); } })
+    : { stamp:function(o){ return o; }, sent:function(){}, heard:function(){ return false; }, pair:function(){}, stop:function(){}, armed:function(){ return false; } };
   var gch=null, gsub=false, gQueue=[];
   function rawGsend(p){ if(standingDown()) return; if(gsub && gch){ gch.send({ type:"broadcast", event:"msg", payload:p }); } else { gQueue.push(p); } }
   /* Tagged with the game it belongs to. The players' channel is the venue's own code at most venues,
@@ -2251,6 +2259,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
   function tvHere(m){
     G.tvLastSeen = Date.now();          // proof something is out there to make the noise
     $("statusDot").classList.add("on"); $("statusText").textContent=""; $("statusText").setAttribute("data-conn","tv");
+    if(m) TVA.heard(m);   // a got for a step takes "The TV isn't responding" down (row 277)
     if(m && typeof m.app==="string") _tvApp=/^(tizen|webos)$/.test(m.app) ? m.app : "";
     if(m) noteTvAudio(m.audio);
     syncMonitorBtn();
@@ -2321,7 +2330,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
 
   // ---- pair with the venue screen (pairing channel "vp-"+screen code) ----
   function connect(code){
-    G.pairCode=code;
+    G.pairCode=code; TVA.pair(code);
     /* The room only for the venue's own screen channel: a code typed from a screen with no venue is
        a screen on Supabase, and the console meets it there. */
     var own=(typeof VPRoom!=="undefined") && !!(G.slug && window.VP && VP.venueCode && code===VP.venueCode("musical-"+G.slug));

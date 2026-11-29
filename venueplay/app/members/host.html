@@ -437,6 +437,7 @@
 <script src="../vp-gamesetup.js"></script>
 <script src="../vp-gaming.js"></script>
 <script src="/app/vp-sign.js"></script>
+<script src="/app/vp-tvack.js"></script>   <!-- the TV's "got it" for each host step (Jobs row 277) -->
 <script src="/app/vp-room.js"></script>
 <script src="/app/vp-channel.js"></script>
 <script src="/app/vp-tvclaim.js"></script>   <!-- the TV is taken only by Draw, and the host is told when it is not showing the draw (12 Nov 2026) -->
@@ -514,7 +515,7 @@
   // Sign every host broadcast (migrations 38/49) so a forged draw/winner is dropped in enforce mode.
   function vpHostToken(){ return (window.VP && VP.getClient ? VP.getClient().auth.getSession() : Promise.resolve(null)).then(function(r){ return (r&&r.data&&r.data.session&&r.data.session.access_token)||""; }).catch(function(){ return ""; }); }
   var ch=null, subscribed=false, sendQueue=[];
-  function rawSend(p){ if(subscribed && ch){ ch.send({ type:"broadcast", event:"msg", payload:p }); } else { sendQueue.push(p); } }
+  function rawSend(p){ if(subscribed && ch){ ch.send({ type:"broadcast", event:"msg", payload:p }); TVA.sent(p); } else { sendQueue.push(p); } }
   /* THE DRAW MOMENTS (13 Nov 2026): while a venue has them on, the draw, the winner and the result carry wx (the winner takes the screen) and cd (the
      countdown's claim band) so a TV that loads mid-claim paints the same thing. Off sends nothing extra: the TV draws exactly what it always did. */
   function sendMoments(obj){
@@ -529,8 +530,15 @@
   function usualIsFlip(){ return (typeof VPDrawStyle!=="undefined" ? VPDrawStyle.usual("members", G.drawStyle) : G.drawStyle)!=="race"; }
   function winBigOn(){ return !!G.winBig && usualIsFlip() && currentLook()==="flip"; }
   function currentLook(){ return (typeof VPDrawStyle!=="undefined") ? VPDrawStyle.lookFor("members", G.drawStyle, G.styleOnce) : ""; }
-  function send(obj){ sendMoments(obj); if(window.VPSign){ VPSign.signSend(obj, rawSend); } else { rawSend(obj); } }
-  function flushQueue(){ while(sendQueue.length && ch){ ch.send({ type:"broadcast", event:"msg", payload:sendQueue.shift() }); } }
+  function send(obj){ obj=TVA.stamp(obj); sendMoments(obj); if(window.VPSign){ VPSign.signSend(obj, rawSend); } else { rawSend(obj); } }
+  function flushQueue(){ while(sendQueue.length && ch){ var _q=sendQueue.shift(); ch.send({ type:"broadcast", event:"msg", payload:_q }); TVA.sent(_q); } }
+  /* THE TV ISN'T RESPONDING (Jobs row 277, Dean 7 Nov 2026, /app/vp-tvack.js). The host steps below carry a step
+     number; a TV answers each one with got, and only a step with no answer in 5 seconds puts the line up. A TV
+     that has never said got (an old TV page, no TV at all) is never called silent. */
+  var TVA = window.VPTvAck ? VPTvAck.make({ steps:{ drawing:1, winner:1, rollover:1, claimed:1 },
+      show:function(msg){ var d=$("statusDot"); if(d) d.classList.remove("on"); var st=$("statusText"); if(st) st.setAttribute("data-conn","tv-silent"); hostError(msg, "tv"); },
+      hide:function(msg){ if(_errKey==="tv") clearHostError(); } })
+    : { stamp:function(o){ return o; }, sent:function(){}, heard:function(){ return false; }, pair:function(){}, stop:function(){}, armed:function(){ return false; } };
   /* THE TV IS TAKEN BY DRAW, NEVER BY OPENING THIS PAGE (12 Nov 2026, INBOX 286, FINDINGS D7; /app/vp-tvclaim.js).
      Opening this console only to change a setting switched The Mini Bar's TV to the members draw and kept it
      there: the page claimed the wall as it connected, on every return to its tab and to every TV hello, and
@@ -1298,6 +1306,7 @@
   function ownScreen(code){ return !!(_roomSlug && window.VP && VP.venueCode && code===VP.venueCode("members-"+_roomSlug)); }
   var _leaving=false, _closed=false;
   function openChannel(code){
+    TVA.pair(code);   // the TV this console now talks to (row 277)
     if(ch){ var old=ch; ch=null; subscribed=false; try{ if(old.unsubscribe) old.unsubscribe(); else client.removeChannel(old); }catch(e){} }
     _closed=false;
     /* Rebuilt by /app/vp-channel.js after a drop (review, 28 Sep 2026): a CLOSED channel never rejoins by
@@ -1375,6 +1384,7 @@
     if(!m||!m.t) return;
     if(m.t==="tv_here"){
       $("statusDot").classList.add("on"); $("statusText").textContent=""; $("statusText").setAttribute("data-conn","tv");
+      TVA.heard(m);   // a got for a step takes "The TV isn't responding" down (row 277)
       TVC.heard(m);   // what the TV says it is showing
       if(m.hello){
         send({ t:"host_here" });

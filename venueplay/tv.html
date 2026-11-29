@@ -2790,7 +2790,14 @@
   // Guarded: if the Supabase library fails to load (flaky venue wifi, Fire Stick), the whole
   // script must NOT die here - the ads have to keep showing. Realtime just reconnects later.
   var client=null, ch=null, tvSubscribed=false;
-  function tvSend(obj){ if(tvSubscribed && ch){ try{ ch.send({ type:"broadcast", event:"msg", payload:obj }); }catch(e){} } }
+  function tvSend(obj){ if(obj && obj.t==="tv_here") obj.ack=1; if(tvSubscribed && ch){ try{ ch.send({ type:"broadcast", event:"msg", payload:obj }); }catch(e){} } }
+  /* "GOT IT" FOR THE HOST (Jobs row 277, Dean 7 Nov 2026; /app/vp-tvack.js is the console's half). Each host step
+     that goes to this screen (a question, a song, a ball, a draw) carries a step number, and the answer this screen
+     already sends back carries the same number as got, so the console knows the step landed and shows nothing.
+     ack:1 on every tv_here (tvSend) says "this TV answers steps": a console only expects got from a TV that says so.
+     No new message and no polling: the same tv_here, a few characters longer. Identical in all five screens; the
+     gate checks they stay identical. */
+  function tvGot(m, o){ o=o||{ t:"tv_here" }; var n=m && m.step; if(typeof n==="number" && n>0 && n<1e9 && n===Math.floor(n)) o.got=n; o.ack=1; return o; }
   /* Retries here were unbounded. If the CDN stays blocked, /tv keeps showing ads (which is the
      right floor) and the watchdog calls it healthy, so no game can EVER appear and the only
      recovery is the 4 hour idle reload. A venue would spend a whole night with a TV that looks
@@ -3015,7 +3022,7 @@
     /* One "I am here" per ten seconds, not one per host message: it went to every phone in the
        room as well, 22 a minute on an idle game (break test, 14 Oct 2026). The console only uses
        it to light its "connected" dot. */
-    if(HOST_TYPES[m.t]){ markHostConnected(); if(m.t==="host_here" || Date.now()-lastTvHereAt>10000){   /* a console arriving hears back at once (host_here is signed, and at most one per 3s answers a hello) */ lastTvHereAt=Date.now(); tvSend({ t:"tv_here" }); } noteHostAlive(); }
+    if(HOST_TYPES[m.t]){ markHostConnected(); if(m.t==="host_here" || tvGot(m).got || Date.now()-lastTvHereAt>10000){   /* a console arriving hears back at once (host_here is signed, and at most one per 3s answers a hello); a host STEP is always answered, with its number (row 277), and that answer stands in for the routine one */ lastTvHereAt=Date.now(); tvSend(tvGot(m, { t:"tv_here" })); } noteHostAlive(); }
     if(m.t==="host_here"){ return; }
     if(m.t==="session"){ sessionId=m.session_id||sessionId; if(m.join_code) setJoinCode(m.join_code); return; }
     if(m.t==="mode"){
@@ -3515,9 +3522,9 @@
         /* SAY WHAT IS ON THE WALL (vp-tvclaim.js). The raffle and members consoles tell their host when
            the TV is not showing the draw, and only the TV knows. Answered to a console's own words,
            at most once per ten seconds per channel; the embedded game screen answers for itself. */
-        if(HOST_TYPES[m.t] && m.t!=="mode" && Date.now()-(saidShowing[game]||0)>10000){
+        if(tvGot(m).got || (HOST_TYPES[m.t] && m.t!=="mode" && Date.now()-(saidShowing[game]||0)>10000)){   /* a host STEP (any game's: a question, a song, a draw) is always answered, with its number (row 277), even before its game screen has loaded */
           saidShowing[game]=Date.now();
-          try{ c.send({ type:"broadcast", event:"msg", payload:{ t:"tv_here", showing:showingNow() } }); }catch(e){}
+          try{ c.send({ type:"broadcast", event:"msg", payload:tvGot(m, { t:"tv_here", showing:showingNow() }) }); }catch(e){}
         }
       }); }
       /* ANY traffic on a game channel is proof a host is running something. noteHostAlive() was
@@ -3556,7 +3563,7 @@
           if(st === "SUBSCRIBED"){
             tries = 0;
             noteDeaf(game, false);                 // THIS channel hears; the others keep their own clocks
-            try{ c.send({ type:"broadcast", event:"msg", payload:{ t:"tv_here", hello:true } }); }catch(e){}
+            try{ c.send({ type:"broadcast", event:"msg", payload:{ t:"tv_here", hello:true, ack:1 } }); }catch(e){}
             return;
           }
           if(st === "CHANNEL_ERROR" || st === "TIMED_OUT" || st === "CLOSED"){
