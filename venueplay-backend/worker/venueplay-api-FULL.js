@@ -17696,15 +17696,20 @@ function vpaCardBilling(sub, paidCents, venueCount, currency) {
   const st = sub && sub.status ? String(sub.status) : '';
   const cur = currency ? String(currency).toUpperCase() : null;
   const pausedCollection = !!(sub && sub.pause_collection && typeof sub.pause_collection === 'object');
+  /* Row 949-shoulds (review 949-final S1, 29 Nov 2026): has Stripe itself been told to stop? HQ's "Still inside their paid
+     period" leaned on our own cancel flag, so a cancel that failed to reach Stripe (an active, paid subscription still billing)
+     read "paid period". true = cancel_at_period_end or a cancel_at date is set; false = Stripe is still set to bill; null = no
+     subscription read. Display only: a field of the subscription the Worker already read, no new call. */
+  const cancelSet = sub ? !!(sub.cancel_at_period_end || sub.cancel_at) : null;
   /* More than one venue on the account: status and invoices are account-wide, not this venue's. Venue count unreadable:
      not checked, never a claim. */
-  if (typeof venueCount !== 'number' || !(venueCount >= 1)) return { state: 'unknown', status: st || null, paid_cents: null, currency: null, venues: null, paused_collection: pausedCollection };
-  if (venueCount > 1) return { state: 'group', status: st || null, paid_cents: null, currency: null, venues: venueCount, paused_collection: pausedCollection };
+  if (typeof venueCount !== 'number' || !(venueCount >= 1)) return { state: 'unknown', status: st || null, paid_cents: null, currency: null, venues: null, paused_collection: pausedCollection, cancel_set: cancelSet };
+  if (venueCount > 1) return { state: 'group', status: st || null, paid_cents: null, currency: null, venues: venueCount, paused_collection: pausedCollection, cancel_set: cancelSet };
   let state = 'unknown';
   if (known && paidCents > 0) state = 'paid';
   else if (st === 'trialing' && (!known || paidCents === 0)) state = 'trial';
   else if (st === 'active' || st === 'past_due') state = 'open';
-  return { state: state, status: st || null, paid_cents: known ? paidCents : null, currency: known ? cur : null, venues: venueCount, paused_collection: pausedCollection };
+  return { state: state, status: st || null, paid_cents: known ? paidCents : null, currency: known ? cur : null, venues: venueCount, paused_collection: pausedCollection, cancel_set: cancelSet };
 }
 function vpaTenureWords(createdAt, asAtMs) {
   const t = Date.parse(createdAt || '');

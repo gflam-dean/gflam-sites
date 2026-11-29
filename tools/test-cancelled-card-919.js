@@ -207,5 +207,22 @@ check('the card no longer tells HQ the spend is an estimate', !/is an estimate|c
 check('the HQ page no longer references the estimate field', HQ.indexOf('about_spend_cents') < 0 && HQ.indexOf('Spent (about)') < 0);
 check('the Worker no longer computes rate x players x months', WSRC.indexOf('about_spend_cents') < 0);
 check('no customer-facing string starts with "Missing" (833) in the new words', !/'Missing/.test(lift(HQ, 'cxBadgeWords')));
+/* 7. ROW 949-SHOULDS (review 949-final S1 + N1 + N2, HQ audit SHOULD 9). */
+var CB = (new Function(lift(WSRC, 'vpaCardBilling') + '\nreturn vpaCardBilling;'))();
+var cbSet = CB({ status: 'active', cancel_at_period_end: true }, 9000, 1, 'aud'), cbAt = CB({ status: 'active', cancel_at: 1767225600 }, 9000, 1, 'aud'),
+    cbNot = CB({ status: 'active', cancel_at_period_end: false, cancel_at: null }, 9000, 1, 'aud'), cbNone = CB(null, null, 1, null), cbGrp = CB({ status: 'active', cancel_at_period_end: true }, 9000, 3, 'aud');
+check('S1 Worker: cancel_set is true for cancel_at_period_end or a cancel_at date, false when Stripe is still set to bill, null with no subscription (group and unknown carry it too)',
+  cbSet.cancel_set === true && cbAt.cancel_set === true && cbNot.cancel_set === false && cbNone.cancel_set === null && cbGrp.cancel_set === true, [cbSet.cancel_set, cbAt.cancel_set, cbNot.cancel_set, cbNone.cancel_set, cbGrp.cancel_set]);
+check('S1 badge: active, paid, cancel set in Stripe: "Still inside their paid period"', badgeText(cbSet) === 'Still inside their paid period', badgeText(cbSet));
+check('S1 badge: active, paid, but Stripe has NO cancel set (our cancel did not reach Stripe): "Stripe still billing: cancel not set", never "paid period"', badgeText(cbNot) === 'Stripe still billing: cancel not set', badgeText(cbNot));
+check('S1 badge: an older Worker that sends no cancel_set keeps the old words', F.words({ state: 'paid', status: 'active', venues: 1, paid_cents: 9000 }) === 'Still inside their paid period');
+S.acctStatus = { fc: { id: 'fc', status: 'comp' } };
+check('N1 badge: a comp account says comp first, as Billing does ("Comp account, no charge"), even with an active paid subscription', F.words(cbSet, { founding_id: 'fc' }) === 'Comp account, no charge' && F.words(cbSet, { founding_id: 'fx' }) === 'Still inside their paid period', F.words(cbSet, { founding_id: 'fc' }));
+check('N1: the card passes its venue to the badge words', /esc\(cxBadgeWords\(bill, st\.v\)\)/.test(HQ));
+S.acctStatus = {};
+check('N2: the Cancelled filter option that lists every open account is named "Account still open", not "paid period"', HQ.indexOf('<option value="open">Account still open</option>') > 0 && HQ.indexOf('<option value="open">Still inside their paid period</option>') < 0);
+check('audit SHOULD 9: a cancelled free trial\'s card says "Their free trial ends", a paid one "Their last paid day" (Stripe\'s status decides)',
+  /\(billStateFromStripe\(cxBill\)==="trial" \? 'Their free trial ends' : 'Their last paid day'\)/.test(HQ) && /var cxBill = \(S\.bill\|\|\{\}\)\[st\.venue_id\] \|\| \(\(S\.detail\|\|\{\}\)\[st\.venue_id\] \|\| \{\}\)\.billing \|\| null;/.test(HQ));
+check('audit SHOULD 9: the Cancelled badge on the Venues list no longer promises a paid period to a free trial', /They keep playing until their current period \(paid or free trial\) ends, then it stops\./.test(HQ) && HQ.indexOf('until the end of their paid period, then it stops') < 0);
 Date.now = realNow;
 print((fails ? 'FAILED ' + fails + ' of ' : 'ALL ') + ran + ' checks' + (fails ? '' : ' passed'));
