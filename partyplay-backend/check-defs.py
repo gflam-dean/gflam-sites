@@ -37,7 +37,10 @@ BUILTIN = set("""if for while switch catch function return typeof new delete voi
  PPConfig PPLicence PPTicket PPQuiz PPPhoto PPVideo VPSign VPGaming VPFollow VPScreenRouter
  vpAsk vpTell vpAskText vpTellOnce vpInfo""".split())
 
-REGEX_AFTER_WORD = set("""return typeof case do else in of new delete void throw yield await
+# `of`, `yield` and `await` are NOT here (30 Nov 2026 review): in a plain script each is a legal name
+# (`var of = 6; of / 2`), so a slash after one can be a division, and reading it as a regex hid the
+# missing call after it. The words left can never be a value in a script.
+REGEX_AFTER_WORD = set("""return typeof case do else in new delete void throw
  instanceof""".split())
 
 
@@ -136,7 +139,8 @@ def strip_comments(src):
                 w = k
                 while w >= 0 and (out[w].isalnum() or out[w] in "_$"):
                     w -= 1
-                if "".join(out[w + 1:k + 1]) in REGEX_AFTER_WORD:
+                # ...unless it is a PROPERTY: `x.return / y` and `o.of / 2` are values, so that slash divides.
+                if "".join(out[w + 1:k + 1]) in REGEX_AFTER_WORD and not (w >= 0 and out[w] == "."):
                     prev = "("
             # `</b>` IS NOT A REGEX. '<' is a JavaScript operator, so "</div>"
             # in an HTML file read as a regex opening after '<', ran to the '/'

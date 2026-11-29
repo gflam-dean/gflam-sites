@@ -171,6 +171,10 @@
   "checks": 21,
   "counted_by": "lines"
  },
+ "tools/check-defs-adversarial.test.py": {
+  "checks": 11,
+  "counted_by": "lines"
+ },
  "tools/clip-fade-in-chrome.test.py": {
   "checks": 60,
   "counted_by": "lines"
