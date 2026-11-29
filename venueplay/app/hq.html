@@ -2577,7 +2577,7 @@
   function stateBadgeFor(v){
     if(!v) return '<span class="badge">Unknown</span>';
     if(isArchived(v)) return '<span class="badge suspend">Archived</span>';
-    if(isCancelling(v)) return '<span class="badge suspend" title="They have cancelled. They keep playing until their current period (paid or free trial) ends, then it stops.">Cancelled</span>';
+    if(isCancelling(v)) return '<span class="badge suspend" title="They have cancelled. They keep playing until the end of their paid period or free trial, then it stops.">Cancelled</span>';
     if(v.status==="suspended") return '<span class="badge suspend">'
       + (v.suspended_reason==="nonpayment"?"Unpaid":v.suspended_reason==="ended"?"Ended":"Paused")+'</span>';
     if(S.live && S.live[v.id]) return '<span class="badge live">Live now</span>';
