@@ -56,7 +56,7 @@
   "counted_by": "total"
  },
  "partyplay-backend/lib/pp-phone-send-ack.test.js": {
-  "checks": 35,
+  "checks": 43,
   "counted_by": "lines"
  },
  "partyplay-backend/lib/pp-photo-downloads.test.js": {

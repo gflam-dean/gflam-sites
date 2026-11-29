@@ -64,7 +64,17 @@ var bar = { hidden: true, className: "ppconn", innerHTML: "", attrs: {},
   setAttribute: function (k, v) { this.attrs[k] = String(v); } };
 function $(id) { return id === "ppConn" ? bar : null; }
 var timers = [];
-function setTimeout(f, ms) { timers.push({ f: f, ms: ms }); return timers.length; }
+var now = 0;
+function setTimeout(f, ms) { timers.push({ f: f, ms: ms, at: now + ms }); return timers.length; }
+function advance(ms) {
+  var end = now + ms;
+  for (;;) {
+    var due = timers.filter(function (x) { return x.f && x.at <= end; }).sort(function (a, b) { return a.at - b.at; })[0];
+    if (!due) break;
+    now = due.at; var f = due.f; due.f = null; f();
+  }
+  now = end;
+}
 function clearTimeout(id) { if (id && timers[id - 1]) timers[id - 1].f = null; }
 function runTimers() { var t = timers; timers = []; t.forEach(function (x) { if (x.f) x.f(); }); }
 var paints = [], msgs = [];
@@ -164,6 +174,28 @@ ch.status("SUBSCRIBED"); drainMicrotasks();
 pass("back again: the bar goes", bar.hidden === true);
 ch.status("CLOSED"); ch.status("SUBSCRIBED"); runTimers();
 pass("a blip that recovered inside two seconds never shows the bar", bar.hidden === true);
+
+print("== a run of errors still shows Reconnecting two seconds after the first ==");
+timers = []; _ppConnLost = false; _ppLostT = null;
+ch.status("SUBSCRIBED"); drainMicrotasks();
+pass("control: connected, no bar", bar.hidden === true);
+for (var e1 = 0; e1 < 3; e1++) { ch.status("CHANNEL_ERROR"); advance(500); }
+pass("errors every half second: nothing yet at 1.5 s", bar.hidden === true);
+ch.status("CHANNEL_ERROR"); advance(500);
+pass("errors every half second: the bar shows at 2 s", bar.hidden === false && /Reconnecting/.test(bar.innerHTML), bar.innerHTML);
+for (var e2 = 0; e2 < 4; e2++) { ch.status("TIMED_OUT"); advance(500); }
+pass("more errors while it is up keep the bar up", bar.hidden === false);
+ch.status("SUBSCRIBED"); drainMicrotasks();
+pass("back again: the bar goes", bar.hidden === true);
+ch.status("CHANNEL_ERROR"); advance(900); ch.status("CHANNEL_ERROR"); advance(900);
+ch.status("SUBSCRIBED"); drainMicrotasks(); advance(5000);
+pass("one drop with errors that recovers before 2 s never shows the bar", bar.hidden === true);
+ch.status("CLOSED"); advance(2100);
+pass("a second, separate drop shows the bar again", bar.hidden === false);
+ch.status("SUBSCRIBED"); drainMicrotasks();
+ch.status("CLOSED"); advance(1000); ch.status("CLOSED"); advance(1000);
+pass("a third drop shows it too, counted from its own first error", bar.hidden === false);
+ch.status("SUBSCRIBED"); drainMicrotasks();
 
 print("== off a game, the waiting screen speaks for itself ==");
 ch.say({ t: "lobby" });

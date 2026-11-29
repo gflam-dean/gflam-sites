@@ -393,10 +393,12 @@
     list.forEach(function(f){ if(window._ppSend) window._ppSend(f.o); });
   }
   function connDropped(){
-    clearTimeout(_ppLostT);
-    _ppLostT = setTimeout(function(){ if(!_ppLive){ _ppConnLost = true; connPaint(); } }, 2000);
+    /* Start the two seconds once per drop. While the client retries it can raise an error every
+       second or faster; restarting the timer on each one meant it never ran out and the bar never showed. */
+    if(_ppLostT) return;
+    _ppLostT = setTimeout(function(){ _ppLostT = null; if(!_ppLive){ _ppConnLost = true; connPaint(); } }, 2000);
   }
-  function connBack(){ clearTimeout(_ppLostT); _ppConnLost = false; resendFailed(); }
+  function connBack(){ clearTimeout(_ppLostT); _ppLostT = null; _ppConnLost = false; resendFailed(); }
   function connPaint(){
     _ppFailed = _ppFailed.filter(stillOpen);
     var bar = $("ppConn"); if(!bar) return;
@@ -476,6 +478,7 @@
   function hangUp(){
     var old = _ppChannel; _ppChannel = null; _ppLive = false;
     clearTimeout(_ppLostT); _ppConnLost = false; _ppFailed = []; connPaint();
+    _ppLostT = null;
     try{ if(old && old.unsubscribe) old.unsubscribe(); }catch(e){}
   }
 
