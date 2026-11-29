@@ -217,8 +217,8 @@ def setting(r):
     r.ask(h, OPEN_ADV); time.sleep(0.4)
     s = r.json(h, SETTING)
     ok('it opens on exactly what it had: "The last 5 questions"', s.get('dbl') == 'On' and s.get('sel') == 'last' and 'The last 5 questions' in (s.get('opts') or []), s)
-    ok('  with its box (5) and the words "The last 5 questions of the night score double"', s.get('last') is True and s.get('lastVal') == '5'
-       and (s.get('note') or '').startswith('The last 5 questions of the night score double'), s)
+    ok('  with its box (5) and the words "The last 5 questions of this game score double"', s.get('last') is True and s.get('lastVal') == '5'
+       and (s.get('note') or '').startswith('The last 5 questions of this game score double'), s)
     ok('  and its countdown is still OFF', s.get('cd') == 'Off', s)
     v = r.json(h, '(function(){ function on(id){ var g=document.getElementById(id); return [].filter.call(g.querySelectorAll("button"),function(x){ return x.classList.contains("on"); }).map(function(x){ return x.textContent; }).join(); }'
                   ' return [on("cfgSpeed"), on("cfgBuzzer"), (function(){ var b=document.querySelector("#cfgBuzzWhere button.on"); return b ? b.getAttribute("data-v") : ""; })()]; })()')

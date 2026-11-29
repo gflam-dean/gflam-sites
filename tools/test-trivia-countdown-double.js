@@ -195,11 +195,11 @@ function runLifted(fnText, over) {
   C.G.doubleRound = 2;
   show('round 2 of 30', words() === 'Round 2 (questions 11 to 20) scores double, speed bonus included. A round is 10 questions.', words());
   C.n = 12; C.G.doubleRound = 3;
-  show('round 3 picked on a 12-question night: the last round, and it says so', /^The last round \(questions 11 to 12\)/.test(words()) && /Tonight has 2 rounds, so the last one doubles\./.test(words()), words());
+  show('round 3 picked on a 12-question night: the last round, and it says so', /^The last round \(questions 11 to 12\)/.test(words()) && /This game has 2 rounds, so the last one doubles\./.test(words()), words());
   C.n = 10; C.G.doubleRound = 0;
-  show('10 questions is one round: every question doubles', words() === 'Tonight is one round of 10 questions, so every question scores double, speed bonus included.', words());
+  show('10 questions is one round: every question doubles', words() === 'This game is one round of 10 questions, so every question scores double, speed bonus included.', words());
   C.G.doubleMode = 'last'; C.G.doubleLast = 5;
-  show('a venue on "the last N questions" reads exactly that', words() === 'The last 5 questions of the night score double, speed bonus included.', words());
+  show('a venue on "the last N questions" reads exactly that', words() === 'The last 5 questions of this game score double, speed bonus included.', words());
   C.G.doublePoints = false;
   show('off says off', /^Off\./.test(words()), words());
 
@@ -249,6 +249,51 @@ function runLifted(fnText, over) {
   show('the question is asked about 2.6 seconds later', timers.length === 1 && timers[0][1] >= 2000 && timers[0][1] <= 3500, JSON.stringify(timers.map(function(t){ return t[1]; })));
   timers[0][0]();
   show('and then it is asked, once', asked === 1, String(asked));
+
+  /* R5 (review 30 Nov 2026): the 2.6 s timer belongs to the game and the moment it was armed in */
+  function introRig(status){
+    var o = { sent:[], timers:[], asked:0 };
+    o.NQ = { G:{ busy:false, gameId:'g1', status:status, doubleRoundNo:3, doubleFirstQi:21, roundIntroFor:'', current:{ qi:20 } },
+      send:function(m){ o.sent.push(m); }, bcast:function(m){ o.sent.push(m); }, setTimeout:function(f, ms){ o.timers.push([f, ms]); return 1; },
+      clearTick:function(){}, clearErrForAction:function(){}, apiPost:function(){ o.asked++; return new Promise(function(){}); }, ROUND_INTRO_MS:2600 };
+    o.NQ.introDue = runLifted(liftFrom(H, 'introDue'), o.NQ);
+    o.NQ.nextQuestion = runLifted(liftFrom(H, 'nextQuestion'), o.NQ);
+    o.NQ.nextQuestion();
+    return o;
+  }
+  var ir = introRig('reveal');
+  ir.timers[0][0]();
+  show('normal intro after a reveal: the question is asked once, and Next is free again', ir.asked === 1 && ir.timers.length === 1 && ir.NQ.G.introOn === false, ir.asked + ' ' + ir.timers.length);
+  ir = introRig('reveal');
+  ir.NQ.G.status = 'setup';   // what endRound() does (End round, and End game while a game runs)
+  ir.timers[0][0]();
+  show('End round tapped during the intro: no question goes to the TV or phones of the ended game', ir.asked === 0 && ir.NQ.G.busy === false && ir.NQ.G.introOn === false, ir.asked + ' busy ' + ir.NQ.G.busy);
+  ir = introRig('reveal');
+  ir.NQ.G.status = 'setup'; ir.NQ.G.gameId = '';   // End game outside a live game clears the game
+  ir.timers[0][0]();
+  show('End game during the intro: nothing asked, no "This game is not running"', ir.asked === 0, String(ir.asked));
+  ir = introRig('reveal');
+  var G2 = ir.NQ.G; G2.gameId = 'g2'; G2.status = 'ready'; G2.busy = false; G2.current = null; G2.doubleRoundNo = 0; G2.doubleFirstQi = 0;   // a new game started inside the old 2.6 s, its lobby still filling
+  var sentB = ir.sent.length;
+  ir.timers[0][0]();
+  show('a new game started during the old intro: the old timer does nothing to it (no question 1 before its show)', ir.asked === 0 && ir.sent.length === sentB && G2.gameId === 'g2' && G2.status === 'ready', ir.asked + ' ' + JSON.stringify(ir.sent.slice(sentB)));
+  ir = introRig('roundboard');   // a paper night: "Start round 3" from the round's board
+  ir.timers[0][0]();
+  show('a paper night starting the round from its board still gets its question after the intro', ir.asked === 1, String(ir.asked));
+
+  print('\na game of one round: no round intro');
+  var I1 = { doubleRoundNo:1, doubleFirstQi:1, roundIntroFor:'', gameId:'g3', current:null, qtotal:10, doubleSeqs:[1,2,3,4,5,6,7,8,9,10] };
+  var due1 = runLifted(liftFrom(H, 'introDue'), { G:I1 });
+  show('10 questions, all of them double (one round): no "Round 1 / Double points" before question 1', due1() === false);
+  I1.qtotal = 6; I1.doubleSeqs = [1,2,3,4,5,6];
+  show('6 questions (one short round): no intro either', due1() === false);
+  I1.qtotal = 25; I1.doubleSeqs = [1,2,3,4,5,6,7,8,9,10];
+  show('control: round 1 of a 25-question game still gets its intro', due1() === true);
+  var ir1 = introRig('ready');
+  ir1.NQ.G.doubleRoundNo = 1; ir1.NQ.G.doubleFirstQi = 1; ir1.NQ.G.current = null; ir1.NQ.G.qtotal = 10; ir1.NQ.G.doubleSeqs = [1,2,3,4,5,6,7,8,9,10];
+  ir1.sent.length = 0; ir1.timers.length = 0; ir1.asked = 0; ir1.NQ.G.busy = false; ir1.NQ.G.roundIntroFor = '';
+  ir1.NQ.nextQuestion();
+  show('Next on a one-round game asks question 1 at once (no intro sent, no 2.6 s wait)', ir1.asked === 1 && ir1.timers.length === 0 && !ir1.sent.some(function(m){ return m.t === 'roundintro'; }), ir1.asked + ' ' + JSON.stringify(ir1.sent));
   var tvc = runLifted(liftFrom(H, 'tvCountdown'), { G:{ countdown:true }, DEMO:true });
   show('a demo console never asks the TV to tick', tvc() === false && runLifted(liftFrom(H, 'tvCountdown'), { G:{ countdown:true }, DEMO:false })() === true);
 

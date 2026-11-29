@@ -426,7 +426,7 @@
                   <div class="field" style="margin:0"><select id="cfgDoubleRound" aria-label="Which round scores double"><option value="0">The last round</option></select></div>
                 </div>
                 <div class="field hidden" id="doubleLastRow" style="margin:8px 0 0"><label for="cfgDoubleLast">How many of the last questions</label><input type="number" id="cfgDoubleLast" class="mono" min="1" max="100" value="10"></div>
-                <div class="note" id="doubleNote" style="margin-top:4px">Off. Turn it on to make one round of the night score double.</div>
+                <div class="note" id="doubleNote" style="margin-top:4px">Off. Turn it on to make one round of this game score double.</div>
               </div>
               <!-- THE COUNTDOWN SOUND (Dean, 7 Nov 2026, feedback 9 item 11): the TV ticks the last 10 seconds of each
                    question, then buzzes at time up. OFF unless the venue switches it on; saved for the venue. -->
@@ -1455,6 +1455,10 @@
   var ROUND_INTRO_MS=2600;
   function introDue(){
     if(!(G.doubleRoundNo>0 && G.doubleFirstQi>0) || G.roundIntroFor===G.gameId) return false;
+    /* A game of one round has no "Round 2": every question doubles, so "Round 1 / Double points" before question 1
+       is noise, every game (review 30 Nov 2026). The Worker's doubleRoundRange gives one round exactly when the
+       round starts on question 1 and doubles the whole game. */
+    if(G.doubleFirstQi===1 && G.qtotal>0 && (G.doubleSeqs||[]).length>=G.qtotal) return false;
     var nextQi=(G.current && (G.current.qi||0)) ? (G.current.qi+1) : 1;
     return nextQi===G.doubleFirstQi;
   }
@@ -1487,7 +1491,11 @@
     if(introDue()){
       G.roundIntroFor=G.gameId; G.introOn=true; G.busy=true; clearTick(); clearErrForAction();
       send({ t:"roundintro", game_id:G.gameId, round:G.doubleRoundNo, words:"Double points" });   // the TV only: the phones are approved as they are
-      setTimeout(function(){ G.busy=false; G.introOn=false; nextQuestion(); }, ROUND_INTRO_MS);
+      /* Only for the same game still where it was (review 30 Nov 2026, R5): End round or End game inside the 2.6 s
+         sets the status to setup (and End game can clear the game), and a new game has a new id. Without this the
+         timer asked a question of a game the host had just ended (slow wifi), or showed "This game is not running". */
+      var gid=G.gameId, st=G.status;
+      setTimeout(function(){ G.busy=false; G.introOn=false; if(G.gameId===gid && G.status===st) nextQuestion(); }, ROUND_INTRO_MS);
       return;
     }
     clearErrForAction(); G.busy=true; clearTick(); clearTimeout(G.roundT); G.roundT=null;   // a round's board never lands on the next question
@@ -2551,12 +2559,12 @@
   function dblRange(r){ var len=dblRoundLen(), n=effectiveCount(), rounds=dblRoundsTonight(); var k=(r>=1 && r<=rounds) ? r : rounds;
     return { round:k, from:(k-1)*len+1, to:Math.min(n, k*len), rounds:rounds }; }
   function doubleWords(){
-    if(!G.doublePoints) return "Off. Turn it on to make one round of the night score double.";
-    if(G.doubleMode==="last") return "The last "+G.doubleLast+" question"+(G.doubleLast===1?"":"s")+" of the night score double, speed bonus included.";
+    if(!G.doublePoints) return "Off. Turn it on to make one round of this game score double.";
+    if(G.doubleMode==="last") return "The last "+G.doubleLast+" question"+(G.doubleLast===1?"":"s")+" of this game score double, speed bonus included.";
     var rg=dblRange(G.doubleRound), n=effectiveCount();
-    if(rg.rounds===1) return "Tonight is one round of "+n+" question"+(n===1?"":"s")+", so every question scores double, speed bonus included.";
+    if(rg.rounds===1) return "This game is one round of "+n+" question"+(n===1?"":"s")+", so every question scores double, speed bonus included.";
     var which = G.doubleRound>=1 && G.doubleRound<=rg.rounds ? ("Round "+rg.round) : "The last round";
-    var more = G.doubleRound>rg.rounds ? (" Tonight has "+rg.rounds+" rounds, so the last one doubles.") : "";
+    var more = G.doubleRound>rg.rounds ? (" This game has "+rg.rounds+" rounds, so the last one doubles.") : "";
     return which+" (questions "+rg.from+" to "+rg.to+") scores double, speed bonus included. A round is "+dblRoundLen()+" questions."+more;
   }
   function paintDouble(){
