@@ -117,5 +117,30 @@ show('SHOULD 8: while sheets are photographed the phone says to keep it away fro
 drawWait({ state: 'asking', round: 1, rounds: 4 });
 show('and not while the round is still being asked', $('waitFoot').textContent === 'This page checks every few seconds.');
 
+/* NOT OPEN TO VENUES YET (review G2, 30 Nov 2026, M1): the settings row is hidden in the markup and shown only for HQ (owner or
+   accounts) or a test venue, by the page's own gatePaperPhoto, RUN here against a stand-in row. The game Worker's refusal of a
+   forged switch-on is pinned in tools/test-paper-trivia-photo.js. */
+print('\nsettings: the photo switch is shown only to HQ or a test venue (review G2, M1)');
+show('the row is hidden in the page as served, before any script runs', /<div class="row hidden" id="trPaperRow"><div class="t"><div class="n">Paper answer sheets, marked by photo<\/div>/.test(set));
+var gpSrc = (/  var PAPER_TEST_SLUG_RE=[^\n]*\n/.exec(set) || [''])[0] + fnBody(set, 'paperPhotoAllowed') + (/  function gatePaperPhoto\(ctx\)\{[^\n]*\n/.exec(set) || [''])[0];
+show('settings.html has paperPhotoAllowed and gatePaperPhoto', /function paperPhotoAllowed\(ctx\)/.test(gpSrc) && /function gatePaperPhoto\(ctx\)/.test(gpSrc));
+show('gatePaperPhoto runs in the page start, before the page is shown', /gatePaperPhoto\(ctx\);\s*loadTriviaShow\(\);\s*\$\("body"\)\.classList\.remove\("hidden"\);/.test(set));
+function rowShown(ctx) {
+  var cls = { hidden: true }, row = { classList: { toggle: function (c, on) { cls[c] = !!on; } } };
+  var gate = new Function('$', gpSrc + '\nreturn gatePaperPhoto;')(function (id) { return id === 'trPaperRow' ? row : null; });
+  gate(ctx);
+  return cls.hidden === false;
+}
+var REAL = { name: 'The Mini Bar', slug: 'the-mini-bar' };
+show('a real venue\'s owner does not see the row', rowShown({ isAdmin: false, role: 'owner', venue: REAL }) === false);
+show('a real venue\'s manager does not see the row', rowShown({ isAdmin: false, role: 'manager', venue: REAL }) === false);
+show('a lookalike name (The Contest Hotel, contest-hotel) is a real venue: no row', rowShown({ isAdmin: false, role: 'owner', venue: { name: 'The Contest Hotel', slug: 'contest-hotel' } }) === false);
+show('no venue row at all: no row', rowShown({ isAdmin: false, role: 'owner', venue: null }) === false);
+show('a Gflam "staff" admin does not see it (the Worker accepts owner or accounts only)', rowShown({ isAdmin: true, adminRole: 'staff', role: 'admin', venue: REAL }) === false);
+show('HQ (owner admin) sees it at a real venue', rowShown({ isAdmin: true, adminRole: 'owner', role: 'admin', venue: REAL }) === true);
+show('HQ (accounts admin) sees it', rowShown({ isAdmin: true, adminRole: 'accounts', role: 'admin', venue: REAL }) === true);
+show('a test venue by slug (test-alpha) sees it', rowShown({ isAdmin: false, role: 'owner', venue: { name: 'Alpha', slug: 'test-alpha' } }) === true);
+show('a test venue by name (Test Alpha) sees it', rowShown({ isAdmin: false, role: 'owner', venue: { name: 'Test Alpha', slug: 'alpha-bar' } }) === true);
+
 if (bad) { print('\n' + bad + ' FAILED of ' + ran); throw new Error('paper photo console: ' + bad + ' failed'); }
 print('\nALL ' + ran + ' CHECKS PASSED');

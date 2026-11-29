@@ -2576,7 +2576,7 @@
   "counted_by": "lines"
  },
  "tools/test-paper-photo-console.js": {
-  "checks": 38,
+  "checks": 50,
   "counted_by": "lines"
  },
  "tools/paper-photo-in-chrome.test.py": {

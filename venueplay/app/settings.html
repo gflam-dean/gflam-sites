@@ -219,7 +219,11 @@ if(/[?&]embed=1(&|$)/.test(location.search)) document.documentElement.className 
       <div class="card">
         <div class="row" style="border-top:0;padding-top:0"><div class="t"><div class="n">Show the leaderboard after each round</div><div class="d">At the end of each round (every 10 questions) the TV shows the top three, then everyone's scores.</div></div><div class="sw on" data-tk="round_board" role="switch" tabindex="0" aria-checked="true" aria-label="Show the leaderboard after each round"></div></div>
         <div class="row"><div class="t"><div class="n">Suspense reveal at the end of the night</div><div class="d" id="trSuspenseHelp">After your one tap, the TV shows 3rd place, then 2nd, then "And the winner is...", then the winner, by itself.</div></div><div class="sw on" data-tk="end_suspense" role="switch" tabindex="0" aria-checked="true" aria-label="Suspense reveal at the end of the night"></div></div>
-        <div class="row"><div class="t"><div class="n">Paper answer sheets, marked by photo</div><div class="d">For regulars without a phone: teams colour in a printed sheet and you photograph it after each round. Off unless you turn it on.</div></div><div class="sw" data-tk="paper_photo" role="switch" tabindex="0" aria-checked="false" aria-label="Paper answer sheets, marked by photo"></div></div>
+        <!-- PHOTO MARKING IS NOT READY FOR VENUES YET (review G2, 30 Nov 2026, M1): the row is hidden, and shown only to HQ (an owner or
+             accounts admin, the same two roles the game Worker accepts) or on a test venue (its slug or name says test, the HQ rule
+             testByName). The game Worker refuses paper_photo:true from anyone else (/host/game-prefs), so unhiding this row in a
+             browser saves nothing. Open it to venues only when the sweep fix, the privacy paragraph and Dean's yes are all in. -->
+        <div class="row hidden" id="trPaperRow"><div class="t"><div class="n">Paper answer sheets, marked by photo</div><div class="d">For regulars without a phone: teams colour in a printed sheet and you photograph it after each round. Off unless you turn it on.</div></div><div class="sw" data-tk="paper_photo" role="switch" tabindex="0" aria-checked="false" aria-label="Paper answer sheets, marked by photo"></div></div>
         <div class="note" id="trFoot" style="margin-top:8px">The whole leaderboard comes up 60 seconds after the winner and stays for 2 minutes, then the TV goes back to your slides. If you don't tap, the TV carries on by itself.</div>
         <div class="msg" id="trMsg" role="status"></div>
       </div>
@@ -317,6 +321,7 @@ if(/[?&]embed=1(&|$)/.test(location.search)) document.documentElement.className 
     gateOwnerOnly(ctx);
     paintVenueCode();
     paintPermits(ctx);
+    gatePaperPhoto(ctx);
     loadTriviaShow();
     $("body").classList.remove("hidden");
     tellHeight();
@@ -385,6 +390,15 @@ if(/[?&]embed=1(&|$)/.test(location.search)) document.documentElement.className 
   /* PAPER ANSWER SHEETS MARKED BY PHOTO (INBOX 371): OFF unless the venue switches it on (a new setting is off for every venue
      already here). Saved as game_prefs.trivia.paper_photo with the two above; only true turns it on. */
   var paperPhoto=false, paperTouched=false;   // saved only once this switch is flipped, so the end-of-night switches save their two keys alone
+  /* Who may see the photo switch (review G2, 30 Nov 2026, M1): HQ (owner or accounts) or a test venue. Everyone else never sees
+     the row; the game Worker says the same (ptMaySwitchOn), so this is the look, not the lock. */
+  var PAPER_TEST_SLUG_RE=/(^|-)test(-|$)/i;
+  function paperPhotoAllowed(ctx){
+    if(ctx && ctx.isAdmin && (ctx.adminRole==="owner" || ctx.adminRole==="accounts")) return true;
+    var v=(ctx && ctx.venue) || null;
+    return !!v && (PAPER_TEST_SLUG_RE.test(String(v.slug || "")) || /^\s*test\b/i.test(String(v.name || "")));
+  }
+  function gatePaperPhoto(ctx){ var row=$("trPaperRow"); if(row) row.classList.toggle("hidden", !paperPhotoAllowed(ctx)); }
   var TRIVIA_HELP={
     on:'After your one tap, the TV shows 3rd place, then 2nd, then "And the winner is...", then the winner, by itself.',
     off:"After your one tap, the TV goes straight to the whole leaderboard."
