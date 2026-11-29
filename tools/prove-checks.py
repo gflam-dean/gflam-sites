@@ -33800,6 +33800,37 @@ MUTATIONS = [
      'rPhones = hasReal ? st.realPlayers : 0',
      'rPhones = st.totalPlayers',
      'the cancelled card counts kicked players as phones'),
+    # ---- 30 Nov 2026 (INBOX 843 suites, new since the live release): the old free-month cancel link must never switch off a
+    # ---- venue with a card (venueplay-backend/worker/cancel-link-card.test.js), and the failed-card 90-day clock
+    # ---- (venueplay-backend/worker/nonpayment-clock.test.js). Each row hand-broken RED on 30 Nov.
+    ('cancel-link-card.test.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     '  if (cs.signedUp || !cs.known) {',
+     '  if (cs.signedUp) {',
+     'a card check that could not be made lets the cancel through, so a paying venue is switched off on a failed read'),
+    ('cancel-link-card.test.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     '      if (!res.ok) return { known: false, signedUp: false };',
+     '      if (!res.ok) return { known: true, signedUp: false };',
+     'a founding lookup that answers 500 reads as no card, so the cancel link switches the venue off'),
+    ('cancel-link-card.test.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     '  if (venue && venue.founding_id && venue.founding_id !== foundingId) ids.push(venue.founding_id);',
+     '',
+     "only the link's own account is asked, so a venue moved by hand onto a paying account can still be cancelled"),
+    ('cancel-link-card.test.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     '  if (founding.stripe_subscription_id) return true;',
+     '',
+     'a venue with a live Stripe subscription but a trial status reads as a prospect and is cancelled while Stripe keeps charging'),
+    ('nonpayment-clock.test.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     '        const stamped = Object.assign({ nonpayment_since: new Date().toISOString() }, susp);',
+     '        const stamped = Object.assign({}, susp);',
+     'a venue switched off for a failed card gets no 90-day clock, so its player data is never cleared'),
+    ('nonpayment-clock.test.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     '            if (/nonpayment_since|42703|PGRST204/.test(String((e && e.message) || e))) break;',
+     '            break;',
+     'any failed stamped write (a timeout) falls back to the plain write and leaves an old stale clock on the row'),
+    ('nonpayment-clock.test.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     '      await vpaClearNonpaymentClock(env, v.id);   // its failed-card clock stops too (migration 233)',
+     '',
+     'a venue that pays and is switched back on keeps its failed-card clock, so the sweep clears a paying venue'),
 ]
 
 
