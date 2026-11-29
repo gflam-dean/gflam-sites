@@ -2323,6 +2323,10 @@
   "checks": 12,
   "counted_by": "lines"
  },
+ "venueplay-backend/worker/host-plan.test.js": {
+  "checks": 101,
+  "counted_by": "lines"
+ },
  "venueplay-backend/worker/metering.test.js": {
   "checks": 22,
   "counted_by": "lines"

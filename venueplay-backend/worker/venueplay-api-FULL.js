@@ -617,6 +617,8 @@ export default {
       if (request.method === 'POST' && path === '/admin/login-remove'    && typeof vpaHandleLoginRemove === 'function')    return await vpaHandleLoginRemove(request, env, json);
       if (request.method === 'POST' && path === '/admin/login-mobile'    && typeof vpaHandleLoginMobile === 'function')    return await vpaHandleLoginMobile(request, env, json);
       if (request.method === 'POST' && path === '/admin/audit'           && typeof vpaHandleAudit === 'function')          return await vpaHandleAudit(request, env, json);
+      // The host plan (INBOX 854, migration 235). Behind VPH_HOST_PLAN, OFF: until then these answer exactly the 404 below.
+      if ((path.indexOf('/host-plan/') === 0 || path.indexOf('/admin/host-plan/') === 0) && typeof vphRoute === 'function') return await vphRoute(request, env, json, path);
       return json({ error: 'not found' }, 404);
     } catch (err) {
       // Do not leak internal error text publicly. On authenticated owner/admin endpoints only,
@@ -28964,4 +28966,415 @@ async function vpjAdminVenue(request, env, json) {
   (early || []).concat(ev || []).forEach((e) => { if (e.event === 'page_left') return; items.push({ at: e.at, what: vpjSayEvent(e, lm), region: e.region, device: e.device }); });
   items.sort((a, c) => Date.parse(a.at) - Date.parse(c.at));
   return json({ ok: true, journey: items.slice(0, 300) });
+}
+
+/* ==========================================================================================
+   THE HOST PLAN (INBOX 854; host-launch-readiness-30nov.md jobs 2 and 5; migration 235)
+
+   A trivia host or trivia company runs nights at venues that are NOT on venueplay, and pays for them: $2.50 a team a
+   month, counted per phone, trivia and musical bingo (Dean, 10 Nov 2026, memory trivia-host-pricing). The venue pays no
+   base fee. HQ bills hosts BY HAND to start with (Dean, 27 Nov 2026, A233), so nothing here talks to Stripe: HQ records
+   what it billed on vp_host_bills and the host sees their own record.
+
+   BEHIND ONE SWITCH, OFF: VPH_HOST_PLAN = '1'. While it is off (the variable is not set, which is today) every route
+   below answers exactly what an unknown route answers (404 'not found') and reads nothing, so no venue, host or page sees
+   any difference. Then HQ's per-host switch (vp_host_accounts.plan_on, false by default) must be on before a bill can be
+   recorded for that host.
+
+   WHO SEES WHAT. The four tables are service role only (migration 235), so this file is the only door:
+     /host-plan/*        the signed-in HOST, their own host account only (matched by their login, never by an id they send)
+     /admin/host-plan/*  HQ, owner or accounts role only (the same roles that may touch billing in vpbRequireOwner)
+   A venue login is never a host account, so it cannot reach a host's team counts or bills. Nothing here reads or returns
+   player data.
+
+   A PAYING VENUE IS NEVER A HOST-PLAN VENUE. A venue with its own venueplay account (founding_id) or in a group
+   (group_id) adds its host FREE from Account > People (Dean, 11 Nov 2026: never charge twice for one venue night), so
+   /admin/host-plan/venue-link refuses it.
+
+   TEAM COUNT. Up applies now (on the next bill); down waits in pending_team_count and is applied when HQ records the
+   next bill (group billing rule, memory group-billing-one-cycle-prorata: a decrease takes effect from the next cycle).
+   ========================================================================================== */
+const VPH_GAMES = ['trivia', 'musical'];
+const VPH_TEAM_MAX = 500;
+const VPH_DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+/* The settled host price (Dean, 10 Nov 2026), GST inclusive like every venueplay price. Used ONLY to suggest the amount
+   on HQ's hand bill; HQ types what it actually billed, and that is what is recorded. */
+const VPH_TEAM_RATE_CENTS = 250;
+const VPH_STATUSES = ['pending', 'active', 'paused', 'ended'];
+const VPH_UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+
+function vphOn(env) { return !!(env && String(env.VPH_HOST_PLAN || '') === '1'); }
+
+/* A read that FAILS CLOSED: a failed read (or migration 235 not run) throws, and the route answers 503. vpaSelect
+   would answer [] and "no host account" or "no bills" would be a wrong answer, not an error. */
+async function vphRead(env, table, query) {
+  const res = await fetch(env.SUPABASE_URL + '/rest/v1/' + table + '?' + query, { headers: vpaHeaders(env) });
+  if (!res.ok) { const e = new Error('read ' + table + ': ' + res.status); e.vph503 = true; throw e; }
+  const rows = await res.json();
+  if (!Array.isArray(rows)) { const e = new Error('read ' + table + ': not a list'); e.vph503 = true; throw e; }
+  return rows;
+}
+async function vphWrite(env, method, table, query, body, prefer) {
+  const res = await fetch(env.SUPABASE_URL + '/rest/v1/' + table + (query ? '?' + query : ''), {
+    method: method, headers: { ...vpaHeaders(env), 'Prefer': prefer || 'return=representation' }, body: JSON.stringify(body) });
+  const text = await res.text().catch(() => '');
+  if (!res.ok) { const e = new Error(table + ' ' + method + ' ' + res.status + ': ' + text.slice(0, 200)); e.status = res.status; e.dup = /23505/.test(text) || res.status === 409; throw e; }
+  try { return text ? JSON.parse(text) : null; } catch (_) { return null; }
+}
+async function vphEvent(env, hostId, venueId, action, detail, actor, actorLabel) {
+  try {
+    await vphWrite(env, 'POST', 'vp_host_events', '', { host_id: hostId || null, venue_id: venueId || null, action: action,
+      detail: detail || {}, actor: actor || null, actor_label: String(actorLabel || '').slice(0, 80) || null }, 'return=minimal');
+  } catch (e) { console.error('host plan audit failed', action, String((e && e.message) || e).slice(0, 200)); }
+}
+
+/* --- shapes, one copy each --- */
+function vphGames(v) {
+  if (!Array.isArray(v)) return null;
+  const out = [];
+  for (const g of v) { if (VPH_GAMES.indexOf(g) < 0) return null; if (out.indexOf(g) < 0) out.push(g); }
+  return out.length ? out : null;
+}
+function vphTeams(v) {
+  const n = typeof v === 'number' ? v : (typeof v === 'string' && /^\d+$/.test(v.trim()) ? parseInt(v, 10) : NaN);
+  return Number.isInteger(n) && n >= 1 && n <= VPH_TEAM_MAX ? n : null;
+}
+/* [{day:'wed', time:'19:00', game:'trivia'}], at most 7 (one a day). Anything else is refused whole, never trimmed. */
+function vphNights(v, games) {
+  if (v == null) return [];
+  if (!Array.isArray(v) || v.length > 7) return null;
+  const out = [];
+  for (const n of v) {
+    if (!n || typeof n !== 'object') return null;
+    const day = String(n.day || '').toLowerCase(), time = String(n.time || ''), game = String(n.game || '');
+    if (VPH_DAYS.indexOf(day) < 0 || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time) || VPH_GAMES.indexOf(game) < 0) return null;
+    if (games && games.indexOf(game) < 0) return null;
+    out.push({ day: day, time: time, game: game });
+  }
+  return out;
+}
+function vphText(v, max) {
+  const s = String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim();
+  return s ? s.slice(0, max) : null;
+}
+function vphDate(v) {
+  const s = String(v || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
+  const d = new Date(s + 'T00:00:00Z');
+  return isFinite(d.getTime()) && d.toISOString().slice(0, 10) === s ? s : null;
+}
+/* A team count change: up now, down at the next bill, the same count clears a waiting decrease. */
+function vphTeamChange(link, want) {
+  if (want > link.team_count) return { team_count: want, pending_team_count: null };
+  if (want < link.team_count) return { pending_team_count: want };
+  return { pending_team_count: null };
+}
+/* What a bill covers: every ACTIVE link at its CURRENT team count (a waiting decrease is next cycle's). */
+function vphBillFor(links, venuesById) {
+  const venues = (links || []).filter((l) => l && l.status === 'active').map((l) => ({
+    venue_id: l.venue_id, name: (venuesById[l.venue_id] && venuesById[l.venue_id].name) || '', team_count: l.team_count }));
+  const teams = venues.reduce((s, v) => s + v.team_count, 0);
+  return { venues: venues, teams: teams, rate_cents: VPH_TEAM_RATE_CENTS, suggested_cents: teams * VPH_TEAM_RATE_CENTS };
+}
+function vphPublicLink(l, venuesById) {
+  const v = venuesById[l.venue_id] || {};
+  return { link_id: l.id, venue_id: l.venue_id, name: v.name || '', games: l.games || [], nights: l.nights || [],
+           team_count: l.team_count, pending_team_count: l.pending_team_count == null ? null : l.pending_team_count,
+           status: l.status, started_at: l.started_at };
+}
+async function vphVenuesById(env, ids) {
+  const out = {};
+  if (!ids.length) return out;
+  const rows = await vphRead(env, 'vp_venues', 'id=in.(' + ids.map(encodeURIComponent).join(',') + ')&select=id,name,founding_id,group_id,status');
+  rows.forEach((r) => { out[r.id] = r; });
+  return out;
+}
+
+/* --- the signed-in host: their own host account, found by their login --- */
+async function vphRequireHost(request, env) {
+  const token = (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim();
+  if (!token) return { error: 'Not signed in.', status: 401 };
+  const payload = await vpaVerifyJWT(token, env.SUPABASE_JWT_SECRET, env);
+  if (!payload || !payload.sub) return { error: 'Invalid or expired session. Please sign in again.', status: 401 };
+  const rows = await vphRead(env, 'vp_host_accounts',
+    'auth_user_id=eq.' + encodeURIComponent(payload.sub) + '&select=id,auth_user_id,trading_name,contact_name,status,plan_on,billing_mode&limit=1');
+  const host = rows[0];
+  if (!host) return { error: 'This login has no host account.', status: 403 };
+  if (host.status === 'ended') return { error: 'This host account has closed. Call us if that is not right.', status: 403 };
+  return { authUserId: payload.sub, host: host };
+}
+
+async function vphRoute(request, env, json, path) {
+  // OFF: exactly the unknown-route answer, before anything is read.
+  if (!vphOn(env) || request.method !== 'POST') return json({ error: 'not found' }, 404);
+  try {
+    if (path === '/host-plan/me')               return await vphMe(request, env, json);
+    if (path === '/host-plan/venue-save')       return await vphVenueSave(request, env, json);
+    if (path === '/host-plan/brand-save')       return await vphBrandSave(request, env, json);
+    if (path === '/admin/host-plan/list')       return await vphAdminList(request, env, json);
+    if (path === '/admin/host-plan/host-save')  return await vphAdminHostSave(request, env, json);
+    if (path === '/admin/host-plan/venue-link') return await vphAdminVenueLink(request, env, json);
+    if (path === '/admin/host-plan/venue-end')  return await vphAdminVenueEnd(request, env, json);
+    if (path === '/admin/host-plan/bill-preview') return await vphAdminBillPreview(request, env, json);
+    if (path === '/admin/host-plan/bill-record')  return await vphAdminBillRecord(request, env, json);
+    if (path === '/admin/host-plan/bill-status')  return await vphAdminBillStatus(request, env, json);
+  } catch (e) {
+    if (e && e.vph503) return json({ error: 'The host plan is not switched on yet, or we could not read it just now. Nothing was changed.' }, 503);
+    throw e;
+  }
+  return json({ error: 'not found' }, 404);
+}
+
+/* POST /host-plan/me: the host's own account, venues, card and bills. */
+async function vphMe(request, env, json) {
+  const h = await vphRequireHost(request, env);
+  if (h.error) return json({ error: h.error }, h.status);
+  const links = await vphRead(env, 'vp_host_venues',
+    'host_id=eq.' + encodeURIComponent(h.host.id) + '&status=eq.active&order=started_at.asc,id.asc&select=id,venue_id,games,nights,team_count,pending_team_count,status,started_at&limit=200');
+  const byId = await vphVenuesById(env, links.map((l) => l.venue_id));
+  const brand = await vphRead(env, 'vp_host_brands', 'auth_user_id=eq.' + encodeURIComponent(h.authUserId) + '&select=name,logo_url&limit=1');
+  const bills = await vphRead(env, 'vp_host_bills',
+    'host_id=eq.' + encodeURIComponent(h.host.id) + '&status=neq.void&order=period_start.desc&select=period_start,period_end,teams,amount_cents,status,reference&limit=24');
+  const total = links.reduce((s, l) => s + l.team_count, 0);
+  return json({ ok: true,
+    host: { trading_name: h.host.trading_name, contact_name: h.host.contact_name || '', status: h.host.status, plan_on: h.host.plan_on === true },
+    venues: links.map((l) => vphPublicLink(l, byId)),
+    total_teams: total,
+    brand: brand[0] ? { name: vpbHostedName(brand[0].name), logo_url: vpbHostedLogoOk(env, brand[0].logo_url) ? brand[0].logo_url : '' } : null,
+    bills: bills });
+}
+
+/* POST /host-plan/venue-save { link_id, games?, nights?, team_count? }: one of the host's OWN active venues. */
+async function vphVenueSave(request, env, json) {
+  const h = await vphRequireHost(request, env);
+  if (h.error) return json({ error: h.error }, h.status);
+  const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
+  const b = _b.body;
+  const linkId = String(b.link_id || '');
+  if (!VPH_UUID.test(linkId)) return json({ error: 'Which venue?' }, 400);
+  // The host's own link, found by host_id AND id: an id from another host matches nothing.
+  const rows = await vphRead(env, 'vp_host_venues', 'id=eq.' + encodeURIComponent(linkId) + '&host_id=eq.' + encodeURIComponent(h.host.id) +
+    '&status=eq.active&select=id,venue_id,games,nights,team_count,pending_team_count,status&limit=1');
+  const link = rows[0];
+  if (!link) return json({ error: 'That venue is not on your host plan.' }, 404);
+  const patch = {};
+  let games = link.games || [];
+  if (b.games !== undefined) {
+    games = vphGames(b.games);
+    if (!games) return json({ error: 'Pick trivia, musical bingo or both.' }, 400);
+    patch.games = games;
+  }
+  if (b.nights !== undefined || patch.games) {
+    const nights = vphNights(b.nights !== undefined ? b.nights : link.nights, games);
+    if (!nights) return json({ error: 'Each night needs a day, a time and one of the games you run there.' }, 400);
+    patch.nights = nights;
+  }
+  if (b.team_count !== undefined) {
+    const want = vphTeams(b.team_count);
+    if (!want) return json({ error: 'Teams must be a whole number from 1 to ' + VPH_TEAM_MAX + '.' }, 400);
+    Object.assign(patch, vphTeamChange(link, want));
+  }
+  if (!Object.keys(patch).length) return json({ error: 'Nothing to change.' }, 400);
+  patch.updated_at = new Date().toISOString();
+  const after = await vphWrite(env, 'PATCH', 'vp_host_venues', 'id=eq.' + encodeURIComponent(link.id) + '&host_id=eq.' + encodeURIComponent(h.host.id) + '&status=eq.active', patch);
+  const row = Array.isArray(after) ? after[0] : null;
+  if (!row) return json({ error: 'That did not save. Try again.' }, 409);
+  await vphEvent(env, h.host.id, link.venue_id, 'host_venue_saved',
+    { before: { games: link.games, nights: link.nights, team_count: link.team_count, pending_team_count: link.pending_team_count }, change: patch, via: 'host' },
+    h.authUserId, 'host');
+  const byId = await vphVenuesById(env, [row.venue_id]);
+  return json({ ok: true, venue: vphPublicLink(row, byId) });
+}
+
+/* POST /host-plan/brand-save { name }: the host writes their OWN Hosted by name (until now only a venue owner could).
+   The logo upload follows in the next slice; an existing logo is kept. */
+async function vphBrandSave(request, env, json) {
+  const h = await vphRequireHost(request, env);
+  if (h.error) return json({ error: h.error }, h.status);
+  const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
+  const name = vpbHostedName(_b.body.name);
+  if (!name) return json({ error: 'Put in the name to show on the TV.' }, 400);
+  const before = await vphRead(env, 'vp_host_brands', 'auth_user_id=eq.' + encodeURIComponent(h.authUserId) + '&select=name,logo_url&limit=1');
+  await vphWrite(env, 'POST', 'vp_host_brands', 'on_conflict=auth_user_id',
+    { auth_user_id: h.authUserId, name: name, updated_at: new Date().toISOString(), updated_by: h.authUserId }, 'resolution=merge-duplicates,return=minimal');
+  await vphEvent(env, h.host.id, null, 'host_brand_saved', { before: before[0] ? before[0].name : null, after: name }, h.authUserId, 'host');
+  return json({ ok: true, brand: { name: name } });
+}
+
+/* --- HQ --- */
+async function vphAdmin(request, env) { return await vpaRequireAdmin(request, env, ['owner', 'accounts']); }
+
+/* POST /admin/host-plan/list: every host, their active venues, teams, and the last bills. */
+async function vphAdminList(request, env, json) {
+  const a = await vphAdmin(request, env); if (a.error) return json({ error: a.error }, a.status);
+  const hosts = await vpaSelectAll(env, 'vp_host_accounts', 'select=id,auth_user_id,trading_name,contact_name,email,mobile,status,plan_on,billing_mode,bill_day,notes,created_at&order=created_at.asc,id.asc');
+  const links = await vpaSelectAll(env, 'vp_host_venues', 'status=eq.active&select=id,host_id,venue_id,games,nights,team_count,pending_team_count,status,started_at&order=started_at.asc,id.asc');
+  const bills = await vpaSelectAll(env, 'vp_host_bills', 'select=id,host_id,period_start,period_end,teams,rate_cents,amount_cents,status,reference,created_at&order=period_start.desc,id.asc');
+  const byId = await vphVenuesById(env, Array.from(new Set(links.map((l) => l.venue_id))));
+  return json({ ok: true, rate_cents: VPH_TEAM_RATE_CENTS, hosts: hosts.map((x) => {
+    const mine = links.filter((l) => l.host_id === x.id);
+    return Object.assign({}, x, { venues: mine.map((l) => vphPublicLink(l, byId)),
+      total_teams: mine.reduce((s, l) => s + l.team_count, 0),
+      bills: bills.filter((bl) => bl.host_id === x.id).slice(0, 12) });
+  }) });
+}
+
+/* POST /admin/host-plan/host-save { id?, auth_user_id (new only), trading_name, contact_name, email, mobile, status, plan_on, bill_day, notes } */
+async function vphAdminHostSave(request, env, json) {
+  const a = await vphAdmin(request, env); if (a.error) return json({ error: a.error }, a.status);
+  const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
+  const b = _b.body;
+  const row = {};
+  if (b.trading_name !== undefined) { row.trading_name = vphText(b.trading_name, 80); if (!row.trading_name) return json({ error: 'The host needs a trading name.' }, 400); }
+  if (b.contact_name !== undefined) row.contact_name = vphText(b.contact_name, 80);
+  if (b.email !== undefined) { row.email = vphText(b.email, 200); if (row.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(row.email)) return json({ error: 'That email does not look right.' }, 400); }
+  if (b.mobile !== undefined) row.mobile = vphText(b.mobile, 20);
+  if (b.notes !== undefined) row.notes = b.notes == null ? null : String(b.notes).slice(0, 2000);
+  if (b.bill_day !== undefined) { const d = b.bill_day == null ? null : parseInt(b.bill_day, 10); if (d != null && !(d >= 1 && d <= 28)) return json({ error: 'Bill day is 1 to 28.' }, 400); row.bill_day = d; }
+  if (b.plan_on !== undefined) { if (typeof b.plan_on !== 'boolean') return json({ error: 'plan_on is true or false.' }, 400); row.plan_on = b.plan_on; }
+  if (b.status !== undefined) {
+    if (VPH_STATUSES.indexOf(b.status) < 0) return json({ error: 'Unknown status.' }, 400);
+    row.status = b.status;
+    row.ended_at = b.status === 'ended' ? new Date().toISOString() : null;
+    if (b.status === 'ended') row.plan_on = false;
+  }
+  const now = new Date().toISOString();
+  if (b.id) {
+    const id = String(b.id);
+    if (!VPH_UUID.test(id)) return json({ error: 'Which host?' }, 400);
+    const was = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(id) + '&select=*&limit=1'))[0];
+    if (!was) return json({ error: 'No such host.' }, 404);
+    if (row.status === 'ended') {
+      const live = await vphRead(env, 'vp_host_venues', 'host_id=eq.' + encodeURIComponent(id) + '&status=eq.active&select=id&limit=1');
+      if (live.length) return json({ error: 'End the host\'s venues first.' }, 409);
+    }
+    row.updated_at = now;
+    const out = await vphWrite(env, 'PATCH', 'vp_host_accounts', 'id=eq.' + encodeURIComponent(id), row);
+    await vphEvent(env, id, null, 'host_saved', { before: was, change: row }, a.actorId, a.label);
+    return json({ ok: true, host: Array.isArray(out) ? out[0] : null });
+  }
+  const uid = String(b.auth_user_id || '');
+  if (!VPH_UUID.test(uid)) return json({ error: 'Which login is the host? (their sign-in)' }, 400);
+  if (!row.trading_name) return json({ error: 'The host needs a trading name.' }, 400);
+  if (row.status === 'ended') return json({ error: 'A new host cannot start ended.' }, 400);
+  const user = await vpaAuthGetUser(env, uid);
+  if (!user || user.id !== uid) return json({ error: 'That login was not found.' }, 404);
+  Object.assign(row, { auth_user_id: uid, src: vphText(b.src, 40) || 'hq', created_by: a.actorId, created_at: now, updated_at: now });
+  if (row.mobile == null && user.phone) row.mobile = vpaShowMobile(user.phone);
+  let out;
+  try { out = await vphWrite(env, 'POST', 'vp_host_accounts', '', row); }
+  catch (e) { if (e.dup) return json({ error: 'That login already has a host account.' }, 409); throw e; }
+  const made = Array.isArray(out) ? out[0] : null;
+  await vphEvent(env, made && made.id, null, 'host_created', { row: row }, a.actorId, a.label);
+  return json({ ok: true, host: made });
+}
+
+/* POST /admin/host-plan/venue-link { host_id, venue_id, games, team_count, nights? } */
+async function vphAdminVenueLink(request, env, json) {
+  const a = await vphAdmin(request, env); if (a.error) return json({ error: a.error }, a.status);
+  const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
+  const b = _b.body;
+  const hostId = String(b.host_id || ''), venueId = String(b.venue_id || '');
+  if (!VPH_UUID.test(hostId) || !VPH_UUID.test(venueId)) return json({ error: 'Which host and which venue?' }, 400);
+  const games = vphGames(b.games); if (!games) return json({ error: 'Pick trivia, musical bingo or both.' }, 400);
+  const teams = vphTeams(b.team_count); if (!teams) return json({ error: 'Teams must be a whole number from 1 to ' + VPH_TEAM_MAX + '.' }, 400);
+  const nights = vphNights(b.nights, games); if (!nights) return json({ error: 'Each night needs a day, a time and one of the games run there.' }, 400);
+  const host = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(hostId) + '&select=id,status&limit=1'))[0];
+  if (!host) return json({ error: 'No such host.' }, 404);
+  if (host.status === 'ended') return json({ error: 'That host account has closed.' }, 409);
+  const venue = (await vphRead(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venueId) + '&select=id,name,founding_id,group_id,status&limit=1'))[0];
+  if (!venue) return json({ error: 'No such venue.' }, 404);
+  // Never charge twice for one venue night: a venue with its own account or group adds its host free instead.
+  if (venue.founding_id || venue.group_id) {
+    return json({ error: venue.name + ' has its own venueplay account, so its host is added free from that account (Account > People). Not linked.' }, 409);
+  }
+  const row = { host_id: hostId, venue_id: venueId, games: games, nights: nights, team_count: teams, created_by: a.actorId };
+  let out;
+  try { out = await vphWrite(env, 'POST', 'vp_host_venues', '', row); }
+  catch (e) { if (e.dup) return json({ error: venue.name + ' already has a host on the host plan.' }, 409); throw e; }
+  const made = Array.isArray(out) ? out[0] : null;
+  await vphEvent(env, hostId, venueId, 'host_venue_linked', { row: row }, a.actorId, a.label);
+  return json({ ok: true, venue: made ? vphPublicLink(made, { [venueId]: venue }) : null });
+}
+
+/* POST /admin/host-plan/venue-end { link_id, reason } */
+async function vphAdminVenueEnd(request, env, json) {
+  const a = await vphAdmin(request, env); if (a.error) return json({ error: a.error }, a.status);
+  const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
+  const linkId = String(_b.body.link_id || '');
+  if (!VPH_UUID.test(linkId)) return json({ error: 'Which venue link?' }, 400);
+  const reason = vphText(_b.body.reason, 200);
+  const out = await vphWrite(env, 'PATCH', 'vp_host_venues', 'id=eq.' + encodeURIComponent(linkId) + '&status=eq.active',
+    { status: 'ended', ended_at: new Date().toISOString(), ended_reason: reason, pending_team_count: null, updated_at: new Date().toISOString() });
+  const row = Array.isArray(out) ? out[0] : null;
+  if (!row) return json({ error: 'That link is not active.' }, 404);
+  await vphEvent(env, row.host_id, row.venue_id, 'host_venue_ended', { reason: reason, team_count: row.team_count }, a.actorId, a.label);
+  return json({ ok: true });
+}
+
+async function vphBillInputs(env, b) {
+  const hostId = String(b.host_id || '');
+  if (!VPH_UUID.test(hostId)) return { error: 'Which host?', status: 400 };
+  const ps = vphDate(b.period_start), pe = vphDate(b.period_end);
+  if (!ps || !pe || pe <= ps) return { error: 'The period needs a start date and a later end date (YYYY-MM-DD).', status: 400 };
+  const host = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(hostId) + '&select=id,trading_name,status,plan_on,billing_mode&limit=1'))[0];
+  if (!host) return { error: 'No such host.', status: 404 };
+  const links = await vphRead(env, 'vp_host_venues', 'host_id=eq.' + encodeURIComponent(hostId) + '&status=eq.active&select=id,venue_id,team_count,pending_team_count,status&order=started_at.asc,id.asc&limit=500');
+  const byId = await vphVenuesById(env, links.map((l) => l.venue_id));
+  return { host: host, links: links, ps: ps, pe: pe, bill: vphBillFor(links, byId) };
+}
+
+/* POST /admin/host-plan/bill-preview { host_id, period_start, period_end }: what a hand bill would cover. Writes nothing. */
+async function vphAdminBillPreview(request, env, json) {
+  const a = await vphAdmin(request, env); if (a.error) return json({ error: a.error }, a.status);
+  const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
+  const x = await vphBillInputs(env, _b.body); if (x.error) return json({ error: x.error }, x.status);
+  return json({ ok: true, host: x.host.trading_name, plan_on: x.host.plan_on === true, period_start: x.ps, period_end: x.pe, ...x.bill });
+}
+
+/* POST /admin/host-plan/bill-record { host_id, period_start, period_end, amount_cents, reference?, note? }
+   Records what HQ billed BY HAND. Nothing is charged here. Then any waiting decrease takes effect (next cycle). */
+async function vphAdminBillRecord(request, env, json) {
+  const a = await vphAdmin(request, env); if (a.error) return json({ error: a.error }, a.status);
+  const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
+  const b = _b.body;
+  const x = await vphBillInputs(env, b); if (x.error) return json({ error: x.error }, x.status);
+  if (x.host.plan_on !== true) return json({ error: 'Switch the host plan on for ' + x.host.trading_name + ' first. Nothing was recorded.' }, 409);
+  if (x.host.billing_mode !== 'manual') return json({ error: 'Only hand billing exists for hosts. Nothing was recorded.' }, 409);
+  const amount = typeof b.amount_cents === 'number' ? b.amount_cents : NaN;
+  if (!Number.isInteger(amount) || amount < 0 || amount > 100000000) return json({ error: 'The amount billed, in cents.' }, 400);
+  const row = { host_id: x.host.id, period_start: x.ps, period_end: x.pe, teams: x.bill.teams, rate_cents: x.bill.rate_cents,
+    amount_cents: amount, method: 'manual', status: 'recorded', reference: vphText(b.reference, 120), venues: x.bill.venues,
+    note: vphText(b.note, 1000), created_by: a.actorId, created_label: String(a.label || '').slice(0, 80) };
+  let out;
+  try { out = await vphWrite(env, 'POST', 'vp_host_bills', '', row); }
+  catch (e) { if (e.dup) return json({ error: 'That period is already billed for this host. Void it first to re-record.' }, 409); throw e; }
+  const bill = Array.isArray(out) ? out[0] : null;
+  const applied = [];
+  for (const l of x.links) {
+    if (l.pending_team_count == null) continue;
+    await vphWrite(env, 'PATCH', 'vp_host_venues', 'id=eq.' + encodeURIComponent(l.id) + '&status=eq.active',
+      { team_count: l.pending_team_count, pending_team_count: null, updated_at: new Date().toISOString() }, 'return=minimal');
+    applied.push({ venue_id: l.venue_id, from: l.team_count, to: l.pending_team_count });
+  }
+  await vphEvent(env, x.host.id, null, 'host_bill_recorded', { bill_id: bill && bill.id, period_start: x.ps, teams: row.teams, amount_cents: amount, suggested_cents: x.bill.suggested_cents, decreases_applied: applied }, a.actorId, a.label);
+  return json({ ok: true, bill: bill, decreases_applied: applied });
+}
+
+/* POST /admin/host-plan/bill-status { bill_id, status: invoiced | paid | void } */
+async function vphAdminBillStatus(request, env, json) {
+  const a = await vphAdmin(request, env); if (a.error) return json({ error: a.error }, a.status);
+  const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
+  const id = String(_b.body.bill_id || ''), to = String(_b.body.status || '');
+  if (!VPH_UUID.test(id)) return json({ error: 'Which bill?' }, 400);
+  const from = { invoiced: ['recorded'], paid: ['recorded', 'invoiced'], void: ['recorded', 'invoiced', 'paid'] }[to];
+  if (!from) return json({ error: 'Status is invoiced, paid or void.' }, 400);
+  const patch = { status: to };
+  if (to === 'paid') patch.paid_at = new Date().toISOString();
+  if (to === 'void') patch.voided_at = new Date().toISOString();
+  const out = await vphWrite(env, 'PATCH', 'vp_host_bills', 'id=eq.' + encodeURIComponent(id) + '&status=in.(' + from.join(',') + ')', patch);
+  const row = Array.isArray(out) ? out[0] : null;
+  if (!row) return json({ error: 'That bill cannot move to ' + to + ' from where it is.' }, 409);
+  await vphEvent(env, row.host_id, null, 'host_bill_' + to, { bill_id: id }, a.actorId, a.label);
+  return json({ ok: true, bill: row });
 }
