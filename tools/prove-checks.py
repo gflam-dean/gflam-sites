@@ -34488,6 +34488,11 @@ MUTATIONS = [
      'function hideAsTest(v){ return !S.showTest && isTestAny(v); }',
      'function hideAsTest(v){ return false; }',
      'HQ stops hiding marked test venues anywhere'),
+    # ---- 29 Nov 2026: row 949should1 (trial / no payment yet / overdue say "Stripe cancel not set" only when cancel_set is strictly false)
+    ('test-cancelled-card-919.js', 'venueplay/app/hq.html',
+     'var nc = b.cancel_set === false ? "; Stripe cancel not set" : "";',
+     'var nc = b.cancel_set !== true ? "; Stripe cancel not set" : "";',
+     'a cancelled venue on a free trial, with no payment yet or overdue, says "Stripe cancel not set" even when an older Worker sent no cancel_set'),
     # ---- 27 Nov 2026: INBOX 919, tools/test-cancelled-card-919.js (the HQ cancelled-venue card tells the truth: trial vs paid, real spend, exact time, real nights)
     ('test-cancelled-card-919.js', 'venueplay/app/hq.html',
      '    return "Cancelled, account still open";',
@@ -34778,7 +34783,7 @@ MUTATIONS = [
      'a paused collection does not say "Collection paused in Stripe"'),
     # ---- 28 Nov 2026: 949 final, review 949 M1 SHOULD (b): the Cancelled tab badge reads Stripe's status first (test-cancelled-card-919 4c)
     ('test-cancelled-card-919.js', 'venueplay/app/hq.html',
-     '    if (st === "overdue") return "Payment overdue";',
+     '    if (st === "overdue") return "Payment overdue" + nc;',
      '',
      'a cancelling venue whose payment is overdue in Stripe gets no "Payment overdue" badge'),
     ('test-cancelled-card-919.js', 'venueplay/app/hq.html',

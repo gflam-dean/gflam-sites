@@ -2196,12 +2196,15 @@
     var a = (v && v.founding_id) ? (S.acctStatus||{})[v.founding_id] : null;
     if (a && a.status === "comp") return "Comp account, no charge";
     var st = billStateFromStripe(b);
+    /* Row 949should1: a trial, an unpaid-open or an overdue venue with no cancel set in Stripe will still be charged; say so.
+       Strictly false: an older Worker (cancel_set absent or null) adds nothing. */
+    var nc = b.cancel_set === false ? "; Stripe cancel not set" : "";
     if (st === "group") return "Group account: billing is shared";
-    if (st === "overdue") return "Payment overdue";
+    if (st === "overdue") return "Payment overdue" + nc;
     if (st === "stopped") return billStopWords(b) || "Not paying now";
     if (st === "paid") return b.cancel_set === false ? "Stripe still billing: cancel not set" : "Still inside their paid period";
-    if (st === "trial") return b.paid_cents === 0 ? "On the free trial, never paid" : "On the free trial";
-    if (st === "open") return b.paid_cents === 0 ? "Account open, no payment recorded" : "Account open, payment not checked";
+    if (st === "trial") return (b.paid_cents === 0 ? "On the free trial, never paid" : "On the free trial") + nc;
+    if (st === "open") return (b.paid_cents === 0 ? "Account open, no payment recorded" : "Account open, payment not checked") + nc;
     return "Cancelled, account still open";
   }
   function cxBadgeHtml(st){
