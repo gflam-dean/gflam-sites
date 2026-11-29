@@ -14,7 +14,7 @@
      8. hq.html loads the script, has the pane and the tab, goPane opens it, the menu puts it in Reporting
    Run from the repo root:  jsc tools/test-hq-insights.js */
 /* A FIXED CLOCK (Jobs clock pin, 30 Nov 2026). "This week" rows are built from now, and the Worker reads now as
-   Date.now() and new Date(). In the first hour of a Brisbane Monday those disagree on the week (the 2 am night rule),
+   Date.now() and new Date(). In the first two hours of a Brisbane Monday those disagree on the week (the 2 am night rule),
    so this suite went red from 00:00 to 02:00 every Monday. Every reading of the clock here, the Worker's and the
    page's included, is Wednesday 25 Nov 2026 12:00 Brisbane (02:00 UTC). No product code changes. */
 var VP_FIXED_NOW = Date.UTC(2026, 10, 25, 2, 0, 0);
