@@ -308,6 +308,9 @@ var TALLY = enc(JSON.stringify({ n: '2026-10-09', s: 'tvABCDEF12', c: { 'i:parma
     return b; } }; } };
   var $ = function (id) { return id === 'tvTypesOut' ? OUT : null; };
   var document = { querySelectorAll: function () { return SPANS; } };
+  /* Row 949-shoulds: loadTvTypes now asks the one test rule (the mark OR testByName); this stand-in has no venue list. */
+  eval((/\n  var VP_TEST_SLUG_RE = [^\n]*\n/.exec(HQ) || [''])[0]); eval(liftFrom(HQ, 'testByName', 'hq.html'));
+  var venueById = function () { return null; };
   eval(liftFrom(HQ, 'loadTvTypes', 'hq.html'));
   await loadTvTypes();
   check('HQ reads every row, paging past 1,000 until an empty page', S.tvTypes && S.tvTypes.total === 2345 && ASKED.join() === 'vp_screen_devices:0,vp_screen_devices:1000,vp_screen_devices:2000,vp_screen_devices:2345', ASKED);
