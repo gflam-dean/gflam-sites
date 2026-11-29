@@ -449,6 +449,56 @@ function player(key) { return DB.vp_players.filter(function (p) { return p.devic
   trp = sess().paper.trivia;
   show('a team added while the reprint saves: the team and the reprint are both kept', r.status === 200 && trp.pt.teams['9'] && trp.pt.teams['9'].name === 'Quizzly Bears' && trp.pt.teams['7'] && trp.teams >= 5, JSON.stringify(trp).slice(0, 240));
 
+  /* NOT OPEN TO VENUES YET (review G2, 30 Nov 2026, M1): a venue's own login cannot switch photo marking on through
+     /host/game-prefs, whatever its browser sends (the settings row is hidden, but a forged POST must be refused too).
+     HQ (owner or accounts) and a test venue may. Switching it OFF, and every other trivia key, still saves. */
+  print('\nphoto marking is not open to venues yet: the Worker refuses a real venue\'s switch-on (review G2, M1)');
+  var _rs = requireStaff, ADMIN_AS = false;
+  requireStaff = async function (env, uid, venueId) { return ADMIN_AS ? { id: null, role: 'owner', venue_id: venueId, is_admin: true, auth_user_id: uid } : { id: 'staff-1', role: 'owner', venue_id: venueId, auth_user_id: uid }; };
+  function gpReq(method, qs) { return { url: 'https://x.test/host/game-prefs' + (qs || ''), method: method, headers: { get: function (h) { return /authorization/i.test(h) ? AUTH : null; } } }; }
+  async function gpPost(body) { BODY = body; try { return await handleGamePrefs(gpReq('POST'), ENV, json); } catch (e) { return { status: e.status || 500, body: { error: String(e.message || e) } }; } }
+  async function gpGet() { try { return await handleGamePrefs(gpReq('GET', '?venue_id=' + VENUE + '&game=trivia'), ENV, json); } catch (e) { return { status: e.status || 500, body: { error: String(e.message || e) } }; } }
+  reset({ off: true });
+  DB.vp_venue_settings[0].game_prefs.trivia = { end_suspense: true, round_board: false };   // an existing venue's row, saved before photo marking
+  var g0 = await gpGet();
+  show('an existing venue\'s saved row reads photo marking OFF (no paper_photo key at all)', g0.status === 200 && g0.body.prefs && g0.body.prefs.paper_photo === undefined && g0.body.prefs.end_suspense === true, JSON.stringify(g0));
+  var st0 = await call(handlePaperSheetState, { venue_id: VENUE });
+  show('and sheet-state says the switch is off for it', st0.status === 200 && st0.body.on === false, JSON.stringify(st0.body));
+  var f1 = await gpPost({ venue_id: VENUE, game: 'trivia', prefs: { paper_photo: true, end_suspense: true, round_board: false } });
+  show('a real venue\'s owner (The Mini Bar) forging paper_photo:true is refused 403 pt_not_open', f1.status === 403 && f1.body.code === 'pt_not_open', JSON.stringify(f1));
+  show('and nothing was saved: the row still reads OFF', prefs().paper_photo !== true && prefs().end_suspense === true, JSON.stringify(prefs()));
+  var f2 = await gpPost({ venue_id: VENUE, game: 'trivia', prefs: { paper_photo: false } });
+  show('switching it OFF still saves for a real venue', f2.status === 200 && prefs().paper_photo === false, JSON.stringify(f2));
+  var f3 = await gpPost({ venue_id: VENUE, game: 'trivia', prefs: { end_suspense: false, round_board: true } });
+  show('the other trivia switches still save for a real venue', f3.status === 200 && prefs().end_suspense === false && prefs().round_board === true, JSON.stringify(f3));
+  var f4 = await gpPost({ venue_id: VENUE, game: 'trivia', prefs: { paper_photo: 'true' } });
+  show('a string "true" is dropped, never read as on', f4.status === 400 && prefs().paper_photo === false, JSON.stringify(f4));
+  ADMIN_AS = true;
+  var f5 = await gpPost({ venue_id: VENUE, game: 'trivia', prefs: { paper_photo: true } });
+  show('HQ (View as) may switch it on at a real venue', f5.status === 200 && prefs().paper_photo === true, JSON.stringify(f5));
+  ADMIN_AS = false;
+  DB.vp_venue_settings[0].game_prefs.trivia.paper_photo = false;
+  DB.vp_platform_admins = [{ auth_user_id: HOST, role: 'staff' }];
+  var f6 = await gpPost({ venue_id: VENUE, game: 'trivia', prefs: { paper_photo: true } });
+  show('a Gflam "staff" admin with a staff row here is still refused (only owner or accounts)', f6.status === 403 && prefs().paper_photo === false, JSON.stringify(f6));
+  DB.vp_platform_admins = [{ auth_user_id: HOST, role: 'owner' }];
+  var f7 = await gpPost({ venue_id: VENUE, game: 'trivia', prefs: { paper_photo: true } });
+  show('an HQ owner who also has a staff row here may switch it on', f7.status === 200 && prefs().paper_photo === true, JSON.stringify(f7));
+  DB.vp_platform_admins = [];
+  DB.vp_venue_settings[0].game_prefs.trivia.paper_photo = false;
+  DB.vp_venues[0].slug = 'test-alpha'; DB.vp_venues[0].name = 'Alpha';
+  var f8 = await gpPost({ venue_id: VENUE, game: 'trivia', prefs: { paper_photo: true } });
+  show('a test venue (slug test-alpha) may switch it on', f8.status === 200 && prefs().paper_photo === true, JSON.stringify(f8));
+  DB.vp_venue_settings[0].game_prefs.trivia.paper_photo = false;
+  DB.vp_venues[0].slug = 'alpha-bar'; DB.vp_venues[0].name = 'Test Alpha';
+  var f9 = await gpPost({ venue_id: VENUE, game: 'trivia', prefs: { paper_photo: true } });
+  show('a test venue (name Test Alpha) may switch it on', f9.status === 200 && prefs().paper_photo === true, JSON.stringify(f9));
+  DB.vp_venue_settings[0].game_prefs.trivia.paper_photo = false;
+  DB.vp_venues[0].slug = 'contest-hotel'; DB.vp_venues[0].name = 'The Contest Hotel';
+  var f10 = await gpPost({ venue_id: VENUE, game: 'trivia', prefs: { paper_photo: true } });
+  show('a lookalike (The Contest Hotel, contest-hotel) is a real venue: refused', f10.status === 403 && prefs().paper_photo === false, JSON.stringify(f10));
+  requireStaff = _rs;
+
   if (bad) { print('\n' + bad + ' FAILED of ' + ran); throw new Error('paper trivia photo: ' + bad + ' failed'); }
   print('\nALL ' + ran + ' CHECKS PASSED');
 })().catch(function (e) { print('ERROR ' + (e && e.stack || e)); bad++; });

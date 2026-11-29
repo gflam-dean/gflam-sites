@@ -7382,6 +7382,20 @@ const GAME_PREFS_KEYS = {
     prize_none:    (v) => { if (!Array.isArray(v)) return undefined; const out = []; for (const x of v) { if (Number.isInteger(x) && x >= 1 && x <= 10 && out.indexOf(x) < 0) out.push(x); } return out; },
   },
 };
+/* PHOTO MARKING IS NOT OPEN TO VENUES YET (review G2, 30 Nov 2026, M1). Settings shows the switch only to HQ or a test venue; this
+   is the lock behind that look. Only an HQ owner or accounts admin (the roles requireStaff accepts for View as, read from
+   vp_platform_admins even when the admin also has a staff row here), or a test venue (its slug or name says test: the
+   vpbTrustedVenueIsReal / HQ testByName rule), may save paper_photo:true. Switching it OFF is always allowed. Remove this when the
+   sweep fix, the privacy paragraph and Dean's yes are all in. */
+const PT_TEST_SLUG_RE = /(^|-)test(-|$)/i;
+async function ptMaySwitchOn(env, staff, authUserId, venueId) {
+  if (staff && staff.is_admin) return true;
+  const admins = await sbGet(env, 'vp_platform_admins', 'auth_user_id=eq.' + enc(authUserId) + '&role=in.(owner,accounts)&select=auth_user_id').catch(() => []);
+  if (admins && admins.length) return true;
+  const v = await sbGet(env, 'vp_venues', 'id=eq.' + enc(venueId) + '&select=name,slug&limit=1').catch(() => []);
+  const row = v && v[0];
+  return !!row && (PT_TEST_SLUG_RE.test(String(row.slug || '')) || /^\s*test\b/i.test(String(row.name || '')));
+}
 function cleanGamePrefs(game, raw) {
   const rules = GAME_PREFS_KEYS[game];
   const out = {};
@@ -7401,7 +7415,7 @@ async function handleGamePrefs(request, env, json) {
   const game = String((b && b.game) || '');
   if (!venueId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   if (!Object.prototype.hasOwnProperty.call(GAME_PREFS_KEYS, game)) return json({ error: 'Unknown game' }, 400);
-  await requireStaff(env, authUserId, venueId, 'host');   // staff at THIS venue, and the kill-switch
+  const staff = await requireStaff(env, authUserId, venueId, 'host');   // staff at THIS venue, and the kill-switch
   if (isGet) {
     const rows = await sbGet(env, 'vp_venue_settings', 'venue_id=eq.' + enc(venueId) + '&select=game_prefs&limit=1');
     const all = (rows.length && rows[0].game_prefs && typeof rows[0].game_prefs === 'object') ? rows[0].game_prefs : {};
@@ -7412,6 +7426,9 @@ async function handleGamePrefs(request, env, json) {
   if (JSON.stringify(raw).length > GAME_PREFS_MAX_CHARS) return json({ error: 'That is too much to save' }, 413);
   const clean = cleanGamePrefs(game, raw);
   if (!Object.keys(clean).length) return json({ error: 'Nothing to save' }, 400);
+  if (game === 'trivia' && clean.paper_photo === true && !(await ptMaySwitchOn(env, staff, authUserId, venueId))) {
+    return json({ error: 'Paper answer sheets marked by photo are not open to venues yet.', code: 'pt_not_open' }, 403);
+  }
   const all = await sbRpc(env, 'vp_set_game_prefs', { p_venue_id: venueId, p_game: game, p_prefs: clean });
   return json({ ok: true, game, prefs: cleanGamePrefs(game, (all && all[game]) || clean) });
 }

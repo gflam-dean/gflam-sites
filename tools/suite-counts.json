@@ -2568,7 +2568,7 @@
   "counted_by": "lines"
  },
  "tools/test-paper-trivia-photo.js": {
-  "checks": 132,
+  "checks": 145,
   "counted_by": "lines"
  },
  "tools/test-paper-sheet-reader.js": {
