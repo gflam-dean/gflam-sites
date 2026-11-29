@@ -42,3 +42,7 @@ tools/flake-log.jsonl
 # the pre-push gate's record of the tree it gated and when (tools/gate-record.py); per checkout, never committed
 tools/gate-record.json
 tools/gate-record.json.tmp
+
+# Python bytecode: regenerated on import, never committed (one was tracked until 30 Nov 2026)
+__pycache__/
+*.pyc
