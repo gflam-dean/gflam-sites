@@ -2770,5 +2770,9 @@
  "tools/test-hq-month-949c.js": {
   "checks": 44,
   "counted_by": "lines"
+ },
+ "tools/test-host-signup-page.js": {
+  "checks": 36,
+  "counted_by": "lines"
  }
 }

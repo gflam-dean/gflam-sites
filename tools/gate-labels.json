@@ -288,7 +288,7 @@
   "no host console calls alert()",
   "no join can write player data the venue never switched on (28 checks)",
   "no page calls a native confirm(), alert() or prompt()",
-  "no page says extra players join \"at the same per-player rate\" (32 pages read)",
+  "no page says extra players join \"at the same per-player rate\" (33 pages read)",
   "no page uses a CSS variable it never defines",
   "no playlist is empty",
   "no printed handout carries a date that can go stale",
@@ -686,6 +686,7 @@
   "trivia-reopen-tv-in-chrome.test.py",
   "tv-flip-name-in-chrome.test.py",
   "trivia-library-813.test.py",
-  "a machine-sorted junk email (auto-reply, bounce, report, bulk, server-flagged spam) is kept as a closed ticket under HQ's Junk tab and never thanked, and only bulk and server-flagged junk still alerts the team; a person's lookalike subject, a venue account (any of its addresses) or its domain, a group's billing address, a marketing login, a members list, a player, a PartyPlay buyer, a prospect, an earlier ticket that was not junk, our own domains and any failed or thrown lookup are never junk; before migration 244 it is an ordinary ticket; Not junk brings it back to Needs reply, HQ only; an HQ search finds junk from any view"
+  "a machine-sorted junk email (auto-reply, bounce, report, bulk, server-flagged spam) is kept as a closed ticket under HQ's Junk tab and never thanked, and only bulk and server-flagged junk still alerts the team; a person's lookalike subject, a venue account (any of its addresses) or its domain, a group's billing address, a marketing login, a members list, a player, a PartyPlay buyer, a prospect, an earlier ticket that was not junk, our own domains and any failed or thrown lookup are never junk; before migration 244 it is an ordinary ticket; Not junk brings it back to Needs reply, HQ only; an HQ search finds junk from any view",
+  "the host sign-up page (unlinked, noindex) runs against the contract: name, mobile, business name and email only, a text code, the done screen opens the text-code sign-in with the mobile filled in and never an address from the reply, already-a-host and held answers, switched-off words from the Worker, one resend for two taps, no em dash, lowercase venueplay, no phone number or .dev link, nothing kept in the browser"
  ]
 }

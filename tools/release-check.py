@@ -4773,6 +4773,11 @@ def local_checks(which):
              'test-admin-accounts.js',
              "runs the billing Worker and HQ's own functions: GET /admin/accounts answers owner and accounts logins only (staff 403, no or bad token 401), sends id, venue name, email, opt-in, status, invoicing and has_sub with no mobile, contact name or Stripe id, pages past 1,000 rows and short pages, and a failed page is a 503; HQ asks nothing for staff, a failed read says Could not read, the Groups badge says Billing not read after a failed read and nothing for staff, never Card account, and a failed re-read after Approve / Never keeps the list and says so", 37,
              'An opt-in table that says No self-serve accounts yet, a Groups badge that says Card account when nothing was read, a staff login reading every account, or a mobile in the reply'),
+            # D973P: the host sign-up page (30 Nov 2026; INBOX 854/973), branch queue/host-signup. Switched off in the Worker.
+            ('D973P. Host sign-up: the page asks four things, signs a host in by mobile, and is linked from nowhere yet',
+             'test-host-signup-page.js',
+             'the host sign-up page (unlinked, noindex) runs against the contract: name, mobile, business name and email only, a text code, the done screen opens the text-code sign-in with the mobile filled in and never an address from the reply, already-a-host and held answers, switched-off words from the Worker, one resend for two taps, no em dash, lowercase venueplay, no phone number or .dev link, nothing kept in the browser', 36,
+             'A host sent to an email sign-in, a reply able to send them to another site, or an unlaunched page found by search'),
         ):
             head(label)
             t = os.path.join(ROOT, 'tools', fn)
