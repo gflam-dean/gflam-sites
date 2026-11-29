@@ -3,7 +3,7 @@
 -- be checked against it (check-schema-matches-live.test.py does that).
 --
 -- It refuses, and so stops everything after it, unless:
---   (1) vp_staging.vp_staging_marker exists and names gpoolavkghnxedzrmtmc (01-mark-this-as-test.sql), and
+--   (1) vp_staging.vp_staging_marker exists and names rkfaftxgzpsmmrzudlqy (01-mark-this-as-test.sql), and
 --   (2) no real person (anyone not @example.invalid / 6149157xxxx) has signed in since 1 Oct 2026.
 -- On LIVE (ijkzgmdtwtgfkedqspxm) both fail: there is no marker and real people sign in every day.
 -- VP-STAGING-GUARD-BEGIN
@@ -11,11 +11,11 @@ do $guard$
 declare n bigint;
 begin
   if to_regclass('vp_staging.vp_staging_marker') is null then
-    raise exception 'REFUSED: no TEST marker here. This is not the venueplay TEST project (gpoolavkghnxedzrmtmc), or 01-mark-this-as-test.sql was not run. Nothing was changed.';
+    raise exception 'REFUSED: no TEST marker here. This is not the venueplay TEST project (rkfaftxgzpsmmrzudlqy), or 01-mark-this-as-test.sql was not run. Nothing was changed.';
   end if;
-  execute 'select count(*) from vp_staging.vp_staging_marker where project_ref = ''gpoolavkghnxedzrmtmc''' into n;
+  execute 'select count(*) from vp_staging.vp_staging_marker where project_ref = ''rkfaftxgzpsmmrzudlqy''' into n;
   if n <> 1 then
-    raise exception 'REFUSED: the TEST marker does not name gpoolavkghnxedzrmtmc. Nothing was changed.';
+    raise exception 'REFUSED: the TEST marker does not name rkfaftxgzpsmmrzudlqy. Nothing was changed.';
   end if;
   select count(*) into n from auth.users
    where greatest(coalesce(last_sign_in_at, 'epoch'::timestamptz), coalesce(created_at, 'epoch'::timestamptz)) >= '2026-10-01'

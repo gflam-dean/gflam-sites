@@ -1,7 +1,7 @@
 #!/bin/bash
 # build-test-schema.sh: WRITES ONE SQL FILE. CONNECTS TO NOTHING. RUNS NOTHING ON ANY DATABASE.
 #
-# The file it writes is for the TEST project only (gpoolavkghnxedzrmtmc). It starts with the
+# The file it writes is for the TEST project only (rkfaftxgzpsmmrzudlqy). It starts with the
 # TEST lock (guard.sql), so if someone runs it on LIVE (ijkzgmdtwtgfkedqspxm) it refuses before
 # its first change.
 #
@@ -76,7 +76,7 @@ fi
 
 {
   echo "-- WRITTEN BY tools/staging/build-test-schema.sh ($MODE) on $(date '+%Y-%m-%d %H:%M %Z')."
-  echo "-- RUN ONLY ON THE OLD PROJECT gpoolavkghnxedzrmtmc (the venueplay TEST database), NEVER LIVE."
+  echo "-- RUN ONLY ON THE TEST PROJECT rkfaftxgzpsmmrzudlqy (the venueplay TEST database), NEVER LIVE."
   echo "-- The first block below refuses on any project without the TEST marker."
   echo
 } > "$OUT"

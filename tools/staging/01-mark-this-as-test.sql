@@ -1,6 +1,6 @@
 -- 01-mark-this-as-test.sql
 -- =====================================================================================
--- RUN ONLY ON THE OLD PROJECT gpoolavkghnxedzrmtmc, NEVER LIVE.
+-- RUN ONLY ON THE TEST PROJECT rkfaftxgzpsmmrzudlqy, NEVER LIVE.
 -- THE LIVE PROJECT IS ijkzgmdtwtgfkedqspxm. IF THAT IS IN YOUR BROWSER'S ADDRESS BAR, STOP.
 -- =====================================================================================
 --
@@ -12,7 +12,7 @@
 --
 -- THE HUMAN STEP. Before running it, the person running it:
 --   1. opens the Supabase dashboard, picks the project called "Gflam" (Singapore),
---   2. checks the browser address bar contains gpoolavkghnxedzrmtmc,
+--   2. checks the browser address bar contains rkfaftxgzpsmmrzudlqy,
 --   3. opens SQL Editor, New query, pastes this file,
 --   4. replaces CHANGE-ME below with their own name (e.g. 'main 12 Nov'),
 --   5. presses Run.
@@ -35,7 +35,7 @@ declare
   n bigint;
 begin
   if who = 'CHANGE-ME' or btrim(who) = '' then
-    raise exception 'REFUSED: put your name in place of CHANGE-ME first (after checking the address bar says gpoolavkghnxedzrmtmc). Nothing was changed.';
+    raise exception 'REFUSED: put your name in place of CHANGE-ME first (after checking the address bar says rkfaftxgzpsmmrzudlqy). Nothing was changed.';
   end if;
 
   select count(*) into n from auth.users
@@ -61,13 +61,13 @@ begin
 
   create schema if not exists vp_staging;
   create table if not exists vp_staging.vp_staging_marker (
-    project_ref  text primary key check (project_ref = 'gpoolavkghnxedzrmtmc'),
+    project_ref  text primary key check (project_ref = 'rkfaftxgzpsmmrzudlqy'),
     confirmed_by text not null,
     confirmed_at timestamptz not null default now(),
     note         text not null default 'venueplay TEST database. Fake data only. Never live.'
   );
   insert into vp_staging.vp_staging_marker (project_ref, confirmed_by)
-  values ('gpoolavkghnxedzrmtmc', who)
+  values ('rkfaftxgzpsmmrzudlqy', who)
   on conflict (project_ref) do nothing;
 
   -- Not reachable from the website or the Workers' public keys.
@@ -76,7 +76,7 @@ begin
   revoke all on all tables in schema vp_staging from public;
   execute 'revoke all on all tables in schema vp_staging from anon, authenticated';
 
-  raise notice 'MARKED: this project is now the venueplay TEST database (gpoolavkghnxedzrmtmc), confirmed by %', who;
+  raise notice 'MARKED: this project is now the venueplay TEST database (rkfaftxgzpsmmrzudlqy), confirmed by %', who;
 end
 $mark$;
 

@@ -687,6 +687,10 @@
   "checks": 68,
   "counted_by": "lines"
  },
+ "tools/staging/guard-ref.test.py": {
+  "checks": 14,
+  "counted_by": "lines"
+ },
  "tools/staging/staging-site.test.py": {
   "checks": 36,
   "counted_by": "lines"
