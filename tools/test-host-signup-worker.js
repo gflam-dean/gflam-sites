@@ -224,7 +224,7 @@ async function main() {
   var src = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
   var block = src.slice(src.indexOf("const VHS_HOSTS = "), src.indexOf("async function vhsCard("));
   check('the host sign-up code calls no Stripe, no Instantly and no player table', block.length > 2000 && !/stripe|instantly|vp_players|vp_members|vp_player_consents/i.test(block.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '')));
-  check('it writes only 235\'s host tables and the audit (no start table of its own)', !/vp_host_signup_starts|vp_signup_starts/.test(block) && /const VHS_HOSTS = 'vp_host_accounts'/.test(src) && /const VHS_EVENTS = 'vp_host_events'/.test(src));
+  check('it writes only 235\'s host tables and the audit (no start table of its own)', !/vp_host_signup_starts|vp_signup_starts/.test(block) && /function vphSignupTable\(which\) \{ return which === 'events' \? 'vp_host_events' : 'vp_host_accounts'; \}/.test(src) && /const VHS_HOSTS = vphSignupTable\('hosts'\);/.test(src));
 
   print('');
   if (bad) print(bad + ' of ' + ran + ' checks FAILED'); else print('ALL ' + ran + ' CHECKS PASSED');

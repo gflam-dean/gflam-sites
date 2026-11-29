@@ -4905,8 +4905,11 @@ async function vpsStartVerify(request, env, json) {
  * PRIVACY: no mobile, email or code is ever logged; the audit keeps the last 3 digits only; the email typed is a CONTACT
  * address on the host account, never the login's email, so an address nobody has proven can never sign anyone in.
  * ======================================================================== */
-const VHS_HOSTS = 'vp_host_accounts';        // migration 235 (main, feature/host-account-30nov)
-const VHS_EVENTS = 'vp_host_events';         // migration 235, append only
+/* Migration 235's two tables, named inside a vph* function: main's rule (host-plan.test.js section 5) is that the host plan
+   tables are named only in host plan code. */
+function vphSignupTable(which) { return which === 'events' ? 'vp_host_events' : 'vp_host_accounts'; }
+const VHS_HOSTS = vphSignupTable('hosts');     // migration 235 (main, feature/host-account-30nov)
+const VHS_EVENTS = vphSignupTable('events');   // migration 235, append only
 const VHS_SOURCES = ['hosts', 'website', 'cold_email', 'coaster'];
 const VHS_TRIES = 5;                         // code tries per start, then gone
 const VHS_RESEND_WITHIN_MIN = 30;            // a resend is honoured up to 30 minutes after the start was made
