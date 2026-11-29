@@ -11310,6 +11310,15 @@ MUTATIONS = [
      'the nightly sweep pages sessions with a broken order clause, so rows repeat and '
      'others are skipped, and the sweep decides which venues get archived'),
 
+    # 30 Nov 2026: D6 now reads an order= in a local query helper's body (optinQ in vpaOptinCsv, the three opt-in export
+    # reads). This proves that path is not a blanket pass: take the order out of optinQ and the three reads go red.
+    ('paged reads in venueplay-api-FULL.js are ordered',
+     'venueplay-backend/worker/venueplay-api-FULL.js',
+     "      + '&order=opted_in_at.desc,email.asc,mobile.asc';",
+     "      + '';",
+     "the venue's opt-in export pages its own customer list with no order, so a row can repeat and another be "
+     'skipped at a page boundary, and the venue is handed a short list'),
+
     # D6 ALSO CHECKS ITS OWN COVERAGE, and this proves that half. Give one call a
     # variable table name and the ordering line above happily reports "12 reads, ok"
     # while a thirteenth goes unwatched. Seen doing exactly that before it was written

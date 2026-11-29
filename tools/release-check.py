@@ -93,6 +93,33 @@ if __name__ == '__main__':
     parse_cmdline(sys.argv[1:])   # exits here on --help (0) or anything unknown (2); nothing has run yet
 
 
+def paged_query_helper_ordered(lines, i, stmt):
+    """D6 (paged reads are ordered), for a query string BUILT BY A LOCAL HELPER (30 Nov 2026).
+    vpaOptinCsv writes its three opt-in reads as vpaSelectAll(env, 'v_vp_player_optins', optinQ('cols')), and the
+    &order= sits in optinQ's own body a few lines up, so a scan of the call's statement alone called a really ordered
+    read unordered. Accepted ONLY when the call's query argument is a call of a helper defined as
+    `const NAME = (...) =>` at most 40 lines above, inside the same function (no `function` line in between), and
+    that definition, read to its closing `;` (at most 12 lines), itself carries order=. Comment lines in the
+    definition are dropped first, so an order= in a comment proves nothing. Anything else is still unordered."""
+    m = re.search(r"Select(?:All)?\(env, '[a-z_]+',\s*([A-Za-z_$][\w$]*)\(", stmt) or \
+        re.search(r"sbGetAll\(env, '[a-z_]+',\s*([A-Za-z_$][\w$]*)\(", stmt)
+    if not m:
+        return False
+    name = m.group(1)
+    for k in range(i - 1, max(-1, i - 41), -1):
+        ln = lines[k]
+        if re.match(r'\s*(?:async\s+)?function\s', ln):
+            return False
+        if re.match(r'\s*const\s+' + re.escape(name) + r'\s*=\s*\([^)]*\)\s*=>', ln):
+            body = []
+            for j in range(k, min(len(lines), k + 12)):
+                body.append(re.sub(r'//.*$', '', lines[j]) if lines[j].strip().startswith('//') else lines[j])
+                if lines[j].rstrip().endswith(';'):
+                    break
+            return 'order=' in re.sub(r'/\*.*?\*/', '', '\n'.join(body), flags=re.S)
+    return False
+
+
 _SCANNER_ERROR = None
 
 
@@ -4891,7 +4918,7 @@ def local_checks(which):
                     if glines[j].rstrip().endswith(');'):
                         break
                     j += 1
-                if 'order=' not in stmt:
+                if 'order=' not in stmt and not paged_query_helper_ordered(glines, i, stmt):
                     unordered.append('%s line %d' % (m.group(1), i + 1))
             ok('paged reads in %s are ordered (%d)' % (wname, seen),
                seen > 0 and not unordered,
