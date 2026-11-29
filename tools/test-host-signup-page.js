@@ -50,7 +50,7 @@ function contract(opts) {
       if (opts.mobileRefused) return { status: 400, body: { error: 'Enter your mobile (04...). We text your code to it.', field: 'mobile' } };
       return { status: 200, body: { ok: true, start_id: 'aaaaaaaa-0000-4000-8000-000000000001' } };
     }
-    if (path === '/host-signup/resend') return { status: 200, body: { ok: true } };
+    if (path === '/host-signup/resend') return { status: 200, body: { ok: true, start_id: 'aaaaaaaa-0000-4000-8000-000000000002' } };
     if (path === '/host-signup/verify') {
       if (b.code !== '123456') return { status: 400, body: { error: 'That code is not right. Check the text and try again.' } };
       if (opts.held) return { status: 200, body: { ok: true, outcome: 'held', message: 'Thanks, we\'ll get you set up, usually within a business day.' } };
@@ -117,6 +117,9 @@ async function main() {
     W.VPHostSignup.signinUrl('+61 412 345 678') === '/app/?signin=sms#m=0412345678' && W.VPHostSignup.signinUrl('0412345678') === '/app/?signin=sms#m=0412345678' && W.VPHostSignup.signinUrl('07 5228 3667') === '/app/?signin=sms');
   W = boot(); ANSWER = contract(); fill(GOOD); await W.VPHostSignup.begin(); await W.VPHostSignup.resend(); await W.VPHostSignup.resend();
   check('Send it again posts ONE resend for two quick taps and says a new code is on its way', POSTS.filter(function (p) { return p.path === '/host-signup/resend'; }).length === 1 && /new code/.test(EL.hCerr.textContent));
+  await typeCode('123456');
+  check('after Send it again the code is checked against the NEW start the reply handed back', POSTS.filter(function (p) { return p.path === '/host-signup/verify'; }).pop().body.start_id === 'aaaaaaaa-0000-4000-8000-000000000002');
+  W = boot(); ANSWER = contract(); fill(GOOD); await W.VPHostSignup.begin();
   EL.hc1.value = '1'; await W.VPHostSignup.check();
   check('fewer than 6 numbers: asked for all 6, nothing posted', /6 numbers/.test(EL.hCerr.textContent) && POSTS.filter(function (p) { return p.path === '/host-signup/verify'; }).length === 0);
   W = boot(); W.location.search = '?src=cold_email'; ANSWER = contract(); fill(GOOD); await W.VPHostSignup.begin();

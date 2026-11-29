@@ -401,10 +401,10 @@ export default {
       if (request.method === 'POST' && path === '/start/verify') return await vpsStartVerify(request, env, json);
       // Host sign-up (INBOX 854/973, 30 Nov 2026): OFF unless HOST_SIGNUP is 'on'. Public, rate-limited, bot-checked; nothing is
       // made until the text code passes, nothing is billed, no venue is made.
-      if (request.method === 'POST' && path === '/host-signup/begin')  return await vphBegin(request, env, json);
-      if (request.method === 'POST' && path === '/host-signup/resend') return await vphResend(request, env, json);
-      if (request.method === 'POST' && path === '/host-signup/verify') return await vphVerify(request, env, json);
-      if (request.method === 'POST' && path === '/host-signup/card')   return await vphCard(request, env, json);
+      if (request.method === 'POST' && path === '/host-signup/begin')  return await vhsBegin(request, env, json);
+      if (request.method === 'POST' && path === '/host-signup/resend') return await vhsResend(request, env, json);
+      if (request.method === 'POST' && path === '/host-signup/verify') return await vhsVerify(request, env, json);
+      if (request.method === 'POST' && path === '/host-signup/card')   return await vhsCard(request, env, json);
       // "Play a quick game" (INBOX 412, 14 Nov 2026): first name + mobile + venue, then the same code and the same card-free
       // prospect account as /start (verify and resend are /start's own). Public, rate-limited, bot-checked.
       if (request.method === 'POST' && path === '/quick/begin')  return await vpqQuickBegin(request, env, json);
@@ -4883,203 +4883,219 @@ async function vpsStartVerify(request, env, json) {
  * HOST SIGN-UP: /host-signup  (INBOX 854/973, 30 Nov 2026; builds/host-signup-design-30nov.md)
  *
  * A trivia or music bingo host signs up on their own: name, mobile, trivia business name, email, the text code, and a
- * HOST ACCOUNT is made on their phone login (a login a venue already added them on is reused: the code proved the
- * phone, and a host has no free month to protect). No venue is made, nothing is billed, no player table is read.
+ * HOST ACCOUNT (main's migration 235, vp_host_accounts, status 'pending', plan_on false: HQ switches the plan on) is made on
+ * their phone login. A login a venue already added them on is REUSED: the code proved the phone, and a host has no free
+ * month to protect. No venue is made, nothing is billed, no player table is read.
  *
  *   POST /host-signup/begin   { name, mobile, business, email, src?, turnstile?, website? (honeypot) } -> { ok, start_id }
- *   POST /host-signup/resend  { start_id } -> { ok: true } whatever happens
- *   POST /host-signup/verify  { start_id, code } -> { ok, outcome: made | already | held | done_before, ... }
+ *   POST /host-signup/resend  { start_id } -> { ok: true, start_id? } (a NEW start_id when a new code went)
+ *   POST /host-signup/verify  { start_id, code } -> { ok, outcome: made | already | held, ... }
  *   POST /host-signup/card    the card step: 503 off unless HOST_SIGNUP_CARD is on, then 501 (billing is Dean's yes;
  *                             no Stripe call is made anywhere here)
  *
- * SWITCHED OFF BY DEFAULT: unless the Worker setting HOST_SIGNUP is 'on', every route answers 503 { off: true } and makes
- * and sends nothing. Without the SMS hook settings, or before main's host migration (vp_host_signup_starts and the
- * service-role function vp_host_signup_make), the same. THE CONTRACT with main's host schema is the one function
- * vphMakeHost (the RPC call) and the start table name VPH_STARTS: if main names them differently only those change.
+ * NO TABLE OF ITS OWN. The start is a SIGNED TOKEN the page holds (start_id): what they typed, the code's salted hash, a
+ * nonce and a ten-minute end, HMAC-SHA256 under SIGNUP_CODE_SALT (else the service key), so nothing is written anywhere
+ * until the code passes. Tries are counted on the help desk's durable counter (vp_help_hit) per nonce: five, then gone.
+ * One request wins at the database: vp_host_accounts.auth_user_id is UNIQUE, so a double tap makes one host account and
+ * the second reads "already". The only schema this needs is 235's vp_host_accounts (+ vp_host_events for the trail).
  *
- * PRIVACY: the code is kept only as a salted hash (vpsCodeHash, /start's own); no mobile, email or code is ever logged;
- * the audit keeps the last 3 digits only; the email typed is a CONTACT address on the host account (the RPC), never
- * the login's email, so an address nobody has proven can never sign anyone in.
+ * SWITCHED OFF BY DEFAULT: unless the Worker setting HOST_SIGNUP is 'on', every route answers 503 { off: true } and makes
+ * and sends nothing. Without the SMS hook settings, or before migration 235 (vp_host_accounts cannot be read), the same.
+ *
+ * PRIVACY: no mobile, email or code is ever logged; the audit keeps the last 3 digits only; the email typed is a CONTACT
+ * address on the host account, never the login's email, so an address nobody has proven can never sign anyone in.
  * ======================================================================== */
-const VPH_STARTS = 'vp_host_signup_starts';
-const VPH_MAKE_RPC = 'vp_host_signup_make';
-const VPH_SOURCES = ['hosts', 'website', 'cold_email', 'coaster'];
-const VPH_WORDS = {
+const VHS_HOSTS = 'vp_host_accounts';        // migration 235 (main, feature/host-account-30nov)
+const VHS_EVENTS = 'vp_host_events';         // migration 235, append only
+const VHS_SOURCES = ['hosts', 'website', 'cold_email', 'coaster'];
+const VHS_TRIES = 5;                         // code tries per start, then gone
+const VHS_RESEND_WITHIN_MIN = 30;            // a resend is honoured up to 30 minutes after the start was made
+const VHS_WORDS = {
   off: 'Host sign-up is not switched on just yet. Email hello@venueplay.com.au and we\'ll set you up.',
   held: 'Thanks, we\'ll get you set up, usually within a business day.',
-  done_before: 'This sign-up has already been dealt with. Sign in with your mobile at venueplay.com.au/app.',
   already: 'You already have a host account. Sign in with your mobile.',
 };
-function vphOn(env) { return String(env.HOST_SIGNUP || '').trim().toLowerCase() === 'on' && !vpsStartOff(env); }
-function vphOff(json) { return json({ error: VPH_WORDS.off, off: true }, 503); }
-function vphSigninUrl(e164) {
+function vhsOn(env) { return String(env.HOST_SIGNUP || '').trim().toLowerCase() === 'on' && !vpsStartOff(env); }
+function vhsOff(json) { return json({ error: VHS_WORDS.off, off: true }, 503); }
+function vhsSigninUrl(e164) {
   const d = String(e164 || '').replace(/\D/g, '');
   return /^614\d{8}$/.test(d) ? '/app/?signin=sms#m=0' + d.slice(2) : '/app/?signin=sms';
 }
-/* What they typed, checked. Returns { error, field } or the clean five. */
-function vphFields(b) {
-  const name = helpLine(b.name, 120);
+/* What they typed, checked. Returns { error, field } or the clean five. Lengths are 235's: trading_name and contact_name 80. */
+function vhsFields(b) {
+  const name = helpLine(b.name, 80);
   const mobileRaw = helpLine(b.mobile, 40);
   const mobile = mobileRaw ? vpaNormaliseMobileAU(mobileRaw) : null;
-  const business = helpLine(b.business, 120);
+  const business = helpLine(b.business, 80);
   const email = String(b.email || '').trim().toLowerCase();
   if (!name) return { error: 'Enter your name.', field: 'name' };
   if (!vpaIsAuMobileE164(mobile)) return { error: 'Enter your mobile (04...). We text your code to it.', field: 'mobile' };
   if (!business) return { error: 'Enter your trivia business name. Your own name is fine.', field: 'business' };
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || /[,;()"\\]/.test(email) || email.length > 200) return { error: 'Enter your email.', field: 'email' };
-  const src = VPH_SOURCES.indexOf(String(b.src || '')) >= 0 ? String(b.src) : 'hosts';
+  const src = VHS_SOURCES.indexOf(String(b.src || '')) >= 0 ? String(b.src) : 'hosts';
   return { name: name, mobile: mobile, business: business, email: email, src: src };
 }
-async function vphRow(env, id) {
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(String(id || ''))) return null;
-  const r = await vpaSelect(env, VPH_STARTS, 'id=eq.' + encodeURIComponent(id) + '&select=*&limit=1');
-  return (r && r[0]) || null;
+async function vhsKey(env) {
+  const k = String(env.SIGNUP_CODE_SALT || env.SUPABASE_SERVICE_KEY || '');
+  if (!k) return null;
+  return await crypto.subtle.importKey('raw', new TextEncoder().encode('vhs|' + k), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
 }
-async function vphIssueCode(env, row) {
+async function vhsSign(env, text) {
+  const key = await vhsKey(env);
+  if (!key) return null;
+  return vpaB64Url(new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(text))));
+}
+function vhsB64(s) { return vpaB64Url(new TextEncoder().encode(s)); }
+function vhsUnB64(s) { const b = vpaB64UrlToBytes(s); let o = ''; for (let i = 0; i < b.length; i++) o += String.fromCharCode(b[i]); return decodeURIComponent(escape(o)); }
+/* A fresh start: a nonce, a code, its hash, the token. Returns { token, code }. */
+async function vhsMint(env, f, madeAt) {
+  const nonce = vpsUuid();
   const code = vpsCode();
-  const patch = { code_hash: await vpsCodeHash(env, row.id, code), attempts: 0,
-    code_sent_count: Math.min(20, (row.code_sent_count || 0) + 1),
-    code_expires_at: new Date(Date.now() + VPS_START_CODE_MIN * 60000).toISOString() };
-  await vpaPatch(env, VPH_STARTS, 'id=eq.' + encodeURIComponent(row.id), patch);
-  Object.assign(row, patch);
-  return await vpsSendCodeText(env, row.mobile, code);
+  const p = { v: 1, n: nonce, m: f.mobile, nm: f.name, b: f.business, e: f.email, s: f.src,
+    t: madeAt || Date.now(), x: Date.now() + VPS_START_CODE_MIN * 60000, h: await vpsCodeHash(env, nonce, code) };
+  const body = vhsB64(JSON.stringify(p));
+  const sig = await vhsSign(env, body);
+  return sig ? { token: body + '.' + sig, code: code } : null;
 }
-/* One request wins the move out of `from` (PostgREST answers a conditional PATCH with the rows it changed). */
-async function vphClaim(env, row, from, to) {
+/* A token we signed, read back. null for anything else (a changed byte, a forged one, rubbish). Expiry is the caller's. */
+async function vhsRead(env, token) {
+  const t = String(token || '');
+  if (t.length > 2000 || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(t)) return null;
+  const [body, sig] = t.split('.');
+  const want = await vhsSign(env, body);
+  if (!want || want.length !== sig.length) return null;
+  let diff = 0; for (let i = 0; i < want.length; i++) diff |= want.charCodeAt(i) ^ sig.charCodeAt(i);
+  if (diff) return null;
   try {
-    const res = await fetch(env.SUPABASE_URL + '/rest/v1/' + VPH_STARTS + '?id=eq.' + encodeURIComponent(row.id) + '&outcome=eq.' + from + '&select=id', {
-      method: 'PATCH', headers: { ...vpaHeaders(env), 'Prefer': 'return=representation' },
-      body: JSON.stringify({ outcome: to, verified_at: row.verified_at || new Date().toISOString() }) });
-    const got = res.ok ? await res.json().catch(() => null) : null;
-    if (Array.isArray(got) && got.length === 1) { row.outcome = to; return true; }
-    return false;
-  } catch (e) { return false; }
+    const p = JSON.parse(vhsUnB64(body));
+    if (!p || p.v !== 1 || !vpaIsAuMobileE164(p.m) || !p.n || !p.h) return null;
+    return p;
+  } catch (e) { return null; }
 }
-async function vphSet(env, row, patch) {
-  await vpaPatch(env, VPH_STARTS, 'id=eq.' + encodeURIComponent(row.id), patch);
-  Object.assign(row, patch);
+/* Is 235 there? A strict read of one id: a 404 / missing table answers false; any other failure throws (a blip). */
+async function vhsSchemaThere(env) {
+  try { await vpaSelect(env, VHS_HOSTS, 'select=id&limit=1', true); return true; }
+  catch (e) { if (e && (e.status === 404 || e.status === 400)) return false; throw e; }
 }
 
-async function vphBegin(request, env, json) {
-  if (!vphOn(env)) return vphOff(json);
+async function vhsBegin(request, env, json) {
+  if (!vhsOn(env)) return vhsOff(json);
   const ip = request.headers.get('cf-connecting-ip') || '';
   if (!(await helpIpLimit(env, 'hstart', ip, VPS_START_PER_IP, 3600))) return json({ error: VPS_START_WORDS.busy }, 429);
   const _b = await vpaBody(request, json);
   if (!_b.ok) return _b.res;
   const b = _b.body;
   if (helpLine(b.website, 200)) return json({ ok: true, start_id: vpsUuid() });   // the honeypot: nothing made or sent
-  const f = vphFields(b);
+  const f = vhsFields(b);
   if (f.error) return json({ error: f.error, field: f.field }, 400);
   const bot = await helpTurnstile(env, b.turnstile, ip);
   if (!bot.ok) return json({ bot: true, error: VPS_START_WORDS.bot }, 403);
+  let there;
+  try { there = await vhsSchemaThere(env); } catch (e) { return json({ error: VPS_START_WORDS.blip }, 503); }
+  if (!there) return vhsOff(json);   // migration 235 not run: no code sent, nothing made
   if (!(await vpsMobileLimit(env, f.mobile))) return json({ error: VPS_START_WORDS.busy }, 429);
-  let row;
-  try {
-    row = await vpaInsert(env, VPH_STARTS, { id: vpsUuid(), ip_key: ip ? (await helpIpKey(env, ip)).slice(0, 80) : null,
-      contact_name: f.name, business_name: f.business, email: f.email, mobile: f.mobile, src: f.src,
-      outcome: 'pending', attempts: 0, code_sent_count: 0 });
-  } catch (e) {
-    return vphOff(json);   // main's host migration not run: nothing made
-  }
-  if (!row || !row.id) return json({ error: VPS_START_WORDS.blip }, 502);
-  const sent = await vphIssueCode(env, row);
+  const m = await vhsMint(env, f);
+  if (!m) return vhsOff(json);
+  const sent = await vpsSendCodeText(env, f.mobile, m.code);
   if (!sent.ok) return json({ error: 'We could not send the text just then. Check your mobile number and press the button again.', field: 'mobile' }, 502);
-  return json({ ok: true, start_id: row.id });
+  return json({ ok: true, start_id: m.token });
 }
 
-async function vphResend(request, env, json) {
-  if (!vphOn(env)) return vphOff(json);
+async function vhsResend(request, env, json) {
+  if (!vhsOn(env)) return vhsOff(json);
   const ip = request.headers.get('cf-connecting-ip') || '';
   if (!(await helpIpLimit(env, 'hstart', ip, VPS_START_PER_IP, 3600))) return json({ error: VPS_START_WORDS.busy }, 429);
   const _b = await vpaBody(request, json);
   if (!_b.ok) return _b.res;
-  const row = await vphRow(env, _b.body.start_id);
-  if (row && row.outcome === 'pending' && (row.code_sent_count || 0) < 5 && (await vpsMobileLimit(env, row.mobile))) await vphIssueCode(env, row);
-  return json({ ok: true });
+  const p = await vhsRead(env, _b.body.start_id);
+  if (!p || !(Date.now() - p.t < VHS_RESEND_WITHIN_MIN * 60000) || !(await vpsMobileLimit(env, p.m))) return json({ ok: true });
+  const m = await vhsMint(env, { mobile: p.m, name: p.nm, business: p.b, email: p.e, src: p.s }, p.t);
+  if (!m) return json({ ok: true });
+  // The old code is spent: its tries counter is filled, so it is gone the moment the new one is sent.
+  for (let i = 0; i <= VHS_TRIES; i++) await helpLimit(env, 'hsv:' + p.n, VHS_TRIES, 900);
+  await vpsSendCodeText(env, p.m, m.code);
+  return json({ ok: true, start_id: m.token });
 }
 
-/* THE CONTRACT with main's host schema (design section 3a): one service-role function makes or finds the host account
-   for one login. { ok, host_id, created } or { ok: false, reason }. A missing function is { missing: true }. Never bills,
-   never makes a venue, never touches staff or player rows (that is the function's own promise; tested by main). */
-async function vphMakeHost(env, p) {
-  const res = await fetch(env.SUPABASE_URL + '/rest/v1/rpc/' + VPH_MAKE_RPC, { method: 'POST', headers: vpaHeaders(env), body: JSON.stringify({ p: p }) });
-  if (res.status === 404) return { missing: true, ok: false };
-  const j = await res.json().catch(() => null);
-  if (!res.ok || !j || typeof j !== 'object') return { ok: false, reason: 'host account function answered ' + res.status };
-  if (j.ok === true && j.host_id) return { ok: true, host_id: String(j.host_id), created: j.created !== false };
-  return { ok: false, reason: String(j.reason || 'no reason given').slice(0, 200) };
+/* THE HOST ACCOUNT (migration 235). One row per login, auth_user_id UNIQUE: a second insert for the same login fails and is
+   read back as "already". { ok, host_id, created } or { ok: false, reason } or { missing: true }. */
+async function vhsMakeHost(env, authUserId, p) {
+  let have;
+  try { have = await vpaSelect(env, VHS_HOSTS, 'auth_user_id=eq.' + encodeURIComponent(authUserId) + '&select=id,status&limit=1', true); }
+  catch (e) { if (e && (e.status === 404 || e.status === 400)) return { missing: true, ok: false }; return { ok: false, reason: 'the host accounts could not be read' }; }
+  if (have && have[0]) return { ok: true, host_id: have[0].id, created: false };
+  try {
+    const row = await vpaInsert(env, VHS_HOSTS, { auth_user_id: authUserId, trading_name: p.b, contact_name: p.nm, email: p.e,
+      mobile: p.m, status: 'pending', src: p.s || 'hosts' });
+    if (row && row.id) return { ok: true, host_id: row.id, created: true };
+    return { ok: false, reason: 'the host account insert returned nothing' };
+  } catch (e) {
+    try {
+      const again = await vpaSelect(env, VHS_HOSTS, 'auth_user_id=eq.' + encodeURIComponent(authUserId) + '&select=id&limit=1', true);
+      if (again && again[0]) return { ok: true, host_id: again[0].id, created: false };   // a double tap: the other request made it
+    } catch (_) {}
+    return { ok: false, reason: 'the host account could not be written' };
+  }
 }
-/* HELD FOR HQ: one ticket with what they typed (mobile in full only inside the ticket, which is HQ's own record). */
-async function vphHold(env, json, row, why) {
-  try { await vphSet(env, row, { outcome: 'held', decided_label: null }); } catch (e) {}
+/* HELD FOR HQ: one ticket with what they typed (the mobile in full only inside the ticket, which is HQ's own record). */
+async function vhsHold(env, json, p, why) {
   try {
     const t = await helpInsertTicket(env, { brand: 'venueplay', category: 'sales', channel: 'web_form', priority: 'normal',
-      title: 'Host sign-up to finish: ' + row.business_name,
-      message: [why, '', 'Name: ' + row.contact_name, 'Business: ' + row.business_name, 'Email: ' + row.email,
-        'Mobile: ' + (vpaProspectPhone(row.mobile) || row.mobile) + ' (proven by the text code)', 'Came from: ' + (row.src || 'hosts'), '',
-        'Host sign-up start: ' + row.id].join('\n'),
-      contact_name: row.contact_name, contact_email: row.email, contact_phone: vpaProspectPhone(row.mobile) || row.mobile });
-    if (t && t.ticket_no) await vphSet(env, row, { ticket_no: t.ticket_no }).catch(() => {});
+      title: 'Host sign-up to finish: ' + p.b,
+      message: [why, '', 'Name: ' + p.nm, 'Business: ' + p.b, 'Email: ' + p.e,
+        'Mobile: ' + (vpaProspectPhone(p.m) || p.m) + ' (proven by the text code)', 'Came from: ' + (p.s || 'hosts'), '',
+        'Make the host account in HQ > Host plan, then tell them by text.'].join('\n'),
+      contact_name: p.nm, contact_email: p.e, contact_phone: vpaProspectPhone(p.m) || p.m });
     if (t && t.id) { try { await helpAnnounce(env, t, ''); } catch (e) {} }
   } catch (e) { console.log('[host-signup] hold ticket not made'); }
-  return json({ ok: true, outcome: 'held', message: VPH_WORDS.held });
+  return json({ ok: true, outcome: 'held', message: VHS_WORDS.held });
 }
 /* The welcome text + email (slice S3). Here: nothing sent yet. */
-async function vphAccountReady(env, row, authUserId) { return { texted: false, emailed: false }; }
+async function vhsAccountReady(env, p, authUserId) { return { texted: false, emailed: false }; }
 
-async function vphVerify(request, env, json) {
-  if (!vphOn(env)) return vphOff(json);
+async function vhsVerify(request, env, json) {
+  if (!vhsOn(env)) return vhsOff(json);
   const ip = request.headers.get('cf-connecting-ip') || '';
   if (!(await helpIpLimit(env, 'hstartv', ip, VPS_START_VERIFY_PER_IP, 600))) return json({ error: VPS_START_WORDS.busy }, 429);
   const _b = await vpaBody(request, json);
   if (!_b.ok) return _b.res;
-  const row = await vphRow(env, _b.body.start_id);
+  const p = await vhsRead(env, _b.body.start_id);
   const code = String(_b.body.code || '').replace(/\D/g, '');
-  if (!row || !row.code_hash) return json({ error: VPS_START_WORDS.code_gone, gone: true }, 410);
-  if ((row.attempts || 0) >= VPS_START_MAX_TRIES || !(Date.parse(row.code_expires_at) > Date.now())) return json({ error: VPS_START_WORDS.code_gone, gone: true }, 410);
-  if (code.length !== 6 || row.code_hash !== (await vpsCodeHash(env, row.id, code))) {
-    await vpaPatch(env, VPH_STARTS, 'id=eq.' + encodeURIComponent(row.id), { attempts: (row.attempts || 0) + 1 }).catch(() => {});
-    return json({ error: VPS_START_WORDS.code_wrong }, 400);
-  }
-  if (row.outcome !== 'pending') return json({ ok: true, outcome: 'done_before', message: VPH_WORDS.done_before });
-  // The login on this mobile, read BEFORE anything is claimed. A read that will not answer makes nothing.
+  if (!p || !(p.x > Date.now())) return json({ error: VPS_START_WORDS.code_gone, gone: true }, 410);
+  if (!(await helpLimit(env, 'hsv:' + p.n, VHS_TRIES, 900))) return json({ error: VPS_START_WORDS.code_gone, gone: true }, 410);
+  if (code.length !== 6 || p.h !== (await vpsCodeHash(env, p.n, code))) return json({ error: VPS_START_WORDS.code_wrong }, 400);
+  // The login on this mobile, read BEFORE anything is made. A read that will not answer makes nothing.
   let login;
-  try { login = await vpaFindAuthUser(env, { phone: row.mobile }, true); }
+  try { login = await vpaFindAuthUser(env, { phone: p.m }, true); }
   catch (e) { return json({ error: VPS_START_WORDS.blip }, 503); }
-  if (!(await vphClaim(env, row, 'pending', 'made'))) return json({ ok: true, outcome: 'done_before', message: VPH_WORDS.done_before });
+  let there;
+  try { there = await vhsSchemaThere(env); } catch (e) { return json({ error: VPS_START_WORDS.blip }, 503); }
+  if (!there) return vhsOff(json);   // 235 gone or not run: no login is made for nothing
   let authUserId = login && login.id;
   if (!authUserId) {
     try {
-      const u = await vpaAuthCreateUser(env, { phone: row.mobile, phone_confirm: true, user_metadata: { name: row.contact_name, host_signup: true } });
+      const u = await vpaAuthCreateUser(env, { phone: p.m, phone_confirm: true, user_metadata: { name: p.nm, host_signup: true } });
       authUserId = u && u.id;
     } catch (e) {
-      if (e && e.alreadyExists) { try { const f2 = await vpaFindAuthUser(env, { phone: row.mobile }, true); authUserId = f2 && f2.id; } catch (_) { authUserId = null; } }
+      if (e && e.alreadyExists) { try { const f2 = await vpaFindAuthUser(env, { phone: p.m }, true); authUserId = f2 && f2.id; } catch (_) { authUserId = null; } }
     }
   }
-  if (!authUserId) return await vphHold(env, json, row, 'The phone login could not be made or found.');
-  let made;
-  try { made = await vphMakeHost(env, { auth_user_id: authUserId, display_name: row.business_name, business_name: row.business_name,
-    contact_name: row.contact_name, mobile: row.mobile, email: row.email, src: row.src || 'hosts', start_id: row.id }); }
-  catch (e) { made = { ok: false, reason: 'host account function did not answer' }; }
-  if (made.missing) {
-    // Main's host migration is not run: put the start back as it was and say "not switched on". Nothing was made but the
-    // phone login, which signs in to nothing new.
-    await vphSet(env, row, { outcome: 'pending' }).catch(() => {});
-    return vphOff(json);
-  }
-  if (!made.ok) return await vphHold(env, json, row, 'The host account could not be made automatically: ' + made.reason);
-  await vphSet(env, row, { auth_user_id: authUserId, host_id: made.host_id, outcome: made.created ? 'made' : 'already' }).catch(() => {});
-  const signin = vphSigninUrl(row.mobile);
-  if (!made.created) return json({ ok: true, outcome: 'already', message: VPH_WORDS.already, signin_url: signin });
-  await vpaAudit(env, { actorId: null, label: 'Host sign-up' }, 'host_signup_made', 'login:' + authUserId,
-    { start_id: row.id, host_id: made.host_id, src: row.src || 'hosts', to_last3: String(row.mobile).slice(-3) });
-  const ready = await vphAccountReady(env, row, authUserId);
-  return json({ ok: true, outcome: 'made', business: row.business_name, mobile_end: String(row.mobile).slice(-3), signin_url: signin, ready: ready });
+  if (!authUserId) return await vhsHold(env, json, p, 'The phone login could not be made or found.');
+  const made = await vhsMakeHost(env, authUserId, p);
+  if (made.missing) return vhsOff(json);
+  if (!made.ok) return await vhsHold(env, json, p, 'The host account could not be made automatically: ' + made.reason);
+  const signin = vhsSigninUrl(p.m);
+  if (!made.created) return json({ ok: true, outcome: 'already', message: VHS_WORDS.already, signin_url: signin });
+  const trail = { src: p.s || 'hosts', to_last3: String(p.m).slice(-3) };
+  await vpaAudit(env, { actorId: null, label: 'Host sign-up' }, 'host_signup_made', 'login:' + authUserId, Object.assign({ host_id: made.host_id }, trail));
+  try { await vpaInsert(env, VHS_EVENTS, { host_id: made.host_id, action: 'signup', detail: trail, actor: authUserId, actor_label: 'Host sign-up' }, false); } catch (e) {}
+  const ready = await vhsAccountReady(env, p, authUserId);
+  return json({ ok: true, outcome: 'made', business: p.b, mobile_end: String(p.m).slice(-3), signin_url: signin, ready: ready });
 }
 
 /* The card step: a contract only. Billing is Dean's yes (deadline Tue 8 Dec), so no Stripe call exists here. */
-async function vphCard(request, env, json) {
-  if (!vphOn(env) || String(env.HOST_SIGNUP_CARD || '').trim().toLowerCase() !== 'on') return vphOff(json);
+async function vhsCard(request, env, json) {
+  if (!vhsOn(env) || String(env.HOST_SIGNUP_CARD || '').trim().toLowerCase() !== 'on') return vhsOff(json);
   return json({ error: 'The card step is not built yet.', not_built: true }, 501);
 }
 

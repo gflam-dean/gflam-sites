@@ -121,7 +121,7 @@
   function resend() {
     if (!S.id || S.resending || (S.resentAt && Date.now() - S.resentAt < 20000)) return;
     S.resending = true; S.resentAt = Date.now();
-    return post("/host-signup/resend", { start_id: S.id }).then(function () { S.resending = false; clearCode(); err("hCerr", WORDS.resent); },
+    return post("/host-signup/resend", { start_id: S.id }).then(function (j) { S.resending = false; if (j && typeof j.start_id === "string" && j.start_id) S.id = j.start_id; clearCode(); err("hCerr", WORDS.resent); },
       function () { S.resending = false; S.resentAt = 0; err("hCerr", WORDS.blip); });
   }
 
