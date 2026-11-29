@@ -340,7 +340,7 @@
   "counted_by": "lines"
  },
  "tools/hq-lists-in-chrome.test.py": {
-  "checks": 37,
+  "checks": 39,
   "counted_by": "lines"
  },
  "tools/hq-tabs-in-chrome.test.py": {
@@ -2692,7 +2692,7 @@
   "counted_by": "lines"
  },
  "tools/test-hq-menu.js": {
-  "checks": 102,
+  "checks": 108,
   "counted_by": "lines"
  },
  "tools/test-hq-venue-contacts.js": {

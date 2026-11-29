@@ -207,6 +207,20 @@ check('a count on the Billing tab is not added to Reporting (step 1 counts nothi
 ELS.billing.children.splice(ELS.billing.children.indexOf(billBadge), 1); menu.refresh();
 ELS.flagged.style.display = 'none'; menu.refresh();
 check('a count on a tab this role cannot see is not added (Flagged hidden: Sales 5)', gcount('sales') === '5', gcount('sales'));
+/* Row 949-shoulds (review 949-final2 S-C): a floor ("2+") or an unknown ("?") on a tab keeps its mark on the section. */
+var qsp = ELS.quiet.querySelector('.hdbadge'), csp = ELS.cancelled.querySelector('.hdbadge');
+qsp.textContent = '2+'; menu.refresh();
+check('S-C: Quiet says "2+" (some venues could not be checked): the Venues section says "2+", not a bare 2', gcount('venues') === '2+', gcount('venues'));
+qsp.textContent = '?'; menu.refresh();
+check('S-C: Quiet says "?" (nothing could be counted): the Venues section says "?", shown, never empty', gcount('venues') === '?', gcount('venues'));
+csp.textContent = '?'; menu.refresh();
+check('S-C: a "?" beside real counts makes the sum a floor: Sales is Prospects 1 + Cancelled "?" = "1+"', gcount('sales') === '1+', gcount('sales'));
+csp.textContent = '99+'; menu.refresh();
+check('S-C: a "99+" tab keeps the section at "99+"', gcount('sales') === '99+', gcount('sales'));
+qsp.textContent = '2 new'; menu.refresh();
+check('S-C: a badge with words on it adds nothing (no stray word or sign reaches the section)', gcount('venues') === '', gcount('venues'));
+qsp.textContent = '2'; csp.textContent = '4'; menu.refresh();
+check('S-C: plain counts stay plain digits (Venues "2", Sales "5")', gcount('venues') === '2' && gcount('sales') === '5', [gcount('venues'), gcount('sales')]);
 M = build(); ['flagged', 'audit', 'privacy'].forEach(function (p) { ELS[p].style.display = 'none'; }); ELS.team.style.display = 'none';
 /* Journey (INBOX 413) has no hidden start; off here too, so the Sales checks below stay about Cancelled alone. */
 if (ELS.journey) ELS.journey.style.display = 'none';
