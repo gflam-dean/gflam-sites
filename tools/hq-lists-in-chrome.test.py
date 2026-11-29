@@ -262,6 +262,14 @@ try:
     tid, sid = S.open('/app/hq.html?as=admin', 390, 844, mobile=True)
     S.until(sid, '!!document.querySelector(\'#hqNav button[data-pane="quiet"]\')', 20)
     time.sleep(1.0)
+    # Row 949-shoulds (review 949-final2 S-D, S-C): BEFORE the tab is opened, the page-load writer already says "at least",
+    # and the Venues section up top keeps the mark.
+    S.until(sid, '/^[0-9]+[+]$|^[?]$/.test(' + BADGE_JS % 'quiet' + ')', 15)
+    pre = badge(sid, 'quiet')
+    ok('S-D: on page load, before the Quiet tab is opened, its badge says "at least" (N+) during the count outage',
+       re.match(r'^[0-9]+\+$', pre or '') is not None, pre)
+    vsec = S.js(sid, '(function(){var b=document.querySelector("#hqGroups [data-group=venues] .hdbadge");return b ? (b.hidden ? "hidden" : b.textContent) : "none";})()')
+    ok('S-C: the Venues section badge carries the same "at least" mark, not a bare number', vsec == pre, [vsec, pre])
     S.js(sid, 'document.querySelector(\'#hqNav button[data-pane="quiet"]\').click(); true')
     S.until(sid, '(function(){var m=document.getElementById("quietMsg"); return !!m && !m.hidden && /could not be checked/.test(m.textContent);})()', 20)
     time.sleep(0.5)
@@ -282,14 +290,6 @@ try:
        re.match(r'^[0-9]+\+$', badge(sid, 'quiet') or '') is not None, badge(sid, 'quiet'))
     shot(sid, 'hq-quiet-warning-390')
     S.close_tab(tid)
-finally:
-    S.close()
-
-total = PASS[0] + FAIL[0]
-print('')
-print('%d of %d checks passed' % (PASS[0], total))
-EXPECTED = 37
-if total != EXPECTED:
 
     print('\nRow 949-shoulds (review 949-final2 S-B): the whole Quiet route failing is "?", never no badge')
     S.W.missing('vp_players', False)
@@ -308,6 +308,14 @@ if total != EXPECTED:
     shot(sid, 'hq-quiet-route-error-390')
     S.close_tab(tid)
     S.W.missing('vp_sessions', False)
+finally:
+    S.close()
+
+total = PASS[0] + FAIL[0]
+print('')
+print('%d of %d checks passed' % (PASS[0], total))
+EXPECTED = 39
+if total != EXPECTED:
     print('EXPECTED %d checks and ran %d.' % (EXPECTED, total))
     sys.exit(1)
 sys.exit(1 if FAIL[0] else 0)
