@@ -487,6 +487,10 @@
   "checks": 135,
   "counted_by": "lines"
  },
+ "tools/paged-helper-order.test.py": {
+  "checks": 34,
+  "counted_by": "lines"
+ },
  "tools/paper-cards-v2-in-chrome.test.py": {
   "checks": 244,
   "counted_by": "lines"

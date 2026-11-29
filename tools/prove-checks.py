@@ -11327,6 +11327,53 @@ MUTATIONS = [
      "the venue's opt-in export pages its own customer list with no order, so a row can repeat and another be "
      'skipped at a page boundary, and the venue is handed a short list'),
 
+    # 30 Nov 2026 (queue/tue-hardening-30nov): D6's helper path, hardened from the final4 review's 16 fixtures.
+    # One row per rule in paged_query_helper_ordered; tools/paged-helper-order.test.py holds the fixtures.
+    ('paged-helper-order.test.py', 'tools/release-check.py',
+     "        elif text.startswith('//', k):",
+     "        elif False and text.startswith('//', k):",
+     'a trailing // comment is read as code again, so an order= written only in a comment (a TODO) passes an unordered opt-in style read'),
+
+    ('paged-helper-order.test.py', 'tools/release-check.py',
+     "        elif text.startswith('/*', k):",
+     "        elif False and text.startswith('/*', k):",
+     "a /* */ comment is read as code again, so a quoted '&order= inside a comment passes a read that is not ordered"),
+
+    ('paged-helper-order.test.py', 'tools/release-check.py',
+     "        elif ch == ';':\n            return ''.join(out)",
+     "        elif ch == ';' and False:\n            return ''.join(out)",
+     "the helper's body no longer stops at its own ;, so a second statement's order on the same line is taken as the helper's"),
+
+    ('paged-helper-order.test.py', 'tools/release-check.py',
+     '                if _NEW_STMT.match(lines[j]):',
+     '                if False and _NEW_STMT.match(lines[j]):',
+     "the helper's body reads on into the next const, so a neighbour helper's order is taken as its own and an unordered read passes"),
+
+    ('paged-helper-order.test.py', 'tools/release-check.py',
+     "    r'\\s*(?:export\\s+(?:default\\s+)?)?(?:async\\s+)?function\\b'",
+     "    r'\\s*(?:async\\s+)?function\\b'",
+     "an `export async function` above the call is no longer a boundary, so another function's ordered helper passes this one's read"),
+
+    ('paged-helper-order.test.py', 'tools/release-check.py',
+     "    r'|.*[=(:,]\\s*(?:async\\s+)?function\\b'",
+     "    r'|.*[=(:,]\\s*(?:async\\s+)?function\\bNEVER'",
+     'a `= function (` above the call is no longer a boundary, so a helper from the enclosing function passes a read in another one'),
+
+    ('paged-helper-order.test.py', 'tools/release-check.py',
+     "    r'|.*=>\\s*\\{\\s*(?://.*)?$'",
+     "    r'|.*=>\\s*\\{\\s*(?://.*)?NEVER$'",
+     "an arrow block `const g = async (env) => {` is no longer a boundary, so another function's ordered helper passes this read"),
+
+    ('paged-helper-order.test.py', 'tools/release-check.py',
+     "    r'[A-Za-z_$][\\w$]*\\s*\\([^()]*\\)\\s*\\{\\s*$')",
+     "    r'[A-Za-z_$][\\w$]*\\s*\\([^()]*\\)\\s*\\{\\s*NEVER$')",
+     "a method head `async load(env) {` is no longer a boundary, so another method's ordered helper passes this read"),
+
+    ('paged-helper-order.test.py', 'tools/release-check.py',
+     '            return re.search(r\'[\\\'"`]&order=\', code) is not None',
+     "            return re.search(r'order=', code) is not None",
+     'any order= in the helper counts again, so one tested as a string or inside a template for another table passes an unordered read'),
+
     # D6 ALSO CHECKS ITS OWN COVERAGE, and this proves that half. Give one call a
     # variable table name and the ordering line above happily reports "12 reads, ok"
     # while a thirteenth goes unwatched. Seen doing exactly that before it was written
