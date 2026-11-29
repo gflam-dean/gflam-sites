@@ -13857,7 +13857,7 @@ function vpaInvoiceLinesHtml(invoice, split) {
   const usable = !!(split && Array.isArray(split.venues) && split.venues.length);
   const money = function (cents) { return (cents < 0 ? '-$' : '$') + (Math.abs(cents) / 100).toFixed(2); };
   const cell = function (desc, cents, kind) {
-    const sub = kind === 'extra', tot = kind === 'sum' || kind === 'total';
+    const sub = kind === 'extra' || kind === 'free', tot = kind === 'sum' || kind === 'total';
     // The marker only on a split table: an invoice we do not split is printed byte for byte as before.
     return '<tr' + (usable ? ' data-vp="' + (kind || 'line') + '"' : '') + '>'
       + '<td style="padding:' + (sub ? '4px 0 4px 14px' : '7px 0') + ';font-size:' + (sub ? '12.5px' : '13.5px') + ';color:'
@@ -13872,7 +13872,8 @@ function vpaInvoiceLinesHtml(invoice, split) {
       return split.venues.map(function (v) {
         let h = cell(v.words, Number(v.cents), 'line');
         (v.extras || []).forEach(function (x) { h += cell(x.words, Number(x.cents), 'extra'); });
-        if ((v.extras || []).length) h += cell('Total for ' + v.label, Number(v.total), 'sum');
+        if (v.free) h += cell(v.free.words, -Number(v.free.cents), 'free');   // row 565: the pub's pro rata first month
+        if ((v.extras || []).length || v.free) h += cell('Total for ' + v.label, Number(v.total), 'sum');
         return h;
       }).join('');
     }
@@ -13888,7 +13889,7 @@ function vpaInvoiceLinesHtml(invoice, split) {
   let foot = '';
   if (usable && split.account) {
     const a = split.account;
-    foot += cell('Total for all venues', a.lines_cents, 'total');
+    foot += cell('Total for all venues', a.lines_cents - (a.free_cents || 0), 'total');
     if (a.discount_cents > 0) foot += cell('Discount', -a.discount_cents, 'less');
     if (a.credit_cents > 0) foot += cell('Credit on your account', -a.credit_cents, 'less');
   }
@@ -13972,7 +13973,8 @@ function vpbSplitPlanLine(invoice, venues) {
   const list = (Array.isArray(venues) ? venues : []).map(function (v) {
     const players = (v && v.players != null) ? (parseInt(v.players, 10) || 0) : vpbBilledPlayers(v);
     return { id: (v && v.id) || null, name: String((v && v.name) || '').trim() || 'Your venue',
-             postcode: (v && v.postcode) ? String(v.postcode) : '', players: players };
+             postcode: (v && v.postcode) ? String(v.postcode) : '', players: players,
+             free_month_at: (v && v.free_month_at) || null, free_month_cents: parseInt(v && v.free_month_cents, 10) || 0 };
   }).filter(function (v) { return v.players > 0; });
   if (list.length < 2) return null;                        // one venue: Stripe's line already says it
   const sum = list.reduce(function (n, v) { return n + v.players; }, 0);
@@ -13987,7 +13989,8 @@ function vpbSplitPlanLine(invoice, venues) {
     const label = v.name + (seen[v.name.toLowerCase()] > 1 && v.postcode ? ' (' + v.postcode + ')' : '');
     return { id: v.id, name: v.name, postcode: v.postcode, label: label, players: v.players, cents: v.players * unit,
              words: label + ': ' + v.players + ' player' + (v.players === 1 ? '' : 's') + ' at ' + rate + ' each' + per,
-             extras: [], total: v.players * unit };
+             extras: [], total: v.players * unit, free: null,
+             free_month_at: v.free_month_at, free_month_cents: v.free_month_cents };
   });
   // sum === qty and unit * qty === amount above, so these rows add up to the line's amount exactly.
 
@@ -14022,9 +14025,54 @@ function vpbSplitPlanLine(invoice, venues) {
   const due = Number(invoice.amount_paid) > 0 ? Number(invoice.amount_paid) : Number(invoice.amount_due || 0);
   const credit = linesCents - discount - due;
   const account = (Number.isInteger(linesCents) && credit >= 0 && Number.isInteger(credit))
-    ? { lines_cents: linesCents, discount_cents: discount, credit_cents: credit, paid_cents: due } : null;
+    ? { lines_cents: linesCents, discount_cents: discount, credit_cents: credit, paid_cents: due, free_cents: 0 } : null;
+  vpbAttachFreeMonths(invoice, l, rows, account);
   return { index: idx, unit_cents: unit, interval: per ? 'year' : 'month', players: qty, cents: amount,
            rows: rows, venues: rows, taken: taken, account: account };
+}
+
+/* ROW 565 / INBOX 811 (30 Nov 2026): A NEW PUB'S PRO RATA FIRST MONTH, SAID AS ITS OWN LINE UNDER THAT PUB.
+   vpbAddVenue (monthly, VPB_BILLING_RULES_3NOV) never bills a stub line: the plan line bills the pub in full
+   and the pub's free days come off as a customer balance credit, stored as vp_venues.free_month_cents, which
+   Stripe applies to the FIRST renewal after the add. Until now the receipt said only "Credit on your account",
+   so a group could not see the pub's pro rata month. This only moves that credit's WORDS under the pub:
+   "First month free to 04/12/2026: 11 of 30 days (37%) taken off  -$0.92", then "Total for <pub> $1.58".
+   No amount is worked out for money: the cents are the ones banked at the add; the days are recomputed with
+   the same helpers vpbAddVenue used, from Stripe's own period on the line. Said ONLY when it is certain:
+     - a monthly plan, a renewal invoice (subscription_cycle, or its 'upcoming' preview), the plan line's period known;
+     - the pub was added before this period began, and this is the FIRST period after the add (the one the
+       credit was banked against: it starts within a month of the add);
+     - the credit this invoice actually took (account.credit_cents) covers every pub's free cents, so a credit
+       swallowed by a 100% coupon or used earlier by a big night is never claimed here.
+   Anything else and nothing new is said (the old "Credit on your account" row stays). What is moved comes off
+   account.credit_cents, so the money rows still add up to exactly what Stripe charged. Mutates rows/account. */
+function vpbAttachFreeMonths(invoice, l, rows, account) {
+  try {
+    if (!account || !(account.credit_cents > 0)) return;
+    // a renewal, or Stripe's preview of one (invoice.upcoming, the 5-day payment reminder)
+    if (!invoice || (invoice.billing_reason !== 'subscription_cycle' && invoice.billing_reason !== 'upcoming')) return;
+    if (vpbLineInterval(l) !== 'month') return;
+    const ps = Number(l && l.period && l.period.start), pe = Number(l && l.period && l.period.end);
+    if (!(ps > 0) || !(pe > ps)) return;
+    const picks = [];
+    rows.forEach(function (r) {
+      const c = parseInt(r.free_month_cents, 10) || 0;
+      const atMs = r.free_month_at ? Date.parse(r.free_month_at) : NaN;
+      if (!(c > 0) || !isFinite(atMs)) return;
+      const atS = Math.floor(atMs / 1000);
+      if (!(atS < ps)) return;                                    // added inside this period: not its bill yet
+      const freeUntil = vpbMonthOnS(atS);
+      const cycleDays = vpbCycleDays(ps, pe);
+      const freeDays = Math.max(0, Math.min(cycleDays, vpbBrisDays(freeUntil) - vpbBrisDays(ps)));
+      if (!(freeDays > 0) || c > r.total) return;                // a later renewal: the free month ended before it began
+      picks.push({ r: r, cents: c, words: 'First month free to ' + vpbBrisDMY(freeUntil) + ': ' + vpbDaysWords(freeDays, cycleDays) + ' taken off' });
+    });
+    const sum = picks.reduce(function (n, p) { return n + p.cents; }, 0);
+    if (!picks.length || sum > account.credit_cents) return;      // not all of it was taken off THIS bill: claim none
+    picks.forEach(function (p) { p.r.free = { cents: p.cents, words: p.words }; p.r.total -= p.cents; });
+    account.free_cents = sum;
+    account.credit_cents -= sum;
+  } catch (_) { /* words only: on any doubt the invoice prints as before */ }
 }
 
 /* One big-night or added-player line, read back from Stripe's own fields, or null. */
@@ -14053,7 +14101,8 @@ function vpbSplitFromMetadata(invoice) {
     let o = null;
     try { o = JSON.parse(String(md['vp_venue_' + i] || '')); } catch (_) { return null; }
     if (!o || typeof o !== 'object') return null;   // a venue with no players drops out in the split
-    venues.push({ id: o.v || null, name: o.n || '', postcode: o.pc || '', players: parseInt(o.p, 10) });
+    venues.push({ id: o.v || null, name: o.n || '', postcode: o.pc || '', players: parseInt(o.p, 10),
+                  free_month_at: o.fa || null, free_month_cents: parseInt(o.fc, 10) || 0 });   // row 565
   }
   return vpbSplitPlanLine(invoice, venues);
 }
@@ -14074,7 +14123,7 @@ async function vpbInvoiceVenueSplit(env, invoice) {
     if (!acct || !acct.id) return null;
     const venues = await vpaSelect(env, 'vp_venues',
       'founding_id=eq.' + encodeURIComponent(acct.id)
-      + '&select=id,name,postcode,max_players,pending_players,cancel_at_period_end&order=name.asc&limit=500');
+      + '&select=id,name,postcode,max_players,pending_players,cancel_at_period_end,free_month_at,free_month_cents&order=name.asc&limit=500');
     return vpbSplitPlanLine(invoice, venues);
   } catch (_) { return null; }
 }
@@ -14123,7 +14172,8 @@ async function vpbStampInvoiceVenueLines(env, invoice) {
       split.rows.forEach(function (r, i) {
         // Clipped NAME, never clipped JSON: a cut-off JSON would not read back, and the email would fall back.
         params['metadata[vp_venue_' + (i + 1) + ']'] = JSON.stringify({ v: r.id, n: r.name.slice(0, 200), p: r.players,
-          pc: r.postcode || undefined });
+          pc: r.postcode || undefined, fa: (r.free_month_cents > 0 && r.free_month_at) || undefined,
+          fc: r.free_month_cents > 0 ? r.free_month_cents : undefined });   // row 565: the free month reads back too
       });
     }
     if (!Object.keys(params).length) return { skipped: 'nothing to write' };
