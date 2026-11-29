@@ -1759,6 +1759,10 @@
   "checks": 40,
   "counted_by": "lines"
  },
+ "tools/test-tv-store-approval-day.js": {
+  "checks": 21,
+  "counted_by": "lines"
+ },
  "tools/test-tv-type.js": {
   "checks": 120,
   "counted_by": "lines"
