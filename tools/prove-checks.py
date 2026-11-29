@@ -25154,6 +25154,14 @@ MUTATIONS = [
     ('known-phone-in-chrome.test.py', 'venueplay/app/vp-phone.css',
      '  body #vJoin:has(#xConsent3):has(#joinHostNote) .vp-step{padding-bottom:6px}\n', '',
      'the bingo join step with the three boxes runs 6px past a 375x812 phone'),
+    # THE SAME, A 360-WIDE PHONE (29 Nov 2026 follow-up, builds/row-fits6-followups-29nov.md): each half alone leaves the
+    # T bingo 360x780 row red (header alone 8px over, foot alone 20px over)
+    ('known-phone-in-chrome.test.py', 'venueplay/app/vp-phone.css',
+     '  body:has(#vJoin:not(.hidden) #joinHostNote):has(#vJoin #xConsent3) .ptop{padding-top:calc(9px + env(safe-area-inset-top, 0px));padding-bottom:3px}\n', '',
+     'the venue header stays full height on the 360-wide bingo join with the three boxes, and it runs past a 360x780 phone'),
+    ('known-phone-in-chrome.test.py', 'venueplay/app/vp-phone.css',
+     '  body #vJoin:not(.hidden):has(#xConsent3):has(#joinHostNote) ~ .pfoot{padding-top:8px}\n', '',
+     'the space above our logo stays 22px on the 360-wide bingo join with the three boxes, and it runs past a 360x780 phone'),
     ('known-phone-in-chrome.test.py', 'venueplay/app/trivia/play.html',
      '    if(typeof VPKnown==="object") VPKnown.addTo(body);   // the keys this phone holds (INBOX 416)\n', '',
      'the trivia phone joins without its key, so a regular is a stranger every game'),

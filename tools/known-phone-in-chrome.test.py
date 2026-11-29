@@ -16,7 +16,8 @@ that half for real), at 375x812 and 390x844, and checks per phone:
   M  Not me: the key goes from the phone, the full form is back
   T  the three boxes (ON from 21 Nov 2026, a visiting host): UNTICKED to start (ACMA), the venueplay / venue / host names,
      the exact words; a venue asking EVERYTHING plus the three boxes still fits one screen; a box the player ticks goes
-     as true and a box left unticked goes to the Worker as false
+     as true and a box left unticked goes to the Worker as false; the T screen alone (the boxes and one screen) also at
+     360x780 and 360x800 (29 Nov 2026)
 Frames go to ~/venue-enrich/reports/sun22-known-phone/ (one PNG per screen and size).
 
     python3 tools/known-phone-in-chrome.test.py
@@ -353,6 +354,23 @@ def t0(game, path, w, h):
 
 
 
+def t360(game, path, w, h):
+    """A 360-WIDE PHONE (29 Nov 2026 follow-up, builds/row-fits6-followups-29nov.md): the T screen (everything asked plus
+    a visiting host's three boxes) at 360x780 and 360x800, the boxes and the one-screen rule only. The bingo phone ran 34
+    and 14px past these screens (Join on screen, our logo and Help below) until vp-phone.css's 360-wide rule."""
+    sep = '&' if '?' in path else '?'
+    size = '%dx%d' % (w, h)
+    print('\n%s three boxes at %s' % (game, size))
+    c = code('THR'); tid, sid = open_page(path + sep + 'room=' + c, w, h)
+    try:
+        until(sid, READY + ' && !!document.getElementById("xConsent3")'); time.sleep(0.6)
+        L = look(sid); shot(sid, '%s-%s-5-three-boxes' % (game, size))
+        ok('T %s %s: three boxes, UNTICKED to start: venueplay, the venue, the host' % (game, size), L.get('labs') == [['venueplay', False], ['The Royal Hotel', False], ['Quiz Masters Co', False]], L.get('labs'))
+        ok('T %s %s: a venue asking everything plus the three boxes is still one screen, no scroll' % (game, size), fits(L), dict((k, L.get(k)) for k in ('btnBottom', 'scroll', 'footBottom', 'vh')))
+    finally:
+        B.close_tab(tid)
+
+
 def returning(game, path, w, h):
     """Dean 16 Nov 2026: what a RETURNING player sees, not creepy. Frames to reports/privacy-update-16nov/returning/."""
     sep = '&' if '?' in path else '?'
@@ -470,6 +488,9 @@ if __name__ == '__main__':
         for w, h in ((320, 568), (375, 553), (375, 667), (375, 812), (390, 844)):
             for g, p in PAGES:
                 t0(g, p, w, h)
+        for w, h in ((360, 780), (360, 800)):
+            for g, p in PAGES:
+                t360(g, p, w, h)
         for w, h in ((375, 667), (390, 844)):
             for g, p in PAGES:
                 returning(g, p, w, h)
