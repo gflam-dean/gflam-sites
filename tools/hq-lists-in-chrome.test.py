@@ -288,8 +288,26 @@ finally:
 total = PASS[0] + FAIL[0]
 print('')
 print('%d of %d checks passed' % (PASS[0], total))
-EXPECTED = 34
+EXPECTED = 37
 if total != EXPECTED:
+
+    print('\nRow 949-shoulds (review 949-final2 S-B): the whole Quiet route failing is "?", never no badge')
+    S.W.missing('vp_players', False)
+    S.W.missing('vp_sessions', True)     # the sessions read fails, so the Worker answers 503 for the whole route
+    tid, sid = S.open('/app/hq.html?as=admin', 390, 844, mobile=True)
+    S.until(sid, '!!document.querySelector(\'#hqNav button[data-pane="quiet"]\')', 20)
+    S.until(sid, BADGE_JS % 'quiet' + '==="?"', 20)
+    ok('on page load, the Quiet tab badge is "?" while the route errors (it was missing, which read as nobody to chase)', badge(sid, 'quiet') == '?', badge(sid, 'quiet'))
+    vsec = S.js(sid, '(function(){var b=document.querySelector("#hqGroups [data-group=venues] .hdbadge");return b ? (b.hidden ? "hidden" : b.textContent) : "none";})()')
+    ok('and the Venues section badge says "?" too, shown', vsec == '?', vsec)
+    S.js(sid, 'document.querySelector(\'#hqNav button[data-pane="quiet"]\').click(); true')
+    S.until(sid, '(function(){var m=document.getElementById("quietMsg"); return !!m && !m.hidden && /Could not read the sessions/.test(m.textContent);})()', 20)
+    time.sleep(0.5)
+    ok('after opening the tab: the error is said in the block and the badge is still "?"',
+       'Could not read the sessions' in (S.js(sid, 'document.getElementById("quietMsg").textContent') or '') and badge(sid, 'quiet') == '?', badge(sid, 'quiet'))
+    shot(sid, 'hq-quiet-route-error-390')
+    S.close_tab(tid)
+    S.W.missing('vp_sessions', False)
     print('EXPECTED %d checks and ran %d.' % (EXPECTED, total))
     sys.exit(1)
 sys.exit(1 if FAIL[0] else 0)

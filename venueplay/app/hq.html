@@ -1320,6 +1320,10 @@
     ]).then(function(settled){
       var r = settled.map(function(x){ return x.status==="fulfilled" ? x.value : null; });
       var venuesFailed = settled[0].status !== "fulfilled";
+      /* Row 949-shoulds (review 949-final2 S-B, the number tiles): a read that failed (a 5xx, a refusal, a thrown query)
+         is "?" on its tile, never the 0 an empty list would paint. One flag per source; renderStats and renderLive read them. */
+      function readFailed(i){ return settled[i].status!=="fulfilled" || !r[i] || !!r[i].error; }
+      S.readFail = { venues: venuesFailed, groups: readFailed(1), live: readFailed(6) || readFailed(8) };
       if(venuesFailed){
         var why=(settled[0].reason && (settled[0].reason.message||settled[0].reason))||"unknown error";
         $("venueRows").innerHTML='<tr><td colspan="5" class="empty" style="border:none;background:none">Could not load venues: '+esc(why)+'</td></tr>';
@@ -1428,15 +1432,22 @@
     var indep=active.length-grouped;
     var susp=open.filter(function(v){ return v.status==="suspended" && !hideAsTest(v); }).length;
     var liveN=Object.keys(S.live).length;
+    var RF=S.readFail||{};
+    /* Row 949-shoulds (S-B): a source that could not be read paints "?" and says so, never 0. */
+    if(RF.venues){
+      $("stVenues").textContent="?"; $("stVenuesD").textContent="Could not read the venue list. Reload to try again.";
+      $("stVenuesPay").textContent=""; $("stVenuesOut").textContent=""; $("stSusp").textContent="?";
+    } else {
     // Row 949: renderStats runs again when Stripe has answered; the number cannot change then, so it is only written when it differs (painted once).
     if(String($("stVenues").textContent)!==String(active.length)) $("stVenues").textContent=active.length;
     $("stVenuesD").textContent=indep+" independent, "+grouped+" grouped";
     billLoadFor(active.filter(function(v){ return !v.group_id; }));   // asked before the words, so they say "checking", never a guess
     $("stVenuesPay").textContent=payWords(active);
     $("stVenuesOut").textContent="Not counted: "+outCanc.length+" cancelled, still open · "+outTest.length+" test or house";
-    $("stLive").textContent=liveN;
-    $("stGroups").textContent=S.groups.length;
     $("stSusp").textContent=susp;
+    }
+    $("stLive").textContent= RF.live ? "?" : liveN;
+    $("stGroups").textContent= RF.groups ? "?" : S.groups.length;
   }
 
   /* ================= LIVE NOW ================= */
@@ -1513,7 +1524,8 @@
       });
       });
     });
-    if(!sessions.length){ b.innerHTML='<tr><td colspan="5"><div class="empty" style="border:none;background:none">No venues are live right now.</div></td></tr>'; return; }
+    // Row 949-shoulds (S-B): a failed read of the open sessions is not "nobody is live".
+    if(!sessions.length){ b.innerHTML='<tr><td colspan="5"><div class="empty" style="border:none;background:none">'+((S.readFail&&S.readFail.live) ? 'Could not read the open sessions just now. Reload to try again.' : 'No venues are live right now.')+'</div></td></tr>'; return; }
     sessions.forEach(function(s){
       var v=venueById(s.venue_id);
       var name=v?v.name:"(unknown venue)";
@@ -1737,9 +1749,11 @@
     if(canBilling()){
       var days=parseInt(($("quietDays")||{}).value,10)||7;
       Promise.all([ workerPost("/admin/quiet-venues", quietAsk(days)), loadQuietContacts() ]).then(function(both){
-        var res=both[0]; if(!res || res.error) return;
+        /* Row 949-shoulds (review 949-final2 S-B): the whole Quiet route failing is "we do not know", never "nobody to
+           chase": the badge says "?" (setTabBadge with nothing counted and unsure), the same as a full count outage. */
+        var res=both[0]; if(!res || res.error){ setTabBadge("quiet", 0, true); return; }
         setTabBadge("quiet", quietListFrom(res).filter(function(v){ return !quietContacted(v.id); }).length, quietUnsure(res));
-      }).catch(function(){});
+      }).catch(function(){ setTabBadge("quiet", 0, true); });
     }
     VP.getClient().from("vp_admin_audit").select("*").in("action", CX_ACTIONS)
       .order("created_at",{ascending:false}).limit(2000)
@@ -1776,7 +1790,7 @@
     Promise.all([ workerPost("/admin/quiet-venues", quietAsk(days)), loadQuietContacts() ])
       .then(function(both){ var res=both[0];
       // Row 949-final2 (S1): an error is a line too, so it goes in the block above, not a 560 px table cell.
-      if(res.error){ tb.innerHTML=''; quietMsg(res.error, true, false); return; }
+      if(res.error){ tb.innerHTML=''; quietMsg(res.error, true, false); if(canBilling()) setTabBadge("quiet", 0, true); return; }   // row 949-shoulds S-B: "?", not the old count (a role the route refuses gets no badge, as on page load)
       /* WHO IS ACTUALLY WORTH A PHONE CALL.
          This listed every venue the Worker returned, which included the archived ones. An
          archived venue has been quiet for ever by definition, is not a customer, and sat at the
@@ -1805,7 +1819,7 @@
       // Row 949b-fix (M2): an undecided venue is not "all busy".
       if(S.quietWarn) $("quietCount").textContent = (list.length ? $("quietCount").textContent : "none found") + " (" + (parseInt(res.unchecked,10)||0) + " not checked)";
       drawQuiet();
-    }).catch(function(){ tb.innerHTML=''; quietMsg("Could not load that just now.", true, false); });
+    }).catch(function(){ tb.innerHTML=''; quietMsg("Could not load that just now.", true, false); if(canBilling()) setTabBadge("quiet", 0, true); });
   }
 
   /* Row 949-final2 (review 949b-fix S1): the warning and "Good sign" in the plain block above the table (#quietMsg), never

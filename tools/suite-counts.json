@@ -340,7 +340,7 @@
   "counted_by": "lines"
  },
  "tools/hq-lists-in-chrome.test.py": {
-  "checks": 34,
+  "checks": 37,
   "counted_by": "lines"
  },
  "tools/hq-tabs-in-chrome.test.py": {
@@ -2744,11 +2744,11 @@
   "counted_by": "lines"
  },
  "tools/test-hq-numbers-949.js": {
-  "checks": 71,
+  "checks": 76,
   "counted_by": "lines"
  },
  "tools/test-hq-numbers-949b.js": {
-  "checks": 121,
+  "checks": 124,
   "counted_by": "lines"
  },
  "tools/test-hq-month-949c.js": {
