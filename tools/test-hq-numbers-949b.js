@@ -452,8 +452,8 @@ async function fbRoute(body) { var r = await vpaHandleFeedbackHq(RQ9(Object.assi
   check('phone width: nothing to warn about: the block is hidden and the table shown', MSG.hidden === true && MSG.textContent === '' && PANEL.hidden === false, [MSG.hidden, PANEL.hidden]);
   check('phone width: the block sits ABOVE the table in the page, and Quiet errors go there too (not a table cell)',
     HQ.indexOf('<div id="quietMsg" class="empty qmsg" role="status" hidden></div>\n    <div class="panel" id="quietPanel">') > 0 &&
-    /if\(res\.error\)\{ tb\.innerHTML=''; quietMsg\(res\.error, true, false\); return; \}/.test(HQ) &&
-    /\.catch\(function\(\)\{ tb\.innerHTML=''; quietMsg\("Could not load that just now\.", true, false\); \}\);/.test(HQ));
+    /if\(res\.error\)\{ tb\.innerHTML=''; quietMsg\(res\.error, true, false\); /.test(HQ) &&
+    /\.catch\(function\(\)\{ tb\.innerHTML=''; quietMsg\("Could not load that just now\.", true, false\); /.test(HQ));
   PS2.quietWarn = ''; PS2.quietList = [{ id: 't1', name: 'Test Bravo', days_quiet: 9, test: true }, { id: 'h1', name: 'The Mini Bar', days_quiet: 9, house: true }, { id: 'r1', name: 'Real Pub', days_quiet: 9 }];
   drawQuiet();
   check('S3: with Show test venues, a test row says test and a house row says house; a real row neither', /Test Bravo<\/b><div class="qstate">Active <span class="vt">test<\/span>/.test(TB.innerHTML) &&
@@ -477,7 +477,14 @@ async function fbRoute(body) { var r = await vpaHandleFeedbackHq(RQ9(Object.assi
   check('S3 badge: nothing listed because every count failed: "?", shown, never empty or 0', badgeOf(0, { unchecked: 20 }) === '?', badgeOf(0, { unchecked: 20 }));
   check('S3 badge: over 99 stays "99+"; the label says some could not be checked', badgeOf(150, { unchecked: 2 }) === '99+' && /could not be checked/.test(SP.getAttribute('aria-label')) && /^at least 150/.test(SP.getAttribute('aria-label')));
   check('S3 badge: BOTH Quiet badge writers pass the unchecked marker (page load and the tab)',
-    (HQ.match(/setTabBadge\("quiet", [^\n]*, quietUnsure\(res\)\);/g) || []).length === 2 && (HQ.match(/setTabBadge\("quiet",/g) || []).length === 2);
+    (HQ.match(/setTabBadge\("quiet", [^\n]*, quietUnsure\(res\)\);/g) || []).length === 2 && (HQ.match(/setTabBadge\("quiet",/g) || []).length === 6);
+  /* Row 949-shoulds (review 949-final2 S-B): the whole route failing is "?" in BOTH writers, never no badge. */
+  check('S-B: page load: a Quiet route error or no answer, and a thrown read, both paint "?" (setTabBadge with 0, unsure)',
+    /var res=both\[0\]; if\(!res \|\| res\.error\)\{ setTabBadge\("quiet", 0, true\); return; \}/.test(HQ) && /\}\)\.catch\(function\(\)\{ setTabBadge\("quiet", 0, true\); \}\);/.test(HQ));
+  check('S-B: opening the tab: a route error and a thrown read paint "?" too, for a login that may read the list',
+    /quietMsg\(res\.error, true, false\); if\(canBilling\(\)\) setTabBadge\("quiet", 0, true\); return; \}/.test(HQ) &&
+    /quietMsg\("Could not load that just now\.", true, false\); if\(canBilling\(\)\) setTabBadge\("quiet", 0, true\); \}\);/.test(HQ));
+  check('S-B: "?" is what setTabBadge paints for nothing counted while unsure (shown, with words for a screen reader)', badgeOf(0, { unchecked: 1 }) === '?' && /an unknown number/.test(SP.getAttribute('aria-label')));
   check('the count line says how many were not checked, never "all busy" then', /if\(S\.quietWarn\) \$\("quietCount"\)\.textContent = \(list\.length \? \$\("quietCount"\)\.textContent : "none found"\) \+ " \(" \+ \(parseInt\(res\.unchecked,10\)\|\|0\) \+ " not checked\)";/.test(HQ));
 
   print('');

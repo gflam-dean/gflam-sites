@@ -207,6 +207,19 @@ async function settle() { for (var i = 0; i < 60; i++) await null; }
     boot2('staff'); G.renderStats(); await settle();
     check('a staff login: the same headline 7, no Stripe read, and the split says Owner and Accounts see it', $2('stVenues').textContent === '7' && ASK2.length === 0 && $2('stVenuesPay').textContent === 'Paying or free trial: Owner and Accounts see this', [$2('stVenues').textContent, ASK2, $2('stVenuesPay').textContent]);
 
+    /* Row 949-shoulds (review 949-final2 S-B, the number tiles): a read that failed is "?", never the 0 of an empty list. */
+    boot2('owner'); S2.venues = []; S2.groups = []; S2.readFail = { venues: true, groups: true, live: true }; G.renderStats(); await settle();
+    check('S-B tiles: the venue list could not be read: Customer venues "?" with a line saying so, no split, Suspended "?", and no Stripe read',
+      $2('stVenues').textContent === '?' && $2('stVenuesD').textContent === 'Could not read the venue list. Reload to try again.' && $2('stVenuesPay').textContent === '' &&
+      $2('stVenuesOut').textContent === '' && $2('stSusp').textContent === '?' && ASK2.length === 0, [$2('stVenues').textContent, $2('stVenuesD').textContent, $2('stSusp').textContent, ASK2]);
+    check('S-B tiles: the sessions or games and the groups could not be read: Live now "?" and Groups "?", never 0', $2('stLive').textContent === '?' && $2('stGroups').textContent === '?', [$2('stLive').textContent, $2('stGroups').textContent]);
+    boot2('owner'); S2.readFail = { venues: false, groups: false, live: false }; G.renderStats(); await settle();
+    check('S-B tiles: every read fine: the real numbers (7, Live 0, Groups 0), no "?"', $2('stVenues').textContent === '7' && $2('stLive').textContent === '0' && $2('stGroups').textContent === '0', [$2('stVenues').textContent, $2('stLive').textContent, $2('stGroups').textContent]);
+    check('S-B tiles: loadAll sets one flag per source (venues; groups slot 1; live = sessions slot 6 or games slot 8), a refusal (.error) counting as a failure',
+      /function readFailed\(i\)\{ return settled\[i\]\.status!=="fulfilled" \|\| !r\[i\] \|\| !!r\[i\]\.error; \}\n      S\.readFail = \{ venues: venuesFailed, groups: readFailed\(1\), live: readFailed\(6\) \|\| readFailed\(8\) \};/.test(HQ));
+    check('S-B: the Live table says it could not read the sessions instead of "No venues are live right now." when that read failed',
+      /\(\(S\.readFail&&S\.readFail\.live\) \? 'Could not read the open sessions just now\. Reload to try again\.' : 'No venues are live right now\.'\)/.test(HQ));
+
     print('');
     print('10. MUST 2: the house mark is a mark, nothing more');
     var hb = HQ.slice(HQ.indexOf('var hf=e.target.closest("button[data-houseflag]")'), HQ.indexOf('var pcb=e.target.closest("button[data-pcsave]")'));
