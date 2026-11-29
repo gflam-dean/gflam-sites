@@ -10032,7 +10032,7 @@ MUTATIONS = [
      '    G.currentDrawId=this.value; G.lastResult=null; renderStats(); renderMembers(); renderSettings(); renderDrawChips(); sendIdle();\n    queueMembersPrefs();\n', '    G.currentDrawId=this.value; G.lastResult=null; renderStats(); renderMembers(); renderSettings(); renderDrawChips(); sendIdle();\n',
      'picking a draw is never saved for the venue'),
     ('test-game-setup-advanced.js', 'venueplay-backend/worker/venueplay-game.js',
-     "  await requireStaff(env, authUserId, venueId, 'host');   // staff at THIS venue, and the kill-switch\n  if (isGet) {", '  if (isGet) {',
+     "  const staff = await requireStaff(env, authUserId, venueId, 'host');   // staff at THIS venue, and the kill-switch\n  if (isGet) {", '  const staff = {};\n  if (isGet) {',
      "anyone with a login reads and writes any venue's setup"),
     ('test-game-setup-advanced.js', 'venueplay-backend/worker/venueplay-game.js',
      '    pattern:       (v) => ({ any: 1, one: 1, two: 1, corners: 1, full: 1 }[v] ? v : undefined),', '    pattern:       (v) => v,',
