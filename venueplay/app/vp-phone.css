@@ -170,6 +170,16 @@ body.light input:-webkit-autofill,body.light input:-webkit-autofill:focus{-webki
 @media (min-height:701px) and (max-height:830px){
   body #vJoin:has(#xConsent3):has(#joinHostNote) .vp-step{padding-bottom:6px}
 }
+/* the same bingo join, a 360-wide phone (29 Nov 2026 follow-up): 34px past a 360x780 and 14px past a 360x800 screen, Join
+   on screen, our logo and Help below. Up to 375 wide and 701 to 811 tall (a 375x812 phone keeps the rule above alone),
+   and under 375 wide up to 830 tall: the venue's header closes up as on a short phone (its name or logo 44px, level
+   with the menu button) and the space above our logo 22 -> 8px. Words, taps, Join and the safe-area insets stay. */
+@media (max-width:375px) and (min-height:701px) and (max-height:811px), (max-width:374px) and (min-height:812px) and (max-height:830px){
+  body:has(#vJoin:not(.hidden) #joinHostNote):has(#vJoin #xConsent3) .ptop{padding-top:calc(9px + env(safe-area-inset-top, 0px));padding-bottom:3px}
+  body:has(#vJoin:not(.hidden) #joinHostNote):has(#vJoin #xConsent3) .ptop .brand .word{min-height:44px}
+  body:has(#vJoin:not(.hidden) #joinHostNote):has(#vJoin #xConsent3) .ptop .vlogo{max-height:44px}
+  body #vJoin:not(.hidden):has(#xConsent3):has(#joinHostNote) ~ .pfoot{padding-top:8px}
+}
 /* A SHORT PHONE (M2 phone check, INBOX 727 and 740, 19 Nov 2026; Dean's rule: one screen, no scrolling): with the offers tick
    on, the join screen ran past a 375x667 and a 320x568 screen (Join itself below the fold at 320). Under 700px tall, and more
    under 660px (a 320x568 or 360x640 phone, or Safari's toolbars on a 375x667), it closes up so Join, the notice and our logo
