@@ -165,6 +165,11 @@ body.light input:-webkit-autofill,body.light input:-webkit-autofill:focus{-webki
   body #vJoin:has(#xConsent3) .field,body #vJoin:has(#xConsent3) .vp-field{margin-top:7px}
   body #vJoin:has(#xConsent3) .vp-grow{min-height:4px}
 }
+/* the bingo phone only (#joinHostNote, "Waiting for the host to open the game", is on no other join screen), a 375x812
+   phone (29 Nov 2026 gate: 6px below the fold): the space under the last line closes 16 -> 6px; words, taps, Join stay */
+@media (min-height:701px) and (max-height:830px){
+  body #vJoin:has(#xConsent3):has(#joinHostNote) .vp-step{padding-bottom:6px}
+}
 /* A SHORT PHONE (M2 phone check, INBOX 727 and 740, 19 Nov 2026; Dean's rule: one screen, no scrolling): with the offers tick
    on, the join screen ran past a 375x667 and a 320x568 screen (Join itself below the fold at 320). Under 700px tall, and more
    under 660px (a 320x568 or 360x640 phone, or Safari's toolbars on a 375x667), it closes up so Join, the notice and our logo
