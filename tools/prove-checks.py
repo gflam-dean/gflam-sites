@@ -25149,6 +25149,11 @@ MUTATIONS = [
     ('known-phone-in-chrome.test.py', 'venueplay/app/vp-phone.css',
      '  body #vJoin:has(#xConsent3) .vpc3-head{font-size:14px!important;line-height:1.25!important;margin-top:4px!important}\n  body #vJoin:has(#xConsent3) .vpc3-note,body #vJoin:has(#xConsent3) .vp-joinnote{margin:0!important;line-height:1.3!important}\n  body #vJoin:has(#xC_host) .vpc3-row{gap:0 6px!important;grid-template-columns:auto minmax(0,1fr) minmax(0,1fr)}   /* "venueplay" never breaks */\n  body #vJoin:has(#xC_host) .vpc3 .optin{gap:6px}\n  body #vJoin:has(#xConsent3) .field,body #vJoin:has(#xConsent3) .vp-field{margin-top:4px}\n  body #vJoin:has(#xConsent3) .vp-h{font-size:28px;margin-bottom:0}\n  body #vJoin:has(#xConsent3) .pbig{font-size:24px}\n  body #vJoin:has(#xConsent3) .pnote{margin-top:2px;line-height:1.2}   /* the one line left under 660px: bingo\'s waiting line */\n  body #vJoin:has(#xConsent3) .vp-cta,body #vJoin:has(#xConsent3) .btn{min-height:44px;padding-top:9px;padding-bottom:9px}\n', '',
      'the short-phone rules for the boxes are gone: on 320x568 and 375x553 (iPhone SE in Safari) the join screen runs past the screen (review 1 MUST 2)'),
+    # THE BINGO JOIN WITH THE THREE BOXES, A 375x812 PHONE (29 Nov 2026, builds/row-fits6-29nov.md, review SHOULD): the
+    # 6px close-up under the last line. Proved blind by hand on vp-tests-1 (FAILED 1 of 645, T bingo 375x812 6px over).
+    ('known-phone-in-chrome.test.py', 'venueplay/app/vp-phone.css',
+     '  body #vJoin:has(#xConsent3):has(#joinHostNote) .vp-step{padding-bottom:6px}\n', '',
+     'the bingo join step with the three boxes runs 6px past a 375x812 phone'),
     ('known-phone-in-chrome.test.py', 'venueplay/app/trivia/play.html',
      '    if(typeof VPKnown==="object") VPKnown.addTo(body);   // the keys this phone holds (INBOX 416)\n', '',
      'the trivia phone joins without its key, so a regular is a stranger every game'),
