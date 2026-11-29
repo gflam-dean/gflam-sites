@@ -117,6 +117,7 @@
   "cancel-link-card.test.js",
   "cancelled-account-in-chrome.test.py",
   "cancelled-prospect-hq-in-chrome.test.py",
+  "check-defs-adversarial.test.py",
   "check-schema-gate.test.py",
   "check-schema-matches-live.test.py",
   "check-tv-watchdog.py",

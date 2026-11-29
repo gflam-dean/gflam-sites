@@ -11327,6 +11327,22 @@ MUTATIONS = [
      "the venue's opt-in export pages its own customer list with no order, so a row can repeat and another be "
      'skipped at a page boundary, and the venue is handed a short list'),
 
+    # 30 Nov 2026 (queue/tue-hardening-30nov): check-defs.py's slash-after-a-word rule, from the localhalf-B review.
+    ('check-defs-adversarial.test.py', 'partyplay-backend/check-defs.py',
+     '                if "".join(out[w + 1:k + 1]) in REGEX_AFTER_WORD and not (w >= 0 and out[w] == "."):',
+     '                if "".join(out[w + 1:k + 1]) in REGEX_AFTER_WORD:',
+     'x.return / y and o.of / 2 read as regexes again, so the slash swallows the line up to the next one and the missing call in between is never reported: a page that throws a ReferenceError ships'),
+
+    ('check-defs-adversarial.test.py', 'partyplay-backend/check-defs.py',
+     'REGEX_AFTER_WORD = set("""return typeof case do else in new delete void throw\n instanceof""".split())',
+     'REGEX_AFTER_WORD = set("""return typeof case do else in of new delete void throw yield await\n instanceof""".split())',
+     'a variable called of (or yield, await) read as a keyword again, so of / 2 opens a fake regex that hides the missing call after it'),
+
+    ('check-defs-adversarial.test.py', 'partyplay-backend/check-defs.py',
+     '                    prev = "("\n',
+     '                    prev = prev\n',
+     'a regex after return reads as a division again, so the word inside it (checkout() is reported as an undefined call and the definition check is red on the real checkout and contact guards'),
+
     # 30 Nov 2026 (queue/tue-hardening-30nov): D6's helper path, hardened from the final4 review's 16 fixtures.
     # One row per rule in paged_query_helper_ordered; tools/paged-helper-order.test.py holds the fixtures.
     ('paged-helper-order.test.py', 'tools/release-check.py',
