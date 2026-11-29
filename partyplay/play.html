@@ -47,6 +47,15 @@
     margin-bottom:6px;overflow-wrap:anywhere}
   /* The Try again link was the browser's default blue on this near black page (audit A1). */
   .waiting a{color:var(--pink);text-decoration:underline;text-underline-offset:3px;font-weight:700}
+  /* The phone's own word on the connection while a game is on (audit A3). Mid-game the question
+     stays put, so this sits ABOVE it, in the flow, and never covers an answer button. */
+  .ppconn{position:sticky;top:0;z-index:25;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;
+    gap:6px 12px;padding:8px 16px;background:var(--pink);color:#fff;font-weight:700;font-size:15px;
+    line-height:1.35;text-align:center}
+  .ppconn[hidden]{display:none}
+  .ppconn.wait{background:var(--ink3);color:var(--paper);border-bottom:1px solid var(--line)}
+  .ppconn button{min-height:44px;padding:0 16px;border:0;border-radius:10px;background:#fff;color:var(--ink);
+    font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:15px;cursor:pointer;white-space:nowrap}
   .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--teal);margin-right:7px}
   /* Three states, three colours, because "Getting you in" and "Lost the connection" were
      both being drawn with the green dot that means everything is fine. */
@@ -170,6 +179,7 @@
 </style>
 </head>
 <body>
+<div class="ppconn" id="ppConn" role="status" aria-live="polite" hidden></div>
 <div class="wrap" id="app"></div>
 <input type="file" id="camfile" accept="image/*" capture="environment" hidden multiple>
 <button class="cam" id="cam" hidden title="Add a photo to the party album">&#128247;</button>
@@ -336,12 +346,65 @@
     });
   }
   var _sendChain = Promise.resolve();
+  /* Answers with what the room said: "ok", "error" or "timed out" (supabase-js, with ack on the
+     channel). The chain only keeps the sends in order; the ack is waited for beside it, so one
+     slow answer never holds up the next tap. */
   function phoneSend(ch, code, o){
+    var sent = "error";
     _sendChain = _sendChain.then(function(){ return myId(code); }).then(function(id){
       return id ? id.sign(o).catch(function(){ return o; }) : o;
-    }).then(function(m){ try{ ch.send({ type:"broadcast", event:"msg", payload:m }); }catch(e){} }).catch(function(){});
-    return _sendChain;
+    }).then(function(m){ try{ sent = ch.send({ type:"broadcast", event:"msg", payload:m }); }catch(e){ sent = "error"; } }).catch(function(){});
+    return _sendChain.then(function(){ return sent; }).then(function(r){ return r; }, function(){ return "error"; });
   }
+
+  /* "LOCKED IN" HAS TO MEAN IT LEFT THE PHONE (audit A3, 30 Nov 2026).
+     A phone that lost its connection mid-question changed nothing on screen: the guest tapped,
+     read "Locked in. Watch the big screen.", and the answer may never have gone. Now the channel
+     asks the room to confirm every send (broadcast ack). A send that comes back "error" or
+     "timed out" is kept with the screen it was made on and a bar says "That did not send" with
+     a Send again button; it is sent again by itself when the channel comes back. The host keeps
+     the first answer per name and question (and one claim, hand, pick or vote per name), so
+     sending the same message twice is harmless. A kept send is dropped once its screen has gone
+     or its answer is out, so a stale answer is never sent into the next question.
+     The question itself is never replaced: a drop of more than two seconds mid-game only adds a
+     slim "Reconnecting" bar above it. */
+  var _ppFailed = [], _ppConnLost = false, _ppLostT = null;
+  function onGameScreen(){ return !!(Q || B || H || T || W); }
+  function gameNow(){ return Q || B || H || T || W || V || PH || CH || GW || null; }
+  function stillOpen(f){
+    var g = gameNow();
+    return !!f.at && f.at === g && g.correct == null && g.lie == null && !g.out;
+  }
+  function sendFailed(o, at){
+    if(!at) return;
+    if(!_ppFailed.some(function(f){ return f.o === o; })) _ppFailed.push({ o:o, at:at });
+    connPaint();
+  }
+  function resendFailed(){
+    var list = _ppFailed.filter(stillOpen); _ppFailed = [];
+    connPaint();
+    list.forEach(function(f){ if(window._ppSend) window._ppSend(f.o); });
+  }
+  function connDropped(){
+    clearTimeout(_ppLostT);
+    _ppLostT = setTimeout(function(){ if(!_ppLive){ _ppConnLost = true; connPaint(); } }, 2000);
+  }
+  function connBack(){ clearTimeout(_ppLostT); _ppConnLost = false; resendFailed(); }
+  function connPaint(){
+    _ppFailed = _ppFailed.filter(stillOpen);
+    var bar = $("ppConn"); if(!bar) return;
+    var k = _ppFailed.length ? "failed" : (_ppConnLost && onGameScreen() ? "wait" : "");
+    if(bar.getAttribute("data-k") === k) return;
+    bar.setAttribute("data-k", k);
+    bar.className = "ppconn" + (k === "wait" ? " wait" : "");
+    bar.innerHTML = k === "failed" ? '<span>That did not send.</span><button type="button" id="ppResend">Send again</button>' :
+                    k === "wait" ? '<span><span class="dot dot-wait"></span>Reconnecting to the party...</span>' : "";
+    bar.hidden = !k;
+  }
+  (function(){
+    var bar = $("ppConn");
+    if(bar) bar.addEventListener("click", function(ev){ if(ev.target && ev.target.id === "ppResend") resendFailed(); });
+  })();
 
   var _ppLive = false;
   function clearAns(){ try{ localStorage.removeItem("ppAns:" + ((load() || {}).code || "")); }catch(e){} }
@@ -405,6 +468,7 @@
      connection" over the join form the guest had just asked for. Audit, 27 Sep 2026. */
   function hangUp(){
     var old = _ppChannel; _ppChannel = null; _ppLive = false;
+    clearTimeout(_ppLostT); _ppConnLost = false; _ppFailed = []; connPaint();
     try{ if(old && old.unsubscribe) old.unsubscribe(); }catch(e){}
   }
 
@@ -417,7 +481,7 @@
     hangUp();
     try{
       var client = supabase.createClient(SUPA_URL, SUPA_ANON);
-      var ch = client.channel(PPConfig.channel(code), { config:{ broadcast:{ self:false } } });
+      var ch = client.channel(PPConfig.channel(code), { config:{ broadcast:{ self:false, ack:true } } });
       _ppChannel = ch;
       /* ONLY THE HOST'S WORD (15 Oct 2026, lib/pp-sign.js). Once this party has a key, a message
          without the host's signature is dropped here: a forged "You won", a fake question, a board
@@ -426,8 +490,8 @@
       if(PPS) PPS.initReceiver(API, PPConfig.code(code));
       ch.on("broadcast", { event:"msg" }, function(e){
         if(_ppChannel !== ch) return;
-        if(PPS) PPS.gate(e.payload, function(m){ if(_ppChannel === ch) onMsg(m); });
-        else onMsg(e.payload);
+        if(PPS) PPS.gate(e.payload, function(m){ if(_ppChannel === ch){ onMsg(m); connPaint(); } });
+        else { onMsg(e.payload); connPaint(); }
       });
       ch.subscribe(function(s){
         if(_ppChannel !== ch) return;      // a channel we hung up on: its news is not news
@@ -438,15 +502,23 @@
           if(!Q && !B && !H && !T && !W) waiting(nickname, "live");
           phoneSend(ch, PPConfig.code(code), { t:"hello", name:nickname });
           if(Q && Q.resend && Q.mine != null){ Q.resend = false; phoneSend(ch, PPConfig.code(code), { t:"answer", name:nickname, i:Q.i, answer:Q.mine }); }
+          connBack();
         } else if(s === "CHANNEL_ERROR" || s === "TIMED_OUT" || s === "CLOSED"){
           _ppLive = false;
           /* Only repaint the waiting screen. Mid-game there is a question or a ticket on
              this phone, and replacing it with a connection notice would lose their place
              for something that often recovers on its own a second later. */
           if(!Q && !B && !H && !T && !W) waiting(nickname, "lost");
+          else connDropped();
         }
       });
-      window._ppSend = function(o){ phoneSend(ch, PPConfig.code(code), o); };
+      window._ppSend = function(o){
+        var at = gameNow();
+        return phoneSend(ch, PPConfig.code(code), o).then(function(r){
+          if((r === "error" || r === "timed out") && _ppChannel === ch) sendFailed(o, at);
+          return r;
+        });
+      };
     }catch(e){ waiting(nickname, "lost"); }
   }
 
