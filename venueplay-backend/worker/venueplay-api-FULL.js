@@ -19428,27 +19428,102 @@ function vpbVideoKeys(slides) {
 function vpbUploadName(ext) {
   return Date.now() + '-' + vpbRandomHex(8) + '.' + ext;
 }
-/* THE BODY, COUNTED AS IT ARRIVES. Never more than max bytes held: past it the stream is cancelled and
-   { tooBig: true } answered, so a lying or missing length cannot make the Worker hold 100MB first.
-   { bytes } or { tooBig } or { error }. */
-async function vpbReadCapped(request, max) {
-  const body = request.body;
-  if (!body || typeof body.getReader !== 'function') return { error: 'no-stream' };
-  const reader = body.getReader();
-  const parts = []; let n = 0;
-  try {
-    for (;;) {
-      const r = await reader.read();
-      if (r.done) break;
-      const c = r.value instanceof Uint8Array ? r.value : new Uint8Array(r.value || []);
-      n += c.length;
-      if (n > max) { try { await reader.cancel(); } catch (_) {} return { tooBig: true }; }
-      parts.push(c);
+/* THE BODY, STREAMED STRAIGHT INTO THE BUCKET (review 30 Nov 2026, M1). The billing Worker is the isolate that also
+   serves /checkout and the Stripe webhook (128MB, shared by every request in it), so an upload is never held whole:
+   it flows request.body -> this gate -> FixedLengthStream(said) -> VP_VIDEOS.put, one chunk at a time. The gate
+     - counts every byte and errors the stream past the declared length ('too-big'); short of it at the end, 'short'
+       (FixedLengthStream refuses both too: the bucket never keeps a file of the wrong size);
+     - reads the top-level box headers as the bytes pass: the first box must be ftyp ('not-video', refused at the
+       first 8 bytes), and it KEEPS ONLY the ftyp and moov boxes (the movie header, tens to hundreds of KB for a 45 s
+       clip), at most VPB_VIDEO_BOX_CAP of them ('header-too-big'), so the length can be read once the put is done.
+   Peak memory per upload: one chunk plus the kept boxes, never the file. { stream, gate } where gate.n is the bytes
+   seen, gate.why the reason it stopped ('' when it did not), gate.keptBytes what it holds, gate.header() the boxes. */
+const VPB_VIDEO_BOX_CAP = 4 * 1024 * 1024;
+/* One MP4/MOV box header from the bytes h (8, or 16 for a 64-bit size), `left` bytes from the box's start to the end
+   of the file: { size, head, type }, { more: true } when it needs more bytes, or { bad: true, type } when it cannot be
+   a box that fits. The one copy of a header read for the gate and for vpbStoredVideoSeconds. */
+function vpbBoxHead(h, left) {
+  if (h.length < 8) return { more: true };
+  const be = function (i) { return ((h[i] << 24) >>> 0) + (h[i + 1] << 16) + (h[i + 2] << 8) + h[i + 3]; };
+  const type = String.fromCharCode(h[4], h[5], h[6], h[7]);
+  let size = be(0), head = 8;
+  if (size === 1) { if (h.length < 16) return { more: true, type: type }; size = be(8) * 4294967296 + be(12); head = 16; }
+  else if (size === 0) size = left;   // runs to the end of the file
+  if (size < head || size > left) return { bad: true, type: type };
+  return { size: size, head: head, type: type };
+}
+function vpbVideoGate(said, boxCap) {
+  const g = { n: 0, why: '', kept: [], keptBytes: 0, next: 0, hdr: [], hdrAt: 0, keepEnd: 0, boxes: 0, done: false, moov: false };
+  const fail = function (why) { if (!g.why) g.why = why; throw new Error('video upload: ' + why); };
+  const keep = function (c) { if (g.keptBytes + c.length > boxCap) fail('header-too-big'); g.keptBytes += c.length; g.kept.push(c); };
+  const walk = function (c, base) {
+    let i = 0;
+    while (i < c.length && !g.done) {
+      const abs = base + i;
+      if (abs < g.keepEnd) {   // inside a kept box: copy its bytes (the chunk itself goes on to the bucket)
+        const take = Math.min(c.length - i, g.keepEnd - abs);
+        keep(c.slice(i, i + take)); i += take;
+        if (g.moov && base + i >= g.keepEnd) g.done = true;
+        continue;
+      }
+      if (abs < g.next) { i += Math.min(c.length - i, g.next - abs); continue; }   // a box we do not keep (mdat)
+      if (!g.hdr.length) g.hdrAt = abs;
+      g.hdr.push(c[i]); i++;
+      if (g.boxes === 0 && g.hdr.length === 8 && String.fromCharCode(g.hdr[4], g.hdr[5], g.hdr[6], g.hdr[7]) !== 'ftyp') fail('not-video');
+      const b = vpbBoxHead(g.hdr, said - g.hdrAt);
+      if (b.more) continue;
+      g.boxes++;
+      if (b.bad) { g.hdr = []; g.done = true; continue; }   // no box that fits: nothing more to read (no moov = refused after)
+      const h = new Uint8Array(g.hdr); g.hdr = [];
+      g.next = g.hdrAt + b.size;
+      if (b.type === 'ftyp' || b.type === 'moov') {
+        keep(h); g.keepEnd = g.next;
+        if (b.type === 'moov') { g.moov = true; if (g.hdrAt + b.head >= g.keepEnd) g.done = true; }
+      }
     }
-  } catch (_) { return { error: 'read' }; }
-  const out = new Uint8Array(n); let at = 0;
-  for (const c of parts) { out.set(c, at); at += c.length; }
-  return { bytes: out };
+  };
+  g.header = function () {
+    const out = new Uint8Array(g.keptBytes); let at = 0;
+    for (const c of g.kept) { out.set(c, at); at += c.length; }
+    return out;
+  };
+  const stream = new TransformStream({
+    transform: function (chunk, controller) {
+      const c = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk);
+      const base = g.n; g.n += c.length;
+      if (g.n > said) fail('too-big');
+      if (!g.done) walk(c, base);
+      controller.enqueue(c);
+    },
+    flush: function () { if (g.n !== said) fail('short'); },
+  });
+  return { stream: stream, gate: g };
+}
+/* A STORED VIDEO'S OWN LENGTH, read back from the bucket a box header at a time (ranged reads of the ftyp and moov
+   boxes only, never the picture data). Since 30 Nov 2026 an upload streams into the bucket before its moov box has
+   arrived (a phone writes it at the end), so its length cannot go with it as customMetadata: the save reads it here.
+   { ok, seconds } or { ok:false, why }; throws when the bucket does. */
+async function vpbStoredVideoSeconds(bucket, key, size) {
+  const read = async function (offset, length) {
+    const o = await bucket.get(key, { range: { offset: offset, length: length } });
+    if (!o) throw new Error('video store: ' + key + ' is not there');
+    return new Uint8Array(await o.arrayBuffer());
+  };
+  const kept = []; let at = 0, keptBytes = 0;
+  for (let i = 0; i < 64 && at + 8 <= size; i++) {
+    const b = vpbBoxHead(await read(at, Math.min(16, size - at)), size - at);
+    if (i === 0 && b.type !== 'ftyp') return { ok: false, why: 'not-video' };
+    if (b.more || b.bad) break;
+    if (b.type === 'ftyp' || b.type === 'moov') {
+      if (keptBytes + b.size > VPB_VIDEO_BOX_CAP) return { ok: false, why: 'header-too-big' };
+      kept.push(await read(at, b.size)); keptBytes += b.size;
+      if (b.type === 'moov') break;
+    }
+    at += b.size;
+  }
+  const all = new Uint8Array(keptBytes); let p = 0;
+  for (const c of kept) { all.set(c, p); p += c.length; }
+  return vpbMp4Seconds(all);
 }
 /* A video address this Worker wrote: our origin, /screen-video/, a venue folder, one of our file names.
    With venueId, that venue's folder only. */
@@ -19529,7 +19604,7 @@ async function vpbScreenVideoUpload(request, env, json) {
   const mb = Math.round(VPB_MAX_VIDEO_BYTES / (1024 * 1024));
   /* THE SIZE IS KNOWN BEFORE A BYTE IS READ (review 18 Nov 2026). No Content-Length (a chunked body) is refused with
      411: the page sends the file itself, which always carries one. Over the cap by its length: 413. And the body is
-     still counted as it arrives (vpbReadCapped), so a length that lies is cut off at the cap, never buffered whole. */
+     still counted as it arrives (vpbVideoGate), so a length that lies is cut off at the cap, never buffered at all. */
   const saidRaw = String(request.headers.get('Content-Length') || '').trim();
   if (!/^\d+$/.test(saidRaw)) return json({ error: 'The video did not come through. Try again.' }, 411);
   const said = parseInt(saidRaw, 10);
@@ -19567,23 +19642,39 @@ async function vpbScreenVideoUpload(request, env, json) {
     return json({ error: 'That is ' + upToday + ' video uploads today, the most in a day. Try again tomorrow.' }, 429);
   }
 
-  const got = await vpbReadCapped(request, Math.min(said, VPB_MAX_VIDEO_BYTES));
-  if (got.tooBig) return json({ error: 'That video is too big. Keep it under ' + mb + 'MB.' }, 413);
-  if (!got.bytes) return json({ error: 'The video did not come through. Try again.' }, 400);
-  const bytes = got.bytes;
-  if (!bytes.length) return json({ error: 'The video did not come through. Try again.' }, 400);
-  const len = vpbMp4Seconds(bytes);
-  if (!len.ok) return json({ error: len.why === 'not-video' ? 'That did not look like an MP4 or MOV video.' : 'We could not read how long that video is. Save it again from your phone and try again.' }, 400);
-  if (len.seconds > VPB_MAX_VIDEO_SECONDS + 0.5) {
-    return json({ error: 'That video is ' + Math.round(len.seconds) + ' seconds. Videos can be up to ' + VPB_MAX_VIDEO_SECONDS + ' seconds. Trim it on your phone and choose it again.' }, 400);
-  }
+  /* THE BODY STREAMS INTO THE BUCKET (review 30 Nov 2026, M1: vpbVideoGate). Only now, with every check above passed,
+     is a byte read. Anything wrong with what arrived (past or short of its length, not a video, a header we cannot
+     read, too long, or a stored size that is not the one declared) deletes the file again through vpvSweep, the one
+     copy of a delete, and says so. */
+  const body = request.body;
+  if (!body || typeof body.pipeThrough !== 'function') return json({ error: 'The video did not come through. Try again.' }, 400);
   const key = venueId.toLowerCase() + '/' + vpbUploadName(ext);
+  const undo = async function () {
+    try { const gone = {}; gone[key] = true; await vpvSweep(env.VP_VIDEOS, venueId, { keep: vpbVideoKeys(saved.row && saved.row.slides), gone: gone }); }
+    catch (e2) { console.error('video undo delete failed', key, String((e2 && e2.message) || e2).slice(0, 200)); }
+  };
+  const vg = vpbVideoGate(said, VPB_VIDEO_BOX_CAP);
+  let stored = null;
   try {
-    /* Its length goes with it (customMetadata.seconds), so a save takes the length from here, never from the page. */
-    await env.VP_VIDEOS.put(key, bytes, { httpMetadata: { contentType: ctype, cacheControl: VPB_VIDEO_CACHE },
-                                          customMetadata: { seconds: String(vpbVideoSlideSeconds(len.seconds)) } });
-  } catch (e) {
+    stored = await env.VP_VIDEOS.put(key, body.pipeThrough(vg.stream).pipeThrough(new FixedLengthStream(said)),
+                                     { httpMetadata: { contentType: ctype, cacheControl: VPB_VIDEO_CACHE } });
+  } catch (e) { stored = null; }
+  let storedSize = stored && typeof stored.size === 'number' ? stored.size : null;
+  if (stored && storedSize === null) { const hd = await env.VP_VIDEOS.head(key).catch(function () { return null; }); storedSize = hd ? hd.size : null; }
+  if (!stored || vg.gate.why || vg.gate.n !== said || storedSize !== said) {
+    await undo();
+    const why = vg.gate.why;
+    if (why === 'too-big') return json({ error: 'That video is too big. Keep it under ' + mb + 'MB.' }, 413);
+    if (why === 'not-video') return json({ error: 'That did not look like an MP4 or MOV video.' }, 400);
+    if (why === 'header-too-big') return json({ error: 'We could not read how long that video is. Save it again from your phone and try again.' }, 400);
+    if (why === 'short' || vg.gate.n !== said || (stored && storedSize !== said)) return json({ error: 'The video did not come through. Try again.' }, 400);
     return json({ error: 'Upload failed. Try again.' }, 500);
+  }
+  const len = vpbMp4Seconds(vg.gate.header());
+  if (!len.ok) { await undo(); return json({ error: len.why === 'not-video' ? 'That did not look like an MP4 or MOV video.' : 'We could not read how long that video is. Save it again from your phone and try again.' }, 400); }
+  if (len.seconds > VPB_MAX_VIDEO_SECONDS + 0.5) {
+    await undo();
+    return json({ error: 'That video is ' + Math.round(len.seconds) + ' seconds. Videos can be up to ' + VPB_MAX_VIDEO_SECONDS + ' seconds. Trim it on your phone and choose it again.' }, 400);
   }
   const url = VPB_VIDEO_ORIGIN + '/screen-video/' + key;
   /* THE AUDIT ROW IS THE DAILY COUNT, so an upload it does not record is undone (re-review 18 Nov 2026): the file is
@@ -19593,11 +19684,11 @@ async function vpbScreenVideoUpload(request, env, json) {
     await vpaInsert(env, 'vp_admin_audit', {
       ...vpbActorFields(o), action: 'slide_uploaded', target: 'venue:' + venueId,
       detail: { via: o.actingAsAdmin ? 'hq_view_as' : 'venue', user: o.authUserId || null,
-                url: url, bytes: bytes.length, type: ctype, kind: 'video', seconds: Math.round(len.seconds * 10) / 10 },
+                url: url, bytes: said, type: ctype, kind: 'video', seconds: Math.round(len.seconds * 10) / 10 },
     }, false);
   } catch (e) {
     console.error('video upload audit failed, upload undone', venueId, String((e && e.message) || e).slice(0, 200));
-    try { const gone = {}; gone[key] = true; await vpvSweep(env.VP_VIDEOS, venueId, { keep: vpbVideoKeys(saved.row && saved.row.slides), gone: gone }); } catch (e2) { console.error('video undo delete failed', key, String((e2 && e2.message) || e2).slice(0, 200)); }
+    await undo();
     return json({ error: 'Could not record that upload just now, so it was not kept. Try again in a minute.' }, 503);
   }
   return json({ ok: true, url: url, seconds: vpbVideoSlideSeconds(len.seconds) });
@@ -20220,7 +20311,13 @@ async function vpbScreenSave(request, env, json) {
         const k = vpbVideoKey(String(s.video_url));
         const hd = await env.VP_VIDEOS.head(k).catch(function () { return null; });
         if (!hd) return json({ error: 'One of your videos is no longer stored. Choose it again and save.' }, 400);
-        const n = parseInt(hd.customMetadata && hd.customMetadata.seconds, 10);
+        let n = parseInt(hd.customMetadata && hd.customMetadata.seconds, 10);
+        /* Uploads since 30 Nov 2026 stream in before their length is known (M1), so they carry no record of it:
+           read it from the file itself. A file whose header cannot be read keeps the page's seconds, held to 45. */
+        if (!(n > 0)) {
+          const got = await vpbStoredVideoSeconds(env.VP_VIDEOS, k, hd.size).catch(function () { return { ok: false }; });
+          if (got.ok) n = vpbVideoSlideSeconds(got.seconds);
+        }
         if (n > 0) secsOf[String(s.video_url)] = n;
       }
       b.slides = b.slides.map(function (s) {

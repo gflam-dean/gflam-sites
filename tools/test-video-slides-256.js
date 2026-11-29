@@ -85,14 +85,36 @@ function mp4(secs, opts) {
 function bucket(pageSize) {
   var objs = {};
   var b = {
-    objs: objs, lists: 0, deleted: [], gets: 0, brokenCursor: false,
-    put: function (k, bytes, o) { objs[k] = { bytes: bytes, meta: (o && o.httpMetadata) || {}, custom: (o && o.customMetadata) || {}, uploaded: new Date(Date.now()) }; return Promise.resolve({ key: k }); },
+    objs: objs, lists: 0, deleted: [], gets: 0, ranges: [], brokenCursor: false, peak: 0, putsInFlight: 0, sizeLie: 0,
+    /* put() takes bytes, or a STREAM (getReader) as the upload hands it since 30 Nov 2026: read a chunk at a time, and at
+       every chunk the bytes the Worker holds are counted (MEM_NOW: the chunk in hand, anything queued in the stand-in
+       streams, the boxes every upload gate keeps). A stream that errors stores nothing (R2 does not keep half a file).
+       It answers { key, size } as R2's R2Object does; sizeLie adds to that size (a store that kept the wrong length). */
+    put: async function (k, bytes, o) {
+      if (bytes && typeof bytes.getReader === 'function') {
+        var rd = bytes.getReader(), got = [], n = 0; b.putsInFlight++;
+        try {
+          for (;;) {
+            var r = await rd.read(); if (r.done) break;
+            got.push(r.value); n += r.value.length; HAND += r.value.length;
+            b.peak = Math.max(b.peak, MEM_NOW()); MEM_PEAK = Math.max(MEM_PEAK, MEM_NOW());
+            await Promise.resolve();   // let another upload in flight take its turn
+            HAND -= r.value.length;
+          }
+        } finally { b.putsInFlight--; }
+        var all = new Uint8Array(n), at = 0; got.forEach(function (c) { all.set(c, at); at += c.length; }); bytes = all;
+      }
+      objs[k] = { bytes: bytes, meta: (o && o.httpMetadata) || {}, custom: (o && o.customMetadata) || {}, uploaded: new Date(Date.now()) };
+      return { key: k, size: bytes.length + b.sizeLie };
+    },
     head: function (k) { var o = objs[k]; return Promise.resolve(o ? { size: o.bytes.length, httpMetadata: o.meta, customMetadata: o.custom, httpEtag: '"e1"', uploaded: o.uploaded } : null); },
     get: function (k, opt) {
       b.gets++;
       var o = objs[k]; if (!o) return Promise.resolve(null);
       var r = opt && opt.range, by = r ? o.bytes.slice(r.offset, r.offset + r.length) : o.bytes;
-      return Promise.resolve({ body: by, size: o.bytes.length, httpMetadata: o.meta });
+      b.ranges.push(r ? r.length : -1);
+      return Promise.resolve({ body: by, size: o.bytes.length, httpMetadata: o.meta,
+                               arrayBuffer: function () { var c = by.slice(0); return Promise.resolve(c.buffer); } });
     },
     list: function (o) {
       b.lists++;
@@ -124,6 +146,58 @@ if (typeof Response === 'undefined') {
   Response = function (body, init) { this.body = body; this.status = (init && init.status) || 200; this.headers = (init && init.headers) || {}; };
 }
 
+/* STREAMS, which jsc lacks (30 Nov 2026, review M1: the upload streams into the bucket). The smallest TransformStream
+   and FixedLengthStream the upload uses, PULL driven as the runtime's are: a read at the end pulls one chunk from the
+   stream before it, through transform(); a throw in transform or flush errors the stream (every later read throws it)
+   and cancels the source. FixedLengthStream(n) errors past n bytes, or short of n at the end, as the runtime's does.
+   STREAM_HELD is the bytes queued inside them right now. Extended minimally for this suite only. */
+var STREAM_HELD = 0, HAND = 0, MEM_PEAK = 0, GATES = [];
+function MEM_NOW() { return STREAM_HELD + HAND + GATES.reduce(function (n, g) { return n + g.keptBytes; }, 0); }
+function fakeReadable(pull, cancel) {
+  return { getReader: function () { return { read: pull, cancel: cancel }; },
+           pipeThrough: function (ts) { ts.writable.__from(this.getReader()); return ts.readable; } };
+}
+function FakeTransformStream(t) {
+  t = t || {}; var q = [], src = null, ended = false, err = null;
+  var ctl = { enqueue: function (c) { q.push(c); STREAM_HELD += c.length; }, error: function (e) { if (!err) err = e; } };
+  this.writable = { __from: function (r) { src = r; } };
+  this.readable = fakeReadable(async function () {
+    for (;;) {
+      if (err) throw err;
+      if (q.length) { var c = q.shift(); STREAM_HELD -= c.length; return { done: false, value: c }; }
+      if (ended) return { done: true };
+      try {
+        var r = await src.read();
+        if (r.done) { ended = true; if (t.flush) await t.flush(ctl); }
+        else await t.transform(r.value, ctl);
+      } catch (e) { if (!err) err = e; try { await src.cancel(); } catch (_) {} }
+    }
+  }, function () { ended = true; return src ? src.cancel() : Promise.resolve(); });
+}
+if (typeof TransformStream === 'undefined') TransformStream = FakeTransformStream;
+if (typeof FixedLengthStream === 'undefined') FixedLengthStream = function (n) {
+  var seen = 0;
+  FakeTransformStream.call(this, {
+    transform: function (c, ctl) { seen += c.length; if (seen > n) throw new Error('FixedLengthStream: more than ' + n); ctl.enqueue(c); },
+    flush: function () { if (seen !== n) throw new Error('FixedLengthStream: ' + seen + ' of ' + n); } });
+};
+/* Every upload gate the Worker makes is kept here, so the bytes it holds count toward MEM_NOW. */
+(function () { var real = vpbVideoGate; vpbVideoGate = function () { var x = real.apply(null, arguments); GATES.push(x.gate); return x; }; })();
+/* A video of about `mb` MB as a phone sends it, in `chunk`-byte pieces of one shared zero block (so the suite never
+   builds the file itself): ftyp, one mdat box of picture data, and moov at the end (or the front). */
+function bigVideo(mb, secs, opts) {
+  opts = opts || {};
+  var chunk = opts.chunk || 65536, pieces = Math.floor(mb * 1024 * 1024 / chunk), zero = new Uint8Array(chunk);
+  var ftyp = boxB('ftyp', str('isom').concat(be32(512), str('isomiso2avc1mp41')));
+  var moov = boxB('moov', boxB('trak', [0, 0, 0, 0]).concat(mvhd(600, Math.round(secs * 600))));
+  if (opts.moovPad) { var mp = []; for (var i = 0; i < opts.moovPad; i++) mp.push(0); moov = boxB('moov', mp.concat(mvhd(600, Math.round(secs * 600)))); }
+  var mdatHead = be32(8 + pieces * chunk).concat(str('mdat'));
+  var list = [];
+  if (opts.moovFirst) list.push(new Uint8Array(ftyp.concat(moov, mdatHead))); else list.push(new Uint8Array(ftyp.concat(mdatHead)));
+  for (var p = 0; p < pieces; p++) list.push(zero);
+  if (!opts.moovFirst) list.push(new Uint8Array(moov));
+  return list;
+}
 function U(n) { return '50000000-0000-4000-8000-' + ('000000000000' + n).slice(-12); }
 function V(n) { return '60000000-0000-4000-8000-' + ('000000000000' + n).slice(-12); }
 var OWNER = U(1), MANAGER = U(2), NOADS = U(3), HOST = U(4), STRANGER = U(5);
@@ -144,14 +218,12 @@ function req(user, opts) {
   var chunks = opts.chunks || null, at = 0, csz = opts.chunk || 65536;
   return { url: 'https://api.venueplay.com.au' + (opts.path || '/account/screen-video-upload?venue_id=' + (opts.venue || ROYAL)), method: opts.method || 'POST',
     headers: { get: function (k) { return h[k] || null; } },
-    body: { getReader: function () { return {
-      read: function () {
+    body: fakeReadable(function () {
         PULLS++;
         if (chunks) return Promise.resolve(at < chunks.length ? { done: false, value: chunks[at++] } : { done: true });
         if (at >= bytes.length) return Promise.resolve({ done: true });
         var c = bytes.slice(at, at + csz); at += csz; return Promise.resolve({ done: false, value: c });
-      },
-      cancel: function () { return Promise.resolve(); } }; } },
+      }, function () { return Promise.resolve(); }),
     arrayBuffer: function () { WHOLE++; return Promise.resolve(bytes.buffer); },
     text: function () { return Promise.resolve(txt); }, json: function () { return Promise.resolve(JSON.parse(txt || '{}')); } };
 }
@@ -202,7 +274,10 @@ var CORS = { 'Access-Control-Allow-Origin': 'https://www.venueplay.com.au', 'Var
   var keys = Object.keys(B.objs);
   check('one file stored, under that same key', keys.length === 1 && r.body.url === BASE + keys[0], keys);
   check('stored as video/mp4 with a day\'s cache (not a year: a deleted video must not live on in browsers)', B.objs[keys[0]].meta.contentType === 'video/mp4' && B.objs[keys[0]].meta.cacheControl === 'public, max-age=86400', B.objs[keys[0]].meta);
-  check('its own length is stored with it (customMetadata.seconds 21), for the save to read', B.objs[keys[0]].custom.seconds === '21', B.objs[keys[0]].custom);
+  /* Changed by hand 30 Nov 2026 (review M1): the body streams into the bucket before its moov box arrives, so no
+     length can go with it; the save reads the length back from the file (vpbStoredVideoSeconds). */
+  var sl0 = await vpbStoredVideoSeconds(B, keys[0], B.objs[keys[0]].bytes.length);
+  check('no length goes with the stream (customMetadata empty); the file\'s own header, read back from the bucket, says 20.2 s', !B.objs[keys[0]].custom.seconds && sl0.ok && Math.abs(sl0.seconds - 20.2) < 0.01, { c: B.objs[keys[0]].custom, s: sl0 });
   check('the file name is the time and 16 hex from the crypto generator (never Math.random)', /^\d{13}-[0-9a-f]{16}\.mp4$/.test(keys[0].split('/')[1]) && CRYPTO_CALLS > 0, keys[0]);
   check('an audit row says a video slide was uploaded, by the owner', DB.vp_admin_audit.some(function (x) { return x.action === 'slide_uploaded' && x.detail && x.detail.kind === 'video' && x.target === 'venue:' + ROYAL && x.actor_label === 'owner'; }), DB.vp_admin_audit);
   var firstUrl = r.body.url;
@@ -256,7 +331,13 @@ var CORS = { 'Access-Control-Allow-Origin': 'https://www.venueplay.com.au', 'Var
   check('the seconds are the file\'s own (21, from its record), not the page\'s 5', r.status === 200 && screenRow().slides[0].seconds === 21, screenRow().slides);
   SB.objs[ROYAL + '/1-aaa.mp4'].custom = {};
   r = await vpbScreenSave(req(OWNER, { json: { venue_id: ROYAL, slides: [{ video_url: v1, seconds: 999 }] } }), env(SB), J);
-  check('a file with no length on record: the page\'s seconds, held to 45', r.status === 200 && screenRow().slides[0].seconds === 45, screenRow().slides);
+  /* Changed by hand 30 Nov 2026 (review M1): a file with no length on record now has it read from the file itself. */
+  check('a file with no length on record: its length read from the file itself (21), not the page\'s 999', r.status === 200 && screenRow().slides[0].seconds === 21, screenRow().slides);
+  SB.objs[ROYAL + '/1-aaa.mp4'].bytes = mp4(21, { noMoov: true }); SB.ranges = [];
+  r = await vpbScreenSave(req(OWNER, { json: { venue_id: ROYAL, slides: [{ video_url: v1, seconds: 999 }] } }), env(SB), J);
+  check('a file whose header cannot be read either: the page\'s seconds, held to 45; read in ranges only, never whole', r.status === 200 && screenRow().slides[0].seconds === 45
+        && SB.ranges.length > 0 && SB.ranges.every(function (n) { return n > 0; }), { s: screenRow().slides, ranges: SB.ranges });
+  SB.objs[ROYAL + '/1-aaa.mp4'].bytes = mp4(21);
   r = await vpbScreenSave(req(OWNER, { json: { venue_id: ROYAL, slides: [{ video_url: BASE + ROYAL + '/7-gone.mp4', seconds: 9 }] } }), env(SB), J);
   check('a video the bucket does not hold: refused in words, nothing changed', r.status === 400 && /no longer stored/.test(r.body.error) && screenRow().slides[0].video_url === v1, r);
   world();
@@ -325,7 +406,10 @@ var CORS = { 'Access-Control-Allow-Origin': 'https://www.venueplay.com.au', 'Var
   PULLS = 0;
   r = await vpbScreenVideoUpload(req(OWNER, { bytes: mp4(10), length: 'lots' }), env(B), J);
   check('a Content-Length that is not a number: 411, never read', r.status === 411 && PULLS === 0, r);
+  /* Changed by hand 30 Nov 2026 (review M1): the stream now refuses a body that does not start as a video at its
+     first 8 bytes, so the over-length body starts with a real ftyp + mdat header to reach the cap. */
   var MB = new Uint8Array(1024 * 1024), sixty = []; for (var q = 0; q < 60; q++) sixty.push(MB);
+  var MB0 = new Uint8Array(1024 * 1024); MB0.set(boxB('ftyp', str('isomisom')).concat(be32(0), str('mdat'))); sixty[0] = MB0;
   PULLS = 0; WHOLE = 0;
   r = await vpbScreenVideoUpload(req(OWNER, { chunks: sixty, length: 50 * 1024 * 1024 }), env(B), J);
   check('a body that says 50MB and keeps coming (60MB): cut off at the cap, 413, never buffered whole',
@@ -338,6 +422,48 @@ var CORS = { 'Access-Control-Allow-Origin': 'https://www.venueplay.com.au', 'Var
   r = await vpbScreenVideoUpload(req(OWNER, { bytes: mp4(12, { pad: 300000 }), chunk: 65536 }), env(B), J);
   check('an honest upload in many pieces: put back together whole, stored, 12 s', r.status === 200 && r.body.seconds === 12 && WHOLE === 0
         && B.objs[Object.keys(B.objs)[0]].bytes.length === mp4(12, { pad: 300000 }).length, { r: r, whole: WHOLE });
+
+  print('\nthe body streams into the bucket, never held (review 30 Nov 2026, M1)');
+  world(); B = bucket(); GATES = []; MEM_PEAK = 0; STREAM_HELD = 0; HAND = 0; WHOLE = 0;
+  var big = bigVideo(50 - 0.01, 30);
+  r = await vpbScreenVideoUpload(req(OWNER, { chunks: big }), env(B), J);
+  var bigLen = big.reduce(function (n, c) { return n + c.length; }, 0), bk = Object.keys(B.objs)[0];
+  check('a 50MB video (moov at the end), 64KB a read: stored whole, 30 s', r.status === 200 && r.body.seconds === 30 && !!bk && B.objs[bk].bytes.length === bigLen, { r: r, len: bigLen });
+  check('the Worker never held more than one chunk and the kept header boxes (' + MEM_PEAK + ' bytes at most, of ' + bigLen + ')',
+        MEM_PEAK > 0 && MEM_PEAK <= 65536 + GATES[0].keptBytes && GATES[0].keptBytes < 1024 && WHOLE === 0, { peak: MEM_PEAK, kept: GATES[0] && GATES[0].keptBytes });
+  check('the gate kept only ftyp and moov, and the bytes it counted are the declared length', GATES[0].n === bigLen && GATES[0].kept.length >= 2
+        && String.fromCharCode.apply(null, GATES[0].header().slice(4, 8)) === 'ftyp' && vpbMp4Seconds(GATES[0].header()).seconds === 30, GATES[0].n);
+  world(); B = bucket(); GATES = []; MEM_PEAK = 0;
+  r = await vpbScreenVideoUpload(req(OWNER, { chunks: bigVideo(8, 12, { moovFirst: true }) }), env(B), J);
+  check('moov at the front: the same, 12 s, one chunk and the header held', r.status === 200 && r.body.seconds === 12 && MEM_PEAK <= 65536 + GATES[0].keptBytes + 200 && GATES[0].keptBytes < 1024, { r: r, peak: MEM_PEAK });
+  world(); B = bucket(); GATES = []; PULLS = 0;
+  r = await vpbScreenVideoUpload(req(OWNER, { chunks: bigVideo(4, 10), length: 6 * 1024 * 1024 }), env(B), J);
+  check('a body SHORTER than its Content-Length (4MB said as 6MB): "did not come through", nothing kept', r.status === 400 && /did not come through/.test(r.body.error) && Object.keys(B.objs).length === 0, { r: r, left: Object.keys(B.objs) });
+  world(); B = bucket(); GATES = []; PULLS = 0;
+  r = await vpbScreenVideoUpload(req(OWNER, { chunks: bigVideo(4, 10), length: 1024 * 1024 }), env(B), J);
+  check('a body LONGER than its Content-Length (4MB said as 1MB): 413 at the first byte past it, nothing kept', r.status === 413 && PULLS <= 18 && Object.keys(B.objs).length === 0, { r: r, pulls: PULLS });
+  world(); B = bucket(); GATES = []; PULLS = 0;
+  var junk = [new Uint8Array(65536)]; for (var jq = 0; jq < 40; jq++) junk.push(new Uint8Array(65536));
+  junk[0].set(str('\x00\x00\x00\x10jpegJFIF'));
+  r = await vpbScreenVideoUpload(req(OWNER, { chunks: junk }), env(B), J);
+  check('a body that is not a video (labelled video/mp4, 2.6MB): refused at its first chunk, the rest never read', r.status === 400 && /did not look like/.test(r.body.error) && PULLS === 1 && Object.keys(B.objs).length === 0, { r: r, pulls: PULLS });
+  world(); B = bucket(); GATES = []; MEM_PEAK = 0;
+  r = await vpbScreenVideoUpload(req(OWNER, { chunks: bigVideo(2, 10, { moovPad: 4 * 1024 * 1024 + 10 }) }), env(B), J);
+  check('a moov box past the 4MB header cap: refused, nothing kept, never more than a chunk and the cap held', r.status === 400 && /how long/.test(r.body.error) && Object.keys(B.objs).length === 0 && MEM_PEAK <= 65536 * 2 + 4 * 1024 * 1024, { r: r, peak: MEM_PEAK });
+  world(); B = bucket(); B.sizeLie = -1; GATES = [];
+  r = await vpbScreenVideoUpload(req(OWNER, { bytes: mp4(9) }), env(B), J);
+  check('the bucket says it kept a size other than the one declared: refused, and the file deleted again through vpvSweep', r.status === 400 && Object.keys(B.objs).length === 0 && B.deleted.length === 1, { r: r, del: B.deleted });
+  world(); B = bucket(); GATES = []; MEM_PEAK = 0;
+  var both = await Promise.all([vpbScreenVideoUpload(req(OWNER, { chunks: bigVideo(20, 15) }), env(B), J), vpbScreenVideoUpload(req(MANAGER, { chunks: bigVideo(20, 25) }), env(B), J)]);
+  check('two 20MB uploads at once: both stored, 15 s and 25 s', both[0].status === 200 && both[1].status === 200 && both[0].body.seconds === 15 && both[1].body.seconds === 25 && Object.keys(B.objs).length === 2, both);
+  check('and together they never held more than two chunks and their two headers (' + MEM_PEAK + ' bytes)', MEM_PEAK > 65536 && MEM_PEAK <= 2 * 65536 + 2048, MEM_PEAK);
+  var gq = vpbVideoGate(1000, 4096), gsrc = [new Uint8Array(boxB('ftyp', str('isomisom'))), new Uint8Array(200)], gerr = null;
+  var gout = fakeReadable(function () { return Promise.resolve(gsrc.length ? { done: false, value: gsrc.shift() } : { done: true }); }, function () { return Promise.resolve(); }).pipeThrough(gq.stream).getReader();
+  try { for (;;) { var gr0 = await gout.read(); if (gr0.done) break; } } catch (e) { gerr = e; }
+  check('the gate by itself: a body that ends short of its declared length errors the stream, "short"', !!gerr && gq.gate.why === 'short' && gq.gate.n === 216, { e: String(gerr), g: gq.gate.why, n: gq.gate.n });
+  var UPSRC = liftFrom(W, 'vpbScreenVideoUpload', 'api-FULL');
+  check('the upload pipes the body through the gate and a FixedLengthStream of the declared length into the bucket, and never reads it whole',
+        /env\.VP_VIDEOS\.put\(key, body\.pipeThrough\(vg\.stream\)\.pipeThrough\(new FixedLengthStream\(said\)\)/.test(UPSRC) && !/arrayBuffer\(|\.text\(\)|\.json\(\)|getReader/.test(UPSRC) && !/function vpbReadCapped/.test(W));
 
   print('\na venue\'s folder has a ceiling (2 on the screen and 1 on its way)');
   world(); B = bucket();
