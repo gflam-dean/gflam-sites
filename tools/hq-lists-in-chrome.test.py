@@ -191,6 +191,9 @@ try:
     ok('a test venue by name and a house venue are not on the quiet list', 'Test Bravo Bar' not in rows and 'House Bar' not in rows, rows)
     ok('the column says Last night with players', S.js(sid, '[].map.call(document.querySelectorAll("#paneQuiet th"),function(e){return e.textContent;}).join("|")') == 'Venue|Quiet for|Last night with players|',
        S.js(sid, '[].map.call(document.querySelectorAll("#paneQuiet th"),function(e){return e.textContent;}).join("|")'))
+    # Row 949-shoulds (review 949-final2 S-A): the stacked layout is for phones only; a laptop keeps the table.
+    dk = S.json(sid, 'JSON.stringify({td:getComputedStyle(document.querySelector("#quietRows tr td")).display,th:getComputedStyle(document.querySelector("#paneQuiet thead")).display})', {}) or {}
+    ok('at 1280 px the Quiet list is still a table (cells side by side, heading row shown)', dk.get('td') == 'table-cell' and dk.get('th') == 'table-header-group', dk)
     ok('the one rung this spell shows who and when', 'by sam' in (S.js(sid, 'document.getElementById("quietRows").innerText') or '').lower())
     S.js(sid, 'document.querySelector(\'#quietRows button[data-qcontact="%s"]\').click(); true' % vid(4))
     S.until(sid, '!document.querySelector(\'#quietRows button[data-qcontact="%s"]\')' % vid(4), 15)
@@ -230,6 +233,30 @@ try:
     ok('no script error on the page', errs == '[]', errs)
     S.close_tab(tid)
 
+    print('\nRow 949-shoulds (review 949-final2 S-A): at 390 px the Quiet rows stack, so nothing needs a sideways swipe')
+    tid, sid = S.open('/app/hq.html?as=admin', 390, 844, mobile=True)
+    S.until(sid, '!!document.querySelector(\'#hqNav button[data-pane="quiet"]\')', 20)
+    time.sleep(1.0)
+    S.js(sid, 'document.querySelector(\'#hqNav button[data-pane="quiet"]\').click(); true')
+    S.until(sid, 'document.querySelectorAll("#quietRows tr b").length >= 4', 20)
+    time.sleep(0.5)
+    st = S.json(sid, 'JSON.stringify((function(){var t=document.querySelector("#paneQuiet table"),w=t.parentNode,td=document.querySelector("#quietRows td[data-q]");'
+                     'return {tsw:t.scrollWidth,wcw:w.clientWidth,wsw:w.scrollWidth,th:getComputedStyle(document.querySelector("#paneQuiet thead")).display,'
+                     'td:getComputedStyle(td).display,before:getComputedStyle(td,"::before").content,q:td.getAttribute("data-q")};})())', {}) or {}
+    ok('the Quiet table fits its box at 390 px (no sideways swipe inside it) and the heading row is hidden',
+       st.get('wsw', 1e9) <= st.get('wcw', 0) and st.get('tsw', 1e9) <= st.get('wcw', 0) + 1 and st.get('th') == 'none', st)
+    ok('each venue is a stacked card: cells one under another, each saying what it is ("Quiet for: ...")',
+       st.get('td') == 'block' and st.get('q') == 'Quiet for' and ('Quiet for' in str(st.get('before')) or 'attr(data-q)' in str(st.get('before'))), st)
+    bt = S.json(sid, 'JSON.stringify((function(){var vw=document.documentElement.clientWidth,bs=[].slice.call(document.querySelectorAll("#quietRows button"));'
+                     'return {n:bs.length,out:bs.filter(function(b){var r=b.getBoundingClientRect();return r.width<=0||r.left<0||r.right>vw+1;}).length,'
+                     'hist:[].filter.call(document.querySelectorAll("#quietRows tr.histrow"),function(r){return r.hidden&&r.offsetHeight>0;}).length,'
+                     'page:[document.documentElement.scrollWidth,vw]};})())', {}) or {}
+    ok('every button (Contacted, Details, History, View as) is on screen at 390 px, with no page sideways scroll',
+       bt.get('n', 0) >= 16 and bt.get('out') == 0 and len(bt.get('page', [])) == 2 and bt['page'][0] <= bt['page'][1], bt)
+    ok('a closed History row stays hidden in the stacked layout', bt.get('hist') == 0, bt)
+    shot(sid, 'hq-quiet-stacked-390')
+    S.close_tab(tid)
+
     print('\nRow 949-final2 (review 949b-fix S1): at 390 px, every player count failing, the Quiet warning reads without a sideways swipe')
     S.W.missing('vp_players', True)      # every player count fails (404), as a column or permission change would
     tid, sid = S.open('/app/hq.html?as=admin', 390, 844, mobile=True)
@@ -261,7 +288,7 @@ finally:
 total = PASS[0] + FAIL[0]
 print('')
 print('%d of %d checks passed' % (PASS[0], total))
-EXPECTED = 29
+EXPECTED = 34
 if total != EXPECTED:
     print('EXPECTED %d checks and ran %d.' % (EXPECTED, total))
     sys.exit(1)

@@ -419,7 +419,7 @@ async function fbRoute(body) { var r = await vpaHandleFeedbackHq(RQ9(Object.assi
   check('an empty session after the last real night is shown with its date', /empty session W2026-11-26/.test(quietLastHtml({ last_game: '2026-11-01', last_empty: '2026-11-26' })) && /W2026-11-01/.test(quietLastHtml({ last_game: '2026-11-01', last_empty: '2026-11-26' })));
   check('a venue whose last night was not fully looked for says "or earlier" and why', /W2026-11-01 or earlier/.test(quietLastHtml({ last_game: '2026-11-01', date_unchecked: true })) &&
     /not every session checked for players/.test(quietLastHtml({ last_game: '2026-11-01', date_unchecked: true })) && !/earlier|not every/.test(quietLastHtml({ last_game: '2026-11-01' })));
-  check('the table cell draws from quietLastHtml', /'<td class="mono">'\+quietLastHtml\(v\)\+'<\/td>'/.test(HQ));
+  check('the table cell draws from quietLastHtml', /'<td class="mono" data-q="Last night with players">'\+quietLastHtml\(v\)\+'<\/td>'/.test(HQ));
   check('the column says Last night with players', /<th>Quiet for<\/th><th>Last night with players<\/th>/.test(HQ));
   var quietUncheckedWords = (new Function(lift(HQ, 'quietUncheckedWords') + '\nreturn quietUncheckedWords;'))();
   check('M2: undecided venues are said in plain words', quietUncheckedWords({ unchecked: 3 }) === '3 venues could not be checked for players, so some quiet venues may be missing. Refresh to try again.' &&
@@ -458,6 +458,13 @@ async function fbRoute(body) { var r = await vpaHandleFeedbackHq(RQ9(Object.assi
   drawQuiet();
   check('S3: with Show test venues, a test row says test and a house row says house; a real row neither', /Test Bravo<\/b><div class="qstate">Active <span class="vt">test<\/span>/.test(TB.innerHTML) &&
     /The Mini Bar<\/b><div class="qstate">Active <span class="vt">house<\/span>/.test(TB.innerHTML) && !/Real Pub<\/b><div class="qstate">Active <span class="vt">/.test(TB.innerHTML), TB.innerHTML.slice(0, 600));
+  /* Row 949-shoulds (review 949-final2 S-A): under 560 px the rows stack; each stacked cell names itself. */
+  check('S-A: each Quiet row names its cells for the stacked phone layout (Quiet for, Last night with players)',
+    (TB.innerHTML.match(/<td class="mono" data-q="Quiet for">/g) || []).length === 3 && (TB.innerHTML.match(/<td class="mono" data-q="Last night with players">/g) || []).length === 3, TB.innerHTML.slice(0, 400));
+  var QCSS = (/@media \(max-width:560px\)\{\n    \.qtable\{min-width:0\}[\s\S]*?\n  \}\n/.exec(HQ) || [''])[0];
+  check('S-A: under 560 px the Quiet table drops its 560 px floor, hides the heading row and stacks rows and cells; a hidden History row stays hidden',
+    QCSS.indexOf('.qtable thead{display:none}') > 0 && QCSS.indexOf('.qtable tr:not([hidden]),.qtable tr:not([hidden]) > td{display:block;width:auto}') > 0 &&
+    QCSS.indexOf('.qtable td[data-q]::before{content:attr(data-q) ": ";') > 0 && !/\.qtable tr\{display/.test(QCSS), QCSS.slice(0, 200));
   /* Row 949-final2 (review 949b-fix S3): the Quiet TAB BADGE during a count outage, through the real setTabBadge. */
   var SP = null, BTN = { querySelector: function () { return SP; }, appendChild: function (x) { SP = x; } };
   var FAKEDOC = { querySelector: function (q) { return /data-pane="quiet"/.test(q) ? BTN : null; },
