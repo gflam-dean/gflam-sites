@@ -163,7 +163,7 @@ async function settle() { for (var i = 0; i < 60; i++) await null; }
     var VAR_RE = (/\n  var VP_TEST_SLUG_RE = [^\n]*\n/.exec(HQ) || [''])[0];
     var HQ2 = new Function('S', '$', 'workerGet', 'window',
       VAR_RE + 'var LEFT_REASONS = ["ended", "cancelled", "archived", "archived_cancelling"];\n' +
-      ['cxVenueId', 'isArchived', 'isTest', 'isTestAny', 'hideAsTest', 'loadTestFlags', 'testByName', 'isHouse', 'notCustomer', 'hasLeft', 'isCancelling',
+      ['cxVenueId', 'isArchived', 'isTest', 'isTestAny', 'hideAsTest', 'venueById', 'hideAsTestId', 'loadTestFlags', 'testByName', 'isHouse', 'notCustomer', 'hasLeft', 'isCancelling',
        'canBilling', 'billStateOf', 'billStateFromStripe', 'payWords', 'billLoadFor', 'renderStats'].map(function (n) { return lift(HQ, n); }).join('\n') + '\n' +
       'function isProspect(){ return false; } function renderBilling(){} function renderUsage(){}\n' +
       'return { payWords: payWords, billStateOf: billStateOf, loadTestFlags: loadTestFlags, renderStats: renderStats, testByName: testByName, notCustomer: notCustomer, isHouse: isHouse, isTest: isTest };');
@@ -219,6 +219,20 @@ async function settle() { for (var i = 0; i < 60; i++) await null; }
       /function readFailed\(i\)\{ return settled\[i\]\.status!=="fulfilled" \|\| !r\[i\] \|\| !!r\[i\]\.error; \}\n      S\.readFail = \{ venues: venuesFailed, groups: readFailed\(1\), live: readFailed\(6\) \|\| readFailed\(8\) \};/.test(HQ));
     check('S-B: the Live table says it could not read the sessions instead of "No venues are live right now." when that read failed',
       /\(\(S\.readFail&&S\.readFail\.live\) \? 'Could not read the open sessions just now\. Reload to try again\.' : 'No venues are live right now\.'\)/.test(HQ));
+
+    /* Row 949-shoulds (HQ audit SHOULDs 7, 8, 10, 14, 15). */
+    boot2('owner'); S2.live = { p1: true, q2: true, m1: true }; S2.groups = [{ id: 'g' }, { id: 'gDemo' }, { id: 'gGone' }];
+    S2.venues = W.concat([{ id: 'd1', name: 'Test Demo One', slug: 'test-demo-one', group_id: 'gDemo', status: 'active' },
+                          { id: 'd2', name: 'Gone Group Pub', slug: 'gone-group-pub', group_id: 'gGone', status: 'suspended', suspended_reason: 'archived' }]);
+    G.renderStats(); await settle();
+    check('SHOULD 7: Live now counts the live venues the Live table lists: Paying Pub yes; "Test" (by name) and Marked Paying (marked) no', $2('stLive').textContent === '1', $2('stLive').textContent);
+    check('SHOULD 8: Groups counts only a group with a customer venue in it (not a demo group of test venues, not a group whose venues have left)', $2('stGroups').textContent === '1', $2('stGroups').textContent);
+    S2.showTest = true; G.renderStats(); await settle();
+    check('SHOULD 7: with Show test venues ticked the card follows the table and counts the test nights too (3)', $2('stLive').textContent === '3', $2('stLive').textContent);
+    S2.showTest = false; S2.venues = W;
+    check('SHOULD 10: the venue Details line calls max_players the plan cap, not "Total players"', HQ.indexOf("'<b>Plan cap (players)</b> '+players+") > 0 && HQ.indexOf('<b>Total players</b>') < 0);
+    check('SHOULD 14: the Cancelled card says its overage figure is worked out, not invoiced', HQ.indexOf("rows.push(['Overages (worked out, not invoiced)', st.overagePlayers + ' players, ' + fmtMoney(d.overage_cents)]);") > 0);
+    check('SHOULD 15: HQ > Monthly reports says the slide hours are an estimate', readFile('venueplay/app/vp-reports-hq.js').indexOf('" hours (an estimate)" : "not counted yet"]') > 0);
 
     print('');
     print('10. MUST 2: the house mark is a mark, nothing more');

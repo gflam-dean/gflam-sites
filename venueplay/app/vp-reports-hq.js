@@ -93,7 +93,7 @@
       ["Different phones", n(t.unique_phones), delta(c.unique_phones)],
       ["Came back", n(t.returning), t.returning_pct + "% of phones, 2+ nights"],
       ["Opt-ins", n(t.optins), delta(c.optins)],
-      ["Slides shown", t.ads_counted ? n(t.ad_shows) : "-", t.ads_counted ? n(t.ad_venues) + " venues, about " + n(Math.round((t.ad_minutes || 0) / 60)) + " hours" : "not counted yet"]
+      ["Slides shown", t.ads_counted ? n(t.ad_shows) : "-", t.ads_counted ? n(t.ad_venues) + " venues, about " + n(Math.round((t.ad_minutes || 0) / 60)) + " hours (an estimate)" : "not counted yet"]
     ];
     var fk = Object.keys(t.formats || {}).sort(function (a, b) { return t.formats[b].nights - t.formats[a].nights; });
     var sales = [];

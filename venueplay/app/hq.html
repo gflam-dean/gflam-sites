@@ -1431,7 +1431,12 @@
     var grouped=active.filter(function(v){ return !!v.group_id; }).length;
     var indep=active.length-grouped;
     var susp=open.filter(function(v){ return v.status==="suspended" && !hideAsTest(v); }).length;
-    var liveN=Object.keys(S.live).length;
+    /* Row 949-shoulds (HQ audit SHOULD 7): the Live now card counts what the Live table lists: a test venue's night is off
+       both (Show test venues brings it back on both). It still counts a running game, not players: that needs a player count. */
+    var liveN=Object.keys(S.live).filter(function(id){ return !hideAsTestId(id); }).length;
+    /* Row 949-shoulds (HQ audit SHOULD 8): a group counts when at least one of its venues is a customer venue (open, not a
+       prospect, not test or house). A demo group of test venues, or a group whose venues have all left, is not a pub group. */
+    var groupsN=S.groups.filter(function(g){ return active.some(function(v){ return v.group_id===g.id; }); }).length;
     var RF=S.readFail||{};
     /* Row 949-shoulds (S-B): a source that could not be read paints "?" and says so, never 0. */
     if(RF.venues){
@@ -1447,7 +1452,7 @@
     $("stSusp").textContent=susp;
     }
     $("stLive").textContent= RF.live ? "?" : liveN;
-    $("stGroups").textContent= RF.groups ? "?" : S.groups.length;
+    $("stGroups").textContent= (RF.groups || RF.venues) ? "?" : groupsN;
   }
 
   /* ================= LIVE NOW ================= */
@@ -2268,7 +2273,8 @@
     if (bl.state === 'group') rows.push(['Spend', 'group account, not this venue']);
     else if (typeof bl.paid_cents === 'number' && bl.currency) rows.push(['Paid so far (Stripe, before refunds)', bl.currency + ' ' + (bl.paid_cents/100).toFixed(2)]);
     else rows.push(['Spend', 'not checked']);
-    if (st.overagePlayers) rows.push(['Overages', st.overagePlayers + ' players, ' + fmtMoney(d.overage_cents)]);
+    /* Row 949-shoulds (audit SHOULD 14): worked out from the nights at the overage rate, not read from an invoice. */
+    if (st.overagePlayers) rows.push(['Overages (worked out, not invoiced)', st.overagePlayers + ' players, ' + fmtMoney(d.overage_cents)]);
     var games = Object.keys(gameCounts).sort(function(a,b){ return gameCounts[b]-gameCounts[a]; });
     var gameLines = games.map(function(f){
       var avg = (st.avgPlayers||{})[f];
@@ -2860,7 +2866,7 @@
         /* Old addresses that still open this venue (open question 32, vp-rename-hq.js fills it). */
         (window.VPRename ? window.VPRename.addressSlot(v) : '')+' &middot; '+
         '<b>Timezone</b> '+esc(v.timezone||"")+' &middot; '+
-        '<b>Total players</b> '+players+' &middot; '+
+        '<b>Plan cap (players)</b> '+players+' &middot; '+   // row 949-shoulds (audit SHOULD 10): max_players is the cap, not a count
         '<b>Billing</b> '+billTxt+' &middot; '+
         '<b>Created</b> '+esc(fmtWhen(v.created_at))+
         cxReasonHtml(v)+
