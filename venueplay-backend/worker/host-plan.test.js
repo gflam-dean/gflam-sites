@@ -269,6 +269,14 @@ var ROUTES = ['/host-plan/me', '/host-plan/venue-save', '/host-plan/brand-save',
   check('the switch is the exact value 1 of VPH_HOST_PLAN', /function vphOn\(env\) \{ return !!\(env && String\(env\.VPH_HOST_PLAN \|\| ''\) === '1'\); \}/.test(SRC));
   check('the route answers the unknown-route 404 first when off, before anything is read', /async function vphRoute\(request, env, json, path\) \{\n  \/\/ OFF: exactly the unknown-route answer, before anything is read\.\n  if \(!vphOn\(env\) \|\| request\.method !== 'POST'\) return json\(\{ error: 'not found' \}, 404\);/.test(SRC));
 
+  section('6. THE HOST PAGE (venueplay/app/host-plan.html): the host\'s own routes only, nothing the venue pages send');
+  var PAGE = readFile('venueplay/app/host-plan.html');
+  var posts = (PAGE.match(/api\("([^"]+)"/g) || []).map(function (x) { return x.slice(5, -1); });
+  check('the page calls only /host-plan/ routes', posts.length === 3 && posts.every(function (x) { return x.indexOf('/host-plan/') === 0; }), posts);
+  check('the page never names an HQ route or a venue header', PAGE.indexOf('/admin/') < 0 && PAGE.indexOf('X-VP-Venue') < 0 && PAGE.indexOf('vpImpersonate') < 0);
+  check('the page writes no HTML from data (textContent only)', !/innerHTML|insertAdjacentHTML|document\.write/.test(PAGE));
+  check('the page is kept out of search', /<meta name="robots" content="noindex, nofollow">/.test(PAGE));
+  check('a 404 (switch off) reads "not available yet", never an error', /\(j\._status === 404\) \? "The host plan is not available yet\."/.test(PAGE));
   print('');
   if (bad) { print(bad + ' of ' + ran + ' CHECKS FAILED'); throw new Error(bad + ' failed'); }
   print('ALL ' + ran + ' CHECKS PASSED');

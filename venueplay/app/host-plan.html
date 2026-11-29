@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>venueplay: Your host plan</title>
+<link rel="icon" href="/favicon.ico?v=f4" sizes="any">
+<link rel="icon" href="/favicon.svg?v=f4" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=f4">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@500;700;800&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+<!-- THE HOST PLAN (INBOX 854, migration 235): a trivia host's own venues, games, nights and team counts.
+     Linked from nowhere yet. Everything it shows comes from /host-plan/me, which answers 404 while the
+     Worker's VPH_HOST_PLAN switch is off, so until Dean says yes this page only ever says "not available". -->
+<style>
+  :root{ --ink:#0A0A0B; --ink-2:#121214; --ink-3:#17171A; --pink:#FF1F8E; --win:#35D07F;
+    --text:#E7E7EC; --muted:#A6A6B0; --faint:#8A8A94; --line:rgba(255,255,255,0.10); }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--ink);color:var(--text);font-family:'Manrope',system-ui,sans-serif;line-height:1.5;-webkit-font-smoothing:antialiased;min-height:100vh}
+  header{border-bottom:1px solid var(--line);background:var(--ink);position:sticky;top:0;z-index:20}
+  .bar{max-width:680px;margin:0 auto;padding:12px 16px;display:flex;align-items:center;gap:12px}
+  .word{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:19px;color:#fff}
+  .wrap{max-width:680px;margin:0 auto;padding:22px 16px 80px}
+  h1{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:28px;margin:4px 0 6px;color:#fff}
+  .sub{color:var(--muted);font-size:15px;margin-bottom:20px}
+  .card{background:var(--ink-2);border:1px solid var(--line);border-radius:14px;padding:16px;margin:0 0 14px}
+  .card h2{font-family:'Hanken Grotesk',sans-serif;font-size:18px;font-weight:800;color:#fff;margin-bottom:8px}
+  .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0}
+  .lab{font-size:14px;color:var(--muted);min-width:90px}
+  .note{font-size:13.5px;color:var(--faint);margin-top:6px}
+  .total{font-size:16px;font-weight:700;color:#fff}
+  input[type=text],input[type=time],select{background:var(--ink-3);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:9px 11px;font:inherit;font-size:15px;min-width:0}
+  input[type=text]{flex:1 1 220px}
+  .step{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:999px;overflow:hidden}
+  .step button{background:var(--ink-3);color:#fff;border:0;width:40px;height:38px;font-size:20px;cursor:pointer}
+  .step span{min-width:52px;text-align:center;font-weight:700}
+  .chk{display:inline-flex;align-items:center;gap:6px;font-size:15px;margin-right:12px}
+  .btn{background:var(--pink);color:#fff;border:0;border-radius:999px;padding:10px 18px;font-family:'Hanken Grotesk',sans-serif;font-weight:700;font-size:14px;cursor:pointer}
+  .btn.ghost{background:var(--ink-3);border:1px solid var(--line)}
+  .btn:disabled{opacity:.5;cursor:default}
+  .msg{font-size:14px;margin-top:8px;min-height:1.2em}
+  .msg.bad{color:#FF6B6B} .msg.good{color:var(--win)}
+  .night{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0}
+  .bill{display:flex;justify-content:space-between;gap:10px;border-top:1px solid var(--line);padding:8px 0;font-size:14.5px}
+  .bill:first-of-type{border-top:0}
+  @media(max-width:420px){ h1{font-size:24px} .lab{min-width:0;width:100%} }
+</style>
+</head>
+<body>
+<header><div class="bar"><span class="word">venueplay</span></div></header>
+<main class="wrap">
+  <h1>Your host plan</h1>
+  <p class="sub" id="hpSub">Loading your venues...</p>
+  <div id="hpBody"></div>
+</main>
+<script src="/app/vendor/supabase-js-2.118.0.min.js"></script>
+<script src="vp-session.js"></script>
+<script>
+(function(){
+  var VP_WORKER = "https://api.venueplay.com.au";
+  var DAYS = [["mon","Monday"],["tue","Tuesday"],["wed","Wednesday"],["thu","Thursday"],["fri","Friday"],["sat","Saturday"],["sun","Sunday"]];
+  var GAMES = [["trivia","Trivia"],["musical","Musical bingo"]];   // trivia first, always
+  var body = document.getElementById("hpBody"), sub = document.getElementById("hpSub");
+
+  function el(tag, cls, text){ var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function tokenThen(){ return VP.getClient().auth.getSession().then(function(r){ return (r&&r.data&&r.data.session&&r.data.session.access_token)||null; }); }
+  function api(path, payload){
+    return tokenThen().then(function(tok){
+      var h = { "Content-Type":"application/json" };
+      if (tok) h["Authorization"] = "Bearer " + tok;
+      return fetch(VP_WORKER + path, { method:"POST", headers:h, body:JSON.stringify(payload||{}) })
+        .then(function(r){ return r.json().then(function(j){ j._status = r.status; return j; }); });
+    }).catch(function(){ return { error: "Something went wrong. Please check your connection and try again." }; });
+  }
+  function teams(n){ return n + (n === 1 ? " team" : " teams"); }
+  function money(c){ return "$" + (c / 100).toFixed(2); }
+
+  function brandCard(brand){
+    var c = el("div", "card");
+    c.appendChild(el("h2", null, "Your name on the TV"));
+    c.appendChild(el("p", "note", "Shown as Hosted by during the games you run."));
+    var r = el("div", "row"), inp = el("input"); inp.type = "text"; inp.maxLength = 32; inp.value = (brand && brand.name) || "";
+    var save = el("button", "btn", "Save"), msg = el("div", "msg");
+    save.onclick = function(){
+      save.disabled = true; msg.className = "msg"; msg.textContent = "";
+      api("/host-plan/brand-save", { name: inp.value }).then(function(j){
+        save.disabled = false;
+        if (j.error){ msg.className = "msg bad"; msg.textContent = j.error; return; }
+        inp.value = j.brand.name; msg.className = "msg good"; msg.textContent = "Saved.";
+      });
+    };
+    r.appendChild(inp); r.appendChild(save); c.appendChild(r); c.appendChild(msg);
+    return c;
+  }
+
+  function nightRow(n, games){
+    var row = el("div", "night"), d = el("select"), t = el("input"), g = el("select"), rm = el("button", "btn ghost", "Remove");
+    DAYS.forEach(function(x){ var o = el("option", null, x[1]); o.value = x[0]; d.appendChild(o); });
+    GAMES.forEach(function(x){ if (games.indexOf(x[0]) < 0) return; var o = el("option", null, x[1]); o.value = x[0]; g.appendChild(o); });
+    t.type = "time"; t.value = (n && n.time) || "19:00";
+    if (n){ d.value = n.day; g.value = n.game; }
+    rm.onclick = function(){ row.parentNode.removeChild(row); };
+    row.appendChild(d); row.appendChild(t); row.appendChild(g); row.appendChild(rm);
+    row._read = function(){ return { day: d.value, time: t.value, game: g.value }; };
+    return row;
+  }
+
+  function venueCard(v){
+    var c = el("div", "card");
+    c.appendChild(el("h2", null, v.name || "Your venue"));
+    var games = (v.games || []).slice();
+    var gr = el("div", "row"); gr.appendChild(el("span", "lab", "Games"));
+    GAMES.forEach(function(x){
+      var lab = el("label", "chk"), box = el("input"); box.type = "checkbox"; box.checked = games.indexOf(x[0]) >= 0;
+      box.onchange = function(){ games = GAMES.map(function(y){ return y[0]; }).filter(function(k){ return k === x[0] ? box.checked : games.indexOf(k) >= 0; }); };
+      lab.appendChild(box); lab.appendChild(document.createTextNode(x[1])); gr.appendChild(lab);
+    });
+    c.appendChild(gr);
+
+    var count = v.pending_team_count || v.team_count;
+    var tr = el("div", "row"), st = el("div", "step"), minus = el("button", null, "-"), val = el("span", null, String(count)), plus = el("button", null, "+");
+    minus.setAttribute("aria-label", "One team fewer"); plus.setAttribute("aria-label", "One team more");
+    minus.onclick = function(){ if (count > 1){ count--; val.textContent = String(count); } };
+    plus.onclick = function(){ if (count < 500){ count++; val.textContent = String(count); } };
+    st.appendChild(minus); st.appendChild(val); st.appendChild(plus);
+    tr.appendChild(el("span", "lab", "Teams")); tr.appendChild(st); c.appendChild(tr);
+    c.appendChild(el("p", "note", "More teams count from your next bill. Fewer teams start from the bill after that."));
+    if (v.pending_team_count) c.appendChild(el("p", "note", "Going down to " + teams(v.pending_team_count) + " from your next bill (now " + teams(v.team_count) + ")."));
+
+    c.appendChild(el("div", "lab", "Your nights here"));
+    var nights = el("div"); (v.nights || []).forEach(function(n){ nights.appendChild(nightRow(n, v.games || [])); }); c.appendChild(nights);
+    var add = el("button", "btn ghost", "Add a night");
+    add.onclick = function(){ if (!games.length) return; nights.appendChild(nightRow(null, games)); };
+    var save = el("button", "btn", "Save"), msg = el("div", "msg"), br = el("div", "row");
+    save.onclick = function(){
+      var list = []; for (var i = 0; i < nights.children.length; i++) list.push(nights.children[i]._read());
+      save.disabled = true; msg.className = "msg"; msg.textContent = "";
+      api("/host-plan/venue-save", { link_id: v.link_id, games: games, nights: list, team_count: count }).then(function(j){
+        save.disabled = false;
+        if (j.error){ msg.className = "msg bad"; msg.textContent = j.error; return; }
+        msg.className = "msg good"; msg.textContent = "Saved."; load();
+      });
+    };
+    br.appendChild(add); br.appendChild(save); c.appendChild(br); c.appendChild(msg);
+    return c;
+  }
+
+  function billsCard(bills){
+    var c = el("div", "card"); c.appendChild(el("h2", null, "Your bills"));
+    if (!bills.length){ c.appendChild(el("p", "note", "No bills yet. We send your bill each month.")); return c; }
+    bills.forEach(function(b){
+      var r = el("div", "bill");
+      r.appendChild(el("span", null, b.period_start + " to " + b.period_end + ", " + teams(b.teams)));
+      r.appendChild(el("span", null, money(b.amount_cents) + (b.status === "paid" ? ", paid" : "")));
+      c.appendChild(r);
+    });
+    return c;
+  }
+
+  function show(j){
+    body.textContent = "";
+    if (j.error){
+      sub.textContent = (j._status === 404) ? "The host plan is not available yet." : j.error;
+      if (j._status === 401){ var a = el("a", "btn", "Sign in"); a.href = "/app/"; body.appendChild(a); }
+      return;
+    }
+    sub.textContent = j.host.trading_name + ": " + teams(j.total_teams) + " across " + j.venues.length + (j.venues.length === 1 ? " venue." : " venues.");
+    body.appendChild(brandCard(j.brand));
+    if (!j.venues.length) body.appendChild(el("div", "card", "No venues on your host plan yet. We add them with you."));
+    j.venues.forEach(function(v){ body.appendChild(venueCard(v)); });
+    body.appendChild(billsCard(j.bills || []));
+  }
+  function load(){ api("/host-plan/me", {}).then(show); }
+  load();
+})();
+</script>
+</body>
+</html>

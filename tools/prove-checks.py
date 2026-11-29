@@ -104,6 +104,22 @@ GRN, RED, YEL, DIM, OFF = '\033[32m', '\033[31m', '\033[33m', '\033[2m', '\033[0
 # that check was actually written for.
 MUTATIONS = [
     # ---- 30 Nov 2026: THE HOST PLAN (INBOX 854, migration 235, feature/host-account-30nov), venueplay-backend/worker/host-plan.test.js
+    ('host-plan.test.js', 'venueplay/app/host-plan.html',
+     '      if (tok) h["Authorization"] = "Bearer " + tok;\n',
+     '      if (tok) h["Authorization"] = "Bearer " + tok;\n      try { var _imp = JSON.parse(localStorage.getItem("vpImpersonate") || "null"); if (_imp && _imp.id) h["X-VP-Venue"] = _imp.id; } catch (e) {}\n',
+     "the host page sends the venue pages' View as header"),
+    ('host-plan.test.js', 'venueplay/app/host-plan.html',
+     '    var c = el("div", "card"); c.appendChild(el("h2", null, "Your bills"));',
+     '    var c = el("div", "card"); c.innerHTML = "<h2>Your bills</h2>";',
+     'the host page writes HTML from a string'),
+    ('host-plan.test.js', 'venueplay/app/host-plan.html',
+     'api("/host-plan/me", {})',
+     'api("/admin/host-plan/list", {})',
+     'the host page asks an HQ route'),
+    ('host-plan.test.js', 'venueplay/app/host-plan.html',
+     '(j._status === 404) ? "The host plan is not available yet." : j.error',
+     'j.error',
+     'with the switch off the page shows the raw error'),
     ('host-plan.test.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      "String(env.VPH_HOST_PLAN || '') === '1'",
      "String(env.VPH_HOST_PLAN || '') !== '0'",
