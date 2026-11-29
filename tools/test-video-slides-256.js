@@ -749,6 +749,37 @@ var CORS = { 'Access-Control-Allow-Origin': 'https://www.venueplay.com.au', 'Var
   check('a video that has finished, waiting out its slide, is not a bad one', bad.length === 2, bad);
   VS.stopAll(host);
   check('stopAll(): a game has the screen, the video stops and rewinds', endV.paused === true && endV.currentTime === 0 && endV.__vpPlaying === false);
+
+  /* review 30 Nov 2026 (S3): a video dropped for a stall or an error is let back in after 10 minutes, 3 times a page load. */
+  print('\nthe TV: a video that would not play is let back in after a while');
+  var TIMERS = []; win.setTimeout = function (f, ms) { TIMERS.push({ f: f, ms: ms }); return TIMERS.length; };
+  var v7 = BASE + ROYAL + '/7-stall.mp4', out7 = [], back7 = [];
+  VS._state[v7] = { ready: true, src: 'blob:tv/7', busy: false, waiters: [], fails: 0, retryAt: 0 };
+  function stallOnce() {
+    var el = vidEl(v7, true), h7 = { querySelectorAll: function () { return [el]; } };
+    VS.tick(h7, function () { return 0; }, function (u) { out7.push(u); }, function (u) { back7.push(u); });
+    NOW += 500; VS.tick(h7, function () { return 0; }, function (u) { out7.push(u); }, function (u) { back7.push(u); });
+    NOW += VS.STALL_MS + 1; VS.tick(h7, function () { return 0; }, function (u) { out7.push(u); }, function (u) { back7.push(u); });
+  }
+  stallOnce();
+  check('a stalled video: out of the loop at once, and a 10 minute wait set to let it back', out7.length === 1 && TIMERS.length === 1 && TIMERS[0].ms === VS.BAD_RETRY_MS && VS.BAD_RETRY_MS === 600000 && back7.length === 0, { out: out7, t: TIMERS.map(function (t) { return t.ms; }) });
+  TIMERS[0].f();
+  check('10 minutes later: let back in (onBack, with its address)', back7.length === 1 && back7[0] === v7, back7);
+  var errV7 = vidEl(v7, true), hE = { querySelectorAll: function () { return [errV7]; } };
+  VS.tick(hE, function () { return 0; }, function (u) { out7.push(u); }, function (u) { back7.push(u); }); errV7.ev.error.call(errV7);
+  check('a player error the same way: out, and a wait to let it back', out7.length === 2 && TIMERS.length === 2, { out: out7.length, t: TIMERS.length });
+  TIMERS[1].f(); stallOnce(); TIMERS[2].f(); stallOnce();
+  check('after 3 times back it stays out until the page reloads (no 4th wait)', out7.length === 4 && back7.length === 3 && TIMERS.length === 3 && VS.BAD_RETRIES === 3, { out: out7.length, back: back7.length, t: TIMERS.length });
+  var tvBADS = {}, rebuilt = 0;
+  (function () {
+    var BAD_IMG = tvBADS, tvMode = 'ads';
+    function buildAds() { rebuilt++; } function startAds() {}
+    var TVH = readFile('venueplay/tv.html'); eval(liftFrom(TVH, 'videoBad', 'tv.html') + liftFrom(TVH, 'videoBack', 'tv.html'));
+    videoBad(v7); var wasOut = !!tvBADS[v7];
+    videoBack(v7); var nowIn = !tvBADS[v7], r1 = rebuilt;
+    videoBack(v7);
+    check('tv.html: videoBack takes the video off BAD_IMG and rebuilds the slides; a second call does nothing', wasOut && nowIn && r1 === 2 && rebuilt === 2, { r: rebuilt });
+  })();
   Date.now = realNow;
 
   print('\nthe TV: tv.html\'s own loop');
@@ -775,7 +806,7 @@ var CORS = { 'Access-Control-Allow-Origin': 'https://www.venueplay.com.au', 'Var
   check('a video slide is full-bleed like a photo (ad-photo)', /div\.querySelector\("\.adimg"\) \|\| div\.querySelector\("\.advid"\)\) div\.className\+=" ad-photo"/.test(TV));
   check('tv.html loads /app/vp-videoslide.js', /<script src="\/app\/vp-videoslide\.js"><\/script>/.test(TV));
   check('the tick plays videos only while the ads are up, and stops them all when a game has the screen',
-        /if\(tvMode==="ads"\) VPVideoSlide\.tick\(\$\("tvAds"\), videoOffset, videoBad\); else VPVideoSlide\.stopAll\(\$\("tvAds"\)\);/.test(TV));
+        /if\(tvMode==="ads"\) VPVideoSlide\.tick\(\$\("tvAds"\), videoOffset, videoBad, videoBack\); else VPVideoSlide\.stopAll\(\$\("tvAds"\)\);/.test(TV));   // videoBack added by hand 30 Nov 2026 (S3)
   var shownKey = liftFrom(TV, 'tvShownKey', 'tv.html');
   eval(shownKey);
   check('tvShownKey counts a video under the Worker\'s key', tvShownKey({ type: 'slide', slide: { video_url: v1 } }) === vprSlideKey({ video_url: v1 }));

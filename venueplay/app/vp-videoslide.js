@@ -13,7 +13,10 @@
    - Plays while its slide is lit, from the point the clock says (every TV in the venue on the same frame, the
      rotation's own rule), and stops and rewinds when the slide goes.
    - A video this TV cannot play (an error, or lit for 4 s with the picture not moving) is reported once through
-     onBad, which takes it out of the loop the way a broken picture is, until the page next loads (tv.html videoBad).
+     onBad, which takes it out of the loop the way a broken picture is (tv.html videoBad). It is LET BACK IN after
+     BAD_RETRY_MS (10 minutes) through onBack (tv.html videoBack), at most BAD_RETRIES (3) times a page load, then it
+     stays out until the page next loads (review 30 Nov 2026, S3: a refused play() or a decoder busy just after a
+     game used to drop a good video for the whole night).
    - A video this TV could not DOWNLOAD (no network, a 404 for a video just deleted, a full disk) is not fetched
      again on every rebuild of the slides: it waits RETRY_FIRST_MS, then twice that each time it fails again, up to
      RETRY_MAX_MS (review 18 Nov 2026: a 50MB download over pub wifi on every rebuild). All of it silent: nothing on
@@ -24,7 +27,7 @@
    VPVideoSlide.ready(url)               true once this TV holds a copy it can play
    VPVideoSlide.prepare(url, done)       start fetching it (once); done() when it becomes ready
    VPVideoSlide.prune(urls)              forget copies of videos no longer on the list
-   VPVideoSlide.tick(host, offsetFor, onBad)  play the lit one, stop the rest (call every half second)
+   VPVideoSlide.tick(host, offsetFor, onBad, onBack)  play the lit one, stop the rest (call every half second)
    VPVideoSlide.stopAll(host)            a game has the screen: stop and rewind every video
    VPVideoSlide.key(url)                 "v:<file>", what the TV counts a showing under (tvShownKey)
 */
@@ -35,6 +38,7 @@
   var CACHE = 'vp-video-slides-1';
   var STALL_MS = 4000;
   var RETRY_FIRST_MS = 60 * 1000, RETRY_MAX_MS = 60 * 60 * 1000;
+  var BAD_RETRY_MS = 10 * 60 * 1000, BAD_RETRIES = 3;
   var state = {};   // url -> { ready, src, busy, waiters[], fails, retryAt }
 
   function ok(url) {
@@ -127,7 +131,13 @@
   }
   /* Every half second from the TV: the lit video plays (from where the clock says), every other one is stopped and
      rewound. offsetFor(el) answers the milliseconds into the lit slide's turn, or 0. */
-  function tick(host, offsetFor, onBad) {
+  /* A video that would not play: out of the loop now (onBad), back in after BAD_RETRY_MS (onBack), BAD_RETRIES times. */
+  function bad(url, onBad, onBack) {
+    var s = st(url); s.bads = (s.bads || 0) + 1;
+    if (onBad) onBad(url);
+    if (s.bads <= BAD_RETRIES && onBack) root.setTimeout(function () { try { onBack(url); } catch (e) {} }, BAD_RETRY_MS);
+  }
+  function tick(host, offsetFor, onBad, onBack) {
     if (!host || !host.querySelectorAll) return;
     var vids = host.querySelectorAll('video[data-vp-video]');
     for (var i = 0; i < vids.length; i++) {
@@ -136,7 +146,7 @@
         if (!v.__vpWired) {
           v.__vpWired = true;
           v.muted = true; v.defaultMuted = true; v.controls = false; v.loop = false;
-          v.addEventListener('error', function () { var u = this.getAttribute('data-vp-video'); if (!this.__vpBad) { this.__vpBad = true; if (onBad) onBad(u); } });
+          v.addEventListener('error', function () { var u = this.getAttribute('data-vp-video'); if (!this.__vpBad) { this.__vpBad = true; bad(u, onBad, onBack); } });
         }
         if (litOf(v)) {
           if (!v.getAttribute('src') && s && s.src) { v.setAttribute('src', s.src); try { v.load(); } catch (e) {} }
@@ -150,7 +160,7 @@
             /* LIT AND NOT MOVING: a TV that has the file and cannot draw it (a format it cannot decode shows black
                with no error on some sets). Four seconds with the picture stood still is a bad video. */
             if (v.currentTime !== v.__vpLastT) { v.__vpLastT = v.currentTime; v.__vpSince = Date.now(); }
-            else if (Date.now() - v.__vpSince > STALL_MS && !v.__vpBad) { v.__vpBad = true; if (onBad) onBad(url); }
+            else if (Date.now() - v.__vpSince > STALL_MS && !v.__vpBad) { v.__vpBad = true; bad(url, onBad, onBack); }
           }
         } else if (v.__vpPlaying) {
           v.__vpPlaying = false;
@@ -171,5 +181,5 @@
     }
   }
   root.VPVideoSlide = { ok: ok, html: html, key: key, ready: ready, prepare: prepare, prune: prune, tick: tick, stopAll: stopAll, _state: state, STALL_MS: STALL_MS,
-                       RETRY_FIRST_MS: RETRY_FIRST_MS, RETRY_MAX_MS: RETRY_MAX_MS };
+                       RETRY_FIRST_MS: RETRY_FIRST_MS, RETRY_MAX_MS: RETRY_MAX_MS, BAD_RETRY_MS: BAD_RETRY_MS, BAD_RETRIES: BAD_RETRIES };
 })(typeof window !== 'undefined' ? window : this);

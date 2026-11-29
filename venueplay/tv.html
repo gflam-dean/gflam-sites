@@ -1883,6 +1883,10 @@
   function videoBad(u){
     try{ BAD_IMG[String(u)]=1; buildAds(true); if(tvMode==="ads") startAds(); }catch(e){}
   }
+  /* Let a video that would not play back into the loop (VPVideoSlide calls this 10 minutes later, 3 times at most). */
+  function videoBack(u){
+    try{ if(!BAD_IMG[String(u)]) return; delete BAD_IMG[String(u)]; buildAds(true); if(tvMode==="ads") startAds(); }catch(e){}
+  }
   /* How far into its turn the lit video's slide is, by the rotation's own clock (window.__vpAdClock), so every TV in
      the venue shows the same frame. 0 when the clock is not there or names another slide. */
   function videoOffset(v){
@@ -1896,7 +1900,7 @@
   }
   /* Every half second: the lit video plays, the rest stop; with a game on screen every video stops. */
   if(typeof setInterval==="function") setInterval(function videoTick(){
-    try{ if(!window.VPVideoSlide) return; if(tvMode==="ads") VPVideoSlide.tick($("tvAds"), videoOffset, videoBad); else VPVideoSlide.stopAll($("tvAds")); }catch(e){}
+    try{ if(!window.VPVideoSlide) return; if(tvMode==="ads") VPVideoSlide.tick($("tvAds"), videoOffset, videoBad, videoBack); else VPVideoSlide.stopAll($("tvAds")); }catch(e){}
   }, 500);
   var adIdx=0, adTimer=null, adBuilt=false, adFadeTimer=null, adsSig=null;
   /* WHAT THE ROTATION WOULD LOOK LIKE, AS ONE STRING.
