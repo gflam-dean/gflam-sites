@@ -162,11 +162,11 @@ check('the real game Worker: every sbGetAll read is ordered, none by the helper 
       seen > 20 and not un and not via, 'seen %d, unordered %s, via %s' % (seen, un, via))
 
 # And taking the order out of the real optinQ turns all three red (what the prove row breaks).
-anchor = "      + '&order=opted_in_at.desc,email.asc,mobile.asc';"
+anchor = "      + '&order=opted_in_at.desc,email.asc,mobile.asc,src.asc,row_id.asc';"
 check('the optinQ order line is found exactly once', api_src.count(anchor) == 1, api_src.count(anchor))
 seen, un, via = scan(api_src.replace(anchor, "      + '';"))
 check('without its order, optinQ\'s three reads go red', len(un) == 3 and not via, 'unordered %s' % un)
-seen, un, via = scan(api_src.replace(anchor, "      // + '&order=opted_in_at.desc,email.asc,mobile.asc';\n      + '';"))
+seen, un, via = scan(api_src.replace(anchor, "      // + '&order=opted_in_at.desc,email.asc,mobile.asc,src.asc,row_id.asc';\n      + '';"))
 check('with its order only in a // comment, optinQ\'s three reads go red', len(un) == 3 and not via, 'unordered %s' % un)
 
 print('')
