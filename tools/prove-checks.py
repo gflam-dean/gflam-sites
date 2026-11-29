@@ -16835,6 +16835,11 @@ MUTATIONS = [
      'renderStats(); renderVenues(); };   // the event may have beaten us to it; the Venues list',
      'renderStats(); };   // the event may have beaten us to it; the Venues list',
      'row 237: load() settling the prospects list repaints only the cards, so the Venues list can say Loading for ever'),
+    # 30 Nov 2026 (row 237 review SHOULD): a prospects request that never settles has an 8 s fallback.
+    ('test-prospects-tab.js', 'venueplay/app/hq.html',
+     ' catch(e){ pk(); } setTimeout(pk, 8000); } else pk();',
+     ' catch(e){ pk(); } } else pk();',
+     'row 237 SHOULD: a prospects request that never answers leaves the HQ cards and the Venues list on Loading for minutes'),
     ('test-prospects-tab.js', 'venueplay/app/hq.html',
      '  window.hqViewAs=viewAs;\n',
      '',

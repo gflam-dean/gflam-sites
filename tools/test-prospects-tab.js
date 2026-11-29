@@ -500,6 +500,19 @@ async function setUp(o, viaAutopilot) { return viaAutopilot ? call('/autopilot/p
     /var pk=function\(\)\{ if\(S\.prospectsKnown\) return; S\.prospectsKnown=true; renderStats\(\); renderVenues\(\); \};/.test(HQ)
     && /document\.addEventListener\("vp-prospects", function\(\)\{ prOptBack\(\); S\.prospectsKnown=true; if\(S\.venues\)\{ renderStats\(\); renderVenues\(\); \} \}\);/.test(HQ));
 
+  /* row 237 review SHOULD (30 Nov 2026): a prospects request that never settles must not hold the cards and the Venues list on
+     "Loading" for ever. Runs the REAL start-up block from hq.html with a load() that never answers and a fake setTimeout. */
+  var pkBlock = (/\n    if\(!S\.prospectsKnown\)\{\n      var pk=[\s\S]*?\n    \}\n/.exec(HQ) || [''])[0];
+  var pkS = { prospectsKnown: false }, pkPaint = [], pkTimers = [];
+  var pkWin = { VPProspects: { load: function () { return new Promise(function () {}); } } };
+  var pkRun = new Function('S', 'window', 'VPProspects', 'setTimeout', 'renderStats', 'renderVenues', pkBlock);
+  if (pkBlock) pkRun(pkS, pkWin, pkWin.VPProspects, function (f, ms) { pkTimers.push([f, ms]); }, function () { pkPaint.push('stats'); }, function () { pkPaint.push('venues'); });
+  check('row 237 SHOULD: a prospects load that never answers sets an 8 s fallback, and nothing paints before it fires',
+    !!pkBlock && pkTimers.length === 1 && pkTimers[0][1] === 8000 && pkS.prospectsKnown === false && pkPaint.length === 0, [!!pkBlock, pkTimers.map(function (t) { return t[1]; }), pkS.prospectsKnown, pkPaint]);
+  if (pkTimers.length) { pkTimers[0][0](); pkTimers[0][0](); }
+  check('row 237 SHOULD: ...when it fires, the cards and the Venues list paint once (the flag is set; a second call does nothing)',
+    pkS.prospectsKnown === true && pkPaint.join(',') === 'stats,venues', [pkS.prospectsKnown, pkPaint]);
+
   /* THE WORKED EXAMPLE IS 30 PLAYERS, AT THE PAGE'S OWN PRICE (Dean, 29 Oct 2026: so the money looks right for a smaller venue). */
   [['venueplay/nsw.html', /\$(\d+\.\d\d) a player if you join by/], ['venueplay/index.html', /sec-title">\$(\d+(?:\.\d\d)?) per player/]].forEach(function (c) {
     var page = readFile(c[0]), rate = parseFloat((c[1].exec(page) || [])[1]);
