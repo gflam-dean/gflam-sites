@@ -75,7 +75,7 @@ function onMsg(p) {
   if (p.t === "result" && Q && Q.i === p.i) Q.correct = p.correct;
   if (p.t === "lobby") { Q = null; B = null; }
 }
-var Q = null, B = null, H = null, T = null, W = null, V = null, PH = null, CH = null, GW = null;
+var Q = null, B = null, H = null, T = null, W = null, V = null, PH = null, CH = null, GW = null, GM = null;
 var _ppLive = false, _ppChannel = null, window = {}, _sendChain = Promise.resolve();
 var _ppFailed = [], _ppConnLost = false, _ppLostT = null;
 var SUPA_URL = "https://x", SUPA_ANON = "k";
@@ -87,6 +87,9 @@ var src = names.map(function (n) { return lift(PLAY, n); });
 pass("connect, phoneSend and the bar functions came out of play.html", src.every(Boolean),
      names.filter(function (n, i) { return !src[i]; }).join(", "));
 eval(src.join("\n"));
+var noResend = /\n  var NO_RESEND = \{[^}]*\};/.exec(PLAY);
+pass("the NO_RESEND table came out of play.html", !!noResend);
+eval(noResend ? noResend[0] : "var NO_RESEND = {};");
 
 function answers(ch) { return ch.sent.filter(function (m) { return m.t === "answer"; }); }
 
@@ -168,6 +171,23 @@ ch.status("CLOSED"); runTimers();
 pass("on the waiting screen the old Lost the connection is painted, not the bar",
      paints[paints.length - 1] === "lost" && bar.hidden === true, JSON.stringify(paints) + " " + bar.hidden);
 ch.status("SUBSCRIBED"); drainMicrotasks();
+
+print("== every game keeps its screen, and sends the host does not de-duplicate are not resent ==");
+ch.say({ t: "lobby" }); paints = [];
+PH = { i: 0, q: "Who is this?", options: ["Ann", "Bo"], mine: null, correct: null };
+ch.status("CLOSED"); runTimers();
+pass("a drop on guess the photo keeps the photo question (no Lost the connection)", paints.indexOf("lost") < 0, JSON.stringify(paints));
+pass("and shows Reconnecting above it", bar.hidden === false && /Reconnecting/.test(bar.innerHTML));
+ch.status("SUBSCRIBED"); drainMicrotasks();
+pass("coming back does not paint You are in over it", paints.indexOf("live") < 0 && bar.hidden === true, JSON.stringify(paints));
+PH = null; T = { kind: "song", title: "Songs", hint: "", sent: 0 }; nextAnswer = "timed out";
+window._ppSend({ t: "song", name: "Sam", text: "Dancing Queen" }); drainMicrotasks();
+pass("a timed out song is not kept (the host would queue it twice)", _ppFailed.length === 0 && bar.hidden === true);
+T = null; GM = { onMsg: function () {} };
+window._ppSend({ t: "pr_guess", name: "Sam", text: "cat", round: 1 }); drainMicrotasks();
+pass("a timed out Great Minds guess is not kept (a resend would use a second guess)", _ppFailed.length === 0);
+GM = null; nextAnswer = "ok";
+ch.say({ t: "lobby" });
 
 print("== hanging up clears it ==");
 ch.say({ t: "ask", i: 4, q: "Last?", options: ["Yes", "No"] });

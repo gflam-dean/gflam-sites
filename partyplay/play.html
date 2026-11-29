@@ -364,19 +364,26 @@
      "timed out" is kept with the screen it was made on and a bar says "That did not send" with
      a Send again button; it is sent again by itself when the channel comes back. The host keeps
      the first answer per name and question (and one claim, hand, pick or vote per name), so
-     sending the same message twice is harmless. A kept send is dropped once its screen has gone
+     sending the same message twice is harmless
+     (songs, text and Great Minds guesses are the exceptions, see NO_RESEND). A kept send is dropped once its screen has gone
      or its answer is out, so a stale answer is never sent into the next question.
-     The question itself is never replaced: a drop of more than two seconds mid-game only adds a
-     slim "Reconnecting" bar above it. */
+     The question itself is never replaced, in ANY game (onGameScreen names every game state; it
+     used to be Q, B, H, T and W only, so a drop wiped a photo question, a vote, charades, who am I
+     and Great Minds): a drop of more than two seconds mid-game only adds a slim "Reconnecting" bar
+     above it. */
   var _ppFailed = [], _ppConnLost = false, _ppLostT = null;
-  function onGameScreen(){ return !!(Q || B || H || T || W); }
-  function gameNow(){ return Q || B || H || T || W || V || PH || CH || GW || null; }
+  function onGameScreen(){ return !!(Q || B || H || T || W || V || PH || CH || GW || GM); }
+  function gameNow(){ return Q || B || H || T || W || V || PH || CH || GW || GM || null; }
   function stillOpen(f){
     var g = gameNow();
     return !!f.at && f.at === g && g.correct == null && g.lie == null && !g.out;
   }
+  /* Not kept for a resend: the host does NOT keep only the first of these. A song or a line of text
+     that timed out may still have arrived and would go into the queue twice, and a Great Minds
+     guess that arrived would use up a second guess. */
+  var NO_RESEND = { song:1, text:1, pr_guess:1 };
   function sendFailed(o, at){
-    if(!at) return;
+    if(!at || !o || NO_RESEND[o.t]) return;
     if(!_ppFailed.some(function(f){ return f.o === o; })) _ppFailed.push({ o:o, at:at });
     connPaint();
   }
@@ -499,7 +506,7 @@
           _ppLive = true;
           /* Only say they are in once the room can actually hear them. The hello is what
              puts them on the host's screen, so this is the first moment it is true. */
-          if(!Q && !B && !H && !T && !W) waiting(nickname, "live");
+          if(!onGameScreen()) waiting(nickname, "live");
           phoneSend(ch, PPConfig.code(code), { t:"hello", name:nickname });
           if(Q && Q.resend && Q.mine != null){ Q.resend = false; phoneSend(ch, PPConfig.code(code), { t:"answer", name:nickname, i:Q.i, answer:Q.mine }); }
           connBack();
@@ -508,7 +515,7 @@
           /* Only repaint the waiting screen. Mid-game there is a question or a ticket on
              this phone, and replacing it with a connection notice would lose their place
              for something that often recovers on its own a second later. */
-          if(!Q && !B && !H && !T && !W) waiting(nickname, "lost");
+          if(!onGameScreen()) waiting(nickname, "lost");
           else connDropped();
         }
       });

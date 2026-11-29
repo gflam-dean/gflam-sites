@@ -87,9 +87,17 @@ ok("the retry actually reconnects rather than only redrawing",
 print("== but it does not throw away a game in progress ==");
 /* Mid-question, this phone holds the only copy of what the guest is answering. Replacing
    that with a connection notice for a blip that usually recovers costs them the round. */
+/* 30 Nov 2026 (audit A3 review): the guard is one function, onGameScreen(), and it must name EVERY
+   game state. Listing Q, B, H, T and W by hand left a photo question, a vote, charades, who am I and
+   Great Minds to be wiped by "Lost the connection". */
+var ONGAME = fn("onGameScreen"), _declared = [], _dr = /\n  var ([A-Z]{1,2}) = null;/g, _dx;
+while ((_dx = _dr.exec(code))) _declared.push(_dx[1]);
 ok("a connection notice only replaces the WAITING screen, never a live game",
-   (CONNECT.match(/if\(!Q && !B && !H && !T && !W\)/g) || []).length >= 2,
+   (CONNECT.match(/if\(!onGameScreen\(\)\) waiting\(nickname, "(live|lost)"\)/g) || []).length >= 2,
    "guarded on both the live and the lost path");
+ok("onGameScreen() names every game state the phone declares",
+   _declared.length >= 9 && _declared.every(function (v) { return v === "DRW" || new RegExp("\\b" + v + "\\b").test(ONGAME); }),
+   "declared: " + _declared.join(" ") + " | " + ONGAME);
 
 print("== the join no longer asserts it up front ==");
 ok("the join path calls waiting() with no state, so it reads 'Getting you in'",

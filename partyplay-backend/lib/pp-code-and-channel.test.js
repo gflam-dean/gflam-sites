@@ -99,6 +99,7 @@ function $() { return null; }
 var barParts = ["onGameScreen", "gameNow", "stillOpen", "sendFailed", "resendFailed", "connDropped", "connBack", "connPaint"]
   .map(function (n) { return lift(PLAY, n); });
 eval(barParts.join("\n"));
+var NO_RESEND = {}, GM = null;
 var _sendChain = Promise.resolve();
 pass("hangUp() and connect() came out of play.html", !!(got[0] && got[1] && got[2] && got[3]));
 eval(got.join("\n"));
