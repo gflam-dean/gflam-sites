@@ -125,6 +125,50 @@ function runLifted(fnText, over) {
   var tot = DB.vp_trivia_answers.filter(function(a){ return p1 && a.player_id === p1.id; }).reduce(function(t,a){ return t + (a.points_awarded||0); }, 0);
   show('4 right on a round that is all double, with no "of those" box filled: 800', r.status === 200 && tot === 800, r.status + ' ' + tot);
 
+  /* ------------------------------------------------------------------ scoring risks (review, 30 Nov 2026) */
+  print('\nscoring risks: a doubled question never counts twice, never doubles the wrong game');
+  /* (1) speed bonus ON: the double is the whole single score times 2, the bonus inside it once */
+  r = await start(12, { double_round:0, speed_bonus:true });
+  cfg = game().config; G = r.body.game_id;
+  var sbIn = cfg.question_seqs[11], sbOut = cfg.question_seqs[0];
+  asking(sbIn); await call(handleHostRevealManyTrips, { game_id:G });
+  var dblPts = pts(sbIn);
+  asking(sbOut); await call(handleHostRevealManyTrips, { game_id:G });
+  var oneP = pts(sbOut);
+  show('speed bonus on: the doubled answer is exactly 2 x the same answer in round 1 (bonus doubled once, not twice)', oneP > 100 && oneP <= 150 && dblPts === 2 * oneP, oneP + ' / ' + dblPts);
+  /* (2) a second reveal call on a doubled question scores nothing again */
+  asking(sbIn); await call(handleHostRevealManyTrips, { game_id:G });
+  var firstP = pts(sbIn);
+  DB.vp_trivia_games[0].phase = 'revealed';
+  await call(handleHostRevealManyTrips, { game_id:G });
+  show('a second reveal of a doubled question leaves the answer at its first score (no 4x)', firstP === dblPts && pts(sbIn) === firstP, firstP + ' then ' + pts(sbIn));
+  /* (3) a demo session never doubles, whichever round is picked */
+  reset(12); DB.vp_sessions[0].is_demo = true;
+  r = await call(handleHostGame, { session_id:SESSION, format:'trivia', question_set_id:SET, question_count:12, base_points:100, speed_bonus:false, double_points:true, double_round:1 });
+  show('a demo night never doubles, even with a round picked', !(game() && game().config && game().config.double_seqs) && (r.body.double_seqs || []).length === 0 && r.body.double_round === null, r.status + ' ' + JSON.stringify(r.body.double_seqs));
+  /* (4) junk from a console is not a round: it falls back to "the last N", never the whole night */
+  r = await start(30, { double_round:'abc', double_last:3 });
+  show('a junk round ("abc") from a console doubles the last double_last only, not a round', same(game().config.double_seqs, game().config.question_seqs.slice(27)) && r.body.double_round === null, JSON.stringify(game().config.double_seqs));
+  r = await start(30, { double_round:21, double_last:3 });
+  show('round 21 (past the 20 the console offers) is not a round either', same(game().config.double_seqs, game().config.question_seqs.slice(27)) && r.body.double_round === null);
+  /* (5) one paper strip for the whole night (round_size = 30): the last round of 10 inside it doubles,
+     and the paper box can neither over-double nor under-double */
+  reset(30);
+  await call(handlePaperPrint, { session_id:SESSION, kind:'trivia', count:2, round_size:30, questions:30 });
+  r = await call(handleHostGame, { session_id:SESSION, format:'trivia', question_set_id:SET, question_count:30, base_points:100, speed_bonus:false, double_points:true, double_round:0 });
+  G = r.body.game_id; game().status = 'finished';
+  show('one strip of 30: questions 21 to 30 double (a round is 10)', game().config.double_seqs.length === 10 && same(game().config.double_seqs, game().config.question_seqs.slice(20)), JSON.stringify(game().config.double_seqs));
+  function teamTot(no){ var p = DB.vp_players.filter(function(x){ return x.device_id === 'paper-t-' + no; })[0];
+    return DB.vp_trivia_answers.filter(function(a){ return p && a.player_id === p.id; }).reduce(function(t,a){ return t + (a.points_awarded||0); }, 0); }
+  r = await call(handlePaperScore, { game_id:G, round:1, teams:[{ no:1, name:'Blank box', correct:25 }] });
+  show('25 right of 30, double box blank: at least 5 were doubled, so 3000 (never 2500)', r.status === 200 && teamTot(1) === 3000, r.status + ' ' + teamTot(1));
+  r = await call(handlePaperScore, { game_id:G, round:1, teams:[{ no:1, name:'Too many', correct:20, double:11 }] });
+  show('11 right in the double questions when only 10 doubled is refused, not scored', r.status === 400, r.status + ' ' + JSON.stringify(r.body));
+  /* (6) the new saved keys never reach another game */
+  var mk = cleanGamePrefs('musical', { countdown:true, double_mode:'round', double_round:2, double_points:true });
+  var rk = cleanGamePrefs('raffle', { countdown:true, double_mode:'round', double_round:2 });
+  show('musical bingo and raffle keep none of countdown / double_mode / double_round / double_points', !('countdown' in mk) && !('double_mode' in mk) && !('double_round' in mk) && !('double_points' in mk) && !('countdown' in rk) && !('double_round' in rk), JSON.stringify(mk) + ' ' + JSON.stringify(rk));
+
   print('\nthe saved keys');
   var kept = cleanGamePrefs('trivia', { countdown:true, double_mode:'round', double_round:3, double_points:true, junk:1 });
   show('countdown, double_mode and double_round are kept for the venue', kept.countdown === true && kept.double_mode === 'round' && kept.double_round === 3 && kept.double_points === true && !('junk' in kept), JSON.stringify(kept));
