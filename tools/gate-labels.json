@@ -212,6 +212,7 @@
   "gflam-claims-26nov.test.py",
   "git-shim.test.py",
   "group-billing.test.js",
+  "guard-ref.test.py",
   "health.test.js",
   "held-back opt-ins are counted and reported, never silent (23 checks)",
   "help-alerts-in-chrome.test.py",
