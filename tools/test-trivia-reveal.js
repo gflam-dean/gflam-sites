@@ -69,7 +69,7 @@ function rig() {
     esc: function (s) { return String(s); }, LETTERS: ['A', 'B', 'C', 'D'], document: { createElement: function (t) { return dom.mk(t, ''); } },
     state: { phase: 'reveal', colour: true, title: '' } };
   var src = 'var curQ=null, boardRollTimer=null, DBL_LOOK="a", _dblBandFor="", _dblBandT=null;\n' +
-    'function show(){} function applyColour(){} function setTimeout(){ return 0; } function clearTimeout(){} function renderBoardPaged(){}\n' +
+    'function show(){} function applyColour(){} function setTimeout(){ return 0; } function clearTimeout(){} function renderBoardPaged(){} function countdownStop(){} function countdownPreload(){} function hostNow(){ return Date.now(); }\n' +
     'function stopRing(){} function setRing(){} function tickRing(){} function stopBoardPaging(){} function unlockAudio(){} function celebrate(){} function timesUp(){}\n' +
     liftAll(SCREEN, ['qClass', 'ansLenClass', 'renderReveal', 'renderRows', 'sharedRanks', 'paintDouble', 'dblWords'], 'trivia/screen.html') +
     liftAll(SCREEN, ['sameReveal'], 'trivia/screen.html') +

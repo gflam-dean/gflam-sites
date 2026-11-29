@@ -968,7 +968,7 @@
   "counted_by": "lines"
  },
  "tools/test-win-sounds-26nov.js": {
-  "checks": 31,
+  "checks": 38,
   "counted_by": "lines"
  },
  "tools/test-endshow-newlook-26nov.js": {
@@ -1736,7 +1736,7 @@
   "counted_by": "lines"
  },
  "tools/test-trivia-countdown-double.js": {
-  "checks": 108,
+  "checks": 112,
   "counted_by": "lines"
  },
  "tools/test-trivia-live-fixes-6nov.js": {

@@ -94,19 +94,14 @@
 
   /* ALTERNATIVE WIN SOUNDS (Jobs row 332, audition only). opts.variant "a", "b" or "c" plays one of these instead of the
      C-E-G-C fanfare. NO CALLER PASSES IT, so every venue still hears the default byte for byte; this exists so a sound can
-     be chosen later by changing one argument. All synthesised, no files, cost 0. Each note is [freq Hz, start s, length s,
-     peak, wave]; the phone plays them at 0.6 of the PA peak, as the default does. */
+     be chosen later by changing one argument. REAL RECORDINGS since 30 Nov 2026 (Dean, main INBOX 978: "real recordings
+     only"; the 26 Nov a/b/c were code-made notes): the three winner fanfares of Dean's 9 Nov show-sounds shortlist,
+     Pixabay Content License, credits in /app/sounds/LICENSES.txt. Fetched only when a variant is asked for, so a venue
+     downloads nothing new today. The phone plays them at 0.6 of the PA level, as the default does. */
   var VARIANTS = {
-    /* a: bright rising run, then a held top chord */
-    a: [[392.00, 0, 0.35, 0.4, "triangle"], [440.00, 0.09, 0.35, 0.4, "triangle"], [523.25, 0.18, 0.35, 0.4, "triangle"],
-        [659.25, 0.27, 0.35, 0.4, "triangle"], [783.99, 0.36, 0.35, 0.4, "triangle"], [1046.50, 0.45, 1.0, 0.45, "sine"],
-        [1318.51, 0.45, 1.0, 0.3, "sine"], [1567.98, 0.45, 1.0, 0.3, "sine"]],
-    /* b: quick two-note arcade jingle, repeated once higher */
-    b: [[659.25, 0, 0.14, 0.3, "square"], [987.77, 0.1, 0.3, 0.3, "square"], [783.99, 0.5, 0.14, 0.3, "square"],
-        [1174.66, 0.6, 0.6, 0.3, "square"], [1567.98, 0.6, 0.6, 0.15, "sine"]],
-    /* c: one big warm chord hit with a slow fade, like a brass stab */
-    c: [[261.63, 0, 1.4, 0.4, "sawtooth"], [329.63, 0, 1.4, 0.3, "sawtooth"], [392.00, 0, 1.4, 0.3, "sawtooth"],
-        [523.25, 0, 1.4, 0.35, "triangle"], [1046.50, 0.12, 1.1, 0.25, "sine"]]
+    a: { file: "/app/sounds/win-a-victory-fanfare.mp3", level: 0.8 },        // Victory Fanfare (Universfield), 3.8 s: the shortlist's pick
+    b: { file: "/app/sounds/win-b-brass-fanfare-timpani.mp3", level: 0.7 },  // brass fanfare with timpani (u_ss015dykrt), 4.5 s: biggest
+    c: { file: "/app/sounds/win-c-brass-fanfare.mp3", level: 0.8 }           // Brass Fanfare (Universfield), 2.5 s: most restrained
   };
 
   function fanfare(opts) {
@@ -158,22 +153,12 @@
 
   function variant(opts) {
     try {
-      var pa = opts.profile === "pa", ctx = context(opts.ctx);
-      if (!ctx) return;
-      var now = ctx.currentTime, out = ctx.destination;
-      if (pa) {
-        var master = ctx.createGain(), comp = ctx.createDynamicsCompressor();
-        master.gain.value = 0.6; master.connect(comp); comp.connect(ctx.destination); out = master;
-      }
-      var list = VARIANTS[opts.variant], k = pa ? 1 : 0.6;
-      for (var i = 0; i < list.length; i++) {
-        var n = list[i], o = ctx.createOscillator(), g = ctx.createGain(), st = now + n[1];
-        o.type = n[4]; o.frequency.value = n[0];
-        g.gain.setValueAtTime(0.0001, st);
-        g.gain.exponentialRampToValueAtTime(n[3] * k, st + 0.03);
-        g.gain.exponentialRampToValueAtTime(0.0001, st + n[2]);
-        o.connect(g); g.connect(out); o.start(st); o.stop(st + n[2] + 0.05);
-      }
+      var v = VARIANTS[opts.variant], k = opts.profile === "pa" ? 1 : 0.6;
+      if (!root.Audio) return;
+      var a = new root.Audio();
+      a.src = v.file;
+      a.volume = Math.min(1, v.level * k);
+      var p = a.play(); if (p && p.catch) p.catch(function () {});
     } catch (e) {}
   }
 

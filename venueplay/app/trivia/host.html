@@ -428,12 +428,12 @@
                 <div class="field hidden" id="doubleLastRow" style="margin:8px 0 0"><label for="cfgDoubleLast">How many of the last questions</label><input type="number" id="cfgDoubleLast" class="mono" min="1" max="100" value="10"></div>
                 <div class="note" id="doubleNote" style="margin-top:4px">Off. Turn it on to make one round of this game score double.</div>
               </div>
-              <!-- THE COUNTDOWN SOUND (Dean, 7 Nov 2026, feedback 9 item 11): the TV ticks the last 10 seconds of each
-                   question, then buzzes at time up. OFF unless the venue switches it on; saved for the venue. -->
+              <!-- THE COUNTDOWN SOUND (Dean, 7 Nov 2026, feedback 9 item 11): a real recording on the TV over the last 10 seconds
+                   of each question (30 Nov 2026). OFF unless the venue switches it on; saved for the venue. -->
               <div class="field setrow" id="countdownField">
                 <label>Countdown sound</label>
                 <div class="two"><div class="seg" id="cfgCountdown" role="group" aria-label="Countdown sound"><button type="button" data-v="on" aria-pressed="false">On</button><button type="button" data-v="off" class="on" aria-pressed="true">Off</button></div><span></span></div>
-                <div class="note" id="countdownNote" style="margin-top:4px">The TV ticks for the last 10 seconds of each question, then buzzes when time is up.</div>
+                <div class="note" id="countdownNote" style="margin-top:4px">The TV plays a countdown for the last 10 seconds of each question, ending as time runs out.</div>
               </div>
               <div style="margin-top:4px;padding:12px 14px;background:var(--ink-2);border:1px solid var(--line-2);border-radius:11px">
                 <div style="font-family:'Hanken Grotesk',sans-serif;font-weight:700;text-transform:uppercase;letter-spacing:.1em;font-size:10px;color:var(--faint);margin-bottom:6px">How scoring works</div>
@@ -1062,7 +1062,7 @@
     if(G.status==="question"){
       var q=G.current;
       var w=el("div","qwrap");
-      w.innerHTML='<div class="qmeta"><span class="qn">Question '+(q.qi||q.qseq)+' of '+(G.qtotal||"?")+(isDouble(q.qseq)?' &middot; <b style="color:var(--gold)">COUNTS DOUBLE</b>':'')+'</span>'+
+      w.innerHTML='<div class="qmeta"><span class="qn">Question '+(q.qi||q.qseq)+' of '+(G.qtotal||"?")+dblTag(q.qseq)+'</span>'+
         '<span class="live"><span id="hAnsWrap" style="font-weight:700"><b id="hAns">'+answeredCount()+'</b>/<span id="hTot">'+playerCount()+'</span> in</span><span class="cd" id="hCd">'+remainingSecs()+'s</span></span></div>'+
         /* Picture round: the same image the TV shows, so the host can describe it. A broken
            link hides itself and the question carries on as a plain text one. */
@@ -1085,7 +1085,7 @@
     if(G.status==="reveal"){
       var q2=G.current;
       var rw=el("div","qwrap");
-      rw.innerHTML='<div class="qmeta"><span class="qn">Question '+(q2.qi||q2.qseq)+' of '+(G.qtotal||"?")+(isDouble(q2.qseq)?' &middot; <b style="color:var(--gold)">COUNTS DOUBLE</b>':'')+' &middot; revealed</span></div>'+
+      rw.innerHTML='<div class="qmeta"><span class="qn">Question '+(q2.qi||q2.qseq)+' of '+(G.qtotal||"?")+dblTag(q2.qseq)+' &middot; revealed</span></div>'+
         (q2.imageUrl?'<img class="qimg-h" alt="" src="'+esc(q2.imageUrl)+'" onerror="this.style.display=\'none\'">':'')+
         '<div class="qtext-h">'+esc(q2.text)+'</div>';
       /* How the room split. The TV draws these bars; until now the host had to look over their
@@ -2449,7 +2449,7 @@
     var q=G.current, qn=q ? (q.qi||q.qseq) : 0, total=G.qtotal||0, last=total && qn>=total;
     if(G.status==="reveal" && q){
       var w=el("div","qwrap");
-      w.innerHTML='<div class="qmeta"><span class="qn">Question '+qn+' of '+(total||"?")+(q && isDouble(q.qseq)?' &middot; <b style="color:var(--gold)">COUNTS DOUBLE</b>':'')+' &middot; round '+G.round+' &middot; answer held back</span></div>'+
+      w.innerHTML='<div class="qmeta"><span class="qn">Question '+qn+' of '+(total||"?")+(q ? dblTag(q.qseq) : '')+' &middot; round '+G.round+' &middot; answer held back</span></div>'+
         '<div class="qtext-h">'+esc(q.text)+'</div>'+
         '<div class="since" style="margin:0 0 8px">Paper teams are playing, so this answer stays off the TV and the phones until the end of round '+G.round+'.</div>';
       for(var i=0;i<q.options.length;i++){
@@ -2541,6 +2541,9 @@
      ever asks isDouble() and dRound(). */
   function isDouble(qseq){ return !!(G.doubleSeqs && G.doubleSeqs.indexOf(qseq) >= 0); }
   function dRound(qseq){ return (isDouble(qseq) && G.doubleRoundNo>0) ? G.doubleRoundNo : 0; }
+  /* The console's own badge on a doubled question: a doubled ROUND reads exactly "Double points round" (Dean, 30 Nov 2026,
+     option a), as on the TV and the phones; "the last N questions" keeps COUNTS DOUBLE. */
+  function dblTag(qseq){ return !isDouble(qseq) ? '' : ' &middot; <b style="color:var(--gold)">' + (dRound(qseq) ? 'Double points round' : 'COUNTS DOUBLE') + '</b>'; }
   /* WHICH WAY A VENUE DOUBLES (Dean, 7 Nov 2026: a round, the host picks which, the last by default).
      A venue that had double points ON before rounds existed, and never chose again, keeps "the last N
      questions": a new default never moves a venue that already set it up. Everyone else gets rounds. */

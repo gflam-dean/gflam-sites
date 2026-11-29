@@ -67,7 +67,7 @@ function rig(o) {
     show: function () {}, applyColour: function () {}, qClass: function () { return 'qtext'; }, ansLenClass: function () { return ''; },
     unlockAudio: function () {}
   };
-  var src = 'var curQ=null, ringTimer=null, boardRollTimer=null, DBL_LOOK="a", _dblBandFor="", _dblBandT=null, COUNT={ on:false }; function countdownTick(){}\n' +
+  var src = 'var curQ=null, ringTimer=null, boardRollTimer=null, DBL_LOOK="a", _dblBandFor="", _dblBandT=null, COUNT={ on:false }; function countdownTick(){} function countdownStop(){} function countdownPreload(){}\n' +
     ['hostNow', 'setRing', 'stopRing', 'tickRing', 'renderQuestion', 'buzzSay', 'timesUp', 'dblWords', 'paintDouble'].map(function (n) { return lift(SCREEN, n); }).join('') +
     '; return { q: renderQuestion, up: timesUp, cur: function(){ return curQ; } };';
   var names = Object.keys(env);

@@ -8,7 +8,8 @@
 
    Runs the REAL code: the shipped game Worker on the rig (which questions double, the score, the saved keys,
    the phone's reload), the TV's own countdown functions lifted from app/trivia/screen.html with the real
-   /app/vp-countdown.js and /app/vp-buzzer.js on a recording AudioContext, and the console's own functions
+   /app/vp-countdown.js (a REAL RECORDING since 30 Nov 2026) and /app/vp-buzzer.js on a recording AudioContext and a
+   fake network, and the console's own functions
    lifted from app/trivia/host.html.
 
    Run: jsc tools/test-trivia-countdown-double.js   (from the repo root) */
@@ -298,121 +299,203 @@ function runLifted(fnText, over) {
   show('a demo console never asks the TV to tick', tvc() === false && runLifted(liftFrom(H, 'tvCountdown'), { G:{ countdown:true }, DEMO:false })() === true);
 
   /* ------------------------------------------------------------------ the TV */
-  print('\nthe TV (app/trivia/screen.html): the last 10 seconds tick, then a buzz');
+  /* A REAL RECORDING (Dean, 30 Nov 2026, main INBOX 978: "the countdown sounds ... are not real"): the TV fetches and
+     decodes Dean's pick when the question starts, starts it inside the last 10 seconds in step with the clock so its
+     hit lands on 0, and stops it when the question ends early. Run on a recording AudioContext and a fake network. */
+  print('\nthe TV (app/trivia/screen.html): a real recording over the last 10 seconds');
   var S = readFile('venueplay/app/trivia/screen.html');
   window = {};
+  var XHR = [], HOLD = false, HELD = [], FAIL = {};
+  window.XMLHttpRequest = function(){ this.status = 0; };
+  window.XMLHttpRequest.prototype.open = function(m, u){ this.u = u; };
+  window.XMLHttpRequest.prototype.send = function(){ XHR.push(this.u); var x = this;
+    function go(){ if (FAIL[x.u]) { x.onerror(); return; } x.status = 200; x.response = { file:x.u }; x.onload(); }
+    if (HOLD) HELD.push(go); else go(); };
   load('venueplay/app/vp-countdown.js'); load('venueplay/app/vp-buzzer.js');
-  var OSC = [];
-  function LOGR(){ if (window.VPCountdown) window.VPCountdown.log.length = 0; }
-  function Param(){ this.value = 0; } Param.prototype.setValueAtTime = function(v){ this.value = this.value || v; }; Param.prototype.exponentialRampToValueAtTime = function(){}; Param.prototype.linearRampToValueAtTime = function(){};
+  var C = window.VPCountdown;
+  var LEN = { '/app/sounds/countdown-1-clock-ticking.mp3':8.098, '/app/sounds/countdown-2-time-pressure-bed.mp3':11.976, '/app/sounds/countdown-3-tension-bed-stinger.mp3':11.976,
+              '/app/sounds/countdown-4-drumroll-into-crash.mp3':11.468, '/app/sounds/countdown-5-drumroll-hit.mp3':7.993, '/app/sounds/countdown-6-dramatic-riser.mp3':8.986, '/app/sounds/times-up.mp3':1.228 };
+  var OSC = [], SRC = [], GAINS = [];
+  function LOGR(){ C.log.length = 0; }
+  function Param(){ this.value = 0; this.ramps = []; } Param.prototype.setValueAtTime = function(v){ this.value = this.value || v; }; Param.prototype.exponentialRampToValueAtTime = function(){}; Param.prototype.linearRampToValueAtTime = function(v, t){ this.ramps.push([v, t]); };
   function Node(){ this.gain = new Param(); this.frequency = new Param(); this.Q = new Param(); } Node.prototype.connect = function(){}; Node.prototype.start = function(){}; Node.prototype.stop = function(){};
   var CTX = { state:'running', currentTime:0, sampleRate:8000, destination:{},
-    createGain:function(){ return new Node(); }, createBiquadFilter:function(){ return new Node(); },
+    createGain:function(){ var g = new Node(); GAINS.push(g); return g; }, createBiquadFilter:function(){ return new Node(); },
     createOscillator:function(){ var o = new Node(); OSC.push(o); return o; },
     createBuffer:function(c, n){ return { getChannelData:function(){ return new Float32Array(n); } }; },
-    createBufferSource:function(){ return new Node(); }, resume:function(){ return Promise.resolve(); } };
+    createBufferSource:function(){ var n = new Node(); n.started = null; n.stopped = null;
+      n.start = function(w, off){ this.started = { offset:off }; }; n.stop = function(t){ this.stopped = (t === undefined ? 0 : t); }; SRC.push(n); return n; },
+    decodeAudioData:function(ab, ok){ ok({ duration:LEN[ab.file], file:ab.file }); },
+    resume:function(){ return Promise.resolve(); } };
   var TVS = { said:[] };
   var tvText = 'var curQ=null, BUZZ={on:false,said:""}, COUNT={on:false}, VP_DEMO=false, state={phase:"question"}, _ac=CTX, ringTimer=null;' +
     'function unlockAudio(){} function buzzSay(s){ TVS.said.push(s); } function stopRing(){ ringTimer=null; } function tickRing(){}' +
-    liftFrom(S, 'timesUp') + liftFrom(S, 'countdownTick') + liftFrom(S, 'setCountdown') + liftFrom(S, 'dblWords') +
+    liftFrom(S, 'timesUp') + liftFrom(S, 'countdownPreload') + liftFrom(S, 'countdownStop') + liftFrom(S, 'countdownTick') + liftFrom(S, 'setCountdown') + liftFrom(S, 'dblWords') +
     'return { set:function(k,v){ if(k==="q") curQ=v; else if(k==="demo") VP_DEMO=v; else if(k==="phase") state.phase=v; else if(k==="buzz") BUZZ.on=v; },' +
-    ' countdown:setCountdown, tick:countdownTick, timesUp:timesUp, words:dblWords, on:function(){ return COUNT.on; } };';
+    ' countdown:setCountdown, preload:countdownPreload, stop:countdownStop, tick:countdownTick, timesUp:timesUp, words:dblWords, on:function(){ return COUNT.on; } };';
   var TV = (new Function('window', 'CTX', 'TVS', 'setInterval', tvText))(window, CTX, TVS, function(){ return 1; });
-  function freqs(){ return OSC.map(function(o){ return Math.round(o.frequency.value); }); }
+  function Q(){ return { live:true, buzzed:false, endsAt:1000 }; }
   function run(from, to, step){ for (var ms = from; ms >= to; ms -= (step || 100)) { TV.tick(ms); if (ms <= 0) TV.timesUp(); } }
-  /* What the TV asked the countdown to play, from the sound file's own log (9 Nov 2026: three sounds to pick from,
-     so the checks count ticks and stings, not one sound's frequencies). */
-  function ticks(){ return window.VPCountdown.log.filter(function(e){ return e.k === 'tick'; }).length; }
-  function buzzes(){ return window.VPCountdown.log.filter(function(e){ return e.k === 'end'; }).length; }
+  function fresh(){ C.stop(CTX); OSC = []; SRC = []; XHR = []; GAINS = []; LOGR(); }   // C.stop: what renderQuestion does before each new question
+  function starts(){ return C.log.filter(function(e){ return e.k === 'start'; }); }
+  function ends(){ return C.log.filter(function(e){ return e.k === 'end'; }).length; }
+  function stops(){ return C.log.filter(function(e){ return e.k === 'stop'; }).length; }
+  function rec(){ return SRC.filter(function(s){ return s.started && s.buffer && /countdown-/.test(s.buffer.file); }); }
   function notes(){ return OSC.filter(function(o){ return Math.round(o.frequency.value) === 587; }).length; }
+  function near(a, b){ return Math.abs(a - b) < 0.11; }
 
   show('OFF unless switched on', TV.on() === false);
-  TV.set('q', { live:true, buzzed:false, lastTick:0 }); OSC = []; LOGR();
+  TV.set('q', Q()); fresh(); TV.preload();
   run(20000, -300);
-  show('OFF: a whole question goes by in silence', OSC.length === 0, JSON.stringify(freqs()));
-  TV.countdown(true); TV.set('q', { live:true, buzzed:false, lastTick:0 }); OSC = []; LOGR();
-  run(20000, 10100);
-  show('ON: nothing from 20 seconds down to 10.1', OSC.length === 0, JSON.stringify(freqs()));
-  run(10000, 100);
-  show('then exactly ten ticks, one for each of the last ten seconds', ticks() === 10, ticks() + ' ' + JSON.stringify(freqs()));
+  show('OFF: a whole question goes by in silence, and nothing is even downloaded', SRC.length === 0 && OSC.length === 0 && XHR.length === 0, JSON.stringify(XHR));
+  fresh(); TV.countdown(true);
+  show('ON: Dean\'s pick (default 1, the clock ticking) is fetched straight away, with the time\'s-up recording it ends on',
+       XHR[0] === '/app/sounds/countdown-1-clock-ticking.mp3' && XHR.indexOf('/app/sounds/times-up.mp3') > 0 && C.ready(), JSON.stringify(XHR));
+  TV.set('q', Q()); fresh(); TV.preload();
+  show('a question starting again does not download it again (decoded once, kept for the night)', XHR.length === 0, JSON.stringify(XHR));
+  run(20000, 9100);
+  show('ON: nothing plays before the last 10 seconds (20 s down to 9.1 s: the clock\'s start point is 9 s)', SRC.length === 0, JSON.stringify(starts()));
+  run(9000, 100);
+  show('then the recording starts ONCE, at its start point, from its beginning', rec().length === 1 && starts().length === 1 && near(rec()[0].started.offset, 0), JSON.stringify(starts()));
+  show('a real recording, not a made-up sound: no oscillator played', OSC.length === 0, OSC.length);
   run(0, -500);
   await Promise.resolve();
-  show('then one buzz at 0', buzzes() === 1, JSON.stringify(freqs()));
-  show('the buzz is the countdown\'s own: the time\'s-up buzzer\'s two notes do not play on top', notes() === 0);
+  show('at 0: the clock has no hit of its own, so the time\'s-up recording follows, once', ends() === 1 && SRC.filter(function(s){ return s.started && s.buffer && /times-up/.test(s.buffer.file); }).length === 1, JSON.stringify(C.log));
+  show('the buzzer\'s two code-made notes do not play on top', notes() === 0 && OSC.length === 0);
   show('the console hears the TV\'s sound worked', TVS.said.indexOf('on') >= 0);
 
-  TV.set('buzz', true); TV.set('q', { live:true, buzzed:false, lastTick:0 }); OSC = []; LOGR();
+  TV.set('buzz', true); TV.set('q', Q()); fresh();
   run(3000, -200);
-  show('with the time\'s-up buzzer on as well, still ONE buzz at 0', buzzes() === 1 && notes() === 0, JSON.stringify(freqs()));
-  TV.countdown(false); TV.set('q', { live:true, buzzed:false, lastTick:0 }); OSC = []; LOGR();
+  show('with the time\'s-up buzzer on as well, still ONE end at 0 and no code-made notes', ends() === 1 && notes() === 0, JSON.stringify(C.log));
+  TV.countdown(false); TV.set('q', Q()); fresh();
   run(3000, -200); TV.timesUp();
-  show('control: buzzer only: no ticks, its own two notes, once', ticks() === 0 && buzzes() === 0 && notes() === 1, JSON.stringify(freqs()));
+  show('control: buzzer only: no recording, the buzzer\'s own two notes, once', rec().length === 0 && ends() === 0 && notes() === 1, JSON.stringify(C.log));
   TV.set('buzz', false); TV.countdown(true);
 
-  var q = { live:true, buzzed:false, lastTick:0 }; TV.set('q', q); OSC = []; LOGR();
-  run(10000, 6100);
-  q.buzzed = true;   // what renderReveal does when the host reveals early
+  var q = Q(); TV.set('q', q); fresh();
+  run(9000, 6100);
+  q.buzzed = true; TV.stop();   // what renderReveal does when the host reveals early (everyone answered, or the host)
   run(6000, -300);
-  show('revealed early with 6 seconds left: the ticks stop and no buzz', ticks() === 4 && buzzes() === 0, ticks() + ' ' + JSON.stringify(freqs()));
-  TV.set('q', { live:false, buzzed:false, lastTick:0 }); OSC = []; LOGR();
+  show('revealed early with 6 seconds left: the recording stops (a short fade, no click) and nothing plays at 0',
+       rec().length === 1 && rec()[0].stopped > 0 && stops() === 1 && ends() === 0, JSON.stringify(C.log));
+  show('  the fade: the level ramps to 0, and the stop comes after the ramp', GAINS.length === 1 && GAINS[0].gain.ramps.length === 1 && GAINS[0].gain.ramps[0][0] === 0 && rec()[0].stopped >= GAINS[0].gain.ramps[0][1], JSON.stringify(GAINS.map(function(g){ return g.gain.ramps; })));
+  TV.set('q', { live:false, buzzed:false, endsAt:1000 }); fresh();
   run(9000, -300);
-  show('a TV that came back after the clock had run out stays quiet', OSC.length === 0);
-  TV.set('q', { live:true, buzzed:false, lastTick:0 }); TV.set('demo', true); OSC = []; LOGR();
+  show('a TV that came back after the clock had run out stays quiet', SRC.length === 0 && OSC.length === 0);
+  TV.set('q', Q()); TV.set('demo', true); fresh(); TV.preload();
   run(9000, -300);
-  show('a demo (a sales page on somebody\'s laptop) never ticks', OSC.length === 0);
-  TV.set('demo', false); TV.set('phase', 'reveal'); TV.set('q', { live:true, buzzed:false, lastTick:0 }); OSC = []; LOGR();
+  show('a demo (a sales page on somebody\'s laptop) never plays it', SRC.length === 0 && OSC.length === 0);
+  TV.set('demo', false); TV.set('phase', 'reveal'); TV.set('q', Q()); fresh();
   run(9000, -300);
-  show('nothing ticks once the room is on the reveal', OSC.length === 0);
+  show('nothing starts once the room is on the reveal', SRC.length === 0);
   TV.set('phase', 'question');
 
-  q = { live:true, buzzed:false, lastTick:0 }; TV.set('q', q); OSC = []; LOGR();
-  run(10000, 4100);
-  run(18000, 10100);   // the host added 14 seconds
-  var before = ticks();
-  run(10000, 100);
-  show('time added: quiet again until the last 10 seconds, then all ten tick', before === 6 && ticks() === 16, before + ' then ' + ticks());
-  q = { live:true, buzzed:false, lastTick:0 }; TV.set('q', q); OSC = []; LOGR();
-  run(10000, 9100);    // "10" has ticked
-  run(15000, 10100);   // the host added 5 seconds
-  run(10000, 100);
-  show('time added just after "10" ticked: the clock comes back to 10 and it ticks again', ticks() === 11, ticks());
-  show('a slow clock (one look a second) still ticks every second, never twice', (function(){ TV.set('q', { live:true, buzzed:false, lastTick:0 }); OSC = []; LOGR(); run(10000, 1, 1000); return ticks() === 10; })(), ticks());
-  OSC = []; LOGR(); TV.set('q', { live:true, buzzed:false, lastTick:0 });
-  run(10000, 100, 30);
-  show('a fast clock (every 30 ms) ticks once a second, never twice', ticks() === 10, ticks());
+  q = Q(); TV.set('q', q); fresh();
+  run(9000, 4100);
+  q.endsAt = 15000;                    // the host added 14 seconds
+  run(18000, 9100);
+  var mid = { st:starts().length, sp:stops() };
+  run(9000, 100);
+  show('time added while it plays: it stops, stays quiet over 10 s, then starts again in step', mid.st === 1 && mid.sp === 1 && starts().length === 2 && near(starts()[1].offset, 0), JSON.stringify(mid) + ' ' + JSON.stringify(starts()));
+  q = Q(); TV.set('q', q); fresh();
+  run(9000, 5100);
+  q.endsAt = 4000;                     // 3 seconds added inside the window: 5 s left becomes 8
+  run(8000, 7900);
+  show('time added inside the last 10 seconds: it starts again at the new point (8 s left = 1 s into the clock)', starts().length === 2 && stops() === 1 && near(starts()[1].offset, 1.0), JSON.stringify(starts()));
+  q = Q(); TV.set('q', q); fresh();
+  run(4000, 3900);
+  show('a TV that joins at 4 s left starts mid-recording, in step (5 s in)', starts().length === 1 && near(starts()[0].offset, 5.0), JSON.stringify(starts()));
+  TV.set('q', Q()); fresh(); run(9000, 100, 1000);
+  show('a slow clock (one look a second) starts it once', starts().length === 1, JSON.stringify(starts()));
+  TV.set('q', Q()); fresh(); run(9000, 100, 30);
+  show('a fast clock (every 30 ms) starts it once', starts().length === 1, JSON.stringify(starts()));
+  q = Q(); TV.set('q', q); fresh(); run(9000, 6000); TV.countdown(false); run(5900, -300);
+  show('switched off mid-countdown: it stops, and nothing at 0', stops() === 1 && ends() === 0, JSON.stringify(C.log));
+  TV.countdown(true);
 
-  print('\nthe sound file');
-  show('due(): seconds 10 to 1 tick, 11 and 0 do not, the same second never twice',
-       window.VPCountdown.due(10000, 0) === 10 && window.VPCountdown.due(10001, 0) === 0 && window.VPCountdown.due(0, 0) === 0 && window.VPCountdown.due(9500, 10) === 0 && window.VPCountdown.due(900, 2) === 1);
-  var C = window.VPCountdown;
-  show('three sounds to pick from (Dean, 9 Nov 2026), and the TV plays one until he picks', C.STYLES.join() === 'pulse,clock,drums' && C.STYLES.indexOf(C.STYLE) >= 0, C.STYLES + ' / ' + C.STYLE);
-  C.STYLES.forEach(function(st){
-    OSC = []; LOGR(); C.tick(CTX, 7, st); var calm = OSC.length, calmTop = Math.max.apply(null, freqs());
-    OSC = []; C.tick(CTX, 2, st); var hot = OSC.length, hotTop = Math.max.apply(null, freqs());
-    show(st + ': the last three seconds build (more going on, or higher)', hot > calm || hotTop > calmTop * 1.1, calm + '/' + calmTop + ' then ' + hot + '/' + hotTop);
-    OSC = []; C.tick(CTX, 3, st); var t3 = Math.max.apply(null, freqs()); OSC = []; C.tick(CTX, 1, st); var t1 = Math.max.apply(null, freqs());
-    show(st + ': and keep rising to the last second', t1 >= t3, t3 + ' then ' + t1);
-    function voices(left){ OSC = []; C.tick(CTX, left, st); return OSC.length; }
-    function top(left){ OSC = []; C.tick(CTX, left, st); return Math.round(OSC[0].frequency.value); }   // the beat's own voice, the first one each second
-    var v10 = voices(10), v6 = voices(6), v4 = voices(4), v2 = voices(2), v1 = voices(1);
-    show(st + ': URGENCY (Dean, 9 Nov 2026): more and more going on as the seconds run out (10, 6, 4, 2, 1)', v10 <= v6 && v6 < v4 && v4 < v2 && v2 < v1, [v10, v6, v4, v2, v1].join(','));
-    show(st + ': and the beat climbs in pitch across the ten seconds', top(1) > top(10) * 1.3, top(10) + ' then ' + top(1));
-    OSC = []; C.end(CTX, st);
-    show(st + ': the end is a musical sting (a chord, several notes), not the old buzz', OSC.length >= 4 && freqs().indexOf(150) < 0, JSON.stringify(freqs()));
+  print('\nthe sound file (app/vp-countdown.js)');
+  var keys = Object.keys(C.SOUNDS);
+  show('six real recordings to pick from (Dean\'s 9 Nov shortlist), the setting COUNTDOWN_SOUND, default 1 until he picks',
+       keys.join() === '1,2,3,4,5,6' && C.COUNTDOWN_SOUND === '1' && C.pick('') === '1' && C.pick(null) === '1', keys + ' / ' + C.COUNTDOWN_SOUND);
+  show('a sound name it does not know plays the chosen one', C.pick('nonsense') === '1' && C.pick('7') === '1' && C.pick('constructor') === '1' && C.pick(4) === '4');
+  var allOk = true, why = [];
+  keys.forEach(function(k){
+    var s = C.SOUNDS[k], f = null;
+    try { f = readFile('venueplay' + s.file, 'binary'); } catch (e) {}
+    var mp3 = !!f && f.length > 1000 && f[0] === 0xFF && (f[1] & 0xE0) === 0xE0;
+    if (!mp3 || f.length > 400000 || !(C.startAt(k) <= 10) || (s.own && !(s.hit <= LEN[s.file]))) { allOk = false; why.push(k + ':' + (f ? f.length : 'missing')); }
   });
-  OSC = []; LOGR(); C.tick(CTX, 5, 'nonsense');
-  show('a sound name it does not know plays the chosen one', C.log.length === 1 && C.log[0].style === C.STYLE);
+  show('every recording is in the repo, an MP3 (every TV browser decodes it), under 400 KB, and its hit lies inside it', allOk, why.join(' '));
+  var stepOk = true, sw = [];
+  keys.forEach(function(k){
+    if (!C.due(Math.min(10, C.SOUNDS[k].hit) * 1000, k) || C.due(10001, k) || C.due(0, k)) { stepOk = false; sw.push(k + ' due'); }
+    fresh(); C.preload(CTX, k);
+    C.begin(CTX, 6000, k);
+    var st = starts()[0], s = C.SOUNDS[k];
+    if (!st || !near(st.offset, Math.max(0, s.hit - 6))) { stepOk = false; sw.push(k + ' ' + JSON.stringify(st)); }
+    C.stop(CTX); C.end(CTX, k);
+    if (OSC.length) { stepOk = false; sw.push(k + ' osc'); }
+  });
+  show('for all six: never before 10 s, never at 0; started in step so the hit lands on 0; no oscillator anywhere', stepOk, sw.join(' '));
+  fresh(); C.end(CTX, '4');
+  show('a recording with its own hit (4, the crash) adds nothing at 0', SRC.length === 0 && ends() === 1);
+  fresh(); HOLD = true; HELD = []; FAIL = {};
+  var C2w = { XMLHttpRequest:window.XMLHttpRequest }; load('venueplay/app/vp-countdown.js');   // a fresh copy: nothing decoded yet
+  C = window.VPCountdown; C2w = null;
+  TV = (new Function('window', 'CTX', 'TVS', 'setInterval', tvText))(window, CTX, TVS, function(){ return 1; });
+  TV.countdown(true); q = Q(); TV.set('q', q); fresh();
+  run(9000, 7100);
+  show('the file not decoded yet when the window opens: nothing plays, nothing breaks', SRC.length === 0 && starts().length === 0);
+  while (HELD.length) HELD.shift()(); HOLD = false;
+  run(7000, 6900);
+  show('decoded at 7 s left: it starts then, in step (2 s in), not from its beginning', starts().length === 1 && near(starts()[0].offset, 2.0), JSON.stringify(starts()));
+  FAIL['/app/sounds/countdown-3-tension-bed-stinger.mp3'] = true; fresh(); C.preload(CTX, '3'); C.preload(CTX, '3');
+  show('a file that fails to load: asked for once, never again, and begin() says no', XHR.length === 1 && C.begin(CTX, 5000, '3') === false && !C.ready('3'), JSON.stringify(XHR));
   var said = [];
-  window.VPCountdown.play(null, window.VPCountdown.buzz, function(s){ said.push(s); });
+  C.play(null, C.buzz, function(s){ said.push(s); });
   show('no sound card: it says "off" and never throws', said[0] === 'off');
   var blocked = { state:'suspended', resume:function(){ return Promise.reject(new Error('blocked')); } };
   said = [];
-  window.VPCountdown.play(blocked, window.VPCountdown.buzz, function(s){ said.push(s); });
+  C.play(blocked, C.buzz, function(s){ said.push(s); });
   await Promise.resolve(); await Promise.resolve();
   show('sound blocked until the remote is pressed: "off", so the console can say so', said[0] === 'off', JSON.stringify(said));
+  var PH = readFile('venueplay/app/trivia/play.html');
+  show('the phones never load the countdown (TV only)', PH.indexOf('vp-countdown') < 0 && readFile('venueplay/play.html').indexOf('vp-countdown') < 0);
 
-  print('\nthe badge words');
-  show('the badge keeps Dean\'s words of 11 Nov (INBOX 168/170 item 4b), a whole round or the last N questions: "Last round counts double"', TV.words(true) === 'Last round counts double' && TV.words(false) === 'Last round counts double');
+  print('\nthe TV stops it when the question ends early');
+  var calls = [];
+  var spyStop = function(){ calls.push('stop'); }, spyPre = function(){ calls.push('preload'); };
+  var showFn = runLifted(liftFrom(S, 'show'), { countdownStop:spyStop, LAYERS:[], $:function(){ return { classList:{ toggle:function(){} } }; } });
+  ['tvBoard', 'tvLobby', 'tvPodium'].forEach(function(w){ try { showFn(w); } catch (e) {} });
+  var nOther = calls.length; calls = [];
+  ['tvQ', 'tvReveal'].forEach(function(w){ try { showFn(w); } catch (e) {} });
+  show('End game, the board, the lobby or the podium stop it; the question and its answer do not', nOther === 3 && calls.length === 0, nOther + ' / ' + calls.length);
+  calls = [];
+  var NOW = 0, cq = { endsAt:10000, qseq:1, options:[] };
+  var revFn = runLifted(liftFrom(S, 'renderReveal'), { countdownStop:spyStop, curQ:cq, hostNow:function(){ return NOW; }, show:function(){} });
+  NOW = 4000; try { revFn({ qseq:1 }); } catch (e) {}
+  var early = calls.length; calls = [];
+  cq.endsAt = 10000; NOW = 10100; try { revFn({ qseq:1 }); } catch (e) {}
+  show('revealed early (everyone answered, or the host): stopped; revealed after 0: the hit rings out', early === 1 && calls.length === 0, early + ' / ' + calls.length);
+  calls = [];
+  var rqFn = runLifted(liftFrom(S, 'renderQuestion'), { countdownStop:spyStop, countdownPreload:spyPre, show:function(){} });
+  try { rqFn({ qseq:2, secs:20, options:[] }); } catch (e) {}
+  show('a new question (the host skips on): the last one\'s recording stops and this one\'s is fetched in time', calls[0] === 'stop' && calls[1] === 'preload', JSON.stringify(calls));
+
+  print('\nthe badge words (Dean, 30 Nov 2026: option a)');
+  show('TV: a doubled ROUND reads exactly "Double points round"', TV.words(2) === 'Double points round' && TV.words(true) === 'Double points round');
+  show('TV: a venue on "the last N questions" keeps Dean\'s 11 Nov words "Last round counts double"', TV.words(false) === 'Last round counts double' && TV.words(0) === 'Last round counts double');
+  var tagFn = runLifted(liftFrom(H, 'dblTag'), { isDouble:function(q){ return q === 21 || q === 9; }, dRound:function(q){ return q === 21 ? 3 : 0; } });
+  show('console: a doubled ROUND\'s question reads "Double points round"; "last N" keeps COUNTS DOUBLE; others nothing',
+       />Double points round</.test(tagFn(21)) && />COUNTS DOUBLE</.test(tagFn(9)) && tagFn(5) === '', tagFn(21) + ' | ' + tagFn(9));
+  show('console: every question line uses that one badge (asking, revealed, held back)', (H.match(/dblTag\(q2?\.qseq\)/g) || []).length === 3 && H.indexOf("isDouble(q.qseq)?' &middot;") < 0);
+  var made = [];
+  var PS = { show:function(){}, $:function(id){ return { appendChild:function(n){ made.push(n.textContent); }, classList:{ add:function(){}, remove:function(){} }, textContent:'' }; },
+             document:{ createElement:function(){ return { className:'', textContent:'' }; } } };
+  prq = runLifted(liftFrom(PH, 'renderQuestion'), PS);
+  try { prq({ qseq:1, double:true, dround:2, options:[], endsAt:9e12 }); } catch (e) {}
+  try { prq({ qseq:2, double:true, dround:0, options:[], endsAt:9e12 }); } catch (e) {}
+  show('phone: a doubled ROUND reads "Double points round"; "last N" keeps "Counts double"', made[0] === 'Double points round' && made[1] === 'Counts double', JSON.stringify(made));
 
   print('');
   if (bad) { print(bad + ' FAILED, ' + ran + ' run'); throw new Error(bad + ' countdown / double points round checks failed'); }

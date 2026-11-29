@@ -81,7 +81,7 @@ function tvRig(opts) {
     tvSend: function (o) { sent.push(o); }
   };
   var src = 'var DBL_LOOK="a", _dblBandFor="", _dblBandT=null, curQ=null, answeredPids={}, ringTimer=null, boardRollTimer=null, RING_C=2*Math.PI*44, TV_BOARD_ROWS=' + /var TV_BOARD_ROWS = (\d+);/.exec(SCREEN)[1] + ', BOARD_PAGE_MS=' + /var BOARD_PAGE_MS=(\d+)/.exec(SCREEN)[1] + ', boardPageTimer=null, __iv=null, __ivms=0;\n' +
-    'function stopRing(){} function setRing(){} function tickRing(){} function show(){} function applyColour(){} function stopBoardPaging(){} function unlockAudio(){} function celebrate(){}\n' +
+    'function stopRing(){} function setRing(){} function tickRing(){} function show(){} function applyColour(){} function stopBoardPaging(){} function unlockAudio(){} function celebrate(){} function countdownStop(){} function countdownPreload(){}\n' +
     'function setInterval(f,ms){ __iv=f; __ivms=ms; return 1; } function setTimeout(){ return 0; } function clearTimeout(){} function clearInterval(){}\n' +
     liftAll(SCREEN, ['hostNow', 'qClass', 'ansLenClass', 'renderQuestion', 'renderReveal', 'renderRows', 'boardPages', 'renderBoardPaged', 'sharedRanks', 'podiumEntries', 'renderPodium',
                      'buzzSay', 'timesUp', 'dblWords', 'paintDouble'], 'trivia/screen.html') +
@@ -221,7 +221,7 @@ print('\n== 3c. the JOIN NOW card: over neither the question, the reveal, the sc
   function seenWith(flag) {
     var dom = makeDom();
     var f = new Function('$', 'paintNight', 'stopBoardPaging', 'setTimeout', 'alignTitle', 'window', 'JOIN_ON_RESULTS',
-      'var VP_PREVIEW=false; function hideRoundIntro(){} var LAYERS=["tvLobby","tvQ","tvReveal","tvPaper","tvBoard","tvPodium","tvPR"];\n' + lift(SCREEN, 'show', 'trivia/screen.html') + '; return show;');
+      'var VP_PREVIEW=false; function hideRoundIntro(){} function countdownStop(){} var LAYERS=["tvLobby","tvQ","tvReveal","tvPaper","tvBoard","tvPodium","tvPR"];\n' + lift(SCREEN, 'show', 'trivia/screen.html') + '; return show;');
     var show_ = f(dom.$, function () {}, function () {}, function () {}, function () {}, {}, flag);
     var J = dom.$('tvJoinCorner');
     return ['tvLobby', 'tvQ', 'tvReveal', 'tvBoard', 'tvPodium'].map(function (w) { show_(w); return w + ':' + (J.classList.contains('hidden') ? 'off' : 'on'); }).join();

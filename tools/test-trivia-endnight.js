@@ -153,7 +153,7 @@ function tvRig(opts) {
     celebrateHook: function () { celebrated++; }, soundHook: function () { sounds++; }
   };
   var src = 'var DBL_LOOK="a", _dblBandFor="", _dblBandT=null, curQ=null, celebrateTimer=null, answeredPids={}, ringTimer=null, boardRollTimer=null, FIN=null, BOARD_PAGE_MS=10000, boardPageTimer=null, TV_BOARD_ROWS=10, joinCode="", _prBoard=null, _endSaw=false, _ac=null;\n' +
-    'var HOST_TYPES={}; var BUZZ={ on:false, said:"" }; function hideRoundIntro(){}\n' +
+    'var HOST_TYPES={}; var BUZZ={ on:false, said:"" }; function hideRoundIntro(){} function countdownStop(){} function countdownPreload(){} function hostNow(){ return Date.now(); }\n' +
     'function stopRing(){} function setRing(){} function tickRing(){} function applyColour(){} function unlockAudio(){} function paintNight(){} function alignTitle(){}\n' +
     'function celebrate(){ celebrateHook(); } function triviaEndShow(){} function timesUp(){} function answerUp(){} function noteHost(){} function tvSend(){} function cancelBackToAds(){} function scheduleBackToAds(){}\n' +
     'function renderLobby(){} function renderPaper(){} function drawLobbyQR(){} function paintLobbyName(){} function paintAnsOf(){} function countKeys(){ return 0; }\n' +
@@ -345,7 +345,7 @@ function hostRig(opts) {
   };
   var src = 'var _pv={ win:null, ready:false }; var DEMO=false;\n' +
     'function bcast(o){ send(o); gsend(o); } function clearTick(){} function hostError(m){ throw new Error("hostError: "+m); } function renderConsole(){ renderRun(); }\n' +
-    'function isDouble(){ return false; } function nextUpPanel(){ return null; } function endBtn(l){ return el("button","btn ghost",l); } function answeredCount(){ return 0; }\n' +
+    'function isDouble(){ return false; } function dblTag(){ return ""; } function nextUpPanel(){ return null; } function endBtn(l){ return el("button","btn ghost",l); } function answeredCount(){ return 0; }\n' +
     'function playerCount(){ return G.order.length; } function remainingSecs(){ return 0; } function renderPRRun(){} function renderPaperRun(){ return false; }\n' +
     'function reveal(){} function addTime(){} function nextQuestion(){} function vpAsk(){ return { then:function(){} }; } var endRoundCalls=0; function endRound(){ endRoundCalls++; stopFinale(); G.status="setup"; }\n' +
     'function apiPost(){ throw new Error("no network in this suite"); }\n' +

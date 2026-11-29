@@ -478,7 +478,7 @@
 <script src="/app/vp-screen-router.js"></script>
 <script src="/app/vp-celebrate.js"></script>
 <script src="/app/vp-buzzer.js"></script>   <!-- the time's-up buzzer (3 Nov 2026) -->
-<script src="/app/vp-countdown.js"></script>   <!-- the countdown sound: the last 10 seconds tick, then a buzz (Dean, 7 Nov 2026) -->
+<script src="/app/vp-countdown.js"></script>   <!-- the countdown sound: a real recording over the last 10 seconds (Dean, 7 Nov 2026; recordings 30 Nov 2026) -->
 <script src="/app/vp-sting.js"></script>   <!-- the start-of-game show; on unless ?sting=0 (1 Nov 2026) -->
 <script src="/app/vp-demo-clock.js"></script>   <!-- the sales-page demo's one clock, shared by the wall and the phone (7 Nov 2026) -->
 <script src="/app/vp-trivia-finale.js"></script>   <!-- the end of the night, one timeline shared with the console (INBOX 77-79) -->
@@ -613,6 +613,7 @@
     try{ setTimeout(alignTitle, 0); }catch(e){}
     for(var i=0;i<LAYERS.length;i++){ $(LAYERS[i]).classList.toggle("hidden", LAYERS[i]!==which); }
     hideRoundIntro();   // whatever the wall shows next, the intro is over
+    if(which!=="tvQ" && which!=="tvReveal") countdownStop();   // End game, the board, the lobby: the countdown recording never plays on
     /* THE JOIN NOW CARD: on the scores and the podium, not over the question (Dean, 3 Nov 2026: the four answers
        fill the lower half of the wall now, as approved), and not on the lobby, which is a join screen itself. */
     /* And never on the podium (Dean, 5 Nov 2026, INBOX 78): the winners' moment has no JOIN NOW card. */
@@ -767,6 +768,7 @@
     return n>52 ? " alen-4" : n>24 ? " alen-3" : n>14 ? " alen-2" : ""; }
   function renderQuestion(m){
     stopRing(); if(boardRollTimer){ clearTimeout(boardRollTimer); boardRollTimer=null; }
+    countdownStop(); countdownPreload();   // a new question: the last one's recording never runs on; this one's is ready in time
     var dur=m.secs || Math.max(1, Math.round((m.endsAt-hostNow())/1000));
     curQ={ qseq:m.qseq, options:m.options||[], endsAt:m.endsAt, dur:dur, correct:null, text:m.text||"", imageUrl:"", double:m.double===true,
            label:(m.qi && m.qtotal) ? ("Question "+m.qi+" of "+m.qtotal) : "Question",
@@ -811,6 +813,7 @@
   }
   function renderReveal(m){
     stopRing();
+    if(curQ && hostNow() < (Number(curQ.endsAt)||0) - 300) countdownStop();   // revealed early (everyone in, or the host): the countdown stops; at 0 its hit rings out
     /* WHICH QUESTION THIS ANSWER IS (INBOX 778(a), 19 Nov 2026). A TV that (re)loaded while the answer was up had no
        question to hang it on, so curQ had no qseq and the replay guard in onMsg never matched: every replay of the same
        answer (the console coming back from sleep, another hello) threw the cards away and the green glowed again. A
@@ -1086,28 +1089,39 @@
     try{ if(window.VPCelebrate && VPCelebrate.sound) return VPCelebrate.sound("answerup", { wall:true }); }catch(e){}
     return false;
   }
-  /* ---- THE COUNTDOWN SOUND (Dean, 7 Nov 2026: "Only the LAST 10 SECONDS ticks") ------------------------
-     OFF unless the venue switches it on (Advanced settings, saved for the venue). Each of the last ten
-     seconds ticks once, on the TV's own clock, then timesUp() buzzes at 0. The same limits as the buzzer:
-     only while a question is really running (a TV that reloads after the clock ran out stays quiet), never
-     after the host reveals early, never in a demo, never on the phones. Time the host adds stops the ticks
-     until the clock is back inside the last ten seconds. */
+  /* ---- THE COUNTDOWN SOUND (Dean, 7 Nov 2026: "Only the LAST 10 SECONDS"; a REAL RECORDING, 30 Nov 2026) ----------
+     OFF unless the venue switches it on (Advanced settings, saved for the venue). The recording is Dean's pick in
+     /app/vp-countdown.js (COUNTDOWN_SOUND), decoded when the question starts so it is ready in time, and started inside
+     the last ten seconds in step with the clock so its hit lands on 0. The same limits as the buzzer: only while a
+     question is really running (a TV that reloads after the clock ran out stays quiet), never after the host reveals
+     early, never in a demo, never on the phones. Time the host adds stops it; it starts again, in step, when the clock
+     is back inside the window. */
   var COUNT={ on:false };
+  function countdownPreload(){
+    if(VP_DEMO || !COUNT.on || !window.VPCountdown) return;
+    try{ if(!_ac) unlockAudio(); if(_ac) window.VPCountdown.preload(_ac); }catch(e){}
+  }
+  function countdownStop(){
+    if(curQ) curQ.cdOn=false;
+    try{ if(window.VPCountdown) window.VPCountdown.stop(_ac); }catch(e){}
+  }
   function countdownTick(remMs){
     if(!curQ) return;
-    if(remMs>10000){ curQ.lastTick=0; return; }
+    if(curQ.cdOn && curQ.cdEnds!==curQ.endsAt) countdownStop();   // the host added time: out of step, so stop and start again in step
+    if(remMs>10000){ if(curQ.cdOn) countdownStop(); return; }
     if(VP_DEMO || !COUNT.on || !curQ.live || curQ.buzzed || state.phase!=="question" || !window.VPCountdown) return;
-    var s=window.VPCountdown.due(remMs, curQ.lastTick);
-    if(!s) return;
-    curQ.lastTick=s;
+    var C=window.VPCountdown;
+    if(curQ.cdOn || !C.due(remMs)) return;
+    var q=curQ; q.cdOn=true; q.cdEnds=q.endsAt;
     try{ unlockAudio(); }catch(e){}
-    window.VPCountdown.play(_ac, function(ctx){ window.VPCountdown.tick(ctx, s); }, buzzSay);
+    C.play(_ac, function(ctx){ if(curQ!==q || !C.begin(ctx, remMs)) q.cdOn=false; }, buzzSay);   // not decoded yet: asked again on the next look
   }
   function setCountdown(on){
     COUNT.on=on===true;
+    if(!COUNT.on) countdownStop(); else countdownPreload();
     if(ringTimer && curQ && state.phase==="question"){ stopRing(); ringTimer=setInterval(tickRing, COUNT.on ? 100 : 300); }
   }
-  function dblWords(round){ return "Last round counts double"; }   // Dean's words, 11 Nov 2026 (INBOX 168/170 item 4b), for the default last round
+  function dblWords(round){ return round ? "Double points round" : "Last round counts double"; }   // a doubled ROUND: Dean's words of 30 Nov 2026 (option a); "the last N questions" keeps his 11 Nov words (INBOX 168/170 item 4b)
   /* The label in its slot, left of "Question N of M". live: a question just put up (the reveal never flashes). */
   function paintDouble(slot, on, round, live){
     if(!slot) return;

@@ -11,11 +11,12 @@ game Worker in jsc, which now saves game_prefs as the SQL does, merged) and chec
     - a venue that already had "the last 5 questions" opens on exactly that, with its box
     - no sideways scroll, every switch at least 44px tall, no script error
   THE NIGHT (TV 1920 and 1280, phone 390), the last round of 12 questions double, 12-second questions
-    - question 1: no label, no intro; the TV ticks 10 down to 1, a second apart, then ONE end sting; the phone is silent
-    - question 2 revealed early: no tick, no sting
+    - question 1: no label, no intro; the TV starts Dean's countdown RECORDING once (default 1, the clock ticking, 9 s
+      before time up), then ONE end at 0; the phone is silent (real recordings since 30 Nov 2026)
+    - question 2 revealed early: the recording never starts, nothing at 0
     - before question 11 the round intro: "Round 2" with "Double points" under it, about 2.6 seconds, no clock, no
       sound; then question 11 with the pink label LEFT of "Question 11 of 12" (same size, sentence case), flashing
-      3 times then steady; the phone says "Double points round"; the ring beats in the last three seconds
+      3 times then steady; the phone says "Double points round" (Dean, 30 Nov 2026, option a); the ring beats in the last three seconds
     - reduced motion: nothing moves; question 12 has the label and no second intro; the answer screen never flashes
 
 Pictures (VP_SHOTS): setting-*.jpg, tv-double-round-1920.jpg, phone-double-round-390.jpg.
@@ -72,6 +73,8 @@ SOUND = r'''(function(){ var L=window.__snd=[];
   AC.prototype.createOscillator=function(){ return new N("osc"); }; AC.prototype.createBufferSource=function(){ return new N("b"); };
   AC.prototype.createBuffer=function(c,n){ return { getChannelData:function(){ return new Float32Array(n); } }; };
   AC.prototype.resume=function(){ return Promise.resolve(); };
+  /* the countdown is a real MP3 now (30 Nov 2026): 'decoded' to a buffer as long as the file (256 kbps = 32000 bytes a second) */
+  AC.prototype.decodeAudioData=function(ab, ok){ var b={ duration:(ab && ab.byteLength ? ab.byteLength/32000 : 1) }; setTimeout(function(){ ok(b); }, 0); };
   window.AudioContext=AC; window.webkitAudioContext=AC; })();'''
 
 SETTING = r'''(function(){
@@ -108,7 +111,7 @@ PINK = 'rgb(255, 31, 142)'
 def line_checks(tag, q):
     """Badge LEFT, "Question N of M" RIGHT, one line, both readable, pink with white words, sentence case, no pill."""
     br, cr = q.get('br'), q.get('cr')
-    ok(tag + ': "Last round counts double" on the left, "Question N of M" on the right of the same line',
+    ok(tag + ': "Double points round" on the left, "Question N of M" on the right of the same line',
        bool(br and cr) and br[2] < cr[0] and abs((br[1] + br[3]) / 2 - (cr[1] + cr[3]) / 2) <= 3 and br[0] < q['W'] * 0.2 and cr[2] > q['W'] * 0.8, [br, cr, q.get('W')])
     ok(tag + ': both the same size and easy to read (at least 18px)', q.get('bfs', 0) >= 18 and abs(q.get('bfs', 0) - q.get('cfs', 0)) <= 1, [q.get('bfs'), q.get('cfs')])
     ok(tag + ': venueplay pink with white words, a plain rectangle (no pill)', q.get('bg') == PINK and q.get('fg') == 'rgb(255, 255, 255)' and q.get('rad', 99) < 12, [q.get('bg'), q.get('fg'), q.get('rad')])
@@ -174,7 +177,7 @@ def setting(r):
     s = r.json(h, SETTING)
     ok('an existing venue with nothing saved: Countdown sound is OFF', s.get('cd') == 'Off', s)
     ok('and Double points round is OFF, its round list greyed out', s.get('dbl') == 'Off' and s.get('selOff') is True, s)
-    ok('the countdown line says what it does, in plain words', s.get('cdNote') == 'The TV ticks for the last 10 seconds of each question, then buzzes when time is up.', s.get('cdNote'))
+    ok('the countdown line says what it does, in plain words', s.get('cdNote') == 'The TV plays a countdown for the last 10 seconds of each question, ending as time runs out.', s.get('cdNote'))
     shot(r, h, 'setting-off-1280.jpg')
     r.ask(h, 'var c=document.getElementById("cfgCount"); c.value="25"; c.dispatchEvent(new Event("input")); true')
     r.ask(h, 'document.querySelector(\'#cfgDouble [data-v="on"]\').click(); true'); time.sleep(0.3)
@@ -271,17 +274,17 @@ def night(r):
         time.sleep(0.4)
         q = r.json(tv, TVQ)
         lg = q.get('log') or []
-        ticks = [e for e in lg if e['k'] == 'tick']
+        starts = [e for e in lg if e['k'] == 'start']
         ends = [e for e in lg if e['k'] == 'end']
-        gaps = [ticks[i + 1]['at'] - ticks[i]['at'] for i in range(len(ticks) - 1)]
-        ok('TV: exactly 10 ticks in a 12-second question, 10 down to 1', [e['s'] for e in ticks] == list(range(10, 0, -1)), [e['s'] for e in ticks])
-        ok('  a second apart (within a quarter second)', len(gaps) == 9 and all(750 <= x <= 1250 for x in gaps), gaps)
-        ok('  starting about 2 seconds in, not at the start', bool(ticks) and 1.0 <= (ticks[0]['at'] / 1000.0 - shown_at) <= 3.5, ticks[:1] and (ticks[0]['at'] / 1000.0 - shown_at))
-        ok('  then ONE end sting, a second after the last tick', len(ends) == 1 and bool(ticks) and 700 <= ends[0]['at'] - ticks[-1]['at'] <= 1400, [len(ends), ends and ticks and ends[0]['at'] - ticks[-1]['at']])
+        ok('TV: the countdown recording starts ONCE in a 12-second question: Dean\'s pick, default 1 (the clock ticking)', len(starts) == 1 and starts[0].get('sound') == '1', starts)
+        ok('  on time, from its beginning (fetched and decoded when the question went up)', bool(starts) and starts[0].get('offset', 9) <= 0.15, starts)
+        ok('  about 3 seconds in (9 s before time up), not at the start', bool(starts) and 2.0 <= (starts[0]['at'] / 1000.0 - shown_at) <= 4.5, starts[:1] and (starts[0]['at'] / 1000.0 - shown_at))
+        ok('  then ONE end at 0, about 9 seconds after it started', len(ends) == 1 and bool(starts) and 8000 <= ends[0]['at'] - starts[0]['at'] <= 10000, [len(ends), ends and starts and ends[0]['at'] - starts[0]['at']])
         ok('the phone made no sound at all', r.json(ph, PHONEQ).get('snd') == 0, r.json(ph, PHONEQ))
 
         print('question 2, revealed early')
-        before = len(r.json(tv, TVQ).get('log') or [])
+        played = lambda lg: [e for e in lg if e.get('k') in ('start', 'end')]   # a 'stop' as the next question goes up is the TV tidying, not a sound
+        before = len(played(r.json(tv, TVQ).get('log') or []))
         if btn(r, host, 'Reveal answer', secs=3) is True: btn(r, host, 'Reveal answer', click=True)
         ok('the console offers the next question', btn(r, host, nxt, secs=30) is True, r.ask(host, BTNS))
         btn(r, host, nxt, click=True)
@@ -290,7 +293,7 @@ def night(r):
         ok('the TV goes to the answer', r.until(tv, '(function(d){ var v=d && d.getElementById("tvReveal"); return !!v && !v.classList.contains("hidden"); })(' + GF + ')', 8) is True, r.ask(host, BTNS))
         time.sleep(12)
         lg = r.json(tv, TVQ).get('log') or []
-        ok('revealed with 11 seconds left: no tick and no sting on question 2', len(lg) == before, lg[before:])
+        ok('revealed with 11 seconds left: the recording never started on question 2, nothing at 0', len(played(lg)) == before, played(lg)[before:])
 
         print('on to question 10')
         for n in range(3, 11):
@@ -304,7 +307,7 @@ def night(r):
         time.sleep(max(0, revealed_at + 3.5 - time.time()))
 
         print('the round intro, then question 11 (the double points round)')
-        lg0 = len(r.json(tv, TVQ).get('log') or [])
+        lg0 = len(played(r.json(tv, TVQ).get('log') or []))
         t_next = time.time()
         btn(r, host, nxt, click=True)
         ok('the TV puts up the round intro: "Round 2" with "Double points" under it', r.until(tv, '(function(x){ return !!x && x.intro; })(' + TVQ + ')', 5) is True, r.ask(tv, 'JSON.stringify(' + TVQ + ')'))
@@ -319,14 +322,14 @@ def night(r):
         ok('  not sooner than 2 seconds (the intro is not cut short) and not later than 5', 2.0 <= took <= 5.0, took)
         q = r.json(tv, TVQ)
         ok('  the intro is gone', q.get('intro') is False, q)
-        ok('TV: "Last round counts double" on the question', q.get('badge') == 'Last round counts double', q)
+        ok('TV: "Double points round" on the question (Dean, 30 Nov 2026, option a)', q.get('badge') == 'Double points round', q)
         ok('  it flashes 3 times as the question goes up', q.get('anim') == 'dblflash' and q.get('iters') == '3', [q.get('anim'), q.get('iters')])
-        ok('  nothing was played during the intro', len(q.get('log') or []) == lg0, (q.get('log') or [])[lg0:])
-        ok('the phone says "Counts double"', r.until(ph, '(function(){ var b=document.querySelector("#pqCount .dblpts"); return !!b && b.textContent==="Counts double"; })()', 15) is True, r.ask(ph, 'JSON.stringify(' + PHONEQ + ')'))
+        ok('  nothing was played during the intro', len(played(q.get('log') or [])) == lg0, played(q.get('log') or [])[lg0:])
+        ok('the phone says "Double points round"', r.until(ph, '(function(){ var b=document.querySelector("#pqCount .dblpts"); return !!b && b.textContent==="Double points round"; })()', 15) is True, r.ask(ph, 'JSON.stringify(' + PHONEQ + ')'))
         p = r.json(ph, PHONEQ)
         ok('phone 390: the badge fits on the screen, no sideways scroll', p.get('right', 999) <= p.get('W', 0) and p.get('sw', 999) <= p.get('W', 0), p)
         shot(r, ph, 'phone-double-round-390.jpg')
-        ok('the console says it too', 'COUNTS DOUBLE' in (r.ask(host, 'document.body.innerText') or ''), '')
+        ok('the console says it too: "Double points round" on the question line', r.ask(host, '[].some.call(document.querySelectorAll(".qmeta b"),function(b){ return b.textContent==="Double points round"; })') is True, '')
         time.sleep(2.0)   # the three flashes (1.5 s) are over before the colours are read
         line_checks('TV 1920', r.json(tv, TVQ))
         shot(r, tv, 'tv-double-round-1920.jpg')
@@ -352,13 +355,13 @@ def night(r):
         print('question 12: still double, no second intro')
         btn(r, host, 'Reveal answer', secs=3); reveal_now(r, host)
         btn(r, host, nxt, secs=40); btn(r, host, nxt, click=True)
-        ok('question 12 comes straight up (no intro this time)', r.until(tv, '(function(x){ return !!x && x.shown && /Question 12 of 12/.test(x.count) && x.badge==="Last round counts double"; })(' + TVQ + ')', 3) is True,
+        ok('question 12 comes straight up (no intro this time)', r.until(tv, '(function(x){ return !!x && x.shown && /Question 12 of 12/.test(x.count) && x.badge==="Double points round"; })(' + TVQ + ')', 3) is True,
            r.ask(tv, 'JSON.stringify(' + TVQ + ')'))
         rv = None
         reveal_now(r, host)
         if r.until(tv, '(function(d){ var v=d && d.getElementById("tvReveal"); return !!v && !v.classList.contains("hidden"); })(' + GF + ')', 8) is True:
             rv = r.json(tv, REVQ)
-        ok('the answer screen keeps the label, steady (it never flashes there)', bool(rv) and rv.get('badge') == 'Last round counts double' and rv.get('anim') == 'none', rv)
+        ok('the answer screen keeps the label, steady (it never flashes there)', bool(rv) and rv.get('badge') == 'Double points round' and rv.get('anim') == 'none', rv)
         q = r.json(tv, TVQ)
         ok('no script error on the TV, the phone or the console', q.get('errs') == 0 and r.ask(ph, 'window.__errs.length') == 0 and r.ask(host, 'window.__errs.length') == 0,
            [q.get('errs'), r.ask(ph, 'JSON.stringify(window.__errs)'), r.ask(host, 'JSON.stringify(window.__errs)')])
