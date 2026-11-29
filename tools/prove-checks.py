@@ -34472,7 +34472,7 @@ MUTATIONS = [
      "if (a.action === 'venue_unmarked_test') out.add(id);",
      'the monthly report and news forget which venues were marked as tests'),
     ('test-hide-test-venues-914.js', 'venueplay/app/hq.html',
-     'function hideAsTest(v){ return !S.showTest && isTest(v); }',
+     'function hideAsTest(v){ return !S.showTest && isTestAny(v); }',
      'function hideAsTest(v){ return false; }',
      'HQ stops hiding marked test venues anywhere'),
     # ---- 27 Nov 2026: INBOX 919, tools/test-cancelled-card-919.js (the HQ cancelled-venue card tells the truth: trial vs paid, real spend, exact time, real nights)
@@ -34973,6 +34973,27 @@ MUTATIONS = [
      '        setTabBadge("quiet", quietListFrom(res).filter(function(v){ return !quietContacted(v.id); }).length, quietUnsure(res));',
      '        setTabBadge("quiet", quietListFrom(res).filter(function(v){ return !quietContacted(v.id); }).length);',
      'S-D: on page load the Quiet badge is a bare count during a count outage (only a source-text check covered it)'),
+    # ---- 29 Nov 2026: row 949-shoulds, HQ audit finding 4: the HQ LISTS hide a test venue by the same rule as the numbers (mark OR name)
+    ('test-hide-test-venues-914.js', 'venueplay/app/hq.html',
+     '  function hideAsTest(v){ return !S.showTest && isTestAny(v); }',
+     '  function hideAsTest(v){ return !S.showTest && isTest(v); }',
+     'finding 4: the lists hide by the mark alone again, so a test-named venue is on Venues, Live, Cancelled and Billing health'),
+    ('hq-lists-in-chrome.test.py', 'venueplay/app/hq.html',
+     '  function hideAsTest(v){ return !S.showTest && isTestAny(v); }',
+     '  function hideAsTest(v){ return !S.showTest && isTest(v); }',
+     'finding 4: in the real page a test-named venue with no mark is back on the Venues list'),
+    ('test-hide-test-venues-914.js', 'venueplay/app/hq.html',
+     '    if(S.vFilter==="test") return isTestAny(v);',
+     '    if(S.vFilter==="test") return isTest(v);',
+     'finding 4: "Test venues" cannot find a venue hidden by its name'),
+    ('test-hide-test-venues-914.js', 'venueplay/app/hq.html',
+     ": (testByName(v) ? ' <span class=\"badge gold\" title=",
+     ": (false ? ' <span class=\"badge gold\" title=",
+     'finding 4: a venue hidden by its name shows no reason when Show test venues brings it back'),
+    ('test-hide-test-venues-914.js', 'venueplay/app/hq.html',
+     '      S.tvTypes = tvTypesSummary(all, function(id){ return !!(S.testFlag && S.testFlag[id]) || testByName(venueById(id)); }, Date.now());',
+     '      S.tvTypes = tvTypesSummary(all, function(id){ return !!(S.testFlag && S.testFlag[id]); }, Date.now());',
+     'finding 4: the TV types count keeps a test-named venue in'),
 ]
 
 

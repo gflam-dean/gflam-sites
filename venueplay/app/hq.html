@@ -1213,7 +1213,7 @@
         });
     }
     return page(0).then(function(all){
-      S.tvTypes = tvTypesSummary(all, function(id){ return !!(S.testFlag && S.testFlag[id]); }, Date.now());
+      S.tvTypes = tvTypesSummary(all, function(id){ return !!(S.testFlag && S.testFlag[id]) || testByName(venueById(id)); }, Date.now());   // row 949-shoulds: the one test rule
       if (out) out.innerHTML = tvTypesHtml(S.tvTypes);
       var spans = document.querySelectorAll("[data-tvtype]");
       for (var i = 0; i < spans.length; i++) spans[i].innerHTML = tvTypeBadge(S.tvTypes.perVenue[spans[i].getAttribute("data-tvtype")]);
@@ -2583,8 +2583,14 @@
      the Venues filter has its own "Test venues" option. A venue that cannot be found is worse
      than one that is in the way: this is a default, not a delete. */
   function isTest(v){ return !!(S.testFlag && S.testFlag[v && v.id]); }
-  // The one question every list asks: should this venue be on screen at all?
-  function hideAsTest(v){ return !S.showTest && isTest(v); }
+  /* The one question every list asks: should this venue be on screen at all?
+     Row 949-shoulds (HQ numbers audit finding 4, 29 Nov 2026): the LISTS now use the same test rule as the numbers: marked
+     by HQ OR test by its slug or name (testByName, the Worker's vpbTrustedVenueIsReal rule). Before, a test-named venue
+     (for example "Test Bravo Bar") was out of every number but still on Venues, Live, Cancelled, Billing health and Usage.
+     "Show test venues" still brings every one back, and the Venues filter "Test venues" lists both kinds. A house venue is
+     not a test: it stays on the lists (row 949), as before. */
+  function isTestAny(v){ return isTest(v) || testByName(v); }
+  function hideAsTest(v){ return !S.showTest && isTestAny(v); }
   /* The same question for a list that only has an id (row 914, 27 Nov 2026: billing health lines carry venue_id). Still ONE rule: it asks hideAsTest. */
   function hideAsTestId(id){ var v=id ? venueById(id) : null; return !!v && hideAsTest(v); }
   function loadTestFlags(rows){
@@ -2670,7 +2676,7 @@
        "there is no cancelled filter in HQ so we cant see them all on one screen". */
     if(S.vFilter==="cancelling" && !(isCancelling(v) && !isArchived(v))) return false;
     // "Test venues" is the one filter that goes looking for them; everything else hides them.
-    if(S.vFilter==="test") return isTest(v);
+    if(S.vFilter==="test") return isTestAny(v);   // row 949-shoulds: marked or test by name
     if(hideAsTest(v)) return false;
     if(S.vSearch && !ignoreSearch){
       var q=S.vSearch.toLowerCase();
@@ -2742,7 +2748,7 @@
       var billBadge=v.group_id ? '<span class="badge grouped">'+esc(groupName(v.group_id))+'</span>'
         : (inAccount ? '<span class="badge grouped">Account &middot; '+acctCount[v.founding_id]+' venues</span>'
         : '<span class="badge indep">Independent</span>');
-      var testBadge = (isTest(v) ? ' <span class="badge gold">Test</span>' : '') + (isProspect(v) ? ' <span class="badge grouped">Prospect</span>' : '');
+      var testBadge = (isTest(v) ? ' <span class="badge gold">Test</span>' : (testByName(v) ? ' <span class="badge gold" title="Its name or web address says test, so it is treated as a test venue everywhere in HQ. It is not marked.">Test by name</span>' : '')) + (isProspect(v) ? ' <span class="badge grouped">Prospect</span>' : '');
       var statusCell = stateBadgeFor(v) + needsStateBadge(v);
       /* Its own span, so the minute-by-minute refresh below can repaint JUST this badge without
          re-rendering a table somebody may be half way through using. */

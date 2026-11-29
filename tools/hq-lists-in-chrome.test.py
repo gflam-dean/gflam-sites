@@ -142,6 +142,9 @@ try:
     ok('active, quiet, cancelling-but-still-playing and UNPAID venues are listed',
        all(n in shown for n in ['Active Arms', 'Quiet Rung Hotel', 'Unpaid Club', 'Leaving Lounge']), shown)
     ok('ended and archived venues are not', 'Ended Bowls' not in shown and 'Archived Hotel' not in shown, shown)
+    # Row 949-shoulds (HQ audit finding 4): one test rule for lists and numbers: a venue that is a test by its name is off
+    # the list with no mark; Show test venues brings it back, saying why. A house venue stays on the list.
+    ok('a test venue by name (Test Bravo Bar, not marked) is not on the Venues list; the house venue is', 'Test Bravo Bar' not in shown and 'House Bar' in shown, shown)
     # 3 Nov 2026: the "Show cancelled" tick became the Cancelled option in the drop-down, one place to find them.
     ok('the Cancelled option says how many have left', S.js(sid, 'document.querySelector(\'#venueFilter option[value="cancelled"]\').textContent') == 'Cancelled (2)',
        S.js(sid, '(document.querySelector(\'#venueFilter option[value="cancelled"]\')||{}).textContent'))
@@ -229,6 +232,13 @@ try:
     ok('written to the audit log by Dean', len(mark) == 2 and any(m.get('actor_label') == 'Dean' for m in mark), mark)
     ok('and the Cancelled badge drops to 2', badge(sid, 'cancelled') == '2', badge(sid, 'cancelled'))
     shot(sid, 'hq-cancelled-after-mark')
+    # Row 949-shoulds (finding 4), at the end of this tab so the switch cannot race the badge checks above.
+    S.js(sid, 'document.getElementById("showTest").click(); true')
+    S.until(sid, '[].some.call(document.querySelectorAll("#venueRows .vn"), function(e){return e.textContent==="Test Bravo Bar";})', 10)
+    tb = S.js(sid, '(function(){var e=[].filter.call(document.querySelectorAll("#venueRows .vn"),function(e){return e.textContent==="Test Bravo Bar";})[0];return e ? e.closest("tr").textContent : "";})()') or ''
+    ok('with Show test venues ticked it is back, tagged "Test by name"', 'Test by name' in tb, tb)
+    S.js(sid, 'document.getElementById("showTest").click(); true')
+    S.until(sid, '![].some.call(document.querySelectorAll("#venueRows .vn"), function(e){return e.textContent==="Test Bravo Bar";})', 10)
     errs = S.js(sid, 'JSON.stringify(window.__errs||[])')
     ok('no script error on the page', errs == '[]', errs)
     S.close_tab(tid)
@@ -314,7 +324,7 @@ finally:
 total = PASS[0] + FAIL[0]
 print('')
 print('%d of %d checks passed' % (PASS[0], total))
-EXPECTED = 39
+EXPECTED = 41
 if total != EXPECTED:
     print('EXPECTED %d checks and ran %d.' % (EXPECTED, total))
     sys.exit(1)
