@@ -1580,7 +1580,7 @@
   "counted_by": "lines"
  },
  "tools/test-screen-history.js": {
-  "checks": 60,
+  "checks": 65,
   "counted_by": "lines"
  },
  "tools/test-screen-key-rotates.js": {

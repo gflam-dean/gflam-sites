@@ -20776,6 +20776,29 @@ async function vpaHandleScreenRestore(request, env, json) {
   /* What's on (migration 177): a version recorded with events puts its events back; one from before 177 leaves today's
      events alone (it never held any, so it cannot say they were not there). */
   if (Array.isArray(src.events)) row.events = src.events;
+  /* A VIDEO THE BUCKET NO LONGER HOLDS IS NOT PUT BACK (review 30 Nov 2026, N2). A save deletes a removed video from
+     R2 at once, so an older version can name a file that is gone. Restoring it would bring back a slide every TV
+     leaves out, and the venue's next slide save would be refused ("One of your videos is no longer stored") until
+     someone found and removed it. So each video address is checked against the bucket (head) BEFORE the write: one
+     that is gone, or not this venue's, is left out of the restored slides and named in videos_left_out. A bucket
+     that cannot answer refuses the restore, nothing changed (unknown is not "gone": dropping a file that is there
+     would leave it unsaved, and the next sweep would delete it). With no bucket bound, nothing is checked. */
+  const videosLeftOut = [];
+  if (vpbVideosOn(env)) {
+    const kept = [];
+    for (const s of row.slides) {
+      if (!(s && s.video_url)) { kept.push(s); continue; }
+      const vu = String(s.video_url);
+      const k = vpbOurVideoUrl(vu, venueId) ? vpbVideoKey(vu) : '';
+      let hd = null;
+      if (k) {
+        try { hd = await env.VP_VIDEOS.head(k); }
+        catch (e) { return json({ error: 'Could not check the videos in that version just now. Nothing was changed. Try again in a minute.' }, 503); }
+      }
+      if (hd) kept.push(s); else videosLeftOut.push(vu);
+    }
+    row.slides = kept;
+  }
   const res = await vpbWriteScreen(env, row, { via: 'hq_restore', route: 'screen-restore', admin: actor.actorId || null,
                                                label: actor.label || 'admin', role: actor.role || null, restored_from: hid });
   if (!res.ok) {
@@ -20793,8 +20816,9 @@ async function vpaHandleScreenRestore(request, env, json) {
   await vpaAudit(env, actor, 'screen_restored', 'venue:' + venueId, {
     history_id: hid, from_op: entry.op, from_at: entry.changed_at, name: venue.name,
     before: was.ok ? vpbScreenSummary(was.row) : 'unread', after: vpbScreenSummary(row), missing_files: missing.length,
+    videos_left_out: videosLeftOut.length,
   });
-  return json({ ok: true, restored: vpaScreenVersion(row), missing_files: missing });
+  return json({ ok: true, restored: vpaScreenVersion(row), missing_files: missing, videos_left_out: videosLeftOut });
 }
 
 /* The nightly check (scheduled). Migration 114's function writes 'drift' and 'vanished' rows for

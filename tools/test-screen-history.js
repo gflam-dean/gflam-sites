@@ -255,6 +255,37 @@ if (typeof crypto === 'undefined') {
   r = await restore(DEAN, e[0].id);
   check('...and a restore onto a venue that no longer exists says so and writes nothing', r.status === 404 && /no longer exists/.test(r.body.error) && JSON.stringify(screenOf(TUGUN)) === before, r);
 
+  /* review 30 Nov 2026 (N2): a restore checks every video address against the R2 bucket before the write. */
+  print('restore leaves out a video the bucket no longer holds');
+  world();
+  var VB = 'https://api.venueplay.com.au/screen-video/' + TUGUN + '/', VKEEP = TUGUN + '/1-keep.mp4', VGONE = TUGUN + '/2-gone.mp4';
+  var vobjs = {}, vheads = [], vthrow = false;
+  vobjs[VKEEP] = { size: 40, customMetadata: { seconds: '12' }, uploaded: new Date(Date.now() - 3600000) };
+  var VBUCKET = { head: function (k) { vheads.push(k); if (vthrow) return Promise.reject(new Error('r2 down')); return Promise.resolve(vobjs[k] ? { size: vobjs[k].size, customMetadata: vobjs[k].customMetadata } : null); },
+                  list: function (o) { return Promise.resolve({ objects: Object.keys(vobjs).filter(function (k) { return k.indexOf(o.prefix) === 0; }).map(function (k) { return { key: k, size: vobjs[k].size, uploaded: vobjs[k].uploaded }; }), truncated: false }); },
+                  'delete': function (ks) { [].concat(ks).forEach(function (k) { delete vobjs[k]; }); return Promise.resolve(); },
+                  put: function () { return Promise.resolve(null); }, get: function () { return Promise.resolve(null); } };
+  var VENV = Object.assign({}, ENV, { VP_VIDEOS: VBUCKET });
+  var vslides = [{ image_url: AD1, seconds: 7 }, { video_url: VB + '1-keep.mp4', seconds: 12 }, { video_url: VB + '2-gone.mp4', seconds: 20 },
+                 { video_url: 'https://api.venueplay.com.au/screen-video/' + OTHER + '/3-theirs.mp4', seconds: 5 }];
+  tbl('vp_venue_screen_history').push({ id: ++HID, venue_id: TUGUN, slug: 'tugun-bowls', op: 'vanished',
+    old_row: { venue_id: TUGUN, slug: 'tugun-bowls', slides: vslides, draws: [], raffle: null, logo_url: null }, new_row: null, via: 'nightly-check', actor: { label: 'nightly check' } });
+  var VHID = HID;
+  r = await vpaHandleScreenRestore(req(DEAN, { venue_id: TUGUN, history_id: VHID }), VENV, J);
+  back = screenOf(TUGUN);
+  check('a version naming a video the bucket no longer holds: put back WITHOUT it (and without another venue\'s), the picture and the stored video kept',
+    r.status === 200 && back.slides.length === 2 && back.slides[0].image_url === AD1 && back.slides[1].video_url === VB + '1-keep.mp4', { r: r.body, s: back.slides });
+  check('the answer names the videos left out, and the audit counts them', JSON.stringify(r.body.videos_left_out) === JSON.stringify([VB + '2-gone.mp4', vslides[3].video_url])
+    && last(audits('screen_restored')).detail.videos_left_out === 2 && vheads.indexOf(VGONE) !== -1 && vheads.indexOf(VKEEP) !== -1, { r: r.body, h: vheads });
+  r = await vpbScreenSave(req(OWNER, { venue_id: TUGUN, slides: back.slides }), VENV, J);
+  check('so the venue\'s next slide save goes through (it used to be refused: "no longer stored")', r.status === 200 && !!vobjs[VKEEP], r);
+  var vbefore = JSON.stringify(screenOf(TUGUN)), vwrites = WRITES.length; vthrow = true;
+  r = await vpaHandleScreenRestore(req(DEAN, { venue_id: TUGUN, history_id: VHID }), VENV, J);
+  check('a bucket that cannot answer: the restore is refused in words, nothing written', r.status === 503 && /Nothing was changed/.test(r.body.error) && WRITES.length === vwrites && JSON.stringify(screenOf(TUGUN)) === vbefore, r);
+  vthrow = false; vheads = [];
+  r = await vpaHandleScreenRestore(req(DEAN, { venue_id: TUGUN, history_id: VHID }), ENV, J);
+  check('no bucket bound: the version is put back exactly, nothing asked of a bucket', r.status === 200 && screenOf(TUGUN).slides.length === 4 && vheads.length === 0 && (r.body.videos_left_out || []).length === 0, r.body);
+
   print('before migration 114 is run');
   world(); NO_HISTORY = true;
   r = await getHistory(DEAN);

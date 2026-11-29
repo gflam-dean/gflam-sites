@@ -744,6 +744,15 @@ MUTATIONS = [
      "  if (!/^\\d+$/.test(saidRaw)) return json({ error: 'The video did not come through. Try again.' }, 411);\n",
      '',
      'an upload with no Content-Length is read anyway'),
+    # ---- 30 Nov 2026 (job 256 fix round, review-256-on-T3c N2): a restore checks each video against the bucket first.
+    ('every logo and slide write names who wrote it and is audited before and after; HQ reads the history, never a venue; owner/accounts restore exactly; nothing deletes a stored picture or logo', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     '      if (hd) kept.push(s); else videosLeftOut.push(vu);',
+     '      kept.push(s);',
+     'a restore brings back a video the bucket no longer holds'),
+    ('every logo and slide write names who wrote it and is audited before and after; HQ reads the history, never a venue; owner/accounts restore exactly; nothing deletes a stored picture or logo', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "        catch (e) { return json({ error: 'Could not check the videos in that version just now.",
+     "        catch (e) { hd = null; } if (false) { return json({ error: 'Could not check the videos in that version just now.",
+     'a restore drops a stored video when the bucket cannot answer'),
     # ---- 30 Nov 2026 (job 256 fix round, review-256-on-T3c M1): the upload streams into the bucket. The row that
     # broke vpbReadCapped is retargeted at the put itself (vpbReadCapped is gone). Each proven red by hand, 30 Nov 2026.
     ('test-video-slides-256.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
