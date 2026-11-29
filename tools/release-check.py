@@ -93,14 +93,67 @@ if __name__ == '__main__':
     parse_cmdline(sys.argv[1:])   # exits here on --help (0) or anything unknown (2); nothing has run yet
 
 
+def _js_code_and_strings(text):
+    """The text with // and /* */ comments removed (outside quotes), string literals kept with their quotes.
+    The code stops at the first `;` outside quotes and comments: that is where the statement ends.
+    A small reader, not a parser: enough that a comment can never carry a helper's order= and the body stops where
+    its statement does (30 Nov 2026 review of the helper path: six fixtures it wrongly passed)."""
+    out, q, k, n = [], None, 0, len(text)
+    while k < n:
+        ch = text[k]
+        if q:
+            out.append(ch)
+            if ch == '\\' and k + 1 < n:
+                out.append(text[k + 1])
+                k += 2
+                continue
+            if ch == q:
+                q = None
+            k += 1
+            continue
+        if ch in '\'"`':
+            q = ch
+            out.append(ch)
+        elif text.startswith('//', k):
+            nl = text.find('\n', k)
+            k = n if nl < 0 else nl
+            continue
+        elif text.startswith('/*', k):
+            e = text.find('*/', k + 2)
+            k = n if e < 0 else e + 2
+            out.append(' ')
+            continue
+        elif ch == ';':
+            return ''.join(out)
+        else:
+            out.append(ch)
+        k += 1
+    return ''.join(out)
+
+
+# A line that opens ANOTHER function: a helper defined above it is not in the call's scope (or not provably so).
+_FN_BOUNDARY = re.compile(
+    r'\s*(?:export\s+(?:default\s+)?)?(?:async\s+)?function\b'            # function f / async function / export ...
+    r'|.*[=(:,]\s*(?:async\s+)?function\b'                                   # a function expression: = function (
+    r'|.*=>\s*\{\s*(?://.*)?$'                                                 # an arrow block: const g = async (env) => {
+    r'|\s*(?:static\s+)?(?:async\s+)?(?!(?:if|for|while|switch|catch|with|return|else)\b)'
+    r'[A-Za-z_$][\w$]*\s*\([^()]*\)\s*\{\s*$')                                  # a method head: async name(a) {
+# A line that starts a new statement of its own, so a helper's body never reads into its neighbour's.
+_NEW_STMT = re.compile(r'\s*(?:export\s+)?(?:const|let|var|function|async\s+function)\b')
+
+
 def paged_query_helper_ordered(lines, i, stmt):
     """D6 (paged reads are ordered), for a query string BUILT BY A LOCAL HELPER (30 Nov 2026).
     vpaOptinCsv writes its three opt-in reads as vpaSelectAll(env, 'v_vp_player_optins', optinQ('cols')), and the
     &order= sits in optinQ's own body a few lines up, so a scan of the call's statement alone called a really ordered
     read unordered. Accepted ONLY when the call's query argument is a call of a helper defined as
-    `const NAME = (...) =>` at most 40 lines above, inside the same function (no `function` line in between), and
-    that definition, read to its closing `;` (at most 12 lines), itself carries order=. Comment lines in the
-    definition are dropped first, so an order= in a comment proves nothing. Anything else is still unordered."""
+    `const NAME = (...) =>` at most 40 lines above, inside the same function (no line opening another function in
+    between: `function`, `export ... function`, `= function (`, an arrow block `=> {`, a method head), and that
+    definition, read to its first `;` outside quotes and comments (at most 12 lines, and never past a line that
+    starts a new const/let/var/function), itself ADDS the order as a literal: '&order=, "&order= or `&order=.
+    Every // and /* */ comment is dropped first, so an order= in a comment proves nothing; an order= tested as a
+    string or inside some other text proves nothing either. Anything else is still unordered.
+    Hardened 30 Nov 2026 (queue/tue-hardening-30nov) from the 30 Nov review's 16 fixtures."""
     m = re.search(r"Select(?:All)?\(env, '[a-z_]+',\s*([A-Za-z_$][\w$]*)\(", stmt) or \
         re.search(r"sbGetAll\(env, '[a-z_]+',\s*([A-Za-z_$][\w$]*)\(", stmt)
     if not m:
@@ -108,15 +161,16 @@ def paged_query_helper_ordered(lines, i, stmt):
     name = m.group(1)
     for k in range(i - 1, max(-1, i - 41), -1):
         ln = lines[k]
-        if re.match(r'\s*(?:async\s+)?function\s', ln):
-            return False
         if re.match(r'\s*const\s+' + re.escape(name) + r'\s*=\s*\([^)]*\)\s*=>', ln):
-            body = []
-            for j in range(k, min(len(lines), k + 12)):
-                body.append(re.sub(r'//.*$', '', lines[j]) if lines[j].strip().startswith('//') else lines[j])
-                if lines[j].rstrip().endswith(';'):
+            body = [ln]
+            for j in range(k + 1, min(len(lines), k + 12)):
+                if _NEW_STMT.match(lines[j]):
                     break
-            return 'order=' in re.sub(r'/\*.*?\*/', '', '\n'.join(body), flags=re.S)
+                body.append(lines[j])
+            code = _js_code_and_strings('\n'.join(body))
+            return re.search(r'[\'"`]&order=', code) is not None
+        if _FN_BOUNDARY.match(ln):
+            return False
     return False
 
 
