@@ -11297,6 +11297,20 @@ MUTATIONS = [
      '  // cap reached: return what we have',
      'the opt-in export hands a venue a SHORT copy of its own customer list and reports '
      'success, which is the fault this function exists to prevent arriving by another route'),
+    # 30 Nov 2026 (review of final4 section 2, migration 246): the export's order must be TOTAL. Back to the old
+    # three-key order, tied rows repeat and skip at a page boundary and the suite's fake loses 2 of 6 people.
+    ('a failed page throws instead of truncating the export',
+     'venueplay-backend/worker/venueplay-api-FULL.js',
+     "      + '&order=opted_in_at.desc,email.asc,mobile.asc,src.asc,row_id.asc';",
+     "      + '&order=opted_in_at.desc,email.asc,mobile.asc';",
+     'two opted-in rows that tie on time, email and mobile page as one row twice and the other never, so a '
+     'person is missing from the venue\'s own customer list with no error'),
+    # ...and src alone is not unique (two players tie on it): row_id is the half that makes it total.
+    ('a failed page throws instead of truncating the export',
+     'venueplay-backend/worker/venueplay-api-FULL.js',
+     "      + '&order=opted_in_at.desc,email.asc,mobile.asc,src.asc,row_id.asc';",
+     "      + '&order=opted_in_at.desc,email.asc,mobile.asc,src.asc';",
+     'two players who tie on time, email and mobile still tie on src, so one repeats and one is skipped'),
 
     ('the venue list is complete and still one call for a host',
      'venueplay/app/vp-session.js',
@@ -11322,7 +11336,7 @@ MUTATIONS = [
     # reads). This proves that path is not a blanket pass: take the order out of optinQ and the three reads go red.
     ('paged reads in venueplay-api-FULL.js are ordered',
      'venueplay-backend/worker/venueplay-api-FULL.js',
-     "      + '&order=opted_in_at.desc,email.asc,mobile.asc';",
+     "      + '&order=opted_in_at.desc,email.asc,mobile.asc,src.asc,row_id.asc';",
      "      + '';",
      "the venue's opt-in export pages its own customer list with no order, so a row can repeat and another be "
      'skipped at a page boundary, and the venue is handed a short list'),

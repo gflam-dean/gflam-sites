@@ -1296,7 +1296,7 @@
   "counted_by": "lines"
  },
  "tools/test-optin-fails-closed.js": {
-  "checks": 10,
+  "checks": 18,
   "counted_by": "lines"
  },
  "tools/test-optin-held-back.js": {
