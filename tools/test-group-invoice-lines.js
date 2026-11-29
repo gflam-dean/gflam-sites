@@ -387,6 +387,23 @@ async function main() {
       && t.free.words === 'First month free to 15/12/2026: 22 of 30 days (73%) taken off';
   })());
 
+  var rem = await render('upcoming', mbInv({ billing_reason: 'upcoming', status: 'draft', amount_paid: 0, starting_balance: -92, ending_balance: 0, amount_due: 8908 }), true);
+  check('row 565 (review MUST 1): the payment reminder says the 92c once, not again as "players you released earlier"',
+    !!rem && visible(rem.html).indexOf('First month free to 04/12/2026') !== -1 && visible(rem.html).indexOf('released earlier') === -1, rem && visible(rem.html).slice(0, 900));
+  var rem2 = await render('upcoming', mbInv({ billing_reason: 'upcoming', status: 'draft', amount_paid: 0, starting_balance: -592, ending_balance: 0, amount_due: 8408 }), true);
+  check('row 565 (review MUST 1): with $5 of other credit, the reminder box says only the $5.00',
+    !!rem2 && /We have applied \$5\.00 from/.test(visible(rem2.html)), rem2 && visible(rem2.html).slice(0, 900));
+  WORLD.venues = [ROYAL, GRAND, TUGUN];
+  var remOld = await render('upcoming', inv([planLine(45, 250, PLAN_M)], { billing_reason: 'upcoming', status: 'draft', amount_paid: 0, starting_balance: -500, ending_balance: 0, amount_due: 10750 }), true);
+  check('row 565: a group with no new pub keeps the reminder box as before ($5.00 from players you released earlier)',
+    !!remOld && /We have applied \$5\.00 from players you released earlier/.test(visible(remOld.html)), remOld && visible(remOld.html).slice(0, 600));
+  var T10 = function (players) { return V('v-t2', 'Tugun Tavern', players, { free_month_at: '2026-11-15T00:00:00Z', free_month_cents: 1833 }); };
+  check('row 565 (review MUST 2): a pub cut from 10 to 8 players after its add (banked 1833c no longer 8 x 22/30) gets no line, the credit stays unnamed',
+    noFree(s565({ starting_balance: -1833 - 500, ending_balance: 0, amount_paid: 9000 + 2000 - 2333, amount_due: 9000 + 2000 - 2333 }, [ROYAL, GRAND, V('v-mb2', 'The Mini Bar 2', 1), T10(8)], planLine(44, 250, null, { period: { start: P23NOV, end: P23DEC } }))));
+  check('row 565 (review MUST 2): a pub raised from 1 to 5 players (92c is not 37% of $12.50) gets no line',
+    noFree(s565({ starting_balance: -92, ending_balance: 0, amount_paid: 10000 - 92, amount_due: 10000 - 92 }, [ROYAL, GRAND, V('v-mb2', 'The Mini Bar 2', 5, { free_month_at: '2026-11-04T06:40:00Z', free_month_cents: 92 })], planLine(40, 250, null, { period: { start: P23NOV, end: P23DEC } }))));
+  check('row 565 (review MUST 2): a full-month credit from the old rule (250c for 1 player) gets no pro rata words',
+    noFree(s565({ starting_balance: -250, ending_balance: 0, amount_paid: 9000 - 250, amount_due: 9000 - 250 }, [ROYAL, GRAND, V('v-mb2', 'The Mini Bar 2', 1, { free_month_at: '2026-11-04T06:40:00Z', free_month_cents: 250 })])));
   check('row 565: the free month survives the invoice metadata round trip (VPB_GROUP_INVOICE_LINES on)', (function () {
     var i0 = mbInv({ starting_balance: -92, ending_balance: 0, amount_paid: 8908, amount_due: 8908 });
     var sp0 = vpbSplitPlanLine(i0, [ROYAL, GRAND, MB2]), md = { vp_lines_n: String(sp0.rows.length) };

@@ -14026,7 +14026,7 @@ function vpbSplitPlanLine(invoice, venues) {
   const credit = linesCents - discount - due;
   const account = (Number.isInteger(linesCents) && credit >= 0 && Number.isInteger(credit))
     ? { lines_cents: linesCents, discount_cents: discount, credit_cents: credit, paid_cents: due, free_cents: 0 } : null;
-  vpbAttachFreeMonths(invoice, l, rows, account);
+  vpbAttachFreeMonths(invoice, l, rows, account, unit);
   return { index: idx, unit_cents: unit, interval: per ? 'year' : 'month', players: qty, cents: amount,
            rows: rows, venues: rows, taken: taken, account: account };
 }
@@ -14046,7 +14046,7 @@ function vpbSplitPlanLine(invoice, venues) {
        swallowed by a 100% coupon or used earlier by a big night is never claimed here.
    Anything else and nothing new is said (the old "Credit on your account" row stays). What is moved comes off
    account.credit_cents, so the money rows still add up to exactly what Stripe charged. Mutates rows/account. */
-function vpbAttachFreeMonths(invoice, l, rows, account) {
+function vpbAttachFreeMonths(invoice, l, rows, account, unit) {
   try {
     if (!account || !(account.credit_cents > 0)) return;
     // a renewal, or Stripe's preview of one (invoice.upcoming, the 5-day payment reminder)
@@ -14065,6 +14065,10 @@ function vpbAttachFreeMonths(invoice, l, rows, account) {
       const cycleDays = vpbCycleDays(ps, pe);
       const freeDays = Math.max(0, Math.min(cycleDays, vpbBrisDays(freeUntil) - vpbBrisDays(ps)));
       if (!(freeDays > 0) || c > r.total) return;                // a later renewal: the free month ended before it began
+      /* The banked cents must still be exactly this pub's players x rate x free days of THIS period (review MUST 2):
+         players raised or cut since the add (vpbFreeMonthTrueUp claws back but keeps free_month_cents), or a
+         full-month credit from the old rule, would print days and a percent that do not match the amount. */
+      if (c !== vpbProrataCents(unit / 100, r.players, freeDays, cycleDays)) return;
       picks.push({ r: r, cents: c, words: 'First month free to ' + vpbBrisDMY(freeUntil) + ': ' + vpbDaysWords(freeDays, cycleDays) + ' taken off' });
     });
     const sum = picks.reduce(function (n, p) { return n + p.cents; }, 0);
@@ -14548,7 +14552,10 @@ async function vpaFireUpcomingEmail(env, invoice) {
     // Credit being applied to THIS invoice. Stripe carries it as a negative starting_balance, so
     // a venue that reduced its plan mid-year can see the money coming back rather than wondering
     // where it went.
-    const creditApplied = Math.max(0, -Number(invoice.starting_balance || 0));
+    const split = await vpbInvoiceVenueSplit(env, invoice);
+    /* Row 565 review MUST 1: a new pub's free month is already its own line under the pub, so the box below
+       never says it again (and never as "players you released earlier"); only any OTHER credit is left in it. */
+    const creditApplied = Math.max(0, -Number(invoice.starting_balance || 0) - ((split && split.account && split.account.free_cents) || 0));
     const creditLeft = Math.max(0, -Number(invoice.ending_balance || 0));
     const ov = vpaOverageFromInvoice(invoice);
     const whenTs = invoice.next_payment_attempt || invoice.period_end || 0;
@@ -14568,7 +14575,7 @@ async function vpaFireUpcomingEmail(env, invoice) {
       +   '<p style="margin:2px 0 0;font-size:26px;font-weight:800;color:#0A0A0B">' + amount + '</p>'
       +   (when ? '<p style="margin:6px 0 0;font-size:13px;color:#6a6a75">On ' + vpaEsc(when) + '</p>' : '')
       + '</td></tr></table>'
-      + vpaInvoiceLinesHtml(invoice, await vpbInvoiceVenueSplit(env, invoice))
+      + vpaInvoiceLinesHtml(invoice, split)
       + (ov.nights > 0
           ? '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fff6fb;border:1px solid #ffd0e6;border-radius:12px;margin-bottom:22px"><tr><td style="padding:16px 18px">'
             + '<p style="margin:0;font-size:14px;font-weight:700;color:#0A0A0B">A busy month: this bill includes extra players.</p>'
