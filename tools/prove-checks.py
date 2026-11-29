@@ -34906,6 +34906,19 @@ MUTATIONS = [
      "        + (d.can_refresh ? 'Refresh this month to count it the new way.' : 'An owner or accounts login can count it the new way with Refresh this month.') + '</div>';",
      "        + 'Refresh this month to count it the new way.' + '</div>';",
      'an old stored copy tells a login that cannot refresh to "Refresh this month"'),
+    # ---- 29 Nov 2026: row 949-shoulds, review 949-final2 S-A: the Quiet rows stack under 560 px (no sideways swipe on a phone)
+    ('test-hq-numbers-949b.js', 'venueplay/app/hq.html',
+     "              + '<td class=\"mono\" data-q=\"Quiet for\">'+quiet+'</td>'",
+     "              + '<td class=\"mono\">'+quiet+'</td>'",
+     'S-A: a stacked Quiet row no longer says which number is "Quiet for"'),
+    ('test-hq-numbers-949b.js', 'venueplay/app/hq.html',
+     '    .qtable tr:not([hidden]),.qtable tr:not([hidden]) > td{display:block;width:auto}',
+     '    .qtable tr,.qtable td{display:block;width:auto}',
+     'S-A: the stacked layout shows every closed History row on a phone'),
+    ('hq-lists-in-chrome.test.py', 'venueplay/app/hq.html',
+     '    .qtable{min-width:0}\n',
+     '',
+     'S-A: at 390 px the Quiet table keeps its 560 px floor, so the rows need a sideways swipe again'),
 ]
 
 
