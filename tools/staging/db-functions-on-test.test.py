@@ -39,7 +39,7 @@ SUPA = os.path.join(ROOT, 'venueplay-backend', 'supabase')
 WORKER = os.path.join(ROOT, 'venueplay-backend', 'worker', 'venueplay-game.js')
 FUNCS = {
     'vp_player_answer': os.path.join(SUPA, 'venueplay-99-answer-membership-first.sql'),
-    'vp_join_context': os.path.join(SUPA, 'venueplay-132-one-trip-join-context.sql'),
+    'vp_join_context': os.path.join(SUPA, 'venueplay-229-date-of-birth.sql'),   # 229 L3v2 is the latest definition (7 collect_* keys); 132 is the older 6-key one
     'vp_screen_poll': os.path.join(SUPA, 'venueplay-72-one-trip-screen-poll.sql'),
 }
 # Impossible while these foreign keys hold (checked below, not assumed): a game always has its session, a session its venue.
