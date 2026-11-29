@@ -223,6 +223,6 @@ S.acctStatus = {};
 check('N2: the Cancelled filter option that lists every open account is named "Account still open", not "paid period"', HQ.indexOf('<option value="open">Account still open</option>') > 0 && HQ.indexOf('<option value="open">Still inside their paid period</option>') < 0);
 check('audit SHOULD 9: a cancelled free trial\'s card says "Their free trial ends", a paid one "Their last paid day" (Stripe\'s status decides)',
   /\(billStateFromStripe\(cxBill\)==="trial" \? 'Their free trial ends' : 'Their last paid day'\)/.test(HQ) && /var cxBill = \(S\.bill\|\|\{\}\)\[st\.venue_id\] \|\| \(\(S\.detail\|\|\{\}\)\[st\.venue_id\] \|\| \{\}\)\.billing \|\| null;/.test(HQ));
-check('audit SHOULD 9: the Cancelled badge on the Venues list no longer promises a paid period to a free trial', /They keep playing until their current period \(paid or free trial\) ends, then it stops\./.test(HQ) && HQ.indexOf('until the end of their paid period, then it stops') < 0);
+check('audit SHOULD 9: the Cancelled badge on the Venues list no longer promises a paid period to a free trial', /They keep playing until the end of their paid period or free trial, then it stops\./.test(HQ) && HQ.indexOf('until the end of their paid period, then it stops') < 0);
 Date.now = realNow;
 print((fails ? 'FAILED ' + fails + ' of ' : 'ALL ') + ran + ' checks' + (fails ? '' : ' passed'));
