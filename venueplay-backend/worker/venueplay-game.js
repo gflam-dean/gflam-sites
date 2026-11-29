@@ -903,6 +903,7 @@ export default {
     }));
     ctx.waitUntil(sweepRetention(env).then(function (r) {
       if (r.error) { console.log('[retention] FAILED: ' + r.error); return; }
+      if (r.video_errors) console.log('[retention] ' + r.video_errors + ' venue(s) left unstamped: their video folder could not be cleared (tried again tomorrow)');
       if (r.nonpayment_held) console.log('[retention] ' + r.nonpayment_held + ' failed-card venue(s) past 90 days, NOT purged (VPB_PURGE_FAILED_CARD is off)');
       if (r.nonpayment_error) console.log('[retention] failed-card list not read (migration 233 not run?): ' + r.nonpayment_error);
       if (r.venues) console.log('[retention] cleared player details for ' + r.venues + ' closed venue(s), '
@@ -981,7 +982,7 @@ async function sweepRetention(env) {
     if (nonpaymentHeld) extra.nonpayment_held = nonpaymentHeld;
     if (!all.length) return Object.assign({ venues: 0, players: 0, captures: 0 }, extra);
 
-    let players = 0, captures = 0, done = 0;
+    let players = 0, captures = 0, done = 0, videoErrors = 0;
     for (const v of all) {
       /* Their sessions, so their players. A venue with no sessions is normal and is not a
          reason to skip the captures below. */
@@ -1056,12 +1057,23 @@ async function sweepRetention(env) {
          (deploy-game/wrangler.toml, the same VP_VIDEOS binding as the billing Worker). A failure throws like every
          step above: nothing is stamped and tomorrow night tries again. The screen row is read BEFORE any file is
          deleted, and an answer that is not a list throws (re-review 18 Nov 2026), so a bad read deletes nothing and
-         never leaves slides pointing at files that are gone. */
+         never leaves slides pointing at files that are gone.
+         ONE VENUE'S BUCKET ERROR STOPS ONLY THAT VENUE (review 30 Nov 2026, S4). R2 is a new failure source on this
+         tier-one path, and a throw here used to end the whole night's purge for every venue after this one. Now an
+         error from the bucket leaves THIS venue unstamped (its players are already cleared above; tomorrow night tries
+         its folder again) and the loop carries on. The log names the venue's id and the bucket's words, never a
+         person. A database error still stops the sweep, as everywhere above. */
       const vids = vpvBucket(env);
       if (vids) {
         const scr = await sbGet(env, 'vp_venue_screen', 'venue_id=eq.' + enc(v.id) + '&select=slides&limit=1');
         if (!Array.isArray(scr)) throw new Error('retention: the screen row read did not answer with a list');
-        await vpvSweep(vids, v.id, { all: true });
+        try { await vpvSweep(vids, v.id, { all: true }); }
+        catch (e) {
+          videoErrors++;
+          console.log('[retention] the video folder of venue ' + v.id + ' could not be cleared (' + String((e && e.message) || e).slice(0, 200)
+            + '); its player details are cleared, it is not stamped, tomorrow night tries again');
+          continue;
+        }
         const sl = scr[0] && Array.isArray(scr[0].slides) ? scr[0].slides : [];
         const kept = sl.filter(function (x) { return !(x && x.video_url); });
         if (kept.length !== sl.length) await sbPatch(env, 'vp_venue_screen', 'venue_id=eq.' + enc(v.id), { slides: kept });
@@ -1076,6 +1088,7 @@ async function sweepRetention(env) {
         { player_data_purged_at: new Date().toISOString() });
       done++;
     }
+    if (videoErrors) extra.video_errors = videoErrors;
     return Object.assign({ venues: done, players: players, captures: captures }, extra);
   } catch (e) {
     return { error: String((e && e.message) || e) };

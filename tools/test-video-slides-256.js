@@ -609,8 +609,36 @@ var CORS = { 'Access-Control-Allow-Origin': 'https://www.venueplay.com.au', 'Var
   B = bucket(1); seed(B, CLOSED + '/1-v.mp4', 5, 900); seed(B, CLOSED + '/2-v.mp4', 5, 900); B.brokenCursor = true;
   gArm([cpic]);
   gr = await GW.sweepRetention({ VP_VIDEOS: B });
-  check('a bucket list that cannot be finished: the sweep fails, the venue is NOT stamped done (tomorrow tries again)',
-        !!gr.error && !gPatches.some(function (p) { return p.t === 'vp_venues'; }), { gr: gr, p: gPatches });
+  /* Changed by hand 30 Nov 2026 (review S4): a bucket error no longer ends the whole sweep; this venue is left
+     unstamped (tomorrow tries again) and counted in video_errors, and the sweep carries on. */
+  check('a bucket list that cannot be finished: the venue is NOT stamped done (tomorrow tries again), counted as a video error, the sweep itself goes on',
+        !gr.error && gr.video_errors === 1 && !gPatches.some(function (p) { return p.t === 'vp_venues'; }), { gr: gr, p: gPatches });
+  /* review 30 Nov 2026 (S4): an R2 error on venue 2 of 3 stops only venue 2; 1 and 3 are purged and stamped. */
+  var C1 = V(11), C2 = V(12), C3 = V(13), LOGS = [], realLog = console.log;
+  B = bucket(); [C1, C2, C3].forEach(function (c) { seed(B, c + '/1-v.mp4', 5, 900); });
+  var realList = B.list; B.list = function (o) { if (o && o.prefix === C2.toLowerCase() + '/') return Promise.reject(new Error('R2 internal error 500')); return realList(o); };
+  gPatches = [];
+  GW.stub({
+    sbGet: function (e, t, q) {
+      if (t === 'vp_venues' && /closed_at=lt/.test(q)) return Promise.resolve([{ id: C1, name: 'First Closed Hotel', closed_at: '2026-01-01T00:00:00Z' },
+        { id: C2, name: 'Second Closed Hotel', closed_at: '2026-01-01T00:00:00Z' }, { id: C3, name: 'Third Closed Hotel', closed_at: '2026-01-01T00:00:00Z' }]);
+      if (t === 'vp_venue_screen') return Promise.resolve([{ slides: [cpic] }]);
+      return Promise.resolve([]);
+    },
+    sbGetAll: function (e, t, q) { if (t === 'vp_sessions') { var m = /venue_id=eq\.([0-9a-f-]+)/.exec(q); return Promise.resolve([{ id: 'sess-' + m[1] }]); } return Promise.resolve([]); },
+    sbCount: function () { return Promise.resolve(0); },
+    sbPatch: function (e, t, q, body) { gPatches.push({ t: t, q: q, body: body }); return Promise.resolve({}); },
+  });
+  console.log = function (m) { LOGS.push(String(m)); };
+  try { gr = await GW.sweepRetention({ VP_VIDEOS: B }); } finally { console.log = realLog; }
+  function purgedPlayers(c) { return gPatches.some(function (p) { return p.t === 'vp_players' && p.q.indexOf('sess-' + c) !== -1 && p.body.email === null; }); }
+  function stamped(c) { return gPatches.some(function (p) { return p.t === 'vp_venues' && p.q === 'id=eq.' + c && p.body.player_data_purged_at; }); }
+  check('an R2 error on venue 2 of 3: venues 1 and 3 still have their players cleared, their videos deleted, and are stamped done',
+        !gr.error && gr.venues === 2 && purgedPlayers(C1) && purgedPlayers(C3) && stamped(C1) && stamped(C3) && !B.objs[C1 + '/1-v.mp4'] && !B.objs[C3 + '/1-v.mp4'], { gr: gr, p: gPatches.map(function (p) { return p.t + ' ' + p.q; }) });
+  check('venue 2: its players cleared all the same, its video kept, NOT stamped (tomorrow tries again), counted once', purgedPlayers(C2) && !stamped(C2) && !!B.objs[C2 + '/1-v.mp4'] && gr.video_errors === 1, gr);
+  var vlog = LOGS.filter(function (l) { return /video folder/.test(l); });
+  check('the error is logged once with the venue id and the bucket\'s words, and no name of a venue or a person', vlog.length === 1 && vlog[0].indexOf(C2) !== -1 && /R2 internal error 500/.test(vlog[0])
+        && !/Hotel|@/.test(LOGS.join(' ')), LOGS);
   B = bucket(); seed(B, CLOSED + '/1-v.mp4', 5, 900);
   gArm([cpic, { video_url: BASE + CLOSED + '/1-v.mp4', seconds: 5 }]);
   GW.stub({
