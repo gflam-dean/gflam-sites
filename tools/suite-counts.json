@@ -2774,5 +2774,9 @@
  "tools/test-host-signup-page.js": {
   "checks": 36,
   "counted_by": "lines"
+ },
+ "tools/test-host-signup-worker.js": {
+  "checks": 37,
+  "counted_by": "lines"
  }
 }

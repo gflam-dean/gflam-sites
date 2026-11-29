@@ -4778,6 +4778,11 @@ def local_checks(which):
              'test-host-signup-page.js',
              'the host sign-up page (unlinked, noindex) runs against the contract: name, mobile, business name and email only, a text code, the done screen opens the text-code sign-in with the mobile filled in and never an address from the reply, already-a-host and held answers, switched-off words from the Worker, one resend for two taps, no em dash, lowercase venueplay, no phone number or .dev link, nothing kept in the browser', 36,
              'A host sent to an email sign-in, a reply able to send them to another site, or an unlaunched page found by search'),
+            # D973W: the host sign-up Worker routes (30 Nov 2026; INBOX 854/973), branch queue/host-signup. OFF unless HOST_SIGNUP=on.
+            ('D973W. Host sign-up: the Worker makes a host account on a proven phone login, switched off by default, and bills nothing',
+             'test-host-signup-worker.js',
+             "runs the billing Worker: every /host-signup route answers 503 not switched on unless HOST_SIGNUP is on, the SMS hook is set and main's host migration is run; four boxes checked, the honeypot, the bot check, three codes an hour per mobile and eight starts per network; the code only as a hash, five tries, ten minutes, one request wins; a new phone login with no email on it, a login a venue already made reused, already a host said so, the host function refusing or failing held for HQ with one ticket, the function missing puts the start back; no venue, staff, founding or player row and no Stripe call; the card step 503 unless its own switch then 501; the audit and the logs keep no mobile, email or code", 37,
+             'Host sign-up on for everyone the day it ships, an unproven email made a login, a text bomb, or a host told they are set up when nothing was made'),
         ):
             head(label)
             t = os.path.join(ROOT, 'tools', fn)
