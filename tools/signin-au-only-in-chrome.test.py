@@ -61,7 +61,7 @@ def send(r, sid, typed):
                ' document.getElementById("sendCodeBtn").click(); return true;})()' % json.dumps(typed))
     r.until(sid, '(function(){var b=document.getElementById("sendCodeBtn"); return !b.disabled && (document.getElementById("mobileErr").innerText.trim()!==""'
                  ' || !document.getElementById("stepCode").classList.contains("hidden"));})()', 10)
-    return json.loads(r.ask(sid, STATE) or '{}')
+    return r.json(sid, STATE, {})
 
 
 def main():
