@@ -4035,7 +4035,7 @@ def local_checks(which):
             # tools/screen-history-sql.test.py (section C).
             ('D70. A venue\'s screen never changes or vanishes without a record, and HQ can put any version back',
              'test-screen-history.js',
-             'every logo and slide write names who wrote it and is audited before and after; HQ reads the history, never a venue; owner/accounts restore exactly; nothing deletes a stored file', 60,
+             'every logo and slide write names who wrote it and is audited before and after; HQ reads the history, never a venue; owner/accounts restore exactly; nothing deletes a stored picture or logo', 60,
              'A logo or a set of slides changed or gone with nobody able to say when or who, a venue '
              'reading or rewriting its own history, or a restore that is not the version it says it is'),
             # D71: HQ's Audit tab as a search, billing lines named and folded, and a Reactivate that

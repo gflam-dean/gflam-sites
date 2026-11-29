@@ -19,7 +19,8 @@
                    restore naming the version, audited, and says which images are no longer stored;
                    another venue's version, or a venue that no longer exists, changes nothing
      nightly       scheduled() asks the database's check; drift or a vanished row is audited
-     storage       nothing in either Worker or any page deletes a stored file
+     storage       nothing in either Worker or any page deletes a stored picture or logo (Supabase storage; a
+                   video slide leaves R2 only through vpvSweep, tools/test-video-slides-256.js)
      HQ            the Screen history card, run: a Restore button only where allowed, a deleted
                    or direct change marked, and no address that is not https painted as an image
 
@@ -282,7 +283,7 @@ if (typeof crypto === 'undefined') {
   check('HQ reads a vanished row as DISAPPEARED, found by the nightly check, and offers what was lost',
     /DISAPPEARED/.test(r.body.entries[0].changes.join(' ')) && r.body.entries[0].who === 'The nightly check' && r.body.entries[0].version.logo_url === LOGO_OLD && r.body.entries[0].restorable, r.body.entries[0]);
 
-  print('the product never deletes a stored file');
+  print('the product never deletes a stored picture or logo');
   var srcs = ['venueplay-backend/worker/venueplay-api-FULL.js', 'venueplay-backend/worker/venueplay-game.js', 'venueplay/app/billing.html', 'venueplay/app/hq.html', 'venueplay/app/settings.html'];
   var seen = 0, deletes = [];
   srcs.forEach(function (f) {
@@ -295,7 +296,7 @@ if (typeof crypto === 'undefined') {
     if (/storage\s*\.\s*from\([^)]*\)\s*\.\s*remove\(/.test(s)) deletes.push(f + ' (supabase-js remove)');
   });
   check('the scan can see the storage calls it is about (' + seen + ')', seen >= 5, seen);
-  check('no Worker or page deletes a stored file', deletes.length === 0, deletes);
+  check('no Worker or page deletes a stored picture or logo', deletes.length === 0, deletes);
 
   print('HQ\'s Screen history card, run');
   var hq = readFile('venueplay/app/hq.html');
