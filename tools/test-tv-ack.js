@@ -368,4 +368,64 @@ var SCREEN_TYPES = { trivia: typesOf(SRC.trivia, 'var HOST_TYPES='), musical: ty
 check('members draw + purchase raffle: the members screen answers EVERY message (no HOST_TYPES gate before its answer)',
       /state\.hostSeen=true;[\s\S]{0,700}tvSend\(tvGot\(m, \{ t:"tv_here", showing:"members" \}\)\);/.test(SRC.members));
 
+/* ---------------------------------------------------------------- 8. vp-room: the page's own line */
+print('\n8. vp-room.js: linked() and confirm() (what MUST 1 asks of the room), RUN against a fake socket');
+(function () {
+  var sockets = [], NET = { up: true };
+  function FakeWS(url) {
+    this.url = url; this.readyState = 0; this.silent = false; sockets.push(this);
+    var self = this;
+    RIG.setTimeout(function () { if (!NET.up) { self.readyState = 3; if (self.onclose) self.onclose({ code: 1006 }); return; } self.readyState = 1; if (self.onopen) self.onopen(); }, 120);
+  }
+  FakeWS.prototype.send = function (s) {
+    if (this.readyState !== 1) throw new Error('not open');
+    var self = this;
+    if (s === 'ping') RIG.setTimeout(function () { if (!self.silent && self.readyState === 1 && self.onmessage) self.onmessage({ data: 'pong' }); }, 40);
+  };
+  FakeWS.prototype.close = function () { this.readyState = 3; };
+  function drain() { if (typeof drainMicrotasks === 'function') drainMicrotasks(); }
+  function run(ms) { for (var t = 0; t < ms; t += 50) { drain(); RIG.advance(50); drain(); } }
+  var saved = { window: GLOBAL.window, document: GLOBAL.document, navigator: GLOBAL.navigator, WebSocket: GLOBAL.WebSocket, location: GLOBAL.location, fetch: GLOBAL.fetch, sessionStorage: GLOBAL.sessionStorage };
+  GLOBAL.window = { addEventListener: function () {}, console: { log: function () {} } };
+  GLOBAL.document = { visibilityState: 'visible', addEventListener: function () {}, documentElement: { setAttribute: function () {} } };
+  GLOBAL.navigator = { onLine: true };
+  GLOBAL.WebSocket = FakeWS;
+  GLOBAL.location = { search: '?roomserver=1' };
+  GLOBAL.sessionStorage = { getItem: function () { return '1'; }, setItem: function () {} };
+  GLOBAL.fetch = function () {
+    return new Promise(function (res) { RIG.setTimeout(function () { res({ status: 200, ok: true, json: function () { return Promise.resolve({ total: 2, host: 1, tv: 1, phone: 0, answers: true, handover: true, pong: true }); } }); }, 100); });
+  };
+  try {
+    (new Function('window', 'document', 'navigator', 'WebSocket', 'location', 'fetch', 'sessionStorage', readFile('venueplay/app/vp-room.js')))(
+      GLOBAL.window, GLOBAL.document, GLOBAL.navigator, FakeWS, GLOBAL.location, GLOBAL.fetch, GLOBAL.sessionStorage);
+    var V = GLOBAL.window.VPRoom; V.wanted();
+    var r = V.connect('https://game.test', 'vp-ABC234', 'host', function () {}, {});
+    run(1500);
+    check('vp-room: (the room opened)', r.state() === 'open', r.state());
+    check('vp-room: linked() is true while the socket is open', r.linked() === true);
+    var ans = [];
+    r.confirm(3000, function (ok) { ans.push(ok); }); run(500);
+    check('vp-room: confirm(): ONE ping, the pong comes back: yes, at once', ans.join() === 'true', ans);
+    var ws = sockets[sockets.length - 1]; ws.silent = true;
+    ans = []; r.confirm(3000, function (ok) { ans.push(ok); }); run(2500);
+    check('vp-room: a socket that looks open but hears nothing: no answer yet at 2.5 s', ans.length === 0, ans);
+    run(1000);
+    check('vp-room: ...and "no" when its time is up (the host\'s own Wi-Fi, not the TV)', ans.join() === 'false', ans);
+    ws.readyState = 3;
+    check('vp-room: a closed socket: linked() is false, send() says it only queued', r.linked() === false && r.send({ t: 'ball', step: 1 }) === false);
+    ans = []; r.confirm(3000, function (ok) { ans.push(ok); });
+    check('vp-room: confirm() on a closed socket: "no" straight away, nothing sent', ans.join() === 'false', ans);
+    r.close();
+    var g = V.venue('https://game.test', 'test-venue');
+    var shim = g.channel('vp-XYZ234', 'host', function () { return null; }, { mark: false });
+    check('vp-room channel: linked() before it is subscribed is false', shim.linked() === false);
+    shim.subscribe(function () {}); run(1500);
+    check('vp-room channel: linked() once its room is open', shim.linked() === true);
+    var an2 = []; shim.confirm(3000, function (ok) { an2.push(ok); }); run(500);
+    check('vp-room channel: confirm() asks its room', an2.join() === 'true', an2);
+    shim.unsubscribe();
+    check('vp-room channel: after unsubscribe, linked() is false', shim.linked() === false);
+  } catch (e) { check('vp-room: the room client runs here', false, String(e)); }
+  for (var k in saved) { if (saved[k] === undefined) delete GLOBAL[k]; else GLOBAL[k] = saved[k]; }
+})();
 RIG.done('tv ack');
