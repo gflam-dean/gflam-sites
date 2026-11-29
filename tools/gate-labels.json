@@ -22,7 +22,7 @@
   "a draw record cannot be rewritten by a stale tablet, a repeat tap or a reload",
   "a dropped channel is never written into",
   "a dropped game channel is rebuilt, and the screen still follows the host",
-  "a failed page throws instead of truncating the export (10 checks)",
+  "a failed page throws instead of truncating the export (18 checks)",
   "a forged code is refused, a reprint is the same card, no two same-looking titles share a card, and the scan says win, not yet, wrong playlist, replaced, another night, another venue or not a card",
   "a forged join, claim or leave for another player is dropped by the bingo console",
   "a host socket needs a ticket for this room: without one (or forged, expired, far-dated or another room's) it joins as a phone; POST /room/ticket answers only a login that is staff at the room's venue, by its code or a room its slug names; the console asks for one only for a host socket, keeps it until a minute before it ends, and opens without one",

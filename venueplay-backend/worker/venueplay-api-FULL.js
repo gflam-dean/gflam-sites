@@ -23295,8 +23295,13 @@ async function vpaOptinCsv(env, venues, opts) {
     const optinQ = (cols) => 'venue_id=in.(' + ids.map(encodeURIComponent).join(',') +
       ')&select=' + cols
       /* opted_in_at is NOT unique, and offset paging over a non-unique order can skip a
-         row at a page boundary when two timestamps tie. The tiebreakers make it total. */
-      + '&order=opted_in_at.desc,email.asc,mobile.asc';
+         row at a page boundary when two timestamps tie. email and mobile were not enough
+         either: the view is a UNION ALL of players and captures, so the same person as a
+         player and a capture, or at two venues in one download, ties on all three, and a
+         tied pair can come back repeated on one page and missing from the next. src
+         ('player'/'capture') and row_id (that half's own id) are unique together
+         (migration 246), so this order is TOTAL. Needs 246 live before this deploys. */
+      + '&order=opted_in_at.desc,email.asc,mobile.asc,src.asc,row_id.asc';
     let rows;
     if (withDob) {
       /* a refusal here is "no such column yet" (before 229) OR a real fault: the second read below is the same read as always,
