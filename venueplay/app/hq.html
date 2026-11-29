@@ -637,7 +637,7 @@
       <select id="cxFilter" aria-label="Filter cancelled venues" style="width:auto">
         <option value="all" selected>Everyone (not contacted first)</option>
         <option value="uncontacted">Not contacted yet</option>
-        <option value="open">Still inside their paid period</option>
+        <option value="open">Account still open</option>
         <option value="gone">Left (ended or archived)</option>
       </select>
       <button class="btn ghost sp" id="cxRefresh">Refresh</button>
@@ -2182,13 +2182,19 @@
      "Cancelled in Stripe". It now reads Stripe's status FIRST, through billStateFromStripe (the Billing cell's own mapping, not a
      copy): "paid period" only for an active subscription with a payment on record and collection not paused, i.e. a venue really
      cancelling at the end of a paid period. */
-  function cxBadgeWords(bill){
+  /* Row 949-shoulds (review 949-final S1 + N1): "paid period" also needs STRIPE to have been told to stop (the Worker's
+     cancel_set: cancel_at_period_end or cancel_at). An active, paid subscription with no cancel set is still billing, so it
+     says so. An older Worker sends no cancel_set: the words stay as they were. A comp account says comp first, as the
+     Billing cell does (billStateOf), so the two never disagree. */
+  function cxBadgeWords(bill, v){
     var b = bill || {};
+    var a = (v && v.founding_id) ? (S.acctStatus||{})[v.founding_id] : null;
+    if (a && a.status === "comp") return "Comp account, no charge";
     var st = billStateFromStripe(b);
     if (st === "group") return "Group account: billing is shared";
     if (st === "overdue") return "Payment overdue";
     if (st === "stopped") return billStopWords(b) || "Not paying now";
-    if (st === "paid") return "Still inside their paid period";
+    if (st === "paid") return b.cancel_set === false ? "Stripe still billing: cancel not set" : "Still inside their paid period";
     if (st === "trial") return b.paid_cents === 0 ? "On the free trial, never paid" : "On the free trial";
     if (st === "open") return b.paid_cents === 0 ? "Account open, no payment recorded" : "Account open, payment not checked";
     return "Cancelled, account still open";
@@ -2196,7 +2202,7 @@
   function cxBadgeHtml(st){
     if (st.gone) return '<span class="badge suspend">'+(isArchived(st.v)?'Archived':'Subscription ended')+'</span>';
     var bill = (S.bill||{})[st.venue_id] || ((S.detail||{})[st.venue_id] || {}).billing || null;
-    return '<span class="badge grouped" data-cxbadge="'+esc(st.venue_id)+'">'+esc(cxBadgeWords(bill))+'</span>';
+    return '<span class="badge grouped" data-cxbadge="'+esc(st.venue_id)+'">'+esc(cxBadgeWords(bill, st.v))+'</span>';
   }
   function cxLoadBilling(){
     var wrap=$("cxList"); if(!wrap || !wrap.querySelectorAll) return;
@@ -2413,7 +2419,9 @@
           + '</div>';
       }
       var badge = cxBadgeHtml(st);
-      var ends = d.ends ? '<div class="cxk">Their last paid day <b>'+esc(d.ends)+'</b></div>' : "";
+      /* Row 949-shoulds (HQ audit SHOULD 9): a free trial has no paid day. Stripe's status (the badge's own read) decides the words. */
+      var cxBill = (S.bill||{})[st.venue_id] || ((S.detail||{})[st.venue_id] || {}).billing || null;
+      var ends = d.ends ? '<div class="cxk">'+(billStateFromStripe(cxBill)==="trial" ? 'Their free trial ends' : 'Their last paid day')+' <b>'+esc(d.ends)+'</b></div>' : "";
       /* THE REASON, IN THEIR WORDS. reason_label is the exact sentence the dropdown showed,
          stored alongside the key on purpose, so relabelling the dropdown later can never
          rewrite what an owner was asked. reason_detail is the free text box. */
@@ -2563,7 +2571,7 @@
   function stateBadgeFor(v){
     if(!v) return '<span class="badge">Unknown</span>';
     if(isArchived(v)) return '<span class="badge suspend">Archived</span>';
-    if(isCancelling(v)) return '<span class="badge suspend" title="They have cancelled. They keep playing until the end of their paid period, then it stops.">Cancelled</span>';
+    if(isCancelling(v)) return '<span class="badge suspend" title="They have cancelled. They keep playing until their current period (paid or free trial) ends, then it stops.">Cancelled</span>';
     if(v.status==="suspended") return '<span class="badge suspend">'
       + (v.suspended_reason==="nonpayment"?"Unpaid":v.suspended_reason==="ended"?"Ended":"Paused")+'</span>';
     if(S.live && S.live[v.id]) return '<span class="badge live">Live now</span>';
