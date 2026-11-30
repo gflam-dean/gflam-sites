@@ -35,6 +35,7 @@ if (typeof atob === 'undefined') { atob = function (s) { var B = 'ABCDEFGHIJKLMN
 
 /* What left the Worker besides the database: texts (the SMS hook), Auth, Stripe and Resend (the rig records those two), the RPC. */
 var HIT_DOWN = null, LIVE_READ_DOWN = false;   // a key pattern the durable counter will not answer for (a database blip)
+var TS_MODE = null, TS_CALLS = 0, TS_SIGNAL = null;
 var TEXTS = [], AUTH = [], HITS = {}, AUTH_FAIL = 0, MISSING235 = false, HOST_WRITE_FAIL = false, HOST_POSTS = 0;
 var rigFetch = globalThis.fetch;
 function RS(st, b) { return Promise.resolve({ ok: st < 300, status: st, json: function () { return Promise.resolve(b); }, text: function () { return Promise.resolve(JSON.stringify(b)); } }); }
@@ -51,7 +52,16 @@ globalThis.fetch = function (url, opts) {
   if (u.indexOf('/rest/v1/rpc/vp_help_hit') !== -1 && HIT_DOWN && HIT_DOWN.test(JSON.parse(opts.body).p_key)) return RS(503, {});
   if (u.indexOf('/rest/v1/rpc/vp_help_hit') !== -1) { var hb = JSON.parse(opts.body); HITS[hb.p_key] = (HITS[hb.p_key] || 0) + 1;
     if (HITS[hb.p_key] === 1 && DB.vp_help_limits) DB.vp_help_limits.push({ key: hb.p_key, window_start: '2026-11-30T00:00:00Z', hits: 1 }); return RS(200, HITS[hb.p_key] <= hb.p_limit); }
-  if (u.indexOf('challenges.cloudflare.com') !== -1) return RS(200, { success: JSON.parse(opts.body).response === 'human' });
+  if (u.indexOf('challenges.cloudflare.com') !== -1) {
+    TS_CALLS++; TS_SIGNAL = opts && opts.signal;
+    if (TS_MODE === 'http') return RS(500, {});
+    if (TS_MODE === 'throw') return Promise.reject(new Error('network'));
+    if (TS_MODE === 'junk') return RS(200, { nothing: 'here' });
+    // 'hang': Cloudflare never answers. With a timeout signal the call ends as a TimeoutError; WITHOUT one it would hang the
+    // request for ever, so the rig ends it at once as if it had (and the checks below see no signal was asked for).
+    if (TS_MODE === 'hang') return Promise.reject({ name: (opts && opts.signal && opts.signal.waitMs) ? 'TimeoutError' : 'NoTimeoutAskedFor' });
+    return RS(200, { success: JSON.parse(opts.body).response === 'human' });
+  }
   /* migration 235: vp_host_accounts. MISSING235 = not run (PostgREST 404); HOST_WRITE_FAIL = the insert refused; the UNIQUE
      auth_user_id is modelled (a second insert for one login is a 409, as Postgres answers it). */
   if (/\/rest\/v1\/vp_host_(accounts|events)/.test(u)) {
@@ -75,7 +85,7 @@ globalThis.fetch = function (url, opts) {
 var STRIPE_HIT = 0, IP = 0;
 function NET() { return { 'cf-connecting-ip': '10.1.0.' + (++IP) }; }
 function world(on) {
-  HIT_DOWN = null; LIVE_READ_DOWN = false; DB = {}; sent.length = 0; stripeCalls.length = 0; FAIL = {}; TEXTS = []; AUTH = []; HITS = {}; AUTH_FAIL = 0; LOGS = []; STRIPE_HIT = 0; MISSING235 = false; HOST_WRITE_FAIL = false; HOST_POSTS = 0;
+  HIT_DOWN = null; LIVE_READ_DOWN = false; TS_MODE = null; TS_CALLS = 0; TS_SIGNAL = null; ENV.TURNSTILE_SECRET = 'ts'; DB = {}; sent.length = 0; stripeCalls.length = 0; FAIL = {}; TEXTS = []; AUTH = []; HITS = {}; AUTH_FAIL = 0; LOGS = []; STRIPE_HIT = 0; MISSING235 = false; HOST_WRITE_FAIL = false; HOST_POSTS = 0;
   ['vp_host_accounts', 'vp_host_events', 'vp_admin_audit', 'vp_help_tickets', 'vp_venues', 'vp_venue_staff', 'venueplay_founding', 'vp_players', 'vp_prospects', 'vp_signup_starts', 'vp_help_limits'].forEach(function (t) { DB[t] = []; });
   ENV.SEND_SMS_HOOK_URL = 'https://sms-hook.example/'; ENV.SEND_SMS_HOOK_SECRET = 'dGVzdC1zZWNyZXQtb25seQ==';
   if (on === false) delete ENV.HOST_SIGNUP; else ENV.HOST_SIGNUP = on || 'on';
@@ -94,7 +104,7 @@ async function call(path, body, headers) {
   var parsed = null; try { parsed = res.body ? JSON.parse(res.body) : null; } catch (e) { parsed = res.body; }
   return { status: res.status, body: parsed || {} };
 }
-function four(o) { return Object.assign({ name: 'Sam Host', mobile: '0412 345 678', business: 'Rock Trivia', email: 'Sam@RockTrivia.example' }, o || {}); }
+function four(o) { return Object.assign({ name: 'Sam Host', mobile: '0412 345 678', business: 'Rock Trivia', email: 'Sam@RockTrivia.example', turnstile: 'human' }, o || {}); }
 function lastCode() { return TEXTS.length ? TEXTS[TEXTS.length - 1].body.sms.otp : null; }
 function hosts() { return DB.vp_host_accounts; }
 function audit(a) { return DB.vp_admin_audit.filter(function (r) { return r.action === a; }); }
@@ -126,9 +136,9 @@ async function main() {
   check('a blank name, a landline, a short number, a blank business, a bad email or one with a comma: 400 naming the field', fr.every(function (r, k) { return r.status === 400 && r.body.field === cases[k][1]; }) && TEXTS.length === 0, fr);
   var hp = await call('/host-signup/begin', four({ website: 'http://spam.example' }));
   check('the honeypot filled: answered as if it worked, nothing texted', hp.status === 200 && hp.body.ok && TEXTS.length === 0, hp);
-  ENV.TURNSTILE_SECRET = 'ts'; var tsr = await call('/host-signup/begin', four({ turnstile: 'robot' }));
+  var tsr = await call('/host-signup/begin', four({ turnstile: 'robot' }));
   check('the bot check switched on and failed: 403, nothing texted', tsr.status === 403 && tsr.body.bot === true && TEXTS.length === 0, tsr);
-  var tsok = await call('/host-signup/begin', four({ turnstile: 'human' })); delete ENV.TURNSTILE_SECRET;
+  var tsok = await call('/host-signup/begin', four({ turnstile: 'human' }));
   check('the bot check passed: a code is texted', tsok.status === 200 && TEXTS.length === 1, tsok);
   world();
   var ok1 = await call('/host-signup/begin', four({ src: 'cold_email' }));
@@ -149,6 +159,42 @@ async function main() {
   function bare(r) { var b = {}; Object.keys(r.body).sort().forEach(function (k) { b[k] = k === 'start_id' ? (typeof r.body[k]) : r.body[k]; }); return r.status + ' ' + JSON.stringify(b); }
   check('ENUMERATION (review 30 Nov, SHOULD 4): begin answers a mobile WITH a login and one without byte for byte the same (bar the start id), and looks nothing up',
     bare(kn) === bare(unk) && bare(kn) === '200 {"ok":true,"start_id":"string"}' && TEXTS.length === 2, [bare(kn), bare(unk)]);
+
+  section('2c. The bot check is REQUIRED on this door (review 30 Nov, fix round 2 MUST A): no secret = off, Cloudflare down = refused');
+  var LATER429 = '429 ' + JSON.stringify({ error: 'We can\'t send a code just now. Please try again later.', later: true });
+  function ans(r) { return r.status + ' ' + JSON.stringify(r.body); }
+  world(false);
+  var offBegin = await call('/host-signup/begin', four()), offResend = await call('/host-signup/resend', { start_id: 'x' });
+  world(); delete ENV.TURNSTILE_SECRET;
+  var nsB = await call('/host-signup/begin', four()), nsR = await call('/host-signup/resend', { start_id: 'x' });
+  check('HOST_SIGNUP on but NO TURNSTILE_SECRET: begin and resend answer byte for byte the same 503 off as HOST_SIGNUP off',
+    ans(nsB) === ans(offBegin) && ans(nsR) === ans(offResend) && nsB.status === 503 && nsB.body.off === true, [ans(nsB), ans(offBegin), ans(nsR), ans(offResend)]);
+  check('and with no side effects: nothing texted, NO counter touched (not even the per-network one), Cloudflare not asked', TEXTS.length === 0 && Object.keys(HITS).length === 0 && TS_CALLS === 0, [TEXTS.length, HITS, TS_CALLS]);
+  world(); var gb = await call('/host-signup/begin', four()), gtok = gb.body.start_id; delete ENV.TURNSTILE_SECRET;
+  var nsR2 = await call('/host-signup/resend', { start_id: gtok });
+  check('the secret taken away after a begin: Send it again on a REAL start is off too, nothing texted', ans(nsR2) === ans(offResend) && TEXTS.length === 1, [ans(nsR2), TEXTS.length]);
+  world(); ENV.TURNSTILE_SECRET = '   ';
+  check('a secret of only spaces counts as unset (off)', ans(await call('/host-signup/begin', four())) === ans(offBegin) && TEXTS.length === 0);
+  var tsDown = [];
+  var modes = ['http', 'throw', 'junk', 'hang'];
+  for (var tm = 0; tm < modes.length; tm++) {
+    world(); TS_MODE = modes[tm];
+    if (modes[tm] === 'hang') AbortSignal = { timeout: function (ms) { return { waitMs: ms }; } };
+    var rr = await call('/host-signup/begin', four({ mobile: '0400 555 00' + tm }));
+    if (modes[tm] === 'hang') { var waited = TS_SIGNAL && TS_SIGNAL.waitMs; delete globalThis.AbortSignal; }
+    tsDown.push({ a: ans(rr), texts: TEXTS.length, caps: Object.keys(HITS).filter(function (k) { return /^hstart:(all|m:day):|^hsl:/.test(k); }).length, calls: TS_CALLS });
+  }
+  check('Cloudflare errors (500), the call throws, a reply with no yes/no, or no answer in time: REFUSED with the one try-again-later 429, nothing texted, no code cap spent',
+    tsDown.every(function (x) { return x.a === LATER429 && x.texts === 0 && x.caps === 0 && x.calls === 1; }), tsDown);
+  check('the wait is a real timeout on the call (AbortSignal.timeout, at most 5 seconds)', waited > 0 && waited <= 5000, waited);
+  world(); var nt = await call('/host-signup/begin', four({ turnstile: '' }));
+  check('no token from the page: 403 the bot words, nothing texted', nt.status === 403 && nt.body.bot === true && TEXTS.length === 0, nt);
+  var WS = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
+  var hts = WS.slice(WS.indexOf('async function helpTurnstile('), WS.indexOf('function helpRandomToken('));
+  check('the shared helpTurnstile is NOT changed (other forms still skip without a secret and pass on a Cloudflare outage)',
+    /if \(!env\.TURNSTILE_SECRET\) return \{ ok: true, skipped: true \};/.test(hts) && (hts.match(/return \{ ok: true, unchecked: true \};/g) || []).length === 2, hts.slice(0, 300));
+  var vb = WS.slice(WS.indexOf('async function vhsBegin('), WS.indexOf('/* THE HOST ACCOUNT (migration 235)'));
+  check('the host sign-up door calls only the strict check (vhsTurnstile), never helpTurnstile', vb.indexOf('vhsTurnstile(') !== -1 && vb.indexOf('helpTurnstile(') === -1, vb.length);
 
   section('2b. The text caps (review 30 Nov, MUST 1): a day per mobile, the whole door an hour and a day, failing closed, one answer for all');
   var WSRC = readFile('venueplay-backend/worker/venueplay-api-FULL.js');

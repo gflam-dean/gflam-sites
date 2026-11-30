@@ -4932,6 +4932,28 @@ const VHS_WORDS = {
 };
 function vhsOn(env) { return String(env.HOST_SIGNUP || '').trim().toLowerCase() === 'on' && !vpsStartOff(env); }
 function vhsOff(json) { return json({ error: VHS_WORDS.off, off: true }, 503); }
+/* THE BOT CHECK IS REQUIRED HERE (review 30 Nov 2026, fix round 2 MUST A). The door's 30 an hour / 100 a day is shared by every
+   host, so without a bot check one network can shut it for a day. So for host sign-up ONLY (helpTurnstile, shared by the help
+   desk and other forms, is NOT changed): no TURNSTILE_SECRET = the door that sends codes (begin, resend) is OFF, the same 503
+   answer as HOST_SIGNUP off, before anything is counted; and Cloudflare not answering (an error, a non-JSON reply or no answer
+   within VHS_TURNSTILE_WAIT_MS) REFUSES with the try-again-later 429 every cap gives, never lets it through. */
+const VHS_TURNSTILE_WAIT_MS = 4000;
+function vhsDoorOn(env) { return vhsOn(env) && !!String(env.TURNSTILE_SECRET || '').trim(); }
+async function vhsTurnstile(env, token, ip) {
+  const secret = String(env.TURNSTILE_SECRET || '').trim();
+  if (!secret) return { ok: false, off: true };
+  if (!token) return { ok: false };
+  try {
+    const signal = (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(VHS_TURNSTILE_WAIT_MS) : undefined;
+    const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST',
+      headers: { 'Content-Type': 'application/json' }, signal: signal,
+      body: JSON.stringify({ secret: secret, response: String(token).slice(0, 2048), remoteip: ip || undefined }) });
+    if (!res || !res.ok) return { ok: false, unchecked: true };
+    const j = await res.json();
+    if (!j || typeof j.success !== 'boolean') return { ok: false, unchecked: true };
+    return { ok: j.success === true };
+  } catch (e) { return { ok: false, unchecked: true }; }
+}
 function vhsSigninUrl(e164) {
   const d = String(e164 || '').replace(/\D/g, '');
   return /^614\d{8}$/.test(d) ? '/app/?signin=sms#m=0' + d.slice(2) : '/app/?signin=sms';
@@ -5045,7 +5067,7 @@ async function vhsSchemaThere(env) {
 }
 
 async function vhsBegin(request, env, json) {
-  if (!vhsOn(env)) return vhsOff(json);
+  if (!vhsDoorOn(env)) return vhsOff(json);   // HOST_SIGNUP off, no SMS hook, or no bot check: nothing counted, nothing sent
   const ip = request.headers.get('cf-connecting-ip') || '';
   if (!(await helpIpLimit(env, 'hstart', ip, VPS_START_PER_IP, 3600))) return json({ error: VPS_START_WORDS.busy }, 429);
   const _b = await vpaBody(request, json);
@@ -5054,7 +5076,9 @@ async function vhsBegin(request, env, json) {
   if (helpLine(b.website, 200)) return json({ ok: true, start_id: vpsUuid() });   // the honeypot: nothing made or sent
   const f = vhsFields(b);
   if (f.error) return json({ error: f.error, field: f.field }, 400);
-  const bot = await helpTurnstile(env, b.turnstile, ip);
+  const bot = await vhsTurnstile(env, b.turnstile, ip);
+  if (bot.off) return vhsOff(json);
+  if (bot.unchecked) return json({ error: VHS_WORDS.later, later: true }, 429);   // Cloudflare did not answer: refused, never let through
   if (!bot.ok) return json({ bot: true, error: VPS_START_WORDS.bot }, 403);
   let there;
   try { there = await vhsSchemaThere(env); } catch (e) { return json({ error: VPS_START_WORDS.blip }, 503); }
@@ -5069,7 +5093,7 @@ async function vhsBegin(request, env, json) {
 }
 
 async function vhsResend(request, env, json) {
-  if (!vhsOn(env)) return vhsOff(json);
+  if (!vhsDoorOn(env)) return vhsOff(json);   // no bot check set: off, as begin (a resend rides on a start whose begin passed it)
   const ip = request.headers.get('cf-connecting-ip') || '';
   if (!(await helpIpLimit(env, 'hstart', ip, VPS_START_PER_IP, 3600))) return json({ error: VPS_START_WORDS.busy }, 429);
   const _b = await vpaBody(request, json);
