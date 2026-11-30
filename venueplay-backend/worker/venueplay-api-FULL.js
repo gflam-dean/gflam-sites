@@ -29553,34 +29553,56 @@ function vphMonthName(d) { return VPH_MONTHS[+d.slice(5, 7) - 1] + ' ' + d.slice
    calendar month after today's Brisbane date. A month that has started or passed is refused: billed late, a venue
    linked part way through it would pay for the whole month. A missed month needs an adjustment (not built). */
 function vphBillableMonth(now) { const d = vphStartDay(new Date(now).toISOString()); return vphMonthAfter(d.slice(0, 8) + '01'); }
+/* THE CATCH-UP LINES (review 30 Nov, round 2, N1). chain is the host's live bills running back UNBROKEN from ps, newest
+   first: chain[0] ends the day ps starts, each next one ends the day the one before it starts ([] for a first bill or
+   after a month with no live bill). For each active link, walk back through the chain while a bill does NOT carry that
+   venue: one part-month line for each such bill the venue ran in, from the later of the link day and that bill's 1st,
+   to that bill's end (a bill that ended on or before the link day has no days, so no line). Stop at the first bill
+   that carries the venue (it was paid for from then on). So a venue linked after next month's bill
+   was already recorded (January recorded 5 Dec, linked 10 Dec) is charged 10 to 31 Dec AND January on February's bill.
+   One line per bill period, so a venue-day is never on two lines: the days of a period are charged only by a bill whose
+   chain holds that period, and the first such bill carries the venue, so no later walk passes it. Part-month money:
+   teams x rate x days / days in that month, the link day counted, the end day not, the Brisbane day, half up per line.
+   Lines come oldest first for each venue. */
+function vphCatchUp(active, venuesById, chain) {
+  const rate = VPH_TEAM_RATE_CENTS, part = [];
+  active.forEach((l) => {
+    const day = vphStartDay(l.started_at); if (!day) return;
+    const mine = [];
+    for (const b of (chain || [])) {
+      if ((Array.isArray(b.venues) ? b.venues : []).some((x) => x && x.venue_id === l.venue_id)) break;
+      const from = day > b.period_start ? day : b.period_start, to = b.period_end;
+      const days = vphDays(from, to), span = vphDays(b.period_start, b.period_end);
+      if (days > 0 && span > 0) mine.unshift({ kind: 'part_month', venue_id: l.venue_id, name: (venuesById[l.venue_id] && venuesById[l.venue_id].name) || '',
+        team_count: l.team_count, from: from, to: to, days: days, of_days: span,
+        amount_cents: Math.round(l.team_count * rate * days / span) });
+    }
+    mine.forEach((x) => part.push(x));
+  });
+  return part;
+}
+/* The host's live bills running back unbroken from ps (bills: newest first, any status). */
+function vphChain(bills, ps) {
+  const out = []; let edge = ps;
+  for (const b of (bills || [])) {
+    if (!b || b.status === 'void') continue;
+    if (b.period_end !== edge) break;
+    out.push(b); edge = b.period_start;
+  }
+  return out;
+}
 /* What an ADVANCE bill for [ps, pe) covers (VPH_BILL_TIMING rules 1 to 3):
      venues      every ACTIVE link for the whole period, at the count asked for (a waiting decrease is this period's count)
-     part_month  each active link that ran part of the previous live bill's period without being on it
-   prev is the host's last live bill before ps ({ period_start, period_end, venues }) or null (a first bill has no part-month). */
-function vphBillFor(links, venuesById, prev, ps) {
+     part_month  the catch-up lines (vphCatchUp) for days the unbroken chain of live bills before ps did not charge
+   chain is from vphChain ([] = a first bill or after a missed month: no part-month). */
+function vphBillFor(links, venuesById, chain, ps) {
   const rate = VPH_TEAM_RATE_CENTS;
   const active = (links || []).filter((l) => l && l.status === 'active');
   const venues = active.map((l) => {
     const n = l.pending_team_count == null ? l.team_count : l.pending_team_count;
     return { kind: 'month', venue_id: l.venue_id, name: (venuesById[l.venue_id] && venuesById[l.venue_id].name) || '', team_count: n, amount_cents: n * rate };
   });
-  const part = [];
-  if (prev && prev.period_start && prev.period_end) {
-    const onPrev = {};
-    (Array.isArray(prev.venues) ? prev.venues : []).forEach((x) => { if (x && x.venue_id) onPrev[x.venue_id] = true; });
-    const span = vphDays(prev.period_start, prev.period_end);
-    active.forEach((l) => {
-      if (onPrev[l.venue_id]) return;
-      const day = vphStartDay(l.started_at); if (!day) return;
-      const from = day > prev.period_start ? day : prev.period_start;
-      const to = prev.period_end < ps ? prev.period_end : ps;
-      const days = vphDays(from, to);
-      if (!(days > 0) || !(span > 0)) return;
-      part.push({ kind: 'part_month', venue_id: l.venue_id, name: (venuesById[l.venue_id] && venuesById[l.venue_id].name) || '',
-        team_count: l.team_count, from: from, to: to, days: days, of_days: span,
-        amount_cents: Math.round(l.team_count * rate * days / span) });
-    });
-  }
+  const part = vphCatchUp(active, venuesById, chain);
   const teams = venues.reduce((s, v) => s + v.team_count, 0);
   const month = venues.reduce((s, v) => s + v.amount_cents, 0), partCents = part.reduce((s, v) => s + v.amount_cents, 0);
   return { bill_timing: VPH_BILL_TIMING, venues: venues, part_month: part, teams: teams, rate_cents: rate,
@@ -29976,16 +29998,19 @@ async function vphBillInputs(env, b) {
   const stale = links.filter((l) => { const v = byId[l.venue_id]; return !v || v.founding_id || v.group_id || v.closed_at; })
     .map((l) => (byId[l.venue_id] && byId[l.venue_id].name) || l.venue_id);
   if (stale.length) return { error: 'End the host plan at ' + stale.join(', ') + ' first: it has its own venueplay account now, or has closed. Nothing was recorded.', status: 409 };
-  // The host's last live bill before this period: what it covered decides any part-month line (rule 3).
-  const prev = (await vphRead(env, 'vp_host_bills', 'host_id=eq.' + encodeURIComponent(hostId) + '&status=neq.void' +
-    '&period_start=lt.' + ps + '&order=period_start.desc&select=period_start,period_end,venues&limit=1'))[0] || null;
-  /* A part-month line comes ONLY from the bill just before this one, the one that ends the day this starts (review 30 Nov,
-     M2: from an older bill, the days were charged again when the month between was recorded). After a month nobody
-     billed there is no part-month line at all (it can never be billed twice; the missed days are HQ's to adjust, not
-     built), and the preview says which month was missed. A month that has started can never be billed (M4), so a gap
-     can never be filled later: that is why it is not refused (a refusal would stop the host's bills for good). */
-  const next = prev && prev.period_end === ps ? prev : null;
-  const bill = vphBillFor(links, byId, next, ps);
+  /* The host's bills before this period, newest first, void ones too (24 months is far more than any chain walk needs:
+     every bill recorded after a link day carries that venue, so a walk stops within two bills). */
+  const bills = await vphRead(env, 'vp_host_bills', 'host_id=eq.' + encodeURIComponent(hostId) +
+    '&period_start=lt.' + ps + '&order=period_start.desc,id.asc&select=period_start,period_end,venues,status&limit=24');
+  const prev = bills.filter((x) => x && x.status !== 'void')[0] || null;
+  /* Part-month (catch-up) lines come ONLY from the unbroken run of live bills that ends the day this one starts (review
+     30 Nov, M2: from an older bill across a gap, the days were charged again when the month between was recorded; round
+     2, N1: from the bill just before only, a venue linked after next month's bill was recorded lost the rest of its
+     first month). After a month nobody billed there is no part-month line at all (it can never be billed twice; the
+     missed days are HQ's to adjust, not built), and the preview says which month was missed. A month that has started
+     can never be billed (M4), so a gap can never be filled later: that is why it is not refused (a refusal would stop
+     the host's bills for good). */
+  const bill = vphBillFor(links, byId, vphChain(bills, ps), ps);
   if (prev && prev.period_end < ps) {
     let n = 0; for (let d = prev.period_end; d < ps && n < 1200; d = vphMonthAfter(d)) n++;
     bill.missed = { from: prev.period_end, to: ps, months: n,

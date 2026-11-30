@@ -704,6 +704,108 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   check('SHOULD: a paid bill cannot go back to invoiced', pInv.status === 409 && DB.vp_host_bills[0].status === 'paid', pInv);
   check('the Void button sends the reason (and only Void does)', JSON.stringify(T.ACT.bstatus('b', 'void', 'why')[1]) === '{"bill_id":"b","status":"void","reason":"why"}' && JSON.stringify(T.ACT.bstatus('b', 'paid', 'why')[1]) === '{"bill_id":"b","status":"paid"}');
 
+  function linkedToday(vid) { DB.vp_host_venues.filter(function (l) { return l.venue_id === vid && l.status === 'active'; })[0].started_at = new Date(Date.now()).toISOString(); }
+  section('8. ROUND 2 (review builds/review-host-bill-ahead2-30nov.md): N1 the catch-up line, run on the real Worker');
+  // Fixture A2: December billed in November; JANUARY recorded on 5 Dec; V3 (6 teams) linked 10 Dec. February must
+  // carry 10 to 31 Dec AND January for V3 (before: 10 to 31 Dec, $10.65, was never billed and nobody was told).
+  world();
+  await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 3000 }, ADMIN);
+  onDay('2026-12-05');
+  var n1Jan = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2027-01-01', period_end: '2027-02-01', amount_cents: 3000 }, ADMIN);
+  onDay('2026-12-10');
+  await call('/admin/host-plan/venue-link', { host_id: HA, venue_id: V3, games: ['trivia'], team_count: 6 }, ADMIN);
+  linkedToday(V3);
+  onDay('2027-01-20');
+  var n1Feb = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-02-01', period_end: '2027-03-01' }, ADMIN);
+  var n1p = n1Feb.body.part_month || [];
+  check('N1 fixture A2: February carries V3 10 to 31 Dec (22 of 31 days, $10.65) AND all of January (31 of 31, $15.00), oldest first',
+    n1Jan.status === 200 && n1Feb.status === 200 && n1p.length === 2 && n1p[0].venue_id === V3 && n1p[0].from === '2026-12-10' && n1p[0].to === '2027-01-01' && n1p[0].days === 22 && n1p[0].of_days === 31 && n1p[0].amount_cents === 1065
+    && n1p[1].from === '2027-01-01' && n1p[1].to === '2027-02-01' && n1p[1].days === 31 && n1p[1].of_days === 31 && n1p[1].amount_cents === 1500, n1p);
+  check('N1: February = $30.00 + $15.00 + $10.65 + $15.00 = $70.65', n1Feb.body.month_cents === 4500 && n1Feb.body.part_cents === 2565 && n1Feb.body.total_cents === 7065, n1Feb.body);
+  var n1Rec = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2027-02-01', period_end: '2027-03-01', amount_cents: 7065 }, ADMIN);
+  onDay('2027-02-20');
+  var n1Mar = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-03-01', period_end: '2027-04-01' }, ADMIN);
+  check('N1: the record takes the same figure, and March has no catch-up line (February carries V3: never charged twice)',
+    n1Rec.status === 200 && n1Mar.status === 200 && n1Mar.body.part_month.length === 0 && n1Mar.body.total_cents === 4500, [n1Rec.status, n1Mar.body]);
+  // The worst case the reviewer gave: January recorded on 1 Dec, V3 linked 2 Dec: 30 of 31 days x $15.00 = $14.52.
+  world();
+  await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 3000 }, ADMIN);
+  onDay('2026-12-01');
+  await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2027-01-01', period_end: '2027-02-01', amount_cents: 3000 }, ADMIN);
+  onDay('2026-12-02');
+  await call('/admin/host-plan/venue-link', { host_id: HA, venue_id: V3, games: ['trivia'], team_count: 6 }, ADMIN);
+  linkedToday(V3);
+  onDay('2027-01-02');
+  var n1W = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-02-01', period_end: '2027-03-01' }, ADMIN);
+  check('N1 worst case: linked 2 Dec after January was recorded on 1 Dec: 2 to 31 Dec is 30 of 31 days, 6 x 250 x 30 / 31 = 1451.6 -> $14.52',
+    n1W.status === 200 && n1W.body.part_month.length === 2 && n1W.body.part_month[0].days === 30 && n1W.body.part_month[0].amount_cents === 1452 && n1W.body.total_cents === 4500 + 1452 + 1500, n1W.body.part_month);
+
+  /* PROPERTY: many link days and recording days, through the real preview and record. Each month is
+     recorded on a day of the month before (December to June); V3 (6 teams) and V5 (4 teams) are linked on random days, before or after the
+     next bill is recorded. In an UNBROKEN chain every venue-day from the later of its link day and the first bill's 1st
+     to the end of June is charged exactly ONCE. With a month skipped (or, in section 9, a started month voided) no day is
+     ever charged twice and the next bill names the missed month. A fixed seed, never the clock or Math.random. */
+  var V5 = U(105);
+  var seed = 20261130;
+  function rnd(n) { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 8) % n; }
+  function addD(d, n) { return new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10); }
+  var MONTHS = ['2026-12-01', '2027-01-01', '2027-02-01', '2027-03-01', '2027-04-01', '2027-05-01', '2027-06-01'];
+  function prevMonth(m) { var y = +m.slice(0, 4), mo = +m.slice(5, 7); return mo === 1 ? (y - 1) + '-12-01' : y + '-' + String(mo - 1).padStart(2, '0') + '-01'; }
+  var P = { runs: 0, twice: [], skipped: [], badLine: [], badMissed: [], n1Hit: 0, missedSeen: 0, failedCall: [] };
+  async function scenario(kind) {
+    world();
+    DB.vp_venues.push({ id: V5, name: 'Shell Inn Five', founding_id: null, group_id: null, status: 'active' });
+    var evs = [], skip = kind === 'skip' ? 1 + rnd(5) : -1;
+    MONTHS.forEach(function (m, i) {
+      if (i === skip) return;
+      var before = prevMonth(m), day = i === 0 ? addD('2026-11-20', rnd(11)) : addD(before, 1 + rnd(27));
+      evs.push({ day: day, order: rnd(2), what: 'bill', ps: m, i: i });
+    });
+    [[V3, 6], [V5, 4]].forEach(function (v) { if (rnd(5) === 0) return; evs.push({ day: addD('2026-11-21', rnd(158)), order: rnd(2), what: 'link', venue: v[0], n: v[1] }); });
+    evs.sort(function (a, b) { return a.day < b.day ? -1 : a.day > b.day ? 1 : a.order - b.order; });
+    var linkDay = {}; linkDay[V1] = '2026-11-01';
+    for (var k = 0; k < evs.length; k++) {
+      var e = evs[k]; onDay(e.day);
+      if (e.what === 'link') {
+        var lr = await call('/admin/host-plan/venue-link', { host_id: HA, venue_id: e.venue, games: ['trivia'], team_count: e.n }, ADMIN);
+        if (lr.status !== 200) P.failedCall.push(['link', e.day, lr.status, lr.body.error]);
+        if (lr.status === 200) linkedToday(e.venue);
+        linkDay[e.venue] = e.day; continue;
+      }
+      var pv = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: e.ps, period_end: vphMonthAfter(e.ps) }, ADMIN);
+      if (pv.status !== 200) { P.failedCall.push(['preview', e.day, e.ps, pv.status, pv.body.error]); continue; }
+      if (skip > 0 && e.i === skip + 1) { if (pv.body.missed) P.missedSeen++; else P.badMissed.push([e.ps, pv.body]); }
+      (pv.body.part_month || []).forEach(function (x) { if (x.to <= prevMonth(e.ps)) P.n1Hit++; });
+      var rr = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: e.ps, period_end: vphMonthAfter(e.ps), amount_cents: pv.body.total_cents }, ADMIN);
+      if (rr.status !== 200) P.failedCall.push(['record', e.day, e.ps, rr.status, rr.body.error]);
+    }
+    var charged = {};
+    DB.vp_host_bills.filter(function (b) { return b.host_id === HA && b.status !== 'void'; }).forEach(function (b) {
+      (b.venues || []).forEach(function (x) {
+        var from = x.kind === 'month' ? b.period_start : x.from, to = x.kind === 'month' ? b.period_end : x.to;
+        if (x.kind === 'part_month') {
+          var span = Math.round((Date.parse(vphMonthAfter(x.from.slice(0, 8) + '01') + 'T00:00:00Z') - Date.parse(x.from.slice(0, 8) + '01T00:00:00Z')) / 864e5);
+          if (x.of_days !== span || x.days !== Math.round((Date.parse(x.to + 'T00:00:00Z') - Date.parse(x.from + 'T00:00:00Z')) / 864e5) || x.from < linkDay[x.venue_id]
+            || x.amount_cents !== Math.round(x.team_count * 250 * x.days / x.of_days) || x.to > b.period_start) P.badLine.push(x);
+        }
+        for (var d = from; d < to; d = addD(d, 1)) { var key = x.venue_id + ' ' + d; charged[key] = (charged[key] || 0) + 1; if (charged[key] === 2) P.twice.push(key); }
+      });
+    });
+    if (kind === 'unbroken') {
+      Object.keys(linkDay).forEach(function (v) {
+        for (var d = linkDay[v] > MONTHS[0] ? linkDay[v] : MONTHS[0]; d < '2027-07-01'; d = addD(d, 1)) if (!charged[v + ' ' + d]) { P.skipped.push(v + ' ' + d); break; }
+      });
+    }
+    P.runs++;
+  }
+  for (var sc = 0; sc < 60; sc++) await scenario('unbroken');
+  for (var sk = 0; sk < 30; sk++) await scenario('skip');
+  check('PROPERTY: every preview and record in 90 random runs answered 200 (the model only bills what can be billed)', P.failedCall.length === 0, P.failedCall.slice(0, 4));
+  check('PROPERTY: no venue-day is ever charged twice (90 runs: 60 unbroken, 30 with a month skipped)', P.twice.length === 0 && P.runs === 90, P.twice.slice(0, 6));
+  check('PROPERTY: in an unbroken chain no venue-day is skipped, from the link day (or the first bill) to the end of June', P.skipped.length === 0, P.skipped.slice(0, 6));
+  check('PROPERTY: every catch-up line is days of ONE month, the link day counted, teams x 250 x days / days in that month half up, before the bill it is on', P.badLine.length === 0, P.badLine.slice(0, 3));
+  check('PROPERTY: the runs include the N1 case (a catch-up line two months back) many times, and every bill after a skipped month names it', P.n1Hit >= 5 && P.missedSeen === 30 && P.badMissed.length === 0, [P.n1Hit, P.missedSeen, P.badMissed.slice(0, 2)]);
+
   print('');
   if (bad) { print(bad + ' of ' + ran + ' CHECKS FAILED'); throw new Error(bad + ' failed'); }
   print('ALL ' + ran + ' CHECKS PASSED');
