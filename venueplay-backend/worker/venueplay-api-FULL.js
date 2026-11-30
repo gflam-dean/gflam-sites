@@ -30542,9 +30542,21 @@ async function vphAdminList(request, env, json) {
       .forEach((e) => { if (e && e.detail && e.detail.bill_id && e.detail.reason) why[e.detail.bill_id] = String(e.detail.reason); });
     bills.forEach((bl) => { if (bl.status === 'void') bl.void_reason = why[bl.id] || null; });
   }
+  /* Real or test, and held for section 6 of the Terms, on each venue row in HQ (review-host-venue-shell S6), so HQ can
+     see why a host's night will not start. HQ only (the host's own page is unchanged). A read that fails leaves the
+     tags off; it never stops the list. */
+  const tag = {};
+  try {
+    const ids = Object.keys(byId);
+    if (ids.length) {
+      const rows = await vpaSelect(env, 'vp_venues', 'id=in.(' + ids.map(encodeURIComponent).join(',') + ')&select=id,name,slug,terms_required,compliance_accepted_at');
+      const tests = await vprTestVenueIds(env, (rows || []).map((r) => ({ id: r.id, name: r.name, slug: r.slug })));
+      (rows || []).forEach((r) => { tag[r.id] = { test: tests.has(r.id), held: r.terms_required === true && !r.compliance_accepted_at }; });
+    }
+  } catch (e) { /* tags are a help, not the list */ }
   return json({ ok: true, rate_cents: VPH_TEAM_RATE_CENTS, bill_timing: VPH_BILL_TIMING, hosts: hosts.map((x) => {
     const mine = links.filter((l) => l.host_id === x.id);
-    return Object.assign({}, x, { venues: mine.map((l) => vphPublicLink(l, byId)),
+    return Object.assign({}, x, { venues: mine.map((l) => Object.assign(vphPublicLink(l, byId), tag[l.venue_id] || {})),
       total_teams: mine.reduce((s, l) => s + l.team_count, 0),
       bills: bills.filter((bl) => bl.host_id === x.id).slice(0, 12) });
   }) });
@@ -30912,8 +30924,8 @@ async function vphAdminVenueAccess(request, env, json) {
          there until it is accepted (VPH_SHELL_TERMS_REQUIRED). Who accepts it at a pub with no owner is Dean's and legal's
          answer (the console's own acceptance takes an owner or a manager); until then a real shell is made, linked and
          its TV pairs, and its games wait. A test shell is not held (it is ours).
-     ONE PUB, ONCE: the same name (vpVenueKey, the shared venue-match key) in the same suburb is refused with a plain
-     sentence that says what it already is, or, when it is this very request again (request_id on its audit row), the
+     ONE PUB, ONCE: the same name at the same postcode (vpVenueMatch, the shared venue-match rule; 'unsure' too), or in
+     the same suburb, is refused with a plain sentence that says what it already is and its venue id, or, when it is this very request again (request_id on its audit row), the
      same venue is answered and the link finished: a retry never makes a second venue. A venue with its own account or a
      group is never made or moved here (venue-link's own refusals still stand after the make). Before 247: 503, nothing
      made. */
@@ -30930,6 +30942,51 @@ async function vphShellRows(env, venueId) {
   const enc = encodeURIComponent(venueId);
   if (!(await vphRead(env, 'vp_venue_settings', 'venue_id=eq.' + enc + '&select=venue_id&limit=1')).length) await vphWrite(env, 'POST', 'vp_venue_settings', '', { venue_id: venueId }, 'return=minimal');
   if (!(await vphRead(env, 'vp_screens', 'venue_id=eq.' + enc + '&select=id&limit=1')).length) await vphWrite(env, 'POST', 'vp_screens', '', { venue_id: venueId, name: 'Main screen' }, 'return=minimal');
+}
+/* The words for a pub that is already on venueplay: what it is, where, its TV address and its id, so HQ can act on it. */
+function vphShellWhere(v) {
+  return 'Looks like ' + v.name + ' (' + [v.postcode || v.suburb || '', v.slug ? 'TV address ' + v.slug : ''].filter(Boolean).join(', ') + ')';
+}
+function vphShellExists(list, hostId, code) {
+  const rank = (v) => v.closed_at ? 4 : v.founding_id ? 0 : v.group_id ? 1 : (v.host_account_id || null) === hostId ? 3 : 2;
+  const v = list.slice().sort((x, y) => rank(x) - rank(y) || vphMadeOrder(x, y))[0];
+  const id = ' Venue id ' + v.id + '.';
+  const what = v.closed_at ? ' is on venueplay, closed. It is not made again: ask Dean before opening it again.' + id
+    : v.founding_id ? ' is already on venueplay with its own venueplay account, so it is not made again. Its host is added free from that account (Account > People).' + id
+    : v.group_id ? ' is already on venueplay in a group, so it is not made again. Its host is added free by the group.' + id
+    : (v.host_account_id || null) === hostId ? ' is already on venueplay for this host. Not made again: put it on the plan with Add venue, venue id ' + v.id + '.'
+    : v.host_account_id ? ' is already on venueplay on another host\'s plan. Not made again.' + id
+    : ' is already on venueplay. Not made again: put it on this host\'s plan with Add venue, venue id ' + v.id + '.';
+  const out = { error: vphShellWhere(v) + what, code: code, venue_id: v.id, slug: v.slug || null };
+  if (code === 'shell_looks_like') { out.error += ' If ' + v.name + ' is a different pub, say so and make it.'; out.looks_like = v.name; }
+  return out;
+}
+function vphMadeOrder(x, y) {
+  const a = String(x.created_at || ''), b = String(y.created_at || '');
+  return a < b ? -1 : a > b ? 1 : (String(x.id) < String(y.id) ? -1 : String(x.id) > String(y.id) ? 1 : 0);
+}
+/* Words that only say what kind of place it is: 'Royal Hotel' and 'Royal Tavern' may be one pub. */
+const VPH_SHELL_KIND_WORDS = ['hotel', 'tavern', 'pub', 'inn', 'bar', 'bistro'];
+function vphShellLooseKey(name) {
+  const k = vpVenueKey(name), w = k.split('-').filter((x) => x && VPH_SHELL_KIND_WORDS.indexOf(x) < 0).join('-');
+  return w || k;
+}
+/* Every venue that could be this pub: at the postcode, or in the suburb, or one with neither (an old row). strict =
+   the shared venue-match rule says 'same' or 'unsure' (or one name in the same suburb and state); loose = the name
+   differs only by the kind of place. Fails closed (vphRead throws, the route answers 503). */
+async function vphShellTwins(env, name, suburb, state, postcode) {
+  const rows = await vphRead(env, 'vp_venues', 'or=' + encodeURIComponent('(postcode.eq.' + postcode + ',suburb.ilike."' + suburb + '",and(postcode.is.null,suburb.is.null))')
+    + '&select=id,name,slug,suburb,postcode,au_state,founding_id,group_id,host_account_id,closed_at,created_at&order=created_at.asc,id.asc&limit=1000');
+  const key = vpVenueKey(name), loose = vphShellLooseKey(name), sub = suburb.toLowerCase();
+  const out = { strict: [], loose: [] };
+  rows.forEach((v) => {
+    if (!v || !v.id) return;
+    const pcOk = !vpVenuePostcode(v.postcode) || vpVenuePostcode(v.postcode) === postcode;
+    const sameSub = !!v.suburb && String(v.suburb).toLowerCase() === sub && (!v.au_state || v.au_state === state);
+    if (vpVenueMatch(name, postcode, v.name, v.postcode) || (vpVenueKey(v.name) === key && sameSub)) out.strict.push(v);
+    else if ((pcOk || sameSub) && vphShellLooseKey(v.name) === loose) out.loose.push(v);
+  });
+  return out;
 }
 async function vphAdminVenueShell(request, env, json) {
   const a = await vphAdmin(request, env); if (a.error) return json({ error: a.error }, a.status);
@@ -30963,33 +31020,32 @@ async function vphAdminVenueShell(request, env, json) {
   try { await vphRead(env, 'vp_venues', 'select=host_account_id&limit=1'); }
   catch (e) { if (e && e.status === 400) return json({ error: VPH_SHELL_NEEDS_247 }, 503); throw e; }
   const linkBody = { host_id: hostId, games: games, team_count: b.team_count, nights: b.nights };
-  // ONE PUB, ONCE: the same name in the same suburb, whatever it is now.
-  const key = vpVenueKey(name);
-  const near = await vphRead(env, 'vp_venues', 'suburb=ilike.' + encodeURIComponent(suburb) + '&select=id,name,slug,suburb,au_state,founding_id,group_id,host_account_id,closed_at&order=id.asc&limit=200');
-  const twin = near.filter((v) => vpVenueKey(v.name) === key)[0];
-  if (twin) {
-    const where = twin.name + ' in ' + (twin.suburb || suburb);
-    if (reqId && (twin.host_account_id || null) === hostId && !twin.founding_id && !twin.group_id) {
-      const mine = await vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(hostId) + '&venue_id=eq.' + encodeURIComponent(twin.id) + '&action=eq.host_venue_shell_made&select=detail&limit=20');
-      if (mine.some((e) => e && e.detail && e.detail.request_id === reqId)) {
-        // THE SAME REQUEST AGAIN (a retry after a dropped answer): the same venue, its rows finished, its link made once.
-        await vphShellRows(env, twin.id);
-        const on = await vphRead(env, 'vp_host_venues', 'venue_id=eq.' + encodeURIComponent(twin.id) + '&status=eq.active&select=id,host_id&limit=1');
-        const shell = { id: twin.id, name: twin.name, slug: twin.slug, suburb: twin.suburb, state: twin.au_state };
-        if (on.length && on[0].host_id === hostId) return json({ ok: true, already: true, shell: shell, linked: true });
-        let r;
-        try { r = await vphVenueLinkCore(env, a, Object.assign({}, linkBody, { venue_id: twin.id }), vphCapture); }
-        catch (e) { r = { status: 503, body: { error: 'Made ' + twin.name + ' before, but it is not on the plan yet: the link could not be saved just now. Tap Make it again.' } }; }
-        return json(Object.assign({ already: true, shell: shell }, r.body, { linked: r.status === 200 }), r.status === 200 ? 200 : r.status);
-      }
+  /* ONE PUB, ONCE (review-host-venue-shell-1dec M1). The twin is read by POSTCODE (every venue creator writes it) or by
+     suburb, plus the old rows that have neither, and judged by the shared venue-match rule (vpVenueMatch): 'same' (one
+     name, one postcode) and 'unsure' (one name, a postcode missing on one side, or the same suburb in the same state)
+     are both refused. No Worker path writes vp_venues.suburb, so a read by suburb alone never saw a real venue and a
+     PAYING pub could be made again and billed twice (its own card and the host's bill). */
+  const twins = await vphShellTwins(env, name, suburb, state, postcode);
+  const mine = twins.strict.filter((v) => (v.host_account_id || null) === hostId && !v.founding_id && !v.group_id && !v.closed_at);
+  if (reqId) {
+    for (const twin of mine) {
+      const evs = await vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(hostId) + '&venue_id=eq.' + encodeURIComponent(twin.id) + '&action=eq.host_venue_shell_made&select=detail&limit=20');
+      if (!evs.some((e) => e && e.detail && e.detail.request_id === reqId)) continue;
+      // THE SAME REQUEST AGAIN (a retry after a dropped answer): the same venue, its rows finished, its link made once.
+      await vphShellRows(env, twin.id);
+      const on = await vphRead(env, 'vp_host_venues', 'venue_id=eq.' + encodeURIComponent(twin.id) + '&status=eq.active&select=id,host_id&limit=1');
+      const shell = { id: twin.id, name: twin.name, slug: twin.slug, suburb: twin.suburb || suburb, state: twin.au_state };
+      if (on.length && on[0].host_id === hostId) return json({ ok: true, already: true, shell: shell, linked: true });
+      let r;
+      try { r = await vphVenueLinkCore(env, a, Object.assign({}, linkBody, { venue_id: twin.id }), vphCapture); }
+      catch (e) { r = { status: 503, body: { error: 'Made ' + twin.name + ' before, but it is not on the plan yet: the link could not be saved just now. Tap Make it again.' } }; }
+      return json(Object.assign({ already: true, shell: shell }, r.body, { linked: r.status === 200 }), r.status === 200 ? 200 : r.status);
     }
-    const what = twin.founding_id ? ' with its own venueplay account, so it is not made again. Its host is added free from that account (Account > People).'
-      : twin.group_id ? ' in a group, so it is not made again. Its host is added free by the group.'
-      : twin.closed_at ? ', closed. It is not made again: ask Dean before opening it again.'
-      : (twin.host_account_id || null) === hostId ? ' for this host already. Not made again: use Add venue with its id.'
-      : ' on another host\'s plan. Not made again.';
-    return json({ error: where + ' is already on venueplay' + what, code: 'shell_exists', venue_id: twin.id }, 409);
   }
+  if (twins.strict.length) return json(vphShellExists(twins.strict, hostId, 'shell_exists'), 409);
+  /* A name that differs only by the kind of place (Royal Hotel and Royal Tavern, at one postcode) may be the same pub:
+     refused unless HQ has said on the page that it is a different pub (not_same: true). */
+  if (twins.loose.length && b.not_same !== true) return json(vphShellExists(twins.loose, hostId, 'shell_looks_like'), 409);
   let slug;
   try { slug = await vpaUniqueSlug(env, (b.real ? '' : 'test-') + vpaSlugify(name), name, postcode); }
   catch (e) { return json({ error: 'The TV address could not be checked just now.' + NONE }, 503); }
@@ -31001,10 +31057,31 @@ async function vphAdminVenueShell(request, env, json) {
   try { made = (await vphWrite(env, 'POST', 'vp_venues', '', row))[0]; }
   catch (e) {
     if (e && e.parent) return json({ error: 'The database refused a venue billed by this host. Refresh and try again.' + NONE, code: 'billing_parent' }, 409);
-    if (e && e.dup) return json({ error: 'That TV address was taken a moment ago. Try again.' + NONE }, 409);
+    if (e && e.dup) {
+      // Two taps in the same instant: the other one made it (the same TV address). Say which, with its id.
+      const other = (await vphShellTwins(env, name, suburb, state, postcode)).strict.sort(vphMadeOrder)[0];
+      if (other) return json(Object.assign(vphShellExists([other], hostId, 'shell_race'), { error: vphShellWhere(other) + ' was made a moment ago by another tap. Nothing more was made. Venue id ' + other.id + '.' }), 409);
+      return json({ error: 'That TV address was taken a moment ago. Try again.' + NONE }, 409);
+    }
     throw e;
   }
   if (!made || !made.id) return json({ error: 'The venue was not made just now. Try again.' + NONE }, 503);
+  /* TWO TAPS AT ONCE (review S1): both may have read "no twin" before either made the venue. Read again now that this
+     one exists: the earliest made stays, a later one takes itself away before anything else is written for it (no
+     settings, screen, audit or link yet), so two requests, the same or different, end with one venue. Two makes in the
+     same instant pick the same TV address and the database refuses the second (the dup answer above). */
+  const after = await vphShellTwins(env, name, suburb, state, postcode);
+  const first = after.strict.slice().sort(vphMadeOrder)[0];
+  if (first && first.id !== made.id) {
+    let gone = false;
+    try {
+      const res = await fetch(env.SUPABASE_URL + '/rest/v1/vp_venues?id=eq.' + encodeURIComponent(made.id), { method: 'DELETE', headers: { ...vpaHeaders(env), 'Prefer': 'return=representation' } });
+      const rows = res.ok ? await res.json().catch(() => null) : null;
+      gone = Array.isArray(rows) && rows.length === 1;
+    } catch (e) { gone = false; }
+    if (!gone) return json({ error: 'Two taps made ' + name + ' twice at the same moment (venue ids ' + first.id + ' and ' + made.id + '). Close the second one in HQ > Venues. Nothing else was done.', code: 'shell_race', venue_id: first.id, second_id: made.id }, 409);
+    return json(Object.assign(vphShellExists([first], hostId, 'shell_race'), { error: vphShellWhere(first) + ' was made a moment ago by another tap. Nothing more was made. Venue id ' + first.id + '.' }), 409);
+  }
   const shell = { id: made.id, name: name, slug: slug, suburb: suburb, state: state, real: b.real, held: row.terms_required === true };
   // The audit row FIRST (its request_id is how a retry finds this venue), then the default rows, then the link.
   await vphEvent(env, hostId, made.id, 'host_venue_shell_made', { name: name, suburb: suburb, state: state, postcode: postcode, kind: b.kind,

@@ -33,7 +33,7 @@
   "use strict";
   var doc = root.document;
   var API = root.VP_HOSTS_API || "https://api.venueplay.com.au";
-  var S = { data: null, loading: false, msg: {}, preview: {} };
+  var S = { data: null, loading: false, msg: {}, preview: {}, sform: {} };
   var GAMES = [["trivia", "Trivia"], ["musical", "Musical bingo"]];   // trivia first, always
   var STATUS = { pending: "Setting up", active: "Live", paused: "Paused", ended: "Closed" };
   var UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
@@ -90,19 +90,22 @@
       kind: f.kind, real: f.real === "real" ? true : f.real === "test" ? false : null, games: games, team_count: teamCount, request_id: reqId }]; },
     bstatus: function (billId, st, reason) { return ["/admin/host-plan/bill-status", st === "void" ? { bill_id: billId, status: st, reason: reason || "" } : { bill_id: billId, status: st }]; }
   };
-  /* ONE ID PER FILLED SHELL FORM: kept until that form goes through, so a retry after a dropped answer is the same request
-     and the Worker never makes a second venue. A fresh one after a success. (Add host needs none: the Worker answers the
-     same mobile and business again as the same host.) */
-  var REQ = {};
-  function reqId(k) {
-    if (REQ[k]) return REQ[k];
+  /* ONE ID PER FILLED SHELL FORM: kept while the form says the same thing, so a retry after a dropped answer is the same
+     request and the Worker never makes a second venue. A fresh one after a success, and a fresh one when any box changes
+     (review S5: it was one per host card). (Add host needs none: the Worker answers the same mobile and business again
+     as the same host.) */
+  var REQ = {}, BUSY = {};
+  function reqId(k, fp) {
+    fp = fp == null ? "" : String(fp);
+    if (REQ[k] && REQ[k].fp === fp) return REQ[k].id;
     var b = [], c = root.crypto;
     for (var i = 0; i < 16; i++) b.push(0);
     if (c && c.getRandomValues) { var u = new Uint8Array(16); c.getRandomValues(u); for (var j = 0; j < 16; j++) b[j] = u[j]; }
     else { var t = Date.now() + (++reqSeq) * 7919; for (var k2 = 0; k2 < 16; k2++) { b[k2] = (t >>> ((k2 % 4) * 8)) & 255 ^ (k2 * 37 + reqSeq) & 255; } }
     b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128;
     var h = b.map(function (x) { return (x + 256).toString(16).slice(1); }).join("");
-    return (REQ[k] = h.slice(0, 8) + "-" + h.slice(8, 12) + "-" + h.slice(12, 16) + "-" + h.slice(16, 20) + "-" + h.slice(20));
+    REQ[k] = { fp: fp, id: h.slice(0, 8) + "-" + h.slice(8, 12) + "-" + h.slice(12, 16) + "-" + h.slice(16, 20) + "-" + h.slice(20) };
+    return REQ[k].id;
   }
   var reqSeq = 0;
   var STATES = ["QLD", "NSW", "ACT", "VIC", "TAS", "SA", "WA", "NT"];
@@ -122,6 +125,11 @@
     return f.real === "real"
       ? "Make " + f.name + ", " + f.suburb + " " + f.state + " as a REAL pub billed by " + hostName + ", and put it on their plan? It counts as a customer venue. Nothing is sent to anyone."
       : "Make " + f.name + ", " + f.suburb + " " + f.state + " as a TEST pub (ours, left out of every count) billed by " + hostName + ", and put it on their plan?";
+  }
+  /* A name that differs only by the kind of place (Royal Hotel, Royal Tavern) at one postcode: HQ says whether it is a
+     different pub before it is made. */
+  function looksAsk(name, other) {
+    return name + " looks like " + other + ", already on venueplay. Is " + name + " a different pub? Make it as a new pub?";
   }
   function shellDone(j) {
     var sh = j.shell || {};
@@ -199,8 +207,13 @@
       + (j.plan_on === true ? " To record it, type " + money(j.total_cents) + "." : " " + RECORD_OFF_WORDS);
   }
 
+  /* Real or test, and held for section 6 (review S6), in the badge style the host card already uses. */
+  function venueTags(v) {
+    return (v.test === true ? ' <span class="badge" data-vph-vtest="test">Test</span>' : v.test === false ? ' <span class="badge" data-vph-vtest="real">Real</span>' : "")
+      + (v.held ? ' <span class="badge" data-vph-vheld style="color:#FF6B6B;border-color:rgba(255,107,107,.45)">Games wait for Terms section 6</span>' : "");
+  }
   function venueRow(h, v) {
-    return '<tr data-vph-link="' + esc(v.link_id) + '"><td><b>' + esc(v.name) + "</b></td><td>" + esc(gamesText(v.games)) + "</td>"
+    return '<tr data-vph-link="' + esc(v.link_id) + '"><td><b>' + esc(v.name) + "</b>" + venueTags(v) + "</td><td>" + esc(gamesText(v.games)) + "</td>"
       + "<td>" + esc(teams(v.team_count)) + (v.pending_team_count ? '<div class="note" style="margin:2px 0 0">going down to ' + esc(teams(v.pending_team_count)) + " from the next bill</div>" : "") + "</td>"
       + '<td><button class="btn ghost" data-vph-act="access" data-link="' + esc(v.link_id) + '">Give access</button> '
       + '<button class="btn ghost" data-vph-act="end" data-link="' + esc(v.link_id) + '" data-name="' + esc(v.name) + '">Take off the plan</button></td></tr>';
@@ -273,18 +286,20 @@
   }
   /* ADD A PUB FOR THIS HOST: a pub that is not on venueplay yet. Real or test has no default on purpose. */
   function shellHtml(h) {
-    var id = esc(h.id);
+    var id = esc(h.id), sv = (S.sform && S.sform[h.id]) || null, f = (sv && sv.f) || {};
+    function val(x) { return x ? ' value="' + esc(x) + '"' : ""; }
+    function sel(a, b) { return a && a === b ? " selected" : ""; }
     return '<div class="vphshell" data-vph-shell="' + id + '" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--line)"><div class="note" style="margin:0 0 6px"><b>Add a pub for this host</b> (one that is not on venueplay yet: it is made, billed by this host, and put on their plan)</div>'
-      + '<div class="filterbar"><input type="text" data-vph-sname="' + id + '" placeholder="Pub name" aria-label="Pub name" maxlength="120"> '
-      + '<input type="text" data-vph-ssub="' + id + '" placeholder="Suburb" aria-label="Suburb" maxlength="60"> '
-      + '<select data-vph-sstate="' + id + '" aria-label="State"><option value="">State</option>' + STATES.map(function (x) { return '<option value="' + x + '">' + x + "</option>"; }).join("") + "</select> "
-      + '<input type="text" inputmode="numeric" data-vph-spc="' + id + '" placeholder="Postcode" aria-label="Postcode" maxlength="4" style="width:96px"> '
-      + '<select data-vph-skind="' + id + '" aria-label="Pub or club"><option value="">Pub or club</option><option value="pub">Pub</option><option value="club">Club</option></select> '
-      + '<select data-vph-sreal="' + id + '" aria-label="Real or test"><option value="">Real or test?</option><option value="real">Real pub they run</option><option value="test">Test pub (ours)</option></select></div>'
+      + '<div class="filterbar"><input type="text" data-vph-sname="' + id + '" placeholder="Pub name" aria-label="Pub name" maxlength="120"' + val(f.name) + '> '
+      + '<input type="text" data-vph-ssub="' + id + '" placeholder="Suburb" aria-label="Suburb" maxlength="60"' + val(f.suburb) + '> '
+      + '<select data-vph-sstate="' + id + '" aria-label="State"><option value="">State</option>' + STATES.map(function (x) { return '<option value="' + x + '"' + sel(f.state, x) + '>' + x + "</option>"; }).join("") + "</select> "
+      + '<input type="text" inputmode="numeric" data-vph-spc="' + id + '" placeholder="Postcode" aria-label="Postcode" maxlength="4" style="width:96px"' + val(f.postcode) + '> '
+      + '<select data-vph-skind="' + id + '" aria-label="Pub or club"><option value="">Pub or club</option><option value="pub"' + sel(f.kind, "pub") + '>Pub</option><option value="club"' + sel(f.kind, "club") + '>Club</option></select> '
+      + '<select data-vph-sreal="' + id + '" aria-label="Real or test"><option value="">Real or test?</option><option value="real"' + sel(f.real, "real") + '>Real pub they run</option><option value="test"' + sel(f.real, "test") + '>Test pub (ours)</option></select></div>'
       + '<div class="filterbar" style="margin-top:8px">'
       + GAMES.map(function (g) { return '<label class="note" style="margin:0"><input type="checkbox" data-vph-sgame="' + g[0] + '" data-host="' + id + '"' + (g[0] === "trivia" ? " checked" : "") + "> " + g[1] + "</label>"; }).join(" ")
       + ' <input type="number" min="1" max="500" value="10" data-vph-steams="' + id + '" aria-label="Teams at this pub" style="width:80px"> '
-      + '<button class="btn" data-vph-act="shell" data-host="' + id + '" data-name="' + esc(h.trading_name) + '">Make it and add it</button></div></div>';
+      + '<button class="btn" data-vph-act="shell" data-host="' + id + '" data-name="' + esc(h.trading_name) + '"' + (BUSY[h.id] ? " disabled" : "") + '>' + (BUSY[h.id] ? "Making it..." : "Make it and add it") + '</button></div></div>';
   }
   /* ADD HOST: for a person who asked to be set up. Their sign-in is their mobile; nothing is sent to them from here. */
   function addHostHtml() {
@@ -373,7 +388,7 @@
     return send(a).then(function (j) {
       /* A refusal can carry the next step (venue-link's own_billing / group_billing, migration 247): shown with it. */
       if (j.error) { say(hostId, j.error + (j.next ? " " + j.next : ""), true); return j; }
-      if (a[0] === "/admin/host-plan/venue-shell") delete REQ[hostId];   // went through: the next fill is a new request
+      if (a[0] === "/admin/host-plan/venue-shell") { delete REQ[hostId]; delete S.sform[hostId]; }   // went through: the next fill is a new request, an empty form
       var words = a[0] === "/admin/host-plan/venue-shell" ? shellDone(j) + (j.warning ? " " + j.warning : "") : j.warning ? j.warning : a[0] === "/admin/host-plan/bill-preview" ? previewWords(j)
         : a[0] === "/admin/host-plan/bill-record" ? "Recorded " + money(j.bill && j.bill.amount_cents) + ". Nothing was charged or sent."
         : a[0] === "/admin/host-plan/manual-billing" ? (j.plan_on ? "Hand billing is on for this host." : "Hand billing is off for this host.")
@@ -430,21 +445,38 @@
         kind: (q('[data-vph-skind="' + hostId + '"]') || {}).value || "", real: (q('[data-vph-sreal="' + hostId + '"]') || {}).value || "" };
       var sg = GAMES.map(function (g) { return g[0]; }).filter(function (g) { var b = q('[data-vph-sgame="' + g + '"][data-host="' + hostId + '"]'); return b && b.checked; });
       var sn = parseInt((q('[data-vph-steams="' + hostId + '"]') || {}).value, 10);
+      /* A SECOND TAP while the first is asking or on its way does nothing (review S1: it sent the same form twice). The
+         button is off and says so until the answer is in; the Worker also keeps two at once to one venue. */
+      if (BUSY[hostId]) return;
       var bad = shellFrom(sf, sg, sn);
       if (bad) return say(hostId, bad, true);
+      BUSY[hostId] = true; t.disabled = true;
+      S.sform[hostId] = { f: sf, games: sg, n: sn };   // kept across a redraw, so a refusal never empties the form
+      var fp = JSON.stringify([sf.name, sf.suburb, sf.state, sf.postcode, sf.kind, sf.real, sg, sn]);
+      var free = function () { BUSY[hostId] = false; t.disabled = false; draw(); };
       return ask(shellAsk(t.getAttribute("data-name") || "this host", sf)).then(function (yes) {
         if (!yes) return;
-        return act(hostId, ACT.shell(hostId, sf, sg, sn, reqId(hostId)));
-      });
+        return act(hostId, ACT.shell(hostId, sf, sg, sn, reqId(hostId, fp))).then(function (j) {
+          if (!j || j.code !== "shell_looks_like") return j;
+          return ask(looksAsk(sf.name, j.looks_like || "a pub")).then(function (y2) {
+            if (!y2) return j;
+            var a2 = ACT.shell(hostId, sf, sg, sn, reqId(hostId, fp)); a2[1].not_same = true;
+            return act(hostId, a2);
+          });
+        });
+      }).then(function (r) { free(); return r; }, function (e) { free(); throw e; });
     }
     if (kind === "hostadd") {
       var hn = String((q("[data-vph-hname]") || {}).value || "").trim(), hb = String((q("[data-vph-hbiz]") || {}).value || "").trim();
       var hm = String((q("[data-vph-hmob]") || {}).value || "").trim(), he = String((q("[data-vph-hemail]") || {}).value || "").trim();
       if (!hn || !hb || !hm) return say("host-add", "Type their name, their trivia business name and their mobile.", true);
+      if (BUSY["host-add"]) return;
+      BUSY["host-add"] = true; t.disabled = true;
+      var freeH = function () { BUSY["host-add"] = false; t.disabled = false; };
       return ask("Add " + hb + " as a host, signing in with " + hm + "? They start as Setting up. Nothing is sent to them.").then(function (yes) {
         if (!yes) return;
         return act("host-add", ACT.hostAdd(hn, hb, hm, he));
-      });
+      }).then(function (r) { freeH(); return r; }, function (e) { freeH(); throw e; });
     }
     if (kind === "preview") {
       var ps = (q('[data-vph-ps="' + hostId + '"]') || {}).value, pe = (q('[data-vph-pe="' + hostId + '"]') || {}).value;
@@ -492,6 +524,6 @@
     })();
   }
 
-  root.VPHostsHQ = { load: load, _t: { S: S, listHtml: listHtml, hostHtml: hostHtml, ACT: ACT, act: act, onClick: onClick, cents: cents, recordFrom: recordFrom, previewWords: previewWords, voidWarning: voidWarning, countAsk: countAsk, billingSwitchHtml: billingSwitchHtml, billingAskWords: billingAsk, hqTvName: hqTvName, brandWords: brandWords, shellHtml: shellHtml, addHostHtml: addHostHtml, shellFrom: shellFrom, shellAsk: shellAsk, shellDone: shellDone, reqId: reqId, REQ: REQ } };
+  root.VPHostsHQ = { load: load, _t: { S: S, listHtml: listHtml, hostHtml: hostHtml, ACT: ACT, act: act, onClick: onClick, cents: cents, recordFrom: recordFrom, previewWords: previewWords, voidWarning: voidWarning, countAsk: countAsk, billingSwitchHtml: billingSwitchHtml, billingAskWords: billingAsk, hqTvName: hqTvName, brandWords: brandWords, shellHtml: shellHtml, addHostHtml: addHostHtml, shellFrom: shellFrom, shellAsk: shellAsk, shellDone: shellDone, reqId: reqId, REQ: REQ, BUSY: BUSY, looksAsk: looksAsk, venueTags: venueTags } };
   if (doc && doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", start); else if (doc) start();
 })(typeof window !== "undefined" ? window : this);
