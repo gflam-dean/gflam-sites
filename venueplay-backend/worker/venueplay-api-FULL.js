@@ -30067,8 +30067,23 @@ async function vphStaffEnsure(env, host, venueId, games) {
    switch at any other venue). Behind VPH_HOST_PLAN like every route that calls it. A failure never undoes the link: the
    answer says 'failed' and HQ can tap Give access again (or the host types the name on their page).
    { 'made' | 'had' | 'no_name' | 'no_login' | 'failed' } */
+/* The name a seeded card gets (review-host-name-on-tv-30nov S1/S2): zero-width and bidi controls go first (a name of only
+   U+200B was a "hosted by" with a blank, U+202E could turn the TV text round); an em dash becomes " - "; then the card's
+   own cleaning. Over 32 it is cut back to the last space (past the 8th character) so the TV never says "...Trivia Com",
+   and never on half an emoji (a lone high surrogate at the end, a lone low one at the start). The card's own vpbHostedName
+   has the last word, so the result always passes the card's rule. HQ > Hosts (venueplay/app/vp-hosts-hq.js, hqTvName)
+   shows the same name before Link: host-plan-next section 10 runs both on the same 30 names and they must agree. */
 function vphSeedName(v) {
-  return vpbHostedName(String(v == null ? '' : v).replace(/\s*\u2014\s*/g, ' - '));   // no em dash on our TV; then the card's own cleaning and 32 cap
+  const f = String(v == null ? '' : v).replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '').replace(/\s*\u2014\s*/g, ' - ')
+    .replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim();
+  let s = f;
+  if (f.length > VPB_HOSTED_NAME_MAX) {
+    s = f.slice(0, VPB_HOSTED_NAME_MAX);
+    const sp = s.lastIndexOf(' ');
+    if (f.charAt(VPB_HOSTED_NAME_MAX) !== ' ' && sp >= 8) s = s.slice(0, sp);
+  }
+  s = s.replace(/[\ud800-\udbff]$/, '').replace(/^[\udc00-\udfff]/, '');
+  return vpbHostedName(s);
 }
 async function vphBrandSeed(env, host, venueId, linkId, via, a) {
   const uid = String((host && host.auth_user_id) || '');

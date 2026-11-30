@@ -1384,6 +1384,98 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   check('the card table cannot be read: the link still stands, the answer says failed, nothing written',
     dn10.status === 200 && dn10.body.brand === 'failed' && dn10.body.access === 'made' && DB.vp_host_venues.length === 3 && brands(HOSTB).length === 0, dn10);
   delete DOWN.vp_host_brands;
+
+  /* FIX AFTER REVIEW (builds/review-host-name-on-tv-30nov.md SHOULDs 1 to 4). */
+  /* S4 (review SHOULD 4): the switch is on ONLY at exactly '1'. '0' and 'true' are off too: 404, not one request. */
+  var offVals = ['0', 'true'], offSeen = [];
+  for (var ov = 0; ov < offVals.length; ov++) {
+    world(); ENV.VPH_HOST_PLAN = offVals[ov]; LOG = [];
+    var oL = await call('/admin/host-plan/venue-link', { host_id: HB, venue_id: V3, games: ['trivia'], team_count: 6 }, ADMIN);
+    var oA = await call('/admin/host-plan/venue-access', { link_id: DB.vp_host_venues[0].id }, ADMIN);
+    offSeen.push([offVals[ov], oL.status, oA.status, LOG.length, brands(HOSTB).length, seeded().length]);
+  }
+  ENV.VPH_HOST_PLAN = '1';
+  check('OFF at VPH_HOST_PLAN \'0\' and \'true\' too: venue-link and Give access answer 404, not one request, no card',
+    offSeen.length === 2 && offSeen.every(function (o) { return o[1] === 404 && o[2] === 404 && o[3] === 0 && o[4] === 0 && o[5] === 0; }), offSeen);
+
+  /* S1: never half an emoji. A 31-letter name with no space, then a beer: the cut lands between the emoji's two halves. */
+  function loneSur(x) { return /[\ud800-\udbff](?![\udc00-\udfff])/.test(x) || /(^|[^\ud800-\udbff])[\udc00-\udfff]/.test(x); }
+  world();
+  DB.vp_host_accounts[1].trading_name = 'TheQuizzyQuizCompanyOfTheWorld1\ud83c\udf7a';
+  var em10 = await call('/admin/host-plan/venue-link', { host_id: HB, venue_id: V3, games: ['trivia'], team_count: 6 }, ADMIN);
+  var emn = (brands(HOSTB)[0] || {}).name || '';
+  check('an emoji across the 32nd letter is dropped whole, never half of it (no lone surrogate reaches the card)',
+    em10.body.brand === 'made' && emn === 'TheQuizzyQuizCompanyOfTheWorld1' && !loneSur(emn), JSON.stringify(emn));
+  /* S1: zero-width and bidi characters. A name of only zero-width spaces is no name at all. */
+  world();
+  DB.vp_host_accounts[1].trading_name = '\u200b\u200b \ufeff\u2060\u200d';
+  var zw10 = await call('/admin/host-plan/venue-link', { host_id: HB, venue_id: V3, games: ['trivia'], team_count: 6 }, ADMIN);
+  check('a name of only zero-width characters: no_name, no card ("hosted by" and a blank never reaches a TV), the link stands',
+    zw10.status === 200 && zw10.body.brand === 'no_name' && brands(HOSTB).length === 0 && seeded().length === 0 && zw10.body.access === 'made', [zw10, DB.vp_host_brands]);
+  world();
+  DB.vp_host_accounts[1].trading_name = 'Quiz\u202e Co\u200b B\u2066';
+  var bd10 = await call('/admin/host-plan/venue-link', { host_id: HB, venue_id: V3, games: ['trivia'], team_count: 6 }, ADMIN);
+  check('bidi controls (U+202E turns TV text round) and zero-width marks are taken out of the name',
+    bd10.body.brand === 'made' && (brands(HOSTB)[0] || {}).name === 'Quiz Co B', DB.vp_host_brands);
+  /* S3: cut back to the last space, never mid-word. */
+  world();
+  DB.vp_host_accounts[1].trading_name = 'Quiz Co - The Longest Trivia Company In Town';
+  var mw10 = await call('/admin/host-plan/venue-link', { host_id: HB, venue_id: V3, games: ['trivia'], team_count: 6 }, ADMIN);
+  check('a long name is cut back to the last whole word: "Quiz Co - The Longest Trivia", never "...Trivia Com"',
+    mw10.body.brand === 'made' && (brands(HOSTB)[0] || {}).name === 'Quiz Co - The Longest Trivia', DB.vp_host_brands);
+
+  /* S4: HQ shows the SAME name before Link. The Worker's own vphSeedName (taken out of the file, never a copy) and the
+     page's hqTvName agree on 30 names, emoji, hidden characters and long ones among them. */
+  var seedParts = ['const VPB_HOSTED_NAME_MAX = \\d+;[^\\n]*', 'function vpbHostedName\\(v\\) \\{[\\s\\S]*?\\n\\}', 'function vphSeedName\\(v\\) \\{[\\s\\S]*?\\n\\}']
+    .map(function (re) { var m = SRC.match(new RegExp(re)); return m ? m[0] : ''; });
+  var wSeed = seedParts.every(Boolean) ? (new Function(seedParts.join('\n') + '\nreturn vphSeedName;'))() : null;
+  var NAMES30 = ['Quiz Co B', '', '   ', null, 'Quiz <b>Co</b> \u2014 The Longest Trivia Company In Town', 'Quiz Co - The Longest Trivia Company In Town',
+    'TheQuizzyQuizCompanyOfTheWorld1\ud83c\udf7a', 'Thirty One Characters Long Name\ud83c\udf7a', '\ud83c\udf7a\ud83c\udf7a Beer Quiz \ud83c\udf7a\ud83c\udf7a', '\udf7aQuiz Co',
+    '\u200b\u200b\u200b', 'Quiz\u202e Co\u200b B\u2066', '\ufeffQuiz Night', 'A\u2014B', 'A \u2014 B', 'Tab\there\nnew line', '  lots    of   spaces   ',
+    'ExactlyThirtyTwoCharactersLong!!', 'Exactly Thirty Two Letters Long!', 'Exactly Thirty Two Letters Long! and more', 'Short Then AVeryVeryVeryVeryLongWordHere',
+    'Ab AVeryVeryVeryVeryVeryLongWordHereToo', "O'Reilly & Sons Trivia", 'venueplay HQ', '&lt;script&gt;', 'Caf\u00e9 Quiz \u00e9\u00e8 Masters Of Trivia Land', 'Quiz\u00a0Co\u00a0Non\u00a0Break',
+    '\u0007bell\u007f', '\u5fc3\u5fc3\u5fc3 Trivia', 'The Trivia Kings \ud83d\udc51\ud83d\udc51\ud83d\udc51\ud83d\udc51\ud83d\udc51\ud83d\udc51\ud83d\udc51'];
+  var disagree = typeof wSeed === 'function' && typeof T.hqTvName === 'function' ? NAMES30.filter(function (n) { return wSeed(n) !== T.hqTvName(n); }) : ['(a function is missing)'];
+  check('HQ\'s "Shown on the TV as" name and the Worker\'s card name agree on 30 names (emoji, zero-width, bidi, long, markup)',
+    NAMES30.length === 30 && disagree.length === 0, disagree.map(function (n) { return [n, wSeed && wSeed(n), T.hqTvName && T.hqTvName(n)]; }));
+  check('...and none of the 30 ends on half an emoji, is over 32 or carries a hidden character',
+    typeof wSeed === 'function' && NAMES30.every(function (n) { var o = wSeed(n); return o.length <= 32 && !loneSur(o) && !/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff<>]/.test(o); }));
+  var hh = T.hostHtml({ id: HB, trading_name: 'Quiz & <b>Co</b> \u2014 The Longest Trivia Company In Town', status: 'active', venues: [], bills: [] }, 'advance');
+  var tvAt = hh.indexOf('Shown on the TV as: <b>Quiz &amp; bCo/b - The Longest</b>'), linkAt = hh.indexOf('data-vph-act="link"');
+  check('the host\'s card in HQ says "Shown on the TV as: <the cleaned name>", escaped, above the Link (Add venue) button',
+    /data-vph-tvname/.test(hh) && tvAt > 0 && linkAt > tvAt, hh.slice(0, 600));
+  var hh0 = T.hostHtml({ id: HB, trading_name: '\u200b\u200b', status: 'active', venues: [], bills: [] }, 'advance');
+  check('...and a host with no usable name says nothing will show', /Shown on the TV as: nothing \(no usable name\)/.test(hh0), hh0.slice(0, 600));
+
+  /* S4: after Link and Give access, HQ shows the brand answer in plain words (through the real Worker). */
+  globalThis.fetch = function (url, opts) {
+    var u = String(url);
+    if (u.indexOf('https://hq.example/') !== 0) return underFetch(url, opts);
+    var h = (opts && opts.headers) || {};
+    return _d.fetch(req(u.slice('https://hq.example'.length), JSON.parse(opts.body), h.Authorization ? { Authorization: h.Authorization } : {}), ENV).then(function (r) {
+      return { ok: r.status >= 200 && r.status < 300, status: r.status, json: function () { return Promise.resolve(JSON.parse(r.body)); } };
+    });
+  };
+  world(); CUR = ADMIN;
+  var hl = await T.act(HB, T.ACT.link(HB, V3, ['trivia', 'musical'], 6));
+  var hlText = T.S.msg[HB].text, hlBad = T.S.msg[HB].bad;
+  var ha = await T.act(HB, T.ACT.access(DB.vp_host_venues[2].id));
+  var haText = T.S.msg[HB].text;
+  check('HQ Link: the answer says "Hosted by card made." (not just "Done."), not red', hl.brand === 'made' && hlText === 'Done. Hosted by card made.' && hlBad === false, [hl.brand, hlText]);
+  check('HQ Give access again: "they already had one"', ha.brand === 'had' && /Hosted by card: they already had one/.test(haText), haText);
+  world(); DB.vp_host_accounts[1].auth_user_id = null;
+  await T.act(HB, T.ACT.link(HB, V3, ['trivia'], 6));
+  var nlText = T.S.msg[HB].text;
+  world(); DB.vp_host_accounts[1].trading_name = '\u200b';
+  await T.act(HB, T.ACT.link(HB, V3, ['trivia'], 6));
+  var nnText = T.S.msg[HB].text;
+  world(); DOWN.vp_host_brands = true;
+  await T.act(HB, T.ACT.link(HB, V3, ['trivia'], 6));
+  var fText = T.S.msg[HB].text, fBad = T.S.msg[HB].bad;
+  delete DOWN.vp_host_brands;
+  check('HQ: no login yet, no name, and could not make it each say so in plain words; could-not is red',
+    /no login yet/.test(nlText) && /no name to show/.test(nnText) && /could not make the card\. Tap Give access to try again\./.test(fText) && fBad === true, [nlText, nnText, fText, fBad]);
+  globalThis.fetch = underFetch;
   print('');
   if (bad) { print(bad + ' of ' + ran + ' CHECKS FAILED'); throw new Error(bad + ' failed'); }
   print('ALL ' + ran + ' CHECKS PASSED');
