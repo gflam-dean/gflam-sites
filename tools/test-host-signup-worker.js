@@ -275,6 +275,28 @@ async function main() {
   var rsj = await call('/host-signup/resend', { start_id: 'junk' });
   check('a resend for a start that is not one: the same ok answer, nothing sent', rsj.body.ok && !rsj.body.start_id && TEXTS.length === 2);
 
+  section('3c. The code\'s hash is a real HMAC under the vhs key (review 30 Nov, SHOULD 6)');
+  function b64u(bytes) { var A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_', o = ''; for (var i = 0; i < bytes.length; i += 3) { var n = (bytes[i] << 16) | ((bytes[i + 1] || 0) << 8) | (bytes[i + 2] || 0); o += A[(n >> 18) & 63] + A[(n >> 12) & 63]; if (i + 1 < bytes.length) o += A[(n >> 6) & 63]; if (i + 2 < bytes.length) o += A[n & 63]; } return o; }
+  function fakeHmac(secret, text) { var k = fnv(new TextEncoder().encode('vhs|' + secret), 2)[0]; return b64u(fnv(new TextEncoder().encode(text), 3 + k)); }   // the rig's stand-in HMAC, worked out by hand
+  function payload(tok) { return JSON.parse(atob(tok.split('.')[0].replace(/-/g, '+').replace(/_/g, '/'))); }
+  function reSign(pl, secret) { var body = b64u(new TextEncoder().encode(JSON.stringify(pl))); return body + '.' + fakeHmac(secret, body); }
+  world(); ENV.SIGNUP_CODE_SALT = 'a-dedicated-salt';
+  var hb1 = await call('/host-signup/begin', four()), hk1 = lastCode(), hp1 = payload(hb1.body.start_id);
+  check('the token is version 2 and its h is HMAC(SIGNUP_CODE_SALT key, "code|" + nonce + "|" + code): the dedicated salt is used when set, never the service key',
+    hp1.v === 2 && hp1.h === fakeHmac('a-dedicated-salt', 'code|' + hp1.n + '|' + hk1) && hp1.h !== fakeHmac('s', 'code|' + hp1.n + '|' + hk1), hp1);
+  var old1 = JSON.parse(JSON.stringify(hp1)); old1.v = 1;
+  var hv1 = await call('/host-signup/verify', { start_id: reSign(old1, 'a-dedicated-salt'), code: hk1 });
+  check('a version 1 token (signed right, the old hash shape) reads as gone, nothing made', hv1.status === 410 && hosts().length === 0, hv1);
+  delete ENV.SIGNUP_CODE_SALT;
+  var hv2 = await call('/host-signup/verify', { start_id: hb1.body.start_id, code: hk1 });
+  check('the salt taken away: a token signed under it is refused (the key really is the salt)', hv2.status === 410 && hosts().length === 0, hv2);
+  world();
+  var hb3 = await call('/host-signup/begin', four()), hk3 = lastCode(), hp3 = payload(hb3.body.start_id);
+  check('no SIGNUP_CODE_SALT: the fallback key (the service key) as today, still an HMAC, never a plain SHA-256 over the secret',
+    hp3.h === fakeHmac('s', 'code|' + hp3.n + '|' + hk3) && !/^[0-9a-f]{64}$/.test(hp3.h) && (await call('/host-signup/verify', { start_id: hb3.body.start_id, code: hk3 })).body.outcome === 'made', hp3);
+  var vhsBlock = readFile('venueplay-backend/worker/venueplay-api-FULL.js'); vhsBlock = vhsBlock.slice(vhsBlock.indexOf('const VHS_HOSTS = '), vhsBlock.indexOf('async function vhsCard('));
+  check('the host sign-up block never calls the venue sign-up\'s secret-prefixed vpsCodeHash', vhsBlock.length > 2000 && vhsBlock.indexOf('vpsCodeHash(') === -1);
+
   section('3b. One live code per mobile (review 30 Nov, SHOULD 3): a replaced token can neither be checked nor send again');
   world();
   var c1b = await call('/host-signup/begin', four()), k1 = lastCode(), t1 = c1b.body.start_id;

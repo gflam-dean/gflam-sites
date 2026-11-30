@@ -4893,7 +4893,7 @@ async function vpsStartVerify(request, env, json) {
  *   POST /host-signup/card    the card step: 503 off unless HOST_SIGNUP_CARD is on, then 501 (billing is Dean's yes;
  *                             no Stripe call is made anywhere here)
  *
- * NO TABLE OF ITS OWN. The start is a SIGNED TOKEN the page holds (start_id): what they typed, the code's salted hash, a
+ * NO TABLE OF ITS OWN. The start is a SIGNED TOKEN the page holds (start_id): what they typed, the code's HMAC, a
  * nonce and a ten-minute end, HMAC-SHA256 under SIGNUP_CODE_SALT (else the service key), so nothing is written anywhere
  * until the code passes. Tries are counted on the help desk's durable counter (vp_help_hit) per nonce: five, then gone.
  * One request wins at the database: vp_host_accounts.auth_user_id is UNIQUE, so a double tap makes one host account and
@@ -4957,6 +4957,12 @@ async function vhsSign(env, text) {
   if (!key) return null;
   return vpaB64Url(new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(text))));
 }
+/* THE CODE'S HASH (review 30 Nov 2026, SHOULD 6): a real HMAC under the same vhs key (SIGNUP_CODE_SALT, a dedicated secret,
+   preferred; the service key only as the fallback), over 'code|' + nonce + '|' + code. Never the secret-prefixed SHA-256 the
+   venue sign-up keeps, so no hash handed to a browser is a digest over the service key. Token version 2: a version 1 token in
+   flight on the day this ships reads as gone (it would have run out within ten minutes anyway). */
+const VHS_TOKEN_V = 2;
+async function vhsCodeHash(env, nonce, code) { return await vhsSign(env, 'code|' + nonce + '|' + code); }
 function vhsB64(s) { return vpaB64Url(new TextEncoder().encode(s)); }
 function vhsUnB64(s) { const b = vpaB64UrlToBytes(s); let o = ''; for (let i = 0; i < b.length; i++) o += String.fromCharCode(b[i]); return decodeURIComponent(escape(o)); }
 /* A fresh start: a nonce, a code, its hash, the token. Returns { token, code, p }. `after` = the mint time of the start a
@@ -4967,8 +4973,10 @@ async function vhsMint(env, f, madeAt, after) {
   const code = vpsCode();
   const i = Math.max(Date.now(), vhsLastMint + 1, (after || 0) + 1);
   vhsLastMint = i;
-  const p = { v: 1, n: nonce, m: f.mobile, nm: f.name, b: f.business, e: f.email, s: f.src,
-    t: madeAt || Date.now(), i: i, x: Date.now() + VPS_START_CODE_MIN * 60000, h: await vpsCodeHash(env, nonce, code) };
+  const h = await vhsCodeHash(env, nonce, code);
+  if (!h) return null;
+  const p = { v: VHS_TOKEN_V, n: nonce, m: f.mobile, nm: f.name, b: f.business, e: f.email, s: f.src,
+    t: madeAt || Date.now(), i: i, x: Date.now() + VPS_START_CODE_MIN * 60000, h: h };
   const body = vhsB64(JSON.stringify(p));
   const sig = await vhsSign(env, body);
   return sig ? { token: body + '.' + sig, code: code, p: p } : null;
@@ -5004,7 +5012,7 @@ async function vhsRead(env, token) {
   if (diff) return null;
   try {
     const p = JSON.parse(vhsUnB64(body));
-    if (!p || p.v !== 1 || !vpaIsAuMobileE164(p.m) || !p.n || !p.h) return null;
+    if (!p || p.v !== VHS_TOKEN_V || !vpaIsAuMobileE164(p.m) || !p.n || !p.h) return null;
     return p;
   } catch (e) { return null; }
 }
@@ -5194,7 +5202,7 @@ async function vhsVerify(request, env, json) {
   if (latest === null) return json({ error: VPS_START_WORDS.blip }, 503);
   if (!latest) return json({ error: VPS_START_WORDS.code_gone, gone: true }, 410);   // a later code was sent to this mobile
   if (!(await helpLimit(env, 'hsv:' + p.n, VHS_TRIES, 900))) return json({ error: VPS_START_WORDS.code_gone, gone: true }, 410);
-  if (code.length !== 6 || p.h !== (await vpsCodeHash(env, p.n, code))) return json({ error: VPS_START_WORDS.code_wrong }, 400);
+  if (code.length !== 6 || p.h !== (await vhsCodeHash(env, p.n, code))) return json({ error: VPS_START_WORDS.code_wrong }, 400);
   // The login on this mobile, read BEFORE anything is made. A read that will not answer makes nothing.
   let login;
   try { login = await vpaFindAuthUser(env, { phone: p.m }, true); }
