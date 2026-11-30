@@ -30670,8 +30670,7 @@ async function vphTakeBilling(env, venue, hostId, a) {
   }
   const now = (await vphRead(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venue.id) + '&select=founding_id,group_id,host_account_id&limit=1'))[0];
   if (!now || now.host_account_id !== hostId || now.founding_id || now.group_id) return { error: venue.name + ' changed while you were looking. Refresh and try again. Not linked.', status: 409 };
-  await vphEvent(env, hostId, venue.id, 'host_venue_billing_taken', { from_host: was }, a.actorId, a.label);
-  return { ok: true };
+  return { ok: true, from: was };
 }
 
 /* POST /admin/host-plan/venue-link { host_id, venue_id, games, team_count, nights? } */
@@ -30695,11 +30694,12 @@ async function vphAdminVenueLink(request, env, json) {
   // Never charge twice for one venue night: a venue with its own account or group adds its host free instead.
   if (venue.founding_id) return json({ error: VPH_OWN_BILLING.replace('{name}', venue.name), next: VPH_OWN_BILLING_NEXT, code: 'own_billing' }, 409);
   if (venue.group_id) return json({ error: VPH_GROUP_BILLING.replace('{name}', venue.name), next: VPH_GROUP_BILLING_NEXT, code: 'group_billing' }, 409);
+  let took = null;
   if ((venue.host_account_id || null) !== hostId) {
     // Another host still running it: never moved (the database would refuse it too).
     const busy = await vphRead(env, 'vp_host_venues', 'venue_id=eq.' + encodeURIComponent(venueId) + '&status=eq.active&select=id&limit=1');
     if (busy.length) return json({ error: venue.name + ' already has a host on the host plan.' }, 409);
-    const took = await vphTakeBilling(env, venue, hostId, a);
+    took = await vphTakeBilling(env, venue, hostId, a);
     if (took.error) return json({ error: took.error }, took.status);
   }
   const row = { host_id: hostId, venue_id: venueId, games: games, nights: nights, team_count: teams, created_by: a.actorId };
@@ -30711,6 +30711,9 @@ async function vphAdminVenueLink(request, env, json) {
     throw e;
   }
   const made = Array.isArray(out) ? out[0] : null;
+  /* The move is recorded only once the link stands (review S5). A link that fails after a move leaves the venue billed by
+     this host with no link: never billed twice, on nobody's bill, and the next tap links it. */
+  if (took) await vphEvent(env, hostId, venueId, 'host_venue_billing_taken', { from_host: took.from, link_id: made && made.id }, a.actorId, a.label);
   // The host's login runs the games there: a host-role staff row, made now (host-build-30nov.md Job 2).
   const access = await vphStaffEnsure(env, host, venueId, games);
   await vphEvent(env, hostId, venueId, 'host_venue_linked', { row: row, link_id: made && made.id, staff_made: access.made === true, access: access.state }, a.actorId, a.label);

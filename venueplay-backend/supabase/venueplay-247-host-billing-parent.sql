@@ -116,6 +116,9 @@ declare
   v_done  boolean;
   v_note  text;
 begin
+  -- vp_venues is read by every game: never queue behind a long transaction (review S1). Over 3 s waiting = refused,
+  -- nothing changed; run it again a minute later.
+  perform set_config('lock_timeout', '3s', true);
   -- 0. READ FIRST + HARD STOPS.
   if to_regclass('public.vp_venues') is null or to_regclass('public.vp_host_accounts') is null
      or to_regclass('public.vp_host_venues') is null then
@@ -128,6 +131,9 @@ begin
     raise exception 'REFUSED: the check rule vp_venues_one_billing_parent is not on vp_venues, so there is no rule to keep. Tell the build session. Nothing was changed.';
   end if;
   raise notice '247 READ FIRST: the rule now: % (validated: %)', v_def, v_valid;
+  raise notice '247 READ FIRST: the rule''s comment now (247 replaces it; write it down): %',
+    coalesce((select obj_description(c.oid, 'pg_constraint') from pg_constraint c
+               where c.conrelid = 'public.vp_venues'::regclass and c.conname = 'vp_venues_one_billing_parent'), '(none)');
   v_done := v_def ~ 'host_account_id';
   if not v_done then
     -- First run: the rule must be the founding_id / group_id one, validated, and every venue must keep it today.
@@ -136,6 +142,9 @@ begin
     end if;
     if not v_valid then
       raise exception 'REFUSED: the rule is not validated (NOT VALID), so old rows may break it. Tell the build session. Nothing was changed.';
+    end if;
+    if exists (select 1 from pg_attribute where attrelid = 'public.vp_venues'::regclass and attname = 'host_account_id' and not attisdropped) then
+      raise exception 'REFUSED: vp_venues.host_account_id is already there but the rule does not name it (made by hand?). Tell the build session. Nothing was changed.';
     end if;
     select count(*) into v_bad from public.vp_venues where num_nonnulls(founding_id, group_id) <> 1;
     raise notice '247 READ FIRST: venues breaking the old rule: %', v_bad;
@@ -228,7 +237,17 @@ begin
           or (t.tgrelid = 'public.vp_venues'::regclass and t.tgname = 'vp_venues_billing_parent_guard'))) <> 2 then
     raise exception 'REFUSED: the two billing parent triggers are not both there and enabled. Nothing was changed.';
   end if;
+  if (select format_type(a.atttypid, a.atttypmod) from pg_attribute a
+       where a.attrelid = 'public.vp_venues'::regclass and a.attname = 'host_account_id' and not a.attisdropped) is distinct from 'uuid'
+     or not exists (select 1 from pg_constraint c
+                     where c.conrelid = 'public.vp_venues'::regclass and c.contype = 'f' and c.confrelid = 'public.vp_host_accounts'::regclass
+                       and c.confdeltype = 'r'
+                       and c.conkey = array[(select attnum from pg_attribute where attrelid = 'public.vp_venues'::regclass and attname = 'host_account_id')]) then
+    raise exception 'REFUSED: vp_venues.host_account_id is not a uuid referencing vp_host_accounts on delete restrict. Nothing was changed.';
+  end if;
   if has_function_privilege('anon', 'public.vp_venues_billing_parent_guard()', 'execute')
+     or has_function_privilege('authenticated', 'public.vp_venues_billing_parent_guard()', 'execute')
+     or has_function_privilege('anon', 'public.vp_host_venues_billing_parent()', 'execute')
      or has_function_privilege('authenticated', 'public.vp_host_venues_billing_parent()', 'execute') then
     raise exception 'REFUSED: a browser role can call a billing parent function. Nothing was changed.';
   end if;
