@@ -1184,6 +1184,18 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   globalThis.fetch = f1Under;
   check('F1 HQ, preview in this tab: the today\'s-count question is asked before the record and one call records it',
     ASKED.length === 2 && ASKED[1][1] === F1ASK && f1Calls === 1 && DB.vp_host_bills.length === 3 && T.S.msg[HA].bad === true, [ASKED, f1Calls]);
+  // S1 (review-host-plan-fixes-30nov): the same question asked BEFORE the send, from this tab's preview, answered No:
+  // nothing is sent and nothing is recorded (the one money path in the rewritten flows no suite said No on).
+  await fallbackWorld();
+  await VPHostsHQ.load();
+  await T.act(HA, T.ACT.preview(HA, '2027-02-01', '2027-03-01'));
+  var f1NoCalls = 0, f1NoBills = DB.vp_host_bills.length, f1NoEv = ev('host_bill_recorded').length;
+  globalThis.fetch = function (u, o) { if (String(u).indexOf('/bill-record') >= 0) f1NoCalls++; return f1Under(u, o); };
+  await hqRecord([true, false]);
+  globalThis.fetch = f1Under;
+  check('F1 HQ, preview in this tab: No to "Record anyway?" (asked before the send) sends no Record call and records no bill',
+    ASKED.length === 2 && ASKED[1][1] === F1ASK && f1NoCalls === 0 && f1NoBills === 2 && DB.vp_host_bills.length === 2 && ev('host_bill_recorded').length === f1NoEv,
+    [ASKED, f1NoCalls, DB.vp_host_bills.length]);
 
   globalThis.fetch = underFetch;
 

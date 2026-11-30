@@ -36612,6 +36612,11 @@ MUTATIONS = [
      '          var why = String(typed || "").trim();\n          if (!why) return;\n',
      '          var why = String(typed || "x").trim();\n',
      'a void with no reason typed (Cancel) still voids the bill'),
+    # ---- 30 Nov 2026 (queue/host-plan-fixes2, review-host-plan-fixes S1): No to "Record anyway?" asked from this tab's preview
+    ('host-plan-next.test.js', 'venueplay/app/vp-hosts-hq.js',
+     'if (pw.length) return ask(countAsk(pw)).then(function (ok) { if (!ok) return; return act(',
+     'if (pw.length) return ask(countAsk(pw)).then(function (ok) { return act(',
+     'No to "Record anyway?" asked before the send (from this tab\'s preview) still records the bill'),
 ]
 
 
