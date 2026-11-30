@@ -314,7 +314,9 @@ async function main() {
     function walk(n, f) { f(n); (n.children || []).forEach(function (c) { walk(c, f); }); }
     Wq.cards = function () {
       return body.children.filter(function (c) { return c.className === 'card' && c.children[0] && c.children[0].tag === 'h2' && c.children[0].textContent !== 'Your name on the TV' && c.children[0].textContent !== 'Your bills'; }).map(function (c) {
-        var o = { node: c, name: c.children[0].textContent, select: null, copy: null, save: null, msg: null, label: null };
+        var o = { node: c, name: c.children[0].textContent, select: null, copy: null, save: null, msg: null, label: null, block: null, copyMsg: null, cardMsg: null };
+        c.children.forEach(function (k) { if (k.className === 'reuse') o.block = k; if (/^msg/.test(k.className)) o.cardMsg = k; });
+        if (o.block) o.block.children.forEach(function (k) { if (/^msg/.test(k.className)) o.copyMsg = k; });
         walk(c, function (n) {
           if (n.tag === 'select' && !o.select && n.attrs['aria-label'] === 'Copy the games and nights from') o.select = n;
           if (n.tag === 'button' && n.textContent === 'Copy setup') o.copy = n;
@@ -340,8 +342,9 @@ async function main() {
   c1[1].copy.onclick(); await settle();
   check('Copy setup asks on the page first (vpAsk, the page\'s own question), nothing is sent until the answer',
     P1.asks.length === 1 && P1.saveCalls().length === 0 && P1.asks[0].o && P1.asks[0].o.yes === 'Copy setup' && P1.asks[0].o.no === 'Not now' && P1.asks[0].o.id === 'vpCopySetup', P1.asks);
-  check('the question names both venues and says the teams stay as they are',
-    P1.asks[0].m === 'Copy the games and nights from The Royal?\n\nKings Arms will run the same games on the same nights as The Royal. Its teams stay as they are, and anything not saved on this card is replaced.', P1.asks[0].m);
+  check('the question names both venues, NAMES the games and nights being copied, and says the team count stays as it is',
+    P1.asks[0].m === 'Copy the games and nights from The Royal?\n\nKings Arms will run the same games on the same nights as The Royal.\nGames: Trivia, Musical bingo\nNights: Tuesday 7pm (Trivia), Thursday 7:30pm (Musical bingo)\nIts team count stays as it is, and anything not saved on this card is replaced.', P1.asks[0].m);
+  check('...the old words that could read as the pub\'s actual teams are gone from the page', !/teams stay as they are/i.test(PLAN));
   check('while the question is open the button and the list are off (a second tap cannot start a second copy)', c1[1].copy.disabled === true && c1[1].select.disabled === true);
   c1[1].copy.onclick(); await settle();
   check('a second tap while the question is open asks nothing more and sends nothing', P1.asks.length === 1 && P1.saveCalls().length === 0, P1.asks.length);
@@ -357,7 +360,7 @@ async function main() {
     k2.team_count === 5 && k2.pending_team_count === 3 && JSON.stringify(k2.games) === '["trivia","musical"]' && k2.nights.length === 2 && S1.venues[0].team_count === 8, k2);
   var c1b = P1.cards();
   check('the page reloads and says "Copied from The Royal. Team count not changed." on Kings Arms, plainly, and nothing on The Royal',
-    P1.calls.filter(function (c) { return /\/me$/.test(c.url); }).length === 2 && c1b[1].msg.textContent === 'Copied from The Royal. Team count not changed.' && c1b[1].msg.className === 'msg good' && c1b[0].msg.textContent === '', [c1b[1].msg, c1b[0].msg]);
+    P1.calls.filter(function (c) { return /\/me$/.test(c.url); }).length === 2 && c1b[1].msg.textContent === 'Copied from The Royal. Team count not changed.' && c1b[1].msg.className === 'msg good' && c1b[0].msg.textContent === '', [c1b[1].msg.textContent, c1b[0].msg.textContent]);
   check('...the words go once: the next reload does not say it again', (await (async function () { c1b[0].save.onclick(); await settle(); var c = P1.cards(); return c[1].msg.textContent === ''; })()));
   check('the card\'s own Save still sends its team count, through the same one save (nothing else changed)', (function () { var s = P1.saveCalls(), b = JSON.parse(s[s.length - 1].body); return s.length === 2 && b.link_id === L1 && b.team_count === 8; })(), P1.saveCalls().map(function (c) { return c.body; }));
 
@@ -370,14 +373,14 @@ async function main() {
   c3[0].copy.onclick(); c3[0].copy.onclick(); await settle();
   check('DOUBLE TAP: two quick taps, then two more while the save is on its way: ONE question, ONE save', P3x.asks.length === 1 && P3x.saveCalls().length === 1 && P3x.held.length === 1 && c3[0].copy.disabled === true, [P3x.asks.length, P3x.saveCalls().length]);
   P3x.held[0](); await settle();
-  check('...and when it lands the page says Copied (one reload)', P3x.cards()[0].msg.textContent === 'Copied from Kings Arms. Team count not changed.' && P3x.calls.filter(function (c) { return /\/me$/.test(c.url); }).length === 2, P3x.cards()[0].msg);
+  check('...and when it lands the page says Copied (one reload)', P3x.cards()[0].msg.textContent === 'Copied from Kings Arms. Team count not changed.' && P3x.calls.filter(function (c) { return /\/me$/.test(c.url); }).length === 2, P3x.cards()[0].msg.textContent);
 
   var S4 = worker(TWO), P4 = await reusePage(S4), c4 = P4.cards();
   c4[0].select.value = FOREIGN; c4[0].copy.onclick(); await settle();
   check('ONLY OWN VENUES: a list value that is not one of this host\'s venues (another host\'s link) is refused on the page: no question, nothing sent',
-    P4.asks.length === 0 && P4.saveCalls().length === 0 && c4[0].msg.textContent === 'Pick one of your other venues to copy from.' && c4[0].msg.className === 'msg bad', [P4.asks.length, c4[0].msg]);
+    P4.asks.length === 0 && P4.saveCalls().length === 0 && c4[0].msg.textContent === 'Pick one of your other venues to copy from.' && c4[0].msg.className === 'msg bad', [P4.asks.length, c4[0].msg.textContent]);
   c4[0].select.value = L1; c4[0].copy.onclick(); await settle();
-  check('...nor this venue itself', P4.asks.length === 0 && P4.saveCalls().length === 0);
+  check('...nor this venue itself', P4.asks.length === 0 && P4.saveCalls().length === 0, [P4.asks.length, P4.saveCalls().length, c4[0].msg.textContent]);
 
   var THREE = TWO.concat([vRow(L3, 'Duke St', ['musical'], [], 4, null)]);
   var P5 = await reusePage(worker(THREE)), c5 = P5.cards();
@@ -396,18 +399,18 @@ async function main() {
   var NOGAMES = [vRow(L1, 'The Royal', [], [], 8, null), TWO[1]];
   var P7 = await reusePage(worker(NOGAMES)), c7 = P7.cards();
   c7[1].copy.onclick(); await settle();
-  check('a venue with no games yet: "nothing to copy", no question, nothing sent', P7.asks.length === 0 && P7.saveCalls().length === 0 && c7[1].msg.textContent === 'The Royal has no games set yet, so there is nothing to copy.', c7[1].msg);
+  check('a venue with no games yet: "nothing to copy", no question, nothing sent', P7.asks.length === 0 && P7.saveCalls().length === 0 && c7[1].msg.textContent === 'The Royal has no games set yet, so there is nothing to copy.', c7[1].msg.textContent);
 
   var P8 = await reusePage(worker(TWO, { saveFault: { status: 400, body: { error: 'Each night needs a day, a time and one of the games you run there.' } } })); P8.answerAsk = true; var c8 = P8.cards();
   c8[1].copy.onclick(); await settle();
   check('ERROR: the Worker\'s refusal is shown plainly on the card, no "Copied", no reload, and the button works again',
-    c8[1].msg.textContent === 'Each night needs a day, a time and one of the games you run there.' && c8[1].msg.className === 'msg bad' && P8.calls.filter(function (c) { return /\/me$/.test(c.url); }).length === 1 && c8[1].copy.disabled === false, c8[1].msg);
+    c8[1].msg.textContent === 'Each night needs a day, a time and one of the games you run there.' && c8[1].msg.className === 'msg bad' && P8.calls.filter(function (c) { return /\/me$/.test(c.url); }).length === 1 && c8[1].copy.disabled === false, c8[1].msg.textContent);
   var P8b = await reusePage(worker(TWO, { saveFault: { network: true } })); P8b.answerAsk = true; var c8b = P8b.cards();
   c8b[0].copy.onclick(); await settle();
-  check('...a network fault says check your connection, plainly', c8b[0].msg.textContent === 'Something went wrong. Please check your connection and try again.' && c8b[0].msg.className === 'msg bad' && c8b[0].copy.disabled === false, c8b[0].msg);
+  check('...a network fault says check your connection, plainly', c8b[0].msg.textContent === 'Something went wrong. Please check your connection and try again.' && c8b[0].msg.className === 'msg bad' && c8b[0].copy.disabled === false, c8b[0].msg.textContent);
   var P8c = await reusePage(worker(TWO), { noAsk: true }), c8c = P8c.cards();
   c8c[0].copy.onclick(); await settle();
-  check('...vp-ask.js missing: nothing is sent (no question = no), and it says so', P8c.saveCalls().length === 0 && c8c[0].msg.textContent === 'That did not open. Reload the page and try again.', c8c[0].msg);
+  check('...vp-ask.js missing: nothing is sent (no question = no), and it says so', P8c.saveCalls().length === 0 && c8c[0].msg.textContent === 'That did not open. Reload the page and try again.', c8c[0].msg.textContent);
 
   var P9 = await reusePage(worker(TWO, { status: 'paused' })), c9 = P9.cards();
   c9[0].copy.onclick(); await settle();
@@ -423,6 +426,40 @@ async function main() {
   check('ONE venue: no "Same as" at all', P10.cards().length === 1 && !P10.cards()[0].label && !P10.cards()[0].copy);
   var P11 = await reusePage(worker(TWO, { off: true }));
   check('SWITCHED OFF (/host-plan/me 404): "not available yet", no card, no "Same as", and only /me was asked', P11.cards().length === 0 && P11.calls.length === 1 && /\/me$/.test(P11.calls[0].url), P11.calls);
+
+  /* review SHOULD 2 and 3 (fix after review, 1 Dec 2026) */
+  var P13 = await reusePage(worker(THREE)), c13 = P13.cards();
+  c13[0].select.value = L3; c13[0].copy.onclick(); await settle();
+  check('the question names a musical-only venue\'s game and says it has no nights (the host sees what the copy does to the venue lock)',
+    P13.asks[0] && P13.asks[0].m.indexOf('\nGames: Musical bingo\nNights: none\nIts team count stays as it is') > 0, P13.asks[0] && P13.asks[0].m);
+  var P14 = await reusePage(worker(NOGAMES)), c14 = P14.cards();
+  c14[1].copy.onclick(); await settle();
+  var blk = c14[1].block, kids = c14[1].node.children;
+  check('WHERE THE WORDS GO: the copy\'s message sits in the "Same as" block, straight under the Copy setup row, right after the venue name (not under Save at the bottom)',
+    !!blk && kids[1] === blk && blk.children.length === 2 && blk.children[0].children.indexOf(c14[1].copy) >= 0 && blk.children[1] === c14[1].copyMsg
+    && c14[1].copyMsg.textContent === 'The Royal has no games set yet, so there is nothing to copy.' && c14[1].copyMsg.className === 'msg bad'
+    && c14[1].cardMsg && c14[1].cardMsg !== c14[1].copyMsg && c14[1].cardMsg.textContent === '',
+    [!!blk, blk && kids.indexOf(blk), c14[1].copyMsg && c14[1].copyMsg.textContent, c14[1].cardMsg && c14[1].cardMsg.textContent]);
+  var P15 = await reusePage(worker(TWO, { saveFault: { status: 400, body: { error: 'That venue is not on your host plan.' } } })); P15.answerAsk = true; var c15 = P15.cards();
+  c15[1].copy.onclick(); await settle();
+  check('...a Worker refusal of a copy also shows in that block under Copy setup, and the card\'s msg under Save stays empty',
+    c15[1].copyMsg && c15[1].copyMsg.textContent === 'That venue is not on your host plan.' && c15[1].cardMsg.textContent === '', [c15[1].copyMsg && c15[1].copyMsg.textContent, c15[1].cardMsg && c15[1].cardMsg.textContent]);
+  var S16 = worker(TWO), P16 = await reusePage(S16, { holdSave: true }); P16.answerAsk = true; var c16 = P16.cards();
+  c16[1].copy.onclick(); await settle();
+  check('ONE SAVE AT A TIME: while a copy is sending, the card\'s Save is off too, and a Save tap sends nothing',
+    P16.held.length === 1 && c16[1].save.disabled === true && c16[1].copy.disabled === true && (c16[1].save.onclick(), P16.saveCalls().length === 1), [P16.held.length, c16[1].save.disabled, P16.saveCalls().length]);
+  P16.held[0](); await settle();
+  var c16b = P16.cards();
+  check('...when the copy lands both work again', c16b[1].save.disabled === false && c16b[1].copy.disabled === false, [c16b[1].save.disabled, c16b[1].copy.disabled]);
+  c16b[0].save.onclick(); await settle();
+  check('...and while the card\'s Save is sending, Copy setup and the list are off, and a Copy tap asks nothing and sends nothing',
+    P16.held.length === 2 && c16b[0].copy.disabled === true && c16b[0].select.disabled === true && c16b[0].save.disabled === true && (c16b[0].copy.onclick(), P16.asks.length === 1 && P16.saveCalls().length === 2),
+    [P16.held.length, c16b[0].copy.disabled, c16b[0].save.disabled, P16.asks.length, P16.saveCalls().length]);
+  P16.held[1](); await settle();
+  check('...and after that Save lands, Copy setup works again', P16.cards()[0].copy.disabled === false && P16.cards()[0].save.disabled === false);
+  var P17 = await reusePage(worker(TWO, { status: 'paused' })), c17 = P17.cards();
+  c17[0].save.onclick(); await settle();
+  check('...a paused host: after a Save lands, Copy setup stays off (the gate gives back only what was on)', c17[0].copy.disabled === true && c17[0].select.disabled === true, [c17[0].copy.disabled]);
 
   var ODD = '<img src=x onerror=alert(1)> & "Bob\'s" Bar';
   var P12 = await reusePage(worker([vRow(L1, ODD, ['trivia'], [], 4, null), TWO[1]])); var c12 = P12.cards();
