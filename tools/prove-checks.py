@@ -35920,7 +35920,7 @@ MUTATIONS = [
     ('host-plan-next.test.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      "  if (ps.slice(8) !== '01' || pe !== vphMonthAfter(ps)) return",
      "  if (pe !== vphMonthAfter(ps)) return",
-     'a bill from the 2nd to the 2nd is taken as a month'),
+     'a bill from the 2nd of a month to the 1st of the next is taken as a month'),
     ('host-plan-next.test.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      "(m === 12 ? (y + 1) + '-01' : y + '-' + String(m + 1).padStart(2, '0')) + '-01'; }",
      "(m === 12 ? y + '-13' : y + '-' + String(m + 1).padStart(2, '0')) + '-01'; }",
