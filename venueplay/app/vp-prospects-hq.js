@@ -148,6 +148,14 @@
     if (p.mobile && p.tel) return '<a class="prtel" href="' + prEsc(p.tel) + '">' + prEsc(p.mobile) + "</a>";
     return '<span class="prnophone">No phone, email them</span>';
   }
+  function mobileHtml(p) {
+    if (p.mobile) return prEsc(p.mobile);
+    /* "None, so no texts" stays word for word (review 30 Nov 2026): no text goes to a sign-in phone. prnum keeps the
+       number on one line at 390 px. */
+    if (p.login_mobile) return '<span data-pr-loginmobile="1"><span class="prnophone">None, so no texts</span>. Their sign-in phone: <a class="prtel prnum" href="tel:' +
+      prEsc(String(p.login_mobile).replace(/[^\d+]/g, "")) + '">' + prEsc(p.login_mobile) + "</a></span>";
+    return '<span class="prnophone">None, so no texts</span>';
+  }
   function welcomeText(w) {
     if (!w) return "Not recorded";
     if (w.status === "scheduled") return "Goes at " + when(w.send_at, true);
@@ -244,7 +252,9 @@
     var last = st === "free_month" && p.last_days;
     var yellow = p.flag === "call_requested" || (p.flag === "no_sign_in" && p.tel);
     var open = !!S.expanded[p.venue_id];
-    var sub = [p.contact_name, p.mobile || p.phone].filter(Boolean).join(" \u00b7 ");
+    /* THEIR SIGN-IN PHONE (Jobs 294, Dean 9 Nov 2026): no mobile on the account, but the login they sign in with has
+       one. Shown, never used: texts, calls and sign-in links still go only to p.mobile / p.tel. */
+    var sub = [p.contact_name, p.mobile || p.phone, !p.mobile && p.login_mobile ? "Sign-in phone: " + String(p.login_mobile).replace(/ /g, "\u00a0") : ""].filter(Boolean).join(" \u00b7 ");
     return '<div class="panel pad prcard' + (yellow ? " flagged" : "") + (p.flag === "call_requested" ? " req" : "") + (last ? " last3" : "") + (open ? " open" : "") +
       '" data-pr-id="' + prEsc(p.venue_id) + '" data-pr-st="' + prEsc(st) + '">' +
       '<div class="prtop"><div class="prname">' + prEsc(p.name || "A venue") + (sub ? '<span class="prsub">' + prEsc(sub) + "</span>" : "") + "</div>" + statusHtml(p) + flagHtml(p) + day21Html(p) + (p.resend_draft ? '<span class="badge roll prdraftbadge">Draft waiting</span>' : "") + "</div>" +
@@ -260,7 +270,7 @@
       '<div class="prgrid">' +
         '<div><span class="k">Contact</span>' + prEsc(p.contact_name || "No name given") + "</div>" +
         '<div><span class="k">Phone</span>' + phoneHtml(p) + "</div>" +
-        '<div><span class="k">Mobile</span>' + (p.mobile ? prEsc(p.mobile) : '<span class="prnophone">None, so no texts</span>') + "</div>" +
+        '<div><span class="k">Mobile</span>' + mobileHtml(p) + "</div>" +
         '<div><span class="k">Email</span>' + (p.email ? '<a href="mailto:' + prEsc(p.email) + '">' + prEsc(p.email) + "</a>" : "None") + "</div>" +
         '<div><span class="k">Website</span>' + (/^https?:\/\//i.test(String(p.website || "")) ? '<a href="' + prEsc(p.website) + '" target="_blank" rel="noopener">' + prEsc(siteHost(p.website)) + "</a>" : "None") + "</div>" +
         '<div><span class="k">Set up</span>' + prEsc(when(p.created_at)) + " (" + prEsc(ago(p.days_since_setup)) + "), by " + prEsc(sourceText(p)) + "</div>" +
@@ -415,7 +425,7 @@
       ".prwhy{color:var(--roll);font-size:13px;margin-top:4px}" +
       ".prgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px 18px;margin-top:12px;font-size:13.5px}" +
       ".prgrid > div{min-width:0;overflow-wrap:anywhere}.prgrid .k{display:block;font-size:11px;text-transform:none;color:var(--faint);margin-bottom:2px}" +
-      ".prgrid a{color:var(--text)}.prtel{font-weight:800;color:var(--pink)!important;text-decoration:none;font-size:15px}" +
+      ".prgrid a{color:var(--text)}.prtel{font-weight:800;color:var(--pink)!important;text-decoration:none;font-size:15px}.prnum{white-space:nowrap}" +
       ".prnophone{color:var(--muted)}.prquiet{color:var(--muted);font-size:13px;margin-top:4px}.prcalled{margin-top:12px;font-size:13px;color:var(--win)}.prnote{color:var(--text)}" +
       ".practs{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:center}.prform{margin-top:12px}.prform textarea{width:100%;margin-top:4px}" +
       ".prsum{color:var(--roll);letter-spacing:0;text-transform:none;font-weight:700;margin-left:6px}" +

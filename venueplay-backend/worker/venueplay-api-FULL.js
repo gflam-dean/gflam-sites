@@ -5304,21 +5304,28 @@ function vpaProspectGone(venue) {
   return !venue || venue.suspended_reason === 'archived' || venue.suspended_reason === 'archived_cancelling';
 }
 /* The latest sign-in by ANY login on the venue, so a manager they added counts. known=false when Auth
-   would not answer for one of them: the list then says it could not check, never "never". */
-async function vpaProspectLastSignIn(env, userIds) {
-  let last = null, known = true;
+   would not answer for one of them: the list then says it could not check, never "never".
+   login_mobile (Jobs 294, Dean 9 Nov 2026: Lunatic had a mobile on its login and HQ showed none): the mobile a
+   login signs in with, spaced '0412 345 678' (Auth keeps 61...), from the prospect's OWN login only (ownId). Never
+   another login on the venue: vp_venue_staff holds hosts and managers too, and HQ never shows a staff login's full
+   number (review 30 Nov 2026). DISPLAY ONLY: it never becomes `mobile` or `tel`, so it changes nobody's texts,
+   calls or sign-in links. A landline or no phone is null. ownId null (every caller but the HQ list) = always null. */
+async function vpaProspectLastSignIn(env, userIds, ownId) {
+  let last = null, known = true, own = null;
   for (let i = 0; i < userIds.length; i++) {
     const u = await vpaAuthGetUser(env, userIds[i]);
     if (!u) { known = false; continue; }
     const t = Date.parse(u.last_sign_in_at || '');
     if (isFinite(t) && (last == null || t > last)) last = t;
+    const m = vpaProspectMobile(u.phone, null);
+    if (m && ownId && userIds[i] === ownId) own = m;
   }
-  return { at: last, known: last != null ? true : known };
+  return { at: last, known: last != null ? true : known, login_mobile: own };
 }
 async function vpaProspectsList(request, env, json) {
   const actor = await vpaRequireAdmin(request, env, ['owner', 'accounts']);
   if (actor.error) return json({ error: actor.error }, actor.status);
-  const d = await vpaProspectsData(env, { delivery: true });
+  const d = await vpaProspectsData(env, { delivery: true, loginMobile: true });   // loginMobile: ONLY this caller (Jobs 294)
   if (d.error) return json({ error: d.error, need_migration: d.need_migration }, d.status);
   return json(d);
 }
@@ -5350,6 +5357,25 @@ async function vpaProspectsData(env, dopts) {
   }
   /* Which offer each one is on, for the rate HQ shows (Dean, 7 Nov 2026: the rate needs the first sign-in by its date). */
   const offerCodes = await vpaProspectOfferCodes(env, ids);
+  /* dopts.loginMobile (Jobs 294): only the HQ list (vpaProspectsList) asks for the display-only login_mobile. The
+     autopilot and the day-21 sweep never use it, so they make no extra Auth reads for it. Card added rows with no
+     account mobile need ONE read of their own login each: read 8 at a time, a failed read is just null. */
+  const loginMobile = dopts.loginMobile === true;
+  const cardLogins = {};
+  if (loginMobile) {
+    const need = [];
+    rows.forEach((r) => {
+      const v = venues[r.venue_id];
+      if (vpaProspectGone(v) || !r.auth_user_id) return;
+      const acct = accounts[v.founding_id || r.founding_id];
+      if (vpaProspectSignedUp(v, acct) && vpaProspectCardOn(acct) && !vpaProspectMobile(acct && acct.mobile, r.phone) && need.indexOf(r.auth_user_id) === -1) need.push(r.auth_user_id);
+    });
+    for (let i = 0; i < need.length; i += 8) {
+      const part = need.slice(i, i + 8);
+      const got = await Promise.all(part.map((id) => vpaAuthGetUser(env, id).catch(() => null)));
+      part.forEach((id, j) => { cardLogins[id] = got[j]; });
+    }
+  }
   const out = [], cardAdded = [];
   let signedUp = 0;
   const freeMonthReady = rows.length === 0 || rows.some((r) => 'first_signin_at' in r);
@@ -5361,13 +5387,17 @@ async function vpaProspectsData(env, dopts) {
       signedUp++;
       /* A card came in: off the prospects list (hq.html shows them with Venues) but HQ still sees them
          here as Card added, so the free month can be followed through. Comp, invoice and grouped are
-         not a card and are only counted. No Auth reads for these: the row has what HQ shows. */
+         not a card and are only counted. No Auth reads for these here: the row has what HQ shows. The HQ list's
+         display-only login_mobile comes from cardLogins, read above only when dopts.loginMobile (Jobs 294). */
       if (vpaProspectCardOn(acct)) {
         const st = vpaProspectStatus(r, true, null, now);
+        const cardMobile = vpaProspectMobile(acct && acct.mobile, r.phone);
+        const cardLogin = (!cardMobile && r.auth_user_id) ? (cardLogins[r.auth_user_id] || null) : null;
         cardAdded.push(Object.assign({ venue_id: r.venue_id, name: v.name, slug: v.slug, postcode: v.postcode || '', state: v.au_state || '',
           source: (r.source === 'autopilot' || r.source === 'self') ? r.source : 'hq', contact_name: r.contact_name || '', email: r.email || '',
           phone: r.phone || null, mobile: vpaProspectMobile(acct && acct.mobile, r.phone),
           tel: (r.phone || vpaProspectMobile(acct && acct.mobile, r.phone)) ? 'tel:' + String(r.phone || vpaProspectMobile(acct && acct.mobile, r.phone)).replace(/[^\d+]/g, '') : null,
+          login_mobile: cardMobile ? null : (vpaProspectMobile(cardLogin && cardLogin.phone, null) || null),
           website: /^https?:\/\//i.test(String(r.website || '')) ? r.website : null,
           created_at: r.created_at, days_since_setup: Math.floor((now - Date.parse(r.created_at)) / DAY) || 0,
           flag: null, called: null }, st, vpaProspectRateInfo(env, r, offerCodes[r.venue_id] || null, null, now)));
@@ -5376,7 +5406,7 @@ async function vpaProspectsData(env, dopts) {
     }
     const users = (staff[r.venue_id] || []).slice();
     if (r.auth_user_id && users.indexOf(r.auth_user_id) === -1) users.push(r.auth_user_id);
-    const seen = await vpaProspectLastSignIn(env, users);
+    const seen = await vpaProspectLastSignIn(env, users, loginMobile ? (r.auth_user_id || null) : null);
     const created = Date.parse(r.created_at);
     const days = isFinite(created) ? Math.floor((now - created) / DAY) : 0;
     const w = welcomes[r.venue_id];
@@ -5391,6 +5421,7 @@ async function vpaProspectsData(env, dopts) {
     out.push({ venue_id: r.venue_id, name: v.name, slug: v.slug, postcode: v.postcode || '', state: v.au_state || '',
       source: (r.source === 'autopilot' || r.source === 'self') ? r.source : 'hq', contact_name: r.contact_name || '', email: r.email || '',
       phone: r.phone || null, mobile: mobile, tel: ring ? 'tel:' + String(ring).replace(/[^\d+]/g, '') : null,
+      login_mobile: mobile ? null : (seen.login_mobile || null),   // display only (Jobs 294): never mobile or tel
       website: /^https?:\/\//i.test(String(r.website || '')) ? r.website : null,
       created_at: r.created_at, days_since_setup: days, welcome: welcome,
       /* Their sign-in link's true end, 90 days from setup or from HQ's last resend (link_from), the whole days
