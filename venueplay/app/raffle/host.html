@@ -603,10 +603,16 @@
       localStorage.setItem(raffleKey(), JSON.stringify({ v:2, ts:Date.now(), sessionId:G.sessionId||"", prizes:G.prizes.slice(), prizeIdx:G.prizeIdx|0, raffleId:G.raffleId||"", unsavedSeq:(G.claimUnsaved ? G.claimUnsaved.seq : null) }));
     }catch(e){}
   }
-  function restorePrizes(p){
+  /* over: the raffle this list belonged to has finished (or never started). Only its prizes still to come
+     are brought back, as a new raffle's list from prize 1. Bringing back how far through it was (real
+     night, Your Local, 30 Nov 2026) said "1 won, 1 left" and "Prize 2 of 2" on a new raffle's first draw,
+     counting a prize won in a raffle that had already ended. The next prize to draw is the same either way. */
+  function restorePrizes(p, over){
     if(p && typeof p.raffleId==="string" && p.raffleId){ G.raffleId=p.raffleId; if(G.raffles.length) renderRafflePick(); }
     if(!p || !Array.isArray(p.prizes) || !p.prizes.length) return false;
-    G.prizes=p.prizes.map(String).slice(0,40); G.prizeIdx=Math.min(Math.max(0,p.prizeIdx|0), G.prizes.length);
+    var list=p.prizes.map(String).slice(0,40), idx=Math.min(Math.max(0,p.prizeIdx|0), list.length);
+    if(over){ list=list.slice(idx); idx=0; if(!list.length){ G.prizes=[]; G.prizeIdx=0; renderPrizeList(); return false; } }
+    G.prizes=list; G.prizeIdx=idx;
     renderPrizeList(); return true;
   }
   function clearRaffle(){ try{ localStorage.removeItem(raffleKey()); }catch(e){} }
@@ -618,13 +624,13 @@
     /* Prizes typed, nothing drawn yet: bring the list back, but answer FALSE so the venue's saved
        template still fills the range, claim time and spin. The prize list is tonight's; the
        template is the venue's. Answering true here would leave the setup boxes on the defaults. */
-    if(!p.sessionId){ restorePrizes(p); return Promise.resolve(false); }
+    if(!p.sessionId){ restorePrizes(p, true); return Promise.resolve(false); }
     return fetch(VP_GAME_API+"/snapshot?session="+encodeURIComponent(p.sessionId))
       .then(function(res){ return res.ok ? res.json() : null; })
       .then(function(snap){
         // The raffle is over (or the snapshot is gone). Keep tonight's prize list if there is one,
         // but answer false so the venue template still fills the setup boxes.
-        if(!snap || snap.status!=="running" || !snap.game || snap.game.format!=="raffle"){ clearRaffle(); restorePrizes(p); return false; }
+        if(!snap || snap.status!=="running" || !snap.game || snap.game.format!=="raffle"){ clearRaffle(); restorePrizes(p, true); return false; }
         var g=snap.game, jackOn=!!g.jackpot_on;
         // Put the recovered settings back into the FORM inputs first: the host reads settings from the DOM
         // (readInputs), so leaving the inputs at defaults would fork a fresh raffle on the next draw.

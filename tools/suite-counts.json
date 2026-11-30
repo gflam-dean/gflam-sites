@@ -1475,6 +1475,10 @@
   "checks": 77,
   "counted_by": "lines"
  },
+ "tools/test-raffle-counters.js": {
+  "checks": 27,
+  "counted_by": "lines"
+ },
  "tools/test-raffle-unsold-server.js": {
   "checks": 5,
   "counted_by": "lines"
