@@ -4812,8 +4812,13 @@ async function vpsDone(env, venueId, authUserId) {
    Nothing here can stop the done screen: every failure is caught and only reported in { texted, emailed }. */
 const VPS_READY_ACTION = 'signup_ready_sent';
 function vpsReadyVenueWords(name) {
-  /* Their own typing, into a text from our sender: letters, digits and plain punctuation only (no links), 50 at most. */
-  const w = String(name || '').replace(/[^A-Za-z0-9 &'\u2019()-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 50).trim();
+  /* Their own typing, into a text from our sender: letters, digits and plain punctuation only (no links), 50 at most.
+     GSM-7 ONLY (review host-stack-tiny 30 Nov 2026, SHOULD S1): one character outside GSM-7 makes the WHOLE text UCS-2,
+     4 to 5 parts instead of 2. So curly quotes (an iPhone types ' as U+2019) become a plain ', and an accent falls back
+     to its letter (NFD, then the combining marks go: Cafe, Muller), before the keep list. Plain ASCII comes out exactly
+     as before (tools/test-account-ready.js 5b, 500 names against the old function). */
+  const w = String(name || '').replace(/[\u2018\u2019\u201a\u201b]/g, "'").normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^A-Za-z0-9 &'()-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 50).trim();
   return w || 'your venue';
 }
 /* emailed: the Welcome email went first, so the text can say so (Dean, 6 Nov 2026: "one short line that we've also

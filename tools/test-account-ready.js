@@ -25,6 +25,7 @@ Response = function (body, init) { this.body = body; this.status = (init && init
 Response.redirect = function (u, s) { return { redirect: u, status: s }; };
 
 load('tools/rig-billing-worker.js');
+load('tools/sms-parts-lib.js');
 vpaVerifyJWT = async function (tk) { return tk ? { sub: tk } : null; };
 if (typeof TextEncoder === 'undefined') { TextEncoder = function () {}; TextEncoder.prototype.encode = function (s) { s = unescape(encodeURIComponent(String(s))); var a = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; }; }
 function fnv(bytes, seed) { var out = new Uint8Array(32), h = (2166136261 ^ seed) >>> 0; for (var r = 0; r < 32; r++) { for (var i = 0; i < bytes.length; i++) { h ^= bytes[i] + r; h = Math.imul(h, 16777619) >>> 0; } out[r] = h & 255; } return out; }
@@ -160,7 +161,7 @@ async function main() {
   check('ONE text, to the mobile that passed the code, from the venueplay sender (the same sender as the code)', MM.length === 1 && t.to === '+61412345678' && t.sender === 'venueplay', MM);
   check('in Dean\'s words, word for word, with their venue, and (the email having gone first) that the login was emailed too, check junk',
     DEAN_TEXT.test(t.message || '') && DEAN_TEXT.exec(t.message)[1] === 'The Grand Hotel' && /We've emailed your login too, check junk\.$/.test(t.message), t.message);
-  check('two SMS parts at most (306 characters), even with the longest venue name', (t.message || '').length <= 306 && vpsReadyText(new Array(90).join('W'), true).length <= 306, [(t.message || '').length, vpsReadyText(new Array(90).join('W'), true).length]);
+  check('two SMS PARTS at most (counted as parts, GSM-7 or UCS-2), even with the longest venue name', smsParts(t.message || '').parts <= 2 && smsParts(vpsReadyText(new Array(90).join('W'), true)).parts <= 2, [smsParts(t.message || ''), smsParts(vpsReadyText(new Array(90).join('W'), true))]);
   check('the text carries no link and no em dash', !/https?:|\/app\/go|#t=/.test(t.message || '') && !/[\u2014\u2013]/.test(t.message || ''), t.message);
   var w = welcomes();
   var h = String((w[0] || {}).html || '');
@@ -216,6 +217,34 @@ async function main() {
   check('a venue "name" with a link in it reaches the text without the link', DEAN_TEXT.exec(vpsReadyText('Visit www.evil.example/pay now'))[1].indexOf('.') === -1 && vpsReadyText('Visit http://x.example').indexOf('://') === -1, vpsReadyText('Visit www.evil.example/pay now'));
   check('an apostrophe and an ampersand survive (O\'Malley\'s Bar & Grill)', DEAN_TEXT.exec(vpsReadyText("O'Malley's Bar & Grill"))[1] === "O'Malley's Bar & Grill");
   check('a long name is cut at 50 characters; a name of only symbols reads "your venue"', DEAN_TEXT.exec(vpsReadyText(new Array(80).join('A')))[1].length === 50 && DEAN_TEXT.exec(vpsReadyText('<<>>'))[1] === 'your venue');
+
+  section('5b. One curly apostrophe must not make the welcome text UCS-2 (review host-stack-tiny 30 Nov, SHOULD S1)');
+  /* An iPhone types ' as U+2019. Kept, it turned the whole text into UCS-2: 4 to 5 parts instead of 2. Curly quotes
+     become ', accents fall back to their letter, the rest drops: every character of the venue's words is GSM-7. */
+  var VW = [['Rock\u2019s Bar', 'Rock\'s Bar'], ['\u2018The\u2019 \u201aLocal\u201b', '\'The\' \'Local\''], ['Caf\u00e9 M\u00fcller', 'Cafe Muller'], ['Cafe\u0301 Noe\u0308l', 'Cafe Noel'],
+    ['\u00c5ngstr\u00f6m Tavern', 'Angstrom Tavern'], ['\ud83c\udf7a Beer Garden \ud83c\udf89', 'Beer Garden'], ['Rock\u2019s '.repeat(20), 'Rock\'s '.repeat(8).slice(0, 50).trim()]];
+  var vBad = VW.filter(function (c) { var tx = vpsReadyText(c[0], true); return vpsReadyVenueWords(c[0]) !== c[1] || !smsIsGsm7(tx) || smsParts(tx).parts > 2; })
+    .map(function (c) { return [c[0], vpsReadyVenueWords(c[0]), smsParts(vpsReadyText(c[0], true))]; });
+  var vWorst = vpsReadyText(('Rock\u2019s ' + '&\'()-').repeat(12).slice(0, 120), true);
+  check('a curly apostrophe, curly quotes, accents (Caf\u00e9 M\u00fcller, a combining accent, \u00c5), an emoji and a 120-letter curly name: plain letters, the whole venue welcome text GSM-7, two parts at most with the junk line (as before)',
+    vBad.length === 0 && smsIsGsm7(vWorst) && smsParts(vWorst).parts <= 2, [vBad, smsParts(vWorst)]);
+  var rem = vpaReminderSmsText({ kind: 'final', firstName: 'Sam', venueName: 'Rock\u2019s Caf\u00e9', endsWhen: 'today' }) || '';
+  check('the free-month reminder text (the same cleaner) names "Rock\'s Cafe" and stays GSM-7', rem.indexOf("at Rock's Cafe.") !== -1 && smsIsGsm7(rem), [rem, smsParts(rem)]);
+  /* THE LIVE PATH: the venue welcome text goes to real venues today. For plain ASCII the cleaner must give exactly what
+     it gave before this fix, byte for byte. OLD_WORDS is the 30 Nov 2026 function, frozen here on purpose: never edit it. */
+  function OLD_WORDS(name) { var w = String(name || '').replace(/[^A-Za-z0-9 &'\u2019()-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 50).trim(); return w || 'your venue'; }
+  var seed = 20261130, rnd = function () { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return seed / 4294967296; };
+  var POOL = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789      &&\'\'()--';
+  var asciiDiff = [], cutSome = 0, oddSome = 0;
+  for (var n = 0; n < 500; n++) {
+    var len = Math.floor(rnd() * 121), nm = '';
+    for (var k = 0; k < len; k++) { var r = rnd(); nm += r < 0.8 ? POOL.charAt(Math.floor(rnd() * POOL.length)) : String.fromCharCode(Math.floor(rnd() * 128)); }
+    if (len > 50) cutSome++; if (/[^A-Za-z0-9 &'()-]/.test(nm)) oddSome++;
+    if (vpsReadyVenueWords(nm) !== OLD_WORDS(nm)) asciiDiff.push([nm, OLD_WORDS(nm), vpsReadyVenueWords(nm)]);
+  }
+  ['The Grand Hotel', "O'Malley's Bar & Grill", 'Pub (Main Bar) - Level 1', '', '   ', 'Visit www.evil.example/pay now', 'Tab\there\nnew line', '`backtick` "quotes" #1!'].forEach(function (nm) { if (vpsReadyVenueWords(nm) !== OLD_WORDS(nm)) asciiDiff.push([nm, OLD_WORDS(nm), vpsReadyVenueWords(nm)]); });
+  check('LIVE PATH UNCHANGED FOR ASCII: 500 seeded ASCII names (every ASCII code 0 to 127 in the mix, ' + cutSome + ' cut at 50, ' + oddSome + ' with characters dropped) and 8 ordinary ones: the venue words come out byte for byte as the old cleaner gave them',
+    asciiDiff.length === 0 && cutSome > 50 && oddSome > 100, asciiDiff.slice(0, 5));
   var esc = await vpsRenderReady(ENV, { venueName: '<b>Hack</b> Hotel', contactName: '<i>Sam</i>', mobileWords: '0412 345 678', tvCode: 'TV0001', email: 'a@b.example' });
   check('the email escapes what they typed (venue and name)', esc.html.indexOf('<b>Hack</b>') === -1 && esc.html.indexOf('&lt;b&gt;Hack') !== -1 && esc.html.indexOf('<i>Sam</i>') === -1);
 

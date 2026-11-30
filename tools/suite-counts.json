@@ -748,7 +748,7 @@
   "counted_by": "lines"
  },
  "tools/test-account-ready.js": {
-  "checks": 28,
+  "checks": 31,
   "counted_by": "lines"
  },
  "tools/test-account-standing.js": {
@@ -2812,7 +2812,7 @@
   "counted_by": "lines"
  },
  "tools/test-host-signup-worker.js": {
-  "checks": 114,
+  "checks": 116,
   "counted_by": "lines"
  },
  "tools/host-signup-fits-phone-in-chrome.test.py": {
