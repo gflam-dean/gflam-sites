@@ -4913,8 +4913,17 @@ const VHS_EVENTS = vphSignupTable('events');   // migration 235, append only
 const VHS_SOURCES = ['hosts', 'website', 'cold_email', 'coaster'];
 const VHS_TRIES = 5;                         // code tries per start, then gone
 const VHS_RESEND_WITHIN_MIN = 30;            // a resend is honoured up to 30 minutes after the start was made
+/* THE TEXT CAPS (review 30 Nov 2026, MUST 1). On top of 3 an hour per mobile (shared with /start) and 8 an hour per network:
+   a mobile gets at most VHS_CODES_PER_MOBILE_DAY codes a day (no texting one phone all day), and host sign-up as a whole sends
+   at most VHS_CODES_ALL_HOUR an hour and VHS_CODES_ALL_DAY a day (many networks cannot run up the SMS bill). Counted on the
+   durable vp_help_hit (migration 108) and FAILING CLOSED: a count that cannot be made sends nothing. Every cap answers the
+   SAME words (VHS_WORDS.later), whatever mobile it is and whether or not it has a login, so a cap tells nobody anything. */
+const VHS_CODES_PER_MOBILE_DAY = 5;
+const VHS_CODES_ALL_HOUR = 30;
+const VHS_CODES_ALL_DAY = 100;
 const VHS_WORDS = {
   off: 'Host sign-up is not switched on just yet. Email hello@venueplay.com.au and we\'ll set you up.',
+  later: 'We can\'t send a code just now. Please try again later.',
   held: 'Thanks, we\'ll get you set up, usually within a business day.',
   already: 'You already have a host account. Sign in with your mobile.',
 };
@@ -4975,6 +4984,25 @@ async function vhsRead(env, token) {
     return p;
   } catch (e) { return null; }
 }
+/* One durable hit that FAILS CLOSED: true only when vp_help_hit counted it within the limit. A database that will not count
+   answers false (helpLimit would fall back to one instance's memory, which is no cap across every instance). */
+async function vhsStrictHit(env, key, limit, windowSecs) {
+  try {
+    const res = await fetch(env.SUPABASE_URL + '/rest/v1/rpc/vp_help_hit', { method: 'POST', headers: vpaHeaders(env),
+      body: JSON.stringify({ p_key: String(key).slice(0, 200), p_window_secs: windowSecs, p_limit: limit }) });
+    if (res && res.ok) return (await res.json()) === true;
+  } catch (e) { /* fall through: closed */ }
+  return false;
+}
+/* May one more code go to this mobile? The hourly per-mobile limit first (the /start key), then the day per mobile, then the
+   whole door's hour and day, so one mobile's refusals never spend everybody's allowance. */
+async function vhsTextCaps(env, e164) {
+  if (!(await vpsMobileLimit(env, e164))) return false;
+  const mk = (await helpSha256Hex('m|' + e164)).slice(0, 32);
+  if (!(await vhsStrictHit(env, 'hstart:m:day:' + mk, VHS_CODES_PER_MOBILE_DAY, 86400))) return false;
+  if (!(await vhsStrictHit(env, 'hstart:all:hour', VHS_CODES_ALL_HOUR, 3600))) return false;
+  return await vhsStrictHit(env, 'hstart:all:day', VHS_CODES_ALL_DAY, 86400);
+}
 /* Is 235 there? A strict read of one id: a 404 / missing table answers false; any other failure throws (a blip). */
 async function vhsSchemaThere(env) {
   try { await vpaSelect(env, VHS_HOSTS, 'select=id&limit=1', true); return true; }
@@ -4996,7 +5024,7 @@ async function vhsBegin(request, env, json) {
   let there;
   try { there = await vhsSchemaThere(env); } catch (e) { return json({ error: VPS_START_WORDS.blip }, 503); }
   if (!there) return vhsOff(json);   // migration 235 not run: no code sent, nothing made
-  if (!(await vpsMobileLimit(env, f.mobile))) return json({ error: VPS_START_WORDS.busy }, 429);
+  if (!(await vhsTextCaps(env, f.mobile))) return json({ error: VHS_WORDS.later, later: true }, 429);
   const m = await vhsMint(env, f);
   if (!m) return vhsOff(json);
   const sent = await vpsSendCodeText(env, f.mobile, m.code);
@@ -5011,7 +5039,7 @@ async function vhsResend(request, env, json) {
   const _b = await vpaBody(request, json);
   if (!_b.ok) return _b.res;
   const p = await vhsRead(env, _b.body.start_id);
-  if (!p || !(Date.now() - p.t < VHS_RESEND_WITHIN_MIN * 60000) || !(await vpsMobileLimit(env, p.m))) return json({ ok: true });
+  if (!p || !(Date.now() - p.t < VHS_RESEND_WITHIN_MIN * 60000) || !(await vhsTextCaps(env, p.m))) return json({ ok: true });
   const m = await vhsMint(env, { mobile: p.m, name: p.nm, business: p.b, email: p.e, src: p.s }, p.t);
   if (!m) return json({ ok: true });
   // The old code is spent: its tries counter is filled, so it is gone the moment the new one is sent.

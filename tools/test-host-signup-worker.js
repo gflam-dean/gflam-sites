@@ -34,6 +34,7 @@ if (typeof btoa === 'undefined') { btoa = function (s) { var B = 'ABCDEFGHIJKLMN
 if (typeof atob === 'undefined') { atob = function (s) { var B = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/', o = '', bits = 0, n = 0; s = String(s).replace(/=+$/, ''); for (var i = 0; i < s.length; i++) { n = (n << 6) | B.indexOf(s[i]); bits += 6; if (bits >= 8) { bits -= 8; o += String.fromCharCode((n >> bits) & 255); } } return o; }; }
 
 /* What left the Worker besides the database: texts (the SMS hook), Auth, Stripe and Resend (the rig records those two), the RPC. */
+var HIT_DOWN = null;   // a key pattern the durable counter will not answer for (a database blip)
 var TEXTS = [], AUTH = [], HITS = {}, AUTH_FAIL = 0, MISSING235 = false, HOST_WRITE_FAIL = false, HOST_POSTS = 0;
 var rigFetch = globalThis.fetch;
 function RS(st, b) { return Promise.resolve({ ok: st < 300, status: st, json: function () { return Promise.resolve(b); }, text: function () { return Promise.resolve(JSON.stringify(b)); } }); }
@@ -46,6 +47,7 @@ globalThis.fetch = function (url, opts) {
   if (AUDIT_READ_DOWN && method === 'GET' && u.indexOf('/rest/v1/vp_admin_audit?') !== -1 && u.indexOf('host_signup_ready_sent') !== -1) return RS(503, {});
   if (AUDIT_WRITE_DOWN && method === 'POST' && /\/rest\/v1\/vp_admin_audit$/.test(u) && /host_signup_ready_sent/.test(opts.body)) return RS(503, {});
   if (u.indexOf('sms-hook.example') !== -1) { TEXTS.push({ body: JSON.parse(opts.body) }); return RS(200, {}); }
+  if (u.indexOf('/rest/v1/rpc/vp_help_hit') !== -1 && HIT_DOWN && HIT_DOWN.test(JSON.parse(opts.body).p_key)) return RS(503, {});
   if (u.indexOf('/rest/v1/rpc/vp_help_hit') !== -1) { var hb = JSON.parse(opts.body); HITS[hb.p_key] = (HITS[hb.p_key] || 0) + 1; return RS(200, HITS[hb.p_key] <= hb.p_limit); }
   if (u.indexOf('challenges.cloudflare.com') !== -1) return RS(200, { success: JSON.parse(opts.body).response === 'human' });
   /* migration 235: vp_host_accounts. MISSING235 = not run (PostgREST 404); HOST_WRITE_FAIL = the insert refused; the UNIQUE
@@ -71,7 +73,7 @@ globalThis.fetch = function (url, opts) {
 var STRIPE_HIT = 0, IP = 0;
 function NET() { return { 'cf-connecting-ip': '10.1.0.' + (++IP) }; }
 function world(on) {
-  DB = {}; sent.length = 0; stripeCalls.length = 0; FAIL = {}; TEXTS = []; AUTH = []; HITS = {}; AUTH_FAIL = 0; LOGS = []; STRIPE_HIT = 0; MISSING235 = false; HOST_WRITE_FAIL = false; HOST_POSTS = 0;
+  HIT_DOWN = null; DB = {}; sent.length = 0; stripeCalls.length = 0; FAIL = {}; TEXTS = []; AUTH = []; HITS = {}; AUTH_FAIL = 0; LOGS = []; STRIPE_HIT = 0; MISSING235 = false; HOST_WRITE_FAIL = false; HOST_POSTS = 0;
   ['vp_host_accounts', 'vp_host_events', 'vp_admin_audit', 'vp_help_tickets', 'vp_venues', 'vp_venue_staff', 'venueplay_founding', 'vp_players', 'vp_prospects', 'vp_signup_starts'].forEach(function (t) { DB[t] = []; });
   ENV.SEND_SMS_HOOK_URL = 'https://sms-hook.example/'; ENV.SEND_SMS_HOOK_SECRET = 'dGVzdC1zZWNyZXQtb25seQ==';
   if (on === false) delete ENV.HOST_SIGNUP; else ENV.HOST_SIGNUP = on || 'on';
@@ -138,6 +140,42 @@ async function main() {
   var net = { 'cf-connecting-ip': '10.9.9.9' }, nl = [];
   for (var k3 = 0; k3 < 9; k3++) nl.push((await call('/host-signup/begin', four({ mobile: '04000001' + ('0' + k3).slice(-2) }), net)).status);
   check('eight starts an hour per network, the ninth is 429', nl.slice(0, 8).every(function (s) { return s === 200; }) && nl[8] === 429, nl);
+
+  section('2b. The text caps (review 30 Nov, MUST 1): a day per mobile, the whole door an hour and a day, failing closed, one answer for all');
+  var WSRC = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
+  function K(n) { var m = new RegExp('\\nconst ' + n + ' = (\\d+);').exec(WSRC); return m ? +m[1] : NaN; }
+  var VHS_CODES_PER_MOBILE_DAY = K('VHS_CODES_PER_MOBILE_DAY'), VHS_CODES_ALL_HOUR = K('VHS_CODES_ALL_HOUR'), VHS_CODES_ALL_DAY = K('VHS_CODES_ALL_DAY');
+  var VHS_WORDS = { later: 'We can\'t send a code just now. Please try again later.' };
+  function nextHour() { Object.keys(HITS).forEach(function (k) { if (/^start:m:|^ip:|^hstart:ip/.test(k) || k.indexOf(':ip:') !== -1) delete HITS[k]; }); }
+  world();
+  var dl = [];
+  for (var d1 = 0; d1 < 3; d1++) dl.push((await call('/host-signup/begin', four())).status);
+  nextHour();
+  for (var d2 = 0; d2 < 3; d2++) dl.push((await call('/host-signup/begin', four())).status);
+  var capDay = await call('/host-signup/begin', four());
+  check('five codes a DAY per mobile even across hours (3 + 2), the sixth refused 429 with the try-again-later words, nothing texted',
+    VHS_CODES_PER_MOBILE_DAY === 5 && JSON.stringify(dl) === '[200,200,200,200,200,429]' && TEXTS.length === 5 && capDay.status === 429 && capDay.body.error === VHS_WORDS.later, [dl, TEXTS.length, capDay]);
+  var rsDay = await call('/host-signup/resend', { start_id: 'x' });
+  var lastTok = null; world();
+  var bt = await call('/host-signup/begin', four()); lastTok = bt.body.start_id;
+  HITS[Object.keys(HITS).filter(function (k) { return k.indexOf('hstart:m:day:') === 0; })[0]] = VHS_CODES_PER_MOBILE_DAY;
+  var rsCap = await call('/host-signup/resend', { start_id: lastTok });
+  check('Send it again past the day cap: the same quiet ok, no new start, nothing texted', rsCap.status === 200 && rsCap.body.ok && !rsCap.body.start_id && TEXTS.length === 1, [rsCap, TEXTS.length]);
+  world(); HITS['hstart:all:hour'] = VHS_CODES_ALL_HOUR;
+  var capHour = await call('/host-signup/begin', four({ mobile: '0400 111 222' }));
+  check('the whole door has sent VHS_CODES_ALL_HOUR codes this hour: a fresh mobile on a fresh network is refused, nothing texted', capHour.status === 429 && TEXTS.length === 0 && VHS_CODES_ALL_HOUR > 0 && VHS_CODES_ALL_HOUR <= 60, capHour);
+  world(); HITS['hstart:all:day'] = VHS_CODES_ALL_DAY;
+  var capAll = await call('/host-signup/begin', four({ mobile: '0400 111 223' }));
+  check('the whole door has sent VHS_CODES_ALL_DAY codes today: refused, nothing texted', capAll.status === 429 && TEXTS.length === 0 && VHS_CODES_ALL_DAY >= VHS_CODES_ALL_HOUR && VHS_CODES_ALL_DAY <= 200, capAll);
+  world(); HIT_DOWN = /^hstart:/;
+  var down = await call('/host-signup/begin', four({ mobile: '0400 111 224' }));
+  check('the durable counter will not answer: FAILS CLOSED (refused, nothing texted), not one instance\'s memory', down.status === 429 && TEXTS.length === 0, down);
+  world(); var capHr = null; for (var h4 = 0; h4 < 4; h4++) capHr = await call('/host-signup/begin', four());
+  world(); AUTH.push({ id: 'a0000000-0000-4000-8000-00000000f00d', email: 'host@pub.example', phone: '61412345678' }); HITS['hstart:all:hour'] = VHS_CODES_ALL_HOUR;
+  var capKnown = await call('/host-signup/begin', four());
+  var answers = [capHr, capDay, capHour, capAll, down, capKnown].map(function (r) { return r.status + ' ' + JSON.stringify(r.body); });
+  check('ONE answer for every cap (an hour per mobile, a day per mobile, the door\'s hour and day, the counter down) and for a mobile WITH a login: byte for byte the same, so a cap says nothing about a number',
+    answers.every(function (a) { return a === answers[0]; }) && answers[0] === '429 ' + JSON.stringify({ error: VHS_WORDS.later, later: true }), answers);
 
   section('3. Verify: the signed start, the code, the phone login, the host account');
   world();
