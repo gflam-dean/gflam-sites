@@ -233,6 +233,17 @@ async function main() {
   var vWorst = vpsReadyText(('Rock\u2019s ' + '&\'()-').repeat(12).slice(0, 120), true);
   check('a curly apostrophe, curly quotes, accents (Caf\u00e9 M\u00fcller, a combining accent, \u00c5), an emoji and a 120-letter curly name: plain letters, the whole venue welcome text GSM-7, two parts at most with the junk line (as before)',
     vBad.length === 0 && smsIsGsm7(vWorst) && smsParts(vWorst).parts <= 2, [vBad, smsParts(vWorst)]);
+  /* Review of queue/sms-words-curly2 (1 Dec 2026, SHOULD S1): the fold table was only half pinned (a hand-break that
+     dropped the small l-stroke stayed green). Every entry of the REAL table, read from the Worker source (a const inside
+     the rig's eval is not reachable from here), must come out of vpsReadyVenueWords as exactly its value between two
+     letters; and no key may be ASCII (an ASCII key would change a plain name on the LIVE path). */
+  var foldSrc = /const VPS_SMS_FOLD = (\{[\s\S]*?\});/.exec(readFile('venueplay-backend/worker/venueplay-api-FULL.js'));
+  var FOLD = foldSrc ? (0, eval)('(' + foldSrc[1] + ')') : {}, foldKeys = Object.keys(FOLD);
+  var foldBad = foldKeys.filter(function (k) { return vpsReadyVenueWords('A' + k + 'B') !== ('A' + FOLD[k] + 'B').replace(/\s+/g, ' '); })
+    .map(function (k) { return [k, k.charCodeAt(0).toString(16), vpsReadyVenueWords('A' + k + 'B'), FOLD[k]]; });
+  var foldAscii = foldKeys.filter(function (k) { return /^[\x00-\x7f]*$/.test(k); });
+  check('every entry of the fold table (' + foldKeys.length + ', read from the Worker) comes out as exactly its value: \u00e6 ae, \u0152 OE, \u00f8 o, \u0111 d, \u0142 l, \u00fe th, \u00f0 d, \u00d0 D, \u2120 a space and the rest; no key is ASCII',
+    foldKeys.length >= 18 && foldBad.length === 0 && foldAscii.length === 0, [foldKeys.length, foldBad, foldAscii]);
   var rem = vpaReminderSmsText({ kind: 'final', firstName: 'Sam', venueName: 'Rock\u2019s Caf\u00e9', endsWhen: 'today' }) || '';
   check('the free-month reminder text (the same cleaner) names "Rock\'s Cafe" and stays GSM-7', rem.indexOf("at Rock's Cafe.") !== -1 && smsIsGsm7(rem), [rem, smsParts(rem)]);
   /* NICE N1 (review 1 Dec 2026): the reminder's first name had its own keep list and no fold: O\u2019Brien read "Hi O,",

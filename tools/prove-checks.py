@@ -2748,6 +2748,11 @@ MUTATIONS = [
      ".replace(/[\\u2018\\u2019\\u201a\\u201b\\u02bc\\u2032\\u00b4\\uff07]/g, \"'\")",
      ".replace(/[\\u2018\\u2019\\u201a\\u201b\\u2032\\u00b4\\uff07]/g, \"'\")",
      'the modifier letter apostrophe (U+02BC) is not mapped to a plain one, so Rock\u2019s reads Rock s'),
+    # review of queue/sms-words-curly2 (1 Dec 2026, S1): dropping the small l-stroke stayed green in both suites
+    ('test-account-ready.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "\\u0110\\u0142\\u0141",
+     "\\u0110\\u0141",
+     'the fold table loses the small l-stroke: Lodz reads L dz, Lukasz reads ukasz'),
     ('test-account-ready.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      ".replace(/[\\u2018\\u2019\\u201a\\u201b\\u02bc\\u2032\\u00b4\\uff07]/g, \"'\")",
      ".replace(/[\\u2018\\u2019\\u201a\\u201b\\u02bc\\u2032\\uff07]/g, \"'\")",

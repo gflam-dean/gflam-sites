@@ -748,7 +748,7 @@
   "counted_by": "lines"
  },
  "tools/test-account-ready.js": {
-  "checks": 35,
+  "checks": 36,
   "counted_by": "lines"
  },
  "tools/test-account-standing.js": {
