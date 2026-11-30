@@ -35823,6 +35823,11 @@ MUTATIONS = [
      "    if (!host.auth_user_id && !VPH_LOCK_WITHOUT_LOGIN) return null;\n",
      "",
      'the no-login switch is ignored: a host with no login holds the venue\'s night'),
+    # ---- 30 Nov 2026 (queue/host-next-fix SHOULD): HQ > Hosts sits under Sales, tools/test-hq-menu.js
+    ('test-hq-menu.js', 'venueplay/app/vp-hq-menu.js',
+     '"coaster", "hosts", "journey",',
+     '"coaster", "journey",',
+     'the host plan\'s Hosts tab has no section, so it shows under every section once the plan is on'),
 # ---- END host-next-fix rows
 ]
 

@@ -18,11 +18,12 @@
 
   /* THE ONE TABLE. panes: the tabs, in the order they show. counts: the tabs whose red count adds up on the section.
      Journey is listed so it slots into Sales the day its tab lands; until then there is no button and nothing shows.
-     The flagged tab is in Sales (design question 2, suggested yes): on live it is mostly sign-ups to check. */
+     The flagged tab is in Sales (design question 2, suggested yes): on live it is mostly sign-ups to check.
+     Hosts (the host plan, vp-hosts-hq.js) is in Sales: it adds its own hidden button, shown only while the plan is on. */
   var GROUPS = [
     { id: "venues",    label: "Venues",    panes: ["venues", "live", "quiet", "groups", "screens", "cancelled"],
       counts: ["quiet"] },
-    { id: "sales",     label: "Sales",     panes: ["prospects", "coaster", "journey", "flagged", "subscribers", "cancelled"],
+    { id: "sales",     label: "Sales",     panes: ["prospects", "coaster", "hosts", "journey", "flagged", "subscribers", "cancelled"],
       counts: ["prospects", "flagged", "cancelled"] },
     { id: "support",   label: "Support",   panes: ["helpdesk", "feedback", "privacy", "team"],
       counts: ["helpdesk"] },
