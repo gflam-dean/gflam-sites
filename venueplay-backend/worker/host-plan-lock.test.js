@@ -38,6 +38,16 @@ console = { log: function () {}, warn: function () {}, error: function () { ERRS
 var rigFetch = fetch;
 fetch = async function (url, opts) {
   if (DOWN && String(url).indexOf('/rest/v1/' + DOWN) >= 0) return resp(503, { message: 'down' });
+  /* PostgREST hands back ONLY the selected columns: modelled for the host plan tables, so a column the lock forgets to
+     select reads as missing, as it would on the real database (the rig returns whole rows). */
+  var sel = /\/rest\/v1\/(vp_host_[a-z_]+)\?[^#]*?[?&]?select=([a-z_,]+)/.exec(String(url));
+  if (sel && sel[2] !== '*') {
+    var keep = sel[2].split(',');
+    return rigFetch(url, opts).then(function (r) { return r.json().then(function (rows) {
+      if (!Array.isArray(rows)) return resp(r.status, rows);
+      return resp(r.status, rows.map(function (row) { var o = {}; keep.forEach(function (k) { if (k in row) o[k] = row[k]; }); return o; }));
+    }); });
+  }
   return rigFetch(url, opts);
 };
 async function call(fn, body) { BODY = body; try { return await fn({}, ENV, json); } catch (e) { return { status: e.status || 500, body: { error: String(e.message || e) } }; } }
@@ -81,7 +91,34 @@ function started() { return DB.vp_games.some(function (g) { return g.status === 
   show('an HQ admin (View as) is never held', r.status === 200 && started(), JSON.stringify(r.body).slice(0, 160));
   reset(); ENV.VPH_HOST_PLAN = '1'; DB.vp_host_accounts[0].auth_user_id = null;
   r = await trivia();
-  show('a host account with no login: nobody else may start the host\'s game either (held, not opened up)', r.status === 403 && r.body.code === 'host_plan_game');
+  show('a host account with NO login yet does not hold (VPH_LOCK_WITHOUT_LOGIN false): the venue starts its own night as today',
+    r.status === 200 && started() && /\nconst VPH_LOCK_WITHOUT_LOGIN = false;\n/.test(SRC), JSON.stringify(r.body).slice(0, 160));
+  var realHold = venueHostPlanHold;
+  // The shipped block (the constant, the words and the function) with ONLY that one line flipped.
+  var holdSrc = /\nconst VPH_LOCK_WITHOUT_LOGIN = false;\n[\s\S]*?\nasync function venueHostPlanHold\([\s\S]*?\n\}\n/.exec(SRC)[0];
+  venueHostPlanHold = (0, eval)('(function () {' + holdSrc.replace('const VPH_LOCK_WITHOUT_LOGIN = false;', 'const VPH_LOCK_WITHOUT_LOGIN = true;') + '; return venueHostPlanHold; })()');
+  reset(); ENV.VPH_HOST_PLAN = '1'; DB.vp_host_accounts[0].auth_user_id = null;
+  r = await trivia();
+  show('...with the one line flipped to true, a host with no login holds the host\'s games (nobody else starts them)', r.status === 403 && r.body.code === 'host_plan_game' && !started(), JSON.stringify(r.body).slice(0, 160));
+  reset(); ENV.VPH_HOST_PLAN = '1';
+  r = await trivia();
+  show('...and flipped, a host WITH a login still holds as before', r.status === 403 && r.body.code === 'host_plan_game');
+  venueHostPlanHold = realHold;
+
+  print('\n2b. THE LOCK LETS GO when the venue has its own account (review 30 Nov, M2)');
+  reset(); ENV.VPH_HOST_PLAN = '1'; DB.vp_venues[0].founding_id = 'f-own';
+  r = await trivia();
+  show('the venue took its own venueplay account (founding_id) with the link still active: its owner starts trivia', r.status === 200 && started(), JSON.stringify(r.body).slice(0, 160));
+  reset(); ENV.VPH_HOST_PLAN = '1'; DB.vp_venues[0].group_id = 'g-own';
+  r = await trivia();
+  show('the venue joined a group (group_id): not held', r.status === 200 && started(), JSON.stringify(r.body).slice(0, 160));
+  reset(); ENV.VPH_HOST_PLAN = '1';
+  await trivia();
+  var vr = LOG.filter(function (l) { return /vp_venues\?[^ ]*select=founding_id,group_id/.test(l); });
+  show('the own-account read is one vp_venues row by id, limited, and only when the lock would hold', vr.length === 1 && /id=eq\./.test(vr[0]) && /limit=1(&|$)/.test(vr[0]), LOG.join(' | '));
+  reset(); ENV.VPH_HOST_PLAN = '1'; WHO = HOSTLOGIN;
+  await trivia();
+  show('...the host\'s own login never needs it', LOG.filter(function (l) { return /select=founding_id,group_id/.test(l); }).length === 0);
   reset(); ENV.VPH_HOST_PLAN = '1'; DB.vp_sessions[0].is_demo = true;
   r = await trivia();
   show('the try-it demo is never held', r.status !== 403 && r.body.code !== 'host_plan_game', JSON.stringify(r.body).slice(0, 160));

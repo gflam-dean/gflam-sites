@@ -15152,7 +15152,14 @@ function termsFirstReply(json) {
    an HQ admin (View as) is never held.
    OFF UNLESS VPH_HOST_PLAN is exactly '1' on THIS Worker: then nothing is read and every venue starts exactly as before.
    FAILS OPEN: the lock is about who the host plan is for, not safety, so a read that fails (or migration 235 not run)
-   never stops a night; it starts as it would have, and the fault is logged without any id. Two rows by key, limited. */
+   never stops a night; it starts as it would have, and the fault is logged without any id. Two rows by key, limited,
+   and a third (the venue) only when it would hold.
+   LETS GO (review 30 Nov, M2): a venue with its own venueplay account or group (founding_id or group_id set, the
+   same rule billing's vphBillInputs and venue-link use) is the venue's own, link or no link: its owner never gets 403 on
+   their own trivia.
+   VPH_LOCK_WITHOUT_LOGIN (Dean's open question 3, default false): a host account with no login yet does NOT hold, so a
+   pub's night never stops because of our setup. Set it true (one line) to hold the host's games even then. */
+const VPH_LOCK_WITHOUT_LOGIN = false;
 const HOST_PLAN_HOLD_MSG = 'This game is run here by your trivia host on their venueplay host plan, so it starts from their login. Call us if that is not right.';
 async function venueHostPlanHold(env, venueId, game, authUserId, staff) {
   if (!(env && String(env.VPH_HOST_PLAN || '') === '1')) return null;
@@ -15165,6 +15172,10 @@ async function venueHostPlanHold(env, venueId, game, authUserId, staff) {
     const hosts = await sbGet(env, 'vp_host_accounts', 'id=eq.' + enc(link.host_id) + '&select=auth_user_id&limit=1');
     const host = Array.isArray(hosts) ? hosts[0] : null;
     if (host && host.auth_user_id && String(host.auth_user_id) === String(authUserId)) return null;
+    if (host && !host.auth_user_id && !VPH_LOCK_WITHOUT_LOGIN) return null;
+    const venues = await sbGet(env, 'vp_venues', 'id=eq.' + enc(venueId) + '&select=founding_id,group_id&limit=1');
+    const venue = Array.isArray(venues) ? venues[0] : null;
+    if (venue && (venue.founding_id || venue.group_id)) return null;
     return HOST_PLAN_HOLD_MSG;
   } catch (e) {
     console.error('host plan lock read failed; the game starts as before');

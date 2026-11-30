@@ -35794,6 +35794,23 @@ MUTATIONS = [
      "detail: detail || {}, actor: actor || null, actor_label:",
      "detail: detail || {}, actor: actor || null, actor_name:",
      'the host trail insert names a column 235 does not make (every audit row lost)'),
+    # ---- 30 Nov 2026 (queue/host-next-fix M2): the venue lock lets go of a venue with its own account; no-login switch
+    ('host-plan-lock.test.js', 'venueplay-backend/worker/venueplay-game.js',
+     "    if (venue && (venue.founding_id || venue.group_id)) return null;\n",
+     "",
+     'a venue that took its own venueplay account is still held: its owner gets 403 on their own trivia'),
+    ('host-plan-lock.test.js', 'venueplay-backend/worker/venueplay-game.js',
+     "    if (venue && (venue.founding_id || venue.group_id)) return null;",
+     "    if (venue && (venue.founding_id)) return null;",
+     'a venue that joined a group is still held by the host plan'),
+    ('host-plan-lock.test.js', 'venueplay-backend/worker/venueplay-game.js',
+     "\nconst VPH_LOCK_WITHOUT_LOGIN = false;\n",
+     "\nconst VPH_LOCK_WITHOUT_LOGIN = true;\n",
+     'a host with no login holds the venue\'s night before Dean has answered (the default flipped)'),
+    ('host-plan-lock.test.js', 'venueplay-backend/worker/venueplay-game.js',
+     "    if (host && !host.auth_user_id && !VPH_LOCK_WITHOUT_LOGIN) return null;\n",
+     "",
+     'the no-login switch is ignored: a host with no login holds the venue\'s night'),
 # ---- END host-next-fix rows
 ]
 
