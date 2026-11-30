@@ -1142,7 +1142,71 @@ var PATRON = { brand: 'venueplay', kind: 'patron', name: 'Jo', email: 'Jo@Exampl
   check('opening a ticket in HQ clears its alert', /var t = j\.ticket; S\.open = t;\s*\n\s*clearAlerts\(\[t\.ticket_no\]\)/.test(readFile('venueplay/app/vp-helpdesk-hq.js')));
   check('every ticket list load clears the dealt-with ones (a reply, close or assign reloads it)', /draw\(\);\s*\n\s*clearAlerts\(handledNos\(S\.all\)\);/.test(readFile('venueplay/app/vp-helpdesk-hq.js')));
 
-  check('the service worker has no fetch handler, so it can never get between a page and the network', !/addEventListener\(\s*["']fetch["']/.test(readFile('venueplay/app/vp-help-sw.js')));
+  print('THE VENUE\'S TV BESIDE A TICKET: "TV last online" (Jobs row 208, vp-helpdesk-hq.js, run with a fixed clock)');
+  await (async function () {
+    /* The real TV type names, loaded the way hq.html loads them. NOW is 10:42 pm Sat 28 Nov 2026 in Brisbane, fixed. */
+    var TW = { document: HW.document, location: { hash: '' }, addEventListener: function () {}, navigator: {} };
+    (new Function('window', readFile('venueplay/app/vp-tvtype.js')))(TW);
+    var reads = [], answer = null;
+    function fakeClient() {
+      var q = { calls: [] };
+      ['select', 'eq', 'order', 'limit'].forEach(function (k) { q[k] = function () { q.calls.push([k].concat([].slice.call(arguments))); return k === 'limit' ? (reads.push({ from: q.from, calls: q.calls }), answer()) : q; }; });
+      return { from: function (tb) { q.from = tb; q.calls = []; return q; } };
+    }
+    TW.VP = { getClient: fakeClient };
+    (new Function('window', 'setTimeout', readFile('venueplay/app/vp-helpdesk-hq.js')))(TW, function () {});
+    var TV = TW.VPHelpdesk && TW.VPHelpdesk._tv;
+    check('the help desk hands its TV helpers to the test', !!(TV && TV.line && TV.fill && TV.wanted && TV.html));
+    if (!TV) return;
+    var NOW = Date.UTC(2026, 10, 28, 12, 42), label = TW.VPTvType.label;
+    var recent = [{ device_id: 'devAAAA1', kind: 'lg', last_seen_at: '2026-11-20T01:00:00Z' }, { device_id: 'devBBBB2', kind: 'samsung', last_seen_at: '2026-11-28T09:42:00Z' }];
+    var l1 = TV.line(recent, NOW, label);
+    check('a recent screen: its Brisbane time, how long ago, and the kind of TV (the newest one, whatever order the rows come in)', l1 === 'Last heard from 7:42 pm Sat 28 Nov (3 h ago) · Samsung (Tizen)', l1);
+    var l1b = TV.line([{ kind: 'firetv', last_seen_at: '2026-11-28T12:40:30Z' }], NOW, label);
+    check('one seen a minute ago says minutes', l1b === 'Last heard from 10:40 pm Sat 28 Nov (1 min ago) · Fire TV', l1b);
+    var l1c = TV.line([{ kind: 'app', last_seen_at: '2026-11-25T14:05:00Z' }], NOW, label);
+    check('past midnight Brisbane is the NEXT day there (UTC+10, no daylight saving), and a few days back says days', l1c === 'Last heard from 12:05 am Thu 26 Nov (2 days ago) · venueplay app', l1c);
+    var l2 = TV.line([{ kind: 'samsung', last_seen_at: new Date(NOW - 40 * 86400000).toISOString() }], NOW, label);
+    check('one last seen 40 days ago: "No TV has opened its screen in the last 30 days"', l2 === 'No TV has opened its screen in the last 30 days', l2);
+    var l3 = TV.line([], NOW, label);
+    check('no rows at all: the same plain line, never a blank or "undefined"', l3 === 'No TV has opened its screen in the last 30 days', l3);
+    var l4 = TV.line([{ kind: 'weird', last_seen_at: '2026-11-28T11:42:00Z' }], NOW, function () { throw new Error('x'); });
+    check('a kind that will not name itself leaves the kind off, nothing else', l4 === 'Last heard from 9:42 pm Sat 28 Nov (1 h ago)', l4);
+    var h5 = TV.html(TV.line([{ kind: 'samsung', last_seen_at: '2026-11-28T11:42:00Z' }], NOW, function () { return '<img src=x onerror=alert(1)>"&'; }));
+    check('the kind is HTML escaped in the panel', h5.indexOf('<img') === -1 && h5.indexOf('&lt;img src=x onerror=alert(1)&gt;&quot;&amp;') !== -1 && /^<div class="lblk">TV last online<\/div>/.test(h5), h5);
+
+    /* The panel itself, filled from a fake read. */
+    var VEN = '11111111-2222-3333-4444-555555555555';
+    var el = { innerHTML: '' };
+    answer = function () { return Promise.resolve({ data: recent, error: null }); };
+    var got = await TV.fill({ brand: 'venueplay', venue_id: VEN }, el, NOW);
+    check('a venueplay ticket with a venue fills the panel with the line under "TV last online"', el.innerHTML === '<div class="lblk">TV last online</div><div class="hdwho" id="hdTvLine">Last heard from 7:42 pm Sat 28 Nov (3 h ago) · Samsung (Tizen)</div>' && got === l1, el.innerHTML);
+    var rd = reads[reads.length - 1] || { calls: [] };
+    check('it reads vp_screen_devices for THAT venue, newest first, five rows at most', rd.from === 'vp_screen_devices' && JSON.stringify(rd.calls) === JSON.stringify([['select', 'device_id,kind,last_seen_at'], ['eq', 'venue_id', VEN], ['order', 'last_seen_at', { ascending: false }], ['limit', 5]]), rd);
+    answer = function () { return Promise.resolve({ data: [], error: null }); }; el.innerHTML = 'x';
+    await TV.fill({ brand: 'venueplay', venue_id: VEN }, el, NOW);
+    check('a venue with no TV rows shows the 30-day line', el.innerHTML.indexOf('No TV has opened its screen in the last 30 days') !== -1, el.innerHTML);
+    var threw = null; el.innerHTML = 'x';
+    answer = function () { return Promise.reject(new Error('network down')); };
+    try { await TV.fill({ brand: 'venueplay', venue_id: VEN }, el, NOW); } catch (e) { threw = e; }
+    check('a rejected read: nothing at all in the block, and the ticket does not break', threw === null && el.innerHTML === '', [String(threw), el.innerHTML]);
+    answer = function () { return Promise.resolve({ data: null, error: { message: 'permission denied' } }); }; el.innerHTML = 'x';
+    await TV.fill({ brand: 'venueplay', venue_id: VEN }, el, NOW);
+    check('a read that answers with an error: nothing at all too', el.innerHTML === '', el.innerHTML);
+    TW.VP = { getClient: function () { throw new Error('not signed in'); } }; el.innerHTML = 'x'; threw = null;
+    try { await TV.fill({ brand: 'venueplay', venue_id: VEN }, el, NOW); } catch (e) { threw = e; }
+    check('no database client at all: nothing, and no throw', threw === null && el.innerHTML === '', [String(threw), el.innerHTML]);
+    TW.VP = { getClient: fakeClient }; answer = function () { return Promise.resolve({ data: recent, error: null }); };
+    var before = reads.length; el.innerHTML = 'untouched';
+    await TV.fill({ brand: 'partyplay', venue_id: VEN }, el, NOW);
+    check('a PartyPlay ticket gets no TV block and no read', !TV.wanted({ brand: 'partyplay', venue_id: VEN }) && el.innerHTML === 'untouched' && reads.length === before);
+    await TV.fill({ brand: 'venueplay', venue_id: null }, el, NOW);
+    check('a ticket with no venue gets no TV block and no read either', !TV.wanted({ brand: 'venueplay', venue_id: null }) && TV.wanted({ brand: 'venueplay', venue_id: VEN }) && el.innerHTML === 'untouched' && reads.length === before);
+    var src = readFile('venueplay/app/vp-helpdesk-hq.js');
+    check('the ticket side panel holds the TV block under Who, and fills it once the ticket is drawn', /<\/span><\/div>" \+\s*\n\s*\(tvWanted\(t\) \? '<div id="hdTv"><\/div>' : ""\) \+\s*\n\s*'<div class="lblk">Their other tickets/.test(src) && /\$\("hdtBrand"\)\.value = t\.brand;\s*\n\s*tvFill\(t, \$\("hdTv"\)\);/.test(src));
+  })();
+
+  check('the service worker has no fetch handler, so it can never get between a page and the network',!/addEventListener\(\s*["']fetch["']/.test(readFile('venueplay/app/vp-help-sw.js')));
 
   print('ONE WIDGET, TWO SITES; AND THE WORDS');
   check('partyplay/lib/vp-help.js is byte for byte venueplay/app/vp-help.js', readFile('partyplay/lib/vp-help.js') === readFile('venueplay/app/vp-help.js'));
