@@ -1431,6 +1431,10 @@
   "checks": 140,
   "counted_by": "lines"
  },
+ "tools/test-prospect-login-mobile.js": {
+  "checks": 22,
+  "counted_by": "lines"
+ },
  "tools/test-prospect-setup.js": {
   "checks": 134,
   "counted_by": "lines"
