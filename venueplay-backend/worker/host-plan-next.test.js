@@ -1463,14 +1463,19 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
     '\u0007bell\u007f', '\u5fc3\u5fc3\u5fc3 Trivia', 'The Trivia Kings \ud83d\udc51\ud83d\udc51\ud83d\udc51\ud83d\udc51\ud83d\udc51\ud83d\udc51\ud83d\udc51',
     'Quiz Co - The Longest Trivia - Company', 'x - x - x - x - x - x - x - x - x - x - x', 'Quiz, Co & The Longest Trivia, & Company', '\u0085\u0085',
     '\u3164\u115f\u1160\uffa0', 'Quiz\u00adCo \u0085Trivia\u3164 Night', 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\ud83c\udde6\ud83c\uddfaabc',
-    'xxxxxxxxxxxxxxxxxxxxxxxxxxxx\ud83c\udde6\ud83c\uddfa\ud83c\uddf3\ud83c\uddff'];
+    'xxxxxxxxxxxxxxxxxxxxxxxxxxxx\ud83c\udde6\ud83c\uddfa\ud83c\uddf3\ud83c\uddff',
+    'Quiz Co \u2013 The Longest Trivia \u2013 Company', 'Quiz Co\u2014The Longest Trivia\u2014Company', 'Q&A', 'Dave & Co Trivia', 'Trivia Kings, Brisbane'];
   var disagree = typeof wSeed === 'function' && typeof T.hqTvName === 'function' ? NAMES30.filter(function (n) { return wSeed(n) !== T.hqTvName(n); }) : ['(a function is missing)'];
-  check('HQ\'s "Shown on the TV as" name and the Worker\'s card name agree on 38 names (emoji, zero-width, bidi, C1, flags, long, markup)',
-    NAMES30.length === 38 && disagree.length === 0, disagree.map(function (n) { return [n, wSeed && wSeed(n), T.hqTvName && T.hqTvName(n)]; }));
-  check('...and none of the 38 ends on half an emoji or half a flag, ends on a dangling " -", "," or "&" after a cut, is over 32 or carries a hidden character',
+  check('HQ\'s "Shown on the TV as" name and the Worker\'s card name agree on 43 names (emoji, zero-width, bidi, C1, flags, long, markup, en and em dashes)',
+    NAMES30.length === 43 && disagree.length === 0, disagree.map(function (n) { return [n, wSeed && wSeed(n), T.hqTvName && T.hqTvName(n)]; }));
+  check('...and none of the 43 ends on half an emoji or half a flag, ends on a dangling " -", " \u2013", "," or "&" after a cut, is over 32 or carries a hidden character',
     typeof wSeed === 'function' && NAMES30.every(function (n) { var o = wSeed(n), ri = o.match(/(?:\ud83c[\udde6-\uddff])+$/);
       return o.length <= 32 && !loneSur(o) && !/[\u0080-\u009f\u00ad\u034f\u115f\u1160\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2069\u3164\ufeff\uffa0<>]/.test(o)
-        && !(String(n || '').length > 32 && /[\s,&-]$/.test(o)) && !(ri && (ri[0].length / 2) % 2 === 1); }), NAMES30.map(function (n) { return wSeed && wSeed(n); }));
+        && !(String(n || '').length > 32 && /[\s,&\u2013\u2014-]$/.test(o)) && !(ri && (ri[0].length / 2) % 2 === 1); }), NAMES30.map(function (n) { return wSeed && wSeed(n); }));
+  var enDash = ['Quiz Co \u2013 The Longest Trivia \u2013 Company', 'Quiz Co\u2014The Longest Trivia\u2014Company', 'Q&A', 'Dave & Co Trivia', 'Trivia Kings, Brisbane', 'Quiz Night \u2013 Pub Trivia']
+    .map(function (n) { return [wSeed && wSeed(n), T.hqTvName && T.hqTvName(n)]; });
+  check('a cut name never ends on a dangling en dash (Worker and page): "Quiz Co \u2013 The Longest Trivia \u2013 Company" -> "Quiz Co \u2013 The Longest Trivia"; an em dash is already " - " and trimmed; Q&A, Dave & Co Trivia, Trivia Kings, Brisbane and a short "Quiz Night \u2013 Pub Trivia" come back exactly',
+    JSON.stringify(enDash) === JSON.stringify([['Quiz Co \u2013 The Longest Trivia', 'Quiz Co \u2013 The Longest Trivia'], ['Quiz Co - The Longest Trivia', 'Quiz Co - The Longest Trivia'], ['Q&A', 'Q&A'], ['Dave & Co Trivia', 'Dave & Co Trivia'], ['Trivia Kings, Brisbane', 'Trivia Kings, Brisbane'], ['Quiz Night \u2013 Pub Trivia', 'Quiz Night \u2013 Pub Trivia']]), enDash);
   var hh = T.hostHtml({ id: HB, trading_name: 'Quiz & <b>Co</b> \u2014 The Longest Trivia Company In Town', status: 'active', venues: [], bills: [] }, 'advance');
   var tvAt = hh.indexOf('Shown on the TV as: <b>Quiz &amp; bCo/b - The Longest</b>'), linkAt = hh.indexOf('data-vph-act="link"');
   check('the host\'s card in HQ says "Shown on the TV as: <the cleaned name>", escaped, above the Link (Add venue) button',

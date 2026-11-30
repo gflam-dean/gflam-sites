@@ -432,7 +432,7 @@
   "counted_by": "lines"
  },
  "tools/no-dev-links.test.py": {
-  "checks": 37,
+  "checks": 38,
   "counted_by": "lines"
  },
  "tools/never-again.test.py": {
@@ -2344,7 +2344,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/host-plan-next.test.js": {
-  "checks": 228,
+  "checks": 229,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/host-manual-billing.test.js": {
@@ -2812,7 +2812,7 @@
   "counted_by": "lines"
  },
  "tools/test-host-signup-worker.js": {
-  "checks": 109,
+  "checks": 114,
   "counted_by": "lines"
  },
  "tools/host-signup-fits-phone-in-chrome.test.py": {

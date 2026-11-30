@@ -5011,7 +5011,11 @@ const VHS_WORDS = {
   already: 'You already have a host account. Sign in with your mobile.',
   code_wrong_newest: 'That code is not right. Use the code in the newest text.',   // after Send it again (fix round 2; copy: Dean)
 };
-function vhsOn(env) { return String(env.HOST_SIGNUP || '').trim().toLowerCase() === 'on' && !vpsStartOff(env); }
+/* THE SWITCH ORDER, ENFORCED (review-host-way-in-fix2-30nov S1, queue/host-stack-tiny): host sign-up also needs the host plan
+   (vphOn: VPH_HOST_PLAN exactly '1'). The welcome email and text tell a new host to sign in to see their host plan; with the
+   plan off that sign-in lands on "not linked". So HOST_SIGNUP=on with the plan off answers the same 503 as HOST_SIGNUP off:
+   nothing counted, nothing texted, no welcome. (vphOn is a function declaration further down: hoisted.) */
+function vhsOn(env) { return String(env.HOST_SIGNUP || '').trim().toLowerCase() === 'on' && vphOn(env) && !vpsStartOff(env); }
 function vhsOff(json) { return json({ error: VHS_WORDS.off, off: true }, 503); }
 /* THE BOT CHECK IS REQUIRED HERE (review 30 Nov 2026, fix round 2 MUST A). The door's 30 an hour / 100 a day is shared by every
    host, so without a bot check one network can shut it for a day. So for host sign-up ONLY (helpTurnstile, shared by the help
@@ -5290,7 +5294,7 @@ async function vhsHold(env, json, p, why) {
 const VHS_READY_ACTION = 'host_signup_ready_sent';
 const VHS_READY_ANY_HOUR = true;   // Dean 27 Nov 2026: self sign-ups any hour
 function vhsReadyText(business, emailed) {
-  return 'Welcome to venueplay! Your host account for ' + vpsReadyVenueWords(business) + ' is ready. Sign in any time at venueplay.com.au/app, we\'ll text a code to this mobile.'
+  return 'Thanks for signing up as a venueplay host for ' + vpsReadyVenueWords(business) + '. Sign in at venueplay.com.au/app with your mobile to see your host plan. We\'ll be in touch about your venues and nights.'
     + (emailed ? ' We\'ve emailed your login too, check your junk folder.' : '');
 }
 async function vhsReadySentBefore(env, authUserId) {
@@ -30742,9 +30746,9 @@ function vphSeedName(v) {
   }
   s = s.replace(/[\ud800-\udbff]$/, '').replace(/^[\udc00-\udfff]/, '');
   if (f.length > VPB_HOSTED_NAME_MAX) {
-    s = s.replace(/[\s,&-]+$/, '');
+    s = s.replace(/[\s,&\u2013\u2014-]+$/, '');
     const ri = s.match(/(?:\ud83c[\udde6-\uddff])+$/);
-    if (ri && (ri[0].length / 2) % 2 === 1) s = s.slice(0, -2).replace(/[\s,&-]+$/, '');
+    if (ri && (ri[0].length / 2) % 2 === 1) s = s.slice(0, -2).replace(/[\s,&\u2013\u2014-]+$/, '');
   }
   return vpbHostedName(s);
 }

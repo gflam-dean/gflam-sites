@@ -53,9 +53,9 @@
     }
     s = s.replace(/[\ud800-\udbff]$/, "").replace(/^[\udc00-\udfff]/, "");
     if (f.length > TV_NAME_MAX) {
-      s = s.replace(/[\s,&-]+$/, "");
+      s = s.replace(/[\s,&\u2013\u2014-]+$/, "");
       var ri = s.match(/(?:\ud83c[\udde6-\uddff])+$/);
-      if (ri && (ri[0].length / 2) % 2 === 1) s = s.slice(0, -2).replace(/[\s,&-]+$/, "");
+      if (ri && (ri[0].length / 2) % 2 === 1) s = s.slice(0, -2).replace(/[\s,&\u2013\u2014-]+$/, "");
     }
     return s.replace(/[\u0000-\u001f\u007f<>]/g, "").replace(/\s+/g, " ").trim().slice(0, TV_NAME_MAX);
   }

@@ -91,6 +91,7 @@ function world(on) {
   ['vp_host_accounts', 'vp_host_events', 'vp_admin_audit', 'vp_help_tickets', 'vp_venues', 'vp_venue_staff', 'venueplay_founding', 'vp_players', 'vp_prospects', 'vp_signup_starts', 'vp_help_limits'].forEach(function (t) { DB[t] = []; });
   ENV.SEND_SMS_HOOK_URL = 'https://sms-hook.example/'; ENV.SEND_SMS_HOOK_SECRET = 'dGVzdC1zZWNyZXQtb25seQ==';
   if (on === false) delete ENV.HOST_SIGNUP; else ENV.HOST_SIGNUP = on || 'on';
+  ENV.VPH_HOST_PLAN = '1';   // the host plan on (vhsOn needs it, queue/host-stack-tiny); section 1b takes it away
   delete ENV.HOST_SIGNUP_CARD;
   ENV.MOBILEMESSAGE_USERNAME = 'mm-user'; ENV.MOBILEMESSAGE_PASSWORD = 'mm-pass'; delete ENV.CLICKSEND_USERNAME;
   MM = []; MM_FAIL = false; MM_BLOCK = false; AUDIT_READ_DOWN = false; AUDIT_WRITE_DOWN = false;
@@ -129,6 +130,28 @@ async function main() {
   world(); FAIL['vp_host_accounts:GET'] = 1;
   var bl = await call('/host-signup/begin', four());
   check('the host table will not answer: 503 try again, no text sent (not read as "not run")', bl.status === 503 && !bl.body.off && TEXTS.length === 0, bl);
+
+  section('1b. THE SWITCH ORDER, ENFORCED: HOST_SIGNUP on needs the host plan on (VPH_HOST_PLAN exactly 1), or no code and no welcome');
+  function ans1(r) { return r.status + ' ' + JSON.stringify(r.body); }
+  world(false);
+  var offAll = []; for (var i1 = 0; i1 < routes.length; i1++) offAll.push(ans1(await call(routes[i1], four({ start_id: 'x', code: '123456' }))));
+  var planVals = [undefined, '', '0', 'true', 'on', '1 ', ' 1', 'yes'];
+  var planOut = [];
+  for (var pv = 0; pv < planVals.length; pv++) {
+    world(); if (planVals[pv] === undefined) delete ENV.VPH_HOST_PLAN; else ENV.VPH_HOST_PLAN = planVals[pv];
+    var got = []; for (var i2 = 0; i2 < routes.length; i2++) got.push(ans1(await call(routes[i2], four({ start_id: 'x', code: '123456' }))));
+    planOut.push({ plan: planVals[pv] === undefined ? 'unset' : planVals[pv], same: JSON.stringify(got) === JSON.stringify(offAll), texts: TEXTS.length, mm: MM.length, mails: sent.length, hosts: hosts().length, auth: AUTH.length, hits: Object.keys(HITS).length, ts: TS_CALLS });
+  }
+  check('HOST_SIGNUP on but the plan unset, blank, 0, true, on, "1 ", " 1" or yes: begin, resend, verify and card answer byte for byte the same 503 off as HOST_SIGNUP off',
+    planOut.every(function (x) { return x.same; }) && /^503 /.test(offAll[0]), planOut);
+  check('and nothing happens: no code texted, no welcome text, no welcome email, no login or host made, no counter touched, Cloudflare not asked',
+    planOut.every(function (x) { return x.texts === 0 && x.mm === 0 && x.mails === 0 && x.hosts === 0 && x.auth === 0 && x.hits === 0 && x.ts === 0; }), planOut);
+  world(); var sb = await call('/host-signup/begin', four()), sbCode = lastCode(); delete ENV.VPH_HOST_PLAN;
+  var sv = await call('/host-signup/verify', { start_id: sb.body.start_id, code: sbCode }), sr = await call('/host-signup/resend', { start_id: sb.body.start_id });
+  check('the plan switched off after a code went: the right code is refused with the off answer, Send it again too; no host, no login, NO welcome email or text',
+    ans1(sv) === offAll[2] && ans1(sr) === offAll[1] && hosts().length === 0 && AUTH.length === 0 && MM.length === 0 && sent.length === 0 && TEXTS.length === 1, [ans1(sv), ans1(sr), hosts().length, MM.length, sent.length]);
+  world(); var bb1 = await call('/host-signup/begin', four()), bv1 = await call('/host-signup/verify', { start_id: bb1.body.start_id, code: lastCode() });
+  check('both on (HOST_SIGNUP on, VPH_HOST_PLAN exactly 1): it works, one host made, the welcome email and text go', bb1.status === 200 && bv1.body.outcome === 'made' && hosts().length === 1 && MM.length === 1 && sent.length === 1, [bb1, bv1.body]);
 
   section('2. Begin: what is checked, the honeypot, the bot check, the limits, nothing written');
   world();
@@ -448,7 +471,8 @@ async function main() {
   check('the welcome template keeps the Worker\'s merge fields exactly (vhsRenderReady fills these 8; a rename would go out raw)', JSON.stringify(tplFields) === JSON.stringify(['{{business_name}}', '{{greeting}}', '{{login_mobile}}', '{{privacy_url}}', '{{signin_url}}', '{{signoff}}', '{{terms_url}}', '{{unsubscribe_url}}']) && ['greeting', 'business_name', 'login_mobile', 'signin_url', 'terms_url', 'privacy_url', 'unsubscribe_url', 'signoff'].every(function (k) { var w = readFile('venueplay-backend/worker/venueplay-api-FULL.js'), r = w.slice(w.indexOf('async function vhsRenderReady('), w.indexOf('async function vhsAccountReady(')); return r.indexOf('{{' + k + '}}') > 0 || r.indexOf('\\{\\{' + k + '\\}\\}') > 0; }), tplFields);
   check('the welcome email promises nothing we cannot keep (the account starts pending; HQ only links a venue that exists): no "is ready", no "set up your first venue", no "how many teams"', !/is ready|set up your first venue|first venue with you|how many teams/i.test(html) && !/is ready|set up your first venue|how many teams/i.test(tplBody), (html.match(/[^.>]*(is ready|first venue|how many teams)[^.<]*/i) || [''])[0]);
   check('the welcome email says what is true, in the done screen\'s words: still being set up, we\'ll be in touch about venues and nights, sign in with the mobile to see the host plan', /Your host plan is still being set up\. We&#39;ll be in touch about your venues and nights\. To see your host plan, sign in at venueplay\.com\.au\/app with your mobile\.<\/p>/.test(html) && /opacity:0">Thanks for signing up as a host for Rock Trivia\. Sign in any time with your mobile\.<\/div>/.test(html), (html.match(/What happens next[\s\S]{0,300}/) || [''])[0]);
-  check('the text: the business, sign in by code, says the email went, no link', /^Welcome to venueplay! Your host account for Rock Trivia is ready\. Sign in any time at venueplay\.com\.au\/app, we'll text a code to this mobile\. We've emailed your login too, check your junk folder\.$/.test(MM[0] ? MM[0].message : '') && !/https?:/.test(MM[0] ? MM[0].message : ''), MM[0]);
+  check('the text: the business, sign in by mobile to see the host plan, says the email went, no link', /^Thanks for signing up as a venueplay host for Rock Trivia\. Sign in at venueplay\.com\.au\/app with your mobile to see your host plan\. We'll be in touch about your venues and nights\. We've emailed your login too, check your junk folder\.$/.test(MM[0] ? MM[0].message : '') && !/https?:/.test(MM[0] ? MM[0].message : ''), MM[0]);
+  check('the text promises nothing untrue (the account starts pending): no "is ready", no "set up your first venue", no em or en dash, lowercase venueplay, at most two SMS parts (306) with a 50-letter business and the email line', MM[0] && !/is ready|set up your first venue|account is|\u2014|\u2013/i.test(MM[0].message) && !/VenuePlay/.test(MM[0].message) && vhsReadyText('B'.repeat(80), true).length <= 306 && vhsReadyText('B'.repeat(80), true).indexOf('B'.repeat(51)) === -1, MM[0] ? [MM[0].message, vhsReadyText('B'.repeat(80), true).length] : MM);
   var led = audit('host_signup_ready_sent');
   check('one ledger row on login:<id>, last 3 digits only', led.length === 1 && led[0].target === 'login:' + AUTH[0].id && led[0].detail.to_last3 === '678' && JSON.stringify(led).indexOf('412345678') === -1, led);
   var w2 = await call('/host-signup/begin', four()); await call('/host-signup/verify', { start_id: w2.body.start_id, code: lastCode() });
