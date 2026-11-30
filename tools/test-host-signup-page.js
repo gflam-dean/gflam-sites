@@ -131,6 +131,7 @@ async function main() {
   var text = (HTML + JS).replace(/<!--[\s\S]*?-->/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
   check('no em or en dashes in the page or its script', !/[—–]|&mdash;|&ndash;/.test(HTML + JS));
   check('lowercase venueplay in every word a person reads (no VenuePlay, no Gflam)', !/VenuePlay|Venueplay|VENUEPLAY|Gflam/.test(text));
+  check('the game is musical bingo everywhere, the meta description included (never "music bingo"; review 30 Nov, SHOULD 8)', !/\bmusic bingo\b/i.test(HTML + JS) && /<meta name="description" content="[^"]*musical bingo[^"]*">/.test(HTML), (/<meta name="description"[^>]*>/.exec(HTML) || [''])[0]);
   check('no .dev link and no phone number on the page', !/\.dev\b|workers\.dev/.test(HTML + JS) && !/\b0[2378][ -]?\d{4}[ -]?\d{4}\b|\b1[38]00\b/.test(text));
   check('noindex, and its own canonical', /<meta name="robots" content="noindex">/.test(HTML) && /<link rel="canonical" href="https:\/\/venueplay\.com\.au\/host-signup">/.test(HTML));
   check('linked from nowhere yet: not on /hosts, the home page, the sitemap or llms.txt (needs Dean\'s yes)', [HOSTS, INDEX, SITEMAP, LLMS].every(function (t) { return t.indexOf('host-signup') === -1; }));
