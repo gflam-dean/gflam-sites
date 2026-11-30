@@ -23,6 +23,9 @@ crons = ["0 * * * *"]
 # it. To switch videos on: create the bucket (wrangler r2 bucket create venueplay-videos, after the
 # price is checked and Dean says yes), then take the # off these three lines, AND the same three in
 # deploy-game/wrangler.toml (its retention sweep deletes a closed venue's videos), and deploy both.
+# DEPLOY ORDER: the Workers first (venueplay-api, then venueplay-game, each proven by /health), THEN the site
+# (billing.html, tv.html, vp-videoslide.js, hq.html). The page shows "+ Add a video" only when the Worker says
+# videos_on, so either order is safe while the bucket is unbound, but Worker first is the rule (CLAUDE.md).
 # [[r2_buckets]]
 # binding = "VP_VIDEOS"
 # bucket_name = "venueplay-videos"
