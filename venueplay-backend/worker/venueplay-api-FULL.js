@@ -4811,13 +4811,28 @@ async function vpsDone(env, venueId, authUserId) {
    always, and the email only when the prospect welcome did not already go (opts.welcomeSent).
    Nothing here can stop the done screen: every failure is caught and only reported in { texted, emailed }. */
 const VPS_READY_ACTION = 'signup_ready_sent';
+/* Letters that do not break apart into a plain letter and an accent, spelled out the way a person would (review of
+   queue/sms-words-curly 1 Dec 2026, SHOULD S1): without this Strasse read "Stra e", Orsted "rsted", Lodz "odz". */
+const VPS_SMS_FOLD = { '\u00df': 'ss', '\u00e6': 'ae', '\u00c6': 'AE', '\u0153': 'oe', '\u0152': 'OE', '\u00f8': 'o', '\u00d8': 'O',
+  '\u0111': 'd', '\u0110': 'D', '\u0142': 'l', '\u0141': 'L', '\u00fe': 'th', '\u00de': 'Th', '\u00f0': 'd', '\u00d0': 'D', '\u0131': 'i',
+  '\u2122': ' ', '\u2120': ' ' };   // TM and SM signs: dropped as before (NFKD would spell them out: "BarTM")
+/* Someone's own typing taken back to plain letters for a text (GSM-7). Every apostrophe look-alike becomes a plain '
+   (curly quotes U+2018/2019/201A/201B as an iPhone types them, the modifier letter U+02BC, the prime U+2032, the acute
+   accent U+00B4, the fullwidth U+FF07), the letters above are spelled out, then NFKD splits accents off their letter
+   (and a ligature or a fullwidth letter into plain ones: fish, ABC) and the accents go. A no-op on plain ASCII, so a
+   plain name comes out byte for byte as before (tools/test-account-ready.js 5b, against the old functions). */
+function vpsSmsFold(s) {
+  return String(s || '').replace(/[\u2018\u2019\u201a\u201b\u02bc\u2032\u00b4\uff07]/g, "'")
+    .replace(/[\u00df\u00e6\u00c6\u0153\u0152\u00f8\u00d8\u0111\u0110\u0142\u0141\u00fe\u00de\u00f0\u00d0\u0131\u2122\u2120]/g, function (c) { return VPS_SMS_FOLD[c]; })
+    .normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+}
 function vpsReadyVenueWords(name) {
   /* Their own typing, into a text from our sender: letters, digits and plain punctuation only (no links), 50 at most.
      GSM-7 ONLY (review host-stack-tiny 30 Nov 2026, SHOULD S1): one character outside GSM-7 makes the WHOLE text UCS-2,
-     4 to 5 parts instead of 2. So curly quotes (an iPhone types ' as U+2019) become a plain ', and an accent falls back
-     to its letter (NFD, then the combining marks go: Cafe, Muller), before the keep list. Plain ASCII comes out exactly
-     as before (tools/test-account-ready.js 5b, 500 names against the old function). */
-  const w = String(name || '').replace(/[\u2018\u2019\u201a\u201b]/g, "'").normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+     4 to 5 parts instead of 2. So vpsSmsFold first (curly quotes to ', accents to their letter, Strasse, Cafe), then the
+     keep list, then the 50 cut (AFTER the fold, which can make a name longer). Plain ASCII comes out exactly as before
+     (tools/test-account-ready.js 5b, 2000 names against the old function). */
+  const w = vpsSmsFold(name)
     .replace(/[^A-Za-z0-9 &'()-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 50).trim();
   return w || 'your venue';
 }
@@ -7976,7 +7991,8 @@ function vpaReminderSmsText(o) {
      without an opt-out line; the day-3 and one-week reminders return null, so nothing is sent. */
   if (!o.stopUrl && o.kind !== 'final') return null;
   const optOut = o.stopUrl ? 'Opt out: ' + vpaOnbSmsForm(o.stopUrl) : '';
-  const first = String(o.firstName || '').replace(/[^A-Za-z' -]/g, ' ').trim().split(/\s+/)[0] || '';
+  /* The first name through the same fold as the venue (review 1 Dec 2026, NICE N1): O(U+2019)Brien was "Hi O,", Zo(e with two dots) "Hi Zo,". */
+  const first = vpsSmsFold(o.firstName).replace(/[^A-Za-z' -]/g, ' ').trim().split(/\s+/)[0] || '';
   const hi = first ? 'Hi ' + first.slice(0, 20) + ', ' : 'Hi, ';
   const venue = vpsReadyVenueWords(o.venueName);
   const how = 'Sign in at venueplay.com.au/app (we text you a code) and add your card in Account.';

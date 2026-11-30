@@ -9,7 +9,12 @@
    So "at most 306 characters" means two parts only when the text is GSM-7. Count with smsParts(text).
 
    smsIsGsm7(text) -> true when every character is GSM-7 (basic or extension)
-   smsParts(text)  -> { encoding: 'GSM-7' | 'UCS-2', units: septets or code units, parts: n } */
+   smsParts(text)  -> { encoding: 'GSM-7' | 'UCS-2', units: septets or code units, parts: n }
+
+   GSM 0x09 (review 1 Dec 2026, NICE N3): the 03.38 table names it capital C cedilla, but most handsets and providers
+   show and send it as the small one, c cedilla. The table below keeps the capital, as the standard has it, ON PURPOSE:
+   swapping it would change which of the two is counted GSM-7, and nothing we send can hold either (vpsSmsFold takes
+   both to a plain c), so the comment is the fix. Treat either one in a text as "check with the provider". */
 var SMS_GSM7_BASIC = '@£$¥èéùìòÇ\nØø\rÅå' +
   'Δ_ΦΓΛΩΠΨΣΘΞÆæßÉ' +
   ' !"#¤%&\'()*+,-./0123456789:;<=>?' +

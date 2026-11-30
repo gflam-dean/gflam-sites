@@ -484,7 +484,10 @@ async function main() {
     .filter(function (v) { var r = smsParts(v[0]); return r.encoding !== v[1] || r.parts !== v[2]; }).map(function (v) { return [v[0].slice(0, 12) + '..' + v[0].length, v[1], v[2], smsParts(v[0])]; });
   check('the part counter itself: GSM-7 160 in one part then 153 a part, the euro and [ take two septets and never split, \u00e9 is GSM-7; one curly apostrophe or an emoji makes it UCS-2, 70 then 67 a part, an emoji never split; the old host text with Rock\u2019s Trivia was 4 parts, with a plain \' it is 2', pv.length === 0, pv);
   var HW = [['Rock\u2019s Trivia', 'Rock\'s Trivia'], ['\u2018Quiz\u2019 Night \u201aCo\u201b', '\'Quiz\' Night \'Co\''], ['Caf\u00e9 M\u00fcller Quiz', 'Cafe Muller Quiz'], ['Cafe\u0301 Noe\u0308l', 'Cafe Noel'],
-    ['\ud83c\udfa4 Quiz Kings \ud83c\udf7b', 'Quiz Kings'], ['Rock\u2019s '.repeat(20), 'Rock\'s '.repeat(8).slice(0, 50).trim()]];
+    ['\ud83c\udfa4 Quiz Kings \ud83c\udf7b', 'Quiz Kings'], ['Rock\u2019s '.repeat(20), 'Rock\'s '.repeat(8).slice(0, 50).trim()],
+    /* review of queue/sms-words-curly 1 Dec 2026, SHOULD S1: the fold letters, NFKD (ligature, fullwidth), apostrophe look-alikes, the cut after the fold */
+    ['Stra\u00dfe Quiz', 'Strasse Quiz'], ['\u00c6sir \u00d8rsted \u0141\u00f3d\u017a \u00de\u00f3r', 'AEsir Orsted Lodz Thor'], ['\ufb01ne \uff31uiz', 'fine Quiz'],
+    ['Rock\u02bcs Rock\u2032s Rock\u00b4s Rock\uff07s', 'Rock\'s Rock\'s Rock\'s Rock\'s'], ['\u00df'.repeat(40), 'ss'.repeat(25)]];
   var hBad = HW.filter(function (c) { var t = vhsReadyText(c[0], true), p = smsParts(t); return vpsReadyVenueWords(c[0]) !== c[1] || !smsIsGsm7(t) || p.parts > 2 || t.indexOf('for ' + c[1] + '.') === -1; })
     .map(function (c) { var t = vhsReadyText(c[0], true); return [c[0], vpsReadyVenueWords(c[0]), smsParts(t)]; });
   var worst = vhsReadyText(('Rock\u2019s ' + '&\'()-').repeat(12).slice(0, 120), true);
