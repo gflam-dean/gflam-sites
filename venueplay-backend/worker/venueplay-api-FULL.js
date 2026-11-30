@@ -4547,21 +4547,41 @@ function vpsB64(bytes) {
 /* THE TEXT, through the SMS hook (venueplay-sms-hook.js), signed the way Supabase signs its own calls to it (Standard
    Webhooks: v1, HMAC-SHA256 over id.timestamp.body with the hook's base64 secret). So the code arrives from the same
    sender, in the same words ("Your venueplay code is 123456"), with the same Mobile Message and ClickSend failover as
-   every sign-in code, and no second SMS account is held anywhere. */
+   every sign-in code, and no second SMS account is held anywhere.
+
+   TWO WAYS TO REACH THE HOOK, ONE SIGNED REQUEST (30 Nov 2026, queue/offer-start-prep):
+   1. A SERVICE BINDING named SMS_HOOK (venueplay-api > Settings > Bindings > Service binding > venueplay-sms). The
+      call goes Worker to Worker inside Cloudflare, with no public hop, so a same-account fetch over workers.dev can
+      never be refused (error 1042). It is used only when the binding is there, and never on staging: a binding call
+      does not pass through globalThis.fetch, so the outbox guard could not hold it back.
+   2. Otherwise the public address in SEND_SMS_HOOK_URL, exactly as before.
+   Either way SEND_SMS_HOOK_URL and SEND_SMS_HOOK_SECRET stay the switch (vpsStartOff), the URL is the address the
+   request names, and the body, headers and signature are the same bytes. No new secret is needed for the binding.
+   STAGING ONLY: the outbox guard makes every staging send key start "staging-", and that dash is not base64, so on
+   staging the prefix is taken off before atob ("staging-" + base64). Live reads the secret exactly as before. */
+function vpsHookBinding(env) {
+  if (vpgIsStaging(env)) return null;
+  const b = env && env.SMS_HOOK;
+  return b && typeof b.fetch === 'function' ? b : null;
+}
 async function vpsSendCodeText(env, e164, code) {
   if (vpsStartOff(env)) return { ok: false, off: true };
   const body = JSON.stringify({ user: { phone: e164 }, sms: { otp: code } });
   const id = 'vpstart_' + vpsUuid().replace(/-/g, '');
   const ts = String(Math.floor(Date.now() / 1000));
+  let secret = String(env.SEND_SMS_HOOK_SECRET).replace(/^v1,whsec_/, '');
+  if (vpgIsStaging(env) && secret.indexOf(VPG.dummyKeyPrefix) === 0) secret = secret.slice(VPG.dummyKeyPrefix.length);
   let raw;
-  try { raw = Uint8Array.from(atob(String(env.SEND_SMS_HOOK_SECRET).replace(/^v1,whsec_/, '')), (c) => c.charCodeAt(0)); }
+  try { raw = Uint8Array.from(atob(secret), (c) => c.charCodeAt(0)); }
   catch (e) { return { ok: false, off: true }; }
   const key = await crypto.subtle.importKey('raw', raw, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(id + '.' + ts + '.' + body));
   try {
-    const res = await fetch(String(env.SEND_SMS_HOOK_URL), { method: 'POST',
+    const init = { method: 'POST',
       headers: { 'Content-Type': 'application/json', 'webhook-id': id, 'webhook-timestamp': ts, 'webhook-signature': 'v1,' + vpsB64(sig) },
-      body: body });
+      body: body };
+    const hook = vpsHookBinding(env);
+    const res = hook ? await hook.fetch(String(env.SEND_SMS_HOOK_URL), init) : await fetch(String(env.SEND_SMS_HOOK_URL), init);
     return { ok: !!(res && res.ok) };
   } catch (e) { return { ok: false }; }
 }

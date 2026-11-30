@@ -1648,7 +1648,7 @@
   "counted_by": "lines"
  },
  "tools/test-signup-core.js": {
-  "checks": 96,
+  "checks": 108,
   "counted_by": "lines"
  },
  "tools/test-slide-qr.js": {

@@ -29,3 +29,15 @@ crons = ["0 * * * *"]
 # [[r2_buckets]]
 # binding = "VP_VIDEOS"
 # bucket_name = "venueplay-videos"
+
+# THE SMS HOOK BY SERVICE BINDING (30 Nov 2026, queue/offer-start-prep). The no-card start (/start, /quick) texts its
+# code through the venueplay-sms Worker. Without this binding it calls SEND_SMS_HOOK_URL (venueplay-sms's workers.dev
+# address), and Cloudflare can refuse a same-account Worker-to-Worker fetch over workers.dev (error 1042). With it,
+# the call stays inside Cloudflare (vpsHookBinding in venueplay-api-FULL.js; never used on staging). LEFT COMMENTED
+# OUT ON PURPOSE: Dean or main switches it on, in the dashboard (venueplay-api > Settings > Bindings > Add > Service
+# binding, variable name SMS_HOOK, service venueplay-sms), which takes effect with no code deploy; deploy-worker.py
+# keeps every existing binding type, so it survives releases. Take the # off these three lines only if wrangler is
+# ever used from this folder. It needs no new secret; SEND_SMS_HOOK_URL and SEND_SMS_HOOK_SECRET stay the on switch.
+# [[services]]
+# binding = "SMS_HOOK"
+# service = "venueplay-sms"
