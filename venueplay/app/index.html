@@ -1154,16 +1154,24 @@
       hostPlanAsk(ctx);
       return;
     }
-    noVenue();
+    noVenue(ctx);
   }
   /* A HOST'S WAY IN (30 Nov 2026, claims audit S-6; vp-hostway.js has the rules). Signed in with no venue: a host
      account (setting up, live or paused) goes to the host page; anyone else sees the "not linked" screen exactly as
-     before. While VPH_HOST_PLAN is off the Worker answers 404 and it is always the old screen. */
-  function noVenue(){
+     before. While VPH_HOST_PLAN is off the Worker answers 404 and it is always the old screen.
+     Review fix (30 Nov): while the host plan is asked (one round trip, 4 s at most) the code screen can still be showing,
+     so Verify stays on "Verifying..." and cannot send a used code again (S2); and an answer that comes back after a later
+     route (another sign-in, a venue landing) does nothing, so a venue landing is never moved (S3). */
+  function noVenue(ctx){
     var hw=window.VPHostWay;
     if(!hw || !hw.landing || !window.VP || !VP.getClient){ go("vNoVenue"); return; }
-    try{ hw.landing({ client:VP.getClient(), show:function(){ go("vNoVenue"); }, open:function(href){ window.location.replace(href); } }); }
-    catch(e){ go("vNoVenue"); }
+    var vb=$("verifyBtn"), was=vb ? { d:vb.disabled, t:vb.textContent } : null;
+    if(vb){ vb.disabled=true; vb.textContent="Verifying..."; }
+    function free(){ if(vb && was){ vb.disabled=was.d; vb.textContent=was.t; } }
+    try{ hw.landing({ client:VP.getClient(),
+      show:function(){ free(); if(__ctx!==ctx) return; go("vNoVenue"); },
+      open:function(href){ if(__ctx!==ctx){ free(); return; } window.location.replace(href); } }); }
+    catch(e){ free(); go("vNoVenue"); }
   }
   /* The console's Host plan button: only a login that is a host at one of its venues is asked about (an owner or manager
      reaches the host page from Your account), and it shows only where the Account button is hidden (updateAccountLink). */

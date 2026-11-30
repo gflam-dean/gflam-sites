@@ -48,6 +48,7 @@ function win(answer, opts) {
   W.fetch = function (u, o) {
     W.calls.push({ url: u, method: o && o.method, auth: o && o.headers && o.headers.Authorization, body: o && o.body });
     if (opts.hang) return new Promise(function () {});
+    if (opts.defer) return new Promise(function (res) { W.release = function () { var d = answer(u, o); res({ status: d.status, json: function () { return Promise.resolve(d.body); } }); }; });
     var a = answer(u, o);
     if (a.network) return Promise.reject(new Error('offline'));
     return Promise.resolve({ status: a.status, json: function () { return a.junk ? Promise.reject(new Error('not json')) : Promise.resolve(a.body); } });
@@ -105,7 +106,7 @@ async function main() {
   function page(answer, opts) {
     var Wp = win(answer, opts);
     var els = {}, P = { views: [], proceeded: 0, Wp: Wp };
-    function $(id) { return els[id] || (els[id] = { id: id, style: { display: id === 'hostPlanLink' ? 'none' : '' }, textContent: '', classList: { toggle: function () {}, add: function () {}, remove: function () {} } }); }
+    function $(id) { return els[id] || (els[id] = { id: id, style: { display: id === 'hostPlanLink' ? 'none' : '' }, disabled: false, textContent: id === 'verifyBtn' ? 'Verify' : '', classList: { toggle: function () {}, add: function () {}, remove: function () {} } }); }
     P.$ = $;
     Wp.VP = { getClient: function () { return client(); }, afterSignIn: function () { return null; }, homeHref: function () { return '/app/'; } };
     var f = new Function('window', 'VP', '$', 'go', 'praffleTile', 'greetOnce', 'proceedVenue', 'impFlag', 'clearImp', 'showImpBanner', 'applyNumberBingo', 'HQ_LABEL', '__ctx',
@@ -146,9 +147,37 @@ async function main() {
   var P9 = page(hostAns('active')); P9.fns.applyRoute({ authed: true, isAdmin: true, scope: 'admin', staff: [] }); await settle();
   check('HQ: nothing asked of the host plan', P9.Wp.calls.length === 0, P9.Wp.calls);
 
+  section('2b. THE KEY RISK (review M1): a /host-plan/me that never answers never holds a venue landing');
+  /* Checked straight after applyRoute and BEFORE any settle(): a console that waits on the Worker would only count as
+     "proceeded" once the answer came, and here the answer never comes (no timer fires either). */
+  var roles = ['host', 'owner', 'manager', 'marketing'];
+  for (var ri = 0; ri < roles.length; ri++) {
+    var Ph = page(hostAns('active'), { hang: true }); var rc = staffCtx(roles[ri]); Ph.fns.setCtx(rc); Ph.fns.applyRoute(rc);
+    check('the Worker hangs, a venue ' + roles[ri] + ': the console opens at once, in the same tick, nothing else shown or moved',
+      Ph.proceeded === 1 && Ph.views.length === 0 && Ph.Wp.replaced === null, [Ph.proceeded, Ph.views, Ph.Wp.replaced]);
+    check('... and the ' + roles[ri] + '\'s Verify button is never touched', Ph.$('verifyBtn').disabled === false && Ph.$('verifyBtn').textContent === 'Verify', [Ph.$('verifyBtn').disabled, Ph.$('verifyBtn').textContent]);
+  }
+
+  section('2c. the wait for a login with no venue (review S2 and S3)');
+  var Pw = page(NOHOST, { defer: true }); Pw.fns.applyRoute(NOVENUE);
+  check('S2: while the host plan is asked, Verify stays on "Verifying..." and cannot be tapped, and no screen is shown yet',
+    Pw.$('verifyBtn').disabled === true && Pw.$('verifyBtn').textContent === 'Verifying...' && Pw.views.length === 0, [Pw.$('verifyBtn').disabled, Pw.$('verifyBtn').textContent, Pw.views]);
+  await settle(); Pw.Wp.release(); await settle();
+  check('S2: the answer (not a host): the no-venue screen, and Verify is back as it was',
+    JSON.stringify(Pw.views) === '["vNoVenue"]' && Pw.$('verifyBtn').disabled === false && Pw.$('verifyBtn').textContent === 'Verify', [Pw.views, Pw.$('verifyBtn').disabled, Pw.$('verifyBtn').textContent]);
+  var Pr = page(hostAns('active'), { defer: true }); Pr.fns.applyRoute(NOVENUE);
+  var ro = staffCtx('owner'); Pr.fns.applyRoute(ro);
+  check('S3: a venue landing after a no-venue one still opens the console at once', Pr.proceeded === 1, Pr.proceeded);
+  await settle(); Pr.Wp.release(); await settle();
+  check('S3: the late "a host" answer for the earlier no-venue landing never moves the venue landing to the host page',
+    Pr.Wp.replaced === null && Pr.views.length === 0 && Pr.$('verifyBtn').disabled === false, [Pr.Wp.replaced, Pr.views, Pr.$('verifyBtn').disabled]);
+  var Pq = page(NOHOST, { defer: true }); Pq.fns.applyRoute(NOVENUE);
+  var rq = staffCtx('manager'); Pq.fns.applyRoute(rq); await settle(); Pq.Wp.release(); await settle();
+  check('S3: the late "not a host" answer never covers the console with the no-venue screen', Pq.proceeded === 1 && Pq.views.indexOf('vNoVenue') < 0, [Pq.proceeded, Pq.views]);
+
   section('3. Your account (billing.html): the host plan line');
   check('the line is hidden in the markup and links to the host page',
-    /<p class="lede" id="hostPlanLine" hidden>You run games on a venueplay host plan too\. <a href="host-plan\.html" id="hostPlanLineLink"[^>]*>See your host plan<\/a><\/p>/.test(BILLING));
+    /<p class="lede" id="hostPlanLine" hidden>You also have a venueplay host plan\. <a href="host-plan\.html" id="hostPlanLineLink"[^>]*>See your host plan<\/a><\/p>/.test(BILLING));
   check('the Account page loads vp-hostway.js', BILLING.indexOf('<script src="/app/vp-hostway.js"></script>') > 0);
   check('it is asked only for a login that is not HQ (never HQ View as)', /if \(window\.VPHostWay && !ctx\.isAdmin\) \{ try \{ VPHostWay\.reveal\(\$\("hostPlanLine"\), VP\.getClient\(\)\); \} catch \(e\) \{\} \}/.test(BILLING));
   var Wb = win(OFF), line = { hidden: true }; await Wb.VPHostWay.reveal(line, client());
@@ -159,7 +188,7 @@ async function main() {
   check('ON, an owner who is a host: the line shows', line3.hidden === false);
 
   section('4. the host page (host-plan.html): setting up and paused say so, never an error');
-  async function planPage(answer) {
+  async function planPage(answer, ctx) {
     var Wq = win(answer), nodes = [];
     function node(tag) {
       var n = { tag: tag, children: [], className: '', id: '', textContent: '', style: {}, attrs: {},
@@ -168,15 +197,18 @@ async function main() {
       nodes.push(n); return n;
     }
     var sub = node('p'), body = node('div');
+    var hide = { on: true }, play = { classList: { remove: function (c) { if (c === 'hide') hide.on = false; }, add: function () {} } };
+    var so = { on: {}, addEventListener: function (e, f) { this.on[e] = f; } }, signedOut = { n: 0 };
     Object.defineProperty(body, 'textContent', { get: function () { return ''; }, set: function () { this.children = []; } });
-    Wq.document = { getElementById: function (id) { return id === 'hpSub' ? sub : id === 'hpBody' ? body : null; },
+    Wq.document = { getElementById: function (id) { return id === 'hpSub' ? sub : id === 'hpBody' ? body : id === 'hpPlay' ? play : id === 'hpSignout' ? so : null; },
       createElement: function (t) { return node(t); }, createTextNode: function (t) { var n = node('#text'); n.textContent = t; return n; } };
-    Wq.VP = { getClient: function () { return client(); } };
+    Wq.VP = { getClient: function () { return client(); }, signOut: function () { signedOut.n++; return Promise.resolve(); },
+      ready: function () { return Promise.resolve(ctx || { authed: true, scope: 'none', staff: [] }); } };
     var js = PLAN.match(/<script>\s*([\s\S]*?)<\/script>\s*<\/body>/)[1];
     (new Function('window', 'document', 'VP', 'fetch', 'FileReader', js))(Wq, Wq.document, Wq.VP, Wq.fetch, function () {});
     await settle();
     function text(n) { return (n.textContent || '') + ' ' + n.children.map(text).join(' '); }
-    return { sub: sub.textContent, body: text(body), status: body.children.filter(function (c) { return c.id === 'hpStatus'; })[0] };
+    return { sub: sub.textContent, body: text(body), status: body.children.filter(function (c) { return c.id === 'hpStatus'; })[0], playHidden: hide.on, so: so, signedOut: signedOut };
   }
   var q1 = await planPage(hostAns('pending'));
   check('a host still setting up: told it is being set up, at the top', q1.status && /^Your host plan is still being set up\. We'll be in touch\.\s*$/.test(text0(q1.status)) && q1.sub === 'Rock Trivia: 0 teams across 0 venues.', [q1.sub, q1.status && text0(q1.status)]);
@@ -185,12 +217,22 @@ async function main() {
   check('a live host: no setting-up line', !q2.status && q2.sub === 'Rock Trivia: 0 teams across 0 venues.', [q2.sub, q2.status]);
   var q3 = await planPage(hostAns('paused'));
   check('a paused host: told it is paused before they try to change anything', q3.status && /Your host plan is paused, so nothing can be changed just now\./.test(text0(q3.status)), q3.status && text0(q3.status));
+  check('S5: paused gives the number to call, the support landline (07 5228 3667) and never a mobile',
+    q3.status && /Call us on 07 5228 3667 to start it again\./.test(text0(q3.status)) && !/04\d\d ?\d{3} ?\d{3}/.test(PLAN), q3.status && text0(q3.status));
   var q4 = await planPage(OFF);
   check('switched off: "The host plan is not available yet." as before', q4.sub === 'The host plan is not available yet.' && !q4.status, q4.sub);
 
+  section('4b. the host page has a way out (review S4)');
+  check('the header has "Sign out" and a "Play" pill back to /app, hidden in the markup, the same as Your account',
+    /<a href="\/app" class="hact hback hide" id="hpPlay" title="Back to Play">&#8592; Play<\/a>/.test(PLAN) && /<button type="button" class="hact" id="hpSignout">Sign out<\/button>/.test(PLAN), (PLAN.match(/<header>[\s\S]*?<\/header>/) || [''])[0]);
+  check('Sign out signs out the same way every app page does (VP.signOut)', q1.so.on.click && (q1.so.on.click(), q1.signedOut.n === 1), q1.signedOut.n);
+  check('a host with no venue: no Play (it would only send them back here)', q1.playHidden === true);
+  var q5 = await planPage(hostAns('active'), { authed: true, scope: 'staff', staff: [{ venue_id: 'v1', role: 'host' }] });
+  check('a host who also has a venue: Play shows, back to their console', q5.playHidden === false);
+
   section('5. the sign-up done screen');
-  check('it never says the host account is ready, and says we set up the first venue with them',
-    !/account is ready/i.test(SIGNUP) && /We&rsquo;ll set up your first venue with you and get in touch\./.test(SIGNUP));
+  check('it never says the host account is ready or that we set up their first venue, and says we will be in touch about their venues and nights',
+    !/account is ready/i.test(SIGNUP) && !/set up your first venue/.test(SIGNUP) && /We&rsquo;ll be in touch about your venues and nights\./.test(SIGNUP));
   check('no em dash and lowercase venueplay in every new word', !/—|&mdash;/.test(HW + SIGNUP.match(/<div id="hMade"[\s\S]*?<\/div>\s*<\/div>/)[0]) &&
     !/VenuePlay|Venueplay/.test(HW.replace(/\/\*[\s\S]*?\*\//g, '') + (BILLING.match(/<p class="lede" id="hostPlanLine"[^\n]*/) || [''])[0]));
 
