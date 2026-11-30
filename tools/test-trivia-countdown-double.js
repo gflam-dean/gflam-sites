@@ -446,6 +446,9 @@ function runLifted(fnText, over) {
   show('six real recordings to pick from (Dean\'s 9 Nov shortlist), the setting COUNTDOWN_SOUND, default 1 until he picks',
        keys.join() === '1,2,3,4,5,6' && C.COUNTDOWN_SOUND === '1' && C.pick('') === '1' && C.pick(null) === '1', keys + ' / ' + C.COUNTDOWN_SOUND);
   show('the clock (1) ticks every second, so it starts 8 s before time up: ticks on 8 down to 1, the bell on 0 (review 30 Nov 2026, S2)', C.SOUNDS['1'].hit === 8 && C.startAt('1') === 8 && C.due(8000, '1') && !C.due(8100, '1'), C.SOUNDS['1'].hit);
+  var LIC = readFile('venueplay/app/sounds/LICENSES.txt');
+  show('the credits file is served to the public: titles, authors, links and licences, but no home-folder paths and nobody on our side named (review 30 Nov 2026, S4)',
+       /Pixabay Content License/.test(LIC) && /Mixkit Sound Effects Free License/.test(LIC) && /SOURCES\.md/.test(LIC) && !/~\/|\/Users\/|venue-enrich|Dean/i.test(LIC), (LIC.match(/.*(~\/|\/Users\/|venue-enrich|Dean).*/i) || [''])[0]);
   show('a sound name it does not know plays the chosen one', C.pick('nonsense') === '1' && C.pick('7') === '1' && C.pick('constructor') === '1' && C.pick(4) === '4');
   var allOk = true, why = [];
   keys.forEach(function(k){

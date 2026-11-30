@@ -10388,6 +10388,13 @@ MUTATIONS = [
     ('test-trivia-countdown-double.js', 'venueplay/app/vp-countdown.js',
      '      try { c.g.gain.cancelScheduledValues(t); } catch (e3) {}', '',
      'an early stop leaves the planned end fade in place behind its own fade'),
+    # S4 (review 30 Nov 2026): the credits file is publicly served
+    ('test-trivia-countdown-double.js', 'venueplay/app/sounds/LICENSES.txt',
+     'in/out points recorded in SOURCES.md (9 Nov 2026).', 'in/out points in ~/venue-enrich/reports/trivia-sound-dp-9nov/real-sounds/SOURCES.md (9 Nov 2026).',
+     'the public credits file shows a home-folder path'),
+    ('test-trivia-countdown-double.js', 'venueplay/app/sounds/LICENSES.txt',
+     'GAME SOUNDS (chosen 12 Nov 2026;', 'GAME SOUNDS (Dean\'s picks of 12 Nov 2026;',
+     'the public credits file names a person'),
     ('test-trivia-countdown-double.js', 'venueplay/app/trivia/screen.html',
      '    if(VP_DEMO || VP_PREVIEW || !(BUZZ.on || COUNT.on)) return false;', '    if(VP_DEMO || !(BUZZ.on || COUNT.on)) return false;',
      'the host tablet\'s hidden preview of the TV plays the end of the countdown (and the buzzer) at 0'),

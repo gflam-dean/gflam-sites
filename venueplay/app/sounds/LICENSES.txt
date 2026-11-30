@@ -3,7 +3,7 @@ venueplay recorded sounds: where each file comes from and its licence
 COUNTDOWN (the last 10 seconds of a trivia question, TV only; /app/vp-countdown.js picks one)
 Licence for all six: Pixabay Content License (https://pixabay.com/service/license-summary/): free, commercial use
 allowed, no credit required. No vocals. Cut on MP3 frame boundaries from the original download (no re-encode) at the
-in/out points in ~/venue-enrich/reports/trivia-sound-dp-9nov/real-sounds/SOURCES.md (9 Nov 2026).
+in/out points recorded in SOURCES.md (9 Nov 2026).
 
 countdown-1-clock-ticking.mp3       Slow Cinematic Clock Ticking, DRAGON-STUDIO, 0 to 8.1 s
   https://pixabay.com/sound-effects/film-special-effects-slow-cinematic-clock-ticking-357979/
@@ -18,10 +18,9 @@ countdown-5-drumroll-hit.mp3        Drum Roll for victory, Scratchonix, 0 to 8.0
 countdown-6-dramatic-riser.mp3      Dramatic Riser, DRAGON-STUDIO, 0 to 9.0 s
   https://pixabay.com/sound-effects/film-special-effects-dramatic-riser-631472/
 
-WIN SOUNDS A, B, C (Jobs row 332, audition only: no page plays them until Dean picks; /app/vp-celebrate.js VARIANTS)
-Licence for all three: Pixabay Content License (free, commercial use allowed, no credit required). From Dean's 9 Nov
-show-sounds shortlist (~/venue-enrich/reports/show-sounds-9nov/DEAN-SUMMARY.md, PICK.html), cut on MP3 frame
-boundaries from the original download (no re-encode).
+WIN SOUNDS A, B, C (audition only: no page plays them yet; /app/vp-celebrate.js VARIANTS)
+Licence for all three: Pixabay Content License (free, commercial use allowed, no credit required). From the 9 Nov
+show-sounds shortlist, cut on MP3 frame boundaries from the original download (no re-encode).
 
 win-a-victory-fanfare.mp3        Victory Fanfare, Universfield, pixabay 152480, 0 to 3.8 s (whole)
   https://pixabay.com/sound-effects/musical-victory-fanfare-152480/
@@ -30,8 +29,8 @@ win-b-brass-fanfare-timpani.mp3  Brass fanfare with timpani and winchimes, rever
 win-c-brass-fanfare.mp3          Brass Fanfare, Universfield, pixabay 144755, 0 to 2.5 s
   https://pixabay.com/sound-effects/film-special-effects-brass-fanfare-144755/
 
-GAME SOUNDS (Dean's picks of 12 Nov 2026; /app/vp-celebrate.js)
-Licence: Mixkit Sound Effects Free License (commercial use, no attribution). Record: ~/venue-enrich/sounds-chosen-12nov/LICENCE.md
-times-up.mp3   Service bell, mixkit 931 (same bytes as sounds-chosen-12nov/phone-times-up.mp3)
-podium.mp3     Grand brass fanfare, mixkit 631 (same bytes as sounds-chosen-12nov/podium.mp3)
-answer-up.mp3  Relaxing bell chime, mixkit 3109 (same bytes as sounds-chosen-12nov/answer-reveal.mp3)
+GAME SOUNDS (chosen 12 Nov 2026; /app/vp-celebrate.js)
+Licence: Mixkit Sound Effects Free License (commercial use, no attribution).
+times-up.mp3   Service bell, mixkit 931
+podium.mp3     Grand brass fanfare, mixkit 631
+answer-up.mp3  Relaxing bell chime, mixkit 3109
