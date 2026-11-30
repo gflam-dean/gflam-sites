@@ -36384,6 +36384,13 @@ UNPROVABLE = {
         'needs a real Chrome run; prove on first run. Its rows read real pixel positions on the rig at 375x667, 360x640 and 320x568, so a mutation '
         'can only be judged by a Chrome run of this suite on the test server (it is skipped in a scratch copy). After the first Chrome run, add rows '
         'that remove one CSS rule per console (raffle host, purchase raffle, /quick, members draw) and expect RED.',
+    # 30 Nov 2026 (rehearsal/host-plan-all): the D973W and D973P gate lines (host sign-up), proven row by row under their suites' names.
+    'runs the billing Worker: every /host-signup route answers 503 not switched on unless HOST_SIGNUP is on':
+        'its subject is the suite tools/test-host-signup-worker.js itself, proven row by row under that suite\'s own name (60 mutations, '
+        '0 BLIND on 30 Nov). Proving it again by label would run the whole gate once per mutation.',
+    'the host sign-up page (unlinked, noindex) runs against the contract: name, mobile, business name and email only':
+        'its subject is the suite tools/test-host-signup-page.js itself, proven row by row under that suite\'s own name (15 mutations, '
+        '0 BLIND on 30 Nov). Proving it again by label would run the whole gate once per mutation.',
     # 18 Nov 2026 (INBOX 472): the D472 gate line, proven row by row under its suite's name.
     'runs the billing Worker: a quick game sign-up with no email gets its day 3, day 23 and last-day card reminders as texts ':
         'its subject is the suite tools/test-quick-signup-warnings.js itself, proven row by row under that suite\'s own name (12 mutations: '
