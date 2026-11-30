@@ -10,7 +10,8 @@ Worker in jsc, VPH_HOST_PLAN set on that Worker for the scene) and checks, at 39
             under it on screen at 390x844, 375x667 AND 320x568 (review-host-locks S1), a tap opens no session, and the
             rest of the setup is still there to use (VP_SHOTS=<dir> also saves a screenshot at each size); at 1024x768 (two
             columns) the bar is NOT pinned: it stays sticky inside the set-up column and every set-up control scrolls clear
-            of it, and the 220px room is gone once the set-up block is hidden (the live console) (review-host-followups S-A1/2)
+            of it, and the 220px room is gone once the set-up block is hidden (the live console) (review-host-followups S-A1/2);
+            the edge itself: pinned (fixed) at 767x1024, sticky at 768x1024 (review-host-planon-css S1)
   no login  (the host account has no login yet: VPH_LOCK_WITHOUT_LOGIN false): nothing greyed, no words, the button works
   own login (the host's own login): nothing greyed
   off       (VPH_HOST_PLAN not set, as live today): nothing greyed, even with the link in the database
@@ -158,6 +159,14 @@ def scene(game, name, games, login, flag, held, plan_on=True):
             ok(tag + ': at 1024x768 every set-up control (Paper teams and the rest) scrolls clear of the held bar, the button greyed and the words in it',
                end['pos'] != 'fixed' and end['covered'] == [] and end['disabled'] is True and end['words'] == WORDS
                and end['side'] is not None and not boxes_overlap(end['bar'], end['side']), end)
+            # review-host-planon-css S1: the edge itself. The bar is pinned below 768 wide only (one @media (max-width:767px)
+            # block in vp-actionbar.css), so a breakpoint moved anywhere from 391 to 1023 is red here, not green.
+            look(host, 767, 1024, mobile=False)
+            e767 = R.json(host, WIDE)
+            ok(tag + ': at 767x1024 (one below the edge) the held bar is pinned to the window (position %s)' % e767['pos'], e767['pos'] == 'fixed', e767)
+            look(host, 768, 1024, mobile=False)
+            e768 = R.json(host, WIDE)
+            ok(tag + ': at 768x1024 (the edge, iPad portrait) the held bar is sticky in its column, not pinned (position %s)' % e768['pos'], e768['pos'] == 'sticky', e768)
             # review-host-followups A S-A2: the 220px room is for the set-up screen only; once the game is live
             # (#setupBlock hidden, line 909 of the trivia console) a held login watching it gets no blank end.
             look(host, 320, 568)

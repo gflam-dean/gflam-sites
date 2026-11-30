@@ -328,7 +328,7 @@
   "counted_by": "lines"
  },
  "tools/host-plan-held-in-chrome.test.py": {
-  "checks": 54,
+  "checks": 58,
   "counted_by": "lines"
  },
  "tools/host-quiet-in-chrome.test.py": {
