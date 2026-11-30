@@ -100,8 +100,10 @@
 
   function el(tag, cls, text){ var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function tokenThen(){ return VP.getClient().auth.getSession().then(function(r){ return (r&&r.data&&r.data.session&&r.data.session.access_token)||null; }); }
+  /* Promise.resolve().then(tokenThen) (fix 2 after review, 1 Dec 2026): a SYNCHRONOUS throw from VP.getClient becomes the
+     connection words for every caller (Save, Copy setup, the TV name, load), never an unfreed card gate. */
   function api(path, payload){
-    return tokenThen().then(function(tok){
+    return Promise.resolve().then(tokenThen).then(function(tok){
       var h = { "Content-Type":"application/json" };
       if (tok) h["Authorization"] = "Bearer " + tok;
       return fetch(VP_WORKER + path, { method:"POST", headers:h, body:JSON.stringify(payload||{}) })
@@ -237,8 +239,13 @@
       if (!(src.games || []).length){ msg.className = "msg bad"; msg.textContent = from + " has no games set yet, so there is nothing to copy."; return; }
       if (typeof window.vpAsk !== "function"){ msg.className = "msg bad"; msg.textContent = "That did not open. Reload the page and try again."; return; }
       gate.take();
-      Promise.resolve(window.vpAsk("Copy the games and nights from " + from + "?\n\n" + to + " will run the same games on the same nights as " + from +
-          ".\n" + copyWords(src) + "\nIts team count stays as it is, and anything not saved on this card is replaced.", { yes: "Copy setup", no: "Not now", id: "vpCopySetup" }))
+      /* a synchronous throw from vpAsk frees the gate (fix 2 after review): Save, Copy setup and the list never stay off */
+      var asked;
+      try {
+        asked = window.vpAsk("Copy the games and nights from " + from + "?\n\n" + to + " will run the same games on the same nights as " + from +
+          ".\n" + copyWords(src) + "\nIts team count stays as it is, and anything not saved on this card is replaced.", { yes: "Copy setup", no: "Not now", id: "vpCopySetup" });
+      } catch (e) { gate.free(); msg.className = "msg bad"; msg.textContent = "That did not open. Reload the page and try again."; return; }
+      Promise.resolve(asked)
         .then(function(ok){
           if (ok !== true){ gate.free(); return; }
           msg.textContent = "Copying...";
@@ -253,6 +260,7 @@
     };
     r.appendChild(el("span", "lab", "Same as")); r.appendChild(pick); r.appendChild(go);
     block.appendChild(r); block.appendChild(msg);
+    block._msg = msg;   // the card's Save clears it (fix 2 after review: an old copy error never sits beside a new Save answer)
     return block;
   }
 
@@ -290,6 +298,7 @@
       if (!gate.take()) return;
       var list = []; for (var i = 0; i < nights.children.length; i++) list.push(nights.children[i]._read());
       msg.className = "msg"; msg.textContent = "";
+      if (same && same._msg){ same._msg.className = "msg"; same._msg.textContent = ""; }
       venueSave({ link_id: v.link_id, games: games, nights: list, team_count: count }).then(function(j){
         gate.free();
         if (j.error){ msg.className = "msg bad"; msg.textContent = j.error; return; }

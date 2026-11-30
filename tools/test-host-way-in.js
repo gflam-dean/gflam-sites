@@ -461,6 +461,32 @@ async function main() {
   c17[0].save.onclick(); await settle();
   check('...a paused host: after a Save lands, Copy setup stays off (the gate gives back only what was on)', c17[0].copy.disabled === true && c17[0].select.disabled === true, [c17[0].copy.disabled]);
 
+  /* fix 2 after review (1 Dec 2026): a synchronous throw never leaves the card gate shut; Save clears an old copy error */
+  var P18 = await reusePage(worker(TWO)), c18 = P18.cards();
+  P18.vpAsk = function () { throw new Error('vp-ask broke'); };
+  try { c18[1].copy.onclick(); } catch (e) { print('  (the tap threw: ' + e.message + ')'); } await settle();
+  check('SYNC THROW: vpAsk throwing inside Copy setup frees the gate (Save, Copy setup and the list work again), says so, sends nothing',
+    c18[1].save.disabled === false && c18[1].copy.disabled === false && c18[1].select.disabled === false && P18.saveCalls().length === 0
+    && c18[1].copyMsg.textContent === 'That did not open. Reload the page and try again.' && c18[1].copyMsg.className === 'msg bad',
+    [c18[1].save.disabled, c18[1].copy.disabled, c18[1].select.disabled, c18[1].copyMsg.textContent]);
+  var P19 = await reusePage(worker(TWO)); P19.answerAsk = true; var c19 = P19.cards();
+  P19.VP.getClient = function () { throw new Error('client broke'); };
+  try { c19[1].copy.onclick(); } catch (e) { print('  (the tap threw: ' + e.message + ')'); } await settle();
+  check('SYNC THROW: VP.getClient throwing inside a copy\'s save is the connection words under Copy setup, and the gate is free',
+    c19[1].copyMsg.textContent === 'Something went wrong. Please check your connection and try again.' && c19[1].save.disabled === false && c19[1].copy.disabled === false && c19[1].select.disabled === false,
+    [c19[1].copyMsg.textContent, c19[1].save.disabled, c19[1].copy.disabled]);
+  try { c19[0].save.onclick(); } catch (e) { print('  (the tap threw: ' + e.message + ')'); } await settle();
+  check('...and inside the card\'s Save: the connection words under Save, and Save and Copy setup work again',
+    c19[0].cardMsg.textContent === 'Something went wrong. Please check your connection and try again.' && c19[0].save.disabled === false && c19[0].copy.disabled === false,
+    [c19[0].cardMsg.textContent, c19[0].save.disabled, c19[0].copy.disabled]);
+  var P20 = await reusePage(worker(TWO, { saveFault: { status: 400, body: { error: 'COPY-ERR' } } })); P20.answerAsk = true; var c20 = P20.cards();
+  c20[1].copy.onclick(); await settle();
+  var copyErrShown = c20[1].copyMsg.textContent === 'COPY-ERR';
+  c20[1].save.onclick(); await settle();
+  check('A LATER SAVE CLEARS AN OLD COPY ERROR: the copy\'s words under Copy setup go on the Save tap, and only Save\'s own answer shows',
+    copyErrShown && c20[1].copyMsg.textContent === '' && c20[1].copyMsg.className === 'msg' && c20[1].cardMsg.textContent === 'COPY-ERR' && c20[1].cardMsg.className === 'msg bad',
+    [copyErrShown, c20[1].copyMsg.textContent, c20[1].cardMsg.textContent]);
+
   var ODD = '<img src=x onerror=alert(1)> & "Bob\'s" Bar';
   var P12 = await reusePage(worker([vRow(L1, ODD, ['trivia'], [], 4, null), TWO[1]])); var c12 = P12.cards();
   c12[1].copy.onclick(); await settle();
