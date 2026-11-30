@@ -59,6 +59,18 @@ for site, canon in SITES.items():
             ok('%s/%s has no data: icon' % (site, n), not re.search(r'<link rel="icon"[^>]*href="data:', s))
     m = re.search(r'rel="canonical" href="([^"]+)"', read(site + '/index.html').decode())
     ok(site + ' home canonical is ' + canon, bool(m) and m.group(1).rstrip('/') == canon, str(m and m.group(1)))
+    # 849 security headers (report-only CSP): the icons are same-origin, so img-src must keep 'self',
+    # and no _headers block may give an icon path its own Content-Type (nosniff would then refuse it).
+    hp = os.path.join(ROOT, site, '_headers')
+    if os.path.exists(hp):
+        h = open(hp, encoding='utf-8').read()
+        csp = re.search(r'^[ \t]+Content-Security-Policy(?:-Report-Only)?:[ \t]*(.+)', h, re.M)
+        img = csp and re.search(r"img-src([^;]*)", csp.group(1))
+        ok(site + ' _headers CSP img-src allows the same-origin icons', bool(img) and "'self'" in img.group(1),
+           str(img and img.group(1)))
+        blocks = re.split(r'\n(?=/)', h)
+        ok(site + ' _headers sets no Content-Type on an icon path',
+           not any(re.match(r'/(favicon|apple-touch-icon|icon-)', b) and 'Content-Type' in b for b in blocks))
     rp = os.path.join(ROOT, site, '_redirects')
     if os.path.exists(rp):
         for line in open(rp):
