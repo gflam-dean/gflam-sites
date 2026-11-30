@@ -119,6 +119,7 @@
       + '.intrend{font-weight:700;margin:0 0 6px}'
       + '#inRank{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin-top:12px}'
       + '@media (min-width:760px){#inRank{grid-template-columns:repeat(2,minmax(0,1fr))}}'
+      + '#inRank .lblk{margin-top:0}'
       + '.inrankline{padding:8px 0;border-top:1px solid rgba(255,255,255,.08);font-size:13.5px;overflow-wrap:anywhere;min-width:0}'
       + '</style>'
       + '<div class="lblk" style="margin-top:0">Insights: one week at a time, the whole country, one state or one venue</div>'
