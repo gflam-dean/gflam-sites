@@ -6,10 +6,12 @@
    demo's own TV (the one /app/try.html and /app/play-quick.html frame: /tv?venue=<slug>&trial=1) the loop is built from
    what we know until they do:
 
-     1. "Welcome to" above their LOGO (the TV already has it from /screen; Dean, 9 Nov 2026), or with no logo their NAME;
+     1. "Welcome to" the demo venue YOUR LOCAL (30 Nov 2026: never the venue's own name or logo, because made-up sample
+        slides must never sit under a real venue's name; Dean's 9 Nov "their logo" idea waits for his word);
      2. a WHAT'S ON slide from the games they ticked (setup_answers.games, house order, trivia first) and their game
         nights if known (setup_answers.nights);
-     3. two SAMPLE deals, each marked as a sample slide.
+     3. two SAMPLE slides with NO PRICE (Dean 16 Nov 2026: "Don't touch a price"): a trivia night and the kitchen hours.
+     Every one of the four is marked as a sample slide.
 
    Their REAL slides win: the moment the venue's own screen has one slide, mix() hands back the real loop and every
    placeholder goes. Never on any TV but the demo's (?trial=1), never on the sales demo (?demo=1; tv.html checks),
@@ -31,9 +33,12 @@
   /* The games in the house order, trivia first; the keys are setup_answers.games' (vp-firstrun.js GAMES). */
   var GAMES = [["trivia", "Trivia"], ["musical", "Musical bingo"], ["bingo", "Bingo"], ["raffles", "Raffles"], ["members", "Members draws"]];
   var NIGHTS = [["mon", "Monday"], ["tue", "Tuesday"], ["wed", "Wednesday"], ["thu", "Thursday"], ["fri", "Friday"], ["sat", "Saturday"], ["sun", "Sunday"]];
+  /* The demo venue's name on every sample (the standard demo name, as in the social posts), and the two sample slides:
+     NO PRICE, no offer, no real venue (test-trial-ads.js fails on a $, dollars, %, "off", "free" or a real venue name). */
+  var DEMO_NAME = "Your Local";
   var DEALS = [
-    { head: "Steak night", line: "300g rump, chips and salad", price: "$25" },
-    { head: "Parma Tuesday", line: "Chicken parma, chips and a pot", price: "$22" }
+    { head: "Trivia night", line: "Every Tuesday. Bring a team.", big: "7pm" },
+    { head: "Kitchen open", line: "Meals every night", big: "Till 9" }
   ];
   /* How long each sample slide stays up. The TV's loop is set by the clock (every TV agrees), so it can start on any of the four:
      the pages that show it (try.html ADS_SEEN_MS, vp-quick-config.js ADS_HOLD_MS) hold at least one whole loop, SECS x 4. */
@@ -71,29 +76,19 @@
     return { games: keysIn(GAMES, list("tg")), nights: keysIn(NIGHTS, list("tn")) };
   }
 
-  /* A logo the wall may draw: a full http(s) address with only plain address characters (the TV's own rule
-     for slide pictures), or a same-site path. Anything else is left out and the name is set instead. */
-  function okLogo(u) {
-    u = String(u || "");
-    if (/^\/[A-Za-z0-9._~\/-]+$/.test(u)) return u;
-    return (/^https?:\/\/[A-Za-z0-9._~:\/?#@!$&*+,;=%-]+$/.test(u) && u.indexOf("&#") < 0) ? u : "";
-  }
-
-  /* THE PLACEHOLDERS for o = { name, logo, games:[keys], nights:[keys] }. Trivia stands in when no games were
-     ticked: it is the game they have just played. */
+  /* THE PLACEHOLDERS for o = { games:[keys], nights:[keys] }. Any name or logo handed in is NOT used: the samples are
+     always Your Local's. Trivia stands in when no games were ticked: it is the game they have just played. */
   function slides(o) {
     o = o || {};
-    var out = [], name = String(o.name || "").replace(/\s+/g, " ").trim().slice(0, 80), logo = okLogo(o.logo);
-    if (logo) out.push({ kind: "logo", logo: logo, name: name });
-    else if (name) out.push({ kind: "name", name: name });
+    var out = [{ kind: "name", name: DEMO_NAME, sample: true }];
     var g = keysIn(GAMES, o.games); if (!g.length) g = ["trivia"];
-    out.push({ kind: "whatson", games: labels(GAMES, g), nights: labels(NIGHTS, keysIn(NIGHTS, o.nights)) });
-    for (var i = 0; i < DEALS.length; i++) out.push({ kind: "deal", head: DEALS[i].head, line: DEALS[i].line, price: DEALS[i].price, sample: true });
+    out.push({ kind: "whatson", games: labels(GAMES, g), nights: labels(NIGHTS, keysIn(NIGHTS, o.nights)), sample: true });
+    for (var i = 0; i < DEALS.length; i++) out.push({ kind: "deal", head: DEALS[i].head, line: DEALS[i].line, big: DEALS[i].big, sample: true });
     return out;
   }
 
   /* THE ONE RULE THE TV ASKS: its loop entries as it built them ({type:"slide"} for each of the venue's own
-     slides), and the trial's details. Any real slide: the real loop, untouched. None: the placeholders first,
+     slides), and the trial's games and nights. Any real slide: the real loop, untouched. None: the placeholders first,
      then whatever else the venue has (its draws board, its raffle). Not the trial's TV: untouched. */
   function mix(entries, o) {
     entries = entries || [];
@@ -107,25 +102,19 @@
   function cls(p) { return "vpta vpta-" + ((p && p.kind) || "x"); }
   function html(p) {
     p = p || {};
-    if (p.kind === "logo") {
-      return '<div class="vpta-in"><div class="vpta-welcome">Welcome to</div><img class="vpta-logo" alt="" src="' + text(p.logo) + '">' +
-             (p.name ? '<div class="vpta-under">' + text(p.name) + '</div>' : "") + '</div>';
-    }
+    var body = "";
     if (p.kind === "name") {
-      return '<div class="vpta-in"><div class="vpta-welcome">Welcome to</div><div class="vpta-name">' + text(p.name) + '</div></div>';
-    }
-    if (p.kind === "whatson") {
+      body = '<div class="vpta-in"><div class="vpta-welcome">Welcome to</div><div class="vpta-name">' + text(p.name) + '</div></div>';
+    } else if (p.kind === "whatson") {
       var rows = "";
       for (var i = 0; i < (p.games || []).length; i++) rows += '<div class="vpta-row">' + text(p.games[i]) + '</div>';
-      return '<div class="vpta-in"><div class="vpta-head">What’s on</div><div class="vpta-rows">' + rows + '</div>' +
+      body = '<div class="vpta-in"><div class="vpta-head">What’s on</div><div class="vpta-rows">' + rows + '</div>' +
              (p.nights && p.nights.length ? '<div class="vpta-nights">' + text(joinAnd(p.nights)) + '</div>' : "") + '</div>';
-    }
-    if (p.kind === "deal") {
-      return '<div class="vpta-in vpta-split"><div class="vpta-words"><div class="vpta-head">' + text(p.head) + '</div>' +
-             '<div class="vpta-line">' + text(p.line) + '</div></div><div class="vpta-price">' + text(p.price) + '</div></div>' +
-             (p.sample ? '<div class="vpta-sample">' + text(SAMPLE_LINE) + '</div>' : "");
-    }
-    return "";
+    } else if (p.kind === "deal") {
+      body = '<div class="vpta-in vpta-split"><div class="vpta-words"><div class="vpta-head">' + text(p.head) + '</div>' +
+             '<div class="vpta-line">' + text(p.line) + '</div></div><div class="vpta-big">' + text(p.big) + '</div></div>';
+    } else return "";
+    return body + (p.sample ? '<div class="vpta-sample">' + text(SAMPLE_LINE) + '</div>' : "");
   }
 
   /* The look, put in the page once (the TV calls it when it first draws a placeholder). Sized in cqw like
@@ -133,8 +122,6 @@
   var CSS = [
     ".vpta{background:radial-gradient(900px 520px at 78% 12%, rgba(245,165,36,.13), transparent 62%), linear-gradient(165deg,#141110,#070708)}",
     ".vpta .vpta-in{display:flex;flex-direction:column;align-items:center;justify-content:center;max-width:84cqw}",
-    ".vpta .vpta-logo{display:block;max-width:min(52cqw,760px);max-height:30cqw;width:auto;height:auto;object-fit:contain;filter:drop-shadow(0 6px 24px rgba(0,0,0,.55))}",
-    ".vpta .vpta-under{margin-top:2.4cqw;font-family:'Hanken Grotesk',Manrope,sans-serif;font-weight:700;font-size:clamp(14px,2.6cqw,34px);color:#E7E7EC}",
     ".vpta .vpta-welcome{font-family:'Manrope',sans-serif;font-weight:600;font-size:clamp(14px,2.6cqw,34px);color:#C9C9D1;margin-bottom:1.2cqw}",
     ".vpta .vpta-name{font-family:'Anton',sans-serif;text-transform:uppercase;font-size:clamp(40px,11cqw,150px);line-height:.98;color:#FFFFFF;text-wrap:balance;overflow-wrap:normal;hyphens:none}",
     ".vpta .vpta-head{font-family:'Anton',sans-serif;text-transform:uppercase;font-size:clamp(34px,8cqw,110px);line-height:1;color:#FFFFFF}",
@@ -145,7 +132,7 @@
     ".vpta .vpta-split{flex-direction:row;align-items:center;justify-content:space-between;gap:6cqw;width:80cqw;max-width:80cqw;text-align:left}",
     ".vpta .vpta-split .vpta-words{flex:1 1 auto;min-width:0}",
     ".vpta .vpta-line{margin-top:1.6cqw;font-family:'Manrope',sans-serif;font-weight:600;font-size:clamp(15px,3cqw,40px);color:#E7E7EC;line-height:1.3}",
-    ".vpta .vpta-price{flex:0 0 auto;font-family:'Anton',sans-serif;font-size:clamp(48px,14cqw,190px);line-height:1;color:#F5A524}",
+    ".vpta .vpta-big{flex:0 0 auto;font-family:'Anton',sans-serif;text-transform:uppercase;font-size:clamp(44px,12cqw,170px);line-height:1;color:#F5A524}",
     ".vpta .vpta-sample{position:absolute;left:0;right:0;bottom:3.2cqw;text-align:center;font-family:'Manrope',sans-serif;font-weight:500;font-size:clamp(14px,2.2cqw,32px);color:#C9C9D1}"
   ].join("\n");
   function addStyle(doc) {
@@ -156,6 +143,6 @@
     return true;
   }
 
-  root.VPTrialAds = { SECS: SECS, GAMES: GAMES, NIGHTS: NIGHTS, DEALS: DEALS, SAMPLE_LINE: SAMPLE_LINE, CSS: CSS,
-                      query: query, read: read, slides: slides, mix: mix, cls: cls, html: html, addStyle: addStyle, okLogo: okLogo };
+  root.VPTrialAds = { SECS: SECS, GAMES: GAMES, NIGHTS: NIGHTS, DEMO_NAME: DEMO_NAME, DEALS: DEALS, SAMPLE_LINE: SAMPLE_LINE, CSS: CSS,
+                      query: query, read: read, slides: slides, mix: mix, cls: cls, html: html, addStyle: addStyle };
 })(typeof window !== "undefined" ? window : this);

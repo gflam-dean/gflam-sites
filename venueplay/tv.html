@@ -1631,8 +1631,9 @@
     slides.forEach(function(s){
       try{ if(s && typeof s==="object" && slideVisible(s) && !(s.image_url && BAD_IMG[String(s.image_url)])) arr.push({type:"slide",slide:s}); }catch(e){}
     });
-    /* THE DEMO'S TV (Jobs 285; Dean 7 Nov 2026, INBOX 135 step 5): no slides of its own yet, so "Welcome to" and its logo
-       or name, What's on from the games it ticked and two sample deals (/app/vp-trial-ads.js). One real slide and they all go. */
+    /* THE DEMO'S TV (Jobs 285; Dean 7 Nov 2026, INBOX 135 step 5): no slides of its own yet, so "Welcome to" the demo venue
+       Your Local, What's on from the games it ticked and two sample slides with no price (/app/vp-trial-ads.js). Never its own
+       name or logo on a sample (30 Nov 2026). One real slide and they all go. */
     arr=trialMix(arr);
     if(Array.isArray(ADS.draws) && ADS.draws.length) arr.push({type:"auto-draws"});
     rafflesOnWall().forEach(function(r){ arr.push({type:"auto-raffle", raffle:r}); });
@@ -1660,8 +1661,8 @@
   /* ?trial=1, only on a venue's address and never on the sales demo: the demo's answers from the address, read once. */
   var TRIAL_ADS=(function(){ try{ return (!VP_DEMO && VENUE_SLUG && window.VPTrialAds) ? VPTrialAds.read(window.location.search) : null; }catch(e){ return null; } })();
   function trialMix(arr){
-    if(!TRIAL_ADS || screenLoading()) return arr;   // the venue's own screen answers first: its name, logo and any real slide
-    try{ return VPTrialAds.mix(arr, { on:true, name:holdVenueName, logo:venueLogoUrl, games:TRIAL_ADS.games, nights:TRIAL_ADS.nights }); }catch(e){ return arr; }
+    if(!TRIAL_ADS || screenLoading()) return arr;   // the venue's own screen answers first: any real slide wins
+    try{ return VPTrialAds.mix(arr, { on:true, games:TRIAL_ADS.games, nights:TRIAL_ADS.nights }); }catch(e){ return arr; }
   }
   function entryClass(e){
     if(e.type==="trial"){ try{ VPTrialAds.addStyle(document); }catch(x){} return VPTrialAds.cls(e.p); }
