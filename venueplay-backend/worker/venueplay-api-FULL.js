@@ -30011,11 +30011,23 @@ async function vphBillInputs(env, b) {
      can never be billed (M4), so a gap can never be filled later: that is why it is not refused (a refusal would stop
      the host's bills for good). */
   const bill = vphBillFor(links, byId, vphChain(bills, ps), ps);
-  if (prev && prev.period_end < ps) {
-    let n = 0; for (let d = prev.period_end; d < ps && n < 1200; d = vphMonthAfter(d)) n++;
-    bill.missed = { from: prev.period_end, to: ps, months: n,
-      words: 'No bill was recorded for ' + (n === 1 ? '' : 'the ' + n + ' months from ') + vphMonthName(prev.period_end) +
-        ', so this bill has no part-month line. Nothing is charged for those days.' };
+  /* A MISSED MONTH (round 2, N2 + S1): no live bill covers the month(s) just before this one, because none was recorded
+     OR because the bill for a month that had started was voided (a voided started month can never be billed again,
+     M4). It starts at the end of the last live bill, or (no live bill at all) at the oldest voided one. HQ is told the
+     month and the money: what the missed months would have come to at today's team counts, worked out by the SAME
+     catch-up walk (each missed month as a bill that carried nobody, then the live chain behind it). It is NOT charged:
+     Dean's decision (builds/row-host-bill-ahead3-30nov.md). */
+  const voids = bills.filter((x) => x && x.status === 'void');
+  const gapFrom = prev ? prev.period_end : (voids.map((x) => x.period_start).sort()[0] || null);
+  if (gapFrom && gapFrom < ps) {
+    const gap = []; for (let d = gapFrom; d < ps && gap.length < 1200; d = vphMonthAfter(d)) gap.unshift({ period_start: d, period_end: vphMonthAfter(d), venues: [] });
+    const n = gap.length, voided = gap.filter((g) => voids.some((x) => x.period_start === g.period_start)).length;
+    const lines = vphCatchUp(links.filter((l) => l && l.status === 'active'), byId, gap.concat(prev ? vphChain(bills, gapFrom) : []));
+    const cents = lines.reduce((t, x) => t + x.amount_cents, 0);
+    bill.missed = { from: gapFrom, to: ps, months: n, voided_months: voided, amount_cents: cents,
+      words: 'No bill covers ' + (n === 1 ? '' : 'the ' + n + ' months from ') + vphMonthName(gapFrom) +
+        ' (' + (voided === n ? (n === 1 ? 'it was voided' : 'they were voided') : voided ? 'not recorded or voided' : 'none was recorded') + '). ' +
+        vphMoney(cents) + ' for those days, at today\'s team counts, is not charged, and this bill cannot charge it.' };
   }
   return { host: host, links: links, ps: ps, pe: pe, bill: bill };
 }

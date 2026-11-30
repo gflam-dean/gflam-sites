@@ -669,12 +669,12 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   DB.vp_host_venues.filter(function (l) { return l.venue_id === V3; })[0].started_at = '2026-12-09T15:00:00Z';
   onDay('2027-01-20');   // nobody billed January
   var mFeb = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-02-01', period_end: '2027-03-01' }, ADMIN);
-  check('M2: after a missed month (January) February has NO part-month line from December\'s bill, and says January was missed',
+  check('M2 + S1: after a missed month (January) February has NO part-month line from December\'s bill, and says January was missed with the money left ($30.00 V1 + $15.00 V3 January + $10.65 V3 10 to 31 Dec = $55.65)',
     mFeb.status === 200 && mFeb.body.part_month.length === 0 && mFeb.body.total_cents === 4500 && mFeb.body.missed && mFeb.body.missed.months === 1 &&
-    mFeb.body.missed.words === 'No bill was recorded for January 2027, so this bill has no part-month line. Nothing is charged for those days.', mFeb.body);
+    mFeb.body.missed.words === 'No bill covers January 2027 (none was recorded). $55.65 for those days, at today\'s team counts, is not charged, and this bill cannot charge it.', mFeb.body);
   var mRec = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2027-02-01', period_end: '2027-03-01', amount_cents: 4500 }, ADMIN);
   check('...and it records (a missed month never stops a host\'s bills for good)', mRec.status === 200 && DB.vp_host_bills.length === 2, mRec);
-  check('the HQ tab shows the missed-month words in the preview', /No bill was recorded for January 2027, so this bill has no part-month line\./.test(T.previewWords(mFeb.body)), T.previewWords(mFeb.body));
+  check('the HQ tab shows the missed-month words in the preview', /No bill covers January 2027 \(none was recorded\)\. \$55\.65 for those days/.test(T.previewWords(mFeb.body)) && mFeb.body.missed.amount_cents === 5565, T.previewWords(mFeb.body));
 
   // SHOULDs: a $0 bill is refused; void is final; a void needs a reason (kept in the audit row).
   world();
@@ -751,11 +751,12 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   function addD(d, n) { return new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10); }
   var MONTHS = ['2026-12-01', '2027-01-01', '2027-02-01', '2027-03-01', '2027-04-01', '2027-05-01', '2027-06-01'];
   function prevMonth(m) { var y = +m.slice(0, 4), mo = +m.slice(5, 7); return mo === 1 ? (y - 1) + '-12-01' : y + '-' + String(mo - 1).padStart(2, '0') + '-01'; }
-  var P = { runs: 0, twice: [], skipped: [], badLine: [], badMissed: [], n1Hit: 0, missedSeen: 0, failedCall: [] };
+  var P = { runs: 0, twice: [], skipped: [], badLine: [], badMissed: [], n1Hit: 0, missedSeen: 0, voidSeen: 0, voidRuns: 0, failedCall: [] };
   async function scenario(kind) {
     world();
     DB.vp_venues.push({ id: V5, name: 'Shell Inn Five', founding_id: null, group_id: null, status: 'active' });
-    var evs = [], skip = kind === 'skip' ? 1 + rnd(5) : -1;
+    var evs = [], skip = kind === 'skip' ? 1 + rnd(5) : -1, vk = kind === 'void' ? rnd(6) : -1;
+    if (vk >= 0) evs.push({ day: MONTHS[vk], order: -1, what: 'void', ps: MONTHS[vk] });
     MONTHS.forEach(function (m, i) {
       if (i === skip) return;
       var before = prevMonth(m), day = i === 0 ? addD('2026-11-20', rnd(11)) : addD(before, 1 + rnd(27));
@@ -766,6 +767,12 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
     var linkDay = {}; linkDay[V1] = '2026-11-01';
     for (var k = 0; k < evs.length; k++) {
       var e = evs[k]; onDay(e.day);
+      if (e.what === 'void') {
+        var vb = DB.vp_host_bills.filter(function (b) { return b.host_id === HA && b.period_start === e.ps && b.status !== 'void'; })[0];
+        var vr = vb && await call('/admin/host-plan/bill-status', { bill_id: vb.id, status: 'void', reason: 'test void' }, ADMIN);
+        if (!vr || vr.status !== 200) P.failedCall.push(['void', e.day, vr && vr.status]);
+        continue;
+      }
       if (e.what === 'link') {
         var lr = await call('/admin/host-plan/venue-link', { host_id: HA, venue_id: e.venue, games: ['trivia'], team_count: e.n }, ADMIN);
         if (lr.status !== 200) P.failedCall.push(['link', e.day, lr.status, lr.body.error]);
@@ -775,6 +782,7 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
       var pv = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: e.ps, period_end: vphMonthAfter(e.ps) }, ADMIN);
       if (pv.status !== 200) { P.failedCall.push(['preview', e.day, e.ps, pv.status, pv.body.error]); continue; }
       if (skip > 0 && e.i === skip + 1) { if (pv.body.missed) P.missedSeen++; else P.badMissed.push([e.ps, pv.body]); }
+      if (vk >= 0 && e.i === vk + 1) { if (pv.body.missed && pv.body.missed.voided_months === 1 && pv.body.missed.months === 1 && pv.body.missed.amount_cents > 0) P.voidSeen++; else P.badMissed.push(['void', e.ps, pv.body.missed]); }
       (pv.body.part_month || []).forEach(function (x) { if (x.to <= prevMonth(e.ps)) P.n1Hit++; });
       var rr = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: e.ps, period_end: vphMonthAfter(e.ps), amount_cents: pv.body.total_cents }, ADMIN);
       if (rr.status !== 200) P.failedCall.push(['record', e.day, e.ps, rr.status, rr.body.error]);
@@ -805,6 +813,97 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   check('PROPERTY: in an unbroken chain no venue-day is skipped, from the link day (or the first bill) to the end of June', P.skipped.length === 0, P.skipped.slice(0, 6));
   check('PROPERTY: every catch-up line is days of ONE month, the link day counted, teams x 250 x days / days in that month half up, before the bill it is on', P.badLine.length === 0, P.badLine.slice(0, 3));
   check('PROPERTY: the runs include the N1 case (a catch-up line two months back) many times, and every bill after a skipped month names it', P.n1Hit >= 5 && P.missedSeen === 30 && P.badMissed.length === 0, [P.n1Hit, P.missedSeen, P.badMissed.slice(0, 2)]);
+
+  section('9. ROUND 2: N2 a voided month that has started (the warning, the missed month and its money), S1 and S2');
+  // Fixture: December recorded in November, voided on 5 Dec ("wrong ref"): December can never be billed again (M4).
+  world();
+  await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 3000 }, ADMIN);
+  onDay('2026-12-05');
+  var n2v = await call('/admin/host-plan/bill-status', { bill_id: DB.vp_host_bills[0].id, status: 'void', reason: 'wrong ref' }, ADMIN);
+  var n2re = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 3000 }, ADMIN);
+  var n2Jan = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-01-01', period_end: '2027-02-01' }, ADMIN);
+  check('N2: December voided on 5 Dec cannot be recorded again (409), and January\'s preview NAMES December with its $30.00',
+    n2v.status === 200 && n2re.status === 409 && n2Jan.status === 200 && n2Jan.body.total_cents === 3000 && n2Jan.body.part_month.length === 0 && n2Jan.body.missed && n2Jan.body.missed.months === 1 && n2Jan.body.missed.voided_months === 1 && n2Jan.body.missed.amount_cents === 3000
+    && n2Jan.body.missed.words === 'No bill covers December 2026 (it was voided). $30.00 for those days, at today\'s team counts, is not charged, and this bill cannot charge it.', n2Jan.body);
+  check('N2 default: the voided month is NOT charged again on the next bill (warn and show it; Dean decides)', n2Jan.body.total_cents === n2Jan.body.month_cents && n2Jan.body.part_cents === 0, n2Jan.body);
+  // A voided month that has NOT started yet can be recorded again, and then nothing is missed.
+  world();
+  await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 3000 }, ADMIN);
+  onDay('2026-11-25');
+  await call('/admin/host-plan/bill-status', { bill_id: DB.vp_host_bills[0].id, status: 'void', reason: 'typo' }, ADMIN);
+  var n2ok = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 3000 }, ADMIN);
+  onDay('2026-12-15');
+  var n2Jan2 = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-01-01', period_end: '2027-02-01' }, ADMIN);
+  check('N2: December voided on 25 Nov (not started) is recorded again, and January then names no missed month', n2ok.status === 200 && n2Jan2.status === 200 && !n2Jan2.body.missed, [n2ok.status, n2Jan2.body.missed]);
+  // Two months gone: December voided, January never recorded: February names both, with both months' money.
+  world();
+  await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 3000 }, ADMIN);
+  onDay('2026-12-02');
+  await call('/admin/host-plan/bill-status', { bill_id: DB.vp_host_bills[0].id, status: 'void', reason: 'wrong host' }, ADMIN);
+  onDay('2027-01-10');
+  var n2Feb = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-02-01', period_end: '2027-03-01' }, ADMIN);
+  check('N2: December voided and January never recorded: February says the 2 months from December, $60.00',
+    n2Feb.status === 200 && n2Feb.body.missed && n2Feb.body.missed.months === 2 && n2Feb.body.missed.voided_months === 1 && n2Feb.body.missed.amount_cents === 6000 && /^No bill covers the 2 months from December 2026 \(not recorded or voided\)\. \$60\.00 /.test(n2Feb.body.missed.words), n2Feb.body.missed);
+
+  // A venue linked during the voided month: the voided bill never counts as paid, so no catch-up line from it.
+  world();
+  await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 3000 }, ADMIN);
+  onDay('2026-12-02');
+  await call('/admin/host-plan/venue-link', { host_id: HA, venue_id: V3, games: ['trivia'], team_count: 6 }, ADMIN);
+  linkedToday(V3);
+  onDay('2026-12-05');
+  await call('/admin/host-plan/bill-status', { bill_id: DB.vp_host_bills[0].id, status: 'void', reason: 'wrong ref' }, ADMIN);
+  var n2v3 = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-01-01', period_end: '2027-02-01' }, ADMIN);
+  check('N2: a voided bill is never part of the chain: V3 linked 2 Dec gets no December line on January; December ($30.00 + V3 2 to 31 Dec $14.52 = $44.52) is named as missed',
+    n2v3.status === 200 && n2v3.body.part_month.length === 0 && n2v3.body.total_cents === 4500 && n2v3.body.missed && n2v3.body.missed.amount_cents === 4452, n2v3.body);
+
+  // PROPERTY, void family: a started month's bill voided on its 1st, in 20 more random runs.
+  for (var sv = 0; sv < 20; sv++) await scenario('void');
+  check('PROPERTY (void): 20 runs with a started month voided: no venue-day charged twice, every call 200, and the next bill names the voided month with its money',
+    P.twice.length === 0 && P.failedCall.length === 0 && P.voidSeen === 20 && P.badMissed.length === 0 && P.runs === 110, [P.twice.slice(0, 3), P.failedCall.slice(0, 3), P.voidSeen, P.badMissed.slice(0, 2)]);
+
+  // N2 (a): HQ's Void button warns, with the month and the amount, for a month that has started; not for one ahead.
+  globalThis.fetch = function (url, opts) {
+    var u = String(url);
+    if (u.indexOf('https://hq.example/') !== 0) return underFetch(url, opts);
+    var h = (opts && opts.headers) || {};
+    return _d.fetch(req(u.slice('https://hq.example'.length), JSON.parse(opts.body), h.Authorization ? { Authorization: h.Authorization } : {}), ENV).then(function (r) {
+      return { ok: r.status >= 200 && r.status < 300, status: r.status, json: function () { return Promise.resolve(JSON.parse(r.body)); } };
+    });
+  };
+  CUR = ADMIN;
+  function btn(attrs, hostId) {
+    var row = { getAttribute: function (k) { return k === 'data-vph-host' ? hostId : null; } };
+    var b = { id: '', getAttribute: function (k) { return k in attrs ? attrs[k] : null; }, closest: function (sel) { return sel === 'button' ? b : row; } };
+    return { target: b };
+  }
+  var ASKED = [], SAY = { confirm: true, prompt: 'wrong ref' };
+  globalThis.confirm = function (m) { ASKED.push(['confirm', m]); return SAY.confirm; };
+  globalThis.prompt = function (m) { ASKED.push(['prompt', m]); return SAY.prompt; };
+  world();
+  await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 3000 }, ADMIN);
+  var dec = DB.vp_host_bills[0];
+  onDay('2026-11-25');
+  await VPHostsHQ.load();
+  ASKED = [];
+  await T.onClick(btn({ 'data-vph-act': 'bstatus', 'data-bill': dec.id, 'data-to': 'void' }, HA));
+  check('N2 (a): voiding December on 25 Nov (not started) asks only for the reason, no month-lost warning',
+    ASKED.length === 1 && ASKED[0][0] === 'prompt' && DB.vp_host_bills[0].status === 'void', ASKED);
+  world();
+  await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 3000 }, ADMIN);
+  dec = DB.vp_host_bills[0];
+  onDay('2026-12-05');
+  await VPHostsHQ.load();
+  ASKED = []; SAY.confirm = false;
+  await T.onClick(btn({ 'data-vph-act': 'bstatus', 'data-bill': dec.id, 'data-to': 'void' }, HA));
+  check('N2 (a): voiding December on 5 Dec warns first, in plain words with the month and the bill\'s amount; No stops it (no reason asked, still recorded)',
+    ASKED.length === 1 && ASKED[0][0] === 'confirm' && ASKED[0][1] === 'Voiding this bill means December 2026 cannot be billed again. $30.00 will not be charged. Continue?' && DB.vp_host_bills[0].status === 'recorded', ASKED);
+  ASKED = []; SAY.confirm = true;
+  await T.onClick(btn({ 'data-vph-act': 'bstatus', 'data-bill': dec.id, 'data-to': 'void' }, HA));
+  check('N2 (a): Yes, then the reason: the bill is void', ASKED.length === 2 && ASKED[0][0] === 'confirm' && ASKED[1][0] === 'prompt' && DB.vp_host_bills[0].status === 'void', ASKED);
+  check('N2 (a): the warning is on the Brisbane day: 1 Dec 00:30 Brisbane (30 Nov UTC) has started December, 30 Nov 23:30 has not',
+    T.voidWarning({ period_start: '2026-12-01', amount_cents: 3000 }, Date.parse('2026-11-30T14:30:00Z')) !== '' && T.voidWarning({ period_start: '2026-12-01', amount_cents: 3000 }, Date.parse('2026-11-30T13:30:00Z')) === '');
+  globalThis.fetch = underFetch;
 
   print('');
   if (bad) { print(bad + ' of ' + ran + ' CHECKS FAILED'); throw new Error(bad + ' failed'); }

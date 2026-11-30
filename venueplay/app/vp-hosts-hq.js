@@ -59,6 +59,20 @@
     if (!ps || !pe) return { error: "Pick the period first, then Preview a bill." };
     return { act: ACT.record(hostId, ps, pe, c, String(ref || "").trim()) };
   }
+  var MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  function monthName(d) { d = String(d || ""); return MONTHS[+d.slice(5, 7) - 1] + " " + d.slice(0, 4); }
+  function brisToday(now) { return new Date((now == null ? Date.now() : now) + 10 * 36e5).toISOString().slice(0, 10); }
+  /* Voiding the bill of a month that has STARTED (Brisbane day) loses that month for good: only next month can be
+     billed (review 30 Nov round 2, N2). Say so, with the month and the money, before the reason is asked. */
+  function voidWarning(b, now) {
+    if (!b || !b.period_start || brisToday(now) < b.period_start) return "";
+    return "Voiding this bill means " + monthName(b.period_start) + " cannot be billed again. " + money(b.amount_cents) + " will not be charged. Continue?";
+  }
+  function findBill(id) {
+    var hs = (S.data && S.data.hosts) || [];
+    for (var i = 0; i < hs.length; i++) for (var j = 0; j < (hs[i].bills || []).length; j++) if (hs[i].bills[j].id === id) return hs[i].bills[j];
+    return null;
+  }
   var NEXT = { recorded: ["invoiced", "paid", "void"], invoiced: ["paid", "void"], paid: ["void"], void: [] };
   var NEXT_WORD = { invoiced: "Invoiced", paid: "Paid", void: "Void" };
   function billRow(b) {
@@ -232,6 +246,8 @@
       var why = "";
       if (to === "void") {
         if (!root.prompt) return;
+        var warn = voidWarning(findBill(t.getAttribute("data-bill")));
+        if (warn && (!root.confirm || !root.confirm(warn))) return;
         why = String(root.prompt("Void this bill? It stays on record as void and cannot be undone. Say why:", "") || "").trim();
         if (!why) return;
       }
@@ -248,6 +264,6 @@
     })();
   }
 
-  root.VPHostsHQ = { load: load, _t: { S: S, listHtml: listHtml, hostHtml: hostHtml, ACT: ACT, act: act, onClick: onClick, cents: cents, recordFrom: recordFrom, previewWords: previewWords } };
+  root.VPHostsHQ = { load: load, _t: { S: S, listHtml: listHtml, hostHtml: hostHtml, ACT: ACT, act: act, onClick: onClick, cents: cents, recordFrom: recordFrom, previewWords: previewWords, voidWarning: voidWarning } };
   if (doc && doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", start); else if (doc) start();
 })(typeof window !== "undefined" ? window : this);
