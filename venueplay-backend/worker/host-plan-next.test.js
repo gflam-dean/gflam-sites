@@ -1424,6 +1424,32 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   check('a long name is cut back to the last whole word: "Quiz Co - The Longest Trivia", never "...Trivia Com"',
     mw10.body.brand === 'made' && (brands(HOSTB)[0] || {}).name === 'Quiz Co - The Longest Trivia', DB.vp_host_brands);
 
+  /* FIX 2 (builds/review-host-name-on-tv-fix-30nov.md S1, S2, NICE). */
+  world();
+  DB.vp_host_accounts[1].trading_name = 'Quiz Co - The Longest Trivia - Company';
+  var dd10 = await call('/admin/host-plan/venue-link', { host_id: HB, venue_id: V3, games: ['trivia'], team_count: 6 }, ADMIN);
+  check('after the whole-word cut no dangling dash: "Quiz Co - The Longest Trivia", never "...Trivia -"',
+    dd10.body.brand === 'made' && (brands(HOSTB)[0] || {}).name === 'Quiz Co - The Longest Trivia', DB.vp_host_brands);
+  var c1Seen = [];
+  var c1Names = ['\u0085\u0085', '\u3164\u115f\u1160\uffa0', '\u00ad\u034f\u180e\u0080\u009f'];
+  for (var c1 = 0; c1 < c1Names.length; c1++) {
+    world(); DB.vp_host_accounts[1].trading_name = c1Names[c1];
+    var c1r = await call('/admin/host-plan/venue-link', { host_id: HB, venue_id: V3, games: ['trivia'], team_count: 6 }, ADMIN);
+    c1Seen.push([c1r.status, c1r.body.brand, c1r.body.access, brands(HOSTB).length, seeded().length]);
+  }
+  check('a name of only C1 controls (U+0085), Hangul fillers, soft hyphens or U+180E: no_name, no card, the link stands',
+    c1Seen.every(function (o) { return o[0] === 200 && o[1] === 'no_name' && o[2] === 'made' && o[3] === 0 && o[4] === 0; }), c1Seen);
+  world();
+  DB.vp_host_accounts[1].trading_name = 'Quiz\u00adCo \u0085Trivia\u3164 Night';
+  var sh10 = await call('/admin/host-plan/venue-link', { host_id: HB, venue_id: V3, games: ['trivia'], team_count: 6 }, ADMIN);
+  check('soft hyphens, C1 controls and Hangul fillers inside a name are taken out',
+    sh10.body.brand === 'made' && (brands(HOSTB)[0] || {}).name === 'QuizCo Trivia Night', DB.vp_host_brands);
+  world();
+  DB.vp_host_accounts[1].trading_name = 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\ud83c\udde6\ud83c\uddfaabc';
+  var hf10 = await call('/admin/host-plan/venue-link', { host_id: HB, venue_id: V3, games: ['trivia'], team_count: 6 }, ADMIN);
+  check('a hard cut through a flag drops the half flag (a lone regional indicator never reaches the card)',
+    hf10.body.brand === 'made' && (brands(HOSTB)[0] || {}).name === 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx', DB.vp_host_brands);
+
   /* S4: HQ shows the SAME name before Link. The Worker's own vphSeedName (taken out of the file, never a copy) and the
      page's hqTvName agree on 30 names, emoji, hidden characters and long ones among them. */
   var seedParts = ['const VPB_HOSTED_NAME_MAX = \\d+;[^\\n]*', 'function vpbHostedName\\(v\\) \\{[\\s\\S]*?\\n\\}', 'function vphSeedName\\(v\\) \\{[\\s\\S]*?\\n\\}']
@@ -1434,18 +1460,27 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
     '\u200b\u200b\u200b', 'Quiz\u202e Co\u200b B\u2066', '\ufeffQuiz Night', 'A\u2014B', 'A \u2014 B', 'Tab\there\nnew line', '  lots    of   spaces   ',
     'ExactlyThirtyTwoCharactersLong!!', 'Exactly Thirty Two Letters Long!', 'Exactly Thirty Two Letters Long! and more', 'Short Then AVeryVeryVeryVeryLongWordHere',
     'Ab AVeryVeryVeryVeryVeryLongWordHereToo', "O'Reilly & Sons Trivia", 'venueplay HQ', '&lt;script&gt;', 'Caf\u00e9 Quiz \u00e9\u00e8 Masters Of Trivia Land', 'Quiz\u00a0Co\u00a0Non\u00a0Break',
-    '\u0007bell\u007f', '\u5fc3\u5fc3\u5fc3 Trivia', 'The Trivia Kings \ud83d\udc51\ud83d\udc51\ud83d\udc51\ud83d\udc51\ud83d\udc51\ud83d\udc51\ud83d\udc51'];
+    '\u0007bell\u007f', '\u5fc3\u5fc3\u5fc3 Trivia', 'The Trivia Kings \ud83d\udc51\ud83d\udc51\ud83d\udc51\ud83d\udc51\ud83d\udc51\ud83d\udc51\ud83d\udc51',
+    'Quiz Co - The Longest Trivia - Company', 'x - x - x - x - x - x - x - x - x - x - x', 'Quiz, Co & The Longest Trivia, & Company', '\u0085\u0085',
+    '\u3164\u115f\u1160\uffa0', 'Quiz\u00adCo \u0085Trivia\u3164 Night', 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\ud83c\udde6\ud83c\uddfaabc',
+    'xxxxxxxxxxxxxxxxxxxxxxxxxxxx\ud83c\udde6\ud83c\uddfa\ud83c\uddf3\ud83c\uddff'];
   var disagree = typeof wSeed === 'function' && typeof T.hqTvName === 'function' ? NAMES30.filter(function (n) { return wSeed(n) !== T.hqTvName(n); }) : ['(a function is missing)'];
-  check('HQ\'s "Shown on the TV as" name and the Worker\'s card name agree on 30 names (emoji, zero-width, bidi, long, markup)',
-    NAMES30.length === 30 && disagree.length === 0, disagree.map(function (n) { return [n, wSeed && wSeed(n), T.hqTvName && T.hqTvName(n)]; }));
-  check('...and none of the 30 ends on half an emoji, is over 32 or carries a hidden character',
-    typeof wSeed === 'function' && NAMES30.every(function (n) { var o = wSeed(n); return o.length <= 32 && !loneSur(o) && !/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff<>]/.test(o); }));
+  check('HQ\'s "Shown on the TV as" name and the Worker\'s card name agree on 38 names (emoji, zero-width, bidi, C1, flags, long, markup)',
+    NAMES30.length === 38 && disagree.length === 0, disagree.map(function (n) { return [n, wSeed && wSeed(n), T.hqTvName && T.hqTvName(n)]; }));
+  check('...and none of the 38 ends on half an emoji or half a flag, ends on a dangling " -", "," or "&" after a cut, is over 32 or carries a hidden character',
+    typeof wSeed === 'function' && NAMES30.every(function (n) { var o = wSeed(n), ri = o.match(/(?:\ud83c[\udde6-\uddff])+$/);
+      return o.length <= 32 && !loneSur(o) && !/[\u0080-\u009f\u00ad\u034f\u115f\u1160\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2069\u3164\ufeff\uffa0<>]/.test(o)
+        && !(String(n || '').length > 32 && /[\s,&-]$/.test(o)) && !(ri && (ri[0].length / 2) % 2 === 1); }), NAMES30.map(function (n) { return wSeed && wSeed(n); }));
   var hh = T.hostHtml({ id: HB, trading_name: 'Quiz & <b>Co</b> \u2014 The Longest Trivia Company In Town', status: 'active', venues: [], bills: [] }, 'advance');
   var tvAt = hh.indexOf('Shown on the TV as: <b>Quiz &amp; bCo/b - The Longest</b>'), linkAt = hh.indexOf('data-vph-act="link"');
   check('the host\'s card in HQ says "Shown on the TV as: <the cleaned name>", escaped, above the Link (Add venue) button',
     /data-vph-tvname/.test(hh) && tvAt > 0 && linkAt > tvAt, hh.slice(0, 600));
   var hh0 = T.hostHtml({ id: HB, trading_name: '\u200b\u200b', status: 'active', venues: [], bills: [] }, 'advance');
   check('...and a host with no usable name says nothing will show', /Shown on the TV as: nothing \(no usable name\)/.test(hh0), hh0.slice(0, 600));
+  var hh1 = T.hostHtml({ id: HB, trading_name: '\u0085\u3164\u00ad', status: 'active', venues: [], bills: [] }, 'advance');
+  var hh2 = T.hostHtml({ id: HB, trading_name: 'Quiz Co - The Longest Trivia - Company', status: 'active', venues: [], bills: [] }, 'advance');
+  check('HQ: a name of only C1 controls / Hangul fillers / soft hyphens says nothing will show; a dangling dash is not shown',
+    /Shown on the TV as: nothing \(no usable name\)/.test(hh1) && hh2.indexOf('Shown on the TV as: <b>Quiz Co - The Longest Trivia</b>') > 0, [hh1.slice(0, 300), hh2.slice(0, 300)]);
 
   /* S4: after Link and Give access, HQ shows the brand answer in plain words (through the real Worker). */
   globalThis.fetch = function (url, opts) {

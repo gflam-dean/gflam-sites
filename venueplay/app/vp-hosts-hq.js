@@ -39,10 +39,11 @@
   /* THE NAME THE TV WILL SHOW (review-host-name-on-tv-30nov S4): the SAME cleaning as the billing Worker's vphSeedName
      (venueplay-api-FULL.js), shown on the host's card before Link, so the person linking SEES what goes on a pub TV.
      Hidden characters out, em dash to " - ", no control characters or < >, spaces squeezed, at most 32 cut back to the
-     last space, never half an emoji. host-plan-next section 10 runs this and the Worker's on the same 30 names. */
+     last space, never half an emoji; C1 controls, soft hyphen and Hangul fillers out too; after a cut no dangling
+     " -", "," or "&" and never half a flag. host-plan-next section 10 runs this and the Worker's on the same 30 names. */
   var TV_NAME_MAX = 32;
   function hqTvName(v) {
-    var f = String(v == null ? "" : v).replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, "").replace(/\s*\u2014\s*/g, " - ")
+    var f = String(v == null ? "" : v).replace(/[\u0080-\u009f\u00ad\u034f\u115f\u1160\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2069\u3164\ufeff\uffa0]/g, "").replace(/\s*\u2014\s*/g, " - ")
       .replace(/[\u0000-\u001f\u007f<>]/g, "").replace(/\s+/g, " ").trim();
     var s = f;
     if (f.length > TV_NAME_MAX) {
@@ -51,6 +52,11 @@
       if (f.charAt(TV_NAME_MAX) !== " " && sp >= 8) s = s.slice(0, sp);
     }
     s = s.replace(/[\ud800-\udbff]$/, "").replace(/^[\udc00-\udfff]/, "");
+    if (f.length > TV_NAME_MAX) {
+      s = s.replace(/[\s,&-]+$/, "");
+      var ri = s.match(/(?:\ud83c[\udde6-\uddff])+$/);
+      if (ri && (ri[0].length / 2) % 2 === 1) s = s.slice(0, -2).replace(/[\s,&-]+$/, "");
+    }
     return s.replace(/[\u0000-\u001f\u007f<>]/g, "").replace(/\s+/g, " ").trim().slice(0, TV_NAME_MAX);
   }
   /* What Link / Give access did about the Hosted by card (the Worker's brand answer), in plain words. */

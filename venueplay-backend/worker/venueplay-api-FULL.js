@@ -30071,10 +30071,13 @@ async function vphStaffEnsure(env, host, venueId, games) {
    U+200B was a "hosted by" with a blank, U+202E could turn the TV text round); an em dash becomes " - "; then the card's
    own cleaning. Over 32 it is cut back to the last space (past the 8th character) so the TV never says "...Trivia Com",
    and never on half an emoji (a lone high surrogate at the end, a lone low one at the start). The card's own vpbHostedName
-   has the last word, so the result always passes the card's rule. HQ > Hosts (venueplay/app/vp-hosts-hq.js, hqTvName)
+   has the last word, so the result always passes the card's rule. Fix 2 (review-host-name-on-tv-fix-30nov S1/S2): C1
+   controls, soft hyphen, U+034F, the Hangul fillers and U+180E go too (a name of only those is no_name); after a cut a
+   dangling " -", "," or "&" is trimmed ("...Trivia -" -> "...Trivia") and half a flag (an odd lone regional indicator)
+   is dropped. U+200D (ZWJ) is still stripped up front, so a family emoji shows as its people. HQ > Hosts (venueplay/app/vp-hosts-hq.js, hqTvName)
    shows the same name before Link: host-plan-next section 10 runs both on the same 30 names and they must agree. */
 function vphSeedName(v) {
-  const f = String(v == null ? '' : v).replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '').replace(/\s*\u2014\s*/g, ' - ')
+  const f = String(v == null ? '' : v).replace(/[\u0080-\u009f\u00ad\u034f\u115f\u1160\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2069\u3164\ufeff\uffa0]/g, '').replace(/\s*\u2014\s*/g, ' - ')
     .replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim();
   let s = f;
   if (f.length > VPB_HOSTED_NAME_MAX) {
@@ -30083,6 +30086,11 @@ function vphSeedName(v) {
     if (f.charAt(VPB_HOSTED_NAME_MAX) !== ' ' && sp >= 8) s = s.slice(0, sp);
   }
   s = s.replace(/[\ud800-\udbff]$/, '').replace(/^[\udc00-\udfff]/, '');
+  if (f.length > VPB_HOSTED_NAME_MAX) {
+    s = s.replace(/[\s,&-]+$/, '');
+    const ri = s.match(/(?:\ud83c[\udde6-\uddff])+$/);
+    if (ri && (ri[0].length / 2) % 2 === 1) s = s.slice(0, -2).replace(/[\s,&-]+$/, '');
+  }
   return vpbHostedName(s);
 }
 async function vphBrandSeed(env, host, venueId, linkId, via, a) {
