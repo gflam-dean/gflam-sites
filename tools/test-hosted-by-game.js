@@ -99,6 +99,32 @@ function card(r, g) { return r && r.body && r.body[g]; }
   show('before migration 181: nothing to show, and no error', r.status === 200 && r.body.trivia === null && r.body.musical === null, JSON.stringify(r));
   fetch = realFetch;
 
+  print('a host-plan host: the card venue-link makes from their sign-up name reaches the TV (row-host-name-on-tv-30nov)');
+  /* The billing Worker's OWN naming, taken out of venueplay-api-FULL.js (never a copy): vphSeedName -> vpbHostedName. */
+  var API = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
+  var seedSrc = ['const VPB_HOSTED_NAME_MAX = \\d+;[^\\n]*', 'function vpbHostedName\\(v\\) \\{[\\s\\S]*?\\n\\}', 'function vphSeedName\\(v\\) \\{[\\s\\S]*?\\n\\}'].map(function (re) { var m = API.match(new RegExp(re)); return m ? m[0] : ''; });
+  var seedName = (seedSrc.every(Boolean)) ? (new Function(seedSrc.join('\n') + '\nreturn vphSeedName;'))() : null;
+  show('the billing Worker has the seed naming (vphSeedName)', typeof seedName === 'function');
+  if (seedName) {
+    world();
+    var PLANH = U(20);
+    /* What venue-link writes for a self-signed-up host: a host row with Hosted by on for the linked games, and a card
+       named from trading_name (host-plan-next.test.js section 10 runs that route on the real billing Worker). */
+    DB.vp_venue_staff.push({ id: 's9', auth_user_id: PLANH, venue_id: ELSE, role: 'host', display_name: 'Rehearsal Host 1Dec', hosted_by: { trivia: true, musical: true } });
+    DB.vp_host_brands.push({ auth_user_id: PLANH, name: seedName('Rehearsal Host 1Dec') });
+    var ph = await ask(PLANH, ELSE);
+    show('the plan venue\'s TV gets "Rehearsal Host 1Dec" for trivia and musical bingo, no logo yet',
+      ph.status === 200 && card(ph, 'trivia') && card(ph, 'trivia').name === 'Rehearsal Host 1Dec' && card(ph, 'trivia').logo_url === '' && card(ph, 'musical') && card(ph, 'musical').name === 'Rehearsal Host 1Dec', JSON.stringify(ph));
+    DB.vp_host_brands[1].name = seedName('Quiz <img src=x onerror=1> \u2014 A Very Long Trivia Company Name');
+    ph = await ask(PLANH, ELSE);
+    var nm = card(ph, 'trivia') ? card(ph, 'trivia').name : '';
+    show('  a name typed with markup and an em dash reaches the TV with neither, at most 32 characters', nm && !/[<>\u2014]/.test(nm) && nm.length <= 32 && nm.indexOf('Quiz img src=x onerror=1 - A') === 0, nm);
+    DB.vp_venue_staff[5].hosted_by = null;
+    ph = await ask(PLANH, ELSE);
+    show('  Hosted by off at that venue: the card is not shown', ph.status === 200 && ph.body.trivia === null && ph.body.musical === null, JSON.stringify(ph));
+    world();
+  }
+
   print('the console and the TV halves of /app/vp-hostedby.js');
   var window = { addEventListener: function () {}, innerWidth: 1920, innerHeight: 1080 };
   var document = { getElementById: function () { return null; }, createElement: function () { return {}; } };

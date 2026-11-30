@@ -36,6 +36,38 @@
   function $(id) { return doc.getElementById(id); }
   function teams(n) { n = n || 0; return n + (n === 1 ? " team" : " teams"); }
   function money(c) { return "$" + ((c || 0) / 100).toFixed(2); }
+  /* THE NAME THE TV WILL SHOW (review-host-name-on-tv-30nov S4): the SAME cleaning as the billing Worker's vphSeedName
+     (venueplay-api-FULL.js), shown on the host's card before Link, so the person linking SEES what goes on a pub TV.
+     Hidden characters out, em dash to " - ", no control characters or < >, spaces squeezed, at most 32 cut back to the
+     last space, never half an emoji; C1 controls, soft hyphen and Hangul fillers out too; after a cut no dangling
+     " -", "," or "&" and never half a flag. host-plan-next section 10 runs this and the Worker's on the same 30 names. */
+  var TV_NAME_MAX = 32;
+  function hqTvName(v) {
+    var f = String(v == null ? "" : v).replace(/[\u0080-\u009f\u00ad\u034f\u115f\u1160\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2069\u3164\ufeff\uffa0]/g, "").replace(/\s*\u2014\s*/g, " - ")
+      .replace(/[\u0000-\u001f\u007f<>]/g, "").replace(/\s+/g, " ").trim();
+    var s = f;
+    if (f.length > TV_NAME_MAX) {
+      s = f.slice(0, TV_NAME_MAX);
+      var sp = s.lastIndexOf(" ");
+      if (f.charAt(TV_NAME_MAX) !== " " && sp >= 8) s = s.slice(0, sp);
+    }
+    s = s.replace(/[\ud800-\udbff]$/, "").replace(/^[\udc00-\udfff]/, "");
+    if (f.length > TV_NAME_MAX) {
+      s = s.replace(/[\s,&-]+$/, "");
+      var ri = s.match(/(?:\ud83c[\udde6-\uddff])+$/);
+      if (ri && (ri[0].length / 2) % 2 === 1) s = s.slice(0, -2).replace(/[\s,&-]+$/, "");
+    }
+    return s.replace(/[\u0000-\u001f\u007f<>]/g, "").replace(/\s+/g, " ").trim().slice(0, TV_NAME_MAX);
+  }
+  /* What Link / Give access did about the Hosted by card (the Worker's brand answer), in plain words. */
+  var BRAND_WORDS = {
+    made: "Hosted by card made.",
+    had: "Hosted by card: they already had one, left as it is.",
+    no_name: "Hosted by card: no name to show, so none made.",
+    no_login: "Hosted by card: no login yet. Tap Give access once they have signed in.",
+    failed: "Hosted by card: could not make the card. Tap Give access to try again."
+  };
+  function brandWords(b) { return BRAND_WORDS[b] ? " " + BRAND_WORDS[b] : ""; }
   function gamesText(g) { return GAMES.filter(function (x) { return (g || []).indexOf(x[0]) >= 0; }).map(function (x) { return x[1]; }).join(", ") || "None"; }
 
   /* ---- what each button sends: one place, so the test reads the same bodies the page sends ---- */
@@ -147,6 +179,12 @@
     return on ? "Turn hand billing on for " + name + "? HQ then bills them by hand each month and records the bills here. Nothing is charged or sent."
       : "Turn hand billing off for " + name + "? No bill can be recorded for them until it is on again. Bills already recorded stay. Nothing is charged or sent.";
   }
+  function tvNameHtml(h) {
+    var n = hqTvName(h.trading_name);
+    return '<div class="note" data-vph-tvname style="margin:2px 0 0">' + (n
+      ? "Shown on the TV as: <b>" + esc(n) + "</b> (unless they have set their own)"
+      : "Shown on the TV as: nothing (no usable name)") + "</div>";
+  }
   function hostHtml(h, timing) {
     var id = esc(h.id), m = S.msg[h.id];
     var venues = h.venues || [];
@@ -154,6 +192,7 @@
       + '<div class="rowbetween"><div><b style="font-size:16px">' + esc(h.trading_name) + "</b>"
       + ' <span class="badge" data-vph-status>' + esc(STATUS[h.status] || h.status) + "</span>"
       + planBadge(h)
+      + tvNameHtml(h)
       + '<div class="note" style="margin:2px 0 0">' + esc(h.contact_name || "") + (h.src ? " · from " + esc(h.src) : "") + " · " + esc(teams(h.total_teams)) + " across " + venues.length + (venues.length === 1 ? " venue" : " venues") + "</div></div>"
       + '<span class="sp"></span>'
       + billingSwitchHtml(h)
@@ -261,11 +300,13 @@
       var words = j.warning ? j.warning : a[0] === "/admin/host-plan/bill-preview" ? previewWords(j)
         : a[0] === "/admin/host-plan/bill-record" ? "Recorded " + money(j.bill && j.bill.amount_cents) + ". Nothing was charged or sent."
         : a[0] === "/admin/host-plan/manual-billing" ? (j.plan_on ? "Hand billing is on for this host." : "Hand billing is off for this host.")
+        : (a[0] === "/admin/host-plan/venue-link" || a[0] === "/admin/host-plan/venue-access") ? "Done." + brandWords(j.brand)
         : "Done.";
       // A missed month is money not charged: red, like a warning (review 30 Nov round 2, S1). So is a recorded bill with a
       // catch-up line at today's count (round 4, F1).
       var recWarn = a[0] === "/admin/host-plan/bill-record" && !j.warning ? countWarn(j) : "";
       S.msg[hostId] = { text: words + recWarn, bad: !!j.warning || !!(a[0] === "/admin/host-plan/bill-preview" && (j.missed || countWarn(j))) || !!recWarn };
+      if (j.brand === "failed") S.msg[hostId].bad = true;   // the card could not be made: HQ must see it (review S3)
       if (a[0] === "/admin/host-plan/bill-preview") { S.preview[hostId] = j; draw(); return j; }
       return load().then(function () { draw(); return j; });
     });
@@ -349,6 +390,6 @@
     })();
   }
 
-  root.VPHostsHQ = { load: load, _t: { S: S, listHtml: listHtml, hostHtml: hostHtml, ACT: ACT, act: act, onClick: onClick, cents: cents, recordFrom: recordFrom, previewWords: previewWords, voidWarning: voidWarning, countAsk: countAsk, billingSwitchHtml: billingSwitchHtml, billingAskWords: billingAsk } };
+  root.VPHostsHQ = { load: load, _t: { S: S, listHtml: listHtml, hostHtml: hostHtml, ACT: ACT, act: act, onClick: onClick, cents: cents, recordFrom: recordFrom, previewWords: previewWords, voidWarning: voidWarning, countAsk: countAsk, billingSwitchHtml: billingSwitchHtml, billingAskWords: billingAsk, hqTvName: hqTvName, brandWords: brandWords } };
   if (doc && doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", start); else if (doc) start();
 })(typeof window !== "undefined" ? window : this);
