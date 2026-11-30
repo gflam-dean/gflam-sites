@@ -6865,6 +6865,11 @@ async function handleHostGame(request, env, json) {
   if (session.status === 'finished' || session.status === 'cancelled') return json({ error: 'This session is closed' }, 409);
   const staff = await requireStaff(env, authUserId, session.venue_id, 'host');   // ENFORCED: staff at the session's venue (also kill-switch, in the host's words)
   if (!isDemoSession(session) && await venueTermsPending(env, session.venue_id)) return termsFirstReply(json);   // a prospect venue ticks section 6 first (migration 122); the demo comes before it
+  /* A host-plan venue's trivia or musical bingo starts from its host's own login (venueHostPlanHold, OFF unless VPH_HOST_PLAN). */
+  if (!isDemoSession(session) && (isTrivia || isMusical)) {
+    const held = await venueHostPlanHold(env, session.venue_id, isTrivia ? 'trivia' : 'musical', authUserId, staff);
+    if (held) return json({ error: held, code: 'host_plan_game' }, 403);
+  }
 
   // Once-a-week limit for trivia + musical bingo, checked BEFORE the rollover below so a
   // blocked start can never finish the game already running. Extra rounds within THIS
@@ -15138,6 +15143,33 @@ async function venueTermsPending(env, venueId) {
 }
 function termsFirstReply(json) {
   return json({ error: TERMS_FIRST_MSG, code: 'terms_first' }, 403);
+}
+
+/* THE HOST PLAN'S VENUE LOCK (host-build-30nov.md Job 4; migration 235). A trivia host on the host plan pays for the
+   venues it runs that are not on venueplay (vp_host_venues, one ACTIVE host per venue, games trivia and/or musical).
+   At such a venue THOSE games start only from the host's own login: another login there (the venue's own) is refused at
+   /host/game with words that say why. Bingo, raffles and the members draw are the venue's and are never touched, and
+   an HQ admin (View as) is never held.
+   OFF UNLESS VPH_HOST_PLAN is exactly '1' on THIS Worker: then nothing is read and every venue starts exactly as before.
+   FAILS OPEN: the lock is about who the host plan is for, not safety, so a read that fails (or migration 235 not run)
+   never stops a night; it starts as it would have, and the fault is logged without any id. Two rows by key, limited. */
+const HOST_PLAN_HOLD_MSG = 'This game is run here by your trivia host on their venueplay host plan, so it starts from their login. Call us if that is not right.';
+async function venueHostPlanHold(env, venueId, game, authUserId, staff) {
+  if (!(env && String(env.VPH_HOST_PLAN || '') === '1')) return null;
+  if (staff && staff.is_admin) return null;
+  try {
+    assertUuid(venueId, 'venue_id');
+    const links = await sbGet(env, 'vp_host_venues', 'venue_id=eq.' + enc(venueId) + '&status=eq.active&select=host_id,games&limit=1');
+    const link = Array.isArray(links) ? links[0] : null;
+    if (!link || !Array.isArray(link.games) || link.games.indexOf(game) < 0) return null;
+    const hosts = await sbGet(env, 'vp_host_accounts', 'id=eq.' + enc(link.host_id) + '&select=auth_user_id&limit=1');
+    const host = Array.isArray(hosts) ? hosts[0] : null;
+    if (host && host.auth_user_id && String(host.auth_user_id) === String(authUserId)) return null;
+    return HOST_PLAN_HOLD_MSG;
+  } catch (e) {
+    console.error('host plan lock read failed; the game starts as before');
+    return null;
+  }
 }
 
 // Verify the player: read X-Player-Token, sha256 it, match vp_players.token_hash.
