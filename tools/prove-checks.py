@@ -2753,6 +2753,11 @@ MUTATIONS = [
      "\\u0110\\u0142\\u0141",
      "\\u0110\\u0141",
      'the fold table loses the small l-stroke: Lodz reads L dz, Lukasz reads ukasz'),
+    # review of queue/sms-words-curly3 (1 Dec 2026, item 1): a WRONG value in the fold table stayed green (thorn 'th' -> 't')
+    ('test-account-ready.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "'\\u00fe': 'th',",
+     "'\\u00fe': 't',",
+     'the fold table spells the small thorn as t, not th: Thorsmork reads Torsmork'),
     ('test-account-ready.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      ".replace(/[\\u2018\\u2019\\u201a\\u201b\\u02bc\\u2032\\u00b4\\uff07]/g, \"'\")",
      ".replace(/[\\u2018\\u2019\\u201a\\u201b\\u02bc\\u2032\\uff07]/g, \"'\")",

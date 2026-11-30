@@ -242,8 +242,21 @@ async function main() {
   var foldBad = foldKeys.filter(function (k) { return vpsReadyVenueWords('A' + k + 'B') !== ('A' + FOLD[k] + 'B').replace(/\s+/g, ' '); })
     .map(function (k) { return [k, k.charCodeAt(0).toString(16), vpsReadyVenueWords('A' + k + 'B'), FOLD[k]]; });
   var foldAscii = foldKeys.filter(function (k) { return /^[\x00-\x7f]*$/.test(k); });
+  /* Review of queue/sms-words-curly3 (1 Dec 2026, item 1): the check above compares the function with the table's OWN
+     values, so a WRONG value in the table (thorn 'th' -> 't', ae -> 'z') stayed green. The expected spelling of every
+     entry is written here, literally: the table must equal it exactly (same keys, same values), and each key must come
+     out of vpsReadyVenueWords as THIS value between two letters. */
+  var FOLD_EXPECT = { '\u00df': 'ss', '\u00e6': 'ae', '\u00c6': 'AE', '\u0153': 'oe', '\u0152': 'OE', '\u00f8': 'o', '\u00d8': 'O',
+    '\u0111': 'd', '\u0110': 'D', '\u0142': 'l', '\u0141': 'L', '\u00fe': 'th', '\u00de': 'Th', '\u00f0': 'd', '\u00d0': 'D', '\u0131': 'i',
+    '\u2122': ' ', '\u2120': ' ' };
+  var expKeys = Object.keys(FOLD_EXPECT);
+  var foldDiff = expKeys.concat(foldKeys).filter(function (k, i, a) { return a.indexOf(k) === i && FOLD[k] !== FOLD_EXPECT[k]; })
+    .map(function (k) { return [k.charCodeAt(0).toString(16), FOLD[k], FOLD_EXPECT[k]]; });
+  var expBad = expKeys.filter(function (k) { return vpsReadyVenueWords('A' + k + 'B') !== ('A' + FOLD_EXPECT[k] + 'B').replace(/\s+/g, ' '); })
+    .map(function (k) { return [k.charCodeAt(0).toString(16), vpsReadyVenueWords('A' + k + 'B'), FOLD_EXPECT[k]]; });
   check('every entry of the fold table (' + foldKeys.length + ', read from the Worker) comes out as exactly its value: \u00e6 ae, \u0152 OE, \u00f8 o, \u0111 d, \u0142 l, \u00fe th, \u00f0 d, \u00d0 D, \u2120 a space and the rest; no key is ASCII',
-    foldKeys.length >= 18 && foldBad.length === 0 && foldAscii.length === 0, [foldKeys.length, foldBad, foldAscii]);
+    foldKeys.length >= 18 && foldBad.length === 0 && foldAscii.length === 0 && expKeys.length === 18 && foldDiff.length === 0 && expBad.length === 0,
+    [foldKeys.length, foldBad, foldAscii, foldDiff, expBad]);
   var rem = vpaReminderSmsText({ kind: 'final', firstName: 'Sam', venueName: 'Rock\u2019s Caf\u00e9', endsWhen: 'today' }) || '';
   check('the free-month reminder text (the same cleaner) names "Rock\'s Cafe" and stays GSM-7', rem.indexOf("at Rock's Cafe.") !== -1 && smsIsGsm7(rem), [rem, smsParts(rem)]);
   /* NICE N1 (review 1 Dec 2026): the reminder's first name had its own keep list and no fold: O\u2019Brien read "Hi O,",
