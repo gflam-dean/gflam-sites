@@ -29818,11 +29818,18 @@ async function vphAdminVenueEnd(request, env, json) {
   const linkId = String(_b.body.link_id || '');
   if (!VPH_UUID.test(linkId)) return json({ error: 'Which venue link?' }, 400);
   const reason = vphText(_b.body.reason, 200);
+  /* ORDER SAFE (review 30 Nov, M1): the host's access is released FIRST and the link is ended only after that worked.
+     A read or delete that fails answers 503 with the link still active, so HQ simply taps End again (the release is
+     idempotent: a second delete finds nothing, a second key rotation is harmless). Ending first could leave an ended link
+     with the host still running games there and no way back from the tab (a retry is 404, Give access refuses). */
+  const link = (await vphRead(env, 'vp_host_venues', 'id=eq.' + encodeURIComponent(linkId) + '&status=eq.active&select=id,host_id,venue_id,team_count&limit=1'))[0];
+  if (!link) return json({ error: 'That link is not active.' }, 404);
+  const access = await vphStaffRelease(env, link);
+  if (access.state === 'failed') return json({ error: access.warning, access: 'failed' }, 503);
   const out = await vphWrite(env, 'PATCH', 'vp_host_venues', 'id=eq.' + encodeURIComponent(linkId) + '&status=eq.active',
     { status: 'ended', ended_at: new Date().toISOString(), ended_reason: reason, pending_team_count: null, updated_at: new Date().toISOString() });
   const row = Array.isArray(out) ? out[0] : null;
-  if (!row) return json({ error: 'That link is not active.' }, 404);
-  const access = await vphStaffRelease(env, row);
+  if (!row) return json({ error: 'That link is not active.', access: access.state }, 404);
   await vphEvent(env, row.host_id, row.venue_id, 'host_venue_ended', { reason: reason, team_count: row.team_count, access: access.state }, a.actorId, a.label);
   return json({ ok: true, access: access.state, warning: access.warning || undefined });
 }
@@ -29857,18 +29864,25 @@ async function vphStaffEnsure(env, host, venueId, games) {
 /* Ending a link takes the host's access away again, but ONLY the host row the host plan made (the link's own audit row
    says staff_made), and NEVER at a venue that now has its own venueplay account or group: there the owner decides on
    Account > People. The venue's screen key rotates with it, as vpbRemoveHost does: the login held it. */
+const VPH_RELEASE_FAILED = 'Nothing was changed: the host\'s access at this venue could not be checked or removed just now. The venue is still on the plan. Try again.';
 async function vphStaffRelease(env, link) {
-  const host = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(link.host_id) + '&select=auth_user_id&limit=1'))[0];
+  let host, made, v;
+  try { host = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(link.host_id) + '&select=auth_user_id&limit=1'))[0]; }
+  catch (_) { return { state: 'failed', warning: VPH_RELEASE_FAILED }; }
   const uid = String((host && host.auth_user_id) || '');
   if (!VPH_UUID.test(uid)) return { state: 'no_login' };
-  const made = await vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(link.host_id) + '&venue_id=eq.' + encodeURIComponent(link.venue_id) +
-    '&action=in.(host_venue_linked,host_venue_access)&order=created_at.desc&select=action,detail&limit=20');
-  if (!made.some((e) => e && e.detail && e.detail.staff_made === true && (!e.detail.link_id || e.detail.link_id === link.id))) return { state: 'kept_not_ours' };
-  const v = (await vphRead(env, 'vp_venues', 'id=eq.' + encodeURIComponent(link.venue_id) + '&select=founding_id,group_id&limit=1'))[0];
+  // 235's vp_host_events has "at", never created_at (review 30 Nov, M1; pinned by host-plan-next.test.js section 5).
+  try { made = await vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(link.host_id) + '&venue_id=eq.' + encodeURIComponent(link.venue_id) +
+    '&action=in.(host_venue_linked,host_venue_access)&order=at.desc&select=action,detail&limit=20'); }
+  catch (_) { return { state: 'failed', warning: VPH_RELEASE_FAILED }; }
+  // Only a row made for THIS link counts: an audit row with no link id never matches a later link (review 30 Nov SHOULD).
+  if (!made.some((e) => e && e.detail && e.detail.staff_made === true && e.detail.link_id === link.id)) return { state: 'kept_not_ours' };
+  try { v = (await vphRead(env, 'vp_venues', 'id=eq.' + encodeURIComponent(link.venue_id) + '&select=founding_id,group_id&limit=1'))[0]; }
+  catch (_) { return { state: 'failed', warning: VPH_RELEASE_FAILED }; }
   if (v && (v.founding_id || v.group_id)) return { state: 'kept_venue_account', warning: 'The venue has its own venueplay account now, so the host keeps their access there. The owner can remove them on Account > People.' };
   try {
     await vphWrite(env, 'DELETE', 'vp_venue_staff', 'auth_user_id=eq.' + encodeURIComponent(uid) + '&venue_id=eq.' + encodeURIComponent(link.venue_id) + '&role=eq.host', undefined, 'return=minimal');
-  } catch (_) { return { state: 'failed', warning: 'Ended, but the host\'s access could not be removed. Remove it by hand.' }; }
+  } catch (_) { return { state: 'failed', warning: VPH_RELEASE_FAILED }; }
   await vpbRotateScreenKeys(env, [link.venue_id]);
   return { state: 'removed' };
 }

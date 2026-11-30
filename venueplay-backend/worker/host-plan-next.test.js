@@ -39,6 +39,125 @@ if (typeof crypto === 'undefined') {
 var SRC = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
 var HOST_TABLES = ['vp_host_accounts', 'vp_host_venues', 'vp_host_bills', 'vp_host_events', 'vp_host_brands'];
 
+/* MIGRATION 235'S REAL COLUMNS, read from the file itself (review 30 Nov, M1: venue-end ordered vp_host_events by a
+   created_at that 235 never makes; the rig's PostgREST never checked a column name, so no test saw the 400). */
+function cols235(sql) {
+  var out = {}, re = /create table if not exists public\.(vp_host_[a-z_]+) \(([\s\S]*?)\n  \);/g, m;
+  while ((m = re.exec(sql))) {
+    out[m[1]] = m[2].split('\n').map(function (l) { var w = /^\s*([a-z_]+)\s+[a-z]/.exec(l); return w ? w[1] : null; })
+      .filter(function (c) { return c && ['primary', 'unique', 'constraint', 'check', 'foreign'].indexOf(c) < 0; });
+  }
+  return out;
+}
+var MIG235 = readFile('venueplay-backend/supabase/venueplay-235-host-plan.sql');
+var COLS = cols235(MIG235);
+/* The columns a PostgREST query string names: select list, order keys, and every col=op. filter. Unparsed pieces kept. */
+var PG_OPS = /^(eq|neq|in|is|not|gt|gte|lt|lte|like|ilike|cs|cd)\./;
+function queryCols(q, into, odd) {
+  String(q || '').split('&').forEach(function (p) {
+    if (!p) return;
+    var i = p.indexOf('='); if (i < 0) { if (/^[a-z_]+$/.test(p)) odd.push(p); return; }
+    var k = p.slice(0, i), v = p.slice(i + 1);
+    if (k === 'limit' || k === 'offset' || k === 'on_conflict') return;
+    if (k === 'select') { v.split(',').forEach(function (c) { if (c && c !== '*') into.push(c); }); return; }
+    if (k === 'order') { v.split(',').forEach(function (c) { if (c) into.push(c.split('.')[0]); }); return; }
+    if (!/^[a-z_]+$/.test(k)) { odd.push(p); return; }
+    if (v === '' || PG_OPS.test(v)) { into.push(k); return; }
+    odd.push(p);
+  });
+}
+/* THE STATIC PIN: every call of vphRead / vphWrite / vpaSelectAll / vpaSelect / vpaInsert / sbGet on a 235 table in
+   the given sources, its query string's columns and its body's keys (an object literal, or a variable resolved in the
+   enclosing function: const x = {...}, x.k = ..., Object.assign(x, {...} | f(...) whose returns are literals). */
+var PIN_ARGS = { vphRead: { t: 0, q: 1 }, vphWrite: { t: 1, q: 2, b: 3 }, vpaSelectAll: { t: 0, q: 1 }, vpaSelect: { t: 0, q: 1 }, vpaInsert: { t: 0, b: 1 }, sbGet: { t: 0, q: 1 } };
+var PIN_VARS = { VHS_HOSTS: 'vp_host_accounts', VHS_EVENTS: 'vp_host_events' };
+function balanced(src, i) {   // src[i] is an opener; returns the index just past its closer
+  var depth = 0, q = null;
+  for (; i < src.length; i++) {
+    var c = src[i];
+    if (q) { if (c === '\\') { i++; continue; } if (c === q) q = null; continue; }
+    if (c === "'" || c === '"' || c === '`') { q = c; continue; }
+    if (c === '(' || c === '{' || c === '[') depth++;
+    else if (c === ')' || c === '}' || c === ']') { depth--; if (depth === 0) return i + 1; }
+  }
+  return -1;
+}
+function splitTop(s) {
+  var out = [], depth = 0, q = null, from = 0;
+  for (var i = 0; i < s.length; i++) {
+    var c = s[i];
+    if (q) { if (c === '\\') { i++; continue; } if (c === q) q = null; continue; }
+    if (c === "'" || c === '"' || c === '`') { q = c; continue; }
+    if (c === '(' || c === '{' || c === '[') depth++;
+    else if (c === ')' || c === '}' || c === ']') depth--;
+    else if (c === ',' && depth === 0) { out.push(s.slice(from, i).trim()); from = i + 1; }
+  }
+  out.push(s.slice(from).trim());
+  return out;
+}
+function literals(s) { var out = [], re = /'((?:[^'\\]|\\.)*)'/g, m; while ((m = re.exec(s))) out.push(m[1]); return out; }
+function objKeys(lit, odd, where) {   // lit is '{ ... }': its top-level keys
+  return splitTop(lit.trim().slice(1, -1)).filter(function (p) { return p; }).map(function (p) {
+    var m = /^([a-z_]+)\s*:/.exec(p) || /^([a-z_]+)$/.exec(p);
+    if (!m) { odd.push(where + ': ' + p.slice(0, 60)); return null; }
+    return m[1];
+  }).filter(function (k) { return k; });
+}
+function fnAround(src, pos) {
+  var a = Math.max(src.lastIndexOf('\nasync function ', pos), src.lastIndexOf('\nfunction ', pos));
+  var b = src.indexOf('\n}\n', pos);
+  return src.slice(a, b < 0 ? src.length : b);
+}
+function bodyKeys(src, pos, arg, odd, where) {
+  if (!arg || arg === 'undefined') return [];
+  if (arg[0] === '{') return objKeys(arg, odd, where);
+  if (!/^[A-Za-z_]\w*$/.test(arg)) { odd.push(where + ': body ' + arg.slice(0, 60)); return []; }
+  var fn = fnAround(src, pos), keys = [], m, re;
+  re = new RegExp('(?:const|let|var)\\s+' + arg + '\\s*=\\s*\\{', 'g');
+  while ((m = re.exec(fn))) { var s = m.index + m[0].length - 1; keys = keys.concat(objKeys(fn.slice(s, balanced(fn, s)), odd, where)); }
+  re = new RegExp('\\b' + arg + '\\.([a-z_]+)\\s*=(?!=)', 'g');
+  while ((m = re.exec(fn))) keys.push(m[1]);
+  re = new RegExp('Object\\.assign\\(\\s*' + arg + '\\s*,\\s*', 'g');
+  while ((m = re.exec(fn))) {
+    var at = m.index + m[0].length;
+    if (fn[at] === '{') { keys = keys.concat(objKeys(fn.slice(at, balanced(fn, at)), odd, where)); continue; }
+    var fm = /^([A-Za-z_]\w*)\(/.exec(fn.slice(at));
+    var fsrc = fm && (new RegExp('\\nfunction ' + fm[1] + '\\(')).exec(src);
+    if (!fsrc) { odd.push(where + ': Object.assign(' + arg + ', ?)'); continue; }
+    var fbody = fnAround(src, fsrc.index + 2), rr = /return \{/g, r;
+    while ((r = rr.exec(fbody))) { var s2 = r.index + r[0].length - 1; keys = keys.concat(objKeys(fbody.slice(s2, balanced(fbody, s2)), odd, where)); }
+  }
+  if (!keys.length) odd.push(where + ': body ' + arg + ' not resolved');
+  return keys;
+}
+function pinScan(files) {
+  var uses = [], odd = [], sites = 0, seen = [];
+  files.forEach(function (f) {
+    var src = f[1], re = /\b(vphRead|vphWrite|vpaSelectAll|vpaSelect|vpaInsert|sbGet)\(env,\s*/g, m;
+    while ((m = re.exec(src))) {
+      var open = m.index + m[1].length, end = balanced(src, open);
+      if (end < 0) continue;
+      var args = splitTop(src.slice(m.index + m[0].length, end - 1)), spec = PIN_ARGS[m[1]];
+      var tArg = args[spec.t] || '', lit = /^'(vp_host_(?:accounts|venues|bills|events))'$/.exec(tArg);
+      var table = lit ? lit[1] : PIN_VARS[tArg];
+      if (!table) continue;
+      sites++; if (seen.indexOf(f[0]) < 0) seen.push(f[0]);
+      var where = f[0].split('/').pop() + ':' + src.slice(0, m.index).split('\n').length, cols = [];
+      if (spec.q !== undefined) literals(args[spec.q] || '').forEach(function (l) { queryCols(l, cols, odd); });
+      if (spec.b !== undefined) cols = cols.concat(bodyKeys(src, m.index, args[spec.b], odd, where));
+      cols.forEach(function (c) { uses.push({ table: table, col: c, where: where }); });
+    }
+  });
+  return { uses: uses, odd: odd, sites: sites, files: seen };
+}
+/* The fake PostgREST now refuses (400, as the real one does) a query naming a column 235 does not make. */
+function badCols(table, query) {
+  if (!COLS[table]) return [];
+  var got = [], odd = [];
+  queryCols(decodeURIComponent(query || ''), got, odd);
+  return got.filter(function (c) { return COLS[table].indexOf(c) < 0; });
+}
+
 /* The database's own rules the rig does not model, for the host plan tables only: return=representation on PATCH
    (rows back), the unique keys of 235, and a COPY on every read. Plus Storage: every object written is recorded. */
 var LOG = [], DOWN = {}, STORED = [], BUCKETS = {};
@@ -59,6 +178,7 @@ globalThis.fetch = function (url, opts) {
   var m = /\/rest\/v1\/([a-z_]+)\??(.*)$/.exec(u);
   var t = m && m[1];
   if (t && DOWN[t]) return RS(503, 'down');
+  if (t && badCols(t, m[2]).length) return RS(400, { code: '42703', message: 'column ' + t + '.' + badCols(t, m[2])[0] + ' does not exist' });
   if (t && HOST_TABLES.indexOf(t) >= 0 && method === 'POST' && t !== 'vp_host_brands') {
     var o = JSON.parse(opts.body), dup = false;
     if (t === 'vp_host_accounts') dup = tbl(t).some(function (r) { return r.auth_user_id === o.auth_user_id; });
@@ -329,6 +449,56 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   check('hq.html loads the module once, after the help desk', (readFile('venueplay/app/hq.html').match(/<script src="vp-hosts-hq\.js"><\/script>/g) || []).length === 1);
   check('the tab is made hidden and only shown on an ok list', /b\.id = "vphTab"; b\.hidden = true;/.test(HQSRC) && /if \(!d\.ok\) \{ if \(tab\) tab\.hidden = true; return d; \}/.test(HQSRC));
   globalThis.fetch = underFetch;
+
+  section('4. VENUE-END IS ORDER SAFE (review 30 Nov, M1): the reads and the access release come BEFORE the link is ended');
+  world();
+  await call('/admin/host-plan/venue-link', { host_id: HA, venue_id: V3, games: ['trivia'], team_count: 6 }, ADMIN);
+  var L3 = DB.vp_host_venues[2].id;
+  LOG = [];
+  var ok4 = await call('/admin/host-plan/venue-end', { link_id: L3, reason: 'moved on' }, ADMIN);
+  var evRead = LOG.filter(function (l) { return l.method === 'GET' && /\/rest\/v1\/vp_host_events\?/.test(l.url); });
+  check('venue-end on a database that checks column names: 200, access removed, the trail read orders by 235\'s own "at"',
+    ok4.status === 200 && ok4.body.access === 'removed' && evRead.length === 1 && /order=at\.desc/.test(evRead[0].url) && staff(HOSTA, V3).length === 0, [ok4, evRead.map(function (l) { return l.url; })]);
+  world();
+  await call('/admin/host-plan/venue-link', { host_id: HA, venue_id: V3, games: ['trivia'], team_count: 6 }, ADMIN);
+  L3 = DB.vp_host_venues[2].id;
+  DB.vp_venue_signing_keys = [{ venue_id: V3, kid: 'k1' }];
+  var fails = [];
+  for (var ti = 0, tl = ['vp_host_accounts', 'vp_host_events', 'vp_venues']; ti < tl.length; ti++) {
+    DOWN = {}; DOWN[tl[ti]] = true;
+    var fr = await call('/admin/host-plan/venue-end', { link_id: L3, reason: 'x' }, ADMIN);
+    fails.push({ t: tl[ti], status: fr.status, access: fr.body.access, active: DB.vp_host_venues[2].status, rows: staff(HOSTA, V3).length, ended: ev('host_venue_ended').length });
+  }
+  DOWN = {};
+  check('any of the three reads fails: 503 "Nothing was changed", the link is STILL active, the host row kept, nothing audited as ended',
+    fails.every(function (f) { return f.status === 503 && f.access === 'failed' && f.active === 'active' && f.rows === 1 && f.ended === 0; }) && DB.vp_venue_signing_keys.length === 1, fails);
+  FAIL['vp_venue_staff:DELETE'] = 1;
+  var fd = await call('/admin/host-plan/venue-end', { link_id: L3, reason: 'x' }, ADMIN);
+  check('the access delete fails: 503, the link still active (retryable), key not rotated', fd.status === 503 && fd.body.access === 'failed' && DB.vp_host_venues[2].status === 'active' && DB.vp_venue_signing_keys.length === 1 && /Nothing was changed/.test(fd.body.error), fd);
+  var rt = await call('/admin/host-plan/venue-end', { link_id: L3, reason: 'again' }, ADMIN);
+  check('...and a retry ends it: link ended, host row gone, key rotated, ended once in the trail',
+    rt.status === 200 && rt.body.access === 'removed' && DB.vp_host_venues[2].status === 'ended' && staff(HOSTA, V3).length === 0 && DB.vp_venue_signing_keys.length === 0 && ev('host_venue_ended').length === 1, [rt, ev('host_venue_ended').length]);
+  world();
+  DB.vp_venue_staff.push({ id: 's7', venue_id: V1, auth_user_id: HOSTA, role: 'host', display_name: 'Ann (by hand)' });
+  DB.vp_host_events.push({ host_id: HA, venue_id: V1, action: 'host_venue_linked', detail: { staff_made: true }, at: '2026-10-01T00:00:00Z' });
+  var nl4 = await call('/admin/host-plan/venue-end', { link_id: LA1 }, ADMIN);
+  check('an old audit row that says staff_made but names no link does not count for this link: the row is kept',
+    nl4.status === 200 && nl4.body.access === 'kept_not_ours' && staff(HOSTA, V1).length === 1, [nl4, staff(HOSTA, V1)]);
+
+  section('5. SCHEMA PIN: every vp_host_* column the two Workers name is a column migration 235 makes');
+  var ACCT_235 = ['id', 'auth_user_id', 'trading_name', 'contact_name', 'email', 'mobile', 'status', 'plan_on', 'billing_mode', 'bill_day', 'src', 'notes', 'created_at', 'updated_at', 'created_by', 'ended_at'];
+  check('235 parses into its four tables (events has "at", no created_at; accounts has exactly its 16 columns)',
+    Object.keys(COLS).sort().join(',') === 'vp_host_accounts,vp_host_bills,vp_host_events,vp_host_venues' &&
+    COLS.vp_host_events.indexOf('at') >= 0 && COLS.vp_host_events.indexOf('created_at') < 0 && COLS.vp_host_accounts.join(',') === ACCT_235.join(','), COLS);
+  var PIN = pinScan([['venueplay-backend/worker/venueplay-api-FULL.js', SRC], ['venueplay-backend/worker/venueplay-game.js', readFile('venueplay-backend/worker/venueplay-game.js')]]);
+  var perTable = {}; PIN.uses.forEach(function (u) { perTable[u.table] = (perTable[u.table] || 0) + 1; });
+  check('the scan finds the calls (blind-scan guard): 30+ calls on 235 tables, every table, both Workers, and the known columns',
+    PIN.sites >= 30 && Object.keys(perTable).length === 4 && PIN.files.length === 2 &&
+    ['vp_host_events.action', 'vp_host_events.detail', 'vp_host_venues.games', 'vp_host_accounts.auth_user_id', 'vp_host_bills.period_start', 'vp_host_venues.pending_team_count', 'vp_host_bills.voided_at', 'vp_host_accounts.src']
+      .every(function (k) { return PIN.uses.some(function (u) { return u.table + '.' + u.col === k; }); }), [PIN.sites, perTable, PIN.files]);
+  var miss = PIN.uses.filter(function (u) { return COLS[u.table].indexOf(u.col) < 0; });
+  check('every column named in a select, order, filter, insert or update is one 235 creates', miss.length === 0, miss);
+  check('nothing the scan could not read (a query piece or a body it could not resolve)', PIN.odd.length === 0, PIN.odd);
 
   print('');
   if (bad) { print(bad + ' of ' + ran + ' CHECKS FAILED'); throw new Error(bad + ' failed'); }
