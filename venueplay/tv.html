@@ -118,6 +118,8 @@
   .ad{opacity:0;transition:opacity .8s ease}
   .ad.show{opacity:1}
   .ad .adimg{position:absolute;inset:0;background-size:cover;background-position:center;background-repeat:no-repeat}
+  /* A venue's video slide (job 256): the whole screen, like a photo slide; sound off, no controls (/app/vp-videoslide.js). */
+  .ad .advid{position:absolute;top:0;left:0;right:0;bottom:0;width:100%;height:100%;object-fit:cover;background:#000;pointer-events:none}
   /* A SLIDE THAT SAYS "SCAN TO JOIN" CARRIES THE REAL QR (Dean, 12 Nov 2026, INBOX 335.2). A slide saved with qr:true
      gets the venue's own join QR (the address its printed signs carry, /play?venue=<slug>) in the bottom-right corner,
      inside the 5% safe box (tools/TV-SAFE-AREA-DECISION.md): a photo slide is full-bleed, so its corner is 5vw/5vh in
@@ -811,6 +813,7 @@
 <script src="/app/vp-fit.js"></script>
 <script src="/app/vp-venuelogo.js"></script>
 <script src="/app/vp-whatson.js"></script>   <!-- the venue's own What's on nights, between games (INBOX 110, 6 Nov 2026) -->
+<script src="/app/vp-videoslide.js"></script>   <!-- a venue's video slides: the TV keeps a copy, plays the lit one muted (job 256) -->
 <script src="/app/vp-demo-venue.js"></script>   <!-- which venue the home page demo plays, its live slides and the What’s on fallback (INBOX 356, 13 Nov 2026) -->
 <script src="/app/vp-logo.js"></script>   <!-- the venue's logo with its plain background taken off, for the What's on slide (9 Nov 2026) -->
 <script src="/app/vp-tvtype.js"></script>   <!-- what kind of TV this is, one list (1 Nov 2026) -->
@@ -1375,6 +1378,7 @@
     if (e.type === "slide" && e.slide) {
       var sl = e.slide;
       if (sl.image_url) { var f = String(sl.image_url).split("?")[0].split("#")[0].split("/").pop() || ""; return f ? "i:" + f.slice(-80) : ""; }
+      if (sl.video_url) return (window.VPVideoSlide && VPVideoSlide.key) ? VPVideoSlide.key(sl.video_url) : "";   // a video slide (job 256): one rule, /app/vp-videoslide.js, the Worker's vprSlideKey
       var h = String(sl.head || sl.tag || "").replace(/\s+/g, " ").trim();
       return h ? "t:" + h.slice(0, 80) : "";
     }
@@ -1628,8 +1632,19 @@
     // slide, not the whole rotation: throwing here took every good slide down with it.
     var slides=Array.isArray(ADS.slides)?ADS.slides:[];
     slides.forEach(function(s){
-      try{ if(s && typeof s==="object" && slideVisible(s) && !(s.image_url && BAD_IMG[String(s.image_url)])) arr.push({type:"slide",slide:s}); }catch(e){}
+      try{
+        if(!(s && typeof s==="object" && slideVisible(s) && !(s.image_url && BAD_IMG[String(s.image_url)]))) return;
+        /* A VIDEO SLIDE JOINS ONLY ONCE THIS TV HOLDS IT (job 256). Until then it is left out and fetched on the side;
+           the slides are rebuilt the moment it is ready. One this TV could not play stays out (BAD_IMG). */
+        if(s.video_url){
+          var vu=String(s.video_url);
+          if(BAD_IMG[vu] || !window.VPVideoSlide || !VPVideoSlide.ok(vu)) return;
+          if(!VPVideoSlide.ready(vu)){ VPVideoSlide.prepare(vu, videoArrived); return; }
+        }
+        arr.push({type:"slide",slide:s});
+      }catch(e){}
     });
+    if(typeof videoPrune==="function") videoPrune(slides);   // the suites that lift loopEntries alone have no videoPrune
     if(Array.isArray(ADS.draws) && ADS.draws.length) arr.push({type:"auto-draws"});
     rafflesOnWall().forEach(function(r){ arr.push({type:"auto-raffle", raffle:r}); });
     /* WHAT'S ON (INBOX 110): the venue's own nights and its game nights for the next seven days, after its slides:
@@ -1751,6 +1766,10 @@
       return tvHoldHtml(TV_WAITING_LINE, true, { kind: e.v ? "venue" : "holding" })+help;
     }
     var s=e.slide;
+    if(s.video_url){   // a venue's video slide (job 256): only an address of ours, else nothing
+      var vh=window.VPVideoSlide ? VPVideoSlide.html(String(s.video_url)) : "";
+      return vh ? vh+slideQrHtml(s) : "";
+    }
     // Venue-uploaded image slide fills the screen; built-in sample slides are still text.
     // Whitelist, not a blacklist. Stripping ( ) ' ; after encodeURI looked sufficient and was not:
     // the value lands in an HTML ATTRIBUTE, so the parser decodes entities afterwards, and numeric
@@ -1846,6 +1865,43 @@
       im.src=u;
     }catch(e){}
   }
+  /* VIDEO SLIDES (job 256, /app/vp-videoslide.js). A video that has just arrived in this TV's copy rebuilds the slides
+     (only while the ads are up; a game on screen gets them from enterAds). A video this TV cannot play leaves the loop,
+     as a broken picture does, and stays out until the page next loads: trying it again would put a dead slide on the
+     wall for its four seconds every time. Copies of videos the venue has taken off are deleted. */
+  function videoArrived(good){ if(!good) return; try{ if(tvMode==="ads"){ if(buildAds()) startAds(); } }catch(e){} }
+  var videoListSig="";
+  function videoPrune(slides){
+    try{
+      if(!window.VPVideoSlide) return;
+      var urls=[]; (slides||[]).forEach(function(s){ if(s && s.video_url) urls.push(String(s.video_url)); });
+      var sig=urls.join(" ");
+      if(sig===videoListSig) return; videoListSig=sig;
+      VPVideoSlide.prune(urls);
+    }catch(e){}
+  }
+  function videoBad(u){
+    try{ BAD_IMG[String(u)]=1; buildAds(true); if(tvMode==="ads") startAds(); }catch(e){}
+  }
+  /* Let a video that would not play back into the loop (VPVideoSlide calls this 10 minutes later, 3 times at most). */
+  function videoBack(u){
+    try{ if(!BAD_IMG[String(u)]) return; delete BAD_IMG[String(u)]; buildAds(true); if(tvMode==="ads") startAds(); }catch(e){}
+  }
+  /* How far into its turn the lit video's slide is, by the rotation's own clock (window.__vpAdClock), so every TV in
+     the venue shows the same frame. 0 when the clock is not there or names another slide. */
+  function videoOffset(v){
+    try{
+      var host=$("tvAds"), c=window.__vpAdClock; if(!host || !c) return 0;
+      var p=v; while(p && !(p.classList && p.classList.contains("ad"))) p=p.parentNode;
+      var all=host.querySelectorAll(".ad"), idx=-1; for(var i=0;i<all.length;i++){ if(all[i]===p){ idx=i; break; } }
+      var at=c.slot(); if(!at || at.i!==idx || !c.durs[idx]) return 0;
+      return Math.max(0, c.durs[idx]-at.left);
+    }catch(e){ return 0; }
+  }
+  /* Every half second: the lit video plays, the rest stop; with a game on screen every video stops. */
+  if(typeof setInterval==="function") setInterval(function videoTick(){
+    try{ if(!window.VPVideoSlide) return; if(tvMode==="ads") VPVideoSlide.tick($("tvAds"), videoOffset, videoBad, videoBack); else VPVideoSlide.stopAll($("tvAds")); }catch(e){}
+  }, 500);
   var adIdx=0, adTimer=null, adBuilt=false, adFadeTimer=null, adsSig=null;
   /* WHAT THE ROTATION WOULD LOOK LIKE, AS ONE STRING.
      Built from the same two functions that render the slides, so if this matches, the DOM
@@ -1929,7 +1985,7 @@
         div.innerHTML=entryInner(e);
         /* A PHOTO SLIDE STAYS FULL-BLEED on the TV's 5% safe margin (Dean via main, INBOX 321.2, 12 Nov 2026):
            /app/vp-tvsafe.css takes .ad-photo back out to the window's edges; words stay in the safe box. */
-        if(div.querySelector(".adimg")) div.className+=" ad-photo";
+        if(div.querySelector(".adimg") || div.querySelector(".advid")) div.className+=" ad-photo";   // a video slide is full-bleed too (job 256)
         if(div.querySelector(".adimg") && e && e.type==="slide" && e.slide && e.slide.image_url) div.setAttribute("data-img", String(e.slide.image_url));   // lit only once this picture has loaded (adReady)
         pending.appendChild(div); built++;
       }catch(err){}

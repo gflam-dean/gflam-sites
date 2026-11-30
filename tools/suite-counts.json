@@ -408,7 +408,7 @@
   "counted_by": "lines"
  },
  "tools/musical-card-spacing-in-chrome.test.py": {
-  "checks": 855,
+  "checks": 917,
   "counted_by": "lines"
  },
  "tools/musical-host-titles-in-chrome.test.py": {
@@ -1008,7 +1008,7 @@
   "counted_by": "lines"
  },
  "tools/test-feedback-consent.js": {
-  "checks": 53,
+  "checks": 54,
   "counted_by": "lines"
  },
  "tools/test-feedback-form.js": {
@@ -1056,7 +1056,7 @@
   "counted_by": "lines"
  },
  "tools/test-help-desk.js": {
-  "checks": 510,
+  "checks": 534,
   "counted_by": "lines"
  },
  "tools/test-help-junk.js": {
@@ -1220,7 +1220,7 @@
   "counted_by": "lines"
  },
  "tools/test-musical-card-10nov.js": {
-  "checks": 42,
+  "checks": 51,
   "counted_by": "lines"
  },
  "tools/test-musical-dealt-set.js": {
@@ -1443,6 +1443,10 @@
   "checks": 140,
   "counted_by": "lines"
  },
+ "tools/test-prospect-login-mobile.js": {
+  "checks": 29,
+  "counted_by": "lines"
+ },
  "tools/test-prospect-setup.js": {
   "checks": 134,
   "counted_by": "lines"
@@ -1485,6 +1489,10 @@
  },
  "tools/test-raffle-console.js": {
   "checks": 77,
+  "counted_by": "lines"
+ },
+ "tools/test-raffle-counters.js": {
+  "checks": 27,
   "counted_by": "lines"
  },
  "tools/test-raffle-unsold-server.js": {
@@ -1592,7 +1600,7 @@
   "counted_by": "lines"
  },
  "tools/test-screen-history.js": {
-  "checks": 60,
+  "checks": 65,
   "counted_by": "lines"
  },
  "tools/test-screen-key-rotates.js": {
@@ -1660,7 +1668,7 @@
   "counted_by": "lines"
  },
  "tools/test-signup-core.js": {
-  "checks": 96,
+  "checks": 108,
   "counted_by": "lines"
  },
  "tools/test-slide-qr.js": {
@@ -1760,7 +1768,7 @@
   "counted_by": "lines"
  },
  "tools/test-trivia-question-space.js": {
-  "checks": 26,
+  "checks": 41,
   "counted_by": "lines"
  },
  "tools/test-trivia-reveal.js": {
@@ -1877,6 +1885,10 @@
  },
  "tools/test-venuepick.js": {
   "checks": 25,
+  "counted_by": "lines"
+ },
+ "tools/test-video-slides-256.js": {
+  "checks": 182,
   "counted_by": "lines"
  },
  "tools/test-vp-demo.js": {
@@ -1996,7 +2008,7 @@
   "counted_by": "lines"
  },
  "tools/trivia-question-space-in-chrome.test.py": {
-  "checks": 62,
+  "checks": 118,
   "counted_by": "lines"
  },
  "tools/trivia-reveal-in-chrome.test.py": {
@@ -2804,7 +2816,7 @@
   "counted_by": "lines"
  },
  "tools/test-hq-insights.js": {
-  "checks": 92,
+  "checks": 129,
   "counted_by": "lines"
  },
  "tools/hq-insights-in-chrome.test.py": {

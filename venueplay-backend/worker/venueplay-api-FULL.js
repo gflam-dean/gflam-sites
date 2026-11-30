@@ -267,6 +267,58 @@ function vpgInstall(env) {
   };
 }
 /* OUTBOX GUARD END */
+/* VIDEO STORE BEGIN (job 256, review 18 Nov 2026). One block, three copies: this file is the source; the same text sits
+   between these two markers in venueplay-api-FULL.js and venueplay-game.js (a Worker is one pasted file, so it cannot
+   import). tools/test-video-slides-256.js fails if any copy differs. Edit HERE, then copy the block across.
+
+   WHAT IT IS FOR. A venue's video slides live in the R2 bucket bound as VP_VIDEOS, one folder a venue: "<venue id>/".
+   Every file that leaves a venue's slides leaves the bucket too, through vpvSweep and nothing else:
+     - screen-save (billing Worker): a video the venue removed or changed, the moment the new slides are saved
+     - screen-video-upload (billing Worker): before counting the folder against the cap, a file nobody saved
+       (the page uploaded it and the save never came) once it is older than VPV_PENDING_MS
+     - the nightly retention sweep (game Worker, sweepRetention): the whole folder of a venue closed 90 days, on the
+       same clock as its player list, so a venue that comes back inside its restart window still has its videos.
+   Every list is read to the end (R2 answers in pages of up to 1000 with a cursor) and a page that says there is more
+   without a cursor THROWS: a short list here would read as "nothing to delete" and keep files for ever. */
+const VPV_PENDING_MS = 15 * 60 * 1000;   // an upload the page has not saved yet (it saves at once; 15 minutes is generous)
+/* The bucket, or null when it is not bound (videos are off) or is missing a call this file needs. */
+function vpvBucket(env) {
+  const b = env && env.VP_VIDEOS;
+  return (b && typeof b.list === 'function' && typeof b.delete === 'function') ? b : null;
+}
+/* Every object in one venue's folder: [{ key, size, uploaded }]. Throws rather than answer short. */
+async function vpvList(bucket, venueId) {
+  const prefix = String(venueId || '').toLowerCase() + '/';
+  if (prefix.length < 30) throw new Error('video store: no venue folder to list');   // never the whole bucket
+  const out = [];
+  let cursor;
+  for (let page = 0; page < 1000; page++) {
+    const res = await bucket.list(cursor ? { prefix: prefix, cursor: cursor } : { prefix: prefix });
+    if (!res || !Array.isArray(res.objects)) throw new Error('video store: the bucket did not answer with a list');
+    for (const o of res.objects) if (o && typeof o.key === 'string' && o.key.indexOf(prefix) === 0) out.push(o);
+    if (!res.truncated) return out;
+    if (!res.cursor) throw new Error('video store: a list page said there was more and gave no cursor');
+    cursor = res.cursor;
+  }
+  throw new Error('video store: more than 1000 pages in one venue folder');
+}
+/* Delete from one venue's folder every file that is not in keep (a { key: true } map) and is either named in gone,
+   or older than VPV_PENDING_MS, or opts.all is set. Answers { deleted: [keys], left: [objects still there] }. */
+async function vpvSweep(bucket, venueId, opts) {
+  opts = opts || {};
+  const keep = opts.keep || {}, gone = opts.gone || {};
+  const now = typeof opts.now === 'number' ? opts.now : Date.now();
+  const all = await vpvList(bucket, venueId);
+  const del = [], left = [];
+  for (const o of all) {
+    const t = o.uploaded instanceof Date ? o.uploaded.getTime() : Date.parse(o.uploaded);
+    const stale = !isFinite(t) || now - t > VPV_PENDING_MS;
+    if (!keep[o.key] && (opts.all === true || gone[o.key] || stale)) del.push(o.key); else left.push(o);
+  }
+  for (let i = 0; i < del.length; i += 1000) await bucket.delete(del.slice(i, i + 1000));
+  return { deleted: del, left: left };
+}
+/* VIDEO STORE END */
 export default {
   async fetch(request, env) {
     vpgInstall(env); { const vpgNo = vpgRefuse(env); if (vpgNo) return vpgNo; }   // OUTBOX GUARD (INBOX 357B)
@@ -380,6 +432,8 @@ export default {
       if (request.method === 'GET' && path === '/trusted-logos') return await vpbTrustedLogosRoute(env, json);
       /* THE HOMEPAGE BANK COUNTS (INBOX 233.1). Public, read-only, two numbers. See vpbLibraryCounts. */
       if (request.method === 'GET' && path === '/library-counts') return await vpbLibraryCountsRoute(env, json);
+      /* A venue's video slide for its TVs (job 256): public like the picture slides, Range for the player, a day's cache (VPB_VIDEO_CACHE). */
+      if ((request.method === 'GET' || request.method === 'HEAD') && path.indexOf('/screen-video/') === 0 && typeof vpbScreenVideoFile === 'function') return await vpbScreenVideoFile(request, env, path, cors);
 
       if (request.method === 'POST' && path === '/checkout') return await handleCheckout(request, env, json);
       // JOURNEY TRACKING (INBOX 413, 15 Nov 2026; migration 196). Public routes answer the same whatever is sent; rate-limited.
@@ -475,6 +529,8 @@ export default {
       if (request.method === 'POST' && path === '/account/screen-get'  && typeof vpbScreenGet === 'function')    return await vpbScreenGet(request, env, json);
       if (request.method === 'POST' && path === '/account/screen-save' && typeof vpbScreenSave === 'function')   return await vpbScreenSave(request, env, json);
       if (request.method === 'POST' && path === '/account/screen-upload' && typeof vpbScreenUpload === 'function') return await vpbScreenUpload(request, env, json);
+      // Video slides (job 256): off until the R2 binding VP_VIDEOS exists (vpbVideosOn).
+      if (request.method === 'POST' && path === '/account/screen-video-upload' && typeof vpbScreenVideoUpload === 'function') return await vpbScreenVideoUpload(request, env, json);
       // What's on (INBOX 110, migration 177): the venue's own nights, one event saved or removed at a time.
       if (request.method === 'POST' && path === '/account/whats-on-save'   && typeof vpbWhatsOnSave === 'function')   return await vpbWhatsOnSave(request, env, json);
       if (request.method === 'POST' && path === '/account/whats-on-remove' && typeof vpbWhatsOnRemove === 'function') return await vpbWhatsOnRemove(request, env, json);
@@ -4491,21 +4547,41 @@ function vpsB64(bytes) {
 /* THE TEXT, through the SMS hook (venueplay-sms-hook.js), signed the way Supabase signs its own calls to it (Standard
    Webhooks: v1, HMAC-SHA256 over id.timestamp.body with the hook's base64 secret). So the code arrives from the same
    sender, in the same words ("Your venueplay code is 123456"), with the same Mobile Message and ClickSend failover as
-   every sign-in code, and no second SMS account is held anywhere. */
+   every sign-in code, and no second SMS account is held anywhere.
+
+   TWO WAYS TO REACH THE HOOK, ONE SIGNED REQUEST (30 Nov 2026, queue/offer-start-prep):
+   1. A SERVICE BINDING named SMS_HOOK (venueplay-api > Settings > Bindings > Service binding > venueplay-sms). The
+      call goes Worker to Worker inside Cloudflare, with no public hop, so a same-account fetch over workers.dev can
+      never be refused (error 1042). It is used only when the binding is there, and never on staging: a binding call
+      does not pass through globalThis.fetch, so the outbox guard could not hold it back.
+   2. Otherwise the public address in SEND_SMS_HOOK_URL, exactly as before.
+   Either way SEND_SMS_HOOK_URL and SEND_SMS_HOOK_SECRET stay the switch (vpsStartOff), the URL is the address the
+   request names, and the body, headers and signature are the same bytes. No new secret is needed for the binding.
+   STAGING ONLY: the outbox guard makes every staging send key start "staging-", and that dash is not base64, so on
+   staging the prefix is taken off before atob ("staging-" + base64). Live reads the secret exactly as before. */
+function vpsHookBinding(env) {
+  if (vpgIsStaging(env)) return null;
+  const b = env && env.SMS_HOOK;
+  return b && typeof b.fetch === 'function' ? b : null;
+}
 async function vpsSendCodeText(env, e164, code) {
   if (vpsStartOff(env)) return { ok: false, off: true };
   const body = JSON.stringify({ user: { phone: e164 }, sms: { otp: code } });
   const id = 'vpstart_' + vpsUuid().replace(/-/g, '');
   const ts = String(Math.floor(Date.now() / 1000));
+  let secret = String(env.SEND_SMS_HOOK_SECRET).replace(/^v1,whsec_/, '');
+  if (vpgIsStaging(env) && secret.indexOf(VPG.dummyKeyPrefix) === 0) secret = secret.slice(VPG.dummyKeyPrefix.length);
   let raw;
-  try { raw = Uint8Array.from(atob(String(env.SEND_SMS_HOOK_SECRET).replace(/^v1,whsec_/, '')), (c) => c.charCodeAt(0)); }
+  try { raw = Uint8Array.from(atob(secret), (c) => c.charCodeAt(0)); }
   catch (e) { return { ok: false, off: true }; }
   const key = await crypto.subtle.importKey('raw', raw, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(id + '.' + ts + '.' + body));
   try {
-    const res = await fetch(String(env.SEND_SMS_HOOK_URL), { method: 'POST',
+    const init = { method: 'POST',
       headers: { 'Content-Type': 'application/json', 'webhook-id': id, 'webhook-timestamp': ts, 'webhook-signature': 'v1,' + vpsB64(sig) },
-      body: body });
+      body: body };
+    const hook = vpsHookBinding(env);
+    const res = hook ? await hook.fetch(String(env.SEND_SMS_HOOK_URL), init) : await fetch(String(env.SEND_SMS_HOOK_URL), init);
     return { ok: !!(res && res.ok) };
   } catch (e) { return { ok: false }; }
 }
@@ -5228,21 +5304,28 @@ function vpaProspectGone(venue) {
   return !venue || venue.suspended_reason === 'archived' || venue.suspended_reason === 'archived_cancelling';
 }
 /* The latest sign-in by ANY login on the venue, so a manager they added counts. known=false when Auth
-   would not answer for one of them: the list then says it could not check, never "never". */
-async function vpaProspectLastSignIn(env, userIds) {
-  let last = null, known = true;
+   would not answer for one of them: the list then says it could not check, never "never".
+   login_mobile (Jobs 294, Dean 9 Nov 2026: Lunatic had a mobile on its login and HQ showed none): the mobile a
+   login signs in with, spaced '0412 345 678' (Auth keeps 61...), from the prospect's OWN login only (ownId). Never
+   another login on the venue: vp_venue_staff holds hosts and managers too, and HQ never shows a staff login's full
+   number (review 30 Nov 2026). DISPLAY ONLY: it never becomes `mobile` or `tel`, so it changes nobody's texts,
+   calls or sign-in links. A landline or no phone is null. ownId null (every caller but the HQ list) = always null. */
+async function vpaProspectLastSignIn(env, userIds, ownId) {
+  let last = null, known = true, own = null;
   for (let i = 0; i < userIds.length; i++) {
     const u = await vpaAuthGetUser(env, userIds[i]);
     if (!u) { known = false; continue; }
     const t = Date.parse(u.last_sign_in_at || '');
     if (isFinite(t) && (last == null || t > last)) last = t;
+    const m = vpaProspectMobile(u.phone, null);
+    if (m && ownId && userIds[i] === ownId) own = m;
   }
-  return { at: last, known: last != null ? true : known };
+  return { at: last, known: last != null ? true : known, login_mobile: own };
 }
 async function vpaProspectsList(request, env, json) {
   const actor = await vpaRequireAdmin(request, env, ['owner', 'accounts']);
   if (actor.error) return json({ error: actor.error }, actor.status);
-  const d = await vpaProspectsData(env, { delivery: true });
+  const d = await vpaProspectsData(env, { delivery: true, loginMobile: true });   // loginMobile: ONLY this caller (Jobs 294)
   if (d.error) return json({ error: d.error, need_migration: d.need_migration }, d.status);
   return json(d);
 }
@@ -5274,6 +5357,25 @@ async function vpaProspectsData(env, dopts) {
   }
   /* Which offer each one is on, for the rate HQ shows (Dean, 7 Nov 2026: the rate needs the first sign-in by its date). */
   const offerCodes = await vpaProspectOfferCodes(env, ids);
+  /* dopts.loginMobile (Jobs 294): only the HQ list (vpaProspectsList) asks for the display-only login_mobile. The
+     autopilot and the day-21 sweep never use it, so they make no extra Auth reads for it. Card added rows with no
+     account mobile need ONE read of their own login each: read 8 at a time, a failed read is just null. */
+  const loginMobile = dopts.loginMobile === true;
+  const cardLogins = {};
+  if (loginMobile) {
+    const need = [];
+    rows.forEach((r) => {
+      const v = venues[r.venue_id];
+      if (vpaProspectGone(v) || !r.auth_user_id) return;
+      const acct = accounts[v.founding_id || r.founding_id];
+      if (vpaProspectSignedUp(v, acct) && vpaProspectCardOn(acct) && !vpaProspectMobile(acct && acct.mobile, r.phone) && need.indexOf(r.auth_user_id) === -1) need.push(r.auth_user_id);
+    });
+    for (let i = 0; i < need.length; i += 8) {
+      const part = need.slice(i, i + 8);
+      const got = await Promise.all(part.map((id) => vpaAuthGetUser(env, id).catch(() => null)));
+      part.forEach((id, j) => { cardLogins[id] = got[j]; });
+    }
+  }
   const out = [], cardAdded = [];
   let signedUp = 0;
   const freeMonthReady = rows.length === 0 || rows.some((r) => 'first_signin_at' in r);
@@ -5285,13 +5387,17 @@ async function vpaProspectsData(env, dopts) {
       signedUp++;
       /* A card came in: off the prospects list (hq.html shows them with Venues) but HQ still sees them
          here as Card added, so the free month can be followed through. Comp, invoice and grouped are
-         not a card and are only counted. No Auth reads for these: the row has what HQ shows. */
+         not a card and are only counted. No Auth reads for these here: the row has what HQ shows. The HQ list's
+         display-only login_mobile comes from cardLogins, read above only when dopts.loginMobile (Jobs 294). */
       if (vpaProspectCardOn(acct)) {
         const st = vpaProspectStatus(r, true, null, now);
+        const cardMobile = vpaProspectMobile(acct && acct.mobile, r.phone);
+        const cardLogin = (!cardMobile && r.auth_user_id) ? (cardLogins[r.auth_user_id] || null) : null;
         cardAdded.push(Object.assign({ venue_id: r.venue_id, name: v.name, slug: v.slug, postcode: v.postcode || '', state: v.au_state || '',
           source: (r.source === 'autopilot' || r.source === 'self') ? r.source : 'hq', contact_name: r.contact_name || '', email: r.email || '',
           phone: r.phone || null, mobile: vpaProspectMobile(acct && acct.mobile, r.phone),
           tel: (r.phone || vpaProspectMobile(acct && acct.mobile, r.phone)) ? 'tel:' + String(r.phone || vpaProspectMobile(acct && acct.mobile, r.phone)).replace(/[^\d+]/g, '') : null,
+          login_mobile: cardMobile ? null : (vpaProspectMobile(cardLogin && cardLogin.phone, null) || null),
           website: /^https?:\/\//i.test(String(r.website || '')) ? r.website : null,
           created_at: r.created_at, days_since_setup: Math.floor((now - Date.parse(r.created_at)) / DAY) || 0,
           flag: null, called: null }, st, vpaProspectRateInfo(env, r, offerCodes[r.venue_id] || null, null, now)));
@@ -5300,7 +5406,7 @@ async function vpaProspectsData(env, dopts) {
     }
     const users = (staff[r.venue_id] || []).slice();
     if (r.auth_user_id && users.indexOf(r.auth_user_id) === -1) users.push(r.auth_user_id);
-    const seen = await vpaProspectLastSignIn(env, users);
+    const seen = await vpaProspectLastSignIn(env, users, loginMobile ? (r.auth_user_id || null) : null);
     const created = Date.parse(r.created_at);
     const days = isFinite(created) ? Math.floor((now - created) / DAY) : 0;
     const w = welcomes[r.venue_id];
@@ -5315,6 +5421,7 @@ async function vpaProspectsData(env, dopts) {
     out.push({ venue_id: r.venue_id, name: v.name, slug: v.slug, postcode: v.postcode || '', state: v.au_state || '',
       source: (r.source === 'autopilot' || r.source === 'self') ? r.source : 'hq', contact_name: r.contact_name || '', email: r.email || '',
       phone: r.phone || null, mobile: mobile, tel: ring ? 'tel:' + String(ring).replace(/[^\d+]/g, '') : null,
+      login_mobile: mobile ? null : (seen.login_mobile || null),   // display only (Jobs 294): never mobile or tel
       website: /^https?:\/\//i.test(String(r.website || '')) ? r.website : null,
       created_at: r.created_at, days_since_setup: days, welcome: welcome,
       /* Their sign-in link's true end, 90 days from setup or from HQ's last resend (link_from), the whole days
@@ -19208,8 +19315,22 @@ const VPB_MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
 function vpbCleanSlides(arr) {
   if (!Array.isArray(arr)) return [];
+  let videos = 0;
   return arr.slice(0, VPB_MAX_SLIDES).map(function (s) {
     s = s || {};
+    /* A VIDEO SLIDE (job 256): only an address this Worker wrote (vpbOurVideoUrl), at most VPB_MAX_VIDEOS,
+       its seconds its own length (3 to 45). Anything else that claims to be a video is dropped, never shown. */
+    if (s.video_url !== undefined && s.video_url !== null && s.video_url !== '') {
+      const vu = vpbScreenStr(s.video_url, 300);
+      if (!vpbOurVideoUrl(vu) || videos >= VPB_MAX_VIDEOS) return null;
+      videos++;
+      const v = { video_url: vu, seconds: vpbVideoSlideSeconds(parseInt(s.seconds, 10) || 0) };
+      const dv = /^\d{4}-\d{2}-\d{2}$/;
+      if (dv.test(String(s.starts || ''))) v.starts = String(s.starts);
+      if (dv.test(String(s.ends || ''))) v.ends = String(s.ends);
+      if (s.qr === true) v.qr = true;
+      return v;
+    }
     let secs = parseInt(s.seconds, 10); if (isNaN(secs) || secs < 3) secs = 7; if (secs > 60) secs = 60;
     const out = { image_url: vpbScreenStr(s.image_url, 500), seconds: secs };
     const ds = /^\d{4}-\d{2}-\d{2}$/;
@@ -19217,7 +19338,7 @@ function vpbCleanSlides(arr) {
     if (ds.test(String(s.ends || ''))) out.ends = String(s.ends);
     if (s.qr === true) out.qr = true;   // the TV puts the venue's join QR on this slide (a slide that says scan to join, 12 Nov 2026)
     return out;
-  }).filter(function (s) { return /^https:\/\//.test(s.image_url); });
+  }).filter(function (s) { return !!s && (s.video_url ? true : /^https:\/\//.test(s.image_url)); });
 }
 // Decode standard base64 (data URL payload) to bytes. atob is available in the Workers runtime.
 function vpaB64ToBytes(b64) {
@@ -19278,7 +19399,7 @@ async function vpbScreenUpload(request, env, json) {
 
   await vpbEnsureBucket(env, 'venue-ads');
   const ext = contentType.split('/')[1].replace('jpeg', 'jpg');
-  const path = venueId + '/' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '.' + ext;
+  const path = venueId + '/' + vpbUploadName(ext);
   const up = await fetch(env.SUPABASE_URL + '/storage/v1/object/venue-ads/' + path, {
     method: 'POST',
     headers: { 'Authorization': 'Bearer ' + env.SUPABASE_SERVICE_KEY, 'apikey': env.SUPABASE_SERVICE_KEY, 'Content-Type': contentType, 'x-upsert': 'true' },
@@ -19297,6 +19418,401 @@ async function vpbScreenUpload(request, env, json) {
     }, false);
   } catch (e) { console.error('slide upload audit failed', venueId, String((e && e.message) || e).slice(0, 200)); }
   return json({ ok: true, url: adUrl });
+}
+
+/* ---------------------------------------------------------------------------------------
+   VIDEO SLIDES (job 256, INBOX 125; Dean 7 Nov 2026: up to 45 seconds, sound off, chosen from the
+   phone's camera roll, planning size 2 videos a venue, stored on Cloudflare R2 because R2 charges
+   nothing to send a file out, and each TV keeps its own copy).
+
+   A video slide is { video_url, seconds, starts?, ends?, qr? } in vp_venue_screen.slides, beside the
+   picture slides, and counts toward VPB_MAX_SLIDES. seconds is the video's own length, read HERE from
+   the file (its mvhd box), never taken from the page.
+
+     POST /account/screen-video-upload?venue_id=<uuid>   body: the file itself (video/mp4 or video/quicktime)
+       -> { ok, url, seconds }   same right as the picture slides ('advertising')
+     GET  /screen-video/<venue_id>/<file>                the file, with Range, a day's cache, nosniff
+
+   WHAT IS STORED, AND FOR HOW LONG (review 18 Nov 2026). A venue's folder holds at most VPB_MAX_VIDEO_OBJECTS files:
+   its VPB_MAX_VIDEOS on the screen and one more on its way in (the page saves the moment an upload lands, so
+   "Change video" is a new file, then a save that drops the old one). An upload past that, or past
+   VPB_MAX_VIDEO_UPLOADS_A_DAY in a day, is refused before a byte is read. A file leaves the bucket (vpvSweep, the
+   VIDEO STORE block) when a save takes it off the slides, when it was uploaded and never saved, and when the venue
+   has been closed 90 days (the game Worker's retention sweep, the same clock as its player list).
+
+   OFF UNTIL THE BUCKET IS BOUND. Nothing here works without the R2 binding VP_VIDEOS (deploy-api/
+   wrangler.toml, commented out until the bucket exists, because a deploy naming a bucket that is not
+   there fails). Without it: the upload says "not switched on yet" and stores nothing, the file route
+   answers 404, and /account/screen-get says videos_on false, so the page never offers a video.
+   --------------------------------------------------------------------------------------- */
+const VPB_MAX_VIDEOS = 2;
+const VPB_MAX_VIDEO_SECONDS = 45;
+const VPB_MAX_VIDEO_BYTES = 50 * 1024 * 1024;
+const VPB_MAX_VIDEO_OBJECTS = VPB_MAX_VIDEOS + 1;   // the two on the screen, and the one replacing one of them
+const VPB_MAX_VIDEO_UPLOADS_A_DAY = 20;
+/* EVERY TRY COUNTS (review 30 Nov 2026, S2). Only an upload that was kept used to count toward the 20, so a signed-in
+   owner or manager could send 50MB refusals (too long, not a video, cut short) without end: each one a put, a list and
+   a delete. A try is recorded (video_upload_tried) BEFORE a byte of the body is read, kept or not, and a day holds
+   twice the uploads in tries, so an honest day of 20 videos still has 20 spare for the ones that get refused. */
+const VPB_MAX_VIDEO_TRIES_A_DAY = 2 * VPB_MAX_VIDEO_UPLOADS_A_DAY;
+const VPB_VIDEO_CACHE = 'public, max-age=86400';   // a day: a TV keeps its own copy, and a deleted video is gone from browsers within a day
+const VPB_VIDEO_ORIGIN = 'https://api.venueplay.com.au';   // this Worker's own address (billing.html VP_WORKER)
+const VPB_VIDEO_TYPES = { 'video/mp4': 'mp4', 'video/quicktime': 'mov' };
+const VPB_VIDEO_PATH_RE = /^\/screen-video\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\/([A-Za-z0-9_-]{1,80}\.(mp4|mov))$/;
+
+/* On only when the bucket is bound with every call the billing Worker makes: the VIDEO STORE block's vpvBucket
+   (list, delete) plus put, get and head. One copy of "is the bucket there". */
+function vpbVideosOn(env) {
+  const b = vpvBucket(env);
+  return !!(b && ['put', 'get', 'head'].every(function (k) { return typeof b[k] === 'function'; }));
+}
+/* The bucket key of one of our video addresses ("<venue>/<file>", the venue folder in lower case), or ''. */
+function vpbVideoKey(url) {
+  if (!vpbOurVideoUrl(url)) return '';
+  const m = VPB_VIDEO_PATH_RE.exec(String(url).slice(VPB_VIDEO_ORIGIN.length));
+  return m[1].toLowerCase() + '/' + m[2];
+}
+/* { key: true } for every video on a list of slides. */
+function vpbVideoKeys(slides) {
+  const out = {};
+  (Array.isArray(slides) ? slides : []).forEach(function (s) { const k = s && s.video_url ? vpbVideoKey(String(s.video_url)) : ''; if (k) out[k] = true; });
+  return out;
+}
+/* An uploaded file's name (a picture or a video slide): the time, then 8 random bytes from the crypto generator
+   (vpbRandomHex, the one copy a raffle id uses too). Never Math.random, which tools/check-worker-guards.py bans
+   from every Worker (review 18 Nov 2026). */
+function vpbUploadName(ext) {
+  return Date.now() + '-' + vpbRandomHex(8) + '.' + ext;
+}
+/* THE BODY, STREAMED STRAIGHT INTO THE BUCKET (review 30 Nov 2026, M1). The billing Worker is the isolate that also
+   serves /checkout and the Stripe webhook (128MB, shared by every request in it), so an upload is never held whole:
+   it flows request.body -> this gate -> FixedLengthStream(said) -> VP_VIDEOS.put, one chunk at a time. The gate
+     - counts every byte and errors the stream past the declared length ('too-big'); short of it at the end, 'short'
+       (FixedLengthStream refuses both too: the bucket never keeps a file of the wrong size);
+     - reads the top-level box headers as the bytes pass: the first box must be ftyp ('not-video', refused at the
+       first 8 bytes), and it KEEPS ONLY the ftyp and moov boxes (the movie header, tens to hundreds of KB for a 45 s
+       clip), at most VPB_VIDEO_BOX_CAP of them ('header-too-big'), so the length can be read once the put is done.
+   Peak memory per upload: one chunk plus the kept boxes, never the file. { stream, gate } where gate.n is the bytes
+   seen, gate.why the reason it stopped ('' when it did not), gate.keptBytes what it holds, gate.header() the boxes. */
+const VPB_VIDEO_BOX_CAP = 4 * 1024 * 1024;
+/* One MP4/MOV box header from the bytes h (8, or 16 for a 64-bit size), `left` bytes from the box's start to the end
+   of the file: { size, head, type }, { more: true } when it needs more bytes, or { bad: true, type } when it cannot be
+   a box that fits. The one copy of a header read for the gate and for vpbStoredVideoSeconds. */
+function vpbBoxHead(h, left) {
+  if (h.length < 8) return { more: true };
+  const be = function (i) { return ((h[i] << 24) >>> 0) + (h[i + 1] << 16) + (h[i + 2] << 8) + h[i + 3]; };
+  const type = String.fromCharCode(h[4], h[5], h[6], h[7]);
+  let size = be(0), head = 8;
+  if (size === 1) { if (h.length < 16) return { more: true, type: type }; size = be(8) * 4294967296 + be(12); head = 16; }
+  else if (size === 0) size = left;   // runs to the end of the file
+  if (size < head || size > left) return { bad: true, type: type };
+  return { size: size, head: head, type: type };
+}
+function vpbVideoGate(said, boxCap) {
+  const g = { n: 0, why: '', kept: [], keptBytes: 0, next: 0, hdr: [], hdrAt: 0, keepEnd: 0, boxes: 0, done: false, moov: false };
+  const fail = function (why) { if (!g.why) g.why = why; throw new Error('video upload: ' + why); };
+  const keep = function (c) { if (g.keptBytes + c.length > boxCap) fail('header-too-big'); g.keptBytes += c.length; g.kept.push(c); };
+  const walk = function (c, base) {
+    let i = 0;
+    while (i < c.length && !g.done) {
+      const abs = base + i;
+      if (abs < g.keepEnd) {   // inside a kept box: copy its bytes (the chunk itself goes on to the bucket)
+        const take = Math.min(c.length - i, g.keepEnd - abs);
+        keep(c.slice(i, i + take)); i += take;
+        if (g.moov && base + i >= g.keepEnd) g.done = true;
+        continue;
+      }
+      if (abs < g.next) { i += Math.min(c.length - i, g.next - abs); continue; }   // a box we do not keep (mdat)
+      if (!g.hdr.length) g.hdrAt = abs;
+      g.hdr.push(c[i]); i++;
+      if (g.boxes === 0 && g.hdr.length === 8 && String.fromCharCode(g.hdr[4], g.hdr[5], g.hdr[6], g.hdr[7]) !== 'ftyp') fail('not-video');
+      const b = vpbBoxHead(g.hdr, said - g.hdrAt);
+      if (b.more) continue;
+      g.boxes++;
+      if (b.bad) { g.hdr = []; g.done = true; continue; }   // no box that fits: nothing more to read (no moov = refused after)
+      const h = new Uint8Array(g.hdr); g.hdr = [];
+      g.next = g.hdrAt + b.size;
+      if (b.type === 'ftyp' || b.type === 'moov') {
+        keep(h); g.keepEnd = g.next;
+        if (b.type === 'moov') { g.moov = true; if (g.hdrAt + b.head >= g.keepEnd) g.done = true; }
+      }
+    }
+  };
+  g.header = function () {
+    const out = new Uint8Array(g.keptBytes); let at = 0;
+    for (const c of g.kept) { out.set(c, at); at += c.length; }
+    return out;
+  };
+  const stream = new TransformStream({
+    transform: function (chunk, controller) {
+      const c = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk);
+      const base = g.n; g.n += c.length;
+      if (g.n > said) fail('too-big');
+      if (!g.done) walk(c, base);
+      controller.enqueue(c);
+    },
+    flush: function () { if (g.n !== said) fail('short'); },
+  });
+  return { stream: stream, gate: g };
+}
+/* A STORED VIDEO'S OWN LENGTH, read back from the bucket a box header at a time (ranged reads of the ftyp and moov
+   boxes only, never the picture data). Since 30 Nov 2026 an upload streams into the bucket before its moov box has
+   arrived (a phone writes it at the end), so its length cannot go with it as customMetadata: the save reads it here.
+   { ok, seconds } or { ok:false, why }; throws when the bucket does. */
+async function vpbStoredVideoSeconds(bucket, key, size) {
+  const read = async function (offset, length) {
+    const o = await bucket.get(key, { range: { offset: offset, length: length } });
+    if (!o) throw new Error('video store: ' + key + ' is not there');
+    return new Uint8Array(await o.arrayBuffer());
+  };
+  const kept = []; let at = 0, keptBytes = 0;
+  for (let i = 0; i < 64 && at + 8 <= size; i++) {
+    const b = vpbBoxHead(await read(at, Math.min(16, size - at)), size - at);
+    if (i === 0 && b.type !== 'ftyp') return { ok: false, why: 'not-video' };
+    if (b.more || b.bad) break;
+    if (b.type === 'ftyp' || b.type === 'moov') {
+      if (keptBytes + b.size > VPB_VIDEO_BOX_CAP) return { ok: false, why: 'header-too-big' };
+      kept.push(await read(at, b.size)); keptBytes += b.size;
+      if (b.type === 'moov') break;
+    }
+    at += b.size;
+  }
+  const all = new Uint8Array(keptBytes); let p = 0;
+  for (const c of kept) { all.set(c, p); p += c.length; }
+  return vpbMp4Seconds(all);
+}
+/* A video address this Worker wrote: our origin, /screen-video/, a venue folder, one of our file names.
+   With venueId, that venue's folder only. */
+function vpbOurVideoUrl(url, venueId) {
+  if (typeof url !== 'string' || url.indexOf(VPB_VIDEO_ORIGIN + '/screen-video/') !== 0) return false;
+  const m = VPB_VIDEO_PATH_RE.exec(url.slice(VPB_VIDEO_ORIGIN.length));
+  if (!m) return false;
+  return venueId ? m[1].toLowerCase() === String(venueId).toLowerCase() : true;
+}
+/* THE VIDEO'S OWN LENGTH, in seconds, from its movie header. MP4 and MOV are both boxes of
+   [size(4) type(4) ...]; moov holds mvhd, which holds the timescale and the duration (version 0:
+   32-bit, version 1: 64-bit). The moov box can be at the front or the end of the file, so the top
+   level is walked. Answers { ok:true, seconds } or { ok:false, why }. Nothing outside the bytes. */
+function vpbMp4Seconds(bytes) {
+  const u = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []);
+  const n = u.length;
+  const be32 = function (i) { return ((u[i] << 24) >>> 0) + (u[i + 1] << 16) + (u[i + 2] << 8) + u[i + 3]; };
+  const type = function (i) { return String.fromCharCode(u[i], u[i + 1], u[i + 2], u[i + 3]); };
+  if (n < 16 || type(4) !== 'ftyp') return { ok: false, why: 'not-video' };
+  function box(at, end) {   // { size, type, body } of the box at `at`, or null if it does not fit
+    if (at + 8 > end) return null;
+    let size = be32(at), head = 8;
+    if (size === 1) {          // 64-bit size follows; anything past 2^53 is not a file we take
+      if (at + 16 > end) return null;
+      size = be32(at + 8) * 4294967296 + be32(at + 12); head = 16;
+    } else if (size === 0) size = end - at;   // runs to the end
+    if (size < head || at + size > end) return null;
+    return { size: size, type: type(at + 4), body: at + head };
+  }
+  let at = 0, moov = null, guard = 0;
+  while (at < n && guard++ < 10000) {
+    const b = box(at, n);
+    if (!b) break;
+    if (b.type === 'moov') { moov = b; break; }
+    at += b.size;
+  }
+  if (!moov) return { ok: false, why: 'no-header' };
+  let p = moov.body;
+  const mEnd = at + moov.size;
+  guard = 0;
+  while (p < mEnd && guard++ < 10000) {
+    const b = box(p, mEnd);
+    if (!b) break;
+    if (b.type === 'mvhd') {
+      const v = u[b.body];
+      let scale, dur;
+      if (v === 1) { if (b.body + 32 > mEnd) break; scale = be32(b.body + 20); dur = be32(b.body + 24) * 4294967296 + be32(b.body + 28); }
+      else { if (b.body + 20 > mEnd) break; scale = be32(b.body + 12); dur = be32(b.body + 16); }
+      if (!(scale > 0) || !(dur > 0)) return { ok: false, why: 'no-length' };
+      return { ok: true, seconds: dur / scale };
+    }
+    p += b.size;
+  }
+  return { ok: false, why: 'no-header' };
+}
+/* A video slide's seconds: its length rounded up, 3 at least (the picture rule), never past the cap. */
+function vpbVideoSlideSeconds(s) {
+  let secs = Math.ceil(Number(s));
+  if (!isFinite(secs) || secs < 3) secs = 3;
+  if (secs > VPB_MAX_VIDEO_SECONDS) secs = VPB_MAX_VIDEO_SECONDS;
+  return secs;
+}
+
+/* --- POST /account/screen-video-upload --- */
+async function vpbScreenVideoUpload(request, env, json) {
+  const o = await vpbRequireOwner(request, env);
+  if (o.error) return json({ error: o.error }, o.status);
+  if (!vpbCan(o, 'advertising')) return json({ error: 'You do not have permission to change advertising.' }, 403);
+  let venueId = '';
+  try { venueId = (new URL(request.url).searchParams.get('venue_id') || '').trim(); } catch (_) {}
+  const venue = o.venues.filter(function (v) { return v.id === venueId; })[0];
+  if (!venue) return json({ error: 'That venue is not on your account.' }, 403);
+  if (!vpbVideosOn(env)) return json({ error: 'Video slides are not switched on yet. Nothing was uploaded.' }, 409);
+
+  const ctype = String(request.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
+  const ext = VPB_VIDEO_TYPES[ctype];
+  if (!ext) return json({ error: 'Use an MP4 or MOV video.' }, 400);
+  const mb = Math.round(VPB_MAX_VIDEO_BYTES / (1024 * 1024));
+  /* THE SIZE IS KNOWN BEFORE A BYTE IS READ (review 18 Nov 2026). No Content-Length (a chunked body) is refused with
+     411: the page sends the file itself, which always carries one. Over the cap by its length: 413. And the body is
+     still counted as it arrives (vpbVideoGate), so a length that lies is cut off at the cap, never buffered at all. */
+  const saidRaw = String(request.headers.get('Content-Length') || '').trim();
+  if (!/^\d+$/.test(saidRaw)) return json({ error: 'The video did not come through. Try again.' }, 411);
+  const said = parseInt(saidRaw, 10);
+  if (said > VPB_MAX_VIDEO_BYTES) return json({ error: 'That video is too big. Keep it under ' + mb + 'MB.' }, 413);
+  if (!(said > 0)) return json({ error: 'The video did not come through. Try again.' }, 400);
+
+  /* THE VENUE'S FOLDER HAS A CEILING, checked before the body is read. Files nobody saved (older than VPV_PENDING_MS)
+     go first, then what is left is counted: the videos on its screen plus the one on its way in. The saved list and
+     the folder must both be read for real: a failed read refuses the upload rather than guess (and deletes nothing). */
+  const saved = await vpbReadScreen(env, venueId);
+  if (!saved.ok) return json({ error: 'Could not check your videos just now. Try again in a minute.' }, 503);
+  let held;
+  try { held = (await vpvSweep(env.VP_VIDEOS, venueId, { keep: vpbVideoKeys(saved.row && saved.row.slides) })).left; }
+  catch (e) {
+    console.error('video folder read failed', venueId, String((e && e.message) || e).slice(0, 200));
+    return json({ error: 'Could not check your videos just now. Try again in a minute.' }, 503);
+  }
+  if (held.length >= VPB_MAX_VIDEO_OBJECTS) {
+    return json({ error: 'This venue already has ' + VPB_MAX_VIDEOS + ' videos and one on its way. Remove a video and save, then try again.' }, 409);
+  }
+  /* THE DAILY CAP FAILS CLOSED (re-review 18 Nov 2026). It used to read through vpaSelect, which answers [] on any
+     error, so a database blip counted as "no uploads today" and the cap let everything through. vpaSelectAll throws
+     on an error or a page that is not a list, and a count that cannot be made refuses the upload, body unread. */
+  const dayAgo = new Date(Date.now() - 86400000).toISOString();
+  let today;
+  try {
+    today = await vpaSelectAll(env, 'vp_admin_audit', 'action=in.(slide_uploaded,video_upload_tried)&target=eq.' + encodeURIComponent('venue:' + venueId)
+      + '&created_at=gte.' + encodeURIComponent(dayAgo) + '&select=action,detail&order=id.asc');
+  } catch (e) {
+    console.error('video daily count failed', venueId, String((e && e.message) || e).slice(0, 200));
+    return json({ error: 'Could not check today\'s uploads just now. Nothing was uploaded. Try again in a minute.' }, 503);
+  }
+  const upToday = today.filter(function (r) { return r && r.action === 'slide_uploaded' && r.detail && r.detail.kind === 'video'; }).length;
+  if (upToday >= VPB_MAX_VIDEO_UPLOADS_A_DAY) {
+    return json({ error: 'That is ' + upToday + ' video uploads today, the most in a day. Try again tomorrow.' }, 429);
+  }
+  const triedToday = today.filter(function (r) { return r && r.action === 'video_upload_tried'; }).length;
+  if (triedToday >= VPB_MAX_VIDEO_TRIES_A_DAY) {
+    return json({ error: 'That is ' + triedToday + ' tries at a video upload today, the most in a day. Try again tomorrow.' }, 429);
+  }
+  /* The try is written before the body is read, and fails closed like the count: a try that cannot be recorded
+     would not count, so it is refused with the body unread. */
+  try {
+    await vpaInsert(env, 'vp_admin_audit', {
+      ...vpbActorFields(o), action: 'video_upload_tried', target: 'venue:' + venueId,
+      detail: { via: o.actingAsAdmin ? 'hq_view_as' : 'venue', user: o.authUserId || null, kind: 'video', bytes: said, type: ctype },
+    }, false);
+  } catch (e) {
+    console.error('video upload try not recorded', venueId, String((e && e.message) || e).slice(0, 200));
+    return json({ error: 'Could not check today\'s uploads just now. Nothing was uploaded. Try again in a minute.' }, 503);
+  }
+
+  /* THE BODY STREAMS INTO THE BUCKET (review 30 Nov 2026, M1: vpbVideoGate). Only now, with every check above passed,
+     is a byte read. Anything wrong with what arrived (past or short of its length, not a video, a header we cannot
+     read, too long, or a stored size that is not the one declared) deletes the file again through vpvSweep, the one
+     copy of a delete, and says so. */
+  const body = request.body;
+  if (!body || typeof body.pipeThrough !== 'function') return json({ error: 'The video did not come through. Try again.' }, 400);
+  const key = venueId.toLowerCase() + '/' + vpbUploadName(ext);
+  const undo = async function () {
+    try { const gone = {}; gone[key] = true; await vpvSweep(env.VP_VIDEOS, venueId, { keep: vpbVideoKeys(saved.row && saved.row.slides), gone: gone }); }
+    catch (e2) { console.error('video undo delete failed', key, String((e2 && e2.message) || e2).slice(0, 200)); }
+  };
+  const vg = vpbVideoGate(said, VPB_VIDEO_BOX_CAP);
+  let stored = null;
+  try {
+    stored = await env.VP_VIDEOS.put(key, body.pipeThrough(vg.stream).pipeThrough(new FixedLengthStream(said)),
+                                     { httpMetadata: { contentType: ctype, cacheControl: VPB_VIDEO_CACHE } });
+  } catch (e) { stored = null; }
+  let storedSize = stored && typeof stored.size === 'number' ? stored.size : null;
+  if (stored && storedSize === null) { const hd = await env.VP_VIDEOS.head(key).catch(function () { return null; }); storedSize = hd ? hd.size : null; }
+  if (!stored || vg.gate.why || vg.gate.n !== said || storedSize !== said) {
+    await undo();
+    const why = vg.gate.why;
+    if (why === 'too-big') return json({ error: 'That video is too big. Keep it under ' + mb + 'MB.' }, 413);
+    if (why === 'not-video') return json({ error: 'That did not look like an MP4 or MOV video.' }, 400);
+    if (why === 'header-too-big') return json({ error: 'We could not read how long that video is. Save it again from your phone and try again.' }, 400);
+    if (why === 'short' || vg.gate.n !== said || (stored && storedSize !== said)) return json({ error: 'The video did not come through. Try again.' }, 400);
+    return json({ error: 'Upload failed. Try again.' }, 500);
+  }
+  const len = vpbMp4Seconds(vg.gate.header());
+  if (!len.ok) { await undo(); return json({ error: len.why === 'not-video' ? 'That did not look like an MP4 or MOV video.' : 'We could not read how long that video is. Save it again from your phone and try again.' }, 400); }
+  if (len.seconds > VPB_MAX_VIDEO_SECONDS + 0.5) {
+    await undo();
+    return json({ error: 'That video is ' + Math.round(len.seconds) + ' seconds. Videos can be up to ' + VPB_MAX_VIDEO_SECONDS + ' seconds. Trim it on your phone and choose it again.' }, 400);
+  }
+  const url = VPB_VIDEO_ORIGIN + '/screen-video/' + key;
+  /* THE AUDIT ROW IS THE DAILY COUNT, so an upload it does not record is undone (re-review 18 Nov 2026): the file is
+     deleted (through vpvSweep, the one copy of a delete) and the page told plainly. If that delete fails too, the file is unsaved and the next upload or save
+     sweeps it after VPV_PENDING_MS; the folder cap holds meanwhile. */
+  try {
+    await vpaInsert(env, 'vp_admin_audit', {
+      ...vpbActorFields(o), action: 'slide_uploaded', target: 'venue:' + venueId,
+      detail: { via: o.actingAsAdmin ? 'hq_view_as' : 'venue', user: o.authUserId || null,
+                url: url, bytes: said, type: ctype, kind: 'video', seconds: Math.round(len.seconds * 10) / 10 },
+    }, false);
+  } catch (e) {
+    console.error('video upload audit failed, upload undone', venueId, String((e && e.message) || e).slice(0, 200));
+    await undo();
+    return json({ error: 'Could not record that upload just now, so it was not kept. Try again in a minute.' }, 503);
+  }
+  return json({ ok: true, url: url, seconds: vpbVideoSlideSeconds(len.seconds) });
+}
+
+/* "bytes=a-b", "bytes=a-", "bytes=-n" against a file of `size`: { offset, length } or null (whole file)
+   or false (cannot be satisfied). One range only; a TV asks for one. */
+function vpbVideoRange(h, size) {
+  const m = /^bytes=(\d*)-(\d*)$/.exec(String(h || '').trim());
+  if (!m || (m[1] === '' && m[2] === '')) return null;
+  let a, b;
+  if (m[1] === '') { const k = parseInt(m[2], 10); if (!(k > 0)) return false; a = Math.max(0, size - k); b = size - 1; }
+  else { a = parseInt(m[1], 10); b = m[2] === '' ? size - 1 : Math.min(parseInt(m[2], 10), size - 1); }
+  if (!(a >= 0) || a >= size || b < a) return false;
+  return { offset: a, length: b - a + 1 };
+}
+/* --- GET /screen-video/<venue>/<file> --- */
+async function vpbScreenVideoFile(request, env, path, cors) {
+  const nope = function (s) { return new Response(null, { status: s, headers: cors }); };
+  if (!vpbVideosOn(env) || !VPB_VIDEO_PATH_RE.test(path)) return nope(404);
+  const key = path.slice('/screen-video/'.length).replace(/^[^/]+/, function (v) { return v.toLowerCase(); });
+  const head = await env.VP_VIDEOS.head(key).catch(function () { return null; });
+  if (!head) return nope(404);
+  const size = head.size;
+  const range = vpbVideoRange(request.headers.get('Range'), size);
+  /* nosniff and a sandbox: the bytes past the header we checked are anybody's, so a browser must never read this
+     as anything but the video type we stored, nor run it as a page (review 18 Nov 2026). */
+  const h = Object.assign({}, cors, {
+    'Content-Type': (head.httpMetadata && head.httpMetadata.contentType) || 'video/mp4',
+    'Cache-Control': VPB_VIDEO_CACHE,
+    'Accept-Ranges': 'bytes',
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Disposition': 'inline',
+    'Content-Security-Policy': "default-src 'none'; sandbox",
+    'Access-Control-Expose-Headers': 'Content-Length, Content-Range, Accept-Ranges, ETag',
+  });
+  if (head.httpEtag) h.ETag = head.httpEtag;
+  if (head.uploaded) { try { h['Last-Modified'] = new Date(head.uploaded).toUTCString(); } catch (_) {} }
+  /* A TV or browser that already holds this file is told so, with no body read from the bucket. */
+  if (head.httpEtag && String(request.headers.get('If-None-Match') || '').split(',').map(function (x) { return x.trim(); }).indexOf(head.httpEtag) !== -1) {
+    return new Response(null, { status: 304, headers: h });
+  }
+  if (range === false) { h['Content-Range'] = 'bytes */' + size; return new Response(null, { status: 416, headers: h }); }
+  if (request.method === 'HEAD') { h['Content-Length'] = String(size); return new Response(null, { status: 200, headers: h }); }
+  const obj = await env.VP_VIDEOS.get(key, range ? { range: range } : undefined).catch(function () { return null; });
+  if (!obj || !obj.body) return nope(404);
+  if (range) {
+    h['Content-Range'] = 'bytes ' + range.offset + '-' + (range.offset + range.length - 1) + '/' + size;
+    h['Content-Length'] = String(range.length);
+    return new Response(obj.body, { status: 206, headers: h });
+  }
+  h['Content-Length'] = String(size);
+  return new Response(obj.body, { status: 200, headers: h });
 }
 
 /* ---------------------------------------------------------------------------------------
@@ -19427,7 +19943,7 @@ function vpbScreenSummary(row) {
   return {
     logo_url: row.logo_url || null,
     slides: slides.length,
-    slide_urls: slides.slice(0, VPB_MAX_SLIDES).map(function (s) { return (s && s.image_url) || null; }),
+    slide_urls: slides.slice(0, VPB_MAX_SLIDES).map(function (s) { return (s && (s.image_url || s.video_url)) || null; }),
     raffle: row.raffle && row.raffle.label ? String(row.raffle.label).slice(0, 60) : (row.raffle ? '(set)' : null),
     draws: Array.isArray(row.draws) ? row.draws.length : 0,
   };
@@ -19752,9 +20268,13 @@ function vpbCleanRaffle(r) {
    the single routine. Up to VPB_MAX_RAFFLES, an empty entry is dropped, an id is kept when it is one of
    ours and made when it is not (a new raffle). */
 const VPB_MAX_RAFFLES = 8;
+/* n bytes from the crypto generator as hex. The ONE copy in this Worker: a raffle id and an upload's file name. */
+function vpbRandomHex(n) {
+  const b = new Uint8Array(n); crypto.getRandomValues(b);
+  return Array.from(b, function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
+}
 function vpbRaffleId() {
-  const b = new Uint8Array(8); crypto.getRandomValues(b);
-  return 'r' + Array.from(b, function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
+  return 'r' + vpbRandomHex(8);
 }
 function vpbCleanRaffles(list) {
   if (!Array.isArray(list)) return [];
@@ -19820,6 +20340,8 @@ async function vpbScreenGet(request, env, json) {
     slides: cfg.slides || [], draws: cfg.draws || [], raffle: cfg.raffle || null, logo_url: cfg.logo_url || null,
     events: vpbKeepEvents(cfg.events, vpbEventsCutoff()), events_off: eventsOff || undefined, events_max: VPB_MAX_EVENTS,
     raffles: raffles, raffles_ready: rl.ready,
+    /* Video slides (job 256): the page offers "Add a video" only when the bucket is bound, and quotes these numbers. */
+    videos_on: vpbVideosOn(env), videos_max: VPB_MAX_VIDEOS, video_seconds_max: VPB_MAX_VIDEO_SECONDS, video_bytes_max: VPB_MAX_VIDEO_BYTES,
   });
 }
 
@@ -19840,6 +20362,42 @@ async function vpbScreenSave(request, env, json) {
     return json({ error: 'That is ' + b.slides.length + ' images. A venue can have up to '
                          + VPB_MAX_SLIDES + '. Remove ' + (b.slides.length - VPB_MAX_SLIDES)
                          + ' and save again.' }, 400);
+  }
+  /* VIDEO SLIDES, OUT LOUD TOO (job 256): more than VPB_MAX_VIDEOS, or an address that is not one this venue
+     uploaded, is refused in words. vpbCleanSlides would only drop it, and "Saved" would be a lie. */
+  if (Array.isArray(b.slides)) {
+    const vids = b.slides.filter(function (s) { return s && s.video_url !== undefined && s.video_url !== null && s.video_url !== ''; });
+    if (vids.length > VPB_MAX_VIDEOS) {
+      return json({ error: 'That is ' + vids.length + ' videos. A venue can have up to ' + VPB_MAX_VIDEOS + '. Remove '
+                           + (vids.length - VPB_MAX_VIDEOS) + ' and save again.' }, 400);
+    }
+    if (vids.some(function (s) { return !vpbOurVideoUrl(String(s.video_url), venueId); })) {
+      return json({ error: 'Upload the video on this page rather than pasting an address.' }, 400);
+    }
+    /* EVERY VIDEO SAVED IS ONE THE BUCKET HOLDS, AT ITS OWN LENGTH (review 18 Nov 2026). The seconds come from the
+       file itself, never from the page: its customMetadata.seconds for a file uploaded before 30 Nov 2026, else its
+       own header read back from the bucket by ranges (vpbStoredVideoSeconds, on every save, no cache; it stops at 64
+       top-level boxes, so a file with more before its moov keeps the page's seconds held to 45). A file that is not
+       there is refused in words. */
+    if (vids.length && vpbVideosOn(env)) {
+      const secsOf = {};
+      for (const s of vids) {
+        const k = vpbVideoKey(String(s.video_url));
+        const hd = await env.VP_VIDEOS.head(k).catch(function () { return null; });
+        if (!hd) return json({ error: 'One of your videos is no longer stored. Choose it again and save.' }, 400);
+        let n = parseInt(hd.customMetadata && hd.customMetadata.seconds, 10);
+        /* Uploads since 30 Nov 2026 stream in before their length is known (M1), so they carry no record of it:
+           read it from the file itself. A file whose header cannot be read keeps the page's seconds, held to 45. */
+        if (!(n > 0)) {
+          const got = await vpbStoredVideoSeconds(env.VP_VIDEOS, k, hd.size).catch(function () { return { ok: false }; });
+          if (got.ok) n = vpbVideoSlideSeconds(got.seconds);
+        }
+        if (n > 0) secsOf[String(s.video_url)] = n;
+      }
+      b.slides = b.slides.map(function (s) {
+        return (s && s.video_url && secsOf[String(s.video_url)]) ? Object.assign({}, s, { seconds: secsOf[String(s.video_url)] }) : s;
+      });
+    }
   }
   if ((b.raffle !== undefined || b.raffles !== undefined) && !vpbCan(o, 'draws_raffles')) return json({ error: 'You do not have permission to change raffles.' }, 403);
   if (b.raffles !== undefined && Array.isArray(b.raffles) && b.raffles.length > VPB_MAX_RAFFLES) {
@@ -19893,6 +20451,14 @@ async function vpbScreenSave(request, env, json) {
   if (!res.ok) {
     const t = await res.text();
     return json({ error: 'Could not save your screen. ' + t.slice(0, 180) }, 500);
+  }
+  /* A VIDEO TAKEN OFF THE SLIDES LEAVES THE BUCKET (review 18 Nov 2026): one that was on the saved slides and is not
+     now (Remove, Change video), and any upload never saved. After the write, so a failed save deletes nothing. A
+     failed delete is logged and the next save or upload sweeps again; the save itself has worked. */
+  if (row.slides !== undefined && vpbVideosOn(env)) {
+    try {
+      await vpvSweep(env.VP_VIDEOS, venueId, { keep: vpbVideoKeys(row.slides), gone: was.ok ? vpbVideoKeys(was.row && was.row.slides) : {} });
+    } catch (e) { console.error('video sweep after save failed', venueId, String((e && e.message) || e).slice(0, 200)); }
   }
   /* "after" is the row as it now stands: the parts sent laid over the parts that were there. */
   await vpbScreenAudit(env, o, 'screen_updated', venueId, was.ok ? was.row : undefined,
@@ -20284,6 +20850,29 @@ async function vpaHandleScreenRestore(request, env, json) {
   /* What's on (migration 177): a version recorded with events puts its events back; one from before 177 leaves today's
      events alone (it never held any, so it cannot say they were not there). */
   if (Array.isArray(src.events)) row.events = src.events;
+  /* A VIDEO THE BUCKET NO LONGER HOLDS IS NOT PUT BACK (review 30 Nov 2026, N2). A save deletes a removed video from
+     R2 at once, so an older version can name a file that is gone. Restoring it would bring back a slide every TV
+     leaves out, and the venue's next slide save would be refused ("One of your videos is no longer stored") until
+     someone found and removed it. So each video address is checked against the bucket (head) BEFORE the write: one
+     that is gone, or not this venue's, is left out of the restored slides and named in videos_left_out. A bucket
+     that cannot answer refuses the restore, nothing changed (unknown is not "gone": dropping a file that is there
+     would leave it unsaved, and the next sweep would delete it). With no bucket bound, nothing is checked. */
+  const videosLeftOut = [];
+  if (vpbVideosOn(env)) {
+    const kept = [];
+    for (const s of row.slides) {
+      if (!(s && s.video_url)) { kept.push(s); continue; }
+      const vu = String(s.video_url);
+      const k = vpbOurVideoUrl(vu, venueId) ? vpbVideoKey(vu) : '';
+      let hd = null;
+      if (k) {
+        try { hd = await env.VP_VIDEOS.head(k); }
+        catch (e) { return json({ error: 'Could not check the videos in that version just now. Nothing was changed. Try again in a minute.' }, 503); }
+      }
+      if (hd) kept.push(s); else videosLeftOut.push(vu);
+    }
+    row.slides = kept;
+  }
   const res = await vpbWriteScreen(env, row, { via: 'hq_restore', route: 'screen-restore', admin: actor.actorId || null,
                                                label: actor.label || 'admin', role: actor.role || null, restored_from: hid });
   if (!res.ok) {
@@ -20301,8 +20890,9 @@ async function vpaHandleScreenRestore(request, env, json) {
   await vpaAudit(env, actor, 'screen_restored', 'venue:' + venueId, {
     history_id: hid, from_op: entry.op, from_at: entry.changed_at, name: venue.name,
     before: was.ok ? vpbScreenSummary(was.row) : 'unread', after: vpbScreenSummary(row), missing_files: missing.length,
+    videos_left_out: videosLeftOut.length,
   });
-  return json({ ok: true, restored: vpaScreenVersion(row), missing_files: missing });
+  return json({ ok: true, restored: vpaScreenVersion(row), missing_files: missing, videos_left_out: videosLeftOut });
 }
 
 /* The nightly check (scheduled). Migration 114's function writes 'drift' and 'vanished' rows for
@@ -20504,6 +21094,8 @@ const VPA_AUDIT_SAY = {
   logo_removed: function (d, at) { return 'Took the logo off ' + at + '\'s screens.'; },
   logo_on_site: function (d, at) { return (d.show ? 'Agreed to show ' : 'Stopped showing ') + at + '\'s logo on the venueplay website.'; },
   slide_uploaded: function (d, at) { return 'Uploaded an advertising slide for ' + at + '.'; },
+  video_upload_tried: function (d, at) { return 'Started a video upload for ' + at + '.'; },
+  retention_video_stuck: function (d, at) { return 'The nightly 90-day clean-up could not clear ' + at + '\'s video folder (tried again every hour).'; },
   whats_on_saved: function (d, at) { return (d.edited ? 'Changed' : 'Added') + ' "' + String(d.title || 'an event').slice(0, 60) + '" in ' + at + '\'s What\u2019s on.'; },
   whats_on_removed: function (d, at) { return 'Removed "' + String(d.title || 'an event').slice(0, 60) + '" from ' + at + '\'s What\u2019s on.'; },
   screen_updated: function (d, at) {
@@ -22032,6 +22624,7 @@ function vprLikedWords(l) {
 function vprSlideKey(sl) {
   if (!sl || typeof sl !== 'object') return '';
   if (sl.image_url) { const f = String(sl.image_url).split('?')[0].split('#')[0].split('/').pop() || ''; return f ? 'i:' + f.slice(-80) : ''; }
+  if (sl.video_url) { const f = String(sl.video_url).split('?')[0].split('#')[0].split('/').pop() || ''; return f ? 'v:' + f.slice(-80) : ''; }   // a video slide (job 256), as tv.html counts it
   const h = String(sl.head || sl.tag || '').replace(/\s+/g, ' ').trim();
   return h ? 't:' + h.slice(0, 80) : '';
 }
@@ -22040,6 +22633,7 @@ function vprSlideLabel(key, labels) {
   if (key === 'auto:raffle') return 'Raffle card';
   if (labels && labels[key]) return labels[key];
   if (key.indexOf('t:') === 0) return key.slice(2);
+  if (key.indexOf('v:') === 0) return 'A video slide';   // job 256
   return 'A picture slide no longer on your screen';
 }
 /* The month's slide counts, or null when nothing can count them yet (migration 135 not run). */
@@ -28462,6 +29056,8 @@ async function vpaHandleFeedbackHq(request, env, json) {
    before, the same vpfNight as the feedback page), nationwide: venues that ran a game, nights, games, players, games by
    type (trivia, musical bingo, bingo, raffle, then the rest), new venues signed up, venues that closed, and the three
    ratings. With venue_id: that venue's last 8 weeks, week by week (nights, games, players, ratings) and one trend line.
+   Row 457 step 2 (30 Nov 2026): the same week by State (vp_venues.au_state; empty shows as "State not set"), and Top 5 /
+   Quietest 5 venues for the country and each state (vpiByState, below vpiTally). No new read: the same rows, re-added up.
 
    COUNTS ONLY, NEVER A PERSON. Players are counted BY THE DATABASE (HEAD, Prefer: count=exact, the total in
    Content-Range, a chunk of sessions at a time), so this route never reads one player row: no name, mobile, email,
@@ -28532,7 +29128,7 @@ function vpiTally(o) {
      pass) every night with a game is handed back in night_sessions so the caller can count each one. A night with a game and
      no real player (a solo test, an empty room) is an empty night: counted on its own, never as a night or a venue that ran
      a game, and its games are not in Games played. */
-  const byGame = {}, nights = {}, venues = {}, gamesPer = {}, empty = {};
+  const byGame = {}, nights = {}, venues = {}, gamesPer = {}, empty = {}, perVenue = {};
   let games = 0, emptyGames = 0;
   (o.games || []).forEach((g) => {
     const s = sOf[g.session_id]; if (!s) return;
@@ -28544,6 +29140,8 @@ function vpiTally(o) {
     games++;
     const w = vpiGameWord(g.format); byGame[w] = (byGame[w] || 0) + 1;
     nights[key] = true; venues[s.venue] = true;
+    const pv = perVenue[s.venue] || (perVenue[s.venue] = { games: 0, nights: {} });
+    pv.games++; pv.nights[s.night] = true;
   });
   const fb = { loved: 0, good: 0, not_for_me: 0 };
   (o.feedback || []).forEach((r) => {
@@ -28567,7 +29165,57 @@ function vpiTally(o) {
     empty_nights: Object.keys(empty).length, empty_games: emptyGames,
     night_sessions: nightSessions,
     games_per_venue: gamesPer,
+    per_venue: perVenue,
   };
+}
+/* ROW 457 STEP 2 (30 Nov 2026): the State level and Top 5 / Quietest 5. Pure: the same rows vpiTally already has, so no
+   new read and no new column. A venue's state is vp_venues.au_state (set from its postcode at sign-up); anything that is
+   not one of VPI_STATES, or empty, is '' and shows as "State not set". Each state is vpiTally over that state's venues,
+   with the SAME tests set (test and house venues out, row 949), so the states add up to the country exactly.
+   Players per venue are the database's own per-night counts (vpiCountNights perNight), never a player row.
+   Top 5: venues with at least one night with players, most players, then most nights, then name (then id).
+   Quietest 5: the same venues, fewest players, then fewest nights, then name; a venue that signed up this week is left
+   out (a first week is not a quiet one), and so is any venue already in Top 5 (a state with 3 venues lists them once). */
+const VPI_STATES = ['QLD', 'NSW', 'VIC', 'WA', 'SA', 'TAS', 'NT', 'ACT', 'NZ'];
+const VPI_TOP = 5;
+function vpiStateOf(v) { const s = String((v && v.au_state) || '').trim().toUpperCase(); return VPI_STATES.indexOf(s) >= 0 ? s : ''; }
+function vpiRank(o, venueList, t, perNight) {
+  const rows = [];
+  venueList.forEach((v) => {
+    if (o.tests && o.tests.has(v.id)) return;
+    const pv = t.per_venue[v.id]; if (!pv) return;
+    let players = 0;
+    Object.keys(pv.nights).forEach((n) => { players += (perNight && perNight[v.id + '|' + n]) || 0; });
+    rows.push({ id: v.id, name: v.name || '', state: vpiStateOf(v), players: players, nights: Object.keys(pv.nights).length, games: pv.games,
+      fresh: !!(v.created_at && vpmLocalDay(v.created_at, 'Australia/Brisbane') >= o.from) });
+  });
+  const byName = (a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  const out = (r) => ({ id: r.id, name: r.name, state: r.state, players: r.players, nights: r.nights, games: r.games });
+  const top = rows.slice().sort((a, b) => b.players - a.players || b.nights - a.nights || byName(a, b)).slice(0, VPI_TOP);
+  const inTop = new Set(top.map((r) => r.id));
+  const quiet = rows.filter((r) => !inTop.has(r.id) && !r.fresh).sort((a, b) => a.players - b.players || a.nights - b.nights || byName(a, b)).slice(0, VPI_TOP);
+  return { top: top.map(out), quiet: quiet.map(out), ran: rows.length };
+}
+/* o: the vpiTally input WITH withPlayers, plus perNight. Returns { top, quiet, ran, states: [...] }: the country's lists and
+   one row per state (the 9 always, then "State not set" when a real venue has none), each with the tiles' numbers. */
+function vpiByState(o, tc) {
+  const t = tc || vpiTally(o);   // review 457 S4: the handler passes the country tally it already has (same input, perNight aside)
+  const sumPlayers = (keys) => keys.reduce((a, k) => a + ((o.perNight && o.perNight[k]) || 0), 0);
+  const country = vpiRank(o, o.venues || [], t, o.perNight);
+  const real = (o.venues || []).filter((v) => !(o.tests && o.tests.has(v.id)));
+  const codes = VPI_STATES.slice();
+  if (real.some((v) => vpiStateOf(v) === '')) codes.push('');
+  const states = codes.map((code) => {
+    const vs = (o.venues || []).filter((v) => vpiStateOf(v) === code);
+    const ts = vpiTally(Object.assign({}, o, { venues: vs }));
+    const keys = Object.keys(ts.night_sessions);
+    const rk = vpiRank(o, vs, ts, o.perNight);
+    return { state: code, label: code || 'State not set', venues: vs.filter((v) => !(o.tests && o.tests.has(v.id))).length,
+      venues_active: ts.venues_active, nights: ts.nights, games: ts.games, players: sumPlayers(keys), by_game: ts.by_game,
+      empty_nights: ts.empty_nights, empty_games: ts.empty_games, signups: ts.signups, cancelled: ts.cancelled, feedback: ts.feedback,
+      top: rk.top, quiet: rk.quiet, ran: rk.ran };
+  });
+  return { top: country.top, quiet: country.quiet, ran: country.ran, states: states };
 }
 /* This week against the weeks before it that ran a night. Pure. weeks: oldest first, the last is the week shown. */
 function vpiTrendWords(weeks) {
@@ -28605,14 +29253,14 @@ const VPI_MAX_NIGHTS = 300;
 async function vpiCountNights(env, nightSessions) {
   const keys = Object.keys(nightSessions || {}).sort();
   if (keys.length > VPI_MAX_NIGHTS) { const e = new Error('too many nights'); e.tooBig = true; throw e; }
-  const withPlayers = new Set();
+  const withPlayers = new Set(), perNight = {};
   let players = 0;
   for (const k of keys) {
     const n = await vpiCountPlayers(env, nightSessions[k]);
-    players += n;
+    players += n; perNight[k] = n;
     if (n > 0) withPlayers.add(k);
   }
-  return { players: players, withPlayers: withPlayers };
+  return { players: players, withPlayers: withPlayers, perNight: perNight };
 }
 async function vpiRead(env, from, to, venueId) {
   const lo = vpiAddDays(from, -2) + 'T00:00:00Z', hi = vpiAddDays(to, 3) + 'T00:00:00Z';
@@ -28656,10 +29304,13 @@ async function vpaHandleInsights(request, env, json) {
       .sort((a, c) => a.name.localeCompare(c.name));
     if (!t && !vid) return json({ error: 'That week has more nights than this page counts in one go. Pick one venue to see it.', week: { from: from, to: to }, venues: list, too_big: true }, 413);
     const players = cn ? cn.players : 0;
+    /* Row 457 step 2: the states and Top 5 / Quietest 5, from the same rows (no new read). */
+    const bs = t ? vpiByState({ from: from, to: to, venues: venues, tests: tests, sessions: rd.sessions, games: rd.games, feedback: rd.feedback, withPlayers: cn.withPlayers, perNight: cn.perNight }, t) : null;
     const out = { ok: true, week: { from: from, to: to },
       total: t ? { venues_active: t.venues_active, nights: t.nights, games: t.games, players: players, by_game: t.by_game,
         empty_nights: t.empty_nights, empty_games: t.empty_games,
-        signups: t.signups, cancelled: t.cancelled, feedback: t.feedback } : null,
+        signups: t.signups, cancelled: t.cancelled, feedback: t.feedback, top: bs.top, quiet: bs.quiet, ran: bs.ran } : null,
+      states: bs ? bs.states : null,
       too_big: !t,
       venues: list,
       venue: null };

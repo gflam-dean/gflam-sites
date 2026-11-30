@@ -603,6 +603,58 @@ function vpgInstall(env) {
   };
 }
 /* OUTBOX GUARD END */
+/* VIDEO STORE BEGIN (job 256, review 18 Nov 2026). One block, three copies: this file is the source; the same text sits
+   between these two markers in venueplay-api-FULL.js and venueplay-game.js (a Worker is one pasted file, so it cannot
+   import). tools/test-video-slides-256.js fails if any copy differs. Edit HERE, then copy the block across.
+
+   WHAT IT IS FOR. A venue's video slides live in the R2 bucket bound as VP_VIDEOS, one folder a venue: "<venue id>/".
+   Every file that leaves a venue's slides leaves the bucket too, through vpvSweep and nothing else:
+     - screen-save (billing Worker): a video the venue removed or changed, the moment the new slides are saved
+     - screen-video-upload (billing Worker): before counting the folder against the cap, a file nobody saved
+       (the page uploaded it and the save never came) once it is older than VPV_PENDING_MS
+     - the nightly retention sweep (game Worker, sweepRetention): the whole folder of a venue closed 90 days, on the
+       same clock as its player list, so a venue that comes back inside its restart window still has its videos.
+   Every list is read to the end (R2 answers in pages of up to 1000 with a cursor) and a page that says there is more
+   without a cursor THROWS: a short list here would read as "nothing to delete" and keep files for ever. */
+const VPV_PENDING_MS = 15 * 60 * 1000;   // an upload the page has not saved yet (it saves at once; 15 minutes is generous)
+/* The bucket, or null when it is not bound (videos are off) or is missing a call this file needs. */
+function vpvBucket(env) {
+  const b = env && env.VP_VIDEOS;
+  return (b && typeof b.list === 'function' && typeof b.delete === 'function') ? b : null;
+}
+/* Every object in one venue's folder: [{ key, size, uploaded }]. Throws rather than answer short. */
+async function vpvList(bucket, venueId) {
+  const prefix = String(venueId || '').toLowerCase() + '/';
+  if (prefix.length < 30) throw new Error('video store: no venue folder to list');   // never the whole bucket
+  const out = [];
+  let cursor;
+  for (let page = 0; page < 1000; page++) {
+    const res = await bucket.list(cursor ? { prefix: prefix, cursor: cursor } : { prefix: prefix });
+    if (!res || !Array.isArray(res.objects)) throw new Error('video store: the bucket did not answer with a list');
+    for (const o of res.objects) if (o && typeof o.key === 'string' && o.key.indexOf(prefix) === 0) out.push(o);
+    if (!res.truncated) return out;
+    if (!res.cursor) throw new Error('video store: a list page said there was more and gave no cursor');
+    cursor = res.cursor;
+  }
+  throw new Error('video store: more than 1000 pages in one venue folder');
+}
+/* Delete from one venue's folder every file that is not in keep (a { key: true } map) and is either named in gone,
+   or older than VPV_PENDING_MS, or opts.all is set. Answers { deleted: [keys], left: [objects still there] }. */
+async function vpvSweep(bucket, venueId, opts) {
+  opts = opts || {};
+  const keep = opts.keep || {}, gone = opts.gone || {};
+  const now = typeof opts.now === 'number' ? opts.now : Date.now();
+  const all = await vpvList(bucket, venueId);
+  const del = [], left = [];
+  for (const o of all) {
+    const t = o.uploaded instanceof Date ? o.uploaded.getTime() : Date.parse(o.uploaded);
+    const stale = !isFinite(t) || now - t > VPV_PENDING_MS;
+    if (!keep[o.key] && (opts.all === true || gone[o.key] || stale)) del.push(o.key); else left.push(o);
+  }
+  for (let i = 0; i < del.length; i += 1000) await bucket.delete(del.slice(i, i + 1000));
+  return { deleted: del, left: left };
+}
+/* VIDEO STORE END */
 export default {
   async fetch(request, env, ctx) {
     vpgInstall(env); { const vpgNo = vpgRefuse(env); if (vpgNo) return vpgNo; }   // OUTBOX GUARD (INBOX 357B)
@@ -860,6 +912,9 @@ export default {
     }));
     ctx.waitUntil(sweepRetention(env).then(function (r) {
       if (r.error) { console.log('[retention] FAILED: ' + r.error); return; }
+      if (r.video_errors) console.log('[retention] ' + r.video_errors + ' venue(s) left unstamped: their video folder could not be cleared (tried again tomorrow)');
+      if (r.video_stuck && r.video_stuck.length) console.log('[retention] ALERT: ' + r.video_stuck.length + ' venue(s) whose video folder has not cleared for '
+        + RETENTION_VIDEO_STUCK_NIGHTS + ' nights or more, still unstamped (see vp_admin_audit retention_video_stuck): ' + r.video_stuck.join(', '));
       if (r.nonpayment_held) console.log('[retention] ' + r.nonpayment_held + ' failed-card venue(s) past 90 days, NOT purged (VPB_PURGE_FAILED_CARD is off)');
       if (r.nonpayment_error) console.log('[retention] failed-card list not read (migration 233 not run?): ' + r.nonpayment_error);
       if (r.venues) console.log('[retention] cleared player details for ' + r.venues + ' closed venue(s), '
@@ -938,7 +993,8 @@ async function sweepRetention(env) {
     if (nonpaymentHeld) extra.nonpayment_held = nonpaymentHeld;
     if (!all.length) return Object.assign({ venues: 0, players: 0, captures: 0 }, extra);
 
-    let players = 0, captures = 0, done = 0;
+    let players = 0, captures = 0, done = 0, videoErrors = 0;
+    const videoStuck = [];
     for (const v of all) {
       /* Their sessions, so their players. A venue with no sessions is normal and is not a
          reason to skip the captures below. */
@@ -1007,6 +1063,34 @@ async function sweepRetention(env) {
         const batch = drawIds.slice(i, i + 50).map(enc).join(',');
         await sbPatch(env, 'vp_member_draw_results', 'draw_id=in.(' + batch + ')', { winner_name: null });
       }
+      /* THE VENUE'S VIDEO SLIDES GO ON THE SAME CLOCK (job 256, review 18 Nov 2026): every file in its folder of the
+         video bucket (vpvSweep, the VIDEO STORE block, the one copy of how a video is deleted), then the video slides
+         off its screen row so nothing points at a file that is gone. Only when the bucket is bound here too
+         (deploy-game/wrangler.toml, the same VP_VIDEOS binding as the billing Worker). A failure throws like every
+         step above: nothing is stamped and tomorrow night tries again. The screen row is read BEFORE any file is
+         deleted, and an answer that is not a list throws (re-review 18 Nov 2026), so a bad read deletes nothing and
+         never leaves slides pointing at files that are gone.
+         ONE VENUE'S BUCKET ERROR STOPS ONLY THAT VENUE (review 30 Nov 2026, S4). R2 is a new failure source on this
+         tier-one path, and a throw here used to end the whole night's purge for every venue after this one. Now an
+         error from the bucket leaves THIS venue unstamped (its players are already cleared above; tomorrow night tries
+         its folder again) and the loop carries on. The log names the venue's id and the bucket's words, never a
+         person. A database error still stops the sweep, as everywhere above. */
+      const vids = vpvBucket(env);
+      if (vids) {
+        const scr = await sbGet(env, 'vp_venue_screen', 'venue_id=eq.' + enc(v.id) + '&select=slides&limit=1');
+        if (!Array.isArray(scr)) throw new Error('retention: the screen row read did not answer with a list');
+        try { await vpvSweep(vids, v.id, { all: true }); }
+        catch (e) {
+          videoErrors++;
+          console.log('[retention] the video folder of venue ' + v.id + ' could not be cleared (' + String((e && e.message) || e).slice(0, 200)
+            + '); its player details are cleared, it is not stamped, tomorrow night tries again');
+          if ((await noteVideoStuck(env, v.id, e)) >= RETENTION_VIDEO_STUCK_NIGHTS) videoStuck.push(v.id);
+          continue;
+        }
+        const sl = scr[0] && Array.isArray(scr[0].slides) ? scr[0].slides : [];
+        const kept = sl.filter(function (x) { return !(x && x.video_url); });
+        if (kept.length !== sl.length) await sbPatch(env, 'vp_venue_screen', 'venue_id=eq.' + enc(v.id), { slides: kept });
+      }
       /* Stamped in its OWN column so it is not done again every night for ever.
          The first version of this cleared closed_at instead, which was wrong twice over: it
          destroyed the only record of when the venue actually closed, directly contradicting the
@@ -1017,10 +1101,33 @@ async function sweepRetention(env) {
         { player_data_purged_at: new Date().toISOString() });
       done++;
     }
+    if (videoErrors) extra.video_errors = videoErrors;
+    if (videoStuck.length) extra.video_stuck = videoStuck;
     return Object.assign({ venues: done, players: players, captures: captures }, extra);
   } catch (e) {
     return { error: String((e && e.message) || e) };
   }
+}
+
+/* A VIDEO FOLDER THAT NEVER CLEARS IS SAID OUT LOUD (review 30 Nov 2026, S5). It used to be one log line an hour for
+   ever. This sweep runs every hour, so a venue's FIRST failure each day is noted once in vp_admin_audit
+   (retention_video_stuck, the venue id and the bucket's words, never a name: at most one a 20 hours), and the answer
+   is how many such nights the last 3.5 days hold. A venue that clears is stamped and never swept again, so those are
+   nights running; at RETENTION_VIDEO_STUCK_NIGHTS the sweep names it in video_stuck and the cron log says ALERT.
+   No new table: the audit log HQ already reads. A note never fails the sweep: any error answers 0. */
+const RETENTION_VIDEO_STUCK_NIGHTS = 3;
+async function noteVideoStuck(env, venueId, err) {
+  try {
+    const since = new Date(Date.now() - (RETENTION_VIDEO_STUCK_NIGHTS + 0.5) * 86400000).toISOString();
+    const prior = await sbGet(env, 'vp_admin_audit', 'action=eq.retention_video_stuck&target=eq.' + enc('venue:' + venueId)
+      + '&created_at=gte.' + enc(since) + '&select=created_at&order=created_at.desc&limit=10');
+    if (!Array.isArray(prior)) return 0;
+    const lastAt = prior.length ? Date.parse(prior[0].created_at) : 0;
+    if (lastAt && Date.now() - lastAt < 20 * 3600000) return prior.length;
+    await sbInsert(env, 'vp_admin_audit', { action: 'retention_video_stuck', target: 'venue:' + venueId,
+      detail: { error: String((err && err.message) || err).slice(0, 200) } }, false);
+    return prior.length + 1;
+  } catch (e2) { return 0; }
 }
 
 /* The 90-day purge of one venue's consent boxes (migration 202). Then it LOOKS: a row left is a failed purge, and the
@@ -10060,7 +10167,8 @@ async function handleTriviaImageUpload(request, env, json) {
   const ext = contentType === 'image/webp' ? 'webp' : 'jpg';
   // Venue-scoped path. The question id is not known yet (the host picks the photo before the
   // question is saved), so the file gets a random name inside the venue's own folder.
-  const path = 'trivia/' + set.owner_venue_id + '/' + Date.now() + '-' + Math.random().toString(36).slice(2, 10) + '.' + ext;
+  const rnd = new Uint8Array(8); crypto.getRandomValues(rnd);   // never Math.random (tools/check-worker-guards.py)
+  const path = 'trivia/' + set.owner_venue_id + '/' + Date.now() + '-' + Array.prototype.map.call(rnd, function (x) { return (x < 16 ? '0' : '') + x.toString(16); }).join('') + '.' + ext;
   const up = await fetch(env.SUPABASE_URL + '/storage/v1/object/trivia-images/' + path, {
     method: 'POST',
     headers: { 'Authorization': 'Bearer ' + env.SUPABASE_SERVICE_KEY, 'apikey': env.SUPABASE_SERVICE_KEY, 'Content-Type': contentType, 'x-upsert': 'true' },

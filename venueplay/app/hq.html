@@ -3567,6 +3567,7 @@
         if(!res || res.error){ btn.disabled=false; btn.textContent="Restore this version"; vpTell("That did not go back: "+((res&&res.error)||"no answer")); return; }
         var msg="Done. "+name+"'s screen is back to that version. Their TVs pick it up on their next refresh; use Ads back on to make it show now.";
         if(res.missing_files && res.missing_files.length) msg+="\n\n"+res.missing_files.length+" of its images are no longer in storage, so those will not show:\n"+res.missing_files.join("\n");
+        if(res.videos_left_out && res.videos_left_out.length) msg+="\n\n"+res.videos_left_out.length+" of its videos are no longer stored, so they were left out of the slides:\n"+res.videos_left_out.join("\n");
         vpTell(msg);
         var sbtn=document.querySelector('button[data-scrhist="'+id+'"]');
         if(sbtn) loadScreenHistory(id, sbtn);

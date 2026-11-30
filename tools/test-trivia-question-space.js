@@ -129,5 +129,98 @@ show('the reveal sets the same box from the same text', SCREEN.indexOf('rq.class
 show('both screens hold the question in a .qtext element',
   SCREEN.indexOf('<div class="qtext" id="tvQText">') > 0 && SCREEN.indexOf('<div class="qtext" id="tvRevQText">') > 0);
 
+/* 5. THE NAME NEVER SITS ON THE WALL'S FIRST LINE (Monday real night, 30 Nov 2026, step 6: at a 1512x682 window
+   "TRIVIA" overlapped the question's first line). RUNS the shipped /app/vp-tvgame.js (its alignTitles) against a
+   small page model: the corner mark is placed on the WINDOW, the wall is moved and shrunk by /app/vp-fit.js
+   (translateY then scale about its middle), and the name is a child of the wall. The geometry is what Chrome
+   measured on the demo wall (the safe box, the mark, the fit's transform, the question's place); the painted
+   overlap itself is measured in Chrome by tools/trivia-question-space-in-chrome.test.py. */
+print('5. the game name never sits on the wall\'s first line, whatever the window\'s shape');
+function tvModel(o) {   // o: W,H (window), fit {s,ty}, mark [l,t,r,b] screen, h (name box height), kids [{l,t,r,b,kids}] local,
+                        // fitSelf (the layer is data-fit-self), hb (hosted-by: the name's screen top VPHostedBy.titleTop gives)
+  var SB = { l: 0.05 * o.W, t: 0.05 * o.H, w: 0.9 * o.W, h: 0.9 * o.H }, cy = SB.t + SB.h / 2, cx = SB.l + SB.w / 2;
+  var s = o.fit.s, ty = o.fit.ty;
+  function scr(b) { return { left: cx + s * (SB.l + b.l - cx), right: cx + s * (SB.l + b.r - cx),
+    top: cy + s * (SB.t + b.t - cy) + ty, bottom: cy + s * (SB.t + b.b - cy) + ty,
+    width: s * (b.r - b.l), height: s * (b.b - b.t) }; }
+  function el(box, kids) { var e = { box: box, children: kids || [], classList: { contains: function () { return false; } },
+    style: {}, hasAttribute: function () { return false; }, getBoundingClientRect: function () { return scr(e.box); } };
+    e.children.forEach(function (k) { k.parentNode = e; }); return e; }
+  var lbl = el(null), night = el(null);
+  function nameTop() { var t = parseFloat(lbl.style.top); return isFinite(t) ? t : 0.025 * SB.w; }
+  lbl.box = { l: 0.2 * SB.w, r: 0.8 * SB.w, get t() { return nameTop(); }, get b() { return nameTop() + o.h; } };
+  night.box = { l: 0.47 * SB.w, r: 0.53 * SB.w, get t() { return nameTop(); }, get b() { return nameTop() + o.h; } };
+  lbl.offsetHeight = o.h; lbl.querySelector = function () { return night; };
+  function build(k) { return el({ l: k.l * SB.w, r: k.r * SB.w, t: k.t, b: k.b }, (k.kids || []).map(build)); }
+  var layer = el({ l: 0, r: SB.w, t: 0, b: SB.h }, [lbl].concat(o.kids.map(build)));
+  layer.offsetWidth = SB.w;
+  // what /app/vp-fit.js writes: a transform only when it moves the wall; nothing on a wall that already fits
+  layer.style.transform = ((ty ? 'translateY(' + ty + 'px) ' : '') + (s < 1 ? 'scale(' + s + ')' : '')).replace(/\s+$/, '');
+  layer.hasAttribute = function (a) { return a === 'data-fit-self' && !!o.fitSelf; };
+  var mark = { getBoundingClientRect: function () { return { left: o.mark[0], top: o.mark[1], right: o.mark[2], bottom: o.mark[3], width: o.mark[2] - o.mark[0], height: o.mark[3] - o.mark[1] }; } };
+  var doc = { getElementById: function () { return {}; }, createElement: function () { return {}; }, head: { appendChild: function () {} },
+    querySelector: function (q) { return q === '.tv-corner svg' ? mark : (q === '.tv-corner' ? {} : null); },
+    querySelectorAll: function (q) { return q === '.layer .toplbl' ? [lbl] : []; } };
+  var win = { getComputedStyle: function () { return { display: 'block', visibility: 'visible', position: 'absolute' }; } };
+  if (o.hb != null) win.VPHostedBy = { titleTop: function () { return o.hb; } };
+  new Function('window', 'document', TVG)(win, doc);
+  win.VPTvGame.alignTitles();
+  var first = null, nl = night.getBoundingClientRect().left, nr = night.getBoundingClientRect().right;
+  (function walk(e) { e.children.forEach(function (k) { if (k === lbl) return; var r = k.getBoundingClientRect();
+    if (k.children.length && k.box.t < 0.025 * SB.w + o.h) return walk(k);
+    if (r.right > nl && r.left < nr && (first === null || r.top < first)) first = r.top; }); })(layer);
+  var nm = night.getBoundingClientRect(), markMid = (o.mark[1] + o.mark[3]) / 2, lt = scr(layer.box).top;
+  return { name: nm, first: first, top: lbl.style.top, markMid: markMid,
+    lineTop: Math.round(markMid - lt - o.h / 2) + 'px',          // where alignTitles puts the name with no cap (the logos' line)
+    gapOver: first === null ? null : first - nm.bottom,           // painted gap from the name's bottom to the first line
+    gapWant: s * 0.008 * SB.w, lt: lt };                          // the cap's gap (0.8% of the wall's width), on screen
+}
+// THE CAP BINDS EXACTLY (review, 30 Nov 2026: one-sided checks let a cap that throws the name to the top stay green):
+// the name is either on the logos' line (no cap needed), or its bottom sits the cap's gap above the first line, never higher.
+function capPlaced(m) { return m.top === m.lineTop || (m.gapOver !== null && Math.abs(m.gapOver - m.gapWant) <= 1.5); }
+// The demo's longest question (four lines at the long size) and Monday's three-line one, in the wall's own pixels.
+var QL = { l: 0.089, r: 0.74, t: 118, b: 282 }, ANSW = { l: 0.089, r: 0.911, t: 328, b: 670 };
+var wideCases = [
+  ['1512x682, the reveal (the fit lifts the wall 105px)', { W: 1512, H: 682, fit: { s: 1, ty: -105 }, mark: [1301, 78, 1420, 102], h: 41, kids: [QL, ANSW] }],
+  ['1512x682, the countdown (lifted 79px, scaled 0.936)', { W: 1512, H: 682, fit: { s: 0.936, ty: -79 }, mark: [1301, 78, 1420, 102], h: 41, kids: [QL, ANSW] }],
+  ['1600x600 (8:3), lifted 120px', { W: 1600, H: 600, fit: { s: 0.98, ty: -120 }, mark: [1380, 66, 1505, 92], h: 43, kids: [{ l: 0.089, r: 0.74, t: 124, b: 300 }, ANSW] }],
+  ['2560x1080 (21:9), lifted 180px, scaled 0.8', { W: 2560, H: 1080, fit: { s: 0.8, ty: -180 }, mark: [2200, 100, 2400, 140], h: 70, kids: [{ l: 0.089, r: 0.74, t: 200, b: 470 }, ANSW] }]
+];
+wideCases.forEach(function (c) {
+  var m = tvModel(c[1]);
+  show(c[0] + ': the name\'s bottom is above the question\'s first line', m.first !== null && m.name.bottom <= m.first, [m.name.top, m.name.bottom, m.first]);
+  show(c[0] + ': and no higher than it must be (the cap\'s gap exactly, in the wall\'s scale)', m.top !== m.lineTop && capPlaced(m), [m.top, m.lineTop, m.gapOver, m.gapWant]);
+});
+// A 16:9 set: the logo line is well clear of the question, so the name stays exactly on it (the 16:9 wall is unchanged).
+var m169 = tvModel({ W: 1920, H: 1080, fit: { s: 1, ty: 0 }, mark: [1650, 88, 1800, 112], h: 52, kids: [{ l: 0.089, r: 0.74, t: 150, b: 330 }, ANSW] });
+show('1920x1080: the name stays on the corner logos\' centre line, as before', Math.abs((m169.name.top + m169.name.bottom) / 2 - m169.markMid) <= 1 && m169.top === Math.round(100 - 54 - 26) + 'px', [m169.top, m169.name.top, m169.markMid]);
+// THE RAFFLE LOOK ON 16:9 (review, 30 Nov 2026: the cap lifted RAFFLE 15px at 1920x1080 and 10px at 1280x720/1366x768).
+// Its first box ("Prize 1 of 3") starts a few px inside the name's line box (line leading, the ink is clear): a wall the
+// fit has NOT moved, or a data-fit-self layer even when it has, keeps the name exactly on the logos' line.
+var PRIZE = { l: 0.3, r: 0.7, t: 100, b: 140 };   // starts under the name's band (2.5cqw + its height), so a cap that ran would count it
+var mRaf = tvModel({ W: 1920, H: 1080, fit: { s: 1, ty: 0 }, mark: [1650, 122, 1800, 146], h: 52, kids: [PRIZE, ANSW] });
+show('1920x1080, the raffle look (no fit transform): the name stays on the logos\' line, not lifted off it',
+  mRaf.top === mRaf.lineTop && mRaf.gapOver !== null && mRaf.gapOver < mRaf.gapWant, [mRaf.top, mRaf.lineTop, mRaf.gapOver]);
+var mSelf = tvModel({ W: 1512, H: 682, fit: { s: 0.95, ty: -30 }, fitSelf: true, mark: [1301, 78, 1420, 102], h: 41, kids: [{ l: 0.3, r: 0.7, t: 80, b: 110 }, ANSW] });
+show('a data-fit-self layer (the raffle and members look) the fit has scaled: the name stays on the logos\' line',
+  mSelf.top === mSelf.lineTop && mSelf.gapOver !== null && mSelf.gapOver < mSelf.gapWant, [mSelf.top, mSelf.lineTop, mSelf.gapOver]);
+// HOSTED BY keeps its own band: the cap never runs, even on a lifted wall with the question close under it.
+var mHb = tvModel({ W: 1512, H: 682, fit: { s: 1, ty: -105 }, hb: 70, mark: [1301, 78, 1420, 102], h: 41, kids: [QL, ANSW] });
+show('hosted-by on a lifted wall: the name goes exactly where VPHostedBy.titleTop says (no cap)', mHb.top === Math.round(70 - mHb.lt) + 'px', [mHb.top, Math.round(70 - mHb.lt)]);
+// ONLY THE NAME'S COLUMNS: a tall thing beside the name (here the left fifth of the wall, high up) never moves it.
+var mSide = tvModel({ W: 1512, H: 682, fit: { s: 1, ty: -40 }, mark: [1301, 78, 1420, 102], h: 41,
+  kids: [{ l: 0.02, r: 0.18, t: 80, b: 300 }, { l: 0.089, r: 0.74, t: 260, b: 330 }, ANSW] });
+show('a lifted wall with a box only beside the name\'s columns: the name stays on the logos\' line', mSide.top === mSide.lineTop, [mSide.top, mSide.lineTop]);
+// A whole-wall frame on a lifted wall (it starts at the wall's top): looked into, not counted, and its first line under
+// the name is what the name clears.
+var mFrame = tvModel({ W: 1512, H: 682, fit: { s: 1, ty: -60 }, mark: [1301, 78, 1420, 102], h: 41,
+  kids: [{ l: 0, r: 1, t: 0, b: 614, kids: [{ l: 0.2, r: 0.8, t: 120, b: 350 }] }] });
+show('a whole-wall frame under the name is looked into: the name clears the first line inside it by the gap, no higher',
+  mFrame.first !== null && mFrame.name.bottom <= mFrame.first && mFrame.top !== mFrame.lineTop && capPlaced(mFrame), [mFrame.top, mFrame.lineTop, mFrame.gapOver, mFrame.gapWant]);
+var mFrame2 = tvModel({ W: 1512, H: 682, fit: { s: 1, ty: -60 }, mark: [1301, 78, 1420, 102], h: 41,
+  kids: [{ l: 0, r: 1, t: 0, b: 614, kids: [{ l: 0.2, r: 0.8, t: 200, b: 350 }] }] });
+show('and with the frame\'s tickets well below, the name stays on the logos\' line above them',
+  mFrame2.top === mFrame2.lineTop && mFrame2.first !== null && mFrame2.name.bottom <= mFrame2.first, [mFrame2.top, mFrame2.first]);
+
 print('\n' + (bad ? ((ran - bad) + ' of ' + ran + ' checks passed') : ('ALL ' + ran + ' CHECKS PASSED')));
 if (bad) throw new Error(bad + ' failed');

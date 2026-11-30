@@ -4041,7 +4041,7 @@ def local_checks(which):
             # tools/screen-history-sql.test.py (section C).
             ('D70. A venue\'s screen never changes or vanishes without a record, and HQ can put any version back',
              'test-screen-history.js',
-             'every logo and slide write names who wrote it and is audited before and after; HQ reads the history, never a venue; owner/accounts restore exactly; nothing deletes a stored file', 60,
+             'every logo and slide write names who wrote it and is audited before and after; HQ reads the history, never a venue; owner/accounts restore exactly; nothing deletes a stored picture or logo', 60,
              'A logo or a set of slides changed or gone with nobody able to say when or who, a venue '
              'reading or rewriting its own history, or a restore that is not the version it says it is'),
             # D71: HQ's Audit tab as a search, billing lines named and folded, and a Reactivate that
@@ -4285,7 +4285,7 @@ def local_checks(which):
             # The page in Chrome at 390 px: tools/hq-insights-in-chrome.test.py.
             ("D457. HQ sees one week's counts for the whole country and for one venue over 8 weeks, counts only and read only; nobody else can",
              'test-hq-insights.js',
-             "runs POST /admin/insights on the billing Worker and the real vp-insights-hq.js on a fake page wired to it: no login 401, a venue host's login 403, any HQ role allowed; the route only reads, counts players by the database and never reads a player row, and returns no name, email, mobile, postcode, player id or money; the week's venues, nights, games, players, games by type, sign-ups, closures and ratings with test venues, demos, lobbies and other weeks left out; one venue's 8 weeks and its trend line; a week snaps to its Monday; every read has a date window, a week over the session limit is refused in words and a failed count is an error; the page shows the tiles, the venue pick and the week lines as text, 44 px taps, an empty week as zeros; hq.html loads it, has the tab, the pane and goPane, and the menu puts Insights in Reporting", 92,
+             "runs POST /admin/insights on the billing Worker and the real vp-insights-hq.js on a fake page wired to it: no login 401, a venue host's login 403, any HQ role allowed; the route only reads, counts players by the database and never reads a player row, and returns no name, email, mobile, postcode, player id or money; the week's venues, nights, games, players, games by type, sign-ups, closures and ratings with test venues, demos, lobbies and other weeks left out; one venue's 8 weeks and its trend line; a week snaps to its Monday; every read has a date window, a week over the session limit is refused in words and a failed count is an error; the page shows the tiles, the venue pick and the week lines as text, 44 px taps, an empty week as zeros; hq.html loads it, has the tab, the pane and goPane, and the menu puts Insights in Reporting", 129,
              'A count HQ trusts that takes in test venues or demos, a player name or mobile on an HQ screen, '
              'a stranger or a venue host reading the numbers, or a big week that times the Worker out'),
             # D477: the HQ Team list (vp_platform_admins) is written by the Worker only (HQ admin routes review F1, 18 Nov 2026;

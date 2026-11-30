@@ -291,6 +291,7 @@
   }
   #slides{counter-reset:adslide}
   .adcol{display:flex;flex-direction:column;gap:8px;min-width:0}
+  .adthumb video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:10px;pointer-events:none}
   .adthumb{width:100%;aspect-ratio:16/9;border-radius:10px;background-color:#050506;background-size:contain;background-position:center;background-repeat:no-repeat;border:1px solid var(--line);display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12px;text-align:center;position:relative}
   .adthumb::before{content:"Slide " counter(adslide);position:absolute;top:6px;left:6px;font-family:'JetBrains Mono',ui-monospace,monospace;font-size:10px;text-transform:none;color:#fff;background:rgba(0,0,0,.6);border-radius:6px;padding:2px 6px}
   .adthumbbtns{display:flex;flex-direction:row;gap:10px;align-items:center;justify-content:space-between}
@@ -1157,7 +1158,7 @@
 
     <div class="scard" id="slidesCard">
       <div class="scardhead">Slides<span class="forvenue" id="slidesForVenue"></span></div>
-      <p class="snote">One image each, with optional dates. Up to 20.</p>
+      <p class="snote" id="slidesNote">One image each, with optional dates. Up to 20.</p>
       <!-- THE SIZE TIP (job sheet row 360, 18 Nov 2026). Canva research (reports/canva-connect-12nov) said the
            Canva route that works today is download as PNG, then upload here. Most poor slides are the wrong
            shape or too small: an upload is only ever shrunk to 1920 by 1080, never enlarged. Hidden until
@@ -1166,6 +1167,8 @@
       <div id="slides"></div>
       <div style="display:flex;align-items:center;gap:12px;margin-top:10px;flex-wrap:wrap">
         <button class="addbtn" id="addSlide">+ Add a slide</button>
+        <button class="addbtn" id="addVideo" type="button" hidden>+ Add a video</button>
+        <input type="file" id="videoFile" accept="video/mp4,video/quicktime,.mp4,.mov" style="display:none">
         <span style="flex:1"></span>
         <button class="go" id="screenSave">Save screen</button>
         <a id="screenPreview" href="/tv" target="_blank" rel="noopener" class="canxlink" style="color:var(--muted)">Preview</a>
@@ -2811,6 +2814,7 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
 
   function slideRow(s){
     s = s || {};
+    if (s.video_url) return videoRow(s);   // a video slide (job 256) has its own row
     var row = document.createElement("div"); row.className = "adslide"; row.setAttribute("data-url", s.image_url || "");
     row.innerHTML =
       '<div class="adcol">' +
@@ -3070,8 +3074,119 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
     };
     reader.readAsDataURL(file);
   }
+  /* ---- VIDEO SLIDES (job 256; Dean 7 Nov 2026: up to 45 seconds, sound off, from the phone's camera roll) ----
+     Offered only when the Worker says videos_on (the video store is switched on), with the Worker's own numbers
+     (videos_max, video_seconds_max, video_bytes_max), so the page never quotes a different limit. The Worker reads
+     the video's length from the file and is the judge; this page checks first so nobody waits through an upload on
+     pub wifi to be told no. A video row: the video (muted) in the slot, Change video, Remove, its dates and the QR
+     tick. No seconds box: a video shows for its own length. */
+  var screenVideo = { on:false, max:2, secs:45, bytes:50*1024*1024 };
+  function videoRow(s){
+    s = s || {};
+    var row = document.createElement("div"); row.className = "adslide advideo";
+    row.setAttribute("data-url", s.video_url || ""); row.setAttribute("data-kind", "video");
+    row.setAttribute("data-secs", String(parseInt(s.seconds,10) || 0));
+    row.innerHTML =
+      '<div class="adcol">' +
+        '<div class="adthumb">' + (s.video_url ? '' : 'Uploading…') + '</div>' +
+        '<div class="adthumbbtns">' +
+          '<button class="addbtn ad-vchange" type="button">Change video</button>' +
+          '<button class="canxlink ad-rm" type="button">Remove</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="adfields">' +
+        '<div class="adline">' +
+          '<div class="adf"><label class="flabel">Length</label><div class="ad-vlen" style="padding:10px 0">' + (parseInt(s.seconds,10) ? (parseInt(s.seconds,10) + " seconds") : "") + '</div></div>' +
+          '<div class="adf"><label class="flabel">Show from</label><input type="date" class="ad-starts" value="' + (s.starts||"") + '"></div>' +
+          '<div class="adf"><label class="flabel">Show until</label><input type="date" class="ad-ends" value="' + (s.ends||"") + '"></div>' +
+        '</div>' +
+        '<label class="hostchk adqr"><input type="checkbox" class="ad-qr"' + (s.qr === true ? ' checked' : '') + '><span>Show the join QR on this slide (for a slide that says scan to join)</span></label>' +
+        '<p class="snote ad-vnote" hidden></p>' +
+      '</div>' +
+      '<input type="file" class="ad-vfile" accept="video/mp4,video/quicktime,.mp4,.mov" style="display:none">';
+    if (s.video_url) videoThumb(row, s.video_url);
+    var file = row.querySelector(".ad-vfile");
+    row.querySelector(".ad-vchange").addEventListener("click", function(){ file.click(); });
+    file.addEventListener("change", function(){ var f=this.files&&this.files[0]; if(f) uploadSlideVideo(f, row); this.value=""; });
+    row.querySelector(".ad-rm").addEventListener("click", function(){ var had=!!row.getAttribute("data-url"); row.remove(); if(had) markScreenDirty(); });
+    return row;
+  }
+  function videoThumb(row, url){
+    var t = row.querySelector(".adthumb"); t.textContent = ""; t.style.backgroundImage = "";
+    var v = document.createElement("video");
+    v.muted = true; v.setAttribute("muted", ""); v.setAttribute("playsinline", ""); v.preload = "metadata";
+    v.src = url + "#t=1";   // a frame from a second in, not the black first frame
+    t.appendChild(v);
+  }
+  function videoCount(except){
+    var n = 0;
+    $("slides").querySelectorAll(".adslide[data-kind=video]").forEach(function(r){ if (r !== except && r.getAttribute("data-url")) n++; });
+    return n;
+  }
+  /* The video's length and shape, read by the browser before anything is sent. */
+  function videoMeta(file){
+    return new Promise(function(resolve){
+      var u = "", v = document.createElement("video"), done = false;
+      var fin = function(m){ if (done) return; done = true; try { URL.revokeObjectURL(u); } catch (e) {} resolve(m); };
+      v.preload = "metadata"; v.muted = true;
+      v.onloadedmetadata = function(){ fin({ secs: v.duration, w: v.videoWidth, h: v.videoHeight }); };
+      v.onerror = function(){ fin(null); };
+      setTimeout(function(){ fin(null); }, 15000);
+      try { u = URL.createObjectURL(file); v.src = u; } catch (e) { fin(null); }
+    });
+  }
+  function uploadSlideVideo(file, row){
+    if (!screenCurrent){ showMsg("Screen is still loading, one moment."); return; }
+    var mb = Math.round(screenVideo.bytes/(1024*1024));
+    var type = String(file.type || "").toLowerCase();
+    if (!type && /\.mov$/i.test(file.name || "")) type = "video/quicktime";
+    if (!type && /\.mp4$/i.test(file.name || "")) type = "video/mp4";
+    if (type !== "video/mp4" && type !== "video/quicktime"){ showMsg("Use an MP4 or MOV video. Videos from an iPhone or Android camera are fine."); return; }
+    if (file.size > screenVideo.bytes){ showMsg("That video is over " + mb + "MB. Trim it, or film it again at 1080p (not 4K), and choose it again."); return; }
+    if (videoCount(row) >= screenVideo.max){ showMsg("A venue can have up to " + screenVideo.max + " videos. Remove one first."); return; }
+    videoMeta(file).then(function(m){
+      if (m && isFinite(m.secs) && m.secs > screenVideo.secs + 0.5){
+        showMsg("That video is " + Math.round(m.secs) + " seconds. Videos can be up to " + screenVideo.secs + " seconds. Trim it on your phone and choose it again.");
+        return;
+      }
+      var isNew = !row.getAttribute("data-url");
+      if (!row.parentNode) $("slides").appendChild(row);
+      var thumb = row.querySelector(".adthumb"); thumb.innerHTML = ""; thumb.textContent = "Uploading…";
+      var forVenue = screenCurrent.id;
+      tokenThen().then(function(tok){
+        var h = { "Content-Type": type };
+        if (tok) h["Authorization"] = "Bearer " + tok;
+        try { var _imp = JSON.parse(localStorage.getItem("vpImpersonate") || "null"); if (_imp && _imp.id) h["X-VP-Venue"] = _imp.id; } catch (e) {}
+        if (!h["X-VP-Venue"]) { try { var _pick = JSON.parse(localStorage.getItem("vpVenuePick") || "null"); if (_pick && _pick.id) h["X-VP-Venue"] = _pick.id; } catch (e) {} }
+        return fetch(VP_WORKER + "/account/screen-video-upload?venue_id=" + encodeURIComponent(forVenue), { method:"POST", headers:h, body:file })
+          .then(function(r){ return r.json(); });
+      }).catch(function(){ return { error: "The video did not upload. Check your connection and try again." }; }).then(function(r){
+        if (!r || r.error){
+          showMsg((r && r.error) || "The video did not upload.");
+          if (isNew) row.remove(); else videoThumb(row, row.getAttribute("data-url"));
+          return;
+        }
+        if (!screenCurrent || screenCurrent.id !== forVenue) return;   // the panel moved to another venue meanwhile
+        row.setAttribute("data-url", r.url); row.setAttribute("data-secs", String(r.seconds));
+        row.querySelector(".ad-vlen").textContent = r.seconds + " seconds";
+        videoThumb(row, r.url);
+        var note = row.querySelector(".ad-vnote");
+        if (note){
+          var upright = m && m.h > m.w;
+          note.textContent = upright ? "This video is upright, so the TV fills the screen with the middle of it. Film sideways to show it all." : "";
+          note.hidden = !upright;
+        }
+        saveScreen(true);   // on the TV as soon as it is up, as a picture is
+      });
+    });
+  }
   function fillScreen(cfg){
     screenDirty = false; renderUnsaved();
+    screenVideo = { on: cfg.videos_on === true, max: parseInt(cfg.videos_max,10) || 2, secs: parseInt(cfg.video_seconds_max,10) || 45, bytes: parseInt(cfg.video_bytes_max,10) || 50*1024*1024 };
+    var av = $("addVideo"); if (av) av.hidden = !screenVideo.on;
+    var sn = $("slidesNote"); if (sn) sn.textContent = screenVideo.on
+      ? ("One image or video each, with optional dates. Up to 20, and up to " + screenVideo.max + " of them videos of " + screenVideo.secs + " seconds or less. Videos play with the sound off.")
+      : "One image each, with optional dates. Up to 20.";
     var sl = $("slides"); sl.innerHTML = "";
     (cfg.slides||[]).forEach(function(s){ sl.appendChild(slideRow(s)); });
     screenLogoUrl = cfg.logo_url || ""; renderLogo(); logoHint("");
@@ -3260,8 +3375,9 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
     $("slides").querySelectorAll(".adslide").forEach(function(row){
       var url = row.getAttribute("data-url");
       if (!url) return; // a slide with no image uploaded yet is skipped
-      var secs = parseInt(row.querySelector(".ad-secs").value,10) || 7;
-      var s = { image_url:url, seconds:secs };
+      var s;
+      if (row.getAttribute("data-kind") === "video") s = { video_url:url, seconds: parseInt(row.getAttribute("data-secs"),10) || 0 };   // its own length (job 256)
+      else s = { image_url:url, seconds: parseInt(row.querySelector(".ad-secs").value,10) || 7 };
       var qr = row.querySelector(".ad-qr"); if (qr && qr.checked) s.qr = true;
       var st = row.querySelector(".ad-starts").value; if (st) s.starts = st;
       var en = row.querySelector(".ad-ends").value; if (en) s.ends = en;
@@ -3588,6 +3704,16 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
       paintScreenVenue();   // a new row starts with the bare "Choose image"
     });
     $("screenSave").addEventListener("click", function(){ saveScreen(false); });
+    /* + Add a video (job 256): shown only when the Worker says videos are on. The row appears once the file passes. */
+    var vf = $("videoFile");
+    if ($("addVideo") && vf){
+      $("addVideo").addEventListener("click", function(){
+        if ($("slides").querySelectorAll(".adslide").length >= VP_MAX_SLIDES){ showMsg("Up to " + VP_MAX_SLIDES + " slides."); return; }
+        if (videoCount(null) >= screenVideo.max){ showMsg("A venue can have up to " + screenVideo.max + " videos. Remove one first."); return; }
+        vf.click();
+      });
+      vf.addEventListener("change", function(){ var f=this.files&&this.files[0]; if(f) uploadSlideVideo(f, videoRow({})); this.value=""; });
+    }
     // A slide's seconds or dates changed: not on the TV until saved, and the bar says so.
     /* Only a slide's own boxes count (13 Nov 2026, INBOX 360.4): the What's on editor saves each event by itself and never
        touches this bar, and a slide never touches an event. */

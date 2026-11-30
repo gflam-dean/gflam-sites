@@ -31,3 +31,11 @@ id = "PASTE_THE_RL_KV_NAMESPACE_ID_HERE"
 # hour or send-window gate and once-only record, so hourly never means 24 emails a day.
 [triggers]
 crons = ["0 * * * *"]
+
+# VIDEO SLIDES (job 256): the retention sweep deletes a closed venue's videos from R2 after 90 days, on the same
+# clock as its player list, so this Worker needs the SAME bucket as venueplay-api. LEFT COMMENTED OUT ON PURPOSE,
+# for the same reason as there: a deploy naming a bucket that does not exist fails. Take the # off these three
+# lines in BOTH wrangler.toml files together, or a closed venue's videos are never deleted.
+# [[r2_buckets]]
+# binding = "VP_VIDEOS"
+# bucket_name = "venueplay-videos"
