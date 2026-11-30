@@ -65,7 +65,7 @@ show('FIT_MIN is 15 and FIT_MAX 20', /var FIT_MAX=20, FIT_MIN=15,/.test(PLAY));
     var f = new Function('document', 'getComputedStyle', 'cz', 'paintHint', src + 'fitCells(); return { aw:_aw, size:document.getElementById().__s };');
     var r = f(document, getComputedStyle, 1, function () {});
     var sizes = els.map(function (e) { return e.style.fontSize; });
-    return { aw: r.aw, sizes: sizes, free: free.style.fontSize, fit: grid._fit };
+    return { aw: r.aw, sizes: sizes, free: free.style.fontSize, fit: grid._fit, tf: els.map(function (e) { return e.querySelector().style.transform || ''; }) };
   }
   /* PER SQUARE (Dean via main INBOX 337, 12 Nov 2026: "fit per cell, not the whole card"). REPINNED: these three used to
      say "one size for every title and Free" and "the whole card drops EVENLY". Now every square takes the biggest size
@@ -80,6 +80,14 @@ show('FIT_MIN is 15 and FIT_MAX 20', /var FIT_MAX=20, FIT_MIN=15,/.test(PLAY));
   show('one long word: the card stays the screen\'s width (no swipe) and ONLY that square goes small; the others keep their own size', b.aw === 1 && parseFloat(b.sizes[1]) < 15 && parseFloat(b.sizes[0]) === 18 && parseFloat(b.sizes[2]) === 13.5 && b.free === mid(b), JSON.stringify(b));
   var c = mk([3, 20, 4], 62);    // a word longer still
   show('a longer word: still the screen\'s width, its square at the 10px floor, the rest untouched (never the whole card)', c.aw === 1 && c.sizes[1] === '10px' && c.sizes[0] === b.sizes[0] && c.sizes[2] === b.sizes[2], JSON.stringify(c));
+  /* A READABLE 12PX BEFORE A SMALLER ONE (real night 30 Nov 2026, INBOX 985 step 15: "New Sensation" at 11px and "I Hate Myself
+     for Loving You" at 12px on five lines on a 390 phone). A title that fits only at 12px or under is tried bigger, from 15px
+     down, laid out wider and drawn narrower (never under 0.8 of its width); a title that fits at more than 12px is untouched. */
+  var d = mk([3, 4.9, 4.3], 62);   // 4.9em: fits at 11px as it is (11 x 4.9 = 53.9 in a 54px square); 4.3em: fits at 12.5px as it is
+  show('a word that only fit at 11px is now drawn at 13.5px, narrowed to 0.8 of its width (13.5 x 4.9 x 0.8 = 52.9, inside 54px)', d.sizes[1] === '13.5px' && d.tf[1] === 'scaleX(0.80)', JSON.stringify(d));
+  show('a title that fits at 12.5px as it is keeps that size and is not narrowed', d.sizes[2] === '12.5px' && d.tf[2] === '', JSON.stringify(d));
+  show('a short title keeps the biggest size its square holds (18px here), not narrowed', d.sizes[0] === '18px' && d.tf[0] === '', JSON.stringify(d));
+  show('a word too wide even narrowed to 0.8 at 10px keeps the old way: the 10px floor, narrowed whole', b.sizes[1] === '10px' && c.sizes[1] === '10px' && /^scaleX\(/.test(c.tf[1]), JSON.stringify([b, c]));
 })();
 show('the card\'s width is the screen times --aw (the zoom buttons no longer stretch it by --cz)', /#vCard \.card5\{[^}]*width:calc\(100% \* var\(--aw,1\)\)/.test(flat) && /\$\("cardGrid"\)\.style\.setProperty\("--cz", 1\);/.test(PLAY));
 show('a wide card says so in the slot under it: "Swipe the card sideways to see every song."', PLAY.indexOf('"Swipe the card sideways to see every song."') > 0);

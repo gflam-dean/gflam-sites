@@ -1208,7 +1208,7 @@
   "counted_by": "lines"
  },
  "tools/test-musical-card-10nov.js": {
-  "checks": 42,
+  "checks": 46,
   "counted_by": "lines"
  },
  "tools/test-musical-dealt-set.js": {

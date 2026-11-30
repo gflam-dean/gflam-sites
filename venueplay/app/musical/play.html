@@ -876,6 +876,26 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
     var bx=t.sp.style.transform||"";
     for(var f=0.95; f>=0.45; f-=0.05){ t.sp.style.transform=(bx?bx+" ":"")+"scale("+f.toFixed(2)+")"; if(t.sp.offsetHeight*f<=t.H+0.5 && clearOfTick(t.el, t.sp) && glyphsIn(t.el, t.sp)) break; }
   }
+  /* A READABLE 12PX BEFORE A SMALLER ONE (real night 30 Nov 2026, INBOX 985 step 15: on a 390 phone "New Sensation" came out at
+     11px and "I Hate Myself for Loving You" at 12px on five lines; at 375 and 360 long titles went to 10px). A square whose
+     title only fits at READ_MIN or under is tried from FIT_MIN (15px) down, half a pixel at a time, to the size it had, with its lines
+     laid out wider and drawn narrower, a little at a time and never under CONDENSE_MIN of their width, so it takes fewer lines
+     (a word is never split, nothing is cut, it stays clear of the tick, inside the square). Only a title that cannot sit even
+     so keeps its smaller size, exactly as before. The card's size is unchanged. */
+  var READ_MIN=12, CONDENSE_MIN=0.8;
+  function uncondense(t){ t.sp.style.transform=""; t.sp.style.width=""; t.sp.style.flex=""; }
+  function condenseAt(t, size){
+    t.el.style.fontSize=size+"px";
+    for(var fx=0.95; fx>=CONDENSE_MIN-0.001; fx-=0.05){
+      /* the lines are laid out on a wider line (the square's width / fx), so a narrower title also takes fewer lines */
+      t.sp.style.flex="none"; t.sp.style.width=(t.W/fx).toFixed(2)+"px";
+      t.sp.style.transform="scaleX("+fx.toFixed(2)+")";
+      if(t.sp.offsetWidth*fx>t.W+0.5 || t.sp.offsetHeight>t.H+0.5) continue;
+      _tick=TICK_SZ; if(clearOfTick(t.el, t.sp) && glyphsIn(t.el, t.sp)) return true;
+      _tick=TICK_SMALL; if(clearOfTick(t.el, t.sp) && glyphsIn(t.el, t.sp)) return true;
+    }
+    return false;
+  }
   function setAw(grid, aw){ _aw=aw; grid.style.setProperty("--aw", String(aw)); }
   function fitCells(){
     var grid=document.getElementById("cardGrid");
@@ -886,7 +906,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
     for(i=0;i<cells.length;i++){
       var el=cells[i]; if(el.classList.contains("free")) continue;
       var sp=el.querySelector(".ct"); if(!sp) continue;
-      sp.style.transform="";
+      sp.style.transform=""; sp.style.width=""; sp.style.flex="";   // a title narrowed last time is laid out afresh
       var cs=getComputedStyle(el);
       todo.push({ el:el, sp:sp, W:el.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight), H:el.clientHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom) });
     }
@@ -897,6 +917,11 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
     for(i=0;i<todo.length;i++){
       var t=todo[i]; size=0;
       for(s=top; s>=floor; s-=0.5){ if(fitAt(t, s)){ size=s; break; } }
+      if((!size || size<=READ_MIN) && floor<=READ_MIN){   // 12px or under: try bigger, a little narrower on fewer lines (30 Nov 2026)
+        var cfit=0; for(s=Math.min(top, FIT_MIN); s>Math.max(size, floor-0.5); s-=0.5){ if(condenseAt(t, s)){ cfit=s; break; } }
+        if(cfit) size=cfit;
+        else { uncondense(t); if(size) fitAt(t, size); }
+      }
       if(!size){ size=floor; fitAt(t, floor); squeeze(t); }
       t.el.style.setProperty("--tick", _tick+"px");   // the tick this square was fitted with
       t.el._fit=size; sizes.push(size);

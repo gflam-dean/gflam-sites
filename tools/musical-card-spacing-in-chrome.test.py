@@ -86,7 +86,7 @@ SPACING_PROBE = r"""(function(){
       up = t.offsetWidth<=W1+0.5 && t.offsetHeight<=H1+0.5 && clear;
       c.style.fontSize=fs0; t.style.transform=tf0; }
     out.push({ up:up, lines_r:lr, bg:s.backgroundColor, tile:[cb.left,cb.top,cb.right,cb.bottom], raw:(node?node.nodeValue:c.textContent), txt:(node?node.nodeValue:c.textContent).replace(/­/g,""), fs:parseFloat(s.fontSize), lh:parseFloat(s.lineHeight), free:c.classList.contains("free"), daub:c.classList.contains("daub"),
-      inner:inner, text:L<1e9?[L,T,R,B]:null, lines:ys.length, split:split, hy:hy, wholeFits:wholeFits, tick:tick, sq:/scale/.test(t.style&&t.style.transform||"") });
+      inner:inner, text:L<1e9?[L,T,R,B]:null, lines:ys.length, split:split, hy:hy, wholeFits:wholeFits, tick:tick, sq:/scale/.test(t.style&&t.style.transform||""), tf:(t.style&&t.style.transform)||"" });
   });
   var b=document.getElementById("bingoBtn").getBoundingClientRect();
   var g=document.getElementById("cardGrid"), sl=document.getElementById("noteSlot"), nb=document.getElementById("bingoNote");
@@ -163,8 +163,13 @@ def spacing_checks(tag, x, w, h, std):
     right = max(c['tile'][2] for c in C)
     ok('%s: the card is never wider than the screen: all five columns on it, no sideways swipe (aw %s, right edge %s)' % (tag, aw, round(right, 1)), aw <= 1.001 and right <= w - 16 + 1, [aw, right, w])
     # REPINNED 12 Nov 2026 (option C): was "nothing narrowed but a word no phone can hold (at 11px on the widest card)"
-    cut = [c['txt'] for c in T if not (c['text'][0] >= c['inner'][0] - 0.5 and c['text'][2] <= c['inner'][2] + 0.5 and c['text'][1] >= c['inner'][1] - 0.5 and c['text'][3] <= c['inner'][3] + 0.5) or (c['sq'] and not c['fs'] <= 10)]
-    ok('%s: nothing cut off, and nothing narrowed but a word too wide for its square at 10px (narrowed whole, never split)' % tag, not cut, cut)
+    # REPINNED 30 Nov 2026 (real night, INBOX 985 step 15): a title that only fit at 12px or under may now be drawn bigger and
+    # narrowed a little (condenseAt: scaleX 0.80 to 0.95 exactly, nothing else) so it reads at 12px or more. Any other narrowing
+    # is still the old squeeze and only at the 10px floor.
+    import re as _re
+    cut = [c['txt'] for c in T if not (c['text'][0] >= c['inner'][0] - 0.5 and c['text'][2] <= c['inner'][2] + 0.5 and c['text'][1] >= c['inner'][1] - 0.5 and c['text'][3] <= c['inner'][3] + 0.5)
+           or (c['sq'] and not (c['fs'] <= 10 or _re.match(r'^scaleX\(0\.(80|85|90|95)\)$', c.get('tf') or '')))]
+    ok('%s: nothing cut off, and nothing narrowed but a word too wide for its square at 10px (narrowed whole, never split) or a title narrowed a little (0.8 or more) to read bigger' % tag, not cut, cut)
     hs = [round(c['tile'][3] - c['tile'][1], 1) for c in C]
     ok('%s: every square 64px tall or more (%s)' % (tag, min(hs)), min(hs) >= 64 - 0.5, hs[:5])
     ok('%s: Free looks different from a marked square (its own colour, no tick)' % tag, C[12]['free'] and not C[12]['tick'] and C[12]['bg'] not in ('rgb(43, 13, 29)',), [C[12]['bg'], C[12]['tick']])
