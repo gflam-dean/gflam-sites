@@ -1780,7 +1780,7 @@
   "counted_by": "lines"
  },
  "tools/test-tv-ack.js": {
-  "checks": 156,
+  "checks": 314,
   "counted_by": "lines"
  },
  "tools/test-tv-does-not-flap.js": {
