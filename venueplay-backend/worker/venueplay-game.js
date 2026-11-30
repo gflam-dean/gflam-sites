@@ -904,6 +904,8 @@ export default {
     ctx.waitUntil(sweepRetention(env).then(function (r) {
       if (r.error) { console.log('[retention] FAILED: ' + r.error); return; }
       if (r.video_errors) console.log('[retention] ' + r.video_errors + ' venue(s) left unstamped: their video folder could not be cleared (tried again tomorrow)');
+      if (r.video_stuck && r.video_stuck.length) console.log('[retention] ALERT: ' + r.video_stuck.length + ' venue(s) whose video folder has not cleared for '
+        + RETENTION_VIDEO_STUCK_NIGHTS + ' nights or more, still unstamped (see vp_admin_audit retention_video_stuck): ' + r.video_stuck.join(', '));
       if (r.nonpayment_held) console.log('[retention] ' + r.nonpayment_held + ' failed-card venue(s) past 90 days, NOT purged (VPB_PURGE_FAILED_CARD is off)');
       if (r.nonpayment_error) console.log('[retention] failed-card list not read (migration 233 not run?): ' + r.nonpayment_error);
       if (r.venues) console.log('[retention] cleared player details for ' + r.venues + ' closed venue(s), '
@@ -983,6 +985,7 @@ async function sweepRetention(env) {
     if (!all.length) return Object.assign({ venues: 0, players: 0, captures: 0 }, extra);
 
     let players = 0, captures = 0, done = 0, videoErrors = 0;
+    const videoStuck = [];
     for (const v of all) {
       /* Their sessions, so their players. A venue with no sessions is normal and is not a
          reason to skip the captures below. */
@@ -1072,6 +1075,7 @@ async function sweepRetention(env) {
           videoErrors++;
           console.log('[retention] the video folder of venue ' + v.id + ' could not be cleared (' + String((e && e.message) || e).slice(0, 200)
             + '); its player details are cleared, it is not stamped, tomorrow night tries again');
+          if ((await noteVideoStuck(env, v.id, e)) >= RETENTION_VIDEO_STUCK_NIGHTS) videoStuck.push(v.id);
           continue;
         }
         const sl = scr[0] && Array.isArray(scr[0].slides) ? scr[0].slides : [];
@@ -1089,10 +1093,32 @@ async function sweepRetention(env) {
       done++;
     }
     if (videoErrors) extra.video_errors = videoErrors;
+    if (videoStuck.length) extra.video_stuck = videoStuck;
     return Object.assign({ venues: done, players: players, captures: captures }, extra);
   } catch (e) {
     return { error: String((e && e.message) || e) };
   }
+}
+
+/* A VIDEO FOLDER THAT NEVER CLEARS IS SAID OUT LOUD (review 30 Nov 2026, S5). It used to be one log line an hour for
+   ever. This sweep runs every hour, so a venue's FIRST failure each day is noted once in vp_admin_audit
+   (retention_video_stuck, the venue id and the bucket's words, never a name: at most one a 20 hours), and the answer
+   is how many such nights the last 3.5 days hold. A venue that clears is stamped and never swept again, so those are
+   nights running; at RETENTION_VIDEO_STUCK_NIGHTS the sweep names it in video_stuck and the cron log says ALERT.
+   No new table: the audit log HQ already reads. A note never fails the sweep: any error answers 0. */
+const RETENTION_VIDEO_STUCK_NIGHTS = 3;
+async function noteVideoStuck(env, venueId, err) {
+  try {
+    const since = new Date(Date.now() - (RETENTION_VIDEO_STUCK_NIGHTS + 0.5) * 86400000).toISOString();
+    const prior = await sbGet(env, 'vp_admin_audit', 'action=eq.retention_video_stuck&target=eq.' + enc('venue:' + venueId)
+      + '&created_at=gte.' + enc(since) + '&select=created_at&order=created_at.desc&limit=10');
+    if (!Array.isArray(prior)) return 0;
+    const lastAt = prior.length ? Date.parse(prior[0].created_at) : 0;
+    if (lastAt && Date.now() - lastAt < 20 * 3600000) return prior.length;
+    await sbInsert(env, 'vp_admin_audit', { action: 'retention_video_stuck', target: 'venue:' + venueId,
+      detail: { error: String((err && err.message) || err).slice(0, 200) } }, false);
+    return prior.length + 1;
+  } catch (e2) { return 0; }
 }
 
 /* The 90-day purge of one venue's consent boxes (migration 202). Then it LOOKS: a row left is a failed purge, and the

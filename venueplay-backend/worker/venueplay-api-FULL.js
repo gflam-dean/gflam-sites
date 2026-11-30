@@ -21044,6 +21044,7 @@ const VPA_AUDIT_SAY = {
   logo_on_site: function (d, at) { return (d.show ? 'Agreed to show ' : 'Stopped showing ') + at + '\'s logo on the venueplay website.'; },
   slide_uploaded: function (d, at) { return 'Uploaded an advertising slide for ' + at + '.'; },
   video_upload_tried: function (d, at) { return 'Started a video upload for ' + at + '.'; },
+  retention_video_stuck: function (d, at) { return 'The nightly 90-day clean-up could not clear ' + at + '\'s video folder (tried again every hour).'; },
   whats_on_saved: function (d, at) { return (d.edited ? 'Changed' : 'Added') + ' "' + String(d.title || 'an event').slice(0, 60) + '" in ' + at + '\'s What\u2019s on.'; },
   whats_on_removed: function (d, at) { return 'Removed "' + String(d.title || 'an event').slice(0, 60) + '" from ' + at + '\'s What\u2019s on.'; },
   screen_updated: function (d, at) {

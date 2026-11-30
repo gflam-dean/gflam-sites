@@ -34,6 +34,11 @@
      the file route         nosniff, inline, a sandbox CSP, a day's cache, 304 on a matching ETag
      the TV                 a failed download waits 1, 2, 4... minutes (up to an hour) and says nothing
 
+   Since the review of 30 Nov 2026 (~/venue-enrich/builds/review-256-fix-30nov.md, the SHOULDs): the gate's exact
+   count at said - 1, said and said + 1 bytes with the stand-in FixedLengthStream passing all (FLS_PASS); every try
+   counted before the body is read (40 a day beside the 20 uploads); a folder the sweep cannot clear 3 nights running
+   noted in vp_admin_audit and named in video_stuck with an ALERT line.
+
    Run from the repo root:  jsc tools/test-video-slides-256.js
 */
 load('tools/rig-billing-worker.js');
@@ -659,9 +664,10 @@ var CORS = { 'Access-Control-Allow-Origin': 'https://www.venueplay.com.au', 'Var
   print('\na venue closed 90 days: its videos go with its player list (the game Worker\'s retention sweep, RUN)');
   var GW = (function () {
     var src = GAME.replace(/^export default/m, 'var _d =').replace(/^export\s+(?=(async\s+)?(class|function|const|let|var)\b)/mg, '').replace(/^export\s*\{[^}]*\}\s*;?/mg, '');
-    return eval(src + '\n;({ sweepRetention: sweepRetention, stub: function (o) { sbGet = o.sbGet; sbGetAll = o.sbGetAll; sbPatch = o.sbPatch; sbCount = o.sbCount; } })');
+    return eval(src + '\n;({ sweepRetention: sweepRetention, stub: function (o) { sbGet = o.sbGet; sbGetAll = o.sbGetAll; sbPatch = o.sbPatch; sbCount = o.sbCount;'
+                + ' sbInsert = o.sbInsert || function (e, t, row) { (GINS = GINS || []).push({ t: t, row: row }); return Promise.resolve({}); }; } })');
   })();
-  var CLOSED = V(7), gPatches, gScreen;
+  var CLOSED = V(7), gPatches, gScreen, GINS = [];
   function gArm(screenSlides) {
     gPatches = []; gScreen = screenSlides;
     GW.stub({
@@ -719,6 +725,53 @@ var CORS = { 'Access-Control-Allow-Origin': 'https://www.venueplay.com.au', 'Var
   var vlog = LOGS.filter(function (l) { return /video folder/.test(l); });
   check('the error is logged once with the venue id and the bucket\'s words, and no name of a venue or a person', vlog.length === 1 && vlog[0].indexOf(C2) !== -1 && /R2 internal error 500/.test(vlog[0])
         && !/Hotel|@/.test(LOGS.join(' ')), LOGS);
+  /* review 30 Nov 2026 (S5): a folder that never clears was only logged. The sweep runs every hour, so the venue's
+     first failure each day is noted once in vp_admin_audit (retention_video_stuck, at most one a 20 hours); 3 such
+     notes in the last 3.5 days (3 nights running: a venue that clears is stamped and never swept again) puts its id
+     in the sweep's video_stuck and an ALERT line in the cron log. */
+  function stuckWorld(prior, failInsert) {
+    var rows = prior.map(function (h) { return { action: 'retention_video_stuck', target: 'venue:' + CLOSED, created_at: new Date(Date.now() - h * 3600000).toISOString() }; });
+    B = bucket(); seed(B, CLOSED + '/1-v.mp4', 5, 900);
+    B.list = function () { return Promise.reject(new Error('R2 internal error 500')); };
+    gPatches = []; GINS = [];
+    GW.stub({
+      sbGet: function (e, t, q) {
+        if (t === 'vp_venues') return Promise.resolve([{ id: CLOSED, name: 'Closed Hotel', closed_at: '2026-01-01T00:00:00Z' }]);
+        if (t === 'vp_venue_screen') return Promise.resolve([{ slides: [cpic] }]);
+        if (t === 'vp_admin_audit') {
+          var since = /created_at=gte\.([^&]+)/.exec(q), at = since ? Date.parse(decodeURIComponent(since[1])) : 0;
+          return Promise.resolve(rows.filter(function (x) { return /action=eq\.retention_video_stuck/.test(q) && q.indexOf(encodeURIComponent('venue:' + CLOSED)) !== -1 && Date.parse(x.created_at) >= at; }));
+        }
+        return Promise.resolve([]);
+      },
+      sbGetAll: function () { return Promise.resolve([]); }, sbCount: function () { return Promise.resolve(0); },
+      sbPatch: function (e, t, q, body) { gPatches.push({ t: t, q: q, body: body }); return Promise.resolve({}); },
+      sbInsert: function (e, t, row) { if (failInsert) return Promise.reject(new Error('db down')); GINS.push({ t: t, row: row }); return Promise.resolve({}); },
+    });
+  }
+  stuckWorld([]);
+  gr = await GW.sweepRetention({ VP_VIDEOS: B });
+  var notes = function () { return GINS.filter(function (x) { return x.t === 'vp_admin_audit' && x.row.action === 'retention_video_stuck'; }); };
+  check('a folder that cannot be cleared, the first night: one note for HQ (the venue id and the bucket\'s words, no name), no alert yet',
+        !gr.error && gr.video_errors === 1 && notes().length === 1 && notes()[0].row.target === 'venue:' + CLOSED && /R2 internal error 500/.test(notes()[0].row.detail.error)
+        && !/Hotel/.test(JSON.stringify(notes())) && !gr.video_stuck, { gr: gr, ins: GINS });
+  stuckWorld([2]);
+  gr = await GW.sweepRetention({ VP_VIDEOS: B });
+  check('the same day, an hour later (the sweep runs hourly): no second note', gr.video_errors === 1 && notes().length === 0 && !gr.video_stuck, { gr: gr, ins: GINS });
+  stuckWorld([24, 48]);
+  gr = await GW.sweepRetention({ VP_VIDEOS: B });
+  check('the third night running: noted, and the venue named in video_stuck (3 nights)', notes().length === 1 && Array.isArray(gr.video_stuck) && gr.video_stuck.length === 1 && gr.video_stuck[0] === CLOSED, { gr: gr, ins: GINS });
+  stuckWorld([1, 24, 48]);
+  gr = await GW.sweepRetention({ VP_VIDEOS: B });
+  check('and every hour after that it stays named, without another note', notes().length === 0 && gr.video_stuck && gr.video_stuck[0] === CLOSED, { gr: gr, ins: GINS });
+  stuckWorld([24, 200]);
+  gr = await GW.sweepRetention({ VP_VIDEOS: B });
+  check('two nights, the other one long ago (not running): no alert', notes().length === 1 && !gr.video_stuck, gr);
+  stuckWorld([24, 48], true);
+  gr = await GW.sweepRetention({ VP_VIDEOS: B });
+  check('a note that cannot be written never fails the sweep (still counted as a video error, not stamped)', !gr.error && gr.video_errors === 1 && !gPatches.some(function (p) { return p.t === 'vp_venues'; }), gr);
+  var CRON = GAME.slice(GAME.indexOf('ctx.waitUntil(sweepRetention(env)'), GAME.indexOf('ctx.waitUntil(sweepRetention(env)') + 900);
+  check('the cron log says ALERT and names the stuck venues', /if \(r\.video_stuck && r\.video_stuck\.length\) console\.log\('\[retention\] ALERT/.test(CRON), CRON.slice(0, 400));
   B = bucket(); seed(B, CLOSED + '/1-v.mp4', 5, 900);
   gArm([cpic, { video_url: BASE + CLOSED + '/1-v.mp4', seconds: 5 }]);
   GW.stub({
