@@ -524,7 +524,8 @@ function texts() { return LOG.filter(function (l) { return /sms|twilio|messageme
   await click({ 'data-vph-act': 'shell', 'data-host': HA, 'data-name': 'Quiz Co A' }, HA);
   var idA2 = SENT[0] && SENT[0].body.request_id;
   check('...a refusal keeps what was typed in the form (redrawn with its values, not emptied)',
-    T.S.msg[HA].bad === true && /data-vph-sname="[^"]+"[^>]*value="Busy Pub"/.test(T.shellHtml({ id: HA, trading_name: 'x' })) && /<option value="test" selected>/.test(T.shellHtml({ id: HA, trading_name: 'x' })), T.S.msg[HA]);
+    T.S.msg[HA].bad === true && /data-vph-sname="[^"]+"[^>]*value="Busy Pub"/.test(T.shellHtml({ id: HA, trading_name: 'x' })) && /<option value="test" selected>/.test(T.shellHtml({ id: HA, trading_name: 'x' }))
+    && /value="6" data-vph-steams/.test(T.shellHtml({ id: HA, trading_name: 'x' })) && !/data-vph-sgame="musical"[^>]*checked/.test(T.shellHtml({ id: HA, trading_name: 'x' })), T.S.msg[HA]);
   F8.name = 'Busy Pub Two'; fill(HA, F8, ['trivia'], 6); SENT = [];
   ANSWER = false; await click({ 'data-vph-act': 'shell', 'data-host': HA, 'data-name': 'Quiz Co A' }, HA); ANSWER = true;
   await click({ 'data-vph-act': 'shell', 'data-host': HA, 'data-name': 'Quiz Co A' }, HA);

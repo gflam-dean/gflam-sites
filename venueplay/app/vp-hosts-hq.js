@@ -297,8 +297,8 @@
       + '<select data-vph-skind="' + id + '" aria-label="Pub or club"><option value="">Pub or club</option><option value="pub"' + sel(f.kind, "pub") + '>Pub</option><option value="club"' + sel(f.kind, "club") + '>Club</option></select> '
       + '<select data-vph-sreal="' + id + '" aria-label="Real or test"><option value="">Real or test?</option><option value="real"' + sel(f.real, "real") + '>Real pub they run</option><option value="test"' + sel(f.real, "test") + '>Test pub (ours)</option></select></div>'
       + '<div class="filterbar" style="margin-top:8px">'
-      + GAMES.map(function (g) { return '<label class="note" style="margin:0"><input type="checkbox" data-vph-sgame="' + g[0] + '" data-host="' + id + '"' + (g[0] === "trivia" ? " checked" : "") + "> " + g[1] + "</label>"; }).join(" ")
-      + ' <input type="number" min="1" max="500" value="10" data-vph-steams="' + id + '" aria-label="Teams at this pub" style="width:80px"> '
+      + GAMES.map(function (g) { var on = sv ? sv.games.indexOf(g[0]) >= 0 : g[0] === "trivia"; return '<label class="note" style="margin:0"><input type="checkbox" data-vph-sgame="' + g[0] + '" data-host="' + id + '"' + (on ? " checked" : "") + "> " + g[1] + "</label>"; }).join(" ")
+      + ' <input type="number" min="1" max="500" value="' + (sv && sv.n >= 1 ? esc(String(sv.n)) : "10") + '" data-vph-steams="' + id + '" aria-label="Teams at this pub" style="width:80px"> '
       + '<button class="btn" data-vph-act="shell" data-host="' + id + '" data-name="' + esc(h.trading_name) + '"' + (BUSY[h.id] ? " disabled" : "") + '>' + (BUSY[h.id] ? "Making it..." : "Make it and add it") + '</button></div></div>';
   }
   /* ADD HOST: for a person who asked to be set up. Their sign-in is their mobile; nothing is sent to them from here. */
