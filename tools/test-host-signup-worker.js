@@ -34,7 +34,7 @@ if (typeof btoa === 'undefined') { btoa = function (s) { var B = 'ABCDEFGHIJKLMN
 if (typeof atob === 'undefined') { atob = function (s) { var B = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/', o = '', bits = 0, n = 0; s = String(s).replace(/=+$/, ''); for (var i = 0; i < s.length; i++) { n = (n << 6) | B.indexOf(s[i]); bits += 6; if (bits >= 8) { bits -= 8; o += String.fromCharCode((n >> bits) & 255); } } return o; }; }
 
 /* What left the Worker besides the database: texts (the SMS hook), Auth, Stripe and Resend (the rig records those two), the RPC. */
-var HIT_DOWN = null;   // a key pattern the durable counter will not answer for (a database blip)
+var HIT_DOWN = null, LIVE_READ_DOWN = false;   // a key pattern the durable counter will not answer for (a database blip)
 var TEXTS = [], AUTH = [], HITS = {}, AUTH_FAIL = 0, MISSING235 = false, HOST_WRITE_FAIL = false, HOST_POSTS = 0;
 var rigFetch = globalThis.fetch;
 function RS(st, b) { return Promise.resolve({ ok: st < 300, status: st, json: function () { return Promise.resolve(b); }, text: function () { return Promise.resolve(JSON.stringify(b)); } }); }
@@ -44,11 +44,13 @@ globalThis.fetch = function (url, opts) {
     var mm = JSON.parse(opts.body).messages[0]; if (!MM_FAIL) MM.push(mm);
     return RS(MM_FAIL ? 500 : 200, MM_FAIL ? {} : { results: [{ status: MM_BLOCK ? 'blocked' : 'success', message_id: 'mm_' + MM.length }] });
   }
+  if (LIVE_READ_DOWN && method === 'GET' && u.indexOf('/rest/v1/vp_help_limits?') !== -1) return RS(503, {});
   if (AUDIT_READ_DOWN && method === 'GET' && u.indexOf('/rest/v1/vp_admin_audit?') !== -1 && u.indexOf('host_signup_ready_sent') !== -1) return RS(503, {});
   if (AUDIT_WRITE_DOWN && method === 'POST' && /\/rest\/v1\/vp_admin_audit$/.test(u) && /host_signup_ready_sent/.test(opts.body)) return RS(503, {});
   if (u.indexOf('sms-hook.example') !== -1) { TEXTS.push({ body: JSON.parse(opts.body) }); return RS(200, {}); }
   if (u.indexOf('/rest/v1/rpc/vp_help_hit') !== -1 && HIT_DOWN && HIT_DOWN.test(JSON.parse(opts.body).p_key)) return RS(503, {});
-  if (u.indexOf('/rest/v1/rpc/vp_help_hit') !== -1) { var hb = JSON.parse(opts.body); HITS[hb.p_key] = (HITS[hb.p_key] || 0) + 1; return RS(200, HITS[hb.p_key] <= hb.p_limit); }
+  if (u.indexOf('/rest/v1/rpc/vp_help_hit') !== -1) { var hb = JSON.parse(opts.body); HITS[hb.p_key] = (HITS[hb.p_key] || 0) + 1;
+    if (HITS[hb.p_key] === 1 && DB.vp_help_limits) DB.vp_help_limits.push({ key: hb.p_key, window_start: '2026-11-30T00:00:00Z', hits: 1 }); return RS(200, HITS[hb.p_key] <= hb.p_limit); }
   if (u.indexOf('challenges.cloudflare.com') !== -1) return RS(200, { success: JSON.parse(opts.body).response === 'human' });
   /* migration 235: vp_host_accounts. MISSING235 = not run (PostgREST 404); HOST_WRITE_FAIL = the insert refused; the UNIQUE
      auth_user_id is modelled (a second insert for one login is a 409, as Postgres answers it). */
@@ -73,8 +75,8 @@ globalThis.fetch = function (url, opts) {
 var STRIPE_HIT = 0, IP = 0;
 function NET() { return { 'cf-connecting-ip': '10.1.0.' + (++IP) }; }
 function world(on) {
-  HIT_DOWN = null; DB = {}; sent.length = 0; stripeCalls.length = 0; FAIL = {}; TEXTS = []; AUTH = []; HITS = {}; AUTH_FAIL = 0; LOGS = []; STRIPE_HIT = 0; MISSING235 = false; HOST_WRITE_FAIL = false; HOST_POSTS = 0;
-  ['vp_host_accounts', 'vp_host_events', 'vp_admin_audit', 'vp_help_tickets', 'vp_venues', 'vp_venue_staff', 'venueplay_founding', 'vp_players', 'vp_prospects', 'vp_signup_starts'].forEach(function (t) { DB[t] = []; });
+  HIT_DOWN = null; LIVE_READ_DOWN = false; DB = {}; sent.length = 0; stripeCalls.length = 0; FAIL = {}; TEXTS = []; AUTH = []; HITS = {}; AUTH_FAIL = 0; LOGS = []; STRIPE_HIT = 0; MISSING235 = false; HOST_WRITE_FAIL = false; HOST_POSTS = 0;
+  ['vp_host_accounts', 'vp_host_events', 'vp_admin_audit', 'vp_help_tickets', 'vp_venues', 'vp_venue_staff', 'venueplay_founding', 'vp_players', 'vp_prospects', 'vp_signup_starts', 'vp_help_limits'].forEach(function (t) { DB[t] = []; });
   ENV.SEND_SMS_HOOK_URL = 'https://sms-hook.example/'; ENV.SEND_SMS_HOOK_SECRET = 'dGVzdC1zZWNyZXQtb25seQ==';
   if (on === false) delete ENV.HOST_SIGNUP; else ENV.HOST_SIGNUP = on || 'on';
   delete ENV.HOST_SIGNUP_CARD;
@@ -260,6 +262,35 @@ async function main() {
   check('the old code dies with the resend; the new one works', oldTry.status === 410 && newTry.body.outcome === 'made', [oldTry, newTry]);
   var rsj = await call('/host-signup/resend', { start_id: 'junk' });
   check('a resend for a start that is not one: the same ok answer, nothing sent', rsj.body.ok && !rsj.body.start_id && TEXTS.length === 2);
+
+  section('3b. One live code per mobile (review 30 Nov, SHOULD 3): a replaced token can neither be checked nor send again');
+  world();
+  var c1b = await call('/host-signup/begin', four()), k1 = lastCode(), t1 = c1b.body.start_id;
+  var c2b = await call('/host-signup/resend', { start_id: t1 }), k2 = lastCode(), t2 = c2b.body.start_id;
+  var c3b = await call('/host-signup/resend', { start_id: t1 });
+  check('the review\'s chain: begin (t1), resend(t1) gives t2, resend(t1) AGAIN is the quiet ok with no new start and nothing texted', !!t2 && t2 !== t1 && c3b.body.ok && !c3b.body.start_id && TEXTS.length === 2, [c3b, TEXTS.length]);
+  var v1b = await call('/host-signup/verify', { start_id: t1, code: k1 });
+  check('the first code is dead (410) and nothing is made', v1b.status === 410 && hosts().length === 0 && AUTH.length === 0, v1b);
+  var v2b = await call('/host-signup/verify', { start_id: t2, code: k2 });
+  check('the latest code works', v2b.body.outcome === 'made', v2b);
+  world();
+  var g1 = await call('/host-signup/begin', four()), gk1 = lastCode();
+  var g2 = await call('/host-signup/begin', four()), gk2 = lastCode();
+  var gv1 = await call('/host-signup/verify', { start_id: g1.body.start_id, code: gk1 });
+  var gr1 = await call('/host-signup/resend', { start_id: g1.body.start_id });
+  check('a second begin for the same mobile kills the first start: its code is 410 and it cannot send again', gv1.status === 410 && gr1.body.ok && !gr1.body.start_id && TEXTS.length === 2 && hosts().length === 0, [gv1, gr1, TEXTS.length]);
+  var gv2 = await call('/host-signup/verify', { start_id: g2.body.start_id, code: gk2 });
+  check('and the second start is the live one', gv2.body.outcome === 'made', gv2);
+  world(); var o1 = await call('/host-signup/begin', four()); await call('/host-signup/begin', four({ mobile: '0400 222 333' }));
+  check('a code for ANOTHER mobile does not touch this one', (await call('/host-signup/verify', { start_id: o1.body.start_id, code: TEXTS[0].body.sms.otp })).body.outcome === 'made');
+  world(); var l1 = await call('/host-signup/begin', four()), lk1 = lastCode(); LIVE_READ_DOWN = true;
+  var lv = await call('/host-signup/verify', { start_id: l1.body.start_id, code: lk1 }), lr = await call('/host-signup/resend', { start_id: l1.body.start_id });
+  check('the live marker cannot be read: verify 503 try again with nothing made, resend the quiet ok with nothing sent (fails closed)', lv.status === 503 && hosts().length === 0 && AUTH.length === 0 && lr.body.ok && !lr.body.start_id && TEXTS.length === 1, [lv, lr]);
+  LIVE_READ_DOWN = false;
+  check('and once it reads again the same code works', (await call('/host-signup/verify', { start_id: l1.body.start_id, code: lk1 })).body.outcome === 'made');
+  world(); HIT_DOWN = /^hsl:/;
+  var mk = await call('/host-signup/begin', four());
+  check('the live marker cannot be written: nothing texted, the try-again-later answer', mk.status === 429 && TEXTS.length === 0 && mk.body.later === true, mk);
 
   section('4b. The welcome: one email and one text, straight away at any hour, never twice (slice S3)');
   world();

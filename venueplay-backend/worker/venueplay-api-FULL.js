@@ -4959,15 +4959,39 @@ async function vhsSign(env, text) {
 }
 function vhsB64(s) { return vpaB64Url(new TextEncoder().encode(s)); }
 function vhsUnB64(s) { const b = vpaB64UrlToBytes(s); let o = ''; for (let i = 0; i < b.length; i++) o += String.fromCharCode(b[i]); return decodeURIComponent(escape(o)); }
-/* A fresh start: a nonce, a code, its hash, the token. Returns { token, code }. */
-async function vhsMint(env, f, madeAt) {
+/* A fresh start: a nonce, a code, its hash, the token. Returns { token, code, p }. `after` = the mint time of the start a
+   resend replaces, so the new one always sorts after it (vhsLiveKey); within one Worker instance mint times never repeat. */
+let vhsLastMint = 0;
+async function vhsMint(env, f, madeAt, after) {
   const nonce = vpsUuid();
   const code = vpsCode();
+  const i = Math.max(Date.now(), vhsLastMint + 1, (after || 0) + 1);
+  vhsLastMint = i;
   const p = { v: 1, n: nonce, m: f.mobile, nm: f.name, b: f.business, e: f.email, s: f.src,
-    t: madeAt || Date.now(), x: Date.now() + VPS_START_CODE_MIN * 60000, h: await vpsCodeHash(env, nonce, code) };
+    t: madeAt || Date.now(), i: i, x: Date.now() + VPS_START_CODE_MIN * 60000, h: await vpsCodeHash(env, nonce, code) };
   const body = vhsB64(JSON.stringify(p));
   const sig = await vhsSign(env, body);
-  return sig ? { token: body + '.' + sig, code: code } : null;
+  return sig ? { token: body + '.' + sig, code: code, p: p } : null;
+}
+/* ONE LIVE CODE PER MOBILE (review 30 Nov 2026, SHOULD 3). Every code minted for a mobile files a marker on the durable
+   counter table (vp_help_limits, migration 108; no table of our own): 'hsl:' + the mobile's hash + ':' + the mint time
+   (15 digits) + ':' + the nonce. Only the start whose marker sorts LAST for its mobile is live: a resend, or a second
+   begin, makes every earlier code and token dead, and a dead token can neither be checked nor send again. A marker that
+   cannot be written sends nothing; a read that will not answer makes or sends nothing (both fail closed). */
+async function vhsMobileKey(e164) { return (await helpSha256Hex('m|' + e164)).slice(0, 32); }
+async function vhsLiveKey(p) { return 'hsl:' + (await vhsMobileKey(p.m)) + ':' + String(p.i || 0).padStart(15, '0') + ':' + p.n; }
+async function vhsMarkLive(env, p) { return await vhsStrictHit(env, await vhsLiveKey(p), 1, 86400); }
+/* true = this start is the mobile's latest; false = a later one exists (or none is filed); null = could not tell. */
+async function vhsIsLatest(env, p) {
+  if (!p || !p.i) return false;
+  try {
+    const res = await fetch(env.SUPABASE_URL + '/rest/v1/vp_help_limits?key=like.' + encodeURIComponent('hsl:' + (await vhsMobileKey(p.m)) + ':*') +
+      '&select=key&order=key.desc&limit=1', { method: 'GET', headers: vpaHeaders(env) });
+    if (!res || !res.ok) return null;
+    const rows = await res.json();
+    if (!Array.isArray(rows)) return null;
+    return !!rows[0] && rows[0].key === (await vhsLiveKey(p));
+  } catch (e) { return null; }
 }
 /* A token we signed, read back. null for anything else (a changed byte, a forged one, rubbish). Expiry is the caller's. */
 async function vhsRead(env, token) {
@@ -5027,6 +5051,7 @@ async function vhsBegin(request, env, json) {
   if (!(await vhsTextCaps(env, f.mobile))) return json({ error: VHS_WORDS.later, later: true }, 429);
   const m = await vhsMint(env, f);
   if (!m) return vhsOff(json);
+  if (!(await vhsMarkLive(env, m.p))) return json({ error: VHS_WORDS.later, later: true }, 429);   // every earlier code for this mobile is dead from here
   const sent = await vpsSendCodeText(env, f.mobile, m.code);
   if (!sent.ok) return json({ error: 'We could not send the text just then. Check your mobile number and press the button again.', field: 'mobile' }, 502);
   return json({ ok: true, start_id: m.token });
@@ -5039,11 +5064,12 @@ async function vhsResend(request, env, json) {
   const _b = await vpaBody(request, json);
   if (!_b.ok) return _b.res;
   const p = await vhsRead(env, _b.body.start_id);
-  if (!p || !(Date.now() - p.t < VHS_RESEND_WITHIN_MIN * 60000) || !(await vhsTextCaps(env, p.m))) return json({ ok: true });
-  const m = await vhsMint(env, { mobile: p.m, name: p.nm, business: p.b, email: p.e, src: p.s }, p.t);
-  if (!m) return json({ ok: true });
-  // The old code is spent: its tries counter is filled, so it is gone the moment the new one is sent.
-  for (let i = 0; i <= VHS_TRIES; i++) await helpLimit(env, 'hsv:' + p.n, VHS_TRIES, 900);
+  if (!p || !(Date.now() - p.t < VHS_RESEND_WITHIN_MIN * 60000)) return json({ ok: true });
+  // Only the mobile's LATEST start may send again: a token a resend (or a later begin) replaced is dead, and so is one we cannot check.
+  if ((await vhsIsLatest(env, p)) !== true) return json({ ok: true });
+  if (!(await vhsTextCaps(env, p.m))) return json({ ok: true });
+  const m = await vhsMint(env, { mobile: p.m, name: p.nm, business: p.b, email: p.e, src: p.s }, p.t, p.i);
+  if (!m || !(await vhsMarkLive(env, m.p))) return json({ ok: true });   // the new marker sorts last: the old code is dead from here
   await vpsSendCodeText(env, p.m, m.code);
   return json({ ok: true, start_id: m.token });
 }
@@ -5161,6 +5187,9 @@ async function vhsVerify(request, env, json) {
   const p = await vhsRead(env, _b.body.start_id);
   const code = String(_b.body.code || '').replace(/\D/g, '');
   if (!p || !(p.x > Date.now())) return json({ error: VPS_START_WORDS.code_gone, gone: true }, 410);
+  const latest = await vhsIsLatest(env, p);
+  if (latest === null) return json({ error: VPS_START_WORDS.blip }, 503);
+  if (!latest) return json({ error: VPS_START_WORDS.code_gone, gone: true }, 410);   // a later code was sent to this mobile
   if (!(await helpLimit(env, 'hsv:' + p.n, VHS_TRIES, 900))) return json({ error: VPS_START_WORDS.code_gone, gone: true }, 410);
   if (code.length !== 6 || p.h !== (await vpsCodeHash(env, p.n, code))) return json({ error: VPS_START_WORDS.code_wrong }, 400);
   // The login on this mobile, read BEFORE anything is made. A read that will not answer makes nothing.
