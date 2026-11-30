@@ -592,9 +592,23 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   var HPAGE = readFile('venueplay/app/host-plan.html');
   check('the host page says the month ahead and no longer says fewer teams wait a bill more', HPAGE.indexOf('var BILL_WORDS = "We bill each month ahead. More or fewer teams count from the next bill we make.";') >= 0 && HPAGE.indexOf('bill after that') < 0);
   check('round 3: the host page words are one constant each, shown where they apply (teams on each venue, a venue added on the bills card), and the old "your next bill" words are gone',
-    HPAGE.indexOf('var ADD_WORDS = "A venue you add part way through a month is never charged for days before it joins. Any of its days we bill later are at the teams it started with.";') >= 0
+    HPAGE.indexOf('var ADD_WORDS = "A venue added part way through a month is never charged for days before it joins. Days it has already run that we bill afterwards are at the teams it started with.";') >= 0
     && HPAGE.indexOf('c.appendChild(el("p", "note", BILL_WORDS));') >= 0 && HPAGE.indexOf('c.appendChild(el("p", "note", ADD_WORDS));') >= 0
     && HPAGE.indexOf('your next bill') < 0 && HPAGE.indexOf('from the next bill we make (now ') >= 0);
+  check('round 4 (S1): the bills card says "added" (only HQ adds a venue), not "you add", and catch-up days as "days it has already run that we bill afterwards"',
+    HPAGE.indexOf('A venue you add') < 0 && HPAGE.indexOf('Any of its days we bill later') < 0 && HPAGE.indexOf('Days it has already run that we bill afterwards are at the teams it started with.') >= 0);
+  check('round 4 (NICE): the bills card says a venue taken off part way through a billed month stays on that bill (no credit path exists)',
+    HPAGE.indexOf('var LEAVE_WORDS = "A venue taken off part way through a month we have already billed stays on that bill.";') >= 0
+    && HPAGE.indexOf('    c.appendChild(el("p", "note", ADD_WORDS));\n    c.appendChild(el("p", "note", LEAVE_WORDS));') >= 0);
+  // LEAVE_WORDS run on the Worker: December billed in November, V1 taken off on 10 Dec: December's bill keeps it.
+  world();
+  await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 3000 }, ADMIN);
+  onDay('2026-12-10');
+  var lvEnd = await call('/admin/host-plan/venue-end', { link_id: LA1, reason: 'left' }, ADMIN);
+  var lvJan = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-01-01', period_end: '2027-02-01' }, ADMIN);
+  check('LEAVE_WORDS is true: a venue taken off on 10 Dec stays on December\'s bill ($30.00, its line kept), and January has no line for it',
+    lvEnd.status === 200 && DB.vp_host_bills.length === 1 && DB.vp_host_bills[0].status === 'recorded' && DB.vp_host_bills[0].amount_cents === 3000
+    && DB.vp_host_bills[0].venues.some(function (x) { return x.venue_id === V1; }) && lvJan.status === 200 && lvJan.body.total_cents === 0, [lvEnd.status, DB.vp_host_bills, lvJan.body]);
   check('nothing went to Stripe and nothing was sent (no email, no text)', stripeCalls.length === 0 && sent.length === 0 && !LOG.some(function (l) { return /stripe|resend|twilio|sms/i.test(l.url); }), [stripeCalls, sent]);
 
   section('7. MONEY FIX ROUND (review builds/review-host-bill-ahead-30nov.md): the reviewer\'s fixtures, on a fake that honours select');
