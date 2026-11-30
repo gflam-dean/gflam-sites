@@ -56,7 +56,7 @@ function rig(o) {
   var BUZZ = new Function('return ' + BUZZ_SRC)(); BUZZ.on = o.off ? false : true;
   var env = {
     $: $, el: function () { return $('x' + Math.random()); }, esc: String, LETTERS: ['A', 'B', 'C', 'D'], RING_C: 2 * Math.PI * 44,
-    VP_DEMO: !!o.demo, state: { phase: 'question', colour: true }, BUZZ: BUZZ, _ac: new Ctx(),
+    VP_DEMO: !!o.demo, VP_PREVIEW: false, state: { phase: 'question', colour: true }, BUZZ: BUZZ, _ac: new Ctx(),
     /* the host's clock: VPSign.hostNow is this TV's clock less its skew (what vp-sign learns from signed messages) */
     window: { VPBuzzer: buzzerLib(), VPSign: { hostNow: function () { return T.now; } } },
     VPSign: { hostNow: function () { return T.now; } },

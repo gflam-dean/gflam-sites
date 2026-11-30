@@ -73,7 +73,7 @@ function tvRig(opts) {
     $: dom.$, el: function (t, c, h) { var e = dom.mk(t, c); if (h != null) e.textContent = String(h); return e; },
     esc: function (s) { return String(s); }, LETTERS: ['A', 'B', 'C', 'D'],
     document: { createElement: function (t) { return dom.mk(t, ''); } },
-    VP_DEMO: !!opts.demo, state: { phase: 'question', colour: true, title: '' },
+    VP_DEMO: !!opts.demo, VP_PREVIEW: false, state: { phase: 'question', colour: true, title: '' },
     BUZZ: opts.asShipped ? new Function('return ' + /var BUZZ=(\{[^;]*\});/.exec(SCREEN)[1])() : { on: opts.off ? false : true, said: '' },
     COUNT: new Function('return ' + /var COUNT=(\{[^;]*\});/.exec(SCREEN)[1])(),   // the countdown sound (9 Nov 2026), as shipped: OFF
     window: { VPBuzzer: buzzerLib() },

@@ -1067,7 +1067,7 @@
   var BUZZ={ on:false, said:"" };   // OFF until the host switches it on (Dean, 3 Nov 2026: a venue that does not want it just leaves it off)
   function buzzSay(sound){ if(BUZZ.said===sound) return; BUZZ.said=sound; try{ tvSend({ t:"tv_here", sound:sound }); }catch(e){} }
   function timesUp(){
-    if(VP_DEMO || !(BUZZ.on || COUNT.on)) return false;
+    if(VP_DEMO || VP_PREVIEW || !(BUZZ.on || COUNT.on)) return false;   // the console's preview is silent: the room hears the TV (review 30 Nov 2026, S5)
     if(!curQ || curQ.buzzed || !curQ.live || state.phase!=="question") return false;
     curQ.buzzed=true;
     try{ unlockAudio(); }catch(e){}
@@ -1098,7 +1098,7 @@
      is back inside the window. */
   var COUNT={ on:false };
   function countdownPreload(){
-    if(VP_DEMO || !COUNT.on || !window.VPCountdown) return;
+    if(VP_DEMO || VP_PREVIEW || !COUNT.on || !window.VPCountdown) return;   // the console's preview never downloads it (S5)
     try{ if(!_ac) unlockAudio(); if(_ac) window.VPCountdown.preload(_ac); }catch(e){}
   }
   function countdownStop(){
@@ -1109,7 +1109,7 @@
     if(!curQ) return;
     if(curQ.cdOn && curQ.cdEnds!==curQ.endsAt) countdownStop();   // the host added time: out of step, so stop and start again in step
     if(remMs>10000){ if(curQ.cdOn) countdownStop(); return; }
-    if(VP_DEMO || !COUNT.on || !curQ.live || curQ.buzzed || state.phase!=="question" || !window.VPCountdown) return;
+    if(VP_DEMO || VP_PREVIEW || !COUNT.on || !curQ.live || curQ.buzzed || state.phase!=="question" || !window.VPCountdown) return;   // never in the console's preview (S5)
     var C=window.VPCountdown;
     if(curQ.cdOn || !C.due(remMs)) return;
     var q=curQ; q.cdOn=true; q.cdEnds=q.endsAt;

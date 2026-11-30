@@ -328,10 +328,10 @@ function runLifted(fnText, over) {
     decodeAudioData:function(ab, ok){ ok({ duration:LEN[ab.file], file:ab.file }); },
     resume:function(){ return Promise.resolve(); } };
   var TVS = { said:[], rem:0 };   // rem: the time left the clock shows now (hostNow is endsAt minus it)
-  var tvText = 'var curQ=null, BUZZ={on:false,said:""}, COUNT={on:false}, VP_DEMO=false, state={phase:"question"}, _ac=CTX, ringTimer=null;' +
+  var tvText = 'var curQ=null, BUZZ={on:false,said:""}, COUNT={on:false}, VP_DEMO=false, VP_PREVIEW=false, state={phase:"question"}, _ac=CTX, ringTimer=null;' +
     'function unlockAudio(){} function hostNow(){ return curQ ? curQ.endsAt - TVS.rem : 0; } function buzzSay(s){ TVS.said.push(s); } function stopRing(){ ringTimer=null; } function tickRing(){}' +
     liftFrom(S, 'timesUp') + liftFrom(S, 'countdownPreload') + liftFrom(S, 'countdownStop') + liftFrom(S, 'countdownTick') + liftFrom(S, 'setCountdown') + liftFrom(S, 'dblWords') +
-    'return { set:function(k,v){ if(k==="q") curQ=v; else if(k==="demo") VP_DEMO=v; else if(k==="phase") state.phase=v; else if(k==="buzz") BUZZ.on=v; },' +
+    'return { set:function(k,v){ if(k==="q") curQ=v; else if(k==="demo") VP_DEMO=v; else if(k==="preview") VP_PREVIEW=v; else if(k==="phase") state.phase=v; else if(k==="buzz") BUZZ.on=v; },' +
     ' countdown:setCountdown, preload:countdownPreload, stop:countdownStop, tick:countdownTick, timesUp:timesUp, words:dblWords, on:function(){ return COUNT.on; } };';
   var TV = (new Function('window', 'CTX', 'TVS', 'setInterval', tvText))(window, CTX, TVS, function(){ return 1; });
   function Q(){ return { live:true, buzzed:false, endsAt:1000 }; }
@@ -385,7 +385,14 @@ function runLifted(fnText, over) {
   TV.set('q', Q()); TV.set('demo', true); fresh(); TV.preload();
   run(9000, -300);
   show('a demo (a sales page on somebody\'s laptop) never plays it', SRC.length === 0 && OSC.length === 0);
-  TV.set('demo', false); TV.set('phase', 'reveal'); TV.set('q', Q()); fresh();
+  TV.set('demo', false);
+  /* THE CONSOLE'S PREVIEW (review 30 Nov 2026, S5): the host tablet frames the TV page (?preview=1) and feeds it every
+     message, so on game 2 of a night it would play the countdown and the bell in step with the TV. It never sounds. */
+  TV.set('buzz', true); TV.set('preview', true); TV.set('q', Q()); fresh(); TV.preload();
+  run(9000, -300); TV.timesUp();
+  show('the console\'s preview of the TV never plays the countdown, its end or the buzzer', SRC.length === 0 && OSC.length === 0 && starts().length === 0 && ends() === 0, JSON.stringify(C.log));
+  TV.set('buzz', false); TV.set('preview', false);
+  TV.set('phase', 'reveal'); TV.set('q', Q()); fresh();
   run(9000, -300);
   show('nothing starts once the room is on the reveal', SRC.length === 0);
   TV.set('phase', 'question');
@@ -463,6 +470,9 @@ function runLifted(fnText, over) {
   var C2w = { XMLHttpRequest:window.XMLHttpRequest }; load('venueplay/app/vp-countdown.js');   // a fresh copy: nothing decoded yet
   C = window.VPCountdown; C2w = null;
   TV = (new Function('window', 'CTX', 'TVS', 'setInterval', tvText))(window, CTX, TVS, function(){ return 1; });
+  XHR = []; TV.set('preview', true); TV.countdown(true); TV.preload();
+  show('the console\'s preview of the TV never even downloads it (nothing decoded yet, switch on)', XHR.length === 0, JSON.stringify(XHR));
+  TV.set('preview', false); TV.countdown(false);
   TV.countdown(true); q = Q(); TV.set('q', q); fresh();
   run(9000, 7100);
   show('the file not decoded yet when the window opens: nothing plays, nothing breaks', SRC.length === 0 && starts().length === 0);
