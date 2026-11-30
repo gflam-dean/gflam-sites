@@ -18,6 +18,10 @@ and measures the painted text (a Range over the question's text node), the visib
 half its stroke), the venueplay corner logo, the four answer cards and "Question N of 20", on the countdown
 and on the reveal.
 
+WIDE, SHORT WINDOWS (30 Nov 2026, Monday real night step 6): at 1512x682 and 1600x600 the demo's longest question
+and Monday's three-line one are played to a later question, and the TRIVIA name must end above the question's
+first line every time (/app/vp-tvgame.js alignTitles, kept clear of the fitted wall).
+
 Takes /tmp/vp-heavy.lock first (VP_WAIT_LOCK seconds to wait) and never clears anybody else's.
 
     python3 tools/trivia-question-space-in-chrome.test.py      screenshots go to $VP_SHOTS if set
@@ -44,6 +48,7 @@ DEMO_Q1 = '{ text:"Which Australian city hosted the 2000 Summer Olympics?",'
 SHORT_Q1 = '{ text:"Who wrote Hamlet?",'
 LONG_Q1 = ('{ text:"In Irish legend, the giant Finn McCool is said to have created Lough Neagh, the largest lake in the '
            'British Isles, by scooping up earth to hurl at a rival. In which country is Lough Neagh?",')
+MONDAY_Q1 = '{ text:"At what time does the New Year\'s Eve ball drop in New York\'s Times Square?",'   # Monday 30 Nov's real-night question
 
 ran = bad = 0
 def ok(name, cond, saw=''):
@@ -85,11 +90,11 @@ class Site(http.server.BaseHTTPRequestHandler):
             t = t.replace('/app/vendor/qrcode-1.4.4.min.js', '/__fake/qrcode.js')
             t = t.replace('https://game.venueplay.com.au', '/__worker')
             q1 = urllib.parse.parse_qs(u.query or '').get('q1', [''])[0]
-            if ext == '.html' and q1 in ('short', 'long'):   # the demo's questions are in its shared clock (7 Nov 2026): ask for that with the same q1
+            if ext == '.html' and q1 in ('short', 'long', 'monday'):   # the demo's questions are in its shared clock (7 Nov 2026): ask for that with the same q1
                 t = t.replace('/app/vp-demo-clock.js"', '/app/vp-demo-clock.js?q1=' + q1 + '"')
-            if ext in ('.html', '.js') and q1 in ('short', 'long'):
+            if ext in ('.html', '.js') and q1 in ('short', 'long', 'monday'):
                 SWAPPED[0] += t.count(DEMO_Q1)
-                t = t.replace(DEMO_Q1, SHORT_Q1 if q1 == 'short' else LONG_Q1)
+                t = t.replace(DEMO_Q1, {'short': SHORT_Q1, 'long': LONG_Q1, 'monday': MONDAY_Q1}[q1])
             if ext == '.html' and 'pic=1' in (u.query or ''):
                 PICS[0] += t.count(DEMO_MSG)
                 t = t.replace(DEMO_MSG, PIC_MSG)
@@ -240,6 +245,27 @@ def wall(B, base, w, h):
     ok(tag + ': on a picture question "Question N of 20" sits UNDER the ring, not behind it', bool(QR and RG) and QR[1] >= RG[3], [QR, RG])
     ok(tag + ': and clear of the picture, the same on the reveal', bool(QR and IM) and (QR[0] >= IM[2] or QR[3] <= IM[1]) and same(QR, pr.get('qround')), [QR, IM, pr.get('qround')])
 
+def wide(B, base, w, h):
+    """A WINDOW WIDER THAN 16:9 (Monday real night, 30 Nov 2026, step 6: at 1512x682 "TRIVIA" sat on the question's
+    first line). /app/vp-fit.js lifts and shrinks the wall to fit, while the game's name goes on the corner logos'
+    line, which is placed on the window. The name's painted box must end above the question's painted first line on
+    the countdown, the reveal and the next questions, for the longest question and Monday's three-line one."""
+    print('\nA WIDE, SHORT WINDOW at %dx%d' % (w, h))
+    tag = '%dx%d' % (w, h)
+    states = [('question', 4000), ('reveal', 9000), ('next', 15000), ('later', 60000)]
+    n0 = SWAPPED[0]
+    for q in ('long', 'monday'):
+        r = load(B, base, '/app/trivia/screen.html?demo=1&sting=0&q1=' + q, w, h, states, 'wide-' + q)
+        seen = [(n, r.get(n, {}).get('layer')) for n, _ in states]
+        ok('%s, %s question: every moment is a question or a reveal with the name and the text painted' % (tag, q),
+           all(r.get(n, {}).get('layer') in ('tvQ', 'tvReveal') and r.get(n, {}).get('ink') and r.get(n, {}).get('head') for n, _ in states), seen)
+        for n, _ in states:
+            I, HD = r.get(n, {}).get('ink'), r.get(n, {}).get('head')
+            ok('%s, %s question, %s: the game name ends above the question\'s first line' % (tag, q, n),
+               bool(I and HD) and HD[3] <= I[1], [HD, I])
+    ok(tag + ': the long and the Monday question were swapped into the demo (the fixtures applied)', SWAPPED[0] >= n0 + 2, SWAPPED[0] - n0)
+
+
 def main():
     import gatelib
     if not gatelib.hold_lock_or_refuse('trivia-question-space-in-chrome.test.py', wait_s=int(os.environ.get('VP_WAIT_LOCK', '0') or 0)):
@@ -256,6 +282,8 @@ def run():
     try:
         wall(B, base, 1920, 1080)
         wall(B, base, 1280, 720)
+        wide(B, base, 1512, 682)
+        wide(B, base, 1600, 600)
     finally:
         B.close(); srv.shutdown()
     print('')

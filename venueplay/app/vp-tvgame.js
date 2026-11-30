@@ -66,8 +66,42 @@
       for (var i = 0; i < ls.length; i++) { var l = ls[i], h = l.offsetHeight; if (!h) continue;
         var lay = l.parentNode, lt = lay ? lay.getBoundingClientRect().top : 0;
         var want = hb ? hb(l) : null;
-        var top = Math.round(want == null ? mid - lt - h / 2 : want - lt) + "px"; if (l.style.top !== top) l.style.top = top; }
+        var y = want == null ? mid - lt - h / 2 : want - lt;
+        if (want == null) { var cap = clearAbove(l, lay, h); if (cap != null && y > cap) y = cap; }
+        var top = Math.round(y) + "px"; if (l.style.top !== top) l.style.top = top; }
     } catch (e) {}
+  }
+  /* NEVER ON THE WALL'S FIRST LINE (Monday real night, 30 Nov 2026, step 6: at a 1512x682 window "TRIVIA" sat on the
+     question's first line). The name goes on the corner logos' line, which is placed on the WINDOW; the wall under it
+     is lifted and shrunk by /app/vp-fit.js to fit a window wider than 16:9, so the wall's first line can rise to
+     that line. This is the lowest the name may sit, in the wall's own unscaled pixels (the same units as its top):
+     its bottom a small gap (0.8% of the wall's width) above the highest thing the wall paints under the name's
+     columns. Pure layout units, so the fit's transform never changes the answer and the two cannot chase each
+     other. A box that starts in the name's own band (a whole-wall frame) is looked into, not counted. null: nothing
+     under the name. On a 16:9 screen the logo line is already well clear, so this never binds there. */
+  function clearAbove(l, lay, h) {
+    if (!lay || !lay.getBoundingClientRect) return null;
+    var lb = lay.getBoundingClientRect(), s = lay.offsetWidth ? lb.width / lay.offsetWidth : 1;
+    if (!(s > 0)) return null;
+    var nm = l.querySelector(".tl-night") || l, nb = nm.getBoundingClientRect();
+    if (!(nb.width > 0)) return null;
+    var band = 0.025 * lay.offsetWidth + h, best = null;   /* the name's own band: its top (2.5cqw above) and its height */
+    function look(el, depth) {
+      var ks = el.children;
+      for (var k = 0; k < ks.length; k++) {
+        var c = ks[k];
+        if (c === l || (c.classList && c.classList.contains("hidden"))) continue;
+        var cs = w.getComputedStyle(c);
+        if (cs.display === "none" || cs.visibility === "hidden" || cs.position === "fixed") continue;
+        var r = c.getBoundingClientRect();
+        if (!(r.width > 0 && r.height > 0) || r.right <= nb.left || r.left >= nb.right) continue;
+        var t = (r.top - lb.top) / s;
+        if (t < band) { if (depth < 6) look(c, depth + 1); continue; }
+        if (best === null || t < best) best = t;
+      }
+    }
+    look(lay, 0);
+    return best === null ? null : Math.max(0, best - 0.008 * lay.offsetWidth - h);
   }
   w.VPTvGame = { css: CSS, alignTitles: alignTitles };
 })(window, document);
