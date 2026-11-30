@@ -9,7 +9,8 @@
      manual-billing  the hand-billing switch (plan_on): HQ bills this host by hand and records the bills here. A paused
                   host has no button (the Worker leaves it as it is), nor does a host still setting up (it must be Live
                   first); with it off, Record a bill is not offered
-     venue-link   put a venue on a host's plan (the Worker refuses a venue with its own account or group)
+     venue-link   put a venue on a host's plan (the Worker refuses a venue with its own account or group, and says the
+                  next step; migration 247: the venue is then billed by that host, the database allows one payer only)
      venue-access Give access: the host's login runs the games at that venue
      venue-end    take a venue off the host's plan
      bill-preview what a hand bill for a period would cover (writes nothing)
@@ -296,7 +297,8 @@
   function say(hostId, text, isBad) { S.msg[hostId] = { text: text, bad: !!isBad }; draw(); }
   function act(hostId, a) {
     return send(a).then(function (j) {
-      if (j.error) { say(hostId, j.error, true); return j; }
+      /* A refusal can carry the next step (venue-link's own_billing / group_billing, migration 247): shown with it. */
+      if (j.error) { say(hostId, j.error + (j.next ? " " + j.next : ""), true); return j; }
       var words = j.warning ? j.warning : a[0] === "/admin/host-plan/bill-preview" ? previewWords(j)
         : a[0] === "/admin/host-plan/bill-record" ? "Recorded " + money(j.bill && j.bill.amount_cents) + ". Nothing was charged or sent."
         : a[0] === "/admin/host-plan/manual-billing" ? (j.plan_on ? "Hand billing is on for this host." : "Hand billing is off for this host.")
