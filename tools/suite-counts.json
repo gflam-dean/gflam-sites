@@ -476,7 +476,7 @@
   "counted_by": "lines"
  },
  "tools/old-tv-syntax.test.py": {
-  "checks": 204,
+  "checks": 208,
   "counted_by": "lines"
  },
  "tools/quick-demo-in-chrome.test.py": {
