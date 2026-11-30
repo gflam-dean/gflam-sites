@@ -8,7 +8,7 @@ last week (6 players). Every player row carries a name, an email and a mobile, s
 Checks the Insights tab is in Reporting, the 8 country tiles and their numbers, the page fits 390 px with no sideways scroll and
 44 px taps, picking a venue shows its 5 tiles, 8 week lines and the trend line, an empty week is all zeros, there is no script
 error and no player detail on the page, and the route refuses a request with no login.
-Row 949c (28 Nov 2026): also opens Reporting > Monthly reports for LAST month and presses Refresh this month (the real
+Row 949c (28 Nov 2026): also opens Reporting > Monthly reports for the month two back and presses Refresh this month (the real
 vprHqReport on the same fake database): The Royal Arms 3 players (a real night), Connies Country Club a game with nobody
 (an empty night), Mini Bar Demo marked a house venue in HQ (5 players, out of the totals), Test Alpha (test, out). Checks
 the tiles (1 venue with players, 1 night with players, 1 empty night, 3 players), the Not counted line, the house tag in
@@ -54,11 +54,16 @@ def at(day, hh, mm=0):
 TEST_ALPHA = vid(15)
 QUIET = vid(9)
 ROYAL_ARMS, CONNIES, MINIBAR = vid(2), vid(4), vid(16)
-# Row 949c: LAST month on the same 2am Brisbane clock as vp-reports-hq.js's month list (now + 8 h), on its 10th and 12th:
-# never inside this week or last week, so the Insights checks above do not see them.
-_lm = NIGHT.replace(day=1) - datetime.timedelta(days=1)
-LM10, LM12 = _lm.replace(day=10), _lm.replace(day=12)
-LAST_MONTH_WORDS = _lm.strftime('%B %Y')   # row 949: a solo session (a game, nobody joined) is an empty night, never a night or a venue that ran a game
+# Row 949c: the month TWO back on the same 2am Brisbane clock as vp-reports-hq.js's month list (now + 8 h), on its 24th
+# and 26th, picked in Monthly reports before Refresh this month. Not last month: in the first 8 to 14 days of a month this
+# week's and last week's Mondays (in-s1..in-s5) fall in last month and its report counted them too (1 Dec 2026). Last
+# week's Monday is at most 13 days back, so it never reaches the month two back; and the 24th or later is past the end of
+# the oldest Insights week (12 weeks: this Monday minus 77 days, 7 days long) on every date, so the empty-week check
+# below never sees them either (the 10th and 12th did, e.g. on Wed 23 Dec 2026).
+_m2 = (NIGHT.replace(day=1) - datetime.timedelta(days=1)).replace(day=1) - datetime.timedelta(days=1)
+LM10, LM12 = _m2.replace(day=24), _m2.replace(day=26)
+REPORT_MONTH = '%04d-%02d' % (_m2.year, _m2.month)
+LAST_MONTH_WORDS = _m2.strftime('%B %Y')   # row 949: a solo session (a game, nobody joined) is an empty night, never a night or a venue that ran a game
 S = admin_site.Site(fonts=bool(A.shots), extra_db=hq_scenario.extra_db(), live_tables=['vp_admin_audit'])
 hq_scenario.seed(S)
 S.W.seed('vp_sessions', [
@@ -170,9 +175,11 @@ try:
     ok('no player name, email or mobile anywhere on the pane', js(sid, '!/@|Zelda|Quokka|0412345/.test(document.getElementById("paneInsights").innerText)') is True)
     ok('no script error', js(sid, 'JSON.stringify(window.__errs||[])') == '[]', js(sid, 'JSON.stringify(window.__errs||[])'))
 
-    print('\nMonthly reports, last month, after Refresh this month (row 949c)')
+    print('\nMonthly reports, the month two back, after Refresh this month (row 949c)')
     js(sid, '(function(){var b=document.querySelector(\'#hqNav button[data-pane="reports"]\'); if(b) b.click(); return !!b;})()')
     S.until(sid, '!!document.getElementById("rpRemake")', 25)
+    pick(sid, 'rpMonth', REPORT_MONTH)
+    S.until(sid, '!!document.getElementById("rpRemake") && document.getElementById("rpMonth").value === %r && document.getElementById("rpBody").innerText.indexOf(%r) >= 0' % (REPORT_MONTH, 'Nothing stored for ' + LAST_MONTH_WORDS), 25)
     js(sid, 'document.getElementById("rpRemake").click()')
     S.until(sid, '!!document.getElementById("rpNotCounted")', 30)
     time.sleep(0.4)
@@ -192,9 +199,9 @@ try:
        js(sid, 'JSON.stringify(window.__errs||[])'))
     shot(sid, 'monthly-report-390')
 
-    print('\nMonthly reports, an OLD stored copy (made before row 949c) for the month before (review 949c SHOULD 1 + NIT 1)')
+    print('\nMonthly reports, an OLD stored copy (made before row 949c) for the month before that (review 949c SHOULD 1 + NIT 1)')
     stored = list(S.W.table('vp_month_reports') or [])
-    old_month = js(sid, 'document.getElementById("rpMonth").options[2].value')
+    old_month = js(sid, 'document.getElementById("rpMonth").options[3].value')
     if stored and old_month:
         o = _j.loads(_j.dumps(stored[0]))
         od = o.get('data') or {}

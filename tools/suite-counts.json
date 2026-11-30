@@ -647,6 +647,10 @@
   "checks": 42,
   "counted_by": "lines"
  },
+ "tools/seo-77.test.py": {
+  "checks": 37,
+  "counted_by": "lines"
+ },
  "tools/session-lifecycle-in-chrome.test.py": {
   "checks": 28,
   "counted_by": "lines"
@@ -1825,6 +1829,10 @@
  },
  "tools/test-tv-takeover-12nov.js": {
   "checks": 40,
+  "counted_by": "lines"
+ },
+ "tools/test-tv-store-approval-day.js": {
+  "checks": 21,
   "counted_by": "lines"
  },
  "tools/test-tv-type.js": {

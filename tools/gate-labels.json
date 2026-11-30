@@ -480,6 +480,7 @@
   "security-3nov-sql.test.py",
   "security-headers-849.test.py",
   "see-a-night-phone-in-chrome.test.py",
+  "seo-77.test.py",
   "session-lifecycle-in-chrome.test.py",
   "set-worker-secret.test.py",
   "settings-and-logos-in-chrome.test.py",
