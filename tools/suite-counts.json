@@ -1004,7 +1004,7 @@
   "counted_by": "lines"
  },
  "tools/test-feedback-consent.js": {
-  "checks": 53,
+  "checks": 54,
   "counted_by": "lines"
  },
  "tools/test-feedback-form.js": {
