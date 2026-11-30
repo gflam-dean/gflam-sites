@@ -29656,6 +29656,7 @@ async function vphRoute(request, env, json, path) {
     if (path === '/host-plan/logo-remove')      return await vphLogoRemove(request, env, json);
     if (path === '/admin/host-plan/list')       return await vphAdminList(request, env, json);
     if (path === '/admin/host-plan/host-save')  return await vphAdminHostSave(request, env, json);
+    if (path === '/admin/host-plan/manual-billing') return await vphAdminManualBilling(request, env, json);
     if (path === '/admin/host-plan/venue-link') return await vphAdminVenueLink(request, env, json);
     if (path === '/admin/host-plan/venue-end')  return await vphAdminVenueEnd(request, env, json);
     if (path === '/admin/host-plan/venue-access') return await vphAdminVenueAccess(request, env, json);
@@ -29828,7 +29829,8 @@ async function vphAdminHostSave(request, env, json) {
   if (b.mobile !== undefined) row.mobile = vphText(b.mobile, 20);
   if (b.notes !== undefined) row.notes = b.notes == null ? null : String(b.notes).slice(0, 2000);
   if (b.bill_day !== undefined) { const d = b.bill_day == null ? null : parseInt(b.bill_day, 10); if (d != null && !(d >= 1 && d <= 28)) return json({ error: 'Bill day is 1 to 28.' }, 400); row.bill_day = d; }
-  if (b.plan_on !== undefined) { if (typeof b.plan_on !== 'boolean') return json({ error: 'plan_on is true or false.' }, 400); row.plan_on = b.plan_on; }
+  // Hand billing has ONE door, /admin/host-plan/manual-billing (INBOX 991): it leaves a paused host alone and audits the change.
+  if (b.plan_on !== undefined) return json({ error: 'Hand billing is switched on or off with its own button on HQ > Hosts. Nothing was changed.' }, 400);
   if (b.status !== undefined) {
     if (VPH_STATUSES.indexOf(b.status) < 0) return json({ error: 'Unknown status.' }, 400);
     row.status = b.status;
@@ -29864,6 +29866,36 @@ async function vphAdminHostSave(request, env, json) {
   const made = Array.isArray(out) ? out[0] : null;
   await vphEvent(env, made && made.id, null, 'host_created', { row: vphAuditHost(row) }, a.actorId, a.label);
   return json({ ok: true, host: made });
+}
+
+/* POST /admin/host-plan/manual-billing { host_id, on: true | false }: THE HAND-BILLING SWITCH (INBOX 991 piece 3;
+   host-build-30nov.md row 5 "Manual billing switch"; host-launch-readiness-30nov.md job 5 "HQ turns a host plan on per
+   host"). It sets migration 235's per-host switch vp_host_accounts.plan_on, the one thing that says "HQ bills this host
+   BY HAND and records the bills here" (billing_mode can only be 'manual': no Stripe anywhere). With it off,
+   bill-record refuses that host in plain words. This is the only route that changes plan_on (host-save refuses it), so:
+     - HQ owner or accounts only, decided here on the server;
+     - a PAUSED host is left exactly as it is (on stays on, off stays off: start them again first); a closed one stays off;
+     - the write lands only if the row is still as read (same plan_on, still active or setting up), so a pause or another
+       tap in between wins and nothing changes (409);
+     - one audit row per change (host_manual_billing: from, to, status; no name, email or mobile), none when unchanged. */
+async function vphAdminManualBilling(request, env, json) {
+  const a = await vphAdmin(request, env); if (a.error) return json({ error: a.error }, a.status);
+  const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
+  const id = String(_b.body.host_id || ''), on = _b.body.on;
+  if (!VPH_UUID.test(id)) return json({ error: 'Which host?' }, 400);
+  if (typeof on !== 'boolean') return json({ error: 'Say on or off. Nothing was changed.' }, 400);
+  const h = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(id) + '&select=id,trading_name,status,plan_on,billing_mode&limit=1'))[0];
+  if (!h) return json({ error: 'No such host.' }, 404);
+  if (h.status === 'paused') return json({ error: h.trading_name + ' is paused, so hand billing is left as it is. Start the host again first. Nothing was changed.' }, 409);
+  if (h.status !== 'active' && h.status !== 'pending') return json({ error: h.trading_name + ' is closed, so hand billing stays off. Nothing was changed.' }, 409);
+  if (h.billing_mode !== 'manual') return json({ error: 'Only hand billing exists for hosts. Nothing was changed.' }, 409);
+  const was = h.plan_on === true;
+  if (was === on) return json({ ok: true, unchanged: true, plan_on: was });
+  const out = await vphWrite(env, 'PATCH', 'vp_host_accounts', 'id=eq.' + encodeURIComponent(id) + '&plan_on=eq.' + was + '&status=in.(active,pending)',
+    { plan_on: on, updated_at: new Date().toISOString() });
+  if (!Array.isArray(out) || !out.length) return json({ error: h.trading_name + ' changed while you were looking. Refresh and try again. Nothing was changed.' }, 409);
+  await vphEvent(env, id, null, 'host_manual_billing', { from: was, to: on, status: h.status }, a.actorId, a.label);
+  return json({ ok: true, plan_on: on });
 }
 
 /* POST /admin/host-plan/venue-link { host_id, venue_id, games, team_count, nights? } */
@@ -30062,7 +30094,7 @@ async function vphAdminBillRecord(request, env, json) {
   if (VPH_BILL_TIMING !== 'advance') return json({ error: 'Host billing is set up for the month ahead only. Nothing was recorded.' }, 409);
   const x = await vphBillInputs(env, b); if (x.error) return json({ error: x.error }, x.status);
   if (x.host.status !== 'active' && x.host.status !== 'pending') return json({ error: x.host.trading_name + ' is paused or closed, so is not billed ahead. Nothing was recorded.' }, 409);
-  if (x.host.plan_on !== true) return json({ error: 'Switch the host plan on for ' + x.host.trading_name + ' first. Nothing was recorded.' }, 409);
+  if (x.host.plan_on !== true) return json({ error: 'Hand billing is off for ' + x.host.trading_name + ', so no bill can be recorded. Turn it on in HQ > Hosts first. Nothing was recorded.' }, 409);
   if (x.host.billing_mode !== 'manual') return json({ error: 'Only hand billing exists for hosts. Nothing was recorded.' }, 409);
   const amount = typeof b.amount_cents === 'number' ? b.amount_cents : NaN;
   if (!Number.isInteger(amount) || amount < 0 || amount > 100000000) return json({ error: 'The amount billed, in cents.' }, 400);

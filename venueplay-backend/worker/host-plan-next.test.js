@@ -440,7 +440,7 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   check('the page calls the Worker only through those routes (no other path in the file)', (HQSRC.match(/"\/[a-z\-\/]+"/g) || []).every(function (p) { return p.indexOf('"/admin/host-plan/') === 0; }), HQSRC.match(/"\/[a-z\-\/]+"/g));
   CUR = ADMIN;
   var pl = await T.act(HB, T.ACT.plan(HB, true));
-  check('Switch plan on: host B\'s plan is on, audited', !pl.error && DB.vp_host_accounts[1].plan_on === true && ev('host_saved').length === 1, pl);
+  check('Turn hand billing on: host B\'s plan is on, audited (its own route since INBOX 991)', !pl.error && DB.vp_host_accounts[1].plan_on === true && ev('host_manual_billing').length === 1, pl);
   var stt = await T.act(HB, T.ACT.status(HB, 'paused'));
   check('the status picker pauses a host', !stt.error && DB.vp_host_accounts[1].status === 'paused', stt);
   var lnk = await T.act(HA, T.ACT.link(HA, V3, ['trivia'], 7));

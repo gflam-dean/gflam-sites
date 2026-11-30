@@ -5,7 +5,9 @@
    A trivia host or trivia company pays for the venues it runs that are NOT on venueplay. HQ sees every host here and
    uses the Worker's own routes (POST /admin/host-plan/*, owner or accounts only; the Worker decides who may):
      list         every host, their venues, team counts and bills
-     host-save    switch a host's plan on or off, and its status (pending, active, paused)
+     host-save    a host's status (pending, active, paused) and details
+     manual-billing  the hand-billing switch (plan_on): HQ bills this host by hand and records the bills here. A paused
+                  host has no button (the Worker leaves it as it is); with it off, Record a bill is not offered
      venue-link   put a venue on a host's plan (the Worker refuses a venue with its own account or group)
      venue-access Give access: the host's login runs the games at that venue
      venue-end    take a venue off the host's plan
@@ -37,7 +39,7 @@
 
   /* ---- what each button sends: one place, so the test reads the same bodies the page sends ---- */
   var ACT = {
-    plan:   function (id, on) { return ["/admin/host-plan/host-save", { id: id, plan_on: on === true }]; },
+    plan:   function (id, on) { return ["/admin/host-plan/manual-billing", { host_id: id, on: on === true }]; },
     status: function (id, st) { return ["/admin/host-plan/host-save", { id: id, status: st }]; },
     link:   function (hostId, venueId, games, teamCount) { return ["/admin/host-plan/venue-link", { host_id: hostId, venue_id: venueId, games: games, team_count: teamCount }]; },
     access: function (linkId) { return ["/admin/host-plan/venue-access", { link_id: linkId }]; },
@@ -97,16 +99,27 @@
       + '<td><button class="btn ghost" data-vph-act="access" data-link="' + esc(v.link_id) + '">Give access</button> '
       + '<button class="btn ghost" data-vph-act="end" data-link="' + esc(v.link_id) + '" data-name="' + esc(v.name) + '">Take off the plan</button></td></tr>';
   }
+  /* THE HAND-BILLING SWITCH (INBOX 991): its own button, posting to /admin/host-plan/manual-billing. A paused host has
+     none (the Worker leaves a paused host's hand billing as it is), and says so. */
+  function billingSwitchHtml(h) {
+    if (h.status === "paused") return '<span class="note" style="margin:0" data-vph-planheld>Paused: hand billing is left as it is.</span> ';
+    return '<button class="btn ghost" data-vph-act="plan" data-host="' + esc(h.id) + '" data-on="' + (h.plan_on ? "0" : "1") + '" data-name="' + esc(h.trading_name) + '">'
+      + (h.plan_on ? "Turn hand billing off" : "Turn hand billing on") + "</button> ";
+  }
+  function billingAsk(name, on) {
+    return on ? "Turn hand billing on for " + name + "? HQ then bills them by hand each month and records the bills here. Nothing is charged or sent."
+      : "Turn hand billing off for " + name + "? No bill can be recorded for them until it is on again. Bills already recorded stay. Nothing is charged or sent.";
+  }
   function hostHtml(h, timing) {
     var id = esc(h.id), m = S.msg[h.id];
     var venues = h.venues || [];
     return '<div class="panel pad" data-vph-host="' + id + '" style="margin-bottom:14px">'
       + '<div class="rowbetween"><div><b style="font-size:16px">' + esc(h.trading_name) + "</b>"
       + ' <span class="badge" data-vph-status>' + esc(STATUS[h.status] || h.status) + "</span>"
-      + (h.plan_on ? ' <span class="badge vphb-on" data-vph-plan="on">Plan on</span>' : ' <span class="badge" data-vph-plan="off">Plan off</span>')
+      + (h.plan_on ? ' <span class="badge vphb-on" data-vph-plan="on">Hand billing on</span>' : ' <span class="badge" data-vph-plan="off">Hand billing off</span>')
       + '<div class="note" style="margin:2px 0 0">' + esc(h.contact_name || "") + (h.src ? " · from " + esc(h.src) : "") + " · " + esc(teams(h.total_teams)) + " across " + venues.length + (venues.length === 1 ? " venue" : " venues") + "</div></div>"
       + '<span class="sp"></span>'
-      + '<button class="btn ghost" data-vph-act="plan" data-host="' + id + '" data-on="' + (h.plan_on ? "0" : "1") + '">' + (h.plan_on ? "Switch plan off" : "Switch plan on") + "</button> "
+      + billingSwitchHtml(h)
       + '<select data-vph-act="status" data-host="' + id + '" aria-label="Status">'
       + ["pending", "active", "paused"].map(function (s) { return '<option value="' + s + '"' + (h.status === s ? " selected" : "") + ">" + STATUS[s] + "</option>"; }).join("")
       + "</select></div>"
@@ -120,10 +133,12 @@
       + '<button class="btn" data-vph-act="link" data-host="' + id + '">Add venue</button></div>'
       + '<div class="filterbar" style="margin-top:8px"><input type="date" data-vph-ps="' + id + '" aria-label="Period start"> <input type="date" data-vph-pe="' + id + '" aria-label="Period end"> '
       + '<button class="btn ghost" data-vph-act="preview" data-host="' + id + '">Preview a bill</button>'
-      + (timing === "advance"
+      + (timing === "advance" && h.plan_on
         ? ' <input type="text" inputmode="decimal" data-vph-amt="' + id + '" placeholder="Amount $" aria-label="Amount billed in dollars" style="width:100px">'
           + ' <input type="text" data-vph-ref="' + id + '" placeholder="Invoice no." aria-label="Invoice reference" maxlength="120" style="width:120px">'
           + ' <button class="btn" data-vph-act="record" data-host="' + id + '">Record a bill</button>'
+        : (timing === "advance" && !h.plan_on)
+        ? ' <span class="note" style="margin:0" data-vph-recordoff>Hand billing is off for this host, so no bill can be recorded. Turn it on first.</span>'
         : ' <span class="note" style="margin:0" data-vph-norecord>Recording a bill waits: only billing for the month ahead is built.</span>')
       + "</div>"
       + ((h.bills || []).length ? '<div style="margin:8px 0 0"><div class="note" style="margin:0">Bills (nothing is charged or sent from here)</div>' + h.bills.map(billRow).join("") + "</div>" : "")
@@ -206,6 +221,7 @@
       if (j.error) { say(hostId, j.error, true); return j; }
       var words = j.warning ? j.warning : a[0] === "/admin/host-plan/bill-preview" ? previewWords(j)
         : a[0] === "/admin/host-plan/bill-record" ? "Recorded " + money(j.bill && j.bill.amount_cents) + ". Nothing was charged or sent."
+        : a[0] === "/admin/host-plan/manual-billing" ? (j.plan_on ? "Hand billing is on for this host." : "Hand billing is off for this host.")
         : "Done.";
       // A missed month is money not charged: red, like a warning (review 30 Nov round 2, S1).
       S.msg[hostId] = { text: words, bad: !!j.warning || !!(a[0] === "/admin/host-plan/bill-preview" && j.missed) };
@@ -219,7 +235,11 @@
     if (t.id === "vphRefresh") { load(); return; }
     var kind = t.getAttribute("data-vph-act"); if (!kind) return;
     var row = t.closest("[data-vph-host]"), hostId = row ? row.getAttribute("data-vph-host") : "";
-    if (kind === "plan") return act(hostId, ACT.plan(hostId, t.getAttribute("data-on") === "1"));
+    if (kind === "plan") {
+      var on = t.getAttribute("data-on") === "1";
+      if (root.confirm && !root.confirm(billingAsk(t.getAttribute("data-name") || "this host", on))) return;
+      return act(hostId, ACT.plan(hostId, on));
+    }
     if (kind === "access") return act(hostId, ACT.access(t.getAttribute("data-link")));
     if (kind === "end") {
       if (root.confirm && !root.confirm("Take " + (t.getAttribute("data-name") || "this venue") + " off this host's plan? Their access there goes too.")) return;
