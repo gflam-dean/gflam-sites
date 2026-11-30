@@ -930,6 +930,23 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   check('N2 (a): Yes, then the reason: the bill is void', ASKED.length === 2 && ASKED[0][0] === 'confirm' && ASKED[1][0] === 'prompt' && DB.vp_host_bills[0].status === 'void', ASKED);
   check('N2 (a): the warning is on the Brisbane day: 1 Dec 00:30 Brisbane (30 Nov UTC) has started December, 30 Nov 23:30 has not',
     T.voidWarning({ period_start: '2026-12-01', amount_cents: 3000 }, Date.parse('2026-11-30T14:30:00Z')) !== '' && T.voidWarning({ period_start: '2026-12-01', amount_cents: 3000 }, Date.parse('2026-11-30T13:30:00Z')) === '');
+  // S-c (round 3): a PAID bill is warned in other words: no refund, and (started) the month is gone or (not started) a second bill.
+  var scS = T.voidWarning({ period_start: '2026-12-01', amount_cents: 3000, status: 'paid' }, Date.parse('2026-12-05T02:00:00Z'));
+  var scN = T.voidWarning({ period_start: '2026-12-01', amount_cents: 3000, status: 'paid' }, Date.parse('2026-11-25T02:00:00Z'));
+  check('S-c: voiding a PAID December on 5 Dec says it is paid, nothing is refunded, and December cannot be billed again (never "will not be charged")',
+    scS === 'This bill is already paid. Voiding it does not refund the $30.00 (nothing here can refund it). December 2026 cannot be billed again after this. Continue?', scS);
+  check('S-c: voiding a PAID December on 25 Nov (not started) warns too: no refund, and recording December again is a second bill',
+    scN === 'This bill is already paid. Voiding it does not refund the $30.00 (nothing here can refund it). If December 2026 is recorded again, that is a second bill for the same month. Continue?', scN);
+  world();
+  await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 3000 }, ADMIN);
+  await call('/admin/host-plan/bill-status', { bill_id: DB.vp_host_bills[0].id, status: 'paid' }, ADMIN);
+  onDay('2026-11-25');
+  await VPHostsHQ.load();
+  ASKED = []; SAY.confirm = false;
+  await T.onClick(btn({ 'data-vph-act': 'bstatus', 'data-bill': DB.vp_host_bills[0].id, 'data-to': 'void' }, HA));
+  SAY.confirm = true;
+  check('S-c: the Void button on a paid bill asks with those words first; No stops it (still paid, no reason asked)',
+    ASKED.length === 1 && ASKED[0][0] === 'confirm' && ASKED[0][1] === scN && DB.vp_host_bills[0].status === 'paid', ASKED);
   // S1: the missed-month words are red in the preview and repeated in the Record confirm, with the money.
   world();
   await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 3000 }, ADMIN);

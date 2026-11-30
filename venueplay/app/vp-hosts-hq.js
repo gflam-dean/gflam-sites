@@ -66,9 +66,15 @@
   function brisToday(now) { return new Date((now == null ? Date.now() : now) + 10 * 36e5).toISOString().slice(0, 10); }
   /* Voiding the bill of a month that has STARTED (Brisbane day) loses that month for good: only next month can be
      billed (review 30 Nov round 2, N2). Say so, with the month and the money, before the reason is asked. */
+  /* A PAID bill gets other words (round 3, S-c): the money was already taken, voiding it does not give it back (there is
+     no refund path in venueplay), and for a month not started yet, recording it again is a second bill for that month. */
   function voidWarning(b, now) {
-    if (!b || !b.period_start || brisToday(now) < b.period_start) return "";
-    return "Voiding this bill means " + monthName(b.period_start) + " cannot be billed again. " + money(b.amount_cents) + " will not be charged. Continue?";
+    if (!b || !b.period_start) return "";
+    var started = brisToday(now) >= b.period_start, m = monthName(b.period_start);
+    if (b.status === "paid") return "This bill is already paid. Voiding it does not refund the " + money(b.amount_cents) + " (nothing here can refund it). "
+      + (started ? m + " cannot be billed again after this." : "If " + m + " is recorded again, that is a second bill for the same month.") + " Continue?";
+    if (!started) return "";
+    return "Voiding this bill means " + m + " cannot be billed again. " + money(b.amount_cents) + " will not be charged. Continue?";
   }
   function findBill(id) {
     var hs = (S.data && S.data.hosts) || [];
