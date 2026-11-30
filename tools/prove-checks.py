@@ -35498,7 +35498,7 @@ MUTATIONS = [
      'if (ctx && ctx.authed) play.classList.remove("hide");',
      'the host page shows Play to a host with no venue, which only sends them straight back (review S4)'),
     ('test-host-way-in.js', 'venueplay/app/host-plan.html',
-     'Call us on 07 5228 3667 to start it again.',
+     'Call us on 07\\u00a05228\\u00a03667 to start it again.',
      'Call us to start it again.',
      'a paused host is told to call with no number on the page (review S5)'),
     ('test-host-way-in.js', 'venueplay/app/billing.html',

@@ -218,7 +218,7 @@ async function main() {
   var q3 = await planPage(hostAns('paused'));
   check('a paused host: told it is paused before they try to change anything', q3.status && /Your host plan is paused, so nothing can be changed just now\./.test(text0(q3.status)), q3.status && text0(q3.status));
   check('S5: paused gives the number to call, the support landline (07 5228 3667) and never a mobile',
-    q3.status && /Call us on 07 5228 3667 to start it again\./.test(text0(q3.status)) && !/04\d\d ?\d{3} ?\d{3}/.test(PLAN), q3.status && text0(q3.status));
+    q3.status && /Call us on 07\u00a05228\u00a03667 to start it again\./.test(text0(q3.status)) && !/04\d\d ?\d{3} ?\d{3}/.test(PLAN), q3.status && text0(q3.status));
   var q4 = await planPage(OFF);
   check('switched off: "The host plan is not available yet." as before', q4.sub === 'The host plan is not available yet.' && !q4.status, q4.sub);
 
