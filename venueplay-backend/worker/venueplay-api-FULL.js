@@ -29453,11 +29453,24 @@ const VPH_DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
    on HQ's hand bill; HQ types what it actually billed, and that is what is recorded. */
 const VPH_TEAM_RATE_CENTS = 250;
 const VPH_STATUSES = ['pending', 'active', 'paused', 'ended'];
-/* WHEN HQ BILLS A HOST: an OPEN QUESTION for Dean (host-build-30nov.md, review finding 4). 'arrears' = the bill is for the
-   month just run; 'advance' = the bill is for the month ahead. Neither is built as the default: null means not decided,
-   and HQ's Hosts tab then offers no Record a bill button (vp-hosts-hq.js reads bill_timing from /admin/host-plan/list).
-   The decrease rule in vphAdminBillRecord is main's and is unchanged; it is right for arrears. */
-const VPH_BILL_TIMING = null;
+/* WHEN HQ BILLS A HOST: THE MONTH AHEAD (Dean, 30 Nov 2026: hosts are billed the month ahead, "They know how many people
+   they get to it so that's fine"). The two values: 'advance' = the bill for a period is issued before (or as) it starts,
+   from the counts expected for it; 'arrears' = the bill is for the period just run. ONLY 'advance' is built: with any
+   other value the preview and the record refuse (409) and HQ's Hosts tab shows no Record a bill button.
+   THE ADVANCE RULES (builds/row-host-bill-ahead-30nov.md, flagged there for Dean):
+     1. Each active venue is billed for the whole period at the count the host has asked for: a waiting decrease
+        (pending_team_count) is the count for the period ahead, so it is billed at the lower count and applied when HQ
+        records the bill. A raise already applies now (vphTeamChange) and so is billed from this bill.
+     2. Nothing already billed is taken back: a decrease, or a venue taken off the plan, part way through a billed period
+        is never refunded or credited automatically; it simply is not on the next bill.
+     3. A venue added part way through a billed period (it ran but was not on that bill) gets a part-month line on the
+        NEXT bill: its teams x the rate x the days it ran in that period / the days in that period, rounded to the cent.
+        A raise part way through a billed period has no part-month line: the higher count starts with the next bill.
+     4. The amount HQ records must be exactly what the server works out (the preview's total_cents), or nothing is
+        recorded. Main's guards stay: a venue that pays for itself now or has closed blocks the bill; no two live bills
+        overlap; only 23505 is a duplicate; the plan must be on; and a paused or closed host is not billed ahead. */
+const VPH_BILL_TIMING = 'advance';
+const VPH_BILL_TIMINGS = ['advance', 'arrears'];   // the documented values; only 'advance' has a path
 const VPH_UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 
 function vphOn(env) { return !!(env && String(env.VPH_HOST_PLAN || '') === '1'); }
@@ -29526,12 +29539,43 @@ function vphTeamChange(link, want) {
   if (want < link.team_count) return { pending_team_count: want };
   return { pending_team_count: null };
 }
-/* What a bill covers: every ACTIVE link at its CURRENT team count (a waiting decrease is next cycle's). */
-function vphBillFor(links, venuesById) {
-  const venues = (links || []).filter((l) => l && l.status === 'active').map((l) => ({
-    venue_id: l.venue_id, name: (venuesById[l.venue_id] && venuesById[l.venue_id].name) || '', team_count: l.team_count }));
+/* Days from one YYYY-MM-DD to another (the end day not counted: a period 2026-12-01 to 2027-01-01 is 31 days). */
+function vphMoney(c) { return '$' + (c / 100).toFixed(2); }
+function vphDays(a, b) { return Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 864e5); }
+/* The Brisbane day a link started (started_at is a UTC time; Queensland is UTC+10 all year). */
+function vphStartDay(iso) { const t = Date.parse(String(iso || '')); return isFinite(t) ? new Date(t + 10 * 36e5).toISOString().slice(0, 10) : null; }
+/* What an ADVANCE bill for [ps, pe) covers (VPH_BILL_TIMING rules 1 to 3):
+     venues      every ACTIVE link for the whole period, at the count asked for (a waiting decrease is this period's count)
+     part_month  each active link that ran part of the previous live bill's period without being on it
+   prev is the host's last live bill before ps ({ period_start, period_end, venues }) or null (a first bill has no part-month). */
+function vphBillFor(links, venuesById, prev, ps) {
+  const rate = VPH_TEAM_RATE_CENTS;
+  const active = (links || []).filter((l) => l && l.status === 'active');
+  const venues = active.map((l) => {
+    const n = l.pending_team_count == null ? l.team_count : l.pending_team_count;
+    return { kind: 'month', venue_id: l.venue_id, name: (venuesById[l.venue_id] && venuesById[l.venue_id].name) || '', team_count: n, amount_cents: n * rate };
+  });
+  const part = [];
+  if (prev && prev.period_start && prev.period_end) {
+    const onPrev = {};
+    (Array.isArray(prev.venues) ? prev.venues : []).forEach((x) => { if (x && x.venue_id) onPrev[x.venue_id] = true; });
+    const span = vphDays(prev.period_start, prev.period_end);
+    active.forEach((l) => {
+      if (onPrev[l.venue_id]) return;
+      const day = vphStartDay(l.started_at); if (!day) return;
+      const from = day > prev.period_start ? day : prev.period_start;
+      const to = prev.period_end < ps ? prev.period_end : ps;
+      const days = vphDays(from, to);
+      if (!(days > 0) || !(span > 0)) return;
+      part.push({ kind: 'part_month', venue_id: l.venue_id, name: (venuesById[l.venue_id] && venuesById[l.venue_id].name) || '',
+        team_count: l.team_count, from: from, to: to, days: days, of_days: span,
+        amount_cents: Math.round(l.team_count * rate * days / span) });
+    });
+  }
   const teams = venues.reduce((s, v) => s + v.team_count, 0);
-  return { venues: venues, teams: teams, rate_cents: VPH_TEAM_RATE_CENTS, suggested_cents: teams * VPH_TEAM_RATE_CENTS };
+  const month = venues.reduce((s, v) => s + v.amount_cents, 0), partCents = part.reduce((s, v) => s + v.amount_cents, 0);
+  return { bill_timing: VPH_BILL_TIMING, venues: venues, part_month: part, teams: teams, rate_cents: rate,
+    month_cents: month, part_cents: partCents, total_cents: month + partCents, suggested_cents: month + partCents };
 }
 function vphPublicLink(l, venuesById) {
   const v = venuesById[l.venue_id] || {};
@@ -29920,34 +29964,43 @@ async function vphBillInputs(env, b) {
   const stale = links.filter((l) => { const v = byId[l.venue_id]; return !v || v.founding_id || v.group_id || v.closed_at; })
     .map((l) => (byId[l.venue_id] && byId[l.venue_id].name) || l.venue_id);
   if (stale.length) return { error: 'End the host plan at ' + stale.join(', ') + ' first: it has its own venueplay account now, or has closed. Nothing was recorded.', status: 409 };
-  return { host: host, links: links, ps: ps, pe: pe, bill: vphBillFor(links, byId) };
+  // The host's last live bill before this period: what it covered decides any part-month line (rule 3).
+  const prev = (await vphRead(env, 'vp_host_bills', 'host_id=eq.' + encodeURIComponent(hostId) + '&status=neq.void' +
+    '&period_start=lt.' + ps + '&order=period_start.desc&select=period_start,period_end,venues&limit=1'))[0] || null;
+  return { host: host, links: links, ps: ps, pe: pe, bill: vphBillFor(links, byId, prev, ps) };
 }
 
 /* POST /admin/host-plan/bill-preview { host_id, period_start, period_end }: what a hand bill would cover. Writes nothing. */
 async function vphAdminBillPreview(request, env, json) {
   const a = await vphAdmin(request, env); if (a.error) return json({ error: a.error }, a.status);
   const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
+  if (VPH_BILL_TIMING !== 'advance') return json({ error: 'Host billing is set up for the month ahead only. Nothing was worked out.' }, 409);
   const x = await vphBillInputs(env, _b.body); if (x.error) return json({ error: x.error }, x.status);
   return json({ ok: true, host: x.host.trading_name, plan_on: x.host.plan_on === true, period_start: x.ps, period_end: x.pe, ...x.bill });
 }
 
 /* POST /admin/host-plan/bill-record { host_id, period_start, period_end, amount_cents, reference?, note? }
-   Records what HQ billed BY HAND. Nothing is charged here. Then any waiting decrease takes effect (next cycle). */
+   Records what HQ billed BY HAND for the period AHEAD (VPH_BILL_TIMING). Nothing is charged and nothing is sent here.
+   The amount must be the server's own total for that period; the waiting decreases it billed at are then applied. */
 async function vphAdminBillRecord(request, env, json) {
   const a = await vphAdmin(request, env); if (a.error) return json({ error: a.error }, a.status);
   const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
   const b = _b.body;
+  if (VPH_BILL_TIMING !== 'advance') return json({ error: 'Host billing is set up for the month ahead only. Nothing was recorded.' }, 409);
   const x = await vphBillInputs(env, b); if (x.error) return json({ error: x.error }, x.status);
+  if (x.host.status !== 'active' && x.host.status !== 'pending') return json({ error: x.host.trading_name + ' is paused or closed, so is not billed ahead. Nothing was recorded.' }, 409);
   if (x.host.plan_on !== true) return json({ error: 'Switch the host plan on for ' + x.host.trading_name + ' first. Nothing was recorded.' }, 409);
   if (x.host.billing_mode !== 'manual') return json({ error: 'Only hand billing exists for hosts. Nothing was recorded.' }, 409);
   const amount = typeof b.amount_cents === 'number' ? b.amount_cents : NaN;
   if (!Number.isInteger(amount) || amount < 0 || amount > 100000000) return json({ error: 'The amount billed, in cents.' }, 400);
+  // HQ types the amount from the preview; the server works it out again and refuses any other figure (rule 4).
+  if (amount !== x.bill.total_cents) return json({ error: 'That amount is not what this period comes to (' + vphMoney(x.bill.total_cents) + '). Preview it again: counts may have changed. Nothing was recorded.', total_cents: x.bill.total_cents }, 409);
   // No two live bills may cover the same day (review 30 Nov, finding 2): the unique index only stops the same start date.
   const overlap = await vphRead(env, 'vp_host_bills', 'host_id=eq.' + encodeURIComponent(x.host.id) + '&status=neq.void' +
     '&period_start=lt.' + x.pe + '&period_end=gt.' + x.ps + '&select=id,period_start,period_end&limit=1');
   if (overlap.length) return json({ error: 'A bill for ' + overlap[0].period_start + ' to ' + overlap[0].period_end + ' already covers part of that period. Void it first to re-record. Nothing was recorded.' }, 409);
   const row = { host_id: x.host.id, period_start: x.ps, period_end: x.pe, teams: x.bill.teams, rate_cents: x.bill.rate_cents,
-    amount_cents: amount, method: 'manual', status: 'recorded', reference: vphText(b.reference, 120), venues: x.bill.venues,
+    amount_cents: amount, method: 'manual', status: 'recorded', reference: vphText(b.reference, 120), venues: x.bill.venues.concat(x.bill.part_month),
     note: vphText(b.note, 1000), created_by: a.actorId, created_label: String(a.label || '').slice(0, 80) };
   let out;
   try { out = await vphWrite(env, 'POST', 'vp_host_bills', '', row); }

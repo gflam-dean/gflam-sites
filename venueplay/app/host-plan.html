@@ -169,7 +169,7 @@
     plus.onclick = function(){ if (count < 500){ count++; val.textContent = String(count); } };
     st.appendChild(minus); st.appendChild(val); st.appendChild(plus);
     tr.appendChild(el("span", "lab", "Teams")); tr.appendChild(st); c.appendChild(tr);
-    c.appendChild(el("p", "note", "More teams count from your next bill. Fewer teams start from the bill after that."));
+    c.appendChild(el("p", "note", "We bill each month ahead. More or fewer teams count from your next bill."));
     if (v.pending_team_count) c.appendChild(el("p", "note", "Going down to " + teams(v.pending_team_count) + " from your next bill (now " + teams(v.team_count) + ")."));
 
     c.appendChild(el("div", "lab", "Your nights here"));

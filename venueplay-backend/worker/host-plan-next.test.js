@@ -424,9 +424,9 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   var html = ELS.vphBody.innerHTML;
   check('accounts: the tab shows and every host is drawn', l2.ok === true && ELS.vphTab.hidden === false && html.indexOf('Quiz Co A') >= 0 && html.indexOf('data-vph-host="' + HA + '"') >= 0, [l2.ok, ELS.vphTab]);
   check('a host\'s name is escaped (no markup from the database reaches the page)', html.indexOf('<img src=x') < 0 && html.indexOf('&lt;img src=x onerror=alert(1)&gt;') >= 0, html.slice(0, 300));
-  check('the Worker says bill_timing null (Dean has not answered), and the tab says recording waits for Dean', l2.bill_timing === null && /data-vph-norecord/.test(html) && /waits for Dean/.test(html), l2.bill_timing);
+  check('the Worker says bill_timing advance (Dean, 30 Nov: the month ahead), so the tab no longer says recording waits for Dean', l2.bill_timing === 'advance' && !/data-vph-norecord/.test(html), l2.bill_timing);
+  check('with any other timing the tab still says recording waits (only advance is built)', /data-vph-norecord/.test(T.listHtml(Object.assign({}, l2, { bill_timing: 'arrears' }))) && /data-vph-norecord/.test(T.listHtml(Object.assign({}, l2, { bill_timing: null }))));
   check('there is NO way to record a bill or move its status from this tab', HQSRC.indexOf('bill-record') < 0 && HQSRC.indexOf('bill-status') < 0 && !/Record a bill<\/button>/.test(html));
-  check('with an answer set, the waiting note goes (and still no Record button)', !/data-vph-norecord/.test(T.listHtml(Object.assign({}, l2, { bill_timing: 'arrears' }))) && T.listHtml(Object.assign({}, l2, { bill_timing: 'arrears' })).indexOf('bill-record') < 0);
   var paths = Object.keys(T.ACT).map(function (k) { return T.ACT[k]('x', 'y', [], 1)[0]; });
   check('every button posts to an /admin/host-plan/ route the Worker has', paths.length === 6 && paths.every(function (p) { return p.indexOf('/admin/host-plan/') === 0 && SRC.indexOf("path === '" + p + "'") >= 0; }), paths);
   check('the page calls the Worker only through those routes (no other path in the file)', (HQSRC.match(/"\/[a-z\-\/]+"/g) || []).every(function (p) { return p.indexOf('"/admin/host-plan/') === 0; }), HQSRC.match(/"\/[a-z\-\/]+"/g));
@@ -442,7 +442,7 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   var acc = await T.act(HA, T.ACT.access(LA1));
   check('Give access on an older link makes the host row', !acc.error && acc.access === 'made' && DB.vp_venue_staff.some(function (r) { return r.venue_id === V1 && r.auth_user_id === HOSTA && r.role === 'host'; }), acc);
   var pv = await T.act(HA, T.ACT.preview(HA, '2026-12-01', '2027-01-01'));
-  check('Preview a bill shows the teams and the suggested amount, and records nothing', !pv.error && pv.teams === 19 && /\$47\.50/.test(T.S.msg[HA].text) && DB.vp_host_bills.length === 0, [pv, T.S.msg[HA]]);
+  check('Preview a bill shows the teams and the amount for the month ahead, and records nothing', !pv.error && pv.teams === 19 && /\$47\.50/.test(T.S.msg[HA].text) && DB.vp_host_bills.length === 0, [pv, T.S.msg[HA]]);
   var en3 = await T.act(HA, T.ACT.end(DB.vp_host_venues[2].id, 'HQ'));
   check('Take off the plan ends the link and the access with it', !en3.error && DB.vp_host_venues[2].status === 'ended' && en3.access === 'removed', en3);
   check('the End button asks first, and stops on No', /if \(root\.confirm && !root\.confirm\("Take " \+[^\n]*\)\) return;/.test(HQSRC));
@@ -499,6 +499,57 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   var miss = PIN.uses.filter(function (u) { return COLS[u.table].indexOf(u.col) < 0; });
   check('every column named in a select, order, filter, insert or update is one 235 creates', miss.length === 0, miss);
   check('nothing the scan could not read (a query piece or a body it could not resolve)', PIN.odd.length === 0, PIN.odd);
+  section('6. BILLED THE MONTH AHEAD (Dean, 30 Nov 2026; VPH_BILL_TIMING = advance): the preview and the record');
+  world();
+  check('billing timing is the named constant advance, arrears documented but not built', /\nconst VPH_BILL_TIMING = 'advance';\n/.test(SRC) && /const VPH_BILL_TIMINGS = \['advance', 'arrears'\];/.test(SRC));
+  var la = await call('/admin/host-plan/list', {}, ADMIN);
+  check('HQ\'s list says advance', la.status === 200 && la.body.bill_timing === 'advance', la.body.bill_timing);
+  var p1 = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01' }, ADMIN);
+  check('a first bill: every active venue for the whole month ahead, no part-month (12 teams x $2.50 = $30.00)',
+    p1.status === 200 && p1.body.total_cents === 3000 && p1.body.month_cents === 3000 && p1.body.part_month.length === 0 && p1.body.venues[0].kind === 'month' && p1.body.venues[0].amount_cents === 3000, p1.body);
+  var w1 = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 2999 }, ADMIN);
+  check('an amount that is not the server\'s own total is refused, the total is given back, nothing recorded',
+    w1.status === 409 && w1.body.total_cents === 3000 && /\$30\.00/.test(w1.body.error) && DB.vp_host_bills.length === 0, w1);
+  var r1 = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 3000, reference: 'INV-H1' }, ACCTS);
+  check('the server\'s total is recorded (accounts may)', r1.status === 200 && DB.vp_host_bills.length === 1 && DB.vp_host_bills[0].amount_cents === 3000 && DB.vp_host_bills[0].teams === 12, r1);
+  // Part way through December: a venue is added (Brisbane day 10 Dec), and the host lowers V1 to 10.
+  var lk = await call('/admin/host-plan/venue-link', { host_id: HA, venue_id: V3, games: ['trivia'], team_count: 6 }, ADMIN);
+  var l3row = DB.vp_host_venues.filter(function (l) { return l.venue_id === V3; })[0];
+  l3row.started_at = '2026-12-09T15:00:00Z';
+  var dn = await call('/host-plan/venue-save', { link_id: LA1, team_count: 10 }, HOSTA);
+  check('mid-month: a venue added, and a decrease waits (nothing billed is changed)', lk.status === 200 && dn.status === 200 && DB.vp_host_venues[0].pending_team_count === 10 && DB.vp_host_bills[0].amount_cents === 3000, [lk, dn]);
+  var p2 = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-01-01', period_end: '2027-02-01' }, ADMIN);
+  var pm = (p2.body.part_month || [])[0] || {};
+  check('the next bill takes the decrease at once (10 teams, not 12): advance, never a month overpaid', p2.status === 200 && p2.body.venues[0].team_count === 10 && p2.body.venues[0].amount_cents === 2500, p2.body.venues);
+  check('the venue added mid-month gets ONE part-month line on the next bill: 6 teams x $2.50 x 22 of 31 days = $10.65 (Brisbane day)',
+    p2.body.part_month.length === 1 && pm.venue_id === V3 && pm.from === '2026-12-10' && pm.to === '2027-01-01' && pm.days === 22 && pm.of_days === 31 && pm.amount_cents === 1065, p2.body.part_month);
+  check('...plus its whole month ahead: total $25.00 + $15.00 + $10.65 = $50.65', p2.body.month_cents === 4000 && p2.body.total_cents === 5065 && p2.body.teams === 16, p2.body);
+  check('no credit or refund line of any kind (decreases never refund automatically)', (p2.body.venues.concat(p2.body.part_month)).every(function (x) { return x.amount_cents >= 0 && (x.kind === 'month' || x.kind === 'part_month'); }));
+  var r2 = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2027-01-01', period_end: '2027-02-01', amount_cents: 5065 }, ADMIN);
+  check('recorded: the snapshot carries the part-month line, and the decrease it billed at is applied',
+    r2.status === 200 && DB.vp_host_bills[1].venues.length === 3 && DB.vp_host_bills[1].venues.filter(function (x) { return x.kind === 'part_month'; }).length === 1 && DB.vp_host_venues[0].team_count === 10 && DB.vp_host_venues[0].pending_team_count === null, r2);
+  // January: V3 taken off the plan part way; the host raises V1 to 14.
+  var en = await call('/admin/host-plan/venue-end', { link_id: l3row.id, reason: 'left' }, ADMIN);
+  var up = await call('/host-plan/venue-save', { link_id: LA1, team_count: 14 }, HOSTA);
+  var p3 = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-02-01', period_end: '2027-03-01' }, ADMIN);
+  check('a venue taken off mid-month: not on the next bill, no credit for the days left; a raise has no part-month line',
+    en.status === 200 && up.status === 200 && p3.status === 200 && p3.body.venues.length === 1 && p3.body.venues[0].team_count === 14 && p3.body.part_month.length === 0 && p3.body.total_cents === 3500, p3.body);
+  check('...and January\'s bill is untouched (nothing billed is taken back)', DB.vp_host_bills[1].amount_cents === 5065 && DB.vp_host_bills[1].status === 'recorded');
+  var r3 = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2027-02-01', period_end: '2027-03-01', amount_cents: 3500 }, ADMIN);
+  var p4 = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-03-01', period_end: '2027-04-01' }, ADMIN);
+  check('a venue already on the last bill never gets a second part-month line', r3.status === 200 && p4.body.part_month.length === 0 && p4.body.total_cents === 3500, p4.body);
+  var hp = await call('/admin/host-plan/bill-record', { host_id: HP, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 0 }, ADMIN);
+  check('a paused host (plan on) is not billed ahead, nothing recorded', hp.status === 409 && /paused/.test(hp.body.error) && DB.vp_host_bills.filter(function (b) { return b.host_id === HP; }).length === 0, hp);
+  var hpre = await call('/admin/host-plan/bill-preview', { host_id: HP, period_start: '2026-12-01', period_end: '2027-01-01' }, ADMIN);
+  check('...but HQ can still preview it (reads only)', hpre.status === 200, hpre);
+  var meA = await call('/host-plan/me', {}, HOSTA), meB = await call('/host-plan/me', {}, HOSTB);
+  check('a host sees only their own bills (A three, B none), and their read asks for no venue snapshot', meA.status === 200 && meA.body.bills.length === 3 && meB.status === 200 && meB.body.bills.length === 0 && meA.body.bills.every(function (b) { return b.host_id === HA; })
+    && /'&status=neq\.void&order=period_start\.desc&select=period_start,period_end,teams,amount_cents,status,reference&limit=24'/.test(SRC), [meA.body.bills.length, meB.body.bills.length]);
+  var hb = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2027-03-01', period_end: '2027-04-01', amount_cents: 3500 }, HOSTA);
+  check('a host cannot record a bill', hb.status === 403 && DB.vp_host_bills.length === 3, hb);
+  var HPAGE = readFile('venueplay/app/host-plan.html');
+  check('the host page says the month ahead and no longer says fewer teams wait a bill more', HPAGE.indexOf('"We bill each month ahead. More or fewer teams count from your next bill."') >= 0 && HPAGE.indexOf('bill after that') < 0);
+  check('nothing went to Stripe and nothing was sent (no email, no text)', stripeCalls.length === 0 && sent.length === 0 && !LOG.some(function (l) { return /stripe|resend|twilio|sms/i.test(l.url); }), [stripeCalls, sent]);
 
   print('');
   if (bad) { print(bad + ' of ' + ran + ' CHECKS FAILED'); throw new Error(bad + ' failed'); }

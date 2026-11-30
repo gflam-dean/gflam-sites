@@ -13,8 +13,9 @@
         (staff, no host account) is refused; a failed read is a 503, never "no host account"
      4. switch ON, HQ: owner/accounts only (a 'staff' admin is refused); a venue with its own venueplay account or group is
         never linked (never charge twice for one venue night); one active host per venue; a bill needs the host's plan_on;
-        the bill covers active venues at the current count, cannot be recorded twice for a period, applies waiting
-        decreases after; nothing anywhere in the host plan calls Stripe
+        the bill is for the month AHEAD (Dean, 30 Nov 2026): active venues at the count asked for (a waiting decrease is
+        the month ahead's), the amount must be the server's own, cannot be recorded twice for a period, applies the
+        waiting decreases it billed at; nothing anywhere in the host plan calls Stripe
      5. scoped: every read or write of the four tables in the Worker is inside a vph function
 
    Run from the repo root:  jsc venueplay-backend/worker/host-plan.test.js */
@@ -232,34 +233,34 @@ var ROUTES = ['/host-plan/me', '/host-plan/venue-save', '/host-plan/brand-save',
   check('a bill needs the host\'s plan_on (host B is off)', nb.status === 409 && DB.vp_host_bills.length === 0, nb);
   DB.vp_host_venues[0].pending_team_count = 9;
   var pv = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01' }, ADMIN);
-  check('the preview covers active venues at the CURRENT count ($2.50 x 18 teams = $45.00) and writes nothing',
-    pv.status === 200 && pv.body.teams === 18 && pv.body.suggested_cents === 4500 && pv.body.venues.length === 2 && DB.vp_host_bills.length === 0, pv);
+  check('the ADVANCE preview bills each active venue at the count asked for: the waiting decrease (9) is the month ahead\'s ($2.50 x 15 teams = $37.50), and writes nothing',
+    pv.status === 200 && pv.body.bill_timing === 'advance' && pv.body.teams === 15 && pv.body.total_cents === 3750 && pv.body.venues.length === 2 && pv.body.part_month.length === 0 && DB.vp_host_bills.length === 0, pv);
   var bdate = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-31', period_end: '2026-12-01', amount_cents: 4500 }, ADMIN);
   check('a period that ends before it starts is refused', bdate.status === 400 && DB.vp_host_bills.length === 0, bdate);
   var bamt = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: '4500' }, ADMIN);
   check('an amount that is not whole cents is refused', bamt.status === 400 && DB.vp_host_bills.length === 0, bamt);
   stripeCalls.length = 0; LOG = [];
-  var rec = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 4500, reference: 'INV-0001' }, ACCTS);
-  check('HQ records the hand bill: teams and venues snapshot from the server, method manual',
-    rec.status === 200 && DB.vp_host_bills.length === 1 && DB.vp_host_bills[0].teams === 18 && DB.vp_host_bills[0].method === 'manual' && DB.vp_host_bills[0].venues.length === 2 && DB.vp_host_bills[0].amount_cents === 4500, rec);
-  check('...and the waiting decrease takes effect after the bill', DB.vp_host_venues[0].team_count === 9 && DB.vp_host_venues[0].pending_team_count === null, DB.vp_host_venues[0]);
+  var rec = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 3750, reference: 'INV-0001' }, ACCTS);
+  check('HQ records the hand bill for the month ahead: teams and venues snapshot from the server, method manual',
+    rec.status === 200 && DB.vp_host_bills.length === 1 && DB.vp_host_bills[0].teams === 15 && DB.vp_host_bills[0].method === 'manual' && DB.vp_host_bills[0].venues.length === 2 && DB.vp_host_bills[0].amount_cents === 3750, rec);
+  check('...and the waiting decrease it billed at is applied with it', DB.vp_host_venues[0].team_count === 9 && DB.vp_host_venues[0].pending_team_count === null, DB.vp_host_venues[0]);
   check('...and nothing went to Stripe', stripeCalls.length === 0 && !LOG.some(function (l) { return /stripe/.test(l.url); }), stripeCalls);
-  var twice = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 4500 }, ADMIN);
+  var twice = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 3750 }, ADMIN);
   check('the same period cannot be billed twice', twice.status === 409 && DB.vp_host_bills.length === 1, twice);
   var bid = DB.vp_host_bills[0].id;
   var paid = await call('/admin/host-plan/bill-status', { bill_id: bid, status: 'paid' }, ADMIN);
   var back = await call('/admin/host-plan/bill-status', { bill_id: bid, status: 'invoiced' }, ADMIN);
   check('a bill moves to paid, and never back from paid to invoiced', paid.status === 200 && DB.vp_host_bills[0].status === 'paid' && back.status === 409 && DB.vp_host_bills[0].status === 'paid', [paid, back]);
   var vd = await call('/admin/host-plan/bill-status', { bill_id: bid, status: 'void' }, ADMIN);
-  var again = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 4000 }, ADMIN);
+  var again = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 3750 }, ADMIN);
   check('a void bill can be re-recorded', vd.status === 200 && again.status === 200 && DB.vp_host_bills.length === 2, [vd, again]);
-  var ov = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-15', period_end: '2027-01-15', amount_cents: 4000 }, ADMIN);
+  var ov = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-15', period_end: '2027-01-15', amount_cents: 3750 }, ADMIN);
   check('a period that overlaps a live bill is refused (no day billed twice)', ov.status === 409 && DB.vp_host_bills.length === 2, ov);
-  var adj = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2027-01-01', period_end: '2027-02-01', amount_cents: 4000 }, ADMIN);
+  var adj = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2027-01-01', period_end: '2027-02-01', amount_cents: 3750 }, ADMIN);
   check('the next period, starting the day the last one ends, is fine', adj.status === 200 && DB.vp_host_bills.length === 3, adj);
   DB.vp_host_venues[0].pending_team_count = 5;
   BEFORE_PATCH = function () { DB.vp_host_venues[0].team_count = 20; DB.vp_host_venues[0].pending_team_count = null; };
-  var race = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2027-02-01', period_end: '2027-03-01', amount_cents: 4000 }, ADMIN);
+  var race = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2027-02-01', period_end: '2027-03-01', amount_cents: 2750 }, ADMIN);
   check('a host who raised the count while the bill was recorded keeps the raise (the decrease is not forced over it)',
     race.status === 200 && DB.vp_host_venues[0].team_count === 20 && race.body.decreases_not_applied.length === 1 && race.body.decreases_applied.length === 0, [race, DB.vp_host_venues[0]]);
   DB.vp_venues[0].founding_id = 'f-new';

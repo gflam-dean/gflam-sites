@@ -71,7 +71,7 @@
       + '<button class="btn" data-vph-act="link" data-host="' + id + '">Add venue</button></div>'
       + '<div class="filterbar" style="margin-top:8px"><input type="date" data-vph-ps="' + id + '" aria-label="Period start"> <input type="date" data-vph-pe="' + id + '" aria-label="Period end"> '
       + '<button class="btn ghost" data-vph-act="preview" data-host="' + id + '">Preview a bill</button>'
-      + (timing ? "" : ' <span class="note" style="margin:0" data-vph-norecord>Recording a bill waits for Dean: billed for the month just run, or the month ahead?</span>')
+      + (timing === "advance" ? "" : ' <span class="note" style="margin:0" data-vph-norecord>Recording a bill waits: only billing for the month ahead is built.</span>')
       + "</div>"
       + ((h.bills || []).length ? '<div class="note" style="margin:8px 0 0">Bills: ' + h.bills.map(function (b) { return esc(b.period_start) + " " + esc(money(b.amount_cents)) + " (" + esc(b.status) + ")"; }).join(", ") + "</div>" : "")
       + '<div class="note" data-vph-msg="' + id + '" style="margin:8px 0 0' + (m && m.bad ? ";color:#FF6B6B" : "") + '">' + esc(m ? m.text : "") + "</div>"
