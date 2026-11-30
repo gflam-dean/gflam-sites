@@ -1716,7 +1716,7 @@
   "counted_by": "lines"
  },
  "tools/test-trial-ads.js": {
-  "checks": 63,
+  "checks": 66,
   "counted_by": "lines"
  },
  "tools/test-trial-cancel-alert.js": {
