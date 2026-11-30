@@ -240,8 +240,8 @@ function hostedBy() {
     sinks.length === 2 && /innerHTML = "<style>/.test(sinks[0]) && /innerHTML = listHtml\(S\.data\)/.test(sinks[1]) && !/insertAdjacentHTML|outerHTML|document\.write/.test(HQSRC), sinks);
   var T = a.VPHostsHQ._t;
   check('the preview words HQ sees as a message are escaped too (a venue name in a part-month line)', (function () {
-    T.S.msg[HA] = { text: T.previewWords({ teams: 1, venues: [1], month_cents: 250, rate_cents: 250, total_cents: 250, plan_on: true, part_month: [{ name: evil, days: 3, of_days: 31, amount_cents: 24 }] }), bad: false };
-    var h2 = T.listHtml(a.VPHostsHQ._t.S.data); return h2.indexOf('<img') < 0 && h2.indexOf(escd + ' 3 of 31 days') >= 0; })());
+    T.S.msg[HA] = { text: T.previewWords({ teams: 1, venues: [1], month_cents: 250, rate_cents: 250, total_cents: 250, plan_on: true, part_month: [{ name: evil, from: '2026-12-29', days: 3, of_days: 31, team_count: 1, amount_cents: 24 }] }), bad: false };
+    var h2 = T.listHtml(a.VPHostsHQ._t.S.data); return h2.indexOf('<img') < 0 && h2.indexOf(escd + ' 29 to 31 December 2026, 1 team, 3 of 31 days') >= 0; })());
 
   print('\n' + (bad ? bad + ' of ' + ran + ' checks failed' : 'ALL ' + ran + ' CHECKS PASSED'));
 })().catch(function (e) { print('FAIL the suite threw: ' + (e && e.stack || e)); });
