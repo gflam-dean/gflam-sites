@@ -2204,8 +2204,10 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
         // surface refresh errors visibly instead of writing to a hidden element.
         /* A venue on a trivia host's host plan has no bill here: the Worker sends one plain line saying who runs its
            games (host_plan_line, only with the host plan switched on; queue/host-locks S2), shown in place of the error. */
-        var _why = (typeof d.host_plan_line === "string" && d.host_plan_line) ? d.host_plan_line : d.error;
+        var _line = (typeof d.host_plan_line === "string" && d.host_plan_line) ? d.host_plan_line : "";
+        var _why = _line || d.error;
         if ($("content").style.display === "none") $("loading").textContent = _why;
+        else if (_line) { var _m = $("msg"); _m.textContent = _line; _m.className = "msg"; }   // on a refresh: a plain line, never the red error (review-host-locks S3)
         else showMsg(_why);
         return;
       }

@@ -1038,7 +1038,24 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   check('the venue id behind the line never leaks into another account route\'s answer', other.status >= 400 && String(other.raw).indexOf(V3) < 0 && !other.body.host_plan_line, other.raw);
   var BH = readFile('venueplay/app/billing.html');
   check('billing.html shows the line in place of the error, as text (never HTML)',
-    /var _why = \(typeof d\.host_plan_line === "string" && d\.host_plan_line\) \? d\.host_plan_line : d\.error;\n        if \(\$\("content"\)\.style\.display === "none"\) \$\("loading"\)\.textContent = _why;/.test(BH) && !/host_plan_line[^\n]*innerHTML/.test(BH));
+    /var _line = \(typeof d\.host_plan_line === "string" && d\.host_plan_line\) \? d\.host_plan_line : "";\n        var _why = _line \|\| d\.error;\n        if \(\$\("content"\)\.style\.display === "none"\) \$\("loading"\)\.textContent = _why;/.test(BH) && !/host_plan_line[^\n]*innerHTML/.test(BH) && !/_line[^\n]*innerHTML/.test(BH));
+  /* review-host-locks S3: RUN the page's own error branch (cut from billing.html, not a copy) on first load and on a refresh. */
+  var errBlk = /\n      if \(d\.error\)\{\n([\s\S]*?\n        return;)\n      \}\n/.exec(BH);
+  function runErr(d, contentShown) {
+    var els = { content: { style: { display: contentShown ? '' : 'none' } }, loading: { textContent: '' }, msg: { textContent: '', className: 'msg' } };
+    var shown = [];
+    (new Function('d', '$', 'showMsg', errBlk[1]))(d, function (id) { return els[id]; }, function (t, ok) { shown.push(t); els.msg.textContent = t; els.msg.className = 'msg ' + (ok ? 'ok' : 'err'); });
+    return { els: els, shown: shown };
+  }
+  var LN = LINE.replace('{games}', 'trivia');
+  var e1 = runErr({ error: 'No billing account found for this login.', host_plan_line: LN }, false);
+  check('first load: the line goes in the loading panel as text', !!errBlk && e1.els.loading.textContent === LN && e1.shown.length === 0);
+  var e2 = runErr({ error: 'No billing account found for this login.', host_plan_line: LN }, true);
+  check('on a refresh (content shown) the line is a plain line, NOT the red error', e2.els.msg.textContent === LN && e2.els.msg.className === 'msg' && !/err/.test(e2.els.msg.className) && e2.shown.length === 0, e2.els.msg);
+  var e3 = runErr({ error: 'Could not load your account just now.' }, true);
+  check('...a real error on a refresh is still the red error, as before', e3.els.msg.textContent === 'Could not load your account just now.' && e3.els.msg.className === 'msg err' && e3.shown.length === 1, e3.els.msg);
+  var e4 = runErr({ error: 'No billing account found for this login.', host_plan_line: 7 }, true);
+  check('...a line that is not a string is ignored (the error shows, red)', e4.els.msg.className === 'msg err' && e4.els.msg.textContent === 'No billing account found for this login.');
 
   print('');
   if (bad) { print(bad + ' of ' + ran + ' CHECKS FAILED'); throw new Error(bad + ' failed'); }
