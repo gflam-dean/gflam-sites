@@ -1114,7 +1114,10 @@
     if(curQ.cdOn || !C.due(remMs)) return;
     var q=curQ; q.cdOn=true; q.cdEnds=q.endsAt;
     try{ unlockAudio(); }catch(e){}
-    C.play(_ac, function(ctx){ if(curQ!==q || !C.begin(ctx, remMs)) q.cdOn=false; }, buzzSay);   // not decoded yet: asked again on the next look
+    /* The browser may hold the sound until the remote is pressed: the start then waits on resume(). By then the host may
+       have revealed (cdOn off) or the room moved on, and the clock has moved: check again and start from the time left NOW
+       (review 30 Nov 2026, S1). */
+    C.play(_ac, function(ctx){ if(curQ!==q || !q.cdOn || state.phase!=="question" || !C.begin(ctx, q.endsAt-hostNow())) q.cdOn=false; }, buzzSay);   // not decoded yet: asked again on the next look
   }
   function setCountdown(on){
     COUNT.on=on===true;

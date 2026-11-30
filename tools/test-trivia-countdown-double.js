@@ -327,15 +327,15 @@ function runLifted(fnText, over) {
       n.start = function(w, off){ this.started = { offset:off }; }; n.stop = function(t){ this.stopped = (t === undefined ? 0 : t); }; SRC.push(n); return n; },
     decodeAudioData:function(ab, ok){ ok({ duration:LEN[ab.file], file:ab.file }); },
     resume:function(){ return Promise.resolve(); } };
-  var TVS = { said:[] };
+  var TVS = { said:[], rem:0 };   // rem: the time left the clock shows now (hostNow is endsAt minus it)
   var tvText = 'var curQ=null, BUZZ={on:false,said:""}, COUNT={on:false}, VP_DEMO=false, state={phase:"question"}, _ac=CTX, ringTimer=null;' +
-    'function unlockAudio(){} function buzzSay(s){ TVS.said.push(s); } function stopRing(){ ringTimer=null; } function tickRing(){}' +
+    'function unlockAudio(){} function hostNow(){ return curQ ? curQ.endsAt - TVS.rem : 0; } function buzzSay(s){ TVS.said.push(s); } function stopRing(){ ringTimer=null; } function tickRing(){}' +
     liftFrom(S, 'timesUp') + liftFrom(S, 'countdownPreload') + liftFrom(S, 'countdownStop') + liftFrom(S, 'countdownTick') + liftFrom(S, 'setCountdown') + liftFrom(S, 'dblWords') +
     'return { set:function(k,v){ if(k==="q") curQ=v; else if(k==="demo") VP_DEMO=v; else if(k==="phase") state.phase=v; else if(k==="buzz") BUZZ.on=v; },' +
     ' countdown:setCountdown, preload:countdownPreload, stop:countdownStop, tick:countdownTick, timesUp:timesUp, words:dblWords, on:function(){ return COUNT.on; } };';
   var TV = (new Function('window', 'CTX', 'TVS', 'setInterval', tvText))(window, CTX, TVS, function(){ return 1; });
   function Q(){ return { live:true, buzzed:false, endsAt:1000 }; }
-  function run(from, to, step){ for (var ms = from; ms >= to; ms -= (step || 100)) { TV.tick(ms); if (ms <= 0) TV.timesUp(); } }
+  function run(from, to, step){ for (var ms = from; ms >= to; ms -= (step || 100)) { TVS.rem = ms; TV.tick(ms); if (ms <= 0) TV.timesUp(); } }
   function fresh(){ C.stop(CTX); OSC = []; SRC = []; XHR = []; GAINS = []; LOGR(); }   // C.stop: what renderQuestion does before each new question
   function starts(){ return C.log.filter(function(e){ return e.k === 'start'; }); }
   function ends(){ return C.log.filter(function(e){ return e.k === 'end'; }).length; }
@@ -412,6 +412,26 @@ function runLifted(fnText, over) {
   q = Q(); TV.set('q', q); fresh(); run(9000, 6000); TV.countdown(false); run(5900, -300);
   show('switched off mid-countdown: it stops, and nothing at 0', stops() === 1 && ends() === 0, JSON.stringify(C.log));
   TV.countdown(true);
+
+  /* SOUND HELD BY THE BROWSER (review 30 Nov 2026, S1): until the remote is pressed, the start waits on resume(). */
+  var REL = [];
+  function held(){ CTX.state = 'suspended'; CTX.resume = function(){ return new Promise(function(r){ REL.push(function(){ CTX.state = 'running'; r(); }); }); }; }
+  async function allow(){ while (REL.length) REL.shift()(); await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); }
+  var sAt = C.startAt() * 1000;
+  held(); q = Q(); TV.set('q', q); fresh(); run(sAt, sAt);
+  q.buzzed = true; TV.stop();          // revealed early while the TV still waits for its sound
+  await allow();
+  show('revealed early while the TV waits for its sound to be allowed: the recording never starts on the answer screen', rec().length === 0 && starts().length === 0, JSON.stringify(C.log));
+  held(); q = Q(); TV.set('q', q); fresh(); run(sAt, sAt);
+  TV.set('phase', 'reveal');           // the room moved on (the answer is up) while it waited
+  await allow();
+  show('the room moved on while it waited: nothing starts', starts().length === 0, JSON.stringify(C.log));
+  TV.set('phase', 'question');
+  held(); q = Q(); TV.set('q', q); fresh(); run(sAt, sAt);
+  TVS.rem = sAt - 1500;                // 1.5 s went by before the sound was allowed
+  await allow();
+  show('allowed 1.5 s late: it starts from the time left then, so the hit still lands on 0', starts().length === 1 && near(starts()[0].offset, C.SOUNDS[C.COUNTDOWN_SOUND].hit - (sAt - 1500) / 1000), JSON.stringify(starts()));
+  CTX.state = 'running'; CTX.resume = function(){ return Promise.resolve(); }; fresh();
 
   print('\nthe sound file (app/vp-countdown.js)');
   var keys = Object.keys(C.SOUNDS);
