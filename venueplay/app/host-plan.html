@@ -74,6 +74,7 @@
 </main>
 <script src="/app/vendor/supabase-js-2.118.0.min.js"></script>
 <script src="vp-session.js"></script>
+<script src="/app/vp-ask.js"></script>
 <script>
 (function(){
   var VP_WORKER = "https://api.venueplay.com.au";
@@ -107,6 +108,9 @@
     }).catch(function(){ return { error: "Something went wrong. Please check your connection and try again." }; });
   }
   function teams(n){ return n + (n === 1 ? " team" : " teams"); }
+  /* ONE venue save (host item 2, setup reuse, 1 Dec 2026): the card's Save and "Copy setup" both go through here, so a
+     copy has exactly the Worker's checks a Save has (the host's own active link, vphCanEdit, vphGames, vphNights). */
+  function venueSave(body){ return api("/host-plan/venue-save", body); }
   function money(c){ return "$" + (c / 100).toFixed(2); }
 
   function brandCard(brand){
@@ -177,9 +181,58 @@
     return row;
   }
 
-  function venueCard(v){
+  /* SETUP REUSE (INBOX 999 (e), DESK-PREP-1DEC.md B3, 1 Dec 2026): for a host with 2 or more venues, each card can take
+     another venue's games and nights. Only venues from this host's own /host-plan/me list are offered or accepted (a
+     value that is not one of them is refused before anything is sent), the copy is asked on the page first (vpAsk, never
+     confirm()), and it goes through the same venue save as the card's Save with NO team_count at all, so the Worker
+     leaves the count the host is billed on exactly as it is (vphVenueSave only changes it when team_count is sent).
+     Off for a paused host (vphCanEdit refuses a change) and for a link that is not active. */
+  var REUSE_EDIT = { active: true, pending: true };
+  var flash = null;   // { link_id, text }: the "Copied from" words, kept over the reload that follows the copy
+  function copyNights(list){ return (list || []).map(function(n){ return { day: n.day, time: n.time, game: n.game }; }); }
+  function reuseRow(v, mine, canEdit, msg){
+    var others = (mine || []).filter(function(o){ return o && o.link_id && o.link_id !== v.link_id && o.status === "active"; });
+    if (!others.length) return null;
+    var r = el("div", "row"), pick = el("select"), go = el("button", "btn ghost", "Copy setup");
+    pick.setAttribute("aria-label", "Copy the games and nights from");
+    others.forEach(function(o){ var op = el("option", null, o.name || "Your venue"); op.value = o.link_id; pick.appendChild(op); });
+    var open = canEdit === true && v.status === "active", busy = false;
+    pick.disabled = !open; go.disabled = !open;
+    function done(){ busy = false; go.disabled = false; pick.disabled = false; }
+    go.onclick = function(){
+      if (busy || !open) return;
+      var src = null;
+      for (var i = 0; i < others.length; i++) if (others[i].link_id === pick.value) src = others[i];
+      msg.className = "msg"; msg.textContent = "";
+      if (!src){ msg.className = "msg bad"; msg.textContent = "Pick one of your other venues to copy from."; return; }
+      var from = src.name || "your other venue", to = v.name || "This venue";
+      if (!(src.games || []).length){ msg.className = "msg bad"; msg.textContent = from + " has no games set yet, so there is nothing to copy."; return; }
+      if (typeof window.vpAsk !== "function"){ msg.className = "msg bad"; msg.textContent = "That did not open. Reload the page and try again."; return; }
+      busy = true; go.disabled = true; pick.disabled = true;
+      Promise.resolve(window.vpAsk("Copy the games and nights from " + from + "?\n\n" + to + " will run the same games on the same nights as " + from +
+          ". Its teams stay as they are, and anything not saved on this card is replaced.", { yes: "Copy setup", no: "Not now", id: "vpCopySetup" }))
+        .then(function(ok){
+          if (ok !== true){ done(); return; }
+          msg.textContent = "Copying...";
+          return venueSave({ link_id: v.link_id, games: (src.games || []).slice(), nights: copyNights(src.nights) }).then(function(j){
+            done();
+            if (!j || j.error){ msg.className = "msg bad"; msg.textContent = (j && j.error) || "That did not save. Try again."; return; }
+            flash = { link_id: v.link_id, text: "Copied from " + from + ". Team count not changed." };
+            msg.className = "msg good"; msg.textContent = flash.text;
+            load();
+          });
+        }, function(){ done(); });
+    };
+    r.appendChild(el("span", "lab", "Same as")); r.appendChild(pick); r.appendChild(go);
+    return r;
+  }
+
+  function venueCard(v, mine, canEdit){
     var c = el("div", "card");
     c.appendChild(el("h2", null, v.name || "Your venue"));
+    var msg = el("div", "msg");
+    if (flash && flash.link_id === v.link_id){ msg.className = "msg good"; msg.textContent = flash.text; flash = null; }
+    var same = reuseRow(v, mine, canEdit, msg); if (same) c.appendChild(same);
     var games = (v.games || []).slice();
     var gr = el("div", "row"); gr.appendChild(el("span", "lab", "Games"));
     GAMES.forEach(function(x){
@@ -203,11 +256,11 @@
     var nights = el("div"); (v.nights || []).forEach(function(n){ nights.appendChild(nightRow(n, v.games || [])); }); c.appendChild(nights);
     var add = el("button", "btn ghost", "Add a night");
     add.onclick = function(){ if (!games.length) return; nights.appendChild(nightRow(null, games)); };
-    var save = el("button", "btn", "Save"), msg = el("div", "msg"), br = el("div", "row");
+    var save = el("button", "btn", "Save"), br = el("div", "row");
     save.onclick = function(){
       var list = []; for (var i = 0; i < nights.children.length; i++) list.push(nights.children[i]._read());
       save.disabled = true; msg.className = "msg"; msg.textContent = "";
-      api("/host-plan/venue-save", { link_id: v.link_id, games: games, nights: list, team_count: count }).then(function(j){
+      venueSave({ link_id: v.link_id, games: games, nights: list, team_count: count }).then(function(j){
         save.disabled = false;
         if (j.error){ msg.className = "msg bad"; msg.textContent = j.error; return; }
         msg.className = "msg good"; msg.textContent = "Saved."; load();
@@ -243,7 +296,8 @@
     if (said) { var sc = el("div", "card"); sc.id = "hpStatus"; sc.appendChild(el("p", "total", said)); body.appendChild(sc); }
     body.appendChild(brandCard(j.brand));
     if (!j.venues.length) body.appendChild(el("div", "card", "No venues on your host plan yet. We add them with you."));
-    j.venues.forEach(function(v){ body.appendChild(venueCard(v)); });
+    var canEdit = REUSE_EDIT[j.host.status] === true;
+    j.venues.forEach(function(v){ body.appendChild(venueCard(v, j.venues, canEdit)); });
     body.appendChild(billsCard(j.bills || []));
   }
   function load(){ api("/host-plan/me", {}).then(show); }
