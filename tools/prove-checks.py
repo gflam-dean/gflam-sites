@@ -35317,8 +35317,8 @@ MUTATIONS = [
      '<input id="hMobile" name="tel" type="text"',
      'the mobile box loses the phone keypad and autofill'),
     ('test-host-signup-page.js', 'venueplay/app/vp-host-signup.js',
-     'if (j && typeof j.start_id === "string" && j.start_id) S.id = j.start_id; ',
-     '',
+     'if (j && typeof j.start_id === "string" && j.start_id) { S.id = j.start_id; clearCode();',
+     'if (j && typeof j.start_id === "string" && j.start_id) { clearCode();',
      'after Send it again the page checks the code against the old start, so the new code never works'),
     ('test-host-signup-page.js', 'venueplay/host-signup.html',
      '<meta name="description" content="Sign up as a trivia or musical bingo host on venueplay.">',
@@ -35550,6 +35550,10 @@ MUTATIONS = [
      "  if (slot && (await vhsSlotFree(env, slot, 86400)) === false) return held();",
      "  if (slot && (await vhsSlotFree(env, slot, 86400)) !== true) return held();",
      'the slot look not answering is read as "ticket already filed" (HQ never hears)'),
+    ('test-host-signup-worker.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "async function vhsMobileKey(env, e164) {\n",
+     "async function vhsMobileKey(env, e164) { return (await helpSha256Hex('m|' + e164)).slice(0, 32);\n",
+     'the counter table keys host sign-up mobiles by a bare SHA-256 (reversible by trying every 04 number)'),
 ]
 
 

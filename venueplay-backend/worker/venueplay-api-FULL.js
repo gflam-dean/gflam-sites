@@ -5011,19 +5011,30 @@ async function vhsMint(env, f, madeAt, after) {
    (15 digits) + ':' + the nonce. Only the start whose marker sorts LAST for its mobile is live: a resend, or a second
    begin, makes every earlier code and token dead, and a dead token can neither be checked nor send again. A marker that
    cannot be written sends nothing; a read that will not answer makes or sends nothing (both fail closed). */
-async function vhsMobileKey(e164) { return (await helpSha256Hex('m|' + e164)).slice(0, 32); }
-async function vhsLiveKey(p) { return 'hsl:' + (await vhsMobileKey(p.m)) + ':' + String(p.i || 0).padStart(15, '0') + ':' + p.n; }
-async function vhsMarkLive(env, p) { return await vhsStrictHit(env, await vhsLiveKey(p), 1, 86400); }
+/* THE MOBILE AS A COUNTER KEY (review 30 Nov 2026, fix round 2 SHOULD): an HMAC-SHA256 under HELP_LIMIT_SALT (the secret
+   helpIpKey keys networks with; the service key as the fallback), 32 hex, so the table never holds a plain SHA-256 of a mobile
+   that anyone could reverse by trying every 04 number. Used for the keys host sign-up owns ('hstart:m:day:', 'hsl:', 'hsh:').
+   The hourly per-mobile limit stays /start's own 'start:m:' key (shared on purpose; changing it would change /start).
+   Hex only, so the 'hsl:' LIKE read can never meet a LIKE wildcard. Changing HELP_LIMIT_SALT starts these counts afresh. */
+async function vhsMobileKey(env, e164) {
+  const k = String(env.HELP_LIMIT_SALT || env.SUPABASE_SERVICE_KEY || 'vp-help');
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode('vhsm|' + k), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const d = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode('m|' + e164)));
+  let h = ''; for (let i = 0; i < 16; i++) h += ('0' + d[i].toString(16)).slice(-2);
+  return h;
+}
+async function vhsLiveKey(env, p) { return 'hsl:' + (await vhsMobileKey(env, p.m)) + ':' + String(p.i || 0).padStart(15, '0') + ':' + p.n; }
+async function vhsMarkLive(env, p) { return await vhsStrictHit(env, await vhsLiveKey(env, p), 1, 86400); }
 /* true = this start is the mobile's latest; false = a later one exists (or none is filed); null = could not tell. */
 async function vhsIsLatest(env, p) {
   if (!p || !p.i) return false;
   try {
-    const res = await fetch(env.SUPABASE_URL + '/rest/v1/vp_help_limits?key=like.' + encodeURIComponent('hsl:' + (await vhsMobileKey(p.m)) + ':*') +
+    const res = await fetch(env.SUPABASE_URL + '/rest/v1/vp_help_limits?key=like.' + encodeURIComponent('hsl:' + (await vhsMobileKey(env, p.m)) + ':*') +
       '&select=key&order=key.desc&limit=1', { method: 'GET', headers: vpaHeaders(env) });
     if (!res || !res.ok) return null;
     const rows = await res.json();
     if (!Array.isArray(rows)) return null;
-    return !!rows[0] && rows[0].key === (await vhsLiveKey(p));
+    return !!rows[0] && rows[0].key === (await vhsLiveKey(env, p));
   } catch (e) { return null; }
 }
 /* A token we signed, read back. null for anything else (a changed byte, a forged one, rubbish). Expiry is the caller's. */
@@ -5055,7 +5066,7 @@ async function vhsStrictHit(env, key, limit, windowSecs) {
    whole door's hour and day, so one mobile's refusals never spend everybody's allowance. */
 async function vhsTextCaps(env, e164) {
   if (!(await vpsMobileLimit(env, e164))) return false;
-  const mk = (await helpSha256Hex('m|' + e164)).slice(0, 32);
+  const mk = await vhsMobileKey(env, e164);
   if (!(await vhsStrictHit(env, 'hstart:m:day:' + mk, VHS_CODES_PER_MOBILE_DAY, 86400))) return false;
   if (!(await vhsStrictHit(env, 'hstart:all:hour', VHS_CODES_ALL_HOUR, 3600))) return false;
   return await vhsStrictHit(env, 'hstart:all:day', VHS_CODES_ALL_DAY, 86400);
@@ -5147,7 +5158,7 @@ async function vhsSlotFree(env, key, windowSecs) {
 async function vhsHold(env, json, p, why) {
   const held = () => json({ ok: true, outcome: 'held', message: VHS_WORDS.held });
   let slot;
-  try { slot = 'hsh:' + (await vhsMobileKey(p.m)); } catch (e) { slot = null; }
+  try { slot = 'hsh:' + (await vhsMobileKey(env, p.m)); } catch (e) { slot = null; }
   if (slot && (await vhsSlotFree(env, slot, 86400)) === false) return held();   // today's ticket is already with HQ
   let t = null;
   try {

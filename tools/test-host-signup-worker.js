@@ -87,7 +87,7 @@ globalThis.fetch = function (url, opts) {
 var STRIPE_HIT = 0, IP = 0;
 function NET() { return { 'cf-connecting-ip': '10.1.0.' + (++IP) }; }
 function world(on) {
-  HIT_DOWN = null; LIVE_READ_DOWN = false; TS_MODE = null; TS_CALLS = 0; TS_SIGNAL = null; LOOKS = []; ENV.TURNSTILE_SECRET = 'ts'; DB = {}; sent.length = 0; stripeCalls.length = 0; FAIL = {}; TEXTS = []; AUTH = []; HITS = {}; AUTH_FAIL = 0; LOGS = []; STRIPE_HIT = 0; MISSING235 = false; HOST_WRITE_FAIL = false; HOST_POSTS = 0;
+  HIT_DOWN = null; LIVE_READ_DOWN = false; TS_MODE = null; TS_CALLS = 0; TS_SIGNAL = null; LOOKS = []; ENV.TURNSTILE_SECRET = 'ts'; delete ENV.HELP_LIMIT_SALT; DB = {}; sent.length = 0; stripeCalls.length = 0; FAIL = {}; TEXTS = []; AUTH = []; HITS = {}; AUTH_FAIL = 0; LOGS = []; STRIPE_HIT = 0; MISSING235 = false; HOST_WRITE_FAIL = false; HOST_POSTS = 0;
   ['vp_host_accounts', 'vp_host_events', 'vp_admin_audit', 'vp_help_tickets', 'vp_venues', 'vp_venue_staff', 'venueplay_founding', 'vp_players', 'vp_prospects', 'vp_signup_starts', 'vp_help_limits'].forEach(function (t) { DB[t] = []; });
   ENV.SEND_SMS_HOOK_URL = 'https://sms-hook.example/'; ENV.SEND_SMS_HOOK_SECRET = 'dGVzdC1zZWNyZXQtb25seQ==';
   if (on === false) delete ENV.HOST_SIGNUP; else ENV.HOST_SIGNUP = on || 'on';
@@ -233,6 +233,18 @@ async function main() {
   var answers = [capHr, capDay, capHour, capAll, down, capKnown].map(function (r) { return r.status + ' ' + JSON.stringify(r.body); });
   check('ONE answer for every cap (an hour per mobile, a day per mobile, the door\'s hour and day, the counter down) and for a mobile WITH a login: byte for byte the same, so a cap says nothing about a number',
     answers.every(function (a) { return a === answers[0]; }) && answers[0] === '429 ' + JSON.stringify({ error: VHS_WORDS.later, later: true }), answers);
+
+  function hex(b) { var o = ''; for (var i = 0; i < b.length; i++) o += ('0' + b[i].toString(16)).slice(-2); return o; }
+  var bareKey = hex(fnv(new TextEncoder().encode('m|+61412345678'), 1)).slice(0, 32);   // the rig's SHA-256 of the mobile, no secret
+  async function mobileKeys(salt) {
+    world(); if (salt) ENV.HELP_LIMIT_SALT = salt; HOST_WRITE_FAIL = true;
+    var mb = await call('/host-signup/begin', four()); await call('/host-signup/verify', { start_id: mb.body.start_id, code: lastCode() });
+    return Object.keys(HITS).filter(function (k) { return /^(hstart:m:day:|hsl:|hsh:)/.test(k); }).sort();
+  }
+  var ka = await mobileKeys('salt-a'), kb = await mobileKeys('salt-b'), kn = await mobileKeys(null);
+  check('the per-mobile keys host sign-up owns (day cap, live marker, one ticket) are an HMAC under HELP_LIMIT_SALT, never the bare hash of the mobile (review fix round 2 SHOULD)',
+    ka.length === 3 && kb.length === 3 && ka.every(function (k) { return k.indexOf(bareKey) === -1; }) && kn.every(function (k) { return k.indexOf(bareKey) === -1; }) && ka.join() !== kb.join(), [bareKey, ka, kb]);
+  check('the hourly per-mobile key stays /start\'s own start:m: (shared on purpose, /start unchanged)', Object.keys(HITS).some(function (k) { return k === 'start:m:' + bareKey; }), Object.keys(HITS));
 
   section('3. Verify: the signed start, the code, the phone login, the host account');
   world();
