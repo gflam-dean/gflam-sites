@@ -67,42 +67,57 @@
   }
   function ymd(d) { return new Date(d.getTime() + 10 * 3600000).toISOString().slice(0, 10); }   // Brisbane date
 
-  /* ---- THE VENUE'S TV, BESIDE A TICKET (Jobs row 208, 30 Nov 2026) ----
-     "TV last online" under Who: when the venue's TV last opened its screen, how long ago, and what kind of TV.
-     Read straight from vp_screen_devices with HQ's own sign-in (the same table and client hq.html's loadTvTypes
-     uses; RLS "HQ reads screen devices"), so there is no Worker change. venueplay tickets with a venue only.
-     Brisbane time, worked out by hand at UTC+10 (Queensland has no daylight saving). Any read error shows
-     nothing at all: the ticket must never break over it. The clock is passed in, so a test pins it. */
+  /* ---- THE VENUE'S TV, BESIDE A TICKET (Jobs row 208, 30 Nov 2026; fixed after review the same night) ----
+     "Their TV" under Who: when a screen at this venue last talked to us, how long ago, and what kind of TV.
+     THE TIME IS THE HEARTBEAT: vp_venues.screen_seen_at (migration 64), written every 25 s while any screen
+     at the venue polls, the same column hq.html reads for its "Screen ok" badge. NOT vp_screen_devices.last_seen_at:
+     the TV sends its kind once per page load (tv.html, tvKindDone), so that column is when the page OPENED,
+     hours ago on a TV that has been on all night (review row 208, MUST 1). The KIND alone still comes from
+     vp_screen_devices (the newest row); if that read fails the time line shows without it.
+     Both read with HQ's own sign-in (vp_venues as hq.html does; RLS "HQ reads screen devices"), one venue only,
+     so there is no Worker change. venueplay tickets with a venue only. Brisbane time, worked out by hand at UTC+10
+     (Queensland has no daylight saving). Any failed venue read shows nothing at all, and so does an empty answer:
+     the ticket's venue exists, so no row means RLS hid it from this login, not "no screen". The ticket must never
+     break over it. The clock is passed in, so a test pins it. */
   var TV_SEEN_DAYS = 30, TV_DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
       TV_MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   function tvBne(ms) {
     var d = new Date(ms + 10 * 3600000), h = d.getUTCHours(), m = d.getUTCMinutes();
     return (h % 12 || 12) + ":" + (m < 10 ? "0" : "") + m + " " + (h < 12 ? "am" : "pm") + " " + TV_DOW[d.getUTCDay()] + " " + d.getUTCDate() + " " + TV_MON[d.getUTCMonth()];
   }
+  /* Under 2 min is "just now": the heartbeat is every 25 s and hq.html's "Screen ok" means within 2 minutes. */
   function tvAgo(ms, now) {
     var m = Math.floor((now - ms) / 60000);
-    if (m < 1) return "just now"; if (m < 60) return m + " min ago";
-    var h = Math.floor(m / 60); if (h < 48) return h + " h ago";
-    return Math.floor(h / 24) + " days ago";
+    if (m < 2) return "just now"; if (m < 60) return m + " min ago";
+    var h = Math.floor(m / 60); if (h < 24) return h + " h ago";
+    var dd = Math.floor(h / 24); return dd + (dd === 1 ? " day ago" : " days ago");
   }
   function tvWanted(t) { return !!(t && t.venue_id && t.brand !== "partyplay"); }
-  function tvSeenLine(rows, now, labelFn) {
-    var best = null;
-    (Array.isArray(rows) ? rows : []).forEach(function (r) { var ms = Date.parse(r && r.last_seen_at); if (!isNaN(ms) && (!best || ms > best.ms)) best = { ms: ms, kind: r.kind }; });
-    if (!best || now - best.ms > TV_SEEN_DAYS * 86400000) return "No TV has opened its screen in the last " + TV_SEEN_DAYS + " days";
-    var kind = ""; try { kind = best.kind && labelFn ? String(labelFn(best.kind) || "") : ""; } catch (e) { kind = ""; }
-    return "Last heard from " + tvBne(best.ms) + " (" + tvAgo(best.ms, now) + ")" + (kind ? " · " + kind : "");
+  /* seen: vp_venues.screen_seen_at (null = never). kindRow: the newest vp_screen_devices row, or null. */
+  function tvSeenLine(seen, kindRow, now, labelFn) {
+    var ms = Date.parse(seen);
+    if (seen == null || isNaN(ms) || now - ms > TV_SEEN_DAYS * 86400000) return "No screen heartbeat in the last " + TV_SEEN_DAYS + " days";
+    var kind = ""; try { kind = kindRow && kindRow.kind && labelFn ? String(labelFn(kindRow.kind) || "") : ""; } catch (e) { kind = ""; }
+    return "Last heard from " + tvBne(ms) + " (" + tvAgo(ms, now) + ")" + (kind ? " · " + kind : "");
   }
-  function tvSeenHtml(line) { return line ? '<div class="lblk">TV last online</div><div class="hdwho" id="hdTvLine">' + hdEsc(line) + "</div>" : ""; }
+  function tvSeenHtml(line) { return line ? '<div class="lblk">Their TV</div><div class="hdwho" id="hdTvLine">' + hdEsc(line) + "</div>" : ""; }
   function tvSeenLoad(t, now) {
     var label = function (k) { return root.VPTvType ? root.VPTvType.label(k) : ""; };
     try {
-      return Promise.resolve(root.VP.getClient().from("vp_screen_devices").select("device_id,kind,last_seen_at").eq("venue_id", t.venue_id)
-        .order("last_seen_at", { ascending: false }).limit(5))
-        .then(function (r) { return (!r || r.error || !Array.isArray(r.data)) ? "" : tvSeenLine(r.data, now, label); }, function () { return ""; });
+      var c = root.VP.getClient();
+      var beat = Promise.resolve(c.from("vp_venues").select("id,screen_seen_at").eq("id", t.venue_id).limit(1));
+      var kind = Promise.resolve().then(function () {
+        return c.from("vp_screen_devices").select("kind,last_seen_at").eq("venue_id", t.venue_id).order("last_seen_at", { ascending: false }).limit(1);
+      }).then(function (r) { return (r && !r.error && Array.isArray(r.data) && r.data[0]) || null; }, function () { return null; });
+      return Promise.all([beat, kind]).then(function (x) {
+        var r = x[0];
+        if (!r || r.error || !Array.isArray(r.data) || !r.data[0] || !("screen_seen_at" in r.data[0])) return "";
+        return tvSeenLine(r.data[0].screen_seen_at, x[1], now, label);
+      }, function () { return ""; });
     } catch (e) { return Promise.resolve(""); }
   }
-  /* Fills the panel's #hdTv. A ticket opened meanwhile has replaced the panel, so a late answer lands on a detached node. */
+  /* Fills the #hdTv it was HANDED. A ticket opened meanwhile has replaced the panel, so a late answer lands on that
+     detached node, never on the next ticket's #hdTv (never look #hdTv up again here: test-help-desk.js holds a race check). */
   function tvFill(t, el, now) {
     if (!el || !tvWanted(t)) return Promise.resolve("");
     return tvSeenLoad(t, now == null ? Date.now() : now).then(function (line) { try { el.innerHTML = tvSeenHtml(line); } catch (e) {} return line; });
