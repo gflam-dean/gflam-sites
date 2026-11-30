@@ -35424,7 +35424,7 @@ MUTATIONS = [
      '      if (j && typeof j.start_id === "string" && j.start_id) S.id = j.start_id; clearCode(); err("hCerr", WORDS.resent); return;',
      'Send it again says "We\'ve sent a new code" when nothing was sent (review fix round 2 SHOULD)'),
     ('test-host-signup-page.js', 'venueplay/host-signup.html',
-     '<h3 id="hMadeHead">Thanks, you&rsquo;re signed up</h3>',
+     '<h3 id="hMadeHead">You&rsquo;re signed up</h3>',
      '<h3 id="hMadeHead">You&rsquo;re in</h3>',
      'the done screen goes back to its old head (queue/host-way-in, claims audit S-6)'),
     # ---- 30 Nov 2026 (queue/host-way-in, claims audit S-6/E2-4): a host's way in to the host page, tools/test-host-way-in.js
