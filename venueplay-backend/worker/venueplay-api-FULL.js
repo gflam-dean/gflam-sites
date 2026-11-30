@@ -5131,19 +5131,37 @@ async function vhsMakeHost(env, authUserId, p) {
 }
 /* HELD FOR HQ: one ticket with what they typed (the mobile in full only inside the ticket, which is HQ's own record).
    ONE ticket per mobile a day (review 30 Nov 2026, SHOULD 5): a held start can be replayed up to its five tries, and a
-   fresh begin makes another; every one of them answers "held", but only the first files a ticket and tells the help desk. */
-async function vhsHold(env, json, p, why) {
+   fresh begin makes another; every one of them answers "held", but only the first files a ticket and tells the help desk.
+   THE ORDER (review 30 Nov 2026, fix round 2 MUST B): the day's one-ticket slot is only LOOKED AT first (vp_help_hit with a
+   negative limit counts nothing), the ticket is written, and only THEN is the slot spent. A ticket that cannot be written
+   spends nothing and the host is NOT told "we'll get you set up": they get the try-again words, and their next try files
+   it. A look that will not answer files the ticket anyway (two tickets beat none). */
+async function vhsSlotFree(env, key, windowSecs) {
   try {
-    if (!(await helpLimit(env, 'hsh:' + (await vhsMobileKey(p.m)), 1, 86400))) return json({ ok: true, outcome: 'held', message: VHS_WORDS.held });
-    const t = await helpInsertTicket(env, { brand: 'venueplay', category: 'sales', channel: 'web_form', priority: 'normal',
+    const res = await fetch(env.SUPABASE_URL + '/rest/v1/rpc/vp_help_hit', { method: 'POST', headers: vpaHeaders(env),
+      body: JSON.stringify({ p_key: String(key).slice(0, 200), p_window_secs: windowSecs, p_limit: -1 }) });
+    if (res && res.ok) { const free = await res.json(); if (free === true || free === false) return free; }
+  } catch (e) { /* fall through */ }
+  return null;
+}
+async function vhsHold(env, json, p, why) {
+  const held = () => json({ ok: true, outcome: 'held', message: VHS_WORDS.held });
+  let slot;
+  try { slot = 'hsh:' + (await vhsMobileKey(p.m)); } catch (e) { slot = null; }
+  if (slot && (await vhsSlotFree(env, slot, 86400)) === false) return held();   // today's ticket is already with HQ
+  let t = null;
+  try {
+    t = await helpInsertTicket(env, { brand: 'venueplay', category: 'sales', channel: 'web_form', priority: 'normal',
       title: 'Host sign-up to finish: ' + p.b,
       message: [why, '', 'Name: ' + p.nm, 'Business: ' + p.b, 'Email: ' + p.e,
         'Mobile: ' + (vpaProspectPhone(p.m) || p.m) + ' (proven by the text code)', 'Came from: ' + (p.s || 'hosts'), '',
         'Make the host account in HQ > Host plan, then tell them by text.'].join('\n'),
       contact_name: p.nm, contact_email: p.e, contact_phone: vpaProspectPhone(p.m) || p.m });
-    if (t && t.id) { try { await helpAnnounce(env, t, ''); } catch (e) {} }
-  } catch (e) { console.log('[host-signup] hold ticket not made'); }
-  return json({ ok: true, outcome: 'held', message: VHS_WORDS.held });
+  } catch (e) { t = null; }
+  if (!t || !t.id) { console.log('[host-signup] hold ticket not made'); return json({ error: VPS_START_WORDS.blip }, 503); }
+  if (slot) { try { await helpLimit(env, slot, 1, 86400); } catch (e) {} }   // spent only now the ticket is written
+  try { await helpAnnounce(env, t, ''); } catch (e) {}
+  return held();
 }
 /* THE WELCOME (slice S3): ONE email (emails/welcome-host.html, Resend, from hello@send.venueplay.com.au) and ONE text from the
    venueplay sender, straight away at any hour (Dean, 27 Nov 2026: a self sign-up gets both at once; the send window is for

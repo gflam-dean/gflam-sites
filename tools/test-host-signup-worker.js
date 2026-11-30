@@ -35,7 +35,7 @@ if (typeof atob === 'undefined') { atob = function (s) { var B = 'ABCDEFGHIJKLMN
 
 /* What left the Worker besides the database: texts (the SMS hook), Auth, Stripe and Resend (the rig records those two), the RPC. */
 var HIT_DOWN = null, LIVE_READ_DOWN = false;   // a key pattern the durable counter will not answer for (a database blip)
-var TS_MODE = null, TS_CALLS = 0, TS_SIGNAL = null;
+var TS_MODE = null, TS_CALLS = 0, TS_SIGNAL = null, LOOKS = [];
 var TEXTS = [], AUTH = [], HITS = {}, AUTH_FAIL = 0, MISSING235 = false, HOST_WRITE_FAIL = false, HOST_POSTS = 0;
 var rigFetch = globalThis.fetch;
 function RS(st, b) { return Promise.resolve({ ok: st < 300, status: st, json: function () { return Promise.resolve(b); }, text: function () { return Promise.resolve(JSON.stringify(b)); } }); }
@@ -50,6 +50,8 @@ globalThis.fetch = function (url, opts) {
   if (AUDIT_WRITE_DOWN && method === 'POST' && /\/rest\/v1\/vp_admin_audit$/.test(u) && /host_signup_ready_sent/.test(opts.body)) return RS(503, {});
   if (u.indexOf('sms-hook.example') !== -1) { TEXTS.push({ body: JSON.parse(opts.body), id: (opts.headers || {})['webhook-id'] }); return RS(200, {}); }
   if (u.indexOf('/rest/v1/rpc/vp_help_hit') !== -1 && HIT_DOWN && HIT_DOWN.test(JSON.parse(opts.body).p_key)) return RS(503, {});
+  if (u.indexOf('/rest/v1/rpc/vp_help_hit') !== -1 && JSON.parse(opts.body).p_limit <= 0) { var hr0 = JSON.parse(opts.body);   // migration 108: a limit of 0 or less only LOOKS (counts nothing)
+    LOOKS.push(hr0.p_key); return RS(200, (HITS[hr0.p_key] || 0) < Math.abs(hr0.p_limit)); }
   if (u.indexOf('/rest/v1/rpc/vp_help_hit') !== -1) { var hb = JSON.parse(opts.body); HITS[hb.p_key] = (HITS[hb.p_key] || 0) + 1;
     if (HITS[hb.p_key] === 1 && DB.vp_help_limits) DB.vp_help_limits.push({ key: hb.p_key, window_start: '2026-11-30T00:00:00Z', hits: 1 }); return RS(200, HITS[hb.p_key] <= hb.p_limit); }
   if (u.indexOf('challenges.cloudflare.com') !== -1) {
@@ -85,7 +87,7 @@ globalThis.fetch = function (url, opts) {
 var STRIPE_HIT = 0, IP = 0;
 function NET() { return { 'cf-connecting-ip': '10.1.0.' + (++IP) }; }
 function world(on) {
-  HIT_DOWN = null; LIVE_READ_DOWN = false; TS_MODE = null; TS_CALLS = 0; TS_SIGNAL = null; ENV.TURNSTILE_SECRET = 'ts'; DB = {}; sent.length = 0; stripeCalls.length = 0; FAIL = {}; TEXTS = []; AUTH = []; HITS = {}; AUTH_FAIL = 0; LOGS = []; STRIPE_HIT = 0; MISSING235 = false; HOST_WRITE_FAIL = false; HOST_POSTS = 0;
+  HIT_DOWN = null; LIVE_READ_DOWN = false; TS_MODE = null; TS_CALLS = 0; TS_SIGNAL = null; LOOKS = []; ENV.TURNSTILE_SECRET = 'ts'; DB = {}; sent.length = 0; stripeCalls.length = 0; FAIL = {}; TEXTS = []; AUTH = []; HITS = {}; AUTH_FAIL = 0; LOGS = []; STRIPE_HIT = 0; MISSING235 = false; HOST_WRITE_FAIL = false; HOST_POSTS = 0;
   ['vp_host_accounts', 'vp_host_events', 'vp_admin_audit', 'vp_help_tickets', 'vp_venues', 'vp_venue_staff', 'venueplay_founding', 'vp_players', 'vp_prospects', 'vp_signup_starts', 'vp_help_limits'].forEach(function (t) { DB[t] = []; });
   ENV.SEND_SMS_HOOK_URL = 'https://sms-hook.example/'; ENV.SEND_SMS_HOOK_SECRET = 'dGVzdC1zZWNyZXQtb25seQ==';
   if (on === false) delete ENV.HOST_SIGNUP; else ENV.HOST_SIGNUP = on || 'on';
@@ -286,6 +288,19 @@ async function main() {
   var b5b = await call('/host-signup/begin', four()); hr2.push((await call('/host-signup/verify', { start_id: b5b.body.start_id, code: lastCode() })).body.outcome);
   check('the held start replayed three times and a fresh start the same day: every answer held, still ONE ticket and one help-desk announce (review SHOULD 5)',
     JSON.stringify(hr2) === '["held","held","held","held"]' && DB.vp_help_tickets.length === 1, [hr2, DB.vp_help_tickets.length]);
+  function hshSpent() { return Object.keys(HITS).filter(function (k) { return k.indexOf('hsh:') === 0; }).reduce(function (n, k) { return n + HITS[k]; }, 0); }
+  world(); HOST_WRITE_FAIL = true; FAIL['vp_help_tickets:POST'] = 1;
+  var tb = await call('/host-signup/begin', four()), tc = lastCode();
+  var tf = await call('/host-signup/verify', { start_id: tb.body.start_id, code: tc });
+  check('ORDER (review fix round 2, MUST B): the ticket cannot be written: NOT told "we\'ll get you set up" but the try-again words (503), no ticket, and the day\'s one-ticket slot NOT spent',
+    tf.status === 503 && tf.body.outcome !== 'held' && !/set up, usually/.test(JSON.stringify(tf.body)) && /try again/i.test(tf.body.error || '') && DB.vp_help_tickets.length === 0 && hshSpent() === 0, [tf, DB.vp_help_tickets.length, hshSpent()]);
+  var tf2 = await call('/host-signup/verify', { start_id: tb.body.start_id, code: tc });
+  check('their next try (the ticket store back) files the ONE ticket, says held, and only then spends the slot', tf2.body.outcome === 'held' && DB.vp_help_tickets.length === 1 && hshSpent() === 1, [tf2, DB.vp_help_tickets.length, hshSpent()]);
+  var tf3 = await call('/host-signup/verify', { start_id: tb.body.start_id, code: tc });
+  check('and a replay after that: held, still ONE ticket (the slot was only LOOKED at first, a negative limit that counts nothing)', tf3.body.outcome === 'held' && DB.vp_help_tickets.length === 1 && hshSpent() === 1 && LOOKS.filter(function (k) { return k.indexOf('hsh:') === 0; }).length === 3, [tf3, DB.vp_help_tickets.length, LOOKS]);
+  world(); HOST_WRITE_FAIL = true; HIT_DOWN = /^hsh:/;
+  var td = await call('/host-signup/begin', four()), tdv = await call('/host-signup/verify', { start_id: td.body.start_id, code: lastCode() });
+  check('the slot cannot be looked at: the ticket is filed anyway (two tickets beat none) and the host is told held', tdv.body.outcome === 'held' && DB.vp_help_tickets.length === 1, [tdv, DB.vp_help_tickets.length]);
   world();
   var b6 = await call('/host-signup/begin', four()), c6 = lastCode(); MISSING235 = true;
   var hm = await call('/host-signup/verify', { start_id: b6.body.start_id, code: c6 });

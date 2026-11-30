@@ -35392,7 +35392,7 @@ MUTATIONS = [
      'begin tells anyone whether a mobile already has a venueplay login (an enumeration channel)'),
     # ---- 30 Nov 2026 (queue/host-signup-fix, review SHOULD 5): one HQ ticket per held mobile a day
     ('test-host-signup-worker.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
-     "    if (!(await helpLimit(env, 'hsh:' + (await vhsMobileKey(p.m)), 1, 86400))) return json({ ok: true, outcome: 'held', message: VHS_WORDS.held });\n",
+     "  if (slot && (await vhsSlotFree(env, slot, 86400)) === false) return held();   // today's ticket is already with HQ\n",
      '',
      'every replay of a held sign-up files another HQ ticket and help-desk announce'),
     # ---- 30 Nov 2026 (queue/host-signup-fix, review SHOULD 6): the code's hash is a real HMAC, section 3c
@@ -35528,6 +35528,19 @@ MUTATIONS = [
      "  const bot = await vhsTurnstile(env, b.turnstile, ip);",
      "  const bot = await helpTurnstile(env, b.turnstile, ip);",
      'host sign-up uses the shared fail-open bot check'),
+    # ---- 30 Nov 2026 (queue/host-signup-fix2, MUST B): the one-ticket slot is spent only AFTER the ticket is written
+    ('test-host-signup-worker.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "  if (slot && (await vhsSlotFree(env, slot, 86400)) === false) return held();",
+     "  if (slot && !(await helpLimit(env, slot, 1, 86400))) return held();",
+     'the one-ticket slot is spent BEFORE the ticket is written (a failed write silences every retry that day)'),
+    ('test-host-signup-worker.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "console.log('[host-signup] hold ticket not made'); return json({ error: VPS_START_WORDS.blip }, 503); }",
+     "console.log('[host-signup] hold ticket not made'); return held(); }",
+     'a host is told "we\'ll get you set up" when HQ has no ticket'),
+    ('test-host-signup-worker.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "  if (slot && (await vhsSlotFree(env, slot, 86400)) === false) return held();",
+     "  if (slot && (await vhsSlotFree(env, slot, 86400)) !== true) return held();",
+     'the slot look not answering is read as "ticket already filed" (HQ never hears)'),
 ]
 
 
