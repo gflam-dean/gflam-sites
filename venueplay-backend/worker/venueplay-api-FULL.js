@@ -29979,7 +29979,20 @@ async function vphBillInputs(env, b) {
   // The host's last live bill before this period: what it covered decides any part-month line (rule 3).
   const prev = (await vphRead(env, 'vp_host_bills', 'host_id=eq.' + encodeURIComponent(hostId) + '&status=neq.void' +
     '&period_start=lt.' + ps + '&order=period_start.desc&select=period_start,period_end,venues&limit=1'))[0] || null;
-  return { host: host, links: links, ps: ps, pe: pe, bill: vphBillFor(links, byId, prev, ps) };
+  /* A part-month line comes ONLY from the bill just before this one, the one that ends the day this starts (review 30 Nov,
+     M2: from an older bill, the days were charged again when the month between was recorded). After a month nobody
+     billed there is no part-month line at all (it can never be billed twice; the missed days are HQ's to adjust, not
+     built), and the preview says which month was missed. A month that has started can never be billed (M4), so a gap
+     can never be filled later: that is why it is not refused (a refusal would stop the host's bills for good). */
+  const next = prev && prev.period_end === ps ? prev : null;
+  const bill = vphBillFor(links, byId, next, ps);
+  if (prev && prev.period_end < ps) {
+    let n = 0; for (let d = prev.period_end; d < ps && n < 1200; d = vphMonthAfter(d)) n++;
+    bill.missed = { from: prev.period_end, to: ps, months: n,
+      words: 'No bill was recorded for ' + (n === 1 ? '' : 'the ' + n + ' months from ') + vphMonthName(prev.period_end) +
+        ', so this bill has no part-month line. Nothing is charged for those days.' };
+  }
+  return { host: host, links: links, ps: ps, pe: pe, bill: bill };
 }
 
 /* POST /admin/host-plan/bill-preview { host_id, period_start, period_end }: what a hand bill would cover. Writes nothing. */

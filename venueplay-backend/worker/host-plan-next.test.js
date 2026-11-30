@@ -646,6 +646,35 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   var eNext = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-01-01', period_end: '2027-02-01' }, ADMIN);
   check('M4 on the Brisbane day: December can be billed at 23:30 on 30 Nov, and not at 00:30 on 1 Dec (January can)', eLast.status === 200 && eGone.status === 409 && eNext.status === 200, [eLast.status, eGone.status, eNext.status]);
 
+  // M2: a part-month line comes only from the bill just before (fixture C: February recorded before January charged
+  // the 10 Dec to 1 Jan days twice). Out of order is refused; after a missed month there is no part-month line.
+  world();
+  var c1 = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 3000 }, ADMIN);
+  await call('/admin/host-plan/venue-link', { host_id: HA, venue_id: V3, games: ['trivia'], team_count: 6 }, ADMIN);
+  DB.vp_host_venues.filter(function (l) { return l.venue_id === V3; })[0].started_at = '2026-12-09T15:00:00Z';
+  onDay('2026-12-20');
+  var cFeb = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2027-02-01', period_end: '2027-03-01', amount_cents: 5565 }, ADMIN);
+  check('M2 fixture C: February recorded before January is refused (409), nothing recorded', c1.status === 200 && cFeb.status === 409 && DB.vp_host_bills.length === 1, cFeb);
+  var cJan = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2027-01-01', period_end: '2027-02-01', amount_cents: 5565 }, ADMIN);
+  onDay('2027-01-20');
+  var cFebP = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-02-01', period_end: '2027-03-01' }, ADMIN);
+  var partLines = DB.vp_host_bills.concat([{ venues: (cFebP.body.venues || []).concat(cFebP.body.part_month || []) }])
+    .reduce(function (n, b) { return n + (b.venues || []).filter(function (x) { return x.kind === 'part_month'; }).length; }, 0);
+  check('M2: in order, the 10 Dec part-month is on January only, charged ONCE ($55.65, then February $45.00 with none)',
+    cJan.status === 200 && cFebP.status === 200 && cFebP.body.part_month.length === 0 && cFebP.body.total_cents === 4500 && partLines === 1 && !cFebP.body.missed, [cJan.status, cFebP.body.total_cents, partLines]);
+  world();
+  await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 3000 }, ADMIN);
+  await call('/admin/host-plan/venue-link', { host_id: HA, venue_id: V3, games: ['trivia'], team_count: 6 }, ADMIN);
+  DB.vp_host_venues.filter(function (l) { return l.venue_id === V3; })[0].started_at = '2026-12-09T15:00:00Z';
+  onDay('2027-01-20');   // nobody billed January
+  var mFeb = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-02-01', period_end: '2027-03-01' }, ADMIN);
+  check('M2: after a missed month (January) February has NO part-month line from December\'s bill, and says January was missed',
+    mFeb.status === 200 && mFeb.body.part_month.length === 0 && mFeb.body.total_cents === 4500 && mFeb.body.missed && mFeb.body.missed.months === 1 &&
+    mFeb.body.missed.words === 'No bill was recorded for January 2027, so this bill has no part-month line. Nothing is charged for those days.', mFeb.body);
+  var mRec = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2027-02-01', period_end: '2027-03-01', amount_cents: 4500 }, ADMIN);
+  check('...and it records (a missed month never stops a host\'s bills for good)', mRec.status === 200 && DB.vp_host_bills.length === 2, mRec);
+  check('the HQ tab shows the missed-month words in the preview', /No bill was recorded for January 2027, so this bill has no part-month line\./.test(T.previewWords(mFeb.body)), T.previewWords(mFeb.body));
+
   print('');
   if (bad) { print(bad + ' of ' + ran + ' CHECKS FAILED'); throw new Error(bad + ' failed'); }
   print('ALL ' + ran + ' CHECKS PASSED');

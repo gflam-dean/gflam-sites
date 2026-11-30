@@ -72,6 +72,7 @@
     var part = j.part_month || [];
     return "Month ahead: " + teams(j.teams) + " across " + (j.venues || []).length + ((j.venues || []).length === 1 ? " venue" : " venues") + ", " + money(j.month_cents) + " at " + money(j.rate_cents) + " a team."
       + (part.length ? " Part-month for venues added last period: " + part.map(function (x) { return x.name + " " + x.days + " of " + x.of_days + " days " + money(x.amount_cents); }).join("; ") + "." : "")
+      + (j.missed && j.missed.words ? " " + j.missed.words : "")
       + " Total " + money(j.total_cents) + ". To record it, type " + money(j.total_cents) + "." + (j.plan_on ? "" : " The plan is off for this host.");
   }
 
@@ -242,6 +243,6 @@
     })();
   }
 
-  root.VPHostsHQ = { load: load, _t: { S: S, listHtml: listHtml, hostHtml: hostHtml, ACT: ACT, act: act, onClick: onClick, cents: cents, recordFrom: recordFrom } };
+  root.VPHostsHQ = { load: load, _t: { S: S, listHtml: listHtml, hostHtml: hostHtml, ACT: ACT, act: act, onClick: onClick, cents: cents, recordFrom: recordFrom, previewWords: previewWords } };
   if (doc && doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", start); else if (doc) start();
 })(typeof window !== "undefined" ? window : this);

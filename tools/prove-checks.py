@@ -35942,6 +35942,19 @@ MUTATIONS = [
      "function vphBillableMonth(now) { const d = vphStartDay(new Date(now).toISOString());",
      "function vphBillableMonth(now) { const d = new Date(now).toISOString().slice(0, 10);",
      'the billable month is worked out on the UTC day, so the first ten hours of a Brisbane month still bill it'),
+    # ---- 30 Nov 2026 (queue/host-bill-ahead2 M2): a part-month line only from the bill just before
+    ('host-plan-next.test.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "  const next = prev && prev.period_end === ps ? prev : null;",
+     "  const next = prev;",
+     'a part-month line is worked out from an older bill, so the same days can be charged twice'),
+    ('host-plan-next.test.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "  if (prev && prev.period_end < ps) {\n    let n = 0;",
+     "  if (false) {\n    let n = 0;",
+     'HQ is not told a month was missed (the preview says nothing about the missed days)'),
+    ('host-plan-next.test.js', 'venueplay/app/vp-hosts-hq.js',
+     '(j.missed && j.missed.words ? " " + j.missed.words : "")',
+     '""',
+     'the HQ preview leaves out the missed-month words the Worker sends'),
 ]
 
 
