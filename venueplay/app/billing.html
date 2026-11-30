@@ -627,6 +627,9 @@
   <p class="lede billonly" id="lede" hidden></p>
   <!-- Only for a login with venues on more than one account. Everyone else never sees it. -->
   <p class="lede" id="otherAccounts" hidden></p>
+  <!-- A HOST'S WAY IN (30 Nov 2026, vp-hostway.js): an owner or manager whose login is also a host account gets one line
+       to the host page. Hidden in the markup; shown only when the Worker says this login is a host (VPH_HOST_PLAN on). -->
+  <p class="lede" id="hostPlanLine" hidden>You run games on a venueplay host plan too. <a href="host-plan.html" id="hostPlanLineLink" style="color:#FF1F8E;font-weight:700">See your host plan</a></p>
 
   <div id="loading" class="card">Loading your account…</div>
   <div id="content" style="display:none">
@@ -1215,6 +1218,7 @@
 <!-- The sign-in page's mobile rules (VPAboutYou.mobileE164, one copy) and Change my mobile (INBOX 138). -->
 <script src="/app/vp-about-you.js"></script>
 <script src="/app/vp-change-mobile.js"></script>
+<script src="/app/vp-hostway.js"></script>
 <script>if(window.VP && VP.guardShift) VP.guardShift();   /* the 4h forced sign-out reaches every page with player data */</script>
 <script>/* The support hours, beside the number wherever this page shows it (Dean, 1 Nov 2026; INBOX 884): one copy for the page, the same line as the cancel page foot (tools/test-support-hours-884.js). */
 var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).";</script>
@@ -4867,6 +4871,7 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
     load();
     loadHosts();   // populate the hosts list AND the "venues they can run" picker on page load
     mountMyMobile(ctx);
+    if (window.VPHostWay && !ctx.isAdmin) { try { VPHostWay.reveal($("hostPlanLine"), VP.getClient()); } catch (e) {} }   // a host's way in (30 Nov 2026)
     initScreen();
     initRaffles();
     initMembersDraws();
