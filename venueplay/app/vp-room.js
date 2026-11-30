@@ -824,8 +824,10 @@
         if (dead) return false;
         if (real) {
           try {
-            if (typeof real.state === "string" && real.state !== "joined") return false;
-            if (real.socket && typeof real.socket.isConnected === "function" && !real.socket.isConnected()) return false;
+            var rc = (typeof real.current === "function") ? real.current() : real;   // a VPChannel.keep handle: the channel it is on now
+            if (!rc) return false;
+            if (typeof rc.state === "string" && rc.state !== "joined") return false;
+            if (rc.socket && typeof rc.socket.isConnected === "function" && !rc.socket.isConnected()) return false;
           } catch (e) { return false; }
           return true;
         }

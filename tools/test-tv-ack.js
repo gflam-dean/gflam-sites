@@ -626,6 +626,17 @@ print('\n8. vp-room.js: linked() and confirm() (what MUST 1 asks of the room), R
     check('vp-room channel: confirm() asks its room', an2.join() === 'true', an2);
     shim.unsubscribe();
     check('vp-room channel: after unsubscribe, linked() is false', shim.linked() === false);
+    /* a venue that has gone to Supabase: the shim is on the page's own channel (raffle/members: a VPChannel.keep handle) */
+    var g2 = V.venue('https://game.test', 'fallen-venue'); g2.fallen('test');
+    var cur = { state: 'joined', socket: { isConnected: function () { return true; } } };
+    var keep = { on: function () { return keep; }, subscribe: function () { return keep; }, send: function () { return Promise.resolve('ok'); }, unsubscribe: function () {}, current: function () { return cur; } };
+    var s2 = g2.channel('vp-FAL234', 'host', function () { return keep; }, { mark: false });
+    s2.subscribe(function () {});
+    check('vp-room channel on Supabase: linked() while the channel it is on now is joined', s2.linked() === true);
+    cur.state = 'errored';
+    check('vp-room channel on Supabase: linked() is false when that channel errored (judged through the keep handle)', s2.linked() === false);
+    cur = null;
+    check('vp-room channel on Supabase: no channel between a drop and its rebuild: not linked', s2.linked() === false);
   } catch (e) { check('vp-room: the room client runs here', false, String(e)); }
   for (var k in saved) { if (saved[k] === undefined) delete GLOBAL[k]; else GLOBAL[k] = saved[k]; }
 })();
