@@ -8,7 +8,7 @@ last week (6 players). Every player row carries a name, an email and a mobile, s
 Checks the Insights tab is in Reporting, the 8 country tiles and their numbers, the page fits 390 px with no sideways scroll and
 44 px taps, picking a venue shows its 5 tiles, 8 week lines and the trend line, an empty week is all zeros, there is no script
 error and no player detail on the page, and the route refuses a request with no login.
-Row 949c (28 Nov 2026): also opens Reporting > Monthly reports for LAST month and presses Refresh this month (the real
+Row 949c (28 Nov 2026): also opens Reporting > Monthly reports for the month two back and presses Refresh this month (the real
 vprHqReport on the same fake database): The Royal Arms 3 players (a real night), Connies Country Club a game with nobody
 (an empty night), Mini Bar Demo marked a house venue in HQ (5 players, out of the totals), Test Alpha (test, out). Checks
 the tiles (1 venue with players, 1 night with players, 1 empty night, 3 players), the Not counted line, the house tag in
