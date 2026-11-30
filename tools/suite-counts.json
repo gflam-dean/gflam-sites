@@ -1296,7 +1296,7 @@
   "counted_by": "lines"
  },
  "tools/test-one-click-signin.js": {
-  "checks": 106,
+  "checks": 108,
   "counted_by": "lines"
  },
  "tools/test-one-room-one-identity.js": {
@@ -2808,11 +2808,11 @@
   "counted_by": "lines"
  },
  "tools/test-host-way-in.js": {
-  "checks": 66,
+  "checks": 70,
   "counted_by": "lines"
  },
  "tools/test-host-signup-worker.js": {
-  "checks": 106,
+  "checks": 109,
   "counted_by": "lines"
  },
  "tools/host-signup-fits-phone-in-chrome.test.py": {

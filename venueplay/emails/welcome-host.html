@@ -4,7 +4,10 @@
   one plain text from the same "venueplay" sender as their sign-in code. Self sign-up = straight away, any hour (Dean,
   27 Nov 2026). INBOX 854/973, builds/host-signup-design-30nov.md.
   ONE button: the text-code sign-in with their mobile filled in (hosts sign in by MOBILE, never email). What happens next:
-  we set up their first venue with them (the host account starts as pending; HQ switches the host plan on).
+  the host account starts as PENDING (HQ switches the host plan on) and HQ can only link a venue that already exists, so
+  the words promise nothing more: no "is ready", no "set up your first venue" (review 30 Nov, the same words as the done
+  screen and the host page's setting-up card). Every sentence here must stay TRUE for a pending account.
+  Merge fields are filled by vhsRenderReady in the Worker: never rename one (tools/test-host-signup-worker.js pins the set).
   NO PHONE NUMBER (Dean, 10 Nov 2026: host emails carry no phone number), no price, no card ask, no free trial wording,
   no "expires in". Words never knock a host.
   Merge fields: {{greeting}} {{business_name}} {{login_mobile}} {{signin_url}} {{terms_url}} {{privacy_url}}
@@ -14,7 +17,7 @@
 -->
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f7;margin:0;padding:0;font-family:Manrope,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">
   <tr><td align="center" style="padding:24px 12px">
-    <div style="display:none;max-height:0;overflow:hidden;opacity:0">Your venueplay host account for {{business_name}} is ready. Sign in any time with your mobile.</div>
+    <div style="display:none;max-height:0;overflow:hidden;opacity:0">Thanks for signing up as a host for {{business_name}}. Sign in any time with your mobile.</div>
     <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;table-layout:fixed;word-break:break-word;overflow-wrap:anywhere;background:#ffffff;border-radius:14px;overflow:hidden">
       <tr><td style="background:#0A0A0B;padding:20px 28px">
         <img src="https://venueplay.com.au/logos/venueplay-email-on-dark.png" width="168" alt="venueplay" style="display:block;border:0;height:auto">
@@ -22,7 +25,7 @@
       <tr><td style="padding:32px 28px 4px">
         <h1 style="margin:0;font-size:25px;line-height:1.25;color:#0A0A0B;font-weight:800">Welcome to venueplay</h1>
         <p style="margin:18px 0 0;font-size:16px;line-height:1.6;color:#3a3a44">{{greeting}}</p>
-        <p style="margin:12px 0 0;font-size:16px;line-height:1.6;color:#3a3a44">Your venueplay host account for {{business_name}} is ready. Trivia and musical bingo on the venue&#39;s TV, players on their own phones, and your name on the screen.</p>
+        <p style="margin:12px 0 0;font-size:16px;line-height:1.6;color:#3a3a44">Thanks for signing up as a venueplay host for {{business_name}}. Trivia and musical bingo on the venue&#39;s TV, players on their own phones, and your name on the screen.</p>
       </td></tr>
       <tr><td style="padding:22px 28px 0">
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#faf7fb;border:1px solid #eee;border-radius:12px">
@@ -37,7 +40,7 @@
       </td></tr>
       <tr><td style="padding:22px 28px 0">
         <p style="margin:0;font-size:16px;line-height:1.6;color:#0A0A0B;font-weight:700">What happens next</p>
-        <p style="margin:8px 0 0;font-size:16px;line-height:1.6;color:#3a3a44">We&#39;ll be in touch to set up your first venue with you: the nights you run there and how many teams play.</p>
+        <p style="margin:8px 0 0;font-size:16px;line-height:1.6;color:#3a3a44">Your host plan is still being set up. We&#39;ll be in touch about your venues and nights. To see your host plan, sign in at venueplay.com.au/app with your mobile.</p>
         <p style="margin:16px 0 0;font-size:16px;line-height:1.6;color:#3a3a44">Our emails come from <strong>hello@send.venueplay.com.au</strong>, so keep an eye out for them. If one lands in your junk folder, mark it as not junk and the rest will come straight to your inbox.</p>
         <p style="margin:18px 0 0;font-size:16px;line-height:1.6;color:#3a3a44">{{signoff}}</p>
       </td></tr>
