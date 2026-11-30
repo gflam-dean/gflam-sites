@@ -136,6 +136,13 @@
     return '<button class="btn ghost" data-vph-act="plan" data-host="' + esc(h.id) + '" data-on="' + (h.plan_on ? "0" : "1") + '" data-name="' + esc(h.trading_name) + '">'
       + (h.plan_on ? "Turn hand billing off" : "Turn hand billing on") + "</button> ";
   }
+  /* The badge. A Live host: on or off. A host moved back to Setting up with hand billing still on: greyed, saying the
+     host is not Live, because nothing can be previewed or recorded for them (the Worker refuses a pending host). */
+  function planBadge(h) {
+    if (!h.plan_on) return ' <span class="badge" data-vph-plan="off">Hand billing off</span>';
+    if (h.status === "pending") return ' <span class="badge" data-vph-plan="notlive" style="opacity:.55">Hand billing on (host not Live)</span>';
+    return ' <span class="badge vphb-on" data-vph-plan="on">Hand billing on</span>';
+  }
   function billingAsk(name, on) {
     return on ? "Turn hand billing on for " + name + "? HQ then bills them by hand each month and records the bills here. Nothing is charged or sent."
       : "Turn hand billing off for " + name + "? No bill can be recorded for them until it is on again. Bills already recorded stay. Nothing is charged or sent.";
@@ -146,7 +153,7 @@
     return '<div class="panel pad" data-vph-host="' + id + '" style="margin-bottom:14px">'
       + '<div class="rowbetween"><div><b style="font-size:16px">' + esc(h.trading_name) + "</b>"
       + ' <span class="badge" data-vph-status>' + esc(STATUS[h.status] || h.status) + "</span>"
-      + (h.plan_on ? ' <span class="badge vphb-on" data-vph-plan="on">Hand billing on</span>' : ' <span class="badge" data-vph-plan="off">Hand billing off</span>')
+      + planBadge(h)
       + '<div class="note" style="margin:2px 0 0">' + esc(h.contact_name || "") + (h.src ? " · from " + esc(h.src) : "") + " · " + esc(teams(h.total_teams)) + " across " + venues.length + (venues.length === 1 ? " venue" : " venues") + "</div></div>"
       + '<span class="sp"></span>'
       + billingSwitchHtml(h)
@@ -161,7 +168,9 @@
       + GAMES.map(function (g) { return '<label class="note" style="margin:0"><input type="checkbox" data-vph-game="' + g[0] + '" data-host="' + id + '"' + (g[0] === "trivia" ? " checked" : "") + "> " + g[1] + "</label>"; }).join(" ")
       + ' <input type="number" min="1" max="500" value="10" data-vph-teams="' + id + '" aria-label="Teams" style="width:80px"> '
       + '<button class="btn" data-vph-act="link" data-host="' + id + '">Add venue</button></div>'
-      + '<div class="filterbar" style="margin-top:8px"><input type="date" data-vph-ps="' + id + '" aria-label="Period start"> <input type="date" data-vph-pe="' + id + '" aria-label="Period end"> '
+      /* A host still setting up gets no Preview and no Record box: the Worker refuses both for a pending host, so they
+         could only ever answer red (review-host-plan-fixes S2). Make them Live first. */
+      + (h.status === "pending" ? "" : '<div class="filterbar" style="margin-top:8px"><input type="date" data-vph-ps="' + id + '" aria-label="Period start"> <input type="date" data-vph-pe="' + id + '" aria-label="Period end"> '
       + '<button class="btn ghost" data-vph-act="preview" data-host="' + id + '">Preview a bill</button>'
       + (timing === "advance" && h.plan_on
         ? ' <input type="text" inputmode="decimal" data-vph-amt="' + id + '" placeholder="Amount $" aria-label="Amount billed in dollars" style="width:100px">'
@@ -170,7 +179,7 @@
         : (timing === "advance" && !h.plan_on)
         ? ' <span class="note" style="margin:0" data-vph-recordoff>' + RECORD_OFF_WORDS + '</span>'
         : ' <span class="note" style="margin:0" data-vph-norecord>Recording a bill waits: only billing for the month ahead is built.</span>')
-      + "</div>"
+      + "</div>")
       + ((h.bills || []).length ? '<div style="margin:8px 0 0"><div class="note" style="margin:0">Bills (nothing is charged or sent from here)</div>' + h.bills.map(billRow).join("") + "</div>" : "")
       + '<div class="note" data-vph-msg="' + id + '" style="margin:8px 0 0' + (m && m.bad ? ";color:#FF6B6B" : "") + '">' + esc(m ? m.text : "") + "</div>"
       + "</div>";

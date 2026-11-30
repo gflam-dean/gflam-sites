@@ -163,7 +163,7 @@ var SW = '/admin/host-plan/manual-billing';
   LOG = []; var evC = ev('host_manual_billing').length;
   var onC = await call(SW, { host_id: HC, on: true }, ADMIN);
   check('a host still setting up (pending) CANNOT be switched on: 409 in plain words, nothing written, no audit',
-    onC.status === 409 && onC.body.error === 'This host is not active yet: activate them first. Nothing was changed.' && host(HC).plan_on === false && acctWrites().length === 0 && ev('host_manual_billing').length === evC, onC);
+    onC.status === 409 && onC.body.error === 'This host is still setting up: make them Live first. Nothing was changed.' && host(HC).plan_on === false && acctWrites().length === 0 && ev('host_manual_billing').length === evC, onC);
   host(HC).plan_on = true; LOG = [];
   var offC = await call(SW, { host_id: HC, on: false }, ADMIN);
   var pOff = acctWrites()[0] || { url: '' };
@@ -171,12 +171,12 @@ var SW = '/admin/host-plan/manual-billing';
     offC.status === 200 && host(HC).plan_on === false && /&status=in\.\(active,pending\)$/.test(pOff.url), [offC, pOff.url]);
   host(HC).plan_on = true; LOG = [];
   var unC = await call(SW, { host_id: HC, on: true }, ADMIN);
-  check('...and "on" for a pending host already on is refused too, never answered "unchanged"', unC.status === 409 && /not active yet/.test(unC.body.error) && acctWrites().length === 0, unC);
+  check('...and "on" for a pending host already on is refused too, never answered "unchanged"', unC.status === 409 && /still setting up: make them Live first/.test(unC.body.error) && acctWrites().length === 0, unC);
   var pvC = await call('/admin/host-plan/bill-preview', { host_id: HC, period_start: '2026-12-01', period_end: '2027-01-01' }, ADMIN);
   var rcC = await call('/admin/host-plan/bill-record', { host_id: HC, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 0 }, ADMIN);
   check('a pending host has no bill preview and no Record a bill (409, plain words), even with hand billing on; nothing recorded',
-    pvC.status === 409 && pvC.body.error === 'This host is not active yet: activate them first. Nothing was worked out.' &&
-    rcC.status === 409 && rcC.body.error === 'This host is not active yet: activate them first. Nothing was recorded.' && DB.vp_host_bills.length === 1, [pvC, rcC]);
+    pvC.status === 409 && pvC.body.error === 'This host is still setting up: make them Live first. Nothing was worked out.' &&
+    rcC.status === 409 && rcC.body.error === 'This host is still setting up: make them Live first. Nothing was recorded.' && DB.vp_host_bills.length === 1, [pvC, rcC]);
   host(HC).plan_on = false;
 
   world();
@@ -260,8 +260,22 @@ var SW = '/admin/host-plan/manual-billing';
     hC.indexOf('data-vph-act="plan"') < 0 && /data-vph-planpending[^>]*>Setting up: make them Live first, then hand billing can go on\.</.test(hC), hC.slice(0, 600));
   var pendOn = T.hostHtml(Object.assign({}, DB.vp_host_accounts[2], { plan_on: true, venues: [], bills: [] }), 'advance');
   check('...one found with it ON still gets the Turn hand billing off button (the safe way)', /data-vph-act="plan"[^>]*data-on="0"[^>]*>Turn hand billing off</.test(pendOn) && pendOn.indexOf('data-vph-planpending') < 0, pendOn.slice(0, 600));
+  /* S2 (review-host-plan-fixes 30 Nov): a pending host is refused preview and Record by the Worker, so HQ offers neither. */
+  check('S2: a host still SETTING UP has no Preview a bill and no Record box (both could only answer red)',
+    hC.indexOf('data-vph-act="preview"') < 0 && hC.indexOf('data-vph-act="record"') < 0 && hC.indexOf('data-vph-ps=') < 0 && hC.indexOf('data-vph-recordoff') < 0, hC.slice(0, 900));
+  var pendOnB = T.hostHtml(Object.assign({}, DB.vp_host_accounts[2], { plan_on: true, venues: [],
+    bills: [{ id: 'b-pend', period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 2500, status: 'invoiced' }] }), 'advance');
+  check('S2: a Live host moved back to Setting up with hand billing ON: the badge says on (host not Live), greyed, never the green on badge',
+    /data-vph-plan="notlive"[^>]*opacity[^>]*>Hand billing on \(host not Live\)</.test(pendOnB) && pendOnB.indexOf('data-vph-plan="on"') < 0 && pendOnB.indexOf('vphb-on') < 0, pendOnB.slice(0, 600));
+  check('S2: ...and no Preview or Record a bill, only Turn hand billing off; its bills still move (Paid / Void)',
+    pendOnB.indexOf('data-vph-act="preview"') < 0 && pendOnB.indexOf('data-vph-act="record"') < 0 && /data-vph-act="plan"[^>]*data-on="0"[^>]*>Turn hand billing off</.test(pendOnB)
+    && /data-vph-act="bstatus"[^>]*data-bill="b-pend"/.test(pendOnB), pendOnB);
+  var liveOnB = T.hostHtml(Object.assign({}, DB.vp_host_accounts[2], { status: 'active', plan_on: true, venues: [], bills: [] }), 'advance');
+  check('S2: the same host made Live: the green on badge, Preview and Record a bill are back',
+    /data-vph-plan="on">Hand billing on</.test(liveOnB) && liveOnB.indexOf('data-vph-act="preview"') >= 0 && liveOnB.indexOf('data-vph-act="record"') >= 0, liveOnB.slice(0, 900));
   var paused = T.hostHtml(Object.assign({}, DB.vp_host_accounts[1], { status: 'paused', venues: [], bills: [] }), 'advance');
   check('a paused host has no switch button, and says why', paused.indexOf('data-vph-act="plan"') < 0 && /data-vph-planheld[^>]*>Paused: hand billing is left as it is\.</.test(paused), paused.slice(0, 600));
+  check('S2: a paused host still has Preview a bill (the Worker answers a paused preview, read only)', paused.indexOf('data-vph-act="preview"') >= 0, paused.slice(0, 900));
   var a0 = T.ACT.plan(HB, true);
   check('the button posts { host_id, on } to the switch route the Worker has', a0[0] === SW && a0[1].host_id === HB && a0[1].on === true && SRC.indexOf("path === '" + SW + "'") >= 0, a0);
   function btn(hid, on) {

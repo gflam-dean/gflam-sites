@@ -133,7 +133,7 @@ function hostedBy() {
   check('...and the billable rows are exactly the 2 ACTIVE + hand billing on + live link + no own account rows', rows.filter(function (r) { return r.rec; }).length === 2 &&
     rows.filter(function (r) { return r.rec; }).every(function (r) { return r.st.status === 'active'; }), rows.filter(function (r) { return r.rec; }).map(function (r) { return r.st; }));
   print('  ' + open.length + ' row(s) disagree. A PENDING host: Record a bill, the preview and the hand-billing switch (on) all say');
-  print('  "This host is not active yet: activate them first." (409); the lock and the account line need active too.');
+  print('  "This host is still setting up: make them Live first." (409); the lock and the account line need active too.');
 
   print('\nb. THE CATCH-UP LINE WITH THE HAND-BILLING SWITCH OFF, THEN ON');
   a.world();
@@ -206,8 +206,8 @@ function hostedBy() {
   var r1 = await previewAndRecord(row.id, '2026-12-01', '2027-01-01');
   var sw0 = await a.call('/admin/host-plan/manual-billing', { host_id: row.id, on: true }, ADMIN);
   check('while the new host is PENDING: no preview, no Record a bill, and HQ\'s switch will not turn hand billing on (409, plain words)',
-    r1.pv.status === 409 && r1.rc.status === 409 && /^This host is not active yet: activate them first\./.test(r1.rc.body.error) &&
-    sw0.status === 409 && sw0.body.error === 'This host is not active yet: activate them first. Nothing was changed.' && row.plan_on === false && a.DB.vp_host_bills.length === 0, [r1.rc.body, sw0.body]);
+    r1.pv.status === 409 && r1.rc.status === 409 && /^This host is still setting up: make them Live first\./.test(r1.rc.body.error) &&
+    sw0.status === 409 && sw0.body.error === 'This host is still setting up: make them Live first. Nothing was changed.' && row.plan_on === false && a.DB.vp_host_bills.length === 0, [r1.rc.body, sw0.body]);
   var act0 = await a.call('/admin/host-plan/host-save', { id: row.id, status: 'active' }, ADMIN);
   var r1b = await previewAndRecord(row.id, '2026-12-01', '2027-01-01');
   check('HQ makes the host Live: the preview works, Record is still refused until hand billing is on', act0.status === 200 && row.status === 'active' &&

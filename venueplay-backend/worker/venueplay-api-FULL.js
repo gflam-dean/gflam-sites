@@ -29462,7 +29462,7 @@ const VPH_TEAM_RATE_CENTS = 250;
 const VPH_STATUSES = ['pending', 'active', 'paused', 'ended'];
 /* Hand billing, a bill preview and Record a bill need an ACTIVE host: the venue lock and the account line count only an
    active host, so a host still setting up is never billed (host plan rehearsal 30 Nov, the seam finding). */
-const VPH_NOT_ACTIVE = 'This host is not active yet: activate them first.';
+const VPH_NOT_ACTIVE = 'This host is still setting up: make them Live first.';
 /* WHEN HQ BILLS A HOST: THE MONTH AHEAD (Dean, 30 Nov 2026: hosts are billed the month ahead, "They know how many people
    they get to it so that's fine"). The two values: 'advance' = the bill for a period is issued before (or as) it starts,
    from the counts expected for it; 'arrears' = the bill is for the period just run. ONLY 'advance' is built: with any
