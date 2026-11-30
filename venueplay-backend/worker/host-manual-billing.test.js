@@ -227,6 +227,14 @@ var SW = '/admin/host-plan/manual-billing';
   check('the button says what it does', />Turn hand billing off</.test(hA) && />Turn hand billing on</.test(hB));
   check('hand billing ON: Record a bill is offered', hA.indexOf('data-vph-act="record"') >= 0 && hA.indexOf('data-vph-recordoff') < 0);
   check('hand billing OFF: no Record a bill, plain words instead (Preview still there)', hB.indexOf('data-vph-act="record"') < 0 && /data-vph-recordoff[^>]*>Hand billing is off for this host, so no bill can be recorded\. Turn it on first\.</.test(hB) && hB.indexOf('data-vph-act="preview"') >= 0, hB);
+  /* S1 (review 30 Nov): the preview's words follow the switch. Off: no Record box, so never "type it". On: as before. */
+  var pvOn = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01' }, ADMIN);
+  var pvOff = await call('/admin/host-plan/bill-preview', { host_id: HB, period_start: '2026-12-01', period_end: '2027-01-01' }, ADMIN);
+  var wOn = T.previewWords(pvOn.body), wOff = T.previewWords(pvOff.body);
+  check('preview, hand billing ON (real Worker answer): still says to type the total to record it', pvOn.status === 200 && pvOn.body.plan_on === true && /\. To record it, type \$[0-9.,]+\.$/.test(wOn) && wOn.indexOf('Hand billing is off') < 0, wOn);
+  check('preview, hand billing OFF (real Worker answer): says plainly no bill can be recorded, never "type" it', pvOff.status === 200 && pvOff.body.plan_on === false && /Total \$[0-9.,]+\. Hand billing is off for this host, so no bill can be recorded\. Turn it on first\.$/.test(wOff) && !/type|To record it|The plan is off/.test(wOff), wOff);
+  check('...the preview and the Record box say the same words while off (one copy)', /data-vph-recordoff[^>]*>([^<]+)</.exec(hB)[1] === wOff.slice(wOff.indexOf('Hand billing is off')), [wOff, hB.slice(0, 200)]);
+  check('...plan_on missing or not exactly true reads as off (never offers to type a bill)', !/type/.test(T.previewWords({ teams: 1, venues: [], total_cents: 250 })) && !/type/.test(T.previewWords({ teams: 1, venues: [], total_cents: 250, plan_on: 'true' })));
   var paused = T.hostHtml(Object.assign({}, DB.vp_host_accounts[1], { status: 'paused', venues: [], bills: [] }), 'advance');
   check('a paused host has no switch button, and says why', paused.indexOf('data-vph-act="plan"') < 0 && /data-vph-planheld[^>]*>Paused: hand billing is left as it is\.</.test(paused), paused.slice(0, 600));
   var a0 = T.ACT.plan(HB, true);

@@ -100,13 +100,16 @@
     var d1 = +String(x.from || "").slice(8, 10), last = d1 + (x.days || 0) - 1, m = monthName(x.from);
     return x.days === x.of_days ? "all of " + m : x.days === 1 ? d1 + " " + m : d1 + " to " + last + " " + m;
   }
+  var RECORD_OFF_WORDS = "Hand billing is off for this host, so no bill can be recorded. Turn it on first.";   // one copy: the preview and the Record box say the same
   function previewWords(j) {
     var part = j.part_month || [];
     return "Month ahead: " + teams(j.teams) + " across " + (j.venues || []).length + ((j.venues || []).length === 1 ? " venue" : " venues") + ", " + money(j.month_cents) + " at " + money(j.rate_cents) + " a team."
       + (part.length ? " Catch-up for days no bill has charged yet: " + part.map(function (x) { return x.name + " " + lineWhen(x) + ", " + teams(x.team_count) + ", " + x.days + " of " + x.of_days + " days, " + money(x.amount_cents); }).join("; ") + "." : "")
       + (j.missed && j.missed.words ? " " + j.missed.words : "")
       + countWarn(j)
-      + " Total " + money(j.total_cents) + ". To record it, type " + money(j.total_cents) + "." + (j.plan_on ? "" : " The plan is off for this host.");
+      + " Total " + money(j.total_cents) + "."
+      /* With hand billing off there is no Record a bill box, so the preview never says "type" it (review 30 Nov S1). */
+      + (j.plan_on === true ? " To record it, type " + money(j.total_cents) + "." : " " + RECORD_OFF_WORDS);
   }
 
   function venueRow(h, v) {
@@ -154,7 +157,7 @@
           + ' <input type="text" data-vph-ref="' + id + '" placeholder="Invoice no." aria-label="Invoice reference" maxlength="120" style="width:120px">'
           + ' <button class="btn" data-vph-act="record" data-host="' + id + '">Record a bill</button>'
         : (timing === "advance" && !h.plan_on)
-        ? ' <span class="note" style="margin:0" data-vph-recordoff>Hand billing is off for this host, so no bill can be recorded. Turn it on first.</span>'
+        ? ' <span class="note" style="margin:0" data-vph-recordoff>' + RECORD_OFF_WORDS + '</span>'
         : ' <span class="note" style="margin:0" data-vph-norecord>Recording a bill waits: only billing for the month ahead is built.</span>')
       + "</div>"
       + ((h.bills || []).length ? '<div style="margin:8px 0 0"><div class="note" style="margin:0">Bills (nothing is charged or sent from here)</div>' + h.bills.map(billRow).join("") + "</div>" : "")
