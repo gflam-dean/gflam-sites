@@ -2332,7 +2332,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/host-plan-lock.test.js": {
-  "checks": 59,
+  "checks": 63,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/host-plan-next.test.js": {

@@ -173,8 +173,10 @@ function started() { return DB.vp_games.some(function (g) { return g.status === 
   r = await trivia();
   var stillRunning = DB.vp_games.filter(function (g) { return g.id === 'g-running'; })[0];
   show('a refused start (plan on, another login) never ends the room already running', r.status === 403 && stillRunning && stillRunning.status === 'running', JSON.stringify(stillRunning));
-  show('the lock only decides at start: venueHostPlanHold is called only from /host/game and /host/hosted-by, and never writes',
-    (SRC.match(/await venueHostPlanHold\(/g) || []).length === 3 && !/async function venueHostPlanHold\([\s\S]*?\n\}\n/.exec(SRC)[0].match(/sbPatch|sbPost|sbDelete|method: '(PATCH|POST|DELETE)'/), (SRC.match(/await venueHostPlanHold\(/g) || []).length);
+  var lockSrc = /\nasync function venueHostPlanHeld\([\s\S]*?\nasync function venueHostPlanHold\([\s\S]*?\n\}\n/.exec(SRC)[0];
+  show('the lock only decides at start: called only from /host/game and /host/hosted-by, and never writes',
+    (SRC.match(/await venueHostPlanHold\(/g) || []).length === 1 && (SRC.match(/await venueHostPlanHeld\(/g) || []).length === 2 && !lockSrc.match(/sbPatch|sbPost|sbDelete|sbUpsert|sbRpc|method: '(PATCH|POST|DELETE)'/),
+    [(SRC.match(/await venueHostPlanHold\(/g) || []).length, (SRC.match(/await venueHostPlanHeld\(/g) || []).length]);
   reset(); ENV.VPH_HOST_PLAN = '1'; DB.vp_sessions[0].is_demo = true;
   r = await trivia();
   show('the try-it demo is never held', r.status !== 403 && r.body.code !== 'host_plan_game', JSON.stringify(r.body).slice(0, 160));
@@ -252,7 +254,22 @@ function started() { return DB.vp_games.some(function (g) { return g.status === 
   await hb();
   show('a venue not on any host plan: link reads only, by venue, limited; never the host account', hostReads().length >= 1 && hostReads().every(function (l) { return /vp_host_venues\?venue_id=eq\./.test(l) && /limit=1(&|$)/.test(l); }), hostReads().join(' | '));
   show('the route calls the one lock function (never its own copy of the rule)',
-    /const heldT = await venueHostPlanHold\(env, venueId, 'trivia', authUserId, staff\);\n  const heldM = await venueHostPlanHold\(env, venueId, 'musical', authUserId, staff\);/.test(SRC) && (SRC.match(/sbGet\(env, 'vp_host_venues'/g) || []).length === 1, (SRC.match(/sbGet\(env, 'vp_host_venues'/g) || []).length);
+    /const heldG = await venueHostPlanHeld\(env, venueId, \['trivia', 'musical'\], authUserId, staff\);[^\n]*\n  const heldT = \(heldG && heldG\.indexOf\('trivia'\) >= 0\) \? HOST_PLAN_HOLD_MSG : null;\n  const heldM = \(heldG && heldG\.indexOf\('musical'\) >= 0\) \? HOST_PLAN_HOLD_MSG : null;/.test(SRC) && (SRC.match(/sbGet\(env, 'vp_host_venues'/g) || []).length === 1, (SRC.match(/sbGet\(env, 'vp_host_venues'/g) || []).length);
+  /* review-host-locks S2: ONE read of the venue's link per console load (it was one per game). */
+  reset(); ENV.VPH_HOST_PLAN = '1'; DB.vp_host_venues[0].venue_id = '77777777-7777-4777-8777-777777777777';
+  await hb();
+  show('a venue not on any host plan, switch on: exactly ONE read (the link, by venue, limited) per console load', hostReads().length === 1 && /vp_host_venues\?venue_id=eq\./.test(hostReads()[0]), hostReads().join(' | '));
+  reset(); ENV.VPH_HOST_PLAN = '1'; DB.vp_host_venues[0].games = ['trivia', 'musical'];
+  r = await hb();
+  var vReads = LOG.filter(function (l) { return /vp_venues\?[^ ]*select=founding_id,group_id/.test(l); });
+  show('a held plan venue, both games: one link read, one host read, one venue read (was two of each), both held',
+    hostReads().length === 2 && vReads.length === 1 && r.body.held && r.body.held.trivia === HOST_PLAN_HOLD_MSG && r.body.held.musical === HOST_PLAN_HOLD_MSG, LOG.join(' | '));
+  reset(); ENV.VPH_HOST_PLAN = '1'; DB.vp_host_venues[0].games = ['musical'];
+  r = await hb();
+  show('link musical only, one read: musical held, trivia not', r.body.held && r.body.held.trivia === null && r.body.held.musical === HOST_PLAN_HOLD_MSG && hostReads().length === 2, JSON.stringify(r.body));
+  reset(); ENV.VPH_HOST_PLAN = '1'; DB.vp_host_venues[0].games = ['musical'];
+  await trivia();
+  show('/host/game still reads only the link when its game is not on it (trivia start, link musical only)', hostReads().length === 1, hostReads().join(' | '));
 
   print('\n6. THE CONSOLE\'S HALF (/app/vp-hostedby.js held(), trivia/host.html, musical/host.html)');
   var LIB = readFile('venueplay/app/vp-hostedby.js');

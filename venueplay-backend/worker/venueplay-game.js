@@ -7414,10 +7414,12 @@ async function handleHostedBy(request, env, json) {
   const staff = await requireStaff(env, authUserId, venueId, 'host');   // staff at THIS venue, and the kill-switch
   /* THE CONSOLE GREYS THE HOST PLAN'S HELD GAMES (host plan Job 4 UI, queue/host-locks). The console already asks this
      route once it knows its venue, so the venue lock's answer rides on it: no new request on any page load. It is the
-     SAME function /host/game refuses with (venueHostPlanHold), so the greyed button and the 403 can never disagree.
+     SAME function /host/game refuses with (venueHostPlanHeld, under venueHostPlanHold), so the greyed button and the
+     403 can never disagree.
      OFF (VPH_HOST_PLAN not '1'), or nothing held for this login: no `held` key at all, the answer byte for byte as before. */
-  const heldT = await venueHostPlanHold(env, venueId, 'trivia', authUserId, staff);
-  const heldM = await venueHostPlanHold(env, venueId, 'musical', authUserId, staff);
+  const heldG = await venueHostPlanHeld(env, venueId, ['trivia', 'musical'], authUserId, staff);   // one read of the link for both games
+  const heldT = (heldG && heldG.indexOf('trivia') >= 0) ? HOST_PLAN_HOLD_MSG : null;
+  const heldM = (heldG && heldG.indexOf('musical') >= 0) ? HOST_PLAN_HOLD_MSG : null;
   if (heldT || heldM) json = withHostPlanHeld(json, { trivia: heldT || null, musical: heldM || null });
   const none = { trivia: null, musical: null };
   if (!staff || staff.is_admin) return json(none);
@@ -15174,14 +15176,18 @@ function termsFirstReply(json) {
    pub's night never stops because of our setup. Set it true (one line) to hold the host's games even then. */
 const VPH_LOCK_WITHOUT_LOGIN = false;
 const HOST_PLAN_HOLD_MSG = 'This game is run here by your trivia host on their venueplay host plan, so it starts from their login. Call us if that is not right.';
-async function venueHostPlanHold(env, venueId, game, authUserId, staff) {
+/* ONE decision for several games in one go (review-host-locks S2): the console asks for trivia AND musical bingo on one
+   load, and the rule is the same for both, so the venue's link is read once, not once per game. Returns null (nothing
+   held) or the asked games that are held. /host/game asks for its one game through venueHostPlanHold below. */
+async function venueHostPlanHeld(env, venueId, games, authUserId, staff) {
   if (!(env && String(env.VPH_HOST_PLAN || '') === '1')) return null;
   if (staff && staff.is_admin) return null;
   try {
     assertUuid(venueId, 'venue_id');
     const links = await sbGet(env, 'vp_host_venues', 'venue_id=eq.' + enc(venueId) + '&status=eq.active&select=host_id,games&limit=1');
     const link = Array.isArray(links) ? links[0] : null;
-    if (!link || !Array.isArray(link.games) || link.games.indexOf(game) < 0) return null;
+    const on = (link && Array.isArray(link.games)) ? games.filter(function (g) { return link.games.indexOf(g) >= 0; }) : [];
+    if (!on.length) return null;
     const hosts = await sbGet(env, 'vp_host_accounts', 'id=eq.' + enc(link.host_id) + '&select=auth_user_id,status,plan_on&limit=1');
     const host = Array.isArray(hosts) ? hosts[0] : null;
     if (host && host.auth_user_id && String(host.auth_user_id) === String(authUserId)) return null;
@@ -15190,11 +15196,15 @@ async function venueHostPlanHold(env, venueId, game, authUserId, staff) {
     const venues = await sbGet(env, 'vp_venues', 'id=eq.' + enc(venueId) + '&select=founding_id,group_id&limit=1');
     const venue = Array.isArray(venues) ? venues[0] : null;
     if (venue && (venue.founding_id || venue.group_id)) return null;
-    return HOST_PLAN_HOLD_MSG;
+    return on;
   } catch (e) {
     console.error('host plan lock read failed; the game starts as before');
     return null;
   }
+}
+async function venueHostPlanHold(env, venueId, game, authUserId, staff) {
+  const held = await venueHostPlanHeld(env, venueId, [game], authUserId, staff);
+  return (held && held.indexOf(game) >= 0) ? HOST_PLAN_HOLD_MSG : null;
 }
 
 // Verify the player: read X-Player-Token, sha256 it, match vp_players.token_hash.
