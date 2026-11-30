@@ -1988,7 +1988,7 @@
   "counted_by": "lines"
  },
  "tools/trivia-newlook-in-chrome.test.py": {
-  "checks": 203,
+  "checks": 204,
   "counted_by": "lines"
  },
  "tools/trivia-question-space-in-chrome.test.py": {
