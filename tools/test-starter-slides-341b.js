@@ -90,4 +90,4 @@ page({ venue: 'other' });
 ok('a different venue picked meanwhile gets nothing', made.up.length === 0);
 ok('saveLogo calls it only on the Worker\'s yes', /if\(r\.starter_slide\) starterSlide\(out\.dataUrl, forVenue\);/.test(B));
 ok('no em dash in the new words', !/[—–]/.test(SS + WANT + CLAIM));
-print(ran + ' checks, ' + bad + ' failed');
+print(bad ? (ran + ' checks, ' + bad + ' failed') : ('ALL ' + ran + ' CHECKS PASSED'));   // the house pass line the gate reads (tools/passwording.py)
