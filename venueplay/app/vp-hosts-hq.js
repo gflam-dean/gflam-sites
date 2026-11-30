@@ -12,9 +12,12 @@
      venue-link   put a venue on a host's plan (the Worker refuses a venue with its own account or group)
      venue-access Give access: the host's login runs the games at that venue
      venue-end    take a venue off the host's plan; its answer says left_alone when the venue now has no login at all
-                  and no account of its own (host leaves L1): HQ shows one line saying so
+                  and no account of its own (host leaves L1): HQ shows one line saying so. A game on there now: the Worker
+                  answers 409 running (taking it off would freeze the host's console), HQ shows those words and asks
+                  "Take off anyway", which sends it again with running_ok
      Close host   (host leaves L2) no route of its own: venue-end for each of the host's venues, one after another, then
-                  host-save status ended. Each step is idempotent, so a close that stops half way finishes on a second tap
+                  host-save status ended. Each step is idempotent, so a close that stops half way finishes on a second tap.
+                  It reads the list fresh first and again after a stop, and stops at a venue with a game on (no "anyway")
      bill-preview what a hand bill for a period would cover (writes nothing)
      bill-record  Record a bill: the amount HQ typed from the preview; the Worker works it out again and refuses any other
      bill-status  a recorded bill moves to invoiced, paid or void
@@ -30,7 +33,7 @@
   "use strict";
   var doc = root.document;
   var API = root.VP_HOSTS_API || "https://api.venueplay.com.au";
-  var S = { data: null, loading: false, msg: {}, preview: {}, note: null };
+  var S = { data: null, loading: false, msg: {}, preview: {}, note: null, closing: {} };
   var GAMES = [["trivia", "Trivia"], ["musical", "Musical bingo"]];   // trivia first, always
   var STATUS = { pending: "Setting up", active: "Live", paused: "Paused", ended: "Closed" };
   var UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
@@ -78,6 +81,11 @@
     return "Close " + name + "? " + (n ? (n === 1 ? "Their 1 venue is" : "Their " + n + " venues are") + " taken off the plan and their access there goes. " : "")
       + "Hand billing goes off. Bills already recorded stay. Nothing is charged or sent.";
   }
+  /* A game on at the venue (the Worker's 409 running words, review-host-leaves-1dec MUST 1): the one End asks with them
+     and a "Take off anyway" button; Close host stops there and says to tap again after that game. */
+  var RUNNING_ASK = { yes: "Take off anyway", no: "Wait" };
+  function runningAsk(words) { return words + " Take it off anyway?"; }
+  var CLOSE_AFTER_GAME = " Nothing after that was changed. Tap Close host again when that game has finished.";
   function brandWords(b) { return BRAND_WORDS[b] ? " " + BRAND_WORDS[b] : ""; }
   function gamesText(g) { return GAMES.filter(function (x) { return (g || []).indexOf(x[0]) >= 0; }).map(function (x) { return x[1]; }).join(", ") || "None"; }
 
@@ -93,6 +101,7 @@
     bstatus: function (billId, st, reason) { return ["/admin/host-plan/bill-status", st === "void" ? { bill_id: billId, status: st, reason: reason || "" } : { bill_id: billId, status: st }]; }
   };
   /* The same record, with HQ's yes to a catch-up line at today's count (round 4 review, F1). */
+  function withRunningOk(a) { var b = {}; for (var k in a[1]) b[k] = a[1][k]; b.running_ok = true; return [a[0], b]; }
   function withCountOk(a) { var b = {}; for (var k in a[1]) b[k] = a[1][k]; b.today_count_ok = true; return [a[0], b]; }
   /* "$30", "30.5", "30.50" -> cents; anything else (more than 2 decimals, a minus, words) -> null. */
   function cents(v) {
@@ -207,7 +216,7 @@
       + '<div class="note" style="margin:2px 0 0">' + esc(h.contact_name || "") + (h.src ? " · from " + esc(h.src) : "") + " · " + esc(teams(h.total_teams)) + " across " + venues.length + (venues.length === 1 ? " venue" : " venues") + "</div></div>"
       + '<span class="sp"></span>'
       + billingSwitchHtml(h)
-      + '<button class="btn ghost" data-vph-act="close" data-host="' + id + '" data-name="' + esc(h.trading_name) + '">Close host</button> '
+      + '<button class="btn ghost" data-vph-act="close" data-host="' + id + '" data-name="' + esc(h.trading_name) + '"' + (S.closing[h.id] ? " disabled" : "") + '>Close host</button> '
       + '<select data-vph-act="status" data-host="' + id + '" aria-label="Status">'
       + ["pending", "active", "paused"].map(function (s) { return '<option value="' + s + '"' + (h.status === s ? " selected" : "") + ">" + STATUS[s] + "</option>"; }).join("")
       + "</select></div>"
@@ -335,37 +344,59 @@
      and the words say so; a second tap finishes the job. A closed host leaves the list, so the result goes in the
      tab's own note line, with a left-alone line for each venue that now has nobody. */
   function closeHost(hostId, name) {
-    var h = findHost(hostId), venues = ((h && h.venues) || []).slice(), alone = [], i = 0;
-    name = name || (h && h.trading_name) || "this host";
-    return ask(closeAsk(name, venues.length)).then(function (yes) {
-      if (!yes) return;
-      S.note = null;
-      function stop(where, j) {
-        say(hostId, name + ": stopped " + where + ". " + j.error + " Nothing after that was changed. Tap Close host again to finish." + alone.map(function (n) { return " " + leftAloneWords(n); }).join(""), true);
-        return j;
-      }
-      function next() {
-        if (i >= venues.length) {
-          return send(ACT.status(hostId, "ended")).then(function (j) {
-            if (j.error) return stop("before the host was closed", j);
-            S.note = { text: name + " is closed." + alone.map(function (n) { return " " + leftAloneWords(n); }).join(""), bad: alone.length > 0 };
-            return load().then(function () { draw(); return j; });
+    /* ONE AT A TIME (review S1 NICE): a second tap while a close is running does nothing; the button shows disabled. */
+    if (S.closing[hostId]) return Promise.resolve();
+    S.closing[hostId] = true; draw();
+    function done(x) { delete S.closing[hostId]; draw(); return x; }
+    /* FRESH FIRST (review S1): the venues come from the list read NOW, never the one the page loaded with, so a venue
+       linked since then is taken off too, and one already taken off is not sent again. A list that cannot be read: the
+       page's own list, as before (the Worker still refuses to close a host with a venue left on). */
+    return load().then(function () {
+      var h = findHost(hostId), venues = ((h && h.venues) || []).slice(), alone = [], i = 0;
+      name = name || (h && h.trading_name) || "this host";
+      return ask(closeAsk(name, venues.length)).then(function (yes) {
+        if (!yes) return;
+        S.note = null; delete S.msg[hostId];
+        /* A stop reloads the list (review S1): the venues already taken off leave the table, and a second tap starts
+           from what is really there. */
+        function stop(where, j) {
+          S.msg[hostId] = { text: name + ": stopped " + where + ". " + j.error + (j.running === true ? CLOSE_AFTER_GAME : " Nothing after that was changed. Tap Close host again to finish.")
+            + alone.map(function (n) { return " " + leftAloneWords(n); }).join(""), bad: true };
+          return load().then(function () { draw(); return j; });
+        }
+        function next() {
+          if (i >= venues.length) {
+            return send(ACT.status(hostId, "ended")).then(function (j) {
+              if (j.error) return stop("before the host was closed", j);
+              S.note = { text: name + " is closed." + alone.map(function (n) { return " " + leftAloneWords(n); }).join(""), bad: alone.length > 0 };
+              return load().then(function () { draw(); return j; });
+            });
+          }
+          var v = venues[i++];
+          // A game on at this venue: a 409 running, which stops here like any other refusal (never sent with running_ok).
+          return send(ACT.end(v.link_id, "HQ: host closed")).then(function (j) {
+            if (j.error && j._status !== 404) return stop("at " + (v.name || "a venue"), j);
+            if (j.left_alone === true) alone.push(j.venue_name || v.name);
+            return next();
           });
         }
-        var v = venues[i++];
-        return send(ACT.end(v.link_id, "HQ: host closed")).then(function (j) {
-          if (j.error && j._status !== 404) return stop("at " + (v.name || "a venue"), j);
-          if (j.left_alone === true) alone.push(j.venue_name || v.name);
-          return next();
-        });
-      }
-      return next();
+        return next();
+      });
+    }).then(done, function (e) { done(); throw e; });
+  }
+  /* Take one venue off. A game on there (409 running): the Worker's words show red on the host, and HQ is asked with
+     them; "Take off anyway" sends it again with running_ok, "Wait" leaves it on. */
+  function endVenue(hostId, linkId, reason) {
+    var a = ACT.end(linkId, reason);
+    return act(hostId, a).then(function (j) {
+      if (!j || j._status !== 409 || j.running !== true) return j;
+      return ask(runningAsk(j.error), RUNNING_ASK).then(function (yes) { return yes ? act(hostId, withRunningOk(a)) : j; });
     });
   }
   /* EVERY QUESTION IS ASKED ON THE PAGE (vp-ask.js, loaded by hq.html), never with the browser's own dialogs: a native
      dialog stops the whole page and a kiosk browser answers it "no" without a word (the gate's rule). Each resolves to
      the answer; with no helper on the page the answer is no, so nothing is sent. */
-  function ask(m) { return typeof root.vpAsk === "function" ? Promise.resolve(root.vpAsk(m)).then(function (y) { return y === true; }) : Promise.resolve(false); }
+  function ask(m, opts) { return typeof root.vpAsk === "function" ? Promise.resolve(opts ? root.vpAsk(m, opts) : root.vpAsk(m)).then(function (y) { return y === true; }) : Promise.resolve(false); }
   function askText(m, v) { return typeof root.vpAskText === "function" ? Promise.resolve(root.vpAskText(m, v)) : Promise.resolve(null); }
   function onClick(e) {
     var t = e.target.closest && e.target.closest("button"); if (!t) return;
@@ -385,7 +416,7 @@
       var link = t.getAttribute("data-link");
       return ask("Take " + (t.getAttribute("data-name") || "this venue") + " off this host's plan? Their access there goes too.").then(function (yes) {
         if (!yes) return;
-        return act(hostId, ACT.end(link, "HQ"));
+        return endVenue(hostId, link, "HQ");
       });
     }
     if (kind === "link") {
@@ -441,6 +472,6 @@
     })();
   }
 
-  root.VPHostsHQ = { load: load, _t: { S: S, listHtml: listHtml, hostHtml: hostHtml, ACT: ACT, act: act, onClick: onClick, cents: cents, recordFrom: recordFrom, previewWords: previewWords, voidWarning: voidWarning, countAsk: countAsk, billingSwitchHtml: billingSwitchHtml, billingAskWords: billingAsk, hqTvName: hqTvName, brandWords: brandWords, closeHost: closeHost, closeAsk: closeAsk, leftAloneWords: leftAloneWords } };
+  root.VPHostsHQ = { load: load, _t: { S: S, listHtml: listHtml, hostHtml: hostHtml, ACT: ACT, act: act, onClick: onClick, cents: cents, recordFrom: recordFrom, previewWords: previewWords, voidWarning: voidWarning, countAsk: countAsk, billingSwitchHtml: billingSwitchHtml, billingAskWords: billingAsk, hqTvName: hqTvName, brandWords: brandWords, closeHost: closeHost, endVenue: endVenue, withRunningOk: withRunningOk, runningAsk: runningAsk, closeAsk: closeAsk, leftAloneWords: leftAloneWords } };
   if (doc && doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", start); else if (doc) start();
 })(typeof window !== "undefined" ? window : this);
