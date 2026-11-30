@@ -20,8 +20,15 @@ game Worker in jsc, which now saves game_prefs as the SQL does, merged) and chec
       the phone says "Counts double" (Dean, 30 Nov 2026: "Double points round" only for a round other than the last, on the
       TV and console; the phone keeps "Counts double"); the ring beats in the last three seconds
     - reduced motion: nothing moves; question 12 has the label and no second intro; the answer screen never flashes
+  THE SECOND NIGHT (30 Nov 2026, review S3): 22 questions, the picker on ROUND 2 (questions 11 to 20), so the doubled
+  round is NOT the last; countdown on, no speed bonus, one phone answering right on Q1, Q10, Q12, Q20 and Q21
+    - the Worker doubles question_seqs[10:20]; round 1 has no label anywhere
+    - the intro "Round 2 / Double points" before Q11; Q11 to Q20: TV and console say exactly "Double points round", the
+      phone "Counts double"; the answer screen keeps it steady; a console reload on Q15 keeps it on both
+    - Q11 runs its whole clock: the countdown recording starts once in the last 10 s and ends once at 0
+    - the Worker scores Q12 and Q20 at 200, Q1, Q10 and Q21 at 100; Q21 and Q22 have no label and no intro
 
-Pictures (VP_SHOTS): setting-*.jpg, tv-double-round-1920.jpg, phone-double-round-390.jpg.
+Pictures (VP_SHOTS): setting-*.jpg, tv-double-round-1920.jpg, phone-double-round-390.jpg, tv-round2-*.jpg, phone-round2-double-390.jpg.
 
 Takes /tmp/vp-heavy.lock first (VP_WAIT_LOCK seconds to wait) and never clears anybody else's.
 
@@ -386,20 +393,197 @@ def night(r):
             except Exception: pass
 
 
+PHQ = '(function(){ var c=document.getElementById("pqCount"), b=c && c.querySelector(".dblpts"); var v=document.getElementById("vQ"); return { up: !!v && !v.classList.contains("hidden"), count: c ? c.textContent : "", badge: b ? b.textContent : null, n: document.querySelectorAll("#pAnswers .pans").length }; })()'
+# the double words only: the question line also has a <b> with the answered count in it
+CONSOLE_TAG = '(function(){ var b=[].filter.call(document.querySelectorAll(".qmeta b"),function(x){ return x.getBoundingClientRect().height>0 && /double/i.test(x.textContent); }); return b.map(function(x){ return x.textContent; }).join("|"); })()'
+
+
+def night_round2(r):
+    """A DOUBLE ROUND THAT IS NOT THE LAST ROUND (30 Nov 2026, review S3 of the games-day plan): 22 questions in rounds
+    of 10, the host's picker on Round 2 (Q11 to Q20). Dean's 30 Nov words for a round other than the last: TV and console
+    "Double points round", the phone "Counts double"; rounds 1 and 3 single. The first night covers the last round."""
+    print('\nTHE SECOND NIGHT: 22 questions, ROUND 2 double (questions 11 to 20, not the last round), countdown on, no speed bonus')
+    V, code = r.W.info['venue'], r.W.info['code']
+    clock_now(r)
+    r.W.seed('vp_venue_settings', [{'venue_id': V, 'game_prefs': {'trivia': {'count': 22, 'time_s': 12, 'double_points': True, 'speed_bonus': False,
+                                    'double_mode': 'round', 'double_round': 2, 'countdown': True}}}], replace=True)
+    t1, tv = r.open('/tv?venue=' + r.W.info['slug'], before=SOUND, width=1920, height=1080)
+    r.until(tv, '!!document.getElementById("adsRoot")', 15)
+    t3, ph = r.open('/app/trivia/play.html?room=' + code, before=SOUND, width=390, height=844)
+    t2, host = r.open('/app/trivia/host.html?venue=' + V, width=1280, height=900)
+    nxt = 'Next question'
+    BTNS = '[].map.call(document.querySelectorAll("button"),function(x){return x.textContent.trim();}).join("|")'
+    ANSWER_RIGHT = '(function(){ var b=[].filter.call(document.querySelectorAll("#pAnswers .pans"),function(x){ return /Blue/.test(x.textContent); })[0]; if(!b) return false; b.click(); return true; })()'
+    played = lambda lg: [e for e in lg if e.get('k') in ('start', 'end')]
+    on_tv = lambda n: r.until(tv, '(function(x){ return !!x && x.shown && /Question %d of 22/.test(x.count); })(' % n + TVQ + ')', 20) is True
+    on_phone = lambda n: r.until(ph, '(function(x){ return x.up && x.n===4 && /Question %d of 22/.test(x.count); })(' % n + PHQ + ')', 20) is True
+    answered = {}   # question number -> the Worker's points for the phone's right answer
+    cfg = {}
+
+    def go_next(n):
+        btn(r, host, nxt, secs=40); btn(r, host, nxt, click=True)
+        return on_tv(n)
+
+    def answer(n):
+        if on_phone(n) and r.ask(ph, ANSWER_RIGHT) is True:
+            answered[n] = None
+            time.sleep(0.8)
+
+    def points(n):
+        seqs = cfg.get('question_seqs') or []
+        if n > len(seqs): return None
+        qid = 'q-%d' % seqs[n - 1]
+        rows = [a for a in table(r, 'vp_trivia_answers') if a.get('question_id') == qid]
+        return rows[-1].get('points_awarded') if rows else None
+
+    try:
+        signed_in(r, host); time.sleep(2.5)
+        ok('round 2: the console picked up the venue\'s setup (22 questions, 12 seconds)',
+           r.ask(host, 'document.getElementById("cfgCount").value+","+document.getElementById("cfgTime").value') == '22,12', r.ask(host, 'document.getElementById("cfgCount").value+","+document.getElementById("cfgTime").value'))
+        r.ask(host, 'setTimeout(function(){ document.getElementById("startBtn").click(); }, 0); true'); time.sleep(2)
+        if r.ask(host, '!!document.getElementById("vpTakeover")') is True:
+            r.ask(host, 'document.getElementById("vpTakeoverGo").click(); true'); time.sleep(2)
+        ok('round 2: the lobby opens', r.until(host, '(function(){var e=document.getElementById("cancelLobbyBtn"); return !!e && e.style.display!=="none";})()', 15) is True,
+           r.ask(host, '((document.getElementById("hostErrText")||{}).textContent||"")'))
+        r.phone_ready(ph)
+        r.ask(ph, 'document.getElementById("nameIn").value="Round Twos"; document.getElementById("joinBtn").click(); true')
+        ok('round 2: a phone joins', r.until(ph, VIEW + '==="vWait"', 20) is True, r.ask(ph, VIEW))
+        r.ask(host, 'setTimeout(function(){ document.getElementById("startBtn").click(); }, 0); true'); time.sleep(1)
+        for _ in range(3):
+            if r.ask(host, '!!document.getElementById("vpAskGo") || !!document.querySelector(".vp-ask button")') is True:
+                r.ask(host, '(function(){ var b=document.getElementById("vpAskGo")||document.querySelector(".vp-ask button"); b.click(); return true; })()'); time.sleep(1)
+        ok('round 2: the round starts', btn(r, host, 'First question', secs=30) is True, r.ask(host, '((document.getElementById("hostErrText")||{}).textContent||"")'))
+        g = [x for x in table(r, 'vp_games') if x.get('format') == 'trivia']
+        cfg.update((g[-1].get('config') or {}) if g else {})
+        ok('round 2: the Worker doubled ROUND 2 (questions 11 to 20 of 22), not the last round',
+           cfg.get('double_round') == 2 and cfg.get('double_first_qi') == 11 and len(cfg.get('question_seqs') or []) == 22
+           and cfg.get('double_seqs') == (cfg.get('question_seqs') or [])[10:20], [cfg.get('double_round'), cfg.get('double_first_qi'), cfg.get('double_seqs')])
+
+        print('round 1 (questions 1 to 10): single, revealed early')
+        btn(r, host, 'First question', click=True)
+        ok('round 2: question 1 on the TV with no label and no intro', r.until(tv, '(function(x){ return !!x && x.shown && /Question 1 of 22/.test(x.count) && !x.badge && !x.intro; })(' + TVQ + ')', 20) is True,
+           r.ask(tv, 'JSON.stringify(' + TVQ + ')'))
+        answer(1)
+        tvb, phb, cob = [], [], []
+        for n in range(1, 11):
+            if n > 1:
+                go_next(n)
+                if n == 10: answer(10)
+            q = r.json(tv, TVQ); tvb.append(q.get('badge')); phb.append(r.json(ph, PHQ).get('badge')); cob.append(r.ask(host, CONSOLE_TAG))
+            btn(r, host, 'Reveal answer', secs=10); time.sleep(0.3); reveal_now(r, host)
+            revealed_at = time.time()
+        ok('round 2: round 1 (Q1 to Q10) has no label on the TV, the phone or the console', tvb == [None] * 10 and phb == [None] * 10 and all(not c for c in cob), [tvb, phb, cob])
+        ok('round 2: the console offers question 11', btn(r, host, nxt, secs=30) is True, r.ask(host, BTNS))
+        time.sleep(max(0, revealed_at + 3.5 - time.time()))
+
+        print('the round intro, then question 11: round 2 doubles, with the countdown recording')
+        lg0 = len(played(r.json(tv, TVQ).get('log') or []))
+        t_next = time.time()
+        btn(r, host, nxt, click=True)
+        ok('round 2: the TV puts up the round intro before question 11', r.until(tv, '(function(x){ return !!x && x.intro; })(' + TVQ + ')', 5) is True, r.ask(tv, 'JSON.stringify(' + TVQ + ')'))
+        q = r.json(tv, TVQ)
+        ok('round 2:   the words are exactly "Round 2 Double points", and no question under it yet', q.get('introText') == 'Round 2 Double points' and ('11 of' not in (q.get('count') or '') or not q.get('shown')),
+           [q.get('introText'), q.get('count')])
+        time.sleep(0.9); shot(r, tv, 'tv-round2-intro-1920.jpg')
+        ok('round 2: question 11 follows about 2.6 seconds after Next', on_tv(11), r.ask(tv, 'JSON.stringify(' + TVQ + ')'))
+        shown_at = time.time()
+        took = shown_at - t_next
+        ok('round 2:   not sooner than 2 seconds and not later than 5', 2.0 <= took <= 5.0, took)
+        q = r.json(tv, TVQ)
+        ok('round 2: TV says exactly "Double points round" on question 11 (Dean, 30 Nov 2026: a round other than the last)', q.get('badge') == 'Double points round' and q.get('intro') is False, q)
+        ok('round 2:   it flashes 3 times as the question goes up', q.get('anim') == 'dblflash' and q.get('iters') == '3', [q.get('anim'), q.get('iters')])
+        ok('round 2:   nothing was played during the intro', len(played(q.get('log') or [])) == lg0, played(q.get('log') or [])[lg0:])
+        ok('round 2: the console says "Double points round" on the question line, not COUNTS DOUBLE', r.until(host, CONSOLE_TAG + '==="Double points round"', 10) is True, r.ask(host, CONSOLE_TAG))
+        ok('round 2: the phone says "Counts double" (the phone keeps it, Dean 30 Nov 2026)', r.until(ph, '(function(x){ return x.badge==="Counts double"; })(' + PHQ + ')', 15) is True, r.ask(ph, 'JSON.stringify(' + PHQ + ')'))
+        shot(r, ph, 'phone-round2-double-390.jpg')
+        time.sleep(2.0)
+        line_checks('round 2 TV 1920', r.json(tv, TVQ))
+        shot(r, tv, 'tv-round2-double-1920.jpg')
+        r.until(tv, '(function(x){ return !!x && x.log.filter(function(e){ return e.k==="end"; }).length>%d; })(' % len([e for e in (q.get('log') or []) if e.get('k') == 'end']) + TVQ + ')', 20)
+        time.sleep(0.4)
+        lg = played(r.json(tv, TVQ).get('log') or [])[lg0:]
+        starts = [e for e in lg if e['k'] == 'start']
+        ends = [e for e in lg if e['k'] == 'end']
+        ok('round 2: TV: on question 11 the countdown RECORDING starts ONCE (default 1, the clock ticking), from its beginning', len(starts) == 1 and starts[0].get('sound') == '1' and starts[0].get('offset', 9) <= 0.15, starts)
+        ok('round 2:   in the last 10 seconds, not at the start (2.5 to 6 s after the question went up)', bool(starts) and 2.5 <= (starts[0]['at'] / 1000.0 - shown_at) <= 6.0, starts[:1] and (starts[0]['at'] / 1000.0 - shown_at))
+        ok('round 2:   then ONE end at 0, about 8 seconds after it started', len(ends) == 1 and bool(starts) and 7000 <= ends[0]['at'] - starts[0]['at'] <= 9000, [len(ends), ends and starts and ends[0]['at'] - starts[0]['at']])
+        ok('round 2: the phone made no sound at all', r.json(ph, PHONEQ).get('snd') == 0, r.json(ph, PHONEQ))
+        btn(r, host, 'Reveal answer', secs=15); reveal_now(r, host)
+        rv = None
+        if r.until(tv, '(function(d){ var v=d && d.getElementById("tvReveal"); return !!v && !v.classList.contains("hidden"); })(' + GF + ')', 12) is True:
+            rv = r.json(tv, REVQ)
+        ok('round 2: the answer screen keeps "Double points round", steady (it never flashes there)', bool(rv) and rv.get('badge') == 'Double points round' and rv.get('anim') == 'none', rv)
+
+        print('questions 12 to 20: still round 2, a console reload on 15')
+        tvb, phb, cob, intro = [], [], [], []
+        for n in range(12, 21):
+            go_next(n)
+            if n in (12, 20): answer(n)
+            q = r.json(tv, TVQ); tvb.append(q.get('badge')); intro.append(q.get('intro'))
+            r.until(ph, '(function(x){ return /Question %d of 22/.test(x.count); })(' % n + PHQ + ')', 10)
+            phb.append(r.json(ph, PHQ).get('badge')); cob.append(r.ask(host, CONSOLE_TAG))
+            if n == 15:
+                r.B.call('Page.reload', {}, session=host)
+                time.sleep(3)
+                ok('round 2: a console reload on question 15: its line still says "Double points round"', r.until(host, CONSOLE_TAG + '==="Double points round"', 30) is True,
+                   [r.ask(host, CONSOLE_TAG), r.ask(host, BTNS)])
+                ok('round 2:   and the TV keeps "Double points round" on question 15', (lambda x: x.get('badge') == 'Double points round' and '15 of 22' in (x.get('count') or ''))(r.json(tv, TVQ)),
+                   r.ask(tv, 'JSON.stringify(' + TVQ + ')'))
+            btn(r, host, 'Reveal answer', secs=15); time.sleep(0.3); reveal_now(r, host)
+        ok('round 2: Q12 to Q20 all say "Double points round" on the TV, with no second intro', tvb == ['Double points round'] * 9 and not any(intro), [tvb, intro])
+        ok('round 2: Q12 to Q20 all say "Counts double" on the phone', phb == ['Counts double'] * 9, phb)
+        ok('round 2: Q12 to Q20 all say "Double points round" on the console, never COUNTS DOUBLE', cob == ['Double points round'] * 9, cob)
+
+        print('round 3 (questions 21 and 22): single again')
+        tvb, phb, cob, intro = [], [], [], []
+        for n in (21, 22):
+            go_next(n)
+            if n == 21: answer(21)
+            q = r.json(tv, TVQ); tvb.append(q.get('badge')); intro.append(q.get('intro'))
+            r.until(ph, '(function(x){ return /Question %d of 22/.test(x.count); })(' % n + PHQ + ')', 10)
+            phb.append(r.json(ph, PHQ).get('badge')); cob.append(r.ask(host, CONSOLE_TAG))
+            btn(r, host, 'Reveal answer', secs=15); time.sleep(0.3); reveal_now(r, host)
+        r.until(tv, '(function(d){ var v=d && d.getElementById("tvReveal"); return !!v && !v.classList.contains("hidden"); })(' + GF + ')', 8)
+        rv = r.json(tv, REVQ)
+        ok('round 2: Q21 and Q22 have no label anywhere (TV, phone, console) and no intro', tvb == [None, None] and phb == [None, None] and all(not c for c in cob) and not any(intro), [tvb, phb, cob, intro])
+        ok('round 2:   nor on the answer screen of Q22', bool(rv) and rv.get('shown') is True and rv.get('badge') is None, rv)
+        time.sleep(1.0)
+        pts = dict((n, points(n)) for n in sorted(answered))
+        ok('round 2: the phone answered Q1, Q10, Q12, Q20 and Q21 right', sorted(answered) == [1, 10, 12, 20, 21], sorted(answered))
+        ok('round 2: the Worker scored round 1 single: Q1 and Q10 right = 100 each', pts.get(1) == 100 and pts.get(10) == 100, pts)
+        ok('round 2: round 2 DOUBLE: Q12 and Q20 right = 200 each', pts.get(12) == 200 and pts.get(20) == 200, pts)
+        ok('round 2: round 3 single again: Q21 right = 100', pts.get(21) == 100, pts)
+        ok('round 2: no script error on the TV, the phone or the console', r.json(tv, TVQ).get('errs') == 0 and r.ask(ph, 'window.__errs.length') == 0 and r.ask(host, 'window.__errs.length') == 0,
+           [r.ask(ph, 'JSON.stringify(window.__errs)'), r.ask(host, 'JSON.stringify(window.__errs)')])
+    finally:
+        for t in (t2, t3, t1):
+            try: r.close_tab(t)
+            except Exception: pass
+
+
 def main():
     import gatelib
     if not gatelib.hold_lock_or_refuse('trivia-countdown-double-in-chrome.test.py', wait_s=int(os.environ.get('VP_WAIT_LOCK', '0') or 0)):
         print('\n0 of 1 checks passed'); sys.exit(1)
     sys.path.insert(0, os.path.join(ROOT, 'tools', 'browser-rig'))
     import rig as RIG
-    r = RIG.Rig(host_pages=('/app/trivia/host.html',))
-    try:
+    def fresh_rig():
+        r = RIG.Rig(host_pages=('/app/trivia/host.html',))
         r.db['vp_question_sets'] = [{'id': SET, 'title': 'Pub Classics', 'question_count': 25, 'visibility': 'public', 'owner_venue_id': r.W.info['venue'], 'status': 'active'}]
         r.W.seed('vp_question_sets', [{'id': SET, 'title': 'Pub Classics', 'question_count': 25, 'visibility': 'public', 'owner_venue_id': r.W.info['venue'], 'status': 'active'}])
         r.W.seed('vp_questions', [{'id': 'q-%d' % i, 'set_id': SET, 'seq': i, 'question': 'Which of these is question %d?' % i, 'text': 'Which of these is question %d?' % i,
                                    'options': ['Red', 'Green', 'Blue', 'Gold'], 'correct_index': 2} for i in range(1, 26)])
+        return r
+    r = fresh_rig()
+    try:
         setting(r)
         night(r)
+    finally:
+        r.close()
+    # The second night on a rig of its own (a fresh Worker and venue), so the first night's game and week never touch it.
+    r = fresh_rig()
+    try:
+        night_round2(r)
     finally:
         r.close()
     print('')
