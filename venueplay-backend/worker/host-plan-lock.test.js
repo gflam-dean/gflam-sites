@@ -105,13 +105,19 @@ function started() { return DB.vp_games.some(function (g) { return g.status === 
   show('...and flipped, a host WITH a login still holds as before', r.status === 403 && r.body.code === 'host_plan_game');
   venueHostPlanHold = realHold;
 
-  print('\n2b. THE LOCK LETS GO when the venue has its own account (review 30 Nov, M2)');
+  print('\n2b. THE LOCK LETS GO when the venue has its own account, or the host is not active (review 30 Nov, M2 + M3)');
   reset(); ENV.VPH_HOST_PLAN = '1'; DB.vp_venues[0].founding_id = 'f-own';
   r = await trivia();
   show('the venue took its own venueplay account (founding_id) with the link still active: its owner starts trivia', r.status === 200 && started(), JSON.stringify(r.body).slice(0, 160));
   reset(); ENV.VPH_HOST_PLAN = '1'; DB.vp_venues[0].group_id = 'g-own';
   r = await trivia();
   show('the venue joined a group (group_id): not held', r.status === 200 && started(), JSON.stringify(r.body).slice(0, 160));
+  var st = {};
+  for (var si = 0, sl = ['paused', 'ended', 'pending']; si < sl.length; si++) {
+    reset(); ENV.VPH_HOST_PLAN = '1'; DB.vp_host_accounts[0].status = sl[si];
+    r = await trivia(); st[sl[si]] = r.status === 200 && started();
+  }
+  show('a paused, ended or pending host holds nothing: the venue\'s own logins start the night', st.paused && st.ended && st.pending, st);
   reset(); ENV.VPH_HOST_PLAN = '1';
   await trivia();
   var vr = LOG.filter(function (l) { return /vp_venues\?[^ ]*select=founding_id,group_id/.test(l); });

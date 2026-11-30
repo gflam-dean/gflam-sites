@@ -2328,7 +2328,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/host-plan-lock.test.js": {
-  "checks": 24,
+  "checks": 25,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/host-plan-next.test.js": {
