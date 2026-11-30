@@ -20324,7 +20324,10 @@ async function vpbScreenSave(request, env, json) {
       return json({ error: 'Upload the video on this page rather than pasting an address.' }, 400);
     }
     /* EVERY VIDEO SAVED IS ONE THE BUCKET HOLDS, AT ITS OWN LENGTH (review 18 Nov 2026). The seconds come from the
-       file's own record (written at upload), never from the page; a file that is not there is refused in words. */
+       file itself, never from the page: its customMetadata.seconds for a file uploaded before 30 Nov 2026, else its
+       own header read back from the bucket by ranges (vpbStoredVideoSeconds, on every save, no cache; it stops at 64
+       top-level boxes, so a file with more before its moov keeps the page's seconds held to 45). A file that is not
+       there is refused in words. */
     if (vids.length && vpbVideosOn(env)) {
       const secsOf = {};
       for (const s of vids) {
