@@ -7400,6 +7400,9 @@ async function handleGamePrefs(request, env, json) {
    as (no staff row of their own), and on any read error. A Hosted by line is a nicety and must never
    stop a game. The logo is handed on only if it is in our own public venue-logos bucket under hosts/,
    the place the billing Worker writes it (vpbHostedLogoOk there). */
+function withHostPlanHeld(json, held) {
+  return function (body, status) { return json((body && typeof body === 'object' && !body.error) ? Object.assign({}, body, { held: held }) : body, status); };
+}
 function hostedLogoOk(env, url) {
   const pre = String(env.SUPABASE_URL || '') + '/storage/v1/object/public/venue-logos/hosts/';
   return typeof url === 'string' && url.length <= 500 && url.indexOf(pre) === 0 && /^[A-Za-z0-9\/._-]+$/.test(url.slice(pre.length));
@@ -7409,6 +7412,13 @@ async function handleHostedBy(request, env, json) {
   const venueId = String(new URL(request.url).searchParams.get('venue_id') || '').trim();
   if (!venueId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   const staff = await requireStaff(env, authUserId, venueId, 'host');   // staff at THIS venue, and the kill-switch
+  /* THE CONSOLE GREYS THE HOST PLAN'S HELD GAMES (host plan Job 4 UI, queue/host-locks). The console already asks this
+     route once it knows its venue, so the venue lock's answer rides on it: no new request on any page load. It is the
+     SAME function /host/game refuses with (venueHostPlanHold), so the greyed button and the 403 can never disagree.
+     OFF (VPH_HOST_PLAN not '1'), or nothing held for this login: no `held` key at all, the answer byte for byte as before. */
+  const heldT = await venueHostPlanHold(env, venueId, 'trivia', authUserId, staff);
+  const heldM = await venueHostPlanHold(env, venueId, 'musical', authUserId, staff);
+  if (heldT || heldM) json = withHostPlanHeld(json, { trivia: heldT || null, musical: heldM || null });
   const none = { trivia: null, musical: null };
   if (!staff || staff.is_admin) return json(none);
   let sw = null, card = null;

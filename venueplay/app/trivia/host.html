@@ -423,7 +423,7 @@
             </div>
           </details>
           <div class="vp-week" id="weekBanner" style="display:none"></div>
-          <div class="vp-actionbar" id="startBar"><button class="btn pink big" id="startBtn">Open lobby</button></div>
+          <div class="vp-actionbar" id="startBar"><button class="btn pink big" id="startBtn">Open lobby</button><p class="vp-planhold" id="planHold" role="status" style="display:none;margin:8px 0 0;font-size:13px;line-height:1.45;color:#F5A524;text-align:center"></p></div>
           <button class="btn ghost big" id="cancelLobbyBtn" style="display:none;margin-top:8px">Close lobby</button>
           <p class="note vp-c" style="margin-top:10px">Shows the join screen on the TV and gets the room ready. Then call the first question.</p>
         </div>
@@ -924,12 +924,24 @@
          at the button instead, and say why. */
       $("startBtn").textContent = noQs ? "No questions in this night" : (G.weekHold ? "Trivia ran this week" : (lobby ? "Start round" : "Open lobby"));
       if(G.roundType==="pr"){ $("startBtn").textContent = lobby ? "Start Punters Reckon" : "Open lobby"; $("startBtn").disabled=false; }
-      else $("startBtn").disabled = noQs || !!G.weekHold;
+      else $("startBtn").disabled = noQs || !!G.weekHold || !!G.planHold;
       var cl=$("cancelLobbyBtn"); if(cl) cl.style.display = lobby ? "" : "none";
     }
+    paintPlanHold();
     renderPlayers();
     renderBoard();
     if(live) renderRun();
+  }
+  /* THE HOST PLAN'S HELD GAME, SAID AT THE BUTTON (queue/host-locks, Job 4 UI). At a venue on a trivia host's host plan,
+     the host's trivia starts only from the host's own login (the game Worker's venue lock). The Worker says so on
+     /host/hosted-by (VPHostedBy.held), with the same words it refuses a start with: the button is greyed and the words sit
+     under it, so this login is never let tap and get a refusal. Nothing else on the console changes. Punters Reckon is not
+     part of the lock (it never calls /host/game), so it stays as it is. Nothing held: nothing here runs. */
+  function paintPlanHold(){
+    var ph=$("planHold"); if(!ph) return;
+    var on=!!G.planHold && G.roundType!=="pr";
+    if(on){ ph.textContent=G.planHold; ph.style.display=""; $("startBtn").disabled=true; }
+    else if(ph.style.display!=="none"){ ph.textContent=""; ph.style.display="none"; }
   }
   /* The name a phone plays under tonight: its own, unless a phone already in has it (in any
      capitals), and then "<name> 2", "<name> 3". The first one in keeps the plain name, and a phone
@@ -2179,7 +2191,7 @@
   }
   $("connectBtn").addEventListener("click", tryConnect);
   /* The ended check first (INBOX 236.1): a venue switched off since this page loaded gets its card, not a lobby. */
-  $("startBtn").addEventListener("click", function(){ if(G.status==="lobby"){ startRound(); return; } if(window.VP && VP.endedFirst) VP.endedFirst(openLobby); else openLobby(); });
+  $("startBtn").addEventListener("click", function(){ if(G.planHold && G.roundType!=="pr"){ paintPlanHold(); return; } if(G.status==="lobby"){ startRound(); return; } if(window.VP && VP.endedFirst) VP.endedFirst(openLobby); else openLobby(); });
   $("cancelLobbyBtn").addEventListener("click", cancelLobby);
 
   /* ---- PAPER TEAMS (Dean, 25 Sep 2026) ----
@@ -2711,7 +2723,8 @@
       G.venueId=ctx.currentVenueId; G.venue=ctx.venue||null;
       /* This host's Hosted by card at this venue (INBOX 120). Asked once; a game never waits on it. If it
          lands after the TV was told the mode, the TV is told again, but only while a night is on. */
-      if(window.VPHostedBy) VPHostedBy.load(VP_GAME_API, G.venueId, getToken, "trivia", function(){ if(G.status && G.status!=="setup") send({ t:"mode", mode:"trivia", title:G.setTitle }); });
+      if(window.VPHostedBy) Promise.resolve(VPHostedBy.load(VP_GAME_API, G.venueId, getToken, "trivia", function(){ if(G.status && G.status!=="setup") send({ t:"mode", mode:"trivia", title:G.setTitle }); }))
+        .then(function(){ var w=(!DEMO && VPHostedBy.held) ? VPHostedBy.held("trivia") : ""; if(w){ G.planHold=w; renderConsole(); } }).catch(function(){});   // the host plan's held trivia (queue/host-locks)
       G.colour=true;   // a venue that once saved "Plain" is not stuck with it: the setting is gone
       loadAutoReveal();   // auto reveal, as this venue left it (on, 10 seconds, by default)
       loadBuzzer();    // the time's-up buzzer switch, as this venue left it (on by default)

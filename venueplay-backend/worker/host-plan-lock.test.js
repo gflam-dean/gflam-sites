@@ -145,6 +145,91 @@ function started() { return DB.vp_games.some(function (g) { return g.status === 
   show('the lock sits after the staff check and the terms check, before the weekly limit',
     /const staff = await requireStaff\(env, authUserId, session\.venue_id, 'host'\);[^\n]*\n[^\n]*venueTermsPending[^\n]*\n[^\n]*\n  if \(!isDemoSession\(session\) && \(isTrivia \|\| isMusical\)\) \{\n    const held = await venueHostPlanHold\(env, session\.venue_id, isTrivia \? 'trivia' : 'musical', authUserId, staff\);/.test(SRC));
 
+  print('\n5. THE CONSOLE IS TOLD FIRST (queue/host-locks, Job 4 UI): /host/hosted-by carries the same answer, so the console greys the held game');
+  var HOST_PLAN_HOLD_MSG = /\nconst HOST_PLAN_HOLD_MSG = '([^'\n]+)';\n/.exec(SRC)[1];   // the one named constant (Dean's yes pending)
+  function hb() { return call(function (rq, env, j) { return handleHostedBy({ method: 'GET', url: 'https://game.test/host/hosted-by?venue_id=' + VENUE, headers: { get: function () { return ''; } } }, env, j); }, {}); }
+  reset();
+  var off = await hb();
+  show('OFF: the answer carries no held key and reads no host plan table', off.status === 200 && !('held' in off.body) && hostReads().length === 0, JSON.stringify(off.body) + ' ' + hostReads().join(' | '));
+  reset(); ENV.VPH_HOST_PLAN = 'yes';
+  var offY = await hb();
+  show('...and "yes" is still off: byte for byte the same answer', JSON.stringify(offY.body) === JSON.stringify(off.body) && hostReads().length === 0, JSON.stringify(offY.body));
+  reset(); ENV.VPH_HOST_PLAN = '1';
+  r = await hb();
+  show('ON, another login at a host-plan venue (link: trivia): held.trivia is the lock\'s own words, held.musical null',
+    r.status === 200 && r.body.held && r.body.held.trivia === HOST_PLAN_HOLD_MSG && r.body.held.musical === null, JSON.stringify(r.body));
+  show('...and the answer is otherwise as before (the Hosted by keys still there)', 'trivia' in r.body && 'musical' in r.body && r.body.trivia === null, JSON.stringify(r.body));
+  reset(); ENV.VPH_HOST_PLAN = '1'; DB.vp_host_venues[0].games = ['trivia', 'musical'];
+  r = await hb();
+  show('a link with both games: both held, the same words', r.body.held && r.body.held.trivia === HOST_PLAN_HOLD_MSG && r.body.held.musical === HOST_PLAN_HOLD_MSG, JSON.stringify(r.body));
+  /* THE SAME DECISION: every fixture asked both ways, the console's answer must match the game start's. */
+  var fx = [
+    ['another login', function () {}],
+    ['the host\'s own login', function () { WHO = HOSTLOGIN; }],
+    ['host has no login', function () { DB.vp_host_accounts[0].auth_user_id = null; }],
+    ['host paused', function () { DB.vp_host_accounts[0].status = 'paused'; }],
+    ['venue has its own account', function () { DB.vp_venues[0].founding_id = 'f-own'; }],
+    ['venue in a group', function () { DB.vp_venues[0].group_id = 'g-own'; }],
+    ['link ended', function () { DB.vp_host_venues[0].status = 'ended'; }],
+    ['no link', function () { DB.vp_host_venues = []; }],
+    ['HQ View as', function () { ADMINSTAFF = true; }],
+    ['link read fails', function () { DOWN = 'vp_host_venues'; }],
+    ['switch off', function () { delete ENV.VPH_HOST_PLAN; }]
+  ];
+  var agree = [], heldSaw = {};
+  for (var fi = 0; fi < fx.length; fi++) {
+    reset(); ENV.VPH_HOST_PLAN = '1'; fx[fi][1]();
+    var h1 = await hb();
+    reset(); ENV.VPH_HOST_PLAN = '1'; fx[fi][1]();
+    var g1 = await trivia();
+    var says = !!(h1.body && h1.body.held && h1.body.held.trivia), refused = g1.status === 403 && g1.body.code === 'host_plan_game';
+    heldSaw[fx[fi][0]] = says;
+    if (says !== refused || (says && h1.body.held.trivia !== g1.body.error)) agree.push(fx[fi][0] + ': console ' + says + ', start ' + refused);
+  }
+  show('the console\'s answer and the game start\'s agree in all ' + fx.length + ' cases (same words when held)', agree.length === 0, agree.join(' | '));
+  show('...held only for another login at an active host-plan venue', heldSaw['another login'] === true && Object.keys(heldSaw).filter(function (k) { return heldSaw[k]; }).length === 1, JSON.stringify(heldSaw));
+  reset(); ENV.VPH_HOST_PLAN = '1'; DB.vp_host_accounts[0].auth_user_id = null;
+  r = await hb();
+  show('the host has no login: nothing held, the answer has no held key (buttons normal)', r.status === 200 && !('held' in r.body), JSON.stringify(r.body));
+  reset(); ENV.VPH_HOST_PLAN = '1'; DOWN = 'vp_host_venues';
+  r = await hb();
+  show('a failed host plan read: the answer still comes, nothing held, no ids logged', r.status === 200 && !('held' in r.body) && ERRS.every(function (e) { return e.indexOf(VENUE) < 0 && e.indexOf(HOST) < 0; }), JSON.stringify(r.body) + ' ' + ERRS.join(' | '));
+  reset(); ENV.VPH_HOST_PLAN = '1'; DB.vp_host_venues[0].venue_id = '77777777-7777-4777-8777-777777777777';
+  await hb();
+  show('a venue not on any host plan: link reads only, by venue, limited; never the host account', hostReads().length >= 1 && hostReads().every(function (l) { return /vp_host_venues\?venue_id=eq\./.test(l) && /limit=1(&|$)/.test(l); }), hostReads().join(' | '));
+  show('the route calls the one lock function (never its own copy of the rule)',
+    /const heldT = await venueHostPlanHold\(env, venueId, 'trivia', authUserId, staff\);\n  const heldM = await venueHostPlanHold\(env, venueId, 'musical', authUserId, staff\);/.test(SRC) && (SRC.match(/sbGet\(env, 'vp_host_venues'/g) || []).length === 1, (SRC.match(/sbGet\(env, 'vp_host_venues'/g) || []).length);
+
+  print('\n6. THE CONSOLE\'S HALF (/app/vp-hostedby.js held(), trivia/host.html, musical/host.html)');
+  var LIB = readFile('venueplay/app/vp-hostedby.js');
+  async function libWith(answer) {
+    var w = { addEventListener: function () {}, innerWidth: 1920, innerHeight: 1080 };
+    var d = { getElementById: function () { return null; }, createElement: function () { return {}; } };
+    var lib = (new Function('window', 'document', 'fetch', LIB + '; return window.VPHostedBy;'))(w, d,
+      function () { return Promise.resolve({ ok: true, json: function () { return Promise.resolve(answer); } }); });
+    await lib.load('https://game', VENUE, function () { return 'tok'; }, 'trivia', null);
+    return lib;
+  }
+  var L0 = await libWith({ trivia: null, musical: null });
+  show('no held key (the switch off, or nothing held): held() is empty for both games', typeof L0.held === 'function' && L0.held('trivia') === '' && L0.held('musical') === '');
+  var L1 = await libWith({ trivia: null, musical: null, held: { trivia: HOST_PLAN_HOLD_MSG, musical: null } });
+  show('held trivia: the Worker\'s words, musical empty', L1.held('trivia') === HOST_PLAN_HOLD_MSG && L1.held('musical') === '', L1.held('trivia'));
+  var L2 = await libWith({ trivia: null, musical: null, held: { trivia: 'Run <img src=x onerror=1> here', musical: 7 } });
+  show('...as text only: markup characters dropped, a non-string is nothing', !/[<>]/.test(L2.held('trivia')) && L2.held('musical') === '', L2.held('trivia'));
+  var TH = readFile('venueplay/app/trivia/host.html'), MH = readFile('venueplay/app/musical/host.html');
+  [['trivia', TH], ['musical', MH]].forEach(function (pg) {
+    var t = pg[1], n = pg[0];
+    show(n + ': the words sit INSIDE the start bar, under the button (the bar rides the screen bottom, so they are always seen)',
+      /<div class="vp-actionbar" id="startBar"><button class="btn pink big" id="startBtn">Open lobby<\/button><p class="vp-planhold" id="planHold" role="status" style="display:none;[^"]*"><\/p><\/div>/.test(t));
+    show(n + ': greyed from the Worker\'s answer, written as text (never innerHTML)', /ph\.textContent=G\.planHold;/.test(t) && !/planHold[^\n]*innerHTML/.test(t) && t.indexOf('VPHostedBy.held("' + n + '")') > 0);
+    show(n + ': a tap on the greyed button starts nothing', new RegExp('\\$\\("startBtn"\\)\\.addEventListener\\("click", function\\(\\)\\{\\s*if\\(G\\.planHold').test(t));
+    show(n + ': the console asks no new route (it reads the /host/hosted-by answer it already asks for)', !/host-plan|\/host\/hold/.test(t.replace(/queue\/host-locks/g, '')));
+  });
+  show('musical: New game is greyed too, and the song library finishing loading never un-greys Open lobby',
+    /ng\.disabled=true;/.test(MH) && /fillPlaylists\(\); \$\("startBtn"\)\.disabled=!!G\.planHold;/.test(MH) && /function newGame\(\)\{\n    if\(G\.busy\) return;\n    if\(G\.planHold\)/.test(MH));
+  show('trivia: the demo is never greyed (a demo start is never held), and Punters Reckon is left alone (it never calls /host/game)',
+    /\(!DEMO && VPHostedBy\.held\)/.test(TH) && /var on=!!G\.planHold && G\.roundType!=="pr";/.test(TH));
+
   print('');
   if (bad) { print(bad + ' of ' + ran + ' CHECKS FAILED'); throw new Error(bad + ' failed'); }
   print('ALL ' + ran + ' CHECKS PASSED');

@@ -444,7 +444,7 @@
             </div>
           </details>
           <div class="vp-week" id="weekBanner" style="display:none"></div>
-          <div class="vp-actionbar" id="startBar"><button class="btn pink big" id="startBtn">Open lobby</button></div>
+          <div class="vp-actionbar" id="startBar"><button class="btn pink big" id="startBtn">Open lobby</button><p class="vp-planhold" id="planHold" role="status" style="display:none;margin:8px 0 0;font-size:13px;line-height:1.45;color:#F5A524;text-align:center"></p></div>
           <button class="btn ghost big" id="cancelLobbyBtn" style="display:none;margin-top:8px">Close lobby</button>
           <p class="note vp-c" style="margin-top:10px" id="startNote">Opens the join screen on the TV so players can scan in. Deal the cards and start when everyone is on.</p>
         </div>
@@ -1581,14 +1581,27 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
     $("playerCount").textContent=playerCount();
     if(!live){
       $("startBtn").textContent = G.weekHold ? "Musical bingo ran this week" : (lobby ? "Start game" : "Open lobby");
-      $("startBtn").disabled = !!G.weekHold;
+      $("startBtn").disabled = !!G.weekHold || !!G.planHold;
       var cl=$("cancelLobbyBtn"); if(cl) cl.style.display = lobby ? "" : "none";
       var sn=$("startNote"); if(sn) sn.textContent = lobby
         ? "Players are scanning in on their phones. Deal the cards and start the game when you are ready."
         : "Opens the join screen on the TV so players can scan in. Deal the cards and start when everyone is on.";
     }
+    paintPlanHold();
     renderPlayers();
     if(live) renderLive();
+  }
+  /* THE HOST PLAN'S HELD GAME, SAID AT THE BUTTON (queue/host-locks, Job 4 UI). At a venue on a trivia host's host plan,
+     the host's musical bingo starts only from the host's own login (the game Worker's venue lock). The Worker says so on
+     /host/hosted-by (VPHostedBy.held), with the same words it refuses a start with: Open lobby / Start game and New game
+     are greyed and the words sit under the button, so this login is never let tap and get a refusal. Nothing else on the
+     console changes. Nothing held: nothing here runs. */
+  function paintPlanHold(){
+    var ph=$("planHold"); if(!ph) return;
+    if(G.planHold){
+      ph.textContent=G.planHold; ph.style.display=""; $("startBtn").disabled=true;
+      var ng=$("newGameBtn"); if(ng){ ng.disabled=true; ng.title=G.planHold; }
+    }
   }
   function renderPlayers(){
     var el=$("playerList");
@@ -1887,6 +1900,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
   }
   function newGame(){
     if(G.busy) return;
+    if(G.planHold){ paintPlanHold(); return; }
     /* Sits 16px below the scrolling song list the host taps on every song, so a momentum scroll
        ending in a tap lands here. It wipes every song played and deals the whole room new cards. */
     if(!G.playedOrder.length){ beginRound($("newGameBtn"),"New game"); return; }
@@ -2528,6 +2542,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
     s.addEventListener("change", function(){ setPaidTonight(s.value==="paid"); if(s.value==="paid") G.freeEntry=false; });
   })();
   $("startBtn").addEventListener("click", function(){
+    if(G.planHold){ paintPlanHold(); return; }   // the host plan's held game (queue/host-locks): never a tap that is refused
     var paid=!G.freeEntry && paidTonight();
     if(window.VPGaming) VPGaming.gateFor("musical", go, { onlyIfPaid:true, freeEntry: !!G.freeEntry, gameIsPaid: paid }); else go();
     function go(r){ if(r && r.free){ G.freeEntry=true; setPaidTonight(false); syncPaidSel(); } if(G.status==="lobby") startGame(); else openLobby(); }
@@ -2884,7 +2899,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
   $("startBtn").disabled=true;
   var plSel=$("playlistSel"); plSel.innerHTML='<option>Loading songs...</option>'; plSel.disabled=true;
   var libReady=loadLibrary().then(function(){
-    plSel.disabled=false; fillPlaylists(); $("startBtn").disabled=false;
+    plSel.disabled=false; fillPlaylists(); $("startBtn").disabled=!!G.planHold;
   }).catch(function(){
     libError=true; plSel.innerHTML='<option>Could not load songs</option>'; $("startBtn").disabled=true;
     if($("plGrid")) $("plGrid").innerHTML='<div class="plnone">Could not load songs. Check you are online, then reload.</div>';
@@ -2905,7 +2920,8 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
       G.venueId=ctx.currentVenueId; G.venue=ctx.venue||null;
       /* This host's Hosted by card at this venue (INBOX 120). Asked once; a game never waits on it. If it
          lands after the TV was told the mode, the TV is told again, but only while a night is on. */
-      if(window.VPHostedBy) VPHostedBy.load(VP_GAME_API, G.venueId, getToken, "musical", function(){ if(G.status && G.status!=="setup") send({ t:"mode", mode:"musical" }); });
+      if(window.VPHostedBy) Promise.resolve(VPHostedBy.load(VP_GAME_API, G.venueId, getToken, "musical", function(){ if(G.status && G.status!=="setup") send({ t:"mode", mode:"musical" }); }))
+        .then(function(){ var w=VPHostedBy.held ? VPHostedBy.held("musical") : ""; if(w){ G.planHold=w; renderConsole(); } }).catch(function(){});   // the host plan's held musical bingo (queue/host-locks)
       G.slug=(ctx.venue && ctx.venue.slug) || "";   // so the console can show the code the ROOM is shown
       showPaidField(ctx.venue);                      // "Tonight: free entry / tickets sold", only where the venue may charge
       weeklyPreCheck(ctx.venue);

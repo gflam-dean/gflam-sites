@@ -51,6 +51,12 @@
 
   /* ---------------------------------------------------------------- the console */
   var cards = { trivia: null, musical: null }, loaded = false;
+  /* THE HOST PLAN'S HELD GAMES (queue/host-locks, Job 4 UI). The same answer can carry `held: { trivia, musical }`, the
+     words the game Worker refuses a start with (venueHostPlanHold) when this login may not start that game here. Absent
+     (the switch off, or nothing held) = nothing held, and the console is exactly as before. Text only, never HTML. */
+  var held = { trivia: "", musical: "" };
+  function heldWords(v) { return (typeof v === "string") ? v.replace(/[\u0000-\u001f\u007f<>]/g, "").replace(/\s+/g, " ").trim().slice(0, 300) : ""; }
+  function heldFor(fmt) { return held[fmt] || ""; }
 
   function load(gameApi, venueId, getToken, fmt, onChange) {
     if (!venueId || !gameApi || typeof fetch !== "function") return Promise.resolve(null);
@@ -61,6 +67,8 @@
     }).then(function (dd) {
       var was = JSON.stringify(cards[fmt] || null);
       cards = { trivia: clean(dd && dd.trivia), musical: clean(dd && dd.musical) };
+      var hd = (dd && dd.held && typeof dd.held === "object") ? dd.held : null;
+      held = { trivia: hd ? heldWords(hd.trivia) : "", musical: hd ? heldWords(hd.musical) : "" };
       loaded = true;
       if (onChange && JSON.stringify(cards[fmt] || null) !== was) { try { onChange(cards[fmt]); } catch (e) {} }
       return cards[fmt];
@@ -349,5 +357,5 @@
   }
 
   w.VPHostedBy = { load: load, tag: tag, paint: paint, recheck: recheck, selfHosted: selfHosted, fromMessage: fromMessage, fromQuery: fromQuery, clean: clean,
-                   place: place, titleTop: titleTop, _cards: function () { return cards; } };
+                   place: place, titleTop: titleTop, held: heldFor, _cards: function () { return cards; } };
 })(window, document);

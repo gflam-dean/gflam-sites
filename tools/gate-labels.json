@@ -224,6 +224,7 @@
   "home-hero-in-chrome.test.py",
   "home-trusted-heading-in-chrome.test.py",
   "hop-name.test.js",
+  "host-plan-held-in-chrome.test.py",
   "host-plan-lock.test.js",
   "host-plan-next.test.js",
   "host-plan.test.js",

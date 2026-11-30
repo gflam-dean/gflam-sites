@@ -327,6 +327,10 @@
   "checks": 49,
   "counted_by": "lines"
  },
+ "tools/host-plan-held-in-chrome.test.py": {
+  "checks": 37,
+  "counted_by": "lines"
+ },
  "tools/host-quiet-in-chrome.test.py": {
   "checks": 39,
   "counted_by": "lines"
@@ -2328,7 +2332,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/host-plan-lock.test.js": {
-  "checks": 25,
+  "checks": 49,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/host-plan-next.test.js": {

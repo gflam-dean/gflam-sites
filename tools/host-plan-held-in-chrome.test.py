@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+"""THE HOST PLAN'S HELD GAME IS GREYED ON THE CONSOLE, NOT REFUSED AFTER A TAP (queue/host-locks S1, host plan Job 4 UI).
+
+At a venue on a trivia host's host plan (vp_host_venues, migration 235), the host's trivia and/or musical bingo start only
+from the host's own login: the game Worker's venue lock (venueHostPlanHold) refuses /host/game to any other login with
+words that say why. This opens each REAL console on the browser rig (signed in as the venue's own login, the real game
+Worker in jsc, VPH_HOST_PLAN set on that Worker for the scene) and checks, at 390x844 with the page not scrolled:
+
+  held      (another login, link for the game, host has a login): the start button is greyed, the lock's own words sit
+            under it on screen, a tap opens no session, and the rest of the setup is still there to use
+  no login  (the host account has no login yet: VPH_LOCK_WITHOUT_LOGIN false): nothing greyed, no words, the button works
+  own login (the host's own login): nothing greyed
+  off       (VPH_HOST_PLAN not set, as live today): nothing greyed, even with the link in the database
+
+One scenario per rig (one Chrome, one page at a time). Takes /tmp/vp-heavy.lock first, as every Chrome suite does.
+
+    python3 tools/host-plan-held-in-chrome.test.py [trivia-held|trivia-nologin|trivia-own|trivia-off|musical-held|musical-nologin ...]
+"""
+import json, os, re, sys, time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+sys.path.insert(0, os.path.join(ROOT, 'tools', 'browser-rig'))
+ran = bad = 0
+SET = '5e75e75e-0000-4000-8000-000000000003'
+HOSTID = '66666666-6666-4666-8666-666666666666'
+OTHER = '55555555-5555-4555-8555-555555555555'
+R = None
+WORDS = re.search(r"\nconst HOST_PLAN_HOLD_MSG = '([^'\n]+)';\n",
+                  open(os.path.join(ROOT, 'venueplay-backend', 'worker', 'venueplay-game.js'), encoding='utf-8').read()).group(1)
+
+
+def ok(name, cond, saw=''):
+    global ran, bad
+    ran += 1
+    print(('  ok   ' if cond else '  FAIL ') + name + ('' if cond else '   saw: ' + str(saw)[:500]))
+    sys.stdout.flush()
+    if not cond: bad += 1
+
+
+def js(sid, expr): return R.ask(sid, expr)
+
+
+def seed(W, games, login, flag):
+    with W.lock:
+        W.p.stdin.write(json.dumps({'now': int(time.time() * 1000)}) + '\n'); W.p.stdin.flush(); W.p.stdout.readline()
+    R.db['vp_question_sets'] = [{'id': SET, 'title': 'Pub Classics', 'question_count': 2, 'visibility': 'public', 'owner_venue_id': W.info['venue'], 'status': 'active'}]
+    W.seed('vp_question_sets', R.db['vp_question_sets'])
+    W.seed('vp_questions', [
+        {'id': 'q-1', 'set_id': SET, 'seq': 1, 'question': 'Which colour?', 'text': 'Which colour?', 'options': ['Red', 'Green', 'Blue', 'Gold'], 'correct_index': 2},
+        {'id': 'q-2', 'set_id': SET, 'seq': 2, 'question': 'Which animal?', 'text': 'Which animal?', 'options': ['Cat', 'Dog', 'Emu', 'Roo'], 'correct_index': 3}])
+    for fmt in ('trivia', 'musical'):
+        W.ask('POST', '/host/gaming/declare', {'venue_id': W.info['venue'], 'format': fmt, 'state': 'QLD', 'category_claimed': 'test rig'}, {})
+    W.seed('vp_venue_screen', [{'venue_id': W.info['venue'], 'slug': W.info['slug'], 'slides': [], 'logo_url': None}], replace=True)
+    W.seed('vp_host_venues', [{'id': 'l1', 'host_id': HOSTID, 'venue_id': W.info['venue'], 'games': games, 'status': 'active'}], replace=True)
+    W.seed('vp_host_accounts', [{'id': HOSTID, 'auth_user_id': login, 'status': 'active'}], replace=True)
+    with W.lock:
+        W.p.stdin.write(json.dumps({'env': {'VPH_HOST_PLAN': '1' if flag else None}}) + '\n'); W.p.stdin.flush(); W.p.stdout.readline()
+
+
+STATE = r'''(function(){ var b=document.getElementById("startBtn"), p=document.getElementById("planHold"), bar=document.getElementById("startBar");
+  function R(e){ if(!e) return null; var r=e.getBoundingClientRect(); return (r.width>0 && r.height>0) ? {top:Math.round(r.top), bottom:Math.round(r.bottom)} : null; }
+  var ng=document.getElementById("newGameBtn");
+  return JSON.stringify({ h:innerHeight, sy:Math.round(scrollY||0), btn:R(b), disabled: !!(b && b.disabled), text: b ? b.textContent.trim() : null,
+    words: p ? p.textContent : null, shown: !!(p && p.style.display!=="none" && R(p)), wordsBox: R(p), inBar: !!(p && bar && bar.contains(p)),
+    newGame: ng ? ng.disabled : null, errs: (window.__errs||[]).length }); })()'''
+
+
+def look(host):
+    R.B.call('Emulation.setDeviceMetricsOverride', {'width': 390, 'height': 844, 'deviceScaleFactor': 2, 'mobile': True}, session=host)
+    js(host, 'window.scrollTo(0,0); true'); time.sleep(0.6)
+    return R.json(host, STATE)
+
+
+def scene(game, name, games, login, flag, held):
+    global R
+    import rig
+    print('\n%s: %s' % (game.upper(), name))
+    page = '/app/%s/host.html' % game
+    R = rig.Rig(host_pages=(page,))
+    R.srv.handle_error = lambda request, client_address: None
+    try:
+        W = R.W
+        seed(W, games, login, flag)
+        t1, tv = R.open('/tv?venue=' + W.info['slug'], width=1280, height=720)
+        t2, host = R.open(page + '?venue=' + W.info['venue'], width=390, height=844)
+        ok('%s: the console loads and asks /host/hosted-by' % game, R.until(host, 'document.readyState==="complete" && !!document.getElementById("startBtn")', 40) is True
+           and R.until(host, 'true', 1) is True)
+        for _ in range(40):
+            if '/host/hosted-by' in W.calls: break
+            time.sleep(0.25)
+        ok('%s: the console asked /host/hosted-by (the one answer it already asks for)' % game, '/host/hosted-by' in W.calls, W.calls[-20:])
+        time.sleep(2.5)
+        m = look(host)
+        tag = '%s %s' % (game, name)
+        if held:
+            ok(tag + ': the start button is greyed', m['disabled'] is True, m)
+            ok(tag + ': the lock\'s own words sit under it, inside the start bar', m['shown'] and m['words'] == WORDS and m['inBar'], m)
+            ok(tag + ': the words are on screen with the page not scrolled (bottom %s of %d)' % (m['wordsBox'] and m['wordsBox']['bottom'], m['h']),
+               bool(m['wordsBox']) and m['wordsBox']['bottom'] <= m['h'] and m['sy'] == 0 and bool(m['btn']) and m['wordsBox']['top'] >= m['btn']['bottom'] - 1, m)
+            before = W.calls.count('/session') + W.calls.count('/host/game')
+            js(host, '(function(){ var b=document.getElementById("startBtn"); b.disabled=false; b.click(); return true; })()')   # even forced live, a tap starts nothing
+            time.sleep(1.5)
+            ok(tag + ': a tap (even on a button forced live) opens no session and starts no game',
+               W.calls.count('/session') + W.calls.count('/host/game') == before and look(host)['disabled'] is True, W.calls[-10:])
+            other = 'setSel' if game == 'trivia' else 'patternSel'
+            ok(tag + ': the rest of the setup is still there to use (%s)' % other,
+               js(host, '(function(e){ return !!e && !e.disabled && e.offsetParent!==null; })(document.getElementById(%s))' % json.dumps(other)) is True)
+            if game == 'musical':
+                ok(tag + ': New game is greyed too', m['newGame'] is True, m)
+        else:
+            ok(tag + ': nothing is greyed: the start button works', m['disabled'] is False and re.search(r'^Open lobby$', m['text'] or '') is not None, m)
+            ok(tag + ': no held words', not m['shown'] and (m['words'] or '') == '', m)
+        ok(tag + ': no script errors on the console', m['errs'] == 0, js(host, 'JSON.stringify(window.__errs)'))
+    finally:
+        R.close()
+
+
+RUNS = {
+    'trivia-held':     lambda: scene('trivia', 'held (another login, the host has one)', ['trivia'], OTHER, True, True),
+    'trivia-nologin':  lambda: scene('trivia', 'the host has no login: not held', ['trivia'], None, True, False),
+    'trivia-own':      lambda: scene('trivia', 'the host\'s own login: not held', ['trivia'], rig_uid(), True, False),
+    'trivia-off':      lambda: scene('trivia', 'switch off: not held', ['trivia'], OTHER, False, False),
+    'musical-held':    lambda: scene('musical', 'held (link: trivia and musical bingo)', ['trivia', 'musical'], OTHER, True, True),
+    'musical-trivia-only': lambda: scene('musical', 'link is trivia only: musical bingo is the venue\'s own', ['trivia'], OTHER, True, False),
+}
+
+
+def rig_uid():
+    import rig
+    return rig.UID
+
+
+def main():
+    import gatelib
+    if not gatelib.hold_lock_or_refuse('host-plan-held-in-chrome.test.py', wait_s=int(os.environ.get('VP_WAIT_LOCK', '0') or 0)):
+        print('\n0 of 1 checks passed'); sys.exit(1)
+    which = [a for a in sys.argv[1:] if a in RUNS] or list(RUNS)
+    for k in which: RUNS[k]()
+    print('')
+    print(('%d FAILED, %d run' % (bad, ran)) if bad else ('ALL %d CHECKS PASSED' % ran))
+    sys.exit(1 if bad else 0)
+
+
+if __name__ == '__main__':
+    main()
