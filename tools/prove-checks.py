@@ -35324,6 +35324,10 @@ MUTATIONS = [
      '<meta name="description" content="Sign up as a trivia or musical bingo host on venueplay.">',
      '<meta name="description" content="Sign up as a trivia or music bingo host on venueplay.">',
      'the page\'s search description calls the game "music bingo" (it is musical bingo; review 30 Nov SHOULD 8)'),
+    ('test-host-signup-page.js', 'venueplay/app/vp-host-signup.js',
+     '      if (j && typeof j.start_id === "string" && j.start_id) { S.id = j.start_id; clearCode(); err("hCerr", WORDS.resent); return; }',
+     '      if (j && typeof j.start_id === "string" && j.start_id) S.id = j.start_id; clearCode(); err("hCerr", WORDS.resent); return;',
+     'Send it again says "We\'ve sent a new code" when nothing was sent (review fix round 2 SHOULD)'),
     # ---- 30 Nov 2026 (queue/host-signup, INBOX 854/973, slice S2): the host sign-up Worker routes, tools/test-host-signup-worker.js
     ('test-host-signup-worker.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      "function vhsOn(env) { return String(env.HOST_SIGNUP || '').trim().toLowerCase() === 'on' && !vpsStartOff(env); }",

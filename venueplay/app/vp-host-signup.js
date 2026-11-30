@@ -11,6 +11,7 @@
   var WORDS = {
     blip: "We couldn’t reach venueplay just then. Check your connection and press the button again.",
     resent: "We’ve sent a new code. It can take a minute to arrive.",
+    later: "We can’t send a code just now. Please try again later.",
     six: "Type the 6 numbers from the text.",
     name: "Enter your name.",
     mobile: "Enter your mobile (04...). We text your code to it.",
@@ -121,7 +122,12 @@
   function resend() {
     if (!S.id || S.resending || (S.resentAt && Date.now() - S.resentAt < 20000)) return;
     S.resending = true; S.resentAt = Date.now();
-    return post("/host-signup/resend", { start_id: S.id }).then(function (j) { S.resending = false; if (j && typeof j.start_id === "string" && j.start_id) S.id = j.start_id; clearCode(); err("hCerr", WORDS.resent); },
+    // "We've sent a new code" ONLY when the answer hands back a new start (a code really went); the quiet ok means nothing went.
+    return post("/host-signup/resend", { start_id: S.id }).then(function (j) {
+      S.resending = false;
+      if (j && typeof j.start_id === "string" && j.start_id) { S.id = j.start_id; clearCode(); err("hCerr", WORDS.resent); return; }
+      err("hCerr", (j && j.off && j.error) || WORDS.later);
+    },
       function () { S.resending = false; S.resentAt = 0; err("hCerr", WORDS.blip); });
   }
 
