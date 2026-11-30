@@ -11,14 +11,14 @@
         venue's own login out of trivia (game /host/game AND the console's /host/hosted-by), does the account page say
         the host pays (/account/summary host_plan_line), can HQ Record a bill (bill-preview then bill-record). The rules:
         nobody says "the host pays" or holds a venue unless HQ can bill it; an active billed host with a login is held
-        and named; with no login it is named and not held (VPH_LOCK_WITHOUT_LOGIN); any other row where they differ
-        must be a PENDING host (the open decision, printed)
+        and named; with no login it is named and not held (VPH_LOCK_WITHOUT_LOGIN); NO other row differs: a PENDING
+        host can neither be billed nor have hand billing switched on (queue/host-plan-fixes, the seam finding closed)
      b. the catch-up line with the hand-billing switch off then on: preview works, Record refused while off, the same
         figure recorded once it is on
      c. void then re-bill: a month not started is voided and recorded again; a started month voided is named as missed
         with its money on the next bill, never charged twice
-     d. sign-up makes a host with plan_on never true (the real vhsMakeHost), host-save cannot turn it on, Record is
-        refused until HQ's own switch turns it on
+     d. sign-up makes a host with plan_on never true (the real vhsMakeHost), host-save cannot turn it on, HQ's switch
+        and Record are refused while it is pending, and once HQ makes it Live the switch turns it on and Record works
      e. HQ > Hosts loads once with every button (hand billing, Record a bill, Void with reason, Give access, Take off
         the plan) and every value from the database escaped; the file writes HTML only through listHtml
 
@@ -126,10 +126,14 @@ function hostedBy() {
   check('Record a bill only for plan_on true, a live link and a venue with no account of its own', rows.every(function (r) {
     return !r.rec || (r.st.plan_on && r.st.link === 'active' && !r.st.founding); }));
   open = rows.filter(function (r) { return r.rec && !(r.lock && r.line) && !(r.st.status === 'active' && !r.st.login); });
-  check('every other row where they differ is a PENDING host (the open decision below), never a paused, ended or active one',
-    open.every(function (r) { return r.st.status === 'pending'; }), open.map(function (r) { return r.st; }));
-  print('  OPEN (main/Dean): ' + open.length + ' row(s): a PENDING host with hand billing on can be billed, yet the lock does not hold and the');
-  print('  account page does not say the host pays (both need status active). Record a bill accepts active OR pending.');
+  check('the four agree in EVERY row: no row is billable without being held and named (or named, with no login)',
+    open.length === 0, open.map(function (r) { return r.st; }));
+  check('a PENDING host is never billable, held or named in any of its 16 rows (even with hand billing on)', rows.filter(function (r) { return r.st.status === 'pending'; })
+    .every(function (r) { return !r.rec && !r.lock && !r.grey && !r.line; }), rows.filter(function (r) { return r.st.status === 'pending' && (r.rec || r.lock || r.line); }).map(function (r) { return r.st; }));
+  check('...and the billable rows are exactly the 2 ACTIVE + hand billing on + live link + no own account rows', rows.filter(function (r) { return r.rec; }).length === 2 &&
+    rows.filter(function (r) { return r.rec; }).every(function (r) { return r.st.status === 'active'; }), rows.filter(function (r) { return r.rec; }).map(function (r) { return r.st; }));
+  print('  ' + open.length + ' row(s) disagree. A PENDING host: Record a bill, the preview and the hand-billing switch (on) all say');
+  print('  "This host is not active yet: activate them first." (409); the lock and the account line need active too.');
 
   print('\nb. THE CATCH-UP LINE WITH THE HAND-BILLING SWITCH OFF, THEN ON');
   a.world();
@@ -200,10 +204,17 @@ function hostedBy() {
   check('host-save cannot turn hand billing on (one door)', hs.status === 400 && row.plan_on === false, hs.body);
   a.DB.vp_host_venues.push({ id: a.U(309), host_id: row.id, venue_id: V3, games: ['trivia'], nights: [], team_count: 4, pending_team_count: null, status: 'active', started_at: '2026-11-03T00:00:00Z' });
   var r1 = await previewAndRecord(row.id, '2026-12-01', '2027-01-01');
-  check('Record a bill refused for the new host until HQ turns hand billing on', r1.pv.status === 200 && r1.rc.status === 409 && /Hand billing is off/.test(r1.rc.body.error) && a.DB.vp_host_bills.length === 0, r1.rc.body);
+  var sw0 = await a.call('/admin/host-plan/manual-billing', { host_id: row.id, on: true }, ADMIN);
+  check('while the new host is PENDING: no preview, no Record a bill, and HQ\'s switch will not turn hand billing on (409, plain words)',
+    r1.pv.status === 409 && r1.rc.status === 409 && /^This host is not active yet: activate them first\./.test(r1.rc.body.error) &&
+    sw0.status === 409 && sw0.body.error === 'This host is not active yet: activate them first. Nothing was changed.' && row.plan_on === false && a.DB.vp_host_bills.length === 0, [r1.rc.body, sw0.body]);
+  var act0 = await a.call('/admin/host-plan/host-save', { id: row.id, status: 'active' }, ADMIN);
+  var r1b = await previewAndRecord(row.id, '2026-12-01', '2027-01-01');
+  check('HQ makes the host Live: the preview works, Record is still refused until hand billing is on', act0.status === 200 && row.status === 'active' &&
+    r1b.pv.status === 200 && r1b.rc.status === 409 && /Hand billing is off/.test(r1b.rc.body.error) && a.DB.vp_host_bills.length === 0, [act0.body, r1b.rc.body]);
   var sw = await a.call('/admin/host-plan/manual-billing', { host_id: row.id, on: true }, ADMIN);
   var r2 = await previewAndRecord(row.id, '2026-12-01', '2027-01-01');
-  check('HQ\'s switch on: the same bill now records ($10.00, 4 teams) (the host is still pending: see the open decision in a)', sw.status === 200 && r2.rc.status === 200 && r2.pv.body.total_cents === 1000, [sw.body, r2.rc.body]);
+  check('HQ\'s switch on (host Live): the same bill now records ($10.00, 4 teams)', sw.status === 200 && r2.rc.status === 200 && r2.pv.body.total_cents === 1000, [sw.body, r2.rc.body]);
   check('the host\'s own page says hand billing is on only after the switch', (await a.call('/host-plan/me', {}, SIGNUP)).body.host.plan_on === true);
 
   print('\ne. HQ > HOSTS LOADS ONCE WITH EVERY NEW BUTTON, EVERY VALUE ESCAPED');

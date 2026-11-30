@@ -29460,6 +29460,9 @@ const VPH_DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
    on HQ's hand bill; HQ types what it actually billed, and that is what is recorded. */
 const VPH_TEAM_RATE_CENTS = 250;
 const VPH_STATUSES = ['pending', 'active', 'paused', 'ended'];
+/* Hand billing, a bill preview and Record a bill need an ACTIVE host: the venue lock and the account line count only an
+   active host, so a host still setting up is never billed (host plan rehearsal 30 Nov, the seam finding). */
+const VPH_NOT_ACTIVE = 'This host is not active yet: activate them first.';
 /* WHEN HQ BILLS A HOST: THE MONTH AHEAD (Dean, 30 Nov 2026: hosts are billed the month ahead, "They know how many people
    they get to it so that's fine"). The two values: 'advance' = the bill for a period is issued before (or as) it starts,
    from the counts expected for it; 'arrears' = the bill is for the period just run. ONLY 'advance' is built: with any
@@ -29957,10 +29960,14 @@ async function vphAdminManualBilling(request, env, json) {
   if (!h) return json({ error: 'No such host.' }, 404);
   if (h.status === 'paused') return json({ error: h.trading_name + ' is paused, so hand billing is left as it is. Start the host again first. Nothing was changed.' }, 409);
   if (h.status !== 'active' && h.status !== 'pending') return json({ error: h.trading_name + ' is closed, so hand billing stays off. Nothing was changed.' }, 409);
+  /* A host still setting up (pending) cannot have hand billing turned ON: the venue lock and the account line only
+     count an ACTIVE host, so a pending one billed by hand would pay while its venue's own login still ran its games
+     (host plan rehearsal 30 Nov, the seam finding). Turning it OFF stays open (the safe way). */
+  if (on === true && h.status !== 'active') return json({ error: VPH_NOT_ACTIVE + ' Nothing was changed.' }, 409);
   if (h.billing_mode !== 'manual') return json({ error: 'Only hand billing exists for hosts. Nothing was changed.' }, 409);
   const was = h.plan_on === true;
   if (was === on) return json({ ok: true, unchanged: true, plan_on: was });
-  const out = await vphWrite(env, 'PATCH', 'vp_host_accounts', 'id=eq.' + encodeURIComponent(id) + '&plan_on=eq.' + was + '&status=in.(active,pending)',
+  const out = await vphWrite(env, 'PATCH', 'vp_host_accounts', 'id=eq.' + encodeURIComponent(id) + '&plan_on=eq.' + was + (on ? '&status=eq.active' : '&status=in.(active,pending)'),
     { plan_on: on, updated_at: new Date().toISOString() });
   if (!Array.isArray(out) || !out.length) return json({ error: h.trading_name + ' changed while you were looking. Refresh and try again. Nothing was changed.' }, 409);
   await vphEvent(env, id, null, 'host_manual_billing', { from: was, to: on, status: h.status }, a.actorId, a.label);
@@ -30150,6 +30157,7 @@ async function vphAdminBillPreview(request, env, json) {
   const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
   if (VPH_BILL_TIMING !== 'advance') return json({ error: 'Host billing is set up for the month ahead only. Nothing was worked out.' }, 409);
   const x = await vphBillInputs(env, _b.body); if (x.error) return json({ error: x.error }, x.status);
+  if (x.host.status === 'pending') return json({ error: VPH_NOT_ACTIVE + ' Nothing was worked out.' }, 409);
   return json({ ok: true, host: x.host.trading_name, plan_on: x.host.plan_on === true, period_start: x.ps, period_end: x.pe, ...x.bill });
 }
 
@@ -30162,7 +30170,8 @@ async function vphAdminBillRecord(request, env, json) {
   const b = _b.body;
   if (VPH_BILL_TIMING !== 'advance') return json({ error: 'Host billing is set up for the month ahead only. Nothing was recorded.' }, 409);
   const x = await vphBillInputs(env, b); if (x.error) return json({ error: x.error }, x.status);
-  if (x.host.status !== 'active' && x.host.status !== 'pending') return json({ error: x.host.trading_name + ' is paused or closed, so is not billed ahead. Nothing was recorded.' }, 409);
+  if (x.host.status === 'pending') return json({ error: VPH_NOT_ACTIVE + ' Nothing was recorded.' }, 409);
+  if (x.host.status !== 'active') return json({ error: x.host.trading_name + ' is paused or closed, so is not billed ahead. Nothing was recorded.' }, 409);
   if (x.host.plan_on !== true) return json({ error: 'Hand billing is off for ' + x.host.trading_name + ', so no bill can be recorded. Turn it on in HQ > Hosts first. Nothing was recorded.' }, 409);
   if (x.host.billing_mode !== 'manual') return json({ error: 'Only hand billing exists for hosts. Nothing was recorded.' }, 409);
   const amount = typeof b.amount_cents === 'number' ? b.amount_cents : NaN;

@@ -142,7 +142,7 @@ var SW = '/admin/host-plan/manual-billing';
   check('...one audit row: from off to on, who did it', e1.length === 1 && e1[0].host_id === HB && e1[0].detail.from === false && e1[0].detail.to === true && e1[0].actor === ACCTS && e1[0].actor_label === 'Accounts', e1);
   check('...the audit row holds no personal data (no name, email or mobile)', Object.keys(e1[0].detail).sort().join() === 'from,status,to' && JSON.stringify(e1[0]).indexOf('Bob') < 0, e1[0]);
   var patch = acctWrites()[0] || { url: '' };
-  check('...the write only lands if the row is still as read: same plan_on and still active or setting up', /plan_on=eq\.false/.test(patch.url) && /status=in\.\(active,pending\)/.test(patch.url), patch.url);
+  check('...the write only lands if the row is still as read: same plan_on and still ACTIVE (turning on)', /plan_on=eq\.false/.test(patch.url) && /&status=eq\.active$/.test(patch.url), patch.url);
   LOG = [];
   var on2 = await call(SW, { host_id: HB, on: true }, ADMIN);
   check('switching on what is already on: ok, says unchanged, writes nothing, no second audit row', on2.status === 200 && on2.body.unchanged === true && acctWrites().length === 0 && ev('host_manual_billing').length === 1, on2);
@@ -158,8 +158,26 @@ var SW = '/admin/host-plan/manual-billing';
   var rec2 = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 3000 }, ADMIN);
   check('switched back on, the same bill records (the switch is the only thing that stopped it)', rec2.status === 200 && DB.vp_host_bills.length === 1, rec2);
 
+  /* A host still setting up (pending) is never billed (rehearsal 30 Nov, the seam finding): the lock and the account
+     line count only an active host, so hand billing waits until HQ makes them Live. */
+  LOG = []; var evC = ev('host_manual_billing').length;
   var onC = await call(SW, { host_id: HC, on: true }, ADMIN);
-  check('a host still setting up (pending) can be switched on', onC.status === 200 && host(HC).plan_on === true, onC);
+  check('a host still setting up (pending) CANNOT be switched on: 409 in plain words, nothing written, no audit',
+    onC.status === 409 && onC.body.error === 'This host is not active yet: activate them first. Nothing was changed.' && host(HC).plan_on === false && acctWrites().length === 0 && ev('host_manual_billing').length === evC, onC);
+  host(HC).plan_on = true; LOG = [];
+  var offC = await call(SW, { host_id: HC, on: false }, ADMIN);
+  var pOff = acctWrites()[0] || { url: '' };
+  check('...but a pending host found with it on can be switched OFF (the safe way), the write still checks active or setting up',
+    offC.status === 200 && host(HC).plan_on === false && /&status=in\.\(active,pending\)$/.test(pOff.url), [offC, pOff.url]);
+  host(HC).plan_on = true; LOG = [];
+  var unC = await call(SW, { host_id: HC, on: true }, ADMIN);
+  check('...and "on" for a pending host already on is refused too, never answered "unchanged"', unC.status === 409 && /not active yet/.test(unC.body.error) && acctWrites().length === 0, unC);
+  var pvC = await call('/admin/host-plan/bill-preview', { host_id: HC, period_start: '2026-12-01', period_end: '2027-01-01' }, ADMIN);
+  var rcC = await call('/admin/host-plan/bill-record', { host_id: HC, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 0 }, ADMIN);
+  check('a pending host has no bill preview and no Record a bill (409, plain words), even with hand billing on; nothing recorded',
+    pvC.status === 409 && pvC.body.error === 'This host is not active yet: activate them first. Nothing was worked out.' &&
+    rcC.status === 409 && rcC.body.error === 'This host is not active yet: activate them first. Nothing was recorded.' && DB.vp_host_bills.length === 1, [pvC, rcC]);
+  host(HC).plan_on = false;
 
   world();
   host(HB).status = 'paused';
