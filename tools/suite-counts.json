@@ -908,7 +908,7 @@
   "counted_by": "lines"
  },
  "tools/test-console-status-area.js": {
-  "checks": 99,
+  "checks": 104,
   "counted_by": "lines"
  },
  "tools/test-console-venue-from-link.js": {
@@ -2548,7 +2548,7 @@
   "counted_by": "lines"
  },
  "tools/musical-console-fits-phone-in-chrome.test.py": {
-  "checks": 96,
+  "checks": 99,
   "counted_by": "lines"
  },
  "tools/musical-console-sound-in-chrome.test.py": {

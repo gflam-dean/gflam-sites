@@ -189,6 +189,20 @@ def play():
            r.ask(h, 'document.getElementById("claimQueue").innerText.slice(0,200)'))
         time.sleep(1.2)
         fits(r, h, 'claim', 'Ann')
+        # A CLAIM IS WAITING (real night 30 Nov 2026, INBOX 985 step 7): the sticky New game / End game bar sat over Confirm winner /
+        # Not a winner, play on. At each phone size the claim is scrolled in as the console does on arrival (nearest edge), and both
+        # buttons must be wholly on screen and be the thing a tap at their centre lands on (nothing painted over them).
+        for (w, hh) in ((390, 844), (375, 667), (360, 640)):
+            size(r, h, w, hh)
+            r.ask(h, 'document.getElementById("claimQueue").scrollIntoView({block:"nearest"}); true'); time.sleep(0.5)
+            t = r.json(h, r"""(function(){ function hit(e){ if(!e) return null; var b=e.getBoundingClientRect(); if(b.top<0||b.bottom>innerHeight) return false;
+                var x=document.elementFromPoint(b.left+b.width/2,b.top+b.height/2); return !!x && (x===e||e.contains(x)); }
+              var eb=document.getElementById("endBar");
+              return JSON.stringify({confirm:hit(document.querySelector('#claimQueue [data-act="confirm"]')), reject:hit(document.querySelector('#claimQueue [data-act="reject"]')),
+                endPos: eb ? getComputedStyle(eb).position : null}); })()""")
+            png(r, h, 'musical-host-claim-buttons-%dx%d.png' % (w, hh))
+            ok('claim at %dx%d: Confirm winner and Not a winner, play on are on screen and nothing covers them (the End game bar is not sticky while a claim waits)' % (w, hh),
+               t.get('confirm') is True and t.get('reject') is True and t.get('endPos') == 'static', t)
         ok('no script errors on the console', r.ask(h, 'window.__errs.length') == 0, r.ask(h, 'JSON.stringify(window.__errs)'))
         r.close_tab(tid); r.close_tab(t1)
     finally:

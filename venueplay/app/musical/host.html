@@ -266,6 +266,13 @@
     body.vp-live #claimQueue .claimcard:first-child{margin-top:0;padding-top:4px}
   }
 
+  /* A CLAIM IS WAITING (real night 30 Nov 2026, INBOX 985 step 7): the sticky New game / End game bar sat over Confirm winner /
+     Not a winner, play on, so on a 390, 375 or 360 phone the host had to scroll to confirm. While a claim waits (renderClaimQueue
+     sets vp-claimwait on the body) the bar stops being sticky and sits at the foot of the console as on a desktop, so it cannot
+     cover the prize buttons; the claim scrolls in clear of the sticky header. The bingo console does the same (81a92b132). */
+  body.vp-live.vp-claimwait #endBar{position:static}
+  #claimQueue{scroll-margin:64px 0 12px}
+
   /* Host-visible error bar. Sits inside the sticky header so it is on screen in every view
      and while the host is scrolled down mid-round. hostError() is the ONLY error surface:
      the small status pill is for connection state only. */
@@ -1718,6 +1725,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
     (typeof showRoundPin==="function" && showRoundPin());   // guarded: suites lift this function and run it alone
     var q=$("claimQueue"), head=$("claimHead");
     var n=G.claims.length;
+    if(document.body && document.body.classList) document.body.classList.toggle("vp-claimwait", n>0);   // a waiting claim unsticks the End game bar (30 Nov 2026)
     if(!n){
       if(head) head.textContent="Claims";
       q.innerHTML='<div class="claimempty">No claims yet. When a player claims and the pattern checks out against the songs played, it lands here for you to confirm.</div>';

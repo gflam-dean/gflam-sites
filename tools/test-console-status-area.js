@@ -443,6 +443,33 @@ section('Bingo: a long pattern name wraps inside its box on a 360 to 420 px shor
      k640 >= 0 && k340 >= 0 && i > k640 && i < k340, [k640, i, k340]);
 })();
 
+/* A CLAIM IS WAITING ON THE MUSICAL CONSOLE (real night 30 Nov 2026, INBOX 985 step 7): on a 390x844 phone the sticky New game /
+   End game bar sat over Confirm winner / Not a winner, play on (measured in headless Chrome at 390x844, 375x667 and 360x640:
+   builds/row-fix985AD-30nov.md). renderClaimQueue (lifted and RUN here) puts vp-claimwait on the body while a claim waits and
+   takes it off when none does; one top-level rule (every phone width, not only a short one) then unsticks the bar. */
+section('Musical console: a waiting claim unsticks the End game bar so it cannot cover Confirm winner / Not a winner');
+(function () {
+  var MU = readFile('venueplay/app/musical/host.html'), fn = lift(MU, 'renderClaimQueue');
+  function cls() { var set = {}; return { set: set, toggle: function (c, on) { if (on) set[c] = 1; else delete set[c]; }, contains: function (c) { return !!set[c]; } }; }
+  var body = { classList: cls() }, els = { claimQueue: { innerHTML: '', scrollIntoView: function () {} }, claimHead: { textContent: '' } };
+  var G = { claims: [], pattern: 'line', playedOrder: [1] };
+  var run = new Function('document', '$', 'G', 'esc', 'PATTERN_NAMES', 'claimClock', 'renderClaimCard', fn + '\nreturn renderClaimQueue;')(
+    { body: body }, function (id) { return els[id] || null; }, G, function (x) { return String(x); }, { line: 'One line across' }, function () { return ''; }, function () {});
+  run(false);
+  ok('musical: with no claim the body has no vp-claimwait (the End game bar stays sticky)', !body.classList.contains('vp-claimwait'), JSON.stringify(body.classList.set));
+  G.claims = [{ name: 'Table Six', cardNo: '001', cells: [], claimId: 'c1' }];
+  run(true);
+  ok('musical: a waiting claim puts vp-claimwait on the body, and Confirm winner is drawn', body.classList.contains('vp-claimwait') && /Confirm winner/.test(els.claimQueue.innerHTML), JSON.stringify(body.classList.set));
+  G.claims = [];
+  run(false);
+  ok('musical: once the claim is settled vp-claimwait comes off again (the bar is sticky for the rest of the game)', !body.classList.contains('vp-claimwait'), JSON.stringify(body.classList.set));
+  var css = MU.slice(MU.indexOf('<style'), MU.indexOf('</style>')).replace(/\/\*[\s\S]*?\*\//g, '');
+  var at = css.indexOf('body.vp-live.vp-claimwait #endBar{position:static}'), depth = 0;
+  for (var k = 0; k < at; k++) { if (css[k] === '{') depth++; else if (css[k] === '}') depth--; }
+  ok('musical: the rule body.vp-live.vp-claimwait #endBar{position:static} is there at the top level (every phone size, not one media query)', at >= 0 && depth === 0, [at, depth]);
+  ok('musical: the End game bar is still the shared sticky action bar when no claim waits', /<div class="vp-actionbar" id="endBar">/.test(MU));
+})();
+
 print('');
 print(ran - bad + ' of ' + ran + ' checks passed');
 if (bad) throw new Error(bad + ' failed');
