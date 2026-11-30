@@ -6642,6 +6642,11 @@ MUTATIONS = [
      "  if (id.indexOf('vphost_') === 0) return 'host';\n",
      '',
      'host sign-up codes are counted as Supabase sign-ins (auth), with no cap of their own'),
+    # 30 Nov 2026 (queue/host-signup-fix2, review SHOULD 6): the review's BLIND "contains vph" loosening
+    ('sms-hook-caps.test.js', 'venueplay-backend/worker/venueplay-sms-hook.js',
+     "  if (id.indexOf('vphost_') === 0) return 'host';\n",
+     "  if (id.indexOf('vph') !== -1) return 'host';\n",
+     'any webhook-id that merely CONTAINS vph is read as a host sign-up code'),
     ('sms-hook-caps.test.js', 'venueplay-backend/worker/venueplay-sms-hook.js',
      'tryit: 60, host: 100 },',
      'tryit: 60, host: 100000 },',

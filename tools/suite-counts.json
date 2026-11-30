@@ -2416,7 +2416,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/sms-hook-caps.test.js": {
-  "checks": 125,
+  "checks": 126,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/sms-hook-failover.test.js": {

@@ -440,6 +440,8 @@ function noNumbersOrCode(text) {
   TABLE = {}; TICKETS = [];
   x = await run(capsEnv("on"), fresh("61460000009"), { id: "vphost_1" });
   pass("host: a vphost_ code counts as source host, and is sent", x.status === 200 && /source=host/.test(x.logs), x.logs);
+  x = await run(capsEnv("on"), fresh("61460000012"), { id: "msg_vphost_x" });
+  pass("host: only a webhook-id that STARTS with vphost_ is host (msg_vphost_x stays auth)", /source=auth/.test(x.logs) && !/source=host/.test(x.logs), x.logs);
   seed("sms:src:host:d", 86400, 100);
   x = await run(capsEnv("on"), fresh("61460000010"), { id: "vphost_2" });
   pass("host over its DAILY cap (100) refuses a new number", x.status === 429 && /source=host/.test(x.logs) && /rule=sourceDay/.test(x.logs), x.logs);
