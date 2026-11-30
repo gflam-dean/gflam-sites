@@ -2967,9 +2967,11 @@
              text:G.current.text, options:G.current.options, endsAt:G.current.endsAt,
              secs:remainingSecs(), colour:G.colour, buzzer:(G.buzzer===true && G.buzzWhere!=="device"), sounds:G.sounds===true, countdown:tvCountdown(), sound_where:(G.buzzWhere==="device"?"device":"tv"), imageUrl:(G.current.imageUrl||""), double:isDouble(G.current.qseq), dround:dRound(G.current.qseq) });
       if(remainingSecs()<=0) send({ t:"lock" });
-    } else if(G.status==="reveal" && G.current){
-      send(withFin({ t:"reveal", qseq:G.current.qseq, correctIndex:G.current.correctIndex,
-             options:G.current.options, split:(G.split||[]), leaderboard:G.board, imageUrl:(G.current.imageUrl||"") }));
+    } else if(G.status==="reveal" && G.current && !G.introOn){   // never over the round intro: the status stays "reveal" for its 2.6 s (1 Dec 2026)
+      var _ra=withFin({ t:"reveal", qseq:G.current.qseq, correctIndex:G.current.correctIndex,
+             options:G.current.options, split:(G.split||[]), leaderboard:G.board, imageUrl:(G.current.imageUrl||"") });
+      _ra.board=false;   // as reveal() and the TV's hello: the TV never rolls to a board by itself
+      send(_ra);
     } else if(G.status==="ended" && G.board.length){
       if(G.finale) sendFinale(); else send({ t:"podium", top:G.board.slice(0,3), rows:G.board });
     }

@@ -1736,7 +1736,7 @@
   "counted_by": "lines"
  },
  "tools/test-trivia-15-oct.js": {
-  "checks": 115,
+  "checks": 120,
   "counted_by": "lines"
  },
  "tools/test-trivia-endnight.js": {
