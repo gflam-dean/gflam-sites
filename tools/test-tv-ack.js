@@ -1,8 +1,8 @@
 /* THE TV'S "GOT IT" AND "THE TV ISN'T RESPONDING" (Jobs row 277; Dean, 7 Nov 2026).
 
    Dean: the TV never shows connected/disconnected. The TV answers each host step with a tiny "got it";
-   if the host's iPad gets no answer in about 5 s, the console says
-       "The TV isn't responding. Check it is on and showing the venueplay screen."
+   if the host's iPad gets no answer in a few seconds (VPTvAck.WAIT_MS, 8 s), the console says
+       "No TV has answered. Check the TV is switched on and showing venueplay."
    No regular polling: only while a game runs, over the live channel, never the database.
 
    This RUNS (a fake channel and a virtual clock, no network):
@@ -22,7 +22,8 @@ var check = RIG.check;
 var GLOBAL = this;
 load('venueplay/app/vp-tvack.js');
 var ACK = GLOBAL.VPTvAck;
-var MSG = "The TV isn't responding. Check it is on and showing the venueplay screen.";
+var MSG = "No TV has answered. Check the TV is switched on and showing venueplay.";
+var W = ACK.WAIT_MS;
 
 function memStore() { var m = {}; return { getItem: function (k) { return m.hasOwnProperty(k) ? m[k] : null; }, setItem: function (k, v) { m[k] = String(v); }, removeItem: function (k) { delete m[k]; }, _m: m }; }
 function newTv(step) { return { t: 'tv_here', got: step, ack: 1 }; }
@@ -30,8 +31,11 @@ function newTv(step) { return { t: 'tv_here', got: step, ack: 1 }; }
 /* ---------------------------------------------------------------- 1. the shared timer */
 print('\n1. the shared timer (/app/vp-tvack.js)');
 check('the line is the one in the design, word for word', ACK && ACK.MSG === MSG, ACK && ACK.MSG);
-check('one timer per step is 5 seconds', ACK.WAIT_MS === 5000);
-check('no em dash or en dash in the line', !/[—–]/.test(MSG));
+check('ONE WORDING: the line is the same sentence /app/vp-tvclaim.js says for the same fault',
+      readFile('venueplay/app/vp-tvclaim.js').indexOf('"' + MSG + '"') > 0);
+check('Dean\'s own sheet words are kept beside it, for his choice', ACK.MSG_DEAN === "TV isn't responding: check it's on and showing venueplay");
+check('the wait is ONE named constant, 8 seconds (the review\'s advice; Dean\'s sheet says about 5: his call)', ACK.WAIT_MS === 8000 && W === 8000);
+check('no em dash or en dash in either wording', !/[—–]/.test(MSG + ACK.MSG_DEAN));
 (function () {
   var shown = [], hidden = [], store = memStore();
   var a = ACK.make({ steps: { question: 1, reveal: 1 }, key: 'ABCDEF', store: store,
@@ -42,7 +46,7 @@ check('no em dash or en dash in the line', !/[—–]/.test(MSG));
   check('the page\'s own object is not changed (the phones\' copy carries no number)', q.step === undefined);
   check('housekeeping is not a step: host_here, players and session go out untouched',
         a.stamp({ t: 'host_here' }).step === undefined && a.stamp({ t: 'players', count: 3 }).step === undefined && a.stamp({ t: 'session' }).step === undefined);
-  a.sent(s1); RIG.advance(6000);
+  a.sent(s1); RIG.advance(W + 1000);
   check('NO TV HEARD YET: a console that has never heard a TV says nothing (a night with no screen is fine)', shown.length === 0 && a.pending() === 0, shown);
   a.heard({ t: 'tv_here', hello: true, ack: 1 });
   check('a new TV\'s hello alone does not arm it (only a real got does)', a.armed() === false);
@@ -50,41 +54,43 @@ check('no em dash or en dash in the line', !/[—–]/.test(MSG));
   var s2 = a.stamp({ t: 'reveal' }); a.sent(s2);
   a.heard(newTv(s2.step));
   check('THE FIRST got ARMS IT', a.armed() === true);
-  check('...and is remembered on this device for this screen code', store.getItem('vpTvAck:ABCDEF') === '1', store._m);
+  check('...and is remembered for this tab and screen code, with the time it was heard', +store.getItem('vpTvAck:ABCDEF') === RIG.now(), store._m);
 
   var s3 = a.stamp({ t: 'question' }); a.sent(s3);
   check('a sent step has one timer', a.pending() === 1);
   RIG.advance(1200); a.heard(newTv(s3.step));
   check('TV ANSWERS IN TIME: the timer is cancelled and nothing is shown', a.pending() === 0 && shown.length === 0);
-  RIG.advance(6000);
-  check('...and still nothing five seconds later', shown.length === 0);
+  RIG.advance(W + 1000);
+  check('...and still nothing a wait later', shown.length === 0);
 
   /* the TV is switched off */
   var s4 = a.stamp({ t: 'question' }); a.sent(s4);
-  RIG.advance(4900);
-  check('TV OFF: 4.9 seconds with no answer: not yet', shown.length === 0);
+  RIG.advance(W - 100);
+  check('TV OFF: 7.9 seconds with no answer: not yet', shown.length === 0);
   RIG.advance(200);
-  check('TV OFF: 5 SECONDS WITH NO ANSWER: the line, once', shown.length === 1 && shown[0] === MSG && a.showing(), shown);
-  var s5 = a.stamp({ t: 'reveal' }); a.sent(s5); RIG.advance(6000);
+  check('TV OFF: 8 SECONDS WITH NO ANSWER: the line, once', shown.length === 1 && shown[0] === MSG && a.showing(), shown);
+  var s5 = a.stamp({ t: 'reveal' }); a.sent(s5); RIG.advance(W + 1000);
   check('a second missed step does not put it up again on top of itself', shown.length === 1, shown.length);
   a.heard({ t: 'tv_here', ack: 1 });
-  check('a routine tv_here with no number does not claim the step landed', a.showing() === true && hidden.length === 0);
+  check('ANY word from a new TV takes it down (a got lost while the iPad was locked does not leave it up)', a.showing() === false && hidden.length === 1 && a.silent() === false);
 
   /* the TV comes back */
+  a.sent(a.stamp({ t: 'question' })); RIG.advance(W + 100);
+  check('missed again: shown again', shown.length === 2 && a.showing());
   var s6 = a.stamp({ t: 'question' }); a.sent(s6); RIG.advance(300);
   a.heard(newTv(s6.step));
-  check('TV BACK: the next answer takes it down, by itself', a.showing() === false && hidden.length === 1 && hidden[0] === MSG, hidden);
-  a.sent(a.stamp({ t: 'question' })); RIG.advance(5100);
-  check('missed again: shown again', shown.length === 2 && a.showing());
+  check('TV BACK: the next answer takes it down, by itself', a.showing() === false && hidden.length === 2 && hidden[1] === MSG, hidden);
+  a.sent(a.stamp({ t: 'question' })); RIG.advance(W + 100);
+  check('missed again: shown a third time', shown.length === 3 && a.showing());
   a.heard({ t: 'tv_here', hello: true, ack: 1 });
-  check('a TV saying hello after a reload takes it down too, and drops the old timers', a.showing() === false && a.pending() === 0 && hidden.length === 2);
+  check('a TV saying hello after a reload takes it down too, and drops the old timers', a.showing() === false && a.pending() === 0 && hidden.length === 3);
 
   /* a reply for an old step */
   var s7 = a.stamp({ t: 'question' }), s8 = a.stamp({ t: 'reveal' }); a.sent(s7); a.sent(s8);
   a.heard(newTv(s7.step));
   check('A REPLY FOR AN OLDER STEP settles that step only: the newer one still waits', a.pending() === 1);
-  RIG.advance(5100);
-  check('...and the newer one, unanswered, puts the line up', a.showing() === true && shown.length === 3);
+  RIG.advance(W + 100);
+  check('...and the newer one, unanswered, puts the line up', a.showing() === true && shown.length === 4);
   a.heard(newTv(s7.step));
   check('a late answer for an older step takes the line down: any got proves the TV is hearing this console', a.showing() === false && a.pending() === 0);
   var s9 = a.stamp({ t: 'question' }), s10 = a.stamp({ t: 'reveal' }); a.sent(s9); a.sent(s10);
@@ -97,18 +103,18 @@ check('no em dash or en dash in the line', !/[—–]/.test(MSG));
   check('A FLOOD: 200 steps in a moment are 200 timers, nothing sent but the steps themselves', a.pending() === 200);
   a.heard(newTv(last));
   check('...one answer to the last settles all 200 (a TV at its 20 a second cap can drop answers in a burst)', a.pending() === 0 && a.showing() === false);
-  RIG.advance(6000);
+  RIG.advance(W + 1000);
   check('...so nothing is shown after the flood', a.showing() === false);
 
   var sq = a.stamp({ t: 'question' });
   check('a step that never left this console (its own link down, still queued) starts no timer', a.pending() === 0 && sq.step > 0);
-  RIG.advance(6000);
+  RIG.advance(W + 1000);
   check('...so a console\'s own drop is never blamed on the TV', a.showing() === false);
   a.sent(sq); a.sent(sq);
   check('the same step sent twice keeps ONE timer', a.pending() === 1);
   a.heard(newTv(sq.step));
 
-  a.sent(a.stamp({ t: 'question' })); RIG.advance(5100);
+  a.sent(a.stamp({ t: 'question' })); RIG.advance(W + 100);
   check('shown before the console pairs with another screen', a.showing() === true);
   a.pair('ZZZZZZ');
   check('pairing with another screen takes it down and forgets the old timers', a.showing() === false && a.pending() === 0);
@@ -126,16 +132,16 @@ check('no em dash or en dash in the line', !/[—–]/.test(MSG));
   var shown = [], store = memStore();
   var a = ACK.make({ steps: { question: 1 }, key: 'OLDTV1', store: store, show: function (m) { shown.push(m); }, hide: function () {} });
   a.heard({ t: 'tv_here', hello: true });
-  for (var i = 0; i < 5; i++) { a.sent(a.stamp({ t: 'question' })); RIG.advance(3000); a.heard({ t: 'tv_here' }); RIG.advance(3000); }
+  for (var i = 0; i < 5; i++) { a.sent(a.stamp({ t: 'question' })); RIG.advance(W / 2); a.heard({ t: 'tv_here' }); RIG.advance(W / 2 + 1000); }
   check('OLD TV, NEW CONSOLE: a whole round of steps with only old-style answers: never "not responding"', shown.length === 0 && a.armed() === false, shown);
   /* armed by a new TV, then the pages roll back and the TV reloads as an old page */
   var s = a.stamp({ t: 'question' }); a.sent(s); a.heard(newTv(s.step));
-  check('a new TV arms it', a.armed() === true && store.getItem('vpTvAck:OLDTV1') === '1');
-  a.sent(a.stamp({ t: 'question' })); RIG.advance(5100);
+  check('a new TV arms it', a.armed() === true && +store.getItem('vpTvAck:OLDTV1') > 0);
+  a.sent(a.stamp({ t: 'question' })); RIG.advance(W + 100);
   check('...that TV goes quiet: the line', shown.length === 1);
   a.heard({ t: 'tv_here', hello: true });
   check('ROLLBACK: the old page\'s hello (no ack mark) disarms, forgets, and takes the line down', a.armed() === false && a.showing() === false && store.getItem('vpTvAck:OLDTV1') === null);
-  a.sent(a.stamp({ t: 'question' })); RIG.advance(6000);
+  a.sent(a.stamp({ t: 'question' })); RIG.advance(W + 1000);
   check('...and from then on the console is quiet, as it was before this change', shown.length === 1);
   var b = ACK.make({ steps: { question: 1 }, key: 'OLDTV1', store: store });
   check('...and a reloaded console is not armed either', b.armed() === false);
@@ -145,9 +151,9 @@ check('no em dash or en dash in the line', !/[—–]/.test(MSG));
   var t2 = ACK.make({ steps: { question: 1 }, key: 'TWOTV1', store: memStore(), show: function (m) { shown.push(m); }, hide: function () {} });
   var s1 = t2.stamp({ t: 'question' }); t2.sent(s1); t2.heard(newTv(s1.step)); t2.heard(newTv(s1.step));
   check('TWO NEW TVs both answering: nothing shown', shown.length === 0 && t2.pending() === 0);
-  var s2 = t2.stamp({ t: 'question' }); t2.sent(s2); t2.heard(newTv(s2.step)); RIG.advance(6000);
+  var s2 = t2.stamp({ t: 'question' }); t2.sent(s2); t2.heard(newTv(s2.step)); RIG.advance(W + 1000);
   check('ONE OF TWO switched off: the other still answers, so nothing is shown (the line means NO TV answered)', shown.length === 0);
-  var s3 = t2.stamp({ t: 'question' }); t2.sent(s3); RIG.advance(5100);
+  var s3 = t2.stamp({ t: 'question' }); t2.sent(s3); RIG.advance(W + 100);
   check('BOTH off: the line', shown.length === 1);
   var s4 = t2.stamp({ t: 'question' }); t2.sent(s4); t2.heard({ t: 'tv_here', ack: 1 }); t2.heard(newTv(s4.step));
   check('one comes back: down', t2.showing() === false);
@@ -300,7 +306,7 @@ CONSOLES.forEach(function (C) {
           C.sendFns.map(function (n) { return liftFn(S, n); }).join('') + liftTva(S) +
           'var _setErr=hostError; hostError=function(m,k){ _setErr(m,k); _errKey=k||""; };\n' +
           'TVA.pair("SCREEN-' + C.name.replace(/\W/g, '') + '");\n' +
-          'return { TVA: TVA, send: (typeof wallSend === "function" ? wallSend : send), setCh: function(c){ ch=c; subscribed=true; },\n' +
+          'return { TVA: TVA, send: (typeof wallSend === "function" ? wallSend : send), setCh: function(c){ ch=c; subscribed=true; }, setRoom: function(r){ _room=r; },\n' +
           '  hear: function(m){ ' + C.hear(S) + ' } };';
   } catch (e) { check(C.name + ': the send path, the TVA block and the tv_here handler can be lifted', false, e.message); return; }
   var page;
@@ -313,7 +319,7 @@ CONSOLES.forEach(function (C) {
 
   /* an OLD TV first */
   page.hear({ t: 'tv_here', hello: true });
-  for (var i = 0; i < 3; i++) { page.send(C.step); RIG.advance(6000); page.hear({ t: 'tv_here' }); }
+  for (var i = 0; i < 3; i++) { page.send(C.step); RIG.advance(W + 1000); page.hear({ t: 'tv_here' }); }
   check(C.name + ': OLD TV (answers without got): three missed-looking steps, the line NEVER goes up', problemText() !== MSG, problemText());
 
   /* a NEW TV */
@@ -323,13 +329,13 @@ CONSOLES.forEach(function (C) {
   check(C.name + ': a ' + C.step.t + ' goes to the TV with a step number', !!p && p.t === C.step.t && typeof p.step === 'number' && p.step > 0, p);
   RIG.advance(1000);
   page.hear({ t: 'tv_here', got: p && p.step, ack: 1 });
-  RIG.advance(6000);
+  RIG.advance(W + 1000);
   check(C.name + ': NEW TV answered in a second: nothing is shown', problemText() === lineBefore || problemText() === 'TV connected.', problemText());
 
   out.length = 0;
   page.send(C.step);
-  RIG.advance(5100);
-  check(C.name + ': TV SWITCHED OFF: no answer in 5 seconds: the line, where this console shows problems', problemText() === MSG, problemText());
+  RIG.advance(W + 100);
+  check(C.name + ': TV SWITCHED OFF: no answer in WAIT_MS: the line, where this console shows problems', problemText() === MSG, problemText());
   check(C.name + ': and the "connected" dot is no longer lit (the stuck "TV connected" fix)', !$('statusDot').classList.contains('on') && (C.problem === 'tvText' ? !$('tvDot').classList.contains('on') : true));
   if (C.problem === 'tvWarn') check(C.name + ': and the line is visible', $('tvWarn').style.display === '', $('tvWarn').style.display);
   out.length = 0;
@@ -344,8 +350,41 @@ CONSOLES.forEach(function (C) {
   page.send({ t: 'host_here' });
   check(C.name + ': housekeeping (host_here) carries no step number', out.length === 1 && out[0].step === undefined, out);
 
-  /* queued while the console's own link is down: no timer until it really leaves */
-  page.setCh({ send: function (m) { out.push(m.payload); } });
+  /* MUST 1 (review 30 Nov 2026): THE HOST'S OWN WI-FI IS NEVER REPORTED AS THE TV */
+  var L = { up: true, pong: true, queued: false };
+  function confirmFake(ms, cb) { var ok = L.pong; RIG.setTimeout(function () { cb(ok); }, ok ? 60 : ms); }
+  if (C.name === 'bingo') page.setRoom({ send: function (p) { out.push(p); return !L.queued; }, linked: function () { return L.up; }, confirm: confirmFake, state: function () { return L.up ? 'open' : 'reconnecting'; } });
+  else page.setCh({ send: function (m) { out.push(m.payload); }, linked: function () { return L.up; }, confirm: confirmFake, vpRoom: true });
+  function tvAgain() { page.hear({ t: 'tv_here', got: 999999999, ack: 1 }); }
+  var LONG = W + ACK.CONFIRM_MS + 1000;
+  L.up = false; page.send(C.step);
+  check(C.name + ': OWN LINK DOWN when the step goes (the room only queued it): no timer', page.TVA.pending() === 0, page.TVA.pending());
+  RIG.advance(LONG);
+  check(C.name + ': ...and no "No TV has answered" for the host\'s own drop', problemText() !== MSG, problemText());
+  L.up = true;
+  if (C.name === 'bingo') {
+    L.queued = true; page.send(C.step);
+    check('bingo: _room.send said it only QUEUED the step (socket not open): no timer', page.TVA.pending() === 0, page.TVA.pending());
+    RIG.advance(LONG);
+    check('bingo: ...and no line', problemText() !== MSG, problemText());
+    L.queued = false;
+  }
+  page.send(C.step); RIG.advance(W + 500);
+  check(C.name + ': console online, TV silent, the room answers its one ping: the line', problemText() === MSG, problemText());
+  tvAgain();
+  check(C.name + ': (the TV answers: down)', problemText() !== MSG, problemText());
+  page.send(C.step); RIG.advance(W / 2); L.up = false; RIG.advance(LONG);
+  check(C.name + ': CONSOLE DROPS MID-WAIT: the timer is cancelled, no line', problemText() !== MSG && page.TVA.pending() === 0, problemText());
+  check(C.name + ': ...and the TV is not marked silent for the host\'s own drop (the dot stays as it was)', $(C.problem === 'tvText' ? 'tvDot' : 'statusDot').classList.contains('on') && page.TVA.silent() === false);
+  L.up = true; tvAgain();
+  L.pong = false; page.send(C.step); RIG.advance(LONG);
+  check(C.name + ': Wi-Fi dead but the socket still looks open (no pong to the one ping): no line', problemText() !== MSG, problemText());
+  L.pong = true; tvAgain();
+  page.send(C.step); RIG.advance(W + 500);
+  check(C.name + ': (line up again for a silent TV)', problemText() === MSG, problemText());
+  L.up = false; RIG.advance(W + 100);
+  check(C.name + ': the console\'s own link goes while the line is up: it comes down, so the console\'s own "lost" message can be read', problemText() !== MSG, problemText());
+  L.up = true; tvAgain();
 });
 
 /* every step type a console numbers must be one its screen answers, or a working TV is called silent */
@@ -367,6 +406,138 @@ var SCREEN_TYPES = { trivia: typesOf(SRC.trivia, 'var HOST_TYPES='), musical: ty
 });
 check('members draw + purchase raffle: the members screen answers EVERY message (no HOST_TYPES gate before its answer)',
       /state\.hostSeen=true;[\s\S]{0,700}tvSend\(tvGot\(m, \{ t:"tv_here", showing:"members" \}\)\);/.test(SRC.members));
+
+/* ---------------------------------------------------------------- 5. never over another message */
+print('\n5. MUST 2 (review 30 Nov 2026): the line never writes over another message in the red bar, and never clears one');
+var BARS = [
+  { name: 'trivia', file: 'venueplay/app/trivia/host.html', step: { t: 'question', qseq: 1 },
+    errFns: ['friendlyMsg', 'placeErrBar', 'hostError', 'clearHostError'], errVars: 'var _errSticky=false;',
+    other: ['Trivia runs once a week at this venue. The next one is available from Tuesday.'], state: '_errSticky', want: true,
+    hear: function (S) { return block(S, '    if(m.t==="tv_here"){\n      $("statusDot").classList.add("on"); $("statusText").textContent=""; $("statusText").setAttribute("data-conn","tv"); tvHint(false);'); } },
+  { name: 'musical bingo', file: 'venueplay/app/musical/host.html', step: { t: 'played', title: 'Song' },
+    errFns: ['hostError', 'clearHostError'], errVars: '',
+    other: ['The TV has no sound yet, so the songs are coming out of this device. Click once on the TV screen to turn its sound on.'], state: '', want: '',
+    hear: function (S) { return liftFn(S, 'tvHere') + 'tvHere(m);\n'; } },
+  { name: 'raffle', file: 'venueplay/app/raffle/host.html', step: { t: 'drawing' },
+    errFns: ['hostError', 'clearHostError', 'clearHostErrorIf'], errVars: 'var _errKey="";',
+    other: ['That win is not saved as claimed yet. Tap Claimed again.', 'claim'], state: '_errKey', want: 'claim',
+    hear: function (S) { return liftFn(S, 'onPair') + 'onPair(m);\n'; } },
+  { name: 'members draw', file: 'venueplay/app/members/host.html', step: { t: 'drawing' },
+    errFns: ['hostError', 'clearHostError', 'clearHostErrorIf'], errVars: 'var _errKey="";',
+    other: ['That win is not recorded yet. Tap Claimed again.', 'claim'], state: '_errKey', want: 'claim',
+    hear: function (S) { return liftFn(S, 'onPair') + 'onPair(m);\n'; } }
+];
+BARS.forEach(function (C) {
+  print('  -- ' + C.name);
+  var S = readFile(C.file);
+  var els = {};
+  function $(id) { return els[id] || (els[id] = el(id)); }
+  var body = el('body'); body.firstChild = null;
+  body.insertBefore = function (x) { x.parentNode = body; }; body.appendChild = function (x) { x.parentNode = body; };
+  var env = {
+    $: $, document: { getElementById: $, body: body, querySelector: function () { return null; }, querySelectorAll: function () { return []; } },
+    window: { VPTvAck: ACK, VP_ONETAB: null, VPSign: null, VPHostedBy: null, scrollTo: function () {} },
+    VPTvAck: ACK, VPWeekly: undefined,
+    tvHint: function () {}, previewFeed: function () {}, sendMoments: function (o) { return o; },
+    replayState: function () {}, sendState: function () {}, reassertToTv: function () {}, syncMonitorBtn: function () {},
+    standingDown: function () { return false; }, tvBuzz: function () { return false; }, bcast: function () {},
+    TVC: { heard: function () {}, onAir: function () { return true; }, release: function () {}, render: function () {}, whenShowing: function () {} },
+    VPSign: null, VPHostedBy: null, noteTvAudio: function () {}
+  };
+  var names = Object.keys(env), page;
+  try {
+    var src = 'var ch=null, subscribed=false, sendQueue=[], G={ consoleId:"c1", status:"setup", claims:[] }, _tvApp="", _lastHelloReplay=0;\n' + C.errVars + '\n' +
+      C.errFns.map(function (n) { return liftFn(S, n); }).join('') +
+      ['rawSend', 'send', 'flushQueue'].map(function (n) { return liftFn(S, n); }).join('') + liftTva(S) +
+      'TVA.pair("BAR-' + C.name.replace(/\W/g, '') + '");\n' +
+      'return { TVA: TVA, send: send, setCh: function(c){ ch=c; subscribed=true; }, err: hostError, x: clearHostError,\n' +
+      '  state: function(){ return ' + (C.state || '""') + '; }, hear: function(m){ ' + C.hear(S) + ' } };';
+    page = new Function(names.join(','), src).apply(null, names.map(function (k) { return env[k]; }));
+  } catch (e) { check(C.name + ': the real red bar, send path and TVA block can be lifted and run', false, e.message); return; }
+  page.setCh({ send: function () {} });
+  function bar() { return $('hostErrBar').classList.contains('show') ? $('hostErrText').textContent : ''; }
+  var n = 0;
+  function step() { page.send(C.step); return ++n; }
+  page.send(C.step); page.hear({ t: 'tv_here', got: 999999999, ack: 1 });   // a new TV, armed
+  check(C.name + ': (armed by a new TV)', page.TVA.armed() === true);
+  /* another message is up first */
+  page.err.apply(null, C.other);
+  step(); RIG.advance(W + 100);
+  check(C.name + ': ANOTHER MESSAGE UP, TV SILENT: the line does NOT write over it', bar() === C.other[0], bar());
+  if (C.state) check(C.name + ': ...and its own state is untouched (' + C.state + ')', page.state() === C.want, page.state());
+  RIG.advance(W * 3);
+  check(C.name + ': ...still not, however long the TV stays silent', bar() === C.other[0], bar());
+  page.hear({ t: 'tv_here', got: 999999999, ack: 1 });
+  check(C.name + ': the TV answers: the OTHER message stays (our hide never clears someone else\'s)', bar() === C.other[0], bar());
+  if (C.state) check(C.name + ': ...with its state intact', page.state() === C.want, page.state());
+  /* the host clears it, the TV is silent: our line can go up now */
+  page.x();
+  step(); RIG.advance(W + 100);
+  check(C.name + ': bar free, TV silent: the line goes up', bar() === MSG, bar());
+  /* a later message replaces ours, then the next got must not clear it */
+  page.err.apply(null, C.other);
+  check(C.name + ': a later message replaces our line', bar() === C.other[0], bar());
+  RIG.advance(W + 100);
+  check(C.name + ': ...and our line does not come back over it while it is up', bar() === C.other[0], bar());
+  page.hear({ t: 'tv_here', got: 999999999, ack: 1 });
+  check(C.name + ': OUR LINE REPLACED, THEN THE NEXT got: the later message is NOT cleared', bar() === C.other[0], bar());
+  if (C.state) check(C.name + ': ...and keeps its state (' + C.state + ')', page.state() === C.want, page.state());
+  page.x();
+  /* the X, and a replaced line, come back while the TV is still silent (SHOULD) */
+  step(); RIG.advance(W + 100);
+  check(C.name + ': (line up)', bar() === MSG, bar());
+  page.x();
+  check(C.name + ': the host taps the X: gone', bar() === '', bar());
+  RIG.advance(W + 100);
+  check(C.name + ': ...and it comes back while the TV is still silent', bar() === MSG, bar());
+  page.err.apply(null, C.other); RIG.advance(W + 100); page.x();
+  RIG.advance(W + 100);
+  check(C.name + ': after another message replaced it and that one went, it comes back too', bar() === MSG, bar());
+  page.hear({ t: 'tv_here', got: 999999999, ack: 1 });
+  check(C.name + ': and the TV answering takes it down', bar() === '', bar());
+});
+(function () {
+  /* the generic rule, on its own */
+  var B = { on: true, words: '' };
+  var bar = ACK.bar({ bar: function () { return B; }, text: function () { return { textContent: B.words }; }, on: function () { return B.on; },
+                      write: function (m) { B.words = m; }, clear: function () { B.words = ''; }, free: ['TV connected.'] });
+  B.words = 'TV connected.';
+  check('bar(): words listed as free are not a message: the line may go over them', bar.show(MSG) === true && B.words === MSG);
+  B.words = 'Something else'; 
+  check('bar(): any other words: show() refuses and changes nothing', bar.show(MSG) === false && B.words === 'Something else' && bar.busy() === true);
+  bar.hide(MSG);
+  check('bar(): hide() leaves someone else\'s words alone', B.words === 'Something else');
+})();
+
+/* ---------------------------------------------------------------- 6. one night, not for ever */
+print('\n6. SHOULD: "a new TV answered here" lasts one night in this tab, not for ever');
+(function () {
+  var ss = memStore(), ls = memStore();
+  GLOBAL.sessionStorage = ss; GLOBAL.localStorage = ls;
+  var a = ACK.make({ steps: { played: 1 }, key: 'NIGHT1' });
+  var p = a.stamp({ t: 'played' }); a.sent(p); a.heard(newTv(p.step));
+  check('remembered in sessionStorage (this tab: a reload keeps it)', !!ss.getItem('vpTvAck:NIGHT1'));
+  check('...and NOT in localStorage (a new tab next week starts clean)', ls.getItem('vpTvAck:NIGHT1') === null);
+  var b = ACK.make({ steps: { played: 1 }, key: 'NIGHT1' });
+  check('a reload in the same tab tonight is still armed', b.armed() === true);
+  ss.setItem('vpTvAck:OLD1', String(RIG.now() - ACK.KEEP_MS - 1));
+  var c = ACK.make({ steps: { played: 1 }, key: 'OLD1' });
+  check('a mark older than one night arms nothing, and is forgotten', c.armed() === false && ss.getItem('vpTvAck:OLD1') === null);
+  var shown = [];
+  var d = ACK.make({ steps: { played: 1 }, key: 'TAB1', store: memStore(), show: function (m) { shown.push(m); } });
+  var q = d.stamp({ t: 'played' }); d.sent(q); d.heard(newTv(q.step));
+  RIG.advance(ACK.KEEP_MS + 1000);
+  for (var i = 0; i < 10; i++) { d.sent(d.stamp({ t: 'played' })); RIG.advance(30000); }
+  check('A TAB LEFT OPEN SINCE LAST NIGHT, A NO-SCREEN MUSICAL BINGO NIGHT TONIGHT: never the line', shown.length === 0 && d.armed() === false, shown);
+  var e = ACK.make({ steps: { played: 1 }, key: 'NONE1', show: function (m) { shown.push(m); } });
+  for (var j = 0; j < 30; j++) { e.sent(e.stamp({ t: 'played' })); RIG.advance(30000); }
+  check('"none ever (no-TV night)": a console that has never heard a new TV says nothing all night', shown.length === 0);
+  var f = ACK.make({ steps: { played: 1 }, key: 'LONG1', store: memStore(), show: function (m) { shown.push(m); } });
+  for (var k = 0; k < 40; k++) { var r = f.stamp({ t: 'played' }); f.sent(r); RIG.advance(500); f.heard(newTv(r.step)); RIG.advance(20 * 60 * 1000); }
+  f.sent(f.stamp({ t: 'played' })); RIG.advance(W + 100);
+  check('a long night with the TV answering all along stays armed (each got renews it): a TV switched off at 1am is still reported', shown.length === 1, shown.length);
+  delete GLOBAL.sessionStorage; delete GLOBAL.localStorage;
+})();
 
 /* ---------------------------------------------------------------- 8. vp-room: the page's own line */
 print('\n8. vp-room.js: linked() and confirm() (what MUST 1 asks of the room), RUN against a fake socket');
@@ -428,4 +599,24 @@ print('\n8. vp-room.js: linked() and confirm() (what MUST 1 asks of the room), R
   } catch (e) { check('vp-room: the room client runs here', false, String(e)); }
   for (var k in saved) { if (saved[k] === undefined) delete GLOBAL[k]; else GLOBAL[k] = saved[k]; }
 })();
+(function () {
+  /* the console's link helper over each road */
+  var l1 = ACK.link(function () { return { linked: function () { return false; } }; }, function () { return true; });
+  var l2 = ACK.link(function () { return { state: 'errored' }; }, function () { return true; });
+  var l3 = ACK.link(function () { return { state: 'joined', socket: { isConnected: function () { return false; } } }; }, function () { return true; });
+  var l4 = ACK.link(function () { return { state: 'joined', socket: { isConnected: function () { return true; } } }; }, function () { return true; });
+  var l5 = ACK.link(function () { return { state: 'joined' }; }, function () { return false; });
+  var l6 = ACK.link(function () { return { current: function () { return { state: 'joined' }; } }; }, function () { return true; });
+  var l7 = ACK.link(function () { return { current: function () { return null; } }; }, function () { return true; });
+  check('link(): room says not linked -> down; Supabase channel errored -> down; its socket not connected -> down', l1.up() === false && l2.up() === false && l3.up() === false);
+  check('link(): joined on a connected socket -> up; the page not subscribed -> down', l4.up() === true && l5.up() === false);
+  check('link(): a VPChannel.keep handle is judged by the channel it is on now (none: down)', l6.up() === true && l7.up() === false);
+  GLOBAL.navigator = { onLine: false };
+  check('link(): the iPad says it is offline -> down, whatever the channel says', l4.up() === false);
+  delete GLOBAL.navigator;
+  var said = []; l4.confirm(function (ok) { said.push(ok); });
+  check('link(): a road with no ping to ask (Supabase) says yes: up() already said what it can', said.join() === 'true');
+})();
+
 RIG.done('tv ack');
+

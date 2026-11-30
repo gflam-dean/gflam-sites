@@ -864,11 +864,13 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
   function send(obj){ obj=TVA.stamp(obj); if(window.VPHostedBy) obj=VPHostedBy.tag(obj, "musical"); if(window.VPSign){ VPSign.signSend(obj, rawSend); } else { rawSend(obj); } }
   function flushQueue(){ while(sendQueue.length && ch){ var _q=sendQueue.shift(); ch.send({ type:"broadcast", event:"msg", payload:_q }); TVA.sent(_q); } }
   /* THE TV ISN'T RESPONDING (Jobs row 277, Dean 7 Nov 2026, /app/vp-tvack.js). The host steps below carry a step
-     number; a TV answers each one with got, and only a step with no answer in 5 seconds puts the line up. A TV
-     that has never said got (an old TV page, no TV at all) is never called silent. */
+     number; a TV answers each one with got, and only a step with no answer in VPTvAck.WAIT_MS puts the line up. A TV
+     that has never said got (an old TV page, no TV at all) is never called silent, a console whose OWN link is down
+     says nothing (link), and the line never writes over another message in the bar (bar). */
   var TVA = window.VPTvAck ? VPTvAck.make({ steps:{ played:1, winner:1, started:1, claim_pending:1 },
-      show:function(msg){ var d=$("statusDot"); if(d) d.classList.remove("on"); var st=$("statusText"); if(st) st.setAttribute("data-conn","tv-silent"); hostError(msg); },
-      hide:function(msg){ var t=$("hostErrText"); if(t && t.textContent===msg) clearHostError(); } })
+      link:VPTvAck.link(function(){ return ch; }, function(){ return subscribed; }),
+      bar:VPTvAck.bar({ bar:function(){ return $("hostErrBar"); }, text:function(){ return $("hostErrText"); }, write:function(msg){ hostError(msg); }, clear:function(){ clearHostError(); } }),
+      show:function(){ var d=$("statusDot"); if(d) d.classList.remove("on"); var st=$("statusText"); if(st) st.setAttribute("data-conn","tv-silent"); } })
     : { stamp:function(o){ return o; }, sent:function(){}, heard:function(){ return false; }, pair:function(){}, stop:function(){}, armed:function(){ return false; } };
   var gch=null, gsub=false, gQueue=[];
   function rawGsend(p){ if(standingDown()) return; if(gsub && gch){ gch.send({ type:"broadcast", event:"msg", payload:p }); } else { gQueue.push(p); } }
@@ -2259,7 +2261,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
   function tvHere(m){
     G.tvLastSeen = Date.now();          // proof something is out there to make the noise
     $("statusDot").classList.add("on"); $("statusText").textContent=""; $("statusText").setAttribute("data-conn","tv");
-    if(m) TVA.heard(m);   // a got for a step takes "The TV isn't responding" down (row 277)
+    if(m) TVA.heard(m);   // a got for a step takes "No TV has answered" down (row 277)
     if(m && typeof m.app==="string") _tvApp=/^(tizen|webos)$/.test(m.app) ? m.app : "";
     if(m) noteTvAudio(m.audio);
     syncMonitorBtn();

@@ -882,11 +882,14 @@
   var ch=null, subscribed=false, queue=[];
   function rawSend(p){ if(subscribed && ch){ try{ ch.send({ type:"broadcast", event:"msg", payload:p }); TVA.sent(p); }catch(e){} } else { queue.push(p); } }
   /* THE TV ISN'T RESPONDING (Jobs row 277, Dean 7 Nov 2026, /app/vp-tvack.js). The host steps below carry a step
-     number; a TV answers each one with got, and only a step with no answer in 5 seconds puts the line up. A TV
-     that has never said got (an old TV page, no TV at all) is never called silent. */
+     number; a TV answers each one with got, and only a step with no answer in VPTvAck.WAIT_MS puts the line up. A TV
+     that has never said got (an old TV page, no TV at all) is never called silent, a console whose OWN link is down
+     says nothing (link), and the line never writes over another message in the bar (bar). */
   var TVA = window.VPTvAck ? VPTvAck.make({ steps:{ drawing:1, winner:1 },
-      show:function(msg){ var t=$("tvText"), d=$("tvDot"); if(d) d.classList.remove("on"); if(t){ _tvLine=t.textContent; t.textContent=msg; } },
-      hide:function(msg){ var t=$("tvText"); if(t && t.textContent===msg) t.textContent=_tvLine; } })
+      link:VPTvAck.link(function(){ return ch; }, function(){ return subscribed; }),
+      bar:VPTvAck.bar({ bar:function(){ return $("tvText"); }, text:function(){ return $("tvText"); }, on:function(){ return true; }, free:["", "TV connected."],
+        write:function(msg){ var t=$("tvText"); if(t){ _tvLine=t.textContent; t.textContent=msg; } }, clear:function(){ var t=$("tvText"); if(t) t.textContent=_tvLine; } }),
+      show:function(){ var d=$("tvDot"); if(d) d.classList.remove("on"); } })
     : { stamp:function(o){ return o; }, sent:function(){}, heard:function(){ return false; }, pair:function(){}, stop:function(){}, armed:function(){ return false; } };
   var _tvLine="";   /* what the TV line said before the problem went up, so it goes back afterwards */
   function wallSend(obj){ obj=TVA.stamp(obj); if(window.VPSign){ VPSign.signSend(obj, rawSend); } else { rawSend(obj); } }

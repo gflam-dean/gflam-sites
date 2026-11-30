@@ -635,7 +635,7 @@
       Venue screen <span class="pairedchip" id="pairedChip"></span>
       <span class="screencode"><i>Screen code</i><b id="roomCode">------</b></span>
     </div>
-    <!-- Only a problem is shown here: "The TV isn't responding" when a step gets no answer (/app/vp-tvack.js, Jobs row 277) -->
+    <!-- Only a problem is shown here: "No TV has answered" when a step gets no answer (/app/vp-tvack.js, Jobs row 277) -->
     <div id="tvWarn" class="vp-warn" role="alert" style="display:none"></div>
 
     <!-- game selection landing: /app opens here, you pick a game, every game's "Play" button comes back here -->
@@ -1008,7 +1008,7 @@
   }
   function rawSend(p){
     if(standingDown()) return;
-    if(_room){ try{ _room.send(p); TVA.sent(p); return; }catch(e){} }
+    if(_room){ try{ if(_room.send(p)!==false) TVA.sent(p); return; }catch(e){} }   // false: only queued, so no timer (row 277)
     if(subscribed && ch){ ch.send({ type:"broadcast", event:"msg", payload:p }); TVA.sent(p); } else { sendQueue.push(p); }
   }
   // Sign every host broadcast (migrations 38/49) so a screen in enforce mode drops any forged copy.
@@ -1017,16 +1017,19 @@
   function flushQueue(){
     while(sendQueue.length && (ch || _room)){
       var p=sendQueue.shift();
-      if(_room){ try{ _room.send(p); TVA.sent(p); continue; }catch(e){} }
+      if(_room){ try{ if(_room.send(p)!==false) TVA.sent(p); continue; }catch(e){} }
       if(ch){ ch.send({ type:"broadcast", event:"msg", payload:p }); TVA.sent(p); } else { sendQueue.unshift(p); break; }
     }
   }
   /* THE TV ISN'T RESPONDING (Jobs row 277, Dean 7 Nov 2026, /app/vp-tvack.js). The host steps below carry a step
-     number; a TV answers each one with got, and only a step with no answer in 5 seconds puts the line up. A TV
-     that has never said got (an old TV page, no TV at all) is never called silent. */
+     number; a TV answers each one with got, and only a step with no answer in VPTvAck.WAIT_MS puts the line up. A TV
+     that has never said got (an old TV page, no TV at all) is never called silent, a console whose OWN link is down
+     says nothing (link), and the line never writes over another message in the bar (bar). */
   var TVA = window.VPTvAck ? VPTvAck.make({ steps:{ ball:1, started:1, claim_pending:1, winner:1 },
-      show:function(msg){ var d=$("statusDot"); if(d) d.classList.remove("on"); var st=$("statusText"); if(st) st.setAttribute("data-conn","tv-silent"); var w=$("tvWarn"); if(w){ w.textContent=msg; w.style.display=""; } },
-      hide:function(msg){ var w=$("tvWarn"); if(w && w.textContent===msg){ w.textContent=""; w.style.display="none"; } } })
+      link:VPTvAck.link(function(){ return _room || ch; }, function(){ return _room ? true : subscribed; }),
+      bar:VPTvAck.bar({ bar:function(){ return $("tvWarn"); }, text:function(){ return $("tvWarn"); }, on:function(w){ return w.style.display!=="none"; },
+        write:function(msg){ var w=$("tvWarn"); if(w){ w.textContent=msg; w.style.display=""; } }, clear:function(){ var w=$("tvWarn"); if(w){ w.textContent=""; w.style.display="none"; } } }),
+      show:function(){ var d=$("statusDot"); if(d) d.classList.remove("on"); var st=$("statusText"); if(st) st.setAttribute("data-conn","tv-silent"); } })
     : { stamp:function(o){ return o; }, sent:function(){}, heard:function(){ return false; }, pair:function(){}, stop:function(){}, armed:function(){ return false; } };
   // The host's Supabase access token, for the staff-gated private-key fetch.
   function vpHostToken(){ return (window.VP && VP.getClient ? VP.getClient().auth.getSession() : Promise.resolve(null)).then(function(r){ return (r&&r.data&&r.data.session&&r.data.session.access_token)||""; }).catch(function(){ return ""; }); }
@@ -4654,7 +4657,7 @@
   var _lastHelloReplay=0;
   function tvHere(m){
     connQuiet("tv");
-    TVA.heard(m||{ t:"tv_here" });   // a got for a step takes "The TV isn't responding" down (row 277)
+    TVA.heard(m||{ t:"tv_here" });   // a got for a step takes "No TV has answered" down (row 277)
     // a freshly (re)loaded TV announces itself with hello:true. Re-announce the host
     // (hides the pair QR even if the TV missed our first host_here) and, if a game is
     // live, replay the current state so the screen catches up instead of showing ads.
