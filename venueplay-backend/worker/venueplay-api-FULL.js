@@ -29544,6 +29544,11 @@ function vphMoney(c) { return '$' + (c / 100).toFixed(2); }
 function vphDays(a, b) { return Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 864e5); }
 /* The Brisbane day a link started (started_at is a UTC time; Queensland is UTC+10 all year). */
 function vphStartDay(iso) { const t = Date.parse(String(iso || '')); return isFinite(t) ? new Date(t + 10 * 36e5).toISOString().slice(0, 10) : null; }
+/* A bill period is ONE calendar month, the 1st to the 1st of the next (review 30 Nov, M3: a 1 to 8 Dec bill, or a
+   12-month one, was charged as one month, and the long one then blocked every bill after it). '2026-12-01' -> '2027-01-01'. */
+function vphMonthAfter(d) { const y = +d.slice(0, 4), m = +d.slice(5, 7); return (m === 12 ? (y + 1) + '-01' : y + '-' + String(m + 1).padStart(2, '0')) + '-01'; }
+const VPH_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+function vphMonthName(d) { return VPH_MONTHS[+d.slice(5, 7) - 1] + ' ' + d.slice(0, 4); }
 /* What an ADVANCE bill for [ps, pe) covers (VPH_BILL_TIMING rules 1 to 3):
      venues      every ACTIVE link for the whole period, at the count asked for (a waiting decrease is this period's count)
      part_month  each active link that ran part of the previous live bill's period without being on it
@@ -29955,6 +29960,7 @@ async function vphBillInputs(env, b) {
   if (!VPH_UUID.test(hostId)) return { error: 'Which host?', status: 400 };
   const ps = vphDate(b.period_start), pe = vphDate(b.period_end);
   if (!ps || !pe || pe <= ps) return { error: 'The period needs a start date and a later end date (YYYY-MM-DD).', status: 400 };
+  if (ps.slice(8) !== '01' || pe !== vphMonthAfter(ps)) return { error: 'A bill is for one calendar month, from the 1st to the 1st of the next month (December is 2026-12-01 to 2027-01-01). Nothing was worked out.', status: 400 };
   const host = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(hostId) + '&select=id,trading_name,status,plan_on,billing_mode&limit=1'))[0];
   if (!host) return { error: 'No such host.', status: 404 };
   const links = await vphRead(env, 'vp_host_venues', 'host_id=eq.' + encodeURIComponent(hostId) + '&status=eq.active&select=id,venue_id,team_count,pending_team_count,status,started_at&order=started_at.asc,id.asc&limit=500');

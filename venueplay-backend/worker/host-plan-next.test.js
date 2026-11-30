@@ -603,6 +603,18 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   check('M1 fixture A: January = $30.00 + $15.00 + the 10 to 31 Dec part-month $10.65 = $55.65 (the link day is READ from the database)',
     a1.status === 200 && aJan.status === 200 && aJan.body.total_cents === 5565 && aJan.body.part_month.length === 1 && aPm.from === '2026-12-10' && aPm.amount_cents === 1065, aJan.body);
 
+  // M3: a bill is one calendar month, the 1st to the 1st (fixture D: 1 to 8 Dec, and a 12-month bill, were each $30.00).
+  world();
+  var dShort = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2026-12-08', amount_cents: 3000 }, ADMIN);
+  var dYear = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-12-01', amount_cents: 3000 }, ADMIN);
+  var dMid = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2026-12-02', period_end: '2027-01-02' }, ADMIN);
+  var dTwo = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2026-12-01', period_end: '2027-02-01' }, ADMIN);
+  check('M3 fixture D: 1 to 8 Dec, 1 Dec 2026 to 1 Dec 2027, 2 Dec to 2 Jan and a two-month period are all refused (400), nothing recorded',
+    [dShort, dYear, dMid, dTwo].every(function (r) { return r.status === 400 && /one calendar month, from the 1st to the 1st/.test(r.body.error); }) && DB.vp_host_bills.length === 0, [dShort, dYear, dMid, dTwo].map(function (r) { return r.status; }));
+  var dDec = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01' }, ADMIN);
+  var dFeb = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-02-01', period_end: '2027-03-01' }, ADMIN);
+  check('M3: the 1st to the 1st is fine, December into January included, and February\'s 28 days', dDec.status === 200 && dFeb.status === 200, [dDec.status, dFeb.status]);
+
   print('');
   if (bad) { print(bad + ' of ' + ran + ' CHECKS FAILED'); throw new Error(bad + ' failed'); }
   print('ALL ' + ran + ' CHECKS PASSED');

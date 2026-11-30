@@ -35912,6 +35912,23 @@ MUTATIONS = [
      "    if(nope.length) return Promise.resolve(resp(400,{code:'42703',message:'column '+t+'.'+nope[0]+' does not exist'}));\n",
      "",
      'the fake database answers a select naming a column 235 does not make'),
+    # ---- 30 Nov 2026 (queue/host-bill-ahead2 M3): a bill period is one calendar month, the 1st to the 1st
+    ('host-plan-next.test.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "  if (ps.slice(8) !== '01' || pe !== vphMonthAfter(ps)) return { error: 'A bill is for one calendar month",
+     "  if (false) return { error: 'A bill is for one calendar month",
+     'a 1 to 8 Dec bill, or a 12-month one, is charged as one month (and the long one blocks every bill after it)'),
+    ('host-plan-next.test.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "  if (ps.slice(8) !== '01' || pe !== vphMonthAfter(ps)) return",
+     "  if (pe !== vphMonthAfter(ps)) return",
+     'a bill from the 2nd to the 2nd is taken as a month'),
+    ('host-plan-next.test.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "(m === 12 ? (y + 1) + '-01' : y + '-' + String(m + 1).padStart(2, '0')) + '-01'; }",
+     "(m === 12 ? y + '-13' : y + '-' + String(m + 1).padStart(2, '0')) + '-01'; }",
+     'December cannot be billed (the month after it is worked out wrong)'),
+    ('host-plan.test.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "  if (ps.slice(8) !== '01' || pe !== vphMonthAfter(ps)) return { error: 'A bill is for one calendar month",
+     "  if (false) return { error: 'A bill is for one calendar month",
+     'a 15 Dec to 15 Jan bill is taken as a month'),
 ]
 
 

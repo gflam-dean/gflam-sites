@@ -254,8 +254,14 @@ var ROUTES = ['/host-plan/me', '/host-plan/venue-save', '/host-plan/brand-save',
   var vd = await call('/admin/host-plan/bill-status', { bill_id: bid, status: 'void' }, ADMIN);
   var again = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 3750 }, ADMIN);
   check('a void bill can be re-recorded', vd.status === 200 && again.status === 200 && DB.vp_host_bills.length === 2, [vd, again]);
-  var ov = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-15', period_end: '2027-01-15', amount_cents: 3750 }, ADMIN);
-  check('a period that overlaps a live bill is refused (no day billed twice)', ov.status === 409 && DB.vp_host_bills.length === 2, ov);
+  var odd = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-15', period_end: '2027-01-15', amount_cents: 3750 }, ADMIN);
+  check('a period that is not one calendar month (15 Dec to 15 Jan) is refused, nothing recorded (review 30 Nov, M3)', odd.status === 400 && /one calendar month/.test(odd.body.error) && DB.vp_host_bills.length === 2, odd);
+  // An older live bill of another shape (made by hand before the 1st-to-the-1st rule) still blocks any month it touches.
+  DB.vp_host_bills.push({ id: 'b-old-shape', host_id: HA, period_start: '2026-12-15', period_end: '2027-01-15', status: 'recorded', amount_cents: 1, teams: 1, venues: [] });
+  var ovp = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-01-01', period_end: '2027-02-01' }, ADMIN);
+  var ov = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2027-01-01', period_end: '2027-02-01', amount_cents: ovp.body.total_cents }, ADMIN);
+  check('a period that overlaps a live bill is refused (no day billed twice)', ov.status === 409 && /already covers/.test(ov.body.error) && DB.vp_host_bills.length === 3, ov);
+  DB.vp_host_bills.pop();
   var adj = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2027-01-01', period_end: '2027-02-01', amount_cents: 3750 }, ADMIN);
   check('the next period, starting the day the last one ends, is fine', adj.status === 200 && DB.vp_host_bills.length === 3, adj);
   DB.vp_host_venues[0].pending_team_count = 5;
