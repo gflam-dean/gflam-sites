@@ -30523,9 +30523,11 @@ async function vphMe(request, env, json) {
   const bills = await vphRead(env, 'vp_host_bills',
     'host_id=eq.' + encodeURIComponent(h.host.id) + '&status=neq.void&order=period_start.desc&select=period_start,period_end,teams,amount_cents,status,reference&limit=24');
   const total = links.reduce((s, l) => s + l.team_count, 0);
+  const left = await vphLeftOnBill(env, h.host.id, links);   // host leaves L3: taken off, still on this month's bill
   return json({ ok: true,
     host: { trading_name: h.host.trading_name, contact_name: h.host.contact_name || '', status: h.host.status, plan_on: h.host.plan_on === true },
     venues: links.map((l) => vphPublicLink(l, byId)),
+    left_on_bill: left,
     total_teams: total,
     brand: brand[0] ? { name: vpbHostedName(brand[0].name), logo_url: vpbHostedLogoOk(env, brand[0].logo_url) ? brand[0].logo_url : '' } : null,
     bills: bills });
@@ -30848,7 +30850,7 @@ async function vphVenueLinkCore(env, a, b, json) {
   return json({ ok: true, venue: made ? vphPublicLink(made, { [venueId]: venue }) : null, access: access.state, warning: access.warning || undefined, brand: card });
 }
 
-/* POST /admin/host-plan/venue-end { link_id, reason } */
+/* POST /admin/host-plan/venue-end { link_id, reason, running_ok } (running_ok: HQ said yes to taking it off while a game is on) */
 async function vphAdminVenueEnd(request, env, json) {
   const a = await vphAdmin(request, env); if (a.error) return json({ error: a.error }, a.status);
   const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
@@ -30861,6 +30863,16 @@ async function vphAdminVenueEnd(request, env, json) {
      with the host still running games there and no way back from the tab (a retry is 404, Give access refuses). */
   const link = (await vphRead(env, 'vp_host_venues', 'id=eq.' + encodeURIComponent(linkId) + '&status=eq.active&select=id,host_id,venue_id,team_count&limit=1'))[0];
   if (!link) return json({ error: 'That link is not active.' }, 404);
+  /* A GAME ON NOW (review-host-leaves-1dec MUST 1): taking the venue off deletes the host's staff row, and the game Worker
+     checks staff on EVERY host call (requireStaff), so the host's console would answer "Not authorised" from the next
+     question on. Nothing ends the game rows, but the round would freeze. So HQ is told first and must say yes
+     (running_ok: true) to take it off anyway. Checked BEFORE anything is written; a check that fails changes nothing. */
+  if (_b.body.running_ok !== true) {
+    let on;
+    try { on = await vphGameOn(env, link.venue_id); }
+    catch (e) { return json({ error: VPH_GAME_ON_UNKNOWN }, 503); }
+    if (on) return json({ error: vphGameOnWords(on), running: true }, 409);
+  }
   const access = await vphStaffRelease(env, link);
   if (access.state === 'failed') return json({ error: access.warning, access: 'failed' }, 503);
   const out = await vphWrite(env, 'PATCH', 'vp_host_venues', 'id=eq.' + encodeURIComponent(linkId) + '&status=eq.active',
@@ -30868,7 +30880,87 @@ async function vphAdminVenueEnd(request, env, json) {
   const row = Array.isArray(out) ? out[0] : null;
   if (!row) return json({ error: 'That link is not active.', access: access.state }, 404);
   await vphEvent(env, row.host_id, row.venue_id, 'host_venue_ended', { reason: reason, team_count: row.team_count, access: access.state }, a.actorId, a.label);
-  return json({ ok: true, access: access.state, warning: access.warning || undefined });
+  const alone = await vphLeftAlone(env, row.venue_id);
+  return json({ ok: true, access: access.state, warning: access.warning || undefined,
+    left_alone: alone ? true : undefined, venue_name: alone ? alone.name : undefined });
+}
+
+/* Is a game open at this venue now? The same three statuses every "game on now" read uses (lobby, running or paused:
+   findRunningGame, coasterLiveSet and the help desk's urgent rule), opened in the last VPH_GAME_ON_HOURS (as
+   coasterLiveSet: a night left open from an earlier day is not a game on now). One limited read, a second for the
+   venue's name only when one is found. Answers null or { name, started } (started = the session's created_at).
+   Throws when the session read fails: the caller then changes nothing. */
+const VPH_GAME_ON_HOURS = 12;
+const VPH_GAME_ON_UNKNOWN = 'Nothing was changed: could not check for a game running at this venue just now. Try again.';
+async function vphGameOn(env, venueId) {
+  const since = new Date(Date.now() - VPH_GAME_ON_HOURS * 36e5).toISOString();
+  const s = (await vphRead(env, 'vp_sessions', 'venue_id=eq.' + encodeURIComponent(venueId) + '&status=in.(lobby,running,paused)&created_at=gte.' +
+    encodeURIComponent(since) + '&order=created_at.desc&select=id,created_at&limit=1'))[0];
+  if (!s) return null;
+  let name = '';
+  try { name = String(((await vphRead(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venueId) + '&select=name&limit=1'))[0] || {}).name || ''); } catch (e) { name = ''; }
+  return { name: name, started: s.created_at };
+}
+/* "7:40 pm" in Brisbane (no daylight saving), or '' for a time that cannot be read. */
+function vphClock(iso) {
+  const t = Date.parse(String(iso || '')); if (!isFinite(t)) return '';
+  const d = new Date(t + 10 * 36e5), h = d.getUTCHours(), m = d.getUTCMinutes();
+  return ((h % 12) || 12) + ':' + (m < 10 ? '0' : '') + m + (h < 12 ? ' am' : ' pm');
+}
+function vphGameOnWords(on) {
+  const at = vphClock(on && on.started);
+  return 'A game is running at ' + ((on && on.name) || 'this venue') + (at ? ' (started ' + at + ')' : '') +
+    '. Taking the venue off now would freeze the host\'s console there. Wait until it finishes.';
+}
+
+/* HOST LEAVES, L1 (builds/DESK-PREP-1DEC.md B1): a venue left with NOBODY. A host-plan venue has no venueplay account of
+   its own, so once its host's access goes it may have no login at all that can run a game, and nobody was told. Read
+   AFTER the link has ended (never before: the end itself is unchanged): a venue with no founding_id or group_id, not
+   closed, and no vp_venue_staff row that can run a game (owner, manager, host) is "left alone", and venue-end's answer says so (left_alone: true and
+   its name) for HQ's one line. Read only: nothing is written, no room, game, player or staff row is touched. A read
+   that fails says nothing (null): the venue is already off the plan and the answer is the same as before. */
+async function vphLeftAlone(env, venueId) {
+  try {
+    const v = (await vphRead(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venueId) + '&select=name,founding_id,group_id,closed_at&limit=1'))[0];
+    if (!v || v.founding_id || v.group_id || v.closed_at) return null;
+    // Only a role that can run a game counts (requireStaff: owner, manager, host); a 'marketing' login cannot (review NICE).
+    const people = await vphRead(env, 'vp_venue_staff', 'venue_id=eq.' + encodeURIComponent(venueId) + '&role=in.(owner,manager,host)&select=role&limit=1');
+    if (people.length) return null;
+    return { name: String(v.name || '') };
+  } catch (e) {
+    console.error('host plan left-alone read failed', String((e && e.message) || e).slice(0, 200));
+    return null;
+  }
+}
+
+/* HOST LEAVES, L3 (builds/DESK-PREP-1DEC.md B1): a venue taken off part way through a month that is already billed stays
+   on that bill (claim H-3: the bill's lines are stored on it, venue-end never touches a bill), but the host's page
+   listed only ACTIVE links, so the venue vanished from the page while the host still paid for it this month. This
+   lists, for the signed-in host only, each venue that is on the month line of THIS month's live bill (the bill whose
+   period holds today's Brisbane day, never void) and is no longer an active link of theirs, with the Brisbane day it was
+   taken off. It says only what the bill row says: the name is the bill line's own, no amount, no price. The next bill
+   is untouched (it reads only active links, vphBillFor). Reads at most two, both limited; any read failing gives [] and
+   the page shows what it showed before. [{ venue_id, name, ended_on, period_start, period_end }] */
+async function vphLeftOnBill(env, hostId, activeLinks) {
+  try {
+    const today = vphStartDay(new Date(Date.now()).toISOString());
+    const bill = (await vphRead(env, 'vp_host_bills', 'host_id=eq.' + encodeURIComponent(hostId) + '&status=neq.void&period_start=lte.' + today +
+      '&period_end=gt.' + today + '&order=period_start.desc&select=period_start,period_end,venues&limit=1'))[0];
+    if (!bill || !Array.isArray(bill.venues)) return [];
+    const active = (activeLinks || []).map((l) => l.venue_id), lines = {};
+    bill.venues.forEach((x) => { if (x && x.kind === 'month' && VPH_UUID.test(String(x.venue_id || '')) && active.indexOf(x.venue_id) < 0 && !lines[x.venue_id]) lines[x.venue_id] = x; });
+    const ids = Object.keys(lines);
+    if (!ids.length) return [];
+    const ended = await vphRead(env, 'vp_host_venues', 'host_id=eq.' + encodeURIComponent(hostId) + '&status=eq.ended&venue_id=in.(' + ids.map(encodeURIComponent).join(',') +
+      ')&order=ended_at.desc&select=venue_id,ended_at&limit=200');
+    const last = {};
+    ended.forEach((l) => { if (l && l.ended_at && (!last[l.venue_id] || String(l.ended_at) > String(last[l.venue_id]))) last[l.venue_id] = l.ended_at; });
+    return ids.filter((id) => last[id] && vphStartDay(last[id])).map((id) => ({ venue_id: id, name: String(lines[id].name || ''), ended_on: vphStartDay(last[id]),
+      period_start: bill.period_start, period_end: bill.period_end }));
+  } catch (e) {
+    console.error('host plan left-on-bill read failed', String((e && e.message) || e).slice(0, 200));
+    return [];
+  }
 }
 
 /* THE HOST RUNS THE GAMES AT A LINKED VENUE (host-build-30nov.md Job 2: "host staff row at a linked venue").

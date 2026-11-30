@@ -1517,6 +1517,330 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   check('HQ: no login yet, no name, and could not make it each say so in plain words; could-not is red',
     /no login yet/.test(nlText) && /no name to show/.test(nnText) && /could not make the card\. Tap Give access to try again\./.test(fText) && fBad === true, [nlText, nnText, fText, fBad]);
   globalThis.fetch = underFetch;
+
+  section('13. HOST LEAVES (builds/DESK-PREP-1DEC.md B1, L1 to L4): left alone, Close host, still on this month\'s bill, nothing of the venue\'s touched');
+  var V3OWN = U(16), V3MGR = U(17);
+  function linkV3(extra) { world(); if (extra) extra(); return call('/admin/host-plan/venue-link', { host_id: HA, venue_id: V3, games: ['trivia'], team_count: 6 }, ADMIN); }
+  function linkOf(vid) { return DB.vp_host_venues.filter(function (l) { return l.venue_id === vid; }).slice(-1)[0]; }
+  /* OFF: venue-end and /host-plan/me answer the unknown-route 404 at unset, '0' and 'true', and make no request at all. */
+  var offS = [];
+  for (var oi = 0, ovs = [undefined, '0', 'true', ' 1']; oi < ovs.length; oi++) {
+    await linkV3(); if (ovs[oi] === undefined) delete ENV.VPH_HOST_PLAN; else ENV.VPH_HOST_PLAN = ovs[oi];
+    var unk13 = await call('/no-such-route-at-all', {}, ADMIN); LOG = [];
+    var oe = await call('/admin/host-plan/venue-end', { link_id: linkOf(V3).id }, ADMIN), om = await call('/host-plan/me', {}, HOSTA);
+    offS.push([String(ovs[oi]), oe.raw === unk13.raw, om.raw === unk13.raw, LOG.length, linkOf(V3).status, staff(HOSTA, V3).length]);
+  }
+  ENV.VPH_HOST_PLAN = '1';
+  check('OFF (unset, \'0\', \'true\', \' 1\'): venue-end and /host-plan/me are the unknown-route 404, no request, the link and the host row untouched',
+    offS.every(function (o) { return o[1] && o[2] && o[3] === 0 && o[4] === 'active' && o[5] === 1; }), offS);
+
+  /* L1: left alone. */
+  await linkV3();
+  var la13 = await call('/admin/host-plan/venue-end', { link_id: linkOf(V3).id, reason: 'moved on' }, ADMIN);
+  check('L1: a shell venue whose host leaves with nobody else there: left_alone true and its name, after the link ended',
+    la13.status === 200 && la13.body.left_alone === true && la13.body.venue_name === 'Shell Arms Three' && la13.body.access === 'removed' && linkOf(V3).status === 'ended', la13.raw);
+  var la1 = [];
+  await linkV3(function () { DB.vp_venue_staff.push({ id: 'o3', venue_id: V3, auth_user_id: V3OWN, role: 'owner' }); });
+  la1.push(['owner row', await call('/admin/host-plan/venue-end', { link_id: linkOf(V3).id }, ADMIN)]);
+  await linkV3(function () { DB.vp_venue_staff.push({ id: 'h9', venue_id: V3, auth_user_id: HOSTA, role: 'host', display_name: 'by hand' }); });
+  la1.push(['host row not ours', await call('/admin/host-plan/venue-end', { link_id: linkOf(V3).id }, ADMIN)]);
+  await linkV3(); DB.vp_venues[2].founding_id = 'f-new';
+  la1.push(['own account since', await call('/admin/host-plan/venue-end', { link_id: linkOf(V3).id }, ADMIN)]);
+  await linkV3(); DB.vp_venues[2].group_id = 'g-new';
+  la1.push(['group since', await call('/admin/host-plan/venue-end', { link_id: linkOf(V3).id }, ADMIN)]);
+  await linkV3(); DB.vp_venues[2].closed_at = '2026-11-19T00:00:00Z';
+  la1.push(['closed', await call('/admin/host-plan/venue-end', { link_id: linkOf(V3).id }, ADMIN)]);
+  check('L1: an owner row, a host row the plan did not make, an own account or group since, or a closed venue: no left_alone and no venue_name key at all',
+    la1.every(function (x) { return x[1].status === 200 && !/left_alone|venue_name/.test(x[1].raw); }), la1.map(function (x) { return [x[0], x[1].raw]; }));
+  await linkV3(function () { DB.vp_venue_staff.push({ id: 'o3', venue_id: V3, auth_user_id: V3OWN, role: 'owner' }); });
+  var shape = await call('/admin/host-plan/venue-end', { link_id: linkOf(V3).id }, ADMIN);
+  check('...and then the answer is exactly the old one: {ok, access}', shape.raw === JSON.stringify({ ok: true, access: 'removed' }), shape.raw);
+  /* Review NICE: only a role that can run a game counts (requireStaff: owner, manager, host). A marketing login cannot. */
+  await linkV3(function () { DB.vp_venue_staff.push({ id: 'mk3', venue_id: V3, auth_user_id: V3OWN, role: 'marketing' }); });
+  var mk13 = await call('/admin/host-plan/venue-end', { link_id: linkOf(V3).id }, ADMIN);
+  check('L1: a venue left with only a marketing login (it cannot run a game) is still left alone, named',
+    mk13.status === 200 && mk13.body.left_alone === true && mk13.body.venue_name === 'Shell Arms Three' && staff(V3OWN, V3).length === 1, mk13.raw);
+  var la2 = [];
+  for (var dt = 0, dts = ['vp_venue_staff', 'vp_venues']; dt < dts.length; dt++) {
+    await linkV3();
+    /* The release reads vp_venues first; fail only the left-alone reads (the ones after the link has ended). */
+    var tbl13 = dts[dt], realF = globalThis.fetch;
+    globalThis.fetch = function (u, o) { if (linkOf(V3).status === 'ended' && ((o && o.method) || 'GET') === 'GET' && String(u).indexOf('/rest/v1/' + tbl13 + '?') >= 0) return RS(503, 'down'); return realF(u, o); };
+    var fr13 = await call('/admin/host-plan/venue-end', { link_id: linkOf(V3).id }, ADMIN);
+    globalThis.fetch = realF;
+    la2.push([tbl13, fr13.status, fr13.raw, linkOf(V3).status, ev('host_venue_ended').length]);
+  }
+  check('L1: a left-alone read that fails changes nothing: still 200, the link ended once, the old answer, no left_alone',
+    la2.every(function (x) { return x[1] === 200 && x[2] === JSON.stringify({ ok: true, access: 'removed' }) && x[3] === 'ended' && x[4] === 1; }), la2);
+
+  /* The venue's own people and a RUNNING room: never touched. L4: nothing of the players or members either. */
+  await linkV3(function () {
+    DB.vp_venue_staff.push({ id: 'o3', venue_id: V3, auth_user_id: V3OWN, role: 'owner', is_account_owner: true }, { id: 'm3', venue_id: V3, auth_user_id: V3MGR, role: 'manager', permissions: ['run_games'] });
+    DB.vp_games = [{ id: 'g-run', venue_id: V3, game_type: 'trivia', status: 'running', started_at: '2026-11-20T09:00:00Z' }, { id: 'g-other', venue_id: V1, status: 'running' }];
+    DB.vp_sessions = [{ id: 'sess-run', venue_id: V3, game_id: 'g-run', status: 'running', created_at: '2026-11-20T00:30:00Z' }];
+    DB.vp_players = [{ id: 'p1', venue_id: V3, first_name: 'Kim', mobile: '61491579999', opted_in: true }];
+    DB.vp_player_consents = [{ id: 'c1', venue_id: V3, player_id: 'p1', host_auth_user_id: HOSTA, consent: true }, { id: 'c2', venue_id: V3, player_id: 'p1', host_auth_user_id: null, consent: true }];
+    DB.vp_known_players = [{ id: 'k1', venue_id: V3, mobile: '61491579999' }];
+    DB.vp_members = [{ id: 'mm1', venue_id: V3, member_number: '42' }]; DB.vp_member_rosters = [{ id: 'r1', venue_id: V3 }];
+  });
+  DB.vp_venue_signing_keys = [{ venue_id: V3, kid: 'k1' }];
+  var KEEP = ['vp_games', 'vp_sessions', 'vp_players', 'vp_player_consents', 'vp_known_players', 'vp_members', 'vp_member_rosters'];
+  var before13 = JSON.stringify(KEEP.map(function (t) { return DB[t]; })), ownBefore = JSON.stringify(DB.vp_venue_staff.filter(function (r) { return r.role !== 'host'; }));
+  /* MUST 1 (review-host-leaves-1dec): a game on at the venue. Taking it off deletes the host's staff row and the game
+     Worker checks staff on every host call, so the host's console would answer "Not authorised" from the next question.
+     venue-end refuses (409 running) with nothing written unless HQ sends running_ok: true. */
+  var keys13 = JSON.stringify(DB.vp_venue_signing_keys), staff13 = JSON.stringify(DB.vp_venue_staff), evs13 = DB.vp_host_events.length;
+  LOG = [];
+  var gon13 = await call('/admin/host-plan/venue-end', { link_id: linkOf(V3).id, reason: 'left mid-night' }, ADMIN);
+  var gonWrites = LOG.filter(function (l) { return l.method !== 'GET' && l.method !== 'HEAD'; }).length;
+  check('MUST 1: a game RUNNING at the venue: venue-end answers 409 running with the plain words, and writes NOTHING (the host\'s row, the key, the link and the audit all as before)',
+    gon13.status === 409 && gon13.body.running === true && gonWrites === 0 && linkOf(V3).status === 'active' && staff(HOSTA, V3).length === 1
+    && JSON.stringify(DB.vp_venue_signing_keys) === keys13 && JSON.stringify(DB.vp_venue_staff) === staff13 && DB.vp_host_events.length === evs13, [gon13.raw, gonWrites]);
+  check('...the words: "A game is running at Shell Arms Three (started 10:30 am). Taking the venue off now would freeze the host\'s console there. Wait until it finishes." (Brisbane time, no dash, no price)',
+    gon13.body.error === 'A game is running at Shell Arms Three (started 10:30 am). Taking the venue off now would freeze the host\'s console there. Wait until it finishes.', gon13.raw);
+  var gonRead = LOG.filter(function (l) { return /\/rest\/v1\/vp_sessions\?/.test(l.url); });
+  check('...one limited read of the venue\'s sessions: lobby, running or paused, opened in the last 12 hours',
+    gonRead.length === 1 && /venue_id=eq\.[^&]+&status=in\.\(lobby,running,paused\)&created_at=gte\.2026-11-19T14%3A00%3A00\.000Z&/.test(gonRead[0].url) && /limit=1$/.test(gonRead[0].url), gonRead.map(function (l) { return l.url; }));
+  var notOn = [];
+  for (var no13 = 0, nos = [['paused', '2026-11-20T00:30:00Z', V3, 409], ['lobby', '2026-11-20T00:30:00Z', V3, 409], ['ended', '2026-11-20T00:30:00Z', V3, 200],
+      ['running', '2026-11-19T13:59:00Z', V3, 200], ['running', '2026-11-20T00:30:00Z', V1, 200], [null, null, V3, 200]]; no13 < nos.length; no13++) {
+    await linkV3(); var nx = nos[no13];
+    if (nx[0]) DB.vp_sessions = [{ id: 'sess-x', venue_id: nx[2], status: nx[0], created_at: nx[1] }];
+    var nr = await call('/admin/host-plan/venue-end', { link_id: linkOf(V3).id }, ADMIN);
+    notOn.push([String(nx[0]), nx[1], nx[2] === V3 ? 'here' : 'elsewhere', nr.status, linkOf(V3).status, nx[3]]);
+  }
+  check('MUST 1: paused or lobby also refuse; an ENDED session, one opened over 12 hours ago, one at another venue, or none: taken off as before',
+    notOn.every(function (x) { return x[3] === x[5] && x[4] === (x[5] === 200 ? 'ended' : 'active'); }), notOn);
+  await linkV3(); DB.vp_sessions = [{ id: 'sess-run', venue_id: V3, status: 'running', created_at: '2026-11-20T00:30:00Z' }]; DOWN.vp_sessions = true; LOG = [];
+  var gdown = await call('/admin/host-plan/venue-end', { link_id: linkOf(V3).id }, ADMIN);
+  delete DOWN.vp_sessions;
+  check('MUST 1: the check cannot be read: 503, nothing written, the link still on (HQ taps again)',
+    gdown.status === 503 && /could not check for a game running/.test(gdown.body.error) && LOG.filter(function (l) { return l.method !== 'GET'; }).length === 0 && linkOf(V3).status === 'active' && staff(HOSTA, V3).length === 1, gdown.raw);
+  await linkV3(); DB.vp_sessions = [{ id: 'sess-run', venue_id: V3, status: 'running', created_at: '2026-11-20T00:30:00Z' }];
+  var gtrue = await call('/admin/host-plan/venue-end', { link_id: linkOf(V3).id, running_ok: 'true' }, ADMIN);
+  check('...running_ok must be exactly true: "true" as text is still refused', gtrue.status === 409 && linkOf(V3).status === 'active', gtrue.raw);
+  /* HQ said yes (running_ok: true): the same venue, with the game on, taken off. */
+  await linkV3(function () {
+    DB.vp_venue_staff.push({ id: 'o3', venue_id: V3, auth_user_id: V3OWN, role: 'owner', is_account_owner: true }, { id: 'm3', venue_id: V3, auth_user_id: V3MGR, role: 'manager', permissions: ['run_games'] });
+    DB.vp_games = [{ id: 'g-run', venue_id: V3, game_type: 'trivia', status: 'running', started_at: '2026-11-20T09:00:00Z' }, { id: 'g-other', venue_id: V1, status: 'running' }];
+    DB.vp_sessions = [{ id: 'sess-run', venue_id: V3, game_id: 'g-run', status: 'running', created_at: '2026-11-20T00:30:00Z' }];
+    DB.vp_players = [{ id: 'p1', venue_id: V3, first_name: 'Kim', mobile: '61491579999', opted_in: true }];
+    DB.vp_player_consents = [{ id: 'c1', venue_id: V3, player_id: 'p1', host_auth_user_id: HOSTA, consent: true }, { id: 'c2', venue_id: V3, player_id: 'p1', host_auth_user_id: null, consent: true }];
+    DB.vp_known_players = [{ id: 'k1', venue_id: V3, mobile: '61491579999' }];
+    DB.vp_members = [{ id: 'mm1', venue_id: V3, member_number: '42' }]; DB.vp_member_rosters = [{ id: 'r1', venue_id: V3 }];
+  });
+  DB.vp_venue_signing_keys = [{ venue_id: V3, kid: 'k1' }];
+  before13 = JSON.stringify(KEEP.map(function (t) { return DB[t]; })); ownBefore = JSON.stringify(DB.vp_venue_staff.filter(function (r) { return r.role !== 'host'; }));
+  LOG = [];
+  var run13 = await call('/admin/host-plan/venue-end', { link_id: linkOf(V3).id, reason: 'left mid-night', running_ok: true }, ADMIN);
+  var writes13 = LOG.filter(function (l) { return l.method !== 'GET' && l.method !== 'HEAD'; }).map(function (l) { return l.method + ' ' + (/\/rest\/v1\/([a-z_]+)/.exec(l.url) || [])[1]; });
+  check('MUST 1: with running_ok (HQ said yes) it is taken off; the game rows stay (nothing ends them) but the host\'s console loses access there (their staff row is gone) until the host is linked again',
+    run13.status === 200 && staff(HOSTA, V3).length === 0 && linkOf(V3).status === 'ended' && JSON.stringify(DB.vp_games) === JSON.stringify(JSON.parse(before13)[0]) && JSON.stringify(DB.vp_sessions) === JSON.stringify(JSON.parse(before13)[1]), [run13.raw, DB.vp_games, DB.vp_sessions]);
+  check('L4: players, consents (the host-ticked one too), known players, members and the members list are untouched (they stay with the venue)',
+    JSON.stringify(KEEP.map(function (t) { return DB[t]; })) === before13, KEEP.map(function (t) { return [t, DB[t]]; }));
+  check('the venue\'s own owner and manager rows are untouched; only the host\'s own host row went',
+    JSON.stringify(DB.vp_venue_staff.filter(function (r) { return r.role !== 'host'; })) === ownBefore && staff(HOSTA, V3).length === 0 && staff(V3OWN, V3).length === 1 && staff(V3MGR, V3).length === 1, DB.vp_venue_staff);
+  check('the only writes are the host row delete, the key rotation, the link end and the audit row (none to a game, session, player or member table)',
+    JSON.stringify(writes13) === JSON.stringify(['DELETE vp_venue_staff', 'DELETE vp_venue_signing_keys', 'PATCH vp_host_venues', 'POST vp_host_events']), writes13);
+  var own13 = await call('/account/my-venues', {}, V3OWN);
+  check('...and the owner\'s login still reaches that venue (their console is theirs); not left alone', own13.status === 200 && JSON.stringify(own13.body).indexOf(V3) >= 0 && !/left_alone/.test(run13.raw), [own13.raw, run13.raw]);
+
+  /* L3: still on this month's bill. December billed ahead (recorded 20 Nov), V3 taken off on 10 Dec. */
+  function decBill(venues, status, ps, pe, host) {
+    DB.vp_host_bills.push({ id: U(900 + DB.vp_host_bills.length), host_id: host || HA, period_start: ps || '2026-12-01', period_end: pe || '2027-01-01', teams: 18, rate_cents: 250,
+      amount_cents: 4500, method: 'manual', status: status || 'recorded', reference: 'INV-9', venues: venues, created_at: '2026-11-20T02:00:00Z' });
+  }
+  var LINE_V1 = { kind: 'month', venue_id: V1, name: 'Shell Tavern One', team_count: 12, amount_cents: 3000 };
+  var LINE_V3 = { kind: 'month', venue_id: V3, name: 'Shell Arms Three', team_count: 6, amount_cents: 1500 };
+  async function meOn(day, setup) {
+    await linkV3(); decBill([LINE_V1, LINE_V3]);
+    onDay('2026-12-10');
+    await call('/admin/host-plan/venue-end', { link_id: linkOf(V3).id, reason: 'moved on' }, ADMIN);
+    linkOf(V3).ended_at = '2026-12-09T15:00:00Z';   // a fixed time (the Worker stamps the real clock): 1am 10 Dec in Brisbane, still 9 Dec in UTC
+    if (setup) setup();
+    onDay(day); LOG = [];
+    return call('/host-plan/me', {}, HOSTA);
+  }
+  var m13 = await meOn('2026-12-10');
+  var lb = m13.body.left_on_bill || [];
+  check('L3: a venue taken off on 10 Dec (Brisbane; 9 Dec UTC) that is on December\'s bill: the host\'s page lists it, with the bill line\'s name and the Brisbane day',
+    m13.status === 200 && lb.length === 1 && lb[0].venue_id === V3 && lb[0].name === 'Shell Arms Three' && lb[0].ended_on === '2026-12-10' && lb[0].period_start === '2026-12-01' && lb[0].period_end === '2027-01-01', m13.raw);
+  check('...it carries no amount, no team count and no price (only what the bill row says, no money)',
+    lb.length === 1 && Object.keys(lb[0]).sort().join(',') === 'ended_on,name,period_end,period_start,venue_id' && !/\$|amount|cents|team/.test(JSON.stringify(lb)), lb);
+  check('...the venues list and the team total are exactly the active links, as before (V1, 12 teams)',
+    m13.body.venues.length === 1 && m13.body.venues[0].venue_id === V1 && m13.body.total_teams === 12, m13.body.venues);
+  var lbReads = LOG.filter(function (l) { return /vp_host_bills\?[^ ]*period_start=lte\.|status=eq\.ended/.test(l.url); });
+  check('...two reads for it, both limited, the bill by host and today\'s day', lbReads.length === 2 && lbReads.every(function (l) { return /limit=\d+/.test(l.url) && /host_id=eq\./.test(l.url); }) && /period_start=lte\.2026-12-10&period_end=gt\.2026-12-10/.test(lbReads[0].url), lbReads.map(function (l) { return l.url; }));
+  var m13b = await meOn('2026-12-31');
+  var m13c = await meOn('2027-01-01');
+  check('L3: still listed on 31 Dec (Brisbane); gone on 1 Jan when no January bill carries it', (m13b.body.left_on_bill || []).length === 1 && (m13c.body.left_on_bill || []).length === 0, [m13b.body.left_on_bill, m13c.body.left_on_bill]);
+  var m13d = await meOn('2027-01-05', function () { decBill([LINE_V1, LINE_V3], 'recorded', '2027-01-01', '2027-02-01'); });
+  check('L3: January recorded ahead with the venue on it (before it was taken off): listed in January too, with the day it was taken off',
+    (m13d.body.left_on_bill || []).length === 1 && m13d.body.left_on_bill[0].ended_on === '2026-12-10' && m13d.body.left_on_bill[0].period_start === '2027-01-01', m13d.body.left_on_bill);
+  var nolist = {};
+  nolist.voided = (await meOn('2026-12-10', function () { DB.vp_host_bills[0].status = 'void'; })).body.left_on_bill;
+  nolist.notOnBill = (await meOn('2026-12-10', function () { DB.vp_host_bills[0].venues = [LINE_V1]; })).body.left_on_bill;
+  nolist.partOnly = (await meOn('2026-12-10', function () { DB.vp_host_bills[0].venues = [LINE_V1, { kind: 'part_month', venue_id: V3, name: 'Shell Arms Three', team_count: 6, amount_cents: 500 }]; })).body.left_on_bill;
+  nolist.relinked = (await meOn('2026-12-10', function () { DB.vp_host_venues.push({ id: U(304), host_id: HA, venue_id: V3, games: ['trivia'], nights: [], team_count: 6, pending_team_count: null, status: 'active', started_at: '2026-12-10T05:00:00Z' }); })).body.left_on_bill;
+  nolist.otherHost = (await meOn('2026-12-10', function () { DB.vp_host_bills[0].host_id = HB; })).body.left_on_bill;
+  nolist.otherHostsLink = (await meOn('2026-12-10', function () { linkOf(V3).host_id = HB; })).body.left_on_bill;
+  nolist.neverEnded = await (async function () { await linkV3(); decBill([LINE_V1, LINE_V3]); onDay('2026-12-10'); return (await call('/host-plan/me', {}, HOSTA)).body.left_on_bill; })();
+  check('L3: not listed when the bill is void, the venue is not on its month lines (or only a catch-up line), the venue is linked again, the bill or the ended link is another host\'s, or it was never taken off',
+    Object.keys(nolist).every(function (k) { return Array.isArray(nolist[k]) && nolist[k].length === 0; }), nolist);
+  var lbFail = [];
+  for (var fi = 0, fpat = ['period_start=lte.', 'status=eq.ended']; fi < fpat.length; fi++) {
+    await linkV3(); decBill([LINE_V1, LINE_V3]); onDay('2026-12-10');
+    await call('/admin/host-plan/venue-end', { link_id: linkOf(V3).id }, ADMIN);
+    var pat13 = fpat[fi], realF2 = globalThis.fetch;
+    globalThis.fetch = function (u, o) { if (String(u).indexOf(pat13) >= 0) return RS(503, 'down'); return realF2(u, o); };
+    var mf = await call('/host-plan/me', {}, HOSTA);
+    globalThis.fetch = realF2;
+    lbFail.push([pat13, mf.status, mf.body.left_on_bill, (mf.body.venues || []).length]);
+  }
+  check('L3: either read failing: the page still loads (200), with no left list and its venues as before', lbFail.every(function (x) { return x[1] === 200 && Array.isArray(x[2]) && x[2].length === 0 && x[3] === 1; }), lbFail);
+  await linkV3(); decBill([LINE_V1, LINE_V3]); onDay('2026-12-10');
+  await call('/admin/host-plan/venue-end', { link_id: linkOf(V3).id }, ADMIN);
+  var jan13 = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-01-01', period_end: '2027-02-01' }, ADMIN);
+  check('keep the billed month, stop the next: December keeps its line, January\'s bill has no line for the venue taken off',
+    jan13.status === 200 && (jan13.body.venues || []).length === 1 && jan13.body.venues[0].venue_id === V1 && !(jan13.body.part_month || []).some(function (x) { return x.venue_id === V3; }) && DB.vp_host_bills[0].venues.length === 2, jan13.raw);
+
+  /* L3 on the host page (the page's own code, cut from host-plan.html). */
+  var HPG13 = readFile('venueplay/app/host-plan.html');
+  var LW = /\n  var LEFT_WORDS = "([^"\n]+)";\n/.exec(HPG13);
+  check('the host page\'s words are one constant: "Taken off on {date}. It stays on this month\'s bill." (no price, no dash, no phone)',
+    !!LW && LW[1] === 'Taken off on {date}. It stays on this month\'s bill.' && !/\$|\d|—|–/.test(LW[1]), LW && LW[1]);
+  var dwSrc = /\n  var MONTHS = (\[[^\n]+\]);\n  function dayWords\(d\)\{([^\n]+)\}\n/.exec(HPG13);
+  var dayW = dwSrc ? new Function('d', 'var MONTHS = ' + dwSrc[1] + ';' + dwSrc[2]) : null;
+  check('...the day is written out ("10 December 2026", "1 January 2027"), junk gives nothing', !!dayW && dayW('2026-12-10') === '10 December 2026' && dayW('2027-01-01') === '1 January 2027' && dayW('<b>') === '' && dayW(null) === '', dwSrc && dwSrc[0]);
+  check('...each listed venue is drawn as its own card from left_on_bill, as text (el/textContent, never innerHTML)',
+    /\(Array\.isArray\(j\.left_on_bill\) \? j\.left_on_bill : \[\]\)\.forEach\(function\(v\)\{ body\.appendChild\(leftCard\(v\)\); \}\);/.test(HPG13) && /function leftCard\(v\)\{\n    var c = el\("div", "card"\);/.test(HPG13) && !/innerHTML/.test(HPG13));
+
+  /* L1 and L2 in HQ > Hosts, through the real Worker. */
+  globalThis.fetch = function (url, opts) {
+    var u = String(url);
+    if (u.indexOf('https://hq.example/') !== 0) return underFetch(url, opts);
+    var h = (opts && opts.headers) || {};
+    return _d.fetch(req(u.slice('https://hq.example'.length), JSON.parse(opts.body), h.Authorization ? { Authorization: h.Authorization } : {}), ENV).then(function (r) {
+      return { ok: r.status >= 200 && r.status < 300, status: r.status, json: function () { return Promise.resolve(JSON.parse(r.body)); } };
+    });
+  };
+  var ASK13 = [], SAY13 = true, OPTS13 = [];
+  globalThis.vpAsk = function (m, o) { ASK13.push(m); OPTS13.push(o); return Promise.resolve(SAY13); };
+  CUR = ADMIN;
+  await linkV3(); await VPHostsHQ.load();
+  var ta = await T.act(HA, T.ACT.end(linkOf(V3).id, 'HQ'));
+  check('HQ Take off the plan at a venue left alone: the one line, red, naming the venue',
+    ta.left_alone === true && T.S.msg[HA].text === 'Done. Shell Arms Three has no host and no venueplay account now. Offer it its own account, or close it.' && T.S.msg[HA].bad === true, T.S.msg[HA]);
+  await linkV3(function () { DB.vp_venue_staff.push({ id: 'o3', venue_id: V3, auth_user_id: V3OWN, role: 'owner' }); }); await VPHostsHQ.load();
+  await T.act(HA, T.ACT.end(linkOf(V3).id, 'HQ'));
+  check('...a venue with its own people: "Done." only, not red', T.S.msg[HA].text === 'Done.' && T.S.msg[HA].bad === false, T.S.msg[HA]);
+  /* MUST 1 in HQ: Take off the plan with a game on. The 409 words show red, then HQ is asked with them and a
+     "Take off anyway" button. Wait leaves it on; Take off anyway sends it again with running_ok. */
+  var GAME13 = function () { DB.vp_sessions = [{ id: 'sess-run', venue_id: V3, status: 'running', created_at: '2026-11-20T00:30:00Z' }]; };
+  var RUNW = 'A game is running at Shell Arms Three (started 10:30 am). Taking the venue off now would freeze the host\'s console there. Wait until it finishes.';
+  await linkV3(GAME13); await VPHostsHQ.load(); SAY13 = false; ASK13 = []; OPTS13 = []; LOG = [];
+  var hq409 = await T.endVenue(HA, linkOf(V3).id, 'HQ');
+  var ends409 = LOG.filter(function (l) { return /venue-end|vp_host_venues\?id=eq/.test(l.url) && l.method === 'PATCH'; }).length;
+  check('HQ End with a game on: the Worker\'s words show red on the host, HQ is asked with them ("Take it off anyway?", buttons Take off anyway / Wait); Wait leaves it on',
+    hq409._status === 409 && T.S.msg[HA].text === RUNW && T.S.msg[HA].bad === true && ASK13.length === 1 && ASK13[0] === RUNW + ' Take it off anyway?'
+    && OPTS13[0] && OPTS13[0].yes === 'Take off anyway' && OPTS13[0].no === 'Wait' && ends409 === 0 && linkOf(V3).status === 'active', [hq409, T.S.msg[HA], ASK13, OPTS13]);
+  SAY13 = true; ASK13 = [];
+  var hqOk = await T.endVenue(HA, linkOf(V3).id, 'HQ');
+  check('...Take off anyway: sent again with running_ok, taken off, the host\'s access there gone, "Done." plus the left-alone line',
+    hqOk.ok === true && linkOf(V3).status === 'ended' && staff(HOSTA, V3).length === 0 && /^Done\. Shell Arms Three has no host/.test(T.S.msg[HA].text) && T.ACT.end('x', 'HQ')[1].running_ok === undefined
+    && T.withRunningOk(T.ACT.end('x', 'HQ'))[1].running_ok === true, [hqOk, T.S.msg[HA]]);
+  /* The End button itself goes through endVenue. */
+  var VPH13 = readFile('venueplay/app/vp-hosts-hq.js');
+  check('...the End button goes through endVenue (so it asks), and Close host never sends running_ok',
+    /return endVenue\(hostId, link, "HQ"\);/.test(VPH13) && (VPH13.slice(VPH13.indexOf('function closeHost('), VPH13.indexOf('function endVenue(')).match(/withRunningOk|running_ok: true/g) || []).length === 0);
+  await linkV3(); await VPHostsHQ.load();
+  var hh13 = T.hostHtml(T.S.data.hosts.filter(function (x) { return x.id === HA; })[0], 'advance');
+  check('L2: each host has a Close host button (escaped name), beside the status picker',
+    hh13.indexOf('<button class="btn ghost" data-vph-act="close" data-host="' + HA + '" data-name="Quiz Co A">Close host</button>') > 0 && hh13.indexOf('data-vph-act="close"') < hh13.indexOf('aria-label="Status"'), hh13.slice(0, 900));
+  SAY13 = false; ASK13 = []; LOG = [];
+  await T.closeHost(HA, 'Quiz Co A');
+  check('L2: Close host asks first on the page (vpAsk), and No sends nothing',
+    ASK13.length === 1 && ASK13[0] === 'Close Quiz Co A? Their 2 venues are taken off the plan and their access there goes. Hand billing goes off. Bills already recorded stay. Nothing is charged or sent.'
+    && LOG.filter(function (l) { return l.method !== 'GET'; }).length === 0 && DB.vp_host_accounts[0].status === 'active', ASK13);
+  SAY13 = true;
+  await T.closeHost(HA, 'Quiz Co A');
+  check('L2: Yes ends every venue of the host, then closes the host (hand billing off), audited per venue and once for the host',
+    DB.vp_host_venues.filter(function (l) { return l.host_id === HA; }).every(function (l) { return l.status === 'ended'; }) && DB.vp_host_accounts[0].status === 'ended' && DB.vp_host_accounts[0].plan_on === false
+    && ev('host_venue_ended').length === 2 && ev('host_saved').length === 1 && staff(HOSTA, V3).length === 0 && DB.vp_host_venues[1].status === 'active', [DB.vp_host_venues, DB.vp_host_accounts[0]]);
+  check('...the tab\'s note says it is closed and names each venue left alone, in order (red); the closed host leaves the list',
+    T.S.note && T.S.note.text === 'Quiz Co A is closed. Shell Tavern One has no host and no venueplay account now. Offer it its own account, or close it. Shell Arms Three has no host and no venueplay account now. Offer it its own account, or close it.' && T.S.note.bad === true
+    && ELS.vphBody.innerHTML.indexOf('data-vph-note') >= 0 && ELS.vphBody.innerHTML.indexOf('data-vph-host="' + HA + '"') < 0, [T.S.note, ELS.vphBody.innerHTML.slice(0, 400)]);
+  /* Half way: the second venue's access cannot be removed. Then a second tap finishes. */
+  await linkV3(); await VPHostsHQ.load();
+  FAIL['vp_venue_staff:DELETE'] = 1;
+  await T.closeHost(HA, 'Quiz Co A');
+  var half = { v1: DB.vp_host_venues[0].status, v3: linkOf(V3).status, host: DB.vp_host_accounts[0].status, msg: T.S.msg[HA] };
+  check('L2: a step that fails stops it there: the first venue is off, the second still on, the host NOT closed, the words say tap again and name the venue already left alone (red)',
+    half.v1 === 'ended' && half.v3 === 'active' && half.host === 'active' && half.msg.bad === true && /^Quiz Co A: stopped at Shell Arms Three\. Nothing was changed: [^]*Nothing after that was changed\. Tap Close host again to finish\. Shell Tavern One has no host and no venueplay account now\. Offer it its own account, or close it\.$/.test(half.msg.text), half);
+  await T.closeHost(HA, 'Quiz Co A');
+  check('...a second tap finishes (the list read fresh, so the venue already off is not sent again): the rest ends, the host closes, nothing ended twice',
+    linkOf(V3).status === 'ended' && DB.vp_host_accounts[0].status === 'ended' && ev('host_venue_ended').length === 2 && ev('host_saved').length === 1, [linkOf(V3), DB.vp_host_accounts[0], ev('host_venue_ended').length]);
+  /* Review S1: a venue linked since the page loaded. Close host reads the list fresh first, so it is taken off too and the
+     host closes (it used to refuse for ever, the same stale list on every tap, until Refresh). */
+  await linkV3(); await VPHostsHQ.load();
+  DB.vp_host_venues.push({ id: U(305), host_id: HA, venue_id: V2, games: ['trivia'], nights: [], team_count: 3, pending_team_count: null, status: 'active', started_at: '2026-11-20T00:00:00Z' });
+  ASK13 = [];
+  await T.closeHost(HA, 'Quiz Co A');
+  check('S1: a venue linked since the page loaded: Close host reads the list fresh, asks with all 3, takes all 3 off and closes the host',
+    /Their 3 venues are/.test(ASK13[0] || '') && DB.vp_host_venues.filter(function (l) { return l.host_id === HA; }).every(function (l) { return l.status === 'ended'; }) && DB.vp_host_accounts[0].status === 'ended', [ASK13, DB.vp_host_venues]);
+  /* ...and one linked DURING the close (after the fresh read): the Worker refuses the host close; the words say so, red,
+     and the list is read again so the table shows what is really left. */
+  await linkV3(); await VPHostsHQ.load();
+  var raceF = globalThis.fetch, raced = false;
+  globalThis.fetch = function (u, o) {
+    if (!raced && /\/admin\/host-plan\/venue-end$/.test(String(u))) { raced = true; DB.vp_host_venues.push({ id: U(306), host_id: HA, venue_id: V2, games: ['trivia'], nights: [], team_count: 3, pending_team_count: null, status: 'active', started_at: '2026-11-20T00:00:00Z' }); }
+    return raceF(u, o);
+  };
+  await T.closeHost(HA, 'Quiz Co A');
+  globalThis.fetch = raceF;
+  var raceRows = (T.S.data.hosts.filter(function (x) { return x.id === HA; })[0] || { venues: [] }).venues.map(function (v) { return v.venue_id; });
+  check('L2: a venue linked during the close: the Worker refuses to close the host, the words say so (the host stays, red), and the table is read again (only that venue left)',
+    DB.vp_host_accounts[0].status === 'active' && T.S.msg[HA].bad === true && /stopped before the host was closed\. End the host's venues first\./.test(T.S.msg[HA].text)
+    && JSON.stringify(raceRows) === JSON.stringify([V2]), [T.S.msg[HA], raceRows]);
+  /* A venue taken off by someone else (another HQ tab) after the fresh read: its 404 counts as done, the close finishes. */
+  await linkV3(); await VPHostsHQ.load();
+  var otherF = globalThis.fetch, othered = false;
+  globalThis.fetch = function (u, o) {
+    if (!othered && /\/admin\/host-plan\/venue-end$/.test(String(u))) { othered = true; DB.vp_host_venues[0].status = 'ended'; }
+    return otherF(u, o);
+  };
+  await T.closeHost(HA, 'Quiz Co A');
+  globalThis.fetch = otherF;
+  check('L2: a venue taken off by someone else during the close (its end answers 404): counted as done, the rest ends, the host closes',
+    othered && DB.vp_host_accounts[0].status === 'ended' && linkOf(V3).status === 'ended' && ev('host_venue_ended').length === 1 && ev('host_saved').length === 1, [DB.vp_host_accounts[0], ev('host_venue_ended').length]);
+  /* Review S1: a stop half way reloads, so the venue already taken off leaves the table. MUST 1: a game on at a venue
+     stops Close host THERE and says which; it never takes it off anyway. */
+  await linkV3(GAME13); await VPHostsHQ.load(); ASK13 = [];
+  var hqF = globalThis.fetch, HQB = [];
+  globalThis.fetch = function (u, o) { if (String(u).indexOf('https://hq.example/') === 0) HQB.push(String(u) + ' ' + ((o && o.body) || '')); return hqF(u, o); };
+  await T.closeHost(HA, 'Quiz Co A');
+  globalThis.fetch = hqF;
+  var gRows = (T.S.data.hosts.filter(function (x) { return x.id === HA; })[0] || { venues: [] }).venues.map(function (v) { return v.venue_id; });
+  check('MUST 1: Close host with a game on at the 2nd venue: the 1st is off, it stops at the 2nd and says which and why, the host stays, red, never sent with running_ok',
+    DB.vp_host_venues[0].status === 'ended' && linkOf(V3).status === 'active' && DB.vp_host_accounts[0].status === 'active' && T.S.msg[HA].bad === true
+    && T.S.msg[HA].text.indexOf('Quiz Co A: stopped at Shell Arms Three. ' + RUNW + ' Nothing after that was changed. Tap Close host again when that game has finished.') === 0
+    && HQB.filter(function (b) { return /venue-end/.test(b); }).length === 2 && HQB.filter(function (b) { return /running_ok/.test(b); }).length === 0, [T.S.msg[HA], HQB]);
+  check('S1: ...and the list is read again after the stop: the venue already taken off has left the table, the one with the game is still there',
+    JSON.stringify(gRows) === JSON.stringify([V3]), gRows);
+  /* NICE: two quick taps run ONE close (one ask, one host close); the button shows disabled while it runs. */
+  await linkV3(); await VPHostsHQ.load(); ASK13 = [];
+  var tapA = T.closeHost(HA, 'Quiz Co A'), busyHtml = T.hostHtml(T.S.data.hosts.filter(function (x) { return x.id === HA; })[0], 'advance'), tapB = T.closeHost(HA, 'Quiz Co A');
+  await tapA; await tapB;
+  check('NICE: a second tap while Close host runs does nothing (one ask, one host close); the button is disabled while it runs and back after',
+    ASK13.length === 1 && ev('host_saved').length === 1 && /data-name="Quiz Co A" disabled>Close host<\/button>/.test(busyHtml) && !T.S.closing[HA], [ASK13.length, ev('host_saved').length, busyHtml.slice(0, 600)]);
+  world(); await VPHostsHQ.load();
+  await T.closeHost(HB, 'Quiz Co B');
+  check('L2: a host with one venue: "Their 1 venue is"; a shell venue with nobody after: named',
+    ASK13[ASK13.length - 1].indexOf('Close Quiz Co B? Their 1 venue is taken off the plan') === 0 && DB.vp_host_accounts[1].status === 'ended' && /Shell Hotel Two has no host/.test(T.S.note.text), [ASK13[ASK13.length - 1], T.S.note]);
+  check('L2: the Close host words: no em dash, no price, lowercase venueplay in the left-alone line',
+    !/—|\$/.test(T.closeAsk('X', 2) + T.leftAloneWords('Y')) && /venueplay account/.test(T.leftAloneWords('Y')) && !/VenuePlay/.test(T.leftAloneWords('Y')));
+  delete globalThis.vpAsk;
+  globalThis.fetch = underFetch;
   print('');
   if (bad) { print(bad + ' of ' + ran + ' CHECKS FAILED'); throw new Error(bad + ' failed'); }
   print('ALL ' + ran + ' CHECKS PASSED');
