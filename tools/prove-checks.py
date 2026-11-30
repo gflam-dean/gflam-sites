@@ -6637,6 +6637,15 @@ MUTATIONS = [
      "  if (mode !== 'on') {",
      '  if (true) {',
      'caps on stops reading before the send, so a new number over its cap is texted anyway'),
+    # 30 Nov 2026 (queue/host-signup-fix, review SHOULD 7): host sign-up codes on their own source
+    ('sms-hook-caps.test.js', 'venueplay-backend/worker/venueplay-sms-hook.js',
+     "  if (id.indexOf('vphost_') === 0) return 'host';\n",
+     '',
+     'host sign-up codes are counted as Supabase sign-ins (auth), with no cap of their own'),
+    ('sms-hook-caps.test.js', 'venueplay-backend/worker/venueplay-sms-hook.js',
+     'tryit: 60, host: 100 },',
+     'tryit: 60, host: 100000 },',
+     'host sign-up codes have no daily ceiling at the SMS hook'),
 
     ('signin-email-fallback.test.js',
      'venueplay/app/index.html',
@@ -35395,6 +35404,11 @@ MUTATIONS = [
      "  const k = String(env.SIGNUP_CODE_SALT || env.SUPABASE_SERVICE_KEY || '');",
      "  const k = String(env.SUPABASE_SERVICE_KEY || env.SIGNUP_CODE_SALT || '');",
      'the service key signs the sign-up tokens and codes even when a dedicated SIGNUP_CODE_SALT is set'),
+    # ---- 30 Nov 2026 (queue/host-signup-fix, review SHOULD 7): the host codes' own SMS source
+    ('test-host-signup-worker.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "const VHS_SMS_ID = 'vphost_';",
+     "const VHS_SMS_ID = 'vpstart_';",
+     'host sign-up codes spend venue sign-up\'s SMS allowance (counted as start at the hook)'),
     # ---- 30 Nov 2026 (queue/host-signup-fix, review SHOULD 3): one live code per mobile, section 3b
     ('test-host-signup-worker.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      '  if ((await vhsIsLatest(env, p)) !== true) return json({ ok: true });\n',

@@ -47,7 +47,7 @@ globalThis.fetch = function (url, opts) {
   if (LIVE_READ_DOWN && method === 'GET' && u.indexOf('/rest/v1/vp_help_limits?') !== -1) return RS(503, {});
   if (AUDIT_READ_DOWN && method === 'GET' && u.indexOf('/rest/v1/vp_admin_audit?') !== -1 && u.indexOf('host_signup_ready_sent') !== -1) return RS(503, {});
   if (AUDIT_WRITE_DOWN && method === 'POST' && /\/rest\/v1\/vp_admin_audit$/.test(u) && /host_signup_ready_sent/.test(opts.body)) return RS(503, {});
-  if (u.indexOf('sms-hook.example') !== -1) { TEXTS.push({ body: JSON.parse(opts.body) }); return RS(200, {}); }
+  if (u.indexOf('sms-hook.example') !== -1) { TEXTS.push({ body: JSON.parse(opts.body), id: (opts.headers || {})['webhook-id'] }); return RS(200, {}); }
   if (u.indexOf('/rest/v1/rpc/vp_help_hit') !== -1 && HIT_DOWN && HIT_DOWN.test(JSON.parse(opts.body).p_key)) return RS(503, {});
   if (u.indexOf('/rest/v1/rpc/vp_help_hit') !== -1) { var hb = JSON.parse(opts.body); HITS[hb.p_key] = (HITS[hb.p_key] || 0) + 1;
     if (HITS[hb.p_key] === 1 && DB.vp_help_limits) DB.vp_help_limits.push({ key: hb.p_key, window_start: '2026-11-30T00:00:00Z', hits: 1 }); return RS(200, HITS[hb.p_key] <= hb.p_limit); }
@@ -272,6 +272,7 @@ async function main() {
   var oldTry = await call('/host-signup/verify', { start_id: b11.body.start_id, code: first });
   var newTry = await call('/host-signup/verify', { start_id: rs.body.start_id, code: lastCode() });
   check('the old code dies with the resend; the new one works', oldTry.status === 410 && newTry.body.outcome === 'made', [oldTry, newTry]);
+  check('both texts carry the host sign-up\'s own SMS source (webhook-id vphost_...), never venue sign-up\'s vpstart_ (review SHOULD 7)', TEXTS.length === 2 && TEXTS.every(function (t) { return /^vphost_[0-9a-f]{32}$/.test(String(t.id)); }), TEXTS.map(function (t) { return t.id; }));
   var rsj = await call('/host-signup/resend', { start_id: 'junk' });
   check('a resend for a start that is not one: the same ok answer, nothing sent', rsj.body.ok && !rsj.body.start_id && TEXTS.length === 2);
 

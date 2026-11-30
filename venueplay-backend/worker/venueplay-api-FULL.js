@@ -4500,10 +4500,12 @@ function vpsB64(bytes) {
    Webhooks: v1, HMAC-SHA256 over id.timestamp.body with the hook's base64 secret). So the code arrives from the same
    sender, in the same words ("Your venueplay code is 123456"), with the same Mobile Message and ClickSend failover as
    every sign-in code, and no second SMS account is held anywhere. */
-async function vpsSendCodeText(env, e164, code) {
+async function vpsSendCodeText(env, e164, code, idPrefix) {
   if (vpsStartOff(env)) return { ok: false, off: true };
   const body = JSON.stringify({ user: { phone: e164 }, sms: { otp: code } });
-  const id = 'vpstart_' + vpsUuid().replace(/-/g, '');
+  // The SMS hook counts each page's codes on its own caps by this prefix (venueplay-sms-hook.js smsgSource): vpstart_ = venue
+  // sign-up (/start), vphost_ = host sign-up (VHS_SMS_ID), so a run on one door never spends the other's allowance.
+  const id = (idPrefix || 'vpstart_') + vpsUuid().replace(/-/g, '');
   const ts = String(Math.floor(Date.now() / 1000));
   let raw;
   try { raw = Uint8Array.from(atob(String(env.SEND_SMS_HOOK_SECRET).replace(/^v1,whsec_/, '')), (c) => c.charCodeAt(0)); }
@@ -4921,6 +4923,7 @@ const VHS_RESEND_WITHIN_MIN = 30;            // a resend is honoured up to 30 mi
 const VHS_CODES_PER_MOBILE_DAY = 5;
 const VHS_CODES_ALL_HOUR = 30;
 const VHS_CODES_ALL_DAY = 100;
+const VHS_SMS_ID = 'vphost_';   // the SMS hook's source prefix for host sign-up codes (its caps: host 30 an hour, 100 a day)
 const VHS_WORDS = {
   off: 'Host sign-up is not switched on just yet. Email hello@venueplay.com.au and we\'ll set you up.',
   later: 'We can\'t send a code just now. Please try again later.',
@@ -5060,7 +5063,7 @@ async function vhsBegin(request, env, json) {
   const m = await vhsMint(env, f);
   if (!m) return vhsOff(json);
   if (!(await vhsMarkLive(env, m.p))) return json({ error: VHS_WORDS.later, later: true }, 429);   // every earlier code for this mobile is dead from here
-  const sent = await vpsSendCodeText(env, f.mobile, m.code);
+  const sent = await vpsSendCodeText(env, f.mobile, m.code, VHS_SMS_ID);
   if (!sent.ok) return json({ error: 'We could not send the text just then. Check your mobile number and press the button again.', field: 'mobile' }, 502);
   return json({ ok: true, start_id: m.token });
 }
@@ -5078,7 +5081,7 @@ async function vhsResend(request, env, json) {
   if (!(await vhsTextCaps(env, p.m))) return json({ ok: true });
   const m = await vhsMint(env, { mobile: p.m, name: p.nm, business: p.b, email: p.e, src: p.s }, p.t, p.i);
   if (!m || !(await vhsMarkLive(env, m.p))) return json({ ok: true });   // the new marker sorts last: the old code is dead from here
-  await vpsSendCodeText(env, p.m, m.code);
+  await vpsSendCodeText(env, p.m, m.code, VHS_SMS_ID);
   return json({ ok: true, start_id: m.token });
 }
 
