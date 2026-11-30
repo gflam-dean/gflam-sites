@@ -67,7 +67,7 @@ var OLD_TABS = ['venues', 'prospects', 'subscribers', 'live', 'screens', 'quiet'
 /* THE DESIGN (reports/hq-menu-18nov "The new menu"), section by section, in its order. Journey has no tab on main yet. */
 var DESIGN = {
   venues: ['venues', 'live', 'quiet', 'groups', 'screens', 'cancelled'],
-  sales: ['prospects', 'coaster', 'journey', 'flagged', 'subscribers', 'cancelled'],
+  sales: ['prospects', 'coaster', 'hosts', 'journey', 'flagged', 'subscribers', 'cancelled'],   // Hosts: host plan, 30 Nov 2026
   support: ['helpdesk', 'feedback', 'privacy', 'team'],   // Feedback: INBOX 936, 27 Nov 2026
   reporting: ['billing', 'usage', 'reports', 'insights', 'audit']   // Insights: Jobs row 457, 28 Nov 2026
 };
@@ -114,6 +114,7 @@ Object.keys(DESIGN).forEach(function (g) {
 var every = OLD_TABS.concat(['coaster', 'privacy', 'journey', 'feedback']);
 check('Cancelled is in both Venues and Sales, and nothing else is in two sections', M.groupsOf('cancelled').join() === 'venues,sales' && every.filter(function (p) { return M.groupsOf(p).length > 1; }).join() === 'cancelled', every.map(function (p) { return p + ':' + M.groupsOf(p).join('/'); }));
 check('Flagged sign-ups is under Sales, not Support (design question 2, its suggested yes)', M.groupsOf('flagged').join() === 'sales');
+check('Hosts (the host plan tab, vp-hosts-hq.js) is under Sales only', M.groupsOf('hosts').join() === 'sales');
 check('the tab names: All venues, Website sign-ups (was Subscribers), Monthly reports (was Reports), Flagged sign-ups, Coaster, Players & privacy',
   labelOf('venues') === 'All venues' && labelOf('subscribers') === 'Website sign-ups' && labelOf('reports') === 'Monthly reports' && labelOf('flagged') === 'Flagged sign-ups' &&
   labelOf('coaster') === 'Coaster' && labelOf('privacy') === 'Players & privacy', tabs.map(function (t) { return t.pane + '=' + t.label; }));

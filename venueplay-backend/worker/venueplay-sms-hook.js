@@ -347,7 +347,8 @@ function vpgInstall(env) {
         waits on no lookup at all, and a store fault cannot touch it.
       - A NEW number (no sign-in yet, every /start and /quick body) is held to SMSG.newPerNumberDay a day and to
         its source's hourly and daily total. Sources come from the SIGNED webhook-id (only a holder of the secret
-        chooses it): vpstart_ = start, vpquick_ = quick, vptry_ = tryit, anything else = auth (Supabase itself).
+        chooses it): vpstart_ = start, vpquick_ = quick, vptry_ = tryit, vphost_ = host (host sign-up, 30 Nov 2026),
+        anything else = auth (Supabase itself).
         Each source has its own keys, so one page spending its allowance never stops another.
       - watch: counts, logs every would-be refusal and files the alert, refuses nothing on a count.
         on: refuses a new number over a cap (429), and when the count cannot be read in SMSG.readTimeoutMs it
@@ -368,8 +369,8 @@ const SMSG = {
   auMobile: /^614\d{8}$/,                 // digits only, after smsgDigits
   newPerNumberDay: 6,                     // a prospect needs 1 to 3
   knownAlertPerNumberDay: 10,             // a known login is never refused; past this, one HQ ticket an hour
-  perSourceHour: { auth: 120, start: 30, quick: 60, tryit: 20 },
-  perSourceDay: { auth: 600, start: 150, quick: 300, tryit: 60 },
+  perSourceHour: { auth: 120, start: 30, quick: 60, tryit: 20, host: 30 },     // host = the API Worker's VHS_CODES_ALL_HOUR
+  perSourceDay: { auth: 600, start: 150, quick: 300, tryit: 60, host: 100 },   // and VHS_CODES_ALL_DAY
   readTimeoutMs: 800,                     // Supabase gives the whole hook about 5 s; the providers need 4.7 of it
   hour: 3600,
   day: 86400,
@@ -409,6 +410,7 @@ function smsgSource(webhookId) {
   if (id.indexOf('vpstart_') === 0) return 'start';
   if (id.indexOf('vpquick_') === 0) return 'quick';
   if (id.indexOf('vptry_') === 0) return 'tryit';
+  if (id.indexOf('vphost_') === 0) return 'host';
   return 'auth';
 }
 /* Known = Supabase says this login has signed in before, or its mobile is confirmed. The API Worker's bodies carry

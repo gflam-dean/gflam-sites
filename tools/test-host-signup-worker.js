@@ -1,0 +1,489 @@
+/* HOST SIGN-UP, THE WORKER ROUTES, RUN (INBOX 854/973, 30 Nov 2026; builds/host-signup-design-30nov.md, slice S2).
+   Runs the REAL billing Worker (tools/rig-billing-worker.js) through its REAL router against the rig's fake database (with
+   migration 235's vp_host_accounts and its UNIQUE auth_user_id modelled), a fake Auth and a fake SMS hook:
+     1. switched off by default: every route 503 "not switched on", nothing made or sent;
+     2. begin: what is checked, the honeypot, the bot check, the limits, the code texted to the mobile typed;
+     3. verify: the signed start (a changed byte refused), a wrong code, five tries, ten minutes, a NEW phone login (no email on
+        it), a login a venue already made REUSED, already a host, a double tap = one host account, the write failing (held for
+        HQ with a ticket), migration 235 not run;
+     4. the card step is a contract only (no Stripe call); privacy (no number or code in a log or the audit).
+   Run from the repo root:  jsc tools/test-host-signup-worker.js */
+var ran = 0, bad = 0;
+function check(n, c, saw) { ran++; if (c) print('  ok   ' + n); else { bad++; print('  FAIL ' + n + (saw !== undefined ? '   saw: ' + String(typeof saw === 'string' ? saw : JSON.stringify(saw)).slice(0, 400) : '')); } }
+function section(t) { print(''); print(t); }
+var __rnd = 7;
+URL = function (u) { u = String(u); var q = u.indexOf('?'), sp = {}; var base = q >= 0 ? u.slice(0, q) : u;
+  this.pathname = base.replace(/^https?:\/\/[^/]+/, '') || '/';
+  if (q >= 0) u.slice(q + 1).split('&').forEach(function (p) { var i = p.indexOf('='); sp[decodeURIComponent(p.slice(0, i))] = decodeURIComponent(p.slice(i + 1)); });
+  this.searchParams = { get: function (k) { return k in sp ? sp[k] : null; } }; };
+Response = function (body, init) { this.body = body; this.status = (init && init.status) || 200; this.headers = (init && init.headers) || {}; };
+Response.redirect = function (u, s) { return { redirect: u, status: s }; };
+load('tools/rig-billing-worker.js');
+TPL['welcome-host.html'] = readFile('venueplay/emails/welcome-host.html');
+var MM = [], MM_FAIL = false, MM_BLOCK = false, AUDIT_READ_DOWN = false, AUDIT_WRITE_DOWN = false;
+var LOGS = [];
+console.log = function () { LOGS.push([].slice.call(arguments).join(' ')); };
+if (typeof TextEncoder === 'undefined') { TextEncoder = function () {}; TextEncoder.prototype.encode = function (s) { s = unescape(encodeURIComponent(String(s))); var a = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; }; }
+function fnv(bytes, seed) { var out = new Uint8Array(32), h = (2166136261 ^ seed) >>> 0; for (var r = 0; r < 32; r++) { for (var i = 0; i < bytes.length; i++) { h ^= bytes[i] + r; h = Math.imul(h, 16777619) >>> 0; } out[r] = h & 255; } return out; }
+crypto = { subtle: {
+  digest: function (alg, b) { return Promise.resolve(fnv(new Uint8Array(b), 1).buffer); },
+  importKey: function (fmt, raw) { return Promise.resolve({ k: fnv(new Uint8Array(raw), 2)[0] }); },
+  sign: function (alg, key, data) { return Promise.resolve(fnv(new Uint8Array(data), 3 + key.k).buffer); } },
+  getRandomValues: function (a) { for (var i = 0; i < a.length; i++) { __rnd = (Math.imul(__rnd, 1103515245) + 12345) >>> 0; a[i] = (__rnd >>> 16) & 255; } return a; } };
+if (typeof btoa === 'undefined') { btoa = function (s) { var B = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/', o = ''; for (var i = 0; i < s.length; i += 3) { var a = s.charCodeAt(i), b = s.charCodeAt(i + 1), c = s.charCodeAt(i + 2); var n = (a << 16) | ((b || 0) << 8) | (c || 0); o += B[(n >> 18) & 63] + B[(n >> 12) & 63] + (isNaN(b) ? '=' : B[(n >> 6) & 63]) + (isNaN(c) ? '=' : B[n & 63]); } return o; }; }
+if (typeof atob === 'undefined') { atob = function (s) { var B = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/', o = '', bits = 0, n = 0; s = String(s).replace(/=+$/, ''); for (var i = 0; i < s.length; i++) { n = (n << 6) | B.indexOf(s[i]); bits += 6; if (bits >= 8) { bits -= 8; o += String.fromCharCode((n >> bits) & 255); } } return o; }; }
+
+/* What left the Worker besides the database: texts (the SMS hook), Auth, Stripe and Resend (the rig records those two), the RPC. */
+var HIT_DOWN = null, LIVE_READ_DOWN = false;   // a key pattern the durable counter will not answer for (a database blip)
+var TS_MODE = null, TS_CALLS = 0, TS_SIGNAL = null, LOOKS = [], WINDOWS = {};
+var TEXTS = [], AUTH = [], HITS = {}, AUTH_FAIL = 0, MISSING235 = false, HOST_WRITE_FAIL = false, HOST_POSTS = 0;
+var rigFetch = globalThis.fetch;
+function RS(st, b) { return Promise.resolve({ ok: st < 300, status: st, json: function () { return Promise.resolve(b); }, text: function () { return Promise.resolve(JSON.stringify(b)); } }); }
+globalThis.fetch = function (url, opts) {
+  var u = String(url), method = (opts && opts.method) || 'GET';
+  if (u.indexOf('api.mobilemessage.com.au/v1/messages') !== -1) {
+    var mm = JSON.parse(opts.body).messages[0]; if (!MM_FAIL) MM.push(mm);
+    return RS(MM_FAIL ? 500 : 200, MM_FAIL ? {} : { results: [{ status: MM_BLOCK ? 'blocked' : 'success', message_id: 'mm_' + MM.length }] });
+  }
+  if (LIVE_READ_DOWN && method === 'GET' && u.indexOf('/rest/v1/vp_help_limits?') !== -1) return RS(503, {});
+  if (AUDIT_READ_DOWN && method === 'GET' && u.indexOf('/rest/v1/vp_admin_audit?') !== -1 && u.indexOf('host_signup_ready_sent') !== -1) return RS(503, {});
+  if (AUDIT_WRITE_DOWN && method === 'POST' && /\/rest\/v1\/vp_admin_audit$/.test(u) && /host_signup_ready_sent/.test(opts.body)) return RS(503, {});
+  if (u.indexOf('sms-hook.example') !== -1) { TEXTS.push({ body: JSON.parse(opts.body), id: (opts.headers || {})['webhook-id'] }); return RS(200, {}); }
+  if (u.indexOf('/rest/v1/rpc/vp_help_hit') !== -1 && HIT_DOWN && HIT_DOWN.test(JSON.parse(opts.body).p_key)) return RS(503, {});
+  if (u.indexOf('/rest/v1/rpc/vp_help_hit') !== -1 && JSON.parse(opts.body).p_limit <= 0) { var hr0 = JSON.parse(opts.body);   // migration 108: a limit of 0 or less only LOOKS (counts nothing)
+    LOOKS.push(hr0.p_key); return RS(200, (HITS[hr0.p_key] || 0) < Math.abs(hr0.p_limit)); }
+  if (u.indexOf('/rest/v1/rpc/vp_help_hit') !== -1) { var hb = JSON.parse(opts.body); HITS[hb.p_key] = (HITS[hb.p_key] || 0) + 1; WINDOWS[hb.p_key] = hb.p_window_secs;
+    if (HITS[hb.p_key] === 1 && DB.vp_help_limits) DB.vp_help_limits.push({ key: hb.p_key, window_start: '2026-11-30T00:00:00Z', hits: 1 }); return RS(200, HITS[hb.p_key] <= hb.p_limit); }
+  if (u.indexOf('challenges.cloudflare.com') !== -1) {
+    TS_CALLS++; TS_SIGNAL = opts && opts.signal;
+    if (TS_MODE === 'http') return RS(500, {});
+    if (TS_MODE === 'throw') return Promise.reject(new Error('network'));
+    if (TS_MODE === 'junk') return RS(200, { nothing: 'here' });
+    // 'hang': Cloudflare never answers. With a timeout signal the call ends as a TimeoutError; WITHOUT one it would hang the
+    // request for ever, so the rig ends it at once as if it had (and the checks below see no signal was asked for).
+    if (TS_MODE === 'hang') return Promise.reject({ name: (opts && opts.signal && opts.signal.waitMs) ? 'TimeoutError' : 'NoTimeoutAskedFor' });
+    return RS(200, { success: JSON.parse(opts.body).response === 'human' });
+  }
+  /* migration 235: vp_host_accounts. MISSING235 = not run (PostgREST 404); HOST_WRITE_FAIL = the insert refused; the UNIQUE
+     auth_user_id is modelled (a second insert for one login is a 409, as Postgres answers it). */
+  if (/\/rest\/v1\/vp_host_(accounts|events)/.test(u)) {
+    if (MISSING235) return RS(404, { code: 'PGRST205', message: 'Could not find the table' });
+    if (method === 'POST' && /vp_host_accounts/.test(u)) {
+      HOST_POSTS++;
+      if (HOST_WRITE_FAIL) return RS(500, { message: 'boom' });
+      var hb2 = JSON.parse(opts.body);
+      if (DB.vp_host_accounts.some(function (r) { return r.auth_user_id === hb2.auth_user_id; })) return RS(409, { code: '23505', message: 'duplicate key' });
+    }
+  }
+  if (u.indexOf('/auth/v1/admin/users') !== -1) {
+    if (AUTH_FAIL > 0 && method === 'GET') { AUTH_FAIL--; return RS(503, {}); }
+    if (method === 'POST') { var b = JSON.parse(opts.body); var nu = { id: 'a0000000-0000-4000-8000-' + ('000000000000' + (AUTH.length + 1)).slice(-12), email: b.email || '', phone: b.phone ? String(b.phone).replace('+', '') : '', body: b }; AUTH.push(nu); return RS(200, nu); }
+    var pg = /[?&]page=(\d+)/.exec(u), pp = /[?&]per_page=(\d+)/.exec(u), per = pp ? +pp[1] : 50, from = ((pg ? +pg[1] : 1) - 1) * per;
+    return RS(200, { users: AUTH.slice(from, from + per) });
+  }
+  if (/stripe\.com/.test(u)) STRIPE_HIT++;
+  return rigFetch(url, opts);
+};
+var STRIPE_HIT = 0, IP = 0;
+function NET() { return { 'cf-connecting-ip': '10.1.0.' + (++IP) }; }
+function world(on) {
+  HIT_DOWN = null; LIVE_READ_DOWN = false; TS_MODE = null; TS_CALLS = 0; TS_SIGNAL = null; LOOKS = []; WINDOWS = {}; ENV.TURNSTILE_SECRET = 'ts'; ENV.TURNSTILE_SITEKEY = 'site'; delete ENV.HELP_LIMIT_SALT; DB = {}; sent.length = 0; stripeCalls.length = 0; FAIL = {}; TEXTS = []; AUTH = []; HITS = {}; AUTH_FAIL = 0; LOGS = []; STRIPE_HIT = 0; MISSING235 = false; HOST_WRITE_FAIL = false; HOST_POSTS = 0;
+  ['vp_host_accounts', 'vp_host_events', 'vp_admin_audit', 'vp_help_tickets', 'vp_venues', 'vp_venue_staff', 'venueplay_founding', 'vp_players', 'vp_prospects', 'vp_signup_starts', 'vp_help_limits'].forEach(function (t) { DB[t] = []; });
+  ENV.SEND_SMS_HOOK_URL = 'https://sms-hook.example/'; ENV.SEND_SMS_HOOK_SECRET = 'dGVzdC1zZWNyZXQtb25seQ==';
+  if (on === false) delete ENV.HOST_SIGNUP; else ENV.HOST_SIGNUP = on || 'on';
+  delete ENV.HOST_SIGNUP_CARD;
+  ENV.MOBILEMESSAGE_USERNAME = 'mm-user'; ENV.MOBILEMESSAGE_PASSWORD = 'mm-pass'; delete ENV.CLICKSEND_USERNAME;
+  MM = []; MM_FAIL = false; MM_BLOCK = false; AUDIT_READ_DOWN = false; AUDIT_WRITE_DOWN = false;
+}
+function req(path, body, headers) {
+  var h = {}; for (var k in (headers || {})) h[k.toLowerCase()] = headers[k];
+  var txt = body === undefined ? '' : JSON.stringify(body);
+  return { method: 'POST', url: 'https://venueplay-api.example' + path, headers: { get: function (k) { return h[String(k).toLowerCase()] || null; } },
+    text: function () { return Promise.resolve(txt); }, json: function () { return Promise.resolve(JSON.parse(txt)); } };
+}
+async function call(path, body, headers) {
+  var res = await _d.fetch(req(path, body, headers || NET()), ENV);
+  var parsed = null; try { parsed = res.body ? JSON.parse(res.body) : null; } catch (e) { parsed = res.body; }
+  return { status: res.status, body: parsed || {} };
+}
+function four(o) { return Object.assign({ name: 'Sam Host', mobile: '0412 345 678', business: 'Rock Trivia', email: 'Sam@RockTrivia.example', turnstile: 'human' }, o || {}); }
+function lastCode() { return TEXTS.length ? TEXTS[TEXTS.length - 1].body.sms.otp : null; }
+function hosts() { return DB.vp_host_accounts; }
+function audit(a) { return DB.vp_admin_audit.filter(function (r) { return r.action === a; }); }
+
+async function main() {
+  section('1. Switched off by default: nothing made, nothing sent');
+  world(false);
+  var routes = ['/host-signup/begin', '/host-signup/resend', '/host-signup/verify', '/host-signup/card'];
+  var offs = [];
+  for (var i = 0; i < routes.length; i++) offs.push(await call(routes[i], four({ start_id: 'x', code: '123456' })));
+  check('HOST_SIGNUP unset: every route answers 503 off with the hello@ words', offs.every(function (r) { return r.status === 503 && r.body.off === true && /not switched on just yet\. Email hello@venueplay\.com\.au/.test(r.body.error); }), offs);
+  check('and nothing was written, texted or logged in', hosts().length === 0 && TEXTS.length === 0 && AUTH.length === 0 && DB.vp_admin_audit.length === 0);
+  world('yes');
+  check('only the word on switches it (yes is still off)', (await call('/host-signup/begin', four())).status === 503 && TEXTS.length === 0);
+  world(); delete ENV.SEND_SMS_HOOK_URL;
+  check('on, but no SMS hook settings: still off (no code could be sent)', (await call('/host-signup/begin', four())).status === 503 && TEXTS.length === 0);
+  world(); MISSING235 = true;
+  var nm = await call('/host-signup/begin', four());
+  check('on, but migration 235 not run: 503 off, no text sent', nm.status === 503 && nm.body.off === true && TEXTS.length === 0, nm);
+  world(); FAIL['vp_host_accounts:GET'] = 1;
+  var bl = await call('/host-signup/begin', four());
+  check('the host table will not answer: 503 try again, no text sent (not read as "not run")', bl.status === 503 && !bl.body.off && TEXTS.length === 0, bl);
+
+  section('2. Begin: what is checked, the honeypot, the bot check, the limits, nothing written');
+  world();
+  var cases = [[{ name: '' }, 'name'], [{ mobile: '07 5228 3667' }, 'mobile'], [{ mobile: '12' }, 'mobile'], [{ business: '  ' }, 'business'], [{ email: 'nope' }, 'email'], [{ email: 'a,b@c.example' }, 'email']];
+  var fr = [];
+  for (var c = 0; c < cases.length; c++) fr.push(await call('/host-signup/begin', four(cases[c][0])));
+  check('a blank name, a landline, a short number, a blank business, a bad email or one with a comma: 400 naming the field', fr.every(function (r, k) { return r.status === 400 && r.body.field === cases[k][1]; }) && TEXTS.length === 0, fr);
+  var hp = await call('/host-signup/begin', four({ website: 'http://spam.example' }));
+  check('the honeypot filled: answered as if it worked, nothing texted', hp.status === 200 && hp.body.ok && TEXTS.length === 0, hp);
+  var tsr = await call('/host-signup/begin', four({ turnstile: 'robot' }));
+  check('the bot check switched on and failed: 403, nothing texted', tsr.status === 403 && tsr.body.bot === true && TEXTS.length === 0, tsr);
+  var tsok = await call('/host-signup/begin', four({ turnstile: 'human' }));
+  check('the bot check passed: a code is texted', tsok.status === 200 && TEXTS.length === 1, tsok);
+  world();
+  var ok1 = await call('/host-signup/begin', four({ src: 'cold_email' }));
+  check('one code texted to the mobile typed (as +614) through the SMS hook', ok1.status === 200 && TEXTS.length === 1 && TEXTS[0].body.user.phone === '+61412345678' && /^\d{6}$/.test(lastCode()), TEXTS);
+  check('begin writes NOTHING to the database (the start is the signed token the page holds)', hosts().length === 0 && DB.vp_admin_audit.length === 0 && DB.vp_signup_starts.length === 0 && AUTH.length === 0);
+  check('the start id never carries the code', typeof ok1.body.start_id === 'string' && ok1.body.start_id.indexOf(lastCode()) === -1 && atob(ok1.body.start_id.split('.')[0].replace(/-/g, '+').replace(/_/g, '/')).indexOf(lastCode()) === -1);
+  world();
+  var lim = []; for (var k2 = 0; k2 < 4; k2++) lim.push((await call('/host-signup/begin', four())).status);
+  check('three codes an hour per mobile, the fourth is 429', JSON.stringify(lim) === '[200,200,200,429]', lim);
+  world();
+  var net = { 'cf-connecting-ip': '10.9.9.9' }, nl = [];
+  for (var k3 = 0; k3 < 9; k3++) nl.push((await call('/host-signup/begin', four({ mobile: '04000001' + ('0' + k3).slice(-2) }), net)).status);
+  check('eight starts an hour per network, the ninth is 429', nl.slice(0, 8).every(function (s) { return s === 200; }) && nl[8] === 429, nl);
+
+  world();
+  AUTH.push({ id: 'a0000000-0000-4000-8000-00000000babe', email: 'owner@pub.example', phone: '61412345678', last_sign_in_at: '2026-11-01T00:00:00Z' });
+  var kn = await call('/host-signup/begin', four()), unk = await call('/host-signup/begin', four({ mobile: '0400 999 111' }));
+  function bare(r) { var b = {}; Object.keys(r.body).sort().forEach(function (k) { b[k] = k === 'start_id' ? (typeof r.body[k]) : r.body[k]; }); return r.status + ' ' + JSON.stringify(b); }
+  check('ENUMERATION (review 30 Nov, SHOULD 4): begin answers a mobile WITH a login and one without byte for byte the same (bar the start id), and looks nothing up',
+    bare(kn) === bare(unk) && bare(kn) === '200 {"ok":true,"start_id":"string"}' && TEXTS.length === 2, [bare(kn), bare(unk)]);
+
+  section('2c. The bot check is REQUIRED on this door (review 30 Nov, fix round 2 MUST A): no secret = off, Cloudflare down = refused');
+  var LATER429 = '429 ' + JSON.stringify({ error: 'We can\'t send a code just now. Please try again later.', later: true });
+  function ans(r) { return r.status + ' ' + JSON.stringify(r.body); }
+  world(false);
+  var offBegin = await call('/host-signup/begin', four()), offResend = await call('/host-signup/resend', { start_id: 'x' });
+  world(); delete ENV.TURNSTILE_SECRET;
+  var nsB = await call('/host-signup/begin', four()), nsR = await call('/host-signup/resend', { start_id: 'x' });
+  check('HOST_SIGNUP on but NO TURNSTILE_SECRET: begin and resend answer byte for byte the same 503 off as HOST_SIGNUP off',
+    ans(nsB) === ans(offBegin) && ans(nsR) === ans(offResend) && nsB.status === 503 && nsB.body.off === true, [ans(nsB), ans(offBegin), ans(nsR), ans(offResend)]);
+  check('and with no side effects: nothing texted, NO counter touched (not even the per-network one), Cloudflare not asked', TEXTS.length === 0 && Object.keys(HITS).length === 0 && TS_CALLS === 0, [TEXTS.length, HITS, TS_CALLS]);
+  world(); var gb = await call('/host-signup/begin', four()), gtok = gb.body.start_id; delete ENV.TURNSTILE_SECRET;
+  var nsR2 = await call('/host-signup/resend', { start_id: gtok });
+  check('the secret taken away after a begin: Send it again on a REAL start is off too, nothing texted', ans(nsR2) === ans(offResend) && TEXTS.length === 1, [ans(nsR2), TEXTS.length]);
+  world(); ENV.TURNSTILE_SECRET = '   ';
+  check('a secret of only spaces counts as unset (off)', ans(await call('/host-signup/begin', four())) === ans(offBegin) && TEXTS.length === 0);
+  world(); delete ENV.TURNSTILE_SITEKEY;
+  var nkB = await call('/host-signup/begin', four()), nkR = await call('/host-signup/resend', { start_id: 'x' });
+  check('the secret set but NO TURNSTILE_SITEKEY (the page would show no widget, so every begin would be the 403 with no box): begin and resend answer byte for byte the same 503 off as HOST_SIGNUP off (review fix round 2 SHOULD 1)',
+    ans(nkB) === ans(offBegin) && ans(nkR) === ans(offResend) && nkB.status === 503, [ans(nkB), ans(nkR)]);
+  check('and with no side effects: nothing texted, no counter touched, Cloudflare not asked', TEXTS.length === 0 && Object.keys(HITS).length === 0 && TS_CALLS === 0, [TEXTS.length, HITS, TS_CALLS]);
+  world(); ENV.TURNSTILE_SITEKEY = '  ';
+  check('a site key of only spaces counts as unset (off)', ans(await call('/host-signup/begin', four())) === ans(offBegin) && TEXTS.length === 0);
+  var tsDown = [];
+  var modes = ['http', 'throw', 'junk', 'hang'];
+  for (var tm = 0; tm < modes.length; tm++) {
+    world(); TS_MODE = modes[tm];
+    if (modes[tm] === 'hang') AbortSignal = { timeout: function (ms) { return { waitMs: ms }; } };
+    var rr = await call('/host-signup/begin', four({ mobile: '0400 555 00' + tm }));
+    if (modes[tm] === 'hang') { var waited = TS_SIGNAL && TS_SIGNAL.waitMs; delete globalThis.AbortSignal; }
+    tsDown.push({ a: ans(rr), texts: TEXTS.length, caps: Object.keys(HITS).filter(function (k) { return /^hstart:(all|m:day):|^hsl:/.test(k); }).length, calls: TS_CALLS });
+  }
+  check('Cloudflare errors (500), the call throws, a reply with no yes/no, or no answer in time: REFUSED with the one try-again-later 429, nothing texted, no code cap spent',
+    tsDown.every(function (x) { return x.a === LATER429 && x.texts === 0 && x.caps === 0 && x.calls === 1; }), tsDown);
+  check('the wait is a real timeout on the call (AbortSignal.timeout, at most 5 seconds)', waited > 0 && waited <= 5000, waited);
+  world(); var nt = await call('/host-signup/begin', four({ turnstile: '' }));
+  check('no token from the page: 403 the bot words, nothing texted', nt.status === 403 && nt.body.bot === true && TEXTS.length === 0, nt);
+  var WS = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
+  var hts = WS.slice(WS.indexOf('async function helpTurnstile('), WS.indexOf('function helpRandomToken('));
+  check('the shared helpTurnstile is NOT changed (other forms still skip without a secret and pass on a Cloudflare outage)',
+    /if \(!env\.TURNSTILE_SECRET\) return \{ ok: true, skipped: true \};/.test(hts) && (hts.match(/return \{ ok: true, unchecked: true \};/g) || []).length === 2, hts.slice(0, 300));
+  var vb = WS.slice(WS.indexOf('async function vhsBegin('), WS.indexOf('/* THE HOST ACCOUNT (migration 235)'));
+  check('the host sign-up door calls only the strict check (vhsTurnstile), never helpTurnstile', vb.indexOf('vhsTurnstile(') !== -1 && vb.indexOf('helpTurnstile(') === -1, vb.length);
+
+  section('2b. The text caps (review 30 Nov, MUST 1): a day per mobile, the whole door an hour and a day, failing closed, one answer for all');
+  var WSRC = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
+  function K(n) { var m = new RegExp('\\nconst ' + n + ' = (\\d+);').exec(WSRC); return m ? +m[1] : NaN; }
+  var VHS_CODES_PER_MOBILE_DAY = K('VHS_CODES_PER_MOBILE_DAY'), VHS_CODES_ALL_HOUR = K('VHS_CODES_ALL_HOUR'), VHS_CODES_ALL_DAY = K('VHS_CODES_ALL_DAY');
+  var VHS_WORDS = { later: 'We can\'t send a code just now. Please try again later.' };
+  function nextHour() { Object.keys(HITS).forEach(function (k) { if (/^start:m:|^ip:|^hstart:ip/.test(k) || k.indexOf(':ip:') !== -1) delete HITS[k]; }); }
+  world();
+  var dl = [];
+  for (var d1 = 0; d1 < 3; d1++) dl.push((await call('/host-signup/begin', four())).status);
+  nextHour();
+  for (var d2 = 0; d2 < 3; d2++) dl.push((await call('/host-signup/begin', four())).status);
+  var capDay = await call('/host-signup/begin', four());
+  check('five codes a DAY per mobile even across hours (3 + 2), the sixth refused 429 with the try-again-later words, nothing texted',
+    VHS_CODES_PER_MOBILE_DAY === 5 && JSON.stringify(dl) === '[200,200,200,200,200,429]' && TEXTS.length === 5 && capDay.status === 429 && capDay.body.error === VHS_WORDS.later, [dl, TEXTS.length, capDay]);
+  var rsDay = await call('/host-signup/resend', { start_id: 'x' });
+  var lastTok = null; world();
+  var bt = await call('/host-signup/begin', four()); lastTok = bt.body.start_id;
+  HITS[Object.keys(HITS).filter(function (k) { return k.indexOf('hstart:m:day:') === 0; })[0]] = VHS_CODES_PER_MOBILE_DAY;
+  var rsCap = await call('/host-signup/resend', { start_id: lastTok });
+  check('Send it again past the day cap: the same quiet ok, no new start, nothing texted', rsCap.status === 200 && rsCap.body.ok && !rsCap.body.start_id && TEXTS.length === 1, [rsCap, TEXTS.length]);
+  world(); HITS['hstart:all:hour'] = VHS_CODES_ALL_HOUR;
+  var capHour = await call('/host-signup/begin', four({ mobile: '0400 111 222' }));
+  check('the whole door has sent VHS_CODES_ALL_HOUR codes this hour: a fresh mobile on a fresh network is refused, nothing texted', capHour.status === 429 && TEXTS.length === 0 && VHS_CODES_ALL_HOUR > 0 && VHS_CODES_ALL_HOUR <= 60, capHour);
+  world(); HITS['hstart:all:day'] = VHS_CODES_ALL_DAY;
+  var capAll = await call('/host-signup/begin', four({ mobile: '0400 111 223' }));
+  check('the whole door has sent VHS_CODES_ALL_DAY codes today: refused, nothing texted', capAll.status === 429 && TEXTS.length === 0 && VHS_CODES_ALL_DAY >= VHS_CODES_ALL_HOUR && VHS_CODES_ALL_DAY <= 200, capAll);
+  function doorTickets() { return DB.vp_help_tickets.filter(function (t) { return /Host sign-up door shut/.test(t.subject); }); }
+  check('HQ ALERT (review fix round 2 SHOULD): the door\'s day cap refusing files ONE help-desk ticket saying the door is shut (no mobile in it)',
+    doorTickets().length === 1 && /day/.test(doorTickets()[0].message) && !/0400|111 223|61400/.test(JSON.stringify(doorTickets())), DB.vp_help_tickets);
+  var capAll2 = await call('/host-signup/begin', four({ mobile: '0400 111 225' }));
+  check('a second refusal the same day: the same 429 answer, still ONE ticket', capAll2.status === 429 && JSON.stringify(capAll2.body) === JSON.stringify(capAll.body) && doorTickets().length === 1, [capAll2, doorTickets().length]);
+  world(); HITS['hstart:all:hour'] = VHS_CODES_ALL_HOUR; FAIL['vp_help_tickets:POST'] = 1;
+  var capT1 = await call('/host-signup/begin', four({ mobile: '0400 111 226' })), capT2 = await call('/host-signup/begin', four({ mobile: '0400 111 227' }));
+  check('the hour cap: the alert ticket cannot be written: the answer is the same 429, and the next refusal files it (the once-a-day slot spent only after the ticket)',
+    capT1.status === 429 && JSON.stringify(capT1.body) === JSON.stringify(capT2.body) && doorTickets().length === 1 && /hour/.test(doorTickets()[0].message), [capT1, doorTickets()]);
+  world(); for (var pm = 0; pm < 4; pm++) await call('/host-signup/begin', four());
+  check('one mobile over ITS OWN cap files no door ticket (only the whole door shutting does)', doorTickets().length === 0, DB.vp_help_tickets);
+  world(); HIT_DOWN = /^hstart:/;
+  var down = await call('/host-signup/begin', four({ mobile: '0400 111 224' }));
+  check('the durable counter will not answer: FAILS CLOSED (refused, nothing texted), not one instance\'s memory', down.status === 429 && TEXTS.length === 0, down);
+  world(); var capHr = null; for (var h4 = 0; h4 < 4; h4++) capHr = await call('/host-signup/begin', four());
+  world(); AUTH.push({ id: 'a0000000-0000-4000-8000-00000000f00d', email: 'host@pub.example', phone: '61412345678' }); HITS['hstart:all:hour'] = VHS_CODES_ALL_HOUR;
+  var capKnown = await call('/host-signup/begin', four());
+  var answers = [capHr, capDay, capHour, capAll, down, capKnown].map(function (r) { return r.status + ' ' + JSON.stringify(r.body); });
+  check('ONE answer for every cap (an hour per mobile, a day per mobile, the door\'s hour and day, the counter down) and for a mobile WITH a login: byte for byte the same, so a cap says nothing about a number',
+    answers.every(function (a) { return a === answers[0]; }) && answers[0] === '429 ' + JSON.stringify({ error: VHS_WORDS.later, later: true }), answers);
+
+  function hex(b) { var o = ''; for (var i = 0; i < b.length; i++) o += ('0' + b[i].toString(16)).slice(-2); return o; }
+  var bareKey = hex(fnv(new TextEncoder().encode('m|+61412345678'), 1)).slice(0, 32);   // the rig's SHA-256 of the mobile, no secret
+  async function mobileKeys(salt) {
+    world(); if (salt) ENV.HELP_LIMIT_SALT = salt; HOST_WRITE_FAIL = true;
+    var mb = await call('/host-signup/begin', four()); await call('/host-signup/verify', { start_id: mb.body.start_id, code: lastCode() });
+    return Object.keys(HITS).filter(function (k) { return /^(hstart:m:day:|hsl:|hsh:)/.test(k); }).sort();
+  }
+  var ka = await mobileKeys('salt-a'), kb = await mobileKeys('salt-b'), kn = await mobileKeys(null);
+  check('the per-mobile keys host sign-up owns (day cap, live marker, one ticket) are an HMAC under HELP_LIMIT_SALT, never the bare hash of the mobile (review fix round 2 SHOULD)',
+    ka.length === 3 && kb.length === 3 && ka.every(function (k) { return k.indexOf(bareKey) === -1; }) && kn.every(function (k) { return k.indexOf(bareKey) === -1; }) && ka.join() !== kb.join(), [bareKey, ka, kb]);
+  check('the hourly per-mobile key stays /start\'s own start:m: (shared on purpose, /start unchanged)', Object.keys(HITS).some(function (k) { return k === 'start:m:' + bareKey; }), Object.keys(HITS));
+
+  section('3. Verify: the signed start, the code, the phone login, the host account');
+  world();
+  var b1 = await call('/host-signup/begin', four({ src: 'cold_email' })), tok = b1.body.start_id;
+  var parts = tok.split('.'), pay = JSON.parse(atob(parts[0].replace(/-/g, '+').replace(/_/g, '/')));
+  pay.m = '+61499999999';
+  var forged = btoa(JSON.stringify(pay)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') + '.' + parts[1];
+  var fg = await call('/host-signup/verify', { start_id: forged, code: lastCode() });
+  check('a start rewritten to another mobile (the same code, the old signature) is refused as gone', fg.status === 410 && AUTH.length === 0 && hosts().length === 0, fg);
+  var wrong = await call('/host-signup/verify', { start_id: tok, code: '000000' === lastCode() ? '111111' : '000000' });
+  check('a wrong code: 400, nothing made', wrong.status === 400 && AUTH.length === 0 && hosts().length === 0, wrong);
+  var v1 = await call('/host-signup/verify', { start_id: tok, code: lastCode() });
+  check('the right code: made, with the business, the last 3 digits and the text-code sign-in for that mobile', v1.status === 200 && v1.body.outcome === 'made' && v1.body.business === 'Rock Trivia' && v1.body.mobile_end === '678' && v1.body.signin_url === '/app/?signin=sms#m=0412345678', v1);
+  check('ONE new phone login: the mobile confirmed, NO email on the login (the typed address signs nobody in)', AUTH.length === 1 && AUTH[0].body.phone === '+61412345678' && AUTH[0].body.phone_confirm === true && !AUTH[0].body.email && AUTH[0].body.user_metadata.host_signup === true, AUTH[0]);
+  var h1 = hosts()[0];
+  check('ONE host account in 235\'s shape: that login, trading name, contact name, email lower case, mobile, pending, the source, plan OFF', hosts().length === 1 && h1.auth_user_id === AUTH[0].id && h1.trading_name === 'Rock Trivia' && h1.contact_name === 'Sam Host' && h1.email === 'sam@rocktrivia.example' && h1.mobile === '+61412345678' && h1.status === 'pending' && h1.src === 'cold_email' && !('plan_on' in h1) && !('billing_mode' in h1), h1);
+  check('no venue, no staff row, no founding row, no player row, no Stripe call', DB.vp_venues.length === 0 && DB.vp_venue_staff.length === 0 && DB.venueplay_founding.length === 0 && DB.vp_players.length === 0 && stripeCalls.length === 0 && STRIPE_HIT === 0);
+  var au = audit('host_signup_made'), ev = DB.vp_host_events;
+  check('one audit row on login:<id> and one signup event on the host trail, last 3 digits only (no mobile, email or code)', au.length === 1 && au[0].target === 'login:' + AUTH[0].id && au[0].detail.to_last3 === '678' && ev.length === 1 && ev[0].action === 'signup' && ev[0].host_id === h1.id && JSON.stringify([au, ev]).indexOf('412345678') === -1 && JSON.stringify([au, ev]).indexOf('rocktrivia') === -1, [au, ev]);
+  var again = await call('/host-signup/verify', { start_id: tok, code: lastCode() });
+  check('the same code again (a double tap, a second tab): already, ONE host account, ONE login', again.body.outcome === 'already' && hosts().length === 1 && AUTH.length === 1, again);
+
+  world();
+  AUTH.push({ id: 'a0000000-0000-4000-8000-00000000beef', email: 'owner@pub.example', phone: '61412345678' });   // a host a venue already added
+  var b2 = await call('/host-signup/begin', four()), t2 = b2.body.start_id, c2 = lastCode();
+  var re = await call('/host-signup/verify', { start_id: t2, code: c2 });
+  check('a login a venue already made for this mobile is REUSED: no second login, the host account on it', re.body.outcome === 'made' && AUTH.length === 1 && hosts()[0].auth_user_id === 'a0000000-0000-4000-8000-00000000beef', re);
+  var b3 = await call('/host-signup/begin', four()), al = await call('/host-signup/verify', { start_id: b3.body.start_id, code: lastCode() });
+  check('signing up again on a host login: already, with the sign-in for that mobile, no second account (not even tried)', al.body.outcome === 'already' && al.body.signin_url === '/app/?signin=sms#m=0412345678' && hosts().length === 1 && HOST_POSTS === 1, [al, HOST_POSTS]);
+  world();
+  var bs = await call('/host-signup/begin', four({ src: 'evil' })); await call('/host-signup/verify', { start_id: bs.body.start_id, code: lastCode() });
+  check('an unknown ?src= is kept as hosts', hosts().length === 1 && hosts()[0].src === 'hosts', hosts());
+  world();
+  var bf = await call('/host-signup/begin', four({ status: 'active', plan_on: true, billing_mode: 'stripe', bill_day: 1, auth_user_id: 'a0000000-0000-4000-8000-0000000000ff', trading_name: 'Forged', notes: 'x' }));
+  await call('/host-signup/verify', { start_id: bf.body.start_id, code: lastCode(), status: 'active', plan_on: true });
+  var hf = hosts()[0];
+  check('SECURITY (review 30 Nov): a forged body (status active, plan_on true, billing fields, another login, another name) still lands pending, plan untouched, on the proven login, with the typed business',
+    hosts().length === 1 && hf.status === 'pending' && !('plan_on' in hf) && !('billing_mode' in hf) && !('bill_day' in hf) && !('notes' in hf) && hf.auth_user_id === AUTH[AUTH.length - 1].id && hf.trading_name === 'Rock Trivia', hf);
+  check('SECURITY: the host account insert names only the seven sign-up fields (no plan, billing or status from anywhere but the literal pending)',
+    /await vpaInsert\(env, VHS_HOSTS, \{ auth_user_id: authUserId, trading_name: p\.b, contact_name: p\.nm, email: p\.e,\n\s+mobile: p\.m, status: 'pending', src: p\.s \|\| 'hosts' \}\)/.test(readFile('venueplay-backend/worker/venueplay-api-FULL.js')));
+  world();
+  var b4 = await call('/host-signup/begin', four()), c4 = lastCode();
+  AUTH.push({ id: 'a0000000-0000-4000-8000-00000000cafe', email: '', phone: '61412345678' });
+  DB.vp_host_accounts.push({ id: 'h-other', auth_user_id: 'a0000000-0000-4000-8000-00000000cafe', trading_name: 'Made by the other tab' });
+  var race = await call('/host-signup/verify', { start_id: b4.body.start_id, code: c4 });
+  check('the other tab won the race: already, still ONE host account for the login', race.body.outcome === 'already' && hosts().length === 1, race);
+
+  world(); HOST_WRITE_FAIL = true;
+  var b5 = await call('/host-signup/begin', four()), hr = await call('/host-signup/verify', { start_id: b5.body.start_id, code: lastCode() });
+  check('the host account write fails: held for HQ ("we\'ll get you set up"), ONE sales ticket with what they typed, the reason never shown', hr.body.outcome === 'held' && /usually within a business day/.test(hr.body.message) && DB.vp_help_tickets.length === 1 && /Host sign-up to finish: Rock Trivia/.test(DB.vp_help_tickets[0].subject) && /could not be written/.test(DB.vp_help_tickets[0].message) && !/boom|500/.test(JSON.stringify(hr.body)), [hr, DB.vp_help_tickets]);
+  var hr2 = [];
+  for (var hx = 0; hx < 3; hx++) hr2.push((await call('/host-signup/verify', { start_id: b5.body.start_id, code: lastCode() })).body.outcome);
+  var b5b = await call('/host-signup/begin', four()); hr2.push((await call('/host-signup/verify', { start_id: b5b.body.start_id, code: lastCode() })).body.outcome);
+  check('the held start replayed three times and a fresh start the same day: every answer held, still ONE ticket and one help-desk announce (review SHOULD 5)',
+    JSON.stringify(hr2) === '["held","held","held","held"]' && DB.vp_help_tickets.length === 1, [hr2, DB.vp_help_tickets.length]);
+  function hshSpent() { return Object.keys(HITS).filter(function (k) { return k.indexOf('hsh:') === 0; }).reduce(function (n, k) { return n + HITS[k]; }, 0); }
+  world(); HOST_WRITE_FAIL = true; FAIL['vp_help_tickets:POST'] = 1;
+  var tb = await call('/host-signup/begin', four()), tc = lastCode();
+  var tf = await call('/host-signup/verify', { start_id: tb.body.start_id, code: tc });
+  check('ORDER (review fix round 2, MUST B): the ticket cannot be written: NOT told "we\'ll get you set up" but the try-again words (503), no ticket, and the day\'s one-ticket slot NOT spent',
+    tf.status === 503 && tf.body.outcome !== 'held' && !/set up, usually/.test(JSON.stringify(tf.body)) && /try again/i.test(tf.body.error || '') && DB.vp_help_tickets.length === 0 && hshSpent() === 0, [tf, DB.vp_help_tickets.length, hshSpent()]);
+  var tf2 = await call('/host-signup/verify', { start_id: tb.body.start_id, code: tc });
+  check('their next try (the ticket store back) files the ONE ticket, says held, and only then spends the slot', tf2.body.outcome === 'held' && DB.vp_help_tickets.length === 1 && hshSpent() === 1, [tf2, DB.vp_help_tickets.length, hshSpent()]);
+  var tf3 = await call('/host-signup/verify', { start_id: tb.body.start_id, code: tc });
+  check('and a replay after that: held, still ONE ticket (the slot was only LOOKED at first, a negative limit that counts nothing)', tf3.body.outcome === 'held' && DB.vp_help_tickets.length === 1 && hshSpent() === 1 && LOOKS.filter(function (k) { return k.indexOf('hsh:') === 0; }).length === 3, [tf3, DB.vp_help_tickets.length, LOOKS]);
+  world(); HOST_WRITE_FAIL = true; HIT_DOWN = /^hsh:/;
+  var td = await call('/host-signup/begin', four()), tdv = await call('/host-signup/verify', { start_id: td.body.start_id, code: lastCode() });
+  check('the slot cannot be looked at: the ticket is filed anyway (two tickets beat none) and the host is told held', tdv.body.outcome === 'held' && DB.vp_help_tickets.length === 1, [tdv, DB.vp_help_tickets.length]);
+  world();
+  var b6 = await call('/host-signup/begin', four()), c6 = lastCode(); MISSING235 = true;
+  var hm = await call('/host-signup/verify', { start_id: b6.body.start_id, code: c6 });
+  check('235 gone between begin and verify: 503 off, NO login made for nothing, no ticket', hm.status === 503 && hm.body.off === true && AUTH.length === 0 && DB.vp_help_tickets.length === 0, hm);
+  world(); var b7 = await call('/host-signup/begin', four()), c7 = lastCode(); AUTH_FAIL = 1;
+  var af = await call('/host-signup/verify', { start_id: b7.body.start_id, code: c7 });
+  check('Auth will not answer the login read: 503, nothing made (fails closed)', af.status === 503 && AUTH.length === 0 && hosts().length === 0, af);
+  var af2 = await call('/host-signup/verify', { start_id: b7.body.start_id, code: c7 });
+  check('and the same code then works once Auth answers', af2.body.outcome === 'made', af2);
+
+  world();
+  var b8 = await call('/host-signup/begin', four()), c8 = lastCode(), tries = [];
+  for (var t = 0; t < 4; t++) tries.push((await call('/host-signup/verify', { start_id: b8.body.start_id, code: c8 === '999999' ? '888888' : '999999' })).status);
+  var fifth = await call('/host-signup/verify', { start_id: b8.body.start_id, code: c8 });
+  var b9 = await call('/host-signup/begin', four({ mobile: '0400 000 333' })), c9 = lastCode(), t9 = [];
+  for (var t2b = 0; t2b < 5; t2b++) t9.push((await call('/host-signup/verify', { start_id: b9.body.start_id, code: c9 === '999999' ? '888888' : '999999' })).status);
+  var sixth = await call('/host-signup/verify', { start_id: b9.body.start_id, code: c9 });
+  check('five tries per start: four wrong then the right one works; five wrong then the right one is 410 gone', JSON.stringify(tries) === '[400,400,400,400]' && fifth.body.outcome === 'made' && JSON.stringify(t9) === '[400,400,400,400,400]' && sixth.status === 410, [tries, fifth, t9, sixth]);
+  var hsvKeys = Object.keys(WINDOWS).filter(function (k) { return k.indexOf('hsv:') === 0; });
+  check('the five tries are counted on a DAY window (one nonce, so five in all), not 15-minute windows that let a ten-minute code have ten across an edge (review fix round 2 SHOULD)',
+    hsvKeys.length === 2 && hsvKeys.every(function (k) { return WINDOWS[k] === 86400; }), [hsvKeys, WINDOWS]);
+  world(); var b8d = await call('/host-signup/begin', four()), c8d = lastCode(); HIT_DOWN = /^hsv:/;
+  var downTry = await call('/host-signup/verify', { start_id: b8d.body.start_id, code: c8d });
+  var downAuth = AUTH.length; HIT_DOWN = null;
+  var upTry = await call('/host-signup/verify', { start_id: b8d.body.start_id, code: c8d });
+  check('the five tries FAIL CLOSED: a counter that will not answer refuses even the right code (410, no login made), and the same code works once it answers (review fix round 2 SHOULD 3)',
+    downTry.status === 410 && downAuth === 0 && upTry.body.outcome === 'made', [downTry, downAuth, upTry.body]);
+  world();
+  var realNow = Date.now, b10 = await call('/host-signup/begin', four()), c10 = lastCode();
+  Date.now = function () { return realNow() + 11 * 60000; };
+  var late = await call('/host-signup/verify', { start_id: b10.body.start_id, code: c10 });
+  Date.now = realNow;
+  check('a code older than ten minutes: 410 gone', late.status === 410, late);
+  check('a start id that is not one of ours: 410 gone (nothing said about it)', (await call('/host-signup/verify', { start_id: 'nope', code: '123456' })).status === 410 && (await call('/host-signup/verify', { start_id: 'abc.def', code: '123456' })).status === 410);
+  world();
+  var b11 = await call('/host-signup/begin', four()), first = lastCode();
+  var rs = await call('/host-signup/resend', { start_id: b11.body.start_id });
+  check('Send it again: a new code to the same mobile and a NEW start id', rs.body.ok && TEXTS.length === 2 && TEXTS[1].body.user.phone === '+61412345678' && rs.body.start_id && rs.body.start_id !== b11.body.start_id, rs);
+  var oldTry = await call('/host-signup/verify', { start_id: b11.body.start_id, code: first });
+  var newTry = await call('/host-signup/verify', { start_id: rs.body.start_id, code: lastCode() });
+  check('the old code dies with the resend; the new one works', oldTry.status === 410 && newTry.body.outcome === 'made', [oldTry, newTry]);
+  check('both texts carry the host sign-up\'s own SMS source (webhook-id vphost_...), never venue sign-up\'s vpstart_ (review SHOULD 7)', TEXTS.length === 2 && TEXTS.every(function (t) { return /^vphost_[0-9a-f]{32}$/.test(String(t.id)); }), TEXTS.map(function (t) { return t.id; }));
+  var rsj = await call('/host-signup/resend', { start_id: 'junk' });
+  check('a resend for a start that is not one: the same ok answer, nothing sent', rsj.body.ok && !rsj.body.start_id && TEXTS.length === 2);
+  world();
+  var nw = await call('/host-signup/begin', four()), nwOld = lastCode(), nwr = await call('/host-signup/resend', { start_id: nw.body.start_id });
+  var nwWrong = await call('/host-signup/verify', { start_id: nwr.body.start_id, code: nwOld === lastCode() ? '000000' : nwOld });
+  var nb = await call('/host-signup/begin', four({ mobile: '0400 777 888' })), nbWrong = await call('/host-signup/verify', { start_id: nb.body.start_id, code: lastCode() === '000000' ? '111111' : '000000' });
+  check('a wrong code AFTER Send it again (the old text typed): one plain line pointing at the newest text; a wrong code with no resend keeps the usual words (review fix round 2 SHOULD)',
+    nwWrong.status === 400 && nwWrong.body.error === 'That code is not right. Use the code in the newest text.' && nbWrong.status === 400 && nbWrong.body.error === 'That code is not right. Check the text and try again.', [nwWrong, nbWrong]);
+
+  section('3c. The code\'s hash is a real HMAC under the vhs key (review 30 Nov, SHOULD 6)');
+  function b64u(bytes) { var A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_', o = ''; for (var i = 0; i < bytes.length; i += 3) { var n = (bytes[i] << 16) | ((bytes[i + 1] || 0) << 8) | (bytes[i + 2] || 0); o += A[(n >> 18) & 63] + A[(n >> 12) & 63]; if (i + 1 < bytes.length) o += A[(n >> 6) & 63]; if (i + 2 < bytes.length) o += A[n & 63]; } return o; }
+  function fakeHmac(secret, text) { var k = fnv(new TextEncoder().encode('vhs|' + secret), 2)[0]; return b64u(fnv(new TextEncoder().encode(text), 3 + k)); }   // the rig's stand-in HMAC, worked out by hand
+  function payload(tok) { return JSON.parse(atob(tok.split('.')[0].replace(/-/g, '+').replace(/_/g, '/'))); }
+  function reSign(pl, secret) { var body = b64u(new TextEncoder().encode(JSON.stringify(pl))); return body + '.' + fakeHmac(secret, body); }
+  world(); ENV.SIGNUP_CODE_SALT = 'a-dedicated-salt';
+  var hb1 = await call('/host-signup/begin', four()), hk1 = lastCode(), hp1 = payload(hb1.body.start_id);
+  check('the token is version 2 and its h is HMAC(SIGNUP_CODE_SALT key, "code|" + nonce + "|" + code): the dedicated salt is used when set, never the service key',
+    hp1.v === 2 && hp1.h === fakeHmac('a-dedicated-salt', 'code|' + hp1.n + '|' + hk1) && hp1.h !== fakeHmac('s', 'code|' + hp1.n + '|' + hk1), hp1);
+  var old1 = JSON.parse(JSON.stringify(hp1)); old1.v = 1;
+  var hv1 = await call('/host-signup/verify', { start_id: reSign(old1, 'a-dedicated-salt'), code: hk1 });
+  check('a version 1 token (signed right, the old hash shape) reads as gone, nothing made', hv1.status === 410 && hosts().length === 0, hv1);
+  delete ENV.SIGNUP_CODE_SALT;
+  var hv2 = await call('/host-signup/verify', { start_id: hb1.body.start_id, code: hk1 });
+  check('the salt taken away: a token signed under it is refused (the key really is the salt)', hv2.status === 410 && hosts().length === 0, hv2);
+  world();
+  var hb3 = await call('/host-signup/begin', four()), hk3 = lastCode(), hp3 = payload(hb3.body.start_id);
+  check('no SIGNUP_CODE_SALT: the fallback key (the service key) as today, still an HMAC, never a plain SHA-256 over the secret',
+    hp3.h === fakeHmac('s', 'code|' + hp3.n + '|' + hk3) && !/^[0-9a-f]{64}$/.test(hp3.h) && (await call('/host-signup/verify', { start_id: hb3.body.start_id, code: hk3 })).body.outcome === 'made', hp3);
+  var vhsBlock = readFile('venueplay-backend/worker/venueplay-api-FULL.js'); vhsBlock = vhsBlock.slice(vhsBlock.indexOf('const VHS_HOSTS = '), vhsBlock.indexOf('async function vhsCard('));
+  check('the host sign-up block never calls the venue sign-up\'s secret-prefixed vpsCodeHash', vhsBlock.length > 2000 && vhsBlock.indexOf('vpsCodeHash(') === -1);
+
+  section('3b. One live code per mobile (review 30 Nov, SHOULD 3): a replaced token can neither be checked nor send again');
+  world();
+  var c1b = await call('/host-signup/begin', four()), k1 = lastCode(), t1 = c1b.body.start_id;
+  var c2b = await call('/host-signup/resend', { start_id: t1 }), k2 = lastCode(), t2 = c2b.body.start_id;
+  var c3b = await call('/host-signup/resend', { start_id: t1 });
+  check('the review\'s chain: begin (t1), resend(t1) gives t2, resend(t1) AGAIN is the quiet ok with no new start and nothing texted', !!t2 && t2 !== t1 && c3b.body.ok && !c3b.body.start_id && TEXTS.length === 2, [c3b, TEXTS.length]);
+  var v1b = await call('/host-signup/verify', { start_id: t1, code: k1 });
+  check('the first code is dead (410) and nothing is made', v1b.status === 410 && hosts().length === 0 && AUTH.length === 0, v1b);
+  var v2b = await call('/host-signup/verify', { start_id: t2, code: k2 });
+  check('the latest code works', v2b.body.outcome === 'made', v2b);
+  world();
+  var g1 = await call('/host-signup/begin', four()), gk1 = lastCode();
+  var g2 = await call('/host-signup/begin', four()), gk2 = lastCode();
+  var gv1 = await call('/host-signup/verify', { start_id: g1.body.start_id, code: gk1 });
+  var gr1 = await call('/host-signup/resend', { start_id: g1.body.start_id });
+  check('a second begin for the same mobile kills the first start: its code is 410 and it cannot send again', gv1.status === 410 && gr1.body.ok && !gr1.body.start_id && TEXTS.length === 2 && hosts().length === 0, [gv1, gr1, TEXTS.length]);
+  var gv2 = await call('/host-signup/verify', { start_id: g2.body.start_id, code: gk2 });
+  check('and the second start is the live one', gv2.body.outcome === 'made', gv2);
+  world(); var o1 = await call('/host-signup/begin', four()); await call('/host-signup/begin', four({ mobile: '0400 222 333' }));
+  check('a code for ANOTHER mobile does not touch this one', (await call('/host-signup/verify', { start_id: o1.body.start_id, code: TEXTS[0].body.sms.otp })).body.outcome === 'made');
+  world(); var l1 = await call('/host-signup/begin', four()), lk1 = lastCode(); LIVE_READ_DOWN = true;
+  var lv = await call('/host-signup/verify', { start_id: l1.body.start_id, code: lk1 }), lr = await call('/host-signup/resend', { start_id: l1.body.start_id });
+  check('the live marker cannot be read: verify 503 try again with nothing made, resend the quiet ok with nothing sent (fails closed)', lv.status === 503 && hosts().length === 0 && AUTH.length === 0 && lr.body.ok && !lr.body.start_id && TEXTS.length === 1, [lv, lr]);
+  LIVE_READ_DOWN = false;
+  check('and once it reads again the same code works', (await call('/host-signup/verify', { start_id: l1.body.start_id, code: lk1 })).body.outcome === 'made');
+  world(); HIT_DOWN = /^hsl:/;
+  var mk = await call('/host-signup/begin', four());
+  check('the live marker cannot be written: nothing texted, the try-again-later answer', mk.status === 429 && TEXTS.length === 0 && mk.body.later === true, mk);
+
+  section('4b. The welcome: one email and one text, straight away at any hour, never twice (slice S3)');
+  world();
+  var realNow3 = Date.now; Date.now = function () { return Date.parse('2026-12-01T17:12:00.000Z'); };   // 03:12 in Brisbane
+  var w1 = await call('/host-signup/begin', four()), wv = await call('/host-signup/verify', { start_id: w1.body.start_id, code: lastCode() });
+  Date.now = realNow3;
+  var mails = sent.filter(function (m) { return (m.to || [])[0] === 'sam@rocktrivia.example'; });
+  check('at 3am Brisbane: ONE welcome email to the typed address, from hello@send.venueplay.com.au, and ONE text to the proven mobile; the done screen says both went', mails.length === 1 && /hello@send\.venueplay\.com\.au/.test(mails[0].from) && MM.length === 1 && MM[0].to === '+61412345678' && wv.body.ready.texted === true && wv.body.ready.emailed === true, [mails.length, MM, wv.body.ready]);
+  var html = mails[0] ? mails[0].html : '';
+  check('the email: Hi Sam, the business, the mobile as 0412 345 678, ONE sign-in button to the text-code sign-in for that mobile', /Hi Sam,/.test(html) && /host account for Rock Trivia is ready/.test(html) && /0412 345 678/.test(html) && (html.match(/Sign in to venueplay<\/a>/g) || []).length === 1 && /href="https:\/\/www\.venueplay\.com\.au\/app\/\?signin=sms#m=0412345678"/.test(html), html.slice(0, 200));
+  check('the email has no phone number, no price, no card ask, no free trial, no "expires", no em dash, no merge field left, lowercase venueplay', !/\b0[2378][ -]?\d{4}[ -]?\d{4}\b|tel:|\$\d|card|free (month|trial)|expires|\{\{|—|–|&mdash;/i.test(html.replace(/0412 345 678/g, '')) && !/VenuePlay|Venueplay|Gflam/.test(html), html.match(/tel:|\$\d|card|expires|\{\{|VenuePlay|Gflam/));
+  check('the text: the business, sign in by code, says the email went, no link', /^Welcome to venueplay! Your host account for Rock Trivia is ready\. Sign in any time at venueplay\.com\.au\/app, we'll text a code to this mobile\. We've emailed your login too, check your junk folder\.$/.test(MM[0] ? MM[0].message : '') && !/https?:/.test(MM[0] ? MM[0].message : ''), MM[0]);
+  var led = audit('host_signup_ready_sent');
+  check('one ledger row on login:<id>, last 3 digits only', led.length === 1 && led[0].target === 'login:' + AUTH[0].id && led[0].detail.to_last3 === '678' && JSON.stringify(led).indexOf('412345678') === -1, led);
+  var w2 = await call('/host-signup/begin', four()); await call('/host-signup/verify', { start_id: w2.body.start_id, code: lastCode() });
+  check('signing up again (already a host): no second email or text', sent.filter(function (m) { return (m.to || [])[0] === 'sam@rocktrivia.example'; }).length === 1 && MM.length === 1);
+  world(); AUDIT_READ_DOWN = true;
+  var w3 = await call('/host-signup/begin', four()), w3v = await call('/host-signup/verify', { start_id: w3.body.start_id, code: lastCode() });
+  check('the ledger cannot be read: nothing sent (fails closed), the account is still made', w3v.body.outcome === 'made' && MM.length === 0 && sent.length === 0, w3v.body);
+  world(); AUDIT_WRITE_DOWN = true;
+  var w4 = await call('/host-signup/begin', four()), w4v = await call('/host-signup/verify', { start_id: w4.body.start_id, code: lastCode() });
+  check('the ledger will not take the row: nothing sent (it is written BEFORE anything goes)', w4v.body.outcome === 'made' && MM.length === 0 && sent.length === 0, w4v.body);
+  world(); DB.vp_admin_audit.push({ action: 'sms_opted_out', target: 'sms:+61412345678', detail: {} });
+  var w5 = await call('/host-signup/begin', four()), w5v = await call('/host-signup/verify', { start_id: w5.body.start_id, code: lastCode() });
+  check('an opted-out mobile: the email goes, no text', MM.length === 0 && sent.length === 1 && w5v.body.ready.emailed === true && w5v.body.ready.texted === false, w5v.body.ready);
+  world(); delete ENV.RESEND_API_KEY;
+  var w6 = await call('/host-signup/begin', four()), w6v = await call('/host-signup/verify', { start_id: w6.body.start_id, code: lastCode() }); ENV.RESEND_API_KEY = 'k';
+  check('no email set up: the text goes without the "emailed too" line', MM.length === 1 && !/emailed/.test(MM[0].message) && w6v.body.ready.texted === true, MM);
+  world(); MM_FAIL = true;
+  var w7 = await call('/host-signup/begin', four()), w7v = await call('/host-signup/verify', { start_id: w7.body.start_id, code: lastCode() });
+  check('the text provider fails: the done screen still shows (made), texted false', w7v.body.outcome === 'made' && w7v.body.ready.texted === false, w7v.body);
+  world(); MM_BLOCK = true;
+  await (async function () { var b = await call('/host-signup/begin', four()); await call('/host-signup/verify', { start_id: b.body.start_id, code: lastCode() }); })();
+  check('Mobile Message says blocked: the number is recorded as do-not-text', audit('sms_opted_out').length === 1 && audit('sms_opted_out')[0].target === 'sms:+61412345678');
+  world(); var b8w = await call('/host-signup/begin', four({ business: 'Rock <b>Trivia</b> http://x.example' })); await call('/host-signup/verify', { start_id: b8w.body.start_id, code: lastCode() });
+  var m8 = sent[0] ? sent[0].html : '';
+  check('what they typed is escaped in the email and stripped to plain letters in the text (no tag, no link)', m8.indexOf('<b>Trivia</b>') === -1 && /Rock &lt;b&gt;Trivia/.test(m8) && MM[0] && !/<|https?:|\.example/.test(MM[0].message), [m8.match(/Rock[^<]{0,40}/), MM[0]]);
+
+  section('4. The card step is a contract only; nothing logged that names a person');
+  world();
+  var cd = await call('/host-signup/card', { start_id: 'x' });
+  ENV.HOST_SIGNUP_CARD = 'on'; var cd2 = await call('/host-signup/card', { start_id: 'x' });
+  check('the card step: 503 off unless HOST_SIGNUP_CARD is on, then 501 not built, and never a Stripe call', cd.status === 503 && cd.body.off && cd2.status === 501 && cd2.body.not_built && stripeCalls.length === 0 && STRIPE_HIT === 0, [cd, cd2]);
+  world(); HOST_WRITE_FAIL = true; var bb = await call('/host-signup/begin', four()); await call('/host-signup/verify', { start_id: bb.body.start_id, code: lastCode() });
+  world(); var bc = await call('/host-signup/begin', four()); await call('/host-signup/verify', { start_id: bc.body.start_id, code: lastCode() });
+  check('no log line holds a mobile, an email or a code', LOGS.every(function (l) { return !/412345678|0412|rocktrivia|\b\d{6}\b/i.test(l); }), LOGS);
+  var src = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
+  var block = src.slice(src.indexOf("const VHS_HOSTS = "), src.indexOf("async function vhsCard("));
+  check('the host sign-up code calls no Stripe, no Instantly and no player table', block.length > 2000 && !/stripe|instantly|vp_players|vp_members|vp_player_consents/i.test(block.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '')));
+  check('it writes only 235\'s host tables and the audit (no start table of its own)', !/vp_host_signup_starts|vp_signup_starts/.test(block) && /function vphSignupTable\(which\) \{ return which === 'events' \? 'vp_host_events' : 'vp_host_accounts'; \}/.test(src) && /const VHS_HOSTS = vphSignupTable\('hosts'\);/.test(src));
+
+  print('');
+  if (bad) print(bad + ' of ' + ran + ' checks FAILED'); else print('ALL ' + ran + ' CHECKS PASSED');
+}
+main().catch(function (e) { print('CRASH ' + (e && e.stack || e)); });

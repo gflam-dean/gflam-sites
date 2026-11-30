@@ -331,6 +331,10 @@
   "checks": 49,
   "counted_by": "lines"
  },
+ "tools/host-plan-held-in-chrome.test.py": {
+  "checks": 58,
+  "counted_by": "lines"
+ },
  "tools/host-quiet-in-chrome.test.py": {
   "checks": 39,
   "counted_by": "lines"
@@ -2331,6 +2335,26 @@
   "checks": 12,
   "counted_by": "lines"
  },
+ "venueplay-backend/worker/host-plan.test.js": {
+  "checks": 115,
+  "counted_by": "lines"
+ },
+ "venueplay-backend/worker/host-plan-lock.test.js": {
+  "checks": 65,
+  "counted_by": "lines"
+ },
+ "venueplay-backend/worker/host-plan-next.test.js": {
+  "checks": 196,
+  "counted_by": "lines"
+ },
+ "venueplay-backend/worker/host-manual-billing.test.js": {
+  "checks": 65,
+  "counted_by": "lines"
+ },
+ "venueplay-backend/worker/host-plan-seams.test.js": {
+  "checks": 44,
+  "counted_by": "lines"
+ },
  "venueplay-backend/worker/metering.test.js": {
   "checks": 22,
   "counted_by": "lines"
@@ -2420,7 +2444,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/sms-hook-caps.test.js": {
-  "checks": 122,
+  "checks": 126,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/sms-hook-failover.test.js": {
@@ -2712,7 +2736,7 @@
   "counted_by": "lines"
  },
  "tools/test-hq-menu.js": {
-  "checks": 108,
+  "checks": 109,
   "counted_by": "lines"
  },
  "tools/test-hq-venue-contacts.js": {
@@ -2777,6 +2801,18 @@
  },
  "tools/test-starter-slides-341b.js": {
   "checks": 29,
+  "counted_by": "lines"
+ },
+ "tools/test-host-signup-page.js": {
+  "checks": 43,
+  "counted_by": "lines"
+ },
+ "tools/test-host-signup-worker.js": {
+  "checks": 104,
+  "counted_by": "lines"
+ },
+ "tools/host-signup-fits-phone-in-chrome.test.py": {
+  "checks": 64,
   "counted_by": "lines"
  }
 }

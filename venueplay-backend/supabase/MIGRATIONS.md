@@ -1078,3 +1078,13 @@ column. Safe in either order with the billing Worker: before it runs, the Worker
 ordinary ticket, as today. Run on TEST first (builds/row-581-27nov/venueplay-244-help-ticket-junk-TEST.sql via run-on-test.py), then
 Dean pastes the LIVE copy before the Worker. Safe to run twice. NOT RUN (not on TEST, not on LIVE).
 Rollback (after the Worker is rolled back): `alter table public.vp_help_tickets drop column if exists junk;`.
+
+`venueplay-235-host-plan.sql` (INBOX 854 Job A, 30 Nov 2026; branch `feature/host-account-30nov`): the HOST PLAN schema. Four NEW
+tables, nothing existing changed: `vp_host_accounts` (one per host login; `plan_on` HQ's per-host switch, default false;
+`billing_mode` CHECKed to 'manual' only, Dean's A233 yes to billing hosts by hand), `vp_host_venues` (games trivia/musical only,
+nights, `team_count` 1..500, `pending_team_count` for a decrease at the next bill; ONE active host per venue), `vp_host_bills` (what HQ
+billed by hand per period, GST inclusive, one live bill per host per period start) and `vp_host_events` (audit, append only by
+trigger). All four: RLS on, NO policy, revoked from public/anon/authenticated, service role only; the file REFUSES if a policy or a
+browser grant is left. No player data. Either order with the Worker (its routes sit behind VPH_HOST_PLAN, OFF). Carries the TEST
+guard; the live run is the statements after its END marker. Safe to run twice. NOT RUN (not on TEST, not on LIVE). After the live run:
+dump-rls-baseline.py and the COLUMNS dump. Rollback: in the file (drops the four tables and the trigger function).
