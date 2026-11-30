@@ -30002,7 +30002,8 @@ async function vphAdminVenueLink(request, env, json) {
   // The host's login runs the games there: a host-role staff row, made now (host-build-30nov.md Job 2).
   const access = await vphStaffEnsure(env, host, venueId, games);
   await vphEvent(env, hostId, venueId, 'host_venue_linked', { row: row, link_id: made && made.id, staff_made: access.made === true, access: access.state }, a.actorId, a.label);
-  return json({ ok: true, venue: made ? vphPublicLink(made, { [venueId]: venue }) : null, access: access.state, warning: access.warning || undefined });
+  const card = await vphBrandSeed(env, host, venueId, made && made.id, 'venue-link', a);
+  return json({ ok: true, venue: made ? vphPublicLink(made, { [venueId]: venue }) : null, access: access.state, warning: access.warning || undefined, brand: card });
 }
 
 /* POST /admin/host-plan/venue-end { link_id, reason } */
@@ -30055,6 +30056,40 @@ async function vphStaffEnsure(env, host, venueId, games) {
   }
   return { state: 'made', made: true };
 }
+/* THE HOST'S NAME ON THE TV FROM THE NAME THEY SIGNED UP WITH (builds/row-host-name-on-tv-30nov.md; claims audit E1-2, S-2).
+   The sign-up form says the trivia business name is "Shown on the TV", and sign-up saves it as vp_host_accounts.trading_name,
+   but the TV reads only the Hosted by card (vp_host_brands, one per login), so a self-signed-up host showed no name at all.
+   When HQ links a venue (or taps Give access), a login with NO card yet gets one, named from its trading_name.
+   ONLY EVER MAKES, NEVER CHANGES: a card that is there (set by the host on their page, or by a paying venue's owner on
+   Account > People) is never read past, renamed or touched, and the insert itself is ignore-duplicates on auth_user_id, so a
+   card written at the same moment wins. No logo (the host adds their own). It does not switch Hosted by on anywhere: whether
+   a TV shows the card is still each venue's hosted_by (on at a host-plan venue by VPH_HOSTED_BY_ON_LINK; an owner's own
+   switch at any other venue). Behind VPH_HOST_PLAN like every route that calls it. A failure never undoes the link: the
+   answer says 'failed' and HQ can tap Give access again (or the host types the name on their page).
+   { 'made' | 'had' | 'no_name' | 'no_login' | 'failed' } */
+function vphSeedName(v) {
+  return vpbHostedName(String(v == null ? '' : v).replace(/\s*\u2014\s*/g, ' - '));   // no em dash on our TV; then the card's own cleaning and 32 cap
+}
+async function vphBrandSeed(env, host, venueId, linkId, via, a) {
+  const uid = String((host && host.auth_user_id) || '');
+  if (!VPH_UUID.test(uid)) return 'no_login';
+  const name = vphSeedName(host.trading_name);
+  if (!name) return 'no_name';
+  let out;
+  try {
+    const have = await vphRead(env, 'vp_host_brands', 'auth_user_id=eq.' + encodeURIComponent(uid) + '&select=auth_user_id&limit=1');
+    if (have.length) return 'had';
+    out = await vphWrite(env, 'POST', 'vp_host_brands', 'on_conflict=auth_user_id',
+      { auth_user_id: uid, name: name, updated_at: new Date().toISOString(), updated_by: (a && a.actorId) || null }, 'resolution=ignore-duplicates,return=representation');
+  } catch (e) {
+    console.error('host plan brand seed failed', String((e && e.message) || e).slice(0, 200));
+    return 'failed';
+  }
+  if (!Array.isArray(out) || !out.length) return 'had';   // someone else's card landed first: theirs stands
+  await vphEvent(env, host.id, venueId, 'host_brand_seeded', { name: name, from: 'trading_name', link_id: linkId || null, via: via }, (a && a.actorId) || null, (a && a.label) || 'hq');
+  return 'made';
+}
+
 /* Ending a link takes the host's access away again, but ONLY the host row the host plan made (the link's own audit row
    says staff_made), and NEVER at a venue that now has its own venueplay account or group: there the owner decides on
    Account > People. The venue's screen key rotates with it, as vpbRemoveHost does: the login held it. */
@@ -30097,7 +30132,8 @@ async function vphAdminVenueAccess(request, env, json) {
   if (v.founding_id || v.group_id) return json({ error: 'That venue has its own venueplay account now: its owner adds the host on Account > People.' }, 409);
   const access = await vphStaffEnsure(env, host, link.venue_id, link.games);
   if (access.state !== 'had') await vphEvent(env, host.id, link.venue_id, 'host_venue_access', { link_id: link.id, staff_made: access.made === true, access: access.state }, a.actorId, a.label);
-  return json({ ok: access.state === 'made' || access.state === 'had', access: access.state, warning: access.warning || undefined });
+  const card = await vphBrandSeed(env, host, link.venue_id, link.id, 'venue-access', a);
+  return json({ ok: access.state === 'made' || access.state === 'had', access: access.state, warning: access.warning || undefined, brand: card });
 }
 
 async function vphBillInputs(env, b) {

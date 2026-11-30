@@ -163,7 +163,7 @@ function badCols(table, query) {
 
 /* The database's own rules the rig does not model, for the host plan tables only: return=representation on PATCH
    (rows back), the unique keys of 235, and a COPY on every read. Plus Storage: every object written is recorded. */
-var LOG = [], DOWN = {}, STORED = [], BUCKETS = {};
+var LOG = [], DOWN = {}, STORED = [], BUCKETS = {}, BRAND_RACE = null;
 var rigFetch = globalThis.fetch;
 function RS(status, body) { return Promise.resolve({ ok: status >= 200 && status < 300, status: status, json: function () { return Promise.resolve(body); }, text: function () { return Promise.resolve(typeof body === 'string' ? body : JSON.stringify(body)); } }); }
 globalThis.fetch = function (url, opts) {
@@ -182,6 +182,13 @@ globalThis.fetch = function (url, opts) {
   var t = m && m[1];
   if (t && DOWN[t]) return RS(503, 'down');
   if (t && badCols(t, m[2]).length) return RS(400, { code: '42703', message: 'column ' + t + '.' + badCols(t, m[2])[0] + ' does not exist' });
+  /* PostgREST's ignore-duplicates on the card's key (auth_user_id, migration 181's primary key): a row already there is
+     left exactly as it is and nothing comes back (section 10, the name on the TV from sign-up). */
+  if (t === 'vp_host_brands' && method === 'POST' && /ignore-duplicates/.test(((opts && opts.headers) || {}).Prefer || '')) {
+    var ob = JSON.parse(opts.body);
+    if (tbl(t).some(function (r) { return r.auth_user_id === ob.auth_user_id; })) return RS(201, []);
+  }
+  if (t === 'vp_host_brands' && method === 'GET' && BRAND_RACE) { var lose = BRAND_RACE; BRAND_RACE = null; var ans = rigFetch(url, opts); tbl(t).push(lose); return ans; }
   if (t && HOST_TABLES.indexOf(t) >= 0 && method === 'POST' && t !== 'vp_host_brands') {
     var o = JSON.parse(opts.body), dup = false;
     if (t === 'vp_host_accounts') dup = tbl(t).some(function (r) { return r.auth_user_id === o.auth_user_id; });
@@ -227,7 +234,7 @@ var HA = U(201), HB = U(202), HP = U(203), LA1 = U(301), LB1 = U(302);
 function onDay(d) { var t = Date.parse(d + 'T02:00:00Z'); Date.now = function () { return t; }; }
 function world() {
   onDay('2026-11-20');
-  DB = {}; sent.length = 0; stripeCalls.length = 0; FAIL = {}; LOG = []; DOWN = {}; STORED = []; BUCKETS = {};
+  DB = {}; sent.length = 0; stripeCalls.length = 0; FAIL = {}; LOG = []; DOWN = {}; STORED = []; BUCKETS = {}; BRAND_RACE = null;
   ENV.VPH_HOST_PLAN = '1';
   DB.vp_platform_admins = [{ auth_user_id: ADMIN, label: 'Dean', role: 'owner' }, { auth_user_id: ACCTS, label: 'Accounts', role: 'accounts' }, { auth_user_id: STAFFADM, label: 'Helper', role: 'staff' }];
   DB.auth = [{ id: HOSTA, phone: '61491570001' }, { id: HOSTB, phone: '61491570002' }, { id: VENUELOGIN, phone: '61491570003' }, { id: NOBODY, phone: '61491570004' }, { id: PAUSED, phone: '61491570005' }];
@@ -1301,6 +1308,82 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   var e4 = runErr({ error: 'No billing account found for this login.', host_plan_line: 7 }, true);
   check('...a line that is not a string is ignored (the error shows, red)', e4.els.msg.className === 'msg err' && e4.els.msg.textContent === 'No billing account found for this login.');
 
+  section('10. THE HOST\'S NAME ON THE TV FROM SIGN-UP (row-host-name-on-tv-30nov): a card made from trading_name at link, never changed');
+  /* This section's own fetch again (section 3 put the HQ module's hook on top; the database rules are the same). */
+  world();
+  var V4 = U(105);
+  function seeded() { return ev('host_brand_seeded'); }
+  function brands(uid) { return DB.vp_host_brands.filter(function (b) { return b.auth_user_id === uid; }); }
+  function addV4() { DB.vp_venues.push({ id: V4, name: 'Shell Inn Four', founding_id: null, group_id: null, status: 'active' }); }
+  delete ENV.VPH_HOST_PLAN; LOG = [];
+  var unk10 = await call('/no-such-route-at-all', {}, ADMIN);
+  LOG = [];
+  var off10 = await call('/admin/host-plan/venue-link', { host_id: HB, venue_id: V3, games: ['trivia'], team_count: 6 }, ADMIN);
+  check('OFF: venue-link answers the unknown-route 404, makes no request and no card (zero change)',
+    off10.raw === unk10.raw && off10.status === 404 && LOG.length === 0 && brands(HOSTB).length === 0 && seeded().length === 0, [off10, LOG.length]);
+  ENV.VPH_HOST_PLAN = '1';
+
+  world();
+  var s10 = await call('/admin/host-plan/venue-link', { host_id: HB, venue_id: V3, games: ['trivia', 'musical'], team_count: 6 }, ADMIN);
+  var sb = brands(HOSTB);
+  check('linking a host with NO card makes one, named from their sign-up trading name, no logo',
+    s10.status === 200 && s10.body.brand === 'made' && sb.length === 1 && sb[0].name === 'Quiz Co B' && !sb[0].logo_url && sb[0].updated_by === ADMIN, [s10, sb]);
+  check('...audited once: host_brand_seeded with the name, where it came from and the link',
+    seeded().length === 1 && seeded()[0].host_id === HB && seeded()[0].venue_id === V3 && seeded()[0].detail.name === 'Quiz Co B' && seeded()[0].detail.from === 'trading_name' && seeded()[0].detail.via === 'venue-link' && seeded()[0].detail.link_id === DB.vp_host_venues[2].id, seeded());
+  check('...and the link and the Hosted by switch are exactly as before (host row, both games on)',
+    s10.body.access === 'made' && staff(HOSTB, V3).length === 1 && staff(HOSTB, V3)[0].hosted_by.trivia === true && staff(HOSTB, V3)[0].hosted_by.musical === true, staff(HOSTB, V3));
+  var me10 = await call('/host-plan/me', {}, HOSTB);
+  check('the host sees that name on their own page (/host-plan/me brand)', me10.status === 200 && me10.body.brand && me10.body.brand.name === 'Quiz Co B', me10);
+  var ga10 = await call('/admin/host-plan/venue-access', { link_id: DB.vp_host_venues[2].id }, ADMIN);
+  check('a second go (Give access) is idempotent: still one card, unchanged, no second audit row',
+    ga10.status === 200 && ga10.body.brand === 'had' && brands(HOSTB).length === 1 && brands(HOSTB)[0].name === 'Quiz Co B' && seeded().length === 1, [ga10, DB.vp_host_brands]);
+  addV4();
+  var two10 = await call('/admin/host-plan/venue-link', { host_id: HB, venue_id: V4, games: ['trivia'], team_count: 4 }, ADMIN);
+  check('a second venue for the same host: the ONE card follows them, nothing new made',
+    two10.status === 200 && two10.body.brand === 'had' && brands(HOSTB).length === 1 && seeded().length === 1 && staff(HOSTB, V4).length === 1, [two10, DB.vp_host_brands]);
+  var end10 = await call('/admin/host-plan/venue-end', { link_id: DB.vp_host_venues[2].id, reason: 'moved on' }, ADMIN);
+  check('ending a link takes that venue\'s access (and so its TV switch) away but leaves the host\'s card for their other venues',
+    end10.status === 200 && staff(HOSTB, V3).length === 0 && brands(HOSTB).length === 1 && brands(HOSTB)[0].name === 'Quiz Co B', [end10, DB.vp_host_brands]);
+
+  world();
+  brand(HOSTA).name = 'Ann Own Card'; brand(HOSTA).logo_url = ENV.SUPABASE_URL + '/storage/v1/object/public/venue-logos/hosts/' + HOSTA + '/x.png';
+  var keep10 = await call('/admin/host-plan/venue-link', { host_id: HA, venue_id: V3, games: ['trivia'], team_count: 6 }, ADMIN);
+  check('a card that is already there (set by the host or a venue owner) is NEVER changed: name and logo kept, no audit row',
+    keep10.status === 200 && keep10.body.brand === 'had' && brands(HOSTA).length === 1 && brand(HOSTA).name === 'Ann Own Card' && /hosts\/.+\/x\.png$/.test(brand(HOSTA).logo_url) && seeded().length === 0
+    && !LOG.some(function (l) { return /vp_host_brands/.test(l.url) && l.method !== 'GET'; }), [keep10, DB.vp_host_brands]);
+
+  world();
+  BRAND_RACE = { auth_user_id: HOSTB, name: 'Written At The Same Time', logo_url: null };
+  var race10 = await call('/admin/host-plan/venue-link', { host_id: HB, venue_id: V3, games: ['trivia'], team_count: 6 }, ADMIN);
+  check('a card written at the same moment (after our look, before our insert) wins: ours is ignored, not merged over it',
+    race10.status === 200 && race10.body.brand === 'had' && brands(HOSTB).length === 1 && brands(HOSTB)[0].name === 'Written At The Same Time' && seeded().length === 0, [race10, DB.vp_host_brands]);
+
+  world();
+  DB.vp_host_accounts[1].trading_name = '   <>  ';
+  var nn10 = await call('/admin/host-plan/venue-link', { host_id: HB, venue_id: V3, games: ['trivia'], team_count: 6 }, ADMIN);
+  check('a host with no usable trading name: no card, the link stands', nn10.status === 200 && nn10.body.brand === 'no_name' && brands(HOSTB).length === 0 && seeded().length === 0 && nn10.body.access === 'made', nn10);
+
+  world();
+  DB.vp_host_accounts[1].trading_name = 'Quiz <b>Co</b> \u2014 The Longest Trivia Company In Town';
+  var esc10 = await call('/admin/host-plan/venue-link', { host_id: HB, venue_id: V3, games: ['trivia'], team_count: 6 }, ADMIN);
+  var en10 = (brands(HOSTB)[0] || {}).name || '';
+  check('the name is cleaned the card\'s own way: no markup, no em dash, at most 32 characters',
+    esc10.body.brand === 'made' && en10.length > 0 && en10.length <= 32 && !/[<>\u2014]/.test(en10) && en10.indexOf('Quiz bCo/b - The') === 0, en10);
+
+  world();
+  DB.vp_host_accounts[1].auth_user_id = null;
+  var nl10 = await call('/admin/host-plan/venue-link', { host_id: HB, venue_id: V3, games: ['trivia'], team_count: 6 }, ADMIN);
+  check('a host with no login yet: no card (it belongs to a login), the link stands', nl10.status === 200 && nl10.body.brand === 'no_login' && DB.vp_host_brands.every(function (b) { return b.auth_user_id; }) && seeded().length === 0, nl10);
+  DB.vp_host_accounts[1].auth_user_id = HOSTB;
+  var gl10 = await call('/admin/host-plan/venue-access', { link_id: DB.vp_host_venues[2].id }, ADMIN);
+  check('...then Give access, once they have a login, makes the card', gl10.status === 200 && gl10.body.brand === 'made' && brands(HOSTB).length === 1 && seeded().length === 1 && seeded()[0].detail.via === 'venue-access', [gl10, DB.vp_host_brands]);
+
+  world();
+  DOWN.vp_host_brands = true;
+  var dn10 = await call('/admin/host-plan/venue-link', { host_id: HB, venue_id: V3, games: ['trivia'], team_count: 6 }, ADMIN);
+  check('the card table cannot be read: the link still stands, the answer says failed, nothing written',
+    dn10.status === 200 && dn10.body.brand === 'failed' && dn10.body.access === 'made' && DB.vp_host_venues.length === 3 && brands(HOSTB).length === 0, dn10);
+  delete DOWN.vp_host_brands;
   print('');
   if (bad) { print(bad + ' of ' + ran + ' CHECKS FAILED'); throw new Error(bad + ' failed'); }
   print('ALL ' + ran + ' CHECKS PASSED');
