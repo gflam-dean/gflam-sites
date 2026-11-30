@@ -1432,7 +1432,7 @@
   "counted_by": "lines"
  },
  "tools/test-prospect-login-mobile.js": {
-  "checks": 22,
+  "checks": 29,
   "counted_by": "lines"
  },
  "tools/test-prospect-setup.js": {
