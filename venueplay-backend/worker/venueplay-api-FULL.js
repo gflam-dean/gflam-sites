@@ -5072,8 +5072,31 @@ async function vhsTextCaps(env, e164) {
   if (!(await vpsMobileLimit(env, e164))) return false;
   const mk = await vhsMobileKey(env, e164);
   if (!(await vhsStrictHit(env, 'hstart:m:day:' + mk, VHS_CODES_PER_MOBILE_DAY, 86400))) return false;
-  if (!(await vhsStrictHit(env, 'hstart:all:hour', VHS_CODES_ALL_HOUR, 3600))) return false;
-  return await vhsStrictHit(env, 'hstart:all:day', VHS_CODES_ALL_DAY, 86400);
+  if (!(await vhsStrictHit(env, 'hstart:all:hour', VHS_CODES_ALL_HOUR, 3600))) return await vhsDoorShut(env, 'hour');
+  if (!(await vhsStrictHit(env, 'hstart:all:day', VHS_CODES_ALL_DAY, 86400))) return await vhsDoorShut(env, 'day');
+  return true;
+}
+/* THE DOOR IS SHUT: TELL HQ (review 30 Nov 2026, fix round 2 SHOULD). When the WHOLE door's hour or day cap refuses (never one
+   mobile's own cap), ONE help-desk ticket a day says so, through the help desk's own tickets and announce (no table of its
+   own). The same look, write, then spend order as vhsHold, so a ticket that cannot be written is tried again at the next
+   refusal. No mobile is in it. The answer to the host is the same 429 whatever happens here. Always answers false. */
+async function vhsDoorShut(env, which) {
+  try {
+    const slot = 'hsdoor:alert';
+    if ((await vhsSlotFree(env, slot, 86400)) === false) return false;
+    const t = await helpInsertTicket(env, { brand: 'venueplay', category: 'sales', channel: 'web_form', priority: 'normal',
+      title: 'Host sign-up door shut: no more codes ' + (which === 'hour' ? 'this hour' : 'today'),
+      message: ['Host sign-up has refused a code because the whole door reached its ' + (which === 'hour'
+          ? 'hourly cap (' + VHS_CODES_ALL_HOUR + ' codes an hour)' : 'daily cap (' + VHS_CODES_ALL_DAY + ' codes a day, resets 10am Brisbane)')
+          + ', or the counter could not be read.',
+        'Every host who tries now is told "We can\'t send a code just now. Please try again later."', '',
+        'If this is not a real rush, it may be a bot spending the allowance. One ticket like this a day at most.'].join('\n') });
+    if (t && t.id) {
+      try { await helpLimit(env, slot, 1, 86400); } catch (e) {}
+      try { await helpAnnounce(env, t, ''); } catch (e) {}
+    }
+  } catch (e) { console.log('[host-signup] door alert not made'); }
+  return false;
 }
 /* Is 235 there? A strict read of one id: a 404 / missing table answers false; any other failure throws (a blip). */
 async function vhsSchemaThere(env) {

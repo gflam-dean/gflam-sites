@@ -224,6 +224,17 @@ async function main() {
   world(); HITS['hstart:all:day'] = VHS_CODES_ALL_DAY;
   var capAll = await call('/host-signup/begin', four({ mobile: '0400 111 223' }));
   check('the whole door has sent VHS_CODES_ALL_DAY codes today: refused, nothing texted', capAll.status === 429 && TEXTS.length === 0 && VHS_CODES_ALL_DAY >= VHS_CODES_ALL_HOUR && VHS_CODES_ALL_DAY <= 200, capAll);
+  function doorTickets() { return DB.vp_help_tickets.filter(function (t) { return /Host sign-up door shut/.test(t.subject); }); }
+  check('HQ ALERT (review fix round 2 SHOULD): the door\'s day cap refusing files ONE help-desk ticket saying the door is shut (no mobile in it)',
+    doorTickets().length === 1 && /day/.test(doorTickets()[0].message) && !/0400|111 223|61400/.test(JSON.stringify(doorTickets())), DB.vp_help_tickets);
+  var capAll2 = await call('/host-signup/begin', four({ mobile: '0400 111 225' }));
+  check('a second refusal the same day: the same 429 answer, still ONE ticket', capAll2.status === 429 && JSON.stringify(capAll2.body) === JSON.stringify(capAll.body) && doorTickets().length === 1, [capAll2, doorTickets().length]);
+  world(); HITS['hstart:all:hour'] = VHS_CODES_ALL_HOUR; FAIL['vp_help_tickets:POST'] = 1;
+  var capT1 = await call('/host-signup/begin', four({ mobile: '0400 111 226' })), capT2 = await call('/host-signup/begin', four({ mobile: '0400 111 227' }));
+  check('the hour cap: the alert ticket cannot be written: the answer is the same 429, and the next refusal files it (the once-a-day slot spent only after the ticket)',
+    capT1.status === 429 && JSON.stringify(capT1.body) === JSON.stringify(capT2.body) && doorTickets().length === 1 && /hour/.test(doorTickets()[0].message), [capT1, doorTickets()]);
+  world(); for (var pm = 0; pm < 4; pm++) await call('/host-signup/begin', four());
+  check('one mobile over ITS OWN cap files no door ticket (only the whole door shutting does)', doorTickets().length === 0, DB.vp_help_tickets);
   world(); HIT_DOWN = /^hstart:/;
   var down = await call('/host-signup/begin', four({ mobile: '0400 111 224' }));
   check('the durable counter will not answer: FAILS CLOSED (refused, nothing texted), not one instance\'s memory', down.status === 429 && TEXTS.length === 0, down);
