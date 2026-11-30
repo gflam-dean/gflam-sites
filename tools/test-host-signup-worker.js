@@ -35,7 +35,7 @@ if (typeof atob === 'undefined') { atob = function (s) { var B = 'ABCDEFGHIJKLMN
 
 /* What left the Worker besides the database: texts (the SMS hook), Auth, Stripe and Resend (the rig records those two), the RPC. */
 var HIT_DOWN = null, LIVE_READ_DOWN = false;   // a key pattern the durable counter will not answer for (a database blip)
-var TS_MODE = null, TS_CALLS = 0, TS_SIGNAL = null, LOOKS = [];
+var TS_MODE = null, TS_CALLS = 0, TS_SIGNAL = null, LOOKS = [], WINDOWS = {};
 var TEXTS = [], AUTH = [], HITS = {}, AUTH_FAIL = 0, MISSING235 = false, HOST_WRITE_FAIL = false, HOST_POSTS = 0;
 var rigFetch = globalThis.fetch;
 function RS(st, b) { return Promise.resolve({ ok: st < 300, status: st, json: function () { return Promise.resolve(b); }, text: function () { return Promise.resolve(JSON.stringify(b)); } }); }
@@ -52,7 +52,7 @@ globalThis.fetch = function (url, opts) {
   if (u.indexOf('/rest/v1/rpc/vp_help_hit') !== -1 && HIT_DOWN && HIT_DOWN.test(JSON.parse(opts.body).p_key)) return RS(503, {});
   if (u.indexOf('/rest/v1/rpc/vp_help_hit') !== -1 && JSON.parse(opts.body).p_limit <= 0) { var hr0 = JSON.parse(opts.body);   // migration 108: a limit of 0 or less only LOOKS (counts nothing)
     LOOKS.push(hr0.p_key); return RS(200, (HITS[hr0.p_key] || 0) < Math.abs(hr0.p_limit)); }
-  if (u.indexOf('/rest/v1/rpc/vp_help_hit') !== -1) { var hb = JSON.parse(opts.body); HITS[hb.p_key] = (HITS[hb.p_key] || 0) + 1;
+  if (u.indexOf('/rest/v1/rpc/vp_help_hit') !== -1) { var hb = JSON.parse(opts.body); HITS[hb.p_key] = (HITS[hb.p_key] || 0) + 1; WINDOWS[hb.p_key] = hb.p_window_secs;
     if (HITS[hb.p_key] === 1 && DB.vp_help_limits) DB.vp_help_limits.push({ key: hb.p_key, window_start: '2026-11-30T00:00:00Z', hits: 1 }); return RS(200, HITS[hb.p_key] <= hb.p_limit); }
   if (u.indexOf('challenges.cloudflare.com') !== -1) {
     TS_CALLS++; TS_SIGNAL = opts && opts.signal;
@@ -87,7 +87,7 @@ globalThis.fetch = function (url, opts) {
 var STRIPE_HIT = 0, IP = 0;
 function NET() { return { 'cf-connecting-ip': '10.1.0.' + (++IP) }; }
 function world(on) {
-  HIT_DOWN = null; LIVE_READ_DOWN = false; TS_MODE = null; TS_CALLS = 0; TS_SIGNAL = null; LOOKS = []; ENV.TURNSTILE_SECRET = 'ts'; delete ENV.HELP_LIMIT_SALT; DB = {}; sent.length = 0; stripeCalls.length = 0; FAIL = {}; TEXTS = []; AUTH = []; HITS = {}; AUTH_FAIL = 0; LOGS = []; STRIPE_HIT = 0; MISSING235 = false; HOST_WRITE_FAIL = false; HOST_POSTS = 0;
+  HIT_DOWN = null; LIVE_READ_DOWN = false; TS_MODE = null; TS_CALLS = 0; TS_SIGNAL = null; LOOKS = []; WINDOWS = {}; ENV.TURNSTILE_SECRET = 'ts'; delete ENV.HELP_LIMIT_SALT; DB = {}; sent.length = 0; stripeCalls.length = 0; FAIL = {}; TEXTS = []; AUTH = []; HITS = {}; AUTH_FAIL = 0; LOGS = []; STRIPE_HIT = 0; MISSING235 = false; HOST_WRITE_FAIL = false; HOST_POSTS = 0;
   ['vp_host_accounts', 'vp_host_events', 'vp_admin_audit', 'vp_help_tickets', 'vp_venues', 'vp_venue_staff', 'venueplay_founding', 'vp_players', 'vp_prospects', 'vp_signup_starts', 'vp_help_limits'].forEach(function (t) { DB[t] = []; });
   ENV.SEND_SMS_HOOK_URL = 'https://sms-hook.example/'; ENV.SEND_SMS_HOOK_SECRET = 'dGVzdC1zZWNyZXQtb25seQ==';
   if (on === false) delete ENV.HOST_SIGNUP; else ENV.HOST_SIGNUP = on || 'on';
@@ -331,6 +331,9 @@ async function main() {
   for (var t2b = 0; t2b < 5; t2b++) t9.push((await call('/host-signup/verify', { start_id: b9.body.start_id, code: c9 === '999999' ? '888888' : '999999' })).status);
   var sixth = await call('/host-signup/verify', { start_id: b9.body.start_id, code: c9 });
   check('five tries per start: four wrong then the right one works; five wrong then the right one is 410 gone', JSON.stringify(tries) === '[400,400,400,400]' && fifth.body.outcome === 'made' && JSON.stringify(t9) === '[400,400,400,400,400]' && sixth.status === 410, [tries, fifth, t9, sixth]);
+  var hsvKeys = Object.keys(WINDOWS).filter(function (k) { return k.indexOf('hsv:') === 0; });
+  check('the five tries are counted on a DAY window (one nonce, so five in all), not 15-minute windows that let a ten-minute code have ten across an edge (review fix round 2 SHOULD)',
+    hsvKeys.length === 2 && hsvKeys.every(function (k) { return WINDOWS[k] === 86400; }), [hsvKeys, WINDOWS]);
   world();
   var realNow = Date.now, b10 = await call('/host-signup/begin', four()), c10 = lastCode();
   Date.now = function () { return realNow() + 11 * 60000; };

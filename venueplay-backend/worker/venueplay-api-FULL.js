@@ -4914,6 +4914,8 @@ const VHS_HOSTS = vphSignupTable('hosts');     // migration 235 (main, feature/h
 const VHS_EVENTS = vphSignupTable('events');   // migration 235, append only
 const VHS_SOURCES = ['hosts', 'website', 'cold_email', 'coaster'];
 const VHS_TRIES = 5;                         // code tries per start, then gone
+const VHS_TRIES_WINDOW = 86400;              // counted on a day window (review fix round 2): vp_help_hit floors to fixed windows,
+                                             // and 15-minute ones let a ten-minute code have ten tries across an edge
 const VHS_RESEND_WITHIN_MIN = 30;            // a resend is honoured up to 30 minutes after the start was made
 /* THE TEXT CAPS (review 30 Nov 2026, MUST 1). On top of 3 an hour per mobile (shared with /start) and 8 an hour per network:
    a mobile gets at most VHS_CODES_PER_MOBILE_DAY codes a day (no texting one phone all day), and host sign-up as a whole sends
@@ -5257,7 +5259,7 @@ async function vhsVerify(request, env, json) {
   const latest = await vhsIsLatest(env, p);
   if (latest === null) return json({ error: VPS_START_WORDS.blip }, 503);
   if (!latest) return json({ error: VPS_START_WORDS.code_gone, gone: true }, 410);   // a later code was sent to this mobile
-  if (!(await helpLimit(env, 'hsv:' + p.n, VHS_TRIES, 900))) return json({ error: VPS_START_WORDS.code_gone, gone: true }, 410);
+  if (!(await helpLimit(env, 'hsv:' + p.n, VHS_TRIES, VHS_TRIES_WINDOW))) return json({ error: VPS_START_WORDS.code_gone, gone: true }, 410);
   if (code.length !== 6 || p.h !== (await vhsCodeHash(env, p.n, code))) return json({ error: VPS_START_WORDS.code_wrong }, 400);
   // The login on this mobile, read BEFORE anything is made. A read that will not answer makes nothing.
   let login;

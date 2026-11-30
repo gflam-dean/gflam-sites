@@ -35387,7 +35387,7 @@ MUTATIONS = [
      '  if (!p) return json({ error: VPS_START_WORDS.code_gone, gone: true }, 410);',
      'a text code never runs out (ten minutes)'),
     ('test-host-signup-worker.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
-     "  if (!(await helpLimit(env, 'hsv:' + p.n, VHS_TRIES, 900))) return json({ error: VPS_START_WORDS.code_gone, gone: true }, 410);\n",
+     "  if (!(await helpLimit(env, 'hsv:' + p.n, VHS_TRIES, VHS_TRIES_WINDOW))) return json({ error: VPS_START_WORDS.code_gone, gone: true }, 410);\n",
      '',
      'a code can be guessed without limit (no five tries)'),
     ('test-host-signup-worker.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
@@ -35554,6 +35554,10 @@ MUTATIONS = [
      "async function vhsMobileKey(env, e164) {\n",
      "async function vhsMobileKey(env, e164) { return (await helpSha256Hex('m|' + e164)).slice(0, 32);\n",
      'the counter table keys host sign-up mobiles by a bare SHA-256 (reversible by trying every 04 number)'),
+    ('test-host-signup-worker.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "const VHS_TRIES_WINDOW = 86400;",
+     "const VHS_TRIES_WINDOW = 900;",
+     'the five code tries run on 15-minute windows (up to ten tries across a window edge)'),
 ]
 
 
