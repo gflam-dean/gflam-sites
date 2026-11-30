@@ -1,0 +1,395 @@
+/* ============================================================================
+   HQ > HOSTS: THE HOST PLAN (host-build-30nov.md Job 2 "HQ tab buttons for the vph routes"; migration 235).
+   Loaded by app/hq.html with one line, like the help desk: this file adds its own tab and its own pane.
+
+   A trivia host or trivia company pays for the venues it runs that are NOT on venueplay. HQ sees every host here and
+   uses the Worker's own routes (POST /admin/host-plan/*, owner or accounts only; the Worker decides who may):
+     list         every host, their venues, team counts and bills
+     host-save    a host's status (pending, active, paused) and details
+     manual-billing  the hand-billing switch (plan_on): HQ bills this host by hand and records the bills here. A paused
+                  host has no button (the Worker leaves it as it is), nor does a host still setting up (it must be Live
+                  first); with it off, Record a bill is not offered
+     venue-link   put a venue on a host's plan (the Worker refuses a venue with its own account or group)
+     venue-access Give access: the host's login runs the games at that venue
+     venue-end    take a venue off the host's plan
+     bill-preview what a hand bill for a period would cover (writes nothing)
+     bill-record  Record a bill: the amount HQ typed from the preview; the Worker works it out again and refuses any other
+     bill-status  a recorded bill moves to invoiced, paid or void
+   HOSTS ARE BILLED THE MONTH AHEAD (Dean, 30 Nov 2026). The Worker says bill_timing 'advance'; with any other value
+   this tab shows no Record button (only the advance rules are built). Recording a bill charges nothing and sends
+   nothing: HQ bills the host by hand and this is the record of it.
+
+   SWITCHED OFF, NOTHING SHOWS. The tab stays hidden unless /admin/host-plan/list answers ok: while VPH_HOST_PLAN is off
+   the Worker answers 404, and an HQ role it refuses answers 401/403. Nothing here holds player data.
+   House rules: no em dashes; lowercase venueplay; trivia before musical bingo; every value escaped.
+   ========================================================================== */
+(function (root) {
+  "use strict";
+  var doc = root.document;
+  var API = root.VP_HOSTS_API || "https://api.venueplay.com.au";
+  var S = { data: null, loading: false, msg: {}, preview: {} };
+  var GAMES = [["trivia", "Trivia"], ["musical", "Musical bingo"]];   // trivia first, always
+  var STATUS = { pending: "Setting up", active: "Live", paused: "Paused", ended: "Closed" };
+  var UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+
+  function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g,function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
+  function $(id) { return doc.getElementById(id); }
+  function teams(n) { n = n || 0; return n + (n === 1 ? " team" : " teams"); }
+  function money(c) { return "$" + ((c || 0) / 100).toFixed(2); }
+  /* THE NAME THE TV WILL SHOW (review-host-name-on-tv-30nov S4): the SAME cleaning as the billing Worker's vphSeedName
+     (venueplay-api-FULL.js), shown on the host's card before Link, so the person linking SEES what goes on a pub TV.
+     Hidden characters out, em dash to " - ", no control characters or < >, spaces squeezed, at most 32 cut back to the
+     last space, never half an emoji; C1 controls, soft hyphen and Hangul fillers out too; after a cut no dangling
+     " -", "," or "&" and never half a flag. host-plan-next section 10 runs this and the Worker's on the same 30 names. */
+  var TV_NAME_MAX = 32;
+  function hqTvName(v) {
+    var f = String(v == null ? "" : v).replace(/[\u0080-\u009f\u00ad\u034f\u115f\u1160\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2069\u3164\ufeff\uffa0]/g, "").replace(/\s*\u2014\s*/g, " - ")
+      .replace(/[\u0000-\u001f\u007f<>]/g, "").replace(/\s+/g, " ").trim();
+    var s = f;
+    if (f.length > TV_NAME_MAX) {
+      s = f.slice(0, TV_NAME_MAX);
+      var sp = s.lastIndexOf(" ");
+      if (f.charAt(TV_NAME_MAX) !== " " && sp >= 8) s = s.slice(0, sp);
+    }
+    s = s.replace(/[\ud800-\udbff]$/, "").replace(/^[\udc00-\udfff]/, "");
+    if (f.length > TV_NAME_MAX) {
+      s = s.replace(/[\s,&\u2013\u2014-]+$/, "");
+      var ri = s.match(/(?:\ud83c[\udde6-\uddff])+$/);
+      if (ri && (ri[0].length / 2) % 2 === 1) s = s.slice(0, -2).replace(/[\s,&\u2013\u2014-]+$/, "");
+    }
+    return s.replace(/[\u0000-\u001f\u007f<>]/g, "").replace(/\s+/g, " ").trim().slice(0, TV_NAME_MAX);
+  }
+  /* What Link / Give access did about the Hosted by card (the Worker's brand answer), in plain words. */
+  var BRAND_WORDS = {
+    made: "Hosted by card made.",
+    had: "Hosted by card: they already had one, left as it is.",
+    no_name: "Hosted by card: no name to show, so none made.",
+    no_login: "Hosted by card: no login yet. Tap Give access once they have signed in.",
+    failed: "Hosted by card: could not make the card. Tap Give access to try again."
+  };
+  function brandWords(b) { return BRAND_WORDS[b] ? " " + BRAND_WORDS[b] : ""; }
+  function gamesText(g) { return GAMES.filter(function (x) { return (g || []).indexOf(x[0]) >= 0; }).map(function (x) { return x[1]; }).join(", ") || "None"; }
+
+  /* ---- what each button sends: one place, so the test reads the same bodies the page sends ---- */
+  var ACT = {
+    plan:   function (id, on) { return ["/admin/host-plan/manual-billing", { host_id: id, on: on === true }]; },
+    status: function (id, st) { return ["/admin/host-plan/host-save", { id: id, status: st }]; },
+    link:   function (hostId, venueId, games, teamCount) { return ["/admin/host-plan/venue-link", { host_id: hostId, venue_id: venueId, games: games, team_count: teamCount }]; },
+    access: function (linkId) { return ["/admin/host-plan/venue-access", { link_id: linkId }]; },
+    end:    function (linkId, reason) { return ["/admin/host-plan/venue-end", { link_id: linkId, reason: reason || "" }]; },
+    preview: function (hostId, ps, pe) { return ["/admin/host-plan/bill-preview", { host_id: hostId, period_start: ps, period_end: pe }]; },
+    record: function (hostId, ps, pe, amountCents, ref) { return ["/admin/host-plan/bill-record", { host_id: hostId, period_start: ps, period_end: pe, amount_cents: amountCents, reference: ref || "" }]; },
+    bstatus: function (billId, st, reason) { return ["/admin/host-plan/bill-status", st === "void" ? { bill_id: billId, status: st, reason: reason || "" } : { bill_id: billId, status: st }]; }
+  };
+  /* The same record, with HQ's yes to a catch-up line at today's count (round 4 review, F1). */
+  function withCountOk(a) { var b = {}; for (var k in a[1]) b[k] = a[1][k]; b.today_count_ok = true; return [a[0], b]; }
+  /* "$30", "30.5", "30.50" -> cents; anything else (more than 2 decimals, a minus, words) -> null. */
+  function cents(v) {
+    var t = String(v == null ? "" : v).replace(/[$,\s]/g, "");
+    if (!/^\d{1,7}(\.\d{1,2})?$/.test(t)) return null;
+    var p = t.split("."); return parseInt(p[0], 10) * 100 + (p[1] ? parseInt((p[1] + "0").slice(0, 2), 10) : 0);
+  }
+  /* Record a bill from what HQ typed: the ACT, or the words to show. */
+  function recordFrom(hostId, ps, pe, dollars, ref) {
+    var c = cents(dollars);
+    if (c == null) return { error: "Type the amount from the preview, in dollars (like 50.65)." };
+    if (!ps || !pe) return { error: "Pick the period first, then Preview a bill." };
+    return { act: ACT.record(hostId, ps, pe, c, String(ref || "").trim()) };
+  }
+  var MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  function monthName(d) { d = String(d || ""); return MONTHS[+d.slice(5, 7) - 1] + " " + d.slice(0, 4); }
+  function brisToday(now) { return new Date((now == null ? Date.now() : now) + 10 * 36e5).toISOString().slice(0, 10); }
+  /* Voiding the bill of a month that has STARTED (Brisbane day) loses that month for good: only next month can be
+     billed (review 30 Nov round 2, N2). Say so, with the month and the money, before the reason is asked. */
+  /* A PAID bill gets other words (round 3, S-c): the money was already taken, voiding it does not give it back (there is
+     no refund path in venueplay), and for a month not started yet, recording it again is a second bill for that month. */
+  function voidWarning(b, now) {
+    if (!b || !b.period_start) return "";
+    var started = brisToday(now) >= b.period_start, m = monthName(b.period_start);
+    if (b.status === "paid") return "This bill is already paid. Voiding it does not refund the " + money(b.amount_cents) + " (nothing here can refund it). "
+      + (started ? m + " cannot be billed again after this." : "If " + m + " is recorded again, that is a second bill for the same month.") + " Continue?";
+    if (!started) return "";
+    return "Voiding this bill means " + m + " cannot be billed again. " + money(b.amount_cents) + " will not be charged. Continue?";
+  }
+  function findBill(id) {
+    var hs = (S.data && S.data.hosts) || [];
+    for (var i = 0; i < hs.length; i++) for (var j = 0; j < (hs[i].bills || []).length; j++) if (hs[i].bills[j].id === id) return hs[i].bills[j];
+    return null;
+  }
+  var NEXT = { recorded: ["invoiced", "paid", "void"], invoiced: ["paid", "void"], paid: ["void"], void: [] };
+  var NEXT_WORD = { invoiced: "Invoiced", paid: "Paid", void: "Void" };
+  function billRow(b) {
+    return '<div class="rowbetween" data-vph-bill="' + esc(b.id) + '" style="margin:4px 0 0"><span class="note" style="margin:0">'
+      + esc(b.period_start) + " to " + esc(b.period_end) + " · " + esc(money(b.amount_cents)) + " · " + esc(b.status) + (b.reference ? " · " + esc(b.reference) : "")
+      + (b.status === "void" ? " · " + (b.void_reason ? "voided: " + esc(b.void_reason) : "no reason found") : "") + "</span>"
+      + '<span class="sp"></span>'
+      + (NEXT[b.status] || []).map(function (st) { return '<button class="btn ghost" data-vph-act="bstatus" data-bill="' + esc(b.id) + '" data-to="' + st + '">' + NEXT_WORD[st] + "</button>"; }).join(" ")
+      + "</div>";
+  }
+  /* A catch-up line that had to use today's team count (the count at link was not found): one line per venue, red
+     (review 30 Nov round 3, R1). */
+  function countWarn(j) { return ((j && j.count_warnings) || []).map(function (w) { return " " + w.words; }).join(""); }
+  /* The question HQ must say yes to before a bill with such a line is recorded (the Worker refuses it otherwise). */
+  function countAsk(ws) {
+    var n = (ws || []).map(function (w) { return w.name || "a venue"; });
+    return "Count at link was not found for " + (n.length < 2 ? n.join("") : n.slice(0, -1).join(", ") + " and " + n[n.length - 1]) + ": today's count will be used. Record anyway?";
+  }
+  /* Which days a catch-up line covers, by name, so HQ can write the invoice from it (review 30 Nov round 3, S-a: a line
+     can be up to two months back). "10 to 31 December 2026", "31 December 2026", "all of January 2027". */
+  function lineWhen(x) {
+    var d1 = +String(x.from || "").slice(8, 10), last = d1 + (x.days || 0) - 1, m = monthName(x.from);
+    return x.days === x.of_days ? "all of " + m : x.days === 1 ? d1 + " " + m : d1 + " to " + last + " " + m;
+  }
+  var RECORD_OFF_WORDS = "Hand billing is off for this host, so no bill can be recorded. Turn it on first.";   // one copy: the preview and the Record box say the same
+  function previewWords(j) {
+    var part = j.part_month || [];
+    return "Month ahead: " + teams(j.teams) + " across " + (j.venues || []).length + ((j.venues || []).length === 1 ? " venue" : " venues") + ", " + money(j.month_cents) + " at " + money(j.rate_cents) + " a team."
+      + (part.length ? " Catch-up for days no bill has charged yet: " + part.map(function (x) { return x.name + " " + lineWhen(x) + ", " + teams(x.team_count) + ", " + x.days + " of " + x.of_days + " days, " + money(x.amount_cents); }).join("; ") + "." : "")
+      + (j.missed && j.missed.words ? " " + j.missed.words : "")
+      + countWarn(j)
+      + " Total " + money(j.total_cents) + "."
+      /* With hand billing off there is no Record a bill box, so the preview never says "type" it (review 30 Nov S1). */
+      + (j.plan_on === true ? " To record it, type " + money(j.total_cents) + "." : " " + RECORD_OFF_WORDS);
+  }
+
+  function venueRow(h, v) {
+    return '<tr data-vph-link="' + esc(v.link_id) + '"><td><b>' + esc(v.name) + "</b></td><td>" + esc(gamesText(v.games)) + "</td>"
+      + "<td>" + esc(teams(v.team_count)) + (v.pending_team_count ? '<div class="note" style="margin:2px 0 0">going down to ' + esc(teams(v.pending_team_count)) + " from the next bill</div>" : "") + "</td>"
+      + '<td><button class="btn ghost" data-vph-act="access" data-link="' + esc(v.link_id) + '">Give access</button> '
+      + '<button class="btn ghost" data-vph-act="end" data-link="' + esc(v.link_id) + '" data-name="' + esc(v.name) + '">Take off the plan</button></td></tr>';
+  }
+  /* THE HAND-BILLING SWITCH (INBOX 991): its own button, posting to /admin/host-plan/manual-billing. A paused host has
+     none (the Worker leaves a paused host's hand billing as it is), and says so. */
+  function billingSwitchHtml(h) {
+    if (h.status === "paused") return '<span class="note" style="margin:0" data-vph-planheld>Paused: hand billing is left as it is.</span> ';
+    /* A host still setting up cannot have hand billing turned on (the Worker refuses: the lock and the account line count
+       only a Live host). Make them Live first. One found with it on can still be turned off. */
+    if (h.status === "pending" && !h.plan_on) return '<span class="note" style="margin:0" data-vph-planpending>Setting up: make them Live first, then hand billing can go on.</span> ';
+    return '<button class="btn ghost" data-vph-act="plan" data-host="' + esc(h.id) + '" data-on="' + (h.plan_on ? "0" : "1") + '" data-name="' + esc(h.trading_name) + '">'
+      + (h.plan_on ? "Turn hand billing off" : "Turn hand billing on") + "</button> ";
+  }
+  /* The badge. A Live host: on or off. A host moved back to Setting up with hand billing still on: greyed, saying the
+     host is not Live, because nothing can be previewed or recorded for them (the Worker refuses a pending host). */
+  function planBadge(h) {
+    if (!h.plan_on) return ' <span class="badge" data-vph-plan="off">Hand billing off</span>';
+    if (h.status === "pending") return ' <span class="badge" data-vph-plan="notlive" style="opacity:.55">Hand billing on (host not Live)</span>';
+    return ' <span class="badge vphb-on" data-vph-plan="on">Hand billing on</span>';
+  }
+  function billingAsk(name, on) {
+    return on ? "Turn hand billing on for " + name + "? HQ then bills them by hand each month and records the bills here. Nothing is charged or sent."
+      : "Turn hand billing off for " + name + "? No bill can be recorded for them until it is on again. Bills already recorded stay. Nothing is charged or sent.";
+  }
+  function tvNameHtml(h) {
+    var n = hqTvName(h.trading_name);
+    return '<div class="note" data-vph-tvname style="margin:2px 0 0">' + (n
+      ? "Shown on the TV as: <b>" + esc(n) + "</b> (unless they have set their own)"
+      : "Shown on the TV as: nothing (no usable name)") + "</div>";
+  }
+  function hostHtml(h, timing) {
+    var id = esc(h.id), m = S.msg[h.id];
+    var venues = h.venues || [];
+    return '<div class="panel pad" data-vph-host="' + id + '" style="margin-bottom:14px">'
+      + '<div class="rowbetween"><div><b style="font-size:16px">' + esc(h.trading_name) + "</b>"
+      + ' <span class="badge" data-vph-status>' + esc(STATUS[h.status] || h.status) + "</span>"
+      + planBadge(h)
+      + tvNameHtml(h)
+      + '<div class="note" style="margin:2px 0 0">' + esc(h.contact_name || "") + (h.src ? " · from " + esc(h.src) : "") + " · " + esc(teams(h.total_teams)) + " across " + venues.length + (venues.length === 1 ? " venue" : " venues") + "</div></div>"
+      + '<span class="sp"></span>'
+      + billingSwitchHtml(h)
+      + '<select data-vph-act="status" data-host="' + id + '" aria-label="Status">'
+      + ["pending", "active", "paused"].map(function (s) { return '<option value="' + s + '"' + (h.status === s ? " selected" : "") + ">" + STATUS[s] + "</option>"; }).join("")
+      + "</select></div>"
+      + (venues.length
+        ? '<div class="tscroll" style="margin-top:10px"><table class="vphtable"><thead><tr><th>Venue</th><th>Games</th><th>Teams</th><th></th></tr></thead><tbody>'
+          + venues.map(function (v) { return venueRow(h, v); }).join("") + "</tbody></table></div>"
+        : '<div class="note" style="margin:10px 0 0">No venues on this host\'s plan yet.</div>')
+      + '<div class="filterbar" style="margin-top:12px"><input type="text" data-vph-venue="' + id + '" placeholder="Venue id" aria-label="Venue id" maxlength="36"> '
+      + GAMES.map(function (g) { return '<label class="note" style="margin:0"><input type="checkbox" data-vph-game="' + g[0] + '" data-host="' + id + '"' + (g[0] === "trivia" ? " checked" : "") + "> " + g[1] + "</label>"; }).join(" ")
+      + ' <input type="number" min="1" max="500" value="10" data-vph-teams="' + id + '" aria-label="Teams" style="width:80px"> '
+      + '<button class="btn" data-vph-act="link" data-host="' + id + '">Add venue</button></div>'
+      /* A host still setting up gets no Preview and no Record box: the Worker refuses both for a pending host, so they
+         could only ever answer red (review-host-plan-fixes S2). Make them Live first. */
+      + (h.status === "pending" ? "" : '<div class="filterbar" style="margin-top:8px"><input type="date" data-vph-ps="' + id + '" aria-label="Period start"> <input type="date" data-vph-pe="' + id + '" aria-label="Period end"> '
+      + '<button class="btn ghost" data-vph-act="preview" data-host="' + id + '">Preview a bill</button>'
+      + (timing === "advance" && h.plan_on
+        ? ' <input type="text" inputmode="decimal" data-vph-amt="' + id + '" placeholder="Amount $" aria-label="Amount billed in dollars" style="width:100px">'
+          + ' <input type="text" data-vph-ref="' + id + '" placeholder="Invoice no." aria-label="Invoice reference" maxlength="120" style="width:120px">'
+          + ' <button class="btn" data-vph-act="record" data-host="' + id + '">Record a bill</button>'
+        : (timing === "advance" && !h.plan_on)
+        ? ' <span class="note" style="margin:0" data-vph-recordoff>' + RECORD_OFF_WORDS + '</span>'
+        : ' <span class="note" style="margin:0" data-vph-norecord>Recording a bill waits: only billing for the month ahead is built.</span>')
+      + "</div>")
+      + ((h.bills || []).length ? '<div style="margin:8px 0 0"><div class="note" style="margin:0">Bills (nothing is charged or sent from here)</div>' + h.bills.map(billRow).join("") + "</div>" : "")
+      + '<div class="note" data-vph-msg="' + id + '" style="margin:8px 0 0' + (m && m.bad ? ";color:#FF6B6B" : "") + '">' + esc(m ? m.text : "") + "</div>"
+      + "</div>";
+  }
+  function listHtml(d) {
+    if (d.error) return '<div class="panel pad"><div class="empty" style="border:none;background:none" id="vphErr">' + esc(d.error) + "</div></div>";
+    var hosts = (d.hosts || []).filter(function (h) { return h.status !== "ended"; });
+    return '<div class="rowbetween" style="margin-bottom:12px"><div class="lblk" style="margin:0">Hosts on the host plan</div><span class="sp"></span>'
+      + '<button class="btn ghost" id="vphRefresh">Refresh</button></div>'
+      + '<div class="note" style="margin:0 0 12px">Trivia hosts who pay for the venues they run that are not on venueplay, '
+      + esc(money(d.rate_cents)) + " a team a month. A venue with its own venueplay account adds its host free on Account &gt; People.</div>"
+      + (hosts.length ? hosts.map(function (h) { return hostHtml(h, d.bill_timing); }).join("")
+        : '<div class="panel pad"><div class="empty" style="border:none;background:none">No hosts yet.</div></div>');
+  }
+
+  /* ---- the Worker ---- */
+  function token() {
+    try { return root.VP.getClient().auth.getSession().then(function (r) { return (r && r.data && r.data.session && r.data.session.access_token) || ""; }); }
+    catch (e) { return Promise.resolve(""); }
+  }
+  function post(path, body) {
+    return token().then(function (t) {
+      var h = { "Content-Type": "application/json" }; if (t) h.Authorization = "Bearer " + t;
+      return root.fetch(API + path, { method: "POST", headers: h, body: JSON.stringify(body || {}) });
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        j._status = r.status;
+        if (!r.ok && !j.error) j.error = "That did not go through (" + r.status + "). Try again.";
+        return j;
+      });
+    }).catch(function () { return { error: "Could not reach the server. Try again in a minute." }; });
+  }
+  function send(a) { return post(a[0], a[1]); }
+
+  function addTab() {
+    var nav = $("hqNav"); if (!nav || $("vphTab")) return;
+    var b = doc.createElement("button"); b.setAttribute("data-pane", "hosts"); b.id = "vphTab"; b.hidden = true; b.textContent = "Hosts";
+    var lab = $("showTestWrap"); nav.insertBefore(b, lab && lab.parentNode === nav ? lab : null);
+    nav.addEventListener("click", function (e) {
+      var t = e.target.closest && e.target.closest("button"); if (!t || !t.getAttribute("data-pane")) return;
+      if (t.getAttribute("data-pane") === "hosts") {
+        // hq.html's own switcher does not know this pane: hide every pane it has, and ours shows (as the help desk does).
+        Array.prototype.forEach.call(doc.querySelectorAll('[id^="pane"]'), function (p) { if (p.id !== "paneHosts") p.classList.add("hidden"); });
+        Array.prototype.forEach.call(nav.querySelectorAll("button[data-pane]"), function (x) { x.classList.toggle("on", x === t); });
+        showPane(true); load();
+      } else showPane(false);
+    });
+  }
+  function showPane(on) { var p = $("paneHosts"); if (p) p.classList.toggle("hidden", !on); }
+  function addPane() {
+    if ($("paneHosts")) return;
+    var host = $("paneVenues") ? $("paneVenues").parentNode : doc.body;
+    var p = doc.createElement("div"); p.id = "paneHosts"; p.className = "hidden";
+    p.innerHTML = "<style>.badge.vphb-on{background:rgba(53,208,127,.12);color:var(--win);border:1px solid rgba(53,208,127,.4)}"
+      + ".vphtable td{vertical-align:top;overflow-wrap:anywhere}#paneHosts .filterbar{flex-wrap:wrap;gap:8px}</style>"
+      + '<div id="vphBody"><div class="note">Loading hosts...</div></div>';
+    host.appendChild(p);
+    p.addEventListener("click", onClick);
+    p.addEventListener("change", function (e) { var t = e.target; if (t && t.getAttribute && t.getAttribute("data-vph-act") === "status") act(t.getAttribute("data-host"), ACT.status(t.getAttribute("data-host"), t.value)); });
+  }
+  function draw() { var body = $("vphBody"); if (body && S.data) body.innerHTML = listHtml(S.data); }
+  function load() {
+    if (S.loading) return S.loading;
+    S.loading = post("/admin/host-plan/list", {}).then(function (d) {
+      S.loading = false;
+      var tab = $("vphTab");
+      // Switched off (404), or not for this HQ role (401/403), or not reachable: no tab at all.
+      if (!d.ok) { if (tab) tab.hidden = true; return d; }
+      if (tab) tab.hidden = false;
+      S.data = d; draw();
+      return d;
+    });
+    return S.loading;
+  }
+  function say(hostId, text, isBad) { S.msg[hostId] = { text: text, bad: !!isBad }; draw(); }
+  function act(hostId, a) {
+    return send(a).then(function (j) {
+      if (j.error) { say(hostId, j.error, true); return j; }
+      var words = j.warning ? j.warning : a[0] === "/admin/host-plan/bill-preview" ? previewWords(j)
+        : a[0] === "/admin/host-plan/bill-record" ? "Recorded " + money(j.bill && j.bill.amount_cents) + ". Nothing was charged or sent."
+        : a[0] === "/admin/host-plan/manual-billing" ? (j.plan_on ? "Hand billing is on for this host." : "Hand billing is off for this host.")
+        : (a[0] === "/admin/host-plan/venue-link" || a[0] === "/admin/host-plan/venue-access") ? "Done." + brandWords(j.brand)
+        : "Done.";
+      // A missed month is money not charged: red, like a warning (review 30 Nov round 2, S1). So is a recorded bill with a
+      // catch-up line at today's count (round 4, F1).
+      var recWarn = a[0] === "/admin/host-plan/bill-record" && !j.warning ? countWarn(j) : "";
+      S.msg[hostId] = { text: words + recWarn, bad: !!j.warning || !!(a[0] === "/admin/host-plan/bill-preview" && (j.missed || countWarn(j))) || !!recWarn };
+      if (j.brand === "failed") S.msg[hostId].bad = true;   // the card could not be made: HQ must see it (review S3)
+      if (a[0] === "/admin/host-plan/bill-preview") { S.preview[hostId] = j; draw(); return j; }
+      return load().then(function () { draw(); return j; });
+    });
+  }
+  function q(sel) { return doc.querySelector(sel); }
+  /* EVERY QUESTION IS ASKED ON THE PAGE (vp-ask.js, loaded by hq.html), never with the browser's own dialogs: a native
+     dialog stops the whole page and a kiosk browser answers it "no" without a word (the gate's rule). Each resolves to
+     the answer; with no helper on the page the answer is no, so nothing is sent. */
+  function ask(m) { return typeof root.vpAsk === "function" ? Promise.resolve(root.vpAsk(m)).then(function (y) { return y === true; }) : Promise.resolve(false); }
+  function askText(m, v) { return typeof root.vpAskText === "function" ? Promise.resolve(root.vpAskText(m, v)) : Promise.resolve(null); }
+  function onClick(e) {
+    var t = e.target.closest && e.target.closest("button"); if (!t) return;
+    if (t.id === "vphRefresh") { load(); return; }
+    var kind = t.getAttribute("data-vph-act"); if (!kind) return;
+    var row = t.closest("[data-vph-host]"), hostId = row ? row.getAttribute("data-vph-host") : "";
+    if (kind === "plan") {
+      var on = t.getAttribute("data-on") === "1";
+      return ask(billingAsk(t.getAttribute("data-name") || "this host", on)).then(function (yes) {
+        if (!yes) return;
+        return act(hostId, ACT.plan(hostId, on));
+      });
+    }
+    if (kind === "access") return act(hostId, ACT.access(t.getAttribute("data-link")));
+    if (kind === "end") {
+      var link = t.getAttribute("data-link");
+      return ask("Take " + (t.getAttribute("data-name") || "this venue") + " off this host's plan? Their access there goes too.").then(function (yes) {
+        if (!yes) return;
+        return act(hostId, ACT.end(link, "HQ"));
+      });
+    }
+    if (kind === "link") {
+      var vid = String((q('[data-vph-venue="' + hostId + '"]') || {}).value || "").trim();
+      if (!UUID.test(vid)) return say(hostId, "Put in the venue's id (from its row on All venues).", true);
+      var games = GAMES.map(function (g) { return g[0]; }).filter(function (g) { var b = q('[data-vph-game="' + g + '"][data-host="' + hostId + '"]'); return b && b.checked; });
+      var n = parseInt((q('[data-vph-teams="' + hostId + '"]') || {}).value, 10);
+      return act(hostId, ACT.link(hostId, vid, games, n));
+    }
+    if (kind === "preview") {
+      var ps = (q('[data-vph-ps="' + hostId + '"]') || {}).value, pe = (q('[data-vph-pe="' + hostId + '"]') || {}).value;
+      return act(hostId, ACT.preview(hostId, ps, pe));
+    }
+    if (kind === "record") {
+      var r = recordFrom(hostId, (q('[data-vph-ps="' + hostId + '"]') || {}).value, (q('[data-vph-pe="' + hostId + '"]') || {}).value,
+        (q('[data-vph-amt="' + hostId + '"]') || {}).value, (q('[data-vph-ref="' + hostId + '"]') || {}).value);
+      if (r.error) return say(hostId, r.error, true);
+      var pv = S.preview[hostId], same = pv && pv.period_start === r.act[1].period_start;
+      var miss = (same && pv.missed && pv.missed.words ? " " + pv.missed.words : "") + (same ? countWarn(pv) : "");
+      /* A catch-up line at today's count needs its own yes (round 4, F1). Known from this tab's preview: asked now. Not
+         known (a reload, a second tab): the Worker refuses with count_warnings, and the same question is asked then. */
+      var pw = same ? (pv.count_warnings || []) : [];
+      return ask("Record a bill of " + money(r.act[1].amount_cents) + " for " + r.act[1].period_start + " to " + r.act[1].period_end + "? Nothing is charged or sent." + miss).then(function (yes) {
+        if (!yes) return;
+        if (pw.length) return ask(countAsk(pw)).then(function (ok) { if (!ok) return; return act(hostId, withCountOk(r.act)); });
+        return act(hostId, r.act).then(function (j) {
+          if (!j || j._status !== 409 || !j.needs_today_count_ok || !(j.count_warnings || []).length) return j;
+          return ask(countAsk(j.count_warnings)).then(function (ok) { return ok ? act(hostId, withCountOk(r.act)) : j; });
+        });
+      });
+    }
+    if (kind === "bstatus") {
+      var to = t.getAttribute("data-to"), billId = t.getAttribute("data-bill");
+      if (to !== "void") return act(hostId, ACT.bstatus(billId, to, ""));
+      var warn = voidWarning(findBill(billId));
+      return (warn ? ask(warn) : Promise.resolve(true)).then(function (go) {
+        if (!go) return;
+        return askText("Void this bill? It stays on record as void and cannot be undone. Say why:", "").then(function (typed) {
+          var why = String(typed || "").trim();
+          if (!why) return;
+          return act(hostId, ACT.bstatus(billId, to, why));
+        });
+      });
+    }
+  }
+  function start() {
+    if (!$("hqNav")) return;
+    addTab(); addPane();
+    var tries = 0;
+    (function wait() {
+      try { if (root.VP && root.VP.getClient) { token().then(function (t) { if (t) load(); else if (tries++ < 40) root.setTimeout(wait, 500); }); return; } } catch (e) {}
+      if (tries++ < 40) root.setTimeout(wait, 500);
+    })();
+  }
+
+  root.VPHostsHQ = { load: load, _t: { S: S, listHtml: listHtml, hostHtml: hostHtml, ACT: ACT, act: act, onClick: onClick, cents: cents, recordFrom: recordFrom, previewWords: previewWords, voidWarning: voidWarning, countAsk: countAsk, billingSwitchHtml: billingSwitchHtml, billingAskWords: billingAsk, hqTvName: hqTvName, brandWords: brandWords } };
+  if (doc && doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", start); else if (doc) start();
+})(typeof window !== "undefined" ? window : this);

@@ -516,7 +516,7 @@ try:
     time.sleep(0.6)
     on = js(sid, '[].map.call(document.querySelectorAll("#hqNav button[data-pane]"), function(b){return b.getBoundingClientRect().width>0 ? b.getAttribute("data-pane") : null;}).filter(Boolean)') or []
     ok('a tap on Sales shows only its tabs (Prospects, Coaster, Flagged sign-ups, Website sign-ups, Cancelled) and opens the first',
-       set(on) <= {'prospects', 'coaster', 'journey', 'flagged', 'subscribers', 'cancelled'} and 'cancelled' in on and 'venues' not in on
+       set(on) <= {'prospects', 'coaster', 'hosts', 'journey', 'flagged', 'subscribers', 'cancelled'} and 'cancelled' in on and 'venues' not in on
        and js(sid, '!document.getElementById("paneProspects").classList.contains("hidden") || !document.getElementById("paneCancelled").classList.contains("hidden")') is True, on)
     shot(sid, 'menu-sales-phone')
     click(sid, '#hqGroups [data-group="venues"]')

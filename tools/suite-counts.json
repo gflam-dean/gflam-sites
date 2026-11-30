@@ -331,6 +331,10 @@
   "checks": 49,
   "counted_by": "lines"
  },
+ "tools/host-plan-held-in-chrome.test.py": {
+  "checks": 58,
+  "counted_by": "lines"
+ },
  "tools/host-quiet-in-chrome.test.py": {
   "checks": 39,
   "counted_by": "lines"
@@ -428,7 +432,7 @@
   "counted_by": "lines"
  },
  "tools/no-dev-links.test.py": {
-  "checks": 37,
+  "checks": 38,
   "counted_by": "lines"
  },
  "tools/never-again.test.py": {
@@ -748,7 +752,7 @@
   "counted_by": "lines"
  },
  "tools/test-account-ready.js": {
-  "checks": 28,
+  "checks": 36,
   "counted_by": "lines"
  },
  "tools/test-account-standing.js": {
@@ -1084,7 +1088,7 @@
   "counted_by": "lines"
  },
  "tools/test-hosted-by-game.js": {
-  "checks": 28,
+  "checks": 32,
   "counted_by": "lines"
  },
  "tools/test-hosted-by.js": {
@@ -1296,7 +1300,7 @@
   "counted_by": "lines"
  },
  "tools/test-one-click-signin.js": {
-  "checks": 106,
+  "checks": 108,
   "counted_by": "lines"
  },
  "tools/test-one-room-one-identity.js": {
@@ -1660,7 +1664,7 @@
   "counted_by": "lines"
  },
  "tools/test-signup-core.js": {
-  "checks": 108,
+  "checks": 109,
   "counted_by": "lines"
  },
  "tools/test-slide-qr.js": {
@@ -2347,6 +2351,26 @@
   "checks": 12,
   "counted_by": "lines"
  },
+ "venueplay-backend/worker/host-plan.test.js": {
+  "checks": 115,
+  "counted_by": "lines"
+ },
+ "venueplay-backend/worker/host-plan-lock.test.js": {
+  "checks": 65,
+  "counted_by": "lines"
+ },
+ "venueplay-backend/worker/host-plan-next.test.js": {
+  "checks": 229,
+  "counted_by": "lines"
+ },
+ "venueplay-backend/worker/host-manual-billing.test.js": {
+  "checks": 65,
+  "counted_by": "lines"
+ },
+ "venueplay-backend/worker/host-plan-seams.test.js": {
+  "checks": 44,
+  "counted_by": "lines"
+ },
  "venueplay-backend/worker/metering.test.js": {
   "checks": 22,
   "counted_by": "lines"
@@ -2436,7 +2460,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/sms-hook-caps.test.js": {
-  "checks": 122,
+  "checks": 126,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/sms-hook-failover.test.js": {
@@ -2728,7 +2752,7 @@
   "counted_by": "lines"
  },
  "tools/test-hq-menu.js": {
-  "checks": 108,
+  "checks": 109,
   "counted_by": "lines"
  },
  "tools/test-hq-venue-contacts.js": {
@@ -2793,6 +2817,22 @@
  },
  "tools/test-starter-slides-341b.js": {
   "checks": 29,
+  "counted_by": "lines"
+ },
+ "tools/test-host-signup-page.js": {
+  "checks": 44,
+  "counted_by": "lines"
+ },
+ "tools/test-host-way-in.js": {
+  "checks": 70,
+  "counted_by": "lines"
+ },
+ "tools/test-host-signup-worker.js": {
+  "checks": 116,
+  "counted_by": "lines"
+ },
+ "tools/host-signup-fits-phone-in-chrome.test.py": {
+  "checks": 64,
   "counted_by": "lines"
  }
 }
