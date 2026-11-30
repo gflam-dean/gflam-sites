@@ -310,6 +310,15 @@ MUTATIONS = [
      'data-vph-plan="on">Hand billing on</span>',
      'data-vph-plan="on">Plan on</span>',
      'the HQ badge says plan, not hand billing'),
+    # ---- 30 Nov 2026: Jobs 546 and a HOST login (INBOX 991 piece 3), venueplay-backend/worker/host-manual-billing.test.js section C
+    ('host-manual-billing.test.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "'auth_user_id=eq.' + encodeURIComponent(authUserId) + '&role=in.(manager,owner)&select=venue_id,role'",
+     "'auth_user_id=eq.' + encodeURIComponent(authUserId) + '&role=in.(manager,owner,host)&select=venue_id,role'",
+     'a host login sees the billing of venues it only hosts at, and the Account drop-down offers them'),
+    ('host-manual-billing.test.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "    'auth_user_id=eq.' + encodeURIComponent(payload.sub) + '&select=venue_id,role');",
+     "    'auth_user_id=eq.' + encodeURIComponent(payload.sub) + '&role=neq.host&select=venue_id,role');",
+     'the console venue list drops the venues a host runs games at'),
     # ---- 18 Nov 2026: HQ reads every account through GET /admin/accounts (reports/founding-reads-18nov.md), tools/test-admin-accounts.js
     ('test-admin-accounts.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      "  const actor = await vpaRequireAdmin(request, env, ['owner', 'accounts']);\n  if (actor.error) return json({ error: actor.error }, actor.status);\n  let rows;\n  try {\n    rows = await vpaSelectAll(env, 'venueplay_founding', 'select=' + VPA_ACCOUNT_COLS",

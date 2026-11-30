@@ -250,6 +250,44 @@ var SW = '/admin/host-plan/manual-billing';
   check('the Worker\'s refusal for a paused host is shown on that host, in red', !!y2.error && /paused/.test(T.S.msg[HB].text) && T.S.msg[HB].bad === true && host(HB).plan_on === false, T.S.msg[HB]);
   globalThis.fetch = underFetch;
 
+  section('C. JOBS 546 AND A HOST LOGIN: the Account drop-down is owner/manager rows only; host plan routes go by the login');
+  world();
+  /* Host A runs nights at a host plan venue (V1, no account) through a 'host' row the host plan made (slice S2), and at
+     a paying venue on account f-3 (VPAY3) that added them free as its host. Host A's login also OWNS Paying Pub
+     (account f-1) and MANAGES Second Account Inn (account f-2). */
+  DB.vp_venue_staff.push({ id: 's2', venue_id: V1, auth_user_id: HOSTA, role: 'host', display_name: 'Quiz Co A', permissions: null });
+  DB.vp_venue_staff.push({ id: 's3', venue_id: VPAY3, auth_user_id: HOSTA, role: 'host', display_name: 'Quiz Co A', permissions: null });
+  var o0 = await vpbRequireOwner(req('/account/summary', {}, { Authorization: 'Bearer ' + HOSTA }), ENV);
+  check('a login with ONLY host rows (host plan venue + a venue that added them free): the Account page is refused, no venue\'s billing shown', !!o0.error && o0.status === 403, o0);
+  var s0 = await vpbAccountSummary(req('/account/summary', {}, { Authorization: 'Bearer ' + HOSTA }), ENV, J);
+  check('.../account/summary says so and carries no venue', s0.status === 403 && JSON.stringify(s0.body).indexOf(V1) < 0 && JSON.stringify(s0.body).indexOf(VPAY3) < 0, s0);
+  var my = await call('/account/my-venues', {}, HOSTA);
+  check('...while the console\'s venue list (/account/my-venues) has both venues the host runs games at', my.status === 200 && JSON.stringify(my.body).indexOf(V1) >= 0 && JSON.stringify(my.body).indexOf(VPAY3) >= 0, my);
+
+  DB.vp_venue_staff.push({ id: 's4', venue_id: VPAY, auth_user_id: HOSTA, role: 'owner', is_account_owner: false, permissions: null });
+  DB.vp_venue_staff.push({ id: 's5', venue_id: VPAY2, auth_user_id: HOSTA, role: 'manager', permissions: null });
+  var o1 = await vpbRequireOwner(req('/account/summary', {}, { Authorization: 'Bearer ' + HOSTA }), ENV);
+  var other1 = JSON.stringify(o1.otherAccounts || []);
+  check('the same login also owning f-1 and managing f-2: the page opens f-1', !o1.error && o1.account.id === 'f-1' && (o1.venues || []).map(function (v) { return v.id; }).join() === VPAY, o1);
+  check('...546 offers the f-2 venue as "other account" (its manager row)', (o1.otherAccounts || []).length === 1 && o1.otherAccounts[0].venue_list.length === 1 && o1.otherAccounts[0].venue_list[0].id === VPAY2, o1.otherAccounts);
+  check('...and never a venue the login only HOSTS at: not the host plan venue (no account), not f-3', other1.indexOf(V1) < 0 && other1.indexOf(VPAY3) < 0 && other1.indexOf('f-3') < 0, o1.otherAccounts);
+  var o2 = await vpbRequireOwner(req('/account/summary', {}, { Authorization: 'Bearer ' + HOSTA, 'X-VP-Venue': VPAY2 }), ENV);
+  check('picking the other-account venue (X-VP-Venue) opens f-2, as for any owner', !o2.error && o2.account.id === 'f-2', o2.account);
+  var o3 = await vpbRequireOwner(req('/account/summary', {}, { Authorization: 'Bearer ' + HOSTA, 'X-VP-Venue': VPAY3 }), ENV);
+  var o4 = await vpbRequireOwner(req('/account/summary', {}, { Authorization: 'Bearer ' + HOSTA, 'X-VP-Venue': V1 }), ENV);
+  check('naming a venue the login only HOSTS at opens nothing of it (f-1 as before)', !o3.error && o3.account.id === 'f-1' && !o4.error && o4.account.id === 'f-1', [o3.account, o4.account]);
+
+  var me0 = await call('/host-plan/me', {}, HOSTA);
+  var me1 = await call('/host-plan/me', {}, HOSTA, { 'X-VP-Venue': VPAY2 });
+  var me2 = await call('/host-plan/me', {}, HOSTA, { 'X-VP-Venue': V2 });
+  check('/host-plan/me answers by the login: an other-account pick (or another host\'s venue) in X-VP-Venue changes nothing',
+    me0.status === 200 && me0.raw === me1.raw && me0.raw === me2.raw && me0.raw.indexOf('Quiz Co A') >= 0 && me0.raw.indexOf(V2) < 0, [me0, me1, me2]);
+  var vs = await call('/host-plan/venue-save', { link_id: LB1, team_count: 1 }, HOSTA, { 'X-VP-Venue': V2 });
+  check('...and a host cannot reach another host\'s venue by naming it', vs.status === 404 && DB.vp_host_venues[1].team_count === 8, vs);
+  check('the drop-down code reads only venue_list (the Worker\'s own list), never X-VP-Venue picks of its own',
+    /\(others \|\| \[\]\)\.forEach\(function\(a\)\{\s*\(\(a && a\.venue_list\) \|\| \[\]\)/.test(readFile('venueplay/app/billing.html')));
+  check('546: vpbRequireOwner builds the list from owner/manager rows only (the host role is not in it)', /'auth_user_id=eq\.' \+ encodeURIComponent\(authUserId\) \+ '&role=in\.\(manager,owner\)&select=venue_id,role'/.test(SRC));
+
   print('');
   if (bad) print(ran + ' checks, ' + bad + ' failed');
   else print('ALL ' + ran + ' CHECKS PASSED');
