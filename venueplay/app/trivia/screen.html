@@ -1124,7 +1124,7 @@
     if(!COUNT.on) countdownStop(); else countdownPreload();
     if(ringTimer && curQ && state.phase==="question"){ stopRing(); ringTimer=setInterval(tickRing, COUNT.on ? 100 : 300); }
   }
-  function dblWords(round){ return round ? "Double points round" : "Last round counts double"; }   // a doubled ROUND: Dean's words of 30 Nov 2026 (option a); "the last N questions" keeps his 11 Nov words (INBOX 168/170 item 4b)
+  function dblWords(round){ return round ? "Double points round" : "Last round counts double"; }   // a doubled ROUND other than the last: Dean's words of 30 Nov 2026 (option a; the console sends dround 0 for the last round); the last round and "the last N questions" keep his 11 Nov words (INBOX 168/170 item 4b)
   /* The label in its slot, left of "Question N of M". live: a question just put up (the reveal never flashes). */
   function paintDouble(slot, on, round, live){
     if(!slot) return;

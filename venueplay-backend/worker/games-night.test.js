@@ -104,7 +104,7 @@ pass("the note has no em dash", t.indexOf("—") === -1);
 print("\nLAST ROUND COUNTS DOUBLE, WORDING");
 var TV = find("venueplay/app/trivia/screen.html"), PH = find("venueplay/app/trivia/play.html"), HO = find("venueplay/app/trivia/host.html");
 pass("TV badge says Double points round on a doubled round, Last round counts double on the last N questions (one function, dblWords, writes it on the question and on the reveal; Dean 30 Nov 2026)", /function dblWords\(round\)\{ return round \? "Double points round" : "Last round counts double"; \}/.test(TV) && (TV.match(/dblWords\(round\)/g) || []).length >= 2 && !/textContent="Double points"/.test(TV));
-pass("phone badge says Double points round on a doubled round, Counts double otherwise", /textContent=\(Number\(m\.dround\)>0 \? "Double points round" : "Counts double"\)/.test(PH) && !/textContent="Double points"/.test(PH));
+pass("phone badge says Counts double on every doubled question, a round or the last N (Dean 30 Nov 2026: the phone keeps Counts double)", /dp\.textContent="Counts double"; \$\("pqCount"\)/.test(PH) && !/[=?:]\s*"Double points round"/.test(PH) && !/textContent="Double points"/.test(PH));
 pass("host setting is called Last round counts double", /<label>Last round counts double<\/label>/.test(HO) && !/<label>Double points final round/.test(HO));
 pass("host question header says Double points round on a doubled round, COUNTS DOUBLE on the last N (one function, dblTag; Dean 30 Nov 2026)", !/DOUBLE POINTS<\/b>/.test(HO) && /\(dRound\(qseq\) \? 'Double points round' : 'COUNTS DOUBLE'\)/.test(HO));
 

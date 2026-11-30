@@ -871,8 +871,9 @@
     if(typeof m.colour==="boolean") P.colour=m.colour;
     show("vQ");
     $("pqCount").textContent = (m.qi && m.qtotal) ? ("Question "+m.qi+" of "+m.qtotal) : "Question";
-    /* "Double points round" when the host made a whole round double (Dean, 7 Nov 2026), from its first question. */
-    if(m.double===true){ var dp=document.createElement("span"); dp.className="dblpts"; dp.textContent=(Number(m.dround)>0 ? "Double points round" : "Counts double"); $("pqCount").appendChild(dp); }   // a doubled ROUND: Dean's words, 30 Nov 2026 (option a)
+    /* The phone says "Counts double" on every doubled question, a whole round or the last N (Dean, 30 Nov 2026: the TV and
+       console say "Double points round", the phone keeps "Counts double"). */
+    if(m.double===true){ var dp=document.createElement("span"); dp.className="dblpts"; dp.textContent="Counts double"; $("pqCount").appendChild(dp); }
     var pqi=$("pqImg"); if(m.imageUrl){ pqi.src=m.imageUrl; pqi.classList.remove("hidden"); } else { pqi.classList.add("hidden"); pqi.removeAttribute("src"); }
     $("pqText").textContent = m.text||"";
     try{ $("pqText").className = phoneQClass(m.text); }catch(e){}
@@ -1417,7 +1418,7 @@
         if(!P.pendingQ.qtotal && g.question_count>0) P.pendingQ.qtotal=g.question_count;
         // the badge too: a phone reloaded mid-question lost "Double points" (review, 28 Sep 2026)
         if(Array.isArray(g.double_seqs) && g.double_seqs.indexOf(P.pendingQ.qseq)>=0) P.pendingQ.double=true;
-        if(P.pendingQ.double && Number(g.double_round)>0) P.pendingQ.dround=Number(g.double_round); }   // "Double points round" (7 Nov 2026)
+      }   // the badge reads "Counts double", a round or the last N alike (30 Nov 2026)
       else if(g.phase==="revealed" || g.phase==="idle" || !g.question){ P.pendingScore=true; }
     }
   }

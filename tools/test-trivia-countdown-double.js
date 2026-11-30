@@ -221,8 +221,8 @@ function runLifted(fnText, over) {
   show('a venue that switched it on: the countdown is on and the TV is told at once', AG.countdown === true && sent.some(function(m){ return m.t === 'countdown' && m.on === true; }), JSON.stringify(sent));
   show('and round 2 is the round', AG.doubleMode === 'round' && AG.doubleRound === 2);
 
-  var dR = runLifted(liftFrom(H, 'dRound'), { G:{ doubleRoundNo:3 }, isDouble:function(q){ return q === 21; } });
-  show('every doubled question goes out with its round number; others with 0', dR(21) === 3 && dR(5) === 0);
+  var dR = runLifted(liftFrom(H, 'dRound'), { G:{ doubleRoundNo:3 }, isDouble:function(q){ return q === 21; }, dRoundIsLast:function(){ return false; } });
+  show('every doubled question of a round other than the last goes out with its round number; others with 0', dR(21) === 3 && dR(5) === 0);
   show('every question the console sends carries the round and the countdown switch',
        (H.match(/double:isDouble\(([^)]*)\), dround:dRound\(\1\)/g) || []).length === 4 && (H.match(/countdown:tvCountdown\(\)/g) || []).length === 4);
   print('\nthe round intro: once, just before the round\'s first question');
@@ -526,11 +526,29 @@ function runLifted(fnText, over) {
   try { rqFn({ qseq:2, secs:20, options:[] }); } catch (e) {}
   show('a new question (the host skips on): the last one\'s recording stops and this one\'s is fetched in time', calls[0] === 'stop' && calls[1] === 'preload', JSON.stringify(calls));
 
-  print('\nthe badge words (Dean, 30 Nov 2026: option a)');
+  print('\nthe badge words (Dean, 30 Nov 2026: "Double points round" on the TV and console for a round OTHER than the last; the phone keeps "Counts double")');
   show('TV: a doubled ROUND reads exactly "Double points round"', TV.words(2) === 'Double points round' && TV.words(true) === 'Double points round');
-  show('TV: a venue on "the last N questions" keeps Dean\'s 11 Nov words "Last round counts double"', TV.words(false) === 'Last round counts double' && TV.words(0) === 'Last round counts double');
+  show('TV: the last round and "the last N questions" keep Dean\'s 11 Nov words "Last round counts double"', TV.words(false) === 'Last round counts double' && TV.words(0) === 'Last round counts double');
+  /* the console decides which: dRound() is the round number for a round other than the last, 0 for the last round */
+  var DG = { doubleRoundNo:0, doubleFirstQi:0, doubleSeqs:[], qtotal:0 };
+  var seqsFrom = function(a, b){ var o = []; for (var i = a; i <= b; i++) o.push(i); return o; };
+  var dRoundFn = runLifted(liftFrom(H, 'dRound'), { G:DG, isDouble:function(q){ return DG.doubleSeqs.indexOf(q) >= 0; },
+                                                   dRoundIsLast:runLifted(liftFrom(H, 'dRoundIsLast'), { G:DG }) });
+  DG.doubleRoundNo = 2; DG.doubleFirstQi = 11; DG.doubleSeqs = seqsFrom(11, 20); DG.qtotal = 30;
+  var mid = [dRoundFn(11), dRoundFn(20), dRoundFn(21)];
+  DG.qtotal = 20;
+  var lastOf2 = [dRoundFn(11), dRoundFn(20)];
+  DG.doubleRoundNo = 3; DG.doubleFirstQi = 21; DG.doubleSeqs = seqsFrom(21, 25); DG.qtotal = 25;
+  var shortLast = dRoundFn(25);
+  DG.doubleRoundNo = 1; DG.doubleFirstQi = 1; DG.doubleSeqs = seqsFrom(1, 10); DG.qtotal = 10;
+  var oneRound = dRoundFn(5);
+  DG.doubleRoundNo = 0; DG.doubleFirstQi = 0; DG.doubleSeqs = seqsFrom(21, 30); DG.qtotal = 30;
+  var lastN = dRoundFn(25);
+  show('console: round 2 of a 30-question game is a round other than the last: dRound 2 on its questions, 0 outside it', mid[0] === 2 && mid[1] === 2 && mid[2] === 0, JSON.stringify(mid));
+  show('console: round 2 of a 20-question game IS the last round: dRound 0, so the TV keeps "Last round counts double"', lastOf2[0] === 0 && lastOf2[1] === 0, JSON.stringify(lastOf2));
+  show('console: a short last round (21 to 25 of 25), a one-round game and "the last N" all say 0', shortLast === 0 && oneRound === 0 && lastN === 0, [shortLast, oneRound, lastN].join(','));
   var tagFn = runLifted(liftFrom(H, 'dblTag'), { isDouble:function(q){ return q === 21 || q === 9; }, dRound:function(q){ return q === 21 ? 3 : 0; } });
-  show('console: a doubled ROUND\'s question reads "Double points round"; "last N" keeps COUNTS DOUBLE; others nothing',
+  show('console: a doubled round other than the last reads "Double points round"; the last round and "last N" keep COUNTS DOUBLE; others nothing',
        />Double points round</.test(tagFn(21)) && />COUNTS DOUBLE</.test(tagFn(9)) && tagFn(5) === '', tagFn(21) + ' | ' + tagFn(9));
   show('console: every question line uses that one badge (asking, revealed, held back)', (H.match(/dblTag\(q2?\.qseq\)/g) || []).length === 3 && H.indexOf("isDouble(q.qseq)?' &middot;") < 0);
   var made = [];
@@ -539,7 +557,9 @@ function runLifted(fnText, over) {
   prq = runLifted(liftFrom(PH, 'renderQuestion'), PS);
   try { prq({ qseq:1, double:true, dround:2, options:[], endsAt:9e12 }); } catch (e) {}
   try { prq({ qseq:2, double:true, dround:0, options:[], endsAt:9e12 }); } catch (e) {}
-  show('phone: a doubled ROUND reads "Double points round"; "last N" keeps "Counts double"', made[0] === 'Double points round' && made[1] === 'Counts double', JSON.stringify(made));
+  try { prq({ qseq:3, double:false, dround:0, options:[], endsAt:9e12 }); } catch (e) {}
+  show('phone: "Counts double" on a doubled round and on "the last N" alike, never "Double points round"; nothing on a single question', made.length === 2 && made[0] === 'Counts double' && made[1] === 'Counts double', JSON.stringify(made));
+  show('phone: its script never paints the words "Double points round"', !/[=?:]\s*"Double points round"/.test(PH) && PH.indexOf('dp.textContent="Counts double"') > 0);
 
   print('');
   if (bad) { print(bad + ' FAILED, ' + ran + ' run'); throw new Error(bad + ' countdown / double points round checks failed'); }

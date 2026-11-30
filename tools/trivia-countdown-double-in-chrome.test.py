@@ -16,7 +16,9 @@ game Worker in jsc, which now saves game_prefs as the SQL does, merged) and chec
     - question 2 revealed early: the recording never starts, nothing at 0
     - before question 11 the round intro: "Round 2" with "Double points" under it, about 2.6 seconds, no clock, no
       sound; then question 11 with the pink label LEFT of "Question 11 of 12" (same size, sentence case), flashing
-      3 times then steady; the phone says "Double points round" (Dean, 30 Nov 2026, option a); the ring beats in the last three seconds
+      3 times then steady; the LAST round keeps Dean's 11 Nov words "Last round counts double" (TV) and COUNTS DOUBLE (console),
+      the phone says "Counts double" (Dean, 30 Nov 2026: "Double points round" only for a round other than the last, on the
+      TV and console; the phone keeps "Counts double"); the ring beats in the last three seconds
     - reduced motion: nothing moves; question 12 has the label and no second intro; the answer screen never flashes
 
 Pictures (VP_SHOTS): setting-*.jpg, tv-double-round-1920.jpg, phone-double-round-390.jpg.
@@ -111,7 +113,7 @@ PINK = 'rgb(255, 31, 142)'
 def line_checks(tag, q):
     """Badge LEFT, "Question N of M" RIGHT, one line, both readable, pink with white words, sentence case, no pill."""
     br, cr = q.get('br'), q.get('cr')
-    ok(tag + ': "Double points round" on the left, "Question N of M" on the right of the same line',
+    ok(tag + ': the double label on the left, "Question N of M" on the right of the same line',
        bool(br and cr) and br[2] < cr[0] and abs((br[1] + br[3]) / 2 - (cr[1] + cr[3]) / 2) <= 3 and br[0] < q['W'] * 0.2 and cr[2] > q['W'] * 0.8, [br, cr, q.get('W')])
     ok(tag + ': both the same size and easy to read (at least 18px)', q.get('bfs', 0) >= 18 and abs(q.get('bfs', 0) - q.get('cfs', 0)) <= 1, [q.get('bfs'), q.get('cfs')])
     ok(tag + ': venueplay pink with white words, a plain rectangle (no pill)', q.get('bg') == PINK and q.get('fg') == 'rgb(255, 255, 255)' and q.get('rad', 99) < 12, [q.get('bg'), q.get('fg'), q.get('rad')])
@@ -322,14 +324,14 @@ def night(r):
         ok('  not sooner than 2 seconds (the intro is not cut short) and not later than 5', 2.0 <= took <= 5.0, took)
         q = r.json(tv, TVQ)
         ok('  the intro is gone', q.get('intro') is False, q)
-        ok('TV: "Double points round" on the question (Dean, 30 Nov 2026, option a)', q.get('badge') == 'Double points round', q)
+        ok('TV: the LAST round keeps "Last round counts double" on the question (Dean, 30 Nov 2026: "Double points round" is for a round other than the last)', q.get('badge') == 'Last round counts double', q)
         ok('  it flashes 3 times as the question goes up', q.get('anim') == 'dblflash' and q.get('iters') == '3', [q.get('anim'), q.get('iters')])
         ok('  nothing was played during the intro', len(played(q.get('log') or [])) == lg0, played(q.get('log') or [])[lg0:])
-        ok('the phone says "Double points round"', r.until(ph, '(function(){ var b=document.querySelector("#pqCount .dblpts"); return !!b && b.textContent==="Double points round"; })()', 15) is True, r.ask(ph, 'JSON.stringify(' + PHONEQ + ')'))
+        ok('the phone says "Counts double" (Dean, 30 Nov 2026: the phone keeps it)', r.until(ph, '(function(){ var b=document.querySelector("#pqCount .dblpts"); return !!b && b.textContent==="Counts double"; })()', 15) is True, r.ask(ph, 'JSON.stringify(' + PHONEQ + ')'))
         p = r.json(ph, PHONEQ)
         ok('phone 390: the badge fits on the screen, no sideways scroll', p.get('right', 999) <= p.get('W', 0) and p.get('sw', 999) <= p.get('W', 0), p)
         shot(r, ph, 'phone-double-round-390.jpg')
-        ok('the console says it too: "Double points round" on the question line', r.ask(host, '[].some.call(document.querySelectorAll(".qmeta b"),function(b){ return b.textContent==="Double points round"; })') is True, '')
+        ok('the console says it too: COUNTS DOUBLE on the question line (the last round)', r.ask(host, '[].some.call(document.querySelectorAll(".qmeta b"),function(b){ return b.textContent==="COUNTS DOUBLE"; })') is True, '')
         time.sleep(2.0)   # the three flashes (1.5 s) are over before the colours are read
         line_checks('TV 1920', r.json(tv, TVQ))
         shot(r, tv, 'tv-double-round-1920.jpg')
@@ -355,13 +357,13 @@ def night(r):
         print('question 12: still double, no second intro')
         btn(r, host, 'Reveal answer', secs=3); reveal_now(r, host)
         btn(r, host, nxt, secs=40); btn(r, host, nxt, click=True)
-        ok('question 12 comes straight up (no intro this time)', r.until(tv, '(function(x){ return !!x && x.shown && /Question 12 of 12/.test(x.count) && x.badge==="Double points round"; })(' + TVQ + ')', 3) is True,
+        ok('question 12 comes straight up (no intro this time)', r.until(tv, '(function(x){ return !!x && x.shown && /Question 12 of 12/.test(x.count) && x.badge==="Last round counts double"; })(' + TVQ + ')', 3) is True,
            r.ask(tv, 'JSON.stringify(' + TVQ + ')'))
         rv = None
         reveal_now(r, host)
         if r.until(tv, '(function(d){ var v=d && d.getElementById("tvReveal"); return !!v && !v.classList.contains("hidden"); })(' + GF + ')', 8) is True:
             rv = r.json(tv, REVQ)
-        ok('the answer screen keeps the label, steady (it never flashes there)', bool(rv) and rv.get('badge') == 'Double points round' and rv.get('anim') == 'none', rv)
+        ok('the answer screen keeps the label, steady (it never flashes there)', bool(rv) and rv.get('badge') == 'Last round counts double' and rv.get('anim') == 'none', rv)
         q = r.json(tv, TVQ)
         ok('no script error on the TV, the phone or the console', q.get('errs') == 0 and r.ask(ph, 'window.__errs.length') == 0 and r.ask(host, 'window.__errs.length') == 0,
            [q.get('errs'), r.ask(ph, 'JSON.stringify(window.__errs)'), r.ask(host, 'JSON.stringify(window.__errs)')])

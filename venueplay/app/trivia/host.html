@@ -2540,9 +2540,13 @@
      (config.double_seqs, and config.double_round for a whole round) and handed back; the console only
      ever asks isDouble() and dRound(). */
   function isDouble(qseq){ return !!(G.doubleSeqs && G.doubleSeqs.indexOf(qseq) >= 0); }
-  function dRound(qseq){ return (isDouble(qseq) && G.doubleRoundNo>0) ? G.doubleRoundNo : 0; }
-  /* The console's own badge on a doubled question: a doubled ROUND reads exactly "Double points round" (Dean, 30 Nov 2026,
-     option a), as on the TV and the phones; "the last N questions" keeps COUNTS DOUBLE. */
+  /* "Double points round" only for a round OTHER than the last (Dean, 30 Nov 2026, option a). The last round of the game keeps
+     his 11 Nov words ("Last round counts double" on the TV, COUNTS DOUBLE here), so dRound says 0 for it. A doubled ROUND is
+     the Worker's whole slice, so it is the last round when it reaches the game's last question. */
+  function dRoundIsLast(){ return G.doubleFirstQi>0 && G.qtotal>0 && (G.doubleFirstQi - 1 + (G.doubleSeqs||[]).length) >= G.qtotal; }
+  function dRound(qseq){ return (isDouble(qseq) && G.doubleRoundNo>0 && !dRoundIsLast()) ? G.doubleRoundNo : 0; }
+  /* The console's own badge on a doubled question: a doubled ROUND other than the last reads exactly "Double points round"
+     (Dean, 30 Nov 2026, option a), as on the TV; the last round and "the last N questions" keep COUNTS DOUBLE. */
   function dblTag(qseq){ return !isDouble(qseq) ? '' : ' &middot; <b style="color:var(--gold)">' + (dRound(qseq) ? 'Double points round' : 'COUNTS DOUBLE') + '</b>'; }
   /* WHICH WAY A VENUE DOUBLES (Dean, 7 Nov 2026: a round, the host picks which, the last by default).
      A venue that had double points ON before rounds existed, and never chose again, keeps "the last N
