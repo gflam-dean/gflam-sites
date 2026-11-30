@@ -48,7 +48,7 @@ print('\n== 3. the fitter: per square (INBOX 337), never wider than the screen =
 show('FIT_MIN is 15 and FIT_MAX 20', /var FIT_MAX=20, FIT_MIN=15,/.test(PLAY));
 (function () {
   /* a fake card: a title fits when size * its longest word (in em) <= the square's inner width, the square widening with --aw */
-  function mk(longestEm, baseW) {
+  function mk(longestEm, baseW, cz) {
     var aw = 1;
     var grid = { clientWidth: 300, style: { setProperty: function (k, v) { aw = parseFloat(v); } } };
     var els = longestEm.map(function (em) {
@@ -63,7 +63,7 @@ show('FIT_MIN is 15 and FIT_MAX 20', /var FIT_MAX=20, FIT_MIN=15,/.test(PLAY));
     var getComputedStyle = function () { return { paddingLeft: '4', paddingRight: '4', paddingTop: '4', paddingBottom: '4' }; };
     var src = PLAY.slice(PLAY.indexOf('  var FIT_MAX=20,'), PLAY.indexOf('  (function(){\n    function refit()'));
     var f = new Function('document', 'getComputedStyle', 'cz', 'paintHint', src + 'fitCells(); return { aw:_aw, size:document.getElementById().__s };');
-    var r = f(document, getComputedStyle, 1, function () {});
+    var r = f(document, getComputedStyle, cz || 1, function () {});
     var sizes = els.map(function (e) { return e.style.fontSize; });
     return { aw: r.aw, sizes: sizes, free: free.style.fontSize, fit: grid._fit, tf: els.map(function (e) { return e.querySelector().style.transform || ''; }) };
   }
@@ -88,6 +88,12 @@ show('FIT_MIN is 15 and FIT_MAX 20', /var FIT_MAX=20, FIT_MIN=15,/.test(PLAY));
   show('a title that fits at 12.5px as it is keeps that size and is not narrowed', d.sizes[2] === '12.5px' && d.tf[2] === '', JSON.stringify(d));
   show('a short title keeps the biggest size its square holds (18px here), not narrowed', d.sizes[0] === '18px' && d.tf[0] === '', JSON.stringify(d));
   show('a word too wide even narrowed to 0.8 at 10px keeps the old way: the 10px floor, narrowed whole', b.sizes[1] === '10px' && c.sizes[1] === '10px' && /^scaleX\(/.test(c.tf[1]), JSON.stringify([b, c]));
+  /* THE TEXT SIZE STILL WORKS (30 Nov 2026, review of INBOX 985): "+" must still make a narrowed title bigger, never smaller. */
+  var d12 = mk([3, 4.9, 4.3], 62, 1.2);
+  show('"+" (text size 1.2): the word narrowed at 13.5px at the normal size grows to 15px, narrowed to 0.7 at the most (15 x 4.9 x 0.7 = 51.5, inside 54px)', d12.sizes[1] === '15px' && d12.tf[1] === 'scaleX(0.70)', JSON.stringify(d12));
+  var zs = [1, 1.2, 1.4, 1.6, 1.8, 2, 2.2, 2.4].map(function (z) { return mk([3, 4.9, 4.3, 7.5, 20], 62, z).sizes.map(parseFloat); });
+  show('"+" pressed again and again (1 to 2.4): no square ever gets smaller, the long word and the too-wide word included', zs.every(function (r, j) { return !j || r.every(function (v, i) { return v >= zs[j - 1][i] - 0.01; }); }), JSON.stringify(zs));
+  show('at the normal size nothing above the 10px floor is narrowed under 0.8 (the "+" allowance is for a bigger text size only)', d.tf.concat(a.tf, [b.tf[0], b.tf[2], c.tf[0], c.tf[2]]).every(function (x) { return x === '' || /^scaleX\(0\.(8|85|9|95)0?\)$/.test(x); }) && /var cmin=cz>1 \? Math\.max\(CONDENSE_ZOOM_MIN, CONDENSE_MIN\/cz\) : CONDENSE_MIN;/.test(PLAY) && /CONDENSE_ZOOM_MIN=0\.7;/.test(PLAY), JSON.stringify([d.tf, a.tf, b.tf, c.tf]));
 })();
 show('the card\'s width is the screen times --aw (the zoom buttons no longer stretch it by --cz)', /#vCard \.card5\{[^}]*width:calc\(100% \* var\(--aw,1\)\)/.test(flat) && /\$\("cardGrid"\)\.style\.setProperty\("--cz", 1\);/.test(PLAY));
 show('a wide card says so in the slot under it: "Swipe the card sideways to see every song."', PLAY.indexOf('"Swipe the card sideways to see every song."') > 0);

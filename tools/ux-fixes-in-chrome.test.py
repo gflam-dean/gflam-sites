@@ -213,7 +213,7 @@ def musical(r):
     # 3 Nov 2026, Dean: "the small writing", "the size of the buttons", "that 5 played line doesn't need to be there".
     sz = J(r.ask(m, ('(function(){var c=Array.prototype.filter.call(document.querySelectorAll("#cardGrid .cc"),function(e){return !e.classList.contains("free");});'
                      'var f=c.map(function(e){return parseFloat(getComputedStyle(e).fontSize);}).sort(function(a,b){return a-b;});'
-                     'var sq=c.filter(function(e){var s=e.querySelector(".ct");return s&&/scale/.test(s.style.transform)&&!/^scaleX\\(0\\.(80|85|90|95)\\)$/.test(s.style.transform);}).map(function(e){return e.textContent;});'   # 30 Nov 2026 (INBOX 985.15): a title narrowed a little (0.8 to 0.95) to read at 12px or more is not "squashed"
+                     'var sq=c.filter(function(e){var s=e.querySelector(".ct");return s&&/scale/.test(s.style.transform)&&!/^scaleX\\(0\\.(8|85|9|95)0?\\)$/.test(s.style.transform);}).map(function(e){return e.textContent;});'   # 30 Nov 2026 (INBOX 985.15): a title narrowed a little (0.8 to 0.95) to read at 12px or more is not "squashed" (Chrome reads 0.80 / 0.90 back as 0.8 / 0.9)
                      'var rt=Math.max.apply(null,c.map(function(e){return e.getBoundingClientRect().right;}));'
                      'return JSON.stringify({n:f.length,min:f[0],median:f[Math.floor(f.length/2)],squashed:sq,right:rt});})()')))
     # REPINNED 12 Nov 2026 (option C, Dean via main INBOX 323; tools/MUSICAL-CARD-DECISION.md): all five columns on one

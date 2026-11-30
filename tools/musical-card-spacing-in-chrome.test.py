@@ -164,11 +164,12 @@ def spacing_checks(tag, x, w, h, std):
     ok('%s: the card is never wider than the screen: all five columns on it, no sideways swipe (aw %s, right edge %s)' % (tag, aw, round(right, 1)), aw <= 1.001 and right <= w - 16 + 1, [aw, right, w])
     # REPINNED 12 Nov 2026 (option C): was "nothing narrowed but a word no phone can hold (at 11px on the widest card)"
     # REPINNED 30 Nov 2026 (real night, INBOX 985 step 15): a title that only fit at 12px or under may now be drawn bigger and
-    # narrowed a little (condenseAt: scaleX 0.80 to 0.95 exactly, nothing else) so it reads at 12px or more. Any other narrowing
+    # narrowed a little (condenseAt: scaleX 0.80 to 0.95 exactly, nothing else; Chrome reads 0.80 / 0.90 back as 0.8 / 0.9, so both
+    # forms pass) so it reads at 12px or more. Any other narrowing
     # is still the old squeeze and only at the 10px floor.
     import re as _re
     cut = [c['txt'] for c in T if not (c['text'][0] >= c['inner'][0] - 0.5 and c['text'][2] <= c['inner'][2] + 0.5 and c['text'][1] >= c['inner'][1] - 0.5 and c['text'][3] <= c['inner'][3] + 0.5)
-           or (c['sq'] and not (c['fs'] <= 10 or _re.match(r'^scaleX\(0\.(80|85|90|95)\)$', c.get('tf') or '')))]
+           or (c['sq'] and not (c['fs'] <= 10 or _re.match(r'^scaleX\(0\.(8|85|9|95)0?\)$', c.get('tf') or '')))]
     ok('%s: nothing cut off, and nothing narrowed but a word too wide for its square at 10px (narrowed whole, never split) or a title narrowed a little (0.8 or more) to read bigger' % tag, not cut, cut)
     hs = [round(c['tile'][3] - c['tile'][1], 1) for c in C]
     ok('%s: every square 64px tall or more (%s)' % (tag, min(hs)), min(hs) >= 64 - 0.5, hs[:5])
