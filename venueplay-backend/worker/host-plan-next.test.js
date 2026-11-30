@@ -968,6 +968,8 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   var s2b = await call('/admin/host-plan/bill-status', { bill_id: DB.vp_host_bills[0].id, status: 'void', reason: 'wrong ref' }, ADMIN);
   globalThis.fetch = fWas; DOWN = {};
   check('S2: ...and if it cannot be put back either, HQ is told in words (503) that the bill is void without its reason', s2b.status === 503 && /is void, but its reason could not be saved/.test(s2b.body.error) && DB.vp_host_bills[0].status === 'void', s2b);
+  check('S-b (round 3): those words ask HQ only for what it can do (tell Dean which bill and why), never to write a bill note HQ has no way to write',
+    s2b.body.error === 'The bill is void, but its reason could not be saved. Nothing else was changed. Tell Dean which bill this is and why it was voided, so the reason can be kept.', s2b.body.error);
   world();
   await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 3000 }, ADMIN);
   var s2ok = await call('/admin/host-plan/bill-status', { bill_id: DB.vp_host_bills[0].id, status: 'void', reason: 'Wrong host & ref' }, ADMIN);

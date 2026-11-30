@@ -36205,6 +36205,11 @@ MUTATIONS = [
      ' : x.days === 1 ? d1 + " " + m : ',
      ' : x.days === 1 ? m : ',
      "HQ's preview does not name the day of a one-day catch-up line"),
+    # ---- 30 Nov 2026 (queue/host-bill-ahead4 S-b): the void-without-reason words ask only for what HQ can do
+    ('host-plan-next.test.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "Nothing else was changed. Tell Dean which bill this is and why it was voided, so the reason can be kept.' }, 503);",
+     "Write the reason in the bill note and tell Dean.' }, 503);",
+     'HQ is told to write the reason in a bill note it has no way to write'),
     # ---- 30 Nov 2026 (queue/host-bill-ahead2 SHOULDs): no $0 bill, void is final, a void needs a reason
     ('host-plan-next.test.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      "  if (x.bill.total_cents === 0) return json({ error: 'Nothing to bill for '",

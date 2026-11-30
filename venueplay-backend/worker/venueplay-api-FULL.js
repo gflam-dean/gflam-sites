@@ -30228,7 +30228,8 @@ async function vphAdminBillStatus(request, env, json) {
     let back = null;
     try { back = await vphWrite(env, 'PATCH', 'vp_host_bills', 'id=eq.' + encodeURIComponent(id) + '&status=eq.void', { status: was.status, voided_at: null }); } catch (_e) { back = null; }
     if (Array.isArray(back) && back.length) return json({ error: 'The reason could not be saved, so the bill was NOT voided. Nothing was changed. Try again in a minute.' }, 503);
-    return json({ error: 'The bill is void, but its reason could not be saved. Write the reason in the bill note and tell Dean.' }, 503);
+    /* HQ has no bill note it can write after recording (round 3, S-b), so the words ask only for what HQ can do. */
+    return json({ error: 'The bill is void, but its reason could not be saved. Nothing else was changed. Tell Dean which bill this is and why it was voided, so the reason can be kept.' }, 503);
   }
   return json({ ok: true, bill: row });
 }
