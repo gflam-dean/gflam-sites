@@ -1744,7 +1744,7 @@
   "counted_by": "lines"
  },
  "tools/test-trivia-question-space.js": {
-  "checks": 26,
+  "checks": 41,
   "counted_by": "lines"
  },
  "tools/test-trivia-reveal.js": {
@@ -1976,7 +1976,7 @@
   "counted_by": "lines"
  },
  "tools/trivia-question-space-in-chrome.test.py": {
-  "checks": 62,
+  "checks": 118,
   "counted_by": "lines"
  },
  "tools/trivia-reveal-in-chrome.test.py": {
