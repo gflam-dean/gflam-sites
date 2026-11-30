@@ -751,7 +751,13 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   function addD(d, n) { return new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10); }
   var MONTHS = ['2026-12-01', '2027-01-01', '2027-02-01', '2027-03-01', '2027-04-01', '2027-05-01', '2027-06-01'];
   function prevMonth(m) { var y = +m.slice(0, 4), mo = +m.slice(5, 7); return mo === 1 ? (y - 1) + '-12-01' : y + '-' + String(mo - 1).padStart(2, '0') + '-01'; }
-  var P = { runs: 0, twice: [], skipped: [], badLine: [], badMissed: [], n1Hit: 0, missedSeen: 0, voidSeen: 0, voidRuns: 0, failedCall: [] };
+  var P = { runs: 0, twice: [], skipped: [], badLine: [], badMissed: [], n1Hit: 0, missedSeen: 0, voidSeen: 0, voidRuns: 0, failedCall: [],
+    badCount: [], boundaryLinks: 0, changes: 0, changedThenCaught: 0 };
+  /* Round 3 (R1 + S-d): a link lands at a random Brisbane hour, often on the last day or the 1st of a month at 23:30 or
+     00:30 (00:30 Brisbane is still the day before in UTC), and the host raises or lowers the teams after the link. */
+  var HOURS = [0, 1, 30, 720, 1410, 1439];   // minutes after Brisbane midnight: 00:00, 00:01, 00:30, 12:00, 23:30, 23:59
+  function linkAt(vid, day, mins) { DB.vp_host_venues.filter(function (l) { return l.venue_id === vid && l.status === 'active'; })[0].started_at = new Date(Date.parse(day + 'T00:00:00Z') - 10 * 36e5 + mins * 6e4).toISOString(); }
+  function edgeDay() { var m = MONTHS[rnd(MONTHS.length - 1)]; return rnd(2) ? m : addD(m, -1); }   // up to 1 May: the June bill (made in May) is the last
   async function scenario(kind) {
     world();
     DB.vp_venues.push({ id: V5, name: 'Shell Inn Five', founding_id: null, group_id: null, status: 'active' });
@@ -762,9 +768,14 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
       var before = prevMonth(m), day = i === 0 ? addD('2026-11-20', rnd(11)) : addD(before, 1 + rnd(27));
       evs.push({ day: day, order: rnd(2), what: 'bill', ps: m, i: i });
     });
-    [[V3, 6], [V5, 4]].forEach(function (v) { if (rnd(5) === 0) return; evs.push({ day: addD('2026-11-21', rnd(158)), order: rnd(2), what: 'link', venue: v[0], n: v[1] }); });
+    [[V3, 6], [V5, 4]].forEach(function (v) {
+      if (rnd(5) === 0) return;
+      var ld = rnd(3) === 0 ? edgeDay() : addD('2026-11-21', rnd(158)); if (ld < '2026-11-21') ld = '2026-11-21';
+      evs.push({ day: ld, order: rnd(2), what: 'link', venue: v[0], n: v[1], mins: HOURS[rnd(HOURS.length)] });
+      for (var c = rnd(3); c > 0; c--) evs.push({ day: addD(ld, 1 + rnd(70)), order: rnd(2), what: 'teams', venue: v[0], to: 1 + rnd(14) });
+    });
     evs.sort(function (a, b) { return a.day < b.day ? -1 : a.day > b.day ? 1 : a.order - b.order; });
-    var linkDay = {}; linkDay[V1] = '2026-11-01';
+    var linkDay = {}, linkN = {}, changed = {}; linkDay[V1] = '2026-11-01';
     for (var k = 0; k < evs.length; k++) {
       var e = evs[k]; onDay(e.day);
       if (e.what === 'void') {
@@ -776,8 +787,17 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
       if (e.what === 'link') {
         var lr = await call('/admin/host-plan/venue-link', { host_id: HA, venue_id: e.venue, games: ['trivia'], team_count: e.n }, ADMIN);
         if (lr.status !== 200) P.failedCall.push(['link', e.day, lr.status, lr.body.error]);
-        if (lr.status === 200) linkedToday(e.venue);
-        linkDay[e.venue] = e.day; continue;
+        if (lr.status === 200) linkAt(e.venue, e.day, e.mins);
+        if (e.mins === 30 || e.mins >= 1410 || e.mins <= 1) P.boundaryLinks++;
+        linkDay[e.venue] = e.day; linkN[e.venue] = e.n; continue;
+      }
+      if (e.what === 'teams') {
+        var tl = DB.vp_host_venues.filter(function (l) { return l.venue_id === e.venue && l.status === 'active'; })[0];
+        if (!tl) continue;
+        var tr = await call('/host-plan/venue-save', { link_id: tl.id, team_count: e.to }, HOSTA);
+        if (tr.status !== 200 && !(tr.status === 400 && /Nothing to change/.test(tr.body.error || ''))) P.failedCall.push(['teams', e.day, tr.status, tr.body.error]);
+        if (e.to !== linkN[e.venue]) { P.changes++; changed[e.venue] = true; }
+        continue;
       }
       var pv = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: e.ps, period_end: vphMonthAfter(e.ps) }, ADMIN);
       if (pv.status !== 200) { P.failedCall.push(['preview', e.day, e.ps, pv.status, pv.body.error]); continue; }
@@ -792,6 +812,9 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
       (b.venues || []).forEach(function (x) {
         var from = x.kind === 'month' ? b.period_start : x.from, to = x.kind === 'month' ? b.period_end : x.to;
         if (x.kind === 'part_month') {
+          // R1: a catch-up line is at the count the venue was LINKED at, whatever the host changed since.
+          if (x.team_count !== linkN[x.venue_id] || x.count_at !== 'link') P.badCount.push([x.venue_id, x.from, x.team_count, linkN[x.venue_id], x.count_at]);
+          else if (changed[x.venue_id]) P.changedThenCaught++;
           var span = Math.round((Date.parse(vphMonthAfter(x.from.slice(0, 8) + '01') + 'T00:00:00Z') - Date.parse(x.from.slice(0, 8) + '01T00:00:00Z')) / 864e5);
           if (x.of_days !== span || x.days !== Math.round((Date.parse(x.to + 'T00:00:00Z') - Date.parse(x.from + 'T00:00:00Z')) / 864e5) || x.from < linkDay[x.venue_id]
             || x.amount_cents !== Math.round(x.team_count * 250 * x.days / x.of_days) || x.to > b.period_start) P.badLine.push(x);
@@ -861,6 +884,10 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   for (var sv = 0; sv < 20; sv++) await scenario('void');
   check('PROPERTY (void): 20 runs with a started month voided: no venue-day charged twice, every call 200, and the next bill names the voided month with its money',
     P.twice.length === 0 && P.failedCall.length === 0 && P.voidSeen === 20 && P.badMissed.length === 0 && P.runs === 110, [P.twice.slice(0, 3), P.failedCall.slice(0, 3), P.voidSeen, P.badMissed.slice(0, 2)]);
+  check('PROPERTY (round 3, R1): in all 110 runs every catch-up line is at the count the venue was LINKED at, never a later raise or decrease, and the runs change the teams after linking many times',
+    P.badCount.length === 0 && P.changes >= 40 && P.changedThenCaught >= 10, [P.badCount.slice(0, 4), P.changes, P.changedThenCaught]);
+  check('PROPERTY (round 3, S-d): the runs link at Brisbane boundary hours (00:00, 00:01, 00:30, 23:30, 23:59) many times, often on the last day or the 1st of a month',
+    P.boundaryLinks >= 60, P.boundaryLinks);
 
   // N2 (a): HQ's Void button warns, with the month and the amount, for a month that has started; not for one ahead.
   globalThis.fetch = function (url, opts) {
@@ -953,6 +980,102 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   var s2h = ELS.vphBody.innerHTML;
   check('S2: HQ\'s list gives each void bill its reason, and the tab shows it on the bill, escaped; a void with no audit row says so',
     s2l.status === 200 && s2bills.filter(function (b) { return b.id === DB.vp_host_bills[0].id; })[0].void_reason === 'Wrong host & ref' && s2h.indexOf('voided: Wrong host &amp; ref') >= 0 && s2h.indexOf('no reason found') >= 0, [s2bills, s2h.slice(s2h.indexOf('data-vph-bill'), s2h.indexOf('data-vph-bill') + 400)]);
+  section('10. ROUND 3 (review builds/review-host-bill-ahead3-30nov.md): R1 a catch-up line is at the count the venue was LINKED at');
+  function linkRow(vid) { return DB.vp_host_venues.filter(function (l) { return l.venue_id === vid && l.status === 'active'; })[0]; }
+  async function a2(teamsAt) {   // Dec billed in Nov, January recorded 5 Dec, V3 linked 10 Dec at teamsAt
+    world();
+    await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 3000 }, ADMIN);
+    onDay('2026-12-05');
+    await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2027-01-01', period_end: '2027-02-01', amount_cents: 3000 }, ADMIN);
+    onDay('2026-12-10');
+    await call('/admin/host-plan/venue-link', { host_id: HA, venue_id: V3, games: ['trivia'], team_count: teamsAt }, ADMIN);
+    linkedToday(V3);
+  }
+  // The reviewer's R1 fixture: raised 6 -> 10 on 15 Jan. February was $97.74 (the raise charged back to 10 Dec).
+  await a2(6);
+  onDay('2027-01-15');
+  var r1up = await call('/host-plan/venue-save', { link_id: linkRow(V3).id, team_count: 10 }, HOSTA);
+  onDay('2027-01-20');
+  var r1F = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-02-01', period_end: '2027-03-01' }, ADMIN);
+  var r1p = r1F.body.part_month || [];
+  check('R1 fixture: raised 6 -> 10 on 15 Jan: February = V1 $30.00 + V3 $25.00 (10 teams from this bill) + 10 to 31 Dec at 6 teams $10.65 + January at 6 teams $15.00 = $80.65 (was $97.74)',
+    r1up.status === 200 && r1F.status === 200 && r1F.body.total_cents === 8065 && r1F.body.month_cents === 5500 && r1p.length === 2
+    && r1p[0].team_count === 6 && r1p[0].amount_cents === 1065 && r1p[0].count_at === 'link' && r1p[1].team_count === 6 && r1p[1].amount_cents === 1500 && r1p[1].count_at === 'link'
+    && r1F.body.count_warnings.length === 0, r1F.body);
+  var r1R = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2027-02-01', period_end: '2027-03-01', amount_cents: 8065 }, ADMIN);
+  var r1Old = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2027-02-01', period_end: '2027-03-01', amount_cents: 9774 }, ADMIN);
+  check('R1: the record takes $80.65 (the same function), the lines are kept with count_at link; the old $97.74 is not a figure the server gives',
+    r1R.status === 200 && r1Old.status === 409 && DB.vp_host_bills[2].amount_cents === 8065 && DB.vp_host_bills[2].venues.filter(function (x) { return x.kind === 'part_month' && x.team_count === 6 && x.count_at === 'link'; }).length === 2, [r1R.status, r1Old.status]);
+  // A decrease after the link (6 -> 4 on 20 Dec, waiting): February's month is at 4, the catch-up days stay at 6.
+  await a2(6);
+  onDay('2026-12-20');
+  var r1dn = await call('/host-plan/venue-save', { link_id: linkRow(V3).id, team_count: 4 }, HOSTA);
+  onDay('2027-01-20');
+  var r1D = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-02-01', period_end: '2027-03-01' }, ADMIN);
+  check('R1: lowered 6 -> 4 on 20 Dec (waiting): February = $30.00 + V3 $10.00 at 4 + $10.65 + $15.00 at 6 = $65.65 (a decrease applies when the next bill is recorded)',
+    r1dn.status === 200 && r1D.status === 200 && r1D.body.total_cents === 6565 && r1D.body.venues[1].team_count === 4 && r1D.body.part_month.every(function (x) { return x.team_count === 6; }), r1D.body);
+  // A venue ended and linked again takes its NEW link's count (matched by link id, never the venue's older link).
+  world();
+  await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 3000 }, ADMIN);
+  onDay('2026-12-05');
+  await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2027-01-01', period_end: '2027-02-01', amount_cents: 3000 }, ADMIN);
+  onDay('2026-12-06');
+  await call('/admin/host-plan/venue-link', { host_id: HA, venue_id: V3, games: ['trivia'], team_count: 6 }, ADMIN);
+  linkedToday(V3);
+  onDay('2026-12-08');
+  await call('/admin/host-plan/venue-end', { link_id: linkRow(V3).id, reason: 'wrong venue' }, ADMIN);
+  onDay('2026-12-10');
+  await call('/admin/host-plan/venue-link', { host_id: HA, venue_id: V3, games: ['trivia'], team_count: 9 }, ADMIN);
+  linkedToday(V3);
+  onDay('2027-01-20');
+  var r1L = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-02-01', period_end: '2027-03-01' }, ADMIN);
+  check('R1: ended and linked again at 9: the catch-up is at 9 from 10 Dec (9 x 250 x 22 / 31 = 1596.8 -> $15.97, January $22.50), not the old link\'s 6',
+    r1L.status === 200 && r1L.body.part_month.length === 2 && r1L.body.part_month[0].team_count === 9 && r1L.body.part_month[0].amount_cents === 1597 && r1L.body.part_month[1].amount_cents === 2250 && r1L.body.total_cents === 3000 + 2250 + 1597 + 2250, r1L.body);
+  // Brisbane boundary hours: V3 at 23:30 on 31 Dec, V5 at 00:30 on 1 Jan (still 31 Dec in UTC); January recorded 20 Dec.
+  var V5b = U(105);
+  world();
+  DB.vp_venues.push({ id: V5b, name: 'Shell Inn Five', founding_id: null, group_id: null, status: 'active' });
+  await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 3000 }, ADMIN);
+  onDay('2026-12-20');
+  await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2027-01-01', period_end: '2027-02-01', amount_cents: 3000 }, ADMIN);
+  onDay('2026-12-31');
+  await call('/admin/host-plan/venue-link', { host_id: HA, venue_id: V3, games: ['trivia'], team_count: 6 }, ADMIN);
+  linkRow(V3).started_at = '2026-12-31T13:30:00Z';
+  await call('/admin/host-plan/venue-link', { host_id: HA, venue_id: V5b, games: ['trivia'], team_count: 4 }, ADMIN);
+  linkRow(V5b).started_at = '2026-12-31T14:30:00Z';
+  onDay('2027-01-10');
+  await call('/host-plan/venue-save', { link_id: linkRow(V3).id, team_count: 10 }, HOSTA);
+  await call('/host-plan/venue-save', { link_id: linkRow(V5b).id, team_count: 7 }, HOSTA);
+  var r1B = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-02-01', period_end: '2027-03-01' }, ADMIN);
+  var r1Bp = r1B.body.part_month || [];
+  check('R1 boundary hours: V3 31 Dec 23:30 Bris = 1 of 31 days at 6 (48c) + January at 6 ($15.00); V5 1 Jan 00:30 Bris = no December day, January at 4 ($10.00); both raised on 10 Jan count from February only ($30.00 + $25.00 + $17.50 + $25.48 = $97.98)',
+    r1B.status === 200 && r1Bp.length === 3 && r1Bp[0].venue_id === V3 && r1Bp[0].from === '2026-12-31' && r1Bp[0].days === 1 && r1Bp[0].amount_cents === 48 && r1Bp[1].amount_cents === 1500
+    && r1Bp[2].venue_id === V5b && r1Bp[2].from === '2027-01-01' && r1Bp[2].amount_cents === 1000 && r1B.body.month_cents === 7250 && r1B.body.total_cents === 9798, r1Bp);
+  // The fallback: the link's audit row is missing (an old link, or a lost audit write): today's count, and HQ is told.
+  await a2(6);
+  onDay('2027-01-15');
+  await call('/host-plan/venue-save', { link_id: linkRow(V3).id, team_count: 10 }, HOSTA);
+  DB.vp_host_events = DB.vp_host_events.filter(function (e) { return e.action !== 'host_venue_linked'; });
+  onDay('2027-01-20');
+  var r1N = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-02-01', period_end: '2027-03-01' }, ADMIN);
+  check('R1 fallback: no link row in the audit: the catch-up uses today\'s 10 teams ($17.74 + $25.00, February $97.74) and names the venue in a warning',
+    r1N.status === 200 && r1N.body.total_cents === 9774 && r1N.body.part_month.every(function (x) { return x.count_at === 'not_found' && x.team_count === 10; })
+    && r1N.body.count_warnings.length === 1 && r1N.body.count_warnings[0].words === 'Shell Arms Three: count at link not found: used today\'s count (10 teams).', r1N.body);
+  await VPHostsHQ.load();
+  await T.act(HA, T.ACT.preview(HA, '2027-02-01', '2027-03-01'));
+  check('R1 fallback: HQ\'s preview shows the warning line, in red', T.S.msg[HA].bad === true && T.S.msg[HA].text.indexOf('Shell Arms Three: count at link not found: used today\'s count (10 teams).') >= 0, T.S.msg[HA]);
+  var FORM1 = { 'data-vph-ps': '2027-02-01', 'data-vph-pe': '2027-03-01', 'data-vph-amt': '97.74', 'data-vph-ref': '' };
+  var qs1 = globalThis.document.querySelector;
+  globalThis.document.querySelector = function (sel) { var m = /^\[([a-z\-]+)="/.exec(sel); return m && m[1] in FORM1 ? { value: FORM1[m[1]] } : null; };
+  ASKED = []; SAY.confirm = false;
+  await T.onClick(btn({ 'data-vph-act': 'record', 'data-host': HA }, HA));
+  globalThis.document.querySelector = qs1; SAY.confirm = true;
+  check('R1 fallback: the Record confirm repeats the warning; No records nothing', ASKED.length === 1 && / Shell Arms Three: count at link not found: used today's count \(10 teams\)\.$/.test(ASKED[0][1]) && DB.vp_host_bills.length === 2, ASKED);
+  DOWN.vp_host_events = true;
+  var r1E = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-02-01', period_end: '2027-03-01' }, ADMIN);
+  DOWN = {};
+  check('R1: a failed read of the link counts is a 503, never a bill worked out from a guess', r1E.status === 503, r1E.status);
+
   globalThis.fetch = underFetch;
 
   section('10. THE ACCOUNT PAGE AT A HOST-PLAN VENUE (queue/host-locks S2): one plain line saying who runs its games');

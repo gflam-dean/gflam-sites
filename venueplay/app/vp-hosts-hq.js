@@ -85,11 +85,15 @@
       + (NEXT[b.status] || []).map(function (st) { return '<button class="btn ghost" data-vph-act="bstatus" data-bill="' + esc(b.id) + '" data-to="' + st + '">' + NEXT_WORD[st] + "</button>"; }).join(" ")
       + "</div>";
   }
+  /* A catch-up line that had to use today's team count (the count at link was not found): one line per venue, red
+     (review 30 Nov round 3, R1). */
+  function countWarn(j) { return ((j && j.count_warnings) || []).map(function (w) { return " " + w.words; }).join(""); }
   function previewWords(j) {
     var part = j.part_month || [];
     return "Month ahead: " + teams(j.teams) + " across " + (j.venues || []).length + ((j.venues || []).length === 1 ? " venue" : " venues") + ", " + money(j.month_cents) + " at " + money(j.rate_cents) + " a team."
       + (part.length ? " Part-month for venues added last period: " + part.map(function (x) { return x.name + " " + x.days + " of " + x.of_days + " days " + money(x.amount_cents); }).join("; ") + "." : "")
       + (j.missed && j.missed.words ? " " + j.missed.words : "")
+      + countWarn(j)
       + " Total " + money(j.total_cents) + ". To record it, type " + money(j.total_cents) + "." + (j.plan_on ? "" : " The plan is off for this host.");
   }
 
@@ -224,7 +228,7 @@
         : a[0] === "/admin/host-plan/manual-billing" ? (j.plan_on ? "Hand billing is on for this host." : "Hand billing is off for this host.")
         : "Done.";
       // A missed month is money not charged: red, like a warning (review 30 Nov round 2, S1).
-      S.msg[hostId] = { text: words, bad: !!j.warning || !!(a[0] === "/admin/host-plan/bill-preview" && j.missed) };
+      S.msg[hostId] = { text: words, bad: !!j.warning || !!(a[0] === "/admin/host-plan/bill-preview" && (j.missed || countWarn(j))) };
       if (a[0] === "/admin/host-plan/bill-preview") { S.preview[hostId] = j; draw(); return j; }
       return load().then(function () { draw(); return j; });
     });
@@ -260,7 +264,8 @@
       var r = recordFrom(hostId, (q('[data-vph-ps="' + hostId + '"]') || {}).value, (q('[data-vph-pe="' + hostId + '"]') || {}).value,
         (q('[data-vph-amt="' + hostId + '"]') || {}).value, (q('[data-vph-ref="' + hostId + '"]') || {}).value);
       if (r.error) return say(hostId, r.error, true);
-      var pv = S.preview[hostId], miss = pv && pv.period_start === r.act[1].period_start && pv.missed && pv.missed.words ? " " + pv.missed.words : "";
+      var pv = S.preview[hostId], same = pv && pv.period_start === r.act[1].period_start;
+      var miss = (same && pv.missed && pv.missed.words ? " " + pv.missed.words : "") + (same ? countWarn(pv) : "");
       if (root.confirm && !root.confirm("Record a bill of " + money(r.act[1].amount_cents) + " for " + r.act[1].period_start + " to " + r.act[1].period_end + "? Nothing is charged or sent." + miss)) return;
       return act(hostId, r.act);
     }

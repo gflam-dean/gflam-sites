@@ -29473,6 +29473,8 @@ const VPH_STATUSES = ['pending', 'active', 'paused', 'ended'];
      3. A venue added part way through a billed period (it ran but was not on that bill) gets a part-month line on the
         NEXT bill: its teams x the rate x the days it ran in that period / the days in that period, rounded to the cent.
         A raise part way through a billed period has no part-month line: the higher count starts with the next bill.
+        A catch-up line (vphCatchUp) is charged at the count the venue was LINKED at, never today's: a raise made
+        since the link starts with this bill's month line, not backwards over the days before (round 3, R1).
      4. The amount HQ records must be exactly what the server works out (the preview's total_cents), or nothing is
         recorded. Main's guards stay: a venue that pays for itself now or has closed blocks the bill; no two live bills
         overlap; only 23505 is a duplicate; the plan must be on; and a paused or closed host is not billed ahead. */
@@ -29597,19 +29599,30 @@ function vphBillableMonth(now) { const d = vphStartDay(new Date(now).toISOString
    One line per bill period, so a venue-day is never on two lines: the days of a period are charged only by a bill whose
    chain holds that period, and the first such bill carries the venue, so no later walk passes it. Part-month money:
    teams x rate x days / days in that month, the link day counted, the end day not, the Brisbane day, half up per line.
-   Lines come oldest first for each venue. */
-function vphCatchUp(active, venuesById, chain) {
+   Lines come oldest first for each venue.
+   THE TEAM COUNT OF A CATCH-UP LINE (round 3, R1): linkCounts maps a link id to the count it was LINKED at
+   (vphLinkCounts). Every bill a catch-up line comes from was recorded BEFORE the link (a bill recorded after it carries
+   the venue and stops the walk), so under the stated rules (a raise counts from the next bill made after it; a decrease
+   waits and applies when the next bill is recorded) no change made since the link can reach those days: the count at
+   link IS the count for every catch-up day. Before this, today's count was used, so a raise was charged backwards over
+   up to two months (January recorded 5 Dec, linked 10 Dec at 6, raised to 10 on 15 Jan: February $97.74, not $80.65).
+   A link whose count at link cannot be found (its audit row is missing) falls back to today's count, and the line says
+   so (count_at 'not_found') for HQ's warning. With no linkCounts (the missed-month figure, never charged) today's counts
+   are used, as its words say (count_at 'today'). */
+function vphCatchUp(active, venuesById, chain, linkCounts) {
   const rate = VPH_TEAM_RATE_CENTS, part = [];
   active.forEach((l) => {
     const day = vphStartDay(l.started_at); if (!day) return;
+    const atLink = linkCounts ? vphTeams(linkCounts[l.id]) : null;
+    const n = atLink || l.team_count, countAt = !linkCounts ? 'today' : atLink ? 'link' : 'not_found';
     const mine = [];
     for (const b of (chain || [])) {
       if ((Array.isArray(b.venues) ? b.venues : []).some((x) => x && x.venue_id === l.venue_id)) break;
       const from = day > b.period_start ? day : b.period_start, to = b.period_end;
       const days = vphDays(from, to), span = vphDays(b.period_start, b.period_end);
       if (days > 0 && span > 0) mine.unshift({ kind: 'part_month', venue_id: l.venue_id, name: (venuesById[l.venue_id] && venuesById[l.venue_id].name) || '',
-        team_count: l.team_count, from: from, to: to, days: days, of_days: span,
-        amount_cents: Math.round(l.team_count * rate * days / span) });
+        team_count: n, count_at: countAt, from: from, to: to, days: days, of_days: span,
+        amount_cents: Math.round(n * rate * days / span) });
     }
     mine.forEach((x) => part.push(x));
   });
@@ -29629,18 +29642,39 @@ function vphChain(bills, ps) {
      venues      every ACTIVE link for the whole period, at the count asked for (a waiting decrease is this period's count)
      part_month  the catch-up lines (vphCatchUp) for days the unbroken chain of live bills before ps did not charge
    chain is from vphChain ([] = a first bill or after a missed month: no part-month). */
-function vphBillFor(links, venuesById, chain, ps) {
+function vphBillFor(links, venuesById, chain, ps, linkCounts) {
   const rate = VPH_TEAM_RATE_CENTS;
   const active = (links || []).filter((l) => l && l.status === 'active');
   const venues = active.map((l) => {
     const n = l.pending_team_count == null ? l.team_count : l.pending_team_count;
     return { kind: 'month', venue_id: l.venue_id, name: (venuesById[l.venue_id] && venuesById[l.venue_id].name) || '', team_count: n, amount_cents: n * rate };
   });
-  const part = vphCatchUp(active, venuesById, chain);
+  const part = vphCatchUp(active, venuesById, chain, linkCounts || {});
   const teams = venues.reduce((s, v) => s + v.team_count, 0);
   const month = venues.reduce((s, v) => s + v.amount_cents, 0), partCents = part.reduce((s, v) => s + v.amount_cents, 0);
+  /* HQ is told, per venue, when a catch-up line had to use today's count (round 3, R1 fallback). */
+  const warned = {}, countWarnings = [];
+  part.forEach((x) => { if (x.count_at !== 'not_found' || warned[x.venue_id]) return; warned[x.venue_id] = 1;
+    countWarnings.push({ venue_id: x.venue_id, name: x.name, team_count: x.team_count, words: (x.name || 'A venue') + ': ' + VPH_COUNT_NOT_FOUND + ' (' + x.team_count + (x.team_count === 1 ? ' team' : ' teams') + ').' }); });
   return { bill_timing: VPH_BILL_TIMING, venues: venues, part_month: part, teams: teams, rate_cents: rate,
-    month_cents: month, part_cents: partCents, total_cents: month + partCents, suggested_cents: month + partCents };
+    month_cents: month, part_cents: partCents, total_cents: month + partCents, suggested_cents: month + partCents, count_warnings: countWarnings };
+}
+const VPH_COUNT_NOT_FOUND = 'count at link not found: used today\'s count';
+/* The team count each active link was LINKED at, from its own audit row (host_venue_linked, written by venue-link with
+   detail.link_id and detail.row.team_count; migration 235 has no column for it, so no migration). Matched by link id,
+   so a venue ended and linked again takes its new link's count. A failed read throws (503): a bill is never worked out
+   from a guess because the read failed. { link_id: team_count } */
+async function vphLinkCounts(env, hostId, links) {
+  const ids = (links || []).filter((l) => l && l.status === 'active').map((l) => l.venue_id);
+  const out = {};
+  if (!ids.length) return out;
+  const rows = await vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(hostId) + '&action=eq.host_venue_linked' +
+    '&venue_id=in.(' + ids.map(encodeURIComponent).join(',') + ')&order=at.desc&select=venue_id,detail&limit=1000');
+  rows.forEach((e) => {
+    const d = e && e.detail, id = d && d.link_id, n = d && d.row ? vphTeams(d.row.team_count) : null;
+    if (id && n && !(id in out)) out[id] = n;
+  });
+  return out;
 }
 function vphPublicLink(l, venuesById) {
   const v = venuesById[l.venue_id] || {};
@@ -30083,7 +30117,7 @@ async function vphBillInputs(env, b) {
      missed days are HQ's to adjust, not built), and the preview says which month was missed. A month that has started
      can never be billed (M4), so a gap can never be filled later: that is why it is not refused (a refusal would stop
      the host's bills for good). */
-  const bill = vphBillFor(links, byId, vphChain(bills, ps), ps);
+  const bill = vphBillFor(links, byId, vphChain(bills, ps), ps, await vphLinkCounts(env, hostId, links));
   /* A MISSED MONTH (round 2, N2 + S1): no live bill covers the month(s) just before this one, because none was recorded
      OR because the bill for a month that had started was voided (a voided started month can never be billed again,
      M4). It starts at the end of the last live bill, or (no live bill at all) at the oldest voided one. HQ is told the
