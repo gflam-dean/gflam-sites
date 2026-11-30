@@ -29486,7 +29486,9 @@ function vphOn(env) { return !!(env && String(env.VPH_HOST_PLAN || '') === '1');
    (venue-link refuses one that has), so /account/summary has no bill for it. The page shows this ONE line in place of
    "No billing account found". Only with the switch on and an ACTIVE link to an ACTIVE host (the venue lock's own rule:
    a venue with its own account or group is never linked, see vpbRequireOwner's noAccountVenue). Any read failing: null,
-   and the page says what it says today. Dean has not yet said yes to the words: VPH_ACCOUNT_LINE, one constant. */
+   and the page says what it says today. Dean has not yet said yes to the words: VPH_ACCOUNT_LINE, one constant.
+   The line says the host "pays for it", so it is sent only while HQ bills that host (plan_on exactly true, the
+   hand-billing switch), on the same row already read: with hand billing off it would be untrue (review 30 Nov M1). */
 const VPH_ACCOUNT_LINE = 'Your trivia host runs {games} at this venue on their venueplay host plan and pays for it, so there is no venueplay bill here. Call us if that is not right.';
 async function vphAccountLine(env, venueId) {
   if (!vphOn(env) || !VPH_UUID.test(String(venueId || ''))) return null;
@@ -29495,8 +29497,8 @@ async function vphAccountLine(env, venueId) {
     const games = (link && Array.isArray(link.games)) ? link.games : [];
     const t = games.indexOf('trivia') >= 0, m = games.indexOf('musical') >= 0;
     if (!t && !m) return null;
-    const host = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(link.host_id) + '&select=status&limit=1'))[0];
-    if (!host || host.status !== 'active') return null;
+    const host = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(link.host_id) + '&select=status,plan_on&limit=1'))[0];
+    if (!host || host.status !== 'active' || host.plan_on !== true) return null;
     return VPH_ACCOUNT_LINE.replace('{games}', (t && m) ? 'trivia and musical bingo' : (t ? 'trivia' : 'musical bingo'));
   } catch (_) {
     return null;

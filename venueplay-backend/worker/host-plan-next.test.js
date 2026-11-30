@@ -992,6 +992,37 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   var today = JSON.stringify({ error: 'No billing account found for this login.' });
   check('nothing but today\'s answer when the host is paused, the link ended, the venue not linked, or a read fails',
     Object.keys(none).every(function (k) { return none[k] === today; }), none);
+  /* plan_on (review 30 Nov M1): the line says the host "pays for it", so only while hand billing is on (plan_on exactly true). */
+  var po = {};
+  v3world(['trivia'], function () { DB.vp_host_accounts[0].plan_on = false; }); po.off = (await summaryAs(V3OWNER)).raw;
+  v3world(['trivia'], function () { DB.vp_host_accounts[0].plan_on = null; }); po.nul = (await summaryAs(V3OWNER)).raw;
+  v3world(['trivia'], function () { delete DB.vp_host_accounts[0].plan_on; }); po.missing = (await summaryAs(V3OWNER)).raw;
+  v3world(['trivia'], function () { DB.vp_host_accounts[0].plan_on = 'true'; }); po.str = (await summaryAs(V3OWNER)).raw;
+  check('hand billing OFF (plan_on false) at an active host: no "pays for it" line, today\'s answer byte for byte', po.off === today, po.off);
+  check('plan_on null, missing or the string "true": no line either (only exactly true)', po.nul === today && po.missing === today && po.str === today, po);
+  v3world(['trivia', 'musical'], function () { DB.vp_host_accounts[0].plan_on = false; });
+  check('...both games on the link, hand billing off: no line', (await summaryAs(V3OWNER)).raw === today);
+  var pc = {};
+  [['paused', function () { DB.vp_host_accounts[0].status = 'paused'; }], ['pending', function () { DB.vp_host_accounts[0].status = 'pending'; }],
+   ['ended host', function () { DB.vp_host_accounts[0].status = 'ended'; }], ['link ended', function () { DB.vp_host_venues[2].status = 'ended'; }],
+   ['own founding id', function () { DB.vp_venues[2].founding_id = 'f-gone'; }]].forEach(function (c) { pc[c[0]] = c[1]; });
+  var pcOut = {};
+  for (var pk in pc) {
+    v3world(['trivia'], function () { DB.vp_host_accounts[0].plan_on = true; pc[pk](); }); var a1 = (await summaryAs(V3OWNER)).raw;
+    v3world(['trivia'], function () { DB.vp_host_accounts[0].plan_on = false; pc[pk](); }); var a2 = (await summaryAs(V3OWNER)).raw;
+    pcOut[pk] = (a1 === today) + '/' + (a2 === today);
+  }
+  check('with plan_on true or false: a paused, pending or ended host, an ended link and an own-founding-id venue all get today\'s answer',
+    Object.keys(pcOut).every(function (k) { return pcOut[k] === 'true/true'; }), pcOut);
+  v3world(['trivia'], function () { DB.vp_host_accounts[0].plan_on = false; });
+  await summaryAs(V3OWNER);
+  var pr = hostReadsLog();
+  check('reading plan_on costs no extra read: link + the same host row (select status,plan_on), limited',
+    pr.length === 2 && /vp_host_accounts\?id=eq\.[^&]+&select=status,plan_on&limit=1$/.test(pr[1].url), pr.map(function (l) { return l.url; }));
+  v3world(['trivia']); delete ENV.VPH_HOST_PLAN; DB.vp_host_accounts[0].plan_on = false;
+  var sOff2 = await summaryAs(V3OWNER);
+  check('OFF with hand billing off: still today\'s answer and no host plan read', sOff2.raw === today && hostReadsLog().length === 0);
+  ENV.VPH_HOST_PLAN = '1';
   v3world(['trivia'], function () { DB.vp_venues[2].founding_id = 'f-gone'; });
   var sOwn = await summaryAs(V3OWNER);
   check('a venue with a founding id of its own (account row missing) is never treated as a host-plan venue: no line, no host plan read',
