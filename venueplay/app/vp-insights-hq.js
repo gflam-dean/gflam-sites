@@ -7,6 +7,9 @@
    venue login or no login is refused there with 403 or 401). Nationwide: nine plain numbers (venues with players,
    nights with players, empty or test-only nights (row 949), games, players, games by type, new sign-ups, venues that closed, the three ratings). Pick a venue: the same
    numbers for that venue, and its last 8 weeks, a line each, with one trend line.
+   Row 457 step 2 (30 Nov 2026): pick a State (from the venue's au_state; "State not set" when it has none) for the same
+   tiles for that state, and under the country and each state a Top 5 venues this week and a Quietest 5 list (activity
+   counts only). The Worker sends every state in one answer, so picking a state asks nothing new.
 
    COUNTS ONLY. The Worker never reads a player row (players are counted by the database), so nothing here can show a
    name, a mobile or an email. No money: that is the Billing tab. Every venue name goes in with textContent.
@@ -15,7 +18,8 @@
   "use strict";
   var doc = root.document;
   var H = { post: null };
-  var S = { week: "", venue: "", opened: false, seq: 0, venues: [] };
+  var S = { week: "", venue: "", state: null, opened: false, seq: 0, venues: [], filled: false, last: null };
+  var STATES = ["QLD", "NSW", "VIC", "WA", "SA", "TAS", "NT", "ACT", "NZ", ""];
   var MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
   /* ---- pure: no page, no network (tools/test-hq-insights.js runs these) ---- */
@@ -57,6 +61,25 @@
     out.push({ key: "feedback", label: "Player ratings", value: "Loved it " + (fb.loved || 0) + " · Good " + (fb.good || 0) + " · Not for me " + (fb.not_for_me || 0) });
     return out;
   }
+  function stateWords(code) { return code ? code : "State not set"; }
+  /* What the pick means: "" the country, "state:QLD" a state ("state:" = not set), else a venue id. */
+  function pickOf(value) {
+    var v = String(value || "");
+    if (v.indexOf("state:") === 0) { var c = v.slice(6); return { state: STATES.indexOf(c) >= 0 ? c : null, venue: "" }; }
+    return { state: null, venue: v };
+  }
+  /* Top 5 or Quietest 5 as plain lines. rows from the Worker (already in order). */
+  function rankLines(rows, showState) {
+    return (rows || []).map(function (r, i) {
+      return (i + 1) + ". " + String(r.name || "(no name)") + (showState && r.state ? " (" + r.state + ")" : "") + ": "
+        + plural(r.players || 0, "player", "players") + " · " + plural(r.nights || 0, "night", "nights") + " · " + plural(r.games || 0, "game", "games");
+    });
+  }
+  /* The words when a list is empty. where = "the country" or a state's words; ran = venues with a night with players. */
+  function rankEmpty(kind, ran, where) {
+    if (!ran) return "No venue in " + where + " ran a night with players this week.";
+    return kind === "top" ? "" : "No other venue to list: every venue that ran a night is in Top 5, or signed up this week.";
+  }
   /* One line of the 8 weeks, and its bar as a share of the busiest week (0 to 100). */
   function weekLine(w, most) {
     w = w || {};
@@ -94,8 +117,11 @@
       + '.inweek .inwords{font-size:13px;color:var(--muted);overflow-wrap:anywhere}'
       + '.inweek .inbar{height:8px;border-radius:4px;background:var(--gold);margin-top:6px;max-width:100%}'
       + '.intrend{font-weight:700;margin:0 0 6px}'
+      + '#inRank{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin-top:12px}'
+      + '@media (min-width:760px){#inRank{grid-template-columns:repeat(2,minmax(0,1fr))}}'
+      + '.inrankline{padding:8px 0;border-top:1px solid rgba(255,255,255,.08);font-size:13.5px;overflow-wrap:anywhere;min-width:0}'
       + '</style>'
-      + '<div class="lblk" style="margin-top:0">Insights: one week at a time, the whole country or one venue</div>'
+      + '<div class="lblk" style="margin-top:0">Insights: one week at a time, the whole country, one state or one venue</div>'
       + '<div id="inFilters">'
       + '<select id="inWeek" aria-label="Week">' + weeks + '</select>'
       + '<select id="inVenuePick" aria-label="Venue"><option value="">The whole country</option></select>'
@@ -104,23 +130,42 @@
       + '<div id="inStatus" class="note" style="margin:0 0 10px">Reading&hellip;</div>'
       + '<div id="inTiles"></div>'
       + '<p class="note" id="inNightNote" style="margin:8px 0 0">A night = a venue with at least one game and at least one real player; times up to 2 am count to the night before.</p>'
+      + '<div id="inRank"></div>'
       + '<div id="inVenue"></div>'
       + '<p class="note">Counts only: no player names, mobiles or emails are read for this page. Test venues, house venues and try-it demos are left out of '
       + 'the country numbers. A night is a venue and a night with at least one game and at least one real player (not a test seat, not '
       + 'kicked out); a night with a game and nobody real is counted under Empty or test-only nights, and its games are not in Games '
-      + 'played. A 1 am finish counts as the night before. Player visits count a player once per session, so someone at two sessions on one night counts twice (as Monthly reports do). Venues never '
+      + 'played. Top 5 and Quietest 5 list only venues that ran a night with players this week, by player visits, then nights, then name; Quietest 5 leaves out a venue that signed up this week. A venue\'s state is the one its postcode set. A 1 am finish counts as the night before. Player visits count a player once per session, so someone at two sessions on one night counts twice (as Monthly reports do). Venues never '
       + 'see this page. Money is on the Billing tab, not here.</p>';
     $("inWeek").addEventListener("change", function () { S.week = this.value; load(); });
-    $("inVenuePick").addEventListener("change", function () { S.venue = this.value; load(); });
+    var pick = $("inVenuePick");
+    STATES.forEach(function (c) { var o = doc.createElement("option"); o.value = "state:" + c; o.textContent = "State: " + stateWords(c); pick.appendChild(o); });
+    pick.addEventListener("change", function () {
+      var p = pickOf(this.value); S.venue = p.venue; S.state = p.state;
+      if (!p.venue && S.last && !S.last.venue) { paint(S.last); return; }   // a state or the country: the answer already holds it
+      load();
+    });
     $("inRefresh").addEventListener("click", load);
   }
   function fillVenues(list) {
-    var sel = $("inVenuePick"); if (!sel || sel.options.length > 1 || !list || !list.length) return;
+    var sel = $("inVenuePick"); if (!sel || S.filled || !list || !list.length) return;
+    S.filled = true;
     list.forEach(function (v) {
       var o = doc.createElement("option"); o.value = String(v.id);
       o.textContent = String(v.name || "(no name)") + (v.state ? " (" + v.state + ")" : ""); sel.appendChild(o);
     });
-    sel.value = S.venue;
+    sel.value = S.venue || (S.state !== null ? "state:" + S.state : "");
+  }
+  function paintRank(box, total, where, showState) {
+    box.textContent = "";
+    [["top", "Top 5 venues this week", total.top], ["quiet", "Quietest 5", total.quiet]].forEach(function (k) {
+      var p = el("div", "panel pad"); p.setAttribute("data-inrank", k[0]);
+      p.appendChild(el("div", "lblk", k[1]));
+      var lines = rankLines(k[2], showState);
+      if (!lines.length) { var w = rankEmpty(k[0], total.ran || 0, where); if (w) p.appendChild(el("p", "note", w)); }
+      lines.forEach(function (l) { p.appendChild(el("div", "inrankline", l)); });
+      box.appendChild(p);
+    });
   }
   function paintTiles(list) {
     var box = $("inTiles"); box.textContent = "";
@@ -138,7 +183,18 @@
     st.textContent = (v ? String(v.name || "A venue") + (v.state ? " (" + v.state + ")" : "") : "The whole country") + ", " + dayWords(wk.from) + " to " + dayWords(wk.to)
       + (v && r.too_big ? ". The country total is too big to count this week; this venue's numbers are complete." : "");
     var vb = $("inVenue"); vb.textContent = "";
-    if (!v) { paintTiles(tiles(r.total, true)); return; }
+    var rb = $("inRank"); rb.textContent = "";
+    S.last = v ? null : r;   // only a country answer holds every state; a venue's answer is reread for a state
+    if (!v) {
+      if (S.state !== null) {
+        var row = (r.states || []).filter(function (x) { return x.state === S.state; })[0];
+        var sw = S.state ? S.state : "Venues with no state set";
+        if (!row) { $("inTiles").textContent = ""; st.textContent = sw + ", " + dayWords(wk.from) + " to " + dayWords(wk.to) + ". No numbers for this state this week."; return; }
+        st.textContent = sw + ", " + dayWords(wk.from) + " to " + dayWords(wk.to);
+        paintTiles(tiles(row, true)); paintRank(rb, row, S.state ? S.state : "State not set", false); return;
+      }
+      paintTiles(tiles(r.total, true)); paintRank(rb, r.total || {}, "the country", true); return;
+    }
     var weeks = v.weeks || [], last = weeks[weeks.length - 1] || {};
     paintTiles(tiles(last, false));
     var p = el("div", "panel pad"); vb.appendChild(p);
@@ -155,20 +211,23 @@
     });
   }
   function say(words) { $("inTiles").textContent = ""; $("inVenue").textContent = ""; $("inStatus").textContent = words; }
+  /* Row 457 step 2: an error also clears the lists and forgets the last answer, so a state is never painted from it. */
+  function sayErr(words) { S.last = null; $("inRank").textContent = ""; say(words); }
   function load() {
     if (!H.post) return;
     var my = ++S.seq;   // a slower answer for an older pick never paints over a newer one
     $("inStatus").textContent = "Reading…";
     H.post("/admin/insights", requestFor(S)).then(function (r) {
       if (my !== S.seq) return;
-      if (!r || r.error) { if (r && r.too_big) fillVenues(r.venues || []); say((r && r.error) || "Could not load the numbers. Please try again."); return; }
+      if (!r || r.error) { if (r && r.too_big) fillVenues(r.venues || []); sayErr((r && r.error) || "Could not load the numbers. Please try again."); return; }
       paint(r);
-    }, function () { if (my === S.seq) say("Could not load the numbers. Please try again."); });
+    }, function () { if (my === S.seq) sayErr("Could not load the numbers. Please try again."); });
   }
   root.VPInsightsHQ = {
     init: function (h) { H.post = h.post; return root.VPInsightsHQ; },
     open: function () { shell(); if (!S.opened) { S.opened = true; load(); } },
     brisDay: brisDay, monday: monday, weeksBack: weeksBack, requestFor: requestFor, tiles: tiles, weekLine: weekLine, dayWords: dayWords,
+    pickOf: pickOf, rankLines: rankLines, rankEmpty: rankEmpty,
     _state: S
   };
 })(window);

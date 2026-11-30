@@ -78,7 +78,7 @@ function El(tag) {
 }
 var byId = {};
 function parsePane(pane, html) {
-  ['inWeek', 'inVenuePick', 'inRefresh', 'inStatus', 'inTiles', 'inVenue'].forEach(function (id) {
+  ['inWeek', 'inVenuePick', 'inRefresh', 'inStatus', 'inTiles', 'inRank', 'inVenue'].forEach(function (id) {
     var k = El(/^in(Week|VenuePick)$/.test(id) ? 'select' : id === 'inRefresh' ? 'button' : 'div'); k.setAttribute('id', id); byId[id] = k; pane.appendChild(k);
   });
   var sel = /<select id="inWeek"[^>]*>(.*?)<\/select>/.exec(html);
@@ -226,7 +226,7 @@ async function settle() { await LAST; for (var q = 0; q < 4; q++) await null; }
     check('the tiles say 2 venues, 4 nights, 5 games, 10 players, 1 sign-up, 1 closed', tileVal('venues') === '2' && tileVal('nights') === '4' && tileVal('games') === '5' && tileVal('players') === '10' && tileVal('signups') === '1' && tileVal('cancelled') === '1', tileKeys());
     check('games by type and the ratings in words', tileVal('bygame') === 'trivia 2 · musical bingo 1 · bingo 1 · raffle 1' && tileVal('feedback') === 'Loved it 1 · Good 1 · Not for me 1', [tileVal('bygame'), tileVal('feedback')]);
     check('the status line names the country and the week', byId.inStatus.textContent === 'The whole country, 16 Nov 2026 to 22 Nov 2026', byId.inStatus.textContent);
-    check('the venue pick: the whole country, then each venue (state), from the route', byId.inVenuePick.options.map(function (o) { return o.textContent; }).join('|') === '|<b>Bad</b> Pub (WA)|Gone Hotel (NSW)|The Corner Pub (QLD)', byId.inVenuePick.options.map(function (o) { return o.textContent; }));
+    check('the venue pick: the whole country, then each state (row 457 step 2), then each venue (state), from the route', byId.inVenuePick.options.map(function (o) { return o.textContent; }).join('|') === '|State: QLD|State: NSW|State: VIC|State: WA|State: SA|State: TAS|State: NT|State: ACT|State: NZ|State: State not set|<b>Bad</b> Pub (WA)|Gone Hotel (NSW)|The Corner Pub (QLD)', byId.inVenuePick.options.map(function (o) { return o.textContent; }));
     byId.inVenuePick.value = A; byId.inVenuePick.fire('change'); await settle();
     check('picking a venue asks for it', ASKED[ASKED.length - 1][1].venue_id === A && ASKED[ASKED.length - 1][1].week === '2026-11-16', ASKED[ASKED.length - 1]);
     check('its 6 tiles: 3 nights, 4 games, 6 players', tileKeys() === 'nights,empty,games,players,bygame,feedback' && tileVal('nights') === '3' && tileVal('games') === '4' && tileVal('players') === '6', tileKeys());
@@ -250,9 +250,9 @@ async function settle() { await LAST; for (var q = 0; q < 4; q++) await null; }
     FAIL['vp_players:HEAD'] = 1; P._state.week = '2026-11-16'; byId.inRefresh.fire('click'); await settle();
     check('a failed read: the Worker\'s words, and no tiles left showing old numbers', byId.inStatus.textContent === 'Could not read the numbers just now. Please try again.' && byId.inTiles.children.length === 0, byId.inStatus.textContent);
     for (var i2 = 0; i2 < 1501; i2++) tbl('vp_sessions').push({ id: 'big' + i2, venue_id: A, opened_at: '2026-06-02T09:00:00Z', created_at: '2026-06-02T09:00:00Z', is_demo: false });
-    byId.inVenuePick.children = byId.inVenuePick.children.slice(0, 1);   // a page whose first week was the huge one: no pick list yet
+    byId.inVenuePick.children = byId.inVenuePick.children.slice(0, 11); P._state.filled = false;   // a page whose first week was the huge one: no venue list yet (the 10 state picks are fixed)
     byId.inVenuePick.value = ''; var S_ = P._state; S_.venue = ''; S_.week = '2026-06-01'; byId.inRefresh.fire('click'); await settle();
-    check('a huge week, the whole country: the words say pick one venue, and the pick list is filled from the 413', /Pick one venue/.test(byId.inStatus.textContent) && byId.inVenuePick.options.length === 4 && byId.inTiles.children.length === 0, [byId.inStatus.textContent, byId.inVenuePick.options.length]);
+    check('a huge week, the whole country: the words say pick one venue, and the pick list is filled from the 413', /Pick one venue/.test(byId.inStatus.textContent) && byId.inVenuePick.options.length === 14 && byId.inTiles.children.length === 0, [byId.inStatus.textContent, byId.inVenuePick.options.length]);
     byId.inVenuePick.value = B; byId.inVenuePick.fire('change'); await settle();
     check('then picking a quiet venue shows its week (2 player visits) and says the country total was too big', tileVal('players') === '2' && tileVal('nights') === '1' && /The country total is too big to count this week/.test(byId.inStatus.textContent), [byId.inStatus.textContent, tileKeys()]);
     DB.vp_sessions = tbl('vp_sessions').filter(function (x) { return String(x.id).indexOf('big') !== 0; });
@@ -310,6 +310,83 @@ async function settle() { await LAST; for (var q = 0; q < 4; q++) await null; }
     ASKS = [];
     var big = await route({ week: '2026-07-06' });
     check('a week with over 300 nights is refused in words ("Pick one venue"), before any player count', big.status === 413 && /Pick one venue/.test(big.body.error) && !ASKS.some(function (a) { return /vp_players/.test(a); }), [big.status, big.body.error, ASKS.filter(function (a) { return /vp_players/.test(a); }).length]);
+
+    section('10. row 457 step 2: the State level, Top 5 and Quietest 5 (the week of Monday 7 September 2026)');
+    var RV = {}, rvN = 0;
+    function rvenue(key, name, state, created, slug) { rvN++; var id = '00000000-0000-4000-8000-0000000007' + ('00' + rvN).slice(-2); RV[key] = id;
+      tbl('vp_venues').push({ id: id, name: name, slug: slug || name.toLowerCase().replace(/[^a-z]+/g, '-'), timezone: 'Australia/Brisbane', au_state: state, created_at: created || '2026-01-01T00:00:00Z', closed_at: null }); return id; }
+    var rsN = 0;
+    function rnight(key, day, n, fmt) { rsN++; var sid = 'r' + rsN; sess(sid, RV[key], '2026-09-' + day + 'T09:00:00Z'); if (fmt !== null) game('g' + sid, sid, fmt || 'trivia'); players(sid, n); }
+    rvenue('alpha', 'Alpha Hotel', 'QLD'); rvenue('bravo', 'Bravo Tavern', 'QLD'); rvenue('charlie', 'Charlie Inn', 'QLD'); rvenue('delta', 'Delta Arms', 'QLD');
+    rvenue('echo', 'Echo Bar', 'QLD'); rvenue('fox', '<b>Foxtrot</b> Club', 'QLD'); rvenue('golf', 'Golf Pub', 'QLD'); rvenue('fresh', 'Hotel New', 'QLD', '2026-09-08T00:00:00Z');
+    rvenue('idle', 'Idle Pub', 'QLD'); rvenue('nowhere', 'Nowhere Pub', null); rvenue('kiwi', 'Kiwi Bar', 'nz'); rvenue('perth', 'Perth Pub', 'WA');
+    rvenue('test', 'Test Zulu', 'QLD', null, 'test-zulu'); rvenue('house', 'The House Bar', 'QLD');
+    tbl('vp_admin_audit').push({ id: 'h457', action: 'venue_marked_house', target: 'venue:' + RV.house, created_at: '2026-08-01T00:00:00Z' });
+    rnight('alpha', '08', 5); rnight('bravo', '09', 5, 'musical_bingo'); rnight('charlie', '08', 2); rnight('charlie', '10', 3, 'bingo90'); rnight('delta', '11', 9);
+    rnight('echo', '09', 1); rnight('fox', '10', 2, 'raffle'); rnight('golf', '11', 1); rnight('fresh', '12', 1); rnight('nowhere', '09', 3); rnight('kiwi', '10', 2);
+    rnight('perth', '10', 4, null);   // a lobby with no game: Perth Pub did not run a night
+    rnight('test', '09', 50); rnight('house', '10', 40);
+    fb('fr1', RV.alpha, 3, '2026-09-08T10:00:00Z'); fb('fr2', RV.kiwi, 2, '2026-09-10T10:00:00Z'); fb('fr3', RV.nowhere, 1, '2026-09-09T10:00:00Z');
+    var rs = await route({ week: '2026-09-07' }), T = rs.body.total || {}, ST = rs.body.states || [];
+    var stOf = function (c) { return ST.filter(function (x) { return x.state === c; })[0] || {}; };
+    check('a row for every state in order, then State not set (a real venue has none)', ST.map(function (x) { return x.label; }).join() === 'QLD,NSW,VIC,WA,SA,TAS,NT,ACT,NZ,State not set', ST.map(function (x) { return x.label; }));
+    var sumK = function (k) { return ST.reduce(function (a, x) { return a + (x[k] || 0); }, 0); };
+    check('the states add up to the country: venues, nights, games, players, empty nights, sign-ups, closures',
+      ['venues_active', 'nights', 'games', 'players', 'empty_nights', 'signups', 'cancelled'].every(function (k) { return sumK(k) === T[k]; }) && T.players === 34 && T.nights === 11,
+      ['venues_active', 'nights', 'games', 'players', 'empty_nights', 'signups', 'cancelled'].map(function (k) { return k + ' ' + sumK(k) + '/' + T[k]; }));
+    var fbSum = { loved: 0, good: 0, not_for_me: 0 }, bgSum = {};
+    ST.forEach(function (x) { Object.keys(fbSum).forEach(function (k) { fbSum[k] += x.feedback[k]; }); x.by_game.forEach(function (g) { bgSum[g.game] = (bgSum[g.game] || 0) + g.count; }); });
+    check('and the ratings and games by type add up too', JSON.stringify(fbSum) === JSON.stringify(T.feedback) && T.by_game.every(function (g) { return bgSum[g.game] === g.count; }) && Object.keys(bgSum).length === T.by_game.length, [fbSum, T.feedback, bgSum]);
+    var Q = stOf('QLD');
+    check('QLD: 8 venues with players, 9 nights, 29 player visits, 1 sign-up (Hotel New); 55 real QLD venues on the books (these 9, The Corner Pub, Empty Arms and the 44 busy ones; Test Alpha, Test Zulu, The Mini Bar and The House Bar not counted)', Q.venues_active === 8 && Q.nights === 9 && Q.players === 29 && Q.signups === 1 && Q.venues === 55, Q);
+    var qSum = 0, qNights = 0;
+    for (var qk of ['alpha', 'bravo', 'charlie', 'delta', 'echo', 'fox', 'golf', 'fresh', 'idle']) { var one = await route({ week: '2026-09-07', venue_id: RV[qk] }); qSum += one.body.venue.weeks[7].players; qNights += one.body.venue.weeks[7].nights; }
+    check('the QLD total is the sum of its venues, each read on its own', qSum === Q.players && qNights === Q.nights, [qSum, Q.players, qNights, Q.nights]);
+    var nm = function (rows) { return (rows || []).map(function (r) { return r.name; }).join('|'); };
+    check('QLD Top 5: most players, then most nights, then name (Charlie 5 over 2 nights beats Alpha and Bravo 5 over 1; Alpha before Bravo)', nm(Q.top) === 'Delta Arms|Charlie Inn|Alpha Hotel|Bravo Tavern|<b>Foxtrot</b> Club', nm(Q.top));
+    check('QLD Quietest 5: the rest, fewest players, ties by name (Echo before Golf); Hotel New signed up this week and is left out; Idle Pub ran no night', nm(Q.quiet) === 'Echo Bar|Golf Pub', nm(Q.quiet));
+    check('the country Top 5 and Quietest 5 take in every state', nm(T.top) === 'Delta Arms|Charlie Inn|Alpha Hotel|Bravo Tavern|Nowhere Pub' && nm(T.quiet) === 'Echo Bar|Golf Pub|<b>Foxtrot</b> Club|Kiwi Bar', [nm(T.top), nm(T.quiet)]);
+    check('each listed venue carries only id, name, state, players, nights and games', T.top.concat(T.quiet).every(function (r) { return Object.keys(r).sort().join() === 'games,id,name,nights,players,state'; }) && T.top[1].players === 5 && T.top[1].nights === 2 && T.top[1].games === 2 && T.top[1].state === 'QLD', T.top[1]);
+    var allLists = JSON.stringify([T.top, T.quiet, ST.map(function (x) { return [x.top, x.quiet]; })]);
+    check('the test venue and the house venue are in no list and no state count', allLists.indexOf('Test Zulu') < 0 && allLists.indexOf('House Bar') < 0 && T.players === 34 && Q.players === 29, allLists.slice(0, 200));
+    check('a venue with no state is under State not set; a lowercase "nz" is NZ', stOf('').players === 3 && nm(stOf('').top) === 'Nowhere Pub' && stOf('').top[0].state === '' && nm(stOf('NZ').top) === 'Kiwi Bar' && stOf('NZ').players === 2, [stOf(''), stOf('NZ')]);
+    check('a state whose venues ran no game (Perth Pub a lobby only): no nights, nobody listed, 2 venues on its books (with Bad Pub)', stOf('WA').nights === 0 && stOf('WA').ran === 0 && stOf('WA').top.length === 0 && stOf('WA').quiet.length === 0 && stOf('WA').venues === 2, stOf('WA'));
+    check('a state with no venue at all: zeros and empty lists', stOf('TAS').venues === 0 && stOf('TAS').nights === 0 && stOf('TAS').players === 0 && stOf('TAS').top.length === 0, stOf('TAS'));
+    check('no person in the states or the lists either', !/Zelda|Quokka|@|0412345|4221|dev\d|"p\d+"/.test(JSON.stringify(rs.body)), JSON.stringify(rs.body).slice(0, 200));
+    var vr0 = vpiRank({ from: '2026-09-07', tests: new Set() }, [], { per_venue: {} }, {});
+    var vr1 = vpiRank({ from: '2026-09-07', tests: new Set() }, [{ id: 'x', name: 'Solo', au_state: 'SA', created_at: '2026-01-01T00:00:00Z' }], { per_venue: { x: { games: 2, nights: { '2026-09-08': true } } } }, { 'x|2026-09-08': 7 });
+    check('vpiRank: nothing in, nothing out; one venue is in Top 5 and not again in Quietest 5', vr0.top.length === 0 && vr0.quiet.length === 0 && vr0.ran === 0 && vr1.top.length === 1 && vr1.top[0].players === 7 && vr1.top[0].state === 'SA' && vr1.quiet.length === 0 && vr1.ran === 1, [vr0, vr1]);
+    var vr2 = vpiRank({ from: '2026-09-07', tests: new Set() }, [{ id: 'b', name: 'Same' }, { id: 'a', name: 'Same' }], { per_venue: { a: { games: 1, nights: { d: true } }, b: { games: 1, nights: { d: true } } } }, { 'a|d': 1, 'b|d': 1 });
+    check('vpiRank: two venues with the same numbers and the same name are ordered by id, every time', vr2.top.map(function (r) { return r.id; }).join() === 'a,b', vr2.top);
+    check('a week too big for the country sends no states (the 413 has none)', r6.body.states === undefined || r6.body.states === null);
+
+    section('11. row 457 step 2 on the page: the State pick, Top 5 and Quietest 5');
+    check('pickOf: the country, a state, State not set, a venue id, and a made-up state is not a state', JSON.stringify([P.pickOf(''), P.pickOf('state:QLD'), P.pickOf('state:'), P.pickOf(A), P.pickOf('state:XX')]) === JSON.stringify([{ state: null, venue: '' }, { state: 'QLD', venue: '' }, { state: '', venue: '' }, { state: null, venue: A }, { state: null, venue: '' }]));
+    check('rankLines: number, name, state for the country, and the counts in words', JSON.stringify(P.rankLines([{ name: 'Delta Arms', state: 'QLD', players: 9, nights: 1, games: 1 }], true)) === JSON.stringify(['1. Delta Arms (QLD): 9 players · 1 night · 1 game']) && P.rankLines([{ name: 'X', state: 'QLD', players: 1, nights: 2, games: 2 }], false)[0] === '1. X: 1 player · 2 nights · 2 games');
+    byId.inVenuePick.value = ''; byId.inVenuePick.fire('change'); await settle();
+    P._state.week = '2026-09-07'; byId.inRefresh.fire('click'); await settle();
+    var rankBox = function (k) { return (byId.inRank ? byId.inRank.children : []).filter(function (c) { return c.getAttribute('data-inrank') === k; })[0]; };
+    var rankText = function (k) { var b = rankBox(k); return b ? b.children.slice(1).map(function (c) { return c.textContent; }) : null; };
+    check('the country shows Top 5 venues this week and Quietest 5, each venue with its state', rankBox('top') && rankBox('top').children[0].textContent === 'Top 5 venues this week' && rankText('top')[0] === '1. Delta Arms (QLD): 9 players · 1 night · 1 game' && rankText('top')[4] === '5. Nowhere Pub: 3 players · 1 night · 1 game' && rankText('quiet').length === 4 && rankBox('quiet').children[0].textContent === 'Quietest 5', [rankText('top'), rankText('quiet')]);
+    var nAsked = ASKED.length;
+    byId.inVenuePick.value = 'state:QLD'; byId.inVenuePick.fire('change'); await settle();
+    check('picking QLD paints from the answer already here (no new ask), with 9 tiles of QLD numbers', ASKED.length === nAsked && tileKeys() === 'venues,nights,empty,games,players,bygame,signups,cancelled,feedback' && tileVal('players') === '29' && tileVal('nights') === '9' && tileVal('venues') === '8', [ASKED.length - nAsked, tileKeys(), tileVal('players')]);
+    check('the QLD status line and its lists (no state after each name)', byId.inStatus.textContent === 'QLD, 7 Sep 2026 to 13 Sep 2026' && rankText('top')[1] === '2. Charlie Inn: 5 players · 2 nights · 2 games' && rankText('quiet').join('|') === '1. Echo Bar: 1 player · 1 night · 1 game|2. Golf Pub: 1 player · 1 night · 1 game', [byId.inStatus.textContent, rankText('top'), rankText('quiet')]);
+    check('a venue name that is markup stays text in the lists', rankText('top')[4] === '5. <b>Foxtrot</b> Club: 2 players · 1 night · 1 game' && INNER.filter(function (w) { return w[0] !== 'paneInsights'; }).length === 0, rankText('top'));
+    byId.inVenuePick.value = 'state:WA'; byId.inVenuePick.fire('change'); await settle();
+    var rankRows = function (k) { var b = rankBox(k); return b ? b.children.filter(function (c) { return c.className === 'inrankline'; }).length : -1; };
+    check('a state with no nights says so in words, in both lists', rankRows('top') === 0 && rankRows('quiet') === 0 && rankBox('top').textContent.indexOf('No venue in WA ran a night with players this week.') >= 0 && rankBox('quiet').textContent.indexOf('No venue in WA ran a night with players this week.') >= 0 && tileVal('nights') === '0', [rankBox('top').textContent, rankBox('quiet').textContent]);
+    byId.inVenuePick.value = 'state:'; byId.inVenuePick.fire('change'); await settle();
+    check('State not set: its own words in the status line and its one venue', byId.inStatus.textContent.indexOf('Venues with no state set, ') === 0 && rankText('top')[0] === '1. Nowhere Pub: 3 players · 1 night · 1 game' && rankBox('quiet').textContent.indexOf('every venue that ran a night is in Top 5') >= 0, [byId.inStatus.textContent, rankBox('quiet').textContent]);
+    byId.inVenuePick.value = 'state:NSW'; byId.inVenuePick.fire('change'); P._state.week = '2026-11-16'; byId.inRefresh.fire('click'); await settle();
+    check('a state stays picked when the week changes, and its numbers are that week\'s (NSW 16 Nov: Gone Hotel closed, no nights)', byId.inStatus.textContent.indexOf('NSW, 16 Nov 2026') === 0 && tileVal('cancelled') === '1' && tileVal('nights') === '0', [byId.inStatus.textContent, tileVal('cancelled')]);
+    FAIL['vp_players:HEAD'] = 1; byId.inRefresh.fire('click'); await settle();
+    check('a failed read on a state: the words, and no tiles or lists left showing old numbers', byId.inStatus.textContent === 'Could not read the numbers just now. Please try again.' && byId.inTiles.children.length === 0 && byId.inRank.children.length === 0, [byId.inStatus.textContent, byId.inRank.children.length]);
+    byId.inVenuePick.value = RV.alpha; byId.inVenuePick.fire('change'); await settle();
+    check('a venue picked: no Top 5 lists, its own weeks instead', byId.inRank.children.length === 0 && weekRows().length === 8, byId.inRank.children.length);
+    var css2 = (/<style>([\s\S]*?)<\/style>/.exec(pane.innerHTML) || [])[1] || '';
+    check('the two lists stack on a phone and sit side by side on a laptop; a long name wraps', /#inRank\{display:grid;grid-template-columns:minmax\(0,1fr\)/.test(css2) && /min-width:760px\)\{#inRank\{grid-template-columns:repeat\(2/.test(css2) && /\.inrankline\{[^}]*overflow-wrap:anywhere/.test(css2));
+    check('the rules note says how the lists are ordered and who is left out', pane.innerHTML.indexOf('Top 5 and Quietest 5 list only venues that ran a night with players this week, by player visits, then nights, then name; Quietest 5 leaves out a venue that signed up this week.') > 0);
   } catch (e) { check('the scenes ran without throwing', false, String(e && e.stack || e)); }
   print('');
   print(fails ? (fails + ' FAILED, ' + ran + ' run') : ('ALL ' + ran + ' CHECKS PASSED'));
