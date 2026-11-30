@@ -67,7 +67,10 @@
         var lay = l.parentNode, lt = lay ? lay.getBoundingClientRect().top : 0;
         var want = hb ? hb(l) : null;
         var y = want == null ? mid - lt - h / 2 : want - lt;
-        if (want == null) { var cap = clearAbove(l, lay, h); if (cap != null && y > cap) y = cap; }
+        /* only a wall the fit has actually MOVED (a style transform), and never a layer that fits itself (data-fit-self:
+           the raffle and members look): on a 16:9 screen the fit writes no transform, so the name is exactly where it was */
+        if (want == null && lay && lay.style && lay.style.transform && !(lay.hasAttribute && lay.hasAttribute("data-fit-self"))) {
+          var cap = clearAbove(l, lay, h); if (cap != null && y > cap) y = cap; }
         var top = Math.round(y) + "px"; if (l.style.top !== top) l.style.top = top; }
     } catch (e) {}
   }
@@ -78,7 +81,9 @@
      its bottom a small gap (0.8% of the wall's width) above the highest thing the wall paints under the name's
      columns. Pure layout units, so the fit's transform never changes the answer and the two cannot chase each
      other. A box that starts in the name's own band (a whole-wall frame) is looked into, not counted. null: nothing
-     under the name. On a 16:9 screen the logo line is already well clear, so this never binds there. */
+     under the name. Called only for a wall the fit has moved and never for a data-fit-self layer (review, 30 Nov: the
+     raffle look stage's name lifted 10-15 px on 16:9 when this ran everywhere). Units (inherited, about 3 px at scale
+     0.93): the caller's y comes from screen pixels while this cap is in the wall's unscaled pixels. */
   function clearAbove(l, lay, h) {
     if (!lay || !lay.getBoundingClientRect) return null;
     var lb = lay.getBoundingClientRect(), s = lay.offsetWidth ? lb.width / lay.offsetWidth : 1;
