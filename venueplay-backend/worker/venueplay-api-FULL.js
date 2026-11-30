@@ -19399,6 +19399,11 @@ const VPB_MAX_VIDEO_SECONDS = 45;
 const VPB_MAX_VIDEO_BYTES = 50 * 1024 * 1024;
 const VPB_MAX_VIDEO_OBJECTS = VPB_MAX_VIDEOS + 1;   // the two on the screen, and the one replacing one of them
 const VPB_MAX_VIDEO_UPLOADS_A_DAY = 20;
+/* EVERY TRY COUNTS (review 30 Nov 2026, S2). Only an upload that was kept used to count toward the 20, so a signed-in
+   owner or manager could send 50MB refusals (too long, not a video, cut short) without end: each one a put, a list and
+   a delete. A try is recorded (video_upload_tried) BEFORE a byte of the body is read, kept or not, and a day holds
+   twice the uploads in tries, so an honest day of 20 videos still has 20 spare for the ones that get refused. */
+const VPB_MAX_VIDEO_TRIES_A_DAY = 2 * VPB_MAX_VIDEO_UPLOADS_A_DAY;
 const VPB_VIDEO_CACHE = 'public, max-age=86400';   // a day: a TV keeps its own copy, and a deleted video is gone from browsers within a day
 const VPB_VIDEO_ORIGIN = 'https://api.venueplay.com.au';   // this Worker's own address (billing.html VP_WORKER)
 const VPB_VIDEO_TYPES = { 'video/mp4': 'mp4', 'video/quicktime': 'mov' };
@@ -19631,15 +19636,30 @@ async function vpbScreenVideoUpload(request, env, json) {
   const dayAgo = new Date(Date.now() - 86400000).toISOString();
   let today;
   try {
-    today = await vpaSelectAll(env, 'vp_admin_audit', 'action=eq.slide_uploaded&target=eq.' + encodeURIComponent('venue:' + venueId)
-      + '&created_at=gte.' + encodeURIComponent(dayAgo) + '&select=detail&order=id.asc');
+    today = await vpaSelectAll(env, 'vp_admin_audit', 'action=in.(slide_uploaded,video_upload_tried)&target=eq.' + encodeURIComponent('venue:' + venueId)
+      + '&created_at=gte.' + encodeURIComponent(dayAgo) + '&select=action,detail&order=id.asc');
   } catch (e) {
     console.error('video daily count failed', venueId, String((e && e.message) || e).slice(0, 200));
     return json({ error: 'Could not check today\'s uploads just now. Nothing was uploaded. Try again in a minute.' }, 503);
   }
-  const upToday = today.filter(function (r) { return r && r.detail && r.detail.kind === 'video'; }).length;
+  const upToday = today.filter(function (r) { return r && r.action === 'slide_uploaded' && r.detail && r.detail.kind === 'video'; }).length;
   if (upToday >= VPB_MAX_VIDEO_UPLOADS_A_DAY) {
     return json({ error: 'That is ' + upToday + ' video uploads today, the most in a day. Try again tomorrow.' }, 429);
+  }
+  const triedToday = today.filter(function (r) { return r && r.action === 'video_upload_tried'; }).length;
+  if (triedToday >= VPB_MAX_VIDEO_TRIES_A_DAY) {
+    return json({ error: 'That is ' + triedToday + ' tries at a video upload today, the most in a day. Try again tomorrow.' }, 429);
+  }
+  /* The try is written before the body is read, and fails closed like the count: a try that cannot be recorded
+     would not count, so it is refused with the body unread. */
+  try {
+    await vpaInsert(env, 'vp_admin_audit', {
+      ...vpbActorFields(o), action: 'video_upload_tried', target: 'venue:' + venueId,
+      detail: { via: o.actingAsAdmin ? 'hq_view_as' : 'venue', user: o.authUserId || null, kind: 'video', bytes: said, type: ctype },
+    }, false);
+  } catch (e) {
+    console.error('video upload try not recorded', venueId, String((e && e.message) || e).slice(0, 200));
+    return json({ error: 'Could not check today\'s uploads just now. Nothing was uploaded. Try again in a minute.' }, 503);
   }
 
   /* THE BODY STREAMS INTO THE BUCKET (review 30 Nov 2026, M1: vpbVideoGate). Only now, with every check above passed,
@@ -21020,6 +21040,7 @@ const VPA_AUDIT_SAY = {
   logo_removed: function (d, at) { return 'Took the logo off ' + at + '\'s screens.'; },
   logo_on_site: function (d, at) { return (d.show ? 'Agreed to show ' : 'Stopped showing ') + at + '\'s logo on the venueplay website.'; },
   slide_uploaded: function (d, at) { return 'Uploaded an advertising slide for ' + at + '.'; },
+  video_upload_tried: function (d, at) { return 'Started a video upload for ' + at + '.'; },
   whats_on_saved: function (d, at) { return (d.edited ? 'Changed' : 'Added') + ' "' + String(d.title || 'an event').slice(0, 60) + '" in ' + at + '\'s What\u2019s on.'; },
   whats_on_removed: function (d, at) { return 'Removed "' + String(d.title || 'an event').slice(0, 60) + '" from ' + at + '\'s What\u2019s on.'; },
   screen_updated: function (d, at) {

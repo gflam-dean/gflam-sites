@@ -551,6 +551,44 @@ var CORS = { 'Access-Control-Allow-Origin': 'https://www.venueplay.com.au', 'Var
   r = await vpbScreenVideoUpload(req(OWNER, { bytes: mp4(9) }), env(B), J);
   check('uploads older than a day, and pictures, do not count', r.status === 200, r);
 
+  print('\nevery try counts, before a byte is read (review 30 Nov 2026, S2)');
+  var tries = function () { return DB.vp_admin_audit.filter(function (x) { return x.action === 'video_upload_tried'; }); };
+  var ups = function () { return DB.vp_admin_audit.filter(function (x) { return x.action === 'slide_uploaded'; }); };
+  world(); B = bucket();
+  r = await vpbScreenVideoUpload(req(OWNER, { bytes: mp4(9) }), env(B), J);
+  check('an upload that is taken: one try row and one upload row, for this venue, by the owner',
+        r.status === 200 && tries().length === 1 && ups().length === 1 && tries()[0].target === 'venue:' + ROYAL && tries()[0].actor_label === 'owner' && tries()[0].detail.kind === 'video', DB.vp_admin_audit);
+  world(); B = bucket();
+  r = await vpbScreenVideoUpload(req(OWNER, { bytes: mp4(60) }), env(B), J);
+  check('an upload refused after its body was read (60 s): its try is counted, no upload row, nothing kept',
+        r.status === 400 && tries().length === 1 && ups().length === 0 && Object.keys(B.objs).length === 0, DB.vp_admin_audit);
+  world(); B = bucket();
+  var readTries = 0, last = null;
+  for (var t = 0; t < 41; t++) { PULLS = 0; last = await vpbScreenVideoUpload(req(OWNER, { bytes: mp4(60) }), env(B), J); if (PULLS > 0) readTries++; }
+  check('a signed-in owner sending refused videos over and over: 40 bodies read in a day, the 41st refused (429) unread',
+        readTries === 40 && last.status === 429 && PULLS === 0 && Object.keys(B.objs).length === 0 && B.putsInFlight === 0, { read: readTries, last: last, pulls: PULLS });
+  world(); B = bucket();
+  for (var t2 = 0; t2 < 19; t2++) {
+    var at2 = new Date(Date.now() - 3600000).toISOString();
+    DB.vp_admin_audit.push({ id: 'u' + t2, action: 'slide_uploaded', target: 'venue:' + ROYAL, detail: { kind: 'video' }, created_at: at2 });
+    DB.vp_admin_audit.push({ id: 't' + t2, action: 'video_upload_tried', target: 'venue:' + ROYAL, detail: { kind: 'video' }, created_at: at2 });
+  }
+  for (t2 = 0; t2 < 20; t2++) DB.vp_admin_audit.push({ id: 'x' + t2, action: 'video_upload_tried', target: 'venue:' + ROYAL, detail: { kind: 'video' }, created_at: new Date(Date.now() - 1800000).toISOString() });
+  r = await vpbScreenVideoUpload(req(OWNER, { bytes: mp4(9) }), env(B), J);
+  check('a busy honest day (19 taken, 20 refused, so 39 tries): the 20th upload is still taken', r.status === 200, r);
+  r = await vpbScreenVideoUpload(req(OWNER, { bytes: mp4(9) }), env(B), J);
+  check('and then the daily caps hold (20 taken, 40 tries): 429', r.status === 429, r);
+  world(); B = bucket();
+  for (t2 = 0; t2 < 40; t2++) DB.vp_admin_audit.push({ id: 'o' + t2, action: 'video_upload_tried', target: 'venue:' + ROYAL, detail: { kind: 'video' }, created_at: new Date(Date.now() - 25 * 3600000).toISOString() });
+  for (t2 = 0; t2 < 40; t2++) DB.vp_admin_audit.push({ id: 'e' + t2, action: 'video_upload_tried', target: 'venue:' + ELSEWHERE, detail: { kind: 'video' }, created_at: new Date().toISOString() });
+  r = await vpbScreenVideoUpload(req(OWNER, { bytes: mp4(9) }), env(B), J);
+  check('tries older than a day, and another venue\'s tries, do not count', r.status === 200, r);
+  world(); B = bucket();
+  FAIL['vp_admin_audit:POST'] = 1; PULLS = 0;
+  r = await vpbScreenVideoUpload(req(OWNER, { bytes: mp4(9) }), env(B), J);
+  check('the try cannot be recorded (database error): 503 in words, the body never read, nothing stored',
+        r.status === 503 && /Nothing was uploaded/.test(r.body.error) && PULLS === 0 && Object.keys(B.objs).length === 0 && DB.vp_admin_audit.length === 0, { r: r, pulls: PULLS });
+
   print('\nthe daily cap fails closed (re-review 18 Nov 2026)');
   world(); B = bucket();
   FAIL['vp_admin_audit:GET'] = 1; PULLS = 0;
@@ -565,8 +603,15 @@ var CORS = { 'Access-Control-Allow-Origin': 'https://www.venueplay.com.au', 'Var
   check('the count reads past the first 1000 rows (990 pictures, then 20 videos): the 21st video refused', r.status === 429 && Object.keys(B.objs).length === 0, r);
   world(); B = bucket(); seed(B, ROYAL + '/1-aaa.mp4', 21, 600);
   screenRow().slides = [{ video_url: BASE + ROYAL + '/1-aaa.mp4', seconds: 21 }];
-  FAIL['vp_admin_audit:POST'] = 1;
+  /* Changed by hand 30 Nov 2026 (review S2): the try is recorded before the body is read, so FAIL['vp_admin_audit:POST']
+     on its own would now stop the try row, not this one. Only the slide_uploaded row (after the body) fails here. */
+  var f1 = globalThis.fetch;
+  globalThis.fetch = function (url, opts) {
+    if (String(url).indexOf('/rest/v1/vp_admin_audit') !== -1 && opts && opts.method === 'POST' && /"slide_uploaded"/.test(String(opts.body))) FAIL['vp_admin_audit:POST'] = 1;
+    return f1(url, opts);
+  };
   r = await vpbScreenVideoUpload(req(OWNER, { bytes: mp4(9) }), env(B), J);
+  globalThis.fetch = f1;
   check('the upload cannot be recorded (so it would not count): 503 in words, the file it stored deleted again',
         r.status === 503 && /not kept/.test(r.body.error) && Object.keys(B.objs).length === 1 && B.deleted.length === 1, { r: r, left: Object.keys(B.objs), del: B.deleted });
   check('the video already on the screen is kept', !!B.objs[ROYAL + '/1-aaa.mp4']);
