@@ -2772,7 +2772,7 @@
   "counted_by": "lines"
  },
  "tools/test-host-signup-page.js": {
-  "checks": 39,
+  "checks": 43,
   "counted_by": "lines"
  },
  "tools/test-host-signup-worker.js": {

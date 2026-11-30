@@ -20,7 +20,7 @@
     already: "You already have a host account. Sign in with your mobile."
   };
   var STEPS = ["hForm", "hCode", "hMade", "hHeld"];
-  var S = { id: null, mobile: "", busy: false, ts: null, tsId: null, resending: false, resentAt: 0 };
+  var S = { id: null, mobile: "", busy: false, ts: null, tsId: null, spent: "", resending: false, resentAt: 0 };
   function $(id) { return doc.getElementById(id); }
   function val(id) { var e = $(id); return e ? String(e.value || "").trim() : ""; }
   function err(id, t) { var e = $(id); if (!e) return; e.textContent = t || ""; if (e.classList) { if (t) e.classList.add("show"); else e.classList.remove("show"); } }
@@ -53,6 +53,10 @@
     }).catch(function () {});
   }
   function tsToken() { try { return S.ts && S.tsId != null ? (S.ts.getResponse(S.tsId) || "") : ""; } catch (e) { return ""; } }
+  /* A bot-check token works ONCE (Cloudflare answers a second use as a duplicate). So the widget is reset after EVERY begin that
+     used it, passed or failed, and "change your details" resets it again if the token it holds is still the spent one: the next
+     press then sends a fresh token, never the 403 "let the check finish" with no box to see (review 30 Nov, fix round 3 MUST). */
+  function tsReset() { try { if (S.ts && S.tsId != null) S.ts.reset(S.tsId); } catch (e) {} }
   function src() { var m = /[?&]src=(hosts|website|cold_email|coaster)(?:&|$)/.exec(root.location && root.location.search || ""); return m ? m[1] : "hosts"; }
 
   /* ---- step 1: the four boxes ---- */
@@ -68,9 +72,11 @@
     err("hErr", "");
     var body = { name: d.name, mobile: d.mobile, business: d.business, email: d.email, src: src(), website: val("hWeb"), turnstile: tsToken() };
     var btn = $("hGo"); busy(btn, true, "Sending your code...");
+    S.spent = body.turnstile;
     return post("/host-signup/begin", body).then(function (j) {
       busy(btn, false, "Text me my code");
       if (j.ok && j.start_id) {
+        tsReset();   // the token is spent: a fresh one is ready while they type the code, for "change your details"
         S.id = j.start_id; S.mobile = d.mobile;
         $("hEnd").textContent = String(d.mobile).replace(/\D/g, "").slice(-3);
         clearCode(); show("hCode"); var c = $("hc1"); if (c && c.focus) c.focus();
@@ -78,8 +84,8 @@
       }
       err("hErr", j.error || WORDS.blip);
       if (j.field) { var f = $(({ name: "hName", mobile: "hMobile", business: "hBusiness", email: "hEmail" })[j.field] || "hName"); if (f && f.focus) f.focus(); }
-      try { if (S.ts && S.tsId != null) S.ts.reset(S.tsId); } catch (e) {}
-    }, function () { busy(btn, false, "Text me my code"); err("hErr", WORDS.blip); });
+      tsReset();
+    }, function () { busy(btn, false, "Text me my code"); err("hErr", WORDS.blip); tsReset(); });
   }
 
   /* ---- step 2: the code ---- */
@@ -143,7 +149,7 @@
     $("hCode").addEventListener("submit", check);
     wireBoxes();
     $("hResend").addEventListener("click", resend);
-    $("hChange").addEventListener("click", function () { S.id = null; show("hForm"); var n = $("hMobile"); if (n && n.focus) n.focus(); });
+    $("hChange").addEventListener("click", function () { S.id = null; if (S.spent && tsToken() === S.spent) tsReset(); show("hForm"); var n = $("hMobile"); if (n && n.focus) n.focus(); });
     turnstile();
   }
   root.VPHostSignup = { begin: begin, check: check, resend: resend, signinUrl: signinUrl, safeUrl: safeUrl, WORDS: WORDS, _state: S };

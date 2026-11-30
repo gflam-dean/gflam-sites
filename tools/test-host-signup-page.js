@@ -132,6 +132,43 @@ async function main() {
   W = boot(); W.location.search = '?src=evil'; ANSWER = contract(); fill(GOOD); await W.VPHostSignup.begin();
   check('an unknown src is sent as hosts', POSTS.filter(function (p) { return /begin/.test(p.path); })[0].body.src === 'hosts');
 
+  section('3b. The bot check token is used ONCE: a fresh one after every begin and on change your details (review 30 Nov, fix round 3 MUST)');
+  /* A fake Turnstile widget (interaction-only, so no box shows): a token works once at the Worker (Cloudflare answers a second
+     use as a duplicate, the 403 bot words); reset() empties it until the widget solves again (solve(), as it does unseen). */
+  function fakeTs() { return { n: 1, cur: 'tok1', resets: 0, failNext: false,
+    getResponse: function () { return this.cur; },
+    reset: function () { if (this.failNext) { this.failNext = false; throw new Error('widget gone'); } this.resets++; this.cur = ''; },
+    solve: function () { if (!this.cur) this.cur = 'tok' + (++this.n); } }; }
+  function botContract() {
+    var used = {}, base = contract();
+    return function (path, b) {
+      if (path === '/host-signup/begin') {
+        if (!b.turnstile || used[b.turnstile]) return { status: 403, body: { bot: true, error: 'Please let the check finish (the box above the button), then press the button again.' } };
+        used[b.turnstile] = true;
+      }
+      return base(path, b);
+    };
+  }
+  function bootTs() { W = boot(); ANSWER = botContract(); var T = fakeTs(); W.VPHostSignup._state.ts = T; W.VPHostSignup._state.tsId = 0; return T; }
+  function begins() { return POSTS.filter(function (p) { return p.path === '/host-signup/begin'; }); }
+  var T1 = bootTs(); fill(GOOD); await W.VPHostSignup.begin(); T1.solve();
+  fire('hChange', 'click'); var formBack = JSON.stringify(visible()) === '["hForm"]';
+  EL.hMobile.value = '0412 345 679'; T1.solve(); await W.VPHostSignup.begin();
+  var bs1 = begins();
+  check('begin ok, then change your details, then begin again: the FIRST press sends a FRESH token and reaches the code screen (never the 403 "let the check finish" with no box to see)',
+    formBack && bs1.length === 2 && bs1[0].body.turnstile === 'tok1' && bs1[1].body.turnstile && bs1[1].body.turnstile !== 'tok1' && JSON.stringify(visible()) === '["hCode"]' && !/let the check finish/.test(EL.hErr.textContent),
+    [formBack, bs1.map(function (p) { return p.body.turnstile; }), visible(), EL.hErr.textContent]);
+  var T2 = bootTs(); fill(GOOD); await W.VPHostSignup.begin();
+  check('a SUCCESSFUL begin resets the widget at once (its token is spent), so a fresh one is solving while they type the code', T2.resets === 1 && T2.cur === '', [T2.resets, T2.cur]);
+  var T3 = bootTs(); T3.failNext = true; fill(GOOD); await W.VPHostSignup.begin();
+  var r3a = T3.resets; fire('hChange', 'click'); var r3b = T3.resets; T3.solve(); await W.VPHostSignup.begin();
+  var bs3 = begins();
+  check('change your details resets a token that is STILL the spent one (here the reset after begin did not happen), and the next press works',
+    r3a === 0 && r3b === 1 && bs3.length === 2 && bs3[1].body.turnstile !== bs3[0].body.turnstile && JSON.stringify(visible()) === '["hCode"]', [r3a, r3b, bs3.map(function (p) { return p.body.turnstile; }), visible()]);
+  var T4 = bootTs(); fill(GOOD); await W.VPHostSignup.begin(); T4.solve(); var fresh4 = T4.cur;
+  fire('hChange', 'click');
+  check('change your details keeps a token that is already fresh (no needless reset that would make them wait for the check again)', T4.resets === 1 && T4.cur === fresh4 && fresh4 !== 'tok1', [T4.resets, T4.cur, fresh4]);
+
   section('4. House rules and switched off for everyone else');
   var text = (HTML + JS).replace(/<!--[\s\S]*?-->/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
   check('no em or en dashes in the page or its script', !/[—–]|&mdash;|&ndash;/.test(HTML + JS));
