@@ -526,6 +526,10 @@ function runLifted(fnText, over) {
   try { rqFn({ qseq:2, secs:20, options:[] }); } catch (e) {}
   show('a new question (the host skips on): the last one\'s recording stops and this one\'s is fetched in time', calls[0] === 'stop' && calls[1] === 'preload', JSON.stringify(calls));
 
+  print('\nthe console opens with both switches OFF (review G2 r9fri, S1)');
+  var GDEF = (H.match(/\n    autoReveal:true,[^\n]*/) || [''])[0];
+  show('the console\'s own starting state: double points OFF and the countdown OFF (a venue with nothing saved hears and doubles nothing)',
+       / doublePoints:false,/.test(GDEF) && / countdown:false,/.test(GDEF) && !/doublePoints:true|countdown:true/.test(GDEF), GDEF.slice(0, 60));
   print('\nthe badge words (Dean, 30 Nov 2026: "Double points round" on the TV and console for a round OTHER than the last; the phone keeps "Counts double")');
   show('TV: a doubled ROUND reads exactly "Double points round"', TV.words(2) === 'Double points round' && TV.words(true) === 'Double points round');
   show('TV: the last round and "the last N questions" keep Dean\'s 11 Nov words "Last round counts double"', TV.words(false) === 'Last round counts double' && TV.words(0) === 'Last round counts double');

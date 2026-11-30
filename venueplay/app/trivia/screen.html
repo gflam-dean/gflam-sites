@@ -778,7 +778,7 @@
     show("tvQ");
     $("tvQCount").textContent = (m.qi && m.qtotal) ? ("Question "+m.qi+" of "+m.qtotal) : "Question";
     /* DOUBLE POINTS (28 Sep 2026): the console flags the question; the Worker scores it. A whole round that
-       is double says "Double points round" from its first question (Dean, 7 Nov 2026). */
+       is double, other than the last round, says "Double points round" from its first question (Dean, 30 Nov 2026; the console sends dround 0 for the last round). */
     curQ.dround = m.double===true && Number(m.dround)>0;
     paintDouble($("tvQDbl"), m.double===true, curQ.dround, true);
     var qi=$("tvQImg"), lay=$("tvQ"), hasPic=!!(m.imageUrl && /^https?:\/\//i.test(String(m.imageUrl)));

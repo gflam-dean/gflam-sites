@@ -15346,7 +15346,7 @@ async function getPublicSnapshot(env, sessionId, pre) {
         // A paper night (migration 88): so a reloaded console knows to hold the answers back. Not a secret.
         paper: cfg.defer_reveal === true, round_size: cfg.defer_reveal === true ? (Number(cfg.round_size) || 10) : null,
         double_seqs: Array.isArray(cfg.double_seqs) ? cfg.double_seqs : [],   // migration 96: survives a console reload
-        double_round: Number(cfg.double_round) > 0 ? Number(cfg.double_round) : null,   // "Double points round" on a reloaded phone
+        double_round: Number(cfg.double_round) > 0 ? Number(cfg.double_round) : null,   // the round, for a reloaded console (the phone itself always says "Counts double", 30 Nov 2026)
         double_first_qi: Number(cfg.double_first_qi) > 0 ? Number(cfg.double_first_qi) : null,   // a reloaded console still puts the round intro up
       };
       const tg = await sbGet(env, 'vp_trivia_games',
