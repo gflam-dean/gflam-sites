@@ -259,5 +259,79 @@ function hostedBy() {
     T.S.msg[HA] = { text: T.previewWords({ teams: 1, venues: [1], month_cents: 250, rate_cents: 250, total_cents: 250, plan_on: true, part_month: [{ name: evil, from: '2026-12-29', days: 3, of_days: 31, team_count: 1, amount_cents: 24 }] }), bad: false };
     var h2 = T.listHtml(a.VPHostsHQ._t.S.data); return h2.indexOf('<img') < 0 && h2.indexOf(escd + ' 29 to 31 December 2026, 1 team, 3 of 31 days') >= 0; })());
 
+  /* f. EVERY QUESTION ON THE PAGE (queue/host-plan-fixes): HQ > Hosts never calls the browser's own confirm(), prompt()
+     or alert() (a native dialog stops the page; a kiosk browser answers it no without a word). Read with comments taken
+     out, the way the gate's own line reads every page; then the click flows run against the real Worker. */
+  print('\nf. HQ > HOSTS ASKS ON THE PAGE (vpAsk / vpAskText), NEVER WITH A NATIVE DIALOG');
+  var code = HQSRC.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/(^|[\s;{}()])\/\/[^\n]*/g, '$1');
+  var nat = code.match(/(^|[^\w$])(confirm|prompt|alert)\s*\(|\[\s*['"](confirm|prompt|alert)['"]\s*\]/g) || [];
+  check('vp-hosts-hq.js calls no confirm(), prompt() or alert() (bare, root., window. or by name), and asks with vpAsk / vpAskText',
+    nat.length === 0 && /root\.vpAsk\(m\)/.test(code) && /root\.vpAskText\(m, v\)/.test(code), nat);
+  var HQHTML = readFile('venueplay/app/hq.html');
+  check('hq.html loads /app/vp-ask.js before vp-hosts-hq.js', HQHTML.indexOf('<script src="/app/vp-ask.js"></script>') >= 0 &&
+    HQHTML.indexOf('<script src="/app/vp-ask.js"></script>') < HQHTML.indexOf('<script src="vp-hosts-hq.js"></script>'));
+  function hqBtn(attrs) {
+    var row = { getAttribute: function (k) { return k === 'data-vph-host' ? HA : null; } };
+    var b = { id: '', getAttribute: function (k) { return k in attrs ? attrs[k] : null; }, closest: function (sel) { return sel === 'button' ? b : row; } };
+    return { target: b };
+  }
+  a.world();
+  a.DB.vp_host_venues = [{ id: a.U(301), host_id: HA, venue_id: a.V1, games: ['trivia'], nights: [], team_count: 6, pending_team_count: null, status: 'active', started_at: '2026-11-01T00:00:00Z' }];
+  a.onDay('2026-11-20');
+  await previewAndRecord(HA, '2026-12-01', '2027-01-01', 'INV-F');
+  var FB = a.DB.vp_host_bills[0];
+  a.confirm = a.prompt = a.alert = function () { throw new Error('a native browser dialog was called'); };
+  delete a.vpAsk; delete a.vpAskText;
+  a.FORM = { 'data-vph-ps': '2026-12-01', 'data-vph-pe': '2027-01-01', 'data-vph-amt': '15.00', 'data-vph-ref': 'X' };
+  A.evalScript('document.querySelector = function (sel) { var m = /^\\[([a-z\\-]+)="/.exec(sel); return m && m[1] in FORM ? { value: FORM[m[1]] } : null; };');
+  await a.VPHostsHQ.load();
+  var evN = a.DB.vp_host_events.length, planWas = a.DB.vp_host_accounts[0].plan_on;
+  var noHelper = [];
+  noHelper.push(await T.onClick(hqBtn({ 'data-vph-act': 'plan', 'data-on': planWas ? '0' : '1', 'data-name': 'Quiz Co A' })));
+  noHelper.push(await T.onClick(hqBtn({ 'data-vph-act': 'end', 'data-link': a.U(301), 'data-name': 'V1' })));
+  noHelper.push(await T.onClick(hqBtn({ 'data-vph-act': 'bstatus', 'data-bill': FB.id, 'data-to': 'void' })));
+  noHelper.push(await T.onClick(hqBtn({ 'data-vph-act': 'record', 'data-host': HA })));
+  check('no vp-ask.js on the page: every asking button (hand billing, Take off the plan, Void, Record) answers no and sends nothing',
+    noHelper.every(function (x) { return x === undefined; }) && a.DB.vp_host_events.length === evN && a.DB.vp_host_accounts[0].plan_on === planWas &&
+    a.DB.vp_host_venues[0].status === 'active' && FB.status === 'recorded' && a.DB.vp_host_bills.length === 1, [noHelper, a.DB.vp_host_events.length - evN]);
+  A.evalScript('var ASKS = [], ANS = [];' +
+    'globalThis.vpAsk = function (m) { ASKS.push(["ask", m]); var y = ANS.length ? ANS.shift() : true; return new Promise(function (res) { setTimeout(function () { res(y); }, 0); }); };' +
+    'globalThis.vpAskText = function (m, v) { ASKS.push(["text", m, v]); var y = ANS.length ? ANS.shift() : null; return new Promise(function (res) { setTimeout(function () { res(y); }, 0); }); };');
+  a.ANS = [false];
+  await T.onClick(hqBtn({ 'data-vph-act': 'plan', 'data-on': '0', 'data-name': 'Quiz Co A' }));
+  check('hand billing: asked on the page in the same words; Cancel changes nothing',
+    a.ASKS.length === 1 && a.ASKS[0][1] === T.billingAskWords('Quiz Co A', false) && a.DB.vp_host_accounts[0].plan_on === true && a.DB.vp_host_events.length === evN, a.ASKS);
+  a.ASKS.length = 0; a.ANS = [true];
+  await T.onClick(hqBtn({ 'data-vph-act': 'plan', 'data-on': '0', 'data-name': 'Quiz Co A' }));
+  check('...OK turns it off through the real Worker, after the answer (async), and the tab says so', a.DB.vp_host_accounts[0].plan_on === false && /Hand billing is off for this host\./.test(T.S.msg[HA].text), T.S.msg[HA]);
+  await a.call('/admin/host-plan/manual-billing', { host_id: HA, on: true }, ADMIN);
+  a.onDay('2026-12-05');
+  await a.VPHostsHQ.load();
+  a.ASKS.length = 0; a.ANS = [true, null];
+  await T.onClick(hqBtn({ 'data-vph-act': 'bstatus', 'data-bill': FB.id, 'data-to': 'void' }));
+  a.ASKS.length = 0; a.ANS = [true, '   '];
+  await T.onClick(hqBtn({ 'data-vph-act': 'bstatus', 'data-bill': FB.id, 'data-to': 'void' }));
+  check('Void: Cancel on the reason, or a reason of only spaces, voids nothing', FB.status === 'recorded' && a.ASKS.length === 2, [FB.status, a.ASKS]);
+  a.ASKS.length = 0; a.ANS = [true, '  wrong count  '];
+  await T.onClick(hqBtn({ 'data-vph-act': 'bstatus', 'data-bill': FB.id, 'data-to': 'void' }));
+  check('Void of a started month: the warning, then the reason, both on the page in the same words; the bill is void with the reason trimmed',
+    a.ASKS.length === 2 && a.ASKS[0][0] === 'ask' && a.ASKS[0][1] === 'Voiding this bill means December 2026 cannot be billed again. $15.00 will not be charged. Continue?' &&
+    a.ASKS[1][0] === 'text' && a.ASKS[1][1] === 'Void this bill? It stays on record as void and cannot be undone. Say why:' && a.ASKS[1][2] === '' &&
+    FB.status === 'void' && a.DB.vp_host_events.some(function (e) { return e.action === 'host_bill_void' && e.detail && e.detail.reason === 'wrong count'; }), [a.ASKS, FB.status]);
+  a.onDay('2026-12-20');
+  a.FORM['data-vph-ps'] = '2027-01-01'; a.FORM['data-vph-pe'] = '2027-02-01';
+  a.ASKS.length = 0; a.ANS = [true];
+  await T.onClick(hqBtn({ 'data-vph-act': 'record', 'data-host': HA }));
+  var janB = a.DB.vp_host_bills.filter(function (b) { return b.period_start === '2027-01-01'; });
+  check('Record a bill: asked on the page with the amount and period; OK records it once', a.ASKS.length === 1 &&
+    a.ASKS[0][1].indexOf('Record a bill of $15.00 for 2027-01-01 to 2027-02-01? Nothing is charged or sent.') === 0 && janB.length === 1 && /Recorded \$15\.00/.test(T.S.msg[HA].text), [a.ASKS, T.S.msg[HA]]);
+  a.ASKS.length = 0; a.ANS = [false];
+  await T.onClick(hqBtn({ 'data-vph-act': 'end', 'data-link': a.U(301), 'data-name': 'V1' }));
+  var endNo = a.DB.vp_host_venues[0].status;
+  a.ASKS.length = 0; a.ANS = [true];
+  await T.onClick(hqBtn({ 'data-vph-act': 'end', 'data-link': a.U(301), 'data-name': 'V1' }));
+  check('Take off the plan: asked on the page; Cancel leaves the venue on, OK takes it off', endNo === 'active' && a.ASKS.length === 1 &&
+    a.ASKS[0][1] === 'Take V1 off this host\'s plan? Their access there goes too.' && a.DB.vp_host_venues[0].status === 'ended', [endNo, a.ASKS]);
+
   print('\n' + (bad ? bad + ' of ' + ran + ' checks failed' : 'ALL ' + ran + ' CHECKS PASSED'));
 })().catch(function (e) { print('FAIL the suite threw: ' + (e && e.stack || e)); });

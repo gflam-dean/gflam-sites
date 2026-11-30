@@ -7,7 +7,8 @@
      list         every host, their venues, team counts and bills
      host-save    a host's status (pending, active, paused) and details
      manual-billing  the hand-billing switch (plan_on): HQ bills this host by hand and records the bills here. A paused
-                  host has no button (the Worker leaves it as it is); with it off, Record a bill is not offered
+                  host has no button (the Worker leaves it as it is), nor does a host still setting up (it must be Live
+                  first); with it off, Record a bill is not offered
      venue-link   put a venue on a host's plan (the Worker refuses a venue with its own account or group)
      venue-access Give access: the host's login runs the games at that venue
      venue-end    take a venue off the host's plan
@@ -129,6 +130,9 @@
      none (the Worker leaves a paused host's hand billing as it is), and says so. */
   function billingSwitchHtml(h) {
     if (h.status === "paused") return '<span class="note" style="margin:0" data-vph-planheld>Paused: hand billing is left as it is.</span> ';
+    /* A host still setting up cannot have hand billing turned on (the Worker refuses: the lock and the account line count
+       only a Live host). Make them Live first. One found with it on can still be turned off. */
+    if (h.status === "pending" && !h.plan_on) return '<span class="note" style="margin:0" data-vph-planpending>Setting up: make them Live first, then hand billing can go on.</span> ';
     return '<button class="btn ghost" data-vph-act="plan" data-host="' + esc(h.id) + '" data-on="' + (h.plan_on ? "0" : "1") + '" data-name="' + esc(h.trading_name) + '">'
       + (h.plan_on ? "Turn hand billing off" : "Turn hand billing on") + "</button> ";
   }
@@ -258,6 +262,11 @@
     });
   }
   function q(sel) { return doc.querySelector(sel); }
+  /* EVERY QUESTION IS ASKED ON THE PAGE (vp-ask.js, loaded by hq.html), never with the browser's own dialogs: a native
+     dialog stops the whole page and a kiosk browser answers it "no" without a word (the gate's rule). Each resolves to
+     the answer; with no helper on the page the answer is no, so nothing is sent. */
+  function ask(m) { return typeof root.vpAsk === "function" ? Promise.resolve(root.vpAsk(m)).then(function (y) { return y === true; }) : Promise.resolve(false); }
+  function askText(m, v) { return typeof root.vpAskText === "function" ? Promise.resolve(root.vpAskText(m, v)) : Promise.resolve(null); }
   function onClick(e) {
     var t = e.target.closest && e.target.closest("button"); if (!t) return;
     if (t.id === "vphRefresh") { load(); return; }
@@ -265,13 +274,18 @@
     var row = t.closest("[data-vph-host]"), hostId = row ? row.getAttribute("data-vph-host") : "";
     if (kind === "plan") {
       var on = t.getAttribute("data-on") === "1";
-      if (root.confirm && !root.confirm(billingAsk(t.getAttribute("data-name") || "this host", on))) return;
-      return act(hostId, ACT.plan(hostId, on));
+      return ask(billingAsk(t.getAttribute("data-name") || "this host", on)).then(function (yes) {
+        if (!yes) return;
+        return act(hostId, ACT.plan(hostId, on));
+      });
     }
     if (kind === "access") return act(hostId, ACT.access(t.getAttribute("data-link")));
     if (kind === "end") {
-      if (root.confirm && !root.confirm("Take " + (t.getAttribute("data-name") || "this venue") + " off this host's plan? Their access there goes too.")) return;
-      return act(hostId, ACT.end(t.getAttribute("data-link"), "HQ"));
+      var link = t.getAttribute("data-link");
+      return ask("Take " + (t.getAttribute("data-name") || "this venue") + " off this host's plan? Their access there goes too.").then(function (yes) {
+        if (!yes) return;
+        return act(hostId, ACT.end(link, "HQ"));
+      });
     }
     if (kind === "link") {
       var vid = String((q('[data-vph-venue="' + hostId + '"]') || {}).value || "").trim();
@@ -290,31 +304,30 @@
       if (r.error) return say(hostId, r.error, true);
       var pv = S.preview[hostId], same = pv && pv.period_start === r.act[1].period_start;
       var miss = (same && pv.missed && pv.missed.words ? " " + pv.missed.words : "") + (same ? countWarn(pv) : "");
-      if (root.confirm && !root.confirm("Record a bill of " + money(r.act[1].amount_cents) + " for " + r.act[1].period_start + " to " + r.act[1].period_end + "? Nothing is charged or sent." + miss)) return;
       /* A catch-up line at today's count needs its own yes (round 4, F1). Known from this tab's preview: asked now. Not
          known (a reload, a second tab): the Worker refuses with count_warnings, and the same question is asked then. */
       var pw = same ? (pv.count_warnings || []) : [];
-      if (pw.length) {
-        if (!root.confirm || !root.confirm(countAsk(pw))) return;
-        return act(hostId, withCountOk(r.act));
-      }
-      return act(hostId, r.act).then(function (j) {
-        if (!j || j._status !== 409 || !j.needs_today_count_ok || !(j.count_warnings || []).length) return j;
-        if (!root.confirm || !root.confirm(countAsk(j.count_warnings))) return j;
-        return act(hostId, withCountOk(r.act));
+      return ask("Record a bill of " + money(r.act[1].amount_cents) + " for " + r.act[1].period_start + " to " + r.act[1].period_end + "? Nothing is charged or sent." + miss).then(function (yes) {
+        if (!yes) return;
+        if (pw.length) return ask(countAsk(pw)).then(function (ok) { if (!ok) return; return act(hostId, withCountOk(r.act)); });
+        return act(hostId, r.act).then(function (j) {
+          if (!j || j._status !== 409 || !j.needs_today_count_ok || !(j.count_warnings || []).length) return j;
+          return ask(countAsk(j.count_warnings)).then(function (ok) { return ok ? act(hostId, withCountOk(r.act)) : j; });
+        });
       });
     }
     if (kind === "bstatus") {
-      var to = t.getAttribute("data-to");
-      var why = "";
-      if (to === "void") {
-        if (!root.prompt) return;
-        var warn = voidWarning(findBill(t.getAttribute("data-bill")));
-        if (warn && (!root.confirm || !root.confirm(warn))) return;
-        why = String(root.prompt("Void this bill? It stays on record as void and cannot be undone. Say why:", "") || "").trim();
-        if (!why) return;
-      }
-      return act(hostId, ACT.bstatus(t.getAttribute("data-bill"), to, why));
+      var to = t.getAttribute("data-to"), billId = t.getAttribute("data-bill");
+      if (to !== "void") return act(hostId, ACT.bstatus(billId, to, ""));
+      var warn = voidWarning(findBill(billId));
+      return (warn ? ask(warn) : Promise.resolve(true)).then(function (go) {
+        if (!go) return;
+        return askText("Void this bill? It stays on record as void and cannot be undone. Say why:", "").then(function (typed) {
+          var why = String(typed || "").trim();
+          if (!why) return;
+          return act(hostId, ACT.bstatus(billId, to, why));
+        });
+      });
     }
   }
   function start() {
@@ -327,6 +340,6 @@
     })();
   }
 
-  root.VPHostsHQ = { load: load, _t: { S: S, listHtml: listHtml, hostHtml: hostHtml, ACT: ACT, act: act, onClick: onClick, cents: cents, recordFrom: recordFrom, previewWords: previewWords, voidWarning: voidWarning, countAsk: countAsk } };
+  root.VPHostsHQ = { load: load, _t: { S: S, listHtml: listHtml, hostHtml: hostHtml, ACT: ACT, act: act, onClick: onClick, cents: cents, recordFrom: recordFrom, previewWords: previewWords, voidWarning: voidWarning, countAsk: countAsk, billingSwitchHtml: billingSwitchHtml, billingAskWords: billingAsk } };
   if (doc && doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", start); else if (doc) start();
 })(typeof window !== "undefined" ? window : this);

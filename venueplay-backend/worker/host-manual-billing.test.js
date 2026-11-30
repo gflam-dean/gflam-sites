@@ -224,7 +224,9 @@ var SW = '/admin/host-plan/manual-billing';
   globalThis.document = { readyState: 'complete', getElementById: function (id) { return ELS[id] || null; }, querySelector: function () { return null; } };
   globalThis.VP = { getClient: function () { return { auth: { getSession: function () { return Promise.resolve({ data: { session: CUR ? { access_token: CUR } : null } }); } } }; } };
   globalThis.VP_HOSTS_API = 'https://hq.example';
-  globalThis.confirm = function (t) { CONFIRMS.push(t); return CONFIRM_ANS; };
+  /* HQ asks on the page (vp-ask.js): vpAsk answers later, as the real one does. A native dialog throws. */
+  globalThis.vpAsk = function (t) { CONFIRMS.push(t); var y = CONFIRM_ANS; return new Promise(function (res) { Promise.resolve().then(function () { res(y); }); }); };
+  globalThis.confirm = globalThis.prompt = globalThis.alert = function () { throw new Error('HQ > Hosts called a native browser dialog'); };
   var underFetch = globalThis.fetch;
   globalThis.fetch = function (url, opts) {
     var u = String(url);
@@ -253,6 +255,11 @@ var SW = '/admin/host-plan/manual-billing';
   check('preview, hand billing OFF (real Worker answer): says plainly no bill can be recorded, never "type" it', pvOff.status === 200 && pvOff.body.plan_on === false && /Total \$[0-9.,]+\. Hand billing is off for this host, so no bill can be recorded\. Turn it on first\.$/.test(wOff) && !/type|To record it|The plan is off/.test(wOff), wOff);
   check('...the preview and the Record box say the same words while off (one copy)', /data-vph-recordoff[^>]*>([^<]+)</.exec(hB)[1] === wOff.slice(wOff.indexOf('Hand billing is off')), [wOff, hB.slice(0, 200)]);
   check('...plan_on missing or not exactly true reads as off (never offers to type a bill)', !/type/.test(T.previewWords({ teams: 1, venues: [], total_cents: 250 })) && !/type/.test(T.previewWords({ teams: 1, venues: [], total_cents: 250, plan_on: 'true' })));
+  var hC = hostBlock(HC);
+  check('a host still SETTING UP (pending) with hand billing off has no switch-on button, and says to make them Live first',
+    hC.indexOf('data-vph-act="plan"') < 0 && /data-vph-planpending[^>]*>Setting up: make them Live first, then hand billing can go on\.</.test(hC), hC.slice(0, 600));
+  var pendOn = T.hostHtml(Object.assign({}, DB.vp_host_accounts[2], { plan_on: true, venues: [], bills: [] }), 'advance');
+  check('...one found with it ON still gets the Turn hand billing off button (the safe way)', /data-vph-act="plan"[^>]*data-on="0"[^>]*>Turn hand billing off</.test(pendOn) && pendOn.indexOf('data-vph-planpending') < 0, pendOn.slice(0, 600));
   var paused = T.hostHtml(Object.assign({}, DB.vp_host_accounts[1], { status: 'paused', venues: [], bills: [] }), 'advance');
   check('a paused host has no switch button, and says why', paused.indexOf('data-vph-act="plan"') < 0 && /data-vph-planheld[^>]*>Paused: hand billing is left as it is\.</.test(paused), paused.slice(0, 600));
   var a0 = T.ACT.plan(HB, true);
@@ -264,7 +271,7 @@ var SW = '/admin/host-plan/manual-billing';
     return { target: b };
   }
   CONFIRM_ANS = false; CONFIRMS = []; LOG = [];
-  var n0 = T.onClick(btn(HB, true));
+  var n0 = await T.onClick(btn(HB, true));
   check('the button asks first, and Cancel sends nothing', CONFIRMS.length === 1 && /hand billing on/i.test(CONFIRMS[0]) && /Nothing is charged or sent/.test(CONFIRMS[0]) && n0 === undefined && acctWrites().length === 0 && host(HB).plan_on === false, CONFIRMS);
   CONFIRM_ANS = true; CONFIRMS = [];
   var y0 = await T.onClick(btn(HB, true));

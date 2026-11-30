@@ -479,11 +479,11 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   var bp = await T.act(HA, T.ACT.bstatus(b0.id, 'paid'));
   var bback = await T.act(HA, T.ACT.bstatus(b0.id, 'invoiced'));
   check('Paid, and a paid bill never goes back to invoiced (the Worker refuses, the words shown)', !bp.error && DB.vp_host_bills[0].status === 'paid' && !!bback.error && T.S.msg[HA].bad === true && DB.vp_host_bills[0].status === 'paid', [bp, bback]);
-  check('Void asks first for a reason, and stops on Cancel or an empty reason', /why = String\(root\.prompt\("Void this bill\? It stays on record as void and cannot be undone\. Say why:", ""\) \|\| ""\)\.trim\(\);\n        if \(!why\) return;/.test(HQSRC));
-  check('Record asks first with the amount and period, and stops on No', /if \(root\.confirm && !root\.confirm\("Record a bill of " \+ money\(r\.act\[1\]\.amount_cents\)[^\n]*Nothing is charged or sent\." \+ miss\)\) return;/.test(HQSRC));
+  check('Void asks first for a reason, on the page (vpAskText), and stops on Cancel or an empty reason', /return askText\("Void this bill\? It stays on record as void and cannot be undone\. Say why:", ""\)\.then\(function \(typed\) \{\n\s*var why = String\(typed \|\| ""\)\.trim\(\);\n\s*if \(!why\) return;/.test(HQSRC));
+  check('Record asks first with the amount and period, on the page (vpAsk), and stops on No', /return ask\("Record a bill of " \+ money\(r\.act\[1\]\.amount_cents\)[^\n]*Nothing is charged or sent\." \+ miss\)\.then\(function \(yes\) \{\n\s*if \(!yes\) return;/.test(HQSRC));
   var en3 = await T.act(HA, T.ACT.end(DB.vp_host_venues[2].id, 'HQ'));
   check('Take off the plan ends the link and the access with it', !en3.error && DB.vp_host_venues[2].status === 'ended' && en3.access === 'removed', en3);
-  check('the End button asks first, and stops on No', /if \(root\.confirm && !root\.confirm\("Take " \+[^\n]*\)\) return;/.test(HQSRC));
+  check('the End button asks first, on the page (vpAsk), and stops on No', /return ask\("Take " \+[^\n]*\)\.then\(function \(yes\) \{\n\s*if \(!yes\) return;/.test(HQSRC));
   check('hq.html loads the module once, after the help desk', (readFile('venueplay/app/hq.html').match(/<script src="vp-hosts-hq\.js"><\/script>/g) || []).length === 1);
   check('the tab is made hidden and only shown on an ok list', /b\.id = "vphTab"; b\.hidden = true;/.test(HQSRC) && /if \(!d\.ok\) \{ if \(tab\) tab\.hidden = true; return d; \}/.test(HQSRC));
   globalThis.fetch = underFetch;
@@ -923,8 +923,10 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
     return { target: b };
   }
   var ASKED = [], SAY = { confirm: true, prompt: 'wrong ref' };
-  globalThis.confirm = function (m) { ASKED.push(['confirm', m]); return SAY.seq && SAY.seq.length ? SAY.seq.shift() : SAY.confirm; };
-  globalThis.prompt = function (m) { ASKED.push(['prompt', m]); return SAY.prompt; };
+  /* HQ asks on the page (vp-ask.js): vpAsk / vpAskText answer later, as the real ones do. A native dialog throws. */
+  globalThis.vpAsk = function (m) { ASKED.push(['confirm', m]); var y = SAY.seq && SAY.seq.length ? SAY.seq.shift() : SAY.confirm; return new Promise(function (res) { Promise.resolve().then(function () { res(y); }); }); };
+  globalThis.vpAskText = function (m, v) { ASKED.push(['prompt', m]); return Promise.resolve(SAY.prompt); };
+  globalThis.confirm = globalThis.prompt = globalThis.alert = function () { throw new Error('HQ > Hosts called a native browser dialog'); };
   world();
   await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 3000 }, ADMIN);
   var dec = DB.vp_host_bills[0];
