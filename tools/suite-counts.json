@@ -1723,6 +1723,10 @@
   "checks": 18,
   "counted_by": "lines"
  },
+ "tools/test-trial-ads.js": {
+  "checks": 73,
+  "counted_by": "lines"
+ },
  "tools/test-trial-cancel-alert.js": {
   "checks": 22,
   "counted_by": "lines"
