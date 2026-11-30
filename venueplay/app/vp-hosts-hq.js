@@ -24,7 +24,7 @@
   "use strict";
   var doc = root.document;
   var API = root.VP_HOSTS_API || "https://api.venueplay.com.au";
-  var S = { data: null, loading: false, msg: {} };
+  var S = { data: null, loading: false, msg: {}, preview: {} };
   var GAMES = [["trivia", "Trivia"], ["musical", "Musical bingo"]];   // trivia first, always
   var STATUS = { pending: "Setting up", active: "Live", paused: "Paused", ended: "Closed" };
   var UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
@@ -206,8 +206,9 @@
       var words = j.warning ? j.warning : a[0] === "/admin/host-plan/bill-preview" ? previewWords(j)
         : a[0] === "/admin/host-plan/bill-record" ? "Recorded " + money(j.bill && j.bill.amount_cents) + ". Nothing was charged or sent."
         : "Done.";
-      S.msg[hostId] = { text: words, bad: !!j.warning };
-      if (a[0] === "/admin/host-plan/bill-preview") { draw(); return j; }
+      // A missed month is money not charged: red, like a warning (review 30 Nov round 2, S1).
+      S.msg[hostId] = { text: words, bad: !!j.warning || !!(a[0] === "/admin/host-plan/bill-preview" && j.missed) };
+      if (a[0] === "/admin/host-plan/bill-preview") { S.preview[hostId] = j; draw(); return j; }
       return load().then(function () { draw(); return j; });
     });
   }
@@ -238,7 +239,8 @@
       var r = recordFrom(hostId, (q('[data-vph-ps="' + hostId + '"]') || {}).value, (q('[data-vph-pe="' + hostId + '"]') || {}).value,
         (q('[data-vph-amt="' + hostId + '"]') || {}).value, (q('[data-vph-ref="' + hostId + '"]') || {}).value);
       if (r.error) return say(hostId, r.error, true);
-      if (root.confirm && !root.confirm("Record a bill of " + money(r.act[1].amount_cents) + " for " + r.act[1].period_start + " to " + r.act[1].period_end + "? Nothing is charged or sent.")) return;
+      var pv = S.preview[hostId], miss = pv && pv.period_start === r.act[1].period_start && pv.missed && pv.missed.words ? " " + pv.missed.words : "";
+      if (root.confirm && !root.confirm("Record a bill of " + money(r.act[1].amount_cents) + " for " + r.act[1].period_start + " to " + r.act[1].period_end + "? Nothing is charged or sent." + miss)) return;
       return act(hostId, r.act);
     }
     if (kind === "bstatus") {

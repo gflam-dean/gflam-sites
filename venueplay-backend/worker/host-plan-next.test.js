@@ -480,7 +480,7 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   var bback = await T.act(HA, T.ACT.bstatus(b0.id, 'invoiced'));
   check('Paid, and a paid bill never goes back to invoiced (the Worker refuses, the words shown)', !bp.error && DB.vp_host_bills[0].status === 'paid' && !!bback.error && T.S.msg[HA].bad === true && DB.vp_host_bills[0].status === 'paid', [bp, bback]);
   check('Void asks first for a reason, and stops on Cancel or an empty reason', /why = String\(root\.prompt\("Void this bill\? It stays on record as void and cannot be undone\. Say why:", ""\) \|\| ""\)\.trim\(\);\n        if \(!why\) return;/.test(HQSRC));
-  check('Record asks first with the amount and period, and stops on No', /if \(root\.confirm && !root\.confirm\("Record a bill of " \+ money\(r\.act\[1\]\.amount_cents\)[^\n]*Nothing is charged or sent\."\)\) return;/.test(HQSRC));
+  check('Record asks first with the amount and period, and stops on No', /if \(root\.confirm && !root\.confirm\("Record a bill of " \+ money\(r\.act\[1\]\.amount_cents\)[^\n]*Nothing is charged or sent\." \+ miss\)\) return;/.test(HQSRC));
   var en3 = await T.act(HA, T.ACT.end(DB.vp_host_venues[2].id, 'HQ'));
   check('Take off the plan ends the link and the access with it', !en3.error && DB.vp_host_venues[2].status === 'ended' && en3.access === 'removed', en3);
   check('the End button asks first, and stops on No', /if \(root\.confirm && !root\.confirm\("Take " \+[^\n]*\)\) return;/.test(HQSRC));
@@ -903,6 +903,28 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   check('N2 (a): Yes, then the reason: the bill is void', ASKED.length === 2 && ASKED[0][0] === 'confirm' && ASKED[1][0] === 'prompt' && DB.vp_host_bills[0].status === 'void', ASKED);
   check('N2 (a): the warning is on the Brisbane day: 1 Dec 00:30 Brisbane (30 Nov UTC) has started December, 30 Nov 23:30 has not',
     T.voidWarning({ period_start: '2026-12-01', amount_cents: 3000 }, Date.parse('2026-11-30T14:30:00Z')) !== '' && T.voidWarning({ period_start: '2026-12-01', amount_cents: 3000 }, Date.parse('2026-11-30T13:30:00Z')) === '');
+  // S1: the missed-month words are red in the preview and repeated in the Record confirm, with the money.
+  world();
+  await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 3000 }, ADMIN);
+  onDay('2027-01-20');   // nobody billed January
+  await VPHostsHQ.load();
+  var s1p = await T.act(HA, T.ACT.preview(HA, '2027-02-01', '2027-03-01'));
+  check('S1: the preview with a missed month is shown red, with the money in it', !s1p.error && T.S.msg[HA].bad === true && /No bill covers January 2027 \(none was recorded\)\. \$30\.00 for those days/.test(T.S.msg[HA].text), T.S.msg[HA]);
+  var FORM = { 'data-vph-ps': '2027-02-01', 'data-vph-pe': '2027-03-01', 'data-vph-amt': '30.00', 'data-vph-ref': 'INV-9' };
+  var qsWas = globalThis.document.querySelector;
+  globalThis.document.querySelector = function (sel) { var m = /^\[([a-z\-]+)="/.exec(sel); return m && m[1] in FORM ? { value: FORM[m[1]] } : null; };
+  ASKED = []; SAY.confirm = false;
+  await T.onClick(btn({ 'data-vph-act': 'record', 'data-host': HA }, HA));
+  check('S1: the Record confirm repeats the missed-month words and the money; No records nothing',
+    ASKED.length === 1 && ASKED[0][0] === 'confirm' && ASKED[0][1].indexOf('Record a bill of $30.00 for 2027-02-01 to 2027-03-01? Nothing is charged or sent. No bill covers January 2027 (none was recorded). $30.00 for those days') === 0 && DB.vp_host_bills.length === 1, ASKED);
+  FORM['data-vph-ps'] = '2027-03-01'; FORM['data-vph-pe'] = '2027-04-01'; ASKED = [];
+  await T.onClick(btn({ 'data-vph-act': 'record', 'data-host': HA }, HA));
+  check('S1: ...but not for another period than the one previewed', ASKED.length === 1 && / Nothing is charged or sent\.$/.test(ASKED[0][1]), ASKED);
+  var s1Plain = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2027-02-01', period_end: '2027-03-01', amount_cents: 3000 }, ADMIN);
+  onDay('2027-02-20');
+  await T.act(HA, T.ACT.preview(HA, '2027-03-01', '2027-04-01'));
+  check('S1: a preview with nothing missed is not red', s1Plain.status === 200 && T.S.msg[HA].bad === false, T.S.msg[HA]);
+  globalThis.document.querySelector = qsWas; SAY.confirm = true;
   globalThis.fetch = underFetch;
 
   print('');
