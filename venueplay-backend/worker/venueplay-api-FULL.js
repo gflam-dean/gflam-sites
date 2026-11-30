@@ -4931,6 +4931,7 @@ const VHS_WORDS = {
   later: 'We can\'t send a code just now. Please try again later.',
   held: 'Thanks, we\'ll get you set up, usually within a business day.',
   already: 'You already have a host account. Sign in with your mobile.',
+  code_wrong_newest: 'That code is not right. Use the code in the newest text.',   // after Send it again (fix round 2; copy: Dean)
 };
 function vhsOn(env) { return String(env.HOST_SIGNUP || '').trim().toLowerCase() === 'on' && !vpsStartOff(env); }
 function vhsOff(json) { return json({ error: VHS_WORDS.off, off: true }, 503); }
@@ -5004,6 +5005,7 @@ async function vhsMint(env, f, madeAt, after) {
   if (!h) return null;
   const p = { v: VHS_TOKEN_V, n: nonce, m: f.mobile, nm: f.name, b: f.business, e: f.email, s: f.src,
     t: madeAt || Date.now(), i: i, x: Date.now() + VPS_START_CODE_MIN * 60000, h: h };
+  if (after) p.r = 1;   // minted by Send it again: a wrong code then is most likely the older text
   const body = vhsB64(JSON.stringify(p));
   const sig = await vhsSign(env, body);
   return sig ? { token: body + '.' + sig, code: code, p: p } : null;
@@ -5260,7 +5262,7 @@ async function vhsVerify(request, env, json) {
   if (latest === null) return json({ error: VPS_START_WORDS.blip }, 503);
   if (!latest) return json({ error: VPS_START_WORDS.code_gone, gone: true }, 410);   // a later code was sent to this mobile
   if (!(await helpLimit(env, 'hsv:' + p.n, VHS_TRIES, VHS_TRIES_WINDOW))) return json({ error: VPS_START_WORDS.code_gone, gone: true }, 410);
-  if (code.length !== 6 || p.h !== (await vhsCodeHash(env, p.n, code))) return json({ error: VPS_START_WORDS.code_wrong }, 400);
+  if (code.length !== 6 || p.h !== (await vhsCodeHash(env, p.n, code))) return json({ error: p.r ? VHS_WORDS.code_wrong_newest : VPS_START_WORDS.code_wrong }, 400);
   // The login on this mobile, read BEFORE anything is made. A read that will not answer makes nothing.
   let login;
   try { login = await vpaFindAuthUser(env, { phone: p.m }, true); }

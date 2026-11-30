@@ -35558,6 +35558,10 @@ MUTATIONS = [
      "const VHS_TRIES_WINDOW = 86400;",
      "const VHS_TRIES_WINDOW = 900;",
      'the five code tries run on 15-minute windows (up to ten tries across a window edge)'),
+    ('test-host-signup-worker.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "return json({ error: p.r ? VHS_WORDS.code_wrong_newest : VPS_START_WORDS.code_wrong }, 400);",
+     "return json({ error: VPS_START_WORDS.code_wrong }, 400);",
+     'after Send it again a wrong (older) code gets no pointer to the newest text'),
 ]
 
 

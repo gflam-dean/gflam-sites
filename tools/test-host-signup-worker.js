@@ -351,6 +351,12 @@ async function main() {
   check('both texts carry the host sign-up\'s own SMS source (webhook-id vphost_...), never venue sign-up\'s vpstart_ (review SHOULD 7)', TEXTS.length === 2 && TEXTS.every(function (t) { return /^vphost_[0-9a-f]{32}$/.test(String(t.id)); }), TEXTS.map(function (t) { return t.id; }));
   var rsj = await call('/host-signup/resend', { start_id: 'junk' });
   check('a resend for a start that is not one: the same ok answer, nothing sent', rsj.body.ok && !rsj.body.start_id && TEXTS.length === 2);
+  world();
+  var nw = await call('/host-signup/begin', four()), nwOld = lastCode(), nwr = await call('/host-signup/resend', { start_id: nw.body.start_id });
+  var nwWrong = await call('/host-signup/verify', { start_id: nwr.body.start_id, code: nwOld === lastCode() ? '000000' : nwOld });
+  var nb = await call('/host-signup/begin', four({ mobile: '0400 777 888' })), nbWrong = await call('/host-signup/verify', { start_id: nb.body.start_id, code: lastCode() === '000000' ? '111111' : '000000' });
+  check('a wrong code AFTER Send it again (the old text typed): one plain line pointing at the newest text; a wrong code with no resend keeps the usual words (review fix round 2 SHOULD)',
+    nwWrong.status === 400 && nwWrong.body.error === 'That code is not right. Use the code in the newest text.' && nbWrong.status === 400 && nbWrong.body.error === 'That code is not right. Check the text and try again.', [nwWrong, nbWrong]);
 
   section('3c. The code\'s hash is a real HMAC under the vhs key (review 30 Nov, SHOULD 6)');
   function b64u(bytes) { var A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_', o = ''; for (var i = 0; i < bytes.length; i += 3) { var n = (bytes[i] << 16) | ((bytes[i + 1] || 0) << 8) | (bytes[i + 2] || 0); o += A[(n >> 18) & 63] + A[(n >> 12) & 63]; if (i + 1 < bytes.length) o += A[(n >> 6) & 63]; if (i + 2 < bytes.length) o += A[n & 63]; } return o; }
