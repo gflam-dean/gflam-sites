@@ -19,6 +19,9 @@ game Worker in jsc, which now saves game_prefs as the SQL does, merged) and chec
       3 times then steady; the LAST round keeps Dean's 11 Nov words "Last round counts double" (TV) and COUNTS DOUBLE (console),
       the phone says "Counts double" (Dean, 30 Nov 2026: "Double points round" only for a round other than the last, on the
       TV and console; the phone keeps "Counts double"); the ring beats in the last three seconds
+    - BOTH leaderboards are really due under that intro (1 Dec 2026): round 1's scores are written into the rig (it has no
+      database views) and Q10's answer goes out once without board:false, as an older console sent it; neither the
+      console's round podium nor the TV's own roll may come up over the intro
     - reduced motion: nothing moves; question 12 has the label and no second intro; the answer screen never flashes
   THE SECOND NIGHT (30 Nov 2026, review S3): 22 questions, the picker on ROUND 2 (questions 11 to 20), so the doubled
   round is NOT the last; countdown on, no speed bonus, one phone answering right on Q1, Q10, Q12, Q20 and Q21
@@ -308,9 +311,34 @@ def night(r):
         for n in range(3, 11):
             btn(r, host, nxt, secs=30); btn(r, host, nxt, click=True)
             r.until(tv, '(function(x){ return !!x && x.shown && /Question %d of 12/.test(x.count); })(' % n + TVQ + ')', 20)
+            if n == 10:
+                # BOTH LEADERBOARDS MUST REALLY BE DUE UNDER THE INTRO (1 Dec 2026: two prove rows stayed green when broken).
+                # (1) The scores: the console puts round 1's podium up 5.2 s after Q10's answer only with a board, and the
+                #     board is the v_vp_trivia_leaderboard VIEW, which the rig's fake database never computes (tables only);
+                #     written here as the live view would have it, as one-phone-a-night and real-night-dryrun do.
+                # (2) The TV's own roll: today's console sends every answer with board:false (host.html, since 16 Nov), so
+                #     the TV's 5.2 s roll is armed only by an answer WITHOUT it: a console tab still on the older page during
+                #     a deploy, or today's console re-sending the answer when the host comes back to the tab (reassertToTv).
+                #     Q10's answer goes out once the way an older console sent it, signed and on the real channel.
+                gg = [x for x in table(r, 'vp_games') if x.get('format') == 'trivia']
+                g10 = gg[-1] if gg else {}
+                lb = [{'game_id': g10.get('id'), 'player_id': p.get('id'), 'display_name': p.get('display_name'), 'points': 300}
+                      for p in table(r, 'vp_players') if p.get('session_id') == g10.get('session_id')]
+                r.W.seed('v_vp_trivia_leaderboard', lb, replace=True)
+                ok('round 1 has scores to show (Quiz Kids on the board), so both leaderboards are due under the intro', len(lb) == 1 and lb[0].get('display_name') == 'Quiz Kids', lb)
+                ok('Q10\'s answer will go to the TV the way an older console sent it (no board:false)', r.ask(host,
+                   '(function(){ var S=window.VPSign; if(!S || !S.signSend) return false; if(!S.__orig) S.__orig=S.signSend; window.__oldRev=0;'
+                   ' S.signSend=function(o, raw){ if(o && o.t==="reveal" && o.board===false && !window.__oldRev){ delete o.board; window.__oldRev=1; } return S.__orig.call(S, o, raw); }; return true; })()') is True,
+                   r.ask(host, 'typeof window.VPSign'))
             btn(r, host, 'Reveal answer', secs=10); time.sleep(0.3); reveal_now(r, host)
             revealed_at = time.time()
+        ok('Q10\'s answer went out once without board:false, and the TV has the board under it', r.ask(host, 'window.__oldRev') == 1
+           and r.until(tv, '(function(d){ var b=d && d.getElementById("tvRevBoard"); return !!b && /Quiz Kids/.test(b.textContent); })(' + GF + ')', 5) is True,
+           [r.ask(host, 'window.__oldRev'), r.ask(tv, '(function(d){ var b=d && d.getElementById("tvRevBoard"); return b ? b.textContent : null; })(' + GF + ')')])
         ok('the console offers question 11', btn(r, host, nxt, secs=30) is True, r.ask(host, BTNS))
+        # Watch the TV for the podium or the leaderboard coming up between Next and question 11.
+        r.ask(tv, '(function(d){ if(!d) return false; var w=d.defaultView; w.__lbUp=[]; ["tvPodium","tvBoard"].forEach(function(id){ var e=d.getElementById(id); if(!e) return;'
+                  ' new w.MutationObserver(function(){ if(!e.classList.contains("hidden")) w.__lbUp.push(id); }).observe(e, { attributes:true, attributeFilter:["class"] }); }); return true; })(' + GF + ')')
         # Next about 3.5 s after the reveal: the TV's own roll to the leaderboard (5.2 s) and the console's (5.2 s)
         # both fall inside the intro, which is when a host who reads the answer out loud taps Next.
         time.sleep(max(0, revealed_at + 3.5 - time.time()))
@@ -329,6 +357,11 @@ def night(r):
         ok('question 11 follows, about 2.6 seconds after Next', r.until(tv, '(function(x){ return !!x && x.shown && /Question 11 of 12/.test(x.count); })(' + TVQ + ')', 10) is True, '')
         took = time.time() - t_next
         ok('  not sooner than 2 seconds (the intro is not cut short) and not later than 5', 2.0 <= took <= 5.0, took)
+        lbup = r.ask(tv, '(function(d){ return d ? JSON.stringify(d.defaultView.__lbUp||null) : null; })(' + GF + ')')
+        ok('  neither the console\'s round podium nor the TV\'s own leaderboard roll came up over the intro', lbup == '[]', lbup)
+        # The rest of the night as before: no board, and the console's own sends.
+        r.W.seed('v_vp_trivia_leaderboard', [], replace=True)
+        r.ask(host, '(function(){ var S=window.VPSign; if(S && S.__orig){ S.signSend=S.__orig; delete S.__orig; } return true; })()')
         q = r.json(tv, TVQ)
         ok('  the intro is gone', q.get('intro') is False, q)
         ok('TV: the LAST round keeps "Last round counts double" on the question (Dean, 30 Nov 2026: "Double points round" is for a round other than the last)', q.get('badge') == 'Last round counts double', q)
