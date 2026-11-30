@@ -31,6 +31,8 @@
   var COUNTDOWN_SOUND = "1";    // DEAN'S PICK: "1" to "6" (default 1, the clock ticking, until he picks: main INBOX 978)
   var LEVEL = 0.8;              // a moderate fixed level for a pub (never full scale)
   var FADE = 0.15;              // seconds: the fade on an early stop, so it never clicks
+  var TAIL = 0.3;               // seconds: the files are frame cuts with no fade of their own, so every play fades out over
+                                // its last 0.3 s and a tail cut while still sounding never clicks (review 30 Nov 2026, S3)
   var END_FILE = "/app/sounds/times-up.mp3";
   /* THE SIX (reports/trivia-sound-dp-9nov/real-sounds/SOURCES.md; cut on MP3 frame boundaries from the Pixabay originals
      at the same in/out points, no re-encode). hit: the second INSIDE the recording that lands on 0, read from its
@@ -85,6 +87,10 @@
     var src = ctx.createBufferSource(), g = ctx.createGain();
     src.buffer = buf;
     g.gain.value = LEVEL;
+    try {
+      var t0 = ctx.currentTime || 0, left = (buf.duration || 0) - (offset || 0), f = Math.min(TAIL, left / 2);
+      if (f > 0) { g.gain.setValueAtTime(LEVEL, t0 + left - f); g.gain.linearRampToValueAtTime(0, t0 + left); }
+    } catch (e) {}
     src.connect(g); g.connect(ctx.destination);
     src.start(0, offset);
     return { src: src, g: g };
@@ -94,6 +100,7 @@
     var c = cur; cur = null;
     try {
       var t = (ctx && ctx.currentTime) || 0;
+      try { c.g.gain.cancelScheduledValues(t); } catch (e3) {}   // drop the planned end fade, then fade out now
       c.g.gain.setValueAtTime(c.g.gain.value, t);
       c.g.gain.linearRampToValueAtTime(0, t + FADE);
       c.src.stop(t + FADE + 0.02);

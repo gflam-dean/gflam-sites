@@ -317,7 +317,8 @@ function runLifted(fnText, over) {
               '/app/sounds/countdown-4-drumroll-into-crash.mp3':11.468, '/app/sounds/countdown-5-drumroll-hit.mp3':7.993, '/app/sounds/countdown-6-dramatic-riser.mp3':8.986, '/app/sounds/times-up.mp3':1.228 };
   var OSC = [], SRC = [], GAINS = [];
   function LOGR(){ C.log.length = 0; }
-  function Param(){ this.value = 0; this.ramps = []; } Param.prototype.setValueAtTime = function(v){ this.value = this.value || v; }; Param.prototype.exponentialRampToValueAtTime = function(){}; Param.prototype.linearRampToValueAtTime = function(v, t){ this.ramps.push([v, t]); };
+  function Param(){ this.value = 0; this.ramps = []; this.sets = []; } Param.prototype.setValueAtTime = function(v, t){ this.value = this.value || v; this.sets.push([v, t]); };
+  Param.prototype.cancelScheduledValues = function(t){ this.ramps = this.ramps.filter(function(r){ return r[1] < t; }); this.sets = this.sets.filter(function(r){ return r[1] < t; }); }; Param.prototype.exponentialRampToValueAtTime = function(){}; Param.prototype.linearRampToValueAtTime = function(v, t){ this.ramps.push([v, t]); };
   function Node(){ this.gain = new Param(); this.frequency = new Param(); this.Q = new Param(); } Node.prototype.connect = function(){}; Node.prototype.start = function(){}; Node.prototype.stop = function(){};
   var CTX = { state:'running', currentTime:0, sampleRate:8000, destination:{},
     createGain:function(){ var g = new Node(); GAINS.push(g); return g; }, createBiquadFilter:function(){ return new Node(); },
@@ -467,6 +468,12 @@ function runLifted(fnText, over) {
   show('for all six: never before 10 s, never at 0; started in step so the hit lands on 0; no oscillator anywhere', stepOk, sw.join(' '));
   fresh(); C.end(CTX, '4');
   show('a recording with its own hit (4, the crash) adds nothing at 0', SRC.length === 0 && ends() === 1);
+  fresh(); C.preload(CTX, '4'); C.begin(CTX, 6000, '4');
+  var tg = GAINS[0] && GAINS[0].gain, left = LEN['/app/sounds/countdown-4-drumroll-into-crash.mp3'] - 4;
+  show('the files are cut with no fade of their own, so its last 0.3 s fades to silence as it ends (no click; review 30 Nov 2026, S3)',
+       !!tg && tg.ramps.length === 1 && tg.ramps[0][0] === 0 && Math.abs(tg.ramps[0][1] - left) < 0.01 && tg.sets.some(function(v){ return v[0] === 0.8 && Math.abs(v[1] - (left - 0.3)) < 0.01; }), JSON.stringify(tg && [tg.sets, tg.ramps]));
+  C.stop(CTX);
+  show('  an early stop drops that planned fade, then fades out at once', !!tg && tg.ramps.length === 1 && tg.ramps[0][0] === 0 && tg.ramps[0][1] <= 0.151, JSON.stringify(tg && tg.ramps));
   fresh(); HOLD = true; HELD = []; FAIL = {};
   var C2w = { XMLHttpRequest:window.XMLHttpRequest }; load('venueplay/app/vp-countdown.js');   // a fresh copy: nothing decoded yet
   C = window.VPCountdown; C2w = null;

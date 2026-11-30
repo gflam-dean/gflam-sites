@@ -10381,6 +10381,13 @@ MUTATIONS = [
     ('test-trivia-countdown-double.js', 'venueplay/app/vp-countdown.js',
      'Clock ticking",          hit: 8.0,', 'Clock ticking",          hit: 9.0,',
      'the clock\'s ticks land on 9 down to 2 seconds left: the last second before the bell is silent'),
+    # S3 (review 30 Nov 2026): frame cuts with no fade of their own
+    ('test-trivia-countdown-double.js', 'venueplay/app/vp-countdown.js',
+     'if (f > 0) { g.gain.setValueAtTime(LEVEL, t0 + left - f); g.gain.linearRampToValueAtTime(0, t0 + left); }', 'if (f > 0) { }',
+     'a recording cut while still sounding (2, 3, 4, 6) stops dead at its end: a click on the answer screen'),
+    ('test-trivia-countdown-double.js', 'venueplay/app/vp-countdown.js',
+     '      try { c.g.gain.cancelScheduledValues(t); } catch (e3) {}', '',
+     'an early stop leaves the planned end fade in place behind its own fade'),
     ('test-trivia-countdown-double.js', 'venueplay/app/trivia/screen.html',
      '    if(VP_DEMO || VP_PREVIEW || !(BUZZ.on || COUNT.on)) return false;', '    if(VP_DEMO || !(BUZZ.on || COUNT.on)) return false;',
      'the host tablet\'s hidden preview of the TV plays the end of the countdown (and the buzzer) at 0'),
