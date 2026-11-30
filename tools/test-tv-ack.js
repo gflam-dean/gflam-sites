@@ -440,9 +440,12 @@ BARS.forEach(function (C) {
   function $(id) { return els[id] || (els[id] = el(id)); }
   var body = el('body'); body.firstChild = null;
   body.insertBefore = function (x) { x.parentNode = body; }; body.appendChild = function (x) { x.parentNode = body; };
+  /* every scroll the console's REAL hostError makes, and every time our line is written into the bar */
+  var SC = { scrolls: 0, ours: 0 };
+  (function () { var t = $('hostErrText'), v = ''; Object.defineProperty(t, 'textContent', { get: function () { return v; }, set: function (x) { v = String(x); if (v === MSG) SC.ours++; } }); })();
   var env = {
     $: $, document: { getElementById: $, body: body, querySelector: function () { return null; }, querySelectorAll: function () { return []; } },
-    window: { VPTvAck: ACK, VP_ONETAB: null, VPSign: null, VPHostedBy: null, scrollTo: function () {} },
+    window: { VPTvAck: ACK, VP_ONETAB: null, VPSign: null, VPHostedBy: null, scrollTo: function () { SC.scrolls++; } },
     VPTvAck: ACK, VPWeekly: undefined,
     tvHint: function () {}, previewFeed: function () {}, sendMoments: function (o) { return o; },
     replayState: function () {}, sendState: function () {}, reassertToTv: function () {}, syncMonitorBtn: function () {},
@@ -489,16 +492,44 @@ BARS.forEach(function (C) {
   check(C.name + ': OUR LINE REPLACED, THEN THE NEXT got: the later message is NOT cleared', bar() === C.other[0], bar());
   if (C.state) check(C.name + ': ...and keeps its state (' + C.state + ')', page.state() === C.want, page.state());
   page.x();
-  /* the X, and a replaced line, come back while the TV is still silent (SHOULD) */
+  /* THE X (review 277-fix, 30 Nov 2026, MUST): after the host taps X with the TV really off, the line stays down
+     until the NEXT missed step. Only waiting behind another message looks again every WAIT_MS. */
+  var s0 = SC.scrolls, o0 = SC.ours;
   step(); RIG.advance(W + 100);
-  check(C.name + ': (line up)', bar() === MSG, bar());
+  check(C.name + ': (line up for a missed step)', bar() === MSG, bar());
+  check(C.name + ': the first show for a missed step writes it once and scrolls once (SCROLL_ON_SHOW, as before)', SC.ours - o0 === 1 && SC.scrolls - s0 === (ACK.SCROLL_ON_SHOW ? 1 : 0), [SC.ours - o0, SC.scrolls - s0]);
   page.x();
   check(C.name + ': the host taps the X: gone', bar() === '', bar());
+  s0 = SC.scrolls; o0 = SC.ours;
+  for (var t60 = 0; t60 < 60; t60++) RIG.advance(1000);
+  check(C.name + ': X, THEN 60 s WITH THE TV STILL OFF AND NO NEW STEP: zero re-shows, zero scrolls', bar() === '' && SC.ours === o0 && SC.scrolls === s0, [bar(), SC.ours - o0, SC.scrolls - s0]);
+  var xs = 0;
+  for (var xi = 0; xi < 8; xi++) { RIG.advance(W + 100); if (bar() === MSG) { xs++; page.x(); } }
+  check(C.name + ': ...nor in 8 more waits (no re-show storm, no pull to the top)', xs === 0 && SC.scrolls === s0, [xs, SC.scrolls - s0]);
+  step(); RIG.advance(W + 100);
+  check(C.name + ': X, THEN A NEW MISSED STEP: one show', bar() === MSG && SC.ours - o0 === 1, [bar(), SC.ours - o0]);
+  RIG.advance(W * 4);
+  check(C.name + ': ...and only one, however long the TV stays silent', SC.ours - o0 === 1, SC.ours - o0);
+  /* another message replaces our line, then goes: ours returns ONCE, and that return does not scroll */
+  page.err.apply(null, C.other); RIG.advance(W + 100);
+  check(C.name + ': (another message replaced our line)', bar() === C.other[0], bar());
+  page.x();
+  s0 = SC.scrolls; o0 = SC.ours;
   RIG.advance(W + 100);
-  check(C.name + ': ...and it comes back while the TV is still silent', bar() === MSG, bar());
-  page.err.apply(null, C.other); RIG.advance(W + 100); page.x();
+  check(C.name + ': AFTER ANOTHER MESSAGE REPLACED IT AND THAT ONE WENT: our line returns', bar() === MSG && SC.ours - o0 === 1, [bar(), SC.ours - o0]);
+  check(C.name + ': ...and that return does NOT scroll the console', SC.scrolls === s0, SC.scrolls - s0);
+  RIG.advance(W * 4);
+  check(C.name + ': ...and returns once only', SC.ours - o0 === 1, SC.ours - o0);
+  page.x();
+  s0 = SC.scrolls; o0 = SC.ours;
+  RIG.advance(W * 5);
+  check(C.name + ': an X on the returned line: down until the next missed step', bar() === '' && SC.ours === o0 && SC.scrolls === s0, [bar(), SC.ours - o0]);
+  /* replaced and cleared inside one wait (no look happened while it was up): still a replacement, not an X */
+  step(); RIG.advance(W + 100);
+  page.err.apply(null, C.other); page.x();
+  s0 = SC.scrolls; o0 = SC.ours;
   RIG.advance(W + 100);
-  check(C.name + ': after another message replaced it and that one went, it comes back too', bar() === MSG, bar());
+  check(C.name + ': replaced and gone inside one wait: our line returns once, no scroll', bar() === MSG && SC.ours - o0 === 1 && SC.scrolls === s0, [bar(), SC.ours - o0, SC.scrolls - s0]);
   page.hear({ t: 'tv_here', got: 999999999, ack: 1 });
   check(C.name + ': and the TV answering takes it down', bar() === '', bar());
 });
@@ -513,6 +544,37 @@ BARS.forEach(function (C) {
   check('bar(): any other words: show() refuses and changes nothing', bar.show(MSG) === false && B.words === 'Something else' && bar.busy() === true);
   bar.hide(MSG);
   check('bar(): hide() leaves someone else\'s words alone', B.words === 'Something else');
+  /* show(msg, false): the console's own hostError runs, but its scroll to the top does not */
+  var W2 = { n: 0, scrollTo: function () { W2.n++; } }, orig = W2.scrollTo;
+  var b2 = ACK.bar({ bar: function () { return B; }, text: function () { return { textContent: B.words }; }, on: function () { return B.on; }, win: W2,
+                     write: function (m) { B.words = m; W2.scrollTo(0, 0); }, clear: function () { B.words = ''; } });
+  B.words = '';
+  check('bar(): show(msg, false) writes the line without the console\'s scroll to the top', b2.show(MSG, false) === true && B.words === MSG && W2.n === 0, W2.n);
+  check('bar(): ...and the console\'s scrollTo is put back afterwards', W2.scrollTo === orig);
+  B.words = '';
+  check('bar(): show(msg, true) scrolls as the console always did', b2.show(MSG, true) === true && W2.n === 1, W2.n);
+  /* the timer over a bar whose X empties its words, and a new miss while another message is on top */
+  var Bx = { on: false, words: '' }, sx = { n: 0, ours: 0 };
+  var bx = ACK.bar({ bar: function () { return Bx; }, text: function () { return { textContent: Bx.words }; }, on: function () { return Bx.on; },
+                     win: { scrollTo: function () {} }, write: function (m, x) { Bx.words = m; Bx.on = true; if (m === MSG) sx.ours++; }, clear: function () { Bx.on = false; Bx.words = ''; } });
+  var ow = bx.show; bx.show = function (m, sc) { if (sc !== false) sx.n++; return ow(m, sc); };
+  var tx = ACK.make({ steps: { question: 1 }, key: 'XEMPTY', store: null, bar: bx });
+  var px = tx.stamp({ t: 'question' }); tx.sent(px); tx.heard(newTv(px.step));
+  tx.sent(tx.stamp({ t: 'question' })); RIG.advance(W + 100);
+  check('make(): (line up, one scrolling show)', Bx.on && Bx.words === MSG && sx.ours === 1 && sx.n === 1, sx);
+  Bx.on = false; Bx.words = '';
+  RIG.advance(60000);
+  check('make(): an X that also empties the bar\'s words: still down 60 s later', !Bx.on && sx.ours === 1, sx);
+  tx.sent(tx.stamp({ t: 'question' })); RIG.advance(W + 100);
+  check('make(): the next missed step: one show, and it may scroll (the first show for that miss)', Bx.on && sx.ours === 2 && sx.n === 2, sx);
+  Bx.words = 'Something else';
+  RIG.advance(W + 100);
+  tx.sent(tx.stamp({ t: 'question' })); RIG.advance(W + 100);
+  check('make(): another message on top, a new step missed meanwhile: ours still waits', Bx.words === 'Something else', Bx.words);
+  Bx.on = false;
+  RIG.advance(W + 100);
+  check('make(): when that message goes, ours returns once WITHOUT a scroll (not a first show)', Bx.on && Bx.words === MSG && sx.ours === 3 && sx.n === 2, sx);
+  check('SCROLL_ON_SHOW is ONE named constant, the old behaviour by default (first show for a missed step scrolls; Dean has not decided)', ACK.SCROLL_ON_SHOW === true);
 })();
 
 /* ---------------------------------------------------------------- 6. one night, not for ever */

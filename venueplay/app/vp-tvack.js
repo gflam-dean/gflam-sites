@@ -32,7 +32,12 @@
    every WAIT_MS while the TV is still silent. Another message that arrives on top of ours simply
    replaces it (with its own sticky or keyed state untouched), and our hide never clears it. The
    same rule as games-G2's lostBarBusy, judged here by the bar's own words, so both live together.
-   The line also comes back, while the TV is still silent, after the host taps the X.
+   AFTER THE HOST TAPS X (review 277-fix, 30 Nov 2026): the line stays down until the NEXT missed
+   step (a fresh step goes out and gets no answer). It used to come back on every WAIT_MS look and
+   pull the console to the top each time, all night, for a host carrying on with a broken TV. The
+   WAIT_MS look is kept ONLY for waiting behind another message: a line that could not go up, or
+   one that another message replaced; when that message goes, ours returns once, WITHOUT a scroll.
+   Only the first show for a missed step may scroll the console (SCROLL_ON_SHOW, Dean to decide).
 
    OLD AND NEW TOGETHER (a TV page from before this change is still open, or the pages roll back)
      - the timers are armed only by a tv_here that carries got, which only a new TV sends;
@@ -60,6 +65,10 @@
   var WAIT_MS = 8000;
   var CONFIRM_MS = 3000;                 // how long the room socket has to answer its one ping
   var KEEP_MS = 12 * 60 * 60 * 1000;     // "a new TV answered here" lasts one night at most
+  /* Does the line scroll the console to the top when it appears? The consoles' red bar always has
+     (their hostError). Dean has not decided (row 277 question 3): true keeps that for the FIRST show
+     for a missed step only; false never scrolls. A return after another message, never. */
+  var SCROLL_ON_SHOW = true;
 
   function safeStore() {
     try { return root.sessionStorage || null; } catch (e) { return null; }
@@ -83,6 +92,9 @@
     var clrT = o.clearTimeout || function (id) { root.clearTimeout(id); };
     var clock = o.now || nowMs;
     var timers = {}, n = 0, shown = false, silent = false, tickT = null, armedAt = 0, key = "", savedAt = 0;
+    var xed = false;     // the host tapped X on our line: down until the next missed step
+    var fresh = false;   // a missed step whose line has not been on screen yet (its first show may scroll)
+    var held = false;    // waiting behind another message (it refused ours, or replaced it)
 
     function storeKey() { return "vpTvAck:" + key; }
     function armed() { return !!armedAt && (clock() - armedAt) < KEEP_MS; }
@@ -115,32 +127,49 @@
       if (!o.bar || typeof o.bar.isUp !== "function") return shown;
       try { return !!o.bar.isUp(); } catch (e) { return false; }
     }
+    function barSays(what) {
+      if (!o.bar || typeof o.bar[what] !== "function") return false;
+      try { return !!o.bar[what](); } catch (e) { return false; }
+    }
     /* Put the line where this console shows problems, unless the place carries something else. */
     function put() {
       if (!linkUp()) { down(); return; }          // the console's own drop: its own message owns the bar
-      if (shown && !isUp()) shown = false;        // the host tapped X, or another message replaced it
-      if (shown) return;
+      if (shown && !isUp()) {
+        shown = false;
+        if (barSays("busy")) held = true;         // another message is on top of ours: wait for it to go
+        else if (!held && barSays("xed")) {       // the bar is down with OUR words in it: the host tapped X
+          xed = true; stopTick(); return;
+        } else held = true;                       // another message replaced ours and has gone: back, once
+      }
+      if (shown || xed) return;
       var ok = true;
-      if (o.bar) { try { ok = o.bar.show(MSG) !== false; } catch (e) { ok = false; } }
+      if (o.bar) { try { ok = o.bar.show(MSG, SCROLL_ON_SHOW && fresh) !== false; } catch (e) { ok = false; } }
       shown = ok;
+      if (ok) { fresh = false; held = false; } else held = true;
     }
     function down() {
       if (!shown) return;
       shown = false;
       try { if (o.bar) o.bar.hide(MSG); } catch (e) {}
     }
-    /* While the TV is silent: look again every WAIT_MS (a local timer, nothing is sent). */
+    /* While the TV is silent: look again every WAIT_MS (a local timer, nothing is sent). It only ever
+       puts the line back when it is waiting behind another message (or the console's own link came
+       back); after the host's X it stops until the next missed step. */
     function tick() {
       stopTick();
-      tickT = setT(function () { tickT = null; if (!silent || !armed()) return; put(); tick(); }, ms);
+      tickT = setT(function () { tickT = null; if (!silent || !armed() || xed) return; put(); if (!xed) tick(); }, ms);
     }
+    /* A step went out and no TV answered it: a fresh miss, even after an X. */
     function miss() {
       if (!silent) { silent = true; try { if (o.show) o.show(MSG); } catch (e) {} }
-      put(); tick();
+      if (!shown && !held) fresh = true;          // not when ours is up, or waiting behind another message
+      xed = false;
+      put(); if (!xed) tick();
     }
     /* A new TV has spoken: whatever it said, it is on and showing venueplay. */
     function quiet() {
       stopTick();
+      xed = false; held = false; fresh = false;
       var was = silent; silent = false;
       down();
       if (was) { try { if (o.hide) o.hide(MSG); } catch (e) {} }
@@ -248,7 +277,9 @@
      o.on(bar)       is the bar showing (default: class "show")
      o.write(msg)    put msg up the console's own way (its hostError)
      o.clear()       take the bar down the console's own way
-     o.free          words that are not a message (the purchase raffle's "TV connected.") */
+     o.free          words that are not a message (the purchase raffle's "TV connected.")
+     o.win           the window whose scrollTo the console's hostError calls (default this one):
+                     show(msg, false) writes the line without that scroll */
   function bar(o) {
     o = o || {};
     function get(x) {
@@ -261,11 +292,21 @@
     function words() { var t = get(o.text); return t ? String(t.textContent || "") : ""; }
     function free(w) { if (!w) return true; var f = o.free || []; for (var i = 0; i < f.length; i++) if (f[i] === w) return true; return false; }
     function busyFor(msg) { var w = words(); return on(get(o.bar)) && w !== msg && !free(w); }
+    /* the console's own write, with its scroll to the top switched off for this one call */
+    function still(fn) {
+      var w = o.win || root, had, s;
+      try { had = Object.prototype.hasOwnProperty.call(w, "scrollTo"); s = w.scrollTo; w.scrollTo = function () {}; } catch (e) { fn(); return; }
+      try { fn(); } finally {
+        try { if (had) w.scrollTo = s; else { delete w.scrollTo; if (w.scrollTo !== s) w.scrollTo = s; } } catch (e) {}
+      }
+    }
     return {
-      show: function (msg) { if (busyFor(msg)) return false; o.write(msg); return true; },
+      show: function (msg, scroll) { if (busyFor(msg)) return false; if (scroll === false) still(function () { o.write(msg); }); else o.write(msg); return true; },
       isUp: function () { return on(get(o.bar)) && words() === MSG; },
       hide: function (msg) { if (on(get(o.bar)) && words() === msg) o.clear(); },
-      busy: function () { return busyFor(MSG); }
+      busy: function () { return busyFor(MSG); },
+      /* the bar is down and still holds OUR words (the consoles' X hides the bar, words kept), or none: the X */
+      xed: function () { var w = words(); return !on(get(o.bar)) && (w === MSG || w === ""); }
     };
   }
 
@@ -274,5 +315,5 @@
                pair: function () {}, stop: function () {}, armed: function () { return false; },
                showing: function () { return false; }, silent: function () { return false; }, pending: function () { return 0; }, MSG: MSG };
 
-  root.VPTvAck = { make: make, link: link, bar: bar, MSG: MSG, MSG_DEAN: MSG_DEAN, WAIT_MS: WAIT_MS, CONFIRM_MS: CONFIRM_MS, KEEP_MS: KEEP_MS, NONE: NONE };
+  root.VPTvAck = { make: make, link: link, bar: bar, MSG: MSG, MSG_DEAN: MSG_DEAN, WAIT_MS: WAIT_MS, CONFIRM_MS: CONFIRM_MS, KEEP_MS: KEEP_MS, SCROLL_ON_SHOW: SCROLL_ON_SHOW, NONE: NONE };
 })(typeof window !== "undefined" ? window : this);

@@ -515,7 +515,7 @@
      says nothing (link), and the line never writes over another message in the bar (bar). */
   var TVA = window.VPTvAck ? VPTvAck.make({ steps:{ drawing:1, winner:1, claimed:1, redraw:1 },
       link:VPTvAck.link(function(){ return ch; }, function(){ return subscribed; }),
-      bar:VPTvAck.bar({ bar:function(){ return $("hostErrBar"); }, text:function(){ return $("hostErrText"); }, write:function(msg){ hostError(msg, "tv"); }, clear:function(){ clearHostError(); } }),
+      bar:VPTvAck.bar({ bar:function(){ return $("hostErrBar"); }, text:function(){ return $("hostErrText"); }, win:window, write:function(msg){ hostError(msg, "tv"); }, clear:function(){ clearHostError(); } }),
       show:function(){ var d=$("statusDot"); if(d) d.classList.remove("on"); var st=$("statusText"); if(st) st.setAttribute("data-conn","tv-silent"); } })
     : { stamp:function(o){ return o; }, sent:function(){}, heard:function(){ return false; }, pair:function(){}, stop:function(){}, armed:function(){ return false; } };
   /* THE TV IS TAKEN BY DRAW, NEVER BY OPENING THIS PAGE (12 Nov 2026, INBOX 282.8 and 286; /app/vp-tvclaim.js).
