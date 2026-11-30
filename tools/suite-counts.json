@@ -476,7 +476,7 @@
   "counted_by": "lines"
  },
  "tools/old-tv-syntax.test.py": {
-  "checks": 212,
+  "checks": 220,
   "counted_by": "lines"
  },
  "tools/quick-demo-in-chrome.test.py": {
@@ -1725,6 +1725,10 @@
  },
  "tools/test-tv-reload-state-17nov.js": {
   "checks": 18,
+  "counted_by": "lines"
+ },
+ "tools/test-trial-ads.js": {
+  "checks": 73,
   "counted_by": "lines"
  },
  "tools/test-trial-cancel-alert.js": {

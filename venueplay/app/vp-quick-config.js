@@ -13,6 +13,8 @@
             stays "Coming soon". On (Dean's yes, due Tue 1 Dec) makes it "live" in TRY_GAMES and adds it to DEMO_GAMES, so
             "Play another game" shows too. One word to change.
      PATH   where the flow starts (the page every old "see a night" link now goes to).
+     ADS_HOLD_MS  on a laptop or wide tablet (this page is the TV), how long the TV's slides stay up once the demo has gone to
+            them, before the choices (Jobs 285; INBOX 412 step 6). 0 = straight to the choices after the podium, as before.
    Also here: the drop-off tracking (INBOX 412 UPDATE 8) and the tap counter (UPDATE 7). An event is one step name, an
    anonymous session id (random, this browser only), where it came from, and how many taps so far. NEVER a name, a mobile,
    a venue or an address. Once signed in, the Worker ties the session id to the venue from the sign-in, not from this file.
@@ -37,6 +39,7 @@
     DEMO_GAMES: ["trivia"],     // the games that have a quick demo. "Play another game" shows only when there are two or more (add "musical" on 1 Dec)
     MUSICAL_TRY: false,          // Jobs 411: the musical bingo trial. OFF until Dean says yes (see above)
     SKIP_AFTER_MS: 90000,        // a laptop visitor with nobody joined after this long is offered a way on
+    ADS_HOLD_MS: 22000,          // Jobs 285: the TV's slides this long on the big screen, then the choices (one whole loop of the 4 sample slides, 5 s each)
     PATH: "/quick",
     API: root.VP_START_API || "https://api.venueplay.com.au"
   };
