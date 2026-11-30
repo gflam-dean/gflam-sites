@@ -5286,7 +5286,9 @@ async function vhsVerify(request, env, json) {
   const latest = await vhsIsLatest(env, p);
   if (latest === null) return json({ error: VPS_START_WORDS.blip }, 503);
   if (!latest) return json({ error: VPS_START_WORDS.code_gone, gone: true }, 410);   // a later code was sent to this mobile
-  if (!(await helpLimit(env, 'hsv:' + p.n, VHS_TRIES, VHS_TRIES_WINDOW))) return json({ error: VPS_START_WORDS.code_gone, gone: true }, 410);
+  // The five tries FAIL CLOSED (fix round 3): a counter that will not answer refuses, never one instance's memory (no cap across
+  // instances). Nothing is counted then, so the same code works once the counter answers again.
+  if (!(await vhsStrictHit(env, 'hsv:' + p.n, VHS_TRIES, VHS_TRIES_WINDOW))) return json({ error: VPS_START_WORDS.code_gone, gone: true }, 410);
   if (code.length !== 6 || p.h !== (await vhsCodeHash(env, p.n, code))) return json({ error: p.r ? VHS_WORDS.code_wrong_newest : VPS_START_WORDS.code_wrong }, 400);
   // The login on this mobile, read BEFORE anything is made. A read that will not answer makes nothing.
   let login;

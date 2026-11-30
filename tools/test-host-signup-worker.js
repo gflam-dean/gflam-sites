@@ -352,6 +352,12 @@ async function main() {
   var hsvKeys = Object.keys(WINDOWS).filter(function (k) { return k.indexOf('hsv:') === 0; });
   check('the five tries are counted on a DAY window (one nonce, so five in all), not 15-minute windows that let a ten-minute code have ten across an edge (review fix round 2 SHOULD)',
     hsvKeys.length === 2 && hsvKeys.every(function (k) { return WINDOWS[k] === 86400; }), [hsvKeys, WINDOWS]);
+  world(); var b8d = await call('/host-signup/begin', four()), c8d = lastCode(); HIT_DOWN = /^hsv:/;
+  var downTry = await call('/host-signup/verify', { start_id: b8d.body.start_id, code: c8d });
+  var downAuth = AUTH.length; HIT_DOWN = null;
+  var upTry = await call('/host-signup/verify', { start_id: b8d.body.start_id, code: c8d });
+  check('the five tries FAIL CLOSED: a counter that will not answer refuses even the right code (410, no login made), and the same code works once it answers (review fix round 2 SHOULD 3)',
+    downTry.status === 410 && downAuth === 0 && upTry.body.outcome === 'made', [downTry, downAuth, upTry.body]);
   world();
   var realNow = Date.now, b10 = await call('/host-signup/begin', four()), c10 = lastCode();
   Date.now = function () { return realNow() + 11 * 60000; };
