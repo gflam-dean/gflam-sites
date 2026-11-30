@@ -577,13 +577,31 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   var hpre = await call('/admin/host-plan/bill-preview', { host_id: HP, period_start: '2026-12-01', period_end: '2027-01-01' }, ADMIN);
   check('...but HQ can still preview it (reads only)', hpre.status === 200, hpre);
   var meA = await call('/host-plan/me', {}, HOSTA), meB = await call('/host-plan/me', {}, HOSTB);
-  check('a host sees only their own bills (A three, B none), and their read asks for no venue snapshot', meA.status === 200 && meA.body.bills.length === 3 && meB.status === 200 && meB.body.bills.length === 0 && meA.body.bills.every(function (b) { return b.host_id === HA; })
+  check('a host sees only their own bills (A three, B none), and their read asks for no venue snapshot', meA.status === 200 && meA.body.bills.length === 3 && meB.status === 200 && meB.body.bills.length === 0 && meA.body.bills.map(function (b) { return b.amount_cents; }).sort().join() === DB.vp_host_bills.filter(function (b) { return b.host_id === HA; }).map(function (b) { return b.amount_cents; }).sort().join()
     && /'&status=neq\.void&order=period_start\.desc&select=period_start,period_end,teams,amount_cents,status,reference&limit=24'/.test(SRC), [meA.body.bills.length, meB.body.bills.length]);
   var hb = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2027-03-01', period_end: '2027-04-01', amount_cents: 3500 }, HOSTA);
   check('a host cannot record a bill', hb.status === 403 && DB.vp_host_bills.length === 3, hb);
   var HPAGE = readFile('venueplay/app/host-plan.html');
   check('the host page says the month ahead and no longer says fewer teams wait a bill more', HPAGE.indexOf('"We bill each month ahead. More or fewer teams count from your next bill."') >= 0 && HPAGE.indexOf('bill after that') < 0);
   check('nothing went to Stripe and nothing was sent (no email, no text)', stripeCalls.length === 0 && sent.length === 0 && !LOG.some(function (l) { return /stripe|resend|twilio|sms/i.test(l.url); }), [stripeCalls, sent]);
+
+  section('7. MONEY FIX ROUND (review builds/review-host-bill-ahead-30nov.md): the reviewer\'s fixtures, on a fake that honours select');
+  // M1: the rig now answers ONLY the columns a read names, for 235's four tables, and refuses a column 235 does not make.
+  world();
+  var sel = await rigFetch(ENV.SUPABASE_URL + '/rest/v1/vp_host_venues?host_id=eq.' + HA + '&select=id,team_count&limit=5');
+  var selRows = await sel.json();
+  check('M1 rig: a host plan read gets back only the columns it selected (no started_at unless it asks)',
+    sel.status === 200 && selRows.length === 1 && Object.keys(selRows[0]).sort().join(',') === 'id,team_count', selRows);
+  var selBad = await rigFetch(ENV.SUPABASE_URL + '/rest/v1/vp_host_venues?select=id,linked_at&limit=5');
+  check('M1 rig: a select naming a column 235 does not make is a 400 (42703), as PostgREST answers', selBad.status === 400 && /42703/.test(await selBad.text()), selBad.status);
+  // Fixture A: December billed $30.00; V3 linked on the Brisbane day 10 Dec with 6 teams; January comes to $55.65.
+  var a1 = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 3000 }, ADMIN);
+  await call('/admin/host-plan/venue-link', { host_id: HA, venue_id: V3, games: ['trivia'], team_count: 6 }, ADMIN);
+  DB.vp_host_venues.filter(function (l) { return l.venue_id === V3; })[0].started_at = '2026-12-09T15:00:00Z';
+  var aJan = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-01-01', period_end: '2027-02-01' }, ADMIN);
+  var aPm = (aJan.body.part_month || [])[0] || {};
+  check('M1 fixture A: January = $30.00 + $15.00 + the 10 to 31 Dec part-month $10.65 = $55.65 (the link day is READ from the database)',
+    a1.status === 200 && aJan.status === 200 && aJan.body.total_cents === 5565 && aJan.body.part_month.length === 1 && aPm.from === '2026-12-10' && aPm.amount_cents === 1065, aJan.body);
 
   print('');
   if (bad) { print(bad + ' of ' + ran + ' CHECKS FAILED'); throw new Error(bad + ' failed'); }

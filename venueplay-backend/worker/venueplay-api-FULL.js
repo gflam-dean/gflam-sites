@@ -29957,7 +29957,7 @@ async function vphBillInputs(env, b) {
   if (!ps || !pe || pe <= ps) return { error: 'The period needs a start date and a later end date (YYYY-MM-DD).', status: 400 };
   const host = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(hostId) + '&select=id,trading_name,status,plan_on,billing_mode&limit=1'))[0];
   if (!host) return { error: 'No such host.', status: 404 };
-  const links = await vphRead(env, 'vp_host_venues', 'host_id=eq.' + encodeURIComponent(hostId) + '&status=eq.active&select=id,venue_id,team_count,pending_team_count,status&order=started_at.asc,id.asc&limit=500');
+  const links = await vphRead(env, 'vp_host_venues', 'host_id=eq.' + encodeURIComponent(hostId) + '&status=eq.active&select=id,venue_id,team_count,pending_team_count,status,started_at&order=started_at.asc,id.asc&limit=500');
   const byId = await vphVenuesById(env, links.map((l) => l.venue_id));
   /* A linked venue that has since taken its own venueplay account or joined a group pays for itself: billing the host
      for it too would charge one venue night twice (review 30 Nov, finding 1). A closed venue is not billed either. */

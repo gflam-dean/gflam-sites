@@ -35899,6 +35899,19 @@ MUTATIONS = [
      '". To record it, type " + money(j.total_cents)',
      '". To record it, type " + money(j.rate_cents)',
      'the preview tells HQ to type a figure that is not the total'),
+    # ---- 30 Nov 2026 (queue/host-bill-ahead2 M1, review builds/review-host-bill-ahead-30nov.md): the part-month line on the real database
+    ('host-plan-next.test.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "'&status=eq.active&select=id,venue_id,team_count,pending_team_count,status,started_at&order=started_at.asc,id.asc&limit=500'",
+     "'&status=eq.active&select=id,venue_id,team_count,pending_team_count,status&order=started_at.asc,id.asc&limit=500'",
+     'the bill never reads the link day, so a venue added mid-month is never part-billed on the real database'),
+    ('host-plan-next.test.js', 'tools/rig-billing-worker.js',
+     "o[c]=r[c]===undefined?null:r[c];",
+     "o=r;",
+     'the fake database hands back whole rows whatever a host plan read selects (the blind spot that hid M1)'),
+    ('host-plan-next.test.js', 'tools/rig-billing-worker.js',
+     "    if(nope.length) return Promise.resolve(resp(400,{code:'42703',message:'column '+t+'.'+nope[0]+' does not exist'}));\n",
+     "",
+     'the fake database answers a select naming a column 235 does not make'),
 ]
 
 
