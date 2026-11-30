@@ -222,6 +222,22 @@ function verifyRun(user, mode) {
 var V1 = verifyRun({ id: 'u1', email: 'amit@caz.example', phone: '' }, 'email');
 var V2 = verifyRun({ id: 'u2', email: '', phone: '61452510904' }, 'sms');
 check('a verified code (either way) starts the 4 hour shift and routes on, and remembers NO "email" way in', !!V1.shift && V1.routed === 1 && V1.m === null && !!V2.shift && V2.m === null, [V1, V2]);
+/* A wrong code (re-review S2, 30 Nov 2026): Verify must come back, or the host is stuck on "Verifying..." with no way to
+   try the right code. Pinned here because only the -in-chrome suites drove it before. */
+function wrongRun(verifyOtp) {
+  var btn = new El('verifyBtn'), otp = new El('otpIn'), err = new El('otpErr'), routed = 0; otp.value = '123456';
+  var els = { otpIn: otp, otpErr: err, verifyBtn: btn };
+  var h = (new Function('$', 'localStorage', 'sessionStorage', 'MODE', 'EMAIL', 'E164', 'client', 'routeAfterAuth', 'return (' + liftAfter(INDEX, '$("verifyBtn").addEventListener("click", ') + ');'))(
+    function (id) { return els[id]; }, store(), store(), 'sms', '', '+61452510904', { auth: { verifyOtp: verifyOtp } }, function () { routed++; });
+  h.call(btn); var during = [btn.disabled, btn.textContent]; settle();
+  return { during: during, d: btn.disabled, t: btn.textContent, err: err.textContent, routed: routed };
+}
+var WR1 = wrongRun(function () { return Promise.resolve({ data: { user: null, session: null }, error: { message: 'Token has expired or is invalid' } }); });
+check('a wrong code: Verify held on "Verifying..." while it is checked, then back to enabled "Verify", "That code did not match", and nothing routed',
+  WR1.during[0] === true && WR1.during[1] === 'Verifying...' && WR1.d === false && WR1.t === 'Verify' && WR1.err === 'That code did not match. Check the text and try again.' && WR1.routed === 0, WR1);
+var WR2 = wrongRun(function () { return Promise.reject(new Error('offline')); });
+check('no signal while checking the code: Verify back to enabled "Verify", "Check your signal", nothing routed',
+  WR2.d === false && WR2.t === 'Verify' && /^That did not go through\. Check your signal and try again\.$/.test(WR2.err) && WR2.routed === 0, WR2);
 var initAt = INDEX.indexOf('// ================= INIT ================='), bootAt = INDEX.indexOf('go("vBoot");', initAt), callAt = INDEX.indexOf('openSignInStep();', initAt);
 check('index.html calls openSignInStep() at start-up, before the auth check routes anywhere', initAt > 0 && callAt > initAt && callAt < bootAt, [initAt, callAt, bootAt]);
 

@@ -1162,12 +1162,15 @@
      Review fix (30 Nov): while the host plan is asked (one round trip, 4 s at most) the code screen can still be showing,
      so Verify stays on "Verifying..." and cannot send a used code again (S2); and an answer that comes back after a later
      route (another sign-in, a venue landing) does nothing, so a venue landing is never moved (S3). */
+  var __vbHold=null;   // the no-venue route now holding Verify, and how Verify was before the FIRST hold (review N1)
   function noVenue(ctx){
     var hw=window.VPHostWay;
     if(!hw || !hw.landing || !window.VP || !VP.getClient){ go("vNoVenue"); return; }
-    var vb=$("verifyBtn"), was=vb ? { d:vb.disabled, t:vb.textContent } : null;
-    if(vb){ vb.disabled=true; vb.textContent="Verifying..."; }
-    function free(){ if(vb && was){ vb.disabled=was.d; vb.textContent=was.t; } }
+    var vb=$("verifyBtn");
+    if(vb){ if(!__vbHold) __vbHold={ d:vb.disabled, t:vb.textContent }; __vbHold.by=ctx; vb.disabled=true; vb.textContent="Verifying..."; }
+    /* Only the LAST no-venue route frees Verify, back to how it was before the first hold: two no-venue routes inside 4 s
+       never leave it stuck on "Verifying..." under the not-linked screen, and a stale answer never frees it early. */
+    function free(){ if(!vb || !__vbHold || __vbHold.by!==ctx) return; vb.disabled=__vbHold.d; vb.textContent=__vbHold.t; __vbHold=null; }
     try{ hw.landing({ client:VP.getClient(),
       show:function(){ free(); if(__ctx!==ctx) return; go("vNoVenue"); },
       open:function(href){ if(__ctx!==ctx){ free(); return; } window.location.replace(href); } }); }

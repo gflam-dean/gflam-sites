@@ -102,7 +102,9 @@ async function main() {
 
   var SRC = ['applyRoute', 'noVenue', 'hostPlanAsk', 'updateAccountLink', 'hostHasChoice'].map(function (n) { return lift(INDEX, n); }).join('\n');
   var VARS = (INDEX.match(/\n\s*var __hostPlanOn=false, __hostPlanAsked=false;/) || [''])[0];
-  check('the button state is page-wide (found)', VARS.length > 0);
+  var HOLDVAR = (INDEX.match(/\n\s*var __vbHold=null;/) || [''])[0];
+  check('the button state is page-wide (found)', VARS.length > 0 && HOLDVAR.length > 0, [VARS, HOLDVAR]);
+  VARS += HOLDVAR;
   function page(answer, opts) {
     var Wp = win(answer, opts);
     var els = {}, P = { views: [], proceeded: 0, Wp: Wp };
@@ -174,6 +176,23 @@ async function main() {
   var Pq = page(NOHOST, { defer: true }); Pq.fns.applyRoute(NOVENUE);
   var rq = staffCtx('manager'); Pq.fns.applyRoute(rq); await settle(); Pq.Wp.release(); await settle();
   check('S3: the late "not a host" answer never covers the console with the no-venue screen', Pq.proceeded === 1 && Pq.views.indexOf('vNoVenue') < 0, [Pq.proceeded, Pq.views]);
+
+  section('2d. the 4 s cap on the no-venue wait, and two no-venue routes (re-review S1 and N1)');
+  /* A /host-plan/me that never answers, the timers fired: the cap alone decides. With no cap (or wait 0, or a long one)
+     Verify would stay on "Verifying..." over the code screen for ever. */
+  var Pc = page(hostAns('active'), { hang: true, fireTimers: true }); Pc.fns.applyRoute(NOVENUE); await settle();
+  check('S1: the Worker hangs for a login with no venue: after ONE 4000 ms wait the no-venue screen, once, and nothing moved',
+    JSON.stringify(Pc.views) === '["vNoVenue"]' && JSON.stringify(Pc.Wp.timers) === '[4000]' && Pc.Wp.calls.length === 1 && Pc.Wp.replaced === null, [Pc.views, Pc.Wp.timers, Pc.Wp.calls.length, Pc.Wp.replaced]);
+  check('S1: ... and Verify is freed (enabled, "Verify"), never left on "Verifying..."', Pc.$('verifyBtn').disabled === false && Pc.$('verifyBtn').textContent === 'Verify', [Pc.$('verifyBtn').disabled, Pc.$('verifyBtn').textContent]);
+  var Pn = page(NOHOST, { defer: true }), NV1 = { authed: true, isAdmin: false, scope: 'none', staff: [], user: {} }, NV2 = { authed: true, isAdmin: false, scope: 'none', staff: [], user: {} };
+  Pn.fns.applyRoute(NV1); await settle(); var relA = Pn.Wp.release;
+  Pn.fns.applyRoute(NV2); await settle(); var relB = Pn.Wp.release;
+  relA(); await settle();
+  check('N1: two no-venue routes inside 4 s: the first (stale) answer neither shows a screen nor frees Verify early',
+    relA !== relB && Pn.views.length === 0 && Pn.$('verifyBtn').disabled === true && Pn.$('verifyBtn').textContent === 'Verifying...', [relA !== relB, Pn.views, Pn.$('verifyBtn').disabled, Pn.$('verifyBtn').textContent]);
+  relB(); await settle();
+  check('N1: the second answer: the no-venue screen, and Verify back to enabled "Verify" (never stuck under it)',
+    JSON.stringify(Pn.views) === '["vNoVenue"]' && Pn.$('verifyBtn').disabled === false && Pn.$('verifyBtn').textContent === 'Verify', [Pn.views, Pn.$('verifyBtn').disabled, Pn.$('verifyBtn').textContent]);
 
   section('3. Your account (billing.html): the host plan line');
   check('the line is hidden in the markup and links to the host page',
