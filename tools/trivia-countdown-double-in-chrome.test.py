@@ -345,6 +345,9 @@ def night(r):
 
         print('the round intro, then question 11 (the double points round)')
         lg0 = len(played(r.json(tv, TVQ).get('log') or []))
+        # Precondition (review of queue/games-blind-rows 1 Dec 2026, SHOULD): Next must land before the 5.2 s rolls, or the
+        # clean tree goes red because the TV's own roll is armed. A slow box then says why it failed.
+        ok('Next tapped inside 5 s of the answer', time.time() - revealed_at < 5.0, round(time.time() - revealed_at, 2))
         t_next = time.time()
         btn(r, host, nxt, click=True)
         ok('the TV puts up the round intro: "Round 2" with "Double points" under it', r.until(tv, '(function(x){ return !!x && x.intro; })(' + TVQ + ')', 5) is True, r.ask(tv, 'JSON.stringify(' + TVQ + ')'))
