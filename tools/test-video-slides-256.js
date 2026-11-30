@@ -85,11 +85,13 @@ function mp4(secs, opts) {
 function bucket(pageSize) {
   var objs = {};
   var b = {
-    objs: objs, lists: 0, deleted: [], gets: 0, ranges: [], brokenCursor: false, peak: 0, putsInFlight: 0, sizeLie: 0,
+    objs: objs, lists: 0, deleted: [], gets: 0, ranges: [], brokenCursor: false, peak: 0, putsInFlight: 0, sizeLie: 0, stopAt: 0,
     /* put() takes bytes, or a STREAM (getReader) as the upload hands it since 30 Nov 2026: read a chunk at a time, and at
        every chunk the bytes the Worker holds are counted (MEM_NOW: the chunk in hand, anything queued in the stand-in
        streams, the boxes every upload gate keeps). A stream that errors stores nothing (R2 does not keep half a file).
-       It answers { key, size } as R2's R2Object does; sizeLie adds to that size (a store that kept the wrong length). */
+       It answers { key, size } as R2's R2Object does; sizeLie adds to that size (a store that kept the wrong length).
+       stopAt > 0: it stops reading once it holds that many bytes and answers as if all was well (a store that
+       finished early; with sizeLie it can even claim the declared size). */
     put: async function (k, bytes, o) {
       if (bytes && typeof bytes.getReader === 'function') {
         var rd = bytes.getReader(), got = [], n = 0; b.putsInFlight++;
@@ -100,6 +102,7 @@ function bucket(pageSize) {
             b.peak = Math.max(b.peak, MEM_NOW()); MEM_PEAK = Math.max(MEM_PEAK, MEM_NOW());
             await Promise.resolve();   // let another upload in flight take its turn
             HAND -= r.value.length;
+            if (b.stopAt && n >= b.stopAt) break;
           }
         } finally { b.putsInFlight--; }
         var all = new Uint8Array(n), at = 0; got.forEach(function (c) { all.set(c, at); at += c.length; }); bytes = all;
@@ -175,8 +178,13 @@ function FakeTransformStream(t) {
   }, function () { ended = true; return src ? src.cancel() : Promise.resolve(); });
 }
 if (typeof TransformStream === 'undefined') TransformStream = FakeTransformStream;
+/* FLS_PASS (review 30 Nov 2026, S1): the stand-in FixedLengthStream refusing a wrong length on its own HID the gate's
+   own count (an off by one in the gate went unseen). With FLS_PASS it passes every byte through unchecked, so the
+   exact-boundary tests below see the gate, and the check after the put, alone. */
+var FLS_PASS = false;
 if (typeof FixedLengthStream === 'undefined') FixedLengthStream = function (n) {
   var seen = 0;
+  if (FLS_PASS) { FakeTransformStream.call(this, { transform: function (c, ctl) { ctl.enqueue(c); } }); return; }
   FakeTransformStream.call(this, {
     transform: function (c, ctl) { seen += c.length; if (seen > n) throw new Error('FixedLengthStream: more than ' + n); ctl.enqueue(c); },
     flush: function () { if (seen !== n) throw new Error('FixedLengthStream: ' + seen + ' of ' + n); } });
@@ -461,6 +469,33 @@ var CORS = { 'Access-Control-Allow-Origin': 'https://www.venueplay.com.au', 'Var
   var gout = fakeReadable(function () { return Promise.resolve(gsrc.length ? { done: false, value: gsrc.shift() } : { done: true }); }, function () { return Promise.resolve(); }).pipeThrough(gq.stream).getReader();
   try { for (;;) { var gr0 = await gout.read(); if (gr0.done) break; } } catch (e) { gerr = e; }
   check('the gate by itself: a body that ends short of its declared length errors the stream, "short"', !!gerr && gq.gate.why === 'short' && gq.gate.n === 216, { e: String(gerr), g: gq.gate.why, n: gq.gate.n });
+  /* EXACT BOUNDARIES (review 30 Nov 2026, S1). With FLS_PASS the stand-in FixedLengthStream checks nothing, so these
+     pin the gate's own count at the declared length, one byte past it and one byte short, and the check after the put
+     that the gate saw every declared byte go by. moov at the front, so the last bytes are picture data. */
+  var ex = mp4(9, { moovFirst: true, pad: 4000 }), exN = ex.length, exG = function () { return GATES[GATES.length - 1] || {}; };
+  var plus1 = new Uint8Array(exN + 1); plus1.set(ex); plus1[exN] = 7;
+  FLS_PASS = true;
+  world(); B = bucket(); GATES = [];
+  r = await vpbScreenVideoUpload(req(OWNER, { chunks: [ex.slice(0, exN - 1000), ex.slice(exN - 1000)] }), env(B), J);
+  check('exactly its declared length, a chunk ending exactly at the last declared byte: stored whole, the gate saw every byte',
+        r.status === 200 && Object.keys(B.objs).length === 1 && exG().n === exN && exG().why === '', { r: r, n: exG().n, why: exG().why });
+  world(); B = bucket(); GATES = [];
+  r = await vpbScreenVideoUpload(req(OWNER, { chunks: [plus1.slice(0, exN - 1000), plus1.slice(exN - 1000)], length: exN }), env(B), J);
+  check('ONE byte past its declared length, inside the last chunk: 413 from the gate ("too-big"), nothing kept',
+        r.status === 413 && exG().why === 'too-big' && Object.keys(B.objs).length === 0, { r: r, why: exG().why, left: Object.keys(B.objs) });
+  world(); B = bucket(); GATES = [];
+  r = await vpbScreenVideoUpload(req(OWNER, { chunks: [ex, new Uint8Array([7])], length: exN }), env(B), J);
+  check('a chunk ending exactly at the declared length, then ONE more byte on its own: 413 from the gate, nothing kept',
+        r.status === 413 && exG().why === 'too-big' && exG().n === exN + 1 && Object.keys(B.objs).length === 0, { r: r, why: exG().why, n: exG().n });
+  world(); B = bucket(); GATES = [];
+  r = await vpbScreenVideoUpload(req(OWNER, { chunks: [ex.slice(0, exN - 1000), ex.slice(exN - 1000, exN - 1)], length: exN }), env(B), J);
+  check('ONE byte short of its declared length: 400 from the gate ("short"), nothing kept',
+        r.status === 400 && /did not come through/.test(r.body.error) && exG().why === 'short' && exG().n === exN - 1 && Object.keys(B.objs).length === 0, { r: r, why: exG().why, n: exG().n });
+  world(); B = bucket(); GATES = []; B.stopAt = exN - 1; B.sizeLie = 1;
+  r = await vpbScreenVideoUpload(req(OWNER, { chunks: [ex.slice(0, exN - 1), ex.slice(exN - 1)] }), env(B), J);
+  check('the store stops one byte early and still claims the declared size: the gate saw one byte short, so refused and deleted',
+        r.status === 400 && exG().n === exN - 1 && Object.keys(B.objs).length === 0 && B.deleted.length === 1, { r: r, n: exG().n, del: B.deleted });
+  FLS_PASS = false;
   var UPSRC = liftFrom(W, 'vpbScreenVideoUpload', 'api-FULL');
   check('the upload pipes the body through the gate and a FixedLengthStream of the declared length into the bucket, and never reads it whole',
         /env\.VP_VIDEOS\.put\(key, body\.pipeThrough\(vg\.stream\)\.pipeThrough\(new FixedLengthStream\(said\)\)/.test(UPSRC) && !/arrayBuffer\(|\.text\(\)|\.json\(\)|getReader/.test(UPSRC) && !/function vpbReadCapped/.test(W));
