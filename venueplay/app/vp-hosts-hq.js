@@ -128,6 +128,11 @@
   }
   /* A name that differs only by the kind of place (Royal Hotel, Royal Tavern) at one postcode: HQ says whether it is a
      different pub before it is made. */
+  /* The same name on an old row with NO postcode (fix 2, re-review S-B): maybe another pub anywhere, so asked. */
+  function unsureAsk(j) {
+    return "This may be the same pub as " + (j.looks_like || "a pub on venueplay") + " (venue id " + (j.venue_id || "?") + (j.slug ? ", TV address " + j.slug : "") + "). Is it a different pub?";
+  }
+  var UNSURE_BUTTONS = { yes: "Yes, make a new one", no: "No" };
   function looksAsk(name, other) {
     return name + " looks like " + other + ", already on venueplay. Is " + name + " a different pub? Make it as a new pub?";
   }
@@ -409,7 +414,7 @@
   /* EVERY QUESTION IS ASKED ON THE PAGE (vp-ask.js, loaded by hq.html), never with the browser's own dialogs: a native
      dialog stops the whole page and a kiosk browser answers it "no" without a word (the gate's rule). Each resolves to
      the answer; with no helper on the page the answer is no, so nothing is sent. */
-  function ask(m) { return typeof root.vpAsk === "function" ? Promise.resolve(root.vpAsk(m)).then(function (y) { return y === true; }) : Promise.resolve(false); }
+  function ask(m, opts) { return typeof root.vpAsk === "function" ? Promise.resolve(opts ? root.vpAsk(m, opts) : root.vpAsk(m)).then(function (y) { return y === true; }) : Promise.resolve(false); }
   function askText(m, v) { return typeof root.vpAskText === "function" ? Promise.resolve(root.vpAskText(m, v)) : Promise.resolve(null); }
   function onClick(e) {
     var t = e.target.closest && e.target.closest("button"); if (!t) return;
@@ -454,16 +459,26 @@
       S.sform[hostId] = { f: sf, games: sg, n: sn };   // kept across a redraw, so a refusal never empties the form
       var fp = JSON.stringify([sf.name, sf.suburb, sf.state, sf.postcode, sf.kind, sf.real, sg, sn]);
       var free = function () { BUSY[hostId] = false; t.disabled = false; draw(); };
+      /* Each "is it a different pub?" asked once; a yes resends the SAME request id (the refused one wrote nothing)
+         with that answer as an exact true: confirm_different for 'unsure', not_same for a look-alike. */
+      var flags = {};
+      var send = function () { var a2 = ACT.shell(hostId, sf, sg, sn, reqId(hostId, fp)); for (var k in flags) a2[1][k] = true; return act(hostId, a2); };
+      var follow = function (j) {
+        if (j && j.code === "shell_unsure" && !flags.confirm_different) {
+          return ask(unsureAsk(j), UNSURE_BUTTONS).then(function (y1) {
+            if (!y1) return j;
+            flags.confirm_different = true; return send().then(follow);
+          });
+        }
+        if (!j || j.code !== "shell_looks_like" || flags.not_same) return j;
+        return ask(looksAsk(sf.name, j.looks_like || "a pub")).then(function (y2) {
+          if (!y2) return j;
+          flags.not_same = true; return send().then(follow);
+        });
+      };
       return ask(shellAsk(t.getAttribute("data-name") || "this host", sf)).then(function (yes) {
         if (!yes) return;
-        return act(hostId, ACT.shell(hostId, sf, sg, sn, reqId(hostId, fp))).then(function (j) {
-          if (!j || j.code !== "shell_looks_like") return j;
-          return ask(looksAsk(sf.name, j.looks_like || "a pub")).then(function (y2) {
-            if (!y2) return j;
-            var a2 = ACT.shell(hostId, sf, sg, sn, reqId(hostId, fp)); a2[1].not_same = true;
-            return act(hostId, a2);
-          });
-        });
+        return send().then(follow);
       }).then(function (r) { free(); return r; }, function (e) { free(); throw e; });
     }
     if (kind === "hostadd") {
