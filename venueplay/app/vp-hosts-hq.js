@@ -10,8 +10,11 @@
      venue-access Give access: the host's login runs the games at that venue
      venue-end    take a venue off the host's plan
      bill-preview what a hand bill for a period would cover (writes nothing)
-   RECORDING A BILL IS NOT HERE. Whether HQ bills a host for the month just run or the month ahead is Dean's open
-   question; the Worker says bill_timing null until it is answered, and until then this tab shows no Record button.
+     bill-record  Record a bill: the amount HQ typed from the preview; the Worker works it out again and refuses any other
+     bill-status  a recorded bill moves to invoiced, paid or void
+   HOSTS ARE BILLED THE MONTH AHEAD (Dean, 30 Nov 2026). The Worker says bill_timing 'advance'; with any other value
+   this tab shows no Record button (only the advance rules are built). Recording a bill charges nothing and sends
+   nothing: HQ bills the host by hand and this is the record of it.
 
    SWITCHED OFF, NOTHING SHOWS. The tab stays hidden unless /admin/host-plan/list answers ok: while VPH_HOST_PLAN is off
    the Worker answers 404, and an HQ role it refuses answers 401/403. Nothing here holds player data.
@@ -39,8 +42,38 @@
     link:   function (hostId, venueId, games, teamCount) { return ["/admin/host-plan/venue-link", { host_id: hostId, venue_id: venueId, games: games, team_count: teamCount }]; },
     access: function (linkId) { return ["/admin/host-plan/venue-access", { link_id: linkId }]; },
     end:    function (linkId, reason) { return ["/admin/host-plan/venue-end", { link_id: linkId, reason: reason || "" }]; },
-    preview: function (hostId, ps, pe) { return ["/admin/host-plan/bill-preview", { host_id: hostId, period_start: ps, period_end: pe }]; }
+    preview: function (hostId, ps, pe) { return ["/admin/host-plan/bill-preview", { host_id: hostId, period_start: ps, period_end: pe }]; },
+    record: function (hostId, ps, pe, amountCents, ref) { return ["/admin/host-plan/bill-record", { host_id: hostId, period_start: ps, period_end: pe, amount_cents: amountCents, reference: ref || "" }]; },
+    bstatus: function (billId, st) { return ["/admin/host-plan/bill-status", { bill_id: billId, status: st }]; }
   };
+  /* "$30", "30.5", "30.50" -> cents; anything else (more than 2 decimals, a minus, words) -> null. */
+  function cents(v) {
+    var t = String(v == null ? "" : v).replace(/[$,\s]/g, "");
+    if (!/^\d{1,7}(\.\d{1,2})?$/.test(t)) return null;
+    var p = t.split("."); return parseInt(p[0], 10) * 100 + (p[1] ? parseInt((p[1] + "0").slice(0, 2), 10) : 0);
+  }
+  /* Record a bill from what HQ typed: the ACT, or the words to show. */
+  function recordFrom(hostId, ps, pe, dollars, ref) {
+    var c = cents(dollars);
+    if (c == null) return { error: "Type the amount from the preview, in dollars (like 50.65)." };
+    if (!ps || !pe) return { error: "Pick the period first, then Preview a bill." };
+    return { act: ACT.record(hostId, ps, pe, c, String(ref || "").trim()) };
+  }
+  var NEXT = { recorded: ["invoiced", "paid", "void"], invoiced: ["paid", "void"], paid: ["void"], void: [] };
+  var NEXT_WORD = { invoiced: "Invoiced", paid: "Paid", void: "Void" };
+  function billRow(b) {
+    return '<div class="rowbetween" data-vph-bill="' + esc(b.id) + '" style="margin:4px 0 0"><span class="note" style="margin:0">'
+      + esc(b.period_start) + " to " + esc(b.period_end) + " · " + esc(money(b.amount_cents)) + " · " + esc(b.status) + (b.reference ? " · " + esc(b.reference) : "") + "</span>"
+      + '<span class="sp"></span>'
+      + (NEXT[b.status] || []).map(function (st) { return '<button class="btn ghost" data-vph-act="bstatus" data-bill="' + esc(b.id) + '" data-to="' + st + '">' + NEXT_WORD[st] + "</button>"; }).join(" ")
+      + "</div>";
+  }
+  function previewWords(j) {
+    var part = j.part_month || [];
+    return "Month ahead: " + teams(j.teams) + " across " + (j.venues || []).length + ((j.venues || []).length === 1 ? " venue" : " venues") + ", " + money(j.month_cents) + " at " + money(j.rate_cents) + " a team."
+      + (part.length ? " Part-month for venues added last period: " + part.map(function (x) { return x.name + " " + x.days + " of " + x.of_days + " days " + money(x.amount_cents); }).join("; ") + "." : "")
+      + " Total " + money(j.total_cents) + ". To record it, type " + money(j.total_cents) + "." + (j.plan_on ? "" : " The plan is off for this host.");
+  }
 
   function venueRow(h, v) {
     return '<tr data-vph-link="' + esc(v.link_id) + '"><td><b>' + esc(v.name) + "</b></td><td>" + esc(gamesText(v.games)) + "</td>"
@@ -71,9 +104,13 @@
       + '<button class="btn" data-vph-act="link" data-host="' + id + '">Add venue</button></div>'
       + '<div class="filterbar" style="margin-top:8px"><input type="date" data-vph-ps="' + id + '" aria-label="Period start"> <input type="date" data-vph-pe="' + id + '" aria-label="Period end"> '
       + '<button class="btn ghost" data-vph-act="preview" data-host="' + id + '">Preview a bill</button>'
-      + (timing === "advance" ? "" : ' <span class="note" style="margin:0" data-vph-norecord>Recording a bill waits: only billing for the month ahead is built.</span>')
+      + (timing === "advance"
+        ? ' <input type="text" inputmode="decimal" data-vph-amt="' + id + '" placeholder="Amount $" aria-label="Amount billed in dollars" style="width:100px">'
+          + ' <input type="text" data-vph-ref="' + id + '" placeholder="Invoice no." aria-label="Invoice reference" maxlength="120" style="width:120px">'
+          + ' <button class="btn" data-vph-act="record" data-host="' + id + '">Record a bill</button>'
+        : ' <span class="note" style="margin:0" data-vph-norecord>Recording a bill waits: only billing for the month ahead is built.</span>')
       + "</div>"
-      + ((h.bills || []).length ? '<div class="note" style="margin:8px 0 0">Bills: ' + h.bills.map(function (b) { return esc(b.period_start) + " " + esc(money(b.amount_cents)) + " (" + esc(b.status) + ")"; }).join(", ") + "</div>" : "")
+      + ((h.bills || []).length ? '<div style="margin:8px 0 0"><div class="note" style="margin:0">Bills (nothing is charged or sent from here)</div>' + h.bills.map(billRow).join("") + "</div>" : "")
       + '<div class="note" data-vph-msg="' + id + '" style="margin:8px 0 0' + (m && m.bad ? ";color:#FF6B6B" : "") + '">' + esc(m ? m.text : "") + "</div>"
       + "</div>";
   }
@@ -151,8 +188,8 @@
   function act(hostId, a) {
     return send(a).then(function (j) {
       if (j.error) { say(hostId, j.error, true); return j; }
-      var words = j.warning ? j.warning : a[0] === "/admin/host-plan/bill-preview"
-        ? "This period would cover " + teams(j.teams) + " across " + (j.venues || []).length + " venues: " + money(j.suggested_cents) + " at " + money(j.rate_cents) + " a team." + (j.plan_on ? "" : " The plan is off for this host.")
+      var words = j.warning ? j.warning : a[0] === "/admin/host-plan/bill-preview" ? previewWords(j)
+        : a[0] === "/admin/host-plan/bill-record" ? "Recorded " + money(j.bill && j.bill.amount_cents) + ". Nothing was charged or sent."
         : "Done.";
       S.msg[hostId] = { text: words, bad: !!j.warning };
       if (a[0] === "/admin/host-plan/bill-preview") { draw(); return j; }
@@ -182,6 +219,18 @@
       var ps = (q('[data-vph-ps="' + hostId + '"]') || {}).value, pe = (q('[data-vph-pe="' + hostId + '"]') || {}).value;
       return act(hostId, ACT.preview(hostId, ps, pe));
     }
+    if (kind === "record") {
+      var r = recordFrom(hostId, (q('[data-vph-ps="' + hostId + '"]') || {}).value, (q('[data-vph-pe="' + hostId + '"]') || {}).value,
+        (q('[data-vph-amt="' + hostId + '"]') || {}).value, (q('[data-vph-ref="' + hostId + '"]') || {}).value);
+      if (r.error) return say(hostId, r.error, true);
+      if (root.confirm && !root.confirm("Record a bill of " + money(r.act[1].amount_cents) + " for " + r.act[1].period_start + " to " + r.act[1].period_end + "? Nothing is charged or sent.")) return;
+      return act(hostId, r.act);
+    }
+    if (kind === "bstatus") {
+      var to = t.getAttribute("data-to");
+      if (to === "void" && root.confirm && !root.confirm("Void this bill? It stays on record as void.")) return;
+      return act(hostId, ACT.bstatus(t.getAttribute("data-bill"), to));
+    }
   }
   function start() {
     if (!$("hqNav")) return;
@@ -193,6 +242,6 @@
     })();
   }
 
-  root.VPHostsHQ = { load: load, _t: { S: S, listHtml: listHtml, hostHtml: hostHtml, ACT: ACT, act: act, onClick: onClick } };
+  root.VPHostsHQ = { load: load, _t: { S: S, listHtml: listHtml, hostHtml: hostHtml, ACT: ACT, act: act, onClick: onClick, cents: cents, recordFrom: recordFrom } };
   if (doc && doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", start); else if (doc) start();
 })(typeof window !== "undefined" ? window : this);

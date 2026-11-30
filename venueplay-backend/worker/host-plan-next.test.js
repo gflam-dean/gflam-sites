@@ -10,9 +10,12 @@
         manager), ending takes away only the row the host plan made and rotates that venue's screen key, a venue that
         has its own account since keeps it, another kind of row is never changed, Give access (HQ only) for the rest
      3. HQ > Hosts (vp-hosts-hq.js): its own tab, hidden while the switch is off or for a role the Worker refuses;
-        names escaped; no way to record a bill until Dean answers billing timing (VPH_BILL_TIMING null); every button
-        posts to a real /admin/host-plan/ route and is run through the real Worker
-     (further sections are added slice by slice)
+        names escaped; Record a bill (the typed amount, refused unless it is the Worker's own) and Invoiced / Paid /
+        Void, only while VPH_BILL_TIMING is advance; every button posts to a real /admin/host-plan/ route and is run
+        through the real Worker
+     4. billed the MONTH AHEAD (Dean, 30 Nov 2026): a waiting decrease is the month ahead's count, a venue added part
+        way through a billed month gets one part-month line on the next bill, nothing billed is taken back, the amount
+        must be the server's own, a paused host is not billed ahead, a host sees only their own bills
 
    Run from the repo root:  jsc venueplay-backend/worker/host-plan-next.test.js */
 var ran = 0, bad = 0;
@@ -426,9 +429,10 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   check('a host\'s name is escaped (no markup from the database reaches the page)', html.indexOf('<img src=x') < 0 && html.indexOf('&lt;img src=x onerror=alert(1)&gt;') >= 0, html.slice(0, 300));
   check('the Worker says bill_timing advance (Dean, 30 Nov: the month ahead), so the tab no longer says recording waits for Dean', l2.bill_timing === 'advance' && !/data-vph-norecord/.test(html), l2.bill_timing);
   check('with any other timing the tab still says recording waits (only advance is built)', /data-vph-norecord/.test(T.listHtml(Object.assign({}, l2, { bill_timing: 'arrears' }))) && /data-vph-norecord/.test(T.listHtml(Object.assign({}, l2, { bill_timing: null }))));
-  check('there is NO way to record a bill or move its status from this tab', HQSRC.indexOf('bill-record') < 0 && HQSRC.indexOf('bill-status') < 0 && !/Record a bill<\/button>/.test(html));
+  check('advance: each host has a Record a bill button with an amount and a reference box', html.indexOf('data-vph-act="record" data-host="' + HA + '">Record a bill</button>') >= 0 && html.indexOf('data-vph-amt="' + HA + '"') >= 0 && html.indexOf('data-vph-ref="' + HA + '"') >= 0);
+  check('...and no Record button for a timing that is not built', T.listHtml(Object.assign({}, l2, { bill_timing: 'arrears' })).indexOf('data-vph-act="record"') < 0);
   var paths = Object.keys(T.ACT).map(function (k) { return T.ACT[k]('x', 'y', [], 1)[0]; });
-  check('every button posts to an /admin/host-plan/ route the Worker has', paths.length === 6 && paths.every(function (p) { return p.indexOf('/admin/host-plan/') === 0 && SRC.indexOf("path === '" + p + "'") >= 0; }), paths);
+  check('every button posts to an /admin/host-plan/ route the Worker has', paths.length === 8 && paths.every(function (p) { return p.indexOf('/admin/host-plan/') === 0 && SRC.indexOf("path === '" + p + "'") >= 0; }), paths);
   check('the page calls the Worker only through those routes (no other path in the file)', (HQSRC.match(/"\/[a-z\-\/]+"/g) || []).every(function (p) { return p.indexOf('"/admin/host-plan/') === 0; }), HQSRC.match(/"\/[a-z\-\/]+"/g));
   CUR = ADMIN;
   var pl = await T.act(HB, T.ACT.plan(HB, true));
@@ -443,6 +447,36 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   check('Give access on an older link makes the host row', !acc.error && acc.access === 'made' && DB.vp_venue_staff.some(function (r) { return r.venue_id === V1 && r.auth_user_id === HOSTA && r.role === 'host'; }), acc);
   var pv = await T.act(HA, T.ACT.preview(HA, '2026-12-01', '2027-01-01'));
   check('Preview a bill shows the teams and the amount for the month ahead, and records nothing', !pv.error && pv.teams === 19 && /\$47\.50/.test(T.S.msg[HA].text) && DB.vp_host_bills.length === 0, [pv, T.S.msg[HA]]);
+  check('the preview words give the month ahead and the total to type', /Month ahead: 19 teams across 2 venues, \$47\.50/.test(T.S.msg[HA].text) && /type \$47\.50/.test(T.S.msg[HA].text), T.S.msg[HA].text);
+  check('dollars typed become cents; anything else is refused before it is sent',
+    T.cents('47.50') === 4750 && T.cents('$47.5') === 4750 && T.cents('47') === 4700 && T.cents('1,047.05') === 104705 && T.cents('47.555') === null && T.cents('-1') === null && T.cents('abc') === null && T.cents('') === null);
+  var rbad = T.recordFrom(HA, '2026-12-01', '2027-01-01', 'forty', 'INV-1');
+  check('a typed amount that is not money is never sent', !!rbad.error && !rbad.act);
+  CUR = STAFFADM;
+  var rst = await T.act(HA, T.recordFrom(HA, '2026-12-01', '2027-01-01', '47.50', 'INV-1').act);
+  check('a staff admin cannot record a bill from the tab (the Worker refuses, nothing recorded)', !!rst.error && DB.vp_host_bills.length === 0, rst);
+  CUR = ACCTS;
+  var rw = await T.act(HA, T.recordFrom(HA, '2026-12-01', '2027-01-01', '47.49', 'INV-1').act);
+  check('a typed amount that is not the server\'s total is refused and the words say the right total', !!rw.error && /\$47\.50/.test(T.S.msg[HA].text) && T.S.msg[HA].bad === true && DB.vp_host_bills.length === 0, [rw, T.S.msg[HA]]);
+  var rok = await T.act(HA, T.recordFrom(HA, '2026-12-01', '2027-01-01', '$47.50', '<b>INV-1</b>').act);
+  var b0 = DB.vp_host_bills[0] || {};
+  var refClean = b0.reference;
+  b0.reference = '<img src=x onerror=alert(2)>';   // the Worker strips < and >; this is a row from anywhere else
+  await VPHostsHQ.load();
+  var bhtml = ELS.vphBody.innerHTML;
+  b0.reference = refClean;
+  check('Record a bill (accounts) records the server\'s total for the month ahead, and says nothing was charged or sent',
+    !rok.error && DB.vp_host_bills.length === 1 && b0.amount_cents === 4750 && b0.teams === 19 && /Recorded \$47\.50\. Nothing was charged or sent\./.test(T.S.msg[HA].text) && stripeCalls.length === 0 && sent.length === 0, [rok, T.S.msg[HA]]);
+  check('the bill shows on the host with Invoiced, Paid and Void, and its reference escaped',
+    bhtml.indexOf('data-vph-bill="' + b0.id + '"') >= 0 && ['invoiced', 'paid', 'void'].every(function (st) { return bhtml.indexOf('data-bill="' + b0.id + '" data-to="' + st + '"') >= 0; }) && bhtml.indexOf('<img src=x onerror=alert(2)') < 0 && bhtml.indexOf('&lt;img src=x onerror=alert(2)&gt;') >= 0, bhtml.slice(bhtml.indexOf('data-vph-bill'), bhtml.indexOf('data-vph-bill') + 600));
+  var bi = await T.act(HA, T.ACT.bstatus(b0.id, 'invoiced'));
+  var bhtml2 = ELS.vphBody.innerHTML;
+  check('Invoiced moves the bill on, and then only Paid and Void are offered', !bi.error && DB.vp_host_bills[0].status === 'invoiced' && bhtml2.indexOf('data-bill="' + b0.id + '" data-to="invoiced"') < 0 && bhtml2.indexOf('data-bill="' + b0.id + '" data-to="paid"') >= 0, bi);
+  var bp = await T.act(HA, T.ACT.bstatus(b0.id, 'paid'));
+  var bback = await T.act(HA, T.ACT.bstatus(b0.id, 'invoiced'));
+  check('Paid, and a paid bill never goes back to invoiced (the Worker refuses, the words shown)', !bp.error && DB.vp_host_bills[0].status === 'paid' && !!bback.error && T.S.msg[HA].bad === true && DB.vp_host_bills[0].status === 'paid', [bp, bback]);
+  check('Void asks first, and stops on No', /if \(to === "void" && root\.confirm && !root\.confirm\("Void this bill\? It stays on record as void\."\)\) return;/.test(HQSRC));
+  check('Record asks first with the amount and period, and stops on No', /if \(root\.confirm && !root\.confirm\("Record a bill of " \+ money\(r\.act\[1\]\.amount_cents\)[^\n]*Nothing is charged or sent\."\)\) return;/.test(HQSRC));
   var en3 = await T.act(HA, T.ACT.end(DB.vp_host_venues[2].id, 'HQ'));
   check('Take off the plan ends the link and the access with it', !en3.error && DB.vp_host_venues[2].status === 'ended' && en3.access === 'removed', en3);
   check('the End button asks first, and stops on No', /if \(root\.confirm && !root\.confirm\("Take " \+[^\n]*\)\) return;/.test(HQSRC));
