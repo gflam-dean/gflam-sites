@@ -30282,7 +30282,7 @@ async function vphAccountLine(env, venueId) {
    would answer [] and "no host account" or "no bills" would be a wrong answer, not an error. */
 async function vphRead(env, table, query) {
   const res = await fetch(env.SUPABASE_URL + '/rest/v1/' + table + '?' + query, { headers: vpaHeaders(env) });
-  if (!res.ok) { const e = new Error('read ' + table + ': ' + res.status); e.vph503 = true; throw e; }
+  if (!res.ok) { const e = new Error('read ' + table + ': ' + res.status); e.vph503 = true; e.status = res.status; throw e; }
   const rows = await res.json();
   if (!Array.isArray(rows)) { const e = new Error('read ' + table + ': not a list'); e.vph503 = true; throw e; }
   return rows;
@@ -30291,7 +30291,7 @@ async function vphWrite(env, method, table, query, body, prefer) {
   const res = await fetch(env.SUPABASE_URL + '/rest/v1/' + table + (query ? '?' + query : ''), {
     method: method, headers: { ...vpaHeaders(env), 'Prefer': prefer || 'return=representation' }, body: JSON.stringify(body) });
   const text = await res.text().catch(() => '');
-  if (!res.ok) { const e = new Error(table + ' ' + method + ' ' + res.status + ': ' + text.slice(0, 200)); e.status = res.status; e.dup = /23505/.test(text); throw e; }
+  if (!res.ok) { const e = new Error(table + ' ' + method + ' ' + res.status + ': ' + text.slice(0, 200)); e.status = res.status; e.dup = /23505/.test(text); e.parent = /VP_BILLING_PARENT|vp_venues_one_billing_parent/.test(text); throw e; }
   try { return text ? JSON.parse(text) : null; } catch (_) { return null; }
 }
 /* The audit write itself; it throws on a failed write. vphEvent below keeps going after a failure (most audit rows are
@@ -30742,6 +30742,46 @@ async function vphAdminManualBilling(request, env, json) {
   return json({ ok: true, plan_on: on });
 }
 
+/* ONE BILLING PARENT (migration 247, builds/HOST-BILLING-PARENT-DESIGN-1DEC.md; INBOX 1000). The database rule
+   vp_venues_one_billing_parent says every venue is billed by EXACTLY ONE of: its own venueplay account (founding_id), a
+   group (group_id) or, since 247, a host's plan (host_account_id). Before 247 the rule was founding_id XOR group_id, so
+   the venue venue-link needs (no account, no group) could not exist and no venue could ever be linked. 247's triggers
+   add: an ACTIVE vp_host_venues row only where the venue's host_account_id is that host, and a venue with an active link
+   cannot change who bills it. So one venue night is never billed twice, by the database itself, not only by this code.
+   venue-link: a venue billed by THIS host is linked; a venue billed by another host whose link there has ended (or by
+   nobody, which 247 makes impossible) is moved to this host first; a venue billed by its own account or a group is
+   refused with words HQ can act on (code own_billing / group_billing). A move that the database refuses (another host
+   linked it at the same moment) is "already has a host", never a raw database error. Before 247 has run the venue
+   read names a column the database does not have (400): the answer says 247 is needed, and nothing is written. */
+const VPH_OWN_BILLING = '{name} is already billed by its own venueplay account, so it cannot be on a host plan as well (a venue is never billed twice). Not linked.';
+const VPH_OWN_BILLING_NEXT = 'Its host is added free from that account (Account > People). Moving a paying venue onto a host plan is not built: ask Dean.';
+const VPH_GROUP_BILLING = '{name} is billed through its group, so it cannot be on a host plan as well (a venue is never billed twice). Not linked.';
+const VPH_GROUP_BILLING_NEXT = 'Its host is added free by the group (Account > People). Taking a venue out of a group is not built: ask Dean.';
+const VPH_NEEDS_247 = 'Linking a venue needs database change 247 (one billing parent) first. Nothing was changed.';
+async function vphVenueForLink(env, venueId) {
+  try {
+    return { venue: (await vphRead(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venueId) + '&select=id,name,founding_id,group_id,host_account_id,status,closed_at&limit=1'))[0] };
+  } catch (e) {
+    if (e && e.status === 400) return { error: VPH_NEEDS_247, status: 503 };
+    throw e;
+  }
+}
+/* The venue's billing parent becomes this host (a conditional write: only from the parent it was read with, and only
+   while it has no own account or group), then it is read back. The database's own trigger refuses it while another host
+   has an active link there. -> { ok } | { error, status } */
+async function vphTakeBilling(env, venue, hostId, a) {
+  const was = venue.host_account_id || null;
+  const q = 'id=eq.' + encodeURIComponent(venue.id) + '&founding_id=is.null&group_id=is.null&host_account_id=' + (was ? 'eq.' + encodeURIComponent(was) : 'is.null');
+  try { await vphWrite(env, 'PATCH', 'vp_venues', q, { host_account_id: hostId }, 'return=minimal'); }
+  catch (e) {
+    if (e && e.parent) return { error: venue.name + ' already has a host on the host plan.', status: 409 };
+    throw e;
+  }
+  const now = (await vphRead(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venue.id) + '&select=founding_id,group_id,host_account_id&limit=1'))[0];
+  if (!now || now.host_account_id !== hostId || now.founding_id || now.group_id) return { error: venue.name + ' changed while you were looking. Refresh and try again. Not linked.', status: 409 };
+  return { ok: true, from: was };
+}
+
 /* POST /admin/host-plan/venue-link { host_id, venue_id, games, team_count, nights? } */
 async function vphAdminVenueLink(request, env, json) {
   const a = await vphAdmin(request, env); if (a.error) return json({ error: a.error }, a.status);
@@ -30755,18 +30795,34 @@ async function vphAdminVenueLink(request, env, json) {
   const host = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(hostId) + '&select=id,status,auth_user_id,trading_name&limit=1'))[0];
   if (!host) return json({ error: 'No such host.' }, 404);
   if (host.status === 'ended') return json({ error: 'That host account has closed.' }, 409);
-  const venue = (await vphRead(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venueId) + '&select=id,name,founding_id,group_id,status,closed_at&limit=1'))[0];
+  const vr = await vphVenueForLink(env, venueId);
+  if (vr.error) return json({ error: vr.error }, vr.status);
+  const venue = vr.venue;
   if (!venue) return json({ error: 'No such venue.' }, 404);
   if (venue.closed_at) return json({ error: venue.name + ' has closed. Not linked.' }, 409);
   // Never charge twice for one venue night: a venue with its own account or group adds its host free instead.
-  if (venue.founding_id || venue.group_id) {
-    return json({ error: venue.name + ' has its own venueplay account, so its host is added free from that account (Account > People). Not linked.' }, 409);
+  if (venue.founding_id) return json({ error: VPH_OWN_BILLING.replace('{name}', venue.name), next: VPH_OWN_BILLING_NEXT, code: 'own_billing' }, 409);
+  if (venue.group_id) return json({ error: VPH_GROUP_BILLING.replace('{name}', venue.name), next: VPH_GROUP_BILLING_NEXT, code: 'group_billing' }, 409);
+  let took = null;
+  if ((venue.host_account_id || null) !== hostId) {
+    // Another host still running it: never moved (the database would refuse it too).
+    const busy = await vphRead(env, 'vp_host_venues', 'venue_id=eq.' + encodeURIComponent(venueId) + '&status=eq.active&select=id&limit=1');
+    if (busy.length) return json({ error: venue.name + ' already has a host on the host plan.' }, 409);
+    took = await vphTakeBilling(env, venue, hostId, a);
+    if (took.error) return json({ error: took.error }, took.status);
   }
   const row = { host_id: hostId, venue_id: venueId, games: games, nights: nights, team_count: teams, created_by: a.actorId };
   let out;
   try { out = await vphWrite(env, 'POST', 'vp_host_venues', '', row); }
-  catch (e) { if (e.dup) return json({ error: venue.name + ' already has a host on the host plan.' }, 409); throw e; }
+  catch (e) {
+    if (e.dup) return json({ error: venue.name + ' already has a host on the host plan.' }, 409);
+    if (e.parent) return json({ error: venue.name + ' is billed by its own venueplay account, a group or another host now. Refresh and try again. Not linked.', code: 'billing_parent' }, 409);
+    throw e;
+  }
   const made = Array.isArray(out) ? out[0] : null;
+  /* The move is recorded only once the link stands (review S5). A link that fails after a move leaves the venue billed by
+     this host with no link: never billed twice, on nobody's bill, and the next tap links it. */
+  if (took) await vphEvent(env, hostId, venueId, 'host_venue_billing_taken', { from_host: took.from, link_id: made && made.id }, a.actorId, a.label);
   // The host's login runs the games there: a host-role staff row, made now (host-build-30nov.md Job 2).
   const access = await vphStaffEnsure(env, host, venueId, games);
   await vphEvent(env, hostId, venueId, 'host_venue_linked', { row: row, link_id: made && made.id, staff_made: access.made === true, access: access.state }, a.actorId, a.label);

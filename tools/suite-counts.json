@@ -2371,6 +2371,10 @@
   "checks": 44,
   "counted_by": "lines"
  },
+ "venueplay-backend/worker/host-billing-parent.test.js": {
+  "checks": 46,
+  "counted_by": "lines"
+ },
  "venueplay-backend/worker/metering.test.js": {
   "checks": 22,
   "counted_by": "lines"
