@@ -35377,6 +35377,11 @@ MUTATIONS = [
      "the button again.', field: 'mobile' }, 502);\n  return json({ ok: true, start_id: m.token });",
      "the button again.', field: 'mobile' }, 502);\n  return json({ ok: true, start_id: m.token, known: !!(await vpaFindAuthUser(env, { phone: f.mobile }, true)) });",
      'begin tells anyone whether a mobile already has a venueplay login (an enumeration channel)'),
+    # ---- 30 Nov 2026 (queue/host-signup-fix, review SHOULD 5): one HQ ticket per held mobile a day
+    ('test-host-signup-worker.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "    if (!(await helpLimit(env, 'hsh:' + (await vhsMobileKey(p.m)), 1, 86400))) return json({ ok: true, outcome: 'held', message: VHS_WORDS.held });\n",
+     '',
+     'every replay of a held sign-up files another HQ ticket and help-desk announce'),
     # ---- 30 Nov 2026 (queue/host-signup-fix, review SHOULD 3): one live code per mobile, section 3b
     ('test-host-signup-worker.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      '  if ((await vhsIsLatest(env, p)) !== true) return json({ ok: true });\n',

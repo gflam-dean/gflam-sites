@@ -235,6 +235,11 @@ async function main() {
   world(); HOST_WRITE_FAIL = true;
   var b5 = await call('/host-signup/begin', four()), hr = await call('/host-signup/verify', { start_id: b5.body.start_id, code: lastCode() });
   check('the host account write fails: held for HQ ("we\'ll get you set up"), ONE sales ticket with what they typed, the reason never shown', hr.body.outcome === 'held' && /usually within a business day/.test(hr.body.message) && DB.vp_help_tickets.length === 1 && /Host sign-up to finish: Rock Trivia/.test(DB.vp_help_tickets[0].subject) && /could not be written/.test(DB.vp_help_tickets[0].message) && !/boom|500/.test(JSON.stringify(hr.body)), [hr, DB.vp_help_tickets]);
+  var hr2 = [];
+  for (var hx = 0; hx < 3; hx++) hr2.push((await call('/host-signup/verify', { start_id: b5.body.start_id, code: lastCode() })).body.outcome);
+  var b5b = await call('/host-signup/begin', four()); hr2.push((await call('/host-signup/verify', { start_id: b5b.body.start_id, code: lastCode() })).body.outcome);
+  check('the held start replayed three times and a fresh start the same day: every answer held, still ONE ticket and one help-desk announce (review SHOULD 5)',
+    JSON.stringify(hr2) === '["held","held","held","held"]' && DB.vp_help_tickets.length === 1, [hr2, DB.vp_help_tickets.length]);
   world();
   var b6 = await call('/host-signup/begin', four()), c6 = lastCode(); MISSING235 = true;
   var hm = await call('/host-signup/verify', { start_id: b6.body.start_id, code: c6 });

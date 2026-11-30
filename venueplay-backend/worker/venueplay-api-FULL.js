@@ -5094,9 +5094,12 @@ async function vhsMakeHost(env, authUserId, p) {
     return { ok: false, reason: 'the host account could not be written' };
   }
 }
-/* HELD FOR HQ: one ticket with what they typed (the mobile in full only inside the ticket, which is HQ's own record). */
+/* HELD FOR HQ: one ticket with what they typed (the mobile in full only inside the ticket, which is HQ's own record).
+   ONE ticket per mobile a day (review 30 Nov 2026, SHOULD 5): a held start can be replayed up to its five tries, and a
+   fresh begin makes another; every one of them answers "held", but only the first files a ticket and tells the help desk. */
 async function vhsHold(env, json, p, why) {
   try {
+    if (!(await helpLimit(env, 'hsh:' + (await vhsMobileKey(p.m)), 1, 86400))) return json({ ok: true, outcome: 'held', message: VHS_WORDS.held });
     const t = await helpInsertTicket(env, { brand: 'venueplay', category: 'sales', channel: 'web_form', priority: 'normal',
       title: 'Host sign-up to finish: ' + p.b,
       message: [why, '', 'Name: ' + p.nm, 'Business: ' + p.b, 'Email: ' + p.e,
