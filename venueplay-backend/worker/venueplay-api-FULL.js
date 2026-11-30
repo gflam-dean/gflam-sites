@@ -29056,6 +29056,8 @@ async function vpaHandleFeedbackHq(request, env, json) {
    before, the same vpfNight as the feedback page), nationwide: venues that ran a game, nights, games, players, games by
    type (trivia, musical bingo, bingo, raffle, then the rest), new venues signed up, venues that closed, and the three
    ratings. With venue_id: that venue's last 8 weeks, week by week (nights, games, players, ratings) and one trend line.
+   Row 457 step 2 (30 Nov 2026): the same week by State (vp_venues.au_state; empty shows as "State not set"), and Top 5 /
+   Quietest 5 venues for the country and each state (vpiByState, below vpiTally). No new read: the same rows, re-added up.
 
    COUNTS ONLY, NEVER A PERSON. Players are counted BY THE DATABASE (HEAD, Prefer: count=exact, the total in
    Content-Range, a chunk of sessions at a time), so this route never reads one player row: no name, mobile, email,
@@ -29126,7 +29128,7 @@ function vpiTally(o) {
      pass) every night with a game is handed back in night_sessions so the caller can count each one. A night with a game and
      no real player (a solo test, an empty room) is an empty night: counted on its own, never as a night or a venue that ran
      a game, and its games are not in Games played. */
-  const byGame = {}, nights = {}, venues = {}, gamesPer = {}, empty = {};
+  const byGame = {}, nights = {}, venues = {}, gamesPer = {}, empty = {}, perVenue = {};
   let games = 0, emptyGames = 0;
   (o.games || []).forEach((g) => {
     const s = sOf[g.session_id]; if (!s) return;
@@ -29138,6 +29140,8 @@ function vpiTally(o) {
     games++;
     const w = vpiGameWord(g.format); byGame[w] = (byGame[w] || 0) + 1;
     nights[key] = true; venues[s.venue] = true;
+    const pv = perVenue[s.venue] || (perVenue[s.venue] = { games: 0, nights: {} });
+    pv.games++; pv.nights[s.night] = true;
   });
   const fb = { loved: 0, good: 0, not_for_me: 0 };
   (o.feedback || []).forEach((r) => {
@@ -29161,7 +29165,57 @@ function vpiTally(o) {
     empty_nights: Object.keys(empty).length, empty_games: emptyGames,
     night_sessions: nightSessions,
     games_per_venue: gamesPer,
+    per_venue: perVenue,
   };
+}
+/* ROW 457 STEP 2 (30 Nov 2026): the State level and Top 5 / Quietest 5. Pure: the same rows vpiTally already has, so no
+   new read and no new column. A venue's state is vp_venues.au_state (set from its postcode at sign-up); anything that is
+   not one of VPI_STATES, or empty, is '' and shows as "State not set". Each state is vpiTally over that state's venues,
+   with the SAME tests set (test and house venues out, row 949), so the states add up to the country exactly.
+   Players per venue are the database's own per-night counts (vpiCountNights perNight), never a player row.
+   Top 5: venues with at least one night with players, most players, then most nights, then name (then id).
+   Quietest 5: the same venues, fewest players, then fewest nights, then name; a venue that signed up this week is left
+   out (a first week is not a quiet one), and so is any venue already in Top 5 (a state with 3 venues lists them once). */
+const VPI_STATES = ['QLD', 'NSW', 'VIC', 'WA', 'SA', 'TAS', 'NT', 'ACT', 'NZ'];
+const VPI_TOP = 5;
+function vpiStateOf(v) { const s = String((v && v.au_state) || '').trim().toUpperCase(); return VPI_STATES.indexOf(s) >= 0 ? s : ''; }
+function vpiRank(o, venueList, t, perNight) {
+  const rows = [];
+  venueList.forEach((v) => {
+    if (o.tests && o.tests.has(v.id)) return;
+    const pv = t.per_venue[v.id]; if (!pv) return;
+    let players = 0;
+    Object.keys(pv.nights).forEach((n) => { players += (perNight && perNight[v.id + '|' + n]) || 0; });
+    rows.push({ id: v.id, name: v.name || '', state: vpiStateOf(v), players: players, nights: Object.keys(pv.nights).length, games: pv.games,
+      fresh: !!(v.created_at && vpmLocalDay(v.created_at, 'Australia/Brisbane') >= o.from) });
+  });
+  const byName = (a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  const out = (r) => ({ id: r.id, name: r.name, state: r.state, players: r.players, nights: r.nights, games: r.games });
+  const top = rows.slice().sort((a, b) => b.players - a.players || b.nights - a.nights || byName(a, b)).slice(0, VPI_TOP);
+  const inTop = new Set(top.map((r) => r.id));
+  const quiet = rows.filter((r) => !inTop.has(r.id) && !r.fresh).sort((a, b) => a.players - b.players || a.nights - b.nights || byName(a, b)).slice(0, VPI_TOP);
+  return { top: top.map(out), quiet: quiet.map(out), ran: rows.length };
+}
+/* o: the vpiTally input WITH withPlayers, plus perNight. Returns { top, quiet, ran, states: [...] }: the country's lists and
+   one row per state (the 9 always, then "State not set" when a real venue has none), each with the tiles' numbers. */
+function vpiByState(o, tc) {
+  const t = tc || vpiTally(o);   // review 457 S4: the handler passes the country tally it already has (same input, perNight aside)
+  const sumPlayers = (keys) => keys.reduce((a, k) => a + ((o.perNight && o.perNight[k]) || 0), 0);
+  const country = vpiRank(o, o.venues || [], t, o.perNight);
+  const real = (o.venues || []).filter((v) => !(o.tests && o.tests.has(v.id)));
+  const codes = VPI_STATES.slice();
+  if (real.some((v) => vpiStateOf(v) === '')) codes.push('');
+  const states = codes.map((code) => {
+    const vs = (o.venues || []).filter((v) => vpiStateOf(v) === code);
+    const ts = vpiTally(Object.assign({}, o, { venues: vs }));
+    const keys = Object.keys(ts.night_sessions);
+    const rk = vpiRank(o, vs, ts, o.perNight);
+    return { state: code, label: code || 'State not set', venues: vs.filter((v) => !(o.tests && o.tests.has(v.id))).length,
+      venues_active: ts.venues_active, nights: ts.nights, games: ts.games, players: sumPlayers(keys), by_game: ts.by_game,
+      empty_nights: ts.empty_nights, empty_games: ts.empty_games, signups: ts.signups, cancelled: ts.cancelled, feedback: ts.feedback,
+      top: rk.top, quiet: rk.quiet, ran: rk.ran };
+  });
+  return { top: country.top, quiet: country.quiet, ran: country.ran, states: states };
 }
 /* This week against the weeks before it that ran a night. Pure. weeks: oldest first, the last is the week shown. */
 function vpiTrendWords(weeks) {
@@ -29199,14 +29253,14 @@ const VPI_MAX_NIGHTS = 300;
 async function vpiCountNights(env, nightSessions) {
   const keys = Object.keys(nightSessions || {}).sort();
   if (keys.length > VPI_MAX_NIGHTS) { const e = new Error('too many nights'); e.tooBig = true; throw e; }
-  const withPlayers = new Set();
+  const withPlayers = new Set(), perNight = {};
   let players = 0;
   for (const k of keys) {
     const n = await vpiCountPlayers(env, nightSessions[k]);
-    players += n;
+    players += n; perNight[k] = n;
     if (n > 0) withPlayers.add(k);
   }
-  return { players: players, withPlayers: withPlayers };
+  return { players: players, withPlayers: withPlayers, perNight: perNight };
 }
 async function vpiRead(env, from, to, venueId) {
   const lo = vpiAddDays(from, -2) + 'T00:00:00Z', hi = vpiAddDays(to, 3) + 'T00:00:00Z';
@@ -29250,10 +29304,13 @@ async function vpaHandleInsights(request, env, json) {
       .sort((a, c) => a.name.localeCompare(c.name));
     if (!t && !vid) return json({ error: 'That week has more nights than this page counts in one go. Pick one venue to see it.', week: { from: from, to: to }, venues: list, too_big: true }, 413);
     const players = cn ? cn.players : 0;
+    /* Row 457 step 2: the states and Top 5 / Quietest 5, from the same rows (no new read). */
+    const bs = t ? vpiByState({ from: from, to: to, venues: venues, tests: tests, sessions: rd.sessions, games: rd.games, feedback: rd.feedback, withPlayers: cn.withPlayers, perNight: cn.perNight }, t) : null;
     const out = { ok: true, week: { from: from, to: to },
       total: t ? { venues_active: t.venues_active, nights: t.nights, games: t.games, players: players, by_game: t.by_game,
         empty_nights: t.empty_nights, empty_games: t.empty_games,
-        signups: t.signups, cancelled: t.cancelled, feedback: t.feedback } : null,
+        signups: t.signups, cancelled: t.cancelled, feedback: t.feedback, top: bs.top, quiet: bs.quiet, ran: bs.ran } : null,
+      states: bs ? bs.states : null,
       too_big: !t,
       venues: list,
       venue: null };

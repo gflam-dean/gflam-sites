@@ -2764,7 +2764,7 @@
   "counted_by": "lines"
  },
  "tools/test-hq-insights.js": {
-  "checks": 92,
+  "checks": 129,
   "counted_by": "lines"
  },
  "tools/hq-insights-in-chrome.test.py": {
