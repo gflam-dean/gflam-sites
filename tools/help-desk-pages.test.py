@@ -598,6 +598,16 @@ def help_page_checks(b, VP):
                 t.until('!!document.querySelector("#vphFlow-venue .vph-msg")', 10)
                 t.js('document.querySelector("#vphFlow-venue .vph-msg").click()')
                 t.until('!!document.getElementById("vphKind-venue")', 5)
+                if kind == 'accounts':
+                    # INBOX 985 (real night 30 Nov 2026, step 20): on a 390 phone, after "Or send us a message" (a short
+                    # "About: Something else" line), the card was 273 px wide on a 390 px page, an uneven gap on its right.
+                    # The panel is a flex column on a phone and kept the wide screen's align-items:start, so the card
+                    # shrank to its form. It must fill the column, as the notes above it do.
+                    fw = t.js('(function(){var c=document.querySelector("#venue > .card"),n=document.querySelector("#venue .note"),p=document.getElementById("venue");'
+                              'if(!c||!n||!p)return null;return [Math.round(c.getBoundingClientRect().width),Math.round(n.getBoundingClientRect().width),Math.round(p.getBoundingClientRect().width)];})()')
+                    check('phone venue: "Or send us a message": the message card fills the column on a phone, as wide as the notes above it and the panel',
+                          bool(fw) and abs(fw[0] - fw[2]) <= 1 and abs(fw[0] - fw[1]) <= 1, fw)
+                    t.shot('21d-help-phone-message-card')
                 t.js('document.getElementById("vphKind-venue").value="%s";document.getElementById("vphName-venue").value="Sam";document.getElementById("vphVenue-venue").value="The Royal";document.getElementById("vphEmail-venue").value="sam@royal.com.au";document.getElementById("vphMsg-venue").value="Question";document.querySelector("#vphFlow-venue .vph-go").click()' % kind)
                 t.until('!!document.querySelector("#vphFlow-venue .vph-done")', 8)
                 bb = last_ticket(t).get('body', {})

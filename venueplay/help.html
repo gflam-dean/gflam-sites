@@ -148,7 +148,7 @@
   @media(max-width:760px){ .nav-links{display:none} .logo{min-height:44px} }   /* the logo link is a 44px tap on a phone; the header keeps its height (website audit, 13 Nov 2026) */
   @media(max-width:900px){
     .panels{padding-top:8px}
-    .panel{display:flex;flex-direction:column;gap:0;max-width:760px}
+    .panel{display:flex;flex-direction:column;gap:0;max-width:760px;align-items:stretch}   /* stretch: the wide screen's align-items:start shrank the message card to its form (273 of 390 px, real night 30 Nov, INBOX 985) */
     .panel-side{display:contents}
     .panel > .card{order:2;margin-top:4px}
     .panel .reach{order:3}

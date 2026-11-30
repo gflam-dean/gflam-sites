@@ -3931,6 +3931,12 @@ MUTATIONS = [
      '<p class="reach">Or email <a href="mailto:sales@venueplay.com.au">sales@venueplay.com.au</a>.</p>',
      '<p class="reach">Or email <a href="mailto:sales@venueplay.com.au">sales@venueplay.com.au</a>, or call <a class="tel" href="tel:+61752283667">07 5228 3667</a>.</p>',
      'a visitor opening the /help sales part is shown the support landline again'),
+    # INBOX 985 (real night 30 Nov 2026, step 20): on a phone the panel is a flex column; without stretch the
+    # "Send us a message" card shrank to its form (273 of 390 px) and left an uneven gap on its right.
+    ('help-desk-pages.test.py', 'venueplay/help.html',
+     'max-width:760px;align-items:stretch}',
+     'max-width:760px}',
+     'on a phone the /help "Send us a message" card shrinks to its form and leaves a gap on its right'),
     ('support-phone.test.py', 'venueplay/help.html',
      '<p class="reach">Or email <a href="mailto:support@venueplay.com.au">support@venueplay.com.au</a>, or ',
      '<p class="reach">Or call 07 5228 3667. Or email <a href="mailto:support@venueplay.com.au">support@venueplay.com.au</a>, or ',

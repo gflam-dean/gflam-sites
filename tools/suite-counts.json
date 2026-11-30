@@ -308,7 +308,7 @@
   "counted_by": "lines"
  },
  "tools/help-desk-pages.test.py": {
-  "checks": 262,
+  "checks": 263,
   "counted_by": "lines"
  },
  "tools/help-seed-matches-faq.test.py": {
