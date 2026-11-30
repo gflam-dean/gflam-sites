@@ -923,6 +923,10 @@ var CORS = { 'Access-Control-Allow-Origin': 'https://www.venueplay.com.au', 'Var
   function slideVisible() { return true; } function rafflesOnWall() { return []; } function setupSlideWanted() { return false; }
   var holdVenueName = 'The Royal', VENUE_TZ = 'Australia/Brisbane'; function venuePending() { return false; }
   function videoArrived() {} function videoPrune(s) { PRUNED.push(s.length); }
+  // row 285 (demo sample slides): loopEntries asks tv.html's own trialMix when the wall is empty. Lifted as it is, with a
+  // real venue's state (no ?trial=1, so TRIAL_ADS is null and vp-trial-ads.js is never loaded): it hands the loop back untouched.
+  var TRIAL_ADS = null; function screenLoading() { return false; }
+  eval(liftFrom(TV, 'trialMix', 'tv.html'));
   eval(liftFrom(TV, 'loopEntries', 'tv.html'));
   var ent = loopEntries().filter(function (e) { return e.type === 'slide'; }).map(function (e) { return e.slide.image_url || e.slide.video_url; });
   check('the video this TV holds is in the loop; the one still coming is not', ent.length === 2 && ent[0] === pic.image_url && ent[1] === v1, ent);

@@ -923,6 +923,12 @@ MUTATIONS = [
      '      if (sl.video_url) return (window.VPVideoSlide && VPVideoSlide.key) ? VPVideoSlide.key(sl.video_url) : "";',
      '      if (sl.video_url) { var fv = String(sl.video_url).split("/").pop() || ""; return fv ? "v:" + fv.slice(-80) : ""; }',
      'tv.html keeps its own copy of the video slide key'),
+    # ---- 30 Nov 2026 (seam 256 x 285, queue/games-285-seam): the 256 loop runs tv.html's OWN trialMix with a real
+    # venue's state (no ?trial=1), not a stand-in, so a trialMix that spoils a real venue's empty wall turns it red.
+    ('test-video-slides-256.js', 'venueplay/tv.html',
+     '    if(!TRIAL_ADS || screenLoading()) return arr;',
+     '    if(!TRIAL_ADS || screenLoading()) return null;',
+     "a real venue's TV (no ?trial=1) loses its loop when the wall is empty"),
     # ---- 30 Nov 2026 (job 256, review S1): the gate's exact count, unmasked (FLS_PASS)
     ('test-video-slides-256.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      "      if (g.n > said) fail('too-big');",
