@@ -539,6 +539,30 @@ print('\n6. SHOULD: "a new TV answered here" lasts one night in this tab, not fo
   delete GLOBAL.sessionStorage; delete GLOBAL.localStorage;
 })();
 
+/* ---------------------------------------------------------------- 7. tv.html's game channels, run */
+print('\n7. SHOULD: tv.html\'s game-channel answer, RUN (not where-it-is)');
+(function () {
+  var fn = RIG.lift(SRC.tv, 'onGameMsg');
+  check('tv.html: has its game-channel handler', !!fn);
+  if (!fn) return;
+  var said = [], now = 300000;
+  var D = { now: function () { return now; } };
+  var make = new Function('Date', 'vpGate', 'noteHostAlive', 'tvMode', 'state', 'bingoFinished', 'bingoWinUp', 'enterEmbed', 'onGameMode', 'onAir', 'HOST_TYPES', 'saidShowing', 'game', 'c', 'showingNow',
+    RIG.lift(SRC.tv, 'tvGot') + '\n' + fn + '\nreturn onGameMsg;');
+  var c = { send: function (e) { said.push(e.payload); } };
+  var h = make(D, function (p, cb) { cb(p); }, function () {}, 'ads', null, function () { return false; }, function () { return false; },
+               function () {}, function () {}, function () { return false; }, { host_here: 1, state: 1, question: 1 }, {}, 'trivia', c, function () { return 'ads'; });
+  for (var i = 0; i < 5; i++) { now += 400; h({ payload: { t: 'question', step: 50 + i } }); }
+  var gots = said.map(function (o) { return o.got; });
+  check('tv.html: five steps in two seconds on a game channel: five answers, each with its own number', gots.join(',') === '50,51,52,53,54', gots);
+  check('tv.html: each answer is marked ack:1 and says what is on the wall', said.every(function (o) { return o.t === 'tv_here' && o.ack === 1 && o.showing === 'ads'; }), said);
+  said.length = 0;
+  h({ payload: { t: 'state' } }); h({ payload: { t: 'state' } });
+  check('tv.html: routine traffic keeps its once in ten seconds', said.length === 0, said.length);
+  h({ payload: { t: 'reveal_other_game_type', step: 77 } });
+  check('tv.html: a step of a type tv.html does not know is still answered', said.length === 1 && said[0].got === 77, said);
+})();
+
 /* ---------------------------------------------------------------- 8. vp-room: the page's own line */
 print('\n8. vp-room.js: linked() and confirm() (what MUST 1 asks of the room), RUN against a fake socket');
 (function () {
