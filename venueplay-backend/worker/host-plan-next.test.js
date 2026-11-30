@@ -925,6 +925,34 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   await T.act(HA, T.ACT.preview(HA, '2027-03-01', '2027-04-01'));
   check('S1: a preview with nothing missed is not red', s1Plain.status === 200 && T.S.msg[HA].bad === false, T.S.msg[HA]);
   globalThis.document.querySelector = qsWas; SAY.confirm = true;
+
+  // S2: the void reason is kept, or the void does not happen; and HQ shows it on the bill.
+  world();
+  await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 3000 }, ADMIN);
+  await call('/admin/host-plan/bill-status', { bill_id: DB.vp_host_bills[0].id, status: 'invoiced' }, ADMIN);
+  DOWN.vp_host_events = true;
+  var s2f = await call('/admin/host-plan/bill-status', { bill_id: DB.vp_host_bills[0].id, status: 'void', reason: 'wrong ref' }, ADMIN);
+  DOWN = {};
+  check('S2: the reason cannot be saved: the void is refused (503, NOT voided), the bill is put back exactly where it was (invoiced, no voided_at)',
+    s2f.status === 503 && /NOT voided/.test(s2f.body.error) && DB.vp_host_bills[0].status === 'invoiced' && !DB.vp_host_bills[0].voided_at && ev('host_bill_void').length === 0, [s2f, DB.vp_host_bills[0].status]);
+  var fWas = globalThis.fetch;
+  DOWN.vp_host_events = true;
+  globalThis.fetch = function (url, opts) { if (/vp_host_bills\?.*status=eq\.void/.test(String(url)) && opts && opts.method === 'PATCH') return RS(503, 'down'); return fWas(url, opts); };
+  var s2b = await call('/admin/host-plan/bill-status', { bill_id: DB.vp_host_bills[0].id, status: 'void', reason: 'wrong ref' }, ADMIN);
+  globalThis.fetch = fWas; DOWN = {};
+  check('S2: ...and if it cannot be put back either, HQ is told in words (503) that the bill is void without its reason', s2b.status === 503 && /is void, but its reason could not be saved/.test(s2b.body.error) && DB.vp_host_bills[0].status === 'void', s2b);
+  world();
+  await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 3000 }, ADMIN);
+  var s2ok = await call('/admin/host-plan/bill-status', { bill_id: DB.vp_host_bills[0].id, status: 'void', reason: 'Wrong host & ref' }, ADMIN);
+  var s2e = ev('host_bill_void')[0] || {};
+  check('S2: a void that works keeps the reason and where the bill was', s2ok.status === 200 && s2e.detail && s2e.detail.reason === 'Wrong host & ref' && s2e.detail.was === 'recorded', s2e);
+  DB.vp_host_bills.push({ id: U(901), host_id: HA, period_start: '2026-11-01', period_end: '2026-12-01', teams: 12, rate_cents: 250, amount_cents: 3000, method: 'manual', status: 'void', reference: null, venues: [], voided_at: '2026-11-02T00:00:00Z', created_at: '2026-10-20T00:00:00Z' });
+  var s2l = await call('/admin/host-plan/list', {}, ADMIN);
+  var s2bills = (s2l.body.hosts || []).filter(function (h) { return h.id === HA; })[0].bills;
+  await VPHostsHQ.load();
+  var s2h = ELS.vphBody.innerHTML;
+  check('S2: HQ\'s list gives each void bill its reason, and the tab shows it on the bill, escaped; a void with no audit row says so',
+    s2l.status === 200 && s2bills.filter(function (b) { return b.id === DB.vp_host_bills[0].id; })[0].void_reason === 'Wrong host & ref' && s2h.indexOf('voided: Wrong host &amp; ref') >= 0 && s2h.indexOf('no reason found') >= 0, [s2bills, s2h.slice(s2h.indexOf('data-vph-bill'), s2h.indexOf('data-vph-bill') + 400)]);
   globalThis.fetch = underFetch;
 
   print('');

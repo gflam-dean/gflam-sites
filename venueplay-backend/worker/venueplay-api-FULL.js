@@ -29491,11 +29491,15 @@ async function vphWrite(env, method, table, query, body, prefer) {
   if (!res.ok) { const e = new Error(table + ' ' + method + ' ' + res.status + ': ' + text.slice(0, 200)); e.status = res.status; e.dup = /23505/.test(text); throw e; }
   try { return text ? JSON.parse(text) : null; } catch (_) { return null; }
 }
+/* The audit write itself; it throws on a failed write. vphEvent below keeps going after a failure (most audit rows are
+   a record, not the thing done); a void's reason must be kept, so bill-status calls this one (round 2, S2). */
+async function vphEventWrite(env, hostId, venueId, action, detail, actor, actorLabel) {
+  await vphWrite(env, 'POST', 'vp_host_events', '', { host_id: hostId || null, venue_id: venueId || null, action: action,
+    detail: detail || {}, actor: actor || null, actor_label: String(actorLabel || '').slice(0, 80) || null }, 'return=minimal');
+}
 async function vphEvent(env, hostId, venueId, action, detail, actor, actorLabel) {
-  try {
-    await vphWrite(env, 'POST', 'vp_host_events', '', { host_id: hostId || null, venue_id: venueId || null, action: action,
-      detail: detail || {}, actor: actor || null, actor_label: String(actorLabel || '').slice(0, 80) || null }, 'return=minimal');
-  } catch (e) { console.error('host plan audit failed', action, String((e && e.message) || e).slice(0, 200)); }
+  try { await vphEventWrite(env, hostId, venueId, action, detail, actor, actorLabel); }
+  catch (e) { console.error('host plan audit failed', action, String((e && e.message) || e).slice(0, 200)); }
 }
 
 /* --- shapes, one copy each --- */
@@ -29797,6 +29801,13 @@ async function vphAdminList(request, env, json) {
   const links = await vpaSelectAll(env, 'vp_host_venues', 'status=eq.active&select=id,host_id,venue_id,games,nights,team_count,pending_team_count,status,started_at&order=started_at.asc,id.asc');
   const bills = await vpaSelectAll(env, 'vp_host_bills', 'select=id,host_id,period_start,period_end,teams,rate_cents,amount_cents,status,reference,created_at&order=period_start.desc,id.asc');
   const byId = await vphVenuesById(env, Array.from(new Set(links.map((l) => l.venue_id))));
+  // Why each bill was voided (the host_bill_void audit row; round 2, S2), shown on the bill in HQ.
+  const why = {};
+  if (bills.some((bl) => bl.status === 'void')) {
+    (await vpaSelectAll(env, 'vp_host_events', 'action=eq.host_bill_void&select=detail&order=at.asc,id.asc'))
+      .forEach((e) => { if (e && e.detail && e.detail.bill_id && e.detail.reason) why[e.detail.bill_id] = String(e.detail.reason); });
+    bills.forEach((bl) => { if (bl.status === 'void') bl.void_reason = why[bl.id] || null; });
+  }
   return json({ ok: true, rate_cents: VPH_TEAM_RATE_CENTS, bill_timing: VPH_BILL_TIMING, hosts: hosts.map((x) => {
     const mine = links.filter((l) => l.host_id === x.id);
     return Object.assign({}, x, { venues: mine.map((l) => vphPublicLink(l, byId)),
@@ -30105,9 +30116,23 @@ async function vphAdminBillStatus(request, env, json) {
   const patch = { status: to };
   if (to === 'paid') patch.paid_at = new Date().toISOString();
   if (to === 'void') patch.voided_at = new Date().toISOString();
-  const out = await vphWrite(env, 'PATCH', 'vp_host_bills', 'id=eq.' + encodeURIComponent(id) + '&status=in.(' + from.join(',') + ')', patch);
+  /* A void reads where the bill is first and moves it only from there, so a failed reason write can put it back
+     exactly (round 2, S2: the reason was lost with no error when the audit write failed). */
+  let was = null;
+  if (to === 'void') {
+    was = (await vphRead(env, 'vp_host_bills', 'id=eq.' + encodeURIComponent(id) + '&select=id,status&limit=1'))[0] || null;
+    if (!was || from.indexOf(was.status) < 0) return json({ error: 'That bill cannot move to ' + to + ' from where it is.' }, 409);
+  }
+  const out = await vphWrite(env, 'PATCH', 'vp_host_bills', 'id=eq.' + encodeURIComponent(id) + '&status=in.(' + (was ? [was.status] : from).join(',') + ')', patch);
   const row = Array.isArray(out) ? out[0] : null;
   if (!row) return json({ error: 'That bill cannot move to ' + to + ' from where it is.' }, 409);
-  await vphEvent(env, row.host_id, null, 'host_bill_' + to, reason ? { bill_id: id, reason: reason } : { bill_id: id }, a.actorId, a.label);
+  if (to !== 'void') { await vphEvent(env, row.host_id, null, 'host_bill_' + to, { bill_id: id }, a.actorId, a.label); return json({ ok: true, bill: row }); }
+  try { await vphEventWrite(env, row.host_id, null, 'host_bill_void', { bill_id: id, reason: reason, was: was.status }, a.actorId, a.label); }
+  catch (_) {
+    let back = null;
+    try { back = await vphWrite(env, 'PATCH', 'vp_host_bills', 'id=eq.' + encodeURIComponent(id) + '&status=eq.void', { status: was.status, voided_at: null }); } catch (_e) { back = null; }
+    if (Array.isArray(back) && back.length) return json({ error: 'The reason could not be saved, so the bill was NOT voided. Nothing was changed. Try again in a minute.' }, 503);
+    return json({ error: 'The bill is void, but its reason could not be saved. Write the reason in the bill note and tell Dean.' }, 503);
+  }
   return json({ ok: true, bill: row });
 }

@@ -77,7 +77,8 @@
   var NEXT_WORD = { invoiced: "Invoiced", paid: "Paid", void: "Void" };
   function billRow(b) {
     return '<div class="rowbetween" data-vph-bill="' + esc(b.id) + '" style="margin:4px 0 0"><span class="note" style="margin:0">'
-      + esc(b.period_start) + " to " + esc(b.period_end) + " · " + esc(money(b.amount_cents)) + " · " + esc(b.status) + (b.reference ? " · " + esc(b.reference) : "") + "</span>"
+      + esc(b.period_start) + " to " + esc(b.period_end) + " · " + esc(money(b.amount_cents)) + " · " + esc(b.status) + (b.reference ? " · " + esc(b.reference) : "")
+      + (b.status === "void" ? " · " + (b.void_reason ? "voided: " + esc(b.void_reason) : "no reason found") : "") + "</span>"
       + '<span class="sp"></span>'
       + (NEXT[b.status] || []).map(function (st) { return '<button class="btn ghost" data-vph-act="bstatus" data-bill="' + esc(b.id) + '" data-to="' + st + '">' + NEXT_WORD[st] + "</button>"; }).join(" ")
       + "</div>";
