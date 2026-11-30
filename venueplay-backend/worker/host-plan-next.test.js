@@ -6,6 +6,9 @@
 
      1. the host's OWN logo: the venue logo's checks, into venue-logos/hosts/<their own login>/, a name first, a paused
         host cannot change it, a venue login cannot, the folder never comes from the body, remove keeps the name
+     2. the host runs the games at a linked venue: linking gives the host's OWN login a host-role staff row (never
+        manager), ending takes away only the row the host plan made and rotates that venue's screen key, a venue that
+        has its own account since keeps it, another kind of row is never changed, Give access (HQ only) for the rest
      (further sections are added slice by slice)
 
    Run from the repo root:  jsc venueplay-backend/worker/host-plan-next.test.js */
@@ -186,6 +189,85 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   check('the page uploads through /host-plan/logo-save and removes through /host-plan/logo-remove', /api\("\/host-plan\/logo-save", \{ logo_data: rd\.result \}\)/.test(PAGE) && /api\("\/host-plan\/logo-remove", \{\}\)/.test(PAGE));
   check('the picker takes PNG and WebP only, and says 1MB before uploading', /pick\.accept = "image\/png,image\/webp"/.test(PAGE) && /f\.size > 1048576/.test(PAGE));
   check('the logo shown is only the address the Worker handed back', /paint\(j\.brand\.logo_url\)/.test(PAGE) && /paint\(brand && brand\.logo_url\)/.test(PAGE) && !/innerHTML/.test(PAGE));
+
+  section('2. THE HOST RUNS THE GAMES AT A LINKED VENUE (a host-role staff row: made on link, taken away on end)');
+  world();
+  function staff(uid, vid) { return DB.vp_venue_staff.filter(function (r) { return r.auth_user_id === uid && r.venue_id === vid; }); }
+  var lk = await call('/admin/host-plan/venue-link', { host_id: HA, venue_id: V3, games: ['trivia', 'musical'], team_count: 6, auth_user_id: NOBODY }, ADMIN);
+  var made = staff(HOSTA, V3);
+  check('linking gives the HOST\'S OWN login one staff row at the venue, role host (never manager, never full access)',
+    lk.status === 200 && lk.body.access === 'made' && made.length === 1 && made[0].role === 'host' && !('permissions' in made[0]) && made[0].display_name === 'Quiz Co A', [lk, made]);
+  check('...an auth_user_id in the body is ignored (no row for that login)', staff(NOBODY, V3).length === 0, DB.vp_venue_staff);
+  check('...Hosted by shows for the games on the link', !!made[0] && made[0].hosted_by && made[0].hosted_by.trivia === true && made[0].hosted_by.musical === true, made[0].hosted_by);
+  var lev = ev('host_venue_linked')[0];
+  check('...and the link\'s audit row says the host plan made it (and which link)', lev && lev.detail.staff_made === true && lev.detail.link_id === DB.vp_host_venues[2].id, lev);
+  var me3 = await call('/account/my-venues', {}, HOSTA);
+  check('the host\'s sign-in venue picker now lists the venue (the console can run games there)', me3.status === 200 && JSON.stringify(me3.body).indexOf(V3) >= 0, me3);
+  DB.vp_venue_signing_keys = [{ venue_id: V3, kid: 'k1' }, { venue_id: V1, kid: 'k2' }];
+  var en = await call('/admin/host-plan/venue-end', { link_id: DB.vp_host_venues[2].id, reason: 'moved on' }, ACCTS);
+  check('ending the link takes the host row away and rotates THAT venue\'s screen key only',
+    en.status === 200 && en.body.access === 'removed' && staff(HOSTA, V3).length === 0 &&
+    DB.vp_venue_signing_keys.length === 1 && DB.vp_venue_signing_keys[0].venue_id === V1, [en, DB.vp_venue_staff, DB.vp_venue_signing_keys]);
+  check('...and the end is audited with what happened to the access', ev('host_venue_ended')[0].detail.access === 'removed', ev('host_venue_ended'));
+
+  world();
+  DB.vp_venue_staff.push({ id: 's9', venue_id: V3, auth_user_id: HOSTA, role: 'manager', display_name: 'Ann' });
+  var lo = await call('/admin/host-plan/venue-link', { host_id: HA, venue_id: V3, games: ['trivia'], team_count: 6 }, ADMIN);
+  check('a login that already has another kind of row there is left exactly as it is (no second row, no role change)',
+    lo.status === 200 && lo.body.access === 'other_role' && staff(HOSTA, V3).length === 1 && staff(HOSTA, V3)[0].role === 'manager' && !!lo.body.warning, [lo, staff(HOSTA, V3)]);
+  var eo = await call('/admin/host-plan/venue-end', { link_id: DB.vp_host_venues[2].id }, ADMIN);
+  check('...and ending that link never removes a row the host plan did not make', eo.status === 200 && eo.body.access === 'kept_not_ours' && staff(HOSTA, V3).length === 1, [eo, staff(HOSTA, V3)]);
+
+  world();
+  await call('/admin/host-plan/venue-link', { host_id: HA, venue_id: V3, games: ['trivia'], team_count: 6 }, ADMIN);
+  if (staff(HOSTA, V3)[0]) staff(HOSTA, V3)[0].role = 'manager';
+  var em = await call('/admin/host-plan/venue-end', { link_id: DB.vp_host_venues[2].id }, ADMIN);
+  check('ending only ever deletes a HOST row: one changed to manager since is left alone', em.status === 200 && staff(HOSTA, V3).length === 1 && staff(HOSTA, V3)[0].role === 'manager', [em, staff(HOSTA, V3)]);
+
+  world();
+  DB.vp_venue_staff.push({ id: 's8', venue_id: V3, auth_user_id: HOSTA, role: 'host', display_name: 'Ann (added before)' });
+  var lh = await call('/admin/host-plan/venue-link', { host_id: HA, venue_id: V3, games: ['trivia'], team_count: 6 }, ADMIN);
+  var eh = await call('/admin/host-plan/venue-end', { link_id: DB.vp_host_venues[2].id }, ADMIN);
+  check('a host row that was there before the link is kept on link AND on end (not the host plan\'s to take)',
+    lh.body.access === 'had' && eh.body.access === 'kept_not_ours' && staff(HOSTA, V3).length === 1 && staff(HOSTA, V3)[0].display_name === 'Ann (added before)', [lh, eh]);
+
+  world();
+  var lp = await call('/admin/host-plan/venue-link', { host_id: HA, venue_id: V3, games: ['trivia'], team_count: 6 }, ADMIN);
+  DB.vp_venues[2].founding_id = 'f-later';
+  DB.vp_venue_signing_keys = [{ venue_id: V3, kid: 'k1' }];
+  var ep = await call('/admin/host-plan/venue-end', { link_id: DB.vp_host_venues[2].id }, ADMIN);
+  check('a venue that took its own venueplay account since: the host KEEPS their access there (the owner decides), key not rotated',
+    lp.body.access === 'made' && ep.status === 200 && ep.body.access === 'kept_venue_account' && staff(HOSTA, V3).length === 1 && DB.vp_venue_signing_keys.length === 1, [ep, staff(HOSTA, V3)]);
+
+  world();
+  DB.vp_host_accounts[0].auth_user_id = null;
+  var nl = await call('/admin/host-plan/venue-link', { host_id: HA, venue_id: V3, games: ['trivia'], team_count: 6 }, ADMIN);
+  check('a host with no login: the link stands, no staff row, HQ is told to Give access later', nl.status === 200 && nl.body.access === 'no_login' && !!nl.body.warning && DB.vp_venue_staff.length === 1, nl);
+  DB.vp_host_accounts[0].auth_user_id = HOSTA;
+  var ga = await call('/admin/host-plan/venue-access', { link_id: DB.vp_host_venues[2].id }, ADMIN);
+  var ga2 = await call('/admin/host-plan/venue-access', { link_id: DB.vp_host_venues[2].id }, ADMIN);
+  check('Give access makes the row once the host has a login, and a second tap changes nothing',
+    ga.status === 200 && ga.body.access === 'made' && ga2.body.access === 'had' && staff(HOSTA, V3).length === 1 && ev('host_venue_access').length === 1, [ga, ga2]);
+  var ge = await call('/admin/host-plan/venue-end', { link_id: DB.vp_host_venues[2].id }, ADMIN);
+  check('...and a row made by Give access is the host plan\'s, so ending the link removes it', ge.body.access === 'removed' && staff(HOSTA, V3).length === 0, ge);
+  var gx = await call('/admin/host-plan/venue-access', { link_id: DB.vp_host_venues[2].id }, ADMIN);
+  check('Give access on an ended link is refused and makes nothing', gx.status === 404 && staff(HOSTA, V3).length === 0, gx);
+
+  world();
+  var gs = await call('/admin/host-plan/venue-access', { link_id: LA1 }, STAFFADM);
+  var gh = await call('/admin/host-plan/venue-access', { link_id: LA1 }, HOSTA);
+  check('Give access is HQ owner/accounts only: a staff admin and a host are refused, nothing made', gs.status === 403 && gh.status === 403 && staff(HOSTA, V1).length === 0, [gs, gh]);
+  DB.vp_venues[0].group_id = 'g-later';
+  var gg = await call('/admin/host-plan/venue-access', { link_id: LA1 }, ADMIN);
+  check('Give access at a venue that joined a group since is refused (its owner adds hosts)', gg.status === 409 && staff(HOSTA, V1).length === 0, gg);
+  DB.vp_venues[0].group_id = null;
+  FAIL['vp_venue_staff:POST'] = 1;
+  var fl = await call('/admin/host-plan/venue-link', { host_id: HA, venue_id: V3, games: ['trivia'], team_count: 6 }, ADMIN);
+  check('a failed staff write: the link stands and HQ is told to use Give access (never a silent no-access host)', fl.status === 200 && fl.body.access === 'failed' && /Give access/.test(fl.body.warning) && staff(HOSTA, V3).length === 0, fl);
+  delete ENV.VPH_HOST_PLAN; LOG = [];
+  var off = await call('/admin/host-plan/venue-access', { link_id: LA1 }, ADMIN);
+  check('OFF: venue-access answers the unknown-route 404 and makes no request', off.status === 404 && off.body.error === 'not found' && LOG.length === 0, off);
+  ENV.VPH_HOST_PLAN = '1';
 
   print('');
   if (bad) { print(bad + ' of ' + ran + ' CHECKS FAILED'); throw new Error(bad + ' failed'); }

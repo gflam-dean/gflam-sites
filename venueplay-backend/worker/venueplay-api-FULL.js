@@ -29574,6 +29574,7 @@ async function vphRoute(request, env, json, path) {
     if (path === '/admin/host-plan/host-save')  return await vphAdminHostSave(request, env, json);
     if (path === '/admin/host-plan/venue-link') return await vphAdminVenueLink(request, env, json);
     if (path === '/admin/host-plan/venue-end')  return await vphAdminVenueEnd(request, env, json);
+    if (path === '/admin/host-plan/venue-access') return await vphAdminVenueAccess(request, env, json);
     if (path === '/admin/host-plan/bill-preview') return await vphAdminBillPreview(request, env, json);
     if (path === '/admin/host-plan/bill-record')  return await vphAdminBillRecord(request, env, json);
     if (path === '/admin/host-plan/bill-status')  return await vphAdminBillStatus(request, env, json);
@@ -29784,7 +29785,7 @@ async function vphAdminVenueLink(request, env, json) {
   const games = vphGames(b.games); if (!games) return json({ error: 'Pick trivia, musical bingo or both.' }, 400);
   const teams = vphTeams(b.team_count); if (!teams) return json({ error: 'Teams must be a whole number from 1 to ' + VPH_TEAM_MAX + '.' }, 400);
   const nights = vphNights(b.nights, games); if (!nights) return json({ error: 'Each night needs a day, a time and one of the games run there.' }, 400);
-  const host = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(hostId) + '&select=id,status&limit=1'))[0];
+  const host = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(hostId) + '&select=id,status,auth_user_id,trading_name&limit=1'))[0];
   if (!host) return json({ error: 'No such host.' }, 404);
   if (host.status === 'ended') return json({ error: 'That host account has closed.' }, 409);
   const venue = (await vphRead(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venueId) + '&select=id,name,founding_id,group_id,status,closed_at&limit=1'))[0];
@@ -29799,8 +29800,10 @@ async function vphAdminVenueLink(request, env, json) {
   try { out = await vphWrite(env, 'POST', 'vp_host_venues', '', row); }
   catch (e) { if (e.dup) return json({ error: venue.name + ' already has a host on the host plan.' }, 409); throw e; }
   const made = Array.isArray(out) ? out[0] : null;
-  await vphEvent(env, hostId, venueId, 'host_venue_linked', { row: row }, a.actorId, a.label);
-  return json({ ok: true, venue: made ? vphPublicLink(made, { [venueId]: venue }) : null });
+  // The host's login runs the games there: a host-role staff row, made now (host-build-30nov.md Job 2).
+  const access = await vphStaffEnsure(env, host, venueId, games);
+  await vphEvent(env, hostId, venueId, 'host_venue_linked', { row: row, link_id: made && made.id, staff_made: access.made === true, access: access.state }, a.actorId, a.label);
+  return json({ ok: true, venue: made ? vphPublicLink(made, { [venueId]: venue }) : null, access: access.state, warning: access.warning || undefined });
 }
 
 /* POST /admin/host-plan/venue-end { link_id, reason } */
@@ -29814,8 +29817,74 @@ async function vphAdminVenueEnd(request, env, json) {
     { status: 'ended', ended_at: new Date().toISOString(), ended_reason: reason, pending_team_count: null, updated_at: new Date().toISOString() });
   const row = Array.isArray(out) ? out[0] : null;
   if (!row) return json({ error: 'That link is not active.' }, 404);
-  await vphEvent(env, row.host_id, row.venue_id, 'host_venue_ended', { reason: reason, team_count: row.team_count }, a.actorId, a.label);
-  return json({ ok: true });
+  const access = await vphStaffRelease(env, row);
+  await vphEvent(env, row.host_id, row.venue_id, 'host_venue_ended', { reason: reason, team_count: row.team_count, access: access.state }, a.actorId, a.label);
+  return json({ ok: true, access: access.state, warning: access.warning || undefined });
+}
+
+/* THE HOST RUNS THE GAMES AT A LINKED VENUE (host-build-30nov.md Job 2: "host staff row at a linked venue").
+   A host-plan venue has no venueplay account of its own (venue-link refuses one that has), so nobody but HQ manages
+   its people. Linking gives the host's OWN login (vp_host_accounts.auth_user_id, never an id from the body) a staff
+   row with role 'host': the one role that runs games and nothing else (see vpbAddHost: never 'manager', which with no
+   permissions is full access). Hosted by shows for the games on the link: the host's own night at a venue with no
+   owner to switch it (a Dean question in builds/host-next-progress-30nov.md; VPH_HOSTED_BY_ON_LINK).
+   A row the login already has at that venue is never changed: an owner, manager or marketing row stays as it is.
+   { state: 'made' | 'had' | 'other_role' | 'no_login' | 'failed', made, warning } */
+const VPH_HOSTED_BY_ON_LINK = true;
+async function vphStaffEnsure(env, host, venueId, games) {
+  const uid = String((host && host.auth_user_id) || '');
+  if (!VPH_UUID.test(uid)) return { state: 'no_login', warning: 'This host has no login yet, so they cannot run games there until they have one. Then use Give access.' };
+  let have;
+  try { have = await vphRead(env, 'vp_venue_staff', 'auth_user_id=eq.' + encodeURIComponent(uid) + '&venue_id=eq.' + encodeURIComponent(venueId) + '&select=role&limit=5'); }
+  catch (_) { return { state: 'failed', warning: 'Linked, but the host\'s access could not be checked. Use Give access to try again.' }; }
+  if (have.some((r) => r.role === 'host')) return { state: 'had' };
+  if (have.length) return { state: 'other_role', warning: 'That login already has another kind of access at this venue, so it was left as it is.' };
+  const g = Array.isArray(games) ? games : [];
+  const row = { venue_id: venueId, auth_user_id: uid, role: 'host', display_name: vphText(host.trading_name, 40) || 'Host' };
+  if (VPH_HOSTED_BY_ON_LINK) row.hosted_by = { trivia: g.indexOf('trivia') >= 0, musical: g.indexOf('musical') >= 0 };
+  try { await vphWrite(env, 'POST', 'vp_venue_staff', '', row, 'return=minimal'); }
+  catch (e) {
+    if (e && e.dup) return { state: 'had' };
+    return { state: 'failed', warning: 'Linked, but the host\'s access was not made. Use Give access to try again.' };
+  }
+  return { state: 'made', made: true };
+}
+/* Ending a link takes the host's access away again, but ONLY the host row the host plan made (the link's own audit row
+   says staff_made), and NEVER at a venue that now has its own venueplay account or group: there the owner decides on
+   Account > People. The venue's screen key rotates with it, as vpbRemoveHost does: the login held it. */
+async function vphStaffRelease(env, link) {
+  const host = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(link.host_id) + '&select=auth_user_id&limit=1'))[0];
+  const uid = String((host && host.auth_user_id) || '');
+  if (!VPH_UUID.test(uid)) return { state: 'no_login' };
+  const made = await vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(link.host_id) + '&venue_id=eq.' + encodeURIComponent(link.venue_id) +
+    '&action=in.(host_venue_linked,host_venue_access)&order=created_at.desc&select=action,detail&limit=20');
+  if (!made.some((e) => e && e.detail && e.detail.staff_made === true && (!e.detail.link_id || e.detail.link_id === link.id))) return { state: 'kept_not_ours' };
+  const v = (await vphRead(env, 'vp_venues', 'id=eq.' + encodeURIComponent(link.venue_id) + '&select=founding_id,group_id&limit=1'))[0];
+  if (v && (v.founding_id || v.group_id)) return { state: 'kept_venue_account', warning: 'The venue has its own venueplay account now, so the host keeps their access there. The owner can remove them on Account > People.' };
+  try {
+    await vphWrite(env, 'DELETE', 'vp_venue_staff', 'auth_user_id=eq.' + encodeURIComponent(uid) + '&venue_id=eq.' + encodeURIComponent(link.venue_id) + '&role=eq.host', undefined, 'return=minimal');
+  } catch (_) { return { state: 'failed', warning: 'Ended, but the host\'s access could not be removed. Remove it by hand.' }; }
+  await vpbRotateScreenKeys(env, [link.venue_id]);
+  return { state: 'removed' };
+}
+
+/* POST /admin/host-plan/venue-access { link_id }: Give access again, for a link made before this slice, a host who had
+   no login yet, or a write that failed. Idempotent: a row already there is left alone. */
+async function vphAdminVenueAccess(request, env, json) {
+  const a = await vphAdmin(request, env); if (a.error) return json({ error: a.error }, a.status);
+  const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
+  const linkId = String(_b.body.link_id || '');
+  if (!VPH_UUID.test(linkId)) return json({ error: 'Which venue link?' }, 400);
+  const link = (await vphRead(env, 'vp_host_venues', 'id=eq.' + encodeURIComponent(linkId) + '&status=eq.active&select=id,host_id,venue_id,games&limit=1'))[0];
+  if (!link) return json({ error: 'That link is not active.' }, 404);
+  const host = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(link.host_id) + '&select=id,status,auth_user_id,trading_name&limit=1'))[0];
+  if (!host || host.status === 'ended') return json({ error: 'That host account has closed.' }, 409);
+  const v = (await vphRead(env, 'vp_venues', 'id=eq.' + encodeURIComponent(link.venue_id) + '&select=founding_id,group_id,closed_at&limit=1'))[0];
+  if (!v || v.closed_at) return json({ error: 'That venue has closed.' }, 409);
+  if (v.founding_id || v.group_id) return json({ error: 'That venue has its own venueplay account now: its owner adds the host on Account > People.' }, 409);
+  const access = await vphStaffEnsure(env, host, link.venue_id, link.games);
+  if (access.state !== 'had') await vphEvent(env, host.id, link.venue_id, 'host_venue_access', { link_id: link.id, staff_made: access.made === true, access: access.state }, a.actorId, a.label);
+  return json({ ok: access.state === 'made' || access.state === 'had', access: access.state, warning: access.warning || undefined });
 }
 
 async function vphBillInputs(env, b) {
