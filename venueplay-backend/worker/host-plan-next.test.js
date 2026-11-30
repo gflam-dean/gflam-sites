@@ -909,7 +909,7 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
     return { target: b };
   }
   var ASKED = [], SAY = { confirm: true, prompt: 'wrong ref' };
-  globalThis.confirm = function (m) { ASKED.push(['confirm', m]); return SAY.confirm; };
+  globalThis.confirm = function (m) { ASKED.push(['confirm', m]); return SAY.seq && SAY.seq.length ? SAY.seq.shift() : SAY.confirm; };
   globalThis.prompt = function (m) { ASKED.push(['prompt', m]); return SAY.prompt; };
   world();
   await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 3000 }, ADMIN);
@@ -1102,6 +1102,72 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   var r1E = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-02-01', period_end: '2027-03-01' }, ADMIN);
   DOWN = {};
   check('R1: a failed read of the link counts is a 503, never a bill worked out from a guess', r1E.status === 503, r1E.status);
+  section('11. ROUND 4 (review builds/review-host-bill-ahead4-30nov.md): F1 a today\'s-count catch-up line is never recorded silently');
+  async function fallbackWorld() {   // the reviewer's rig: link audit row removed, raised 6 -> 10, February $97.74
+    await a2(6);
+    onDay('2027-01-15');
+    await call('/host-plan/venue-save', { link_id: linkRow(V3).id, team_count: 10 }, HOSTA);
+    DB.vp_host_events = DB.vp_host_events.filter(function (e) { return e.action !== 'host_venue_linked'; });
+    onDay('2027-01-20');
+    T.S.preview = {}; T.S.msg = {};
+  }
+  var F1W = 'Shell Arms Three: count at link not found: used today\'s count (10 teams).';
+  await fallbackWorld();
+  var f1No = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2027-02-01', period_end: '2027-03-01', amount_cents: 9774 }, ADMIN);
+  check('F1: Record of $97.74 with no preview and the link audit row gone is refused (409) in plain words naming the venue; nothing is written',
+    f1No.status === 409 && f1No.body.error === 'Count at link was not found for Shell Arms Three: today\'s count would be used. Nothing was recorded. Record it again and say yes to today\'s count.'
+    && f1No.body.needs_today_count_ok === true && f1No.body.count_warnings.length === 1 && f1No.body.count_warnings[0].words === F1W
+    && DB.vp_host_bills.length === 2 && ev('host_bill_recorded').length === 2, [f1No.status, f1No.body, DB.vp_host_bills.length]);
+  var f1Str = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2027-02-01', period_end: '2027-03-01', amount_cents: 9774, today_count_ok: 'true' }, ADMIN);
+  check('F1: only today_count_ok: true (the boolean) is a yes; the string "true" is still refused', f1Str.status === 409 && DB.vp_host_bills.length === 2, f1Str.status);
+  var f1Ok = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2027-02-01', period_end: '2027-03-01', amount_cents: 9774, today_count_ok: true }, ADMIN);
+  var f1Ev = ev('host_bill_recorded').slice(-1)[0];
+  check('F1: with today_count_ok: true it records (200), the answer carries count_warnings and so does the host_bill_recorded audit row',
+    f1Ok.status === 200 && f1Ok.body.ok === true && f1Ok.body.bill.amount_cents === 9774 && f1Ok.body.count_warnings.length === 1 && f1Ok.body.count_warnings[0].words === F1W
+    && DB.vp_host_bills.length === 3 && f1Ev && f1Ev.detail.bill_id === f1Ok.body.bill.id && f1Ev.detail.count_warnings.length === 1 && f1Ev.detail.count_warnings[0].words === F1W, [f1Ok.status, f1Ok.body, f1Ev]);
+  // No fallback: the R1 fixture's own record (count at link found). The answer is the same bytes as before this round.
+  await a2(6);
+  onDay('2027-01-15');
+  await call('/host-plan/venue-save', { link_id: linkRow(V3).id, team_count: 10 }, HOSTA);
+  onDay('2027-01-20');
+  var f1Plain = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2027-02-01', period_end: '2027-03-01', amount_cents: 8065 }, ADMIN);
+  var f1PEv = ev('host_bill_recorded').slice(-1)[0];
+  check('F1: no fallback: recorded with no today_count_ok, and the answer is byte for byte the old one (ok, bill, decreases_applied, decreases_not_applied); the audit row has no count_warnings',
+    f1Plain.status === 200 && Object.keys(f1Plain.body).join(',') === 'ok,bill,decreases_applied,decreases_not_applied'
+    && f1Plain.raw === JSON.stringify({ ok: true, bill: f1Plain.body.bill, decreases_applied: f1Plain.body.decreases_applied, decreases_not_applied: f1Plain.body.decreases_not_applied })
+    && Object.keys(f1PEv.detail).join(',') === 'bill_id,period_start,teams,amount_cents,suggested_cents,decreases_applied,decreases_not_applied', [f1Plain.raw, f1PEv && f1PEv.detail]);
+  // HQ: a Record with no preview in this tab (a reload, a second tab). Yes to both: the Worker refuses, HQ asks, records with the yes.
+  var FORM2 = { 'data-vph-ps': '2027-02-01', 'data-vph-pe': '2027-03-01', 'data-vph-amt': '97.74', 'data-vph-ref': '' };
+  async function hqRecord(seq) {
+    var qs2 = globalThis.document.querySelector;
+    globalThis.document.querySelector = function (sel) { var m = /^\[([a-z\-]+)="/.exec(sel); return m && m[1] in FORM2 ? { value: FORM2[m[1]] } : null; };
+    ASKED = []; SAY.seq = seq.slice();
+    try { await T.onClick(btn({ 'data-vph-act': 'record', 'data-host': HA }, HA)); }
+    finally { globalThis.document.querySelector = qs2; SAY.seq = null; }
+  }
+  var F1ASK = 'Count at link was not found for Shell Arms Three: today\'s count will be used. Record anyway?';
+  await fallbackWorld();
+  await VPHostsHQ.load();
+  await hqRecord([true, true]);
+  check('F1 HQ, no preview in this tab: Record, the Worker refuses, HQ asks "Count at link was not found for Shell Arms Three: today\'s count will be used. Record anyway?", Yes records it',
+    ASKED.length === 2 && ASKED[1][1] === F1ASK && DB.vp_host_bills.length === 3 && DB.vp_host_bills[2].amount_cents === 9774, [ASKED, DB.vp_host_bills.length]);
+  check('F1 HQ: after the record, the warning shows in red under "Recorded $97.74."',
+    T.S.msg[HA].bad === true && T.S.msg[HA].text === 'Recorded $97.74. Nothing was charged or sent. ' + F1W, T.S.msg[HA]);
+  await fallbackWorld();
+  await VPHostsHQ.load();
+  await hqRecord([true, false]);
+  check('F1 HQ, no preview: No to today\'s count records nothing, and the Worker\'s refusal shows in red',
+    ASKED.length === 2 && ASKED[1][1] === F1ASK && DB.vp_host_bills.length === 2 && T.S.msg[HA].bad === true && T.S.msg[HA].text.indexOf('Count at link was not found for Shell Arms Three') === 0, [ASKED, T.S.msg[HA]]);
+  // With the preview in this tab: asked BEFORE anything is sent, and one Record call carries the yes (no refusal first).
+  await fallbackWorld();
+  await VPHostsHQ.load();
+  await T.act(HA, T.ACT.preview(HA, '2027-02-01', '2027-03-01'));
+  var f1Calls = 0, f1Under = globalThis.fetch;
+  globalThis.fetch = function (u, o) { if (String(u).indexOf('/bill-record') >= 0) f1Calls++; return f1Under(u, o); };
+  await hqRecord([true, true]);
+  globalThis.fetch = f1Under;
+  check('F1 HQ, preview in this tab: the today\'s-count question is asked before the record and one call records it',
+    ASKED.length === 2 && ASKED[1][1] === F1ASK && f1Calls === 1 && DB.vp_host_bills.length === 3 && T.S.msg[HA].bad === true, [ASKED, f1Calls]);
 
   globalThis.fetch = underFetch;
 

@@ -48,6 +48,8 @@
     record: function (hostId, ps, pe, amountCents, ref) { return ["/admin/host-plan/bill-record", { host_id: hostId, period_start: ps, period_end: pe, amount_cents: amountCents, reference: ref || "" }]; },
     bstatus: function (billId, st, reason) { return ["/admin/host-plan/bill-status", st === "void" ? { bill_id: billId, status: st, reason: reason || "" } : { bill_id: billId, status: st }]; }
   };
+  /* The same record, with HQ's yes to a catch-up line at today's count (round 4 review, F1). */
+  function withCountOk(a) { var b = {}; for (var k in a[1]) b[k] = a[1][k]; b.today_count_ok = true; return [a[0], b]; }
   /* "$30", "30.5", "30.50" -> cents; anything else (more than 2 decimals, a minus, words) -> null. */
   function cents(v) {
     var t = String(v == null ? "" : v).replace(/[$,\s]/g, "");
@@ -94,6 +96,11 @@
   /* A catch-up line that had to use today's team count (the count at link was not found): one line per venue, red
      (review 30 Nov round 3, R1). */
   function countWarn(j) { return ((j && j.count_warnings) || []).map(function (w) { return " " + w.words; }).join(""); }
+  /* The question HQ must say yes to before a bill with such a line is recorded (the Worker refuses it otherwise). */
+  function countAsk(ws) {
+    var n = (ws || []).map(function (w) { return w.name || "a venue"; });
+    return "Count at link was not found for " + (n.length < 2 ? n.join("") : n.slice(0, -1).join(", ") + " and " + n[n.length - 1]) + ": today's count will be used. Record anyway?";
+  }
   /* Which days a catch-up line covers, by name, so HQ can write the invoice from it (review 30 Nov round 3, S-a: a line
      can be up to two months back). "10 to 31 December 2026", "31 December 2026", "all of January 2027". */
   function lineWhen(x) {
@@ -242,8 +249,10 @@
         : a[0] === "/admin/host-plan/bill-record" ? "Recorded " + money(j.bill && j.bill.amount_cents) + ". Nothing was charged or sent."
         : a[0] === "/admin/host-plan/manual-billing" ? (j.plan_on ? "Hand billing is on for this host." : "Hand billing is off for this host.")
         : "Done.";
-      // A missed month is money not charged: red, like a warning (review 30 Nov round 2, S1).
-      S.msg[hostId] = { text: words, bad: !!j.warning || !!(a[0] === "/admin/host-plan/bill-preview" && (j.missed || countWarn(j))) };
+      // A missed month is money not charged: red, like a warning (review 30 Nov round 2, S1). So is a recorded bill with a
+      // catch-up line at today's count (round 4, F1).
+      var recWarn = a[0] === "/admin/host-plan/bill-record" && !j.warning ? countWarn(j) : "";
+      S.msg[hostId] = { text: words + recWarn, bad: !!j.warning || !!(a[0] === "/admin/host-plan/bill-preview" && (j.missed || countWarn(j))) || !!recWarn };
       if (a[0] === "/admin/host-plan/bill-preview") { S.preview[hostId] = j; draw(); return j; }
       return load().then(function () { draw(); return j; });
     });
@@ -282,7 +291,18 @@
       var pv = S.preview[hostId], same = pv && pv.period_start === r.act[1].period_start;
       var miss = (same && pv.missed && pv.missed.words ? " " + pv.missed.words : "") + (same ? countWarn(pv) : "");
       if (root.confirm && !root.confirm("Record a bill of " + money(r.act[1].amount_cents) + " for " + r.act[1].period_start + " to " + r.act[1].period_end + "? Nothing is charged or sent." + miss)) return;
-      return act(hostId, r.act);
+      /* A catch-up line at today's count needs its own yes (round 4, F1). Known from this tab's preview: asked now. Not
+         known (a reload, a second tab): the Worker refuses with count_warnings, and the same question is asked then. */
+      var pw = same ? (pv.count_warnings || []) : [];
+      if (pw.length) {
+        if (!root.confirm || !root.confirm(countAsk(pw))) return;
+        return act(hostId, withCountOk(r.act));
+      }
+      return act(hostId, r.act).then(function (j) {
+        if (!j || j._status !== 409 || !j.needs_today_count_ok || !(j.count_warnings || []).length) return j;
+        if (!root.confirm || !root.confirm(countAsk(j.count_warnings))) return j;
+        return act(hostId, withCountOk(r.act));
+      });
     }
     if (kind === "bstatus") {
       var to = t.getAttribute("data-to");
@@ -307,6 +327,6 @@
     })();
   }
 
-  root.VPHostsHQ = { load: load, _t: { S: S, listHtml: listHtml, hostHtml: hostHtml, ACT: ACT, act: act, onClick: onClick, cents: cents, recordFrom: recordFrom, previewWords: previewWords, voidWarning: voidWarning } };
+  root.VPHostsHQ = { load: load, _t: { S: S, listHtml: listHtml, hostHtml: hostHtml, ACT: ACT, act: act, onClick: onClick, cents: cents, recordFrom: recordFrom, previewWords: previewWords, voidWarning: voidWarning, countAsk: countAsk } };
   if (doc && doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", start); else if (doc) start();
 })(typeof window !== "undefined" ? window : this);

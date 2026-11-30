@@ -29660,6 +29660,11 @@ function vphBillFor(links, venuesById, chain, ps, linkCounts) {
     month_cents: month, part_cents: partCents, total_cents: month + partCents, suggested_cents: month + partCents, count_warnings: countWarnings };
 }
 const VPH_COUNT_NOT_FOUND = 'count at link not found: used today\'s count';
+/* Every venue in count_warnings, by name, in one phrase ("A", "A and B", "A, B and C"). */
+function vphCountNotFoundNames(cw) {
+  const names = cw.map((w) => w.name || 'a venue');
+  return names.length < 2 ? names.join('') : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
+}
 /* The team count each active link was LINKED at, from its own audit row (host_venue_linked, written by venue-link with
    detail.link_id and detail.row.team_count; migration 235 has no column for it, so no migration). Matched by link id,
    so a venue ended and linked again takes its new link's count. A failed read throws (503): a bill is never worked out
@@ -30170,6 +30175,11 @@ async function vphAdminBillRecord(request, env, json) {
   const overlap = await vphRead(env, 'vp_host_bills', 'host_id=eq.' + encodeURIComponent(x.host.id) + '&status=neq.void' +
     '&period_start=lt.' + x.pe + '&period_end=gt.' + x.ps + '&select=id,period_start,period_end&limit=1');
   if (overlap.length) return json({ error: 'A bill for ' + overlap[0].period_start + ' to ' + overlap[0].period_end + ' already covers part of that period. Void it first to re-record. Nothing was recorded.' }, 409);
+  /* A catch-up line that had to use today's count (the count at link was not found) is recorded only when HQ has said
+     yes to it (round 4 review, F1): the preview's red line lives in one tab's memory, so a Record after a reload or from
+     a second tab would otherwise charge it with no warning at all. HQ's confirm sends today_count_ok: true. */
+  const cw = x.bill.count_warnings || [];
+  if (cw.length && b.today_count_ok !== true) return json({ error: 'Count at link was not found for ' + vphCountNotFoundNames(cw) + ': today\'s count would be used. Nothing was recorded. Record it again and say yes to today\'s count.', count_warnings: cw, needs_today_count_ok: true }, 409);
   const row = { host_id: x.host.id, period_start: x.ps, period_end: x.pe, teams: x.bill.teams, rate_cents: x.bill.rate_cents,
     amount_cents: amount, method: 'manual', status: 'recorded', reference: vphText(b.reference, 120), venues: x.bill.venues.concat(x.bill.part_month),
     note: vphText(b.note, 1000), created_by: a.actorId, created_label: String(a.label || '').slice(0, 80) };
@@ -30192,8 +30202,9 @@ async function vphAdminBillRecord(request, env, json) {
     if (Array.isArray(done) && done.length) applied.push({ venue_id: l.venue_id, from: l.team_count, to: l.pending_team_count });
     else notApplied.push({ venue_id: l.venue_id, from: l.team_count, to: l.pending_team_count });
   }
-  await vphEvent(env, x.host.id, null, 'host_bill_recorded', { bill_id: bill && bill.id, period_start: x.ps, teams: row.teams, amount_cents: amount, suggested_cents: x.bill.suggested_cents, decreases_applied: applied, decreases_not_applied: notApplied }, a.actorId, a.label);
-  return json({ ok: true, bill: bill, decreases_applied: applied, decreases_not_applied: notApplied });
+  await vphEvent(env, x.host.id, null, 'host_bill_recorded', { bill_id: bill && bill.id, period_start: x.ps, teams: row.teams, amount_cents: amount, suggested_cents: x.bill.suggested_cents, decreases_applied: applied, decreases_not_applied: notApplied, ...(cw.length ? { count_warnings: cw } : {}) }, a.actorId, a.label);
+  // count_warnings only when a line used today's count: with none, the answer is the same bytes as before.
+  return json({ ok: true, bill: bill, decreases_applied: applied, decreases_not_applied: notApplied, ...(cw.length ? { count_warnings: cw } : {}) });
 }
 
 /* POST /admin/host-plan/bill-status { bill_id, status: invoiced | paid | void, reason (void only) }
