@@ -503,6 +503,7 @@
       <button type="button" id="myEmailBtn" class="hact" style="display:none">My email</button>
       <button type="button" id="switchVenue" class="hact" style="display:none">Switch venue</button>
       <a id="billingLink" class="hact" href="billing.html">Account</a>
+      <a id="hostPlanLink" class="hact" href="host-plan.html" style="display:none">Host plan</a>
       <button type="button" id="signoutBtn" class="hact">Sign out</button>
     </span>
   </div>
@@ -915,6 +916,7 @@
 <script src="/app/vp-phonekey.js"></script>
 <script src="/app/vp-room.js"></script>
 <script src="/app/vp-hold.js"></script>
+<script src="/app/vp-hostway.js"></script>   <!-- a host's way in to the host page (30 Nov 2026), OFF unless VPH_HOST_PLAN -->
 <script src="/app/vp-loved.js"></script>
 <script src="/app/vp-onetab.js"></script>
 <script src="/app/vp-lobby.js"></script>
@@ -1149,9 +1151,36 @@
       $("hactions").style.display="flex"; // owner can reach their account/hosts from anywhere
       greetOnce(ctx);
       proceedVenue();   // existing TV-pair -> console flow, scoped to their venue
+      hostPlanAsk(ctx);
       return;
     }
-    go("vNoVenue");
+    noVenue(ctx);
+  }
+  /* A HOST'S WAY IN (30 Nov 2026, claims audit S-6; vp-hostway.js has the rules). Signed in with no venue: a host
+     account (setting up, live or paused) goes to the host page; anyone else sees the "not linked" screen exactly as
+     before. While VPH_HOST_PLAN is off the Worker answers 404 and it is always the old screen.
+     Review fix (30 Nov): while the host plan is asked (one round trip, 4 s at most) the code screen can still be showing,
+     so Verify stays on "Verifying..." and cannot send a used code again (S2); and an answer that comes back after a later
+     route (another sign-in, a venue landing) does nothing, so a venue landing is never moved (S3). */
+  function noVenue(ctx){
+    var hw=window.VPHostWay;
+    if(!hw || !hw.landing || !window.VP || !VP.getClient){ go("vNoVenue"); return; }
+    var vb=$("verifyBtn"), was=vb ? { d:vb.disabled, t:vb.textContent } : null;
+    if(vb){ vb.disabled=true; vb.textContent="Verifying..."; }
+    function free(){ if(vb && was){ vb.disabled=was.d; vb.textContent=was.t; } }
+    try{ hw.landing({ client:VP.getClient(),
+      show:function(){ free(); if(__ctx!==ctx) return; go("vNoVenue"); },
+      open:function(href){ if(__ctx!==ctx){ free(); return; } window.location.replace(href); } }); }
+    catch(e){ free(); go("vNoVenue"); }
+  }
+  /* The console's Host plan button: only a login that is a host at one of its venues is asked about (an owner or manager
+     reaches the host page from Your account), and it shows only where the Account button is hidden (updateAccountLink). */
+  var __hostPlanOn=false, __hostPlanAsked=false;
+  function hostPlanAsk(ctx){
+    if(__hostPlanAsked || !window.VPHostWay || !window.VP || !VP.getClient) return;
+    if(!((ctx&&ctx.staff)||[]).some(function(s){ return s && s.role==="host"; })) return;
+    __hostPlanAsked=true;
+    try{ window.VPHostWay.ask(VP.getClient()).then(function(a){ __hostPlanOn=!!(a&&a.host); updateAccountLink(); }); }catch(e){}
   }
   function routeAfterAuth(){
     try{ sessionStorage.removeItem("vpOwnerMobile"); }catch(e){}   // any way of being signed in (code, email link, one tap) is done with the number kept from the card step
@@ -1617,6 +1646,7 @@
   }
   function updateAccountLink(){
     var link=$("billingLink"); if(link) link.style.display = ((__ctx&&__ctx.role)==="host") ? "none" : "";
+    var hpl=$("hostPlanLink"); if(hpl) hpl.style.display = (__hostPlanOn && (__ctx&&__ctx.role)==="host") ? "" : "none";
     // A new venue's setup guide opens again from here (vp-firstrun.js, 28 Oct 2026; every new venue since 30 Oct).
     var fr=$("firstRunBtn"); if(fr) fr.style.display = (window.VPFirstRun && (VPFirstRun.offered ? VPFirstRun.offered(__ctx) : VPFirstRun.isProspect(__ctx))) ? "" : "none";
     var me=$("myEmailBtn"); if(me) me.style.display = (__ctx && __ctx.authed && !__ctx.isAdmin && __ctx.scope==="staff" && __ctx.user && __ctx.user.phone) ? "" : "none";

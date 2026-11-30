@@ -90,7 +90,8 @@ async function main() {
   var v = POSTS.filter(function (p) { return p.path === '/host-signup/verify'; }).pop();
   check('verify posts the start id and the code only', v && JSON.stringify(Object.keys(v.body).sort()) === '["code","start_id"]' && v.body.start_id === 'aaaaaaaa-0000-4000-8000-000000000001', v);
   check('made: the done screen with "Open venueplay" to the text-code sign-in, mobile filled in', JSON.stringify(visible()) === '["hMade"]' && EL.hOpen.getAttribute('href') === '/app/?signin=sms#m=0412345678', [visible(), EL.hOpen.attrs]);
-  check('the done screen words say sign in with your mobile', /Sign in any time at venueplay\.com\.au\/app with your mobile/.test(HTML));
+  check('the done screen words say sign in with your mobile', /sign in at venueplay\.com\.au\/app with your mobile/.test(HTML));
+  check('the done screen never says the host account is ready or that we set up their first venue (it is made setting up, with no venue: claims audit S-6, review M2)', !/account is ready/i.test(HTML) && /<h3 id="hMadeHead">You&rsquo;re signed up<\/h3>/.test(HTML) && /<p id="hMadeWords">We&rsquo;ll be in touch about your venues and nights\. To see your host plan, sign in at venueplay\.com\.au\/app with your mobile\.<\/p>/.test(HTML) && !/set up your first venue/.test(HTML), (HTML.match(/<h3 id="hMadeHead">[\s\S]*?<\/p>/) || [''])[0]);
 
   section('3. Every other answer');
   W = boot(); ANSWER = contract(); fill({ name: '', mobile: '0412345678', business: 'X', email: 'a@b.co' }); await W.VPHostSignup.begin();

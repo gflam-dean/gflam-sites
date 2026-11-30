@@ -15,7 +15,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@500;700;800&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
 <!-- THE HOST PLAN (INBOX 854, migration 235): a trivia host's own venues, games, nights and team counts.
-     Linked from nowhere yet. Everything it shows comes from /host-plan/me, which answers 404 while the
+     Reached since 30 Nov 2026 (vp-hostway.js) from the sign-in, for a host login with no venue, the console's Host plan
+     button and Your account. Everything it shows comes from /host-plan/me, which answers 404 while the
      Worker's VPH_HOST_PLAN switch is off, so until Dean says yes this page only ever says "not available". -->
 <style>
   :root{ --ink:#0A0A0B; --ink-2:#121214; --ink-3:#17171A; --pink:#FF1F8E; --win:#35D07F;
@@ -49,12 +50,23 @@
   .bill{display:flex;justify-content:space-between;gap:10px;border-top:1px solid var(--line);padding:8px 0;font-size:14.5px}
   .bill:first-of-type{border-top:0}
   .logo{max-height:56px;max-width:160px;background:var(--ink-3);border:1px solid var(--line);border-radius:8px;padding:4px}
+  /* Play and Sign out, the same pills as Your account (review S4, 30 Nov 2026) */
+  .hactions{margin-left:auto;display:flex;align-items:center;gap:8px}
+  .hact{font-family:'Hanken Grotesk',sans-serif;font-weight:700;font-size:12px;padding:7px 14px;border-radius:999px;background:var(--ink-3);color:var(--text);border:1px solid var(--line);text-decoration:none;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;height:32px;line-height:1}
+  .hact:hover{border-color:var(--pink);color:#fff}
+  .hact.hback{color:var(--muted)}
   .hide{display:none}
   @media(max-width:420px){ h1{font-size:24px} .lab{min-width:0;width:100%} }
 </style>
 </head>
 <body>
-<header><div class="bar"><span class="word">venueplay</span></div></header>
+<header><div class="bar"><span class="word">venueplay</span>
+  <!-- A WAY OUT (review S4, 30 Nov 2026): Play only for a login that has a venue (shown by the script); Sign out always. -->
+  <span class="hactions">
+    <a href="/app" class="hact hback hide" id="hpPlay" title="Back to Play">&#8592; Play</a>
+    <button type="button" class="hact" id="hpSignout">Sign out</button>
+  </span>
+</div></header>
 <main class="wrap">
   <h1>Your host plan</h1>
   <p class="sub" id="hpSub">Loading your venues...</p>
@@ -75,6 +87,12 @@
      stored on the bill, venue-end never touches a bill, and there is no refund or credit path (round 4 review, NICE). */
   var BILL_WORDS = "We bill each month ahead. More or fewer teams count from the next bill we make.";
   var ADD_WORDS = "A venue added part way through a month is never charged for days before it joins. Days it has already run that we bill afterwards are at the teams it started with.";
+  /* A host account that is not Live yet, or paused (30 Nov 2026, the way in): said plainly at the top, never an error.
+     Paused is the Worker's own refusal words (vphCanEdit), so the page says it before they try. */
+  var STATUS_WORDS = {
+    pending: "Your host plan is still being set up. We'll be in touch.",
+    paused: "Your host plan is paused, so nothing can be changed just now. Call us on 07\u00a05228\u00a03667 to start it again."   // the number never breaks over two lines (seen at 390)
+  };
   var LEAVE_WORDS = "A venue taken off part way through a month we have already billed stays on that bill.";
   var body = document.getElementById("hpBody"), sub = document.getElementById("hpSub");
 
@@ -221,6 +239,8 @@
       return;
     }
     sub.textContent = j.host.trading_name + ": " + teams(j.total_teams) + " across " + j.venues.length + (j.venues.length === 1 ? " venue." : " venues.");
+    var said = STATUS_WORDS[j.host.status];
+    if (said) { var sc = el("div", "card"); sc.id = "hpStatus"; sc.appendChild(el("p", "total", said)); body.appendChild(sc); }
     body.appendChild(brandCard(j.brand));
     if (!j.venues.length) body.appendChild(el("div", "card", "No venues on your host plan yet. We add them with you."));
     j.venues.forEach(function(v){ body.appendChild(venueCard(v)); });
@@ -228,6 +248,16 @@
   }
   function load(){ api("/host-plan/me", {}).then(show); }
   load();
+
+  /* A WAY OUT (review S4, 30 Nov 2026). Sign out is the same as every other app page (VP.signOut, back to the sign-in).
+     "Play" goes back to the console, shown only for a login that has a venue: a host with no venue would only be sent
+     straight back here. */
+  var so = document.getElementById("hpSignout");
+  if (so) so.addEventListener("click", function(){ if (window.VP && VP.signOut) VP.signOut(); else window.location.href = "/app/"; });
+  var play = document.getElementById("hpPlay");
+  if (play && window.VP && VP.ready) {
+    try { VP.ready().then(function(ctx){ if (ctx && ctx.authed && ctx.scope === "staff") play.classList.remove("hide"); }, function(){}); } catch (e) {}
+  }
 })();
 </script>
 </body>
