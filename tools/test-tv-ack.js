@@ -279,7 +279,7 @@ var CONSOLES = [
   { name: 'bingo', file: 'venueplay/app/index.html', step: { t: 'ball', n: 17 },
     sendFns: ['rawSend', 'send', 'flushQueue'], hear: function (S) { return liftFn(S, 'connQuiet') + liftFn(S, 'tvHere') + 'tvHere(m);\n'; }, problem: 'tvWarn' },
   { name: 'purchase raffle', file: 'venueplay/app/purchase-raffle/index.html', step: { t: 'drawing', kind: 'entries' },
-    sendFns: ['rawSend', 'wallSend'], hear: function (S) { return block(S, '      if(m.t==="tv_here"){'); }, problem: 'tvText' }
+    sendFns: ['rawSend', 'wallSend', 'toAds'], hear: function (S) { return block(S, '      if(m.t==="tv_here"){'); }, problem: 'tvText' }
 ];
 
 CONSOLES.forEach(function (C) {
@@ -310,7 +310,7 @@ CONSOLES.forEach(function (C) {
           C.sendFns.map(function (n) { return liftFn(S, n); }).join('') + liftTva(S) +
           'var _setErr=hostError; hostError=function(m,k){ _setErr(m,k); _errKey=k||""; };\n' +
           'TVA.pair("SCREEN-' + C.name.replace(/\W/g, '') + '");\n' +
-          'return { TVA: TVA, send: (typeof wallSend === "function" ? wallSend : send), setCh: function(c){ ch=c; subscribed=true; }, setRoom: function(r){ _room=r; },\n' +
+          'return { TVA: TVA, toAds: (typeof toAds === "function" ? toAds : null), send: (typeof wallSend === "function" ? wallSend : send), setCh: function(c){ ch=c; subscribed=true; }, setRoom: function(r){ _room=r; },\n' +
           '  hear: function(m){ ' + C.hear(S) + ' } };';
   } catch (e) { check(C.name + ': the send path, the TVA block and the tv_here handler can be lifted', false, e.message); return; }
   var page;
@@ -391,6 +391,22 @@ CONSOLES.forEach(function (C) {
   L.up = false; RIG.advance(W + 100);
   check(C.name + ': the console\'s own link goes while the line is up: it comes down, so the console\'s own "lost" message can be read', problemText() !== MSG, problemText());
   L.up = true; tvAgain();
+  if (C.problem === 'tvText') {
+    /* SHOULD 1 (review 277-fix): the purchase raffle's other two status lines are not messages either */
+    var first = (/<span id="tvText">([^<]*)<\/span>/.exec(S) || [])[1];
+    check(C.name + ': (the TV line\'s first words, from the page)', first === 'The TV shows the draw when you press Draw.', first);
+    $('tvText').textContent = first; $('tvDot').classList.remove('on');
+    page.send(C.step); RIG.advance(W + 500);
+    check(C.name + ': A CONSOLE RELOADED WITH THE TV OFF still warns after Draw (the line may replace "' + first + '")', problemText() === MSG, problemText());
+    tvAgain();
+    check(C.name + ': (the TV answers: down)', problemText() !== MSG, problemText());
+    page.toAds();
+    check(C.name + ': (back to the ads: the page says so)', problemText() === 'The ads are back on the TV.', problemText());
+    page.send(C.step); RIG.advance(W + 500);
+    check(C.name + ': AFTER GOING BACK TO THE ADS, a silent TV still warns on the next Draw', problemText() === MSG, problemText());
+    tvAgain();
+    check(C.name + ': ...and the TV answering takes it down ("TV connected.")', problemText() === 'TV connected.', problemText());
+  }
 });
 
 /* every step type a console numbers must be one its screen answers, or a working TV is called silent */

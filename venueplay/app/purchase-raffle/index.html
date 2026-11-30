@@ -887,7 +887,7 @@
      says nothing (link), and the line never writes over another message in the bar (bar). */
   var TVA = window.VPTvAck ? VPTvAck.make({ steps:{ drawing:1, winner:1 },
       link:VPTvAck.link(function(){ return ch; }, function(){ return subscribed; }),
-      bar:VPTvAck.bar({ bar:function(){ return $("tvText"); }, text:function(){ return $("tvText"); }, on:function(){ return true; }, free:["", "TV connected."],
+      bar:VPTvAck.bar({ bar:function(){ return $("tvText"); }, text:function(){ return $("tvText"); }, on:function(){ return true; }, free:["", "TV connected.", "The TV shows the draw when you press Draw.", "The ads are back on the TV."],
         write:function(msg){ var t=$("tvText"); if(t){ _tvLine=t.textContent; t.textContent=msg; } }, clear:function(){ var t=$("tvText"); if(t) t.textContent=_tvLine; } }),
       show:function(){ var d=$("tvDot"); if(d) d.classList.remove("on"); } })
     : { stamp:function(o){ return o; }, sent:function(){}, heard:function(){ return false; }, pair:function(){}, stop:function(){}, armed:function(){ return false; } };
