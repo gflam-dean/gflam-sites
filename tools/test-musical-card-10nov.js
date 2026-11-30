@@ -84,16 +84,31 @@ show('FIT_MIN is 15 and FIT_MAX 20', /var FIT_MAX=20, FIT_MIN=15,/.test(PLAY));
      for Loving You" at 12px on five lines on a 390 phone). A title that fits only at 12px or under is tried bigger, from 15px
      down, laid out wider and drawn narrower (never under 0.8 of its width); a title that fits at more than 12px is untouched. */
   var d = mk([3, 4.9, 4.3], 62);   // 4.9em: fits at 11px as it is (11 x 4.9 = 53.9 in a 54px square); 4.3em: fits at 12.5px as it is
-  show('a word that only fit at 11px is now drawn at 13.5px, narrowed to 0.8 of its width (13.5 x 4.9 x 0.8 = 52.9, inside 54px)', d.sizes[1] === '13.5px' && d.tf[1] === 'scaleX(0.80)', JSON.stringify(d));
+  /* REPINNED 30 Nov 2026 (review of fix D2: the lighter floor, narrowed to 0.9 at the most at the normal size, so the card still
+     looks like the same font): was "drawn at 13.5px, narrowed to 0.8". */
+  show('a word that only fit at 11px is now drawn at 12px, narrowed to 0.9 of its width (12 x 4.9 x 0.9 = 52.9, inside 54px)', d.sizes[1] === '12px' && d.tf[1] === 'scaleX(0.90)', JSON.stringify(d));
   show('a title that fits at 12.5px as it is keeps that size and is not narrowed', d.sizes[2] === '12.5px' && d.tf[2] === '', JSON.stringify(d));
   show('a short title keeps the biggest size its square holds (18px here), not narrowed', d.sizes[0] === '18px' && d.tf[0] === '', JSON.stringify(d));
   show('a word too wide even narrowed to 0.8 at 10px keeps the old way: the 10px floor, narrowed whole', b.sizes[1] === '10px' && c.sizes[1] === '10px' && /^scaleX\(/.test(c.tf[1]), JSON.stringify([b, c]));
   /* THE TEXT SIZE STILL WORKS (30 Nov 2026, review of INBOX 985): "+" must still make a narrowed title bigger, never smaller. */
   var d12 = mk([3, 4.9, 4.3], 62, 1.2);
-  show('"+" (text size 1.2): the word narrowed at 13.5px at the normal size grows to 15px, narrowed to 0.7 at the most (15 x 4.9 x 0.7 = 51.5, inside 54px)', d12.sizes[1] === '15px' && d12.tf[1] === 'scaleX(0.70)', JSON.stringify(d12));
-  var zs = [1, 1.2, 1.4, 1.6, 1.8, 2, 2.2, 2.4].map(function (z) { return mk([3, 4.9, 4.3, 7.5, 20], 62, z).sizes.map(parseFloat); });
+  /* REPINNED 30 Nov 2026 (lighter floor): was "grows to 15px, narrowed to 0.7". */
+  show('"+" (text size 1.2): the word narrowed at 12px at the normal size grows to 13.5px, narrowed to 0.8 at the most (13.5 x 4.9 x 0.8 = 52.9, inside 54px)', d12.sizes[1] === '13.5px' && d12.tf[1] === 'scaleX(0.80)', JSON.stringify(d12));
+  var zr = [1, 1.2, 1.4, 1.6, 1.8, 2, 2.2, 2.4].map(function (z) { return mk([3, 4.9, 4.3, 7.5, 20, 3.85], 62, z); });
+  var zs = zr.map(function (r) { return r.sizes.map(parseFloat); });
   show('"+" pressed again and again (1 to 2.4): no square ever gets smaller, the long word and the too-wide word included', zs.every(function (r, j) { return !j || r.every(function (v, i) { return v >= zs[j - 1][i] - 0.01; }); }), JSON.stringify(zs));
-  show('at the normal size nothing above the 10px floor is narrowed under 0.8 (the "+" allowance is for a bigger text size only)', d.tf.concat(a.tf, [b.tf[0], b.tf[2], c.tf[0], c.tf[2]]).every(function (x) { return x === '' || /^scaleX\(0\.(8|85|9|95)0?\)$/.test(x); }) && /var cmin=cz>1 \? Math\.max\(CONDENSE_ZOOM_MIN, CONDENSE_MIN\/cz\) : CONDENSE_MIN;/.test(PLAY) && /CONDENSE_ZOOM_MIN=0\.7;/.test(PLAY), JSON.stringify([d.tf, a.tf, b.tf, c.tf]));
+  /* REPINNED 30 Nov 2026 (lighter floor): was "never under 0.8" and CONDENSE_ZOOM_MIN 0.7. */
+  show('at the normal size nothing above the 10px floor is narrowed under 0.9 (the "+" allowance is for a bigger text size only)', d.tf.concat(a.tf, [b.tf[0], b.tf[2], c.tf[0], c.tf[2]]).every(function (x) { return x === '' || /^scaleX\(0\.(9|95)0?\)$/.test(x); }) && /var cmin=cz>1 \? Math\.max\(CONDENSE_ZOOM_MIN, CONDENSE_MIN\/cz\) : CONDENSE_MIN;/.test(PLAY) && /CONDENSE_MIN=0\.9, CONDENSE_ZOOM_MIN=0\.8;/.test(PLAY), JSON.stringify([d.tf, a.tf, b.tf, c.tf]));
+  /* THE 0.8 FLOOR IS DRIVEN, NOT ONLY READ (30 Nov 2026, review of fix D2, S1): the source-text pin above still passes when the
+     floor is taken away after that line (cmin=CONDENSE_MIN/cz), so the fake card is run at every text size: no title is
+     narrowed (condenseAt's two-decimal scaleX) under 0.80, and at 2.4 the long word is not narrowed under 0.8 to look bigger. */
+  var cxs = []; zr.forEach(function (r) { r.tf.forEach(function (x) { var m = /^scaleX\((0\.\d\d)\)$/.exec(x); if (m) cxs.push(parseFloat(m[1])); }); });
+  var d24 = zr[zr.length - 1];
+  show('"+" up to 2.4: no title is ever narrowed under 0.8 of its width (the zoom floor holds when it is driven, not only in the source)', cxs.length > 0 && cxs.every(function (v) { return v >= 0.8 - 0.001; }) && !/^scaleX\(0\.[0-7]\d\)$/.test(d24.tf[1]), JSON.stringify([cxs, d24.tf]));
+  /* A TITLE THAT FITS EXACTLY AT A RAISED FLOOR (S2): at text size 1.4 the floor is 14px; a word that fits at exactly 14px as it is
+     (3.85em: 14 x 3.85 = 53.9 in 54px) is still tried bigger, so it reads at 15px narrowed to 0.9 (15 x 3.85 x 0.9 = 52.0). */
+  var e14 = mk([3, 3.85, 4.3], 62, 1.4);
+  show('"+" (text size 1.4): a title that fits exactly at the raised 14px floor is still tried bigger: 15px, narrowed to 0.9', e14.sizes[1] === '15px' && e14.tf[1] === 'scaleX(0.90)', JSON.stringify(e14));
 })();
 show('the card\'s width is the screen times --aw (the zoom buttons no longer stretch it by --cz)', /#vCard \.card5\{[^}]*width:calc\(100% \* var\(--aw,1\)\)/.test(flat) && /\$\("cardGrid"\)\.style\.setProperty\("--cz", 1\);/.test(PLAY));
 show('a wide card says so in the slot under it: "Swipe the card sideways to see every song."', PLAY.indexOf('"Swipe the card sideways to see every song."') > 0);

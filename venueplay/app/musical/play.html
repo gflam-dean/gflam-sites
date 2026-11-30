@@ -885,8 +885,10 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
      THE TEXT SIZE STILL WORKS (30 Nov 2026, review of INBOX 985): with a bigger text size chosen (cz, "+") the retry runs for
      every square at the floor too, and may narrow a little further (to CONDENSE_MIN / cz, never under CONDENSE_ZOOM_MIN), so a
      long word already narrowed at the normal size still grows with "+" (taller letters in the same square) and no square
-     ever gets smaller as "+" is pressed. At the normal size nothing changes (0.8 at the most). */
-  var READ_MIN=12, CONDENSE_MIN=0.8, CONDENSE_ZOOM_MIN=0.7;
+     ever gets smaller as "+" is pressed. At the normal size nothing changes (0.9 at the most).
+     THE LIGHTER FLOOR (30 Nov 2026, review of fix D2): 0.9 at the normal size and 0.8 with "+" (was 0.8 / 0.7), so a narrowed
+     title still looks like the same font beside the others on a 375 or 360 phone. */
+  var READ_MIN=12, CONDENSE_MIN=0.9, CONDENSE_ZOOM_MIN=0.8;
   function uncondense(t){ t.sp.style.transform=""; t.sp.style.width=""; t.sp.style.flex=""; }
   function condenseAt(t, size, cmin){
     t.el.style.fontSize=size+"px";
@@ -918,7 +920,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
     /* A bigger text size chosen (cz, the plus on the card or in the menu) raises every square's top size and lifts the
        floor, up to 15px, so "+" still does something for a square with one long word: that word is narrowed whole. */
     var top=FIT_MAX*cz, floor=Math.min(FIT_FLOOR*cz, FIT_MIN), sizes=[], s, size;
-    var cmin=cz>1 ? Math.max(CONDENSE_ZOOM_MIN, CONDENSE_MIN/cz) : CONDENSE_MIN;   // "+" may narrow a little further, never under 0.7
+    var cmin=cz>1 ? Math.max(CONDENSE_ZOOM_MIN, CONDENSE_MIN/cz) : CONDENSE_MIN;   // "+" may narrow a little further, never under 0.8
     for(i=0;i<todo.length;i++){
       var t=todo[i]; size=0;
       for(s=top; s>=floor; s-=0.5){ if(fitAt(t, s)){ size=s; break; } }

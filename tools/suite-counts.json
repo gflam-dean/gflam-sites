@@ -404,7 +404,7 @@
   "counted_by": "lines"
  },
  "tools/musical-card-spacing-in-chrome.test.py": {
-  "checks": 855,
+  "checks": 917,
   "counted_by": "lines"
  },
  "tools/musical-host-titles-in-chrome.test.py": {
@@ -1208,7 +1208,7 @@
   "counted_by": "lines"
  },
  "tools/test-musical-card-10nov.js": {
-  "checks": 49,
+  "checks": 51,
   "counted_by": "lines"
  },
  "tools/test-musical-dealt-set.js": {
