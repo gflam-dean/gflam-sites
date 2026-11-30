@@ -256,7 +256,7 @@ pass("the preview passes the venue's own id so it is not blocked by itself", /vp
 
 print("\nEVERY NEW VENUE GOES THROUGH THE GUARD, AND A THROW LEAVES NOTHING BEHIND");
 var callers = (src.match(/vpaUniqueSlug\(env,/g) || []).length;
-pass("the Worker still has its venue creators on vpaUniqueSlug (the definition, 4 creators, the preview)", callers === 6, String(callers));
+pass("the Worker still has its venue creators on vpaUniqueSlug (the definition, 5 creators with the host venue shell, the preview)", callers === 7, String(callers));
 pass("a venue insert never takes a slug from anywhere else", (src.match(/vpaInsert\(env, 'vp_venues'/g) || []).length === 4);
 var iStart = src.indexOf("const NONE = ' Nothing was created.';");
 var iSlugS = src.indexOf("vpaUniqueSlug(env, vpaSlugify(name), name, postcode)", iStart), iFound = src.indexOf("vpaInsert(env, 'venueplay_founding'", iStart);

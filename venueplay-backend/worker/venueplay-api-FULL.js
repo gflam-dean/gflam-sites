@@ -30500,6 +30500,8 @@ async function vphRoute(request, env, json, path) {
     if (path === '/admin/host-plan/venue-link') return await vphAdminVenueLink(request, env, json);
     if (path === '/admin/host-plan/venue-end')  return await vphAdminVenueEnd(request, env, json);
     if (path === '/admin/host-plan/venue-access') return await vphAdminVenueAccess(request, env, json);
+    if (path === '/admin/host-plan/venue-shell')  return await vphAdminVenueShell(request, env, json);
+    if (path === '/admin/host-plan/host-add')     return await vphAdminHostAdd(request, env, json);
     if (path === '/admin/host-plan/bill-preview') return await vphAdminBillPreview(request, env, json);
     if (path === '/admin/host-plan/bill-record')  return await vphAdminBillRecord(request, env, json);
     if (path === '/admin/host-plan/bill-status')  return await vphAdminBillStatus(request, env, json);
@@ -30649,9 +30651,21 @@ async function vphAdminList(request, env, json) {
       .forEach((e) => { if (e && e.detail && e.detail.bill_id && e.detail.reason) why[e.detail.bill_id] = String(e.detail.reason); });
     bills.forEach((bl) => { if (bl.status === 'void') bl.void_reason = why[bl.id] || null; });
   }
+  /* Real or test, and held for section 6 of the Terms, on each venue row in HQ (review-host-venue-shell S6), so HQ can
+     see why a host's night will not start. HQ only (the host's own page is unchanged). A read that fails leaves the
+     tags off; it never stops the list. */
+  const tag = {};
+  try {
+    const ids = Object.keys(byId);
+    if (ids.length) {
+      const rows = await vpaSelect(env, 'vp_venues', 'id=in.(' + ids.map(encodeURIComponent).join(',') + ')&select=id,name,slug,terms_required,compliance_accepted_at');
+      const tests = await vprTestVenueIds(env, (rows || []).map((r) => ({ id: r.id, name: r.name, slug: r.slug })));
+      (rows || []).forEach((r) => { tag[r.id] = { test: tests.has(r.id), held: r.terms_required === true && !r.compliance_accepted_at }; });
+    }
+  } catch (e) { /* tags are a help, not the list */ }
   return json({ ok: true, rate_cents: VPH_TEAM_RATE_CENTS, bill_timing: VPH_BILL_TIMING, hosts: hosts.map((x) => {
     const mine = links.filter((l) => l.host_id === x.id);
-    return Object.assign({}, x, { venues: mine.map((l) => vphPublicLink(l, byId)),
+    return Object.assign({}, x, { venues: mine.map((l) => Object.assign(vphPublicLink(l, byId), tag[l.venue_id] || {})),
       total_teams: mine.reduce((s, l) => s + l.team_count, 0),
       bills: bills.filter((bl) => bl.host_id === x.id).slice(0, 12) });
   }) });
@@ -30786,7 +30800,11 @@ async function vphTakeBilling(env, venue, hostId, a) {
 async function vphAdminVenueLink(request, env, json) {
   const a = await vphAdmin(request, env); if (a.error) return json({ error: a.error }, a.status);
   const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
-  const b = _b.body;
+  return await vphVenueLinkCore(env, a, _b.body, json);
+}
+/* The link itself, one copy: HQ's Add venue (above) and Add a pub for this host (vphAdminVenueShell, which makes the
+   venue first and links it in the same tap) both come here, so every refusal and every step is the same. */
+async function vphVenueLinkCore(env, a, b, json) {
   const hostId = String(b.host_id || ''), venueId = String(b.venue_id || '');
   if (!VPH_UUID.test(hostId) || !VPH_UUID.test(venueId)) return json({ error: 'Which host and which venue?' }, 400);
   const games = vphGames(b.games); if (!games) return json({ error: 'Pick trivia, musical bingo or both.' }, 400);
@@ -30981,6 +30999,262 @@ async function vphAdminVenueAccess(request, env, json) {
   if (access.state !== 'had') await vphEvent(env, host.id, link.venue_id, 'host_venue_access', { link_id: link.id, staff_made: access.made === true, access: access.state }, a.actorId, a.label);
   const card = await vphBrandSeed(env, host, link.venue_id, link.id, 'venue-access', a);
   return json({ ok: access.state === 'made' || access.state === 'had', access: access.state, warning: access.warning || undefined, brand: card });
+}
+
+/* ==========================================================================================================
+   THE VENUE SHELL AND ADD HOST (builds/HOST-VENUE-SHELL-DESIGN-1DEC.md; claims audit E2-2, E2-8, E3-5, S-7, W-6).
+   After migration 247 the only venue a host plan can link is one ALREADY billed by that host (vp_venues.host_account_id),
+   and nothing in the product made one: a host's pub that is not on venueplay had no row at all. Two HQ routes, both
+   behind VPH_HOST_PLAN like every route here (switched off they are the unknown-route 404 and read nothing):
+
+   POST /admin/host-plan/host-add { contact_name, trading_name, mobile, email? }
+     HQ makes the host account for a person who replied "set me up". The login is by MOBILE, made the same way the host
+     sign-up and Add a manager make one (vpaAuthCreateUser with phone_confirm; a mobile that already signs in is that
+     person's login, found, never a second one). The host row starts Setting up (pending), as a signed-up host does;
+     HQ makes them Live with the status box, as before. NOTHING IS SENT: no text, no email (a welcome for an HQ-made host
+     is Dean's yes, builds/row-host-venue-shell-1dec.md). Twice with the same mobile and business: the same host, no
+     second login or row (already: true). The same mobile with another business: refused, the host it already is named.
+
+   POST /admin/host-plan/venue-shell { host_id, name, suburb, state, postcode, kind: 'pub' | 'club', real: true | false,
+                                       games, team_count, nights?, request_id? }
+     HQ makes the pub the host runs AND puts it on their plan in one tap. The venue is the smallest real venue row, made
+     with the prospect set-up's own defaults and helpers (vpaProspectSetUp): the TV address from vpaUniqueSlug, the clock
+     from the postcode, 10 players (VPA_PROSPECT_DEFAULT_PLAYERS), pub or club, its default settings row and a Main
+     screen. What differs, and why:
+       - billed by the host (host_account_id = this host; no founding_id, no group_id: 247's rule, exactly one payer);
+       - NO owner login, no account record, no card, no prospect row, no welcome: the host's own login is its only
+         operator (venue-link gives it the host staff row with Hosted by on, as before);
+       - paid entry OFF whatever the kind or state (vpaPaidEntryDefault would switch it on for a club outside QLD; at a
+         pub nobody from the venue has accepted anything, so a paid raffle is never unlocked here);
+       - REAL OR TEST IS ASKED, never assumed ("real" must be true or false). A real one is a customer venue: counted in
+         HQ > Insights like any other. A test one gets a test- TV address and HQ's own test mark, so every count leaves
+         it out (vprTestVenueIds), the way Test Alpha is left out;
+       - section 6 of the Terms (the venue's responsibilities): a REAL shell is made with terms_required, so no game starts
+         there until it is accepted (VPH_SHELL_TERMS_REQUIRED). Who accepts it at a pub with no owner is Dean's and legal's
+         answer (the console's own acceptance takes an owner or a manager); until then a real shell is made, linked and
+         its TV pairs, and its games wait. A test shell is not held (it is ours).
+     ONE PUB, ONCE: the same name at the same postcode (vpVenueMatch, the shared venue-match rule; 'unsure' too), or in
+     the same suburb, is refused with a plain sentence that says what it already is and its venue id, or, when it is this very request again (request_id on its audit row), the
+     same venue is answered and the link finished: a retry never makes a second venue. A venue with its own account or a
+     group is never made or moved here (venue-link's own refusals still stand after the make). Before 247: 503, nothing
+     made. */
+const VPH_SHELL_STATES = ['QLD', 'NSW', 'ACT', 'VIC', 'TAS', 'SA', 'WA', 'NT'];
+const VPH_SHELL_TERMS_REQUIRED = true;
+const VPH_SHELL_NEEDS_247 = 'Making a pub for a host needs database change 247 (one billing parent) first. Nothing was made.';
+const VPH_SHELL_HELD_WORDS = 'Its games wait until section 6 of the Terms is accepted for it (who accepts it at a host\'s pub is Dean\'s answer).';
+function vphShellSuburb(v) {
+  const s = String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+  return /^[A-Za-z][A-Za-z '.\-]{0,59}$/.test(s) ? s : null;
+}
+/* The venue's default rows, made once each (a retry after a half-made venue finishes them, never doubles them). */
+async function vphShellRows(env, venueId) {
+  const enc = encodeURIComponent(venueId);
+  if (!(await vphRead(env, 'vp_venue_settings', 'venue_id=eq.' + enc + '&select=venue_id&limit=1')).length) await vphWrite(env, 'POST', 'vp_venue_settings', '', { venue_id: venueId }, 'return=minimal');
+  if (!(await vphRead(env, 'vp_screens', 'venue_id=eq.' + enc + '&select=id&limit=1')).length) await vphWrite(env, 'POST', 'vp_screens', '', { venue_id: venueId, name: 'Main screen' }, 'return=minimal');
+}
+/* The words for a pub that is already on venueplay: what it is, where, its TV address and its id, so HQ can act on it. */
+function vphShellWhere(v) {
+  return 'Looks like ' + v.name + ' (' + [v.postcode || v.suburb || '', v.slug ? 'TV address ' + v.slug : ''].filter(Boolean).join(', ') + ')';
+}
+function vphShellExists(list, hostId, code) {
+  const rank = (v) => v.closed_at ? 4 : v.founding_id ? 0 : v.group_id ? 1 : (v.host_account_id || null) === hostId ? 3 : 2;
+  const v = list.slice().sort((x, y) => rank(x) - rank(y) || vphMadeOrder(x, y))[0];
+  const id = ' Venue id ' + v.id + '.';
+  const what = v.closed_at ? ' is on venueplay, closed. It is not made again: ask Dean before opening it again.' + id
+    : v.founding_id ? ' is already on venueplay with its own venueplay account, so it is not made again. Its host is added free from that account (Account > People).' + id
+    : v.group_id ? ' is already on venueplay in a group, so it is not made again. Its host is added free by the group.' + id
+    : (v.host_account_id || null) === hostId ? ' is already on venueplay for this host. Not made again: put it on the plan with Add venue, venue id ' + v.id + '.'
+    : v.host_account_id ? ' is already on venueplay on another host\'s plan. Not made again.' + id
+    : ' is already on venueplay. Not made again: put it on this host\'s plan with Add venue, venue id ' + v.id + '.';
+  const out = { error: vphShellWhere(v) + what, code: code, venue_id: v.id, slug: v.slug || null };
+  if (code === 'shell_looks_like') { out.error += ' If ' + v.name + ' is a different pub, say so and make it.'; out.looks_like = v.name; }
+  return out;
+}
+function vphMadeOrder(x, y) {
+  const a = String(x.created_at || ''), b = String(y.created_at || '');
+  return a < b ? -1 : a > b ? 1 : (String(x.id) < String(y.id) ? -1 : String(x.id) > String(y.id) ? 1 : 0);
+}
+/* Words that only say what kind of place it is: 'Royal Hotel' and 'Royal Tavern' may be one pub. */
+const VPH_SHELL_KIND_WORDS = ['hotel', 'tavern', 'pub', 'inn', 'bar', 'bistro'];
+function vphShellLooseKey(name) {
+  const k = vpVenueKey(name), w = k.split('-').filter((x) => x && VPH_SHELL_KIND_WORDS.indexOf(x) < 0).join('-');
+  return w || k;
+}
+/* Every venue that could be this pub: at the postcode, or in the suburb, or one with neither (an old row). strict =
+   the shared venue-match rule says 'same' or 'unsure' (or one name in the same suburb and state); loose = the name
+   differs only by the kind of place. Fails closed (vphRead throws, the route answers 503). */
+async function vphShellTwins(env, name, suburb, state, postcode) {
+  const rows = await vphRead(env, 'vp_venues', 'or=' + encodeURIComponent('(postcode.eq.' + postcode + ',suburb.ilike."' + suburb + '",and(postcode.is.null,suburb.is.null))')
+    + '&select=id,name,slug,suburb,postcode,au_state,founding_id,group_id,host_account_id,closed_at,created_at&order=created_at.asc,id.asc&limit=1000');
+  const key = vpVenueKey(name), loose = vphShellLooseKey(name), sub = suburb.toLowerCase();
+  const out = { strict: [], loose: [] };
+  rows.forEach((v) => {
+    if (!v || !v.id) return;
+    const pcOk = !vpVenuePostcode(v.postcode) || vpVenuePostcode(v.postcode) === postcode;
+    const sameSub = !!v.suburb && String(v.suburb).toLowerCase() === sub && (!v.au_state || v.au_state === state);
+    if (vpVenueMatch(name, postcode, v.name, v.postcode) || (vpVenueKey(v.name) === key && sameSub)) out.strict.push(v);
+    else if ((pcOk || sameSub) && vphShellLooseKey(v.name) === loose) out.loose.push(v);
+  });
+  return out;
+}
+async function vphAdminVenueShell(request, env, json) {
+  const a = await vphAdmin(request, env); if (a.error) return json({ error: a.error }, a.status);
+  const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
+  const b = _b.body, NONE = ' Nothing was made.';
+  const hostId = String(b.host_id || '');
+  if (!VPH_UUID.test(hostId)) return json({ error: 'Which host?' + NONE }, 400);
+  const name = vphText(b.name, 120);
+  if (!name || !vpVenueKey(name)) return json({ error: 'Type the pub\'s name.' + NONE, field: 'name' }, 400);
+  const suburb = vphShellSuburb(b.suburb);
+  if (!suburb) return json({ error: 'Type the suburb the pub is in (letters, spaces, hyphens).' + NONE, field: 'suburb' }, 400);
+  const state = String(b.state || '').trim().toUpperCase();
+  if (VPH_SHELL_STATES.indexOf(state) < 0) return json({ error: 'Pick the pub\'s state. It sets which state\'s rules apply there.' + NONE, field: 'state' }, 400);
+  const postcode = String(b.postcode == null ? '' : b.postcode).replace(/\s/g, '');
+  if (!/^\d{4}$/.test(postcode)) return json({ error: 'Type the pub\'s 4-digit postcode. It sets the clock its nights run on.' + NONE, field: 'postcode' }, 400);
+  const pcState = vpaStateFromPostcode(postcode);
+  if (pcState !== state) return json({ error: 'That postcode is ' + (pcState ? 'in ' + pcState : 'not an Australian one') + ', not ' + state + '. Check the state or the postcode.' + NONE, field: 'postcode' }, 400);
+  if (b.kind !== 'pub' && b.kind !== 'club') return json({ error: 'Choose pub or club.' + NONE, field: 'kind' }, 400);
+  if (typeof b.real !== 'boolean') return json({ error: 'Say whether this is a real pub the host runs, or a test one.' + NONE, field: 'real' }, 400);
+  // A real pub whose name or TV address reads as a test venue would be left out of every count (vpbTrustedVenueIsReal).
+  if (b.real && !vpbTrustedVenueIsReal({ name: name, slug: vpaSlugify(name) })) return json({ error: 'A name like that is read as a test venue everywhere. Pick test, or change the name.' + NONE, field: 'name' }, 400);
+  const games = vphGames(b.games); if (!games) return json({ error: 'Pick trivia, musical bingo or both.' + NONE }, 400);
+  if (!vphTeams(b.team_count)) return json({ error: 'Teams must be a whole number from 1 to ' + VPH_TEAM_MAX + '.' + NONE }, 400);
+  if (!vphNights(b.nights, games)) return json({ error: 'Each night needs a day, a time and one of the games run there.' + NONE }, 400);
+  const reqId = (b.request_id == null || b.request_id === '') ? null : String(b.request_id);
+  if (reqId && !VPH_UUID.test(reqId)) return json({ error: 'Refresh the page and try again.' + NONE }, 400);
+  const host = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(hostId) + '&select=id,status,trading_name&limit=1'))[0];
+  if (!host) return json({ error: 'No such host.' + NONE }, 404);
+  if (host.status === 'ended') return json({ error: 'That host account has closed.' + NONE }, 409);
+  // 247 first: before it a venue billed by a host cannot exist, and naming the column is a 400.
+  try { await vphRead(env, 'vp_venues', 'select=host_account_id&limit=1'); }
+  catch (e) { if (e && e.status === 400) return json({ error: VPH_SHELL_NEEDS_247 }, 503); throw e; }
+  const linkBody = { host_id: hostId, games: games, team_count: b.team_count, nights: b.nights };
+  /* ONE PUB, ONCE (review-host-venue-shell-1dec M1). The twin is read by POSTCODE (every venue creator writes it) or by
+     suburb, plus the old rows that have neither, and judged by the shared venue-match rule (vpVenueMatch): 'same' (one
+     name, one postcode) and 'unsure' (one name, a postcode missing on one side, or the same suburb in the same state)
+     are both refused. No Worker path writes vp_venues.suburb, so a read by suburb alone never saw a real venue and a
+     PAYING pub could be made again and billed twice (its own card and the host's bill). */
+  const twins = await vphShellTwins(env, name, suburb, state, postcode);
+  const mine = twins.strict.filter((v) => (v.host_account_id || null) === hostId && !v.founding_id && !v.group_id && !v.closed_at);
+  if (reqId) {
+    for (const twin of mine) {
+      const evs = await vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(hostId) + '&venue_id=eq.' + encodeURIComponent(twin.id) + '&action=eq.host_venue_shell_made&select=detail&limit=20');
+      if (!evs.some((e) => e && e.detail && e.detail.request_id === reqId)) continue;
+      // THE SAME REQUEST AGAIN (a retry after a dropped answer): the same venue, its rows finished, its link made once.
+      await vphShellRows(env, twin.id);
+      const on = await vphRead(env, 'vp_host_venues', 'venue_id=eq.' + encodeURIComponent(twin.id) + '&status=eq.active&select=id,host_id&limit=1');
+      const shell = { id: twin.id, name: twin.name, slug: twin.slug, suburb: twin.suburb || suburb, state: twin.au_state };
+      if (on.length && on[0].host_id === hostId) return json({ ok: true, already: true, shell: shell, linked: true });
+      let r;
+      try { r = await vphVenueLinkCore(env, a, Object.assign({}, linkBody, { venue_id: twin.id }), vphCapture); }
+      catch (e) { r = { status: 503, body: { error: 'Made ' + twin.name + ' before, but it is not on the plan yet: the link could not be saved just now. Tap Make it again.' } }; }
+      return json(Object.assign({ already: true, shell: shell }, r.body, { linked: r.status === 200 }), r.status === 200 ? 200 : r.status);
+    }
+  }
+  if (twins.strict.length) return json(vphShellExists(twins.strict, hostId, 'shell_exists'), 409);
+  /* A name that differs only by the kind of place (Royal Hotel and Royal Tavern, at one postcode) may be the same pub:
+     refused unless HQ has said on the page that it is a different pub (not_same: true). */
+  if (twins.loose.length && b.not_same !== true) return json(vphShellExists(twins.loose, hostId, 'shell_looks_like'), 409);
+  let slug;
+  try { slug = await vpaUniqueSlug(env, (b.real ? '' : 'test-') + vpaSlugify(name), name, postcode); }
+  catch (e) { return json({ error: 'The TV address could not be checked just now.' + NONE }, 503); }
+  const row = { name: name, slug: slug, suburb: suburb, postcode: postcode, au_state: state, timezone: vpaTimezoneFromPostcode(postcode),
+    venue_kind: b.kind, entity_type: b.kind === 'club' ? 'non_profit' : 'for_profit', paid_entry_enabled: false,
+    max_players: VPA_PROSPECT_DEFAULT_PLAYERS, host_account_id: hostId,
+    terms_required: b.real ? VPH_SHELL_TERMS_REQUIRED : false, compliance_accepted_at: null, compliance_accepted_by: null };
+  let made;
+  try { made = (await vphWrite(env, 'POST', 'vp_venues', '', row))[0]; }
+  catch (e) {
+    if (e && e.parent) return json({ error: 'The database refused a venue billed by this host. Refresh and try again.' + NONE, code: 'billing_parent' }, 409);
+    if (e && e.dup) {
+      // Two taps in the same instant: the other one made it (the same TV address). Say which, with its id.
+      const other = (await vphShellTwins(env, name, suburb, state, postcode)).strict.sort(vphMadeOrder)[0];
+      if (other) return json(Object.assign(vphShellExists([other], hostId, 'shell_race'), { error: vphShellWhere(other) + ' was made a moment ago by another tap. Nothing more was made. Venue id ' + other.id + '.' }), 409);
+      return json({ error: 'That TV address was taken a moment ago. Try again.' + NONE }, 409);
+    }
+    throw e;
+  }
+  if (!made || !made.id) return json({ error: 'The venue was not made just now. Try again.' + NONE }, 503);
+  /* TWO TAPS AT ONCE (review S1): both may have read "no twin" before either made the venue. Read again now that this
+     one exists: the earliest made stays, a later one takes itself away before anything else is written for it (no
+     settings, screen, audit or link yet), so two requests, the same or different, end with one venue. Two makes in the
+     same instant pick the same TV address and the database refuses the second (the dup answer above). */
+  const after = await vphShellTwins(env, name, suburb, state, postcode);
+  const first = after.strict.slice().sort(vphMadeOrder)[0];
+  if (first && first.id !== made.id) {
+    let gone = false;
+    try {
+      const res = await fetch(env.SUPABASE_URL + '/rest/v1/vp_venues?id=eq.' + encodeURIComponent(made.id), { method: 'DELETE', headers: { ...vpaHeaders(env), 'Prefer': 'return=representation' } });
+      const rows = res.ok ? await res.json().catch(() => null) : null;
+      gone = Array.isArray(rows) && rows.length === 1;
+    } catch (e) { gone = false; }
+    if (!gone) return json({ error: 'Two taps made ' + name + ' twice at the same moment (venue ids ' + first.id + ' and ' + made.id + '). Close the second one in HQ > Venues. Nothing else was done.', code: 'shell_race', venue_id: first.id, second_id: made.id }, 409);
+    return json(Object.assign(vphShellExists([first], hostId, 'shell_race'), { error: vphShellWhere(first) + ' was made a moment ago by another tap. Nothing more was made. Venue id ' + first.id + '.' }), 409);
+  }
+  const shell = { id: made.id, name: name, slug: slug, suburb: suburb, state: state, real: b.real, held: row.terms_required === true };
+  // The audit row FIRST (its request_id is how a retry finds this venue), then the default rows, then the link.
+  await vphEvent(env, hostId, made.id, 'host_venue_shell_made', { name: name, suburb: suburb, state: state, postcode: postcode, kind: b.kind,
+    real: b.real, terms_required: row.terms_required, slug: slug, request_id: reqId }, a.actorId, a.label);
+  await vpaAudit(env, a, 'host_shell_venue_made', 'venue:' + made.id, { host_id: hostId, real: b.real, slug: slug });
+  if (!b.real) await vpaAudit(env, a, 'venue_marked_test', 'venue:' + made.id, { via: 'host-plan venue-shell' });
+  try { await vphShellRows(env, made.id); }
+  catch (e) { return json({ ok: false, shell: shell, error: 'Made ' + name + ', but its settings or screen did not save. Tap Make it again to finish it (it will not be made twice).', code: 'shell_half' }, 503); }
+  let r;
+  try { r = await vphVenueLinkCore(env, a, Object.assign({}, linkBody, { venue_id: made.id }), vphCapture); }
+  catch (e) { r = { status: 503, body: { error: 'the link could not be saved just now.' } }; }
+  if (r.status !== 200) return json(Object.assign({}, r.body, { shell: shell, linked: false, error: 'Made ' + name + ', but it is not on the plan yet: ' + (r.body.error || 'try again') + ' Tap Make it again to finish (it will not be made twice).' }), r.status);
+  return json(Object.assign({ shell: shell, linked: true, held_words: shell.held ? VPH_SHELL_HELD_WORDS : undefined }, r.body));
+}
+/* venue-link's core answers through json(); the shell route reads that answer as data. */
+function vphCapture(body, status) { return { body: body || {}, status: status || 200 }; }
+
+/* Add host: see the block above vphAdminVenueShell. */
+async function vphAdminHostAdd(request, env, json) {
+  const a = await vphAdmin(request, env); if (a.error) return json({ error: a.error }, a.status);
+  const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
+  const b = _b.body, NONE = ' Nothing was made.';
+  const contact = vphText(b.contact_name, 80);
+  if (!contact) return json({ error: 'Type the host\'s name.' + NONE, field: 'contact_name' }, 400);
+  const trading = vphText(b.trading_name, 80);
+  if (!trading) return json({ error: 'Type their trivia business name (their own name is fine).' + NONE, field: 'trading_name' }, 400);
+  const phone = vpaNormaliseMobileAU(b.mobile);
+  if (!vpaIsAuMobileE164(phone)) return json({ error: 'Type an Australian mobile (04...). A host signs in by a text code, so a landline cannot work.' + NONE, field: 'mobile' }, 400);
+  const email = b.email == null || String(b.email).trim() === '' ? null : vphText(b.email, 200);
+  if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return json({ error: 'That email does not look right. Leave it empty or fix it.' + NONE, field: 'email' }, 400);
+  await vphRead(env, 'vp_host_accounts', 'select=id&limit=1');   // 235 there (else 503 through the router)
+  let login;
+  try { login = await vpaFindAuthUser(env, { phone: phone }, true); }
+  catch (e) { return json({ error: 'The logins could not be read just now. Try again.' + NONE }, 503); }
+  if (login) {
+    const have = (await vphRead(env, 'vp_host_accounts', 'auth_user_id=eq.' + encodeURIComponent(login.id) + '&select=id,trading_name,status&limit=1'))[0];
+    if (have) {
+      if (String(have.trading_name || '').toLowerCase() === trading.toLowerCase()) return json({ ok: true, already: true, host: { id: have.id, trading_name: have.trading_name, status: have.status }, login: 'existing' });
+      return json({ error: 'That mobile is already the host ' + have.trading_name + '.' + NONE, code: 'host_exists', host_id: have.id }, 409);
+    }
+  }
+  let uid = login && login.id, loginState = login ? 'existing' : 'made';
+  if (!uid) {
+    try { uid = (await vpaAuthCreateUser(env, { phone: phone, phone_confirm: true, user_metadata: { name: contact, host_hq: true } })).id; }
+    catch (e) {
+      if (e && e.alreadyExists) { try { const f2 = await vpaFindAuthUser(env, { phone: phone }, true); uid = f2 && f2.id; loginState = 'existing'; } catch (_) { uid = null; } }
+    }
+  }
+  if (!uid || !VPH_UUID.test(String(uid))) return json({ error: 'The login on that mobile could not be made just now. Try again.' + NONE }, 503);
+  const now = new Date().toISOString();
+  const row = { auth_user_id: uid, trading_name: trading, contact_name: contact, email: email, mobile: vpaShowMobile(phone),
+    status: 'pending', src: 'hq', created_by: a.actorId, created_at: now, updated_at: now };
+  let out;
+  try { out = await vphWrite(env, 'POST', 'vp_host_accounts', '', row); }
+  catch (e) {
+    if (e.dup) {   // a double tap: the other request made it
+      const again = (await vphRead(env, 'vp_host_accounts', 'auth_user_id=eq.' + encodeURIComponent(uid) + '&select=id,trading_name,status&limit=1'))[0];
+      if (again) return json({ ok: true, already: true, host: again, login: loginState });
+    }
+    throw e;
+  }
+  const made = Array.isArray(out) ? out[0] : null;
+  await vphEvent(env, made && made.id, null, 'host_created', { row: vphAuditHost(row), via: 'host-add', login: loginState }, a.actorId, a.label);
+  return json({ ok: true, host: made ? { id: made.id, trading_name: made.trading_name, status: made.status } : null, login: loginState });
 }
 
 async function vphBillInputs(env, b) {
