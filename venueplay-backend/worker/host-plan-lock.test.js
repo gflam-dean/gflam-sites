@@ -299,7 +299,13 @@ function started() { return DB.vp_games.some(function (g) { return g.status === 
   var ABC = readFile('venueplay/app/vp-actionbar.css');
   show('held: both consoles pin the start bar to the window bottom (vp-held), and the shared bar CSS pins it and makes room at the page end (review-host-locks S1, 320x568)',
     /var sb=\$\("startBar"\); if\(sb\) sb\.classList\.toggle\("vp-held", on\);/.test(TH) && /var sb=\$\("startBar"\); if\(sb\) sb\.classList\.add\("vp-held"\);/.test(MH)
-    && /\.vp-actionbar\.vp-held\{position:fixed;left:0;right:0;bottom:0;/.test(ABC) && /body:has\(\.vp-actionbar\.vp-held\)\{padding-bottom:\d+px\}/.test(ABC));
+    && /\.vp-actionbar\.vp-held\{position:fixed;left:0;right:0;bottom:0;/.test(ABC) && /body:has\(#setupBlock:not\(\.hidden\) \.vp-actionbar\.vp-held\)\{padding-bottom:\d+px\}/.test(ABC));
+  // review-host-followups A S-A1/S-A2: the pin and the room only on a phone or small tablet in portrait (under 768 wide), and
+  // the room only while the set-up block shows (never the live console). Each rule must sit INSIDE that one media block.
+  var SMALL = (ABC.match(/@media \(max-width:767px\)\{([\s\S]*?)\n\}/) || [])[1] || '';
+  show('held: the bar is pinned only under 768 wide (a 1024x768 iPad keeps it in the set-up column), and the room at the page end is the set-up screen\'s only (S-A1, S-A2)',
+    /\.vp-actionbar\.vp-held\{position:fixed;/.test(SMALL) && /body:has\(#setupBlock:not\(\.hidden\) \.vp-actionbar\.vp-held\)\{padding-bottom:220px\}/.test(SMALL)
+    && (ABC.match(/position:fixed/g) || []).length === 1 && (ABC.match(/padding-bottom:220px/g) || []).length === 1);
   show('musical: New game is greyed too, and the song library finishing loading never un-greys Open lobby',
     /ng\.disabled=true;/.test(MH) && /fillPlaylists\(\); \$\("startBtn"\)\.disabled=!!G\.planHold;/.test(MH) && /function newGame\(\)\{\n    if\(G\.busy\) return;\n    if\(G\.planHold\)/.test(MH));
   show('trivia: the demo is never greyed (a demo start is never held), and Punters Reckon is left alone (it never calls /host/game)',

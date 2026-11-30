@@ -8,7 +8,9 @@ Worker in jsc, VPH_HOST_PLAN set on that Worker for the scene) and checks, at 39
 
   held      (another login, link for the game, host has a login): the start button is greyed, the lock's own words sit
             under it on screen at 390x844, 375x667 AND 320x568 (review-host-locks S1), a tap opens no session, and the
-            rest of the setup is still there to use (VP_SHOTS=<dir> also saves a screenshot at each size)
+            rest of the setup is still there to use (VP_SHOTS=<dir> also saves a screenshot at each size); at 1024x768 (two
+            columns) the bar is NOT pinned: it stays sticky inside the set-up column and every set-up control scrolls clear
+            of it, and the 220px room is gone once the set-up block is hidden (the live console) (review-host-followups S-A1/2)
   no login  (the host account has no login yet: VPH_LOCK_WITHOUT_LOGIN false): nothing greyed, no words, the button works
   own login (the host's own login): nothing greyed
   off       (VPH_HOST_PLAN not set, as live today): nothing greyed, even with the link in the database
@@ -68,11 +70,26 @@ STATE = r'''(function(){ var b=document.getElementById("startBtn"), p=document.g
     newGame: ng ? ng.disabled : null, errs: (window.__errs||[]).length }); })()'''
 
 
+WIDE = r'''(function(){ var bar=document.getElementById("startBar"), col=bar && bar.closest(".console > *"), b=document.getElementById("startBtn"),
+  p=document.getElementById("planHold"), side=col && col.nextElementSibling;
+  function B(e){ if(!e) return null; var r=e.getBoundingClientRect(); return (r.width>0 && r.height>0) ? {l:Math.round(r.left), r:Math.round(r.right), t:Math.round(r.top), b:Math.round(r.bottom)} : null; }
+  var bb=B(bar), out=[];   /* checkVisibility: a control inside the closed Advanced settings is not on screen */
+  document.querySelectorAll("#setupBlock input, #setupBlock select, #setupBlock textarea, #setupBlock button, #setupBlock label").forEach(function(e){
+    if(!bb || bar.contains(e) || e.offsetParent===null || (e.checkVisibility && !e.checkVisibility())) return; var r=B(e); if(!r || r.b<=0 || r.t>=innerHeight) return;
+    if(r.l<bb.r-1 && r.r>bb.l+1 && r.t<bb.b-1 && r.b>bb.t+1) out.push((e.id||e.textContent.trim().slice(0,24)||e.tagName)+":"+r.t+"-"+r.b); });
+  return JSON.stringify({ pos:bar?getComputedStyle(bar).position:null, bar:bb, col:B(col), side:B(side), covered:out.slice(0,8),
+    disabled: !!(b && b.disabled), words: p ? p.textContent : null }); })()'''
+
+
+def boxes_overlap(a, b):
+    return a['l'] < b['r'] - 1 and a['r'] > b['l'] + 1 and a['t'] < b['b'] - 1 and a['b'] > b['t'] + 1
+
+
 SIZES = ((390, 844), (375, 667), (320, 568))   # a normal phone, an iPhone 8 / SE 2, the smallest (iPhone SE 1st gen): review-host-locks S1
 
 
-def look(host, w=390, h=844):
-    R.B.call('Emulation.setDeviceMetricsOverride', {'width': w, 'height': h, 'deviceScaleFactor': 2, 'mobile': True}, session=host)
+def look(host, w=390, h=844, mobile=True):
+    R.B.call('Emulation.setDeviceMetricsOverride', {'width': w, 'height': h, 'deviceScaleFactor': 2 if mobile else 1, 'mobile': mobile}, session=host)
     js(host, 'window.scrollTo(0,0); true'); time.sleep(0.6)
     return R.json(host, STATE)
 
@@ -124,6 +141,31 @@ def scene(game, name, games, login, flag, held, plan_on=True):
               return JSON.stringify({fixed:getComputedStyle(bar).position, room:room, under:out.slice(0,8)}); })()''')
             ok(tag + ': at 320x568 the bar is pinned while held, and every control and note of the set-up can still be scrolled clear of it',
                reach['fixed'] == 'fixed' and reach['under'] == [], reach)
+            # review-host-followups A S-A1: on a 1024x768 iPad or laptop the console has two columns; the held bar is
+            # pinned only on a small screen, so here it stays in the set-up column's own flow (sticky, as before) and
+            # never floats across the window over the set-up column or the panels beside it.
+            look(host, 1024, 768, mobile=False)
+            if os.environ.get('VP_SHOTS'): shot(host, os.path.join(os.environ['VP_SHOTS'], '%s-%s-1024x768.png' % (game, name.split(' ')[0])))
+            wide = R.json(host, WIDE)
+            ok(tag + ': at 1024x768 the held bar stays in the set-up column (not pinned to the window: %s)' % wide['pos'],
+               wide['pos'] != 'fixed' and wide['bar'] is not None and wide['col'] is not None
+               and wide['bar']['l'] >= wide['col']['l'] - 1 and wide['bar']['r'] <= wide['col']['r'] + 1 and wide['side'] is not None
+               and not boxes_overlap(wide['bar'], wide['side']), wide)
+            # Sticky (as every console's bar since 12 Nov) it rides the column's foot while the set-up scrolls under it; at
+            # the column's end it comes home, so every set-up control (Paper teams and the rest) can be seen clear of it.
+            js(host, 'window.scrollTo(0,(document.scrollingElement||document.documentElement).scrollHeight); true'); time.sleep(0.4)
+            end = R.json(host, WIDE)
+            ok(tag + ': at 1024x768 every set-up control (Paper teams and the rest) scrolls clear of the held bar, the button greyed and the words in it',
+               end['pos'] != 'fixed' and end['covered'] == [] and end['disabled'] is True and end['words'] == WORDS
+               and end['side'] is not None and not boxes_overlap(end['bar'], end['side']), end)
+            # review-host-followups A S-A2: the 220px room is for the set-up screen only; once the game is live
+            # (#setupBlock hidden, line 909 of the trivia console) a held login watching it gets no blank end.
+            look(host, 320, 568)
+            room = R.json(host, r'''(function(){ var sb=document.getElementById("setupBlock"), a=getComputedStyle(document.body).paddingBottom;
+              sb.classList.add("hidden"); var b=getComputedStyle(document.body).paddingBottom; sb.classList.remove("hidden");
+              return JSON.stringify({setup:a, live:b, back:getComputedStyle(document.body).paddingBottom}); })()''')
+            ok(tag + ': the room at the page end is only on the set-up screen (set-up %s, live console %s)' % (room['setup'], room['live']),
+               room['setup'] == '220px' and room['live'] == '0px' and room['back'] == '220px', room)
             m = look(host)
             before = W.calls.count('/session') + W.calls.count('/host/game')
             js(host, '(function(){ var b=document.getElementById("startBtn"); b.disabled=false; b.click(); return true; })()')   # even forced live, a tap starts nothing
