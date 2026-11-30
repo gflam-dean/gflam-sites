@@ -76,7 +76,11 @@ function U(n) { return '35000000-0000-4000-8000-' + ('000000000000' + n).slice(-
 var ADMIN = U(1), ACCTS = U(2), STAFFADM = U(3), HOSTA = U(10), HOSTB = U(11), VENUELOGIN = U(12), NOBODY = U(13);
 var V1 = U(101), V2 = U(102), V3 = U(103), VPAY = U(104), VGRP = U(105);
 var HA = U(201), HB = U(202), LA1 = U(301), LB1 = U(302);
+/* A FIXED CLOCK (review 30 Nov, M4: only next month can be billed). Never the real clock: onDay('YYYY-MM-DD') is noon
+   Brisbane that day. world() starts on 20 Nov 2026, so December is the month that can be billed. */
+function onDay(d) { var t = Date.parse(d + 'T02:00:00Z'); Date.now = function () { return t; }; }
 function world() {
+  onDay('2026-11-20');
   DB = {}; sent.length = 0; stripeCalls.length = 0; FAIL = {}; LOG = []; DOWN = {};
   delete ENV.VPH_HOST_PLAN; BEFORE_PATCH = null; FK409 = null;
   DB.vp_platform_admins = [{ auth_user_id: ADMIN, label: 'Dean', role: 'owner' }, { auth_user_id: ACCTS, label: 'Accounts', role: 'accounts' }, { auth_user_id: STAFFADM, label: 'Helper', role: 'staff' }];
@@ -258,6 +262,7 @@ var ROUTES = ['/host-plan/me', '/host-plan/venue-save', '/host-plan/brand-save',
   check('a period that is not one calendar month (15 Dec to 15 Jan) is refused, nothing recorded (review 30 Nov, M3)', odd.status === 400 && /one calendar month/.test(odd.body.error) && DB.vp_host_bills.length === 2, odd);
   // An older live bill of another shape (made by hand before the 1st-to-the-1st rule) still blocks any month it touches.
   DB.vp_host_bills.push({ id: 'b-old-shape', host_id: HA, period_start: '2026-12-15', period_end: '2027-01-15', status: 'recorded', amount_cents: 1, teams: 1, venues: [] });
+  onDay('2026-12-20');
   var ovp = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-01-01', period_end: '2027-02-01' }, ADMIN);
   var ov = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2027-01-01', period_end: '2027-02-01', amount_cents: ovp.body.total_cents }, ADMIN);
   check('a period that overlaps a live bill is refused (no day billed twice)', ov.status === 409 && /already covers/.test(ov.body.error) && DB.vp_host_bills.length === 3, ov);
@@ -266,10 +271,12 @@ var ROUTES = ['/host-plan/me', '/host-plan/venue-save', '/host-plan/brand-save',
   check('the next period, starting the day the last one ends, is fine', adj.status === 200 && DB.vp_host_bills.length === 3, adj);
   DB.vp_host_venues[0].pending_team_count = 5;
   BEFORE_PATCH = function () { DB.vp_host_venues[0].team_count = 20; DB.vp_host_venues[0].pending_team_count = null; };
+  onDay('2027-01-20');
   var race = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2027-02-01', period_end: '2027-03-01', amount_cents: 2750 }, ADMIN);
   check('a host who raised the count while the bill was recorded keeps the raise (the decrease is not forced over it)',
     race.status === 200 && DB.vp_host_venues[0].team_count === 20 && race.body.decreases_not_applied.length === 1 && race.body.decreases_applied.length === 0, [race, DB.vp_host_venues[0]]);
   DB.vp_venues[0].founding_id = 'f-new';
+  onDay('2027-02-20');
   var gone = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2027-03-01', period_end: '2027-04-01', amount_cents: 4000 }, ADMIN);
   var gonep = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-03-01', period_end: '2027-04-01' }, ADMIN);
   check('a linked venue that took its own venueplay account since is never billed to the host too', gone.status === 409 && gonep.status === 409 && DB.vp_host_bills.length === 4 && /Shell Tavern One/.test(gone.body.error), gone);

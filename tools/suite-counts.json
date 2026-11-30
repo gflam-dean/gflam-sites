@@ -2332,7 +2332,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/host-plan-next.test.js": {
-  "checks": 103,
+  "checks": 107,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/metering.test.js": {

@@ -222,7 +222,11 @@ function U(n) { return '36000000-0000-4000-8000-' + ('000000000000' + n).slice(-
 var ADMIN = U(1), ACCTS = U(2), STAFFADM = U(3), HOSTA = U(10), HOSTB = U(11), VENUELOGIN = U(12), NOBODY = U(13), PAUSED = U(14);
 var V1 = U(101), V2 = U(102), V3 = U(103), VPAY = U(104);
 var HA = U(201), HB = U(202), HP = U(203), LA1 = U(301), LB1 = U(302);
+/* A FIXED CLOCK (review 30 Nov, M4: only next month can be billed). Never the real clock: onDay('YYYY-MM-DD') is noon
+   Brisbane that day. world() starts every section on 20 Nov 2026, so December is the month that can be billed. */
+function onDay(d) { var t = Date.parse(d + 'T02:00:00Z'); Date.now = function () { return t; }; }
 function world() {
+  onDay('2026-11-20');
   DB = {}; sent.length = 0; stripeCalls.length = 0; FAIL = {}; LOG = []; DOWN = {}; STORED = []; BUCKETS = {};
   ENV.VPH_HOST_PLAN = '1';
   DB.vp_platform_admins = [{ auth_user_id: ADMIN, label: 'Dean', role: 'owner' }, { auth_user_id: ACCTS, label: 'Accounts', role: 'accounts' }, { auth_user_id: STAFFADM, label: 'Helper', role: 'staff' }];
@@ -552,6 +556,7 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   l3row.started_at = '2026-12-09T15:00:00Z';
   var dn = await call('/host-plan/venue-save', { link_id: LA1, team_count: 10 }, HOSTA);
   check('mid-month: a venue added, and a decrease waits (nothing billed is changed)', lk.status === 200 && dn.status === 200 && DB.vp_host_venues[0].pending_team_count === 10 && DB.vp_host_bills[0].amount_cents === 3000, [lk, dn]);
+  onDay('2026-12-20');
   var p2 = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-01-01', period_end: '2027-02-01' }, ADMIN);
   var pm = (p2.body.part_month || [])[0] || {};
   check('the next bill takes the decrease at once (10 teams, not 12): advance, never a month overpaid', p2.status === 200 && p2.body.venues[0].team_count === 10 && p2.body.venues[0].amount_cents === 2500, p2.body.venues);
@@ -565,13 +570,16 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   // January: V3 taken off the plan part way; the host raises V1 to 14.
   var en = await call('/admin/host-plan/venue-end', { link_id: l3row.id, reason: 'left' }, ADMIN);
   var up = await call('/host-plan/venue-save', { link_id: LA1, team_count: 14 }, HOSTA);
+  onDay('2027-01-20');
   var p3 = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-02-01', period_end: '2027-03-01' }, ADMIN);
   check('a venue taken off mid-month: not on the next bill, no credit for the days left; a raise has no part-month line',
     en.status === 200 && up.status === 200 && p3.status === 200 && p3.body.venues.length === 1 && p3.body.venues[0].team_count === 14 && p3.body.part_month.length === 0 && p3.body.total_cents === 3500, p3.body);
   check('...and January\'s bill is untouched (nothing billed is taken back)', DB.vp_host_bills[1].amount_cents === 5065 && DB.vp_host_bills[1].status === 'recorded');
   var r3 = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2027-02-01', period_end: '2027-03-01', amount_cents: 3500 }, ADMIN);
+  onDay('2027-02-20');
   var p4 = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-03-01', period_end: '2027-04-01' }, ADMIN);
   check('a venue already on the last bill never gets a second part-month line', r3.status === 200 && p4.body.part_month.length === 0 && p4.body.total_cents === 3500, p4.body);
+  onDay('2026-11-20');
   var hp = await call('/admin/host-plan/bill-record', { host_id: HP, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 0 }, ADMIN);
   check('a paused host (plan on) is not billed ahead, nothing recorded', hp.status === 409 && /paused/.test(hp.body.error) && DB.vp_host_bills.filter(function (b) { return b.host_id === HP; }).length === 0, hp);
   var hpre = await call('/admin/host-plan/bill-preview', { host_id: HP, period_start: '2026-12-01', period_end: '2027-01-01' }, ADMIN);
@@ -598,6 +606,7 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   var a1 = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 3000 }, ADMIN);
   await call('/admin/host-plan/venue-link', { host_id: HA, venue_id: V3, games: ['trivia'], team_count: 6 }, ADMIN);
   DB.vp_host_venues.filter(function (l) { return l.venue_id === V3; })[0].started_at = '2026-12-09T15:00:00Z';
+  onDay('2026-12-20');
   var aJan = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-01-01', period_end: '2027-02-01' }, ADMIN);
   var aPm = (aJan.body.part_month || [])[0] || {};
   check('M1 fixture A: January = $30.00 + $15.00 + the 10 to 31 Dec part-month $10.65 = $55.65 (the link day is READ from the database)',
@@ -612,8 +621,30 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   check('M3 fixture D: 1 to 8 Dec, 1 Dec 2026 to 1 Dec 2027, 2 Dec to 2 Jan and a two-month period are all refused (400), nothing recorded',
     [dShort, dYear, dMid, dTwo].every(function (r) { return r.status === 400 && /one calendar month, from the 1st to the 1st/.test(r.body.error); }) && DB.vp_host_bills.length === 0, [dShort, dYear, dMid, dTwo].map(function (r) { return r.status; }));
   var dDec = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01' }, ADMIN);
+  onDay('2027-01-15');
   var dFeb = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-02-01', period_end: '2027-03-01' }, ADMIN);
   check('M3: the 1st to the 1st is fine, December into January included, and February\'s 28 days', dDec.status === 200 && dFeb.status === 200, [dDec.status, dFeb.status]);
+
+  // M4: bills are made before the month starts. Only the calendar month after today's Brisbane date can be billed.
+  world();
+  await call('/admin/host-plan/venue-link', { host_id: HA, venue_id: V3, games: ['trivia'], team_count: 6 }, ADMIN);
+  DB.vp_host_venues.filter(function (l) { return l.venue_id === V3; })[0].started_at = '2027-01-10T01:00:00Z';
+  onDay('2027-01-12');
+  var eJan = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2027-01-01', period_end: '2027-02-01', amount_cents: 4500 }, ADMIN);
+  var eJanP = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-01-01', period_end: '2027-02-01' }, ADMIN);
+  check('M4 fixture E: a venue linked 10 Jan, January recorded on 12 Jan: refused (409), so 1 to 9 Jan is never charged; the words name the month that can be billed',
+    eJan.status === 409 && eJanP.status === 409 && /Bills are made before the month starts: the only month that can be billed today is February 2027 \(2027-02-01 to 2027-03-01\)/.test(eJan.body.error) && DB.vp_host_bills.length === 0, eJan);
+  var ePast = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2025-01-01', period_end: '2025-02-01', amount_cents: 4500 }, ADMIN);
+  var eAhead = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-03-01', period_end: '2027-04-01' }, ADMIN);
+  check('M4: a past month (January 2025) and a month two ahead (March 2027) are refused too, nothing recorded', ePast.status === 409 && eAhead.status === 409 && DB.vp_host_bills.length === 0, [ePast.status, eAhead.status]);
+  var eFeb = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-02-01', period_end: '2027-03-01' }, ADMIN);
+  check('M4: February (the next month) can be billed on 12 Jan', eFeb.status === 200 && eFeb.body.total_cents === 4500, eFeb.body);
+  Date.now = function () { return Date.parse('2026-11-30T13:30:00Z'); };   // 30 Nov 23:30 Brisbane
+  var eLast = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01' }, ADMIN);
+  Date.now = function () { return Date.parse('2026-11-30T14:30:00Z'); };   // 1 Dec 00:30 Brisbane (still 30 Nov in UTC)
+  var eGone = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01' }, ADMIN);
+  var eNext = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-01-01', period_end: '2027-02-01' }, ADMIN);
+  check('M4 on the Brisbane day: December can be billed at 23:30 on 30 Nov, and not at 00:30 on 1 Dec (January can)', eLast.status === 200 && eGone.status === 409 && eNext.status === 200, [eLast.status, eGone.status, eNext.status]);
 
   print('');
   if (bad) { print(bad + ' of ' + ran + ' CHECKS FAILED'); throw new Error(bad + ' failed'); }

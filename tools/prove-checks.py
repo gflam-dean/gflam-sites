@@ -35929,6 +35929,19 @@ MUTATIONS = [
      "  if (ps.slice(8) !== '01' || pe !== vphMonthAfter(ps)) return { error: 'A bill is for one calendar month",
      "  if (false) return { error: 'A bill is for one calendar month",
      'a 15 Dec to 15 Jan bill is taken as a month'),
+    # ---- 30 Nov 2026 (queue/host-bill-ahead2 M4): bills are made before the month starts (only next month can be billed)
+    ('host-plan-next.test.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "  if (ps !== billable) return { error: 'Bills are made before the month starts",
+     "  if (false) return { error: 'Bills are made before the month starts",
+     'a month that has started or passed is billed: a venue linked part way through pays for the whole month'),
+    ('host-plan-next.test.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "  if (ps !== billable) return { error: 'Bills are made before the month starts",
+     "  if (ps < billable) return { error: 'Bills are made before the month starts",
+     'a month two or more ahead can be billed (at counts that will change before it starts)'),
+    ('host-plan-next.test.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "function vphBillableMonth(now) { const d = vphStartDay(new Date(now).toISOString());",
+     "function vphBillableMonth(now) { const d = new Date(now).toISOString().slice(0, 10);",
+     'the billable month is worked out on the UTC day, so the first ten hours of a Brisbane month still bill it'),
 ]
 
 

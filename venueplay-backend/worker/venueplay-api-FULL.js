@@ -29549,6 +29549,10 @@ function vphStartDay(iso) { const t = Date.parse(String(iso || '')); return isFi
 function vphMonthAfter(d) { const y = +d.slice(0, 4), m = +d.slice(5, 7); return (m === 12 ? (y + 1) + '-01' : y + '-' + String(m + 1).padStart(2, '0')) + '-01'; }
 const VPH_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 function vphMonthName(d) { return VPH_MONTHS[+d.slice(5, 7) - 1] + ' ' + d.slice(0, 4); }
+/* THE ONE MONTH THAT CAN BE BILLED TODAY (review 30 Nov, M4): bills are made before the month starts, so only the
+   calendar month after today's Brisbane date. A month that has started or passed is refused: billed late, a venue
+   linked part way through it would pay for the whole month. A missed month needs an adjustment (not built). */
+function vphBillableMonth(now) { const d = vphStartDay(new Date(now).toISOString()); return vphMonthAfter(d.slice(0, 8) + '01'); }
 /* What an ADVANCE bill for [ps, pe) covers (VPH_BILL_TIMING rules 1 to 3):
      venues      every ACTIVE link for the whole period, at the count asked for (a waiting decrease is this period's count)
      part_month  each active link that ran part of the previous live bill's period without being on it
@@ -29961,6 +29965,8 @@ async function vphBillInputs(env, b) {
   const ps = vphDate(b.period_start), pe = vphDate(b.period_end);
   if (!ps || !pe || pe <= ps) return { error: 'The period needs a start date and a later end date (YYYY-MM-DD).', status: 400 };
   if (ps.slice(8) !== '01' || pe !== vphMonthAfter(ps)) return { error: 'A bill is for one calendar month, from the 1st to the 1st of the next month (December is 2026-12-01 to 2027-01-01). Nothing was worked out.', status: 400 };
+  const billable = vphBillableMonth(Date.now());
+  if (ps !== billable) return { error: 'Bills are made before the month starts: the only month that can be billed today is ' + vphMonthName(billable) + ' (' + billable + ' to ' + vphMonthAfter(billable) + '). Nothing was worked out.', status: 409, billable_start: billable };
   const host = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(hostId) + '&select=id,trading_name,status,plan_on,billing_mode&limit=1'))[0];
   if (!host) return { error: 'No such host.', status: 404 };
   const links = await vphRead(env, 'vp_host_venues', 'host_id=eq.' + encodeURIComponent(hostId) + '&status=eq.active&select=id,venue_id,team_count,pending_team_count,status,started_at&order=started_at.asc,id.asc&limit=500');
