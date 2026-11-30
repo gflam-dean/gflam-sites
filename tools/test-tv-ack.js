@@ -84,6 +84,9 @@ check('no em dash or en dash in either wording', !/[—–]/.test(MSG + ACK.MSG_
   check('missed again: shown a third time', shown.length === 3 && a.showing());
   a.heard({ t: 'tv_here', hello: true, ack: 1 });
   check('a TV saying hello after a reload takes it down too, and drops the old timers', a.showing() === false && a.pending() === 0 && hidden.length === 3);
+  a.sent(a.stamp({ t: 'question' })); a.sent(a.stamp({ t: 'reveal' }));
+  a.heard({ t: 'tv_here', hello: true, ack: 1 });
+  check('a hello drops the timers of steps sent just before it (the console replays the night as new steps)', a.pending() === 0, a.pending());
 
   /* a reply for an old step */
   var s7 = a.stamp({ t: 'question' }), s8 = a.stamp({ t: 'reveal' }); a.sent(s7); a.sent(s8);
@@ -351,8 +354,8 @@ CONSOLES.forEach(function (C) {
   check(C.name + ': housekeeping (host_here) carries no step number', out.length === 1 && out[0].step === undefined, out);
 
   /* MUST 1 (review 30 Nov 2026): THE HOST'S OWN WI-FI IS NEVER REPORTED AS THE TV */
-  var L = { up: true, pong: true, queued: false };
-  function confirmFake(ms, cb) { var ok = L.pong; RIG.setTimeout(function () { cb(ok); }, ok ? 60 : ms); }
+  var L = { up: true, pong: true, queued: false, pings: 0 };
+  function confirmFake(ms, cb) { L.pings++; var ok = L.pong; RIG.setTimeout(function () { cb(ok); }, ok ? 60 : ms); }
   if (C.name === 'bingo') page.setRoom({ send: function (p) { out.push(p); return !L.queued; }, linked: function () { return L.up; }, confirm: confirmFake, state: function () { return L.up ? 'open' : 'reconnecting'; } });
   else page.setCh({ send: function (m) { out.push(m.payload); }, linked: function () { return L.up; }, confirm: confirmFake, vpRoom: true });
   function tvAgain() { page.hear({ t: 'tv_here', got: 999999999, ack: 1 }); }
@@ -373,7 +376,9 @@ CONSOLES.forEach(function (C) {
   check(C.name + ': console online, TV silent, the room answers its one ping: the line', problemText() === MSG, problemText());
   tvAgain();
   check(C.name + ': (the TV answers: down)', problemText() !== MSG, problemText());
+  var pings0 = L.pings;
   page.send(C.step); RIG.advance(W / 2); L.up = false; RIG.advance(LONG);
+  check(C.name + ': ...no ping is sent for it either (the console\'s own reconnect owns the line)', L.pings === pings0, L.pings - pings0);
   check(C.name + ': CONSOLE DROPS MID-WAIT: the timer is cancelled, no line', problemText() !== MSG && page.TVA.pending() === 0, problemText());
   check(C.name + ': ...and the TV is not marked silent for the host\'s own drop (the dot stays as it was)', $(C.problem === 'tvText' ? 'tvDot' : 'statusDot').classList.contains('on') && page.TVA.silent() === false);
   L.up = true; tvAgain();
