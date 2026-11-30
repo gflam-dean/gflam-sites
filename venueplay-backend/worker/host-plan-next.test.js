@@ -955,6 +955,60 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
     s2l.status === 200 && s2bills.filter(function (b) { return b.id === DB.vp_host_bills[0].id; })[0].void_reason === 'Wrong host & ref' && s2h.indexOf('voided: Wrong host &amp; ref') >= 0 && s2h.indexOf('no reason found') >= 0, [s2bills, s2h.slice(s2h.indexOf('data-vph-bill'), s2h.indexOf('data-vph-bill') + 400)]);
   globalThis.fetch = underFetch;
 
+  section('10. THE ACCOUNT PAGE AT A HOST-PLAN VENUE (queue/host-locks S2): one plain line saying who runs its games');
+  var V3OWNER = U(15);
+  var LINE = /\nconst VPH_ACCOUNT_LINE = '([^'\n]+)';\n/.exec(SRC)[1];
+  function v3world(games, extra) {
+    world();
+    DB.vp_venue_staff.push({ id: 's3', venue_id: V3, auth_user_id: V3OWNER, role: 'owner' });
+    DB.vp_host_venues.push({ id: U(303), host_id: HA, venue_id: V3, games: games, nights: [], team_count: 10, pending_team_count: null, status: 'active', started_at: '2026-11-03T00:00:00Z' });
+    if (extra) extra();
+    LOG = [];
+  }
+  function hostReadsLog() { return LOG.filter(function (l) { return /\/rest\/v1\/vp_host_/.test(l.url); }); }
+  async function summaryAs(who, venueHeader) {
+    var h = { Authorization: 'Bearer ' + who }; if (venueHeader) h['X-VP-Venue'] = venueHeader;
+    var res = await _d.fetch(req('/account/summary', {}, h), ENV);
+    var parsed = null; try { parsed = JSON.parse(res.body); } catch (e) { parsed = res.body; }
+    return { status: res.status, body: parsed || {}, raw: res.body };
+  }
+  v3world(['trivia']); delete ENV.VPH_HOST_PLAN;
+  var sOff = await summaryAs(V3OWNER);
+  check('OFF: the page gets exactly today\'s answer and no host plan table is read',
+    sOff.status === 404 && sOff.raw === JSON.stringify({ error: 'No billing account found for this login.' }) && hostReadsLog().length === 0, [sOff.raw, hostReadsLog().length]);
+  v3world(['trivia']);
+  var sOn = await summaryAs(V3OWNER);
+  check('ON, venue linked for trivia: the one line, naming trivia', sOn.status === 404 && sOn.body.host_plan_line === LINE.replace('{games}', 'trivia') && sOn.body.error === 'No billing account found for this login.', sOn.raw);
+  check('...the line carries no price, no phone number, no em dash, lowercase venueplay', !/\$|\d{4}/.test(LINE) && LINE.indexOf(String.fromCharCode(8212)) < 0 && /venueplay/.test(LINE) && !/VenuePlay/.test(LINE), LINE);
+  v3world(['trivia', 'musical']);
+  check('both games: "trivia and musical bingo"', (await summaryAs(V3OWNER)).body.host_plan_line === LINE.replace('{games}', 'trivia and musical bingo'));
+  v3world(['musical']);
+  check('musical only: "musical bingo"', (await summaryAs(V3OWNER)).body.host_plan_line === LINE.replace('{games}', 'musical bingo'));
+  var none = {};
+  v3world(['trivia'], function () { DB.vp_host_accounts[0].status = 'paused'; }); none.paused = (await summaryAs(V3OWNER)).raw;
+  v3world(['trivia'], function () { DB.vp_host_venues[2].status = 'ended'; }); none.ended = (await summaryAs(V3OWNER)).raw;
+  v3world(['trivia'], function () { DB.vp_host_venues.splice(2, 1); }); none.unlinked = (await summaryAs(V3OWNER)).raw;
+  v3world(['trivia'], function () { DOWN.vp_host_venues = true; }); none.readFails = (await summaryAs(V3OWNER)).raw;
+  var today = JSON.stringify({ error: 'No billing account found for this login.' });
+  check('nothing but today\'s answer when the host is paused, the link ended, the venue not linked, or a read fails',
+    Object.keys(none).every(function (k) { return none[k] === today; }), none);
+  v3world(['trivia'], function () { DB.vp_venues[2].founding_id = 'f-gone'; });
+  var sOwn = await summaryAs(V3OWNER);
+  check('a venue with a founding id of its own (account row missing) is never treated as a host-plan venue: no line, no host plan read',
+    sOwn.raw === today && hostReadsLog().length === 0, [sOwn.raw, hostReadsLog().length]);
+  v3world(['trivia']);
+  var sHQ = await summaryAs(ADMIN, V3);
+  check('HQ View as at the venue sees the same line', sHQ.body.host_plan_line === LINE.replace('{games}', 'trivia'), sHQ.raw);
+  v3world(['trivia']);
+  var sHost = await summaryAs(HOSTA);
+  check('the host\'s own login (a host row, not owner or manager) gets no account page and no line', !sHost.body.host_plan_line && sHost.status >= 400, sHost.raw);
+  v3world(['trivia']);
+  var other = await call('/account/players', { venue_id: V3, players: 20 }, V3OWNER);
+  check('the venue id behind the line never leaks into another account route\'s answer', other.status >= 400 && String(other.raw).indexOf(V3) < 0 && !other.body.host_plan_line, other.raw);
+  var BH = readFile('venueplay/app/billing.html');
+  check('billing.html shows the line in place of the error, as text (never HTML)',
+    /var _why = \(typeof d\.host_plan_line === "string" && d\.host_plan_line\) \? d\.host_plan_line : d\.error;\n        if \(\$\("content"\)\.style\.display === "none"\) \$\("loading"\)\.textContent = _why;/.test(BH) && !/host_plan_line[^\n]*innerHTML/.test(BH));
+
   print('');
   if (bad) { print(bad + ' of ' + ran + ' CHECKS FAILED'); throw new Error(bad + ' failed'); }
   print('ALL ' + ran + ' CHECKS PASSED');

@@ -2202,8 +2202,11 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
       if (d.error){
         // On first load show it in the loading panel; after that the panel is hidden, so
         // surface refresh errors visibly instead of writing to a hidden element.
-        if ($("content").style.display === "none") $("loading").textContent = d.error;
-        else showMsg(d.error);
+        /* A venue on a trivia host's host plan has no bill here: the Worker sends one plain line saying who runs its
+           games (host_plan_line, only with the host plan switched on; queue/host-locks S2), shown in place of the error. */
+        var _why = (typeof d.host_plan_line === "string" && d.host_plan_line) ? d.host_plan_line : d.error;
+        if ($("content").style.display === "none") $("loading").textContent = _why;
+        else showMsg(_why);
         return;
       }
       $("loading").style.display = "none";

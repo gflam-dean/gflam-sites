@@ -15756,7 +15756,9 @@ async function vpbRequireOwner(request, env) {
     'id=eq.' + encodeURIComponent(foundingId) +
     '&select=id,plan,is_group,payment_reminders,stripe_subscription_id,stripe_customer_id,contact_email,status');
   const account = accounts && accounts[0];
-  if (!account) return { error: 'No billing account found for this login.', status: 404 };
+  /* noAccountVenue (queue/host-locks S2): the venue this answer is about, when it has no account and no group of its own,
+     so /account/summary can say who runs it if it is on a trivia host's host plan. Never sent to the page by itself. */
+  if (!account) return { error: 'No billing account found for this login.', status: 404, noAccountVenue: (!chosen.founding_id && !chosen.group_id) ? chosen.id : null };
 
   // An HQ admin arrives with ONE venue (the one named in X-VP-Venue), so filtering that single
   // row leaves a one-venue account and the other venues, and their TV links, disappear from the
@@ -16117,7 +16119,12 @@ async function vpbSubItem(env, subId) {
 /* --- POST /account/summary : the whole billing picture for the owner. --- */
 async function vpbAccountSummary(request, env, json) {
   const o = await vpbRequireOwner(request, env);
-  if (o.error) return json({ error: o.error }, o.status);
+  if (o.error) {
+    /* A venue on a trivia host's host plan has no venueplay account of its own, so this page has no bill to show it:
+       say who runs its games instead (vphAccountLine, OFF unless VPH_HOST_PLAN; queue/host-locks S2). */
+    const line = (o.status === 404 && o.noAccountVenue) ? await vphAccountLine(env, o.noAccountVenue) : null;
+    return json(line ? { error: o.error, host_plan_line: line } : { error: o.error }, o.status);
+  }
 
   const info = await vpbSubItem(env, o.account.stripe_subscription_id);
   const priceId = info && info.priceId;
@@ -29474,6 +29481,27 @@ const VPH_BILL_TIMINGS = ['advance', 'arrears'];   // the documented values; onl
 const VPH_UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 
 function vphOn(env) { return !!(env && String(env.VPH_HOST_PLAN || '') === '1'); }
+
+/* THE ACCOUNT PAGE'S LINE AT A HOST-PLAN VENUE (queue/host-locks S2, host plan Job 4). Such a venue has no venueplay account
+   (venue-link refuses one that has), so /account/summary has no bill for it. The page shows this ONE line in place of
+   "No billing account found". Only with the switch on and an ACTIVE link to an ACTIVE host (the venue lock's own rule:
+   a venue with its own account or group is never linked, see vpbRequireOwner's noAccountVenue). Any read failing: null,
+   and the page says what it says today. Dean has not yet said yes to the words: VPH_ACCOUNT_LINE, one constant. */
+const VPH_ACCOUNT_LINE = 'Your trivia host runs {games} at this venue on their venueplay host plan and pays for it, so there is no venueplay bill here. Call us if that is not right.';
+async function vphAccountLine(env, venueId) {
+  if (!vphOn(env) || !VPH_UUID.test(String(venueId || ''))) return null;
+  try {
+    const link = (await vphRead(env, 'vp_host_venues', 'venue_id=eq.' + encodeURIComponent(venueId) + '&status=eq.active&select=host_id,games&limit=1'))[0];
+    const games = (link && Array.isArray(link.games)) ? link.games : [];
+    const t = games.indexOf('trivia') >= 0, m = games.indexOf('musical') >= 0;
+    if (!t && !m) return null;
+    const host = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(link.host_id) + '&select=status&limit=1'))[0];
+    if (!host || host.status !== 'active') return null;
+    return VPH_ACCOUNT_LINE.replace('{games}', (t && m) ? 'trivia and musical bingo' : (t ? 'trivia' : 'musical bingo'));
+  } catch (_) {
+    return null;
+  }
+}
 
 /* A read that FAILS CLOSED: a failed read (or migration 235 not run) throws, and the route answers 503. vpaSelect
    would answer [] and "no host account" or "no bills" would be a wrong answer, not an error. */
