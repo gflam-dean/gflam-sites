@@ -9,6 +9,8 @@
         raffles and the demo are never held; an HQ admin (View as) is never held
      3. FAILS OPEN: a read that fails never stops a night, and the log carries no id
      4. scoped: only the exact value '1' switches it on; two reads, by key, limited
+     2c. plan_on (review 30 Nov M-a): an active host whose plan HQ has switched off (plan_on not exactly true) holds
+        nothing, on the same row already read; the console and the game start agree; a running room is never ended
 
    Run from the repo root:  jsc venueplay-backend/worker/host-plan-lock.test.js */
 load('tools/rig-game-worker.js');
@@ -24,7 +26,7 @@ function reset() {
          vp_asked_questions: [], vp_admin_audit: [], v_vp_trivia_leaderboard: [],
          vp_question_sets: [{ id: SET, title: 'Set', owner_venue_id: null, visibility: 'library', question_count: 6 }],
          vp_host_venues: [{ id: 'l1', host_id: HOSTID, venue_id: VENUE, games: ['trivia'], status: 'active' }],
-         vp_host_accounts: [{ id: HOSTID, auth_user_id: HOSTLOGIN, status: 'active' }] };
+         vp_host_accounts: [{ id: HOSTID, auth_user_id: HOSTLOGIN, status: 'active', plan_on: true }] };
   for (var i = 1; i <= 6; i++) DB.vp_questions.push({ id: 'q-' + i, set_id: SET, seq: i, question: 'Q' + i, options: ['A', 'B', 'C', 'D'], correct_index: i % 4, points: 100, time_limit_s: 20 });
   LOG = []; ERRS = []; DOWN = null; delete ENV.VPH_HOST_PLAN; WHO = HOST; ADMINSTAFF = false;
 }
@@ -125,6 +127,54 @@ function started() { return DB.vp_games.some(function (g) { return g.status === 
   reset(); ENV.VPH_HOST_PLAN = '1'; WHO = HOSTLOGIN;
   await trivia();
   show('...the host\'s own login never needs it', LOG.filter(function (l) { return /select=founding_id,group_id/.test(l); }).length === 0);
+  print('\n2c. THE LOCK LETS GO when HQ has switched the host\'s plan off (plan_on not true; review 30 Nov M-a)');
+  var po = {};
+  var poCases = [['true', true], ['false', false], ['null', null], ['missing', undefined], ['the string "true"', 'true'], ['the number 1', 1]];
+  for (var pi = 0; pi < poCases.length; pi++) {
+    reset(); ENV.VPH_HOST_PLAN = '1';
+    if (poCases[pi][1] === undefined) delete DB.vp_host_accounts[0].plan_on; else DB.vp_host_accounts[0].plan_on = poCases[pi][1];
+    r = await trivia();
+    po[poCases[pi][0]] = r.status === 403 && r.body.code === 'host_plan_game' ? 'held' : (r.status === 200 && started() ? 'starts' : 'other ' + r.status);
+  }
+  show('plan_on true: another login is held', po['true'] === 'held', po);
+  show('plan_on false (HQ switched hand billing off): the venue\'s own login starts trivia', po['false'] === 'starts', po);
+  show('plan_on null or missing: not held', po['null'] === 'starts' && po['missing'] === 'starts', po);
+  show('...only exactly true holds (the string "true" or the number 1 is not true)', po['the string "true"'] === 'starts' && po['the number 1'] === 'starts', po);
+  reset(); ENV.VPH_HOST_PLAN = '1'; DB.vp_host_accounts[0].plan_on = false; DB.vp_host_venues[0].games = ['trivia', 'musical'];
+  r = await call(handleHostGame, { session_id: SESSION, format: 'musical', pattern: 'one', prize: 'Tab', paper_count: 0, playlist: { name: 'Pub', songs: songs(60) } });
+  show('plan_on false: musical bingo on the link is not held either', r.status === 200 && r.body.code !== 'host_plan_game', JSON.stringify(r.body).slice(0, 120));
+  var combo = {};
+  [['paused', function () { DB.vp_host_accounts[0].status = 'paused'; }],
+   ['pending', function () { DB.vp_host_accounts[0].status = 'pending'; }],
+   ['no login', function () { DB.vp_host_accounts[0].auth_user_id = null; }],
+   ['own account', function () { DB.vp_venues[0].founding_id = 'f-own'; }]].forEach(function (c) { combo[c[0]] = c[1]; });
+  var comboOut = {};
+  for (var ck in combo) {
+    reset(); ENV.VPH_HOST_PLAN = '1'; DB.vp_host_accounts[0].plan_on = true; combo[ck]();
+    var on1 = await trivia();
+    reset(); ENV.VPH_HOST_PLAN = '1'; DB.vp_host_accounts[0].plan_on = false; combo[ck]();
+    var off1 = await trivia();
+    comboOut[ck] = [on1.status, off1.status].join('/');
+  }
+  show('with plan_on true or false, a paused, pending or no-login host and an own-account venue all start (200/200)',
+    Object.keys(comboOut).every(function (k) { return comboOut[k] === '200/200'; }), comboOut);
+  reset(); ENV.VPH_HOST_PLAN = '1'; DB.vp_host_accounts[0].plan_on = false; DB.vp_host_accounts[0].auth_user_id = null;
+  venueHostPlanHold = (0, eval)('(function () {' + holdSrc.replace('const VPH_LOCK_WITHOUT_LOGIN = false;', 'const VPH_LOCK_WITHOUT_LOGIN = true;') + '; return venueHostPlanHold; })()');
+  r = await trivia();
+  venueHostPlanHold = realHold;
+  show('VPH_LOCK_WITHOUT_LOGIN flipped true still lets go when plan_on is false (plan off beats no-login hold)', r.status === 200 && started(), JSON.stringify(r.body).slice(0, 120));
+  reset(); ENV.VPH_HOST_PLAN = '1'; DB.vp_host_accounts[0].plan_on = false;
+  await trivia();
+  show('plan_on false costs no extra read: the same host row (select names plan_on), never the vp_venues own-account read',
+    hostReads().length === 2 && /vp_host_accounts\?[^ ]*select=auth_user_id,status,plan_on&limit=1/.test(hostReads()[1]) && LOG.filter(function (l) { return /select=founding_id,group_id/.test(l); }).length === 0, LOG.join(' | '));
+  reset(); ENV.VPH_HOST_PLAN = '1'; DB.vp_host_accounts[0].plan_on = false;
+  DB.vp_games.push({ id: 'g-running', session_id: SESSION, venue_id: VENUE, format: 'trivia', status: 'running', seq: 1, config: {} });
+  DB.vp_host_accounts[0].plan_on = true;
+  r = await trivia();
+  var stillRunning = DB.vp_games.filter(function (g) { return g.id === 'g-running'; })[0];
+  show('a refused start (plan on, another login) never ends the room already running', r.status === 403 && stillRunning && stillRunning.status === 'running', JSON.stringify(stillRunning));
+  show('the lock only decides at start: venueHostPlanHold is called only from /host/game and /host/hosted-by, and never writes',
+    (SRC.match(/await venueHostPlanHold\(/g) || []).length === 3 && !/async function venueHostPlanHold\([\s\S]*?\n\}\n/.exec(SRC)[0].match(/sbPatch|sbPost|sbDelete|method: '(PATCH|POST|DELETE)'/), (SRC.match(/await venueHostPlanHold\(/g) || []).length);
   reset(); ENV.VPH_HOST_PLAN = '1'; DB.vp_sessions[0].is_demo = true;
   r = await trivia();
   show('the try-it demo is never held', r.status !== 403 && r.body.code !== 'host_plan_game', JSON.stringify(r.body).slice(0, 160));
@@ -168,6 +218,10 @@ function started() { return DB.vp_games.some(function (g) { return g.status === 
     ['the host\'s own login', function () { WHO = HOSTLOGIN; }],
     ['host has no login', function () { DB.vp_host_accounts[0].auth_user_id = null; }],
     ['host paused', function () { DB.vp_host_accounts[0].status = 'paused'; }],
+    ['plan off (plan_on false)', function () { DB.vp_host_accounts[0].plan_on = false; }],
+    ['plan_on null', function () { DB.vp_host_accounts[0].plan_on = null; }],
+    ['plan_on missing', function () { delete DB.vp_host_accounts[0].plan_on; }],
+    ['plan off and host paused', function () { DB.vp_host_accounts[0].plan_on = false; DB.vp_host_accounts[0].status = 'paused'; }],
     ['venue has its own account', function () { DB.vp_venues[0].founding_id = 'f-own'; }],
     ['venue in a group', function () { DB.vp_venues[0].group_id = 'g-own'; }],
     ['link ended', function () { DB.vp_host_venues[0].status = 'ended'; }],

@@ -15166,7 +15166,10 @@ function termsFirstReply(json) {
    and a third (the venue) only when it would hold.
    LETS GO (review 30 Nov, M2 + M3): a venue with its own venueplay account or group (founding_id or group_id set, the
    same rule billing's vphBillInputs and venue-link use) is the venue's own, link or no link: its owner never gets 403 on
-   their own trivia. A host account that is not ACTIVE (paused, pending, ended) holds nothing.
+   their own trivia. A host account that is not ACTIVE (paused, pending, ended) holds nothing, and neither does an active
+   host whose plan HQ has switched off (plan_on not true, hand billing off): a host never holds a venue nobody is billing
+   for (review 30 Nov, M-a). plan_on is on the same row already read, so no extra read. The lock decides only whether a
+   NEW game may start: it never ends or touches a room that is already running.
    VPH_LOCK_WITHOUT_LOGIN (Dean's open question 3, default false): a host account with no login yet does NOT hold, so a
    pub's night never stops because of our setup. Set it true (one line) to hold the host's games even then. */
 const VPH_LOCK_WITHOUT_LOGIN = false;
@@ -15179,10 +15182,10 @@ async function venueHostPlanHold(env, venueId, game, authUserId, staff) {
     const links = await sbGet(env, 'vp_host_venues', 'venue_id=eq.' + enc(venueId) + '&status=eq.active&select=host_id,games&limit=1');
     const link = Array.isArray(links) ? links[0] : null;
     if (!link || !Array.isArray(link.games) || link.games.indexOf(game) < 0) return null;
-    const hosts = await sbGet(env, 'vp_host_accounts', 'id=eq.' + enc(link.host_id) + '&select=auth_user_id,status&limit=1');
+    const hosts = await sbGet(env, 'vp_host_accounts', 'id=eq.' + enc(link.host_id) + '&select=auth_user_id,status,plan_on&limit=1');
     const host = Array.isArray(hosts) ? hosts[0] : null;
     if (host && host.auth_user_id && String(host.auth_user_id) === String(authUserId)) return null;
-    if (!host || host.status !== 'active') return null;
+    if (!host || host.status !== 'active' || host.plan_on !== true) return null;
     if (!host.auth_user_id && !VPH_LOCK_WITHOUT_LOGIN) return null;
     const venues = await sbGet(env, 'vp_venues', 'id=eq.' + enc(venueId) + '&select=founding_id,group_id&limit=1');
     const venue = Array.isArray(venues) ? venues[0] : null;
