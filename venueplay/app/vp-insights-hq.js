@@ -68,11 +68,20 @@
     if (v.indexOf("state:") === 0) { var c = v.slice(6); return { state: STATES.indexOf(c) >= 0 ? c : null, venue: "" }; }
     return { state: null, venue: v };
   }
-  /* Top 5 or Quietest 5 as plain lines. rows from the Worker (already in order). */
-  function rankLines(rows, showState) {
+  /* Top 5 or Quietest 5 as plain lines. rows from the Worker (already in order). The number is player VISITS, the same
+     count as the Player visits tile (review 457 S1). same: names that appear more than once on the screen; those lines
+     carry the end of the venue's id, "(#3f2a)", so two "Royal Hotel" are told apart (review 457 S5). */
+  function idTail(id) { var s = String(id || "").replace(/[^0-9a-zA-Z]/g, ""); return s ? " (#" + s.slice(-4) + ")" : ""; }
+  function sameNames(lists) {
+    var seen = {}, same = {};
+    lists.forEach(function (rows) { (rows || []).forEach(function (r) { var n = String(r.name || "(no name)"); if (seen[n] && seen[n] !== String(r.id)) same[n] = true; seen[n] = String(r.id); }); });
+    return same;
+  }
+  function rankLines(rows, showState, same) {
     return (rows || []).map(function (r, i) {
-      return (i + 1) + ". " + String(r.name || "(no name)") + (showState && r.state ? " (" + r.state + ")" : "") + ": "
-        + plural(r.players || 0, "player", "players") + " · " + plural(r.nights || 0, "night", "nights") + " · " + plural(r.games || 0, "game", "games");
+      var n = String(r.name || "(no name)");
+      return (i + 1) + ". " + n + (same && same[n] ? idTail(r.id) : "") + (showState && r.state ? " (" + r.state + ")" : "") + ": "
+        + plural(r.players || 0, "player visit", "player visits") + " · " + plural(r.nights || 0, "night", "nights") + " · " + plural(r.games || 0, "game", "games");
     });
   }
   /* The words when a list is empty. where = "the country" or a state's words; ran = venues with a night with players. */
@@ -140,7 +149,8 @@
       + 'see this page. Money is on the Billing tab, not here.</p>';
     $("inWeek").addEventListener("change", function () { S.week = this.value; load(); });
     var pick = $("inVenuePick");
-    STATES.forEach(function (c) { var o = doc.createElement("option"); o.value = "state:" + c; o.textContent = "State: " + stateWords(c); pick.appendChild(o); });
+    /* "State not set" joins the pick only when the Worker sends that row, i.e. a real venue has no state (review 457 S2). */
+    STATES.forEach(function (c) { if (!c) return; var o = doc.createElement("option"); o.value = "state:" + c; o.textContent = "State: " + stateWords(c); pick.appendChild(o); });
     pick.addEventListener("change", function () {
       var p = pickOf(this.value); S.venue = p.venue; S.state = p.state;
       if (!p.venue && S.last && !S.last.venue) { paint(S.last); return; }   // a state or the country: the answer already holds it
@@ -157,12 +167,24 @@
     });
     sel.value = S.venue || (S.state !== null ? "state:" + S.state : "");
   }
+  /* Adds "State not set" to the pick, after the states and before the venues, the first time an answer has that row. */
+  function noStateOption(states) {
+    var sel = $("inVenuePick"); if (!sel || S.noState || !Array.isArray(states)) return;
+    if (!states.some(function (x) { return x && x.state === ""; })) return;
+    S.noState = true;
+    var o = doc.createElement("option"); o.value = "state:"; o.textContent = stateWords("");
+    /* A real select's options is a collection, not an Array: no .filter of its own. */
+    var after = Array.prototype.filter.call(sel.options, function (x) { return x.value !== "" && String(x.value).indexOf("state:") !== 0; })[0];
+    if (after) sel.insertBefore(o, after); else sel.appendChild(o);
+    if (S.state === "" && !S.venue) sel.value = "state:";
+  }
   function paintRank(box, total, where, showState) {
     box.textContent = "";
+    var same = sameNames([total.top, total.quiet]);
     [["top", "Top 5 venues this week", total.top], ["quiet", "Quietest 5", total.quiet]].forEach(function (k) {
       var p = el("div", "panel pad"); p.setAttribute("data-inrank", k[0]);
       p.appendChild(el("div", "lblk", k[1]));
-      var lines = rankLines(k[2], showState);
+      var lines = rankLines(k[2], showState, same);
       if (!lines.length) { var w = rankEmpty(k[0], total.ran || 0, where); if (w) p.appendChild(el("p", "note", w)); }
       lines.forEach(function (l) { p.appendChild(el("div", "inrankline", l)); });
       box.appendChild(p);
@@ -178,7 +200,7 @@
     });
   }
   function paint(r) {
-    fillVenues(r.venues || []);
+    fillVenues(r.venues || []); noStateOption(r.states);
     var st = $("inStatus"), v = r.venue;
     var wk = r.week || {};
     st.textContent = (v ? String(v.name || "A venue") + (v.state ? " (" + v.state + ")" : "") : "The whole country") + ", " + dayWords(wk.from) + " to " + dayWords(wk.to)
@@ -190,11 +212,17 @@
       if (S.state !== null) {
         var row = (r.states || []).filter(function (x) { return x.state === S.state; })[0];
         var sw = S.state ? S.state : "Venues with no state set";
-        if (!row) { $("inTiles").textContent = ""; st.textContent = sw + ", " + dayWords(wk.from) + " to " + dayWords(wk.to) + ". No numbers for this state this week."; return; }
+        /* Review 457 M1: an older Worker sends no states at all. Say so, never "no numbers" (the country has them). */
+        var why = !Array.isArray(r.states) && !r.too_big ? "State numbers are being updated. Reload in a few minutes."
+          : S.state === "" ? "Every venue has a state set." : "No numbers for this state this week.";
+        if (!row) { $("inTiles").textContent = ""; st.textContent = sw + ", " + dayWords(wk.from) + " to " + dayWords(wk.to) + ". " + why; return; }
         st.textContent = sw + ", " + dayWords(wk.from) + " to " + dayWords(wk.to);
         paintTiles(tiles(row, true)); paintRank(rb, row, S.state ? S.state : "State not set", false); return;
       }
-      paintTiles(tiles(r.total, true)); paintRank(rb, r.total || {}, "the country", true); return;
+      paintTiles(tiles(r.total, true));
+      /* Review 457 M1: only a Worker that sends the lists gets them drawn; an older one would read as "no venue ran a night". */
+      if (Array.isArray((r.total || {}).top)) paintRank(rb, r.total, "the country", true);
+      return;
     }
     var weeks = v.weeks || [], last = weeks[weeks.length - 1] || {};
     paintTiles(tiles(last, false));
@@ -228,7 +256,7 @@
     init: function (h) { H.post = h.post; return root.VPInsightsHQ; },
     open: function () { shell(); if (!S.opened) { S.opened = true; load(); } },
     brisDay: brisDay, monday: monday, weeksBack: weeksBack, requestFor: requestFor, tiles: tiles, weekLine: weekLine, dayWords: dayWords,
-    pickOf: pickOf, rankLines: rankLines, rankEmpty: rankEmpty,
+    pickOf: pickOf, rankLines: rankLines, rankEmpty: rankEmpty, sameNames: sameNames,
     _state: S
   };
 })(window);

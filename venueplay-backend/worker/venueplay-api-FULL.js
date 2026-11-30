@@ -29167,8 +29167,8 @@ function vpiRank(o, venueList, t, perNight) {
 }
 /* o: the vpiTally input WITH withPlayers, plus perNight. Returns { top, quiet, ran, states: [...] }: the country's lists and
    one row per state (the 9 always, then "State not set" when a real venue has none), each with the tiles' numbers. */
-function vpiByState(o) {
-  const t = vpiTally(o);
+function vpiByState(o, tc) {
+  const t = tc || vpiTally(o);   // review 457 S4: the handler passes the country tally it already has (same input, perNight aside)
   const sumPlayers = (keys) => keys.reduce((a, k) => a + ((o.perNight && o.perNight[k]) || 0), 0);
   const country = vpiRank(o, o.venues || [], t, o.perNight);
   const real = (o.venues || []).filter((v) => !(o.tests && o.tests.has(v.id)));
@@ -29274,7 +29274,7 @@ async function vpaHandleInsights(request, env, json) {
     if (!t && !vid) return json({ error: 'That week has more nights than this page counts in one go. Pick one venue to see it.', week: { from: from, to: to }, venues: list, too_big: true }, 413);
     const players = cn ? cn.players : 0;
     /* Row 457 step 2: the states and Top 5 / Quietest 5, from the same rows (no new read). */
-    const bs = t ? vpiByState({ from: from, to: to, venues: venues, tests: tests, sessions: rd.sessions, games: rd.games, feedback: rd.feedback, withPlayers: cn.withPlayers, perNight: cn.perNight }) : null;
+    const bs = t ? vpiByState({ from: from, to: to, venues: venues, tests: tests, sessions: rd.sessions, games: rd.games, feedback: rd.feedback, withPlayers: cn.withPlayers, perNight: cn.perNight }, t) : null;
     const out = { ok: true, week: { from: from, to: to },
       total: t ? { venues_active: t.venues_active, nights: t.nights, games: t.games, players: players, by_game: t.by_game,
         empty_nights: t.empty_nights, empty_games: t.empty_games,

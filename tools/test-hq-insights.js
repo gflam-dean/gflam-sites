@@ -12,6 +12,8 @@
      6. the pure parts: vpiTally, vpiTrendWords, vpiWeekOf, and the page's weeksBack, requestFor, tiles, weekLine
      7. the page: the tiles, the venue pick, the 8 week lines, text never HTML, 44 px taps, the empty week
      8. hq.html loads the script, has the pane and the tab, goPane opens it, the menu puts it in Reporting
+     12. review 457 (30 Nov 2026): an older Worker with no states or lists never says "no venue ran a night"; visits not
+        people; State not set in the pick only when a real venue has none; same-named venues told apart; one country tally
    Run from the repo root:  jsc tools/test-hq-insights.js */
 /* A FIXED CLOCK (Jobs clock pin, 30 Nov 2026). "This week" rows are built from now, and the Worker reads now as
    Date.now() and new Date(). In the first two hours of a Brisbane Monday those disagree on the week (the 2 am night rule),
@@ -66,6 +68,7 @@ var INNER = [];
 function El(tag) {
   var e = { tagName: String(tag).toUpperCase(), children: [], attrs: {}, style: {}, className: '', _text: '', handlers: {}, value: '' };
   e.appendChild = function (c) { e.children.push(c); c.parentNode = e; return c; };
+  e.insertBefore = function (c, ref) { var i = e.children.indexOf(ref); if (i < 0) e.children.push(c); else e.children.splice(i, 0, c); c.parentNode = e; return c; };
   e.setAttribute = function (k, v) { e.attrs[k] = String(v); if (k === 'id') e.id = String(v); };
   e.getAttribute = function (k) { return k in e.attrs ? e.attrs[k] : null; };
   e.addEventListener = function (t, f) { (e.handlers[t] = e.handlers[t] || []).push(f); };
@@ -73,7 +76,9 @@ function El(tag) {
   Object.defineProperty(e, 'textContent', { get: function () { return e._text + e.children.map(function (c) { return c.textContent; }).join(''); },
     set: function (v) { e._text = String(v); e.children = []; } });
   Object.defineProperty(e, 'innerHTML', { set: function (v) { INNER.push([e.id || e.tagName, String(v)]); e._html = String(v); if (e.id === 'paneInsights') parsePane(e, String(v)); }, get: function () { return e._html || ''; } });
-  Object.defineProperty(e, 'options', { get: function () { return e.children.filter(function (c) { return c.tagName === 'OPTION'; }); } });
+  /* Like a browser's HTMLOptionsCollection: indexed, with a length, but no Array methods of its own (review 457 fix: the page
+     once called options.filter, which throws in Chrome). The suite reads it through Array.from. */
+  Object.defineProperty(e, 'options', { get: function () { var a = e.children.filter(function (c) { return c.tagName === 'OPTION'; }); a.filter = a.map = a.forEach = a.some = undefined; return a; } });
   return e;
 }
 var byId = {};
@@ -90,7 +95,7 @@ var pane = El('div'); pane.setAttribute('id', 'paneInsights'); byId.paneInsights
 var win = { document: doc };
 (new Function('window', PAGE_SRC))(win);
 var P = win.VPInsightsHQ;
-var LAST = null, ASKED = [];
+var LAST = null, ASKED = [], H_POST = null;
 function tileVal(k) { var t = (byId.inTiles ? byId.inTiles.children : []).filter(function (c) { return c.getAttribute('data-intile') === k; })[0]; return t ? t.children[1].textContent : null; }
 function tileKeys() { return (byId.inTiles ? byId.inTiles.children : []).map(function (c) { return c.getAttribute('data-intile'); }).join(); }
 function weekRows() { var out = []; (function walk(x) { if (x.getAttribute && x.getAttribute('data-inweek') !== null) out.push(x); x.children.forEach(walk); })(byId.inVenue || El('div')); return out; }
@@ -218,7 +223,7 @@ async function settle() { await LAST; for (var q = 0; q < 4; q++) await null; }
     check('weekLine: words with one and many, and the bar as a share of the busiest week', (function () { var l = P.weekLine({ week: '2026-11-16', nights: 1, games: 2, players: 5 }, 10); return l.when === 'Week of 16 Nov 2026' && l.words === '1 night · 2 games · 5 players' && l.bar === 50 && P.weekLine({}, 0).bar === 0; })());
 
     section('7. the page shows what the route sends');
-    P.init({ post: function (path, body) { ASKED.push([path, body]); LAST = vpaHandleInsights(REQA(body, 'hq'), ENV, J).then(function (x) { return x.body; }); return LAST; } });
+    P.init({ post: H_POST = function (path, body) { ASKED.push([path, body]); LAST = vpaHandleInsights(REQA(body, 'hq'), ENV, J).then(function (x) { return x.body; }); return LAST; } });
     P.open(); await settle();
     check('it asks POST /admin/insights for this week', ASKED.length === 1 && ASKED[0][0] === '/admin/insights' && ASKED[0][1].week === thisMon && !ASKED[0][1].venue_id, ASKED);
     P._state.week = '2026-11-16'; byId.inRefresh.fire('click'); await settle();
@@ -226,7 +231,7 @@ async function settle() { await LAST; for (var q = 0; q < 4; q++) await null; }
     check('the tiles say 2 venues, 4 nights, 5 games, 10 players, 1 sign-up, 1 closed', tileVal('venues') === '2' && tileVal('nights') === '4' && tileVal('games') === '5' && tileVal('players') === '10' && tileVal('signups') === '1' && tileVal('cancelled') === '1', tileKeys());
     check('games by type and the ratings in words', tileVal('bygame') === 'trivia 2 · musical bingo 1 · bingo 1 · raffle 1' && tileVal('feedback') === 'Loved it 1 · Good 1 · Not for me 1', [tileVal('bygame'), tileVal('feedback')]);
     check('the status line names the country and the week', byId.inStatus.textContent === 'The whole country, 16 Nov 2026 to 22 Nov 2026', byId.inStatus.textContent);
-    check('the venue pick: the whole country, then each state (row 457 step 2), then each venue (state), from the route', byId.inVenuePick.options.map(function (o) { return o.textContent; }).join('|') === '|State: QLD|State: NSW|State: VIC|State: WA|State: SA|State: TAS|State: NT|State: ACT|State: NZ|State: State not set|<b>Bad</b> Pub (WA)|Gone Hotel (NSW)|The Corner Pub (QLD)', byId.inVenuePick.options.map(function (o) { return o.textContent; }));
+    check('the venue pick: the whole country, then each state (row 457 step 2; no State not set while every venue has a state, review 457 S2), then each venue (state), from the route', Array.from(byId.inVenuePick.options).map(function (o) { return o.textContent; }).join('|') === '|State: QLD|State: NSW|State: VIC|State: WA|State: SA|State: TAS|State: NT|State: ACT|State: NZ|<b>Bad</b> Pub (WA)|Gone Hotel (NSW)|The Corner Pub (QLD)', Array.from(byId.inVenuePick.options).map(function (o) { return o.textContent; }));
     byId.inVenuePick.value = A; byId.inVenuePick.fire('change'); await settle();
     check('picking a venue asks for it', ASKED[ASKED.length - 1][1].venue_id === A && ASKED[ASKED.length - 1][1].week === '2026-11-16', ASKED[ASKED.length - 1]);
     check('its 6 tiles: 3 nights, 4 games, 6 players', tileKeys() === 'nights,empty,games,players,bygame,feedback' && tileVal('nights') === '3' && tileVal('games') === '4' && tileVal('players') === '6', tileKeys());
@@ -359,25 +364,30 @@ async function settle() { await LAST; for (var q = 0; q < 4; q++) await null; }
     var vr2 = vpiRank({ from: '2026-09-07', tests: new Set() }, [{ id: 'b', name: 'Same' }, { id: 'a', name: 'Same' }], { per_venue: { a: { games: 1, nights: { d: true } }, b: { games: 1, nights: { d: true } } } }, { 'a|d': 1, 'b|d': 1 });
     check('vpiRank: two venues with the same numbers and the same name are ordered by id, every time', vr2.top.map(function (r) { return r.id; }).join() === 'a,b', vr2.top);
     check('a week too big for the country sends no states (the 413 has none)', r6.body.states === undefined || r6.body.states === null);
+    var nTally = 0, realTally = vpiTally; vpiTally = function (o) { nTally++; return realTally(o); };
+    try { await route({ week: '2026-09-07' }); } finally { vpiTally = realTally; }
+    check('the country tally is done once and handed to the states (review 457 S4): 2 for the country, 1 per state row', nTally === 2 + ST.length, [nTally, ST.length]);
 
     section('11. row 457 step 2 on the page: the State pick, Top 5 and Quietest 5');
     check('pickOf: the country, a state, State not set, a venue id, and a made-up state is not a state', JSON.stringify([P.pickOf(''), P.pickOf('state:QLD'), P.pickOf('state:'), P.pickOf(A), P.pickOf('state:XX')]) === JSON.stringify([{ state: null, venue: '' }, { state: 'QLD', venue: '' }, { state: '', venue: '' }, { state: null, venue: A }, { state: null, venue: '' }]));
-    check('rankLines: number, name, state for the country, and the counts in words', JSON.stringify(P.rankLines([{ name: 'Delta Arms', state: 'QLD', players: 9, nights: 1, games: 1 }], true)) === JSON.stringify(['1. Delta Arms (QLD): 9 players · 1 night · 1 game']) && P.rankLines([{ name: 'X', state: 'QLD', players: 1, nights: 2, games: 2 }], false)[0] === '1. X: 1 player · 2 nights · 2 games');
+    check('rankLines: number, name, state for the country, and the counts in words', JSON.stringify(P.rankLines([{ name: 'Delta Arms', state: 'QLD', players: 9, nights: 1, games: 1 }], true)) === JSON.stringify(['1. Delta Arms (QLD): 9 player visits · 1 night · 1 game']) && P.rankLines([{ name: 'X', state: 'QLD', players: 1, nights: 2, games: 2 }], false)[0] === '1. X: 1 player visit · 2 nights · 2 games');
     byId.inVenuePick.value = ''; byId.inVenuePick.fire('change'); await settle();
     P._state.week = '2026-09-07'; byId.inRefresh.fire('click'); await settle();
+    var pickTxt = Array.from(byId.inVenuePick.options).map(function (o) { return o.textContent; });
+    check('State not set joins the pick once a real venue has no state: once, after NZ, before the venues, and never "State: State not set"', pickTxt.filter(function (x) { return x === 'State not set'; }).length === 1 && pickTxt[pickTxt.indexOf('State: NZ') + 1] === 'State not set' && pickTxt.join('|').indexOf('State: State not set') < 0 && byId.inVenuePick.options[pickTxt.indexOf('State not set')].value === 'state:', pickTxt.slice(0, 13));
     var rankBox = function (k) { return (byId.inRank ? byId.inRank.children : []).filter(function (c) { return c.getAttribute('data-inrank') === k; })[0]; };
     var rankText = function (k) { var b = rankBox(k); return b ? b.children.slice(1).map(function (c) { return c.textContent; }) : null; };
-    check('the country shows Top 5 venues this week and Quietest 5, each venue with its state', rankBox('top') && rankBox('top').children[0].textContent === 'Top 5 venues this week' && rankText('top')[0] === '1. Delta Arms (QLD): 9 players · 1 night · 1 game' && rankText('top')[4] === '5. Nowhere Pub: 3 players · 1 night · 1 game' && rankText('quiet').length === 4 && rankBox('quiet').children[0].textContent === 'Quietest 5', [rankText('top'), rankText('quiet')]);
+    check('the country shows Top 5 venues this week and Quietest 5, each venue with its state', rankBox('top') && rankBox('top').children[0].textContent === 'Top 5 venues this week' && rankText('top')[0] === '1. Delta Arms (QLD): 9 player visits · 1 night · 1 game' && rankText('top')[4] === '5. Nowhere Pub: 3 player visits · 1 night · 1 game' && rankText('quiet').length === 4 && rankBox('quiet').children[0].textContent === 'Quietest 5', [rankText('top'), rankText('quiet')]);
     var nAsked = ASKED.length;
     byId.inVenuePick.value = 'state:QLD'; byId.inVenuePick.fire('change'); await settle();
     check('picking QLD paints from the answer already here (no new ask), with 9 tiles of QLD numbers', ASKED.length === nAsked && tileKeys() === 'venues,nights,empty,games,players,bygame,signups,cancelled,feedback' && tileVal('players') === '29' && tileVal('nights') === '9' && tileVal('venues') === '8', [ASKED.length - nAsked, tileKeys(), tileVal('players')]);
-    check('the QLD status line and its lists (no state after each name)', byId.inStatus.textContent === 'QLD, 7 Sep 2026 to 13 Sep 2026' && rankText('top')[1] === '2. Charlie Inn: 5 players · 2 nights · 2 games' && rankText('quiet').join('|') === '1. Echo Bar: 1 player · 1 night · 1 game|2. Golf Pub: 1 player · 1 night · 1 game', [byId.inStatus.textContent, rankText('top'), rankText('quiet')]);
-    check('a venue name that is markup stays text in the lists', rankText('top')[4] === '5. <b>Foxtrot</b> Club: 2 players · 1 night · 1 game' && INNER.filter(function (w) { return w[0] !== 'paneInsights'; }).length === 0, rankText('top'));
+    check('the QLD status line and its lists (no state after each name)', byId.inStatus.textContent === 'QLD, 7 Sep 2026 to 13 Sep 2026' && rankText('top')[1] === '2. Charlie Inn: 5 player visits · 2 nights · 2 games' && rankText('quiet').join('|') === '1. Echo Bar: 1 player visit · 1 night · 1 game|2. Golf Pub: 1 player visit · 1 night · 1 game', [byId.inStatus.textContent, rankText('top'), rankText('quiet')]);
+    check('a venue name that is markup stays text in the lists', rankText('top')[4] === '5. <b>Foxtrot</b> Club: 2 player visits · 1 night · 1 game' && INNER.filter(function (w) { return w[0] !== 'paneInsights'; }).length === 0, rankText('top'));
     byId.inVenuePick.value = 'state:WA'; byId.inVenuePick.fire('change'); await settle();
     var rankRows = function (k) { var b = rankBox(k); return b ? b.children.filter(function (c) { return c.className === 'inrankline'; }).length : -1; };
     check('a state with no nights says so in words, in both lists', rankRows('top') === 0 && rankRows('quiet') === 0 && rankBox('top').textContent.indexOf('No venue in WA ran a night with players this week.') >= 0 && rankBox('quiet').textContent.indexOf('No venue in WA ran a night with players this week.') >= 0 && tileVal('nights') === '0', [rankBox('top').textContent, rankBox('quiet').textContent]);
     byId.inVenuePick.value = 'state:'; byId.inVenuePick.fire('change'); await settle();
-    check('State not set: its own words in the status line and its one venue', byId.inStatus.textContent.indexOf('Venues with no state set, ') === 0 && rankText('top')[0] === '1. Nowhere Pub: 3 players · 1 night · 1 game' && rankBox('quiet').textContent.indexOf('every venue that ran a night is in Top 5') >= 0, [byId.inStatus.textContent, rankBox('quiet').textContent]);
+    check('State not set: its own words in the status line and its one venue', byId.inStatus.textContent.indexOf('Venues with no state set, ') === 0 && rankText('top')[0] === '1. Nowhere Pub: 3 player visits · 1 night · 1 game' && rankBox('quiet').textContent.indexOf('every venue that ran a night is in Top 5') >= 0, [byId.inStatus.textContent, rankBox('quiet').textContent]);
     byId.inVenuePick.value = 'state:NSW'; byId.inVenuePick.fire('change'); P._state.week = '2026-11-16'; byId.inRefresh.fire('click'); await settle();
     check('a state stays picked when the week changes, and its numbers are that week\'s (NSW 16 Nov: Gone Hotel closed, no nights)', byId.inStatus.textContent.indexOf('NSW, 16 Nov 2026') === 0 && tileVal('cancelled') === '1' && tileVal('nights') === '0', [byId.inStatus.textContent, tileVal('cancelled')]);
     FAIL['vp_players:HEAD'] = 1; byId.inRefresh.fire('click'); await settle();
@@ -387,6 +397,22 @@ async function settle() { await LAST; for (var q = 0; q < 4; q++) await null; }
     var css2 = (/<style>([\s\S]*?)<\/style>/.exec(pane.innerHTML) || [])[1] || '';
     check('the two lists stack on a phone and sit side by side on a laptop; a long name wraps', /#inRank\{display:grid;grid-template-columns:minmax\(0,1fr\)/.test(css2) && /min-width:760px\)\{#inRank\{grid-template-columns:repeat\(2/.test(css2) && /\.inrankline\{[^}]*overflow-wrap:anywhere/.test(css2));
     check('the rules note says how the lists are ordered and who is left out', pane.innerHTML.indexOf('Top 5 and Quietest 5 list only venues that ran a night with players this week, by player visits, then nights, then name; Quietest 5 leaves out a venue that signed up this week.') > 0);
+
+    section('12. review 457 fixes: an older Worker (no states, no lists), visits not people, State not set only when real, same names told apart');
+    var oldPost = function (path, body) { ASKED.push([path, body]); LAST = vpaHandleInsights(REQA(body, 'hq'), ENV, J).then(function (x) { var b = JSON.parse(JSON.stringify(x.body)); delete b.states; if (b.total) { delete b.total.top; delete b.total.quiet; delete b.total.ran; } return b; }); return LAST; };
+    var newPost = H_POST;
+    P.init({ post: oldPost });
+    byId.inVenuePick.value = ''; byId.inVenuePick.fire('change'); await settle();
+    P._state.week = '2026-09-07'; byId.inRefresh.fire('click'); await settle();
+    check('an older Worker (no states, no lists): the country tiles are still right and no list says "No venue in the country ran a night"', tileVal('nights') === '11' && tileVal('players') === '34' && byId.inRank.children.length === 0 && pane.textContent.indexOf('ran a night with players this week') < 0, [tileVal('nights'), tileVal('players'), byId.inRank.textContent]);
+    byId.inVenuePick.value = 'state:QLD'; byId.inVenuePick.fire('change'); await settle();
+    check('an older Worker, a state picked: "State numbers are being updated. Reload in a few minutes.", never "No numbers for this state"', byId.inStatus.textContent === 'QLD, 7 Sep 2026 to 13 Sep 2026. State numbers are being updated. Reload in a few minutes.' && byId.inTiles.children.length === 0 && byId.inRank.children.length === 0, byId.inStatus.textContent);
+    P.init({ post: newPost });
+    byId.inVenuePick.value = ''; byId.inVenuePick.fire('change'); byId.inRefresh.fire('click'); await settle();
+    check('the new Worker again: the lists are back', byId.inRank.children.length === 2 && tileVal('nights') === '11', byId.inRank.children.length);
+    var same2 = P.sameNames([[{ id: '00000000-0000-4000-8000-000000003f2a', name: 'Royal Hotel' }], [{ id: '00000000-0000-4000-8000-0000000071bc', name: 'Royal Hotel' }, { id: 'x1', name: 'Solo Inn' }]]);
+    check('two venues with the same name are told apart by the end of their id; a name on its own is left as it is', JSON.stringify(P.rankLines([{ id: '00000000-0000-4000-8000-000000003f2a', name: 'Royal Hotel', state: 'QLD', players: 4, nights: 1, games: 1 }, { id: 'x1', name: 'Solo Inn', state: 'NSW', players: 1, nights: 1, games: 1 }], true, same2)) === JSON.stringify(['1. Royal Hotel (#3f2a) (QLD): 4 player visits · 1 night · 1 game', '2. Solo Inn (NSW): 1 player visit · 1 night · 1 game']) && !same2['Solo Inn'], P.rankLines([{ id: '00000000-0000-4000-8000-000000003f2a', name: 'Royal Hotel', state: 'QLD', players: 4, nights: 1, games: 1 }], true, same2));
+    check('one venue in both lists is not a "same name" (one id)', JSON.stringify(P.sameNames([[{ id: 'a', name: 'X' }], [{ id: 'a', name: 'X' }]])) === '{}');
   } catch (e) { check('the scenes ran without throwing', false, String(e && e.stack || e)); }
   print('');
   print(fails ? (fails + ' FAILED, ' + ran + ' run') : ('ALL ' + ran + ' CHECKS PASSED'));
