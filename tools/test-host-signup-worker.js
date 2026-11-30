@@ -143,6 +143,13 @@ async function main() {
   for (var k3 = 0; k3 < 9; k3++) nl.push((await call('/host-signup/begin', four({ mobile: '04000001' + ('0' + k3).slice(-2) }), net)).status);
   check('eight starts an hour per network, the ninth is 429', nl.slice(0, 8).every(function (s) { return s === 200; }) && nl[8] === 429, nl);
 
+  world();
+  AUTH.push({ id: 'a0000000-0000-4000-8000-00000000babe', email: 'owner@pub.example', phone: '61412345678', last_sign_in_at: '2026-11-01T00:00:00Z' });
+  var kn = await call('/host-signup/begin', four()), unk = await call('/host-signup/begin', four({ mobile: '0400 999 111' }));
+  function bare(r) { var b = {}; Object.keys(r.body).sort().forEach(function (k) { b[k] = k === 'start_id' ? (typeof r.body[k]) : r.body[k]; }); return r.status + ' ' + JSON.stringify(b); }
+  check('ENUMERATION (review 30 Nov, SHOULD 4): begin answers a mobile WITH a login and one without byte for byte the same (bar the start id), and looks nothing up',
+    bare(kn) === bare(unk) && bare(kn) === '200 {"ok":true,"start_id":"string"}' && TEXTS.length === 2, [bare(kn), bare(unk)]);
+
   section('2b. The text caps (review 30 Nov, MUST 1): a day per mobile, the whole door an hour and a day, failing closed, one answer for all');
   var WSRC = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
   function K(n) { var m = new RegExp('\\nconst ' + n + ' = (\\d+);').exec(WSRC); return m ? +m[1] : NaN; }

@@ -35372,6 +35372,11 @@ MUTATIONS = [
      '  if (!latest) return json({ error: VPS_START_WORDS.code_gone, gone: true }, 410);   // a later code was sent to this mobile\n',
      '',
      'after Send it again (or a second begin) the old code still works'),
+    # ---- 30 Nov 2026 (queue/host-signup-fix, review SHOULD 4): begin says nothing about whether a mobile has a login
+    ('test-host-signup-worker.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "the button again.', field: 'mobile' }, 502);\n  return json({ ok: true, start_id: m.token });",
+     "the button again.', field: 'mobile' }, 502);\n  return json({ ok: true, start_id: m.token, known: !!(await vpaFindAuthUser(env, { phone: f.mobile }, true)) });",
+     'begin tells anyone whether a mobile already has a venueplay login (an enumeration channel)'),
     # ---- 30 Nov 2026 (queue/host-signup-fix, review SHOULD 3): one live code per mobile, section 3b
     ('test-host-signup-worker.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      '  if ((await vhsIsLatest(env, p)) !== true) return json({ ok: true });\n',
