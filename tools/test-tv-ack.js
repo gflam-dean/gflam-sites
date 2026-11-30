@@ -704,6 +704,29 @@ print('\n8. vp-room.js: linked() and confirm() (what MUST 1 asks of the room), R
     check('vp-room channel: confirm() asks its room', an2.join() === 'true', an2);
     shim.unsubscribe();
     check('vp-room channel: after unsubscribe, linked() is false', shim.linked() === false);
+    /* SHOULD 2 (review 277-fix): in the room the page hears SUBSCRIBED when the socket opens and NOTHING while it
+       reconnects, so its own `subscribed` flag stays true through a drop. Our line does not lean on that flag alone:
+       link() asks the shim's linked(), which reads the socket. (G2b's lost bar listens for the status: see the row file.) */
+    var heardS = [], subFlag = false;
+    var sh3 = g.channel('vp-DRP234', 'host', function () { return null; }, { mark: false });
+    sh3.subscribe(function (st) { heardS.push(st); if (st === 'SUBSCRIBED') subFlag = true; if (st === 'CHANNEL_ERROR' || st === 'TIMED_OUT' || st === 'CLOSED') subFlag = false; });
+    run(1500);
+    var lk = ACK.link(function () { return sh3; }, function () { return subFlag; });
+    check('room drop: (open, the page told SUBSCRIBED, our link up)', heardS.join() === 'SUBSCRIBED' && sh3.linked() === true && lk.up() === true, heardS);
+    var dropShown = [];
+    var tvd = ACK.make({ steps: { question: 1 }, key: 'DROP1', store: null, link: lk, show: function (m) { dropShown.push(m); } });
+    var pd = tvd.stamp({ t: 'question' }); tvd.sent(pd); tvd.heard(newTv(pd.step));
+    NET.up = false;
+    var wsd = sockets[sockets.length - 1]; wsd.readyState = 3; if (wsd.onclose) wsd.onclose({ code: 1006 });
+    run(300);
+    check('room drop: the page is told nothing, so its own subscribed flag is still true (the gap G2b\'s lost bar has)', heardS.join() === 'SUBSCRIBED' && subFlag === true, heardS);
+    check('room drop: ...but the shim\'s linked() reads the socket: false, so our link() says down', sh3.linked() === false && lk.up() === false);
+    tvd.sent(tvd.stamp({ t: 'question' }));
+    check('room drop: a step during the drop starts no timer (the host\'s own drop)', tvd.pending() === 0, tvd.pending());
+    NET.up = true; run(W + ACK.CONFIRM_MS + 1000);
+    check('room drop: ...and no TV line for it, a whole wait later', dropShown.length === 0, dropShown.length);
+    check('room drop: the room comes back: SUBSCRIBED again and linked() true', heardS[heardS.length - 1] === 'SUBSCRIBED' && heardS.length >= 2 && sh3.linked() === true, heardS);
+    sh3.unsubscribe();
     /* a venue that has gone to Supabase: the shim is on the page's own channel (raffle/members: a VPChannel.keep handle) */
     var g2 = V.venue('https://game.test', 'fallen-venue'); g2.fallen('test');
     var cur = { state: 'joined', socket: { isConnected: function () { return true; } } };
