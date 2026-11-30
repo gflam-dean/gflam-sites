@@ -10377,6 +10377,10 @@ MUTATIONS = [
     ('test-trivia-countdown-double.js', 'venueplay/app/trivia/screen.html',
      '    if(VP_DEMO || VP_PREVIEW || !COUNT.on || !window.VPCountdown) return;', '    if(VP_PREVIEW || !COUNT.on || !window.VPCountdown) return;',
      'the sales-page demo downloads the countdown recording (S6)'),
+    # S2 (review 30 Nov 2026): the clock ticks every second, so it starts 8 s before time up
+    ('test-trivia-countdown-double.js', 'venueplay/app/vp-countdown.js',
+     'Clock ticking",          hit: 8.0,', 'Clock ticking",          hit: 9.0,',
+     'the clock\'s ticks land on 9 down to 2 seconds left: the last second before the bell is silent'),
     ('test-trivia-countdown-double.js', 'venueplay/app/trivia/screen.html',
      '    if(VP_DEMO || VP_PREVIEW || !(BUZZ.on || COUNT.on)) return false;', '    if(VP_DEMO || !(BUZZ.on || COUNT.on)) return false;',
      'the host tablet\'s hidden preview of the TV plays the end of the countdown (and the buzzer) at 0'),

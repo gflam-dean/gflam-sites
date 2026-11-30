@@ -11,7 +11,7 @@ game Worker in jsc, which now saves game_prefs as the SQL does, merged) and chec
     - a venue that already had "the last 5 questions" opens on exactly that, with its box
     - no sideways scroll, every switch at least 44px tall, no script error
   THE NIGHT (TV 1920 and 1280, phone 390), the last round of 12 questions double, 12-second questions
-    - question 1: no label, no intro; the TV starts Dean's countdown RECORDING once (default 1, the clock ticking, 9 s
+    - question 1: no label, no intro; the TV starts Dean's countdown RECORDING once (default 1, the clock ticking, 8 s
       before time up), then ONE end at 0; the phone is silent (real recordings since 30 Nov 2026)
     - question 2 revealed early: the recording never starts, nothing at 0
     - before question 11 the round intro: "Round 2" with "Double points" under it, about 2.6 seconds, no clock, no
@@ -278,8 +278,8 @@ def night(r):
         ends = [e for e in lg if e['k'] == 'end']
         ok('TV: the countdown recording starts ONCE in a 12-second question: Dean\'s pick, default 1 (the clock ticking)', len(starts) == 1 and starts[0].get('sound') == '1', starts)
         ok('  on time, from its beginning (fetched and decoded when the question went up)', bool(starts) and starts[0].get('offset', 9) <= 0.15, starts)
-        ok('  about 3 seconds in (9 s before time up), not at the start', bool(starts) and 2.0 <= (starts[0]['at'] / 1000.0 - shown_at) <= 4.5, starts[:1] and (starts[0]['at'] / 1000.0 - shown_at))
-        ok('  then ONE end at 0, about 9 seconds after it started', len(ends) == 1 and bool(starts) and 8000 <= ends[0]['at'] - starts[0]['at'] <= 10000, [len(ends), ends and starts and ends[0]['at'] - starts[0]['at']])
+        ok('  about 4 seconds in (8 s before time up), not at the start', bool(starts) and 3.0 <= (starts[0]['at'] / 1000.0 - shown_at) <= 5.5, starts[:1] and (starts[0]['at'] / 1000.0 - shown_at))
+        ok('  then ONE end at 0, about 8 seconds after it started', len(ends) == 1 and bool(starts) and 7000 <= ends[0]['at'] - starts[0]['at'] <= 9000, [len(ends), ends and starts and ends[0]['at'] - starts[0]['at']])
         ok('the phone made no sound at all', r.json(ph, PHONEQ).get('snd') == 0, r.json(ph, PHONEQ))
 
         print('question 2, revealed early')

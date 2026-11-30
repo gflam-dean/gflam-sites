@@ -353,8 +353,8 @@ function runLifted(fnText, over) {
        XHR[0] === '/app/sounds/countdown-1-clock-ticking.mp3' && XHR.indexOf('/app/sounds/times-up.mp3') > 0 && C.ready(), JSON.stringify(XHR));
   TV.set('q', Q()); fresh(); TV.preload();
   show('a question starting again does not download it again (decoded once, kept for the night)', XHR.length === 0, JSON.stringify(XHR));
-  run(20000, 9100);
-  show('ON: nothing plays before the last 10 seconds (20 s down to 9.1 s: the clock\'s start point is 9 s)', SRC.length === 0, JSON.stringify(starts()));
+  run(20000, 8100);
+  show('ON: nothing plays before the last 10 seconds (20 s down to 8.1 s: the clock\'s start point is 8 s)', SRC.length === 0, JSON.stringify(starts()));
   run(9000, 100);
   show('then the recording starts ONCE, at its start point, from its beginning', rec().length === 1 && starts().length === 1 && near(rec()[0].started.offset, 0), JSON.stringify(starts()));
   show('a real recording, not a made-up sound: no oscillator played', OSC.length === 0, OSC.length);
@@ -406,12 +406,12 @@ function runLifted(fnText, over) {
   show('time added while it plays: it stops, stays quiet over 10 s, then starts again in step', mid.st === 1 && mid.sp === 1 && starts().length === 2 && near(starts()[1].offset, 0), JSON.stringify(mid) + ' ' + JSON.stringify(starts()));
   q = Q(); TV.set('q', q); fresh();
   run(9000, 5100);
-  q.endsAt = 4000;                     // 3 seconds added inside the window: 5 s left becomes 8
-  run(8000, 7900);
-  show('time added inside the last 10 seconds: it starts again at the new point (8 s left = 1 s into the clock)', starts().length === 2 && stops() === 1 && near(starts()[1].offset, 1.0), JSON.stringify(starts()));
+  q.endsAt = 3000;                     // 2 seconds added inside the window: 5 s left becomes 7
+  run(7000, 6900);
+  show('time added inside the last 10 seconds: it starts again at the new point (7 s left = 1 s into the clock)', starts().length === 2 && stops() === 1 && near(starts()[1].offset, 1.0), JSON.stringify(starts()));
   q = Q(); TV.set('q', q); fresh();
   run(4000, 3900);
-  show('a TV that joins at 4 s left starts mid-recording, in step (5 s in)', starts().length === 1 && near(starts()[0].offset, 5.0), JSON.stringify(starts()));
+  show('a TV that joins at 4 s left starts mid-recording, in step (4 s in)', starts().length === 1 && near(starts()[0].offset, 4.0), JSON.stringify(starts()));
   TV.set('q', Q()); fresh(); run(9000, 100, 1000);
   show('a slow clock (one look a second) starts it once', starts().length === 1, JSON.stringify(starts()));
   TV.set('q', Q()); fresh(); run(9000, 100, 30);
@@ -444,6 +444,7 @@ function runLifted(fnText, over) {
   var keys = Object.keys(C.SOUNDS);
   show('six real recordings to pick from (Dean\'s 9 Nov shortlist), the setting COUNTDOWN_SOUND, default 1 until he picks',
        keys.join() === '1,2,3,4,5,6' && C.COUNTDOWN_SOUND === '1' && C.pick('') === '1' && C.pick(null) === '1', keys + ' / ' + C.COUNTDOWN_SOUND);
+  show('the clock (1) ticks every second, so it starts 8 s before time up: ticks on 8 down to 1, the bell on 0 (review 30 Nov 2026, S2)', C.SOUNDS['1'].hit === 8 && C.startAt('1') === 8 && C.due(8000, '1') && !C.due(8100, '1'), C.SOUNDS['1'].hit);
   show('a sound name it does not know plays the chosen one', C.pick('nonsense') === '1' && C.pick('7') === '1' && C.pick('constructor') === '1' && C.pick(4) === '4');
   var allOk = true, why = [];
   keys.forEach(function(k){
@@ -481,7 +482,7 @@ function runLifted(fnText, over) {
   show('the file not decoded yet when the window opens: nothing plays, nothing breaks', SRC.length === 0 && starts().length === 0);
   while (HELD.length) HELD.shift()(); HOLD = false;
   run(7000, 6900);
-  show('decoded at 7 s left: it starts then, in step (2 s in), not from its beginning', starts().length === 1 && near(starts()[0].offset, 2.0), JSON.stringify(starts()));
+  show('decoded at 7 s left: it starts then, in step (1 s in), not from its beginning', starts().length === 1 && near(starts()[0].offset, 1.0), JSON.stringify(starts()));
   FAIL['/app/sounds/countdown-3-tension-bed-stinger.mp3'] = true; fresh(); C.preload(CTX, '3'); C.preload(CTX, '3');
   show('a file that fails to load: asked for once, never again, and begin() says no', XHR.length === 1 && C.begin(CTX, 5000, '3') === false && !C.ready('3'), JSON.stringify(XHR));
   var said = [];

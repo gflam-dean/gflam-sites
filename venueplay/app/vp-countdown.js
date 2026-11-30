@@ -38,7 +38,7 @@
      own: true when that hit is the end sound itself; false (1) when the recording has no hit, so the time's-up recording
      follows it at 0. */
   var SOUNDS = {
-    "1": { file: "/app/sounds/countdown-1-clock-ticking.mp3",      name: "Clock ticking",          hit: 9.0,  own: false },
+    "1": { file: "/app/sounds/countdown-1-clock-ticking.mp3",      name: "Clock ticking",          hit: 8.0,  own: false },   // ticks every 1.0 s (0.04 to 7.04 s in): starting 8 s before time up puts them on 8 down to 1, the bell on 0 (review 30 Nov 2026, S2)
     "2": { file: "/app/sounds/countdown-2-time-pressure-bed.mp3",  name: "Time pressure bed",      hit: 10.1, own: true },
     "3": { file: "/app/sounds/countdown-3-tension-bed-stinger.mp3", name: "Tension bed",           hit: 10.2, own: true },
     "4": { file: "/app/sounds/countdown-4-drumroll-into-crash.mp3", name: "Drum roll and crash",   hit: 10.0, own: true },
