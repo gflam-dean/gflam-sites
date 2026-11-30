@@ -300,7 +300,8 @@ CONSOLES.forEach(function (C) {
     reassertToTv: function () {}, tvDrawing: function () {}, tvWinner: function () {}, syncMonitorBtn: function () {},
     standingDown: function () { return false; }, tvBuzz: function () { return false; }, playerCount: function () { return 0; },
     bcast: function () {}, VP_PICKUP: null, TVC: { heard: function () {}, onAir: function () { return true; }, release: function () {}, render: function () {}, whenShowing: function () {} }, VPSign: null, VPHostedBy: null,
-    noteTvAudio: function () {}, sendClaimPending: function () {}, showConfirmedWin: function () {}, callerSendWin: function () {}
+    noteTvAudio: function () {}, sendClaimPending: function () {}, showConfirmedWin: function () {}, callerSendWin: function () {},
+    lostClear: function () {}, lostArm: function () {}   // games-G2/G2b's lost bar (836): absent here, called once merged
   };
   var names = Object.keys(env);
   var src;
@@ -447,7 +448,7 @@ BARS.forEach(function (C) {
     replayState: function () {}, sendState: function () {}, reassertToTv: function () {}, syncMonitorBtn: function () {},
     standingDown: function () { return false; }, tvBuzz: function () { return false; }, bcast: function () {},
     TVC: { heard: function () {}, onAir: function () { return true; }, release: function () {}, render: function () {}, whenShowing: function () {} },
-    VPSign: null, VPHostedBy: null, noteTvAudio: function () {}
+    VPSign: null, VPHostedBy: null, noteTvAudio: function () {}, lostClear: function () {}, lostArm: function () {}
   };
   var names = Object.keys(env), page;
   try {
