@@ -1,0 +1,420 @@
+/* THE VENUE SHELL AND ADD HOST (builds/HOST-VENUE-SHELL-DESIGN-1DEC.md; claims audit E2-2, E2-8, E3-5, S-7, W-6).
+
+   After migration 247 a host plan can only link a venue that is ALREADY billed by that host (vp_venues.host_account_id),
+   and nothing in the product made one. These two HQ routes do:
+     /admin/host-plan/venue-shell   make the host's pub (billed by the host) and put it on their plan, in one tap
+     /admin/host-plan/host-add      make the host account, and its sign-in by mobile, for someone who asked to be set up
+
+   The fake database enforces 247 exactly as host-billing-parent.test.js does (exactly one payer per venue; an active
+   link only where that host bills the venue; no change of payer under an active link; before 247 the column is a 400),
+   so a shell the real database would refuse cannot pass here. Then the REAL billing Worker (tools/rig-billing-worker.js)
+   through its REAL router, and the REAL HQ page (venueplay/app/vp-hosts-hq.js):
+     1. switched off: both routes are the unknown-route 404 and read nothing ('0', 'true' and unset too)
+     2. Add host: the login is made once, the host starts Setting up, nothing is sent; a retry is the same host; a mobile
+        that is another host is refused; a mobile that already signs in is that login, never a second one
+     3. the shell: the row (247's rule, the prospect defaults, paid entry off, real or test), its settings and screen, the
+        link, the host's access and card, the audit; it shows on the host's own page and in HQ
+     4. one pub once: the same name in the same suburb is refused (409), the same request again is the same venue; a paying
+        or group venue is never made or moved; before 247 nothing is made
+     5. real vs test in the numbers: a real shell is a customer venue for Insights (vprTestVenueIds), a test one is not;
+        a real one with a test-looking name is refused
+     6. HQ > Hosts: the two forms, real or test with no default, every make asked on the page, the words, the request id
+
+   Run from the repo root:  jsc venueplay-backend/worker/host-venue-shell.test.js */
+var ran = 0, bad = 0;
+function check(n, c, saw) { ran++; if (c) print('  ok   ' + n); else { bad++; print('  FAIL ' + n + (saw !== undefined ? '   saw: ' + String(typeof saw === 'string' ? saw : JSON.stringify(saw)).slice(0, 500) : '')); } }
+function section(t) { print(''); print(t); }
+
+URL = function (u) { u = String(u); var q = u.indexOf('?'), sp = {}; var base = q >= 0 ? u.slice(0, q) : u;
+  this.pathname = base.replace(/^https?:\/\/[^/]+/, '') || '/';
+  if (q >= 0) u.slice(q + 1).split('&').forEach(function (p) { var i = p.indexOf('='); sp[decodeURIComponent(p.slice(0, i))] = decodeURIComponent(p.slice(i + 1)); });
+  this.searchParams = { get: function (k) { return k in sp ? sp[k] : null; } }; };
+Response = function (body, init) { this.body = body; this.status = (init && init.status) || 200; this.headers = (init && init.headers) || {}; };
+
+load('tools/rig-billing-worker.js');
+vpaVerifyJWT = async function (tk) { return tk ? { sub: tk } : null; };
+
+var SRC = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
+var HQSRC = readFile('venueplay/app/vp-hosts-hq.js');
+
+/* ---- THE FAKE DATABASE'S RULES (247), on top of the rig (as host-billing-parent.test.js) ---- */
+var LOG = [], MIG247 = true;
+var rigFetch = globalThis.fetch;
+function RS(status, body) { return Promise.resolve({ ok: status >= 200 && status < 300, status: status, json: function () { return Promise.resolve(body); }, text: function () { return Promise.resolve(typeof body === 'string' ? body : JSON.stringify(body)); } }); }
+function payers(r) { return (r.founding_id != null ? 1 : 0) + (r.group_id != null ? 1 : 0) + (r.host_account_id != null ? 1 : 0); }
+function activeLink(venueId) { return tbl('vp_host_venues').filter(function (l) { return l.venue_id === venueId && l.status === 'active'; })[0] || null; }
+var CHECK_FAIL = { code: '23514', message: 'new row for relation "vp_venues" violates check constraint "vp_venues_one_billing_parent"' };
+function parentFail(what) { return { code: '23514', message: 'VP_BILLING_PARENT: ' + what }; }
+globalThis.fetch = function (url, opts) {
+  var u = String(url), method = (opts && opts.method) || 'GET';
+  LOG.push({ url: u, method: method, body: opts && opts.body });
+  // The auth list has pages; past the first, nobody (the rig hands back the same page whatever is asked).
+  if (/\/auth\/v1\/admin\/users\?/.test(u) && /[?&]page=([2-9]|\d\d)/.test(u)) return RS(200, { users: [] });
+  var m = /\/rest\/v1\/([a-z_]+)\??(.*)$/.exec(u);
+  var t = m && m[1], q = m ? parseQ(m[2]) : {};
+  if (t === 'vp_venues') {
+    var named = (q.select || '') + ',' + Object.keys(q).join(',') + ',' + (opts && opts.body ? Object.keys(JSON.parse(opts.body)).join(',') : '');
+    if (!MIG247 && /host_account_id/.test(named)) return RS(400, { code: '42703', message: 'column vp_venues.host_account_id does not exist' });
+  }
+  if (t === 'vp_venues' && method === 'PATCH') {
+    var patch = JSON.parse(opts.body), hit = tbl(t).filter(function (r) { return match(r, q); });
+    for (var i = 0; i < hit.length; i++) {
+      var after = Object.assign({}, hit[i], patch);
+      var moved = ['founding_id', 'group_id', 'host_account_id'].some(function (k) { return (hit[i][k] || null) !== (after[k] || null); });
+      var al = activeLink(after.id);
+      if (MIG247 && moved && al && al.host_id !== (after.host_account_id || null)) return RS(400, parentFail('venue ' + after.id + ' has an active host plan link'));
+      if (MIG247 && payers(after) !== 1) return RS(400, CHECK_FAIL);
+    }
+  }
+  if (t === 'vp_venues' && method === 'POST') {
+    var nv = JSON.parse(opts.body);
+    if (MIG247 && payers(nv) !== 1) return RS(400, CHECK_FAIL);
+    if (tbl('vp_venues').some(function (v) { return v.slug === nv.slug; })) return RS(409, { code: '23505', message: 'duplicate key value violates unique constraint "vp_venues_slug_key"' });
+  }
+  if (t === 'vp_host_venues' && (method === 'POST' || method === 'PATCH')) {
+    var o = JSON.parse(opts.body);
+    var rows = method === 'POST' ? [Object.assign({ status: 'active' }, o)] : tbl(t).filter(function (r) { return match(r, q); }).map(function (r) { return Object.assign({}, r, o); });
+    for (var j = 0; j < rows.length; j++) {
+      if (rows[j].status !== 'active' || !MIG247) continue;
+      var v = tbl('vp_venues').filter(function (x) { return x.id === rows[j].venue_id; })[0];
+      if (v && (v.host_account_id || null) !== rows[j].host_id) return RS(400, parentFail('venue ' + v.id + ' is not billed by host ' + rows[j].host_id));
+      if (method === 'POST' && activeLink(rows[j].venue_id)) return RS(409, { code: '23505', message: 'duplicate key value violates unique constraint "vp_host_venues_one_active_per_venue"' });
+    }
+    if (method === 'POST') { o.status = o.status || 'active'; o.started_at = o.started_at || new Date().toISOString(); o.pending_team_count = o.pending_team_count == null ? null : o.pending_team_count; opts = Object.assign({}, opts, { body: JSON.stringify(o) }); }
+    if (method === 'PATCH' && /return=representation/.test(((opts && opts.headers) || {}).Prefer || '')) {
+      var hit2 = tbl(t).filter(function (r) { return match(r, q); });
+      hit2.forEach(function (r) { for (var k in o) r[k] = o[k]; });
+      return RS(200, hit2);
+    }
+  }
+  if (t === 'vp_host_accounts' && method === 'POST') {
+    var ha = JSON.parse(opts.body);
+    if (tbl('vp_host_accounts').some(function (h) { return h.auth_user_id === ha.auth_user_id; })) return RS(409, { code: '23505', message: 'duplicate key value violates unique constraint "vp_host_accounts_auth_user_id_key"' });
+  }
+  return rigFetch(url, opts);
+};
+
+function U(n) { return '48000000-0000-4000-8000-' + ('000000000000' + n).slice(-12); }
+var ADMIN = U(1), HOSTA = U(10), HOSTB = U(11), STAFFER = U(12);
+var HA = U(201), HB = U(202), HEND = U(203), HPEND = U(204);
+var VPAY = U(104), VGRP = U(105);
+var RQ1 = U(901), RQ2 = U(902);
+function onDay(d) { var t0 = Date.parse(d + 'T02:00:00Z'); Date.now = function () { return t0; }; }
+function world() {
+  onDay('2026-12-02');
+  DB = {}; sent.length = 0; stripeCalls.length = 0; FAIL = {}; LOG = []; MIG247 = true;
+  ENV.VPH_HOST_PLAN = '1';
+  DB.vp_platform_admins = [{ auth_user_id: ADMIN, label: 'Dean', role: 'owner' }];
+  DB.auth = [{ id: HOSTA, phone: '61491570001' }, { id: HOSTB, phone: '61491570002' }, { id: STAFFER, phone: '61491570009' }];
+  DB.vp_venues = [
+    { id: VPAY, name: 'Paying Pub', slug: 'paying-pub', suburb: 'Burleigh Heads', au_state: 'QLD', founding_id: 'f-1', group_id: null, host_account_id: null, status: 'active' },
+    { id: VGRP, name: 'Group Pub', slug: 'group-pub', suburb: 'Broadbeach', au_state: 'QLD', founding_id: null, group_id: 'g-1', host_account_id: null, status: 'active' }];
+  DB.vp_venue_settings = []; DB.vp_screens = []; DB.vp_venue_staff = [];
+  DB.vp_host_accounts = [
+    { id: HA, auth_user_id: HOSTA, trading_name: 'Quiz Co A', contact_name: 'Ann', status: 'active', plan_on: true, billing_mode: 'manual' },
+    { id: HB, auth_user_id: HOSTB, trading_name: 'Quiz Co B', contact_name: 'Bo', status: 'active', plan_on: true, billing_mode: 'manual' },
+    { id: HEND, auth_user_id: null, trading_name: 'Closed Quiz', status: 'ended', plan_on: false, billing_mode: 'manual' },
+    { id: HPEND, auth_user_id: null, trading_name: 'New Quiz', status: 'pending', plan_on: false, billing_mode: 'manual' }];
+  DB.vp_host_venues = []; DB.vp_host_bills = []; DB.vp_host_events = []; DB.vp_host_brands = []; DB.vp_admin_audit = [];
+}
+function req(path, body, headers) {
+  var h = {}; for (var k in (headers || {})) h[k.toLowerCase()] = headers[k];
+  var txt = body === undefined ? '' : JSON.stringify(body);
+  return { method: 'POST', url: 'https://venueplay-api.example' + path,
+    headers: { get: function (k) { return h[String(k).toLowerCase()] || null; } },
+    text: function () { return Promise.resolve(txt); }, json: function () { return Promise.resolve(JSON.parse(txt)); } };
+}
+async function call(path, body, who) {
+  var res = await _d.fetch(req(path, body, who ? { Authorization: 'Bearer ' + who } : {}), ENV);
+  var parsed = null; try { parsed = res.body ? JSON.parse(res.body) : null; } catch (e) { parsed = res.body; }
+  return { status: res.status, body: parsed || {}, raw: String(res.body || '') };
+}
+function shellBody(over) {
+  return Object.assign({ host_id: HA, name: 'The Shell Tavern', suburb: 'Miami', state: 'QLD', postcode: '4220', kind: 'pub', real: true,
+    games: ['trivia', 'musical'], team_count: 8, request_id: RQ1 }, over || {});
+}
+function shell(over, who) { return call('/admin/host-plan/venue-shell', shellBody(over), who === undefined ? ADMIN : who); }
+function hostAdd(over, who) { return call('/admin/host-plan/host-add', Object.assign({ contact_name: 'Cass Quiz', trading_name: 'Cass Trivia', mobile: '0491 570 005' }, over || {}), who === undefined ? ADMIN : who); }
+function venuesNamed(n) { return DB.vp_venues.filter(function (v) { return v.name === n; }); }
+function active(id) { return DB.vp_host_venues.filter(function (l) { return l.venue_id === id && l.status === 'active'; }); }
+function ev(action) { return DB.vp_host_events.filter(function (e) { return e.action === action; }); }
+function audit(action) { return DB.vp_admin_audit.filter(function (e) { return e.action === action; }); }
+function writes() { return LOG.filter(function (l) { return l.method !== 'GET' && l.method !== 'HEAD' && (/\/rest\/v1\//.test(l.url) || /\/auth\/v1\//.test(l.url)); }); }
+function noRaw(r) { return !/VP_BILLING_PARENT|23514|42703|check constraint|violates/.test(r.raw); }
+function texts() { return LOG.filter(function (l) { return /sms|twilio|messagemedia|send-sms|hook/i.test(l.url); }); }
+
+(async function () {
+  section('1. SWITCHED OFF: both routes are the unknown-route 404 and read nothing');
+  var offs = [undefined, '', '0', 'true', '1 '];
+  for (var oi = 0; oi < offs.length; oi++) {
+    world(); ENV.VPH_HOST_PLAN = offs[oi]; LOG = [];
+    var o1 = await shell(), o2 = await hostAdd();
+    check('VPH_HOST_PLAN ' + JSON.stringify(offs[oi]) + ': venue-shell and host-add answer 404 "not found" with zero requests',
+      o1.status === 404 && o2.status === 404 && o1.body.error === 'not found' && o2.body.error === 'not found' && LOG.length === 0 && DB.vp_venues.length === 2 && DB.vp_host_accounts.length === 4, [o1, o2, LOG.length]);
+  }
+  delete ENV.VPH_HOST_PLAN;
+
+  section('2. ADD HOST: the login made once, Setting up, nothing sent');
+  world();
+  var na = await hostAdd(undefined, null);
+  check('not signed in: 401, nothing made', na.status === 401 && DB.vp_host_accounts.length === 4 && DB.auth.length === 3, na);
+  var nb = await hostAdd(undefined, HOSTA);
+  check('a host (not HQ owner or accounts): refused, nothing made', (nb.status === 401 || nb.status === 403) && DB.vp_host_accounts.length === 4 && DB.auth.length === 3, nb);
+  LOG = [];
+  var h1 = await hostAdd();
+  var made = DB.vp_host_accounts.filter(function (h) { return h.trading_name === 'Cass Trivia'; });
+  var newLogin = DB.auth.filter(function (u) { return u.phone === '61491570005'; });
+  check('Add host: 200, one new login on that mobile, one host account linked to it', h1.status === 200 && h1.body.ok === true && h1.body.login === 'made'
+    && newLogin.length === 1 && made.length === 1 && made[0].auth_user_id === newLogin[0].id, [h1, made, newLogin]);
+  check('...the host starts Setting up (pending), hand billing off, from HQ, with the name and the mobile as a person writes it',
+    made[0].status === 'pending' && made[0].plan_on === undefined && made[0].src === 'hq' && made[0].contact_name === 'Cass Quiz' && made[0].mobile === '0491 570 005' && made[0].created_by === ADMIN, made[0]);
+  check('...the login is made by mobile with the phone confirmed, as sign-up and Add a manager make one',
+    LOG.some(function (l) { return l.method === 'POST' && /\/auth\/v1\/admin\/users$/.test(l.url) && /"phone":"\+61491570005"/.test(l.body) && /"phone_confirm":true/.test(l.body); }), LOG.filter(function (l) { return /auth/.test(l.url); }));
+  check('...nothing is sent: no email, no text', sent.length === 0 && texts().length === 0, [sent, texts()]);
+  check('...one audit row host_created via host-add (no mobile or email in it beyond the host row\'s own audit shape)',
+    ev('host_created').length === 1 && ev('host_created')[0].detail.via === 'host-add' && ev('host_created')[0].detail.login === 'made' && ev('host_created')[0].actor === ADMIN, ev('host_created'));
+  var h2 = await hostAdd({ mobile: '0491570005', trading_name: 'cass trivia' });
+  check('the same mobile and business again (a retry): the same host, already, no second login or row',
+    h2.status === 200 && h2.body.already === true && h2.body.host.id === made[0].id && DB.auth.filter(function (u) { return u.phone === '61491570005'; }).length === 1
+    && DB.vp_host_accounts.filter(function (h) { return h.auth_user_id === newLogin[0].id; }).length === 1 && ev('host_created').length === 1, h2);
+  var h3 = await hostAdd({ trading_name: 'Other Biz' });
+  check('the same mobile with another business: 409 naming the host it already is, nothing made',
+    h3.status === 409 && h3.body.code === 'host_exists' && /already the host Cass Trivia/.test(h3.body.error) && DB.vp_host_accounts.length === 5, h3);
+  var h4 = await hostAdd({ mobile: '0491570009', trading_name: 'Staffer Quiz' });
+  check('a mobile that already signs in (a venue login, no host account): that login, never a second one',
+    h4.status === 200 && h4.body.login === 'existing' && DB.vp_host_accounts.filter(function (h) { return h.auth_user_id === STAFFER; }).length === 1 && DB.auth.length === 4, [h4, DB.auth.length]);
+  var h5 = await hostAdd({ mobile: '0491570001', trading_name: 'Quiz Co A' });
+  check('a mobile that is already this host: already, the same host', h5.status === 200 && h5.body.already === true && h5.body.host.id === HA, h5);
+  LOG = [];
+  var e1 = await hostAdd({ mobile: '07 5228 3667' }), e2 = await hostAdd({ contact_name: '' }), e3 = await hostAdd({ trading_name: '  ' }), e4 = await hostAdd({ email: 'nope' });
+  check('a landline, no name, no business, a bad email: 400 each with plain words, nothing read or made',
+    e1.status === 400 && /landline cannot work/.test(e1.body.error) && e2.status === 400 && e2.body.field === 'contact_name' && e3.status === 400 && e3.body.field === 'trading_name'
+    && e4.status === 400 && e4.body.field === 'email' && writes().length === 0 && /Nothing was made\.$/.test(e1.body.error), [e1, e2, e3, e4]);
+  world(); FAIL['vp_host_accounts:GET'] = 1; LOG = [];
+  var e5 = await hostAdd();
+  check('host accounts cannot be read (235 not there or a blip): 503, no login made', e5.status === 503 && DB.auth.length === 3 && writes().length === 0, e5);
+
+  section('3. THE SHELL: made billed by the host, linked, the host\'s access and card, audited');
+  world(); LOG = [];
+  var s1 = await shell();
+  var sv = venuesNamed('The Shell Tavern');
+  check('venue-shell: 200, one venue made and linked', s1.status === 200 && s1.body.ok === true && s1.body.linked === true && sv.length === 1, s1);
+  var v = sv[0] || {};
+  check('247: billed by this host only (host_account_id set, no account, no group): exactly one payer',
+    v.host_account_id === HA && v.founding_id == null && v.group_id == null && payers(v) === 1, v);
+  check('the prospect defaults: 10 players, the clock from the postcode, state, suburb, postcode, pub',
+    v.max_players === 10 && v.timezone === 'Australia/Brisbane' && v.au_state === 'QLD' && v.suburb === 'Miami' && v.postcode === '4220' && v.venue_kind === 'pub' && v.entity_type === 'for_profit', v);
+  check('...paid entry off, and a real shell waits for section 6 (terms_required, no acceptance)', v.paid_entry_enabled === false && v.terms_required === true && v.compliance_accepted_at === null, v);
+  check('...a real TV address (no test- in it)', v.slug === 'the-shell-tavern' && s1.body.shell.slug === 'the-shell-tavern', v.slug);
+  check('...its default settings row and one Main screen', DB.vp_venue_settings.filter(function (r) { return r.venue_id === v.id; }).length === 1
+    && DB.vp_screens.filter(function (r) { return r.venue_id === v.id && r.name === 'Main screen'; }).length === 1, [DB.vp_venue_settings, DB.vp_screens]);
+  check('...NO owner login, no account record, no prospect row, no card, nothing sent', DB.auth.length === 3 && !(DB.venueplay_founding || []).length
+    && !(DB.vp_prospects || []).length && stripeCalls.length === 0 && sent.length === 0
+    && DB.vp_venue_staff.filter(function (r) { return r.venue_id === v.id && r.role !== 'host'; }).length === 0, DB.vp_venue_staff);
+  var ln = active(v.id);
+  check('...on this host\'s plan: one active link, the games and the team count', ln.length === 1 && ln[0].host_id === HA && ln[0].team_count === 8 && ln[0].games.join() === 'trivia,musical', ln);
+  var st = DB.vp_venue_staff.filter(function (r) { return r.venue_id === v.id && r.auth_user_id === HOSTA; });
+  check('...the host\'s OWN login is its operator: a host row with Hosted by on for both games', st.length === 1 && st[0].role === 'host' && st[0].hosted_by.trivia === true && st[0].hosted_by.musical === true, st);
+  check('...the Hosted by card made from the trading name, and the answer says so', s1.body.brand === 'made' && DB.vp_host_brands.length === 1 && DB.vp_host_brands[0].name === 'Quiz Co A' && s1.body.access === 'made', s1.body);
+  var mk = ev('host_venue_shell_made');
+  check('...audited once: host_venue_shell_made with the request id, real, the slug; HQ\'s audit host_shell_venue_made; no test mark',
+    mk.length === 1 && mk[0].venue_id === v.id && mk[0].detail.request_id === RQ1 && mk[0].detail.real === true && mk[0].detail.slug === v.slug && mk[0].actor === ADMIN
+    && audit('host_shell_venue_made').length === 1 && audit('host_shell_venue_made')[0].target === 'venue:' + v.id && audit('venue_marked_test').length === 0, [mk, DB.vp_admin_audit]);
+  check('...and the link\'s own audit row (venue-link\'s one copy)', ev('host_venue_linked').length === 1 && ev('host_venue_linked')[0].venue_id === v.id, ev('host_venue_linked'));
+  check('...the answer says its games wait for section 6', s1.body.shell.held === true && /section 6 of the Terms/.test(s1.body.held_words), s1.body);
+  var me = await call('/host-plan/me', {}, HOSTA);
+  check('the venue is on the host\'s OWN page', me.status === 200 && me.body.venues.length === 1 && me.body.venues[0].venue_id === v.id && me.body.venues[0].name === 'The Shell Tavern', me.body);
+  var ls = await call('/admin/host-plan/list', {}, ADMIN);
+  var lha = (ls.body.hosts || []).filter(function (h) { return h.id === HA; })[0] || {};
+  check('...and on the host\'s card in HQ > Hosts with its teams', ls.status === 200 && (lha.venues || []).length === 1 && lha.venues[0].name === 'The Shell Tavern' && lha.total_teams === 8, lha);
+  check('every venue still has exactly one payer', DB.vp_venues.every(function (x) { return payers(x) === 1; }), DB.vp_venues);
+
+  // A club in NSW: vpaPaidEntryDefault would switch paid entry ON; a shell never does.
+  var s2 = await shell({ name: 'Ettalong RSL Club', suburb: 'Ettalong Beach', state: 'NSW', postcode: '2257', kind: 'club', request_id: RQ2 });
+  var cv = venuesNamed('Ettalong RSL Club')[0] || {};
+  check('a club in NSW: non-profit, Sydney clock, paid entry still OFF', s2.status === 200 && cv.entity_type === 'non_profit' && cv.venue_kind === 'club' && cv.timezone === 'Australia/Sydney' && cv.paid_entry_enabled === false
+    && vpaPaidEntryDefault('non_profit', 'NSW') === true, [s2, cv]);
+  // A host still setting up may have a pub made (venue-link allows it): no login yet, so no access, said plainly.
+  var s3 = await shell({ host_id: HPEND, name: 'Pending Arms', suburb: 'Tugun', postcode: '4224', request_id: null });
+  check('a host still setting up: made and linked, access "no_login" with the Give access words', s3.status === 200 && s3.body.access === 'no_login' && /Give access/.test(s3.body.warning || ''), s3);
+
+  section('4. ONE PUB ONCE, a retry is the same venue, never a paying or group venue, never before 247');
+  world();
+  await shell();
+  var before = DB.vp_venues.length; LOG = [];
+  var d1 = await shell({ name: 'THE SHELL TAVERN', request_id: RQ2 });
+  check('the same name (any case) in the same suburb, another request: 409 shell_exists, plain words, nothing made',
+    d1.status === 409 && d1.body.code === 'shell_exists' && /^The Shell Tavern in Miami is already on venueplay for this host already\. Not made again/.test(d1.body.error) && DB.vp_venues.length === before && writes().length === 0 && noRaw(d1), d1);
+  var d1b = await shell({ request_id: null });
+  check('...and with no request id at all: the same 409', d1b.status === 409 && d1b.body.code === 'shell_exists' && DB.vp_venues.length === before, d1b);
+  var d2 = await shell({ host_id: HB, request_id: RQ1 });
+  check('another host, even with the first request\'s id: 409 "on another host\'s plan", nothing made or moved',
+    d2.status === 409 && /on another host's plan/.test(d2.body.error) && DB.vp_venues.length === before && venuesNamed('The Shell Tavern')[0].host_account_id === HA, d2);
+  var r1 = await shell();
+  check('THE SAME REQUEST AGAIN (same request id): 200 already, the same venue, still one link and one make',
+    r1.status === 200 && r1.body.already === true && r1.body.linked === true && r1.body.shell.id === venuesNamed('The Shell Tavern')[0].id && venuesNamed('The Shell Tavern').length === 1
+    && active(venuesNamed('The Shell Tavern')[0].id).length === 1 && ev('host_venue_shell_made').length === 1 && DB.vp_venues.length === before, r1);
+  // The link fails after the venue is made: the venue stands billed by the host, unlinked; the same request finishes it.
+  world(); FAIL['vp_host_venues:POST'] = 1;
+  var f1 = await shell();
+  var fv = venuesNamed('The Shell Tavern')[0] || {};
+  check('the link fails after the make: an answer that says made but not on the plan, tap again; the venue billed by the host, no link',
+    f1.status !== 200 && f1.body.linked === false && /^Made The Shell Tavern, but it is not on the plan yet/.test(f1.body.error) && fv.host_account_id === HA && active(fv.id).length === 0 && payers(fv) === 1, f1);
+  var f2 = await shell();
+  check('...the same request again: the SAME venue linked, never a second one (nor a second settings row or screen)', f2.status === 200 && f2.body.already === true && f2.body.linked === true && venuesNamed('The Shell Tavern').length === 1 && active(fv.id).length === 1
+    && DB.vp_screens.filter(function (r) { return r.venue_id === fv.id; }).length === 1 && DB.vp_venue_settings.filter(function (r) { return r.venue_id === fv.id; }).length === 1, [f2, DB.vp_screens]);
+  // The settings write fails: half made, finished by the same request.
+  world(); FAIL['vp_screens:POST'] = 1;
+  var g1 = await shell();
+  var gv = venuesNamed('The Shell Tavern')[0] || {};
+  check('the screen write fails: 503 shell_half, the venue made, not linked yet', g1.status === 503 && g1.body.code === 'shell_half' && active(gv.id).length === 0, g1);
+  var g2 = await shell();
+  check('...the same request finishes it: one settings row, one screen, linked, one venue', g2.status === 200 && g2.body.linked === true && DB.vp_screens.filter(function (r) { return r.venue_id === gv.id; }).length === 1
+    && DB.vp_venue_settings.filter(function (r) { return r.venue_id === gv.id; }).length === 1 && venuesNamed('The Shell Tavern').length === 1, g2);
+  // Never a paying or group venue.
+  world(); LOG = [];
+  var p1 = await shell({ name: 'Paying Pub', suburb: 'Burleigh Heads', postcode: '4220' });
+  check('a pub already on venueplay with its OWN account: 409, "added free from that account", nothing made, its payer untouched',
+    p1.status === 409 && /Paying Pub in Burleigh Heads is already on venueplay with its own venueplay account/.test(p1.body.error) && /Account > People/.test(p1.body.error)
+    && writes().length === 0 && DB.vp_venues.filter(function (x) { return x.id === VPAY; })[0].founding_id === 'f-1' && DB.vp_venues.filter(function (x) { return x.id === VPAY; })[0].host_account_id === null, p1);
+  var p2 = await shell({ name: 'Group Pub', suburb: 'Broadbeach', postcode: '4218' });
+  check('a pub in a group: 409, nothing made', p2.status === 409 && /in a group/.test(p2.body.error) && writes().length === 0 && DB.vp_venues.length === 2, p2);
+  // Before 247.
+  world(); MIG247 = false; LOG = [];
+  var b1 = await shell();
+  check('before 247: 503 "needs database change 247", nothing made', b1.status === 503 && b1.body.error === 'Making a pub for a host needs database change 247 (one billing parent) first. Nothing was made.' && writes().length === 0 && DB.vp_venues.length === 2, b1);
+  MIG247 = true;
+  // The database itself refuses (a hand-made rule change, a race): a plain 409, never its words.
+  world();
+  var savedFetch = globalThis.fetch;
+  globalThis.fetch = function (url, opts) { if (/\/rest\/v1\/vp_venues$/.test(String(url)) && opts && opts.method === 'POST') return RS(400, parentFail('refused')); return savedFetch(url, opts); };
+  var b2 = await shell();
+  globalThis.fetch = savedFetch;
+  check('the database refuses the venue: 409 billing_parent in plain words, nothing linked', b2.status === 409 && b2.body.code === 'billing_parent' && noRaw(b2) && DB.vp_host_venues.length === 0, b2);
+  // A closed host; no such host; validation.
+  world(); LOG = [];
+  var c1 = await shell({ host_id: HEND }), c2 = await shell({ host_id: U(299) });
+  check('a closed host: 409; no such host: 404; nothing made', c1.status === 409 && /closed/.test(c1.body.error) && c2.status === 404 && DB.vp_venues.length === 2 && writes().length === 0, [c1, c2]);
+  var bads = [[{ state: '' }, 'state'], [{ state: 'XX' }, 'state'], [{ postcode: '' }, 'postcode'], [{ postcode: '2000' }, 'postcode'], [{ suburb: '' }, 'suburb'], [{ suburb: '<b>x' }, 'suburb'],
+    [{ name: '' }, 'name'], [{ kind: 'bar' }, 'kind'], [{ real: undefined }, 'real'], [{ real: 'yes' }, 'real']];
+  var allBad = true, seen = [];
+  for (var bi = 0; bi < bads.length; bi++) { var rb = await shell(bads[bi][0]); seen.push(rb.status + ':' + rb.body.field); if (!(rb.status === 400 && rb.body.field === bads[bi][1] && /Nothing was made\.$/.test(rb.body.error))) allBad = false; }
+  check('missing or wrong state, postcode (or one in another state), suburb, name, pub/club, real-or-test: 400 naming the box, nothing written', allBad && DB.vp_venues.length === 2 && writes().length === 0, seen);
+  var pc = await shell({ postcode: '2000' });
+  check('...a postcode in another state says which', /That postcode is in NSW, not QLD/.test(pc.body.error), pc.body);
+  var gm = await shell({ games: ['bingo'] }), tm = await shell({ team_count: 0 }), rq = await shell({ request_id: 'x' });
+  check('...no allowed game, 0 teams, a bad request id: 400, nothing made', gm.status === 400 && tm.status === 400 && rq.status === 400 && DB.vp_venues.length === 2, [gm, tm, rq]);
+
+  section('5. REAL OR TEST IN THE NUMBERS (HQ > Insights: vprTestVenueIds, row 949)');
+  world();
+  await shell();
+  var t1 = await shell({ name: 'Rehearsal Pub', suburb: 'Burleigh Heads', postcode: '4220', real: false, request_id: RQ2 });
+  var realV = venuesNamed('The Shell Tavern')[0], testV = venuesNamed('Rehearsal Pub')[0] || {};
+  check('a test shell: a test- TV address, HQ\'s own test mark, not held (ours), billed by the host and linked',
+    t1.status === 200 && /^test-rehearsal-pub/.test(testV.slug) && testV.terms_required === false && testV.host_account_id === HA && active(testV.id).length === 1
+    && audit('venue_marked_test').length === 1 && audit('venue_marked_test')[0].target === 'venue:' + testV.id && !t1.body.held_words, [t1, testV]);
+  var ids = await vprTestVenueIds(ENV, DB.vp_venues.map(function (x) { return { id: x.id, name: x.name, slug: x.slug }; }), new Set());
+  check('Insights counts the REAL shell as a customer venue and leaves the test one out', !ids.has(realV.id) && ids.has(testV.id), Array.from(ids));
+  var t2 = await shell({ name: 'Test Night Pub', suburb: 'Tugun', postcode: '4224', request_id: null });
+  check('a REAL shell named like a test venue is refused (it would be left out of every count): pick test or rename',
+    t2.status === 400 && t2.body.field === 'name' && /read as a test venue/.test(t2.body.error) && venuesNamed('Test Night Pub').length === 0, t2);
+
+  section('6. HQ > HOSTS: the two forms, asked on the page, the words, one request id per filled form');
+  world();
+  var ELS = { vphTab: { hidden: true }, vphBody: { innerHTML: '' } };
+  var FORM = {};
+  globalThis.document = { readyState: 'complete', getElementById: function (id) { return ELS[id] || null; },
+    querySelector: function (sel) { return FORM[sel] || null; } };
+  globalThis.VP = { getClient: function () { return { auth: { getSession: function () { return Promise.resolve({ data: { session: { access_token: ADMIN } } }); } } }; } };
+  globalThis.VP_HOSTS_API = 'https://hq.example';
+  var ASKED = [], ANSWER = true;
+  globalThis.vpAsk = function (m) { ASKED.push(m); return Promise.resolve(ANSWER); };
+  var SENT = [];
+  function sentMade() { return SENT.filter(function (x) { return x.path !== '/admin/host-plan/list'; }); }
+  var underFetch = globalThis.fetch;
+  globalThis.fetch = function (url, opts) {
+    var u = String(url);
+    if (u.indexOf('https://hq.example/') !== 0) return underFetch(url, opts);
+    SENT.push({ path: u.slice('https://hq.example'.length), body: JSON.parse(opts.body) });
+    var h = (opts && opts.headers) || {};
+    return _d.fetch(req(u.slice('https://hq.example'.length), JSON.parse(opts.body), h.Authorization ? { Authorization: h.Authorization } : {}), ENV).then(function (r) {
+      return { ok: r.status >= 200 && r.status < 300, status: r.status, json: function () { return Promise.resolve(JSON.parse(r.body)); } };
+    });
+  };
+  (0, eval)(HQSRC);
+  var T = VPHostsHQ._t;
+  await VPHostsHQ.load();
+  var page = ELS.vphBody.innerHTML;
+  check('HQ shows Add host once, above the hosts, with name, business, mobile, email', (page.match(/data-vph-addhost/g) || []).length === 1 && /data-vph-hname/.test(page) && /data-vph-hbiz/.test(page) && /data-vph-hmob/.test(page) && /data-vph-hemail/.test(page)
+    && page.indexOf('data-vph-addhost') < page.indexOf('data-vph-host='), page.slice(0, 300));
+  check('...and "Add a pub for this host" on every host card', (page.match(/data-vph-shell="/g) || []).length === DB.vp_host_accounts.filter(function (h) { return h.status !== 'ended'; }).length && /Add a pub for this host/.test(page), (page.match(/data-vph-shell="/g) || []).length);
+  var sh = T.shellHtml({ id: HA, trading_name: 'Quiz Co A' });
+  check('...real or test has NO default (its first choice is the question), and neither do state and pub or club',
+    /<select data-vph-sreal="[^"]+" aria-label="Real or test"><option value="">Real or test\?<\/option>/.test(sh) && !/selected/.test(sh)
+    && /<option value="">State<\/option>/.test(sh) && /<option value="">Pub or club<\/option>/.test(sh), sh);
+  check('...a name with markup is escaped on the button', /data-name="&lt;b&gt;Q&quot;/.test(T.shellHtml({ id: HA, trading_name: '<b>Q"' })));
+  function fill(hostId, f, games, n) {
+    FORM['[data-vph-sname="' + hostId + '"]'] = { value: f.name }; FORM['[data-vph-ssub="' + hostId + '"]'] = { value: f.suburb };
+    FORM['[data-vph-sstate="' + hostId + '"]'] = { value: f.state }; FORM['[data-vph-spc="' + hostId + '"]'] = { value: f.postcode };
+    FORM['[data-vph-skind="' + hostId + '"]'] = { value: f.kind }; FORM['[data-vph-sreal="' + hostId + '"]'] = { value: f.real };
+    FORM['[data-vph-sgame="trivia"][data-host="' + hostId + '"]'] = { checked: games.indexOf('trivia') >= 0 };
+    FORM['[data-vph-sgame="musical"][data-host="' + hostId + '"]'] = { checked: games.indexOf('musical') >= 0 };
+    FORM['[data-vph-steams="' + hostId + '"]'] = { value: String(n) };
+  }
+  function btn(attrs, hostId) {
+    return { getAttribute: function (k) { return attrs[k] == null ? null : attrs[k]; }, id: '',
+      closest: function (s) { if (s === 'button') return this; if (s === '[data-vph-host]') return hostId ? { getAttribute: function () { return hostId; } } : null; return null; } };
+  }
+  async function click(attrs, hostId) { var b = btn(attrs, hostId); var r = T.onClick({ target: b }); if (r && r.then) await r; }
+  var F0 = { name: 'Page Pub', suburb: 'Palm Beach', state: 'QLD', postcode: '4221', kind: 'pub', real: '' };
+  fill(HA, F0, ['trivia'], 6); ASKED = []; SENT = [];
+  await click({ 'data-vph-act': 'shell', 'data-host': HA, 'data-name': 'Quiz Co A' }, HA);
+  check('real or test not chosen: the page says so in red, asks nothing and sends nothing', ASKED.length === 0 && SENT.length === 0 && T.S.msg[HA].text === 'Choose real or test.' && T.S.msg[HA].bad === true, T.S.msg[HA]);
+  F0.real = 'real'; fill(HA, F0, ['trivia'], 6); ANSWER = false;
+  await click({ 'data-vph-act': 'shell', 'data-host': HA, 'data-name': 'Quiz Co A' }, HA);
+  check('a REAL pub: asked on the page (vpAsk) in words that say REAL and that it counts as a customer; "no" sends nothing',
+    ASKED.length === 1 && /^Make Page Pub, Palm Beach QLD as a REAL pub billed by Quiz Co A, and put it on their plan\? It counts as a customer venue\. Nothing is sent to anyone\.$/.test(ASKED[0]) && SENT.length === 0 && venuesNamed('Page Pub').length === 0, ASKED);
+  ANSWER = true; ASKED = [];
+  await click({ 'data-vph-act': 'shell', 'data-host': HA, 'data-name': 'Quiz Co A' }, HA);
+  var pv = venuesNamed('Page Pub')[0] || {};
+  check('"yes": the page sends exactly the form (real true, the games, the teams, a request id) and the pub is made and linked',
+    sentMade().length === 1 && SENT[0].path === '/admin/host-plan/venue-shell' && SENT[0].body.real === true && SENT[0].body.postcode === '4221' && SENT[0].body.games.join() === 'trivia'
+    && SENT[0].body.team_count === 6 && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(SENT[0].body.request_id) && active(pv.id).length === 1, SENT);
+  check('...and says what was made, its TV address, the card and that its games wait for section 6',
+    /^Made Page Pub \(Palm Beach, TV address page-pub\) and put it on the plan\. Hosted by card made\. Its games wait until section 6/.test(T.S.msg[HA].text) && T.S.msg[HA].bad === false, T.S.msg[HA]);
+  var firstReq = SENT[0].body.request_id; SENT = [];
+  await click({ 'data-vph-act': 'shell', 'data-host': HA, 'data-name': 'Quiz Co A' }, HA);
+  check('a second tap on the same filled form: a NEW request id (the first went through), refused as the same pub, red',
+    SENT.length === 1 && SENT[0].body.request_id !== firstReq && T.S.msg[HA].bad === true && /already on venueplay for this host/.test(T.S.msg[HA].text) && venuesNamed('Page Pub').length === 1, [SENT, T.S.msg[HA]]);
+  var keptReq = SENT[0].body.request_id; SENT = [];
+  await click({ 'data-vph-act': 'shell', 'data-host': HA, 'data-name': 'Quiz Co A' }, HA);
+  check('...after a refusal the request id is KEPT (a retry of the same form is the same request)', SENT.length === 1 && SENT[0].body.request_id === keptReq, SENT);
+  var F1 = { name: 'Rehearsal Page Pub', suburb: 'Tugun', state: 'QLD', postcode: '4224', kind: 'pub', real: 'test' };
+  fill(HB, F1, ['trivia', 'musical'], 4); ASKED = []; SENT = [];
+  await click({ 'data-vph-act': 'shell', 'data-host': HB, 'data-name': 'Quiz Co B' }, HB);
+  check('a TEST pub: the ask says TEST and left out of every count; real false is sent; no section 6 words',
+    /as a TEST pub \(ours, left out of every count\) billed by Quiz Co B/.test(ASKED[0] || '') && SENT[0] && SENT[0].body.real === false && /test-rehearsal-page-pub/.test(T.S.msg[HB].text) && !/section 6/.test(T.S.msg[HB].text), [ASKED, SENT, T.S.msg[HB]]);
+  // Add host from the page.
+  FORM['[data-vph-hname]'] = { value: 'Dee' }; FORM['[data-vph-hbiz]'] = { value: 'Dee Quiz' }; FORM['[data-vph-hmob]'] = { value: '0491 570 007' }; FORM['[data-vph-hemail]'] = { value: '' };
+  ASKED = []; SENT = [];
+  await click({ 'data-vph-act': 'hostadd' }, null);
+  check('Add host: asked on the page first, then one host-add with the boxes, and the words say Setting up and nothing sent',
+    /^Add Dee Quiz as a host, signing in with 0491 570 007\? They start as Setting up\. Nothing is sent to them\.$/.test(ASKED[0] || '') && sentMade().length === 1 && SENT[0].path === '/admin/host-plan/host-add'
+    && SENT[0].body.mobile === '0491 570 007' && /^Added Dee Quiz, Setting up\. Their sign-in is that mobile\. Make them Live when ready\. Nothing was sent to them\.$/.test(T.S.msg['host-add'].text)
+    && DB.vp_host_accounts.filter(function (h) { return h.trading_name === 'Dee Quiz'; }).length === 1, [ASKED, SENT, T.S.msg['host-add']]);
+  FORM['[data-vph-hmob]'] = { value: '' }; SENT = []; ASKED = [];
+  await click({ 'data-vph-act': 'hostadd' }, null);
+  check('...a box left empty: red words, nothing asked or sent', SENT.length === 0 && ASKED.length === 0 && T.S.msg['host-add'].bad === true, T.S.msg['host-add']);
+  check('the page asks nothing with the browser\'s own dialogs', !/\b(confirm|alert|prompt)\s*\(/.test(HQSRC.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '')));
+  check('no em dash, lowercase venueplay in the new page words', !/—/.test(T.shellHtml({ id: HA, trading_name: 'x' }) + T.addHostHtml()) && !/VenuePlay|Venueplay/.test(T.shellHtml({ id: HA, trading_name: 'x' }) + T.addHostHtml() + T.shellAsk('h', F0)));
+
+  section('7. THE WORKER\'S SHAPE: one link path, routes behind the switch');
+  check('venue-link and the shell share ONE link core (vphVenueLinkCore), so every refusal is the same',
+    /async function vphAdminVenueLink\(request, env, json\) \{[\s\S]{0,300}return await vphVenueLinkCore\(env, a, _b\.body, json\);/.test(SRC) && (SRC.match(/vphVenueLinkCore\(env, a, Object\.assign\(\{\}, linkBody/g) || []).length === 2);
+  check('both new routes sit inside vphRoute (after its switch check)', /if \(!vphOn\(env\) \|\| request\.method !== 'POST'\) return json\(\{ error: 'not found' \}, 404\);[\s\S]{0,2500}'\/admin\/host-plan\/venue-shell'\)[\s\S]{0,200}'\/admin\/host-plan\/host-add'\)/.test(SRC));
+
+  print('');
+  if (bad) { print(bad + ' of ' + ran + ' CHECKS FAILED'); throw new Error(bad + ' failed'); }
+  print('ALL ' + ran + ' CHECKS PASSED');
+})().catch(function (e) { print('  FAIL ' + (e && e.message) + ' ' + (e && e.stack || e)); throw e; });
+drainMicrotasks();

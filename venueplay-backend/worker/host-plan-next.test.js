@@ -443,7 +443,8 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   check('advance: each host has a Record a bill button with an amount and a reference box', html.indexOf('data-vph-act="record" data-host="' + HA + '">Record a bill</button>') >= 0 && html.indexOf('data-vph-amt="' + HA + '"') >= 0 && html.indexOf('data-vph-ref="' + HA + '"') >= 0);
   check('...and no Record button for a timing that is not built', T.listHtml(Object.assign({}, l2, { bill_timing: 'arrears' })).indexOf('data-vph-act="record"') < 0);
   var paths = Object.keys(T.ACT).map(function (k) { return T.ACT[k]('x', 'y', [], 1)[0]; });
-  check('every button posts to an /admin/host-plan/ route the Worker has', paths.length === 8 && paths.every(function (p) { return p.indexOf('/admin/host-plan/') === 0 && SRC.indexOf("path === '" + p + "'") >= 0; }), paths);
+  check('every button posts to an /admin/host-plan/ route the Worker has', paths.length === 10 && // host-add and venue-shell (host-venue-shell.test.js)
+     paths.every(function (p) { return p.indexOf('/admin/host-plan/') === 0 && SRC.indexOf("path === '" + p + "'") >= 0; }), paths);
   check('the page calls the Worker only through those routes (no other path in the file)', (HQSRC.match(/"\/[a-z\-\/]+"/g) || []).every(function (p) { return p.indexOf('"/admin/host-plan/') === 0; }), HQSRC.match(/"\/[a-z\-\/]+"/g));
   CUR = ADMIN;
   var pl = await T.act(HB, T.ACT.plan(HB, true));
