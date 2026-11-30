@@ -1002,6 +1002,9 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
     r1up.status === 200 && r1F.status === 200 && r1F.body.total_cents === 8065 && r1F.body.month_cents === 5500 && r1p.length === 2
     && r1p[0].team_count === 6 && r1p[0].amount_cents === 1065 && r1p[0].count_at === 'link' && r1p[1].team_count === 6 && r1p[1].amount_cents === 1500 && r1p[1].count_at === 'link'
     && r1F.body.count_warnings.length === 0, r1F.body);
+  check('S-a: HQ\'s preview names the days and month of each catch-up line, its teams and its money (HQ writes the invoice from it)',
+    T.previewWords(r1F.body).indexOf(' Catch-up for days no bill has charged yet: Shell Arms Three 10 to 31 December 2026, 6 teams, 22 of 31 days, $10.65; Shell Arms Three all of January 2027, 6 teams, 31 of 31 days, $15.00.') >= 0
+    && T.previewWords(r1F.body).indexOf('last period') < 0, T.previewWords(r1F.body));
   var r1R = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2027-02-01', period_end: '2027-03-01', amount_cents: 8065 }, ADMIN);
   var r1Old = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2027-02-01', period_end: '2027-03-01', amount_cents: 9774 }, ADMIN);
   check('R1: the record takes $80.65 (the same function), the lines are kept with count_at link; the old $97.74 is not a figure the server gives',
@@ -1051,6 +1054,7 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   check('R1 boundary hours: V3 31 Dec 23:30 Bris = 1 of 31 days at 6 (48c) + January at 6 ($15.00); V5 1 Jan 00:30 Bris = no December day, January at 4 ($10.00); both raised on 10 Jan count from February only ($30.00 + $25.00 + $17.50 + $25.48 = $97.98)',
     r1B.status === 200 && r1Bp.length === 3 && r1Bp[0].venue_id === V3 && r1Bp[0].from === '2026-12-31' && r1Bp[0].days === 1 && r1Bp[0].amount_cents === 48 && r1Bp[1].amount_cents === 1500
     && r1Bp[2].venue_id === V5b && r1Bp[2].from === '2027-01-01' && r1Bp[2].amount_cents === 1000 && r1B.body.month_cents === 7250 && r1B.body.total_cents === 9798, r1Bp);
+  check('S-a: a one-day catch-up line is named by its day (31 December 2026)', T.previewWords(r1B.body).indexOf('Shell Arms Three 31 December 2026, 6 teams, 1 of 31 days, $0.48; Shell Arms Three all of January 2027, 6 teams') >= 0, T.previewWords(r1B.body));
   // The fallback: the link's audit row is missing (an old link, or a lost audit write): today's count, and HQ is told.
   await a2(6);
   onDay('2027-01-15');

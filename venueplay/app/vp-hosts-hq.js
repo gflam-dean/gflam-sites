@@ -88,10 +88,16 @@
   /* A catch-up line that had to use today's team count (the count at link was not found): one line per venue, red
      (review 30 Nov round 3, R1). */
   function countWarn(j) { return ((j && j.count_warnings) || []).map(function (w) { return " " + w.words; }).join(""); }
+  /* Which days a catch-up line covers, by name, so HQ can write the invoice from it (review 30 Nov round 3, S-a: a line
+     can be up to two months back). "10 to 31 December 2026", "31 December 2026", "all of January 2027". */
+  function lineWhen(x) {
+    var d1 = +String(x.from || "").slice(8, 10), last = d1 + (x.days || 0) - 1, m = monthName(x.from);
+    return x.days === x.of_days ? "all of " + m : x.days === 1 ? d1 + " " + m : d1 + " to " + last + " " + m;
+  }
   function previewWords(j) {
     var part = j.part_month || [];
     return "Month ahead: " + teams(j.teams) + " across " + (j.venues || []).length + ((j.venues || []).length === 1 ? " venue" : " venues") + ", " + money(j.month_cents) + " at " + money(j.rate_cents) + " a team."
-      + (part.length ? " Part-month for venues added last period: " + part.map(function (x) { return x.name + " " + x.days + " of " + x.of_days + " days " + money(x.amount_cents); }).join("; ") + "." : "")
+      + (part.length ? " Catch-up for days no bill has charged yet: " + part.map(function (x) { return x.name + " " + lineWhen(x) + ", " + teams(x.team_count) + ", " + x.days + " of " + x.of_days + " days, " + money(x.amount_cents); }).join("; ") + "." : "")
       + (j.missed && j.missed.words ? " " + j.missed.words : "")
       + countWarn(j)
       + " Total " + money(j.total_cents) + ". To record it, type " + money(j.total_cents) + "." + (j.plan_on ? "" : " The plan is off for this host.");
