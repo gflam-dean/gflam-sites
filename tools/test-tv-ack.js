@@ -301,7 +301,8 @@ CONSOLES.forEach(function (C) {
     standingDown: function () { return false; }, tvBuzz: function () { return false; }, playerCount: function () { return 0; },
     bcast: function () {}, VP_PICKUP: null, TVC: { heard: function () {}, onAir: function () { return true; }, release: function () {}, render: function () {}, whenShowing: function () {} }, VPSign: null, VPHostedBy: null,
     noteTvAudio: function () {}, sendClaimPending: function () {}, showConfirmedWin: function () {}, callerSendWin: function () {},
-    lostClear: function () {}, lostArm: function () {}   // games-G2/G2b's lost bar (836): absent here, called once merged
+    lostClear: function () {}, lostArm: function () {},   // games-G2/G2b's lost bar (836): absent here, called once merged
+    tvCountdown: function () { return false; }, tvSound: function () { return false; }   // 254/283's countdown switch: trivia's TV hello replays it once merged
   };
   var names = Object.keys(env);
   var src;
