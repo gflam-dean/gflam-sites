@@ -122,8 +122,8 @@ async function main() {
   W = boot(); ANSWER = contract({ resendQuiet: true }); fill(GOOD); await W.VPHostSignup.begin(); EL.hc1.value = '4'; await W.VPHostSignup.resend();
   var qWords = EL.hCerr.textContent, qBox = EL.hc1.value; await typeCode('123456');
   var qStart = POSTS.filter(function (p) { return p.path === '/host-signup/verify'; }).pop().body.start_id;
-  check('Send it again when NOTHING went (the quiet ok, no new start): never "We\'ve sent a new code"; the can\'t-send-just-now words, the typed box kept, the same start kept (review fix round 2 SHOULD)',
-    !/new code/.test(qWords) && /can.t send a code just now\. Please try again later\./.test(qWords) && qBox === '4' && qStart === 'aaaaaaaa-0000-4000-8000-000000000001', [qWords, qBox, qStart]);
+  check('Send it again when NOTHING went (the quiet ok, no new start): never "We\'ve sent a new code"; the try-later-or-change-your-details words (the start may have run out, when only change your details works; fix round 3), the typed box kept, the same start kept (review fix round 2 SHOULD)',
+    !/sent a new code/.test(qWords) && qWords === 'No new code just now. Try later, or change your details to start again.' && qBox === '4' && qStart === 'aaaaaaaa-0000-4000-8000-000000000001', [qWords, qBox, qStart]);
   W = boot(); ANSWER = contract(); fill(GOOD); await W.VPHostSignup.begin();
   EL.hc1.value = '1'; await W.VPHostSignup.check();
   check('fewer than 6 numbers: asked for all 6, nothing posted', /6 numbers/.test(EL.hCerr.textContent) && POSTS.filter(function (p) { return p.path === '/host-signup/verify'; }).length === 0);

@@ -35345,6 +35345,10 @@ MUTATIONS = [
      '    S.spent = body.turnstile;\n',
      '',
      'the page forgets which token it spent, so change your details never resets it'),
+    ('test-host-signup-page.js', 'venueplay/app/vp-host-signup.js',
+     '      err("hCerr", (j && j.off && j.error) || WORDS.resendLater);\n',
+     '      err("hCerr", (j && j.off && j.error) || WORDS.later);\n',
+     'a resend that sent nothing (the start ran out after 30 minutes) only says try later, never change your details'),
     # ---- 30 Nov 2026 (queue/host-signup, INBOX 854/973, slice S2): the host sign-up Worker routes, tools/test-host-signup-worker.js
     ('test-host-signup-worker.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      "function vhsOn(env) { return String(env.HOST_SIGNUP || '').trim().toLowerCase() === 'on' && !vpsStartOff(env); }",
