@@ -44,7 +44,7 @@
     end:    function (linkId, reason) { return ["/admin/host-plan/venue-end", { link_id: linkId, reason: reason || "" }]; },
     preview: function (hostId, ps, pe) { return ["/admin/host-plan/bill-preview", { host_id: hostId, period_start: ps, period_end: pe }]; },
     record: function (hostId, ps, pe, amountCents, ref) { return ["/admin/host-plan/bill-record", { host_id: hostId, period_start: ps, period_end: pe, amount_cents: amountCents, reference: ref || "" }]; },
-    bstatus: function (billId, st) { return ["/admin/host-plan/bill-status", { bill_id: billId, status: st }]; }
+    bstatus: function (billId, st, reason) { return ["/admin/host-plan/bill-status", st === "void" ? { bill_id: billId, status: st, reason: reason || "" } : { bill_id: billId, status: st }]; }
   };
   /* "$30", "30.5", "30.50" -> cents; anything else (more than 2 decimals, a minus, words) -> null. */
   function cents(v) {
@@ -229,8 +229,13 @@
     }
     if (kind === "bstatus") {
       var to = t.getAttribute("data-to");
-      if (to === "void" && root.confirm && !root.confirm("Void this bill? It stays on record as void.")) return;
-      return act(hostId, ACT.bstatus(t.getAttribute("data-bill"), to));
+      var why = "";
+      if (to === "void") {
+        if (!root.prompt) return;
+        why = String(root.prompt("Void this bill? It stays on record as void and cannot be undone. Say why:", "") || "").trim();
+        if (!why) return;
+      }
+      return act(hostId, ACT.bstatus(t.getAttribute("data-bill"), to, why));
     }
   }
   function start() {

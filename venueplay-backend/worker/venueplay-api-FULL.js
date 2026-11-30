@@ -30018,6 +30018,8 @@ async function vphAdminBillRecord(request, env, json) {
   if (x.host.billing_mode !== 'manual') return json({ error: 'Only hand billing exists for hosts. Nothing was recorded.' }, 409);
   const amount = typeof b.amount_cents === 'number' ? b.amount_cents : NaN;
   if (!Number.isInteger(amount) || amount < 0 || amount > 100000000) return json({ error: 'The amount billed, in cents.' }, 400);
+  // Nothing to bill: a $0 bill would only block the month (review 30 Nov, SHOULD).
+  if (x.bill.total_cents === 0) return json({ error: 'Nothing to bill for ' + vphMonthName(x.ps) + ': ' + x.host.trading_name + ' has no venue on the plan. Nothing was recorded.' }, 409);
   // HQ types the amount from the preview; the server works it out again and refuses any other figure (rule 4).
   if (amount !== x.bill.total_cents) return json({ error: 'That amount is not what this period comes to (' + vphMoney(x.bill.total_cents) + '). Preview it again: counts may have changed. Nothing was recorded.', total_cents: x.bill.total_cents }, 409);
   // No two live bills may cover the same day (review 30 Nov, finding 2): the unique index only stops the same start date.
@@ -30050,7 +30052,10 @@ async function vphAdminBillRecord(request, env, json) {
   return json({ ok: true, bill: bill, decreases_applied: applied, decreases_not_applied: notApplied });
 }
 
-/* POST /admin/host-plan/bill-status { bill_id, status: invoiced | paid | void } */
+/* POST /admin/host-plan/bill-status { bill_id, status: invoiced | paid | void, reason (void only) }
+   Void is final: nothing moves out of void, and paid never goes back to invoiced. A void needs a reason in words
+   (review 30 Nov, SHOULD: a paid month voided and recorded again is billed twice unless someone says why); the reason
+   goes in the audit row (vp_host_events.detail), no migration. */
 async function vphAdminBillStatus(request, env, json) {
   const a = await vphAdmin(request, env); if (a.error) return json({ error: a.error }, a.status);
   const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
@@ -30058,12 +30063,14 @@ async function vphAdminBillStatus(request, env, json) {
   if (!VPH_UUID.test(id)) return json({ error: 'Which bill?' }, 400);
   const from = { invoiced: ['recorded'], paid: ['recorded', 'invoiced'], void: ['recorded', 'invoiced', 'paid'] }[to];
   if (!from) return json({ error: 'Status is invoiced, paid or void.' }, 400);
+  const reason = to === 'void' ? vphText(_b.body.reason, 200) : null;
+  if (to === 'void' && !reason) return json({ error: 'Say why this bill is being voided. Nothing was changed.' }, 400);
   const patch = { status: to };
   if (to === 'paid') patch.paid_at = new Date().toISOString();
   if (to === 'void') patch.voided_at = new Date().toISOString();
   const out = await vphWrite(env, 'PATCH', 'vp_host_bills', 'id=eq.' + encodeURIComponent(id) + '&status=in.(' + from.join(',') + ')', patch);
   const row = Array.isArray(out) ? out[0] : null;
   if (!row) return json({ error: 'That bill cannot move to ' + to + ' from where it is.' }, 409);
-  await vphEvent(env, row.host_id, null, 'host_bill_' + to, { bill_id: id }, a.actorId, a.label);
+  await vphEvent(env, row.host_id, null, 'host_bill_' + to, reason ? { bill_id: id, reason: reason } : { bill_id: id }, a.actorId, a.label);
   return json({ ok: true, bill: row });
 }

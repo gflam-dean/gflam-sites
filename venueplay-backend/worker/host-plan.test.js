@@ -255,7 +255,7 @@ var ROUTES = ['/host-plan/me', '/host-plan/venue-save', '/host-plan/brand-save',
   var paid = await call('/admin/host-plan/bill-status', { bill_id: bid, status: 'paid' }, ADMIN);
   var back = await call('/admin/host-plan/bill-status', { bill_id: bid, status: 'invoiced' }, ADMIN);
   check('a bill moves to paid, and never back from paid to invoiced', paid.status === 200 && DB.vp_host_bills[0].status === 'paid' && back.status === 409 && DB.vp_host_bills[0].status === 'paid', [paid, back]);
-  var vd = await call('/admin/host-plan/bill-status', { bill_id: bid, status: 'void' }, ADMIN);
+  var vd = await call('/admin/host-plan/bill-status', { bill_id: bid, status: 'void', reason: 'invoice sent to the wrong host' }, ADMIN);
   var again = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 3750 }, ADMIN);
   check('a void bill can be re-recorded', vd.status === 200 && again.status === 200 && DB.vp_host_bills.length === 2, [vd, again]);
   var odd = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-15', period_end: '2027-01-15', amount_cents: 3750 }, ADMIN);

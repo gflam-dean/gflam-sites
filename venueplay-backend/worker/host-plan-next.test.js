@@ -479,7 +479,7 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   var bp = await T.act(HA, T.ACT.bstatus(b0.id, 'paid'));
   var bback = await T.act(HA, T.ACT.bstatus(b0.id, 'invoiced'));
   check('Paid, and a paid bill never goes back to invoiced (the Worker refuses, the words shown)', !bp.error && DB.vp_host_bills[0].status === 'paid' && !!bback.error && T.S.msg[HA].bad === true && DB.vp_host_bills[0].status === 'paid', [bp, bback]);
-  check('Void asks first, and stops on No', /if \(to === "void" && root\.confirm && !root\.confirm\("Void this bill\? It stays on record as void\."\)\) return;/.test(HQSRC));
+  check('Void asks first for a reason, and stops on Cancel or an empty reason', /why = String\(root\.prompt\("Void this bill\? It stays on record as void and cannot be undone\. Say why:", ""\) \|\| ""\)\.trim\(\);\n        if \(!why\) return;/.test(HQSRC));
   check('Record asks first with the amount and period, and stops on No', /if \(root\.confirm && !root\.confirm\("Record a bill of " \+ money\(r\.act\[1\]\.amount_cents\)[^\n]*Nothing is charged or sent\."\)\) return;/.test(HQSRC));
   var en3 = await T.act(HA, T.ACT.end(DB.vp_host_venues[2].id, 'HQ'));
   check('Take off the plan ends the link and the access with it', !en3.error && DB.vp_host_venues[2].status === 'ended' && en3.access === 'removed', en3);
@@ -674,6 +674,34 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   var mRec = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2027-02-01', period_end: '2027-03-01', amount_cents: 4500 }, ADMIN);
   check('...and it records (a missed month never stops a host\'s bills for good)', mRec.status === 200 && DB.vp_host_bills.length === 2, mRec);
   check('the HQ tab shows the missed-month words in the preview', /No bill was recorded for January 2027, so this bill has no part-month line\./.test(T.previewWords(mFeb.body)), T.previewWords(mFeb.body));
+
+  // SHOULDs: a $0 bill is refused; void is final; a void needs a reason (kept in the audit row).
+  world();
+  DB.vp_host_venues = DB.vp_host_venues.filter(function (l) { return l.host_id !== HA; });
+  var z0 = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 0 }, ADMIN);
+  check('SHOULD: a $0 bill (no venue on the plan) is refused, nothing recorded', z0.status === 409 && /Nothing to bill for December 2026/.test(z0.body.error) && DB.vp_host_bills.length === 0, z0);
+  world();
+  await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 3000 }, ADMIN);
+  var vb = DB.vp_host_bills[0].id;
+  var vNo = await call('/admin/host-plan/bill-status', { bill_id: vb, status: 'void' }, ADMIN);
+  var vBlank = await call('/admin/host-plan/bill-status', { bill_id: vb, status: 'void', reason: '   ' }, ADMIN);
+  check('SHOULD: Void with no reason (or only spaces) is refused, the bill unchanged', vNo.status === 400 && vBlank.status === 400 && /Say why/.test(vNo.body.error) && DB.vp_host_bills[0].status === 'recorded', [vNo, vBlank]);
+  await call('/admin/host-plan/bill-status', { bill_id: vb, status: 'paid' }, ADMIN);
+  var vOk = await call('/admin/host-plan/bill-status', { bill_id: vb, status: 'void', reason: 'paid twice by mistake <b>' }, ADMIN);
+  var vEv = ev('host_bill_void')[0] || {};
+  check('SHOULD: a paid bill voided with a reason: void, and the reason is in the audit row (markup stripped)',
+    vOk.status === 200 && DB.vp_host_bills[0].status === 'void' && !!DB.vp_host_bills[0].voided_at && vEv.detail && vEv.detail.bill_id === vb && vEv.detail.reason === 'paid twice by mistake b', vEv);
+  var vPaid = await call('/admin/host-plan/bill-status', { bill_id: vb, status: 'paid' }, ADMIN);
+  var vInv = await call('/admin/host-plan/bill-status', { bill_id: vb, status: 'invoiced' }, ADMIN);
+  var vAgain = await call('/admin/host-plan/bill-status', { bill_id: vb, status: 'void', reason: 'again' }, ADMIN);
+  check('SHOULD: void is final: void to paid, void to invoiced and void to void are all refused (409), still void',
+    vPaid.status === 409 && vInv.status === 409 && vAgain.status === 409 && DB.vp_host_bills[0].status === 'void', [vPaid.status, vInv.status, vAgain.status]);
+  world();
+  await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 3000 }, ADMIN);
+  await call('/admin/host-plan/bill-status', { bill_id: DB.vp_host_bills[0].id, status: 'paid' }, ADMIN);
+  var pInv = await call('/admin/host-plan/bill-status', { bill_id: DB.vp_host_bills[0].id, status: 'invoiced' }, ADMIN);
+  check('SHOULD: a paid bill cannot go back to invoiced', pInv.status === 409 && DB.vp_host_bills[0].status === 'paid', pInv);
+  check('the Void button sends the reason (and only Void does)', JSON.stringify(T.ACT.bstatus('b', 'void', 'why')[1]) === '{"bill_id":"b","status":"void","reason":"why"}' && JSON.stringify(T.ACT.bstatus('b', 'paid', 'why')[1]) === '{"bill_id":"b","status":"paid"}');
 
   print('');
   if (bad) { print(bad + ' of ' + ran + ' CHECKS FAILED'); throw new Error(bad + ' failed'); }
