@@ -11,7 +11,10 @@
                   first); with it off, Record a bill is not offered
      venue-link   put a venue on a host's plan (the Worker refuses a venue with its own account or group)
      venue-access Give access: the host's login runs the games at that venue
-     venue-end    take a venue off the host's plan
+     venue-end    take a venue off the host's plan; its answer says left_alone when the venue now has no login at all
+                  and no account of its own (host leaves L1): HQ shows one line saying so
+     Close host   (host leaves L2) no route of its own: venue-end for each of the host's venues, one after another, then
+                  host-save status ended. Each step is idempotent, so a close that stops half way finishes on a second tap
      bill-preview what a hand bill for a period would cover (writes nothing)
      bill-record  Record a bill: the amount HQ typed from the preview; the Worker works it out again and refuses any other
      bill-status  a recorded bill moves to invoiced, paid or void
@@ -27,7 +30,7 @@
   "use strict";
   var doc = root.document;
   var API = root.VP_HOSTS_API || "https://api.venueplay.com.au";
-  var S = { data: null, loading: false, msg: {}, preview: {} };
+  var S = { data: null, loading: false, msg: {}, preview: {}, note: null };
   var GAMES = [["trivia", "Trivia"], ["musical", "Musical bingo"]];   // trivia first, always
   var STATUS = { pending: "Setting up", active: "Live", paused: "Paused", ended: "Closed" };
   var UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
@@ -67,6 +70,14 @@
     no_login: "Hosted by card: no login yet. Tap Give access once they have signed in.",
     failed: "Hosted by card: could not make the card. Tap Give access to try again."
   };
+  /* HOST LEAVES (builds/DESK-PREP-1DEC.md B1), words for Dean's yes. L1: a venue left with no login and no account. */
+  var LEFT_ALONE_WORDS = "{venue} has no host and no venueplay account now. Offer it its own account, or close it.";
+  function leftAloneWords(name) { return LEFT_ALONE_WORDS.replace("{venue}", name || "This venue"); }
+  /* L2: Close host. */
+  function closeAsk(name, n) {
+    return "Close " + name + "? " + (n ? (n === 1 ? "Their 1 venue is" : "Their " + n + " venues are") + " taken off the plan and their access there goes. " : "")
+      + "Hand billing goes off. Bills already recorded stay. Nothing is charged or sent.";
+  }
   function brandWords(b) { return BRAND_WORDS[b] ? " " + BRAND_WORDS[b] : ""; }
   function gamesText(g) { return GAMES.filter(function (x) { return (g || []).indexOf(x[0]) >= 0; }).map(function (x) { return x[1]; }).join(", ") || "None"; }
 
@@ -196,6 +207,7 @@
       + '<div class="note" style="margin:2px 0 0">' + esc(h.contact_name || "") + (h.src ? " · from " + esc(h.src) : "") + " · " + esc(teams(h.total_teams)) + " across " + venues.length + (venues.length === 1 ? " venue" : " venues") + "</div></div>"
       + '<span class="sp"></span>'
       + billingSwitchHtml(h)
+      + '<button class="btn ghost" data-vph-act="close" data-host="' + id + '" data-name="' + esc(h.trading_name) + '">Close host</button> '
       + '<select data-vph-act="status" data-host="' + id + '" aria-label="Status">'
       + ["pending", "active", "paused"].map(function (s) { return '<option value="' + s + '"' + (h.status === s ? " selected" : "") + ">" + STATUS[s] + "</option>"; }).join("")
       + "</select></div>"
@@ -228,6 +240,7 @@
     var hosts = (d.hosts || []).filter(function (h) { return h.status !== "ended"; });
     return '<div class="rowbetween" style="margin-bottom:12px"><div class="lblk" style="margin:0">Hosts on the host plan</div><span class="sp"></span>'
       + '<button class="btn ghost" id="vphRefresh">Refresh</button></div>'
+      + (S.note ? '<div class="note" data-vph-note style="margin:0 0 12px' + (S.note.bad ? ";color:#FF6B6B" : "") + '">' + esc(S.note.text) + "</div>" : "")
       + '<div class="note" style="margin:0 0 12px">Trivia hosts who pay for the venues they run that are not on venueplay, '
       + esc(money(d.rate_cents)) + " a team a month. A venue with its own venueplay account adds its host free on Account &gt; People.</div>"
       + (hosts.length ? hosts.map(function (h) { return hostHtml(h, d.bill_timing); }).join("")
@@ -302,16 +315,53 @@
         : a[0] === "/admin/host-plan/manual-billing" ? (j.plan_on ? "Hand billing is on for this host." : "Hand billing is off for this host.")
         : (a[0] === "/admin/host-plan/venue-link" || a[0] === "/admin/host-plan/venue-access") ? "Done." + brandWords(j.brand)
         : "Done.";
+      // Host leaves L1: the venue taken off now has nobody who can run a game there, and no account. Red: HQ must act.
+      var alone = a[0] === "/admin/host-plan/venue-end" && j.left_alone === true;
+      if (alone) words += " " + leftAloneWords(j.venue_name);
       // A missed month is money not charged: red, like a warning (review 30 Nov round 2, S1). So is a recorded bill with a
       // catch-up line at today's count (round 4, F1).
       var recWarn = a[0] === "/admin/host-plan/bill-record" && !j.warning ? countWarn(j) : "";
-      S.msg[hostId] = { text: words + recWarn, bad: !!j.warning || !!(a[0] === "/admin/host-plan/bill-preview" && (j.missed || countWarn(j))) || !!recWarn };
+      S.msg[hostId] = { text: words + recWarn, bad: !!j.warning || !!(a[0] === "/admin/host-plan/bill-preview" && (j.missed || countWarn(j))) || !!recWarn || alone };
       if (j.brand === "failed") S.msg[hostId].bad = true;   // the card could not be made: HQ must see it (review S3)
       if (a[0] === "/admin/host-plan/bill-preview") { S.preview[hostId] = j; draw(); return j; }
       return load().then(function () { draw(); return j; });
     });
   }
   function q(sel) { return doc.querySelector(sel); }
+  function findHost(id) { var hs = (S.data && S.data.hosts) || []; for (var i = 0; i < hs.length; i++) if (hs[i].id === id) return hs[i]; return null; }
+  /* HOST LEAVES L2: CLOSE HOST. The existing routes in order, one at a time: venue-end for each venue on the host's plan
+     (a link already ended by an earlier, half-done tap answers 404 and counts as done), then host-save status ended,
+     which the Worker refuses while any link is still active. The first other error stops it: nothing after it is sent,
+     and the words say so; a second tap finishes the job. A closed host leaves the list, so the result goes in the
+     tab's own note line, with a left-alone line for each venue that now has nobody. */
+  function closeHost(hostId, name) {
+    var h = findHost(hostId), venues = ((h && h.venues) || []).slice(), alone = [], i = 0;
+    name = name || (h && h.trading_name) || "this host";
+    return ask(closeAsk(name, venues.length)).then(function (yes) {
+      if (!yes) return;
+      S.note = null;
+      function stop(where, j) {
+        say(hostId, name + ": stopped " + where + ". " + j.error + " Nothing after that was changed. Tap Close host again to finish." + alone.map(function (n) { return " " + leftAloneWords(n); }).join(""), true);
+        return j;
+      }
+      function next() {
+        if (i >= venues.length) {
+          return send(ACT.status(hostId, "ended")).then(function (j) {
+            if (j.error) return stop("before the host was closed", j);
+            S.note = { text: name + " is closed." + alone.map(function (n) { return " " + leftAloneWords(n); }).join(""), bad: alone.length > 0 };
+            return load().then(function () { draw(); return j; });
+          });
+        }
+        var v = venues[i++];
+        return send(ACT.end(v.link_id, "HQ: host closed")).then(function (j) {
+          if (j.error && j._status !== 404) return stop("at " + (v.name || "a venue"), j);
+          if (j.left_alone === true) alone.push(j.venue_name || v.name);
+          return next();
+        });
+      }
+      return next();
+    });
+  }
   /* EVERY QUESTION IS ASKED ON THE PAGE (vp-ask.js, loaded by hq.html), never with the browser's own dialogs: a native
      dialog stops the whole page and a kiosk browser answers it "no" without a word (the gate's rule). Each resolves to
      the answer; with no helper on the page the answer is no, so nothing is sent. */
@@ -330,6 +380,7 @@
       });
     }
     if (kind === "access") return act(hostId, ACT.access(t.getAttribute("data-link")));
+    if (kind === "close") return closeHost(hostId, t.getAttribute("data-name"));
     if (kind === "end") {
       var link = t.getAttribute("data-link");
       return ask("Take " + (t.getAttribute("data-name") || "this venue") + " off this host's plan? Their access there goes too.").then(function (yes) {
@@ -390,6 +441,6 @@
     })();
   }
 
-  root.VPHostsHQ = { load: load, _t: { S: S, listHtml: listHtml, hostHtml: hostHtml, ACT: ACT, act: act, onClick: onClick, cents: cents, recordFrom: recordFrom, previewWords: previewWords, voidWarning: voidWarning, countAsk: countAsk, billingSwitchHtml: billingSwitchHtml, billingAskWords: billingAsk, hqTvName: hqTvName, brandWords: brandWords } };
+  root.VPHostsHQ = { load: load, _t: { S: S, listHtml: listHtml, hostHtml: hostHtml, ACT: ACT, act: act, onClick: onClick, cents: cents, recordFrom: recordFrom, previewWords: previewWords, voidWarning: voidWarning, countAsk: countAsk, billingSwitchHtml: billingSwitchHtml, billingAskWords: billingAsk, hqTvName: hqTvName, brandWords: brandWords, closeHost: closeHost, closeAsk: closeAsk, leftAloneWords: leftAloneWords } };
   if (doc && doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", start); else if (doc) start();
 })(typeof window !== "undefined" ? window : this);

@@ -94,6 +94,17 @@
     paused: "Your host plan is paused, so nothing can be changed just now. Call us on 07\u00a05228\u00a03667 to start it again."   // the number never breaks over two lines (seen at 390)
   };
   var LEAVE_WORDS = "A venue taken off part way through a month we have already billed stays on that bill.";
+  /* HOST LEAVES L3 (builds/DESK-PREP-1DEC.md B1), for Dean's yes: a venue taken off this month that is on this month's
+     bill (the Worker's left_on_bill: the bill line's own name and the Brisbane day it was taken off; never an amount). */
+  var LEFT_WORDS = "Taken off on {date}. It stays on this month's bill.";
+  var MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+  function dayWords(d){ d = String(d || ""); if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return ""; return (+d.slice(8, 10)) + " " + MONTHS[+d.slice(5, 7) - 1] + " " + d.slice(0, 4); }
+  function leftCard(v){
+    var c = el("div", "card"); c.setAttribute("data-hp-left", "");
+    c.appendChild(el("h2", null, v.name || "A venue"));
+    c.appendChild(el("p", "note", LEFT_WORDS.replace("{date}", dayWords(v.ended_on) || "this month")));
+    return c;
+  }
   var body = document.getElementById("hpBody"), sub = document.getElementById("hpSub");
 
   function el(tag, cls, text){ var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
@@ -244,6 +255,7 @@
     body.appendChild(brandCard(j.brand));
     if (!j.venues.length) body.appendChild(el("div", "card", "No venues on your host plan yet. We add them with you."));
     j.venues.forEach(function(v){ body.appendChild(venueCard(v)); });
+    (Array.isArray(j.left_on_bill) ? j.left_on_bill : []).forEach(function(v){ body.appendChild(leftCard(v)); });
     body.appendChild(billsCard(j.bills || []));
   }
   function load(){ api("/host-plan/me", {}).then(show); }
