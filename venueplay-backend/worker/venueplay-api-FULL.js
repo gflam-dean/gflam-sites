@@ -5053,8 +5053,76 @@ async function vhsHold(env, json, p, why) {
   } catch (e) { console.log('[host-signup] hold ticket not made'); }
   return json({ ok: true, outcome: 'held', message: VHS_WORDS.held });
 }
-/* The welcome text + email (slice S3). Here: nothing sent yet. */
-async function vhsAccountReady(env, p, authUserId) { return { texted: false, emailed: false }; }
+/* THE WELCOME (slice S3): ONE email (emails/welcome-host.html, Resend, from hello@send.venueplay.com.au) and ONE text from the
+   venueplay sender, straight away at any hour (Dean, 27 Nov 2026: a self sign-up gets both at once; the send window is for
+   texts HQ starts). NEVER TWICE: the ledger row (vp_admin_audit host_signup_ready_sent on login:<id>) is read first (a read
+   that fails counts as sent) and WRITTEN BEFORE anything goes, so a crash between the two can never send twice; a ledger
+   that will not take the row sends nothing. The text has no link (they sign in by code), names the business in their own
+   letters cut to 50, and skips an opted-out number. Nothing here can stop the done screen: every failure is caught. */
+const VHS_READY_ACTION = 'host_signup_ready_sent';
+const VHS_READY_ANY_HOUR = true;   // Dean 27 Nov 2026: self sign-ups any hour
+function vhsReadyText(business, emailed) {
+  return 'Welcome to venueplay! Your host account for ' + vpsReadyVenueWords(business) + ' is ready. Sign in any time at venueplay.com.au/app, we\'ll text a code to this mobile.'
+    + (emailed ? ' We\'ve emailed your login too, check your junk folder.' : '');
+}
+async function vhsReadySentBefore(env, authUserId) {
+  try {
+    const res = await fetch(env.SUPABASE_URL + '/rest/v1/vp_admin_audit?target=eq.' + encodeURIComponent('login:' + authUserId) +
+      '&action=eq.' + VHS_READY_ACTION + '&select=id&limit=1', { method: 'GET', headers: vpaHeaders(env) });
+    if (!res || !res.ok) return true;   // cannot tell: counts as sent
+    const rows = await res.json();
+    return !Array.isArray(rows) || rows.length > 0;
+  } catch (e) { return true; }
+}
+async function vhsRenderReady(env, p) {
+  const site = (env.SITE_URL || 'https://venueplay.com.au').replace(/\/+$/, '');
+  const res = await fetch(site + '/emails/welcome-host.html');
+  if (!res || !res.ok) return null;
+  let page = String(await res.text()).replace(/^\s*<!--[\s\S]*?-->\s*/, '');
+  const first = String(p.nm || '').trim().split(/\s+/)[0];
+  const words = vpaProspectPhone(p.m) || '';
+  page = page
+    .replace(/{{greeting}}/g, first ? 'Hi ' + vpaEsc(first) + ',' : 'Hi there,')
+    .replace(/{{business_name}}/g, vpaEsc(p.b || 'your business'))
+    .replace(/{{login_mobile}}/g, vpaEsc(words))
+    .replace(/{{signin_url}}/g, site + vhsSigninUrl(p.m))
+    .replace(/{{terms_url}}/g, site + '/terms')
+    .replace(/{{privacy_url}}/g, site + '/privacy')
+    .replace(/\{\{unsubscribe_url\}\}/g, site + '/unsubscribe?e=' + encodeURIComponent(p.e))
+    .replace(/{{signoff}}/g, vpaProspectSignoff(''));
+  const subject = 'Welcome to venueplay';
+  return { subject: subject, html: vpaEmailDocument(page, subject) };
+}
+async function vhsAccountReady(env, p, authUserId) {
+  const out = { texted: false, emailed: false };
+  try {
+    if (!VHS_READY_ANY_HOUR || !authUserId) return out;
+    if (await vhsReadySentBefore(env, authUserId)) return Object.assign(out, { skipped: 'sent before, or could not check' });
+    const to = vpaNormaliseMobileAU(p.m);
+    const canText = vpaIsAuMobileE164(to) && (vpaHasMobileMessage(env) || vpaHasClickSend(env)) && !(await vpaSmsOptedOut(env, to));
+    const canMail = !!(p.e && env.RESEND_API_KEY);
+    if (!canText && !canMail) return Object.assign(out, { skipped: 'no way to reach them' });
+    const claimed = await vpaAudit(env, { actorId: null, label: 'Host sign-up' }, VHS_READY_ACTION, 'login:' + authUserId,
+      { to_last3: String(to || '').slice(-3), src: p.s || 'hosts' });
+    if (!claimed) return Object.assign(out, { skipped: 'the ledger did not take the row' });
+    if (canMail) {
+      const msg = await vhsRenderReady(env, p);
+      if (msg) {
+        const res = await fetch('https://api.resend.com/emails', { method: 'POST',
+          headers: { 'Authorization': 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ from: VPA_PROSPECT_FROM, to: [p.e], reply_to: VPA_PROSPECT_REPLY_TO, subject: msg.subject, html: msg.html, text: helpPlainFromHtml(msg.html) }) });
+        out.emailed = !!(res && res.ok);
+      }
+    }
+    if (canText) {
+      let r;
+      try { r = await vpaSendSms(env, to, vhsReadyText(p.b, out.emailed), 'host-ready-' + String(authUserId).slice(0, 8)); } catch (e) { r = { ok: false }; }
+      out.texted = !!(r && r.ok);
+      if (r && r.blocked) await vpaSmsRecordOptOut(env, to, null);
+    }
+  } catch (e) { console.log('[host-signup] ready: not sent'); }
+  return { texted: out.texted, emailed: out.emailed };
+}
 
 async function vhsVerify(request, env, json) {
   if (!vhsOn(env)) return vhsOff(json);

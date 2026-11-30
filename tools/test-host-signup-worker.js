@@ -19,6 +19,8 @@ URL = function (u) { u = String(u); var q = u.indexOf('?'), sp = {}; var base = 
 Response = function (body, init) { this.body = body; this.status = (init && init.status) || 200; this.headers = (init && init.headers) || {}; };
 Response.redirect = function (u, s) { return { redirect: u, status: s }; };
 load('tools/rig-billing-worker.js');
+TPL['welcome-host.html'] = readFile('venueplay/emails/welcome-host.html');
+var MM = [], MM_FAIL = false, MM_BLOCK = false, AUDIT_READ_DOWN = false, AUDIT_WRITE_DOWN = false;
 var LOGS = [];
 console.log = function () { LOGS.push([].slice.call(arguments).join(' ')); };
 if (typeof TextEncoder === 'undefined') { TextEncoder = function () {}; TextEncoder.prototype.encode = function (s) { s = unescape(encodeURIComponent(String(s))); var a = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; }; }
@@ -37,6 +39,12 @@ var rigFetch = globalThis.fetch;
 function RS(st, b) { return Promise.resolve({ ok: st < 300, status: st, json: function () { return Promise.resolve(b); }, text: function () { return Promise.resolve(JSON.stringify(b)); } }); }
 globalThis.fetch = function (url, opts) {
   var u = String(url), method = (opts && opts.method) || 'GET';
+  if (u.indexOf('api.mobilemessage.com.au/v1/messages') !== -1) {
+    var mm = JSON.parse(opts.body).messages[0]; if (!MM_FAIL) MM.push(mm);
+    return RS(MM_FAIL ? 500 : 200, MM_FAIL ? {} : { results: [{ status: MM_BLOCK ? 'blocked' : 'success', message_id: 'mm_' + MM.length }] });
+  }
+  if (AUDIT_READ_DOWN && method === 'GET' && u.indexOf('/rest/v1/vp_admin_audit?') !== -1 && u.indexOf('host_signup_ready_sent') !== -1) return RS(503, {});
+  if (AUDIT_WRITE_DOWN && method === 'POST' && /\/rest\/v1\/vp_admin_audit$/.test(u) && /host_signup_ready_sent/.test(opts.body)) return RS(503, {});
   if (u.indexOf('sms-hook.example') !== -1) { TEXTS.push({ body: JSON.parse(opts.body) }); return RS(200, {}); }
   if (u.indexOf('/rest/v1/rpc/vp_help_hit') !== -1) { var hb = JSON.parse(opts.body); HITS[hb.p_key] = (HITS[hb.p_key] || 0) + 1; return RS(200, HITS[hb.p_key] <= hb.p_limit); }
   if (u.indexOf('challenges.cloudflare.com') !== -1) return RS(200, { success: JSON.parse(opts.body).response === 'human' });
@@ -68,6 +76,8 @@ function world(on) {
   ENV.SEND_SMS_HOOK_URL = 'https://sms-hook.example/'; ENV.SEND_SMS_HOOK_SECRET = 'dGVzdC1zZWNyZXQtb25seQ==';
   if (on === false) delete ENV.HOST_SIGNUP; else ENV.HOST_SIGNUP = on || 'on';
   delete ENV.HOST_SIGNUP_CARD;
+  ENV.MOBILEMESSAGE_USERNAME = 'mm-user'; ENV.MOBILEMESSAGE_PASSWORD = 'mm-pass'; delete ENV.CLICKSEND_USERNAME;
+  MM = []; MM_FAIL = false; MM_BLOCK = false; AUDIT_READ_DOWN = false; AUDIT_WRITE_DOWN = false;
 }
 function req(path, body, headers) {
   var h = {}; for (var k in (headers || {})) h[k.toLowerCase()] = headers[k];
@@ -212,6 +222,43 @@ async function main() {
   check('the old code dies with the resend; the new one works', oldTry.status === 410 && newTry.body.outcome === 'made', [oldTry, newTry]);
   var rsj = await call('/host-signup/resend', { start_id: 'junk' });
   check('a resend for a start that is not one: the same ok answer, nothing sent', rsj.body.ok && !rsj.body.start_id && TEXTS.length === 2);
+
+  section('4b. The welcome: one email and one text, straight away at any hour, never twice (slice S3)');
+  world();
+  var realNow3 = Date.now; Date.now = function () { return Date.parse('2026-12-01T17:12:00.000Z'); };   // 03:12 in Brisbane
+  var w1 = await call('/host-signup/begin', four()), wv = await call('/host-signup/verify', { start_id: w1.body.start_id, code: lastCode() });
+  Date.now = realNow3;
+  var mails = sent.filter(function (m) { return (m.to || [])[0] === 'sam@rocktrivia.example'; });
+  check('at 3am Brisbane: ONE welcome email to the typed address, from hello@send.venueplay.com.au, and ONE text to the proven mobile; the done screen says both went', mails.length === 1 && /hello@send\.venueplay\.com\.au/.test(mails[0].from) && MM.length === 1 && MM[0].to === '+61412345678' && wv.body.ready.texted === true && wv.body.ready.emailed === true, [mails.length, MM, wv.body.ready]);
+  var html = mails[0] ? mails[0].html : '';
+  check('the email: Hi Sam, the business, the mobile as 0412 345 678, ONE sign-in button to the text-code sign-in for that mobile', /Hi Sam,/.test(html) && /host account for Rock Trivia is ready/.test(html) && /0412 345 678/.test(html) && (html.match(/Sign in to venueplay<\/a>/g) || []).length === 1 && /href="https:\/\/www\.venueplay\.com\.au\/app\/\?signin=sms#m=0412345678"/.test(html), html.slice(0, 200));
+  check('the email has no phone number, no price, no card ask, no free trial, no "expires", no em dash, no merge field left, lowercase venueplay', !/\b0[2378][ -]?\d{4}[ -]?\d{4}\b|tel:|\$\d|card|free (month|trial)|expires|\{\{|—|–|&mdash;/i.test(html.replace(/0412 345 678/g, '')) && !/VenuePlay|Venueplay|Gflam/.test(html), html.match(/tel:|\$\d|card|expires|\{\{|VenuePlay|Gflam/));
+  check('the text: the business, sign in by code, says the email went, no link', /^Welcome to venueplay! Your host account for Rock Trivia is ready\. Sign in any time at venueplay\.com\.au\/app, we'll text a code to this mobile\. We've emailed your login too, check your junk folder\.$/.test(MM[0] ? MM[0].message : '') && !/https?:/.test(MM[0] ? MM[0].message : ''), MM[0]);
+  var led = audit('host_signup_ready_sent');
+  check('one ledger row on login:<id>, last 3 digits only', led.length === 1 && led[0].target === 'login:' + AUTH[0].id && led[0].detail.to_last3 === '678' && JSON.stringify(led).indexOf('412345678') === -1, led);
+  var w2 = await call('/host-signup/begin', four()); await call('/host-signup/verify', { start_id: w2.body.start_id, code: lastCode() });
+  check('signing up again (already a host): no second email or text', sent.filter(function (m) { return (m.to || [])[0] === 'sam@rocktrivia.example'; }).length === 1 && MM.length === 1);
+  world(); AUDIT_READ_DOWN = true;
+  var w3 = await call('/host-signup/begin', four()), w3v = await call('/host-signup/verify', { start_id: w3.body.start_id, code: lastCode() });
+  check('the ledger cannot be read: nothing sent (fails closed), the account is still made', w3v.body.outcome === 'made' && MM.length === 0 && sent.length === 0, w3v.body);
+  world(); AUDIT_WRITE_DOWN = true;
+  var w4 = await call('/host-signup/begin', four()), w4v = await call('/host-signup/verify', { start_id: w4.body.start_id, code: lastCode() });
+  check('the ledger will not take the row: nothing sent (it is written BEFORE anything goes)', w4v.body.outcome === 'made' && MM.length === 0 && sent.length === 0, w4v.body);
+  world(); DB.vp_admin_audit.push({ action: 'sms_opted_out', target: 'sms:+61412345678', detail: {} });
+  var w5 = await call('/host-signup/begin', four()), w5v = await call('/host-signup/verify', { start_id: w5.body.start_id, code: lastCode() });
+  check('an opted-out mobile: the email goes, no text', MM.length === 0 && sent.length === 1 && w5v.body.ready.emailed === true && w5v.body.ready.texted === false, w5v.body.ready);
+  world(); delete ENV.RESEND_API_KEY;
+  var w6 = await call('/host-signup/begin', four()), w6v = await call('/host-signup/verify', { start_id: w6.body.start_id, code: lastCode() }); ENV.RESEND_API_KEY = 'k';
+  check('no email set up: the text goes without the "emailed too" line', MM.length === 1 && !/emailed/.test(MM[0].message) && w6v.body.ready.texted === true, MM);
+  world(); MM_FAIL = true;
+  var w7 = await call('/host-signup/begin', four()), w7v = await call('/host-signup/verify', { start_id: w7.body.start_id, code: lastCode() });
+  check('the text provider fails: the done screen still shows (made), texted false', w7v.body.outcome === 'made' && w7v.body.ready.texted === false, w7v.body);
+  world(); MM_BLOCK = true;
+  await (async function () { var b = await call('/host-signup/begin', four()); await call('/host-signup/verify', { start_id: b.body.start_id, code: lastCode() }); })();
+  check('Mobile Message says blocked: the number is recorded as do-not-text', audit('sms_opted_out').length === 1 && audit('sms_opted_out')[0].target === 'sms:+61412345678');
+  world(); var b8w = await call('/host-signup/begin', four({ business: 'Rock <b>Trivia</b> http://x.example' })); await call('/host-signup/verify', { start_id: b8w.body.start_id, code: lastCode() });
+  var m8 = sent[0] ? sent[0].html : '';
+  check('what they typed is escaped in the email and stripped to plain letters in the text (no tag, no link)', m8.indexOf('<b>Trivia</b>') === -1 && /Rock &lt;b&gt;Trivia/.test(m8) && MM[0] && !/<|https?:|\.example/.test(MM[0].message), [m8.match(/Rock[^<]{0,40}/), MM[0]]);
 
   section('4. The card step is a contract only; nothing logged that names a person');
   world();

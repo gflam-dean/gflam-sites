@@ -2776,7 +2776,7 @@
   "counted_by": "lines"
  },
  "tools/test-host-signup-worker.js": {
-  "checks": 43,
+  "checks": 56,
   "counted_by": "lines"
  }
 }
