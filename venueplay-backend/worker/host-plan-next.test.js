@@ -9,6 +9,9 @@
      2. the host runs the games at a linked venue: linking gives the host's OWN login a host-role staff row (never
         manager), ending takes away only the row the host plan made and rotates that venue's screen key, a venue that
         has its own account since keeps it, another kind of row is never changed, Give access (HQ only) for the rest
+     3. HQ > Hosts (vp-hosts-hq.js): its own tab, hidden while the switch is off or for a role the Worker refuses;
+        names escaped; no way to record a bill until Dean answers billing timing (VPH_BILL_TIMING null); every button
+        posts to a real /admin/host-plan/ route and is run through the real Worker
      (further sections are added slice by slice)
 
    Run from the repo root:  jsc venueplay-backend/worker/host-plan-next.test.js */
@@ -268,6 +271,64 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   var off = await call('/admin/host-plan/venue-access', { link_id: LA1 }, ADMIN);
   check('OFF: venue-access answers the unknown-route 404 and makes no request', off.status === 404 && off.body.error === 'not found' && LOG.length === 0, off);
   ENV.VPH_HOST_PLAN = '1';
+
+  section('3. HQ > HOSTS (venueplay/app/vp-hosts-hq.js): its own tab, hidden unless the Worker answers; every button through the real Worker');
+  world();
+  var HQSRC = readFile('venueplay/app/vp-hosts-hq.js');
+  var ELS = {}, CUR = ADMIN;
+  globalThis.document = { readyState: 'complete', getElementById: function (id) { return ELS[id] || null; }, querySelector: function () { return null; } };
+  globalThis.VP = { getClient: function () { return { auth: { getSession: function () { return Promise.resolve({ data: { session: CUR ? { access_token: CUR } : null } }); } } }; } };
+  globalThis.VP_HOSTS_API = 'https://hq.example';
+  var underFetch = globalThis.fetch;
+  globalThis.fetch = function (url, opts) {
+    var u = String(url);
+    if (u.indexOf('https://hq.example/') !== 0) return underFetch(url, opts);
+    var h = (opts && opts.headers) || {};
+    return _d.fetch(req(u.slice('https://hq.example'.length), JSON.parse(opts.body), h.Authorization ? { Authorization: h.Authorization } : {}), ENV).then(function (r) {
+      return { ok: r.status >= 200 && r.status < 300, status: r.status, json: function () { return Promise.resolve(JSON.parse(r.body)); } };
+    });
+  };
+  (0, eval)(HQSRC);
+  var T = VPHostsHQ._t;
+  check('the module loads with no HQ page around it and adds nothing (no #hqNav)', !!T && Object.keys(ELS).length === 0);
+  ELS.vphTab = { hidden: true }; ELS.vphBody = { innerHTML: '' };
+  delete ENV.VPH_HOST_PLAN;
+  var l0 = await VPHostsHQ.load();
+  check('switch OFF: the list answers 404 and the Hosts tab stays hidden, nothing drawn', l0._status === 404 && ELS.vphTab.hidden === true && ELS.vphBody.innerHTML === '', [l0, ELS.vphTab]);
+  ENV.VPH_HOST_PLAN = '1'; CUR = STAFFADM;
+  var l1 = await VPHostsHQ.load();
+  check('a staff admin (not owner or accounts): 403 and the tab stays hidden', l1._status === 403 && ELS.vphTab.hidden === true, l1);
+  CUR = ACCTS;
+  DB.vp_host_accounts[1].trading_name = '<img src=x onerror=alert(1)>';
+  var l2 = await VPHostsHQ.load();
+  var html = ELS.vphBody.innerHTML;
+  check('accounts: the tab shows and every host is drawn', l2.ok === true && ELS.vphTab.hidden === false && html.indexOf('Quiz Co A') >= 0 && html.indexOf('data-vph-host="' + HA + '"') >= 0, [l2.ok, ELS.vphTab]);
+  check('a host\'s name is escaped (no markup from the database reaches the page)', html.indexOf('<img src=x') < 0 && html.indexOf('&lt;img src=x onerror=alert(1)&gt;') >= 0, html.slice(0, 300));
+  check('the Worker says bill_timing null (Dean has not answered), and the tab says recording waits for Dean', l2.bill_timing === null && /data-vph-norecord/.test(html) && /waits for Dean/.test(html), l2.bill_timing);
+  check('there is NO way to record a bill or move its status from this tab', HQSRC.indexOf('bill-record') < 0 && HQSRC.indexOf('bill-status') < 0 && !/Record a bill<\/button>/.test(html));
+  check('with an answer set, the waiting note goes (and still no Record button)', !/data-vph-norecord/.test(T.listHtml(Object.assign({}, l2, { bill_timing: 'arrears' }))) && T.listHtml(Object.assign({}, l2, { bill_timing: 'arrears' })).indexOf('bill-record') < 0);
+  var paths = Object.keys(T.ACT).map(function (k) { return T.ACT[k]('x', 'y', [], 1)[0]; });
+  check('every button posts to an /admin/host-plan/ route the Worker has', paths.length === 6 && paths.every(function (p) { return p.indexOf('/admin/host-plan/') === 0 && SRC.indexOf("path === '" + p + "'") >= 0; }), paths);
+  check('the page calls the Worker only through those routes (no other path in the file)', (HQSRC.match(/"\/[a-z\-\/]+"/g) || []).every(function (p) { return p.indexOf('"/admin/host-plan/') === 0; }), HQSRC.match(/"\/[a-z\-\/]+"/g));
+  CUR = ADMIN;
+  var pl = await T.act(HB, T.ACT.plan(HB, true));
+  check('Switch plan on: host B\'s plan is on, audited', !pl.error && DB.vp_host_accounts[1].plan_on === true && ev('host_saved').length === 1, pl);
+  var stt = await T.act(HB, T.ACT.status(HB, 'paused'));
+  check('the status picker pauses a host', !stt.error && DB.vp_host_accounts[1].status === 'paused', stt);
+  var lnk = await T.act(HA, T.ACT.link(HA, V3, ['trivia'], 7));
+  check('Add venue links it with the games and teams, and the host gets access', !lnk.error && DB.vp_host_venues.length === 3 && DB.vp_host_venues[2].team_count === 7 && lnk.access === 'made', lnk);
+  var lpay = await T.act(HA, T.ACT.link(HA, VPAY, ['trivia'], 7));
+  check('...a venue with its own account is refused, and the words are shown on that host', lpay.error && /own venueplay account/.test(T.S.msg[HA].text) && T.S.msg[HA].bad === true && DB.vp_host_venues.length === 3, lpay);
+  var acc = await T.act(HA, T.ACT.access(LA1));
+  check('Give access on an older link makes the host row', !acc.error && acc.access === 'made' && DB.vp_venue_staff.some(function (r) { return r.venue_id === V1 && r.auth_user_id === HOSTA && r.role === 'host'; }), acc);
+  var pv = await T.act(HA, T.ACT.preview(HA, '2026-12-01', '2027-01-01'));
+  check('Preview a bill shows the teams and the suggested amount, and records nothing', !pv.error && pv.teams === 19 && /\$47\.50/.test(T.S.msg[HA].text) && DB.vp_host_bills.length === 0, [pv, T.S.msg[HA]]);
+  var en3 = await T.act(HA, T.ACT.end(DB.vp_host_venues[2].id, 'HQ'));
+  check('Take off the plan ends the link and the access with it', !en3.error && DB.vp_host_venues[2].status === 'ended' && en3.access === 'removed', en3);
+  check('the End button asks first, and stops on No', /if \(root\.confirm && !root\.confirm\("Take " \+[^\n]*\)\) return;/.test(HQSRC));
+  check('hq.html loads the module once, after the help desk', (readFile('venueplay/app/hq.html').match(/<script src="vp-hosts-hq\.js"><\/script>/g) || []).length === 1);
+  check('the tab is made hidden and only shown on an ok list', /b\.id = "vphTab"; b\.hidden = true;/.test(HQSRC) && /if \(!d\.ok\) \{ if \(tab\) tab\.hidden = true; return d; \}/.test(HQSRC));
+  globalThis.fetch = underFetch;
 
   print('');
   if (bad) { print(bad + ' of ' + ran + ' CHECKS FAILED'); throw new Error(bad + ' failed'); }

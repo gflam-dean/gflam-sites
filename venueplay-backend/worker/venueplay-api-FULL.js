@@ -29453,6 +29453,11 @@ const VPH_DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
    on HQ's hand bill; HQ types what it actually billed, and that is what is recorded. */
 const VPH_TEAM_RATE_CENTS = 250;
 const VPH_STATUSES = ['pending', 'active', 'paused', 'ended'];
+/* WHEN HQ BILLS A HOST: an OPEN QUESTION for Dean (host-build-30nov.md, review finding 4). 'arrears' = the bill is for the
+   month just run; 'advance' = the bill is for the month ahead. Neither is built as the default: null means not decided,
+   and HQ's Hosts tab then offers no Record a bill button (vp-hosts-hq.js reads bill_timing from /admin/host-plan/list).
+   The decrease rule in vphAdminBillRecord is main's and is unchanged; it is right for arrears. */
+const VPH_BILL_TIMING = null;
 const VPH_UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 
 function vphOn(env) { return !!(env && String(env.VPH_HOST_PLAN || '') === '1'); }
@@ -29717,7 +29722,7 @@ async function vphAdminList(request, env, json) {
   const links = await vpaSelectAll(env, 'vp_host_venues', 'status=eq.active&select=id,host_id,venue_id,games,nights,team_count,pending_team_count,status,started_at&order=started_at.asc,id.asc');
   const bills = await vpaSelectAll(env, 'vp_host_bills', 'select=id,host_id,period_start,period_end,teams,rate_cents,amount_cents,status,reference,created_at&order=period_start.desc,id.asc');
   const byId = await vphVenuesById(env, Array.from(new Set(links.map((l) => l.venue_id))));
-  return json({ ok: true, rate_cents: VPH_TEAM_RATE_CENTS, hosts: hosts.map((x) => {
+  return json({ ok: true, rate_cents: VPH_TEAM_RATE_CENTS, bill_timing: VPH_BILL_TIMING, hosts: hosts.map((x) => {
     const mine = links.filter((l) => l.host_id === x.id);
     return Object.assign({}, x, { venues: mine.map((l) => vphPublicLink(l, byId)),
       total_teams: mine.reduce((s, l) => s + l.team_count, 0),

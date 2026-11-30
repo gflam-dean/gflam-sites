@@ -1,0 +1,198 @@
+/* ============================================================================
+   HQ > HOSTS: THE HOST PLAN (host-build-30nov.md Job 2 "HQ tab buttons for the vph routes"; migration 235).
+   Loaded by app/hq.html with one line, like the help desk: this file adds its own tab and its own pane.
+
+   A trivia host or trivia company pays for the venues it runs that are NOT on venueplay. HQ sees every host here and
+   uses the Worker's own routes (POST /admin/host-plan/*, owner or accounts only; the Worker decides who may):
+     list         every host, their venues, team counts and bills
+     host-save    switch a host's plan on or off, and its status (pending, active, paused)
+     venue-link   put a venue on a host's plan (the Worker refuses a venue with its own account or group)
+     venue-access Give access: the host's login runs the games at that venue
+     venue-end    take a venue off the host's plan
+     bill-preview what a hand bill for a period would cover (writes nothing)
+   RECORDING A BILL IS NOT HERE. Whether HQ bills a host for the month just run or the month ahead is Dean's open
+   question; the Worker says bill_timing null until it is answered, and until then this tab shows no Record button.
+
+   SWITCHED OFF, NOTHING SHOWS. The tab stays hidden unless /admin/host-plan/list answers ok: while VPH_HOST_PLAN is off
+   the Worker answers 404, and an HQ role it refuses answers 401/403. Nothing here holds player data.
+   House rules: no em dashes; lowercase venueplay; trivia before musical bingo; every value escaped.
+   ========================================================================== */
+(function (root) {
+  "use strict";
+  var doc = root.document;
+  var API = root.VP_HOSTS_API || "https://api.venueplay.com.au";
+  var S = { data: null, loading: false, msg: {} };
+  var GAMES = [["trivia", "Trivia"], ["musical", "Musical bingo"]];   // trivia first, always
+  var STATUS = { pending: "Setting up", active: "Live", paused: "Paused", ended: "Closed" };
+  var UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+
+  function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g,function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
+  function $(id) { return doc.getElementById(id); }
+  function teams(n) { n = n || 0; return n + (n === 1 ? " team" : " teams"); }
+  function money(c) { return "$" + ((c || 0) / 100).toFixed(2); }
+  function gamesText(g) { return GAMES.filter(function (x) { return (g || []).indexOf(x[0]) >= 0; }).map(function (x) { return x[1]; }).join(", ") || "None"; }
+
+  /* ---- what each button sends: one place, so the test reads the same bodies the page sends ---- */
+  var ACT = {
+    plan:   function (id, on) { return ["/admin/host-plan/host-save", { id: id, plan_on: on === true }]; },
+    status: function (id, st) { return ["/admin/host-plan/host-save", { id: id, status: st }]; },
+    link:   function (hostId, venueId, games, teamCount) { return ["/admin/host-plan/venue-link", { host_id: hostId, venue_id: venueId, games: games, team_count: teamCount }]; },
+    access: function (linkId) { return ["/admin/host-plan/venue-access", { link_id: linkId }]; },
+    end:    function (linkId, reason) { return ["/admin/host-plan/venue-end", { link_id: linkId, reason: reason || "" }]; },
+    preview: function (hostId, ps, pe) { return ["/admin/host-plan/bill-preview", { host_id: hostId, period_start: ps, period_end: pe }]; }
+  };
+
+  function venueRow(h, v) {
+    return '<tr data-vph-link="' + esc(v.link_id) + '"><td><b>' + esc(v.name) + "</b></td><td>" + esc(gamesText(v.games)) + "</td>"
+      + "<td>" + esc(teams(v.team_count)) + (v.pending_team_count ? '<div class="note" style="margin:2px 0 0">going down to ' + esc(teams(v.pending_team_count)) + " from the next bill</div>" : "") + "</td>"
+      + '<td><button class="btn ghost" data-vph-act="access" data-link="' + esc(v.link_id) + '">Give access</button> '
+      + '<button class="btn ghost" data-vph-act="end" data-link="' + esc(v.link_id) + '" data-name="' + esc(v.name) + '">Take off the plan</button></td></tr>';
+  }
+  function hostHtml(h, timing) {
+    var id = esc(h.id), m = S.msg[h.id];
+    var venues = h.venues || [];
+    return '<div class="panel pad" data-vph-host="' + id + '" style="margin-bottom:14px">'
+      + '<div class="rowbetween"><div><b style="font-size:16px">' + esc(h.trading_name) + "</b>"
+      + ' <span class="badge" data-vph-status>' + esc(STATUS[h.status] || h.status) + "</span>"
+      + (h.plan_on ? ' <span class="badge vphb-on" data-vph-plan="on">Plan on</span>' : ' <span class="badge" data-vph-plan="off">Plan off</span>')
+      + '<div class="note" style="margin:2px 0 0">' + esc(h.contact_name || "") + (h.src ? " · from " + esc(h.src) : "") + " · " + esc(teams(h.total_teams)) + " across " + venues.length + (venues.length === 1 ? " venue" : " venues") + "</div></div>"
+      + '<span class="sp"></span>'
+      + '<button class="btn ghost" data-vph-act="plan" data-host="' + id + '" data-on="' + (h.plan_on ? "0" : "1") + '">' + (h.plan_on ? "Switch plan off" : "Switch plan on") + "</button> "
+      + '<select data-vph-act="status" data-host="' + id + '" aria-label="Status">'
+      + ["pending", "active", "paused"].map(function (s) { return '<option value="' + s + '"' + (h.status === s ? " selected" : "") + ">" + STATUS[s] + "</option>"; }).join("")
+      + "</select></div>"
+      + (venues.length
+        ? '<div class="tscroll" style="margin-top:10px"><table class="vphtable"><thead><tr><th>Venue</th><th>Games</th><th>Teams</th><th></th></tr></thead><tbody>'
+          + venues.map(function (v) { return venueRow(h, v); }).join("") + "</tbody></table></div>"
+        : '<div class="note" style="margin:10px 0 0">No venues on this host\'s plan yet.</div>')
+      + '<div class="filterbar" style="margin-top:12px"><input type="text" data-vph-venue="' + id + '" placeholder="Venue id" aria-label="Venue id" maxlength="36"> '
+      + GAMES.map(function (g) { return '<label class="note" style="margin:0"><input type="checkbox" data-vph-game="' + g[0] + '" data-host="' + id + '"' + (g[0] === "trivia" ? " checked" : "") + "> " + g[1] + "</label>"; }).join(" ")
+      + ' <input type="number" min="1" max="500" value="10" data-vph-teams="' + id + '" aria-label="Teams" style="width:80px"> '
+      + '<button class="btn" data-vph-act="link" data-host="' + id + '">Add venue</button></div>'
+      + '<div class="filterbar" style="margin-top:8px"><input type="date" data-vph-ps="' + id + '" aria-label="Period start"> <input type="date" data-vph-pe="' + id + '" aria-label="Period end"> '
+      + '<button class="btn ghost" data-vph-act="preview" data-host="' + id + '">Preview a bill</button>'
+      + (timing ? "" : ' <span class="note" style="margin:0" data-vph-norecord>Recording a bill waits for Dean: billed for the month just run, or the month ahead?</span>')
+      + "</div>"
+      + ((h.bills || []).length ? '<div class="note" style="margin:8px 0 0">Bills: ' + h.bills.map(function (b) { return esc(b.period_start) + " " + esc(money(b.amount_cents)) + " (" + esc(b.status) + ")"; }).join(", ") + "</div>" : "")
+      + '<div class="note" data-vph-msg="' + id + '" style="margin:8px 0 0' + (m && m.bad ? ";color:#FF6B6B" : "") + '">' + esc(m ? m.text : "") + "</div>"
+      + "</div>";
+  }
+  function listHtml(d) {
+    if (d.error) return '<div class="panel pad"><div class="empty" style="border:none;background:none" id="vphErr">' + esc(d.error) + "</div></div>";
+    var hosts = (d.hosts || []).filter(function (h) { return h.status !== "ended"; });
+    return '<div class="rowbetween" style="margin-bottom:12px"><div class="lblk" style="margin:0">Hosts on the host plan</div><span class="sp"></span>'
+      + '<button class="btn ghost" id="vphRefresh">Refresh</button></div>'
+      + '<div class="note" style="margin:0 0 12px">Trivia hosts who pay for the venues they run that are not on venueplay, '
+      + esc(money(d.rate_cents)) + " a team a month. A venue with its own venueplay account adds its host free on Account &gt; People.</div>"
+      + (hosts.length ? hosts.map(function (h) { return hostHtml(h, d.bill_timing); }).join("")
+        : '<div class="panel pad"><div class="empty" style="border:none;background:none">No hosts yet.</div></div>');
+  }
+
+  /* ---- the Worker ---- */
+  function token() {
+    try { return root.VP.getClient().auth.getSession().then(function (r) { return (r && r.data && r.data.session && r.data.session.access_token) || ""; }); }
+    catch (e) { return Promise.resolve(""); }
+  }
+  function post(path, body) {
+    return token().then(function (t) {
+      var h = { "Content-Type": "application/json" }; if (t) h.Authorization = "Bearer " + t;
+      return root.fetch(API + path, { method: "POST", headers: h, body: JSON.stringify(body || {}) });
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        j._status = r.status;
+        if (!r.ok && !j.error) j.error = "That did not go through (" + r.status + "). Try again.";
+        return j;
+      });
+    }).catch(function () { return { error: "Could not reach the server. Try again in a minute." }; });
+  }
+  function send(a) { return post(a[0], a[1]); }
+
+  function addTab() {
+    var nav = $("hqNav"); if (!nav || $("vphTab")) return;
+    var b = doc.createElement("button"); b.setAttribute("data-pane", "hosts"); b.id = "vphTab"; b.hidden = true; b.textContent = "Hosts";
+    var lab = $("showTestWrap"); nav.insertBefore(b, lab && lab.parentNode === nav ? lab : null);
+    nav.addEventListener("click", function (e) {
+      var t = e.target.closest && e.target.closest("button"); if (!t || !t.getAttribute("data-pane")) return;
+      if (t.getAttribute("data-pane") === "hosts") {
+        // hq.html's own switcher does not know this pane: hide every pane it has, and ours shows (as the help desk does).
+        Array.prototype.forEach.call(doc.querySelectorAll('[id^="pane"]'), function (p) { if (p.id !== "paneHosts") p.classList.add("hidden"); });
+        Array.prototype.forEach.call(nav.querySelectorAll("button[data-pane]"), function (x) { x.classList.toggle("on", x === t); });
+        showPane(true); load();
+      } else showPane(false);
+    });
+  }
+  function showPane(on) { var p = $("paneHosts"); if (p) p.classList.toggle("hidden", !on); }
+  function addPane() {
+    if ($("paneHosts")) return;
+    var host = $("paneVenues") ? $("paneVenues").parentNode : doc.body;
+    var p = doc.createElement("div"); p.id = "paneHosts"; p.className = "hidden";
+    p.innerHTML = "<style>.badge.vphb-on{background:rgba(53,208,127,.12);color:var(--win);border:1px solid rgba(53,208,127,.4)}"
+      + ".vphtable td{vertical-align:top;overflow-wrap:anywhere}#paneHosts .filterbar{flex-wrap:wrap;gap:8px}</style>"
+      + '<div id="vphBody"><div class="note">Loading hosts...</div></div>';
+    host.appendChild(p);
+    p.addEventListener("click", onClick);
+    p.addEventListener("change", function (e) { var t = e.target; if (t && t.getAttribute && t.getAttribute("data-vph-act") === "status") act(t.getAttribute("data-host"), ACT.status(t.getAttribute("data-host"), t.value)); });
+  }
+  function draw() { var body = $("vphBody"); if (body && S.data) body.innerHTML = listHtml(S.data); }
+  function load() {
+    if (S.loading) return S.loading;
+    S.loading = post("/admin/host-plan/list", {}).then(function (d) {
+      S.loading = false;
+      var tab = $("vphTab");
+      // Switched off (404), or not for this HQ role (401/403), or not reachable: no tab at all.
+      if (!d.ok) { if (tab) tab.hidden = true; return d; }
+      if (tab) tab.hidden = false;
+      S.data = d; draw();
+      return d;
+    });
+    return S.loading;
+  }
+  function say(hostId, text, isBad) { S.msg[hostId] = { text: text, bad: !!isBad }; draw(); }
+  function act(hostId, a) {
+    return send(a).then(function (j) {
+      if (j.error) { say(hostId, j.error, true); return j; }
+      var words = j.warning ? j.warning : a[0] === "/admin/host-plan/bill-preview"
+        ? "This period would cover " + teams(j.teams) + " across " + (j.venues || []).length + " venues: " + money(j.suggested_cents) + " at " + money(j.rate_cents) + " a team." + (j.plan_on ? "" : " The plan is off for this host.")
+        : "Done.";
+      S.msg[hostId] = { text: words, bad: !!j.warning };
+      if (a[0] === "/admin/host-plan/bill-preview") { draw(); return j; }
+      return load().then(function () { draw(); return j; });
+    });
+  }
+  function q(sel) { return doc.querySelector(sel); }
+  function onClick(e) {
+    var t = e.target.closest && e.target.closest("button"); if (!t) return;
+    if (t.id === "vphRefresh") { load(); return; }
+    var kind = t.getAttribute("data-vph-act"); if (!kind) return;
+    var row = t.closest("[data-vph-host]"), hostId = row ? row.getAttribute("data-vph-host") : "";
+    if (kind === "plan") return act(hostId, ACT.plan(hostId, t.getAttribute("data-on") === "1"));
+    if (kind === "access") return act(hostId, ACT.access(t.getAttribute("data-link")));
+    if (kind === "end") {
+      if (root.confirm && !root.confirm("Take " + (t.getAttribute("data-name") || "this venue") + " off this host's plan? Their access there goes too.")) return;
+      return act(hostId, ACT.end(t.getAttribute("data-link"), "HQ"));
+    }
+    if (kind === "link") {
+      var vid = String((q('[data-vph-venue="' + hostId + '"]') || {}).value || "").trim();
+      if (!UUID.test(vid)) return say(hostId, "Put in the venue's id (from its row on All venues).", true);
+      var games = GAMES.map(function (g) { return g[0]; }).filter(function (g) { var b = q('[data-vph-game="' + g + '"][data-host="' + hostId + '"]'); return b && b.checked; });
+      var n = parseInt((q('[data-vph-teams="' + hostId + '"]') || {}).value, 10);
+      return act(hostId, ACT.link(hostId, vid, games, n));
+    }
+    if (kind === "preview") {
+      var ps = (q('[data-vph-ps="' + hostId + '"]') || {}).value, pe = (q('[data-vph-pe="' + hostId + '"]') || {}).value;
+      return act(hostId, ACT.preview(hostId, ps, pe));
+    }
+  }
+  function start() {
+    if (!$("hqNav")) return;
+    addTab(); addPane();
+    var tries = 0;
+    (function wait() {
+      try { if (root.VP && root.VP.getClient) { token().then(function (t) { if (t) load(); else if (tries++ < 40) root.setTimeout(wait, 500); }); return; } } catch (e) {}
+      if (tries++ < 40) root.setTimeout(wait, 500);
+    })();
+  }
+
+  root.VPHostsHQ = { load: load, _t: { S: S, listHtml: listHtml, hostHtml: hostHtml, ACT: ACT, act: act, onClick: onClick } };
+  if (doc && doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", start); else if (doc) start();
+})(typeof window !== "undefined" ? window : this);
