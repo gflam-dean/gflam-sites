@@ -309,7 +309,7 @@ var ROUTES = ['/host-plan/me', '/host-plan/venue-save', '/host-plan/brand-save',
   section('6. THE HOST PAGE (venueplay/app/host-plan.html): the host\'s own routes only, nothing the venue pages send');
   var PAGE = readFile('venueplay/app/host-plan.html');
   var posts = (PAGE.match(/api\("([^"]+)"/g) || []).map(function (x) { return x.slice(5, -1); });
-  check('the page calls only /host-plan/ routes', posts.length === 3 && posts.every(function (x) { return x.indexOf('/host-plan/') === 0; }), posts);
+  check('the page calls only /host-plan/ routes', posts.length === 5 && posts.every(function (x) { return x.indexOf('/host-plan/') === 0; }), posts);
   check('the page never names an HQ route or a venue header', PAGE.indexOf('/admin/') < 0 && PAGE.indexOf('X-VP-Venue') < 0 && PAGE.indexOf('vpImpersonate') < 0);
   check('the page writes no HTML from data (textContent only)', !/innerHTML|insertAdjacentHTML|document\.write/.test(PAGE));
   check('the page is kept out of search', /<meta name="robots" content="noindex, nofollow">/.test(PAGE));

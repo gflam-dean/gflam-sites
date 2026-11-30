@@ -48,6 +48,8 @@
   .night{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0}
   .bill{display:flex;justify-content:space-between;gap:10px;border-top:1px solid var(--line);padding:8px 0;font-size:14.5px}
   .bill:first-of-type{border-top:0}
+  .logo{max-height:56px;max-width:160px;background:var(--ink-3);border:1px solid var(--line);border-radius:8px;padding:4px}
+  .hide{display:none}
   @media(max-width:420px){ h1{font-size:24px} .lab{min-width:0;width:100%} }
 </style>
 </head>
@@ -95,7 +97,45 @@
       });
     };
     r.appendChild(inp); r.appendChild(save); c.appendChild(r); c.appendChild(msg);
+    c.appendChild(logoRow(brand));
     return c;
+  }
+
+  /* Your logo on the TV: a PNG (or WebP), the same rules as a venue's logo. Shown only from the address the Worker hands back. */
+  function logoRow(brand){
+    var wrap = el("div"), r = el("div", "row"), img = el("img", "logo"), pick = el("input"), up = el("button", "btn ghost", "Upload a logo"),
+        rm = el("button", "btn ghost", "Remove logo"), msg = el("div", "msg");
+    img.alt = "Your logo"; pick.type = "file"; pick.accept = "image/png,image/webp"; pick.className = "hide";
+    function paint(url){ if (url){ img.src = url; img.className = "logo"; rm.className = "btn ghost"; } else { img.removeAttribute("src"); img.className = "logo hide"; rm.className = "btn ghost hide"; } }
+    paint(brand && brand.logo_url);
+    up.onclick = function(){ pick.click(); };
+    pick.onchange = function(){
+      var f = pick.files && pick.files[0]; if (!f) return;
+      if (f.size > 1048576){ msg.className = "msg bad"; msg.textContent = "That logo is too big. Keep it to 1MB or less."; pick.value = ""; return; }
+      var rd = new FileReader();
+      rd.onload = function(){
+        up.disabled = true; msg.className = "msg"; msg.textContent = "Uploading...";
+        api("/host-plan/logo-save", { logo_data: rd.result }).then(function(j){
+          up.disabled = false; pick.value = "";
+          if (j.error){ msg.className = "msg bad"; msg.textContent = j.error; return; }
+          paint(j.brand.logo_url); msg.className = "msg good"; msg.textContent = "Saved. It shows beside your name on the TV.";
+        });
+      };
+      rd.readAsDataURL(f);
+    };
+    rm.onclick = function(){
+      rm.disabled = true; msg.className = "msg"; msg.textContent = "";
+      api("/host-plan/logo-remove", {}).then(function(j){
+        rm.disabled = false;
+        if (j.error){ msg.className = "msg bad"; msg.textContent = j.error; return; }
+        paint(""); msg.className = "msg good"; msg.textContent = "Logo removed.";
+      });
+    };
+    wrap.appendChild(el("div", "lab", "Your logo"));
+    r.appendChild(img); r.appendChild(up); r.appendChild(rm); r.appendChild(pick);
+    wrap.appendChild(r); wrap.appendChild(el("p", "note", "A PNG with a clear background sits best. At least 200 pixels wide, 1MB at most."));
+    wrap.appendChild(msg);
+    return wrap;
   }
 
   function nightRow(n, games){

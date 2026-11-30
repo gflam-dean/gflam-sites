@@ -29568,6 +29568,8 @@ async function vphRoute(request, env, json, path) {
     if (path === '/host-plan/me')               return await vphMe(request, env, json);
     if (path === '/host-plan/venue-save')       return await vphVenueSave(request, env, json);
     if (path === '/host-plan/brand-save')       return await vphBrandSave(request, env, json);
+    if (path === '/host-plan/logo-save')        return await vphLogoSave(request, env, json);
+    if (path === '/host-plan/logo-remove')      return await vphLogoRemove(request, env, json);
     if (path === '/admin/host-plan/list')       return await vphAdminList(request, env, json);
     if (path === '/admin/host-plan/host-save')  return await vphAdminHostSave(request, env, json);
     if (path === '/admin/host-plan/venue-link') return await vphAdminVenueLink(request, env, json);
@@ -29645,7 +29647,7 @@ async function vphVenueSave(request, env, json) {
 }
 
 /* POST /host-plan/brand-save { name }: the host writes their OWN Hosted by name (until now only a venue owner could).
-   The logo upload follows in the next slice; an existing logo is kept. */
+   The logo is /host-plan/logo-save; an existing logo is kept here. */
 async function vphBrandSave(request, env, json) {
   const h = await vphRequireHost(request, env);
   if (h.error) return json({ error: h.error }, h.status);
@@ -29658,6 +29660,42 @@ async function vphBrandSave(request, env, json) {
     { auth_user_id: h.authUserId, name: name, updated_at: new Date().toISOString(), updated_by: h.authUserId }, 'resolution=merge-duplicates,return=minimal');
   await vphEvent(env, h.host.id, null, 'host_brand_saved', { before: before[0] ? before[0].name : null, after: name }, h.authUserId, 'host');
   return json({ ok: true, brand: { name: name } });
+}
+
+/* POST /host-plan/logo-save { logo_data }: the host uploads their OWN Hosted by logo (host-build-30nov.md Job 2).
+   The SAME checks and the SAME place as the logo a venue owner sets for its host (vpbStoreLogo: PNG or WebP, 1MB,
+   200 to the max pixels, into venue-logos/hosts/<the host's own login>/), so the TV's own test (vpbHostedLogoOk)
+   accepts it and nothing else. The folder is the signed-in login, never an id from the body. A name comes first:
+   a logo with no name would be a card the TV cannot label. */
+async function vphLogoSave(request, env, json) {
+  const h = await vphRequireHost(request, env);
+  if (h.error) return json({ error: h.error }, h.status);
+  { const no = vphCanEdit(h, json); if (no) return no; }
+  const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
+  if (!_b.body.logo_data) return json({ error: 'Pick a logo to upload.' }, 400);
+  const before = await vphRead(env, 'vp_host_brands', 'auth_user_id=eq.' + encodeURIComponent(h.authUserId) + '&select=name,logo_url&limit=1');
+  if (!before[0] || !vpbHostedName(before[0].name)) return json({ error: 'Put in the name to show on the TV first, then add the logo.' }, 400);
+  const st = await vpbStoreLogo(env, _b.body.logo_data, 'hosts/' + h.authUserId);
+  if (st.error) return json({ error: st.error }, st.status);
+  // A PATCH of the row read above (an upsert without the name could trip the name's not-null before the conflict).
+  const up = await vphWrite(env, 'PATCH', 'vp_host_brands', 'auth_user_id=eq.' + encodeURIComponent(h.authUserId),
+    { logo_url: st.url, updated_at: new Date().toISOString(), updated_by: h.authUserId });
+  if (!Array.isArray(up) || !up.length) return json({ error: 'The logo uploaded but did not save. Try again.' }, 409);
+  await vphEvent(env, h.host.id, null, 'host_logo_saved', { had_logo: !!before[0].logo_url, bytes: st.bytes.length, type: st.kind.type, w: st.kind.w, h: st.kind.h }, h.authUserId, 'host');
+  return json({ ok: true, brand: { name: vpbHostedName(before[0].name), logo_url: st.url }, width: st.kind.w, height: st.kind.h, transparent: st.kind.alpha });
+}
+
+/* POST /host-plan/logo-remove: the host's OWN logo off every TV; the name stays. */
+async function vphLogoRemove(request, env, json) {
+  const h = await vphRequireHost(request, env);
+  if (h.error) return json({ error: h.error }, h.status);
+  { const no = vphCanEdit(h, json); if (no) return no; }
+  const before = await vphRead(env, 'vp_host_brands', 'auth_user_id=eq.' + encodeURIComponent(h.authUserId) + '&select=name,logo_url&limit=1');
+  if (!before[0] || !before[0].logo_url) return json({ ok: true, brand: { name: before[0] ? vpbHostedName(before[0].name) : '', logo_url: '' } });
+  await vphWrite(env, 'PATCH', 'vp_host_brands', 'auth_user_id=eq.' + encodeURIComponent(h.authUserId),
+    { logo_url: null, updated_at: new Date().toISOString(), updated_by: h.authUserId }, 'return=minimal');
+  await vphEvent(env, h.host.id, null, 'host_logo_removed', {}, h.authUserId, 'host');
+  return json({ ok: true, brand: { name: vpbHostedName(before[0].name), logo_url: '' } });
 }
 
 /* A host row for the audit trail: the notes by LENGTH only, so two long notes cannot push the row past the 4,000 character
