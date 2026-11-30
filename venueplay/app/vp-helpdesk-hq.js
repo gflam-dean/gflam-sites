@@ -67,6 +67,62 @@
   }
   function ymd(d) { return new Date(d.getTime() + 10 * 3600000).toISOString().slice(0, 10); }   // Brisbane date
 
+  /* ---- THE VENUE'S TV, BESIDE A TICKET (Jobs row 208, 30 Nov 2026; fixed after review the same night) ----
+     "Their TV" under Who: when a screen at this venue last talked to us, how long ago, and what kind of TV.
+     THE TIME IS THE HEARTBEAT: vp_venues.screen_seen_at (migration 64), written every 25 s while any screen
+     at the venue polls, the same column hq.html reads for its "Screen ok" badge. NOT vp_screen_devices.last_seen_at:
+     the TV sends its kind once per page load (tv.html, tvKindDone), so that column is when the page OPENED,
+     hours ago on a TV that has been on all night (review row 208, MUST 1). The KIND alone still comes from
+     vp_screen_devices (the newest row); if that read fails the time line shows without it.
+     Both read with HQ's own sign-in (vp_venues as hq.html does; RLS "HQ reads screen devices"), one venue only,
+     so there is no Worker change. venueplay tickets with a venue only. Brisbane time, worked out by hand at UTC+10
+     (Queensland has no daylight saving). Any failed venue read shows nothing at all, and so does an empty answer:
+     the ticket's venue exists, so no row means RLS hid it from this login, not "no screen". The ticket must never
+     break over it. The clock is passed in, so a test pins it. */
+  var TV_SEEN_DAYS = 30, TV_DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+      TV_MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  function tvBne(ms) {
+    var d = new Date(ms + 10 * 3600000), h = d.getUTCHours(), m = d.getUTCMinutes();
+    return (h % 12 || 12) + ":" + (m < 10 ? "0" : "") + m + " " + (h < 12 ? "am" : "pm") + " " + TV_DOW[d.getUTCDay()] + " " + d.getUTCDate() + " " + TV_MON[d.getUTCMonth()];
+  }
+  /* Under 2 min is "just now": the heartbeat is every 25 s and hq.html's "Screen ok" means within 2 minutes. */
+  function tvAgo(ms, now) {
+    var m = Math.floor((now - ms) / 60000);
+    if (m < 2) return "just now"; if (m < 60) return m + " min ago";
+    var h = Math.floor(m / 60); if (h < 24) return h + " h ago";
+    var dd = Math.floor(h / 24); return dd + (dd === 1 ? " day ago" : " days ago");
+  }
+  function tvWanted(t) { return !!(t && t.venue_id && t.brand !== "partyplay"); }
+  /* seen: vp_venues.screen_seen_at (null = never). kindRow: the newest vp_screen_devices row, or null. */
+  function tvSeenLine(seen, kindRow, now, labelFn) {
+    var ms = Date.parse(seen);
+    if (seen == null || isNaN(ms) || now - ms > TV_SEEN_DAYS * 86400000) return "No screen heartbeat in the last " + TV_SEEN_DAYS + " days";
+    var kind = ""; try { kind = kindRow && kindRow.kind && labelFn ? String(labelFn(kindRow.kind) || "") : ""; } catch (e) { kind = ""; }
+    return "Last heard from " + tvBne(ms) + " (" + tvAgo(ms, now) + ")" + (kind ? " · " + kind : "");
+  }
+  function tvSeenHtml(line) { return line ? '<div class="lblk">Their TV</div><div class="hdwho" id="hdTvLine">' + hdEsc(line) + "</div>" : ""; }
+  function tvSeenLoad(t, now) {
+    var label = function (k) { return root.VPTvType ? root.VPTvType.label(k) : ""; };
+    try {
+      var c = root.VP.getClient();
+      var beat = Promise.resolve(c.from("vp_venues").select("id,screen_seen_at").eq("id", t.venue_id).limit(1));
+      var kind = Promise.resolve().then(function () {
+        return c.from("vp_screen_devices").select("kind,last_seen_at").eq("venue_id", t.venue_id).order("last_seen_at", { ascending: false }).limit(1);
+      }).then(function (r) { return (r && !r.error && Array.isArray(r.data) && r.data[0]) || null; }, function () { return null; });
+      return Promise.all([beat, kind]).then(function (x) {
+        var r = x[0];
+        if (!r || r.error || !Array.isArray(r.data) || !r.data[0] || !("screen_seen_at" in r.data[0])) return "";
+        return tvSeenLine(r.data[0].screen_seen_at, x[1], now, label);
+      }, function () { return ""; });
+    } catch (e) { return Promise.resolve(""); }
+  }
+  /* Fills the #hdTv it was HANDED. A ticket opened meanwhile has replaced the panel, so a late answer lands on that
+     detached node, never on the next ticket's #hdTv (never look #hdTv up again here: test-help-desk.js holds a race check). */
+  function tvFill(t, el, now) {
+    if (!el || !tvWanted(t)) return Promise.resolve("");
+    return tvSeenLoad(t, now == null ? Date.now() : now).then(function (line) { try { el.innerHTML = tvSeenHtml(line); } catch (e) {} return line; });
+  }
+
   /* ---- saved replies: the starter set (the same rows migration 126 seeds) ---- */
   var SEED = [
     { key: "venue-tv", audience: "venue", title: "TV not showing the game",
@@ -237,7 +293,7 @@
       '.hdhint{font-size:11.5px;color:var(--faint);margin-top:6px;line-height:1.45}' +
       '.hdquick{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;padding-top:14px;border-top:1px solid var(--line-2)}' +
       '.hdside .hdwho{font-size:13.5px;line-height:1.6;color:var(--text);word-break:break-word}.hdside .hdwho b{color:#fff}' +
-      '.hdside .hdwho a{color:var(--pink);text-decoration:none}.hdside .lblk{margin:0 0 8px}.hdside .hdwho+.lblk{margin-top:18px}' +
+      '.hdside .hdwho a{color:var(--pink);text-decoration:none}.hdside .lblk{margin:0 0 8px}.hdside .hdwho+.lblk{margin-top:18px}.hdside #hdTv+.lblk,.hdside #hdTv .lblk{margin-top:18px}' +
       '.hdpast{display:block;width:100%;text-align:left;background:none;border:none;border-top:1px solid var(--line-2);padding:9px 0;color:var(--text);font:inherit;font-size:12.5px;cursor:pointer}' +
       '.hdpast:hover{color:#fff}.hdpast .no{font-family:"JetBrains Mono",monospace;color:var(--faint);margin-right:6px}' +
       '.hddet summary{cursor:pointer;font-family:"Hanken Grotesk",sans-serif;font-weight:700;font-size:12.5px;color:var(--muted);padding:4px 0;list-style:none}' +
@@ -512,12 +568,14 @@
             (ctx.venue_name ? "<br>" + hdEsc(ctx.venue_name) : "") + (t.room_code ? "<br>" + (t.brand === "partyplay" ? "Party " : "Room ") + hdEsc(t.room_code) : "") +
             (t.source_address ? '<br><span style="color:var(--faint)">Sent to ' + hdEsc(t.source_address) + "</span>" : "") +
             '<br><span style="color:var(--faint)">' + hdEsc(catLabel(t.category, t.brand)) + " &middot; " + hdEsc(CH[t.channel] || t.channel) + "</span></div>" +
+          (tvWanted(t) ? '<div id="hdTv"></div>' : "") +
           '<div class="lblk">Their other tickets</div><div id="hdPast">' + (past.length ? past.map(function (x) {
             return '<button class="hdpast" data-no="' + x.ticket_no + '"><span class="no">#' + x.ticket_no + "</span>" + hdEsc(x.subject || "") + ' <span class="badge ' + ({ "new": "gold", open: "gold", waiting: "indep", closed: "idle" }[x.status] || "idle") + '">' + hdEsc(ST[x.status] || x.status) + "</span></button>";
           }).join("") : '<div class="note" style="margin:0">None.</div>') + "</div>" +
         "</div></div>" +
         "</div>";
       $("hdtStatus").value = t.status; $("hdtCat").value = t.category; $("hdtPri").value = t.priority; $("hdtBrand").value = t.brand;
+      tvFill(t, $("hdTv"));   // row 208: the venue's TV, filled when the read answers; nothing on an error
       $("hdBack").addEventListener("click", function () { if (root.history.state && root.history.state.hd) { try { root.history.back(); return; } catch (e) {} } backToList(false); });
       $("hdPast").addEventListener("click", function (e) { var b = e.target.closest("[data-no]"); if (b) openTicket(null, b.getAttribute("data-no"), true); });
       $("hdMode").addEventListener("click", function (e) {
@@ -1046,7 +1104,8 @@
     tab.click(); if (m) openTicket(null, m[1]);
     return true;
   }
-  root.VPHelpdesk = { venueTickets: venueTickets, openHash: openHash, _alerts: { handledNos: handledNos, clearAlerts: clearAlerts } };   // _alerts: run by tools/test-help-desk.js
+  root.VPHelpdesk = { venueTickets: venueTickets, openHash: openHash, _alerts: { handledNos: handledNos, clearAlerts: clearAlerts },
+    _tv: { wanted: tvWanted, line: tvSeenLine, html: tvSeenHtml, fill: tvFill } };   // _alerts, _tv: run by tools/test-help-desk.js
 
   /* ---- start ---- */
   function start() {
