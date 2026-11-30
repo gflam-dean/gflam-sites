@@ -942,6 +942,7 @@
     var on=!!G.planHold && G.roundType!=="pr";
     if(on){ ph.textContent=G.planHold; ph.style.display=""; $("startBtn").disabled=true; }
     else if(ph.style.display!=="none"){ ph.textContent=""; ph.style.display="none"; }
+    var sb=$("startBar"); if(sb) sb.classList.toggle("vp-held", on);   // pinned to the window bottom while held (/app/vp-actionbar.css)
   }
   /* The name a phone plays under tonight: its own, unless a phone already in has it (in any
      capitals), and then "<name> 2", "<name> 3". The first one in keeps the plain name, and a phone

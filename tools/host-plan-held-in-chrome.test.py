@@ -7,10 +7,12 @@ words that say why. This opens each REAL console on the browser rig (signed in a
 Worker in jsc, VPH_HOST_PLAN set on that Worker for the scene) and checks, at 390x844 with the page not scrolled:
 
   held      (another login, link for the game, host has a login): the start button is greyed, the lock's own words sit
-            under it on screen, a tap opens no session, and the rest of the setup is still there to use
+            under it on screen at 390x844, 375x667 AND 320x568 (review-host-locks S1), a tap opens no session, and the
+            rest of the setup is still there to use (VP_SHOTS=<dir> also saves a screenshot at each size)
   no login  (the host account has no login yet: VPH_LOCK_WITHOUT_LOGIN false): nothing greyed, no words, the button works
   own login (the host's own login): nothing greyed
   off       (VPH_HOST_PLAN not set, as live today): nothing greyed, even with the link in the database
+  plan off  (HQ switched the host's hand billing off, plan_on false): nothing greyed (queue/host-lock-planon)
 
 One scenario per rig (one Chrome, one page at a time). Takes /tmp/vp-heavy.lock first, as every Chrome suite does.
 
@@ -41,7 +43,7 @@ def ok(name, cond, saw=''):
 def js(sid, expr): return R.ask(sid, expr)
 
 
-def seed(W, games, login, flag):
+def seed(W, games, login, flag, plan_on=True):
     with W.lock:
         W.p.stdin.write(json.dumps({'now': int(time.time() * 1000)}) + '\n'); W.p.stdin.flush(); W.p.stdout.readline()
     R.db['vp_question_sets'] = [{'id': SET, 'title': 'Pub Classics', 'question_count': 2, 'visibility': 'public', 'owner_venue_id': W.info['venue'], 'status': 'active'}]
@@ -53,7 +55,7 @@ def seed(W, games, login, flag):
         W.ask('POST', '/host/gaming/declare', {'venue_id': W.info['venue'], 'format': fmt, 'state': 'QLD', 'category_claimed': 'test rig'}, {})
     W.seed('vp_venue_screen', [{'venue_id': W.info['venue'], 'slug': W.info['slug'], 'slides': [], 'logo_url': None}], replace=True)
     W.seed('vp_host_venues', [{'id': 'l1', 'host_id': HOSTID, 'venue_id': W.info['venue'], 'games': games, 'status': 'active'}], replace=True)
-    W.seed('vp_host_accounts', [{'id': HOSTID, 'auth_user_id': login, 'status': 'active'}], replace=True)
+    W.seed('vp_host_accounts', [{'id': HOSTID, 'auth_user_id': login, 'status': 'active', 'plan_on': plan_on}], replace=True)
     with W.lock:
         W.p.stdin.write(json.dumps({'env': {'VPH_HOST_PLAN': '1' if flag else None}}) + '\n'); W.p.stdin.flush(); W.p.stdout.readline()
 
@@ -66,13 +68,24 @@ STATE = r'''(function(){ var b=document.getElementById("startBtn"), p=document.g
     newGame: ng ? ng.disabled : null, errs: (window.__errs||[]).length }); })()'''
 
 
-def look(host):
-    R.B.call('Emulation.setDeviceMetricsOverride', {'width': 390, 'height': 844, 'deviceScaleFactor': 2, 'mobile': True}, session=host)
+SIZES = ((390, 844), (375, 667), (320, 568))   # a normal phone, an iPhone 8 / SE 2, the smallest (iPhone SE 1st gen): review-host-locks S1
+
+
+def look(host, w=390, h=844):
+    R.B.call('Emulation.setDeviceMetricsOverride', {'width': w, 'height': h, 'deviceScaleFactor': 2, 'mobile': True}, session=host)
     js(host, 'window.scrollTo(0,0); true'); time.sleep(0.6)
     return R.json(host, STATE)
 
 
-def scene(game, name, games, login, flag, held):
+def shot(host, path):
+    import base64
+    d = R.B.call('Page.captureScreenshot', {'format': 'png'}, session=host)
+    data = d.get('data') if isinstance(d, dict) else None
+    if data and path:
+        with open(path, 'wb') as f: f.write(base64.b64decode(data))
+
+
+def scene(game, name, games, login, flag, held, plan_on=True):
     global R
     import rig
     print('\n%s: %s' % (game.upper(), name))
@@ -81,7 +94,7 @@ def scene(game, name, games, login, flag, held):
     R.srv.handle_error = lambda request, client_address: None
     try:
         W = R.W
-        seed(W, games, login, flag)
+        seed(W, games, login, flag, plan_on)
         t1, tv = R.open('/tv?venue=' + W.info['slug'], width=1280, height=720)
         t2, host = R.open(page + '?venue=' + W.info['venue'], width=390, height=844)
         ok('%s: the console loads and asks /host/hosted-by' % game, R.until(host, 'document.readyState==="complete" && !!document.getElementById("startBtn")', 40) is True
@@ -96,8 +109,22 @@ def scene(game, name, games, login, flag, held):
         if held:
             ok(tag + ': the start button is greyed', m['disabled'] is True, m)
             ok(tag + ': the lock\'s own words sit under it, inside the start bar', m['shown'] and m['words'] == WORDS and m['inBar'], m)
-            ok(tag + ': the words are on screen with the page not scrolled (bottom %s of %d)' % (m['wordsBox'] and m['wordsBox']['bottom'], m['h']),
-               bool(m['wordsBox']) and m['wordsBox']['bottom'] <= m['h'] and m['sy'] == 0 and bool(m['btn']) and m['wordsBox']['top'] >= m['btn']['bottom'] - 1, m)
+            for (sw, sh) in SIZES:
+                ms = look(host, sw, sh)
+                if os.environ.get('VP_SHOTS'): shot(host, os.path.join(os.environ['VP_SHOTS'], '%s-%s-%dx%d.png' % (game, name.split(' ')[0], sw, sh)))
+                ok(tag + ': at %dx%d the button and the words are on screen with the page not scrolled (button bottom %s, words bottom %s of %d)' % (
+                       sw, sh, ms['btn'] and ms['btn']['bottom'], ms['wordsBox'] and ms['wordsBox']['bottom'], ms['h']),
+                   bool(ms['wordsBox']) and bool(ms['btn']) and ms['sy'] == 0 and ms['btn']['top'] >= 0 and ms['wordsBox']['bottom'] <= ms['h']
+                   and ms['wordsBox']['top'] >= ms['btn']['bottom'] - 1 and ms['words'] == WORDS, ms)
+            look(host, 320, 568)
+            reach = R.json(host, r'''(function(){ var bar=document.getElementById("startBar"), se=document.scrollingElement||document.documentElement;
+              var room=se.scrollHeight-bar.offsetHeight, out=[];
+              document.querySelectorAll("input,select,textarea,button,.note").forEach(function(e){ if(bar.contains(e)) return; var r=e.getBoundingClientRect();
+                if(r.width>0 && r.height>0 && e.offsetParent!==null && r.bottom+scrollY>room+1) out.push((e.id||e.className||e.tagName)+":"+Math.round(r.bottom+scrollY)); });
+              return JSON.stringify({fixed:getComputedStyle(bar).position, room:room, under:out.slice(0,8)}); })()''')
+            ok(tag + ': at 320x568 the bar is pinned while held, and every control and note of the set-up can still be scrolled clear of it',
+               reach['fixed'] == 'fixed' and reach['under'] == [], reach)
+            m = look(host)
             before = W.calls.count('/session') + W.calls.count('/host/game')
             js(host, '(function(){ var b=document.getElementById("startBtn"); b.disabled=false; b.click(); return true; })()')   # even forced live, a tap starts nothing
             time.sleep(1.5)
@@ -121,6 +148,7 @@ RUNS = {
     'trivia-nologin':  lambda: scene('trivia', 'the host has no login: not held', ['trivia'], None, True, False),
     'trivia-own':      lambda: scene('trivia', 'the host\'s own login: not held', ['trivia'], rig_uid(), True, False),
     'trivia-off':      lambda: scene('trivia', 'switch off: not held', ['trivia'], OTHER, False, False),
+    'trivia-planoff':  lambda: scene('trivia', 'HQ switched the host\'s plan off (plan_on false): not held', ['trivia'], OTHER, True, False, False),
     'musical-held':    lambda: scene('musical', 'held (link: trivia and musical bingo)', ['trivia', 'musical'], OTHER, True, True),
     'musical-trivia-only': lambda: scene('musical', 'link is trivia only: musical bingo is the venue\'s own', ['trivia'], OTHER, True, False),
 }

@@ -296,6 +296,10 @@ function started() { return DB.vp_games.some(function (g) { return g.status === 
     show(n + ': a tap on the greyed button starts nothing', new RegExp('\\$\\("startBtn"\\)\\.addEventListener\\("click", function\\(\\)\\{\\s*if\\(G\\.planHold').test(t));
     show(n + ': the console asks no new route (it reads the /host/hosted-by answer it already asks for)', !/host-plan|\/host\/hold/.test(t.replace(/queue\/host-locks/g, '')));
   });
+  var ABC = readFile('venueplay/app/vp-actionbar.css');
+  show('held: both consoles pin the start bar to the window bottom (vp-held), and the shared bar CSS pins it and makes room at the page end (review-host-locks S1, 320x568)',
+    /var sb=\$\("startBar"\); if\(sb\) sb\.classList\.toggle\("vp-held", on\);/.test(TH) && /var sb=\$\("startBar"\); if\(sb\) sb\.classList\.add\("vp-held"\);/.test(MH)
+    && /\.vp-actionbar\.vp-held\{position:fixed;left:0;right:0;bottom:0;/.test(ABC) && /body:has\(\.vp-actionbar\.vp-held\)\{padding-bottom:\d+px\}/.test(ABC));
   show('musical: New game is greyed too, and the song library finishing loading never un-greys Open lobby',
     /ng\.disabled=true;/.test(MH) && /fillPlaylists\(\); \$\("startBtn"\)\.disabled=!!G\.planHold;/.test(MH) && /function newGame\(\)\{\n    if\(G\.busy\) return;\n    if\(G\.planHold\)/.test(MH));
   show('trivia: the demo is never greyed (a demo start is never held), and Punters Reckon is left alone (it never calls /host/game)',

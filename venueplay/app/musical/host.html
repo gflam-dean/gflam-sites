@@ -1601,6 +1601,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
     if(G.planHold){
       ph.textContent=G.planHold; ph.style.display=""; $("startBtn").disabled=true;
       var ng=$("newGameBtn"); if(ng){ ng.disabled=true; ng.title=G.planHold; }
+      var sb=$("startBar"); if(sb) sb.classList.add("vp-held");   // pinned to the window bottom while held (/app/vp-actionbar.css)
     }
   }
   function renderPlayers(){
