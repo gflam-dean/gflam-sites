@@ -67,6 +67,12 @@
   var VP_WORKER = "https://api.venueplay.com.au";
   var DAYS = [["mon","Monday"],["tue","Tuesday"],["wed","Wednesday"],["thu","Thursday"],["fri","Friday"],["sat","Saturday"],["sun","Sunday"]];
   var GAMES = [["trivia","Trivia"],["musical","Musical bingo"]];   // trivia first, always
+  /* HOW THE HOST IS BILLED, one constant each, true of the Worker's rules (builds/row-host-bill-ahead4-30nov.md, for
+     Dean's yes): month lines at the count asked for on the bill we make; a raise or a decrease counts from the next
+     bill we make (never backwards: catch-up days are at the count at link); a venue is never charged for days before
+     it joins, and days billed later (catch-up lines) are at the count it was linked at. */
+  var BILL_WORDS = "We bill each month ahead. More or fewer teams count from the next bill we make.";
+  var ADD_WORDS = "A venue you add part way through a month is never charged for days before it joins. Any of its days we bill later are at the teams it started with.";
   var body = document.getElementById("hpBody"), sub = document.getElementById("hpSub");
 
   function el(tag, cls, text){ var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
@@ -169,8 +175,8 @@
     plus.onclick = function(){ if (count < 500){ count++; val.textContent = String(count); } };
     st.appendChild(minus); st.appendChild(val); st.appendChild(plus);
     tr.appendChild(el("span", "lab", "Teams")); tr.appendChild(st); c.appendChild(tr);
-    c.appendChild(el("p", "note", "We bill each month ahead. More or fewer teams count from your next bill."));
-    if (v.pending_team_count) c.appendChild(el("p", "note", "Going down to " + teams(v.pending_team_count) + " from your next bill (now " + teams(v.team_count) + ")."));
+    c.appendChild(el("p", "note", BILL_WORDS));
+    if (v.pending_team_count) c.appendChild(el("p", "note", "Going down to " + teams(v.pending_team_count) + " from the next bill we make (now " + teams(v.team_count) + ")."));
 
     c.appendChild(el("div", "lab", "Your nights here"));
     var nights = el("div"); (v.nights || []).forEach(function(n){ nights.appendChild(nightRow(n, v.games || [])); }); c.appendChild(nights);
@@ -192,6 +198,7 @@
 
   function billsCard(bills){
     var c = el("div", "card"); c.appendChild(el("h2", null, "Your bills"));
+    c.appendChild(el("p", "note", ADD_WORDS));
     if (!bills.length){ c.appendChild(el("p", "note", "No bills yet. We send your bill each month.")); return c; }
     bills.forEach(function(b){
       var r = el("div", "bill");

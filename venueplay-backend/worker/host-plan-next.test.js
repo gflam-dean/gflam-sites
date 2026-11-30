@@ -590,7 +590,11 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   var hb = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2027-03-01', period_end: '2027-04-01', amount_cents: 3500 }, HOSTA);
   check('a host cannot record a bill', hb.status === 403 && DB.vp_host_bills.length === 3, hb);
   var HPAGE = readFile('venueplay/app/host-plan.html');
-  check('the host page says the month ahead and no longer says fewer teams wait a bill more', HPAGE.indexOf('"We bill each month ahead. More or fewer teams count from your next bill."') >= 0 && HPAGE.indexOf('bill after that') < 0);
+  check('the host page says the month ahead and no longer says fewer teams wait a bill more', HPAGE.indexOf('var BILL_WORDS = "We bill each month ahead. More or fewer teams count from the next bill we make.";') >= 0 && HPAGE.indexOf('bill after that') < 0);
+  check('round 3: the host page words are one constant each, shown where they apply (teams on each venue, a venue added on the bills card), and the old "your next bill" words are gone',
+    HPAGE.indexOf('var ADD_WORDS = "A venue you add part way through a month is never charged for days before it joins. Any of its days we bill later are at the teams it started with.";') >= 0
+    && HPAGE.indexOf('c.appendChild(el("p", "note", BILL_WORDS));') >= 0 && HPAGE.indexOf('c.appendChild(el("p", "note", ADD_WORDS));') >= 0
+    && HPAGE.indexOf('your next bill') < 0 && HPAGE.indexOf('from the next bill we make (now ') >= 0);
   check('nothing went to Stripe and nothing was sent (no email, no text)', stripeCalls.length === 0 && sent.length === 0 && !LOG.some(function (l) { return /stripe|resend|twilio|sms/i.test(l.url); }), [stripeCalls, sent]);
 
   section('7. MONEY FIX ROUND (review builds/review-host-bill-ahead-30nov.md): the reviewer\'s fixtures, on a fake that honours select');

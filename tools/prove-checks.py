@@ -35979,8 +35979,8 @@ MUTATIONS = [
      'venues: x.bill.venues,',
      'a recorded host bill does not keep its part-month lines, so the same venue is part-billed again next month'),
     ('host-plan-next.test.js', 'venueplay/app/host-plan.html',
-     '"We bill each month ahead. More or fewer teams count from your next bill."',
-     '"More teams count from your next bill. Fewer teams start from the bill after that."',
+     '"We bill each month ahead. More or fewer teams count from the next bill we make.";',
+     '"More teams count from your next bill. Fewer teams start from the bill after that.";',
      'the host page still says a decrease waits a bill more (the arrears rule)'),
     # ---- 30 Nov 2026 (queue/host-bill-ahead S2): HQ > Hosts Record a bill + bill status, venueplay-backend/worker/host-plan-next.test.js section 3
     ('host-plan-next.test.js', 'venueplay/app/vp-hosts-hq.js',
@@ -36219,6 +36219,15 @@ MUTATIONS = [
      '      + (started ? m + " cannot be billed again after this." : "If "',
      '      + (true ? m + " cannot be billed again after this." : "If "',
      'voiding a paid bill for a month not started does not say recording it again is a second bill'),
+    # ---- 30 Nov 2026 (queue/host-bill-ahead4): the host page words, one constant each, for Dean's yes
+    ('host-plan-next.test.js', 'venueplay/app/host-plan.html',
+     '    c.appendChild(el("p", "note", ADD_WORDS));\n',
+     '',
+     'the host page never says how a venue added part way through a month is charged'),
+    ('host-plan-next.test.js', 'venueplay/app/host-plan.html',
+     '" from the next bill we make (now "',
+     '" from your next bill (now "',
+     'the host page says a decrease counts from "your next bill" when that bill may already be made'),
     # ---- 30 Nov 2026 (queue/host-bill-ahead2 SHOULDs): no $0 bill, void is final, a void needs a reason
     ('host-plan-next.test.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      "  if (x.bill.total_cents === 0) return json({ error: 'Nothing to bill for '",
