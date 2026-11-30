@@ -463,6 +463,8 @@ async function hookBindingSection() {
   check('the start sends its code through the binding (the URL fetch is not used)', b1.status === 200 && BIND.length === 1 && TEXTS.length === 0 && /^\d{6}$/.test(bcode || ''), [b1, BIND.length, TEXTS.length]);
   var bv = await call('/start/verify', { start_id: b1.body.start_id, code: bcode, kind: 'pub' }, NET());
   check('...and that code makes the account, as through the URL', bv.status === 200 && !!bv.body.outcome, bv);
+  check('...and the venue start through the binding keeps its own vpstart_ source (the host stack\'s idPrefix defaults to it; never vphost_)',
+    BIND.length === 1 && /^vpstart_[0-9a-f]{32}$/.test(String(BIND[0].init.headers['webhook-id'])), BIND.length ? BIND[0].init.headers['webhook-id'] : null);
   var SENDWORDS = 'We could not send the text just then. Check your mobile number and press the button again.';
   world(); ENV.SMS_HOOK = fakeBinding; BIND = []; bindAnswer = { ok: false, status: 401 };
   var b2 = await call('/start/begin', five({ email: 'refused@bind.example', mobile: '0412 000 111' }), NET());

@@ -483,6 +483,30 @@ async function main() {
   check('the host sign-up code calls no Stripe, no Instantly and no player table', block.length > 2000 && !/stripe|instantly|vp_players|vp_members|vp_player_consents/i.test(block.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '')));
   check('it writes only 235\'s host tables and the audit (no start table of its own)', !/vp_host_signup_starts|vp_signup_starts/.test(block) && /function vphSignupTable\(which\) \{ return which === 'events' \? 'vp_host_events' : 'vp_host_accounts'; \}/.test(src) && /const VHS_HOSTS = vphSignupTable\('hosts'\);/.test(src));
 
+  /* 5. HOST SIGN-UP x THE SMS_HOOK SERVICE BINDING (queue/host-stack-on-r9fri, 30 Nov 2026). r9fri's offer start sends the
+     code through the SMS_HOOK binding (no public hop, so no Cloudflare 1042) and the host stack gave vpsSendCodeText an
+     idPrefix (vphost_ caps). Both must hold together: a host code goes through the binding AND keeps its vphost_ id;
+     staging still never uses the binding and still takes "staging-" off its placeholder secret. */
+  section('5. Host sign-up codes through the SMS_HOOK binding keep their vphost_ source; staging never uses the binding');
+  var BIND5 = [];
+  var bind5 = { fetch: function (url, init) { BIND5.push({ url: String(url), id: init.headers['webhook-id'], body: JSON.parse(init.body) }); return Promise.resolve({ ok: true, status: 200 }); } };
+  world(); ENV.SMS_HOOK = bind5;
+  var h5 = await call('/host-signup/begin', four()), h5r = await call('/host-signup/resend', { start_id: h5.body.start_id });
+  var h5code = BIND5.length ? BIND5[BIND5.length - 1].body.sms.otp : null;
+  var h5v = await call('/host-signup/verify', { start_id: h5r.body.start_id, code: h5code });
+  check('with the binding: begin and Send it again both text through SMS_HOOK (nothing over the public URL), each webhook-id vphost_..., and the binding\'s latest code makes the host',
+    BIND5.length === 2 && TEXTS.length === 0 && BIND5.every(function (t) { return /^vphost_[0-9a-f]{32}$/.test(String(t.id)) && t.url === 'https://sms-hook.example/' && t.body.user.phone === '+61412345678'; }) && h5v.body.outcome === 'made',
+    [BIND5.map(function (t) { return t.id; }), TEXTS.length, h5v.body]);
+  delete ENV.SMS_HOOK;
+  var BIND5s = [], WIRE5s = [], bind5s = { fetch: function (url, init) { BIND5s.push(init.headers['webhook-id']); return Promise.resolve({ ok: true, status: 200 }); } };
+  var before5 = globalThis.fetch;
+  globalThis.fetch = function (url, init) { if (String(url).indexOf('sms-hook.example') !== -1) WIRE5s.push(init.headers['webhook-id']); return before5.apply(this, arguments); };
+  var s5;
+  try { s5 = await vpsSendCodeText({ VP_ENV: 'staging', SMS_HOOK: bind5s, SEND_SMS_HOOK_URL: 'https://sms-hook.example/', SEND_SMS_HOOK_SECRET: 'staging-dGVzdC1zZWNyZXQtb25seQ==' }, '+61412345678', '123456', 'vphost_'); }   // VHS_SMS_ID's value (the rig does not expose that const)
+  finally { globalThis.fetch = before5; }
+  check('on staging a host code with a binding there still goes over the public URL (the fetch the outbox guard holds back), with the "staging-" secret read and the vphost_ id kept',
+    s5 && s5.ok === true && BIND5s.length === 0 && WIRE5s.length === 1 && /^vphost_[0-9a-f]{32}$/.test(String(WIRE5s[0])), [s5, BIND5s, WIRE5s]);
+
   print('');
   if (bad) print(bad + ' of ' + ran + ' checks FAILED'); else print('ALL ' + ran + ' CHECKS PASSED');
 }

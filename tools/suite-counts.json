@@ -1652,7 +1652,7 @@
   "counted_by": "lines"
  },
  "tools/test-signup-core.js": {
-  "checks": 108,
+  "checks": 109,
   "counted_by": "lines"
  },
  "tools/test-slide-qr.js": {
@@ -2812,7 +2812,7 @@
   "counted_by": "lines"
  },
  "tools/test-host-signup-worker.js": {
-  "checks": 104,
+  "checks": 106,
   "counted_by": "lines"
  },
  "tools/host-signup-fits-phone-in-chrome.test.py": {
