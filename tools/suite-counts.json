@@ -1736,7 +1736,7 @@
   "counted_by": "lines"
  },
  "tools/test-trivia-countdown-double.js": {
-  "checks": 117,
+  "checks": 118,
   "counted_by": "lines"
  },
  "tools/test-trivia-live-fixes-6nov.js": {

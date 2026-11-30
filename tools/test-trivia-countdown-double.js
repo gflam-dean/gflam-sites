@@ -473,6 +473,9 @@ function runLifted(fnText, over) {
   XHR = []; TV.set('preview', true); TV.countdown(true); TV.preload();
   show('the console\'s preview of the TV never even downloads it (nothing decoded yet, switch on)', XHR.length === 0, JSON.stringify(XHR));
   TV.set('preview', false); TV.countdown(false);
+  XHR = []; TV.set('demo', true); TV.countdown(true); TV.preload();
+  show('a demo never even downloads it (nothing decoded yet, switch on; review 30 Nov 2026, S6)', XHR.length === 0, JSON.stringify(XHR));
+  TV.set('demo', false); TV.countdown(false);
   TV.countdown(true); q = Q(); TV.set('q', q); fresh();
   run(9000, 7100);
   show('the file not decoded yet when the window opens: nothing plays, nothing breaks', SRC.length === 0 && starts().length === 0);
