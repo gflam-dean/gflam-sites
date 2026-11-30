@@ -4941,7 +4941,9 @@ function vhsOff(json) { return json({ error: VHS_WORDS.off, off: true }, 503); }
    answer as HOST_SIGNUP off, before anything is counted; and Cloudflare not answering (an error, a non-JSON reply or no answer
    within VHS_TURNSTILE_WAIT_MS) REFUSES with the try-again-later 429 every cap gives, never lets it through. */
 const VHS_TURNSTILE_WAIT_MS = 4000;
-function vhsDoorOn(env) { return vhsOn(env) && !!String(env.TURNSTILE_SECRET || '').trim(); }
+/* The SITE KEY too (fix round 3): with the secret and no site key, /help/config hands the page no key, no widget shows, and every
+   begin is the 403 "let the check finish" with no box: a dead end. So a missing site key is OFF, the same 503 as HOST_SIGNUP off. */
+function vhsDoorOn(env) { return vhsOn(env) && !!String(env.TURNSTILE_SECRET || '').trim() && !!String(env.TURNSTILE_SITEKEY || '').trim(); }
 async function vhsTurnstile(env, token, ip) {
   const secret = String(env.TURNSTILE_SECRET || '').trim();
   if (!secret) return { ok: false, off: true };
@@ -5105,7 +5107,7 @@ async function vhsSchemaThere(env) {
 }
 
 async function vhsBegin(request, env, json) {
-  if (!vhsDoorOn(env)) return vhsOff(json);   // HOST_SIGNUP off, no SMS hook, or no bot check: nothing counted, nothing sent
+  if (!vhsDoorOn(env)) return vhsOff(json);   // HOST_SIGNUP off, no SMS hook, or no bot check (secret AND site key): nothing counted, nothing sent
   const ip = request.headers.get('cf-connecting-ip') || '';
   if (!(await helpIpLimit(env, 'hstart', ip, VPS_START_PER_IP, 3600))) return json({ error: VPS_START_WORDS.busy }, 429);
   const _b = await vpaBody(request, json);

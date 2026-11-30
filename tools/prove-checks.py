@@ -35531,9 +35531,14 @@ MUTATIONS = [
      'a phone number goes into a host email (Dean: host emails carry none)'),
     # ---- 30 Nov 2026 (queue/host-signup-fix2, review fix round 2 MUST A): the bot check is required on the host sign-up door
     ('test-host-signup-worker.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
-     "function vhsDoorOn(env) { return vhsOn(env) && !!String(env.TURNSTILE_SECRET || '').trim(); }",
-     "function vhsDoorOn(env) { return vhsOn(env); }",
+     "function vhsDoorOn(env) { return vhsOn(env) && !!String(env.TURNSTILE_SECRET || '').trim() && !!String(env.TURNSTILE_SITEKEY || '').trim(); }",
+     "function vhsDoorOn(env) { return vhsOn(env) && !!String(env.TURNSTILE_SITEKEY || '').trim(); }",
      'host sign-up sends codes with no bot check set (one network can shut the door for a day)'),
+    # ---- 30 Nov 2026 (queue/host-signup-fix3, review fix round 2 SHOULD 1): no site key = off, not a dead end
+    ('test-host-signup-worker.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "function vhsDoorOn(env) { return vhsOn(env) && !!String(env.TURNSTILE_SECRET || '').trim() && !!String(env.TURNSTILE_SITEKEY || '').trim(); }",
+     "function vhsDoorOn(env) { return vhsOn(env) && !!String(env.TURNSTILE_SECRET || '').trim(); }",
+     'the secret set and no site key: the door reads as on, no widget shows and every host gets the 403 with no box (a dead end)'),
     ('test-host-signup-worker.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      "  if (!vhsDoorOn(env)) return vhsOff(json);   // no bot check set: off, as begin",
      "  if (!vhsOn(env)) return vhsOff(json);   // no bot check set: off, as begin",

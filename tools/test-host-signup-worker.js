@@ -87,7 +87,7 @@ globalThis.fetch = function (url, opts) {
 var STRIPE_HIT = 0, IP = 0;
 function NET() { return { 'cf-connecting-ip': '10.1.0.' + (++IP) }; }
 function world(on) {
-  HIT_DOWN = null; LIVE_READ_DOWN = false; TS_MODE = null; TS_CALLS = 0; TS_SIGNAL = null; LOOKS = []; WINDOWS = {}; ENV.TURNSTILE_SECRET = 'ts'; delete ENV.HELP_LIMIT_SALT; DB = {}; sent.length = 0; stripeCalls.length = 0; FAIL = {}; TEXTS = []; AUTH = []; HITS = {}; AUTH_FAIL = 0; LOGS = []; STRIPE_HIT = 0; MISSING235 = false; HOST_WRITE_FAIL = false; HOST_POSTS = 0;
+  HIT_DOWN = null; LIVE_READ_DOWN = false; TS_MODE = null; TS_CALLS = 0; TS_SIGNAL = null; LOOKS = []; WINDOWS = {}; ENV.TURNSTILE_SECRET = 'ts'; ENV.TURNSTILE_SITEKEY = 'site'; delete ENV.HELP_LIMIT_SALT; DB = {}; sent.length = 0; stripeCalls.length = 0; FAIL = {}; TEXTS = []; AUTH = []; HITS = {}; AUTH_FAIL = 0; LOGS = []; STRIPE_HIT = 0; MISSING235 = false; HOST_WRITE_FAIL = false; HOST_POSTS = 0;
   ['vp_host_accounts', 'vp_host_events', 'vp_admin_audit', 'vp_help_tickets', 'vp_venues', 'vp_venue_staff', 'venueplay_founding', 'vp_players', 'vp_prospects', 'vp_signup_starts', 'vp_help_limits'].forEach(function (t) { DB[t] = []; });
   ENV.SEND_SMS_HOOK_URL = 'https://sms-hook.example/'; ENV.SEND_SMS_HOOK_SECRET = 'dGVzdC1zZWNyZXQtb25seQ==';
   if (on === false) delete ENV.HOST_SIGNUP; else ENV.HOST_SIGNUP = on || 'on';
@@ -177,6 +177,13 @@ async function main() {
   check('the secret taken away after a begin: Send it again on a REAL start is off too, nothing texted', ans(nsR2) === ans(offResend) && TEXTS.length === 1, [ans(nsR2), TEXTS.length]);
   world(); ENV.TURNSTILE_SECRET = '   ';
   check('a secret of only spaces counts as unset (off)', ans(await call('/host-signup/begin', four())) === ans(offBegin) && TEXTS.length === 0);
+  world(); delete ENV.TURNSTILE_SITEKEY;
+  var nkB = await call('/host-signup/begin', four()), nkR = await call('/host-signup/resend', { start_id: 'x' });
+  check('the secret set but NO TURNSTILE_SITEKEY (the page would show no widget, so every begin would be the 403 with no box): begin and resend answer byte for byte the same 503 off as HOST_SIGNUP off (review fix round 2 SHOULD 1)',
+    ans(nkB) === ans(offBegin) && ans(nkR) === ans(offResend) && nkB.status === 503, [ans(nkB), ans(nkR)]);
+  check('and with no side effects: nothing texted, no counter touched, Cloudflare not asked', TEXTS.length === 0 && Object.keys(HITS).length === 0 && TS_CALLS === 0, [TEXTS.length, HITS, TS_CALLS]);
+  world(); ENV.TURNSTILE_SITEKEY = '  ';
+  check('a site key of only spaces counts as unset (off)', ans(await call('/host-signup/begin', four())) === ans(offBegin) && TEXTS.length === 0);
   var tsDown = [];
   var modes = ['http', 'throw', 'junk', 'hang'];
   for (var tm = 0; tm < modes.length; tm++) {
