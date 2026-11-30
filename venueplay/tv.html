@@ -817,7 +817,7 @@
 <script src="/app/vp-sting.js"></script>   <!-- the start-of-game show; on unless ?sting=0 (1 Nov 2026) -->
 <script src="/app/vp-demo-clock.js"></script>   <!-- the sales-page demo's one clock, shared with the demo phone /play?demo=1 (12 Nov 2026) -->
 <script src="/app/vp-endshow.js"></script>   <!-- the end-of-game show; off unless ?endshow=1 (2 Nov 2026) -->
-<script src="/app/vp-trial-ads.js"></script>   <!-- the sample slides after the demo game: only ?trial=1, only while the venue has no slides (Jobs 285) -->
+<script>if(/[?&]trial=1(&|$)/.test(location.search)) document.write('<script src="/app/vp-trial-ads.js"><\/script>');</script>   <!-- the sample slides after the demo game (Jobs 285): fetched ONLY on a ?trial=1 address, so a real venue TV never loads it (review 30 Nov SHOULD 1); written in place so it is there before the code below reads it -->
 <script>
 (function(){
   "use strict";
@@ -1631,10 +1631,6 @@
     slides.forEach(function(s){
       try{ if(s && typeof s==="object" && slideVisible(s) && !(s.image_url && BAD_IMG[String(s.image_url)])) arr.push({type:"slide",slide:s}); }catch(e){}
     });
-    /* THE DEMO'S TV (Jobs 285; Dean 7 Nov 2026, INBOX 135 step 5): no slides of its own yet, so "Welcome to" the demo venue
-       Your Local, What's on from the games it ticked and two sample slides with no price (/app/vp-trial-ads.js). Never its own
-       name or logo on a sample (30 Nov 2026). One real slide and they all go. */
-    arr=trialMix(arr);
     if(Array.isArray(ADS.draws) && ADS.draws.length) arr.push({type:"auto-draws"});
     rafflesOnWall().forEach(function(r){ arr.push({type:"auto-raffle", raffle:r}); });
     /* WHAT'S ON (INBOX 110): the venue's own nights and its game nights for the next seven days, after its slides:
@@ -1649,6 +1645,11 @@
         });
       }
     }catch(e){}
+    /* THE DEMO'S TV (Jobs 285; Dean 7 Nov 2026, INBOX 135 step 5): NOTHING of its own on the wall yet (no slide, draw, raffle
+       or What's on), so "Welcome to" the demo venue Your Local, What's on from the games it ticked and two sample slides with
+       no price (/app/vp-trial-ads.js). Asked only here, after everything the venue has: its real name or nights never share a
+       loop with the made-up samples (review 30 Nov 2026, MUST 1). Anything of its own and they all go. */
+    if(!arr.length) arr=trialMix(arr);
     /* never leave the screen blank/black. A venue with nothing of its own yet gets a loop made from
        its own name and logo (two slides), once the Worker has told us who it is. */
     if(!arr.length && setupSlideWanted()) arr.push({type:"holding", v:"setup"});   // no slides, draws or raffle AND no logo: welcome, set up your screen, with a QR (item 102)
@@ -1658,8 +1659,9 @@
     }
     return arr;
   }
-  /* ?trial=1, only on a venue's address and never on the sales demo: the demo's answers from the address, read once. */
-  var TRIAL_ADS=(function(){ try{ return (!VP_DEMO && VENUE_SLUG && window.VPTrialAds) ? VPTrialAds.read(window.location.search) : null; }catch(e){ return null; } })();
+  /* ?trial=1, only on a venue's address, never on the sales demo, and only inside the demo page's frame (try.html,
+     play-quick.html): a ?trial=1 address copied to a pub's real TV shows nothing new. The answers from the address, read once. */
+  var TRIAL_ADS=(function(){ try{ return (!VP_DEMO && VENUE_SLUG && window.VPTrialAds && window.top!==window) ? VPTrialAds.read(window.location.search) : null; }catch(e){ return null; } })();
   function trialMix(arr){
     if(!TRIAL_ADS || screenLoading()) return arr;   // the venue's own screen answers first: any real slide wins
     try{ return VPTrialAds.mix(arr, { on:true, games:TRIAL_ADS.games, nights:TRIAL_ADS.nights }); }catch(e){ return arr; }

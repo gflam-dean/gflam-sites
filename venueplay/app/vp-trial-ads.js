@@ -11,6 +11,8 @@
      2. a WHAT'S ON slide from the games they ticked (setup_answers.games, house order, trivia first) and their game
         nights if known (setup_answers.nights);
      3. two SAMPLE slides with NO PRICE (Dean 16 Nov 2026: "Don't touch a price"): a trivia night and the kitchen hours.
+     ONLY when the wall has NOTHING of the venue's own (no slide, draw, raffle or What's on; review 30 Nov 2026, MUST 1):
+     its real name or nights never share a loop with these.
      Every one of the four is marked as a sample slide.
 
    Their REAL slides win: the moment the venue's own screen has one slide, mix() hands back the real loop and every
@@ -37,7 +39,7 @@
      NO PRICE, no offer, no real venue (test-trial-ads.js fails on a $, dollars, %, "off", "free" or a real venue name). */
   var DEMO_NAME = "Your Local";
   var DEALS = [
-    { head: "Trivia night", line: "Every Tuesday. Bring a team.", big: "7pm" },
+    { head: "Trivia night", line: "Bring a team.", big: "7pm" },   // no day: it must not clash with the nights they ticked (review 30 Nov)
     { head: "Kitchen open", line: "Meals every night", big: "Till 9" }
   ];
   /* How long each sample slide stays up. The TV's loop is set by the clock (every TV agrees), so it can start on any of the four:
@@ -87,16 +89,16 @@
     return out;
   }
 
-  /* THE ONE RULE THE TV ASKS: its loop entries as it built them ({type:"slide"} for each of the venue's own
-     slides), and the trial's games and nights. Any real slide: the real loop, untouched. None: the placeholders first,
-     then whatever else the venue has (its draws board, its raffle). Not the trial's TV: untouched. */
+  /* THE ONE RULE THE TV ASKS: its loop entries as it built them (the venue's own slides, draws, raffles, What's on),
+     and the trial's games and nights. ANYTHING of its own: the real loop, untouched. Nothing: the four placeholders.
+     Not the trial's TV: untouched. */
   function mix(entries, o) {
     entries = entries || [];
     if (!o || !o.on) return entries;
-    for (var i = 0; i < entries.length; i++) if (entries[i] && entries[i].type === "slide") return entries;
+    if (entries.length) return entries;
     var p = slides(o), out = [];
     for (var k = 0; k < p.length; k++) out.push({ type: "trial", p: p[k], secs: SECS });   // SECS each, so the whole set fits the demo's short look at the ads
-    return out.concat(entries);
+    return out;
   }
 
   function cls(p) { return "vpta vpta-" + ((p && p.kind) || "x"); }
@@ -129,11 +131,11 @@
     ".vpta .vpta-row{font-family:'Hanken Grotesk',Manrope,sans-serif;font-weight:800;font-size:clamp(18px,3.8cqw,52px);color:#FFFFFF;padding:1.1cqw 0;border-top:1px solid rgba(255,255,255,.14)}",
     ".vpta .vpta-row:last-child{border-bottom:1px solid rgba(255,255,255,.14)}",
     ".vpta .vpta-nights{margin-top:2.2cqw;font-family:'Manrope',sans-serif;font-weight:600;font-size:clamp(14px,2.6cqw,34px);color:#F5A524}",
-    ".vpta .vpta-split{flex-direction:row;align-items:center;justify-content:space-between;gap:6cqw;width:80cqw;max-width:80cqw;text-align:left}",
+    ".vpta .vpta-split{flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:2cqw 6cqw;width:80cqw;max-width:80cqw;text-align:left}",
     ".vpta .vpta-split .vpta-words{flex:1 1 auto;min-width:0}",
     ".vpta .vpta-line{margin-top:1.6cqw;font-family:'Manrope',sans-serif;font-weight:600;font-size:clamp(15px,3cqw,40px);color:#E7E7EC;line-height:1.3}",
-    ".vpta .vpta-big{flex:0 0 auto;font-family:'Anton',sans-serif;text-transform:uppercase;font-size:clamp(44px,12cqw,170px);line-height:1;color:#F5A524}",
-    ".vpta .vpta-sample{position:absolute;left:0;right:0;bottom:3.2cqw;text-align:center;font-family:'Manrope',sans-serif;font-weight:500;font-size:clamp(14px,2.2cqw,32px);color:#C9C9D1}"
+    ".vpta .vpta-big{flex:0 0 auto;font-family:'Anton',sans-serif;text-transform:uppercase;font-size:clamp(36px,12cqw,170px);line-height:1;color:#F5A524}",
+    ".vpta .vpta-sample{position:absolute;left:0;right:0;bottom:3.2cqw;padding:0 6cqw;text-align:center;font-family:'Manrope',sans-serif;font-weight:500;font-size:clamp(14px,2.2cqw,32px);line-height:1.3;color:#C9C9D1}"
   ].join("\n");
   function addStyle(doc) {
     doc = doc || root.document;

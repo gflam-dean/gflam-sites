@@ -61,12 +61,16 @@ var allGames = A.GAMES.map(function (g) { return g[0]; }), allNights = A.NIGHTS.
 var shown = A.slides({ name: 'Tugun Bowls Club', logo: '/x.png', games: allGames, nights: allNights }).concat(sn).map(function (p) { return A.html(p).replace(/<[^>]*>/g, ' '); }).join(' | ') +
   ' | ' + A.DEALS.map(function (d) { return [d.head, d.line, d.big, d.price].join(' '); }).join(' | ') + ' | ' + A.SAMPLE_LINE + ' | ' + A.DEMO_NAME;
 var PRICE = [/\$\s?\d/, /\d+\s?(dollars?|bucks)\b/i, /%/, /\b\d+\s?off\b/i, /half price/i, /\bfree\b/i];
+check('no day on the trivia sample (it must not clash with the nights they ticked on the slide before)', !/day/i.test(A.DEALS.map(function (d) { return d.head + ' ' + d.line; }).join(' ')), A.DEALS);
+check('the sample line and a sample slide wrap and fit a narrow screen (review 30 Nov SHOULD 5)', /\.vpta \.vpta-sample\{[^}]*padding:0 6cqw/.test(A.CSS) && /\.vpta \.vpta-split\{[^}]*flex-wrap:wrap/.test(A.CSS));
 check('no price anywhere in the sample slides ($ and a number, dollars, bucks, %, off, half price, free)', PRICE.every(function (r) { return !r.test(shown); }) && A.DEALS.every(function (d) { return d.price === undefined; }), shown);
 var REAL = ['Mini Bar', 'Tugun', 'Deepwater', 'Lunatic', 'Convent Brewery', 'Test Alpha', 'Test Beta'];
 check('no real or test venue name in the sample slides (names from the repo\'s venue fixtures)', REAL.every(function (n) { return shown.toLowerCase().indexOf(n.toLowerCase()) < 0; }), shown);
-var mixNone = A.mix([{ type: 'auto-draws' }], { on: true, name: 'Test Alpha', games: ['trivia'] });
-check('no slides of its own: the placeholders first, then what else the venue has (its draws)', mixNone.length === 5 && mixNone[0].type === 'trial' && mixNone[3].type === 'trial' && mixNone[4].type === 'auto-draws', mixNone);
-check('each sample slide on the loop is up SECS (5 s), so a whole loop of four is 20 s', A.SECS === 5 && mixNone.slice(0, 4).every(function (e) { return e.secs === 5; }) && mixNone[4].secs === undefined, mixNone);
+var mixNone = A.mix([], { on: true, name: 'Test Alpha', games: ['trivia'] });
+check('nothing of its own on the wall: the four placeholders', mixNone.length === 4 && mixNone.every(function (e) { return e.type === 'trial'; }), mixNone);
+check('each sample slide on the loop is up SECS (5 s), so a whole loop of four is 20 s', A.SECS === 5 && mixNone.every(function (e) { return e.secs === 5; }), mixNone);
+var ownDraws = [{ type: 'auto-draws' }];
+check('ANYTHING of its own (draws, a raffle, its What\'s on): the real loop, untouched, no sample beside it (review 30 Nov MUST 1)', A.mix(ownDraws, { on: true, games: ['trivia'] }) === ownDraws && A.mix([{ type: 'auto-raffle' }, { type: 'auto-whatson' }], { on: true }).length === 2);
 var real = [{ type: 'slide', slide: { head: 'Wings' } }, { type: 'auto-draws' }];
 check('one real slide: the real loop, untouched, every placeholder gone', A.mix(real, { on: true, name: 'Test Alpha' }) === real);
 check('not on: untouched', A.mix(real.slice(1), { on: false }).length === 1 && A.mix(real.slice(1), null).length === 1);
@@ -93,13 +97,15 @@ section('3. tv.html: only the demo\'s own TV shows them');
 var TV_FNS = ['function trialMix(arr){', 'function loopEntries(){', 'function hasRaffle(r){', 'function rafflesOnWall(){', 'function setupSlideWanted(){'].map(function (h) { return lift(TV, h); });
 check('tv.html has trialMix and loopEntries', TV_FNS.every(function (f) { return f.length > 20; }));
 var trialLine = /var TRIAL_ADS=\(function\(\)\{ try\{ return \(([^)]*)\) \? VPTrialAds\.read\(window\.location\.search\) : null; \}catch\(e\)\{ return null; \} \}\)\(\);/.exec(TV);
-check('TRIAL_ADS is read once from the address, never on the sales demo and only on a venue\'s address', !!trialLine && trialLine[1] === '!VP_DEMO && VENUE_SLUG && window.VPTrialAds', trialLine && trialLine[1]);
+check('TRIAL_ADS is read once from the address, never on the sales demo, only on a venue\'s address and only inside the demo page\'s frame', !!trialLine && trialLine[1] === '!VP_DEMO && VENUE_SLUG && window.VPTrialAds && window.top!==window', trialLine && trialLine[1]);
 function tvWorld(o) {
   var src = 'var VP_DEMO=' + !!o.demo + ', VENUE_SLUG=' + JSON.stringify(o.slug === undefined ? 'test-alpha' : o.slug) + ', VPTrialAds=window.VPTrialAds, venueScreenKnown=true, venueLogoUrl=' + JSON.stringify(o.logo || '') +
     ', holdVenueName="Test Alpha", screenLoadingNow=' + !!o.loading + ', ADS=' + JSON.stringify(o.ads || { slides: [] }) + ', BAD_IMG={};' +
     'var TRIAL_ADS=(function(){ try{ return (' + (trialLine ? trialLine[1] : 'false') + ') ? VPTrialAds.read(' + JSON.stringify(o.search || '') + ') : null; }catch(e){ return null; } })();' +
     'function screenLoading(){return screenLoadingNow;} function venuePending(){return false;} function slideVisible(){return true;}' + TV_FNS.join('\n') + '; return loopEntries();';
-  return (new Function('window', src))(window);
+  var w = { VPTrialAds: window.VPTrialAds };
+  w.top = o.top ? w : {};   // framed by the demo page unless o.top (opened on its own)
+  return (new Function('window', src))(w);
 }
 var tvA = tvWorld({ search: '?venue=test-alpha&intro=0&trial=1&tg=trivia,bingo', logo: 'https://cdn.example/l.png' });
 check('the demo TV with no slides: Welcome to Your Local (not its own logo or name), What\'s on, two samples', tvA.length === 4 && tvA[0].type === 'trial' && tvA[0].p.kind === 'name' && tvA[0].p.name === 'Your Local' && JSON.stringify(tvA[1].p.games) === '["Trivia","Bingo"]', tvA);
@@ -107,9 +113,17 @@ check('a TV without trial=1 (a venue\'s real TV, opened by its code): no samples
 check('the sales demo (?demo=1): never', (function () { var e = tvWorld({ demo: true, search: '?demo=1&venue=test-alpha&trial=1' }); return !e.some(function (x) { return x.type === 'trial'; }); })());
 check('no venue address: never', (function () { var e = tvWorld({ slug: '', search: '?trial=1' }); return !e.some(function (x) { return x.type === 'trial'; }); })());
 check('while the venue\'s screen is still loading: not yet (its name, logo and real slides answer first)', (function () { var e = tvWorld({ loading: true, search: '?venue=test-alpha&trial=1' }); return !e.some(function (x) { return x.type === 'trial'; }); })());
+check('a ?trial=1 address opened on its own (not inside the demo page, e.g. copied to a pub\'s real TV): no samples', (function () { var e = tvWorld({ top: true, search: '?venue=test-alpha&trial=1' }); return !e.some(function (x) { return x.type === 'trial'; }); })());
+check('the demo TV of a venue with its own draws, raffle or nights: no samples beside its real ones (review 30 Nov MUST 1)', (function () {
+  var a = tvWorld({ search: '?venue=test-alpha&trial=1', ads: { slides: [], draws: [{ name: 'Members' }] } });
+  var b = tvWorld({ search: '?venue=test-alpha&trial=1', ads: { slides: [], raffle: { label: 'Meat Raffle', day: 'Friday', time: '6:30pm' } } });
+  return !a.concat(b).some(function (x) { return x.type === 'trial'; }) && a.some(function (x) { return x.type === 'auto-draws'; });
+})());
+check('tv.html asks for the samples only when nothing else is on the wall (after slides, draws, raffles and What\'s on)', /\n    if\(!arr\.length\) arr=trialMix\(arr\);/.test(lift(TV, 'function loopEntries(){')) && (lift(TV, 'function loopEntries(){').match(/trialMix\(/g) || []).length === 1 && lift(TV, 'function loopEntries(){').indexOf('arr=trialMix(arr)') > lift(TV, 'function loopEntries(){').indexOf('auto-whatson'));
+check('tv.html loads vp-trial-ads.js only on a ?trial=1 address (a real TV never fetches it)', /<script>if\(\/\[\?&\]trial=1\(&\|\$\)\/\.test\(location\.search\)\) document\.write\('<script src="\/app\/vp-trial-ads\.js"><\\\/script>'\);<\/script>/.test(TV) && !/\n<script src="\/app\/vp-trial-ads\.js"><\/script>/.test(TV));
 check('a venue with a real slide on the demo TV: its own slide, no samples', (function () { var e = tvWorld({ search: '?venue=test-alpha&trial=1', ads: { slides: [{ head: 'Wings Wednesday' }] } }); return e.length === 1 && e[0].type === 'slide'; })());
 check('tv.html hands the samples no name and no logo (only the games and nights)', /VPTrialAds\.mix\(arr, \{ on:true, games:TRIAL_ADS\.games, nights:TRIAL_ADS\.nights \}\)/.test(lift(TV, 'function trialMix(arr){')), lift(TV, 'function trialMix(arr){'));
-check('tv.html loads vp-trial-ads.js and draws a trial entry with its own class and html', /<script src="\/app\/vp-trial-ads\.js"><\/script>/.test(TV) &&
+check('tv.html draws a trial entry with its own class and html', 
   /if\(e\.type==="trial"\)\{ try\{ VPTrialAds\.addStyle\(document\); \}catch\(x\)\{\} return VPTrialAds\.cls\(e\.p\); \}/.test(lift(TV, 'function entryClass(e){')) &&
   /if\(e\.type==="trial"\)\{ try\{ return VPTrialAds\.html\(e\.p\); \}catch\(x\)\{ return ""; \} \}/.test(lift(TV, 'function entryInner(e){')));
 
@@ -210,7 +224,7 @@ check('ADS_HOLD_MS 0: the big screen goes back to 8 s after the podium', Q3.live
 check('the "ads" message reaches onAds, and endDemo calls off a pending move on', /if\(d\.status==="ads"\) onAds\(\);/.test(QP) && /function endDemo\(\)\{ if\(_endT\)\{ clearTimeout\(_endT\); _endT=null; \}/.test(QP));
 
 section('7. House rules on the new words');
-var words = [A.SAMPLE_LINE, 'Welcome to', A.DEMO_NAME, 'Your TV is now on your slides, the way it will be between games. If you have none yet, it shows samples.', 'Continue to setup', 'Your TV is on your slides now.'];
+var words = [A.SAMPLE_LINE, 'Welcome to', A.DEMO_NAME, 'Your TV is now on your slides, the way it will be between games. If you have none yet, it shows sample slides.', 'Continue to setup', 'Your TV is on your slides now.'];
 A.DEALS.forEach(function (d) { words.push(d.head, d.line, d.big); });
 check('no em or en dash in any new word or in the files', !/[—–]/.test(words.join(' ') + ADS_JS) && words.every(function (w) { return TRY.indexOf(w) >= 0 || ADS_JS.indexOf(w) >= 0 || w === 'Welcome to'; }));
 check('no capital VenuePlay, no "roster", no support number in the new words', !/VenuePlay|VENUEPLAY|[Rr]oster|07 5228/.test(words.join(' ') + ADS_JS));
