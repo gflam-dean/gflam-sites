@@ -35450,6 +35450,12 @@ MUTATIONS = [
 # they read as "cannot be done, here is why" rather than "nobody got round to it",
 # which is what an unexplained gap in the list looks like.
 UNPROVABLE = {
+    # 30 Nov 2026 (review builds/review-host-signup-30nov.md MUST 2): the host sign-up page fits one phone screen.
+    'host-signup-fits-phone-in-chrome.test.py':
+        'needs a real Chrome run (skipped in a scratch copy). Proven BY HAND on 30 Nov 2026 with the suite run in local headless Chrome: '
+        'the short-screen rule that hides the Mobile and Email help lines removed = RED (320x568 page 584px, card 8px over); '
+        'the tall-phone tightening undone (#start 24px and the grid gap back to 18px) = RED (390x844 page 861px, 7px of room). '
+        'Before the fix the suite was RED at 320x568 (683px, Text me my code under the fold) and 390x844 (861px).',
     # 27 Nov 2026: the four phone-fit sizes suite, written and reviewed but not yet run in Chrome.
     'other-consoles-fit-phone-in-chrome.test.py':
         'needs a real Chrome run; prove on first run. Its rows read real pixel positions on the rig at 375x667, 360x640 and 320x568, so a mutation '

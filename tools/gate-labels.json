@@ -226,6 +226,7 @@
   "hop-name.test.js",
   "host-plan.test.js",
   "host-quiet-in-chrome.test.py",
+  "host-signup-fits-phone-in-chrome.test.py",
   "host.html loads the shared names",
   "host.html takes its names from the same place, so they cannot drift",
   "hosted-by-in-chrome.test.py",

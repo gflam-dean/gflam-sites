@@ -38,9 +38,16 @@
   /* ONE SCREEN ON A PHONE (phone-fit check 19 Nov 2026, INBOX 729/752): vp-site.css gives #start 56px above and, on a phone,
      120px below for the floating button on the website's own start page. This page has no floating button, so the form
      takes neither: the page stopped 27px over a 375x667 screen and 126px over a 320x568 one because of it. */
-  @media (max-width:560px){ #start{ padding-top:24px; padding-bottom:24px; } }
-  @media (max-height:700px){ #start{ padding-top:12px; padding-bottom:12px; } }
-  @media (max-height:700px){ .nav{ height:52px; } .sec-sub{ display:none; } .sec-head{ margin-bottom:10px; } .form-grid{ gap:10px; } .form-shell{ padding:20px; } #hGo,#hCheck{ margin-top:10px; } .st-legal{ margin-top:8px; } .field label{ line-height:1.2; } }
+  @media (max-width:560px){ #start{ padding-top:16px; padding-bottom:16px; } }
+  /* FOUR BOXES ON ONE SCREEN (review 30 Nov 2026, MUST 2: the form was 683px tall, "Text me my code" 115px under a 320x568
+     screen and the card 17px over a 390x844 one; tools/host-signup-fits-phone-in-chrome.test.py holds all three sizes). A
+     tighter grid everywhere; on a short screen the two help lines that only repeat the button and the box (Mobile, Email)
+     go, the business one (what the TV shows) stays, and the boxes keep 44px or more. */
+  .form-grid{ gap:12px; }
+  @media (max-height:700px){ #start{ padding-top:8px; padding-bottom:8px; } }
+  @media (max-height:700px){ .nav{ height:48px; } .sec-sub{ display:none; } .sec-head{ margin-bottom:8px; } .form-grid{ gap:8px; } .form-shell{ padding:16px; } #hGo,#hCheck{ margin-top:10px; padding:13px; } .st-legal{ margin-top:8px; line-height:1.35; } .field{ gap:4px; } .field label{ line-height:1.2; } .field input{ padding-top:11px; padding-bottom:11px; } label[for="hMobile"] .st-help,label[for="hEmail"] .st-help{ display:none; } }
+  /* the smallest phones (320x568): a little more off the heading, the card and the gaps, so the card ends with room to spare */
+  @media (max-height:600px){ h1.sec-title{ font-size:27px; } .sec-head{ margin-bottom:6px; } .form-shell{ padding:14px 16px; } .form-grid{ gap:6px; } #hGo,#hCheck{ margin-top:8px; padding:12px; } .st-legal{ margin-top:6px; } }
 </style>
 </head>
 <body>

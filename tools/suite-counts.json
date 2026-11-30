@@ -2778,5 +2778,9 @@
  "tools/test-host-signup-worker.js": {
   "checks": 56,
   "counted_by": "lines"
+ },
+ "tools/host-signup-fits-phone-in-chrome.test.py": {
+  "checks": 64,
+  "counted_by": "lines"
  }
 }
