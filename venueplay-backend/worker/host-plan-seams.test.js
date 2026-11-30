@@ -137,7 +137,12 @@ function hostedBy() {
   a.onDay('2026-11-20'); var dec = await previewAndRecord(HA, '2026-12-01', '2027-01-01', 'INV-DEC');
   a.onDay('2026-12-05'); var jan = await previewAndRecord(HA, '2027-01-01', '2027-02-01', 'INV-JAN');
   check('December and January recorded ahead ($15.00 each: 6 teams)', dec.rc.status === 200 && jan.rc.status === 200 && dec.pv.body.total_cents === 1500 && jan.pv.body.total_cents === 1500, [dec.rc.body, jan.rc.body]);
-  a.DB.vp_host_venues.push({ id: a.U(303), host_id: HA, venue_id: V3, games: ['trivia'], nights: [], team_count: 6, pending_team_count: null, status: 'active', started_at: '2026-12-10T03:00:00Z' });
+  /* V3 goes on the plan through HQ's own Add venue (venue-link), so the count at link is kept as the Worker keeps it. */
+  a.onDay('2026-12-10');
+  var lk = await a.call('/admin/host-plan/venue-link', { host_id: HA, venue_id: V3, games: ['trivia'], team_count: 6 }, ADMIN);
+  var l3 = a.DB.vp_host_venues.filter(function (l) { return l.venue_id === V3; })[0];
+  if (l3) l3.started_at = '2026-12-10T03:00:00Z';   // the fake's insert stamps the real clock; the Worker's day is 10 Dec
+  check('V3 (6 teams) linked on 10 Dec through venue-link', lk.status === 200 && !!l3, lk.body);
   a.onDay('2027-01-05');
   var off = await a.call('/admin/host-plan/manual-billing', { host_id: HA, on: false }, ADMIN);
   check('HQ turns hand billing off with its own switch', off.status === 200 && off.body.plan_on === false && a.DB.vp_host_accounts[0].plan_on === false, off.body);

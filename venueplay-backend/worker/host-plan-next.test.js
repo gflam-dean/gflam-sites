@@ -1185,7 +1185,7 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
 
   globalThis.fetch = underFetch;
 
-  section('11. THE ACCOUNT PAGE AT A HOST-PLAN VENUE (queue/host-locks S2): one plain line saying who runs its games');
+  section('12. THE ACCOUNT PAGE AT A HOST-PLAN VENUE (queue/host-locks S2): one plain line saying who runs its games');
   var V3OWNER = U(15);
   var LINE = /\nconst VPH_ACCOUNT_LINE = '([^'\n]+)';\n/.exec(SRC)[1];
   function v3world(games, extra) {

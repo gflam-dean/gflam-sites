@@ -2344,7 +2344,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/host-plan-seams.test.js": {
-  "checks": 31,
+  "checks": 32,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/metering.test.js": {
