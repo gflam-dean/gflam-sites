@@ -170,14 +170,28 @@ var src = readFile('venueplay-backend/worker/venueplay-api-FULL.js')
 var logs = [];
 console = { log: function (m) { logs.push(String(m)); }, warn: function () {}, error: function () {} };
 (0, eval)(src);
+var REAL_PROSPECT_FOR = helpProspectFor, REAL_INBOUND_FAILED = helpInboundFailed;   // kept: the tests below swap them out
 
 var db, inserted, reads, failReads, fault, superset;
 function reset() { db = { founding: [], groups: [], staff: [], prospects: [], venues: [] }; inserted = []; reads = []; failReads = false; fault = {}; superset = false; }
 function rowsWith(rows, k, q) {
   return rows.filter(function (r) { var v = String(r[k] || '').toLowerCase(); return v && decodeURIComponent(q).toLowerCase().indexOf(v) >= 0; });
 }
+var older = {}, tagTicket = null;   // row 658: the OLDER reads in helpTicketFromEmail, each able to throw on its own
+function olderRead(table, q) {
+  if (table === 'vp_help_tickets' && /^email_message_id=/.test(q)) return 'dup_tickets';
+  if (table === 'vp_help_ticket_notes' && /^email_message_id=/.test(q)) return 'dup_notes';
+  if (table === 'vp_help_tickets' && /^ticket_no=/.test(q)) return 'tag';
+  if (table === 'venueplay_founding' && /^contact_email=/.test(q)) return 'account';
+  if (table === 'vp_venues' && /^founding_id=/.test(q)) return 'first_venue';
+  if (table === 'vp_prospects' && /select=venue_id,email,founding_id/.test(q)) return 'prospect';
+  return '';
+}
 vpaSelect = function (env, table, q) {
   reads.push(table + '?' + q);
+  var which = olderRead(table, q);
+  if (which && older[which]) return Promise.reject(new Error('network (' + which + ')'));
+  if (which === 'tag' && tagTicket) return Promise.resolve([Object.assign({}, tagTicket)]);
   /* fault[table]: what the matcher's read of that table does (the founding fault hits only the matcher's or= read,
      never the older account-contact match): 'throw' rejects as a dropped connection does, 'now' throws before any
      promise, 'hang' never answers, 'junk' answers something that is not a list of rows. */
@@ -385,6 +399,132 @@ MUST_HOLD.concat(listed.filter(function (d) { return MUST_HOLD.indexOf(d) < 0; }
     check(a + ' is never a venue, though it sits on every list', mm.done && mm.out === false, mm);
   });
 });
+
+/* ================================================================ row 658: an older read that throws never costs the mail */
+print('');
+print('The Worker: an older read that throws never costs the mail (row 658)');
+var OLDER = ['dup_tickets', 'dup_notes', 'tag', 'account', 'first_venue', 'prospect'];
+var acked, skipped;
+helpAcknowledge = async function (env, t) { if (!t.lead) acked.push(t); return !t.lead; };   // a lead is never thanked (helpAcknowledge's first rule)
+var REAL_ACK_SKIPPED = helpAckSkipped;
+helpAckSkipped = async function (env, t, to, reason) { skipped.push(reason); };
+function reset658() { reset(); older = {}; tagTicket = null; acked = []; skipped = []; timers = []; helpProspectFor = REAL_PROSPECT_FOR; }
+/* file one mail, never letting a rejection escape the check */
+function file658(fromEmail, to, extra) {
+  inserted = []; acked = []; skipped = []; timers = [];
+  var st = { done: false };
+  var m = mail(fromEmail, null, extra);
+  try { helpTicketFromEmail(ENV, to || 'hello@venueplay.com.au', m).then(function (v) { st.out = v; st.done = true; }, function (e) { st.err = e; st.done = true; }); }
+  catch (e) { st.err = e; st.done = true; }
+  settle(); if (!st.done) { fireTimers(); }
+  var tk = inserted.filter(function (i) { return i.table === 'vp_help_tickets'; });
+  return { done: st.done, err: st.err ? String(st.err.message || st.err) : null, action: st.out && st.out.action, tickets: tk.length,
+           category: tk[0] ? tk[0].row.category : null, venue_id: tk[0] ? tk[0].row.venue_id : null, junk: tk[0] ? tk[0].row.junk : undefined,
+           acked: acked.length, skipped: skipped.slice(), notes: inserted.filter(function (i) { return i.table === 'vp_help_ticket_notes'; }).length };
+}
+function ticketed(x) { return x.done && !x.err && x.action === 'ticket' && x.tickets === 1; }
+
+OLDER.forEach(function (k) {
+  reset658(); older[k] = true;
+  var x = file658('stranger@example.test');
+  check('the ' + k + ' read throwing: a stranger\'s mail is still a ticket (General), nothing thrown', ticketed(x) && x.category === 'general', x);
+});
+reset658(); OLDER.forEach(function (k) { older[k] = true; });
+fault = { venueplay_founding: 'throw', vp_venue_groups: 'throw', vp_venue_staff: 'throw', vp_prospects: 'throw' };
+var x = file658('manager@ericahotel.test');
+check('EVERY read throwing (the older six and the venue lookup\'s four): still one General ticket, nothing thrown', ticketed(x) && x.category === 'general', x);
+check('every read throwing: the sender is still thanked (a stranger as far as anyone can tell)... unless the prospect read failed, which it did: no auto reply, a note', x.acked === 0 && x.skipped.join() === 'prospect_unknown', x);
+
+print('');
+print('The duplicate check failing: not a duplicate, and the unique Message-ID still stops a second copy');
+reset658(); older.dup_tickets = true; older.dup_notes = true;
+var stored = {};
+var fakeInsert = helpInsertTicket;
+helpInsertTicket = async function (env, t) {
+  if (t.email_message_id && stored[t.email_message_id]) throw new Error('duplicate key value violates unique constraint (23505)');
+  stored[t.email_message_id] = 1; return fakeInsert(env, t);
+};
+var again = mail('stranger@example.test');
+inserted = [];
+var first = run(helpTicketFromEmail(ENV, 'hello@venueplay.com.au', again));
+var second = run(helpTicketFromEmail(ENV, 'hello@venueplay.com.au', again));
+helpInsertTicket = fakeInsert;
+check('first delivery, duplicate check down: filed', first.action === 'ticket', first);
+check('the same mail again, duplicate check still down: "duplicate", not a second ticket (the insert refused it)', second.action === 'duplicate', second);
+reset658(); var midSeen = mail('stranger@example.test');
+var SELECT_658 = vpaSelect;
+vpaSelect = (function (orig) { return function (env, table, q) { if (table === 'vp_help_tickets' && /^email_message_id=/.test(q)) return Promise.resolve([{ ticket_no: 1 }]); return orig(env, table, q); }; })(vpaSelect);
+var dupOk = run(helpTicketFromEmail(ENV, 'hello@venueplay.com.au', midSeen));
+check('a duplicate check that WORKS still answers duplicate (the guard changes only the failure)', dupOk.action === 'duplicate', dupOk);
+vpaSelect = SELECT_658;
+
+print('');
+print('The reply-tag read failing: the reply becomes a new ticket, never lost');
+var TAGGED = { title: 'Re: your question [#1042-abcdefgh12]' };
+reset658(); tagTicket = { id: 'tk1042', ticket_no: 1042, reply_token: 'abcdefgh12', brand: 'venueplay', status: 'open', contact_email: 'stranger@example.test' };
+x = file658('stranger@example.test', null, TAGGED);
+check('tag read works: the reply goes on #1042 as a note (as today)', x.action === 'note' && x.tickets === 0 && x.notes === 1, x);
+older.tag = true;
+x = file658('stranger@example.test', null, TAGGED);
+check('tag read throws: a new ticket instead (not a note on a ticket we could not read, not lost)', ticketed(x) && x.notes === 0, x);
+
+print('');
+print('The account match failing');
+reset658(); db.founding.push({ id: 'h1', contact_email: 'manager@ericahotel.test' }); db.venues.push({ id: '22222222-2222-4222-8222-222222222222' });
+older.account = true;
+x = file658('manager@ericahotel.test');
+check('the account read throws: still a ticket; the venue lookup (its own reads) still finds the venue: Venue support, no venue on it', ticketed(x) && x.category === 'venue_support' && !x.venue_id, x);
+reset658(); db.founding.push({ id: 'h2', contact_email: 'manager@ericahotel.test' }); db.venues.push({ id: '22222222-2222-4222-8222-222222222222' });
+older.first_venue = true;
+var prospectAsked = 0; helpProspectFor = async function () { prospectAsked++; return null; };
+x = file658('manager@ericahotel.test');
+check('the account matched but its venue read throws: still a customer, Venue support, no venue on it, thanked as one', ticketed(x) && x.category === 'venue_support' && !x.venue_id && x.acked === 1, x);
+check('... and never looked up as a prospect (an account holder is a customer)', prospectAsked === 0, prospectAsked);
+var realPhish = helpPhishing; helpPhishing = function () { return 'brand name from an outside domain'; };
+x = file658('manager@ericahotel.test');
+helpPhishing = realPhish;
+check('... and never dropped as phishing (a venue we know is never dropped)', ticketed(x), x);
+
+print('');
+print('The prospect read failing: unknown fails CLOSED for the support line and the auto reply, OPEN for the ticket');
+reset658(); db.prospects.push({ email: 'leadpub.gm@gmail.com', venue_id: null, founding_id: null });   // an unsigned prospect: on the venue lookup's list too
+x = file658('leadpub.gm@gmail.com');
+check('prospect read works: Sales, no auto reply (as today)', ticketed(x) && x.category === 'sales' && x.acked === 0, x);
+older.prospect = true;
+x = file658('leadpub.gm@gmail.com');
+check('prospect read throws: still a ticket', ticketed(x), x);
+check('... NOT Venue support though the venue lookup knows the address (no support line for a maybe-prospect)', x.category === 'general', x);
+check('... no automatic reply (it may be a lead, Dean 2 Nov); the skip is written on the ticket', x.acked === 0 && x.skipped.join() === 'prospect_unknown', x);
+var realJunk = helpJunkReason; helpJunkReason = function () { return 'bulk'; };
+x = file658('leadpub.gm@gmail.com');
+helpJunkReason = realJunk;
+check('... never sorted into Junk (a person sees it in Needs reply)', ticketed(x) && !x.junk, x);
+reset658(); older.prospect = true;
+x = file658('stranger@example.test', 'support@venueplay.com.au');
+check('a stranger to support@ while the prospect read is down: filed by the address\'s kind, no auto reply (so no "call us" line)', ticketed(x) && x.category === 'venue_support' && x.acked === 0, x);
+reset658(); helpProspectFor = REAL_PROSPECT_FOR;
+var skipWords = /\bprospect_unknown: '([^']+)'/.exec(src);
+check('the skip reason has its words for the ticket note (HELP_ACK_SKIP_WORDS.prospect_unknown)', !!skipWords && /prospect check could not be read/.test(skipWords[1]) && !/[–—]/.test(skipWords[1]), skipWords && skipWords[1]);
+
+print('');
+print('The last resort: the ticket write itself failing still alerts staff (and nothing is sent to the sender)');
+var failedInfo = [], alerts = [];
+helpInboundFailed = async function (env, info) { failedInfo.push(info); return REAL_INBOUND_FAILED(env, info); };
+var realLimit = helpLimit, realSend = helpSendEmail, realRead = helpReadRaw, realParse = helpParseEmail, realFwd = helpForwardFailed;
+helpLimit = async function () { return true; };
+helpSendEmail = async function (env, m) { alerts.push(m); return true; };
+helpReadRaw = async function () { return 'raw'; };
+reset658(); older = { dup_tickets: true, dup_notes: true, account: true, prospect: true };
+var lost = mail('stranger@example.test');
+helpParseEmail = function () { return lost; };
+helpInsertTicket = async function () { throw new Error('database down'); };
+var inb, inbErr = null;
+helpInboundEmail({ to: 'hello@help.venueplay.com.au', from: 'stranger@example.test', headers: { get: function () { return ''; } } }, ENV)
+  .then(function (v) { inb = v; }, function (e) { inbErr = e; }); settle();
+helpInsertTicket = fakeInsert; helpLimit = realLimit; helpSendEmail = realSend; helpReadRaw = realRead; helpParseEmail = realParse; helpInboundFailed = REAL_INBOUND_FAILED;
+check('the handler does not throw and answers "failed"', !inbErr && inb && inb.action === 'failed', [inb, inbErr && String(inbErr)]);
+check('the failure is reported once, stage "file", with the sender', failedInfo.length === 1 && failedInfo[0].stage === 'file' && failedInfo[0].from === 'stranger@example.test', failedInfo);
+check('ONE staff alert goes out, to the staff address only (never the sender)', alerts.length === 1 && alerts[0].to !== 'stranger@example.test' && /could not be filed/.test(alerts[0].subject), alerts.map(function (a) { return [a.to, a.subject]; }));
 
 print('');
 print(ran + ' checks, ' + fails + ' failed');
