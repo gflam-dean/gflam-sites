@@ -252,7 +252,10 @@ async function customerReplyChecks(label, t, theirWords, ownSubject) {
   var OURS = {
     'venueplay-api-FULL.js': { vpsHoldTicket: 'Sign-up to check: ', vpqMoreInfo: 'More info wanted: ', vpaProspectDay21Sweep: 'Day 21: ', vpaPauseHeldForHq: 'Not paused, could not warn: ',
       vpaShortLinkMiss: 'Short sign-in links: ', vpaProspectLinkEndedTicket: 'VPA_LINK_ENDED_TITLE', vpaBingoReviewTicket: 'Number bingo review: ', vpbRestartAlert: 'param',
-      helpAdminLogCall: 'manual', vpfAlertSweep: 'VPF_LABEL[1]' },
+      helpAdminLogCall: 'manual', vpfAlertSweep: 'VPF_LABEL[1]',
+      /* HOST CHAIN (host/chain-8-1dec f4572c303, merging Tuesday): not on this branch, so the scan does not find them yet; named
+         now so the scan checks them the moment the chain merges (their title must be in the creator and caught). */
+      vhsHold: 'Host sign-up to finish: ', vhsDoorShut: 'Host sign-up door shut: ' },
     'venueplay-game.js': { coasterFlagTicket: 'Coaster page: ', coasterPlayAlert: 'NEW LEAD: Coaster Trivia played at ' },
     'venueplay-sms-hook.js': { smsgAlert: 'param' },
   };
