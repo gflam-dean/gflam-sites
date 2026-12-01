@@ -25,15 +25,20 @@ so January's bill is: month ahead 5 + 4 = 9 teams = $22.50, plus a catch-up line
   4 record   words typed: red, nothing asked; a wrong amount: asked, then the Worker's red "not what this period comes to
              ($29.60)", nothing recorded; $29.60 + INV-77: asked with "Nothing is charged or sent.", Cancel = nothing;
              OK = ONE bill (2960, manual, recorded, INV-77, 3 lines), Pub A down to 5 now, the bill row on the card with
-             Invoiced/Paid/Void, no email, no text, no Stripe call; the same month again: red "already covers"
+             Invoiced/Paid/Void, no email, no text (the SMS hook, Mobile Message / ClickSend, the outbox guard), no Stripe
+             write (every Stripe call a GET, a call with no method counts as a write) and nothing naming this host; the
+             same month again: red "already covers"
   5 off      Turn hand billing off: asked; OK = off, the Record box gone, the recorded bill STAYS
   6 phone    390x844: the preview words on screen, no sideways scroll, no script error
+  7 control  one text through the SMS hook and one through Mobile Message / ClickSend, sent by the Worker's own senders
+             (billing-stdio {ask:'control'}), ARE counted, so "no text" above could see one (fix 1, 1 Dec 2026,
+             review-host-proof-g2-1dec F1/F2: the rig records the Stripe method and every provider text)
 
 Takes the heavy lock first (VP_WAIT_LOCK seconds to wait): one Chrome suite at a time.
 
     python3 tools/hq-host-billing-in-chrome.test.py
 """
-import calendar, datetime, json, os, sys, time
+import calendar, datetime, json, os, re, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
@@ -74,6 +79,10 @@ S = admin_site.Site(extra_db=hq_scenario.extra_db(), live_tables=['vp_admin_audi
 hq_scenario.seed(S)
 W = S.W
 W._send({'ask': 'now', 'ms': NOW_MS})
+# Live has every sender set up: so does this rig (fake addresses and logins; nothing leaves, every try is recorded).
+W.env(SEND_SMS_HOOK_URL='https://sms-hook.rig/', SEND_SMS_HOOK_SECRET='dGVzdC1zZWNyZXQtb25seQ==',
+      MOBILEMESSAGE_USERNAME='rig-mm-user', MOBILEMESSAGE_PASSWORD='rig-mm-pass',
+      CLICKSEND_USERNAME='rig-cs-user', CLICKSEND_API_KEY='rig-cs-key')
 
 
 def venue(vid, name):
@@ -154,9 +163,22 @@ def period(sid, ps, pe):
 
 
 def stripe_writes(n0, ids):
-    """Stripe calls since n0 that WRITE (carry a body) or name the host or its pubs. HQ's own panes read Stripe (GET, no
-    body) for the venue list while the page loads; the host plan must neither charge, invoice nor read for this host."""
-    return [c['url'] for c in W.stripe()[n0:] if c.get('body') or any(i in c.get('url', '') for i in ids)]
+    """Stripe calls since n0 that WRITE or name the host or its pubs. A write is any method but GET (a DELETE cancel and
+    a POST with no params carry no body), a call with NO method recorded, or a call with a body. HQ's own panes read
+    Stripe (GET, no body) for the venue list while the page loads; the host plan must neither charge, invoice nor read
+    for this host."""
+    return [(c.get('method', 'MISSING'), c['url']) for c in W.stripe()[n0:]
+            if c.get('method', 'MISSING') != 'GET' or c.get('body') or any(i in c.get('url', '') for i in ids)]
+
+
+def outbox():
+    return W._send({'ask': 'outbox'})['body'] or []
+
+
+def texts():
+    """EVERY text the Worker tried: the SMS hook, Mobile Message / ClickSend / any sms host, and any the outbox guard answered."""
+    return (W._send({'ask': 'texts'})['body'] + W._send({'ask': 'sms'})['body']
+            + [o for o in outbox() if not re.search('resend', str(o.get('host') or ''), re.I)])
 
 
 def calls(path):
@@ -183,7 +205,7 @@ def open_hosts(width, height, mobile=False):
 
 
 try:
-    sent0, texts0, stripe0 = len(W.sent()), len(W._send({'ask': 'texts'})['body']), len(W.stripe())
+    sent0, texts0, stripe0 = len(W.sent()), len(texts()), len(W.stripe())
     W.env(VPH_HOST_PLAN='1')
 
     print('\n1. THE HOST CARD: Live, hand billing off, Preview but no Record box')
@@ -294,8 +316,8 @@ try:
     ok('...under "Bills (nothing is charged or sent from here)", and the "going down" note is gone',
        'Bills (nothing is charged or sent from here)' in card(sid) and 'going down to' not in card(sid), card(sid)[:700])
     print('  info Stripe calls by HQ during the run: %d, e.g. %s' % (len(W.stripe()) - stripe0, sorted(set(c['url'].split('?')[0] for c in W.stripe()[stripe0:]))[:4]))
-    ok('no email, no text, and no Stripe charge, invoice or read for this host (HQ\'s own Stripe reads for its venue list aside)', len(W.sent()) == sent0 and len(W._send({'ask': 'texts'})['body']) == texts0 and stripe_writes(stripe0, (HID, VA, VB)) == [],
-       [len(W.sent()) - sent0, stripe_writes(stripe0, (HID, VA, VB)), [c['url'] for c in W.stripe()[stripe0:]][:6]])
+    ok('no email, no text, and no Stripe charge, invoice or read for this host (HQ\'s own Stripe reads for its venue list aside)', len(W.sent()) == sent0 and len(texts()) == texts0 and stripe_writes(stripe0, (HID, VA, VB)) == [],
+       [len(W.sent()) - sent0, texts()[texts0:][:3], stripe_writes(stripe0, (HID, VA, VB)), [c['url'] for c in W.stripe()[stripe0:]][:6]])
     period(sid, JAN, FEB)
     fill(sid, '[data-vph-amt="%s"]' % HID, '29.60')
     click(sid, '[data-vph-act="record"][data-host="%s"]' % HID)
@@ -331,6 +353,15 @@ try:
     errs = js(sid, 'JSON.stringify(window.__errs||[])')
     ok('no script error on the phone', errs == '[]', errs)
     S.close_tab(tid)
+
+    print('\n7. THE TEXT CAPTURE IS NOT BLIND: one text each way, sent by the Worker\'s own senders, is counted')
+    t0 = len(texts())
+    rh = W._send({'ask': 'control', 'via': 'hook'})
+    t1 = len(texts())
+    rp = W._send({'ask': 'control', 'via': 'provider'})
+    t2 = len(texts())
+    ok('CONTROL: a code text through the SMS hook (vpsSendCodeText) and one through Mobile Message / ClickSend (vpaSendSms) are each counted',
+       rh.get('status') == 200 and rp.get('status') == 200 and t1 >= t0 + 1 and t2 >= t1 + 1, [rh, rp, t0, t1, t2])
 finally:
     S.close()
 
@@ -340,7 +371,7 @@ if FAIL[0] == 0 and total:
     print('ALL %d CHECKS PASSED' % total)
 else:
     print('%d of %d checks passed' % (PASS[0], total))
-EXPECTED = 36
+EXPECTED = 37
 if total != EXPECTED:
     print('EXPECTED %d checks and ran %d.' % (EXPECTED, total))
     sys.exit(1)

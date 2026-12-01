@@ -13,7 +13,11 @@ greyed start button, not this page. This opens the REAL billing.html in headless
 the REAL billing Worker in jsc), signed in as the pub's own owner login, and reads what the venue sees:
 
   on        390x844 and 1280: the line, word for word, on screen; the bill and plan section never shown; no card, pay or
-            plan button anywhere; no Stripe call; not red; no sideways scroll; no script error
+            plan button anywhere (any visible button or link whose words carry card, pay, subscri, plan, checkout,
+            billing or stripe: "Add payment details", "Update payment method", "Set up billing", "Start your plan" all
+            count); no Stripe call; not red; no sideways scroll; no script error
+  control   a visible "Add payment details" button put on the page by hand IS seen by that detector (fix 1, 1 Dec 2026,
+            review-host-proof-g2-1dec F4)
   games     trivia only: "runs trivia"; both: "runs trivia and musical bingo"
   not true  hand billing off / host paused / the link ended / the switch off: NO line, the page says what it says today
             ("No billing account found for this login.")
@@ -80,18 +84,20 @@ READ = r'''JSON.stringify((function(){
   var l=document.getElementById("loading"), c=document.getElementById("content"), r=l?l.getBoundingClientRect():null;
   function vis(e){ var b=e.getBoundingClientRect(); return b.width>0 && b.height>0 && getComputedStyle(e).visibility!=="hidden"; }
   var prompts=[].slice.call(document.querySelectorAll("button,a,input[type=submit]")).filter(vis).map(function(e){ return (e.textContent||e.value||"").trim(); })
-    .filter(function(t){ return /\bcard\b|\bpay\b|subscribe|choose (a )?plan|checkout/i.test(t); });
+    .filter(function(t){ return /card|pay|subscri|plan|checkout|billing|stripe/i.test(t); });
   var col=l?getComputedStyle(l).color:"";
   return { text: l ? l.textContent.trim() : null, painted: !!(r && r.width>0 && r.height>0 && r.top>=0 && r.top<innerHeight),
     content: c ? c.style.display : null, prompts: prompts, color: col,
     wide: document.documentElement.scrollWidth <= innerWidth + 1, errs: JSON.stringify(window.__errs||[]) }; })())'''
 
 
-def look(width, height, mobile):
+def look(width, height, mobile, inject=None):
     n0 = len(W.calls)
     tid, sid = S.open('/app/billing.html', width, height, mobile, pre='try{localStorage.setItem("vpVenuePick",JSON.stringify({id:"%s"}))}catch(e){}' % VH)
     S.until(sid, '(function(l){ return !!l && !/^Loading/.test(l.textContent.trim()); })(document.getElementById("loading"))', 25)
     time.sleep(1.0)
+    if inject:
+        S.js(sid, inject)
     d = S.json(sid, READ, {}) or {}
     asked = [c for c in W.calls[n0:] if c[0] == '/account/summary']
     S.close_tab(tid)
@@ -128,6 +134,10 @@ try:
     ok('the same line at 1280', d.get('text') == LINE.replace('{games}', 'trivia and musical bingo') and d.get('painted') is True, d)
     ok('...and still no bill section and no card, pay or plan button', d.get('content') == 'none' and d.get('prompts') == [], d)
     ok('no script error at 1280', d.get('errs') == '[]', d.get('errs'))
+    d, _a = look(390, 844, True, inject='(function(){var b=document.createElement("button"); b.className="go"; b.textContent="Add payment details"; '
+                                         'document.getElementById("loading").insertAdjacentElement("afterend", b); return true;})()')
+    ok('CONTROL: a visible "Add payment details" button put on the page by hand IS seen by the card, pay or plan detector',
+       d.get('prompts') == ['Add payment details'], d.get('prompts'))
 
     print('\n3. THE GAMES IN THE LINE')
     scene(games=('trivia',))
@@ -168,7 +178,7 @@ if FAIL[0] == 0 and total:
     print('ALL %d CHECKS PASSED' % total)
 else:
     print('%d of %d checks passed' % (PASS[0], total))
-EXPECTED = 21
+EXPECTED = 22
 if total != EXPECTED:
     print('EXPECTED %d checks and ran %d.' % (EXPECTED, total))
     sys.exit(1)

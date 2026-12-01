@@ -14,27 +14,36 @@ as an owner admin, with the Worker's clock FIXED at 15 Dec 2026 20:00 Brisbane (
 The host: Leaving Quiz Co, Live, hand billing on, a recorded bill, and two pubs on its plan (each with the host's
 staff row, made by the link):
   Leaves Pub C  a trivia game RUNNING there, opened at 7:00 pm today; nobody else can run a game there
-  Leaves Pub D  only a session left "running" from 13 hours ago (not a game on now); its own manager can run games
+  Leaves Pub D  only a session left "running" from 12 h 01 min ago (just outside the 12 hours: not a game on now); its
+                own manager can run games
+and a second host, Edge Quiz Co, with one pub:
+  Leaves Pub E  a session "running" from 11 h 59 min ago (started 8:01 am; just inside the 12 hours: a game on now)
 
   1 close, guarded  Close host: asked on the page with the words for 2 venues, Cancel = nothing; OK stops at Pub C with the
                     Worker's running words + "Tap Close host again when that game has finished.", red; nothing changed
                     (both links active, host Live, hand billing on); running_ok never sent
   2 take off, guarded  Take off the plan at Pub C: asked; OK = the Worker's running words in red AND a second ask with
-                    "Take off anyway" / "Wait"; Wait = nothing changed (link active, the host's staff row still there)
+                    "Take off anyway" / "Wait"; Wait = nothing changed (link active, the host's staff row still there);
+                    the 12 h edge: Pub E's 11h59 session blocks the same way ("started 8:01 am"), Wait changes nothing
   3 unreadable      the session table cannot be read: red "Nothing was changed: could not check for a game running ...",
                     no second ask, nothing changed (390x844: the words on screen, no sideways scroll)
   4 take off anyway OK and "Take off anyway": one call with running_ok true; the link ended (reason HQ), the host's staff
                     row gone, the running session and the venue untouched; red "has no host and no venueplay account now"
-  5 close           Close host again: asked for 1 venue; OK = Pub D off (the 13-hour-old session does not block), the host
+  5 close           Close host again: asked for 1 venue; OK = Pub D off (the 12h01 session does not block), the host
                     ended with hand billing off, gone from the list, "Leaving Quiz Co is closed." (not red: Pub D has its
-                    own manager); nothing deleted: host, links, venues, bill and sessions all still there
-  no email, no text, no Stripe call in the whole run; no script error
+                    own manager); nothing deleted or undone: host, links, venues, bill, both sessions (Pub D's still
+                    "running"), the manager and every audit row of the host all still there
+  no email, no text (the SMS hook, Mobile Message / ClickSend, the outbox guard), no Stripe WRITE (every Stripe call is a
+  GET; one with no method counts as a write) and no Stripe call naming the host or its pubs in the whole run (HQ's own
+  venue-list reads are allowed); no script error
+  6 control         one text through the SMS hook and one through Mobile Message / ClickSend, sent by the Worker's own
+                    senders (billing-stdio {ask:'control'}), ARE counted (fix 1, 1 Dec 2026, review-host-proof-g2-1dec)
 
 Takes the heavy lock first (VP_WAIT_LOCK seconds to wait): one Chrome suite at a time.
 
     python3 tools/hq-host-leaves-in-chrome.test.py
 """
-import calendar, datetime, json, os, sys, time
+import calendar, datetime, json, os, re, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
@@ -67,15 +76,25 @@ MGR = '69100000-0000-4000-8000-000000000002'
 VC, VD = '69200000-0000-4000-8000-000000000001', '69200000-0000-4000-8000-000000000002'
 LC, LD = '69300000-0000-4000-8000-000000000001', '69300000-0000-4000-8000-000000000002'
 BILL = '69400000-0000-4000-8000-000000000001'
+# The 12-hour edge (fix 1): a second host with one pub whose session is 11h59 old.
+HID2 = '69000000-0000-4000-8000-000000000002'
+HUID2 = '69100000-0000-4000-8000-000000000003'
+VE, LE = '69200000-0000-4000-8000-000000000003', '69300000-0000-4000-8000-000000000003'
 RUNNING = ('A game is running at Leaves Pub C (started 7:00 pm). Taking the venue off now would freeze the host\'s console '
            'there. Wait until it finishes.')
 UNKNOWN = 'Nothing was changed: could not check for a game running at this venue just now. Try again.'
+RUNNING_E = ('A game is running at Leaves Pub E (started 8:01 am). Taking the venue off now would freeze the host\'s console '
+             'there. Wait until it finishes.')
 ALONE_C = 'Leaves Pub C has no host and no venueplay account now. Offer it its own account, or close it.'
 
 S = admin_site.Site(extra_db=hq_scenario.extra_db(), live_tables=['vp_admin_audit'])
 hq_scenario.seed(S)
 W = S.W
 W._send({'ask': 'now', 'ms': NOW_MS})
+# Live has every sender set up: so does this rig (fake addresses and logins; nothing leaves, every try is recorded).
+W.env(SEND_SMS_HOOK_URL='https://sms-hook.rig/', SEND_SMS_HOOK_SECRET='dGVzdC1zZWNyZXQtb25seQ==',
+      MOBILEMESSAGE_USERNAME='rig-mm-user', MOBILEMESSAGE_PASSWORD='rig-mm-pass',
+      CLICKSEND_USERNAME='rig-cs-user', CLICKSEND_API_KEY='rig-cs-key')
 
 
 def venue(vid, name):
@@ -85,15 +104,21 @@ def venue(vid, name):
             'terms_required': False}
 
 
-W.seed('vp_venues', W.table('vp_venues') + [venue(VC, 'Leaves Pub C'), venue(VD, 'Leaves Pub D')])
+W.seed('vp_venues', W.table('vp_venues') + [venue(VC, 'Leaves Pub C'), venue(VD, 'Leaves Pub D'),
+                                            dict(venue(VE, 'Leaves Pub E'), host_account_id=HID2)])
 W.seed('vp_host_accounts', [{'id': HID, 'auth_user_id': HUID, 'trading_name': 'Leaving Quiz Co', 'contact_name': 'Lee', 'email': None,
                              'mobile': '0491 570 007', 'status': 'active', 'plan_on': True, 'billing_mode': 'manual', 'bill_day': 1,
+                             'src': 'hq', 'notes': None, 'created_at': '2026-11-01T00:00:00.000Z', 'updated_at': '2026-11-01T00:00:00.000Z'},
+                            {'id': HID2, 'auth_user_id': HUID2, 'trading_name': 'Edge Quiz Co', 'contact_name': 'Eve', 'email': None,
+                             'mobile': '0491 570 009', 'status': 'active', 'plan_on': True, 'billing_mode': 'manual', 'bill_day': 1,
                              'src': 'hq', 'notes': None, 'created_at': '2026-11-01T00:00:00.000Z', 'updated_at': '2026-11-01T00:00:00.000Z'}])
 W.seed('vp_host_venues', [
     {'id': LC, 'host_id': HID, 'venue_id': VC, 'games': ['trivia'], 'nights': [], 'team_count': 6, 'pending_team_count': None,
      'status': 'active', 'started_at': '2026-11-02T00:00:00.000Z', 'created_at': '2026-11-02T00:00:00.000Z'},
     {'id': LD, 'host_id': HID, 'venue_id': VD, 'games': ['trivia', 'musical'], 'nights': [], 'team_count': 8, 'pending_team_count': None,
-     'status': 'active', 'started_at': '2026-11-03T00:00:00.000Z', 'created_at': '2026-11-03T00:00:00.000Z'}])
+     'status': 'active', 'started_at': '2026-11-03T00:00:00.000Z', 'created_at': '2026-11-03T00:00:00.000Z'},
+    {'id': LE, 'host_id': HID2, 'venue_id': VE, 'games': ['trivia'], 'nights': [], 'team_count': 5, 'pending_team_count': None,
+     'status': 'active', 'started_at': '2026-11-04T00:00:00.000Z', 'created_at': '2026-11-04T00:00:00.000Z'}])
 W.seed('vp_host_events', [
     {'id': '69500000-0000-4000-8000-000000000001', 'host_id': HID, 'venue_id': VC, 'action': 'host_venue_linked',
      'detail': {'link_id': LC, 'row': {'team_count': 6}, 'staff_made': True}, 'at': '2026-11-02T00:00:00.000Z'},
@@ -105,12 +130,18 @@ W.seed('vp_host_bills', [
 W.seed('vp_venue_staff', [
     {'id': 'hs-c', 'auth_user_id': HUID, 'venue_id': VC, 'role': 'host', 'display_name': 'Lee'},
     {'id': 'hs-d', 'auth_user_id': HUID, 'venue_id': VD, 'role': 'host', 'display_name': 'Lee'},
-    {'id': 'mg-d', 'auth_user_id': MGR, 'venue_id': VD, 'role': 'manager', 'display_name': 'Dee Manager'}])
+    {'id': 'mg-d', 'auth_user_id': MGR, 'venue_id': VD, 'role': 'manager', 'display_name': 'Dee Manager'},
+    {'id': 'hs-e', 'auth_user_id': HUID2, 'venue_id': VE, 'role': 'host', 'display_name': 'Eve'}])
 W.seed('vp_sessions', W.table('vp_sessions') + [
     {'id': 'sess-leave-c', 'venue_id': VC, 'status': 'running', 'format': 'trivia', 'created_at': '2026-12-15T09:00:00.000Z',
      'opened_at': '2026-12-15T09:00:00.000Z', 'started_at': '2026-12-15T09:00:00.000Z'},
-    {'id': 'sess-leave-d', 'venue_id': VD, 'status': 'running', 'format': 'trivia', 'created_at': '2026-12-14T21:00:00.000Z',
-     'opened_at': '2026-12-14T21:00:00.000Z', 'started_at': '2026-12-14T21:00:00.000Z'}])
+    # 12 h 01 min before the fixed clock (10:00 UTC): just OUTSIDE the game-on window, so it never blocks.
+    {'id': 'sess-leave-d', 'venue_id': VD, 'status': 'running', 'format': 'trivia', 'created_at': '2026-12-14T21:59:00.000Z',
+     'opened_at': '2026-12-14T21:59:00.000Z', 'started_at': '2026-12-14T21:59:00.000Z'},
+    # 11 h 59 min before: just INSIDE it (8:01 am Brisbane), so it blocks.
+    {'id': 'sess-edge-e', 'venue_id': VE, 'status': 'running', 'format': 'trivia', 'created_at': '2026-12-14T22:01:00.000Z',
+     'opened_at': '2026-12-14T22:01:00.000Z', 'started_at': '2026-12-14T22:01:00.000Z'}])
+EVENTS0 = [e['id'] for e in W.table('vp_host_events') if e.get('host_id') == HID]
 
 
 def js(sid, e):
@@ -135,14 +166,27 @@ def answer(sid, yes):
     time.sleep(0.8)
 
 
-def msg(sid):
-    return js(sid, '(function(){var m=document.querySelector(\'[data-vph-msg="%s"]\'); return m ? {t:m.textContent, red:/255, 107, 107|#FF6B6B/i.test(m.getAttribute("style")||"")} : null;})()' % HID)
+def msg(sid, hid=HID):
+    return js(sid, '(function(){var m=document.querySelector(\'[data-vph-msg="%s"]\'); return m ? {t:m.textContent, red:/255, 107, 107|#FF6B6B/i.test(m.getAttribute("style")||"")} : null;})()' % hid)
 
 
 def stripe_writes(n0, ids):
-    """Stripe calls since n0 that WRITE (carry a body) or name the host or its pubs. HQ's own panes read Stripe (GET, no
-    body) for the venue list while the page loads; the host plan must neither charge, invoice nor read for this host."""
-    return [c['url'] for c in W.stripe()[n0:] if c.get('body') or any(i in c.get('url', '') for i in ids)]
+    """Stripe calls since n0 that WRITE or name the host or its pubs. A write is any method but GET (a DELETE cancel and
+    a POST with no params carry no body), a call with NO method recorded, or a call with a body. HQ's own panes read
+    Stripe (GET, no body) for the venue list while the page loads; the host plan must neither charge, invoice nor read
+    for this host."""
+    return [(c.get('method', 'MISSING'), c['url']) for c in W.stripe()[n0:]
+            if c.get('method', 'MISSING') != 'GET' or c.get('body') or any(i in c.get('url', '') for i in ids)]
+
+
+def outbox():
+    return W._send({'ask': 'outbox'})['body'] or []
+
+
+def texts():
+    """EVERY text the Worker tried: the SMS hook, Mobile Message / ClickSend / any sms host, and any the outbox guard answered."""
+    return (W._send({'ask': 'texts'})['body'] + W._send({'ask': 'sms'})['body']
+            + [o for o in outbox() if not re.search('resend', str(o.get('host') or ''), re.I)])
 
 
 def calls(path):
@@ -181,7 +225,7 @@ def take_off(sid, link):
 
 
 try:
-    sent0, texts0, stripe0 = len(W.sent()), len(W._send({'ask': 'texts'})['body']), len(W.stripe())
+    sent0, texts0, stripe0 = len(W.sent()), len(texts()), len(W.stripe())
     W.env(VPH_HOST_PLAN='1')
 
     print('\n1. CLOSE HOST WHILE A GAME RUNS: asked, then it stops at that venue and changes nothing')
@@ -223,6 +267,18 @@ try:
     answer(sid, False)
     ok('Wait: nothing more sent, Pub C still on the plan, the host\'s staff row still there',
        len(calls('/admin/host-plan/venue-end')) == n_end and links()[LC]['status'] == 'active' and len(staff(VC)) == 1)
+    # THE 12-HOUR EDGE (fix 1, review F5): Pub E's session is 11h59 old, so it is a game on now.
+    take_off(sid, LE)
+    asked(sid)
+    answer(sid, True)
+    a = asked(sid)
+    m = msg(sid, HID2)
+    n_end = len(calls('/admin/host-plan/venue-end'))
+    answer(sid, False)
+    le = [l for l in W.table('vp_host_venues') if l['id'] == LE][0]
+    ok('the 12 h edge: Pub E\'s 11h59 session blocks it: the Worker\'s words "(started 8:01 am)" and the "Take off anyway" ask; Wait changes nothing',
+       a and (RUNNING_E + ' Take it off anyway?') in a['t'] and a['yes'] == 'Take off anyway' and m and m['red'] and m['t'] == RUNNING_E
+       and len(calls('/admin/host-plan/venue-end')) == n_end and le['status'] == 'active' and len(staff(VE)) == 1, [a, m, le.get('status')])
     S.close_tab(tid)
 
     print('\n3. THE SESSION TABLE CANNOT BE READ (390x844): nothing changes and the words say so')
@@ -278,24 +334,37 @@ try:
     S.until(sid, '!document.querySelector(\'[data-vph-host="%s"]\')' % HID, 10)
     time.sleep(0.4)
     h = host()
-    ok('Pub D\'s link ended (the 13-hour-old session does not count as a game on now) with the reason "HQ: host closed"',
+    ok('Pub D\'s link ended (its 12h01 session is outside the 12 hours: not a game on now) with the reason "HQ: host closed"',
        links()[LD]['status'] == 'ended' and links()[LD].get('ended_reason') == 'HQ: host closed', links()[LD])
     ok('the host is closed: status ended, hand billing off, an end time', h['status'] == 'ended' and h['plan_on'] is False and bool(h.get('ended_at')), h)
     note = js(sid, '(function(){var n=document.querySelector("[data-vph-note]"); return n ? {t:n.textContent, red:/255, 107, 107|#FF6B6B/i.test(n.getAttribute("style")||"")} : null;})()')
     ok('the host leaves the list and the note says "Leaving Quiz Co is closed." (not red: Pub D has its own manager)',
        js(sid, '!document.querySelector(\'[data-vph-host="%s"]\')' % HID) is True and note and note['t'] == 'Leaving Quiz Co is closed.' and not note['red'], note)
-    ok('nothing deleted: the host row, both links, both venues, the bill (still recorded) and both sessions are all still there',
+    ok('nothing deleted or undone: the host row, both links, both venues, the bill (still recorded), both sessions (Pub D\'s still "running"), the manager and every audit row',
        len([x for x in W.table('vp_host_accounts') if x['id'] == HID]) == 1 and len(links()) == 2
        and len([v for v in W.table('vp_venues') if v['id'] in (VC, VD)]) == 2
        and [b['status'] for b in W.table('vp_host_bills') if b['id'] == BILL] == ['recorded']
-       and session('sess-leave-c') and session('sess-leave-d') and len(staff(VD, 'manager')) == 1)
+       and session('sess-leave-c') and session('sess-leave-d') and len(staff(VD, 'manager')) == 1
+       and session('sess-leave-d')[0]['status'] == 'running' and session('sess-leave-c')[0]['status'] == 'running'
+       and set(EVENTS0) <= set(e['id'] for e in W.table('vp_host_events') if e.get('host_id') == HID),
+       [session('sess-leave-d'), [b['status'] for b in W.table('vp_host_bills') if b['id'] == BILL],
+        sorted(set(EVENTS0) - set(e['id'] for e in W.table('vp_host_events') if e.get('host_id') == HID))])
     print('  info Stripe calls by HQ during the run: %d, e.g. %s' % (len(W.stripe()) - stripe0, sorted(set(c['url'].split('?')[0] for c in W.stripe()[stripe0:]))[:4]))
-    ok('no email, no text, and no Stripe charge, invoice or read for this host in the whole run (HQ\'s own venue-list reads aside)',
-       len(W.sent()) == sent0 and len(W._send({'ask': 'texts'})['body']) == texts0 and stripe_writes(stripe0, (HID, VC, VD)) == [],
-       [len(W.sent()) - sent0, stripe_writes(stripe0, (HID, VC, VD)), [c['url'] for c in W.stripe()[stripe0:]][:6]])
+    ok('no email, no text, and no Stripe write or call naming this host or its pubs in the whole run (HQ\'s own venue-list GETs aside)',
+       len(W.sent()) == sent0 and len(texts()) == texts0 and stripe_writes(stripe0, (HID, VC, VD)) == [],
+       [len(W.sent()) - sent0, texts()[texts0:][:3], stripe_writes(stripe0, (HID, VC, VD)), [c['url'] for c in W.stripe()[stripe0:]][:6]])
     errs = js(sid, 'JSON.stringify(window.__errs||[])')
     ok('no script error at 1280', errs == '[]', errs)
     S.close_tab(tid)
+
+    print('\n6. THE TEXT CAPTURE IS NOT BLIND: one text each way, sent by the Worker\'s own senders, is counted')
+    t0 = len(texts())
+    rh = W._send({'ask': 'control', 'via': 'hook'})
+    t1 = len(texts())
+    rp = W._send({'ask': 'control', 'via': 'provider'})
+    t2 = len(texts())
+    ok('CONTROL: a code text through the SMS hook (vpsSendCodeText) and one through Mobile Message / ClickSend (vpaSendSms) are each counted',
+       rh.get('status') == 200 and rp.get('status') == 200 and t1 >= t0 + 1 and t2 >= t1 + 1, [rh, rp, t0, t1, t2])
 finally:
     S.close()
 
@@ -305,7 +374,7 @@ if FAIL[0] == 0 and total:
     print('ALL %d CHECKS PASSED' % total)
 else:
     print('%d of %d checks passed' % (PASS[0], total))
-EXPECTED = 28
+EXPECTED = 30
 if total != EXPECTED:
     print('EXPECTED %d checks and ran %d.' % (EXPECTED, total))
     sys.exit(1)
