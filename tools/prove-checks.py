@@ -39010,7 +39010,15 @@ MUTATIONS = [
     ('test-host-signup-worker.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      "made.reason, true);",
      "made.reason);",
-     'a held start after the login was made: the HQ ticket no longer says this phone already has a login Add host reuses'),
+     'a held start after the login was made: HQ gets no internal note that this phone already has a login Add host reuses'),
+    ('test-host-signup-worker.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "'Make the host account in HQ > Host plan, then tell them by text.'].join('\\n'),",
+     "'Make the host account in HQ > Host plan, then tell them by text.', VHS_HOLD_LOGIN_NOTE].join('\\n'),",
+     'the staff line goes back into the ticket message, which every HQ reply quotes to the host (review 2 Dec fix 1 MUST 1)'),
+    ('test-host-signup-worker.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "  const name = helpLine(b.name, 80);",
+     "  const name = helpLine(b.name, 120);",
+     'the Worker keeps 120 letters of the host\'s name, not 235\'s 80'),
 ]
 
 

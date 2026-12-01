@@ -5286,6 +5286,7 @@ async function vhsSlotFree(env, key, windowSecs) {
   } catch (e) { /* fall through */ }
   return null;
 }
+const VHS_HOLD_LOGIN_NOTE = 'This phone already has a login: HQ Add host reuses it. Until then they may sign in and see the staff message.';
 async function vhsHold(env, json, p, why, loginMade) {
   const held = () => json({ ok: true, outcome: 'held', message: VHS_WORDS.held });
   let slot;
@@ -5297,12 +5298,15 @@ async function vhsHold(env, json, p, why, loginMade) {
       title: 'Host sign-up to finish: ' + p.b,
       message: [why, '', 'Name: ' + p.nm, 'Business: ' + p.b, 'Email: ' + p.e,
         'Mobile: ' + (vpaProspectPhone(p.m) || p.m) + ' (proven by the text code)', 'Came from: ' + (p.s || 'hosts'), '',
-        'Make the host account in HQ > Host plan, then tell them by text.']
-        .concat(loginMade ? ['This phone already has a login: HQ Add host reuses it. Until then they may sign in and see the staff message.'] : [])
-        .join('\n'),
+        'Make the host account in HQ > Host plan, then tell them by text.'].join('\n'),
       contact_name: p.nm, contact_email: p.e, contact_phone: vpaProspectPhone(p.m) || p.m });
   } catch (e) { t = null; }
   if (!t || !t.id) { console.log('[host-signup] hold ticket not made'); return json({ error: VPS_START_WORDS.blip }, 503); }
+  /* The login was made before the hold: tell HQ in an INTERNAL NOTE, never in the ticket's message (review 2 Dec MUST 1:
+     helpThreadFor quotes t.message under every HQ reply to contact_email, so a line there reaches the host). */
+  if (loginMade) {
+    try { await vpaInsert(env, 'vp_help_ticket_notes', { ticket_id: t.id, kind: 'note', author: 'Host sign-up', body: VHS_HOLD_LOGIN_NOTE }, false); } catch (e) {}
+  }
   if (slot) { try { await helpLimit(env, slot, 1, 86400); } catch (e) {} }   // spent only now the ticket is written
   try { await helpAnnounce(env, t, ''); } catch (e) {}
   return held();

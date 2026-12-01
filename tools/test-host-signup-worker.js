@@ -333,12 +333,21 @@ async function main() {
   DB.vp_host_accounts.push({ id: 'h-other', auth_user_id: 'a0000000-0000-4000-8000-00000000cafe', trading_name: 'Made by the other tab' });
   var race = await call('/host-signup/verify', { start_id: b4.body.start_id, code: c4 });
   check('the other tab won the race: already, still ONE host account for the login', race.body.outcome === 'already' && hosts().length === 1, race);
+  world();
+  var bL = await call('/host-signup/begin', four({ name: 'N'.repeat(100), business: 'B'.repeat(100) })), vL = await call('/host-signup/verify', { start_id: bL.body.start_id, code: lastCode() });
+  check('THE WORKER\'S OWN 80 (235\'s lengths, review 2 Dec): a 100-letter name and a 100-letter business land as their first 80 (whatever the page boxes allow)',
+    vL.body.outcome === 'made' && hosts().length === 1 && hosts()[0].contact_name === 'N'.repeat(80) && hosts()[0].trading_name === 'B'.repeat(80), [vL.body, hosts()[0]]);
 
   world(); HOST_WRITE_FAIL = true;
   var b5 = await call('/host-signup/begin', four()), hr = await call('/host-signup/verify', { start_id: b5.body.start_id, code: lastCode() });
   check('the host account write fails: held for HQ ("we\'ll get you set up"), ONE sales ticket with what they typed, the reason never shown', hr.body.outcome === 'held' && /usually within a business day/.test(hr.body.message) && DB.vp_help_tickets.length === 1 && /Host sign-up to finish: Rock Trivia/.test(DB.vp_help_tickets[0].subject) && /could not be written/.test(DB.vp_help_tickets[0].message) && !/boom|500/.test(JSON.stringify(hr.body)), [hr, DB.vp_help_tickets]);
-  check('HELD AFTER THE LOGIN WAS MADE (review 2 Dec (b)): the ticket tells HQ, as its last line, that this phone already has a login Add host reuses and that they may meet the staff message (staff-facing only; the host\'s words unchanged)',
-    DB.vp_help_tickets.length === 1 && /\nThis phone already has a login: HQ Add host reuses it\. Until then they may sign in and see the staff message\.$/.test(DB.vp_help_tickets[0].message) && !/already has a login|staff message/.test(JSON.stringify(hr.body)), [DB.vp_help_tickets[0] && DB.vp_help_tickets[0].message, hr.body]);
+  var hNotes = (DB.vp_help_ticket_notes || []).filter(function (n) { return DB.vp_help_tickets[0] && n.ticket_id === DB.vp_help_tickets[0].id; });
+  check('HELD AFTER THE LOGIN WAS MADE (review 2 Dec (b), fix 1 MUST 1): HQ is told in ONE internal note (kind note, never the ticket message) that this phone already has a login Add host reuses and that they may meet the staff message; nothing of it in what the host is shown',
+    DB.vp_help_tickets.length === 1 && hNotes.length === 1 && hNotes[0].kind === 'note' && hNotes[0].author === 'Host sign-up' && hNotes[0].body === 'This phone already has a login: HQ Add host reuses it. Until then they may sign in and see the staff message.'
+    && !/already has a login|staff message/.test(DB.vp_help_tickets[0].message) && !/already has a login|staff message/.test(JSON.stringify(hr.body)), [hNotes, DB.vp_help_tickets[0] && DB.vp_help_tickets[0].message, hr.body]);
+  var hThread = DB.vp_help_tickets[0] ? await helpThreadFor(ENV, DB.vp_help_tickets[0]) : [];
+  check('and the thread every HQ reply quotes to the host (helpThreadFor) does NOT carry that line, while it does carry the ticket\'s own message (so the look is real)',
+    hThread.length >= 1 && /Name: Sam Host/.test(JSON.stringify(hThread)) && !/already has a login|staff message/.test(JSON.stringify(hThread)), hThread);
   var hr2 = [];
   for (var hx = 0; hx < 3; hx++) hr2.push((await call('/host-signup/verify', { start_id: b5.body.start_id, code: lastCode() })).body.outcome);
   var b5b = await call('/host-signup/begin', four()); hr2.push((await call('/host-signup/verify', { start_id: b5b.body.start_id, code: lastCode() })).body.outcome);
