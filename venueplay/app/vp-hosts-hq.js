@@ -133,8 +133,35 @@
     return "This may be the same pub as " + (j.looks_like || "a pub on venueplay") + " (venue id " + (j.venue_id || "?") + (j.slug ? ", TV address " + j.slug : "") + "). Is it a different pub?" + payerWords(j.existing);
   }
   var UNSURE_BUTTONS = { yes: "Yes, make a new one", no: "No" };
-  function looksAsk(name, other, existing) {
+  function looksAsk(name, other, existing, alikes) {
+    if (alikes && alikes.length > 1) return looksAskAll(name, alikes);
     return name + " looks like " + other + ", already on venueplay. Is " + name + " a different pub? Make it as a new pub?" + payerWords(existing);
+  }
+  /* SEVERAL look-alikes (fix 5, re-review 4 SHOULD-2): one yes makes the pub beside EVERY one of them, so every one is
+     listed, closest first (the Worker's order), each with its id, TV address, postcode and who pays; the first 5, then
+     "and N more". Shown as plain text (vpAsk sets textContent); each name is put on one line so a name can never add
+     lines of its own to the ask. Never a link suggestion. */
+  var ASK_SHOWN = 5;
+  function oneLine(v) { return String(v == null ? "" : v).replace(/[\s\u0000-\u001f\u007f\u2028\u2029]+/g, " ").trim().slice(0, 120); }
+  function payerLine(e) {
+    var st = e && e.status;
+    if (st === "paying") return "PAYING venue (" + (e.paid_by === "group" ? "in a group" : "own account") + ")";
+    if (st === "closed") return "CLOSED venue";
+    if (st === "host-billed") return "billed to a host plan";
+    if (st === "free") return "not paying yet";
+    return "who pays could not be read";
+  }
+  looksAsk.all = looksAskAll;   // for the suite (T.looksAsk.all), kept off the export line
+  function looksAskAll(name, alikes) {
+    var n = oneLine(name), lines = alikes.slice(0, ASK_SHOWN).map(function (e, i) {
+      var at = [e.postcode ? oneLine(e.postcode) : "", e.tv_address ? "TV address " + oneLine(e.tv_address) : "", "venue id " + oneLine(e.id)].filter(Boolean).join(", ");
+      return (i + 1) + ". " + oneLine(e.name) + " (" + at + "): " + payerLine(e) + ".";
+    });
+    if (alikes.length > ASK_SHOWN) lines.push("and " + (alikes.length - ASK_SHOWN) + " more.");
+    var paid = alikes.some(function (e) { return !e || (e.status !== "free" && e.status !== "closed"); });
+    return n + " looks like " + alikes.length + " pubs already on venueplay. Is " + n + " a different pub from ALL of them? Make it as a new pub?"
+      + "\n\n" + lines.join("\n")
+      + "\n\nA yes makes " + n + " as a new pub beside every one of them." + (paid ? " If any one of them is this pub, say No: a host plan pub made next to a paying or billed venue would be billed twice." : " If any one of them is this pub, say No.");
   }
   /* Who pays for the pub already there (fix 3, re-review SHOULD-1), so a yes is never a blind one: a pub made next to a
      paying venue that is really the same pub is billed twice. Never suggests linking it. */
@@ -481,7 +508,7 @@
           });
         }
         if (!j || j.code !== "shell_looks_like" || flags.not_same) return j;
-        return ask(looksAsk(sf.name, j.looks_like || "a pub", j.existing)).then(function (y2) {
+        return ask(looksAsk(sf.name, j.looks_like || "a pub", j.existing, j.look_alikes)).then(function (y2) {
           if (!y2) return j;
           flags.not_same = true; return send().then(follow);
         });

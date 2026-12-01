@@ -30958,14 +30958,26 @@ function vphShellExisting(v) {
   if (status === 'paying') out.paid_by = v.founding_id ? 'own account' : 'group';
   return out;
 }
+/* EVERY look-alike, closest first (fix 5, re-review 4 SHOULD-2): one yes (not_same) clears them all, so the ask lists
+   them all, each with its id, TV address, postcode and who pays; the page shows the first VPH_SHELL_ASK_SHOWN and "and N
+   more". The words say the first few too, so a No shown red still names them. */
+const VPH_SHELL_ASK_SHOWN = 5;
 function vphShellExists(list, hostId, code) {
   const out = vphShellExistsWords(list, hostId, code);
   out.existing = vphShellExisting(list.find((x) => x.id === out.venue_id));
+  if (code === 'shell_looks_like') {
+    out.look_alikes = list.slice().sort(vphShellAskOrder(hostId)).map((v) => Object.assign(vphShellExisting(v), { postcode: v.postcode || null }));
+    const more = out.look_alikes.slice(1);
+    if (more.length) {
+      out.error += ' It also looks like ' + more.slice(0, VPH_SHELL_ASK_SHOWN - 1).map((e) => e.name + ' (venue id ' + e.id + ')').join(', ')
+        + (more.length > VPH_SHELL_ASK_SHOWN - 1 ? ' and ' + (more.length - (VPH_SHELL_ASK_SHOWN - 1)) + ' more' : '')
+        + '. A yes makes it beside every one of them.';
+    }
+  }
   return out;
 }
 function vphShellExistsWords(list, hostId, code) {
-  const rank = (v) => v.closed_at ? 4 : v.founding_id ? 0 : v.group_id ? 1 : (v.host_account_id || null) === hostId ? 3 : 2;
-  const v = list.slice().sort((x, y) => rank(x) - rank(y) || vphMadeOrder(x, y))[0];
+  const v = list.slice().sort(vphShellAskOrder(hostId))[0];
   const id = ' Venue id ' + v.id + '.';
   /* 'unsure' (fix 2, re-review S-B): the twin has NO postcode on file, so it may be another pub anywhere. An ask, never
      a hard stop, and never "link venue id X" (that invites billing the wrong venue to this host). */
@@ -30990,6 +31002,21 @@ function vphShellExistsWords(list, hostId, code) {
   if (code === 'shell_looks_like') { out.error += ' If ' + v.name + ' is a different pub, say so and make it.'; out.looks_like = v.name; }
   return out;
 }
+/* Which look-alike the ask names first (fix 5, re-review 4 MUST-1): the CLOSEST name first, then who pays, then the
+   order made. Closeness (_near, set by vphShellTwins on each look-alike; 0 on every 'same'/'unsure' row, which are one
+   name anyway):
+     3 = the same core after the fold ('George St Hotel' and 'George Street Hotel' are both 'george-st')
+     2 = the same word-set after the fold, in another order ('st-george' beside 'george-st')
+     1 = one core held inside the other as whole words ('george-st' inside 'george-st-sydney')
+   Within one closeness, _typed = 1 first: the same words AS TYPED, before the short-form fold ('Port Douglas Tavern'
+   names 'Port Douglas Hotel', not 'Point Douglas Hotel', which only folds to the same 'pt-douglas'). 'Pt Douglas' beside
+   both is truly either: the payer decides which is named, and the ask lists both.
+   Payer first named 'St George Hotel' (own account) for 'George St Hotel' beside its true twin 'George Street Hotel'
+   (group): HQ rightly said "different pub" and the twin was made again, billed twice. */
+function vphShellAskRank(v, hostId) { return v.closed_at ? 4 : v.founding_id ? 0 : v.group_id ? 1 : (v.host_account_id || null) === hostId ? 3 : 2; }
+function vphShellAskOrder(hostId) {
+  return (x, y) => ((y._near || 0) - (x._near || 0)) || ((y._typed || 0) - (x._typed || 0)) || (vphShellAskRank(x, hostId) - vphShellAskRank(y, hostId)) || vphMadeOrder(x, y);
+}
 function vphMadeOrder(x, y) {
   const a = String(x.created_at || ''), b = String(y.created_at || '');
   return a < b ? -1 : a > b ? 1 : (String(x.id) < String(y.id) ? -1 : String(x.id) > String(y.id) ? 1 : 0);
@@ -31003,13 +31030,31 @@ const VPH_SHELL_KIND_WORDS = ['hotel', 'tavern', 'pub', 'inn', 'bar', 'bistro'];
    'St' is both saint and street, and 'Pt' both port and point, so every one of them folds to the one short word:
    'George St Hotel' beside 'George Street Hotel' and 'Pt Lookout' beside 'Point Lookout' are asked. The cost is only an
    ask ('St Kilda Hotel' beside a 'Street Kilda Hotel'), because the loose key decides asks, never a refusal. */
-const VPH_SHELL_SHORT_WORDS = { saint: 'st', street: 'st', mount: 'mt', port: 'pt', point: 'pt', fort: 'ft' };
+/* Street-type words fold the same way, both directions to the short form (fix 5, re-review 4 SHOULD-3): 'Commercial Rd
+   Hotel' beside 'Commercial Road Hotel' is asked. An ask only, as above. A map with NO prototype (re-review 4 NIT): on a
+   plain object the word 'constructor' read Object's own function and the key became its source text. */
+const VPH_SHELL_SHORT_WORDS = Object.freeze(Object.assign(Object.create(null), {
+  saint: 'st', street: 'st', mount: 'mt', port: 'pt', point: 'pt', fort: 'ft',
+  road: 'rd', avenue: 'ave', parade: 'pde', terrace: 'tce', highway: 'hwy', lane: 'ln', place: 'pl', court: 'ct',
+  crescent: 'cres', drive: 'dr', boulevard: 'blvd' }));
 function vphShellLongWords(w) { return w.map((x) => VPH_SHELL_SHORT_WORDS[x] || x); }
-function vphShellLooseKey(name, suburbs) {
-  const k = vpVenueKey(name);
-  let w = vphShellLongWords(k.split('-').filter((x) => x && VPH_SHELL_KIND_WORDS.indexOf(x) < 0));
+/* Single letters in a row are one word (fix 5): 'Tugun R.S.L.' and 'Tugun R S L' are 'tugun-rsl', as 'Tugun RSL' is. */
+function vphShellLetters(w) {
+  const out = [];
+  let run = false;   // the last word out is a run of single letters
+  w.forEach((x) => {
+    const one = /^[a-z]$/.test(x);
+    if (one && run) out[out.length - 1] += x; else out.push(x);
+    run = one;
+  });
+  return out;
+}
+/* raw = the words as typed (no short-form fold): only to tell the closest of two look-alikes (vphShellAskOrder). */
+function vphShellLooseKey(name, suburbs, raw) {
+  const k = vpVenueKey(name), fold = raw ? (x) => x : vphShellLongWords;
+  let w = fold(vphShellLetters(k.split('-').filter((x) => x && VPH_SHELL_KIND_WORDS.indexOf(x) < 0)));
   (suburbs || []).forEach((sb) => {
-    const sw = vphShellLongWords(vpVenueKey(sb).split('-').filter(Boolean));
+    const sw = fold(vphShellLetters(vpVenueKey(sb).split('-').filter(Boolean)));
     if (sw.length && w.length > sw.length && w.slice(-sw.length).join('-') === sw.join('-')) w = w.slice(0, -sw.length);
   });
   return w.join('-') || k;
@@ -31054,12 +31099,15 @@ async function vphShellTwins(env, name, suburb, state, postcode) {
     const sameSub = !!v.suburb && String(v.suburb).toLowerCase() === sub && (!v.au_state || v.au_state === state);
     const m = vpVenueMatch(name, postcode, v.name, v.postcode);
     const mine = vphShellLooseKey(name, [suburb, v.suburb]), theirs = vphShellLooseKey(v.name, [suburb, v.suburb]);
+    const rawMine = vphShellLooseKey(name, [suburb, v.suburb], true), rawTheirs = vphShellLooseKey(v.name, [suburb, v.suburb], true);
+    const typed = (rawMine.split('-').sort().join('-') === rawTheirs.split('-').sort().join('-') || vphShellCoreWithin(rawMine, rawTheirs)) ? 1 : 0;
     if (m === 'same' || (vpVenueKey(v.name) === key && sameSub)) out.same.push(v);
     else if (m === 'unsure') out.unsure.push(v);
-    else if ((pcOk || sameSub) && mine === theirs) out.loose.push(v);
-    else if ((pc === postcode || sameSub) && vphShellCoreWithin(mine, theirs)) out.loose.push(v);
+    /* _near: how close (vphShellAskOrder), on a copy so the row read stays as it was. */
+    else if ((pcOk || sameSub) && mine === theirs) out.loose.push(Object.assign({}, v, { _near: 3, _typed: typed }));
+    else if ((pc === postcode || sameSub) && vphShellCoreWithin(mine, theirs)) out.loose.push(Object.assign({}, v, { _near: 1, _typed: typed }));
     /* The same words in another order ('Tugun Club' beside 'Club Tugun') at the same postcode or suburb (fix 3, MUST-1). */
-    else if ((pc === postcode || sameSub) && mine.split('-').sort().join('-') === theirs.split('-').sort().join('-')) out.loose.push(v);
+    else if ((pc === postcode || sameSub) && mine.split('-').sort().join('-') === theirs.split('-').sort().join('-')) out.loose.push(Object.assign({}, v, { _near: 2, _typed: typed }));
   });
   out.strict = out.same.concat(out.unsure);
   return out;
