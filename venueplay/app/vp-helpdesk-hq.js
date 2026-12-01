@@ -159,14 +159,17 @@
   function audienceFor(t) { return t.brand === "partyplay" ? "partyplay" : t.category === "patron_support" ? "player" : "venue"; }
   function phoneOk(t) { return t.brand !== "partyplay" && ["venue_support", "accounts", "sales"].indexOf(t.category) !== -1; }
   /* The line under the reply box when the support line cannot go in (INBOX 1005, 1 Dec 2026: Dean was told a venue's
-     ticket was "a player ticket"). Never names the ticket a player's: it says what to do. The "This is a venue" tap
-     (venueTapFor) sets the Kind in one go. PartyPlay never takes the line, so it says so. Empty when the line can go in. */
+     ticket was "a player ticket"). A VenuePlay General ticket may be a venue (Erica Hotel's #1062 was): it says what
+     to do, and the "This is a venue" tap (venueTapFor) sets the Kind in one go. A Player support ticket IS a player's
+     (the support phone is for venues only, so no nudge to add it there). PartyPlay never takes the line, so it says
+     so. Empty when the line can go in. */
   function replyHint(t) {
     if (phoneOk(t)) return "";
     if (t.brand === "partyplay") return "This is a PartyPlay ticket, so the support phone line cannot go in it.";
+    if (t.category === "patron_support") return "This is a player's ticket, so the support phone line cannot go in it.";
     return "To add the support number, change Kind to Venue support.";
   }
-  function venueTapFor(t) { return t.brand !== "partyplay" && !phoneOk(t); }
+  function venueTapFor(t) { return t.brand !== "partyplay" && t.category === "general"; }
   var VENUE_PATCH = { category: "venue_support" };
   function hasPhone(s) { return String(s || "").replace(/\D/g, "").indexOf("752283667") !== -1 || /\btel:/i.test(String(s || "")); }
   var FILLIN = /\{[a-z][a-z_]{1,24}\}/;

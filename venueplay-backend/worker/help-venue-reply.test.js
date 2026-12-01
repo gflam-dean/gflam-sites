@@ -80,7 +80,8 @@ print('The hint under the reply box (one line per kind of ticket)');
 function hint(brand, cat) { return R.replyHint ? R.replyHint({ brand: brand, category: cat }) : 'replyHint missing'; }
 var VENUE_HINT = 'To add the support number, change Kind to Venue support.';
 check('a VenuePlay General ticket (the Erica Hotel case): says what to do, never "player"', hint('venueplay', 'general') === VENUE_HINT, hint('venueplay', 'general'));
-check('a VenuePlay Player support ticket: the same short line, never "player ticket"', hint('venueplay', 'patron_support') === VENUE_HINT, hint('venueplay', 'patron_support'));
+var PLAYER_HINT = 'This is a player\'s ticket, so the support phone line cannot go in it.';
+check('a VenuePlay Player support ticket IS a player\'s: says so, and no nudge to add the venue support line', hint('venueplay', 'patron_support') === PLAYER_HINT, hint('venueplay', 'patron_support'));
 ['venue_support', 'accounts', 'sales'].forEach(function (c) {
   check('a VenuePlay ' + c + ' ticket: no hint at all (the support line can go in)', hint('venueplay', c) === '', hint('venueplay', c));
 });
@@ -88,7 +89,9 @@ check('a VenuePlay Player support ticket: the same short line, never "player tic
   check('a PartyPlay ' + c + ' ticket: says it is PartyPlay, never "player"', hint('partyplay', c) === 'This is a PartyPlay ticket, so the support phone line cannot go in it.', hint('partyplay', c));
 });
 var everyHint = ['venueplay', 'partyplay'].map(function (b) { return ['general', 'patron_support', 'venue_support', 'accounts', 'sales'].map(function (c) { return hint(b, c); }).join('|'); }).join('|');
-check('no hint for any kind calls the ticket a player\'s', !/player/i.test(everyHint), everyHint);
+var notPlayerHints = everyHint.split('|').filter(function (h) { return h !== PLAYER_HINT; }).join('|');
+check('only a Player support ticket is called a player\'s (never General, the Erica Hotel case)', !/player/i.test(notPlayerHints) && !/player/i.test(hint('venueplay', 'general')), notPlayerHints);
+check('the venue support nudge is on VenuePlay General only', everyHint.split('|').filter(function (h) { return h === VENUE_HINT; }).length === 1, everyHint);
 check('no long dashes in the hint', !/[–—]/.test(everyHint));
 check('the page file no longer builds the words "player ticket"', !/player"\) \+ " ticket|"player ticket/.test(readFile('venueplay/app/vp-helpdesk-hq.js')));
 
@@ -96,7 +99,7 @@ print('');
 print('The "This is a venue" tap: who gets it');
 function tap(brand, cat) { return R.venueTapFor ? R.venueTapFor({ brand: brand, category: cat }) : 'venueTapFor missing'; }
 check('a VenuePlay General ticket gets it', tap('venueplay', 'general') === true);
-check('a VenuePlay Player support ticket gets it (a venue may have used the player form)', tap('venueplay', 'patron_support') === true);
+check('a VenuePlay Player support ticket does not (it is a player\'s; the support line is for venues only)', tap('venueplay', 'patron_support') === false);
 check('Venue support, Accounts and Sales do not (already allowed the line)', tap('venueplay', 'venue_support') === false && tap('venueplay', 'accounts') === false && tap('venueplay', 'sales') === false);
 check('PartyPlay never does (a PartyPlay host never gets the support line)', tap('partyplay', 'general') === false && tap('partyplay', 'patron_support') === false);
 check('the tap sets Kind = Venue support and nothing else', JSON.stringify(R.VENUE_PATCH) === '{"category":"venue_support"}', R.VENUE_PATCH);
@@ -152,6 +155,10 @@ print('A PartyPlay ticket is shown no tap');
 T = { id: 'tkpp', ticket_no: 2001, brand: 'partyplay', category: 'general', status: 'open', priority: 'normal', channel: 'email', subject: 'Party', contact_email: 'a@b.test' };
 HD.openHash('#help-2001'); settle();
 check('no "This is a venue" on PartyPlay, and its own words', !byId('hdIsVenue') && byId('hdTicket').innerHTML.indexOf('This is a PartyPlay ticket') >= 0);
+T = { id: 'tkpl', ticket_no: 2002, brand: 'venueplay', category: 'patron_support', status: 'open', priority: 'normal', channel: 'email', subject: 'My bingo card', contact_email: 'player@b.test' };
+HD.openHash('#help-2002'); settle();
+check('a VenuePlay Player support ticket: no "This is a venue", says it is a player\'s', !byId('hdIsVenue') && /This is a player(&#39;|&#x27;|')s ticket, so the support phone line cannot go in it\./.test(byId('hdTicket').innerHTML) && byId('hdTicket').innerHTML.indexOf(VENUE_HINT) < 0,
+  byId('hdTicket').innerHTML.slice(0, 200));
 
 /* ================================================================ part 1: the Worker files a venue's email */
 print('');
@@ -164,14 +171,27 @@ var logs = [];
 console = { log: function (m) { logs.push(String(m)); }, warn: function () {}, error: function () {} };
 (0, eval)(src);
 
-var db, inserted, reads, failReads;
-function reset() { db = { founding: [], groups: [], staff: [], prospects: [], venues: [] }; inserted = []; reads = []; failReads = false; }
+var db, inserted, reads, failReads, fault, superset;
+function reset() { db = { founding: [], groups: [], staff: [], prospects: [], venues: [] }; inserted = []; reads = []; failReads = false; fault = {}; superset = false; }
 function rowsWith(rows, k, q) {
   return rows.filter(function (r) { var v = String(r[k] || '').toLowerCase(); return v && decodeURIComponent(q).toLowerCase().indexOf(v) >= 0; });
 }
-vpaSelect = async function (env, table, q) {
+vpaSelect = function (env, table, q) {
   reads.push(table + '?' + q);
+  /* fault[table]: what the matcher's read of that table does (the founding fault hits only the matcher's or= read,
+     never the older account-contact match): 'throw' rejects as a dropped connection does, 'now' throws before any
+     promise, 'hang' never answers, 'junk' answers something that is not a list of rows. */
+  var how = (table !== 'venueplay_founding' || /^or=/.test(q)) ? fault[table] : '';
+  if (how === 'now') throw new Error('network (at once)');
+  if (how === 'throw') return Promise.reject(new Error('network'));
+  if (how === 'hang') return new Promise(function () {});
+  if (how === 'junk') return Promise.resolve({ message: 'not rows' });
+  return fakeSelect(table, q);
+};
+var fakeSelect = async function (table, q) {
   if (failReads) return [];   // vpaSelect fails open: an error reads as no rows
+  /* superset: every row of the table, as a wider read (ilike's _ wildcard) can return; only the whole-address test stands */
+  if (superset && SUPERSET_OF[table]) return db[SUPERSET_OF[table]].slice();
   if (table === 'vp_help_blocklist' || table === 'vp_help_tickets' || table === 'vp_help_ticket_notes') return [];
   if (table === 'venueplay_founding') return db.founding.filter(function (r) {
     return ['contact_email', 'invoice_email', 'unverified_email'].some(function (k) { return r[k] && decodeURIComponent(q).toLowerCase().indexOf(r[k].toLowerCase()) >= 0; });
@@ -188,6 +208,7 @@ vpaSelect = async function (env, table, q) {
   if (table === 'vp_venues') return db.venues.slice();
   return [];
 };
+var SUPERSET_OF = { venueplay_founding: 'founding', vp_venue_groups: 'groups', vp_venue_staff: 'staff', vp_prospects: 'prospects' };
 vpaInsert = async function (env, table, row) { inserted.push({ table: table, row: row }); return Object.assign({ id: 'id' + inserted.length }, row); };
 vpaPatch = async function () { return []; };
 helpInsertTicket = async function (env, t) { inserted.push({ table: 'vp_help_tickets', row: t }); return Object.assign({ id: 'tk' + inserted.length, ticket_no: 3000 + inserted.length, reply_token: 'tok' }, t); };
@@ -249,6 +270,121 @@ check('a remittance from a venue stays Accounts', filed('manager@ericahotel.test
 reset();
 helpProspectFor = async function () { return { venue_id: null, why: 'their address' }; };
 check('a prospect (not signed up) stays Sales', filed('lead@newpub.test').category === 'sales');
+
+print('');
+print('The Worker: the venue lookup can never cost the ticket (review 1 Dec: a thrown read lost it)');
+var timers = [];
+setTimeout = function (fn, ms) { timers.push({ fn: fn, ms: ms, cleared: false }); return timers.length; };
+clearTimeout = function (id) { if (timers[id - 1]) timers[id - 1].cleared = true; };
+function fireTimers() { timers.slice().forEach(function (t) { if (!t.cleared) { t.cleared = true; t.fn(); } }); settle(); }
+helpProspectFor = async function () { return null; };
+/* start: filing begins, the microtasks run, no timer is fired; .done says whether it finished without waiting */
+function start(fromEmail) {
+  inserted = []; timers = [];
+  var st = { done: false };
+  var p;
+  try { p = helpTicketFromEmail(ENV, 'hello@venueplay.com.au', mail(fromEmail)); } catch (e) { st.done = true; st.err = e; return st; }
+  p.then(function (v) { st.out = v; st.done = true; }, function (e) { st.err = e; st.done = true; });
+  settle();
+  return st;
+}
+function result(st) {
+  var t = inserted.filter(function (i) { return i.table === 'vp_help_tickets'; })[0];
+  return { done: st.done, err: st.err ? String(st.err.message || st.err) : null, action: st.out && st.out.action, category: t ? t.row.category : null };
+}
+function filedGeneral(r) { return r.done && !r.err && r.action === 'ticket' && r.category === 'general'; }
+function matcher(addr) {   // the matcher on its own, timers not fired
+  var st = { done: false };
+  timers = [];
+  helpKnownVenueSender(ENV, addr).then(function (v) { st.out = v; st.done = true; }, function (e) { st.err = e; st.done = true; });
+  settle();
+  return st;
+}
+
+reset(); db.founding.push({ id: 'g1', contact_email: 'manager@ericahotel.test' });
+var realKnown = helpKnownVenueSender;
+helpKnownVenueSender = function () { return Promise.reject(new Error('network')); };
+var r = result(start('manager@ericahotel.test'));
+helpKnownVenueSender = realKnown;
+check('a venue lookup that throws as a whole still files a General ticket (and does not throw)', filedGeneral(r), r);
+
+['venueplay_founding', 'vp_venue_groups', 'vp_venue_staff', 'vp_prospects'].forEach(function (tb) {
+  reset(); fault[tb] = 'throw';
+  r = result(start('stranger@example.test'));
+  check('one read (' + tb + ') throwing: a General ticket, at once (no waiting out the time limit)', filedGeneral(r), r);
+});
+reset(); fault = { venueplay_founding: 'throw', vp_venue_groups: 'throw', vp_venue_staff: 'throw', vp_prospects: 'throw' };
+r = result(start('manager@ericahotel.test'));
+check('every read throwing: a General ticket, at once, nothing thrown', filedGeneral(r), r);
+reset(); fault = { venueplay_founding: 'now', vp_venue_groups: 'now', vp_venue_staff: 'now', vp_prospects: 'now' };
+r = result(start('manager@ericahotel.test'));
+check('every read throwing before it even starts: a General ticket, nothing thrown', filedGeneral(r), r);
+reset(); fault = { venueplay_founding: 'junk', vp_venue_groups: 'junk', vp_venue_staff: 'junk', vp_prospects: 'junk' };
+r = result(start('manager@ericahotel.test'));
+check('every read answering nonsense: a General ticket, nothing thrown', filedGeneral(r), r);
+
+reset(); db.groups.push({ billing_email: 'accounts@pubgroup.test' }); fault.venueplay_founding = 'throw';
+r = result(start('accounts@pubgroup.test'));
+check('a failed read does not hide a match from another read (account read throws, group billing matches)', r.done && r.category === 'venue_support', r);
+reset(); db.prospects.push({ email: 'gm@signedup.test' }); fault.venueplay_founding = 'now';
+r = result(start('gm@signedup.test'));
+check('a read that throws at once does not stop the others (account read, prospect matches)', r.done && r.category === 'venue_support', r);
+reset(); db.founding.push({ id: 'g2', contact_email: 'x@pub.test', invoice_email: 'books@pub.test' }); fault.vp_prospects = 'throw'; fault.vp_venue_staff = 'junk';
+r = result(start('books@pub.test'));
+check('a match from a read that worked counts while other reads fail', r.done && r.category === 'venue_support', r);
+
+print('');
+print('The Worker: a read that hangs files General when the time is up');
+reset(); fault.vp_venue_groups = 'hang';
+var st = start('stranger@example.test');
+var budget = timers.filter(function (t) { return !t.cleared; }).map(function (t) { return t.ms; });
+check('while a read hangs, the matcher holds one time limit of at most 1500 ms', budget.length === 1 && budget[0] > 0 && budget[0] <= 1500, budget);
+fireTimers();
+r = result(st);
+check('when the time is up: a General ticket, nothing thrown', filedGeneral(r), r);
+reset(); fault = { venueplay_founding: 'hang', vp_venue_groups: 'hang', vp_venue_staff: 'hang', vp_prospects: 'hang' };
+st = start('manager@ericahotel.test'); fireTimers(); r = result(st);
+check('every read hanging: a General ticket when the time is up', filedGeneral(r), r);
+reset(); db.staff.push({ notify_email: 'marketing@pub.test' }); fault.vp_prospects = 'hang';
+st = start('marketing@pub.test'); r = result(st);
+check('a match does not wait for a read that hangs (Venue support at once)', r.done && r.category === 'venue_support', r);
+reset(); var m = matcher('stranger@example.test');
+check('the matcher with nothing found answers no at once and leaves no timer running', m.done && m.out === false && timers.every(function (t) { return t.cleared; }), [m, timers]);
+
+print('');
+print('The Worker: whole address only, even when a read returns near misses');
+var NEAR = [['xboss@pub.test', 'boss@pub.test', 'a longer address that ends with the stored one'],
+            ['a_b@pub.test', 'axb@pub.test', 'an address that only matches with ilike\'s _ wildcard'],
+            ['barstaff@pub.test', 'boss@pub.test', 'the same domain only'],
+            ['boss@pub.test.au', 'boss@pub.test', 'a longer domain that starts with the stored one']];
+var SOURCES = [['founding', 'contact_email'], ['founding', 'invoice_email'], ['founding', 'unverified_email'],
+               ['groups', 'billing_email'], ['staff', 'notify_email'], ['prospects', 'email']];
+SOURCES.forEach(function (src) {
+  NEAR.forEach(function (n) {
+    reset(); superset = true;
+    var row = { id: 'n1' }; row[src[1]] = n[1]; db[src[0]].push(row);
+    var got = result(start(n[0]));
+    check(src[0] + '.' + src[1] + ' = ' + n[1] + ', sender ' + n[0] + ' (' + n[2] + '): General', filedGeneral(got), got);
+  });
+  reset(); superset = true;
+  var exact = { id: 'n2' }; exact[src[1]] = 'Boss@Pub.test'; db[src[0]].push(exact);
+  var hit = result(start('boss@pub.test'));
+  check(src[0] + '.' + src[1] + ': the exact address (any case) among near misses is still the venue', hit.done && hit.category === 'venue_support', hit);
+});
+
+print('');
+print('The Worker: none of our own domains is ever a venue (the list read from the code, and the ones it must hold)');
+var listed = /const HELP_OWN_DOMAINS = (\[[^\]]*\]);/.exec(src);
+listed = listed ? JSON.parse(listed[1].replace(/'/g, '"')) : [];
+var MUST_HOLD = ['venueplay.com.au', 'partyplay.com.au', 'gflam.com.au', 'gflam.com'];
+check('the code\'s list holds every domain we send from', MUST_HOLD.every(function (d) { return listed.indexOf(d) >= 0; }), listed);
+MUST_HOLD.concat(listed.filter(function (d) { return MUST_HOLD.indexOf(d) < 0; })).forEach(function (d) {
+  ['dean@' + d, 'hello@send.' + d].forEach(function (a) {
+    reset(); db.founding.push({ id: 'o1', contact_email: a }); db.groups.push({ billing_email: a }); db.staff.push({ notify_email: a }); db.prospects.push({ email: a });
+    var mm = matcher(a);
+    check(a + ' is never a venue, though it sits on every list', mm.done && mm.out === false, mm);
+  });
+});
 
 print('');
 print(ran + ' checks, ' + fails + ' failed');

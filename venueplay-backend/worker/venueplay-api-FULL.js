@@ -27618,20 +27618,36 @@ async function helpJunkSafe(env, email) {
 /* Is this sender a venue we know (INBOX 1005)? The WHOLE address only, never a domain (two people at one pub
    group are not one venue's contact, and a free-mail domain is everybody): a venue account's contact, invoice or
    unconfirmed address (hosts have accounts too), a group's billing address, a marketing login's notify address,
-   or a prospect's address (signed up or not: a venue either way). Our own domains are never a venue. A failed read
-   is "no" (vpaSelect answers [] on an error), so a database blip files the ticket as General, exactly as before. */
+   or a prospect's address (signed up or not: a venue either way). Our own domains are never a venue.
+   FAIL-SAFE (1 Dec 2026 review): this must never cost a ticket. The four reads run side by side; a read that fails
+   in any way (an HTTP error, a thrown fault such as a network drop, a bad answer) is skipped and the others still
+   count, so any match from a read that worked is a venue; all failed = "no" = General, exactly as before. The whole
+   matcher has HELP_KNOWN_VENUE_MS: a read that hangs answers "no" when the time is up. The caller adds .catch too. */
+const HELP_KNOWN_VENUE_MS = 1500;
 async function helpKnownVenueSender(env, email) {
   const addr = String(email || '').trim().toLowerCase();
   if (!HELP_EMAIL_RE.test(addr) || helpOnDomain(helpDomainOf(addr), HELP_OWN_DOMAINS)) return false;
   const ei = vpaEmailIs(addr);
   const same = (rows, k) => (rows || []).some((r) => String((r && r[k]) || '').trim().toLowerCase() === addr);
   const aq = 'ilike.' + vpaPgq(addr.replace(/[*%\\]/g, '_'));   // quoted inside or=(), as helpListSenderKnown
-  const acc = await vpaSelect(env, 'venueplay_founding', 'or=' + encodeURIComponent('(contact_email.' + aq + ',invoice_email.' + aq + ',unverified_email.' + aq + ')') + '&select=contact_email,invoice_email,unverified_email&limit=5');
-  if (same(acc, 'contact_email') || same(acc, 'invoice_email') || same(acc, 'unverified_email')) return true;
-  if (same(await vpaSelect(env, 'vp_venue_groups', 'billing_email=' + ei + '&select=billing_email&limit=5'), 'billing_email')) return true;
-  if (same(await vpaSelect(env, 'vp_venue_staff', 'notify_email=' + ei + '&select=notify_email&limit=5'), 'notify_email')) return true;
-  if (same(await vpaSelect(env, 'vp_prospects', 'email=' + ei + '&select=email&limit=5'), 'email')) return true;
-  return false;
+  const reads = [
+    ['venueplay_founding', 'or=' + encodeURIComponent('(contact_email.' + aq + ',invoice_email.' + aq + ',unverified_email.' + aq + ')') + '&select=contact_email,invoice_email,unverified_email&limit=5', ['contact_email', 'invoice_email', 'unverified_email']],
+    ['vp_venue_groups', 'billing_email=' + ei + '&select=billing_email&limit=5', ['billing_email']],
+    ['vp_venue_staff', 'notify_email=' + ei + '&select=notify_email&limit=5', ['notify_email']],
+    ['vp_prospects', 'email=' + ei + '&select=email&limit=5', ['email']],
+  ];
+  return await new Promise((resolve) => {
+    let left = reads.length, done = false, timer = null;
+    const finish = (v) => { if (done) return; done = true; if (timer && typeof clearTimeout === 'function') clearTimeout(timer); resolve(v); };
+    if (typeof setTimeout === 'function') timer = setTimeout(() => finish(false), HELP_KNOWN_VENUE_MS);   // a hung read: General, never a lost ticket
+    reads.forEach(([table, q, keys]) => {
+      let p;
+      try { p = Promise.resolve(vpaSelect(env, table, q)); } catch (e) { p = Promise.reject(e); }   // even a read that throws at once
+      p.then((rows) => keys.some((k) => same(rows, k)))
+        .then((hit) => { if (hit) finish(true); else if (--left === 0) finish(false); },
+              () => { if (--left === 0) finish(false); });   // a failed read: skip this source, the rest still count
+    });
+  });
 }
 async function helpReadRaw(message) {
   if (typeof message.raw === 'string') return message.raw.slice(0, 2000000);
@@ -27781,7 +27797,7 @@ async function helpTicketFromEmail(env, to, mail) {
      and sales@ keep their own kind; a prospect stays Sales; anybody else stays General as before. */
   const addrCategory = helpCategoryForAddress(to);
   const venueSender = brand === 'venueplay' && addrCategory === 'general' && !instantlyLead && !prospect && !remit && !junk
-    && (!!venueId || await helpKnownVenueSender(env, contact.email));
+    && (!!venueId || await helpKnownVenueSender(env, contact.email).catch(() => false));   // never costs the ticket
   let t;
   try {
     t = await helpInsertTicket(env, {
