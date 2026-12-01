@@ -234,6 +234,13 @@ async function main() {
   var q1 = await planPage(hostAns('pending'));
   check('a host still setting up: told it is being set up, at the top', q1.status && /^Your host plan is still being set up\. We'll be in touch\.\s*$/.test(text0(q1.status)) && q1.sub === 'Rock Trivia: 0 teams across 0 venues.', [q1.sub, q1.status && text0(q1.status)]);
   check('... and the page itself, never an error ("No venues on your host plan yet")', /No venues on your host plan yet\. We add them with you\./.test(q1.body) && !/not available|went wrong/.test(q1.body + q1.sub), q1.body.slice(0, 300));
+  /* NO BILLS YET (claims audit H-4, INBOX 1006 item 2): the old line "We send your bill each month." promised a send no code
+     does. The words now say the month ahead (Dean 30 Nov) and that the bill shows here; a host WITH a bill never sees them. */
+  check('no bills yet: the page says each month\'s bill comes before that month starts and shows here (never the old "We send your bill each month.")',
+    /No bills yet\. We send each month's bill before that month starts, and it shows here\./.test(q1.body) && !/We send your bill each month/.test(PLAN), q1.body.slice(0, 400));
+  var qB = await planPage(function () { var a = hostAns('active')(); a.body.bills = [{ period_start: '2027-01-01', period_end: '2027-02-01', teams: 12, amount_cents: 3000, status: 'recorded', reference: null }]; return a; });
+  check('...and a host with a recorded bill sees the bill (January, 12 teams, $30.00), not the no-bills words',
+    /2027-01-01 to 2027-02-01, 12 teams/.test(qB.body) && /\$30\.00/.test(qB.body) && !/No bills yet/.test(qB.body), qB.body.slice(0, 400));
   var q2 = await planPage(hostAns('active'));
   check('a live host: no setting-up line', !q2.status && q2.sub === 'Rock Trivia: 0 teams across 0 venues.', [q2.sub, q2.status]);
   var q3 = await planPage(hostAns('paused'));

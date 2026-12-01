@@ -75,6 +75,9 @@ async function main() {
   check('the mobile box is a phone box with autofill', /id="hMobile"[^>]*type="tel"[^>]*autocomplete="tel"/.test(HTML));
   check('a honeypot box the person never sees, and the bot check slot', /class="st-hp" aria-hidden="true"><label for="hWeb">/.test(HTML) && EL.hTs);
   check('six code boxes, the first takes the one-time code autofill', [1, 2, 3, 4, 5, 6].every(function (i) { return EL['hc' + i]; }) && /id="hc1"[^>]*autocomplete="one-time-code"/.test(HTML));
+  check('the email box says what it is for and only what is true: the welcome email (nothing in code sends a host a receipt; claims audit S-3, INBOX 1006 item 2)',
+    /<label for="hEmail">Email <span class="st-help">For your welcome email<\/span><\/label>/.test(HTML) && !/receipt/i.test(HTML.replace(/<!--[\s\S]*?-->/g, '') + JS.replace(/\/\*[\s\S]*?\*\//g, '')),
+    (HTML.match(/<label for="hEmail">[^\n]*/) || [''])[0]);
   check('the Terms and Privacy line is on the form', /By starting you agree to the <a href="\/terms">Terms and Conditions<\/a> and <a href="\/privacy">Privacy Policy<\/a>/.test(HTML));
 
   section('2. The happy path against the contract: begin, the code, the host account, the sign-in by mobile');
