@@ -331,6 +331,10 @@
   "checks": 49,
   "counted_by": "lines"
  },
+ "tools/host-account-in-chrome.test.py": {
+  "checks": 27,
+  "counted_by": "lines"
+ },
  "tools/host-plan-held-in-chrome.test.py": {
   "checks": 58,
   "counted_by": "lines"
