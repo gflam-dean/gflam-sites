@@ -30,10 +30,11 @@ STATE_WORDS = {'new south wales': 'NSW', 'victoria': 'VIC', 'queensland': 'QLD',
 
 
 # Words a venue owner must never see inside a link (1 Dec 2026; round 2 the same day): rude and sexual words, slurs,
-# hate codes, drugs, death and disease, scam/fake-type words. LETTERS ONLY: a code is first read every way its look-alike
-# characters allow (LOOKALIKE: 3 as E, 4 as A, 5 as S, 6 and 9 as G, 7 as T, 8 as B, V as U, W as UU; 0 as O and 1 as
-# I or L for safety, though the ALPHABET has neither), and every reading is checked. Only words some reading of the
-# ALPHABET can spell are listed (no I L O in any reading). Checked as a substring of the whole code, any case.
+# hate codes, drugs, death and disease, scam/fake-type words; round 3 adds words with an O (Q reads as O), a drug
+# abbreviation and more slurs and sexual words. LETTERS ONLY: a code is first read every way its look-alike
+# characters allow (LOOKALIKE: 2 as Z, 3 as E, 4 as A, 5 as S, 6 and 9 as G, 7 as T, 8 as B, Q as O, V as U, W as UU;
+# 0 as O and 1 as I or L for safety, though the ALPHABET has neither), and every reading is checked. Only words some
+# reading of the ALPHABET can spell are listed (no I or L in any reading). Checked as a substring of the whole code, any case.
 # A few short words that are ordinary harmless names or abbreviations in an Australian pub were left out on purpose.
 # Codes already issued are NOT changed: this only decides which NEW codes are kept.
 DENY = (
@@ -46,8 +47,9 @@ DENY = (
     'METH', 'WEED', 'MDMA', 'PCP', 'CRACK', 'DMT', 'THC', 'SMACK', 'NARC',
     'DEAD', 'DEATH', 'KYS', 'STD', 'HERP', 'CANCER', 'STAB', 'MRDR', 'MURDER', 'SARS',
     'SCAM', 'SPAM', 'FAKE', 'HACK', 'TRASH', 'CHEAT', 'SHAM', 'TRAP', 'JUNK', 'FRAUD', 'THEFT',
+    'ABO', 'BOONG', 'COON', 'GOOK', 'DAGO', 'WHORE', 'KNOB', 'BOOB', 'COCK', 'BONER', 'HORNY', 'ORGY', 'PORN', 'HOMO', 'NONCE', 'PEDO', 'PAEDO', 'MOFO', 'TOSSER', 'BOMB', 'GHB',
 )
-LOOKALIKE = {'0': ('O',), '1': ('I', 'L'), '3': ('E',), '4': ('A',), '5': ('S',), '6': ('G',), '7': ('T',), '8': ('B',), '9': ('G',), 'V': ('V', 'U'), 'W': ('W', 'UU')}
+LOOKALIKE = {'0': ('O',), '1': ('I', 'L'), '2': ('Z',), '3': ('E',), '4': ('A',), '5': ('S',), '6': ('G',), '7': ('T',), '8': ('B',), '9': ('G',), 'Q': ('Q', 'O'), 'V': ('V', 'U'), 'W': ('W', 'UU')}
 MAX_TRIES = 50
 
 

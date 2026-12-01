@@ -77,11 +77,20 @@ def spellings(w):
     """Every 6-or-fewer-character code string whose readings include word w (each letter as every alphabet character that reads as it)."""
     return [''.join(p) for p in itertools.product(*[REV.get(x, []) for x in w])]
 W0 = mjc.DENY[0]
+# The promised look-alike pairs, pinned HERE (round 3, 1 Dec 2026): the spellings above come from the tool's own map, so
+# dropping one entry from it would also drop its spellings and nothing would go red. These literals do not follow the tool.
+PROMISED = [('3', 'E'), ('4', 'A'), ('5', 'S'), ('6', 'G'), ('7', 'T'), ('8', 'B'), ('9', 'G'), ('V', 'U'), ('W', 'UU')]
+ROUND3 = [('Q', 'O'), ('2', 'Z')]
+lost = [ch + ' as ' + lt for (ch, lt) in PROMISED if ('Z' + lt + 'Z') not in mjc.readings('Z' + ch + 'Z')]
+check('every promised look-alike is read by the tool: 3 E, 4 A, 5 S, 6 G, 7 T, 8 B, 9 G, V U, W UU (pinned in this test)', not lost, lost)
+lost3 = [ch + ' as ' + lt for (ch, lt) in ROUND3 if ('Z' + lt + 'Z') not in mjc.readings('Z' + ch + 'Z')]
+check('Q is read as O and 2 as Z too (round 3; both are in the alphabet)', not lost3 and 'Q' in mjc.ALPHABET and '2' in mjc.ALPHABET, lost3)
+check('V, W and Q are also read as themselves', all(('Z' + ch + 'Z') in mjc.readings('Z' + ch + 'Z') for ch in 'VWQ'))
 pad = lambda w: (w + 'ZZZZZZ')[:6]
 check('every code made above is clean', not any(mjc.denied(c) for c in codes + [r['code'] for r in fl]), sum(mjc.denied(c) for c in codes))
 check('the deny list is letters only, upper case, unique, and every word can be spelled from the alphabet (else it guards nothing)',
       all(w.isalpha() and w == w.upper() for w in mjc.DENY) and len(set(mjc.DENY)) == len(mjc.DENY) and all(spellings(w) for w in mjc.DENY), len(mjc.DENY))
-check('the deny list holds the round-2 words too (90 or more entries)', len(mjc.DENY) >= 90, len(mjc.DENY))
+check('the deny list holds the round-2 and round-3 words too (110 or more entries)', len(mjc.DENY) >= 110, len(mjc.DENY))
 check('a denied word is caught at the start, middle and end of a code', mjc.denied(pad(W0)) and mjc.denied(('BC' + W0 + 'D')[:6]) and mjc.denied(('BCD' + W0)[-6:]))
 check('a denied word is caught in lower case too', mjc.denied(pad(W0).lower()) and mjc.denied(('Bc' + W0.lower() + 'd')[:6]))
 check('a clean code is not caught (SAMPAT, the forced name case)', not mjc.denied('SAMPAT') and not mjc.denied('2345AB') and not mjc.denied('HJMNPQ'))
