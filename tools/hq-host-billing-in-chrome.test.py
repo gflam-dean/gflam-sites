@@ -25,20 +25,21 @@ so January's bill is: month ahead 5 + 4 = 9 teams = $22.50, plus a catch-up line
   4 record   words typed: red, nothing asked; a wrong amount: asked, then the Worker's red "not what this period comes to
              ($29.60)", nothing recorded; $29.60 + INV-77: asked with "Nothing is charged or sent.", Cancel = nothing;
              OK = ONE bill (2960, manual, recorded, INV-77, 3 lines), Pub A down to 5 now, the bill row on the card with
-             Invoiced/Paid/Void, no email, no text (the SMS hook, Mobile Message / ClickSend, the outbox guard), no Stripe
+             Invoiced/Paid/Void, no email, no text (the SMS hook, Mobile Message / ClickSend), no Stripe
              write (every Stripe call a GET, a call with no method counts as a write) and nothing naming this host; the
              same month again: red "already covers"
   5 off      Turn hand billing off: asked; OK = off, the Record box gone, the recorded bill STAYS
   6 phone    390x844: the preview words on screen, no sideways scroll, no script error
-  7 control  one text through the SMS hook and one through Mobile Message / ClickSend, sent by the Worker's own senders
-             (billing-stdio {ask:'control'}), ARE counted, so "no text" above could see one (fix 1, 1 Dec 2026,
+  7 control  one text through the SMS hook (counted exactly once), one through vpaSendSms (counted exactly twice, once
+             at api.mobilemessage.com.au and once at rest.clicksend.com) and one email (exactly once), sent by the Worker's
+             own senders (billing-stdio {ask:'control'}), so "no email, no text" above could see one (fix 2: exact counts) (fix 1, 1 Dec 2026,
              review-host-proof-g2-1dec F1/F2: the rig records the Stripe method and every provider text)
 
 Takes the heavy lock first (VP_WAIT_LOCK seconds to wait): one Chrome suite at a time.
 
     python3 tools/hq-host-billing-in-chrome.test.py
 """
-import calendar, datetime, json, os, re, sys, time
+import calendar, datetime, json, os, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
@@ -171,14 +172,9 @@ def stripe_writes(n0, ids):
             if c.get('method', 'MISSING') != 'GET' or c.get('body') or any(i in c.get('url', '') for i in ids)]
 
 
-def outbox():
-    return W._send({'ask': 'outbox'})['body'] or []
-
-
 def texts():
-    """EVERY text the Worker tried: the SMS hook, Mobile Message / ClickSend / any sms host, and any the outbox guard answered."""
-    return (W._send({'ask': 'texts'})['body'] + W._send({'ask': 'sms'})['body']
-            + [o for o in outbox() if not re.search('resend', str(o.get('host') or ''), re.I)])
+    """EVERY text the Worker tried: the SMS hook ({ask:'texts'}) and Mobile Message / ClickSend / any sms host ({ask:'sms'})."""
+    return W._send({'ask': 'texts'})['body'] + W._send({'ask': 'sms'})['body']
 
 
 def calls(path):
@@ -358,10 +354,17 @@ try:
     t0 = len(texts())
     rh = W._send({'ask': 'control', 'via': 'hook'})
     t1 = len(texts())
+    s0 = len(W._send({'ask': 'sms'})['body'])
     rp = W._send({'ask': 'control', 'via': 'provider'})
     t2 = len(texts())
-    ok('CONTROL: a code text through the SMS hook (vpsSendCodeText) and one through Mobile Message / ClickSend (vpaSendSms) are each counted',
-       rh.get('status') == 200 and rp.get('status') == 200 and t1 >= t0 + 1 and t2 >= t1 + 1, [rh, rp, t0, t1, t2])
+    sms_new = [x.get('url', '') for x in W._send({'ask': 'sms'})['body'][s0:]]
+    ok('CONTROL: a code text through the SMS hook is counted EXACTLY once, and one through vpaSendSms EXACTLY twice, once at api.mobilemessage.com.au and once at rest.clicksend.com',
+       rh.get('status') == 200 and rp.get('status') == 200 and t1 == t0 + 1 and t2 == t1 + 2 and len(sms_new) == 2
+       and any(u.startswith('https://api.mobilemessage.com.au/') for u in sms_new) and any(u.startswith('https://rest.clicksend.com/') for u in sms_new),
+       [rh, rp, t1 - t0, t2 - t1, sms_new])
+    e0 = len(W.sent())
+    re_ = W._send({'ask': 'control', 'via': 'email'})
+    ok('CONTROL: an email through Resend (vpaSendEmail) is counted EXACTLY once', re_.get('status') == 200 and len(W.sent()) == e0 + 1, [re_, len(W.sent()) - e0])
 finally:
     S.close()
 
@@ -371,7 +374,7 @@ if FAIL[0] == 0 and total:
     print('ALL %d CHECKS PASSED' % total)
 else:
     print('%d of %d checks passed' % (PASS[0], total))
-EXPECTED = 37
+EXPECTED = 38
 if total != EXPECTED:
     print('EXPECTED %d checks and ran %d.' % (EXPECTED, total))
     sys.exit(1)
