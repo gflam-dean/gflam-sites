@@ -146,7 +146,7 @@ try:
     tid, sid, p = host_page()
     ok('ON: the page names the host, the teams and the venue: "Quiz Co Rig: 6 teams across 1 venue."', p.get('sub') == 'Quiz Co Rig: 6 teams across 1 venue.', p)
     ok('ON: a name-on-the-TV card, a card for Deepwater Hotel and a bills card', p.get('cards') == ['Your name on the TV', 'Deepwater Hotel', 'Your bills'], p.get('cards'))
-    ok('ON: the games are Trivia (ticked) then Musical bingo (not ticked), trivia first', p.get('boxes') == ['Trivia:True', 'Musical bingo:False'], p.get('boxes'))
+    ok('ON: the games are Trivia (ticked) then Musical bingo (not ticked), trivia first', p.get('boxes') == ['Trivia:true', 'Musical bingo:false'], p.get('boxes'))
     ok('ON: no status line for a Live host, no sideways scroll, no script error', p.get('status') is None and p.get('wide', 9) <= 1 and p.get('errs') == 0, p)
     # Tick Musical bingo, one team more, Save: the host's own tap, through the Worker's own venue-save.
     S.js(sid, r'''(function(){ var c=[].filter.call(document.querySelectorAll("#hpBody .card"), function(x){ var h=x.querySelector("h2"); return h && h.textContent==="Deepwater Hotel"; })[0];
@@ -162,7 +162,7 @@ try:
     ok('ON: the Worker saved it: trivia and musical bingo, 7 teams (a raise applies now)', row.get('games') == ['trivia', 'musical'] and row.get('team_count') == 7 and row.get('pending_team_count') is None, row)
     p = S.json(sid, PAGE, {}) or {}
     ok('ON: the page reloads from the Worker: "Quiz Co Rig: 7 teams across 1 venue." and both games ticked',
-       p.get('sub') == 'Quiz Co Rig: 7 teams across 1 venue.' and p.get('boxes') == ['Trivia:True', 'Musical bingo:True'], p)
+       p.get('sub') == 'Quiz Co Rig: 7 teams across 1 venue.' and p.get('boxes') == ['Trivia:true', 'Musical bingo:true'], p)
     S.js(sid, r'''(function(){ var c=document.querySelector("#hpBody .card"); var i=c.querySelector('input[type="text"]'); i.value="Quinn's Quiz";
       [].filter.call(c.querySelectorAll("button"), function(b){ return b.textContent==="Save"; })[0].click(); return true; })()''')
     S.until(sid, '[].some.call(document.querySelectorAll("#hpBody .msg"), function(m){ return m.textContent==="Saved."; })', 15)
@@ -207,7 +207,9 @@ try:
     S.close_tab(tid)
 
     print('\n6. Nothing was sent')
-    ok('the rig\'s fake Resend took no email and nothing called Stripe', not S.W.sent() and not S.W.stripe(), [S.W.sent(), S.W.stripe()])
+    # Your account READS the owner's own subscription from Stripe (a GET, no body); nothing may write to Stripe.
+    ok('the rig\'s fake Resend took no email and nothing wrote to Stripe (only Your account\'s own reads, with no body)',
+       not S.W.sent() and all(not (c.get('body') or '') for c in (S.W.stripe() or [])), [S.W.sent(), S.W.stripe()])
 finally:
     S.close()
 
