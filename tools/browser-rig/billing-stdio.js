@@ -128,6 +128,18 @@ globalThis.fetch = function (url, opts) {
     var msg = JSON.stringify({ message: 'column ' + refused[0] + ' does not exist' });
     return Promise.resolve({ ok: false, status: 400, json: function () { return Promise.resolve(JSON.parse(msg)); }, text: function () { return Promise.resolve(msg); } });
   }
+  /* A HOST PLAN CHANGE HANDS BACK THE ROWS IT CHANGED (1 Dec 2026, tools/host-account-in-chrome.test.py): the host plan's
+     writes (vphWrite) PATCH migration 235's tables with Prefer return=representation and read the changed row back, as
+     PostgREST answers. The shared fake answered every PATCH 204 with no rows, so the host page's Save could only ever say
+     "That did not save". Only vp_host_accounts / vp_host_venues / vp_host_bills, and only when that Prefer is sent: no
+     suite before this one writes them through this rig (the host plan is OFF unless VPH_HOST_PLAN is exactly '1'). */
+  var hp235 = /\/rest\/v1\/(vp_host_(?:accounts|venues|bills))\?(.*)$/.exec(u);
+  if (m === 'PATCH' && hp235 && /return=representation/.test(String(((opts && opts.headers) || {}).Prefer || ''))) {
+    var hq235 = parseQ(hp235[2]), hs235 = JSON.parse(String(opts.body || '{}')), hg235 = [];
+    tbl(hp235[1]).forEach(function (r) { if (match(r, hq235)) { for (var hk in hs235) r[hk] = hs235[hk]; hg235.push(r); } });
+    var hb235 = JSON.stringify(hg235);
+    return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve(JSON.parse(hb235)); }, text: function () { return Promise.resolve(hb235); } });
+  }
   /* THE SCREEN ROW IS AN UPSERT ON venue_id (resolution=merge-duplicates): merge it, as PostgREST does.
      The rig's fake database appends every POST, which left a page reading back the venue's FIRST row. */
   if (m === 'POST' && /\/rest\/v1\/vp_venue_screen(\?|$)/.test(u)) {
@@ -139,6 +151,8 @@ globalThis.fetch = function (url, opts) {
   return _rf(url, opts);
 };
 var REFUSE = [];
+var RIG_NOW = null, _realDateNow = Date.now;
+Date.now = function () { return RIG_NOW == null ? _realDateNow() : RIG_NOW; };
 
 print(JSON.stringify({ ready: true, uid: UID, venue: VENUE, venue2: VENUE2 }));
 for (;;) {
@@ -153,6 +167,11 @@ for (;;) {
   /* The homepage offer (tools/site-offer-footer-in-chrome.test.py, 29 Oct 2026): which month codes the Worker
      honours (FOUNDING_CODES), and what was asked of Stripe, so a test can see the price a signup was given. */
   if (rq.ask === 'env') { for (var ek in (rq.set || {})) ENV[ek] = rq.set[ek]; print(JSON.stringify({ status: 200, body: { ok: true } })); continue; }
+  /* A FIXED CLOCK (1 Dec 2026, tools/hq-host-billing-in-chrome.test.py, hq-host-leaves-in-chrome.test.py): {ask:'now', ms}
+     makes the Worker's Date.now() answer ms (null: the real clock again), so the one month a host bill can be made for
+     (vphBillableMonth) and the 12-hour "game on now" window (vphGameOn) are fixed fixtures, never read off the day the
+     suite happens to run. new Date() with no argument is left on the real clock (only timestamps use it). */
+  if (rq.ask === 'now') { RIG_NOW = rq.ms == null ? null : Number(rq.ms); print(JSON.stringify({ status: 200, body: { now: Date.now() } })); continue; }
   if (rq.ask === 'stripe') { print(JSON.stringify({ status: 200, body: stripeCalls })); continue; }
   if (rq.ask === 'refuse') { REFUSE = rq.cols || []; print(JSON.stringify({ status: 200, body: REFUSE })); continue; }
   if (rq.ask === 'seed') { DB[rq.table] = rq.rows || []; print(JSON.stringify({ status: 200, body: DB[rq.table] })); continue; }
