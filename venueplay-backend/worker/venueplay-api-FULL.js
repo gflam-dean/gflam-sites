@@ -29205,19 +29205,22 @@ function vpsFooterHtml(env, email) {
 }
 function vpsConfirmationEmail(env, email, venue, nowMs) {
   const site = vpaCustomerSite(env);
-  const subject = "You're on the venueplay monthly email";
+  /* WHAT IT PROMISES IS WHAT HAPPENS (INBOX 1012 item 5, 2 Dec 2026). It said "Once a month we send one short email" and
+     "Your first one lands early {next month}", but nothing sends subscribers an email: vpsMonthlyRecipients is the list
+     a sender would read, and no code calls it. So no "once a month" and no month named: we keep their address and email
+     when there is news. If a subscriber sender is built, the words can say monthly again (tools/test-vp-subscribers.js). */
+  const subject = "You're on the venueplay mailing list";
   /* THE HOME PAGE, with the tags that say it was this email (Dean, 15 Nov 2026, INBOX 422 / MAIN 06:14 (d)). The button used to say "See how a
      night runs" and lead to a game page; the home page is where the sample night and the games are, so the words say that. */
   const look = site + '/?utm_source=subscriber&utm_medium=email&utm_campaign=welcome';
   const inner = '<p style="font-size:20px;font-weight:800;color:#0A0A0B;margin:0 0 12px">You\'re on the list</p>'
     + '<p style="font-size:15px;line-height:1.55;color:#3a3a44;margin:0 0 14px">Thanks for signing up' + (venue ? ' for ' + vpaEsc(venue) : '')
-    + '. Once a month we send one short email: new games and features, tips for a fuller room, and what other venues are doing with venueplay.</p>'
-    + '<p style="font-size:15px;line-height:1.55;color:#3a3a44;margin:0 0 22px">Your first one lands early ' + vpsNextMonthName(nowMs)
-    + '. Nothing else, and nobody will ring you.</p>'
+    + '. When we have news worth sharing, we will send you a short email: new games and features, tips for a fuller room, and what other venues are doing with venueplay.</p>'
+    + '<p style="font-size:15px;line-height:1.55;color:#3a3a44;margin:0 0 22px">Nothing else, and nobody will ring you.</p>'
     + vpaEmailButton(vpaEsc(look), 'Have a look at venueplay')
     + '<p style="font-size:13px;line-height:1.5;color:#6a6a75;margin:22px 0 0">Questions? Just reply to this email. Did not sign up? Tap unsubscribe below and you will not hear from us again.</p>'
     + vpsFooterHtml(env, email);
-  return { subject: subject, html: vpaVenueEmailCard('One short email a month. Here is what to expect.', inner, subject) };
+  return { subject: subject, html: vpaVenueEmailCard('Thanks for signing up. Here is what to expect.', inner, subject) };
 }
 async function vpsSendConfirmation(env, email, venue, id) {
   // An unsubscribe that cannot be made is a reason not to send (the win-back's rule).

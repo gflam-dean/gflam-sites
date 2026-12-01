@@ -1940,7 +1940,7 @@
   "counted_by": "lines"
  },
  "tools/test-vp-subscribers.js": {
-  "checks": 116,
+  "checks": 117,
   "counted_by": "lines"
  },
  "tools/test-vp-tonight.js": {
