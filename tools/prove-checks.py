@@ -21087,6 +21087,14 @@ MUTATIONS = [
      "async function vpaSendStaffWelcomeSms(env, mobile, opts) {",
      "async function vpaNewUnlistedText(env, to) { return vpaSendSms(env, to, 'hello', 'x'); }\nasync function vpaSendStaffWelcomeSms(env, mobile, opts) {",
      'a new text sender appears in the Worker and nobody checks it carries the help line'),
+    ('test-sms-help-line.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "async function vpaSendStaffWelcomeSms(env, mobile, opts) {",
+     "async function vpaNewUnlistedTextE(e, to) { return vpaSendSms(e, to, 'hello', 'x'); }\nasync function vpaSendStaffWelcomeSms(env, mobile, opts) {",
+     'a new text sender calls vpaSendSms with the environment under another name (e) and nobody checks it carries the help line'),
+    ('test-sms-help-line.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "async function vpaSendStaffWelcomeSms(env, mobile, opts) {",
+     "async function vpaNewUnlistedTextC(c, to) { return vpaSendSms(c.env, to, 'hello', 'x'); }\nasync function vpaSendStaffWelcomeSms(env, mobile, opts) {",
+     'a new text sender calls vpaSendSms with c.env and nobody checks it carries the help line'),
     # INBOX 1012 item 1 (2 Dec 2026): no day count in either cancellation email (the 90 days is never told; the locked
     # privacy page gives no number). Each hand-break puts a number back, or drifts from the privacy page's words.
     ('cancel-emails.test.js', 'venueplay-backend/worker/venueplay-api-FULL.js',

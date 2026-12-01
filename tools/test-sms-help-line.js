@@ -92,11 +92,11 @@ async function main() {
     vpaSendSms: 'the sender itself (Mobile Message, ClickSend as backup)', vpaSendStaffWelcomeSms: 'its own words (above)'
   };
   function fnAt(i) { var re = /(?:async\s+)?function\s+([A-Za-z0-9_$]+)\s*\(/g, m, last = null; while ((m = re.exec(SRC)) && m.index < i) last = m[1]; return last; }
-  var sites = [], re2 = /vpaSendSms\(env|api\.mobilemessage\.com\.au\/v1\/messages|rest\.clicksend\.com\/v3\/sms/g, m2;
+  var sites = [], re2 = /\bvpaSendSms\s*\(|api\.mobilemessage\.com\.au\/v1\/messages|rest\.clicksend\.com\/v3\/sms/g, m2;
   while ((m2 = re2.exec(SRC))) { var lineStart = SRC.lastIndexOf('\n', m2.index) + 1, line = SRC.slice(lineStart, SRC.indexOf('\n', m2.index));
-    if (/^\s*(\/\/|\*|\/\*)/.test(line)) continue; sites.push(fnAt(m2.index)); }
+    if (/^\s*(\/\/|\*|\/\*)/.test(line) || /function\s+vpaSendSms\b/.test(line)) continue; sites.push(fnAt(m2.index)); }
   var unknown = sites.filter(function (f) { return !(f in KNOWN); });
-  check('every provider call (' + sites.length + ') sits in a sender named here; none unknown', sites.length >= 10 && unknown.length === 0, { sites: sites, unknown: unknown });
+  check('every provider call (' + sites.length + ') sits in a sender named here, whatever the first argument is called; none unknown (a new text sender: add the help line to its words, prove it above, then list it in KNOWN)', sites.length >= 10 && unknown.length === 0, { sites: sites, unknown: unknown });
   var builders = ['vpsReadyText', 'vhsReadyText', 'vpaReminderSmsText', 'vpaSendStaffWelcomeSms'];
   var noLine = builders.filter(function (b) { var m = new RegExp('function\\s+' + b + '\\s*\\(').exec(SRC); if (!m) return true; var body = SRC.slice(m.index, SRC.indexOf('\n}', m.index)); return body.indexOf(FULL) === -1; });
   var sm = /function\s+vpaSigninTextBody\s*\(/.exec(SRC), sbody = sm ? SRC.slice(sm.index, SRC.indexOf('\n}', sm.index)) : '';

@@ -18578,8 +18578,8 @@ function vpaLeavingHtml(env, opts) {
     + '</td></tr></table>'
     /* NO DAY COUNT (INBOX 1012, 2 Dec 2026; Dean 23 Nov: "the 90 days is a hidden buffer, never told to venues").
        The locked privacy page (21 Nov) gives no day count either: "Some time after a venue closes its account, we
-       delete the names and contact details on its player list and members list." So this says the same, in the
-       same words, and points to it. Never a number of days here or in the goodbye (cancel-emails.test.js). */
+       delete the names and contact details on its player list and members list." So this says the same meaning as
+       privacy.html (reworded for an email), and points to it. Never a number of days here or in the goodbye (cancel-emails.test.js). */
     + '<p style="font-size:13.5px;color:#3a3a44;margin:0 0 18px">'
     + 'Nothing is thrown away on the day. Your members list, your advertising slides, your '
     + 'raffle and members draw history all stay on the account after your last day, so if '
