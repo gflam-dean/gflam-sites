@@ -72,7 +72,7 @@ function queryCols(q, into, odd) {
 /* THE STATIC PIN: every call of vphRead / vphWrite / vpaSelectAll / vpaSelect / vpaInsert / sbGet on a 235 table in
    the given sources, its query string's columns and its body's keys (an object literal, or a variable resolved in the
    enclosing function: const x = {...}, x.k = ..., Object.assign(x, {...} | f(...) whose returns are literals). */
-var PIN_ARGS = { vphRead: { t: 0, q: 1 }, vphWrite: { t: 1, q: 2, b: 3 }, vpaSelectAll: { t: 0, q: 1 }, vpaSelect: { t: 0, q: 1 }, vpaInsert: { t: 0, b: 1 }, sbGet: { t: 0, q: 1 } };
+var PIN_ARGS = { vphRead: { t: 0, q: 1 }, vphWrite: { t: 1, q: 2, b: 3 }, vpaSelectAll: { t: 0, q: 1 }, vpaSelect: { t: 0, q: 1 }, vpaInsert: { t: 0, b: 1 }, sbGet: { t: 0, q: 1 }, vphHoldGet: { t: 0, q: 1 } };   // vphHoldGet: the game Worker lock's timed sbGet (host-lookup-failsafe)
 var PIN_VARS = { VHS_HOSTS: 'vp_host_accounts', VHS_EVENTS: 'vp_host_events' };
 function balanced(src, i) {   // src[i] is an opener; returns the index just past its closer
   var depth = 0, q = null;
@@ -136,7 +136,7 @@ function bodyKeys(src, pos, arg, odd, where) {
 function pinScan(files) {
   var uses = [], odd = [], sites = 0, seen = [];
   files.forEach(function (f) {
-    var src = f[1], re = /\b(vphRead|vphWrite|vpaSelectAll|vpaSelect|vpaInsert|sbGet)\(env,\s*/g, m;
+    var src = f[1], re = /\b(vphRead|vphWrite|vpaSelectAll|vpaSelect|vpaInsert|sbGet|vphHoldGet)\(env,\s*/g, m;
     while ((m = re.exec(src))) {
       var open = m.index + m[1].length, end = balanced(src, open);
       if (end < 0) continue;

@@ -226,6 +226,7 @@
   "home-trusted-heading-in-chrome.test.py",
   "hop-name.test.js",
   "host-billing-parent.test.js",
+  "host-lookup-failsafe.test.js",
   "host-manual-billing.test.js",
   "host-plan-held-in-chrome.test.py",
   "host-plan-lock.test.js",

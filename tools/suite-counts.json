@@ -2383,6 +2383,10 @@
   "checks": 46,
   "counted_by": "lines"
  },
+ "venueplay-backend/worker/host-lookup-failsafe.test.js": {
+  "checks": 48,
+  "counted_by": "lines"
+ },
  "venueplay-backend/worker/host-venue-shell.test.js": {
   "checks": 179,
   "counted_by": "lines"
