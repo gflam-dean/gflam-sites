@@ -38499,6 +38499,28 @@ MUTATIONS = [
     ('test-tv-card-player-menu.js', 'venueplay/help.html',
      '      <a href="/#offer">Pricing</a>\n', '',
      'the help page menu loses Pricing (a neighbour changed with the join page)'),
+    # ---- hq-hosts-in-chrome rows (host proof B, 1 Dec 2026): HQ > Hosts in a real browser
+    ('hq-hosts-in-chrome.test.py', 'venueplay/app/vp-hosts-hq.js',
+     'if (tab) tab.hidden = false;',
+     'if (tab) tab.hidden = true;',
+     'with the host plan switched on, HQ never shows the Hosts tab'),
+    ('hq-hosts-in-chrome.test.py', 'venueplay/app/vp-hosts-hq.js',
+     'return ask("Add " + hb',
+     'return (function () { return Promise.resolve(true); })("Add " + hb',
+     'Add host makes a host without asking on the page first'),
+    ('hq-hosts-in-chrome.test.py', 'venueplay/app/vp-hosts-hq.js',
+     'if (!j || j.code !== "shell_looks_like" || flags.not_same) return j;',
+     'if (true) return j;',
+     'a pub typed like a paying venue is never asked about on the page (no "is it a different pub?")'),
+    ('hq-hosts-in-chrome.test.py', 'venueplay/app/vp-hosts-hq.js',
+     '") and put it on the plan."',
+     '") and linked it."',
+     'the Add a pub words no longer say the pub was put on the plan'),
+    ('hq-hosts-in-chrome.test.py', 'venueplay/app/vp-hosts-hq.js',
+     "(v.held ? ' <span",
+     "(false ? ' <span",
+     'a real host pub waiting for Terms section 6 shows no "Games wait for Terms section 6" badge in HQ'),
+    # ---- END hq-hosts-in-chrome rows
 ]
 
 

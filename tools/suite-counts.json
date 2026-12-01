@@ -359,6 +359,10 @@
   "checks": 90,
   "counted_by": "lines"
  },
+ "tools/hq-hosts-in-chrome.test.py": {
+  "checks": 38,
+  "counted_by": "lines"
+ },
  "tools/leave-behinds-in-chrome.test.py": {
   "checks": 127,
   "counted_by": "lines"
