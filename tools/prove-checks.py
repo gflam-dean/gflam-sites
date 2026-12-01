@@ -27488,9 +27488,11 @@ MUTATIONS = [
      " && t.channel === 'web_form' && !helpStaffWrote(t);",
      " && t.channel === 'web_form';",
      'staff text: the prospect autopilot lists, reads and can answer a held sign-up or an alert as a website enquiry'),
+    # 2 Dec 2026 fix 1: ours are left out twice (in the query, then by vpaWebTicketIsSale); this row takes out both (the query-only
+    # row is below; the loop alone is a second check that no test can tell apart while the query holds).
     ('help-thread-staff.test.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
-     "    for (const t of rows) if (vpaWebTicketIsSale(t)) out.push(await vpaWebTicketFacts(env, t));",
-     "    for (const t of rows) out.push(await vpaWebTicketFacts(env, t));",
+     '    const rows = await vpaReadPage(env, \'vp_help_tickets\', \'brand=eq.venueplay&category=eq.sales&channel=eq.web_form&\' + notOurs.replace(/[ "]/g, encodeURIComponent)\n      + \'&created_at=gte.\' + encodeURIComponent(since) + \'&select=*&order=created_at.asc,id.asc&limit=100\');\n    const out = [];\n    for (const t of rows) if (vpaWebTicketIsSale(t)) out.push(await vpaWebTicketFacts(env, t));',
+     "    const rows = await vpaReadPage(env, 'vp_help_tickets', 'brand=eq.venueplay&category=eq.sales&channel=eq.web_form'\n      + '&created_at=gte.' + encodeURIComponent(since) + '&select=*&order=created_at.asc,id.asc&limit=100');\n    const out = [];\n    for (const t of rows) out.push(await vpaWebTicketFacts(env, t));",
      'staff text: the prospect autopilot\'s list of enquiries carries our held sign-ups and alerts'),
     ('help-thread-staff.test.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      "  'Sign-up to check: ',                     // vpsHoldTicket (/start self sign-up held)\n",
