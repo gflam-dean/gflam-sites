@@ -147,8 +147,50 @@
   }
   /* A name that differs only by the kind of place (Royal Hotel, Royal Tavern) at one postcode: HQ says whether it is a
      different pub before it is made. */
-  function looksAsk(name, other) {
-    return name + " looks like " + other + ", already on venueplay. Is " + name + " a different pub? Make it as a new pub?";
+  /* The same name on an old row with NO postcode (fix 2, re-review S-B): maybe another pub anywhere, so asked. */
+  function unsureAsk(j) {
+    return "This may be the same pub as " + (j.looks_like || "a pub on venueplay") + " (venue id " + (j.venue_id || "?") + (j.slug ? ", TV address " + j.slug : "") + "). Is it a different pub?" + payerWords(j.existing);
+  }
+  var UNSURE_BUTTONS = { yes: "Yes, make a new one", no: "No" };
+  function looksAsk(name, other, existing, alikes) {
+    if (alikes && alikes.length > 1) return looksAskAll(name, alikes);
+    return name + " looks like " + other + ", already on venueplay. Is " + name + " a different pub? Make it as a new pub?" + payerWords(existing);
+  }
+  /* SEVERAL look-alikes (fix 5, re-review 4 SHOULD-2): one yes makes the pub beside EVERY one of them, so every one is
+     listed, closest first (the Worker's order), each with its id, TV address, postcode and who pays; the first 5, then
+     "and N more". Shown as plain text (vpAsk sets textContent); each name is put on one line so a name can never add
+     lines of its own to the ask. Never a link suggestion. */
+  var ASK_SHOWN = 5;
+  function oneLine(v) { return String(v == null ? "" : v).replace(/[\s\u0000-\u001f\u007f\u2028\u2029]+/g, " ").trim().slice(0, 120); }
+  function payerLine(e) {
+    var st = e && e.status;
+    if (st === "paying") return "PAYING venue (" + (e.paid_by === "group" ? "in a group" : "own account") + ")";
+    if (st === "closed") return "CLOSED venue";
+    if (st === "host-billed") return "billed to a host plan";
+    if (st === "free") return "not paying yet";
+    return "who pays could not be read";
+  }
+  looksAsk.all = looksAskAll;   // for the suite (T.looksAsk.all), kept off the export line
+  function looksAskAll(name, alikes) {
+    var n = oneLine(name), lines = alikes.slice(0, ASK_SHOWN).map(function (e, i) {
+      var at = [e.postcode ? oneLine(e.postcode) : "", e.tv_address ? "TV address " + oneLine(e.tv_address) : "", "venue id " + oneLine(e.id)].filter(Boolean).join(", ");
+      return (i + 1) + ". " + oneLine(e.name) + " (" + at + "): " + payerLine(e) + ".";
+    });
+    if (alikes.length > ASK_SHOWN) lines.push("and " + (alikes.length - ASK_SHOWN) + " more.");
+    var paid = alikes.some(function (e) { return !e || (e.status !== "free" && e.status !== "closed"); });
+    return n + " looks like " + alikes.length + " pubs already on venueplay. Is " + n + " a different pub from ALL of them? Make it as a new pub?"
+      + "\n\n" + lines.join("\n")
+      + "\n\nA yes makes " + n + " as a new pub beside every one of them." + (paid ? " If any one of them is this pub, say No: a host plan pub made next to a paying or billed venue would be billed twice." : " If any one of them is this pub, say No.");
+  }
+  /* Who pays for the pub already there (fix 3, re-review SHOULD-1), so a yes is never a blind one: a pub made next to a
+     paying venue that is really the same pub is billed twice. Never suggests linking it. */
+  function payerWords(e) {
+    var st = e && e.status;
+    if (st === "paying") return " It is already a PAYING venue (" + (e.paid_by === "group" ? "in a group" : "own account") + "). A host plan pub made next to it would be billed twice. Only say yes if this is a different pub.";
+    if (st === "closed") return " It is a CLOSED venue.";
+    if (st === "host-billed") return " It is already billed to a host plan. A pub made next to it would be billed twice. Only say yes if this is a different pub.";
+    if (st === "free") return "";
+    return " Who pays for it could not be read. Only say yes if this is a different pub.";
   }
   function shellDone(j) {
     var sh = j.shell || {};
@@ -536,16 +578,26 @@
       S.sform[hostId] = { f: sf, games: sg, n: sn };   // kept across a redraw, so a refusal never empties the form
       var fp = JSON.stringify([sf.name, sf.suburb, sf.state, sf.postcode, sf.kind, sf.real, sg, sn]);
       var free = function () { BUSY[hostId] = false; t.disabled = false; draw(); };
+      /* Each "is it a different pub?" asked once; a yes resends the SAME request id (the refused one wrote nothing)
+         with that answer as an exact true: confirm_different for 'unsure', not_same for a look-alike. */
+      var flags = {};
+      var send = function () { var a2 = ACT.shell(hostId, sf, sg, sn, reqId(hostId, fp)); for (var k in flags) a2[1][k] = true; return act(hostId, a2); };
+      var follow = function (j) {
+        if (j && j.code === "shell_unsure" && !flags.confirm_different) {
+          return ask(unsureAsk(j), UNSURE_BUTTONS).then(function (y1) {
+            if (!y1) return j;
+            flags.confirm_different = true; return send().then(follow);
+          });
+        }
+        if (!j || j.code !== "shell_looks_like" || flags.not_same) return j;
+        return ask(looksAsk(sf.name, j.looks_like || "a pub", j.existing, j.look_alikes)).then(function (y2) {
+          if (!y2) return j;
+          flags.not_same = true; return send().then(follow);
+        });
+      };
       return ask(shellAsk(t.getAttribute("data-name") || "this host", sf)).then(function (yes) {
         if (!yes) return;
-        return act(hostId, ACT.shell(hostId, sf, sg, sn, reqId(hostId, fp))).then(function (j) {
-          if (!j || j.code !== "shell_looks_like") return j;
-          return ask(looksAsk(sf.name, j.looks_like || "a pub")).then(function (y2) {
-            if (!y2) return j;
-            var a2 = ACT.shell(hostId, sf, sg, sn, reqId(hostId, fp)); a2[1].not_same = true;
-            return act(hostId, a2);
-          });
-        });
+        return send().then(follow);
       }).then(function (r) { free(); return r; }, function (e) { free(); throw e; });
     }
     if (kind === "hostadd") {

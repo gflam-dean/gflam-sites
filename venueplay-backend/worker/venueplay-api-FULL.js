@@ -31148,19 +31148,75 @@ async function vphShellRows(env, venueId) {
 function vphShellWhere(v) {
   return 'Looks like ' + v.name + ' (' + [v.postcode || v.suburb || '', v.slug ? 'TV address ' + v.slug : ''].filter(Boolean).join(', ') + ')';
 }
+/* Who pays for the venue already there (fix 3, re-review SHOULD-1), so HQ's "is it a different pub?" says it before a
+   yes: a pub made next to a PAYING venue that is really the same pub is billed twice. The payer is read the way
+   venue-link reads it (founding_id = its own account, code own_billing; group_id = a group). A row without the billing
+   columns is 'unknown', never 'free'. */
+function vphShellExisting(v) {
+  const known = v && ('founding_id' in v) && ('group_id' in v) && ('host_account_id' in v);
+  const status = !known ? 'unknown' : v.closed_at ? 'closed' : (v.founding_id || v.group_id) ? 'paying' : v.host_account_id ? 'host-billed' : 'free';
+  const out = { id: v.id, name: v.name, tv_address: v.slug || null, status: status };
+  if (status === 'paying') out.paid_by = v.founding_id ? 'own account' : 'group';
+  return out;
+}
+/* EVERY look-alike, closest first (fix 5, re-review 4 SHOULD-2): one yes (not_same) clears them all, so the ask lists
+   them all, each with its id, TV address, postcode and who pays; the page shows the first VPH_SHELL_ASK_SHOWN and "and N
+   more". The words say the first few too, so a No shown red still names them. */
+const VPH_SHELL_ASK_SHOWN = 5;
 function vphShellExists(list, hostId, code) {
-  const rank = (v) => v.closed_at ? 4 : v.founding_id ? 0 : v.group_id ? 1 : (v.host_account_id || null) === hostId ? 3 : 2;
-  const v = list.slice().sort((x, y) => rank(x) - rank(y) || vphMadeOrder(x, y))[0];
+  const out = vphShellExistsWords(list, hostId, code);
+  out.existing = vphShellExisting(list.find((x) => x.id === out.venue_id));
+  if (code === 'shell_looks_like') {
+    out.look_alikes = list.slice().sort(vphShellAskOrder(hostId)).map((v) => Object.assign(vphShellExisting(v), { postcode: v.postcode || null }));
+    const more = out.look_alikes.slice(1);
+    if (more.length) {
+      out.error += ' It also looks like ' + more.slice(0, VPH_SHELL_ASK_SHOWN - 1).map((e) => e.name + ' (venue id ' + e.id + ')').join(', ')
+        + (more.length > VPH_SHELL_ASK_SHOWN - 1 ? ' and ' + (more.length - (VPH_SHELL_ASK_SHOWN - 1)) + ' more' : '')
+        + '. A yes makes it beside every one of them.';
+    }
+  }
+  return out;
+}
+function vphShellExistsWords(list, hostId, code) {
+  const v = list.slice().sort(vphShellAskOrder(hostId))[0];
   const id = ' Venue id ' + v.id + '.';
+  /* 'unsure' (fix 2, re-review S-B): the twin has NO postcode on file, so it may be another pub anywhere. An ask, never
+     a hard stop, and never "link venue id X" (that invites billing the wrong venue to this host). */
+  if (code === 'shell_unsure') {
+    return { error: 'This may be the same pub as ' + v.name + ' (venue id ' + v.id + (v.slug ? ', TV address ' + v.slug : '') + ', no postcode on file). If it is a different pub, say so and make it.',
+      code: code, venue_id: v.id, slug: v.slug || null, looks_like: v.name };
+  }
+  /* Only a CLEAR twin (one name, one postcode or suburb: shell_exists) says to link that venue; a look-alike never does. */
+  const sure = code !== 'shell_looks_like';
+  const tv = ' (venue id ' + v.id + (v.slug ? ', TV address ' + v.slug : '') + ').';
+  if (sure && !v.closed_at && !v.founding_id && !v.group_id && (!v.host_account_id || v.host_account_id === hostId)) {
+    return { error: v.name + ' already exists' + (v.host_account_id ? ' for this host' + tv + ' If it is not on the plan yet, link it from HQ > Hosts > Add venue.'
+      : tv + ' Link that venue to this host from HQ > Hosts > Add venue, or ask Dean.'), code: code, venue_id: v.id, slug: v.slug || null };
+  }
   const what = v.closed_at ? ' is on venueplay, closed. It is not made again: ask Dean before opening it again.' + id
     : v.founding_id ? ' is already on venueplay with its own venueplay account, so it is not made again. Its host is added free from that account (Account > People).' + id
     : v.group_id ? ' is already on venueplay in a group, so it is not made again. Its host is added free by the group.' + id
-    : (v.host_account_id || null) === hostId ? ' is already on venueplay for this host. Not made again: put it on the plan with Add venue, venue id ' + v.id + '.'
+    : (v.host_account_id || null) === hostId ? ' is already on venueplay for this host.' + id
     : v.host_account_id ? ' is already on venueplay on another host\'s plan. Not made again.' + id
-    : ' is already on venueplay. Not made again: put it on this host\'s plan with Add venue, venue id ' + v.id + '.';
+    : ' is already on venueplay.' + id;
   const out = { error: vphShellWhere(v) + what, code: code, venue_id: v.id, slug: v.slug || null };
   if (code === 'shell_looks_like') { out.error += ' If ' + v.name + ' is a different pub, say so and make it.'; out.looks_like = v.name; }
   return out;
+}
+/* Which look-alike the ask names first (fix 5, re-review 4 MUST-1): the CLOSEST name first, then who pays, then the
+   order made. Closeness (_near, set by vphShellTwins on each look-alike; 0 on every 'same'/'unsure' row, which are one
+   name anyway):
+     3 = the same core after the fold ('George St Hotel' and 'George Street Hotel' are both 'george-st')
+     2 = the same word-set after the fold, in another order ('st-george' beside 'george-st')
+     1 = one core held inside the other as whole words ('george-st' inside 'george-st-sydney')
+   Within one closeness, _typed = 1 first: the same words AS TYPED, before the short-form fold ('Port Douglas Tavern'
+   names 'Port Douglas Hotel', not 'Point Douglas Hotel', which only folds to the same 'pt-douglas'). 'Pt Douglas' beside
+   both is truly either: the payer decides which is named, and the ask lists both.
+   Payer first named 'St George Hotel' (own account) for 'George St Hotel' beside its true twin 'George Street Hotel'
+   (group): HQ rightly said "different pub" and the twin was made again, billed twice. */
+function vphShellAskRank(v, hostId) { return v.closed_at ? 4 : v.founding_id ? 0 : v.group_id ? 1 : (v.host_account_id || null) === hostId ? 3 : 2; }
+function vphShellAskOrder(hostId) {
+  return (x, y) => ((y._near || 0) - (x._near || 0)) || ((y._typed || 0) - (x._typed || 0)) || (vphShellAskRank(x, hostId) - vphShellAskRank(y, hostId)) || vphMadeOrder(x, y);
 }
 function vphMadeOrder(x, y) {
   const a = String(x.created_at || ''), b = String(y.created_at || '');
@@ -31168,26 +31224,103 @@ function vphMadeOrder(x, y) {
 }
 /* Words that only say what kind of place it is: 'Royal Hotel' and 'Royal Tavern' may be one pub. */
 const VPH_SHELL_KIND_WORDS = ['hotel', 'tavern', 'pub', 'inn', 'bar', 'bistro'];
-function vphShellLooseKey(name) {
-  const k = vpVenueKey(name), w = k.split('-').filter((x) => x && VPH_SHELL_KIND_WORDS.indexOf(x) < 0).join('-');
-  return w || k;
+/* The name's core: kind words off, and a trailing suburb ('Royal Hotel Tugun' typed in Tugun is 'royal'; fix 2, re-review
+   S-C). suburbs = the typed suburb and the row's own, when it has one. */
+/* Place words folded to their SHORT form, as whole words only ('Saint Kilda', 'St Kilda' and 'St. Kilda' are all
+   'st kilda'; 'Stables', 'Westfield', 'Portside', 'Mountain' are untouched) (fix 3 MUST-1; fix 4 re-review 3 MUST-A).
+   'St' is both saint and street, and 'Pt' both port and point, so every one of them folds to the one short word:
+   'George St Hotel' beside 'George Street Hotel' and 'Pt Lookout' beside 'Point Lookout' are asked. The cost is only an
+   ask ('St Kilda Hotel' beside a 'Street Kilda Hotel'), because the loose key decides asks, never a refusal. */
+/* Street-type words fold the same way, both directions to the short form (fix 5, re-review 4 SHOULD-3): 'Commercial Rd
+   Hotel' beside 'Commercial Road Hotel' is asked. An ask only, as above. A map with NO prototype (re-review 4 NIT): on a
+   plain object the word 'constructor' read Object's own function and the key became its source text. */
+const VPH_SHELL_SHORT_WORDS = Object.freeze(Object.assign(Object.create(null), {
+  saint: 'st', street: 'st', mount: 'mt', port: 'pt', point: 'pt', fort: 'ft',
+  road: 'rd', avenue: 'ave', parade: 'pde', terrace: 'tce', highway: 'hwy', lane: 'ln', place: 'pl', court: 'ct',
+  crescent: 'cres', drive: 'dr', boulevard: 'blvd' }));
+function vphShellLongWords(w) { return w.map((x) => VPH_SHELL_SHORT_WORDS[x] || x); }
+/* Single letters in a row are one word (fix 5): 'Tugun R.S.L.' and 'Tugun R S L' are 'tugun-rsl', as 'Tugun RSL' is. */
+function vphShellLetters(w) {
+  const out = [];
+  let run = false;   // the last word out is a run of single letters
+  w.forEach((x) => {
+    const one = /^[a-z]$/.test(x);
+    if (one && run) out[out.length - 1] += x; else out.push(x);
+    run = one;
+  });
+  return out;
+}
+/* raw = the words as typed (no short-form fold): only to tell the closest of two look-alikes (vphShellAskOrder). */
+function vphShellLooseKey(name, suburbs, raw) {
+  const k = vpVenueKey(name), fold = raw ? (x) => x : vphShellLongWords;
+  let w = fold(vphShellLetters(k.split('-').filter((x) => x && VPH_SHELL_KIND_WORDS.indexOf(x) < 0)));
+  (suburbs || []).forEach((sb) => {
+    const sw = fold(vphShellLetters(vpVenueKey(sb).split('-').filter(Boolean)));
+    if (sw.length && w.length > sw.length && w.slice(-sw.length).join('-') === sw.join('-')) w = w.slice(0, -sw.length);
+  });
+  return w.join('-') || k;
+}
+/* One core holds the other as whole words ('royal' in 'royal-kirra'): at one postcode that may be one pub, so HQ is
+   asked. A core under 3 letters is too thin to ask about. */
+function vphShellCoreWithin(a, b) {
+  if (!a || !b || a === b) return false;
+  const short = a.length <= b.length ? a : b, long = short === a ? b : a;
+  return short.replace(/-/g, '').length >= 3 && ('-' + long + '-').indexOf('-' + short + '-') >= 0;
 }
 /* Every venue that could be this pub: at the postcode, or in the suburb, or one with neither (an old row). strict =
    the shared venue-match rule says 'same' or 'unsure' (or one name in the same suburb and state); loose = the name
    differs only by the kind of place. Fails closed (vphRead throws, the route answers 503). */
+/* Read by pages, NEWEST first (fix 2, re-review S-D): one page of 1000 ordered oldest first dropped the newest rows once
+   the set passed 1000. Newest first, a row made while reading only pushes rows down a page (seen twice, never missed).
+   Past VPH_SHELL_TWIN_PAGES pages it fails closed (the route answers 503, nothing made). */
+const VPH_SHELL_TWIN_PAGE = 1000, VPH_SHELL_TWIN_PAGES = 20;
+async function vphShellTwinRows(env, postcode, suburb) {
+  const q = 'or=' + encodeURIComponent('(postcode.eq.' + postcode + ',suburb.ilike."' + suburb + '",postcode.is.null)')
+    + '&select=id,name,slug,suburb,postcode,au_state,founding_id,group_id,host_account_id,closed_at,created_at&order=created_at.desc,id.desc';
+  const all = [];
+  for (let p = 0; p < VPH_SHELL_TWIN_PAGES; p++) {
+    const rows = await vphRead(env, 'vp_venues', q + '&limit=' + VPH_SHELL_TWIN_PAGE + '&offset=' + (p * VPH_SHELL_TWIN_PAGE));
+    rows.forEach((r) => all.push(r));
+    if (rows.length < VPH_SHELL_TWIN_PAGE) return all;
+  }
+  const e = new Error('read vp_venues: more than ' + (VPH_SHELL_TWIN_PAGE * VPH_SHELL_TWIN_PAGES) + ' possible twins'); e.vph503 = true; throw e;
+}
+/* same = one name at one postcode (vpVenueMatch 'same') or in the same suburb and state: a hard stop. unsure = one name,
+   the row has no postcode (vpVenueMatch 'unsure'): asked (fix 2, re-review S-B). loose = the cores match (kind words
+   and a trailing suburb off) at the postcode, in the suburb or on a row with no postcode, or one core holds the other at
+   the SAME postcode or suburb (re-review S-C): asked. strict = same + unsure (the request-id retry looks in both). */
 async function vphShellTwins(env, name, suburb, state, postcode) {
-  const rows = await vphRead(env, 'vp_venues', 'or=' + encodeURIComponent('(postcode.eq.' + postcode + ',suburb.ilike."' + suburb + '",and(postcode.is.null,suburb.is.null))')
-    + '&select=id,name,slug,suburb,postcode,au_state,founding_id,group_id,host_account_id,closed_at,created_at&order=created_at.asc,id.asc&limit=1000');
-  const key = vpVenueKey(name), loose = vphShellLooseKey(name), sub = suburb.toLowerCase();
-  const out = { strict: [], loose: [] };
+  const rows = await vphShellTwinRows(env, postcode, suburb);
+  const key = vpVenueKey(name), sub = suburb.toLowerCase(), seen = new Set();
+  const out = { same: [], unsure: [], loose: [], strict: [] };
   rows.forEach((v) => {
-    if (!v || !v.id) return;
-    const pcOk = !vpVenuePostcode(v.postcode) || vpVenuePostcode(v.postcode) === postcode;
+    if (!v || !v.id || seen.has(v.id)) return;
+    seen.add(v.id);
+    const pc = vpVenuePostcode(v.postcode), pcOk = !pc || pc === postcode;
     const sameSub = !!v.suburb && String(v.suburb).toLowerCase() === sub && (!v.au_state || v.au_state === state);
-    if (vpVenueMatch(name, postcode, v.name, v.postcode) || (vpVenueKey(v.name) === key && sameSub)) out.strict.push(v);
-    else if ((pcOk || sameSub) && vphShellLooseKey(v.name) === loose) out.loose.push(v);
+    const m = vpVenueMatch(name, postcode, v.name, v.postcode);
+    const mine = vphShellLooseKey(name, [suburb, v.suburb]), theirs = vphShellLooseKey(v.name, [suburb, v.suburb]);
+    const rawMine = vphShellLooseKey(name, [suburb, v.suburb], true), rawTheirs = vphShellLooseKey(v.name, [suburb, v.suburb], true);
+    const typed = (rawMine.split('-').sort().join('-') === rawTheirs.split('-').sort().join('-') || vphShellCoreWithin(rawMine, rawTheirs)) ? 1 : 0;
+    if (m === 'same' || (vpVenueKey(v.name) === key && sameSub)) out.same.push(v);
+    else if (m === 'unsure') out.unsure.push(v);
+    /* _near: how close (vphShellAskOrder), on a copy so the row read stays as it was. */
+    else if ((pcOk || sameSub) && mine === theirs) out.loose.push(Object.assign({}, v, { _near: 3, _typed: typed }));
+    else if ((pc === postcode || sameSub) && vphShellCoreWithin(mine, theirs)) out.loose.push(Object.assign({}, v, { _near: 1, _typed: typed }));
+    /* The same words in another order ('Tugun Club' beside 'Club Tugun') at the same postcode or suburb (fix 3, MUST-1). */
+    else if ((pc === postcode || sameSub) && mine.split('-').sort().join('-') === theirs.split('-').sort().join('-')) out.loose.push(Object.assign({}, v, { _near: 2, _typed: typed }));
   });
+  out.strict = out.same.concat(out.unsure);
   return out;
+}
+/* Take away a venue this request just made, before anything else was written for it. True only when the database says
+   that one row went. */
+async function vphShellDropMade(env, id) {
+  try {
+    const res = await fetch(env.SUPABASE_URL + '/rest/v1/vp_venues?id=eq.' + encodeURIComponent(id), { method: 'DELETE', headers: { ...vpaHeaders(env), 'Prefer': 'return=representation' } });
+    const rows = res.ok ? await res.json().catch(() => null) : null;
+    return Array.isArray(rows) && rows.length === 1;
+  } catch (e) { return false; }
 }
 async function vphAdminVenueShell(request, env, json) {
   const a = await vphAdmin(request, env); if (a.error) return json({ error: a.error }, a.status);
@@ -31243,7 +31376,10 @@ async function vphAdminVenueShell(request, env, json) {
       return json(Object.assign({ already: true, shell: shell }, r.body, { linked: r.status === 200 }), r.status === 200 ? 200 : r.status);
     }
   }
-  if (twins.strict.length) return json(vphShellExists(twins.strict, hostId, 'shell_exists'), 409);
+  if (twins.same.length) return json(vphShellExists(twins.same, hostId, 'shell_exists'), 409);
+  /* The same name on an old row with NO postcode (fix 2, re-review S-B): it may be another pub anywhere, so HQ is asked,
+     and only an exact true (confirm_different) makes it. */
+  if (twins.unsure.length && b.confirm_different !== true) return json(vphShellExists(twins.unsure, hostId, 'shell_unsure'), 409);
   /* A name that differs only by the kind of place (Royal Hotel and Royal Tavern, at one postcode) may be the same pub:
      refused unless HQ has said on the page that it is a different pub (not_same: true). */
   if (twins.loose.length && b.not_same !== true) return json(vphShellExists(twins.loose, hostId, 'shell_looks_like'), 409);
@@ -31260,7 +31396,7 @@ async function vphAdminVenueShell(request, env, json) {
     if (e && e.parent) return json({ error: 'The database refused a venue billed by this host. Refresh and try again.' + NONE, code: 'billing_parent' }, 409);
     if (e && e.dup) {
       // Two taps in the same instant: the other one made it (the same TV address). Say which, with its id.
-      const other = (await vphShellTwins(env, name, suburb, state, postcode)).strict.sort(vphMadeOrder)[0];
+      const other = (await vphShellTwins(env, name, suburb, state, postcode)).same.sort(vphMadeOrder)[0];
       if (other) return json(Object.assign(vphShellExists([other], hostId, 'shell_race'), { error: vphShellWhere(other) + ' was made a moment ago by another tap. Nothing more was made. Venue id ' + other.id + '.' }), 409);
       return json({ error: 'That TV address was taken a moment ago. Try again.' + NONE }, 409);
     }
@@ -31271,15 +31407,17 @@ async function vphAdminVenueShell(request, env, json) {
      one exists: the earliest made stays, a later one takes itself away before anything else is written for it (no
      settings, screen, audit or link yet), so two requests, the same or different, end with one venue. Two makes in the
      same instant pick the same TV address and the database refuses the second (the dup answer above). */
-  const after = await vphShellTwins(env, name, suburb, state, postcode);
-  const first = after.strict.slice().sort(vphMadeOrder)[0];
+  /* A re-read that fails (fix 2, re-review S-E) takes the venue away the same safe way: nothing else is written for it
+     yet, so nothing is left half made with no audit row, settings, screen or link. */
+  let after;
+  try { after = await vphShellTwins(env, name, suburb, state, postcode); }
+  catch (e) {
+    if (await vphShellDropMade(env, made.id)) return json({ error: 'Nothing was made: try again.' }, 503);
+    return json({ error: 'Made ' + name + ' (venue id ' + made.id + ') but it could not be checked just now. Close it in HQ > Venues, then try again.', code: 'shell_unchecked', venue_id: made.id }, 503);
+  }
+  const first = after.same.slice().sort(vphMadeOrder)[0];
   if (first && first.id !== made.id) {
-    let gone = false;
-    try {
-      const res = await fetch(env.SUPABASE_URL + '/rest/v1/vp_venues?id=eq.' + encodeURIComponent(made.id), { method: 'DELETE', headers: { ...vpaHeaders(env), 'Prefer': 'return=representation' } });
-      const rows = res.ok ? await res.json().catch(() => null) : null;
-      gone = Array.isArray(rows) && rows.length === 1;
-    } catch (e) { gone = false; }
+    const gone = await vphShellDropMade(env, made.id);
     if (!gone) return json({ error: 'Two taps made ' + name + ' twice at the same moment (venue ids ' + first.id + ' and ' + made.id + '). Close the second one in HQ > Venues. Nothing else was done.', code: 'shell_race', venue_id: first.id, second_id: made.id }, 409);
     return json(Object.assign(vphShellExists([first], hostId, 'shell_race'), { error: vphShellWhere(first) + ' was made a moment ago by another tap. Nothing more was made. Venue id ' + first.id + '.' }), 409);
   }

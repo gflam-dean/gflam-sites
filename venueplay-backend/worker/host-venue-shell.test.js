@@ -248,7 +248,7 @@ function texts() { return LOG.filter(function (l) { return /sms|twilio|messageme
   var before = DB.vp_venues.length; LOG = [];
   var d1 = await shell({ name: 'THE SHELL TAVERN', request_id: RQ2 });
   check('the same name (any case) in the same suburb, another request: 409 shell_exists, plain words, nothing made',
-    d1.status === 409 && d1.body.code === 'shell_exists' && /^Looks like The Shell Tavern \(4220, TV address the-shell-tavern\) is already on venueplay for this host\. Not made again: put it on the plan with Add venue, venue id [0-9a-f-]{36}\.$/.test(d1.body.error) && d1.body.error.indexOf(d1.body.venue_id) > 0 && DB.vp_venues.length === before && writes().length === 0 && noRaw(d1), d1);
+    d1.status === 409 && d1.body.code === 'shell_exists' && /^The Shell Tavern already exists for this host \(venue id [0-9a-f-]{36}, TV address the-shell-tavern\)\. If it is not on the plan yet, link it from HQ > Hosts > Add venue\.$/.test(d1.body.error) && d1.body.error.indexOf(d1.body.venue_id) > 0 && DB.vp_venues.length === before && writes().length === 0 && noRaw(d1), d1);
   var d1b = await shell({ request_id: null });
   check('...and with no request id at all: the same 409', d1b.status === 409 && d1b.body.code === 'shell_exists' && DB.vp_venues.length === before, d1b);
   var d2 = await shell({ host_id: HB, request_id: RQ1 });
@@ -389,7 +389,7 @@ function texts() { return LOG.filter(function (l) { return /sms|twilio|messageme
   var firstReq = SENT[0].body.request_id; SENT = [];
   await click({ 'data-vph-act': 'shell', 'data-host': HA, 'data-name': 'Quiz Co A' }, HA);
   check('a second tap on the same filled form: a NEW request id (the first went through), refused as the same pub, red',
-    SENT.length === 1 && SENT[0].body.request_id !== firstReq && T.S.msg[HA].bad === true && /already on venueplay for this host/.test(T.S.msg[HA].text) && venuesNamed('Page Pub').length === 1, [SENT, T.S.msg[HA]]);
+    SENT.length === 1 && SENT[0].body.request_id !== firstReq && T.S.msg[HA].bad === true && /already exists for this host/.test(T.S.msg[HA].text) && venuesNamed('Page Pub').length === 1, [SENT, T.S.msg[HA]]);
   var keptReq = SENT[0].body.request_id; SENT = [];
   await click({ 'data-vph-act': 'shell', 'data-host': HA, 'data-name': 'Quiz Co A' }, HA);
   check('...after a refusal the request id is KEPT (a retry of the same form is the same request)', SENT.length === 1 && SENT[0].body.request_id === keptReq, SENT);
@@ -448,10 +448,13 @@ function texts() { return LOG.filter(function (l) { return /sms|twilio|messageme
     m6.status === 409 && /^Looks like Old Mill Hotel \(4220, TV address old-mill-hotel\) is on venueplay, closed\. It is not made again: ask Dean before opening it again\. Venue id /.test(m6.body.error) && venuesNamed('Old Mill Hotel').length === 1, m6);
   LOG = [];
   var m7 = await shell({ name: 'Seed Arms', suburb: 'Miami', postcode: '4220', request_id: null });
-  check('an old row with no postcode and no suburb, same name: "unsure" is refused too (409)', m7.status === 409 && m7.body.code === 'shell_exists' && m7.body.venue_id === VSEED && venuesNamed('Seed Arms').length === 1, m7);
+  check('an old row with no postcode and no suburb, same name: "unsure" is ASKED (409 shell_unsure), nothing made, and the words never say to link that venue (fix 2, S-B)',
+    m7.status === 409 && m7.body.code === 'shell_unsure' && m7.body.venue_id === VSEED && m7.body.looks_like === 'Seed Arms' && venuesNamed('Seed Arms').length === 1
+    && m7.body.error === 'This may be the same pub as Seed Arms (venue id ' + VSEED + ', TV address seed-arms, no postcode on file). If it is a different pub, say so and make it.'
+    && !/Add venue|Link that venue/.test(m7.body.error), m7);
   var twinRead = LOG.filter(function (l) { return l.method === 'GET' && /\/rest\/v1\/vp_venues\?or=/.test(l.url); })[0];
   check('the twin read asks by postcode OR suburb OR neither (not suburb alone)', twinRead && /postcode\.eq\.4220/.test(decodeURIComponent(twinRead.url)) && /suburb\.ilike\."Miami"/.test(decodeURIComponent(twinRead.url))
-    && /and\(postcode\.is\.null,suburb\.is\.null\)/.test(decodeURIComponent(twinRead.url)), twinRead && decodeURIComponent(twinRead.url));
+    && /,postcode\.is\.null\)/.test(decodeURIComponent(twinRead.url)) && !/and\(postcode\.is\.null/.test(decodeURIComponent(twinRead.url)), twinRead && decodeURIComponent(twinRead.url));
 
   // S1: two identical requests at the same moment (a double tap that got through): one venue.
   world();
@@ -472,13 +475,148 @@ function texts() { return LOG.filter(function (l) { return /sms|twilio|messageme
     ra.status === 200 && rb.status === 409 && rb.body.code === 'shell_race' && rb.body.venue_id === ra.body.shell.id && venuesNamed('The Shell Tavern').length === 1
     && DB.vp_host_venues.length === 1 && DB.vp_screens.length === 1 && DB.vp_venue_settings.length === 1 && ev('host_venue_shell_made').length === 1, [rb, DB.vp_venues.map(function (x) { return x.slug; })]);
 
+  // REVIEWER: both insert BEFORE either re-reads (different TV addresses, same pub key).
+  async function interleave(names) {
+    world();
+    var base = globalThis.fetch, posts = 0, waiters = [], reads = 0;
+    globalThis.fetch = function (url, opts) {
+      var u = String(url), m = (opts && opts.method) || 'GET';
+      if (/\/rest\/v1\/vp_venues\?or=/.test(u) && m === 'GET') {
+        reads++;
+        if (reads <= names.length) return base(url, opts);            // the first twin reads: all before any insert
+        return new Promise(function (res) { var go = function () { res(base(url, opts)); }; if (posts >= names.length) go(); else waiters.push(go); });
+      }
+      var p = base(url, opts);
+      if (/\/rest\/v1\/vp_venues(\?|$)/.test(u) && m === 'POST') return p.then(function (r) { posts++; if (posts >= names.length) waiters.splice(0).forEach(function (w) { w(); }); return r; });
+      return p;
+    };
+    var gate = []; var firstReads = 0;
+    var out = await Promise.all(names.map(function (n, i) { return shell({ name: n, request_id: null }); }));
+    globalThis.fetch = base;
+    return { out: out.map(function (x) { return x.status + ':' + (x.body.code || 'ok'); }), venues: DB.vp_venues.filter(function (v) { return /shell-tavern/.test(v.slug); }).map(function (v) { return v.slug + '@' + (v.created_at || '-'); }), links: DB.vp_host_venues.length };
+  }
+  var I2 = await interleave(['The Shell Tavern', 'Shell Tavern']);
+  print('REVIEWER interleave 2: ' + JSON.stringify(I2));
+  check('REVIEWER 2 at once, both inserted before either re-read: exactly one venue', I2.venues.length === 1, I2);
+  var I3 = await interleave(['The Shell Tavern', 'Shell Tavern', 'THE  SHELL TAVERN!']);
+  print('REVIEWER interleave 3: ' + JSON.stringify(I3));
+  check('REVIEWER 3 at once: exactly one venue', I3.venues.length === 1, I3);
+
+  section('6c. FIX 2 (re-review S-B to S-E): "unsure" asked, the name with the suburb on it, every row read, a failed re-read');
+  // S-B: the same name on an old row with no postcode is an ASK; only an exact true makes it; 'same' stays a hard stop.
+  liveWorld(); LOG = [];
+  var b1 = await shell({ name: 'Seed Arms', suburb: 'Miami', postcode: '4220', request_id: null, confirm_different: 'true' });
+  var b1b = await shell({ name: 'Seed Arms', suburb: 'Miami', postcode: '4220', request_id: null, confirm_different: 1 });
+  check('S-B "unsure": confirm_different must be exactly true ("true" and 1 are still asked, nothing made)',
+    b1.status === 409 && b1.body.code === 'shell_unsure' && b1b.status === 409 && b1b.body.code === 'shell_unsure' && venuesNamed('Seed Arms').length === 1 && writes().length === 0, [b1, b1b]);
+  var b2 = await shell({ name: 'Seed Arms', suburb: 'Miami', postcode: '4220', request_id: RQ2, confirm_different: true });
+  var made2 = venuesNamed('Seed Arms').filter(function (v) { return v.id !== VSEED; })[0] || {};
+  check('...HQ says it is a different pub (confirm_different: true): made as a new pub, billed by this host, linked; the old postcode-less row untouched',
+    b2.status === 200 && venuesNamed('Seed Arms').length === 2 && made2.host_account_id === HA && made2.postcode === '4220'
+    && DB.vp_host_venues.filter(function (l) { return l.venue_id === made2.id && l.status === 'active'; }).length === 1
+    && venuesNamed('Seed Arms').filter(function (v) { return v.id === VSEED; })[0].founding_id === 'f-4', [b2, made2]);
+  check('...and it does not take ITSELF away after the make (the old postcode-less row is not "made earlier" of the same pub)', !!made2.id && b2.body.code !== 'shell_race', b2.body);
+  var b3 = await shell({ name: 'Paying Pub', suburb: 'Miami', postcode: '4220', request_id: null, confirm_different: true, not_same: true });
+  check('...confirm_different never gets past a SAME pub (same name, same postcode): 409 shell_exists', b3.status === 409 && b3.body.code === 'shell_exists' && b3.body.venue_id === VPAY && venuesNamed('Paying Pub').length === 1, b3);
+  liveWorld();
+  var VNONE = U(124);
+  DB.vp_venues.push({ id: VNONE, name: 'Lone Hotel', slug: 'lone-hotel', suburb: null, postcode: '4220', au_state: 'QLD', founding_id: null, group_id: null, host_account_id: null, status: 'active', created_at: '2026-07-01T00:00:00Z' });
+  var b4 = await shell({ name: 'Lone Hotel', suburb: 'Miami', postcode: '4220', request_id: null });
+  check('S-B words: a CLEAR twin with no payer says "<X> already exists (venue id, TV address). Link that venue to this host from HQ > Hosts > Add venue, or ask Dean."',
+    b4.status === 409 && b4.body.code === 'shell_exists' && b4.body.error === 'Lone Hotel already exists (venue id ' + VNONE + ', TV address lone-hotel). Link that venue to this host from HQ > Hosts > Add venue, or ask Dean.', b4);
+  var b5 = await shell({ name: 'Lone Tavern', suburb: 'Miami', postcode: '4220', request_id: null });
+  check('...a LOOK-ALIKE of a venue with no payer never tells HQ to link that venue (asked, no "Add venue" or "venue id X" instruction)',
+    b5.status === 409 && b5.body.code === 'shell_looks_like' && !/Add venue|Link that venue|put it on/.test(b5.body.error) && b5.body.error.indexOf(VNONE) > 0, b5);
+  var b6 = await shell({ name: 'Seed Arms', suburb: 'Miami', postcode: '4220', request_id: null });
+  check('...the "unsure" words never tell HQ to link that venue either', b6.body.code === 'shell_unsure' && !/Add venue|Link that venue|put it on/.test(b6.body.error), b6);
+
+  // S-C: "Royal Hotel Tugun" beside "Royal Hotel" at one postcode is asked, never made silently.
+  liveWorld();
+  var c1 = await shell({ name: 'Royal Hotel Tugun', suburb: 'Tugun', postcode: '4220', request_id: null });
+  var c2 = await shell({ name: 'Royal Hotel Kirra', suburb: 'Burleigh Heads', postcode: '4220', request_id: null });
+  var c3 = await shell({ name: 'The Royal Hotel Burleigh Heads', suburb: 'Burleigh Heads', postcode: '4220', request_id: null });
+  check('S-C a name with a suburb on it beside "Royal Hotel" at the same postcode: asked (409 shell_looks_like naming Royal Hotel), nothing made',
+    [c1, c2, c3].every(function (x) { return x.status === 409 && x.body.code === 'shell_looks_like' && x.body.venue_id === VROY; }) && DB.vp_venues.length === 6, [c1, c2, c3].map(function (x) { return x.status + ':' + x.body.code; }));
+  var c4 = await shell({ name: 'Royal Hotel Tugun', suburb: 'Tugun', postcode: '4220', request_id: null, not_same: true });
+  check('...yes, a different pub (not_same): made', c4.status === 200 && venuesNamed('Royal Hotel Tugun').length === 1, c4);
+  var c5 = await shell({ name: 'Royal Hotel', suburb: 'Currumbin', postcode: '4223', request_id: null });
+  check('...the other way round is not a twin at ANOTHER postcode: "Royal Hotel" in Currumbin 4223 is made (a core inside a name is asked only at one postcode or suburb)', c5.status === 200, c5);
+  liveWorld();
+  DB.vp_venues.push({ id: U(125), name: 'Grand Hotel Tugun', slug: 'grand-hotel-tugun', suburb: null, postcode: '4224', au_state: 'QLD', founding_id: 'f-9', group_id: null, host_account_id: null, status: 'active', created_at: '2026-07-01T00:00:00Z' });
+  var c6 = await shell({ name: 'Grand Hotel', suburb: 'Tugun', postcode: '4224', request_id: null });
+  check('...and the reverse: "Grand Hotel" typed beside an existing "Grand Hotel Tugun" at its postcode is asked', c6.status === 409 && c6.body.code === 'shell_looks_like' && c6.body.venue_id === U(125), c6);
+  liveWorld();
+  var c7 = await shell({ name: 'Seed Arms Miami', suburb: 'Miami', postcode: '4220', request_id: null });
+  check('...the typed suburb comes off the end of the name: "Seed Arms Miami" in Miami beside an old "Seed Arms" with no postcode is asked like Seed Arms itself', c7.status === 409 && c7.body.code === 'shell_looks_like' && c7.body.venue_id === VSEED, c7);
+  // The reviewer's fixture style: 200 LIVE-shaped rows (10 postcodes x 20 names, suburb NULL), each typed back with a suburb on it.
+  var NAMES20 = ['Royal Hotel', 'Grand Hotel', 'Commercial Hotel', 'Railway Hotel', 'Exchange Hotel', 'Criterion Hotel', 'Imperial Hotel', 'Federal Hotel', 'Court House Hotel', 'Kings Arms',
+    'Queens Arms', 'Lord Nelson', 'Shamrock Hotel', 'Victoria Hotel', 'Albion Hotel', 'Crown Hotel', 'Bridge Hotel', 'Star Hotel', 'Golden Fleece', 'Plough Inn'];
+  var PCS10 = ['4220', '4221', '4223', '4224', '4225', '4226', '4227', '4228', '4209', '4211'];
+  world(); var fx = 0;
+  PCS10.forEach(function (pc) { NAMES20.forEach(function (nm) { fx++; DB.vp_venues.push({ id: U(3000 + fx), name: nm, slug: vpaSlugify(nm) + '-' + pc, suburb: null, postcode: pc, au_state: 'QLD', founding_id: 'f-x' + fx, group_id: null, host_account_id: null, status: 'active', created_at: '2026-06-01T00:00:00Z' }); }); });
+  var made200 = 0, asked200 = 0, seen200 = {};
+  for (var pi = 0; pi < PCS10.length; pi++) for (var ni = 0; ni < NAMES20.length; ni++) {
+    var r200 = await shell({ name: NAMES20[ni] + ' Tugun', suburb: 'Tugun', postcode: PCS10[pi], request_id: null });
+    seen200[r200.status + ':' + (r200.body.code || 'ok')] = (seen200[r200.status + ':' + (r200.body.code || 'ok')] || 0) + 1;
+    if (r200.status === 200) made200++; else if (r200.body.code === 'shell_looks_like') asked200++;
+  }
+  check('S-C FIXTURE: 200 LIVE-shaped rows (suburb NULL), each typed again as "<name> Tugun" at its postcode: 0 of 200 made silently, 200 of 200 asked', made200 === 0 && asked200 === 200, seen200);
+  var free200 = 0;
+  for (var fi = 0; fi < NAMES20.length; fi++) { var rf = await shell({ name: NAMES20[fi], suburb: 'Noosa Heads', postcode: '4567', request_id: null }); if (rf.status === 200) free200++; }
+  check('...and the same 20 names at a postcode none of them is at (4567): all 20 made, nothing asked (no false asks)', free200 === 20, free200);
+
+  // S-D: every possible twin is read: a row with no postcode but a suburb set, and past the first 1000 rows.
+  liveWorld();
+  DB.vp_venues.push({ id: U(126), name: 'Suburb Only Arms', slug: 'suburb-only-arms', suburb: 'Coolangatta', postcode: null, au_state: 'QLD', founding_id: 'f-10', group_id: null, host_account_id: null, status: 'active', created_at: '2026-07-01T00:00:00Z' });
+  var d1x = await shell({ name: 'Suburb Only Arms', suburb: 'Miami', postcode: '4220', request_id: null });
+  check('S-D a row with NO postcode but another suburb set (seeds, hand SQL), same name: found and asked (it was missed)', d1x.status === 409 && d1x.body.code === 'shell_unsure' && d1x.body.venue_id === U(126), d1x);
+  world();
+  for (var fz = 0; fz < 1200; fz++) DB.vp_venues.push({ id: U(5000 + fz), name: 'Filler ' + fz, slug: 'filler-' + fz, suburb: null, postcode: '4220', au_state: 'QLD', founding_id: 'f-z' + fz, group_id: null, host_account_id: null, status: 'active', created_at: '2026-01-01T00:00:00Z' });
+  DB.vp_venues.push({ id: U(6999), name: 'Newest Pub', slug: 'newest-pub', suburb: null, postcode: '4220', au_state: 'QLD', founding_id: 'f-new', group_id: null, host_account_id: null, status: 'active', created_at: '2026-11-30T00:00:00Z' });
+  DB.vp_venues.unshift(DB.vp_venues.pop());
+  LOG = [];
+  var d2x = await shell({ name: 'Newest Pub', suburb: 'Miami', postcode: '4220', request_id: null });
+  var pages = LOG.filter(function (l) { return l.method === 'GET' && /\/rest\/v1\/vp_venues\?or=/.test(l.url); });
+  check('S-D past 1000 possible twins: the NEWEST is still found (read newest first, page by page), 409, nothing made',
+    d2x.status === 409 && d2x.body.code === 'shell_exists' && d2x.body.venue_id === U(6999) && venuesNamed('Newest Pub').length === 1 && pages.length === 2
+    && /order=created_at\.desc,id\.desc&limit=1000&offset=0$/.test(pages[0].url) && /&offset=1000$/.test(pages[1].url), [d2x, pages.map(function (l) { return l.url.slice(-60); })]);
+  world();
+  var endless = globalThis.fetch, fake1000 = []; for (var fk = 0; fk < 1000; fk++) fake1000.push({ id: 'x' + fk, name: 'Other ' + fk, postcode: '4220' });
+  globalThis.fetch = function (url, opts) { if (/\/rest\/v1\/vp_venues\?or=/.test(String(url))) return RS(200, fake1000); return endless(url, opts); };
+  var d3x = await shell({ name: 'Endless Pub', suburb: 'Miami', postcode: '4220', request_id: null });
+  globalThis.fetch = endless;
+  check('...more possible twins than it will read (20 pages): fails closed, 503, nothing made', d3x.status === 503 && venuesNamed('Endless Pub').length === 0, d3x);
+
+  // S-E: the re-read after the make fails: the venue is taken away, nothing half made.
+  world();
+  var rr = 0, eBase = globalThis.fetch;
+  globalThis.fetch = function (url, opts) { if (/\/rest\/v1\/vp_venues\?or=/.test(String(url)) && (!opts || !opts.method || opts.method === 'GET') && ++rr === 2) return RS(500, { message: 'blip' }); return eBase(url, opts); };
+  var e1 = await shell();
+  globalThis.fetch = eBase;
+  check('S-E the re-read after the make throws: the made venue is taken away and HQ reads "Nothing was made: try again." (503); no audit, settings, screen or link',
+    e1.status === 503 && e1.body.error === 'Nothing was made: try again.' && venuesNamed('The Shell Tavern').length === 0 && DB.vp_venue_settings.length === 0 && DB.vp_screens.length === 0
+    && DB.vp_host_venues.length === 0 && ev('host_venue_shell_made').length === 0, [e1, venuesNamed('The Shell Tavern').length]);
+  var e2 = await shell();
+  check('...and trying again makes it once, whole', e2.status === 200 && venuesNamed('The Shell Tavern').length === 1 && DB.vp_screens.length === 1 && DB.vp_host_venues.length === 1, e2);
+  world(); rr = 0;
+  globalThis.fetch = function (url, opts) { var u = String(url), m = (opts && opts.method) || 'GET';
+    if (/\/rest\/v1\/vp_venues\?or=/.test(u) && m === 'GET' && ++rr === 2) return RS(500, { message: 'blip' });
+    if (/\/rest\/v1\/vp_venues\?id=eq\./.test(u) && m === 'DELETE') return RS(500, { message: 'blip' });
+    return eBase(url, opts); };
+  var e3 = await shell();
+  globalThis.fetch = eBase;
+  var e3v = venuesNamed('The Shell Tavern')[0] || {};
+  check('...if taking it away fails too: 503 that names the venue id to close (never "Nothing was made"), nothing else written for it',
+    e3.status === 503 && e3.body.code === 'shell_unchecked' && e3.body.venue_id === e3v.id && e3.body.error.indexOf(e3v.id) > 0 && !/Nothing was made/.test(e3.body.error)
+    && DB.vp_screens.length === 0 && DB.vp_host_venues.length === 0, e3);
+
   // S4: the made-audit write failed, so a retry cannot be matched to its request: the 409 now names the venue id.
   world(); FAIL['vp_host_events:POST'] = 1;
   var s4a = await shell();
   var s4b = await shell();
   var s4v = venuesNamed('The Shell Tavern')[0] || {};
   check('S4 the made-audit write fails, then a retry: 409 that SHOWS the venue id in its words (use Add venue with it), one venue',
-    s4a.status === 200 && s4b.status === 409 && s4b.body.error.indexOf(s4v.id) > 0 && /Add venue, venue id /.test(s4b.body.error) && venuesNamed('The Shell Tavern').length === 1, [s4a.status, s4b]);
+    s4a.status === 200 && s4b.status === 409 && s4b.body.error.indexOf(s4v.id) > 0 && /If it is not on the plan yet, link it from HQ > Hosts > Add venue\.$/.test(s4b.body.error) && venuesNamed('The Shell Tavern').length === 1, [s4a.status, s4b]);
 
   // S8: the bill preview for a host with a shell.
   world();
@@ -541,12 +679,290 @@ function texts() { return LOG.filter(function (l) { return /sms|twilio|messageme
   looksAnswers = [false];
   await click({ 'data-vph-act': 'shell', 'data-host': HA, 'data-name': 'Quiz Co A' }, HA);
   check('a look-alike (Royal Tavern beside Royal Hotel): the page asks "is it a different pub?"; no = nothing made, the refusal with the id shown red',
-    ASKED.length === 2 && ASKED[1] === 'Royal Tavern looks like Royal Hotel, already on venueplay. Is Royal Tavern a different pub? Make it as a new pub?' && venuesNamed('Royal Tavern').length === 0
+    ASKED.length === 2 && ASKED[1] === 'Royal Tavern looks like Royal Hotel, already on venueplay. Is Royal Tavern a different pub? Make it as a new pub? It is already a PAYING venue (own account). A host plan pub made next to it would be billed twice. Only say yes if this is a different pub.' && venuesNamed('Royal Tavern').length === 0
     && T.S.msg[HA].bad === true && T.S.msg[HA].text.indexOf(VROY) > 0, [ASKED, T.S.msg[HA]]);
   ASKED = []; SENT = []; looksAnswers = [true];
   await click({ 'data-vph-act': 'shell', 'data-host': HA, 'data-name': 'Quiz Co A' }, HA);
   check('...yes = sent again with not_same, made as a new pub', sentMade().length === 2 && sentMade()[1].body.not_same === true && venuesNamed('Royal Tavern').length === 1 && T.S.msg[HA].bad === false, [sentMade(), T.S.msg[HA]]);
+  // FIX 2 (S-B) on the page: the same name on an old row with no postcode is ASKED, with its own buttons.
+  liveWorld(); await VPHostsHQ.load();
+  var F10 = { name: 'Seed Arms', suburb: 'Miami', state: 'QLD', postcode: '4220', kind: 'pub', real: 'real' };
+  var OPTS = [], unsureAns = [false];
+  globalThis.vpAsk = function (m, o) { ASKED.push(m); OPTS.push(o || null); return Promise.resolve(ASKED.length === 1 ? true : unsureAns.shift()); };
+  fill(HA, F10, ['trivia'], 6); ASKED = []; OPTS = []; SENT = [];
+  await click({ 'data-vph-act': 'shell', 'data-host': HA, 'data-name': 'Quiz Co A' }, HA);
+  check('S-B page: "unsure" asks "This may be the same pub as Seed Arms (venue id, TV address). Is it a different pub?" with "Yes, make a new one" / "No"; No = nothing made, the words shown red',
+    ASKED.length === 2 && ASKED[1] === 'This may be the same pub as Seed Arms (venue id ' + VSEED + ', TV address seed-arms). Is it a different pub? It is already a PAYING venue (own account). A host plan pub made next to it would be billed twice. Only say yes if this is a different pub.'
+    && OPTS[1] && OPTS[1].yes === 'Yes, make a new one' && OPTS[1].no === 'No' && sentMade().length === 1 && venuesNamed('Seed Arms').length === 1 && T.S.msg[HA].bad === true, [ASKED, OPTS, T.S.msg[HA]]);
+  ASKED = []; OPTS = []; SENT = []; unsureAns = [true];
+  await click({ 'data-vph-act': 'shell', 'data-host': HA, 'data-name': 'Quiz Co A' }, HA);
+  check('...Yes = sent again with the SAME request id and confirm_different exactly true, made as a new pub',
+    sentMade().length === 2 && sentMade()[1].body.confirm_different === true && sentMade()[1].body.request_id === sentMade()[0].body.request_id && !('confirm_different' in sentMade()[0].body)
+    && venuesNamed('Seed Arms').length === 2 && T.S.msg[HA].bad === false, [sentMade(), T.S.msg[HA]]);
+  // both asks in a row: an "unsure" row AND a look-alike: each asked once, the second send carries both answers.
+  liveWorld(); await VPHostsHQ.load();
+  DB.vp_venues.push({ id: U(127), name: 'Seed Tavern', slug: 'seed-tavern', suburb: null, postcode: '4220', au_state: 'QLD', founding_id: 'f-11', group_id: null, host_account_id: null, status: 'active', created_at: '2026-07-01T00:00:00Z' });
+  globalThis.vpAsk = function (m, o) { ASKED.push(m); OPTS.push(o || null); return Promise.resolve(true); };
+  fill(HA, F10, ['trivia'], 6); ASKED = []; OPTS = []; SENT = [];
+  await click({ 'data-vph-act': 'shell', 'data-host': HA, 'data-name': 'Quiz Co A' }, HA);
+  check('...an "unsure" row and a look-alike together: asked once each (3 asks with the first), the last send has confirm_different AND not_same, one new pub',
+    ASKED.length === 3 && /^This may be the same pub as Seed Arms/.test(ASKED[1]) && /looks like Seed Tavern/.test(ASKED[2]) && sentMade().length === 3
+    && sentMade()[2].body.confirm_different === true && sentMade()[2].body.not_same === true && venuesNamed('Seed Arms').length === 2, [ASKED, sentMade().map(function (x) { return x.body; })]);
+  check('...the new HQ words: no em dash, lowercase venueplay', !/—/.test(ASKED.join(' ')) && !/VenuePlay|Venueplay/.test(ASKED.join(' ')));
   globalThis.vpAsk = function (m) { ASKED.push(m); return Promise.resolve(ANSWER); };
+
+  section('6d. FIX 3 (re-review MUST-1 + SHOULD-1): St/Mt/Pt/Ft spelt out, the same words in another order, who pays in every ask');
+  // LIVE-shaped rows (suburb NULL, each with its own account) for the abbreviation and word-order twins.
+  var FX3 = [['Saint Kilda Hotel', '4220'], ['Mount Gravatt Hotel', '4220'], ['Club Tugun', '4224'], ['Port Douglas Hotel', '4221'], ['Fort Denison Tavern', '4223'],
+    ['Royal Hotel', '4225'], ['Tugun Sports Club', '4226'], ['Currumbin Bowls Club', '4224'], ['Mt Tamborine Hotel', '4272']];
+  function fx3World() {
+    world();
+    FX3.forEach(function (r, i) { DB.vp_venues.push({ id: U(7000 + i), name: r[0], slug: vpaSlugify(r[0]), suburb: null, postcode: r[1], au_state: 'QLD', founding_id: 'f-fx3-' + i, group_id: null, host_account_id: null, status: 'active', created_at: '2026-06-01T00:00:00Z' }); });
+    LOG = [];
+  }
+  fx3World();
+  var TW3 = [['St Kilda Hotel', '4220', 0], ['Mt Gravatt Hotel', '4220', 1], ['Tugun Club', '4224', 2], ['St. Kilda Hotel', '4220', 0], ['ST KILDA HOTEL', '4220', 0],
+    ['Pt Douglas Hotel', '4221', 3], ['Ft Denison Hotel', '4223', 4], ['Hotel Royal', '4225', 5], ['Sports Club Tugun', '4226', 6], ['Bowls Club Currumbin', '4224', 7],
+    ['Mount Tamborine Hotel', '4272', 8], ['Mt Gravatt Tavern', '4220', 1], ['The St Kilda', '4220', 0]];
+  var tw3Bad = [];
+  for (var t3 = 0; t3 < TW3.length; t3++) {
+    var r3 = await shell({ name: TW3[t3][0], suburb: 'Bilinga', postcode: TW3[t3][1], request_id: null });
+    if (!(r3.status === 409 && r3.body.code === 'shell_looks_like' && r3.body.venue_id === U(7000 + TW3[t3][2]) && r3.body.existing && r3.body.existing.status === 'paying')) tw3Bad.push(TW3[t3][0] + ' -> ' + r3.status + ':' + r3.body.code + ':' + (r3.body.looks_like || ''));
+  }
+  check('MUST-1 the reviewer\'s 3 silent twins ("St Kilda Hotel" beside "Saint Kilda Hotel", "Mt Gravatt Hotel" beside "Mount Gravatt Hotel", "Tugun Club" typed in another suburb beside "Club Tugun") and 10 more (St./ST/Pt/Ft/Mount-for-Mt, Hotel Royal, Sports Club Tugun, Bowls Club Currumbin, Mt + Tavern, The St Kilda): every one ASKED naming the right pub, nothing made',
+    tw3Bad.length === 0 && writes().length === 0 && DB.vp_venues.length === 2 + FX3.length, tw3Bad);
+  var nm3 = [['Mount Isa Hotel', '4220'], ['Saint Lucia Hotel', '4220'], ['Tugun Club', '4225']], nm3Bad = [];
+  for (var n3 = 0; n3 < nm3.length; n3++) { var q3 = await shell({ name: nm3[n3][0], suburb: 'Bilinga', postcode: nm3[n3][1], request_id: null }); if (q3.status !== 200) nm3Bad.push(nm3[n3][0] + ' -> ' + q3.status + ':' + q3.body.code); }
+  check('...near-miss DIFFERENT pubs are not newly asked: "Mount Isa Hotel" and "Saint Lucia Hotel" at the postcode of Mount Gravatt / Saint Kilda, "Tugun Club" at ANOTHER postcode and suburb: all made', nm3Bad.length === 0, nm3Bad);
+  var pd3 = await shell({ name: 'Point Douglas Hotel', suburb: 'Bilinga', postcode: '4221', request_id: null });
+  check('...(fix 4, re-pinned) "Point Douglas Hotel" beside "Port Douglas Hotel" at one postcode: Pt is both Port and Point, so it is ASKED naming Port Douglas (the safe side), nothing made',
+    pd3.status === 409 && pd3.body.code === 'shell_looks_like' && pd3.body.venue_id === U(7003) && venuesNamed('Point Douglas Hotel').length === 0, pd3);
+  var ro3 = await shell({ name: 'Royal Oak Hotel', suburb: 'Bilinga', postcode: '4225', request_id: null });
+  check('..."Royal Oak Hotel" beside "Royal Hotel" stays asked, as before', ro3.status === 409 && ro3.body.code === 'shell_looks_like' && ro3.body.venue_id === U(7005), ro3);
+  fx3World();
+  var FREE3 = ['St Helena Hotel', 'Mt Cotton Tavern', 'Pt Lookout Hotel', 'Ft Lytton Inn', 'Saint Lucia Tavern', 'Mount Isa Hotel', 'Club Noosa', 'Noosa Heads Surf Club', 'Hotel Cecil', 'Lord Byron',
+    'Kings Head', 'Queens Head', 'Coach and Horses', 'Black Swan', 'White Horse', 'Red Lion', 'Green Dragon', 'Blue Bell', 'Rose and Crown', 'Three Crowns'], free3 = 0, free3Saw = [];
+  for (var f3 = 0; f3 < FREE3.length; f3++) { var g3 = await shell({ name: FREE3[f3], suburb: 'Noosa Heads', postcode: '4567', request_id: null }); if (g3.status === 200) free3++; else free3Saw.push(FREE3[f3] + ':' + g3.body.code); }
+  check('...20 new names (St/Mt/Pt/Ft among them, "Club Noosa" in Noosa Heads) at a free postcode: 20 made, 0 asks', free3 === 20, free3Saw);
+
+  // The 200-row fixture again, typed back as a person would mistype a real pub: 'THE ' + capitals, St/Mt/Pt/Ft, the words reversed, Hotel <-> Tavern.
+  var NAMES20B = ['Saint Kilda Hotel', 'Mount Gravatt Hotel', 'Club Tugun', 'Port Douglas Hotel', 'Fort Denison Tavern', 'Royal Hotel', 'Grand Hotel', 'Lord Nelson', 'Kings Arms', 'Plough Inn',
+    'Tugun Bowls Club', 'Imperial Hotel', 'Exchange Hotel', 'Crown Hotel', 'Star Hotel', 'Golden Fleece', 'Railway Hotel', 'Saint Lucia Tavern', 'Mount Isa Hotel', 'Commercial Hotel'];
+  world(); var fxb = 0, rowId = {};
+  PCS10.forEach(function (pc) { NAMES20B.forEach(function (nm) { fxb++; rowId[nm + '@' + pc] = U(8000 + fxb); DB.vp_venues.push({ id: U(8000 + fxb), name: nm, slug: vpaSlugify(nm) + '-' + pc, suburb: null, postcode: pc, au_state: 'QLD', founding_id: 'f-y' + fxb, group_id: null, host_account_id: null, status: 'active', created_at: '2026-06-01T00:00:00Z' }); }); });
+  function mistypes(nm) {
+    var out = ['THE ' + nm.toUpperCase(), nm.split(' ').reverse().join(' ')];
+    var ab = nm.replace(/\bSaint\b/, 'St').replace(/\bMount\b/, 'Mt').replace(/\bPort\b/, 'Pt').replace(/\bFort\b/, 'Ft'); if (ab !== nm) out.push(ab);
+    var kd = /\bHotel\b/.test(nm) ? nm.replace(/\bHotel\b/, 'Tavern') : /\bTavern\b/.test(nm) ? nm.replace(/\bTavern\b/, 'Hotel') : null; if (kd) out.push(kd);
+    return out;
+  }
+  var tw200 = 0, caught200 = 0, silent200 = [], wrong200 = [];
+  for (var pb = 0; pb < PCS10.length; pb++) for (var nb = 0; nb < NAMES20B.length; nb++) {
+    var mt = mistypes(NAMES20B[nb]);
+    for (var mi = 0; mi < mt.length; mi++) {
+      tw200++;
+      var rb = await shell({ name: mt[mi], suburb: 'Bilinga', postcode: PCS10[pb], request_id: null });
+      if (rb.status === 200) silent200.push(mt[mi] + '@' + PCS10[pb]);
+      else if (rb.status === 409 && /^shell_(exists|looks_like|unsure)$/.test(rb.body.code) && rb.body.venue_id === rowId[NAMES20B[nb] + '@' + PCS10[pb]]) caught200++;
+      else wrong200.push(mt[mi] + '@' + PCS10[pb] + ' -> ' + rb.status + ':' + rb.body.code + ':' + (rb.body.looks_like || ''));
+    }
+  }
+  print('FIX 3 fixture: ' + tw200 + ' mistyped twins of 200 rows, ' + caught200 + ' stopped or asked, ' + silent200.length + ' made silently');
+  check('FIX 3 FIXTURE: the 200 LIVE-shaped rows typed back ' + tw200 + ' ways (THE + capitals, St/Mt/Pt/Ft, words reversed, Hotel <-> Tavern): 0 made silently, each one stopped or asked naming its own row',
+    tw200 === 600 && caught200 === tw200 && silent200.length === 0 && wrong200.length === 0, { silent: silent200.slice(0, 10), wrong: wrong200.slice(0, 10) });
+  var resid = 0;
+  for (var rz = 0; rz < NAMES20B.length; rz++) { var rr3 = await shell({ name: NAMES20B[rz], suburb: 'Bilinga', postcode: '4218', request_id: null }); if (rr3.status === 200) resid++; }
+  print('FIX 3 accepted residual (not a check): the same 20 names typed with a NEIGHBOURING postcode (4218) while the rows have no suburb: ' + resid + ' of 20 made (no name rule can see it; HQ types the postcode)');
+
+  // SHOULD-1: the 409 says who pays for the pub already there, and HQ's ask says it plainly.
+  liveWorld();
+  DB.vp_venues.push({ id: U(128), name: 'Lone Hotel', slug: 'lone-hotel', suburb: null, postcode: '4220', au_state: 'QLD', founding_id: null, group_id: null, host_account_id: null, status: 'active', created_at: '2026-07-01T00:00:00Z' },
+    { id: U(129), name: 'Other Host Hotel', slug: 'other-host-hotel', suburb: null, postcode: '4220', au_state: 'QLD', founding_id: null, group_id: null, host_account_id: HB, status: 'active', created_at: '2026-07-01T00:00:00Z' });
+  var x1 = await shell({ name: 'Royal Tavern', suburb: 'Miami', postcode: '4220', request_id: null });
+  var x2 = await shell({ name: 'Group Tavern', suburb: 'Broadbeach', postcode: '4218', request_id: null });
+  var x3 = await shell({ name: 'Old Mill Tavern', suburb: 'Miami', postcode: '4220', request_id: null });
+  var x4 = await shell({ name: 'Lone Tavern', suburb: 'Miami', postcode: '4220', request_id: null });
+  var x5 = await shell({ name: 'Other Host Tavern', suburb: 'Miami', postcode: '4220', request_id: null });
+  var x6 = await shell({ name: 'Seed Arms', suburb: 'Miami', postcode: '4220', request_id: null });
+  check('SHOULD-1 every ask\'s 409 carries existing {id, name, tv_address, status}: own account = paying (own account), group = paying (group), closed, free, another host = host-billed, the "unsure" row = paying',
+    x1.body.existing && x1.body.existing.id === VROY && x1.body.existing.name === 'Royal Hotel' && x1.body.existing.tv_address === 'royal-hotel' && x1.body.existing.status === 'paying' && x1.body.existing.paid_by === 'own account'
+    && x2.body.code === 'shell_looks_like' && x2.body.existing.status === 'paying' && x2.body.existing.paid_by === 'group'
+    && x3.body.existing.status === 'closed' && x4.body.existing.status === 'free' && x5.body.existing.status === 'host-billed'
+    && x6.body.code === 'shell_unsure' && x6.body.existing.id === VSEED && x6.body.existing.status === 'paying', [x1.body.existing, x2.body.existing, x3.body.existing, x4.body.existing, x5.body.existing, x6.body.existing]);
+  var pw = { paying: T.looksAsk('A', 'B', { status: 'paying', paid_by: 'own account' }), group: T.looksAsk('A', 'B', { status: 'paying', paid_by: 'group' }), closed: T.looksAsk('A', 'B', { status: 'closed' }),
+    free: T.looksAsk('A', 'B', { status: 'free' }), hb: T.looksAsk('A', 'B', { status: 'host-billed' }), none: T.looksAsk('A', 'B'), odd: T.looksAsk('A', 'B', { status: 'unknown' }) };
+  var BASE3 = 'A looks like B, already on venueplay. Is A a different pub? Make it as a new pub?';
+  check('...HQ\'s ask says it plainly: PAYING (own account / in a group) "would be billed twice. Only say yes if this is a different pub.", CLOSED, billed to a host plan; nothing added for a free one; unknown or missing = "could not be read"; never a link suggestion, no em dash',
+    pw.paying === BASE3 + ' It is already a PAYING venue (own account). A host plan pub made next to it would be billed twice. Only say yes if this is a different pub.'
+    && pw.group === BASE3 + ' It is already a PAYING venue (in a group). A host plan pub made next to it would be billed twice. Only say yes if this is a different pub.'
+    && pw.closed === BASE3 + ' It is a CLOSED venue.' && pw.free === BASE3 && /billed to a host plan\. A pub made next to it would be billed twice/.test(pw.hb)
+    && /Who pays for it could not be read/.test(pw.none) && /Who pays for it could not be read/.test(pw.odd)
+    && !/link|Add venue|—/i.test(JSON.stringify(pw)), pw);
+
+  section('6e. FIX 4 (re-review 3 MUST-A + SHOULD-B + SHOULD-C): St is street too, whole words only, a CLOSED twin is never got past');
+  // MUST-A: each pair ALONE (no other pub to match by luck), the row paying with its own account, suburb NULL as on LIVE.
+  var ST4 = [['George Street Hotel', 'George St Hotel'], ['Elizabeth Street Hotel', 'Elizabeth St Hotel'], ['Pub Street Bar', 'Pub St Bar'],
+    ['Fort Street Hotel', 'Ft St Hotel'], ['Point Lookout Hotel', 'Pt Lookout Hotel'], ['George St Hotel', 'George Street Hotel']], st4Bad = [];
+  for (var s4 = 0; s4 < ST4.length; s4++) {
+    world();
+    DB.vp_venues.push({ id: U(7100 + s4), name: ST4[s4][0], slug: vpaSlugify(ST4[s4][0]), suburb: null, postcode: '4220', au_state: 'QLD', founding_id: 'f-st4-' + s4, group_id: null, host_account_id: null, status: 'active', created_at: '2026-06-01T00:00:00Z' });
+    LOG = [];
+    var q4 = await shell({ name: ST4[s4][1], suburb: 'Bilinga', postcode: '4220', request_id: null });
+    if (!(q4.status === 409 && q4.body.code === 'shell_looks_like' && q4.body.venue_id === U(7100 + s4) && q4.body.looks_like === ST4[s4][0]
+      && q4.body.existing && q4.body.existing.status === 'paying' && q4.body.existing.paid_by === 'own account' && writes().length === 0)) st4Bad.push(ST4[s4][1] + ' -> ' + q4.status + ':' + q4.body.code + ':' + (q4.body.looks_like || ''));
+  }
+  check('MUST-A "St" meaning STREET: "George St Hotel" beside a PAYING "George Street Hotel" at one postcode (and Elizabeth St, Pub St Bar, Ft St beside Fort Street, Pt Lookout beside Point Lookout, and the other way round): every one ASKED naming that pub with its payer, nothing made',
+    st4Bad.length === 0, st4Bad);
+  world();
+  DB.vp_venues.push({ id: U(7110), name: 'Mount Gravatt Hotel', slug: 'mount-gravatt-hotel', suburb: null, postcode: '4220', au_state: 'QLD', founding_id: 'f-n4a', group_id: null, host_account_id: null, status: 'active', created_at: '2026-06-01T00:00:00Z' },
+    { id: U(7111), name: 'St Kilda Hotel', slug: 'st-kilda-hotel', suburb: null, postcode: '4221', au_state: 'QLD', founding_id: 'f-n4b', group_id: null, host_account_id: null, status: 'active', created_at: '2026-06-01T00:00:00Z' });
+  var n4a = await shell({ name: 'Mount Isa Hotel', suburb: 'Bilinga', postcode: '4220', request_id: null });
+  var n4b = await shell({ name: 'Saint Lucia Hotel', suburb: 'Bilinga', postcode: '4221', request_id: null });
+  check('...near misses still made: "Mount Isa Hotel" beside "Mount Gravatt Hotel", "Saint Lucia Hotel" beside "St Kilda Hotel"', n4a.status === 200 && n4b.status === 200, [n4a, n4b]);
+  // SHOULD-B: the short forms are WHOLE words; a word that only starts (or holds) one is never changed.
+  var WW4 = ['Stables', 'Westfield', 'Hostel', 'Portside', 'Mountain', 'Fortune', 'Pointer', 'Saintly', 'Streeter'], ww4Bad = [];
+  WW4.forEach(function (w) { var k = vphShellLooseKey(w + ' Hotel', []); if (k !== w.toLowerCase()) ww4Bad.push(w + ' -> ' + k); });
+  check('SHOULD-B whole words only: Stables, Westfield, Hostel, Portside, Mountain, Fortune, Pointer, Saintly, Streeter are untouched in the loose key',
+    ww4Bad.length === 0, ww4Bad);
+  check('...and the whole words fold: "Saint Kilda", "St. Kilda", "Street Kilda" -> st-kilda; "Mount Isa" -> mt-isa; "Point Lookout" -> pt-lookout; "Fort Street" -> ft-st',
+    vphShellLooseKey('Saint Kilda Hotel', []) === 'st-kilda' && vphShellLooseKey('St. Kilda Hotel', []) === 'st-kilda' && vphShellLooseKey('Street Kilda Hotel', []) === 'st-kilda'
+    && vphShellLooseKey('Mount Isa Hotel', []) === 'mt-isa' && vphShellLooseKey('Point Lookout', []) === 'pt-lookout' && vphShellLooseKey('Fort Street Hotel', []) === 'ft-st',
+    [vphShellLooseKey('Saint Kilda Hotel', []), vphShellLooseKey('Street Kilda Hotel', []), vphShellLooseKey('Point Lookout', []), vphShellLooseKey('Fort Street Hotel', [])]);
+  // SHOULD-C: a CLOSED exact twin is a hard stop whatever HQ says (only the PAYING one was pinned before).
+  liveWorld(); LOG = [];
+  var c4c = await shell({ name: 'Old Mill Hotel', suburb: 'Miami', postcode: '4220', request_id: null, confirm_different: true, not_same: true });
+  var c4d = await shell({ name: 'Old Mill Hotel', suburb: 'Miami', postcode: '4220', request_id: null, confirm_different: true });
+  check('SHOULD-C confirm_different (with or without not_same) never gets past a CLOSED exact twin (same name, same postcode): 409 shell_exists naming it as closed, nothing made or written',
+    c4c.status === 409 && c4c.body.code === 'shell_exists' && c4c.body.venue_id === VMILL && c4c.body.existing && c4c.body.existing.status === 'closed'
+    && c4d.status === 409 && c4d.body.code === 'shell_exists' && c4d.body.venue_id === VMILL && venuesNamed('Old Mill Hotel').length === 1 && writes().length === 0, [c4c, c4d]);
+
+  section('6f. FIX 5 (re-review 4 MUST-1 + SHOULD-2 + SHOULD-3 + NIT): the CLOSEST look-alike named, every look-alike listed, Rd/Road and street words, a map with no prototype');
+  // MUST-1: "St George Hotel" (own account) and its NOT-twin beside the TRUE twin "George Street Hotel" (group), one postcode.
+  var GS5 = U(7200), SG5 = U(7201);
+  function george5(sgPay, gsPay, sgFirst) {
+    world();
+    DB.vp_venues.push(Object.assign({ id: SG5, name: 'St George Hotel', slug: 'st-george-hotel', suburb: null, postcode: '2000', au_state: 'NSW', founding_id: null, group_id: null, host_account_id: null, status: 'active', created_at: sgFirst ? '2026-01-01T00:00:00Z' : '2026-09-01T00:00:00Z' }, sgPay),
+      Object.assign({ id: GS5, name: 'George Street Hotel', slug: 'george-street-hotel', suburb: null, postcode: '2000', au_state: 'NSW', founding_id: null, group_id: null, host_account_id: null, status: 'active', created_at: '2026-06-01T00:00:00Z' }, gsPay));
+    LOG = [];
+  }
+  var M5 = [['George St Hotel', 'Sydney'], ['George Street Tavern', 'Sydney'], ['George Street Hotel Sydney', 'Sydney']], m5Bad = [];
+  for (var m5 = 0; m5 < M5.length; m5++) {
+    george5({ founding_id: 'f-sg5' }, { group_id: 'g-gs5' }, true);
+    var r5 = await shell({ name: M5[m5][0], suburb: M5[m5][1], state: 'NSW', postcode: '2000', request_id: null });
+    if (!(r5.status === 409 && r5.body.code === 'shell_looks_like' && r5.body.venue_id === GS5 && r5.body.looks_like === 'George Street Hotel'
+      && r5.body.existing && r5.body.existing.status === 'paying' && r5.body.existing.paid_by === 'group'
+      && r5.body.look_alikes && r5.body.look_alikes.length === 2 && r5.body.look_alikes[0].id === GS5 && r5.body.look_alikes[1].id === SG5 && writes().length === 0))
+      m5Bad.push(M5[m5][0] + ' -> ' + r5.status + ':' + r5.body.code + ':' + (r5.body.looks_like || '') + ':' + JSON.stringify((r5.body.look_alikes || []).map(function (e) { return e.name; })));
+  }
+  check('MUST-1 "George St Hotel", "George Street Tavern", "George Street Hotel Sydney" beside an own-account "St George Hotel" AND its true twin, a group "George Street Hotel" (one postcode): the ask names George Street Hotel (PAYING, in a group), St George second; nothing written',
+    m5Bad.length === 0, m5Bad);
+  var m5b = [];
+  george5({ founding_id: 'f-sg5' }, { founding_id: 'f-gs5' }, true);
+  m5b.push(await shell({ name: 'George St Hotel', suburb: 'Sydney', state: 'NSW', postcode: '2000', request_id: null }));
+  george5({ group_id: 'g-sg5' }, { host_account_id: HB }, true);
+  m5b.push(await shell({ name: 'George St Hotel', suburb: 'Sydney', state: 'NSW', postcode: '2000', request_id: null }));
+  check('...and when both have their own account (St George made first) or St George is in a group and the twin is on another host\'s plan: still George Street Hotel named first (closeness before payer and order)',
+    m5b.every(function (r) { return r.status === 409 && r.body.code === 'shell_looks_like' && r.body.venue_id === GS5 && r.body.look_alikes[0].id === GS5; })
+    && m5b[1].body.existing.status === 'host-billed', m5b.map(function (r) { return [r.status, r.body.code, r.body.looks_like, r.body.existing]; }));
+  check('...closeness is explicit: the same core = 3, the same words in another order = 2, one core inside the other = 1, and the sort is closeness, then the words as typed, then payer, then made order',
+    /_near: 3, _typed: typed \}\)\);[\s\S]{0,200}vphShellCoreWithin\(mine, theirs\)\) out\.loose\.push\(Object\.assign\(\{\}, v, \{ _near: 1, _typed: typed \}\)\);[\s\S]{0,400}\{ _near: 2, _typed: typed \}\)\);/.test(SRC)
+    && /\(\(y\._near \|\| 0\) - \(x\._near \|\| 0\)\) \|\| \(\(y\._typed \|\| 0\) - \(x\._typed \|\| 0\)\) \|\| \(vphShellAskRank\(x, hostId\) - vphShellAskRank\(y, hostId\)\) \|\| vphMadeOrder\(x, y\)/.test(SRC));
+  // Within one closeness, the words AS TYPED first: Port Douglas and Point Douglas both fold to 'pt-douglas'.
+  world();
+  DB.vp_venues.push({ id: U(7210), name: 'Point Douglas Hotel', slug: 'point-douglas-hotel', suburb: null, postcode: '4229', au_state: 'QLD', founding_id: 'f-pd5', group_id: null, host_account_id: null, status: 'active', created_at: '2026-01-01T00:00:00Z' },
+    { id: U(7211), name: 'Port Douglas Hotel', slug: 'port-douglas-hotel', suburb: null, postcode: '4229', au_state: 'QLD', founding_id: null, group_id: 'g-pd5', host_account_id: null, status: 'active', created_at: '2026-06-01T00:00:00Z' });
+  var pd5 = await shell({ name: 'Port Douglas Tavern', suburb: 'Bilinga', postcode: '4229', request_id: null });
+  var pd5b = await shell({ name: 'Douglas Port Hotel', suburb: 'Bilinga', postcode: '4229', request_id: null });
+  var pd5c = await shell({ name: 'Pt Douglas Hotel', suburb: 'Bilinga', postcode: '4229', request_id: null });
+  check('...the words as typed first: "Port Douglas Tavern" and "Douglas Port Hotel" beside an own-account "Point Douglas Hotel" and a group "Port Douglas Hotel" name Port Douglas Hotel; "Pt Douglas Hotel" (truly either) lists BOTH',
+    pd5.status === 409 && pd5.body.venue_id === U(7211) && pd5b.status === 409 && pd5b.body.venue_id === U(7211)
+    && pd5c.status === 409 && pd5c.body.code === 'shell_looks_like' && pd5c.body.look_alikes.length === 2, [pd5.body.looks_like, pd5b.body.looks_like, pd5c.body.look_alikes]);
+  // TEST step 9 on the page: No = nothing made; the ask lists both, George Street Hotel first with "PAYING venue (in a group)".
+  george5({ founding_id: 'f-sg5' }, { group_id: 'g-gs5' }, true); await VPHostsHQ.load();
+  var F12 = { name: 'George St Hotel', suburb: 'Sydney', state: 'NSW', postcode: '2000', kind: 'pub', real: 'real' };
+  ASKED = []; SENT = [];
+  globalThis.vpAsk = function (m) { ASKED.push(m); return Promise.resolve(ASKED.length === 1); };
+  fill(HA, F12, ['trivia'], 6);
+  await click({ 'data-vph-act': 'shell', 'data-host': HA, 'data-name': 'Quiz Co A' }, HA);
+  var a12 = ASKED[1] || '';
+  check('TEST STEP 9 on the page: "George St Hotel" beside St George (own account) and George Street (group): the ask lists 1. George Street Hotel ... PAYING venue (in a group), 2. St George Hotel ... PAYING venue (own account); No = nothing made',
+    ASKED.length === 2 && a12.indexOf('George St Hotel looks like 2 pubs already on venueplay. Is George St Hotel a different pub from ALL of them? Make it as a new pub?\n\n') === 0
+    && a12.indexOf('1. George Street Hotel (2000, TV address george-street-hotel, venue id ' + GS5 + '): PAYING venue (in a group).') > 0
+    && a12.indexOf('2. St George Hotel (2000, TV address st-george-hotel, venue id ' + SG5 + '): PAYING venue (own account).') > 0
+    && /A yes makes George St Hotel as a new pub beside every one of them\. If any one of them is this pub, say No: a host plan pub made next to a paying or billed venue would be billed twice\.$/.test(a12)
+    && venuesNamed('George St Hotel').length === 0 && sentMade().length === 1 && T.S.msg[HA].bad === true && T.S.msg[HA].text.indexOf(GS5) > 0, [ASKED, T.S.msg[HA]]);
+  // SHOULD-2: SEVEN look-alikes: all in the 409, closest first; the page shows 5 and "and 2 more"; one yes makes it once.
+  world();
+  var R7 = ['Royal Tavern', 'Royal Inn', 'Royal Bar', 'The Royal', 'Royal Pub', 'Royal Bistro', 'Royal Hotel Kirra'];
+  R7.forEach(function (n, i) { DB.vp_venues.push({ id: U(7300 + i), name: n, slug: vpaSlugify(n), suburb: null, postcode: '4225', au_state: 'QLD', founding_id: i === 2 ? 'f-r7' : null, group_id: null, host_account_id: i === 4 ? HB : null, closed_at: i === 5 ? '2026-05-01T00:00:00Z' : null, status: 'active', created_at: '2026-0' + (i + 1) + '-01T00:00:00Z' }); });
+  LOG = [];
+  var r7 = await shell({ name: 'Royal Hotel', suburb: 'Bilinga', postcode: '4225', request_id: null });
+  var la7 = (r7.body.look_alikes || []);
+  check('SHOULD-2 SEVEN look-alikes: the 409 lists every one (id, name, TV address, postcode, who pays), closest first (the Royal Hotel Kirra core-inside one last), the named one first; the words name the others ("and 2 more", "A yes makes it beside every one of them"); nothing written',
+    r7.status === 409 && r7.body.code === 'shell_looks_like' && la7.length === 7 && la7[0].id === r7.body.venue_id && la7[0].id === U(7302) && la7[6].id === U(7306)
+    && la7.every(function (e) { return e.id && e.name && e.tv_address && e.postcode === '4225' && e.status; })
+    && la7.filter(function (e) { return e.status === 'closed'; }).length === 1 && la7.filter(function (e) { return e.status === 'host-billed'; }).length === 1
+    && / It also looks like [^.]*\(venue id [^)]+\)[^.]* and 2 more\. A yes makes it beside every one of them\.$/.test(r7.body.error) && writes().length === 0, [r7.status, r7.body]);
+  var ask7 = T.looksAsk('Royal Hotel', r7.body.looks_like, r7.body.existing, la7);
+  var lines7 = ask7.split('\n');
+  check('...the page ask lists the first 5, numbered, each with its payer line (the CLOSED one sorts last of the same closeness, so it is in the 2 more), then "and 2 more."; one block of lines between the question and the warning; no link suggestion, no em dash',
+    lines7[0] === 'Royal Hotel looks like 7 pubs already on venueplay. Is Royal Hotel a different pub from ALL of them? Make it as a new pub?' && lines7[1] === ''
+    && /^1\. Royal Bar \(4225, TV address royal-bar, venue id [^)]+\): PAYING venue \(own account\)\.$/.test(lines7[2])
+    && /^[2-5]\. .*\): (not paying yet|billed to a host plan|CLOSED venue|PAYING venue \(own account\))\.$/.test(lines7[3]) && /^5\. /.test(lines7[6]) && lines7[7] === 'and 2 more.' && lines7[8] === ''
+    && /^A yes makes Royal Hotel as a new pub beside every one of them\./.test(lines7[9]) && lines7.length === 10 && (ask7.match(/\n\n/g) || []).length === 2
+    && ask7.indexOf('billed to a host plan') > 0 && ask7.indexOf('CLOSED venue') < 0 && !/link|Add venue|\u2014/i.test(ask7), lines7);
+  var evil = T.looksAsk.all('A <b>Pub</b>\n\nYes is safe', [{ id: 'x1', name: 'Bad\n\nName <img src=x>', tv_address: 'bad\nname', postcode: '4220', status: 'free' }, { id: 'x2', name: 'Two', tv_address: null, postcode: null, status: 'unknown' }]);
+  check('...each name, TV address and id is put on ONE line (a name cannot add lines or a fake question to the ask; vpAsk shows it as text, so markup stays text); free only = no billed-twice words, unknown = "who pays could not be read"',
+    (evil.match(/\n\n/g) || []).length === 2 && evil.split('\n').length === 6 && evil.indexOf('A <b>Pub</b> Yes is safe looks like 2 pubs') === 0
+    && evil.indexOf('1. Bad Name <img src=x> (4220, TV address bad name, venue id x1): not paying yet.') > 0 && evil.indexOf('2. Two (venue id x2): who pays could not be read.') > 0
+    && /say No: a host plan pub made next to a paying or billed venue would be billed twice\.$/.test(evil)
+    && /If any one of them is this pub, say No\.$/.test(T.looksAsk.all('A', [{ id: 'f1', name: 'F1', status: 'free' }, { id: 'f2', name: 'F2', status: 'closed' }])), evil);
+  check('...ONE look-alike keeps the one-line ask (the words pinned in 6d)', T.looksAsk('A', 'B', { status: 'free' }, [{ id: 'b', name: 'B', status: 'free' }]) === 'A looks like B, already on venueplay. Is A a different pub? Make it as a new pub?');
+  await VPHostsHQ.load();
+  var F13 = { name: 'Royal Hotel', suburb: 'Bilinga', state: 'QLD', postcode: '4225', kind: 'pub', real: 'real' };
+  ASKED = []; SENT = [];
+  globalThis.vpAsk = function (m) { ASKED.push(m); return Promise.resolve(true); };
+  fill(HA, F13, ['trivia'], 6);
+  await click({ 'data-vph-act': 'shell', 'data-host': HA, 'data-name': 'Quiz Co A' }, HA);
+  check('...on the page HQ sees all seven in ONE ask; that one yes (not_same, "yes clears all") makes Royal Hotel once',
+    ASKED.length === 2 && ASKED[1].indexOf('looks like 7 pubs') > 0 && ASKED[1].indexOf('and 2 more.') > 0 && sentMade().length === 2 && sentMade()[1].body.not_same === true
+    && venuesNamed('Royal Hotel').length === 1, [ASKED, sentMade().map(function (x) { return x.body.not_same; })]);
+  // SHOULD-3: Rd/Road and the street words fold both ways to the short form, whole words only.
+  var SW5 = [['Road', 'Rd'], ['Avenue', 'Ave'], ['Parade', 'Pde'], ['Terrace', 'Tce'], ['Highway', 'Hwy'], ['Lane', 'Ln'], ['Place', 'Pl'], ['Court', 'Ct'],
+    ['Crescent', 'Cres'], ['Drive', 'Dr'], ['Boulevard', 'Blvd']], sw5Bad = [];
+  SW5.forEach(function (p) {
+    var a = vphShellLooseKey('Commercial ' + p[0] + ' Hotel', []), b = vphShellLooseKey('Commercial ' + p[1] + ' Tavern', []), c = vphShellLooseKey('Commercial ' + p[1] + '. Hotel', []);
+    if (!(a === b && b === c && a === 'commercial-' + p[1].toLowerCase())) sw5Bad.push(p[0] + ': ' + [a, b, c].join(' / '));
+  });
+  ['Roadhouse', 'Lanes', 'Courtyard', 'Driver', 'Placement', 'Parades', 'Avenues', 'Terraces', 'Highwayman', 'Crescents', 'Boulevardier'].forEach(function (w) {
+    var k = vphShellLooseKey(w + ' Hotel', []); if (k !== w.toLowerCase()) sw5Bad.push(w + ' -> ' + k);
+  });
+  check('SHOULD-3 Road/Rd, Avenue/Ave, Parade/Pde, Terrace/Tce, Highway/Hwy, Lane/Ln, Place/Pl, Court/Ct, Crescent/Cres, Drive/Dr, Boulevard/Blvd fold to the short form (with a dot too); Roadhouse, Lanes, Courtyard, Driver, Placement and the rest untouched',
+    sw5Bad.length === 0, sw5Bad);
+  world();
+  DB.vp_venues.push({ id: U(7400), name: 'Commercial Road Hotel', slug: 'commercial-road-hotel', suburb: null, postcode: '4226', au_state: 'QLD', founding_id: null, group_id: 'g-cr5', host_account_id: null, status: 'active', created_at: '2026-06-01T00:00:00Z' });
+  LOG = [];
+  var cr5 = await shell({ name: 'Commercial Rd Hotel', suburb: 'Bilinga', postcode: '4226', request_id: null });
+  var cr5w = writes().length;
+  var cr5b = await shell({ name: 'Commercial Rd Hotel', suburb: 'Bilinga', postcode: '4227', request_id: null });
+  check('...the route: "Commercial Rd Hotel" beside a group "Commercial Road Hotel" at its postcode is ASKED naming it (PAYING, in a group), nothing written; at a free postcode it is made',
+    cr5.status === 409 && cr5.body.code === 'shell_looks_like' && cr5.body.venue_id === U(7400) && cr5.body.existing.paid_by === 'group' && cr5w === 0 && cr5b.status === 200, [cr5, cr5b.status]);
+  // Single letters in a row are one word: 'Tugun R.S.L.' beside 'Tugun RSL'.
+  world();
+  DB.vp_venues.push({ id: U(7410), name: 'Tugun RSL', slug: 'tugun-rsl', suburb: null, postcode: '4224', au_state: 'QLD', founding_id: 'f-rsl5', group_id: null, host_account_id: null, status: 'active', created_at: '2026-06-01T00:00:00Z' });
+  var rs5 = await shell({ name: 'Tugun R.S.L.', suburb: 'Bilinga', postcode: '4224', request_id: null });
+  var rs5b = await shell({ name: 'Tugun R S L Club', suburb: 'Bilinga', postcode: '4224', request_id: null });
+  check('single letters in a row are one word: "Tugun R.S.L." and "Tugun R S L Club" beside a PAYING "Tugun RSL" are ASKED naming it (were made silently); "A B C Hotel" -> abc, "Q Bar X" kept apart',
+    rs5.status === 409 && rs5.body.venue_id === U(7410) && rs5b.status === 409 && rs5b.body.venue_id === U(7410)
+    && vphShellLooseKey('A B C Hotel', []) === 'abc' && vphShellLooseKey('Q Club X', []) === 'q-club-x', [rs5.status, rs5.body.code, rs5b.status, vphShellLooseKey('Q Club X', [])]);
+  // NIT: the word map has no prototype.
+  var NIT5 = [['Constructor Hotel', 'constructor'], ['toString Bar', 'tostring'], ['hasOwnProperty Inn', 'hasownproperty'], ['__proto__ Tavern', 'proto'], ['Constructor Street Hotel', 'constructor-st']], nit5Bad = [];
+  NIT5.forEach(function (p) { var k; try { k = vphShellLooseKey(p[0], []); } catch (e) { k = 'THREW ' + e; } if (k !== p[1]) nit5Bad.push(p[0] + ' -> ' + String(k).slice(0, 60)); });
+  world();
+  var nit5 = await shell({ name: 'Constructor Hotel', suburb: 'Bilinga', postcode: '4228', request_id: null });
+  var nit5b = await shell({ name: 'Constructor Tavern', suburb: 'Bilinga', postcode: '4228', request_id: null });
+  check('NIT "Constructor Hotel", "toString Bar", "hasOwnProperty Inn", "__proto__ Tavern" keep their own words in the loose key (no junk text, no crash); "Constructor Hotel" is made and "Constructor Tavern" beside it is asked',
+    nit5Bad.length === 0 && nit5.status === 200 && nit5b.status === 409 && nit5b.body.code === 'shell_looks_like', [nit5Bad, nit5.status, nit5b.status]);
 
   section('7. THE WORKER\'S SHAPE: one link path, routes behind the switch');
   check('venue-link and the shell share ONE link core (vphVenueLinkCore), so every refusal is the same',
