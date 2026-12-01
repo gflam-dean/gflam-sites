@@ -2336,7 +2336,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/cancel-emails.test.js": {
-  "checks": 120,
+  "checks": 123,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/cancel-link-card.test.js": {

@@ -18568,15 +18568,16 @@ function vpaLeavingHtml(env, opts) {
           '<p style="margin:0 0 10px;font-size:13px;color:#6a6a75">' + vpaEsc(r[0])
           + '<br><span style="font-size:15px;font-weight:700;color:#0A0A0B">' + vpaEsc(r[1]) + '</span></p>').join('')
     + '</td></tr></table>'
-    /* THE THREE MONTHS IS A PROMISE, not a nicety. venueplay.com.au/privacy already says a
-       closed venue's player list is deleted within 90 days, so this matches what is
-       published rather than inventing a second number. Change one and you must change both. */
+    /* NO DAY COUNT (INBOX 1012, 2 Dec 2026; Dean 23 Nov: "the 90 days is a hidden buffer, never told to venues").
+       The locked privacy page (21 Nov) gives no day count either: "Some time after a venue closes its account, we
+       delete the names and contact details on its player list and members list." So this says the same, in the
+       same words, and points to it. Never a number of days here or in the goodbye (cancel-emails.test.js). */
     + '<p style="font-size:13.5px;color:#3a3a44;margin:0 0 18px">'
     + 'Nothing is thrown away on the day. Your members list, your advertising slides, your '
-    + 'raffle and members draw history all stay on the account for <b>90 days</b>, so if '
-    + 'you come back in that time everything is where you left it. After that, in line with '
-    + 'our <a href="' + site + '/privacy" style="color:#3a3a44">privacy policy</a>, the player '
-    + 'data is deleted.</p>'
+    + 'raffle and members draw history all stay on the account after your last day, so if '
+    + 'you come back soon everything is where you left it. Some time after an account closes, '
+    + 'the names and contact details on its player list and members list are deleted, as our '
+    + '<a href="' + site + '/privacy" style="color:#3a3a44">privacy policy</a> explains.</p>'
     /* THE RATE IS HELD BY STAYING, NOT BY HAVING BEEN. Dean asked for a warning about the
        price, 16 Sep 2026, and it is the truest reason to think twice: the founding rate is
        locked for as long as a venue is with us and the standard rate is the one that moves.
@@ -18695,7 +18696,7 @@ async function vpaFireDeliveryFailure(env, opts) {
    preview, '' or undefined from a row with no rate) went straight into the sentence. The box is gone, and nothing in
    this email prints a value that is not a string we made here. Short, warm and plain, with true facts only: sorry and
    thanks (with how long, when we know), the account stays on until the last day, undo any time until close that day
-   (one button), nothing deleted for 90 days (the same promise as venueplay.com.au/privacy), the sign-off.
+   (one button), nothing deleted on the day and no day count (INBOX 1012: as venueplay.com.au/privacy says it), the sign-off.
    It never asks why they are leaving: they were asked when they cancelled. */
 /* "YOUR TIME WITH VENUEPLAY" (Dean, 5 Nov 2026 round 7: "I thought we were doing some game data on that"). Their real
    numbers from vpaVenueStats, the counts the wrap and the reports read: games and nights, players who joined in, regulars
@@ -18754,14 +18755,14 @@ function vpaGoodbyeHtml(env, o) {
     + P + 'Your account stays on until <b>' + vpaEsc(when) + '</b>. Keep running games, and your screens keep showing your ads until then.</p>'
     + P + '<b>Changed your mind?</b> You can undo this any time until close on ' + vpaEsc(when) + '.</p>'
     + vpaEmailButton(site + '/app/billing.html#billing', 'Keep my account')
-    /* WHAT THEY STILL HAVE, IN THE PINK BOX (Dean, 5 Nov 2026 round 8: "important in the cancellation email"). The 90 days
-       is venueplay.com.au/privacy's own number for a closed venue. */
+    /* WHAT THEY STILL HAVE, IN THE PINK BOX (Dean, 5 Nov 2026 round 8: "important in the cancellation email"). No day
+       count (INBOX 1012, 2 Dec 2026): the same words as the leaving email and the locked privacy page. */
     + '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#fff6fb" style="background:#fff6fb;border:2px solid #FF1F8E;border-radius:12px;margin:26px 0 16px"><tr><td style="padding:18px 20px">'
-    +   '<p style="margin:0 0 8px;font-size:15px;font-weight:800;color:#0A0A0B">Here&#39;s what you still have for 90 days</p>'
+    +   '<p style="margin:0 0 8px;font-size:15px;font-weight:800;color:#0A0A0B">Here&#39;s what stays on your account</p>'
     +   '<table role="presentation" cellpadding="0" cellspacing="0">'
     +   ['Your members list', 'Your ad slides', 'Your raffle and members draw history', 'Your billing page'].map((x) => '<tr><td valign="top" style="padding:3px 10px 3px 0;color:#FF1F8E;font-weight:800">&#9656;</td><td style="padding:3px 0;font-size:15px;line-height:1.5;color:#3a3a44">' + x + '</td></tr>').join('')
     +   '</table>'
-    +   '<p style="margin:10px 0 0;font-size:14px;line-height:1.6;color:#3a3a44">Come back in that time and everything is where you left it. After 90 days, in line with our <a href="' + site + '/privacy" style="color:#3a3a44">privacy policy</a>, the player data is deleted.</p>'
+    +   '<p style="margin:10px 0 0;font-size:14px;line-height:1.6;color:#3a3a44">Come back soon and everything is where you left it. Some time after an account closes, the names and contact details on its player list and members list are deleted, as our <a href="' + site + '/privacy" style="color:#3a3a44">privacy policy</a> explains.</p>'
     + '</td></tr></table>'
     + P + 'We wish you and ' + name + ' all the very best.</p>'
     + '<p style="font-size:15px;line-height:1.6;color:#3a3a44;margin:0 0 4px">Cheers,<br>the venueplay team</p>'

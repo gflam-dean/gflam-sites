@@ -225,10 +225,14 @@ pass("it says the service runs until the last day", c.html.indexOf("keep playing
 pass("and that the screens keep earning until close",
      c.html.indexOf("TVs keep showing your advertising")!==-1);
 pass("it says there is no further charge", c.html.indexOf("no further charge")!==-1);
-/* 90 DAYS, not "three months": the number the code waits (RETENTION_DAYS in venueplay-game.js).
-   Since the 21 Nov privacy trim the privacy page gives players no day count (Dean: "the player
-   doesn't really need to know that"); the venue is still told the number here. */
-pass("it promises 90 days, the number the code waits", c.html.indexOf("90 days")!==-1);
+/* NO DAY COUNT (INBOX 1012, 2 Dec 2026). The 90 days is a hidden buffer, never told to a venue (Dean, 23 Nov:
+   memory no-90-day-link-email), and the locked privacy page (21 Nov) gives no day count either. The email says what
+   is true in the privacy page's own words and links to it. */
+var cTxt=c.html.replace(/<[^>]+>/g," ").replace(/&#39;/g,"'").replace(/\s+/g," ");
+pass("NO DAY COUNT: the confirmation names no number of days, months or weeks for what is kept (never \"90 days\")",
+     !/\b\d+\s*(days?|months?|weeks?)\b|\bninety\b|three months/i.test(cTxt), (cTxt.match(/[^.]*\b\d+\s*(days?|months?|weeks?)\b[^.]*/i)||[""])[0]);
+pass("it says what stays, and what the privacy page says happens after, in its words",
+     cTxt.indexOf("Your members list, your advertising slides, your raffle and members draw history all stay on the account after your last day, so if you come back soon everything is where you left it. Some time after an account closes, the names and contact details on its player list and members list are deleted, as our privacy policy explains.")!==-1, cTxt.slice(cTxt.indexOf("Nothing is thrown"), cTxt.indexOf("Nothing is thrown")+420));
 pass("and links to the privacy page it is quoting", c.html.indexOf("/privacy")!==-1);
 pass("it tells them how to undo it", c.html.indexOf("Undo this cancellation")!==-1);
 pass("the confirmation has no Gflam Group or ABN either",
@@ -406,12 +410,21 @@ pass("with their numbers, right after the thank you: tiles for games, players an
 var noSubs = vpaGoodbyeHtml(env, { day: "Friday", dated: "18 September 2026", name: "The Pub", tenure: "7 months", stats: { ok: true, nights: 2, totalGames: 3, totalPlayers: 40, subscribers: null } });
 pass("subscribers that could not be read get no tile (never a 0)", noSubs.indexOf("subscriber") === -1 && noSubs.indexOf(">3</div>") !== -1);
 var keep = vpaGoodbyeHtml(env, { day: "Friday", dated: "18 September 2026", name: "The Pub" }).replace(/<[^>]+>/g," ").replace(/&#9656;/g,"▸").replace(/&#39;/g,"'").replace(/\s+/g," ");
-pass("the pink box says what they still have for 90 days: members list, ad slides, draw history, billing page",
-     keep.indexOf("Here's what you still have for 90 days ▸ Your members list ▸ Your ad slides ▸ Your raffle and members draw history ▸ Your billing page Come back in that time and everything is where you left it.") !== -1, keep.slice(0, 900));
+pass("the pink box says what stays on the account (members list, ad slides, draw history, billing page) and what the privacy page says comes after, with no day count",
+     keep.indexOf("Here's what stays on your account ▸ Your members list ▸ Your ad slides ▸ Your raffle and members draw history ▸ Your billing page Come back soon and everything is where you left it. Some time after an account closes, the names and contact details on its player list and members list are deleted, as our privacy policy explains.") !== -1, keep.slice(0, 900));
+pass("NO DAY COUNT in the goodbye (INBOX 1012): no number of days, months or weeks anywhere in it (never \"90 days\")",
+     !/\b\d+\s*(days?|months?|weeks?)\b|\bninety\b|three months/i.test(keep), (keep.match(/[^.]*\b\d+\s*(days?|months?|weeks?)\b[^.]*/i)||[""])[0]);
+/* THE PRIVACY PAGE IS THE SOURCE (locked 21 Nov 2026): the sentence both emails echo must still be on it, word for word.
+   If the page ever changes, this goes red and the emails are re-worded to match, never the other way round. */
+var PRIV=find("venueplay/privacy.html").replace(/<[^>]+>/g," ").replace(/&#39;|&rsquo;/g,"'").replace(/\s+/g," ");
+pass("the privacy page still says it: \"Some time after a venue closes its account, we delete the names and contact details on its player list and members list.\" (and gives no day count there)",
+     PRIV.indexOf("Some time after a venue closes its account, we delete the names and contact details on its player list and members list.")!==-1);
 /* Dean: "remove gflam group from the bottom of it." */
 pass("the holding company and the ABN are NOT on a leaving email",
      d.html.indexOf("Gflam Group")===-1 && d.html.indexOf("ABN")===-1);
-pass("it promises 90 days", d.html.indexOf("90 days")!==-1);
+var dTxt=d.html.replace(/<[^>]+>/g," ").replace(/&#39;/g,"'").replace(/\s+/g," ").replace(/with us for the last [^.]*\./,"with us for the last TENURE.");   // their time with us is not a retention promise
+pass("NO DAY COUNT in the goodbye the cancel sends (INBOX 1012): no \"90 days\" and no other number of days, months or weeks",
+     !/\b\d+\s*(days?|months?|weeks?)\b|\bninety\b|three months/i.test(dTxt), (dTxt.match(/[^.]*\b\d+\s*(days?|months?|weeks?)\b[^.]*/i)||[""])[0]);
 /* The wrap is the last appeal, so it has to actually be in there. Counted rather than
    matched on wording, because the copy inside it will keep changing. */
 pass("it carries their time with venueplay, from the same numbers the wrap read", d.html.indexOf("Your time with venueplay")!==-1);
