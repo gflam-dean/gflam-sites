@@ -28081,6 +28081,11 @@ MUTATIONS = [
      "const notOurs = 'and=(' + HELP_STAFF_TITLES.map(",
      "const notOurs = 'and=(' + HELP_STAFF_TITLES.slice(0, -1).map(",
      'staff text: the autopilot query drops the last title on the list and still passes'),
+    # 2 Dec 2026 (queue/ticket-guard-s1-2dec, review S1): the raw-URL scan knew only '/rest/v1/' + ALIAS; the template form is hand-broken back out.
+    ('help-thread-staff.test.js', 'venueplay-backend/worker/help-thread-staff.test.js',
+     "aliasAlt + '\\\\b|\\\\$\\\\{\\\\s*' + aliasAlt + '\\\\s*\\\\})', 'g');",
+     "aliasAlt + '\\\\b)', 'g');",
+     'staff text: the guard stops seeing a raw REST ticket write to a table name held in a const inside a template URL'),
     # 10 Nov 2026 (Dean's musical bingo live sign-off, builds INBOX 140 + 143): the phone card, the TV, the host.
     ('test-musical-card-10nov.js', 'venueplay/app/musical/play.html',
      '    do{ prev=s; s=s.replace(/\\s+[\\(\\[][^\\(\\)\\[\\]]*[\\)\\]]\\s*$/, "").trim(); } while(s!==prev && s);', '    prev=s;',

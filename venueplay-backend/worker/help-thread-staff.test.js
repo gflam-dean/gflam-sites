@@ -310,7 +310,8 @@ async function customerReplyChecks(label, t, theirWords, ownSubject) {
     while ((m = helper.exec(win)) && m.index < L.length) if (!/select|get|read|seen|patch|delete|count|head/i.test(m[1])) count++;
     var ins = /\bhelpInsertTicket\s*\(/g;
     while ((m = ins.exec(win)) && m.index < L.length) if (!/function\s+$/.test(L.slice(0, m.index)) && !/typeof\s+$/.test(L.slice(0, m.index))) count++;
-    var raw = new RegExp('\\/rest\\/v1\\/(?:vp_help_tickets\\b|[\'"`]\\s*\\+\\s*' + (aliases.length ? '(?:' + aliases.map(function (a) { return a.replace(/\$/g, '\\$'); }).join('|') + ')\\b' : '(?!)') + ')', 'g');
+    var aliasAlt = aliases.length ? '(?:' + aliases.map(function (a) { return a.replace(/\$/g, '\\$'); }).join('|') + ')' : '(?!)';
+    var raw = new RegExp('\\/rest\\/v1\\/(?:vp_help_tickets\\b|[\'"`]\\s*\\+\\s*' + aliasAlt + '\\b|\\$\\{\\s*' + aliasAlt + '\\s*\\})', 'g');   // table name, '/rest/v1/' + ALIAS, or `/rest/v1/${ALIAS}`
     while ((m = raw.exec(win)) && m.index < L.length) count++;
     return count;
   }
@@ -333,10 +334,12 @@ async function customerReplyChecks(label, t, theirWords, ownSubject) {
   /* The scan's own reach, on fixed text (so a scan that stops seeing a form is red here, not only in prove-checks). */
   var probe = ["async function probeA(env) {", "  await sbInsert(", "    env,", "    'vp_help_tickets',", "    { subject: 'x' });", "}",
     "const PROBE_TT = 'vp_help_tickets';", "  await vpaInsert(env, PROBE_TT, { subject: 'x' });", "  await fetch(env.SUPABASE_URL + '/rest/v1/' + PROBE_TT, { method: 'POST' });",
-    "  await vpaPatch(env, PROBE_TT, 'id=eq.1', {});", "  await sbGet(env,\n 'vp_help_tickets', 'select=id');"];
+    "  await vpaPatch(env, PROBE_TT, 'id=eq.1', {});", "  await sbGet(env,\n 'vp_help_tickets', 'select=id');",
+    "  await fetch(`${env.SUPABASE_URL}/rest/v1/${PROBE_TT}`, { method: 'POST' });",
+    "  // rows are kept in vp_help_tickets (the table), read in HQ; no call on this line"];
   var probeAl = tableAliases(probe.join('\n')), probeHits = probe.map(function (_, i) { return writesOn(probe, i, probeAl); });
-  check('the scan sees a write split over lines, a table held in a const (helper and raw URL), and not a patch or read of it',
-    probeAl.join() === 'PROBE_TT' && probeHits.join() === '0,1,0,0,0,0,0,1,1,0,0', [probeAl, probeHits]);
+  check('the scan sees a write split over lines, a table held in a const (helper, raw URL, template URL), and not a patch, a read or a comment naming it',
+    probeAl.join() === 'PROBE_TT' && probeHits.join() === '0,1,0,0,0,0,0,1,1,0,0,1,0', [probeAl, probeHits]);
   var perFn = {};
   sites.forEach(function (s) { var k = s.file + ' ' + s.fn; perFn[k] = (perFn[k] || 0) + 1; });
   var countBad = Object.keys(perFn).filter(function (k) { var f = k.split(' ')[0], fnm = k.split(' ')[1];
