@@ -2581,11 +2581,38 @@
   function stateBadgeFor(v){
     if(!v) return '<span class="badge">Unknown</span>';
     if(isArchived(v)) return '<span class="badge suspend">Archived</span>';
-    if(isCancelling(v)) return '<span class="badge suspend" title="They have cancelled. They keep playing until the end of their paid period or free trial, then it stops.">Cancelled</span>';
+    /* INBOX 1009 (2 Dec 2026): with its last day once the read-only billing_only route has said it (endsLoadFor), e.g. "Cancelled,
+       ends 26 December 2026". Until then, or for a login that cannot see billing, the word alone, never a guessed date. */
+    if(isCancelling(v)){
+      var ends=(S.endsOn && S.endsOn[v.id] && S.endsOn[v.id].date) ? S.endsOn[v.id] : null;
+      return '<span class="badge suspend" title="They have cancelled. They keep playing until the end of their paid period or free trial, then it stops.'
+        + (ends ? ' Last day: '+esc((ends.day ? ends.day+' ' : '')+ends.date)+'.' : '') + '">Cancelled'
+        + (ends ? ', ends '+esc(ends.date) : '') + '</span>';
+    }
     if(v.status==="suspended") return '<span class="badge suspend">'
       + (v.suspended_reason==="nonpayment"?"Unpaid":v.suspended_reason==="ended"?"Ended":"Paused")+'</span>';
     if(S.live && S.live[v.id]) return '<span class="badge live">Live now</span>';
     return '<span class="badge idle">Active</span>';
+  }
+
+  /* THE LAST DAY OF A CANCELLED VENUE (INBOX 1009, 2 Dec 2026). A venue that has cancelled keeps status active until its last day
+     (Northcott: cancelled 26 Nov, on until 26 Dec), so the list said "Cancelled" with no date and the raw status said active. The
+     date comes from the read-only billing_only route (its ends is set only for a venue with cancel_at_period_end, never a renewal
+     date): one light call per cancelling venue on the list, each once, at most 30 a page load, Owner and Accounts only (the route
+     refuses anyone else). No write and no Stripe call here. Its own asked-list, so the Billing and headline asks are unchanged. */
+  function endsLoadFor(vs){
+    if(!canBilling()) return;
+    S.endsOn=S.endsOn||{}; S.endsAsked=S.endsAsked||{};
+    var ids=(vs||[]).filter(function(v){ return v && v.founding_id && isCancelling(v) && !isArchived(v) && !S.endsAsked[v.id]; })
+      .map(function(v){ return v.id; }).slice(0,30);
+    if(!ids.length) return;
+    ids.forEach(function(id){ S.endsAsked[id]=true; });
+    (function next(i){
+      if(i>=ids.length){ renderVenues(); return; }   // one repaint; every id is asked once, so this never loops
+      workerGet("/admin/venue-detail?billing_only=1&venue_id="+encodeURIComponent(ids[i])).then(function(r){
+        if(r && !r.error && r.ends && r.ends.date) S.endsOn[ids[i]]=r.ends;
+      }).catch(function(){}).then(function(){ next(i+1); });
+    })(0);
   }
 
   /* TEST VENUES. Dean, 12 Sep 2026: "our test venues can hide from all the pages maybe just
@@ -2770,6 +2797,7 @@
       return '<span class="badge suspend" title="Last heard from '+mins+' minutes ago. This screen is not receiving anything: the host cannot reach it and neither can Reload TV. It needs a power cycle at the venue.">Screen DOWN '+(hrs>=1? hrs+'h' : mins+'m')+'</span>';
     }
     var capV=capList("venues", list, 100, S.openVenue); list=capV.list;
+    endsLoadFor(list);   // INBOX 1009: "Cancelled, ends <date>" once the read-only route has said the date
     list.forEach(function(v){
       var suspended=v.status==="suspended";
       var inAccount = !v.group_id && v.founding_id && acctCount[v.founding_id]>1;
@@ -4405,7 +4433,7 @@
       var va=v.status!=="suspended";
       var pl = playersCol==="Included" ? (v.included_players!=null?v.included_players:"-") : (v.max_players!=null?v.max_players:(v.included_players!=null?v.included_players:"-"));
       h+='<tr'+(hits[v.id]?' class="ghit"':'')+'><td class="vn">'+esc(v.name)+'</td><td class="mono vt">'+esc(v.slug||"")+'</td><td class="num">'+esc(pl)+'</td>'+
-         '<td>'+(va?'<span class="badge live">Active</span>':'<span class="badge suspend">'+esc(stateWordFor(v))+'</span>')+'</td>'+
+         '<td>'+(va?(isCancelling(v)?stateBadgeFor(v):'<span class="badge live">Active</span>'):'<span class="badge suspend">'+esc(stateWordFor(v))+'</span>')+'</td>'+   // INBOX 1009: a cancelled venue in an account never reads Active
          '<td class="actcell"><button class="mini" data-viewas="'+esc(v.id)+'">View as</button><button class="mini" data-gdetails="'+esc(v.id)+'">Details</button></td></tr>';
     });
     return h+'</tbody></table></div>';
