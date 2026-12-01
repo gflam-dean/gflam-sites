@@ -5311,8 +5311,9 @@ async function vhsHold(env, json, p, why, loginMade) {
       contact_name: p.nm, contact_email: p.e, contact_phone: vpaProspectPhone(p.m) || p.m });
   } catch (e) { t = null; }
   if (!t || !t.id) { console.log('[host-signup] hold ticket not made'); return json({ error: VPS_START_WORDS.blip }, 503); }
-  /* The login was made before the hold: tell HQ in an INTERNAL NOTE, never in the ticket's message (review 2 Dec MUST 1:
-     helpThreadFor quotes t.message under every HQ reply to contact_email, so a line there reaches the host). */
+  /* The login was made before the hold: tell HQ in an INTERNAL NOTE, never in the ticket's message (review 2 Dec MUST 1).
+     helpThreadFor does not quote this ticket's message (its title is on HELP_STAFF_TITLES), but keep staff-only lines
+     in a note anyway, so a renamed title can never send them to the host. */
   if (loginMade) {
     try { await vpaInsert(env, 'vp_help_ticket_notes', { ticket_id: t.id, kind: 'note', author: 'Host sign-up', body: VHS_HOLD_LOGIN_NOTE }, false); } catch (e) { console.log('[host-signup] hold note not made'); }
   }
@@ -25989,8 +25990,9 @@ function helpThreadDate(iso) {
 const HELP_STAFF_CHANNELS = ['phone', 'manual'];
 const HELP_STAFF_TITLES = [
   'Sign-up to check: ',                     // vpsHoldTicket (/start self sign-up held)
-  /* HOST CHAIN TITLES (inactive on this branch: they simply never match until the host sign-up chain merges; host/chain-8-1dec
-     f4572c303). Their creators' messages carry made.reason and "Make the host account in HQ > Host plan". */
+  /* HOST SIGN-UP TITLES (ACTIVE: vhsHold and vhsDoorShut write them). Their messages carry made.reason and "Make the
+     host account in HQ > Host plan", so they are never quoted to the host. Taking one off this list sends HQ's words
+     to the host (tools/test-host-signup-worker.js and help-thread-staff.test.js go red). */
   'Host sign-up to finish: ',               // vhsHold (host sign-up held for HQ)
   'Host sign-up door shut: ',               // vhsDoorShut (the door's hour or day cap; no contact address)
   'Sign-in link ended: ',                   // vpaProspectLinkEndedTicket (VPA_LINK_ENDED_TITLE)

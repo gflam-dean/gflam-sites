@@ -266,8 +266,8 @@ async function customerReplyChecks(label, t, theirWords, ownSubject) {
     'venueplay-api-FULL.js': { vpsHoldTicket: 'Sign-up to check: ', vpqMoreInfo: 'More info wanted: ', vpaProspectDay21Sweep: 'Day 21: ', vpaPauseHeldForHq: 'Not paused, could not warn: ',
       vpaShortLinkMiss: 'Short sign-in links: ', vpaProspectLinkEndedTicket: 'VPA_LINK_ENDED_TITLE', vpaBingoReviewTicket: 'Number bingo review: ', vpbRestartAlert: 'param',
       helpAdminLogCall: 'manual', vpfAlertSweep: 'VPF_LABEL[1]',
-      /* HOST CHAIN (host/chain-8-1dec f4572c303, merging Tuesday): not on this branch, so the scan does not find them yet; named
-         now so the scan checks them the moment the chain merges (their title must be in the creator and caught). */
+      /* HOST CHAIN (merged on host/chain-10-1dec): the scan finds vhsHold and vhsDoorShut in the source; their titles
+         must be in the creator and caught. */
       vhsHold: 'Host sign-up to finish: ', vhsDoorShut: 'Host sign-up door shut: ' },
     'venueplay-game.js': { coasterFlagTicket: 'Coaster page: ', coasterPlayAlert: 'NEW LEAD: Coaster Trivia played at ' },
     'venueplay-sms-hook.js': { smsgAlert: 'param' },
@@ -331,8 +331,8 @@ async function customerReplyChecks(label, t, theirWords, ownSubject) {
   check('every restart alert (vpbRestartAlert) is a manual ticket, and each caller\'s title is listed too',
     restartCalls.length >= 2 && /channel: 'manual'/.test(api.slice(api.indexOf('async function vpbRestartAlert'), api.indexOf('async function vpbRestartAlert') + 900))
     && restartCalls.every(function (c) { return /'Chargeback account asked to restart: '|' has re-signed up'/.test(c); }), restartCalls);
-  /* The host sign-up chain (host/chain-8-1dec f4572c303, merging Tuesday) makes two more tickets of ours. Listed ahead so the
-     list is whole the moment it merges; at that merge the scan above finds vhsHold and vhsDoorShut and they go in OURS. */
+  /* The host sign-up chain (merged on host/chain-10-1dec) makes two more tickets of ours. The scan above finds vhsHold
+     and vhsDoorShut in the source; their titles are on the closed list. */
   check('the host sign-up chain\'s two titles are already on the closed list (vhsHold, vhsDoorShut)',
     helpStaffWrote({ channel: 'web_form', subject: 'Host sign-up to finish: Quiz Co' }) && helpStaffWrote({ channel: 'web_form', subject: 'Host sign-up door shut: no more codes today' }));
   check('the coaster lead alert\'s other title is listed too', helpStaffWrote({ channel: 'web_form', subject: 'Coaster Trivia played at prospect The Pub, Town' }));
