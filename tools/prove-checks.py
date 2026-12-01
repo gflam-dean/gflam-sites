@@ -24018,6 +24018,12 @@ MUTATIONS = [
     ('look-page-in-chrome.test.py', 'venueplay/look.html',
      '--fs-min:15px', '--fs-min:13px',
      'in Chrome, the small print on the look page drops under Dean\'s 15px floor'),
+    # 1 Dec 2026 (builds/row-date-hardcodes-1dec.md): the card check had 'dec' and OFFER-DEC-2026 written in (red from 1 Jan 2027);
+    # it now uses this month's row. Break the month rule so a row ends in its own month: the card check must go red on any date.
+    ('look-page-in-chrome.test.py', 'venueplay/look.html',
+     "    var ended = !!row.ended || !y || nowYM > rowYM || workerOpen === false;",
+     "    var ended = !!row.ended || !y || nowYM >= rowYM || workerOpen === false;",
+     'in Chrome, a look page hides this month\'s offer card in its own month and quotes only the standard rate'),
     ('look-publish.test.py', 'tools/look-publish.py',
      '    return can == 0 or real < min(MIN_REAL_PHOTOS, can)',
      '    return can == 0',
