@@ -133,6 +133,17 @@ def account(w, h, mob, pre=QUOTE, path='/app/billing.html'):
     return tid, sid, up
 
 
+# Every panel's own venue drop-down (.screenpick). Its script shows it with two venues (style.display = ""); the page's
+# one rule keeps it hidden. 'room' = its parent is painted, so a shown drop-down WOULD be seen: the check bites only then.
+PICKS = '''JSON.stringify([].map.call(document.querySelectorAll(".screenpick"),function(e){return {id:e.id,wanted:e.style.display!=="none",
+  room:!!(e.parentNode&&e.parentNode.offsetParent!==null),shown:e.offsetParent!==null&&e.getBoundingClientRect().height>0}}))'''
+
+
+def pick_hidden(sid, want_id):
+    picks = S.json(sid, PICKS, [])
+    return (any(p['id'] == want_id and p['wanted'] and p['room'] for p in picks) and not any(p['shown'] for p in picks)), picks
+
+
 ROWS = '''JSON.stringify([].map.call(document.querySelectorAll(".sumrow"),function(r){var k=r.querySelector(".k"),v=r.querySelector(".v"),s=r.querySelector(".sub");
   var kr=k.getBoundingClientRect(),vr=v.getBoundingClientRect();return {k:k.textContent,v:v.textContent,sub:s?s.textContent:"",
   side:Math.abs(kr.top-vr.top)<14 || (vr.top>kr.top && vr.top-kr.bottom<10),shown:r.offsetParent!==null};}))'''
@@ -178,7 +189,8 @@ try:
             var rb=r.getBoundingClientRect();return {row:{t:Math.round(rb.top),b:Math.round(rb.bottom),r:Math.round(rb.right)},nm:g(".nm b"),step:g(".stepper"),canx:g(".canx"),pad:parseInt(getComputedStyle(r).paddingRight,10)};}))""", [])
         ok('%s: C/E. CONTROL: two venue rows' % where, len(rows_geo) == 2, rows_geo)
         ok('%s: C/E. the players stepper sits on the SAME line as the venue name (tops within 14px), right-aligned in the card' % where,
-           all(abs(r['step']['t'] - r['nm']['t']) <= 14 and abs((r['row']['r'] - r['pad']) - r['step']['r']) <= 2 for r in rows_geo), rows_geo)
+           all(abs(r['step']['t'] - r['nm']['t']) <= 14 and abs((r['row']['r'] - r['pad']) - r['step']['r']) <= 2
+               and r['step']['l'] >= r['nm']['r'] for r in rows_geo), rows_geo)   # beside the name, never under it
         ok('%s: C/E. "Cancel this venue" sits under the stepper, never beside it' % where,
            all(r['canx']['t'] >= r['step']['b'] - 1 for r in rows_geo), rows_geo)
         # From 1100px the rows sit two across (Dean, round 5, 6 Nov 2026: Billing's venue rows two to a row, 12px apart);
@@ -273,6 +285,8 @@ try:
         ok('%s: F. opening Members draws closes Raffles: one fold open at a time' % where,
            [x['open'] for x in f2.get('heads', [])] == [False, True, False, False] and [b['shown'] for b in f2.get('bodies', [])] == [False, True, False, False], f2)
         ok('%s: F. the open fold is not remembered, so the tab opens closed next time (INBOX item 21d)' % where, not f2.get('remembered'), f2)
+        good, picks = pick_hidden(sid, 'mdPickWrap')
+        ok('%s: 8/12. Members draws open: its own drop-down is asked for (two venues) and stays hidden, the one at the top is the only one' % where, good, picks)
         ok('%s: F. the Draws tab is a fraction of its old height with the rest folded (under 2,600px here, was over 11,000 on a phone)' % where, 0 < tall < 2600 and 0 < f2.get('h', 0) < 3200, [tall, f2.get('h')])
         shot(sid, 'draws-folded-%d' % w)
 
@@ -286,6 +300,8 @@ try:
         S.js(sid, 'localStorage.removeItem("vpDrawsFold"); true')
         tab(sid, 'screen')
         S.js(sid, '[].forEach.call(document.querySelectorAll(".scard.fold.folded > .scardhead"),function(h){h.click();}); true')   # the cards fold (Dean, 6 Nov 2026)
+        good, picks = pick_hidden(sid, 'screenPickWrap')
+        ok('%s: 8/12. Screen: its own drop-down is asked for (two venues) and stays hidden, the one at the top is the only one' % where, good, picks)
         S.js(sid, 'document.getElementById("addSlide").click(); document.getElementById("addSlide").click(); true'); time.sleep(0.6)
         geo = S.json(sid, '(function(){var r=document.querySelector("#slides .adslide"),t=r.querySelector(".adthumb").getBoundingClientRect(),f=r.querySelector(".adfields").getBoundingClientRect(),rr=r.getBoundingClientRect();'
                                    'return JSON.stringify({ratio:t.width/t.height,tw:t.width,rw:rr.width,fieldsBelow:f.top>=t.bottom-1,label:getComputedStyle(r.querySelector(".adthumb"),"::before").content});})()', {})

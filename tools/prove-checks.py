@@ -5408,7 +5408,10 @@ MUTATIONS = [
      '<a id="backLink" href="index.html" class="hact hback" title="Back to Play">', '<a id="backLink" href="index.html" class="hback" title="Back to Play">',
      'B: on Game settings the Back link is a bare link again, off the line Help and Sign out share'),
     ('console-hq-5nov-in-chrome.test.py', 'venueplay/app/billing.html',
-     '  .venue .stepper{grid-area:step;justify-self:end}', '  .venue .stepper{grid-area:step;justify-self:start}',
+     # 2 Dec 2026 (builds/row-hq5nov-blind-rows-1dec.md): this row was BLIND. Its old mutation (justify-self end -> start)
+     # moves nothing: the step column is `auto` and .save is display:none until a change, so the column is exactly the
+     # stepper's width. Now it breaks the grid itself: the stepper drops to the line under the name, at the left.
+     '"nm step" "nm save" "canx canx"', '"nm nm" "step save" "canx canx"',
      'C/E: the players stepper floats left under the name instead of sitting on its line at the right'),
     ('console-hq-5nov-in-chrome.test.py', 'venueplay/app/billing.html',
      '        : "It is free until your next bill date, then it is charged a full month like your other venues.";',
