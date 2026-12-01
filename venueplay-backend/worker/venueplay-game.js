@@ -15292,27 +15292,58 @@ async function venueHostPlanHeld(env, venueId, games, authUserId, staff) {
   if (staff && staff.is_admin) return null;
   try {
     assertUuid(venueId, 'venue_id');
-    const links = await sbGet(env, 'vp_host_venues', 'venue_id=eq.' + enc(venueId) + '&status=eq.active&select=host_id,games&limit=1');
+    const links = await vphHoldGet(env, 'vp_host_venues', 'venue_id=eq.' + enc(venueId) + '&status=eq.active&select=host_id,games&limit=1');
     const link = Array.isArray(links) ? links[0] : null;
     const on = (link && Array.isArray(link.games)) ? games.filter(function (g) { return link.games.indexOf(g) >= 0; }) : [];
     if (!on.length) return null;
-    const hosts = await sbGet(env, 'vp_host_accounts', 'id=eq.' + enc(link.host_id) + '&select=auth_user_id,status,plan_on&limit=1');
+    const hosts = await vphHoldGet(env, 'vp_host_accounts', 'id=eq.' + enc(link.host_id) + '&select=auth_user_id,status,plan_on&limit=1');
     const host = Array.isArray(hosts) ? hosts[0] : null;
     if (host && host.auth_user_id && String(host.auth_user_id) === String(authUserId)) return null;
     if (!host || host.status !== 'active' || host.plan_on !== true) return null;
     if (!host.auth_user_id && !VPH_LOCK_WITHOUT_LOGIN) return null;
-    const venues = await sbGet(env, 'vp_venues', 'id=eq.' + enc(venueId) + '&select=founding_id,group_id&limit=1');
+    const venues = await vphHoldGet(env, 'vp_venues', 'id=eq.' + enc(venueId) + '&select=founding_id,group_id&limit=1');
     const venue = Array.isArray(venues) ? venues[0] : null;
     if (venue && (venue.founding_id || venue.group_id)) return null;
     return on;
   } catch (e) {
-    console.error('host plan lock read failed; the game starts as before');
+    console.error('host plan lock read failed (' + vphHoldFailKind(e) + '); the game starts as before');
     return null;
   }
+}
+/* WHAT KIND of lock failure (review F1, builds/review-host-lookup-failsafe-1dec.md): the 8 Dec live log read must tell a
+   time limit hit (the hold flapping at about VPH_HOLD_READ_MS) from a database that said no. One word, never an id, a
+   name or the database's own words: timeout (vphHoldGet's limit), non-ok (the database answered with an error status,
+   sbGet's dbError), garbage (the answer was not JSON), error (anything else: the network, a bad venue id). */
+function vphHoldFailKind(e) {
+  if (e && e.vphTimeout === true) return 'timeout';
+  if (e && e.status === 502) return 'non-ok';
+  if (e && e.name === 'SyntaxError') return 'garbage';
+  return 'error';
 }
 async function venueHostPlanHold(env, venueId, game, authUserId, staff) {
   const held = await venueHostPlanHeld(env, venueId, [game], authUserId, staff);
   return (held && held.indexOf(game) >= 0) ? HOST_PLAN_HOLD_MSG : null;
+}
+/* THE LOCK NEVER HOLDS UP A NIGHT (INBOX 1006 item 1, builds/HOST-LOOKUP-PROOF-1dec.md). With VPH_HOST_PLAN on, every
+   trivia and musical bingo start at EVERY venue waits on the lock's first read (the venue's link), and the console's
+   /host/hosted-by (the Hosted by card) waits on it too. sbGet has no time limit, so a database that hangs used to hang
+   the start with it. Each of the lock's reads now gets VPH_HOLD_READ_MS: a read that has not answered by then throws,
+   the lock's catch answers "nothing held", and the game starts as it would have (fail-open for the game, like every
+   other lock failure). A normal venue makes one read, so at most VPH_HOLD_READ_MS is ever added to its start; a linked
+   venue at most three. The late read is left to finish on its own and nothing waits for it. Only the lock uses this:
+   hand billing's reads (vphRead in the billing Worker) still fail closed. */
+const VPH_HOLD_READ_MS = 750;
+function vphHoldGet(env, table, query) {
+  let timer = null;
+  const late = new Promise(function (resolve, reject) {
+    timer = setTimeout(function () {
+      const e = /** @type {any} */ (new Error('host plan lock read slower than ' + VPH_HOLD_READ_MS + ' ms'));
+      e.vphTimeout = true;   // the catch logs this as 'timeout' (vphHoldFailKind)
+      reject(e);
+    }, VPH_HOLD_READ_MS);
+  });
+  return Promise.race([sbGet(env, table, query), late]).then(function (v) { clearTimeout(timer); return v; },
+                                                             function (e) { clearTimeout(timer); throw e; });
 }
 
 // Verify the player: read X-Player-Token, sha256 it, match vp_players.token_hash.

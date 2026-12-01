@@ -254,7 +254,7 @@ function started() { return DB.vp_games.some(function (g) { return g.status === 
   await hb();
   show('a venue not on any host plan: link reads only, by venue, limited; never the host account', hostReads().length >= 1 && hostReads().every(function (l) { return /vp_host_venues\?venue_id=eq\./.test(l) && /limit=1(&|$)/.test(l); }), hostReads().join(' | '));
   show('the route calls the one lock function (never its own copy of the rule)',
-    /const heldG = await venueHostPlanHeld\(env, venueId, \['trivia', 'musical'\], authUserId, staff\);[^\n]*\n  const heldT = \(heldG && heldG\.indexOf\('trivia'\) >= 0\) \? HOST_PLAN_HOLD_MSG : null;\n  const heldM = \(heldG && heldG\.indexOf\('musical'\) >= 0\) \? HOST_PLAN_HOLD_MSG : null;/.test(SRC) && (SRC.match(/sbGet\(env, 'vp_host_venues'/g) || []).length === 1, (SRC.match(/sbGet\(env, 'vp_host_venues'/g) || []).length);
+    /const heldG = await venueHostPlanHeld\(env, venueId, \['trivia', 'musical'\], authUserId, staff\);[^\n]*\n  const heldT = \(heldG && heldG\.indexOf\('trivia'\) >= 0\) \? HOST_PLAN_HOLD_MSG : null;\n  const heldM = \(heldG && heldG\.indexOf\('musical'\) >= 0\) \? HOST_PLAN_HOLD_MSG : null;/.test(SRC) && (SRC.match(/(?:sbGet|vphHoldGet)\(env, 'vp_host_venues'/g) || []).length === 1, (SRC.match(/(?:sbGet|vphHoldGet)\(env, 'vp_host_venues'/g) || []).length);
   /* review-host-locks S2: ONE read of the venue's link per console load (it was one per game). */
   reset(); ENV.VPH_HOST_PLAN = '1'; DB.vp_host_venues[0].venue_id = '77777777-7777-4777-8777-777777777777';
   await hb();
