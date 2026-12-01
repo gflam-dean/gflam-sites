@@ -1337,9 +1337,9 @@ MUTATIONS = [
      '"prove": "no-such-suite.test.py"',
      'a never-again check nobody has broken on purpose'),
     ('never-again.test.py', 'tools/never-again-map.json',
-     '"gap_until": "2026-12-04"',
-     '"gap_until": "2026-01-01"',
-     'a never-again gap left open past its date'),
+     '{"id": "phone-total-vs-board", "inbox": "288.2", "fault": "phone final score 140 vs board 148 for the same player", "check"',
+     '{"id": "phone-total-vs-board", "inbox": "288.2", "fault": "phone final score 140 vs board 148 for the same player", "status": "gap", "gap_note": "reopened on purpose to see this go red", "gap_until": "2026-01-01", "check"',
+     'the phone-total row reopened as a gap (past its date), no longer held by the guard test'),
     # ---- 22 Nov 2026 (job list row 167): a phone night for the venue's own pattern, "Any 5 numbers", on the rig.
     # Proven 16 Nov 2026 on the test server vp-tests-1: all four broken together, each named check went red (76 of 86), restored.
     ('any5-phone-claim-in-chrome.test.py', 'venueplay/play.html',
@@ -5431,6 +5431,11 @@ MUTATIONS = [
      '    var at=document.createElement("span"); at.className="at"; at.textContent="at "+venue; h.appendChild(at);',
      '    h.textContent=month+" at "+venue;',
      'K: the title is one line again and a pub\'s name splits across lines on a phone'),
+    # 1 Dec 2026 (builds/row-date-hardcodes-1dec.md): K pinned 'October' and went red at 2 am on 1 Dec; it now expects last
+    # month by the Worker's Brisbane night clock. Break the Worker's default month and K must go red on ANY date.
+    ('console-hq-5nov-in-chrome.test.py', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     '  if (!month) month = months[1] || months[0];', '  if (!month) month = months[0];',
+     'K: the report with no month in the address opens on this month (so far), not last month, and the title says so'),
     ('console-hq-5nov-in-chrome.test.py', 'venueplay/app/settings.html',
      '  var scope="group", venueHere="";', '  var scope="venue", venueHere="";',
      'L: This venue is the default again, so a group owner changes one pub when they meant all of them'),
@@ -5789,6 +5794,10 @@ MUTATIONS = [
      "month: 'October',  ended: true },", "month: 'October' },",
      'October ended on 31 October and nobody marked its row ended, so nothing says the page was '
      'checked: /nsw and /offer-oct could be selling $2.50 the Worker no longer honours'),
+    # 1 Dec 2026 (builds/row-offer-ended-1dec.md): November is marked too. The same duty returns each month: dec on 1 Jan 2027.
+    ('no founding page has outlived its own deadline', 'venueplay/app/vp-offer.js',
+     "month: 'November', ended: true },", "month: 'November' },",
+     'November ended on 30 November and its row is not marked ended, the gate red on every tree since 1 December 2026'),
     ('no founding page has outlived its own deadline', 'venueplay/nsw.html',
      "    document.title = document.title.replace(/founding/i, 'now open');\n    standardPage();\n",
      "    document.title = document.title.replace(/founding/i, 'now open');\n",
@@ -11023,7 +11032,7 @@ MUTATIONS = [
     ('signup-source.test.js', 'venueplay/app/vp-offer.js',
      "    if (!y || Number(y[1]) !== d.getUTCFullYear()) return null;",
      "    if (!y) return null;",
-     'in November 2027 the banner shows the 2026 November offer, a code the Worker no longer honours'),
+     'in March 2028 the banner shows the 2027 March offer, a code the Worker no longer honours (re-aimed from November 1 Dec 2026: an ended row cannot show it)'),
     ('signup-source.test.js', 'venueplay/app/vp-offer.js',
      "    var d = new Date((nowMs == null ? Date.now() : nowMs) + 10 * 3600 * 1000);",
      "    var d = new Date((nowMs == null ? Date.now() : nowMs));",
@@ -24013,6 +24022,12 @@ MUTATIONS = [
     ('look-page-in-chrome.test.py', 'venueplay/look.html',
      '--fs-min:15px', '--fs-min:13px',
      'in Chrome, the small print on the look page drops under Dean\'s 15px floor'),
+    # 1 Dec 2026 (builds/row-date-hardcodes-1dec.md): the card check had 'dec' and OFFER-DEC-2026 written in (red from 1 Jan 2027);
+    # it now uses this month's row. Break the month rule so a row ends in its own month: the card check must go red on any date.
+    ('look-page-in-chrome.test.py', 'venueplay/look.html',
+     "    var ended = !!row.ended || !y || nowYM > rowYM || workerOpen === false;",
+     "    var ended = !!row.ended || !y || nowYM >= rowYM || workerOpen === false;",
+     'in Chrome, a look page hides this month\'s offer card in its own month and quotes only the standard rate'),
     ('look-publish.test.py', 'tools/look-publish.py',
      '    return can == 0 or real < min(MIN_REAL_PHOTOS, can)',
      '    return can == 0',
@@ -36285,8 +36300,9 @@ MUTATIONS_LIVE = [
     # The rows moved to /app/vp-offer.js on 29 Oct 2026; the check reads nsw.html and that file together.
     ('all 1 founding page(s) have a live code',
      'venueplay/app/vp-offer.js',
-     # On the November row since 1 Nov 2026: October is marked ended, and an ended row is not asked about.
-     "nov: { code: 'OFFER-NOV-2026',", "nov: { code: 'OFFER-NOV-2027',",
+     # On the January row since 1 Dec 2026: October and November are marked ended, and an ended row is not asked about.
+     # (On the November row it would be blind: a marked row's code is skipped.) Move it on when 'jan' is marked ended.
+     "jan: { code: 'OFFER-JAN-2027',", "jan: { code: 'OFFER-JAN-2028',",
      'a founding page offers a code env.FOUNDING_CODES has never heard of, so the venue is '
      'quoted one price and charged another with no error and no explanation'),
 ]

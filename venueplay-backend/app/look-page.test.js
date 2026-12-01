@@ -80,8 +80,11 @@ ok("the Worker saying the code is closed hides the offer", !L.plan(man(sl(4, 4))
 ok("the Worker unreachable (null): the dates stand", L.plan(man(sl(4, 4)), CODE, { offers: OFFERS, now: DEC15, workerOpen: null }).offer.show);
 ok("a row marked ended (October) is never quoted", !L.offerFor("oct", OFFERS, Date.UTC(2026, 9, 5)).show);
 ok("an unknown offer key is never quoted", !L.offerFor("xyz", OFFERS, DEC15).show && !L.offerFor(undefined, OFFERS, DEC15).show);
-ok("Brisbane time: 11:59pm on 30 November still quotes November", L.offerFor("nov", OFFERS, NOV30_LATE).show);
-ok("...and 12:01am on 1 December (Brisbane) does not", !L.offerFor("nov", OFFERS, NOV30_LATE + 2 * 60000).show);
+// 1 Dec 2026: the November row is marked ended (the gate's 1 Dec duty), so the month-edge pair moved to January's row
+// (builds/row-offer-ended-1dec.md). Move it on again when 'jan' is marked ended.
+var JAN31_LATE = Date.UTC(2027, 0, 31, 13, 59, 0);
+ok("Brisbane time: 11:59pm on 31 January 2027 still quotes January", L.offerFor("jan", OFFERS, JAN31_LATE).show);
+ok("...and 12:01am on 1 February (Brisbane) does not", !L.offerFor("jan", OFFERS, JAN31_LATE + 2 * 60000).show);
 ok("a December email published early (in November) still quotes December", L.offerFor("dec", OFFERS, NOV30_LATE).show);
 
 // ---- the page's words (lowercase venueplay, no em dashes, no October, no phone, no .dev)

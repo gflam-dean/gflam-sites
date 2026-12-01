@@ -37,7 +37,7 @@ Touches no git and no remote. Screenshots with --shots DIR (the after pictures f
 
     python3 tools/console-hq-5nov-in-chrome.test.py [--shots DIR]
 """
-import argparse, json, os, sys, time
+import argparse, datetime, json, os, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
@@ -71,6 +71,38 @@ S.W.seed('vp_venue_staff', (S.W.table('vp_venue_staff') or []) + [{'auth_user_id
          'role': 'host', 'display_name': 'Harry Host', 'permissions': None}])
 S.extra_db['v_vp_prizes_given'] = [{'venue_id': V1, 'prizes_given_count': 5, 'prizes_given_value_cents': 95000,
                                     'cash_given_count': 3, 'cash_given_value_cents': 80000}]
+
+
+MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November',
+          'December']
+
+
+def report_month(now=None):
+    """The month report.html opens on with no month in the address: the billing Worker's rule (vpbMonthReport picks
+    months[1], vprThisMonth is the Brisbane night date, VPR_NIGHT_STARTS_HOUR = 2), so LAST month on the Brisbane clock
+    (UTC+10, no daylight saving) taken 2 hours back: UTC + 8 hours. It was 'October' written in here, and the suite
+    went red at 2 am on 1 Dec 2026 on every tree (builds/row-date-hardcodes-1dec.md). The venue joined 2026-09-01, so
+    there is always a month before this one from Oct 2026 on."""
+    night = ((now or datetime.datetime.now(datetime.timezone.utc)) + datetime.timedelta(hours=8)).date()
+    return MONTHS[(night.replace(day=1) - datetime.timedelta(days=1)).month - 1]
+
+
+# The rule at fixed clocks (UTC), so a wrong rule is red on any day the suite runs, not only on a month's first night.
+# Folded into the K check (no new check, so the ledger's 177 stands): any clock that disagrees turns all three K lines red.
+RULE_BAD = []
+for _utc, _want in (('2026-11-30T13:59', 'October'),     # Mon 30 Nov 23:59 Brisbane
+                    ('2026-11-30T15:59', 'October'),     # Tue 1 Dec 01:59 Brisbane: still the night of 30 Nov
+                    ('2026-11-30T16:00', 'November'),    # Tue 1 Dec 02:00 Brisbane: December's first night
+                    ('2026-12-01T12:00', 'November'),    # Tue 1 Dec 22:00 Brisbane (the red on 1 Dec)
+                    ('2026-12-31T17:00', 'December'),    # Fri 1 Jan 2027 03:00 Brisbane, UTC still 31 Dec: year turn
+                    ('2026-12-31T15:00', 'November'),    # Fri 1 Jan 2027 01:00 Brisbane: still the night of 31 Dec
+                    ('2027-01-31T02:00', 'December'),    # Sun 31 Jan 2027 12:00 Brisbane
+                    ('2027-02-28T16:30', 'February'),    # Mon 1 Mar 2027 02:30 Brisbane: after a 28-day February
+                    ('2028-02-29T13:00', 'January'),     # Tue 29 Feb 2028 23:00 Brisbane: leap day
+                    ('2028-02-29T16:00', 'February')):   # Wed 1 Mar 2028 02:00 Brisbane: after a leap February
+    _at = datetime.datetime.strptime(_utc, '%Y-%m-%dT%H:%M').replace(tzinfo=datetime.timezone.utc)
+    if report_month(_at) != _want:
+        RULE_BAD.append('%s UTC: %s, not %s' % (_utc, report_month(_at), _want))
 
 
 def shot(sid, name, full=True):
@@ -267,6 +299,7 @@ try:
         S.close_tab(tid)
 
         # 9. the monthly report, no venue in the address
+        want_month = {report_month()}   # read either side of the page load: a run across 2 am on the 1st may see either
         tid, sid = S.open('/app/report.html', w, h, mob)
         S.until(sid, '!document.getElementById("emptyState").classList.contains("hidden") || !document.getElementById("body").classList.contains("hidden") || document.getElementById("msg").textContent', 25)
         time.sleep(0.8)
@@ -279,8 +312,10 @@ try:
         ok('%s: 9. the same venue drop-down as every other screen' % where, rep.get('pick') == 1, rep)
         kt = S.json(sid, """(function(){var h=document.getElementById("title"),a=h.querySelector(".at");if(!a)return "{}";var r=document.createRange();r.setStart(h,0);r.setEnd(a,0);var m=r.getBoundingClientRect(),b=a.getBoundingClientRect();
             return JSON.stringify({month:h.firstChild.textContent,at:a.textContent,below:b.top>=m.bottom-2,lines:Math.round(m.height/parseFloat(getComputedStyle(h).lineHeight))});})()""", {})
+        want_month.add(report_month())
         ok('%s: K. the title is the month on one line with "at Deepwater Hotel" under it, so the pub\'s name is never split' % where,
-           kt.get('month') == 'October' and kt.get('at') == 'at Deepwater Hotel' and kt.get('below') and kt.get('lines') == 1, kt)
+           not RULE_BAD and kt.get('month') in want_month and kt.get('at') == 'at Deepwater Hotel' and kt.get('below') and kt.get('lines') == 1,
+           {'saw': kt, 'want_month': sorted(want_month), 'rule_wrong_at': RULE_BAD})
         shot(sid, 'report-%d' % w)
         ok('%s: no script errors on the report' % where, S.js(sid, '(window.__errs||[]).length') == 0, S.js(sid, 'JSON.stringify(window.__errs||[])'))
         S.close_tab(tid)
