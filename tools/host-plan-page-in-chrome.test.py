@@ -162,8 +162,8 @@ try:
     d, r = card(sid, 'Deepwater Hotel'), card(sid, 'The Royal Arms')
     ok('each venue card has a Same as row offering ONLY the other venue, and it is open', d.get('same') and r.get('same') and d.get('opts') == ['The Royal Arms'] and r.get('opts') == ['Deepwater Hotel']
        and d.get('selOff') is False and r.get('goOff') is False, [d, r])
-    ok('Deepwater Hotel shows its two nights and both games ticked; The Royal Arms trivia only, no nights', d.get('nights') == 2 and d.get('boxes') == ['Trivia:True', 'Musical bingo:True']
-       and r.get('nights') == 0 and r.get('boxes') == ['Trivia:True', 'Musical bingo:False'], [d, r])
+    ok('Deepwater Hotel shows its two nights and both games ticked; The Royal Arms trivia only, no nights', d.get('nights') == 2 and d.get('boxes') == ['Trivia:true', 'Musical bingo:true']
+       and r.get('nights') == 0 and r.get('boxes') == ['Trivia:true', 'Musical bingo:false'], [d, r])
     click_in(sid, 'The Royal Arms', 'Copy setup')
     S.until(sid, '!!document.getElementById("vpCopySetupGo")', 8)
     ask = S.js(sid, '(document.getElementById("vpCopySetup")||{}).innerText||""') or ''
@@ -191,7 +191,7 @@ try:
     ok('Deepwater Hotel (the one copied from) is untouched', link_row(L1).get('team_count') == 6 and link_row(L1).get('nights') == NIGHTS, link_row(L1))
     r = card(sid, 'The Royal Arms')
     ok('the page reloads from the Worker and says "Copied from Deepwater Hotel. Team count not changed." under Copy setup, both games ticked, 2 nights',
-       r.get('reuseMsg') == 'Copied from Deepwater Hotel. Team count not changed.' and r.get('boxes') == ['Trivia:True', 'Musical bingo:True'] and r.get('nights') == 2, r)
+       r.get('reuseMsg') == 'Copied from Deepwater Hotel. Team count not changed.' and r.get('boxes') == ['Trivia:true', 'Musical bingo:true'] and r.get('nights') == 2, r)
     p = S.json(sid, PAGE, {}) or {}
     ok('still 14 teams across 2 venues; no sideways scroll at 1280 and no script error', p.get('sub') == 'Quiz Co Rig: 14 teams across 2 venues.' and p.get('wide', 9) <= 1 and p.get('errs') == 0, p)
     S.close_tab(tid)
