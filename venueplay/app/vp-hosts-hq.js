@@ -130,11 +130,21 @@
      different pub before it is made. */
   /* The same name on an old row with NO postcode (fix 2, re-review S-B): maybe another pub anywhere, so asked. */
   function unsureAsk(j) {
-    return "This may be the same pub as " + (j.looks_like || "a pub on venueplay") + " (venue id " + (j.venue_id || "?") + (j.slug ? ", TV address " + j.slug : "") + "). Is it a different pub?";
+    return "This may be the same pub as " + (j.looks_like || "a pub on venueplay") + " (venue id " + (j.venue_id || "?") + (j.slug ? ", TV address " + j.slug : "") + "). Is it a different pub?" + payerWords(j.existing);
   }
   var UNSURE_BUTTONS = { yes: "Yes, make a new one", no: "No" };
-  function looksAsk(name, other) {
-    return name + " looks like " + other + ", already on venueplay. Is " + name + " a different pub? Make it as a new pub?";
+  function looksAsk(name, other, existing) {
+    return name + " looks like " + other + ", already on venueplay. Is " + name + " a different pub? Make it as a new pub?" + payerWords(existing);
+  }
+  /* Who pays for the pub already there (fix 3, re-review SHOULD-1), so a yes is never a blind one: a pub made next to a
+     paying venue that is really the same pub is billed twice. Never suggests linking it. */
+  function payerWords(e) {
+    var st = e && e.status;
+    if (st === "paying") return " It is already a PAYING venue (" + (e.paid_by === "group" ? "in a group" : "own account") + "). A host plan pub made next to it would be billed twice. Only say yes if this is a different pub.";
+    if (st === "closed") return " It is a CLOSED venue.";
+    if (st === "host-billed") return " It is already billed to a host plan. A pub made next to it would be billed twice. Only say yes if this is a different pub.";
+    if (st === "free") return "";
+    return " Who pays for it could not be read. Only say yes if this is a different pub.";
   }
   function shellDone(j) {
     var sh = j.shell || {};
@@ -471,7 +481,7 @@
           });
         }
         if (!j || j.code !== "shell_looks_like" || flags.not_same) return j;
-        return ask(looksAsk(sf.name, j.looks_like || "a pub")).then(function (y2) {
+        return ask(looksAsk(sf.name, j.looks_like || "a pub", j.existing)).then(function (y2) {
           if (!y2) return j;
           flags.not_same = true; return send().then(follow);
         });

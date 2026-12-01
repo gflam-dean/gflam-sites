@@ -30947,7 +30947,23 @@ async function vphShellRows(env, venueId) {
 function vphShellWhere(v) {
   return 'Looks like ' + v.name + ' (' + [v.postcode || v.suburb || '', v.slug ? 'TV address ' + v.slug : ''].filter(Boolean).join(', ') + ')';
 }
+/* Who pays for the venue already there (fix 3, re-review SHOULD-1), so HQ's "is it a different pub?" says it before a
+   yes: a pub made next to a PAYING venue that is really the same pub is billed twice. The payer is read the way
+   venue-link reads it (founding_id = its own account, code own_billing; group_id = a group). A row without the billing
+   columns is 'unknown', never 'free'. */
+function vphShellExisting(v) {
+  const known = v && ('founding_id' in v) && ('group_id' in v) && ('host_account_id' in v);
+  const status = !known ? 'unknown' : v.closed_at ? 'closed' : (v.founding_id || v.group_id) ? 'paying' : v.host_account_id ? 'host-billed' : 'free';
+  const out = { id: v.id, name: v.name, tv_address: v.slug || null, status: status };
+  if (status === 'paying') out.paid_by = v.founding_id ? 'own account' : 'group';
+  return out;
+}
 function vphShellExists(list, hostId, code) {
+  const out = vphShellExistsWords(list, hostId, code);
+  out.existing = vphShellExisting(list.find((x) => x.id === out.venue_id));
+  return out;
+}
+function vphShellExistsWords(list, hostId, code) {
   const rank = (v) => v.closed_at ? 4 : v.founding_id ? 0 : v.group_id ? 1 : (v.host_account_id || null) === hostId ? 3 : 2;
   const v = list.slice().sort((x, y) => rank(x) - rank(y) || vphMadeOrder(x, y))[0];
   const id = ' Venue id ' + v.id + '.';
@@ -30982,11 +30998,16 @@ function vphMadeOrder(x, y) {
 const VPH_SHELL_KIND_WORDS = ['hotel', 'tavern', 'pub', 'inn', 'bar', 'bistro'];
 /* The name's core: kind words off, and a trailing suburb ('Royal Hotel Tugun' typed in Tugun is 'royal'; fix 2, re-review
    S-C). suburbs = the typed suburb and the row's own, when it has one. */
+/* Short forms of a place word, as whole words only ('St Kilda' and 'St. Kilda' are 'saint kilda'; 'Stanley' is untouched)
+   (fix 3, re-review MUST-1). 'St' can also mean street: that only ever ADDS an ask, because the loose key decides asks,
+   never a refusal. */
+const VPH_SHELL_SHORT_WORDS = { st: 'saint', mt: 'mount', pt: 'port', ft: 'fort' };
+function vphShellLongWords(w) { return w.map((x) => VPH_SHELL_SHORT_WORDS[x] || x); }
 function vphShellLooseKey(name, suburbs) {
   const k = vpVenueKey(name);
-  let w = k.split('-').filter((x) => x && VPH_SHELL_KIND_WORDS.indexOf(x) < 0);
+  let w = vphShellLongWords(k.split('-').filter((x) => x && VPH_SHELL_KIND_WORDS.indexOf(x) < 0));
   (suburbs || []).forEach((sb) => {
-    const sw = vpVenueKey(sb).split('-').filter(Boolean);
+    const sw = vphShellLongWords(vpVenueKey(sb).split('-').filter(Boolean));
     if (sw.length && w.length > sw.length && w.slice(-sw.length).join('-') === sw.join('-')) w = w.slice(0, -sw.length);
   });
   return w.join('-') || k;
@@ -31035,6 +31056,8 @@ async function vphShellTwins(env, name, suburb, state, postcode) {
     else if (m === 'unsure') out.unsure.push(v);
     else if ((pcOk || sameSub) && mine === theirs) out.loose.push(v);
     else if ((pc === postcode || sameSub) && vphShellCoreWithin(mine, theirs)) out.loose.push(v);
+    /* The same words in another order ('Tugun Club' beside 'Club Tugun') at the same postcode or suburb (fix 3, MUST-1). */
+    else if ((pc === postcode || sameSub) && mine.split('-').sort().join('-') === theirs.split('-').sort().join('-')) out.loose.push(v);
   });
   out.strict = out.same.concat(out.unsure);
   return out;
