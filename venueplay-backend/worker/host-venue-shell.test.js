@@ -865,7 +865,7 @@ function texts() { return LOG.filter(function (l) { return /sms|twilio|messageme
     m5b.every(function (r) { return r.status === 409 && r.body.code === 'shell_looks_like' && r.body.venue_id === GS5 && r.body.look_alikes[0].id === GS5; })
     && m5b[1].body.existing.status === 'host-billed', m5b.map(function (r) { return [r.status, r.body.code, r.body.looks_like, r.body.existing]; }));
   check('...closeness is explicit: the same core = 3, the same words in another order = 2, one core inside the other = 1, and the sort is closeness, then here before no postcode (fix 6), then the words as typed, then payer, then made order',
-    /_near: 3, _typed: typed \}\)\);[\s\S]{0,200}vphShellCoreWithin\(mine, theirs\)\) out\.loose\.push\(Object\.assign\(\{\}, v, \{ _near: 1, _typed: typed \}\)\);[\s\S]{0,400}\{ _near: 2, _typed: typed \}\)\);/.test(SRC)
+    /_near: 3, _typed: typed \}\)\);[\s\S]{0,600}\(vphShellCoreWithin\(mine, theirs\) \|\| vphShellCoreWithin\(rawMine, rawTheirs\)\)\) out\.loose\.push\(Object\.assign\(\{\}, v, \{ _near: 1, _typed: typed \}\)\);[\s\S]{0,400}\{ _near: 2, _typed: typed \}\)\);/.test(SRC)
     && /\(\(y\._near \|\| 0\) - \(x\._near \|\| 0\)\) \|\| \(\(y\._here \|\| 0\) - \(x\._here \|\| 0\)\) \|\| \(\(y\._typed \|\| 0\) - \(x\._typed \|\| 0\)\) \|\| \(vphShellAskRank\(x, hostId\) - vphShellAskRank\(y, hostId\)\) \|\| vphMadeOrder\(x, y\)/.test(SRC));
   // Within one closeness, the words AS TYPED first: Port Douglas and Point Douglas both fold to 'pt-douglas'.
   world();
@@ -1052,13 +1052,13 @@ function texts() { return LOG.filter(function (l) { return /sms|twilio|messageme
   check('...those weaker rules (word dropped, spelling slip, initials, compact core inside) ask only at the typed postcode or suburb: beside a NO-postcode row they are made', far6.length === 0, far6);
   // The false-ask guard: different pubs sharing a short compact core, or a core inside a longer WORD.
   var GUARD6 = [['Bridgewater Inn', 'Bridge Hotel'], ['Anchorage Bar', 'Anchor Inn'], ['Crowne Plaza Bar', 'Crown Hotel'], ['Starfish Bar', 'Star Hotel'], ['Lionheart Bar', 'Red Lion'],
-    ['Kingsford Arms', 'Kings Arms'], ['Royale Bar', 'Royal Oak'], ['Club Noosa', 'Noosa Heads Surf Club'], ['Marina Hotel', 'Marine Hotel'], ['Seagull Bar', 'Seaview Hotel']], g6 = [];
+    ['Kingsford Arms', 'Kings Arms'], ['Royale Bar', 'Royal Oak'], ['Club Noosa', 'Noosa Heads Surf Club'], ['Seagull Bar', 'Seaview Hotel']], g6 = [];
   for (var gi = 0; gi < GUARD6.length; gi++) {
     one6(GUARD6[gi][1], '4220', { founding_id: 'f-g6' });
     var gr = await shell({ name: GUARD6[gi][0], suburb: 'Bilinga', postcode: '4220', request_id: null });
     if (gr.status !== 200) g6.push(GUARD6[gi][0] + ' ~ ' + GUARD6[gi][1] + ':' + gr.body.code);
   }
-  check('false-ask guard: different pubs at ONE postcode sharing a short compact core or a core inside a longer word (Bridgewater/Bridge, Anchorage/Anchor, Crowne Plaza/Crown, Starfish/Star, Lionheart/Red Lion, Kingsford/Kings Arms, Royale/Royal Oak, Club Noosa/Noosa Heads Surf Club, Marina/Marine, Seagull/Seaview): all MADE',
+  check('false-ask guard: different pubs at ONE postcode sharing a short compact core or a core inside a longer word (Bridgewater/Bridge, Anchorage/Anchor, Crowne Plaza/Crown, Starfish/Star, Lionheart/Red Lion, Kingsford/Kings Arms, Royale/Royal Oak, Club Noosa/Noosa Heads Surf Club, Seagull/Seaview): all MADE (Marina/Marine moved to an ASK in fix 8, section 6i)',
     g6.length === 0, g6);
   var ACC6 = [['Kirra SLSC', 'Kirra Surf Club'], ['Espy', 'Esplanade Hotel'], ['The Espy', 'Esplanade Hotel'], ['Sir Joe Banks Hotel', 'Sir Joseph Banks Hotel'], ['Hotel Eighteen Eighty Eight', 'Hotel 1888']], acc6 = [];
   for (var ai = 0; ai < ACC6.length; ai++) {
@@ -1070,7 +1070,7 @@ function texts() { return LOG.filter(function (l) { return /sms|twilio|messageme
     acc6.every(function (x) { return /:200$/.test(x); }), acc6);
   check('...the helpers on their own: compact inside needs 6 letters and word edges; one edit needs 8 letters (a plural s needs 4); a dropped word keeps 2 words or 7 letters; initials need 3 words',
     vphShellCompactWithin('kurri-kurri', 'kurrikurri-sports') && !vphShellCompactWithin('bridge', 'bridgewater') && !vphShellCompactWithin('royal', 'royal-oak')
-    && vphShellOneEdit('cafe-royal', 'cafe-royale') && !vphShellOneEdit('pelican', 'pelicans-x') && vphShellOneEdit('ship', 'ships') && !vphShellOneEdit('tug', 'tugs') && !vphShellOneEdit('marina', 'marine')
+    && vphShellOneEdit('cafe-royal', 'cafe-royale') && !vphShellOneEdit('pelican', 'pelicans-x') && vphShellOneEdit('ship', 'ships') && !vphShellOneEdit('tug', 'tugs') && !vphShellOneEdit('caxon', 'caxtin')
     && vphShellWordSubset('duke-edinburgh', 'duke-of-edinburgh') && vphShellWordSubset('sundowner-motor', 'sundowner-motel') && !vphShellWordSubset('noosa', 'noosa-hds-surf') && !vphShellWordSubset('club-noosa', 'noosa-hds-surf-club')
     && vphShellInitials('currumbin-returned-svcs-league', 'currumbin-rsl') && !vphShellInitials('ab-cd', 'ac'));
 
@@ -1095,18 +1095,18 @@ function texts() { return LOG.filter(function (l) { return /sms|twilio|messageme
     && vphShellLooseKey('Brew Bar', []) === 'brew' && vphShellLooseKey('Servicemen Club', []) === 'servicemen-club' && vphShellLooseKey('Story Bridge Hotel', []) === 'story-br' && vphShellLooseKey('Kirra Beach Hotel', []) === 'kirra-bch',
     [vphShellLooseKey('Creekside Hotel', []), vphShellLooseKey('Story Bridge Hotel', [])]);
   // SHOULD-1 (c): one letter added or dropped from 6 letters, changed from 7; the fix 6 guard (Marina/Marine) holds.
-  var oe7 = await asks6([['Regata Hotel', 'Regatta Hotel'], ['Waterlo Hotel', 'Waterloo Hotel'], ['Regetta Hotel', 'Regatta Hotel'], ['Clocktowr Hotel', 'Clocktower Hotel']], { founding_id: 'f-oe7' });
+  var oe7 = await asks6([['Regata Hotel', 'Regatta Hotel'], ['Waterlo Hotel', 'Waterloo Hotel'], ['Regetta Hotel', 'Regatta Hotel'], ['Clocktowr Hotel', 'Clocktower Hotel'], ['Marina Hotel', 'Marine Hotel']], { founding_id: 'f-oe7' });
   var ng7 = [];
-  for (var n7 = 0; n7 < 3; n7++) {
-    var pr7 = [['Marina Hotel', 'Marine Hotel'], ['Crowne Bar', 'Crown Hotel'], ['Caxon Hotel', 'Caxton Hotel']][n7];
+  for (var n7 = 0; n7 < 2; n7++) {
+    var pr7 = [['Crowne Bar', 'Crown Hotel'], ['Caxon Hotel', 'Caxton Hotel']][n7];
     one6(pr7[1], '4220', { founding_id: 'f-ng7' });
     var nr7 = await shell({ name: pr7[0], suburb: 'Bilinga', postcode: '4220', request_id: null });
     if (nr7.status !== 200) ng7.push(pr7[0] + ':' + nr7.status);
   }
-  check('one letter added or dropped from 6 letters ("Regata", "Waterlo"), changed from 7 ("Regetta"): ASKED naming the twin; "Marina" beside "Marine" (a change at 6), "Crowne" beside "Crown" and "Caxon" beside "Caxton" (5 letters) are MADE',
+  check('one letter added or dropped from 6 letters ("Regata", "Waterlo"), changed from 7 ("Regetta"), and since fix 8 changed at 6 ("Marina" beside "Marine"): ASKED naming the twin; "Crowne" beside "Crown" and "Caxon" beside "Caxton" (5 letters) are MADE',
     oe7.length === 0 && ng7.length === 0, [oe7, ng7]);
-  check('...the helper on its own: regata/regatta and waterlo/waterloo yes, regetta/regatta yes, marina/marine no, caxon/caxton no, crowne/crown no',
-    vphShellOneEdit('regata', 'regatta') && vphShellOneEdit('waterlo', 'waterloo') && vphShellOneEdit('regetta', 'regatta') && !vphShellOneEdit('marina', 'marine') && !vphShellOneEdit('caxon', 'caxton') && !vphShellOneEdit('crowne', 'crown'));
+  check('...the helper on its own: regata/regatta and waterlo/waterloo yes, regetta/regatta yes, marina/marine yes (fix 8), caxon/caxton no, crowne/crown no',
+    vphShellOneEdit('regata', 'regatta') && vphShellOneEdit('waterlo', 'waterloo') && vphShellOneEdit('regetta', 'regatta') && vphShellOneEdit('marina', 'marine') && !vphShellOneEdit('caxon', 'caxton') && !vphShellOneEdit('crowne', 'crown'));
   // SHOULD-1 (d): the club-word guard on a word dropped or added.
   var cg7 = [];
   for (var c7 = 0; c7 < 3; c7++) {
@@ -1127,6 +1127,41 @@ function texts() { return LOG.filter(function (l) { return /sms|twilio|messageme
   var hl7 = (h7.body.look_alikes || []).map(function (e) { return e.id; });
   check('NOTE-2 the suburb half of _here: "Kirra Beach Pub" typed in Kirra at 4226 beside a row IN Kirra (4225, billed to another host) and an old no-postcode PAYING row of the same core: the Kirra row is named FIRST (here by suburb), both listed, nothing written',
     h7.status === 409 && h7.body.code === 'shell_looks_like' && hl7.length === 2 && hl7[0] === U(7700) && hl7[1] === U(7701) && writes().length === 0, [h7.status, h7.body.code, hl7]);
+
+  section('6i. FIX 8 (re-review 7 MUST-1 + SHOULD-1): one core inside the other AS TYPED too; every short form keeps chain-3\'s asks; one letter changed at 6');
+  // MUST-1: 'creek' folds to 'ck' (2 letters, under the core-inside 3), and 'creek' is under the as-typed compact 6.
+  var ck8 = await asks6([['Creek Tavern', 'Currumbin Creek Tavern'], ['Currumbin Creek Tavern', 'Creek Tavern'], ['Creek Hotel', 'Mudgeeraba Creek Tavern'], ['Mudgeeraba Creek Hotel', 'Creek Tavern']], { founding_id: 'f-ck8' });
+  check('MUST-1 "Creek Tavern" beside "Currumbin Creek Tavern" and the other way round, "Creek Hotel" / "Mudgeeraba Creek Hotel" beside the other (one postcode): ASKED naming the PAYING row (fix 7 made them: creek folds to 2 letters), nothing written',
+    ck8.length === 0, ck8);
+  one6('Mudgeeraba Creek Tavern', '4220', { founding_id: 'f-md8' }, [{ name: 'Creek Hotel', postcode: '4220' }]);
+  var md8 = await shell({ name: 'Mdugeeraba Creek Tavern', suburb: 'Bilinga', postcode: '4220', request_id: null });
+  check('...the reviewer\'s "Mdugeeraba Creek Tavern" beside "Mudgeeraba Creek Tavern" and a "Creek Hotel": ASKED again (as on chain-3), nothing written',
+    md8.status === 409 && md8.body.code === 'shell_looks_like' && writes().length === 0, [md8.status, md8.body.code, (md8.body.look_alikes || []).map(function (e) { return e.name; })]);
+  // The table: EVERY short form, long and short spellings of 3 letters or more, 'X Tavern' beside 'Currumbin X Tavern' both ways.
+  var SF8 = ['saint', 'street', 'mount', 'port', 'point', 'fort', 'road', 'avenue', 'ave', 'parade', 'pde', 'terrace', 'tce', 'highway', 'hwy', 'lane', 'place', 'court', 'crescent', 'cres', 'drive', 'boulevard', 'blvd',
+    'heads', 'hds', 'services', 'svcs', 'victoria', 'vic', 'service', 'creek', 'crk', 'beach', 'bch', 'bridge', 'brdg', 'bdge'];
+  var sfSrc8 = (/const VPH_SHELL_SHORT_WORDS = Object\.freeze\(Object\.assign\(Object\.create\(null\), \{([\s\S]*?)\}\)\);/.exec(SRC) || [, ''])[1];
+  var keys8 = (sfSrc8.match(/([a-z]+):/g) || []).map(function (x) { return x.slice(0, -1); }), tbl8 = [], miss8 = keys8.filter(function (k) { return SF8.indexOf(k) < 0; });
+  SF8.forEach(function (w) { var X = w[0].toUpperCase() + w.slice(1); tbl8.push([X + ' Tavern', 'Currumbin ' + X + ' Tavern'], ['Currumbin ' + X + ' Tavern', X + ' Tavern']); });
+  var tb8 = await asks6(tbl8, { founding_id: 'f-tb8' });
+  check('the short-form TABLE: for every word the fold maps (saint ... bdge) and every short form of 3 letters or more (ave, pde, tce, hwy, cres, blvd, hds, svcs, vic, crk, bch, brdg, bdge), "X Tavern" beside "Currumbin X Tavern" at one postcode, both ways: ASKED naming the PAYING row (' + tbl8.length + ' pairs; no fold may take an ask away); every word in the map is in the table',
+    tb8.length === 0 && keys8.length === 27 && miss8.length === 0 && tbl8.length === 74, [tb8, miss8, keys8.length]);
+  check('...the 2-letter short forms typed as such ("St Tavern", "Ck Tavern", "Br Tavern" beside "Currumbin St / Ck / Br Tavern") are too thin to ask about, as they were on chain-3: vphShellCoreWithin still needs 3 letters',
+    !vphShellCoreWithin('st', 'currumbin-st') && !vphShellCoreWithin('ck', 'currumbin-ck') && vphShellCoreWithin('creek', 'currumbin-creek') && vphShellCoreWithin('ck-bar', 'currumbin-ck-bar'));
+  // SHOULD-1: one letter CHANGED at 6 letters.
+  var ch8 = await asks6([['Albian Hotel', 'Albion Hotel'], ['Empore Hotel', 'Empire Hotel'], ['Anchir Inn', 'Anchor Inn'], ['Oxfird Tavern', 'Oxford Tavern'], ['Regant Hotel', 'Regent Hotel'], ['Normam Hotel', 'Norman Hotel'],
+    ['Tivili Bar', 'Tivoli Bar'], ['Oriant Hotel', 'Orient Hotel'], ['Exiter Hotel', 'Exeter Hotel'], ['Palice Hotel', 'Palace Hotel'], ['Marime Hotel', 'Marine Hotel']], { founding_id: 'f-ch8' });
+  check('SHOULD-1 one letter CHANGED at 6 letters: Albian, Empore, Anchir, Oxfird, Regant, Normam, Tivili, Oriant, Exiter, Palice, Marime beside their PAYING twin at one postcode: ASKED naming it, nothing written',
+    ch8.length === 0, ch8);
+  var mo8 = await asks6([['Marina Hotel', 'Marine Hotel'], ['Orange Hotel', 'Grange Hotel']], { founding_id: 'f-mo8' });
+  var far8 = [];
+  for (var f8 = 0; f8 < 2; f8++) {
+    one6(['Albion Hotel', 'Grange Hotel'][f8], null, { founding_id: 'f-far8' });
+    var fr8 = await shell({ name: ['Albian Hotel', 'Orange Hotel'][f8], suburb: 'Bilinga', postcode: '4220', request_id: null });
+    if (fr8.status !== 200) far8.push(fr8.status);
+  }
+  check('...the price, by decision (an ask costs HQ one tap, a missed twin a double bill): "Marina" beside "Marine" and "Orange" beside "Grange" at ONE postcode are now ASKED; beside a NO-postcode row a change at 6 is still made (here only)',
+    mo8.length === 0 && far8.length === 0, [mo8, far8]);
 
   section('7. THE WORKER\'S SHAPE: one link path, routes behind the switch');
   check('venue-link and the shell share ONE link core (vphVenueLinkCore), so every refusal is the same',
