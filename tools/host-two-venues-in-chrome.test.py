@@ -65,6 +65,7 @@ LINE = re.search(r"\nconst VPH_ACCOUNT_LINE = '([^'\n]+)';\n", API).group(1)
 NO_ACCOUNT = 'No billing account found for this login.'
 NOW_MS = calendar.timegm(datetime.datetime(2026, 12, 15, 2, 0, 0).timetuple()) * 1000   # 15 Dec 2026 12:00 Brisbane
 JAN, FEB = '2027-01-01', '2027-02-01'
+MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 NAME = 'Quiz Co Two'
 MOBILE = '0491 570 156'
 HUID2 = '6c100000-0000-4000-8000-000000000002'   # (c) only: the host's login moved aside so this login is an OWNER
@@ -320,11 +321,16 @@ def part1():
         ok('HQ: only Harbour Arms\' row is left, and Preview January bills Harbour Arms alone: "%s"' % want,
            rows == [L2] and n == 5 and nv == 1 and m == want, [rows, m, n, nv])
         S.close_tab(tid)
+        # The day the Worker wrote on the ended link, in Brisbane: venue-end stamps ended_at with new Date(), which this rig's
+        # fixed clock ({ask:'now'} fixes Date.now only) leaves on the wall clock.
+        end_ms = calendar.timegm(datetime.datetime.strptime(links()[P1]['ended_at'][:19], '%Y-%m-%dT%H:%M:%S').timetuple()) + 10 * 3600
+        ed = datetime.datetime.utcfromtimestamp(end_ms)
+        TAKEN = 'Taken off on %d %s %d. It stays on this month\'s bill.' % (ed.day, MONTHS[ed.month - 1], ed.year)
         tid, sid, p = host_page()
         left = S.json(sid, r'''JSON.stringify([].map.call(document.querySelectorAll("#hpBody [data-hp-left]"), function(c){ return [c.querySelector("h2").textContent, c.querySelector("p.note").textContent]; }))''', []) or []
-        ok('the host page: "5 teams across 1 venue.", Harbour Arms live, Creek Tavern on its own "Taken off on 15 December 2026. It stays on this month\'s bill." card',
+        ok('the host page: "5 teams across 1 venue.", Harbour Arms live, Creek Tavern on its own "Taken off on <the day>. It stays on this month\'s bill." card',
            p.get('sub') == NAME + ': 5 teams across 1 venue.' and card(sid, P2N).get('left') is False and card(sid, P2N).get('teams') == '5'
-           and left == [[P1N, 'Taken off on 15 December 2026. It stays on this month\'s bill.']], [p, left])
+           and left == [[P1N, TAKEN]], [p, left])
         S.close_tab(tid)
 
         print('\nf. Nothing sent, nothing written to Stripe, nothing deleted; then the exact controls')
@@ -475,8 +481,9 @@ def part2():
         w1, w2 = R.json(tv1, TVHB) or {}, R.json(tv2, TVHB) or {}
         ok('Creek Tavern\'s TV: the trivia game, "Hosted by %s"' % NAME, w1.get('hb') is True and w1.get('name') == NAME and 'trivia' in (w1.get('src') or ''), w1)
         ok('Harbour Arms\' TV: the musical bingo game, "Hosted by %s"' % NAME, w2.get('hb') is True and w2.get('name') == NAME and 'musical' in (w2.get('src') or ''), w2)
+        # The picture's address, as G1's TV suite checks it: the rig's fake storage host serves no bytes, so the image never paints.
         ok('the host\'s logo (uploaded once) is on BOTH TVs, from our own venue-logos/hosts/<login>/ storage',
-           w1.get('logo') == logo_url and w2.get('logo') == logo_url and w1.get('logoShown') is True and w2.get('logoShown') is True
+           w1.get('logo') == logo_url and w2.get('logo') == logo_url
            and '/venue-logos/hosts/%s/' % LINKED['uid'] in logo_url, [w1, w2])
         # Creek Tavern's trivia still runs: its first question goes to ITS TV, Harbour Arms' TV stays on musical bingo.
         js(c1, 'setTimeout(function(){ document.getElementById("startBtn").click(); }, 0); true'); time.sleep(1)
