@@ -20,6 +20,11 @@ pipe, the hq_scenario business), signed in as an owner admin, and does what HQ d
             look-alike ask is on the page and names Deepwater Hotel; Cancel makes nothing and the red words carry the
             venue id
   real      a REAL pub: made, and the card shows Real + "Games wait for Terms section 6"
+  unsure    the same name as an old row with NO postcode (Old Mill Tavern): the "may be the same pub" ask with its own
+            "Yes, make a new one" button; No makes nothing, Yes makes it (confirm_different, exactly true)
+  closed    the same name at the same postcode as a CLOSED venue: a hard stop in red, never a second ask
+  controls  one text through the SMS hook, one through Mobile Message / ClickSend and one email, sent by the Worker's own
+            senders, are each seen by the capture, so "no text went out" can go red
   phone     at 390x844 the Hosts pane has no sideways scroll, and no script error anywhere
 
 The rig's fake database has no column defaults, so after each make the suite gives the new host and link rows the
@@ -27,11 +32,17 @@ defaults migration 235 gives them (status active, started_at, plan_on false, pen
 suites' fakes do. Migration 247's one-payer rule is NOT modelled here (host-billing-parent.test.js and
 host-venue-shell.test.js model it); this suite is the browser half.
 
+NOTHING SENT, AND THE CHECK CAN SEE IT (fix 1, review-host-proof-b-1dec F1): the rig's Worker is given the SMS hook
+address and fake Mobile Message and ClickSend logins, as live has them, so a text from any of the three would be tried;
+every try is recorded (billing-stdio.js: the hook in texts, the providers in sms, anything the outbox guard answers
+itself in outbox) and every email the fake Resend takes. The venues are given host_account_id and closed_at (null) as
+the real table has them after 247, so the Worker reads who pays as it does live (it read 'unknown' without them).
+
 Takes the heavy lock first (VP_WAIT_LOCK seconds to wait): one Chrome suite at a time.
 
     python3 tools/hq-hosts-in-chrome.test.py
 """
-import datetime, json, os, sys, time
+import datetime, json, os, re, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
@@ -59,6 +70,20 @@ def ok(label, good, detail=''):
 S = admin_site.Site(extra_db=hq_scenario.extra_db(), live_tables=['vp_admin_audit'])
 hq_scenario.seed(S)
 W = S.W
+# Live has every sender set up: so does this rig (fake addresses and logins; nothing leaves, every try is recorded).
+W.env(SEND_SMS_HOOK_URL='https://sms-hook.rig/', SEND_SMS_HOOK_SECRET='dGVzdC1zZWNyZXQtb25seQ==',
+      MOBILEMESSAGE_USERNAME='rig-mm-user', MOBILEMESSAGE_PASSWORD='rig-mm-pass',
+      CLICKSEND_USERNAME='rig-cs-user', CLICKSEND_API_KEY='rig-cs-key')
+OLD_MILL, SHUT_ARMS = '33333333-3333-4333-8333-000000000001', '33333333-3333-4333-8333-000000000002'
+_vs = W.table('vp_venues')
+for _v in _vs:   # the real table's columns after 247: null where unset, so who pays is read as live reads it
+    _v.setdefault('host_account_id', None)
+    _v.setdefault('closed_at', None)
+_base = {'au_state': 'QLD', 'status': 'active', 'founding_id': None, 'group_id': None, 'host_account_id': None, 'closed_at': None,
+         'timezone': 'Australia/Brisbane', 'max_players': 60, 'created_at': '2026-03-01T00:00:00Z'}
+W.seed('vp_venues', _vs + [
+    dict(_base, id=OLD_MILL, name='Old Mill Tavern', slug='old-mill-tavern', postcode=None, suburb=None),          # an old row, no postcode
+    dict(_base, id=SHUT_ARMS, name='Shut Arms Hotel', slug='shut-arms-hotel', postcode='4223', closed_at='2026-10-01T00:00:00Z')])
 
 
 def js(sid, e):
@@ -91,8 +116,19 @@ def msg(sid, key):
     return js(sid, '(function(){var m=document.querySelector(\'[data-vph-msg="%s"]\'); return m ? {t:m.textContent, red:/255, 107, 107|#FF6B6B/i.test(m.getAttribute("style")||"")} : null;})()' % key)
 
 
+def outbox():
+    return W._send({'ask': 'outbox'})['body'] or []
+
+
 def texts():
-    return W._send({'ask': 'texts'})['body']
+    """EVERY text the Worker tried: the SMS hook, Mobile Message / ClickSend / any sms host, and any the outbox guard answered."""
+    return (W._send({'ask': 'texts'})['body'] + W._send({'ask': 'sms'})['body']
+            + [o for o in outbox() if not re.search('resend', str(o.get('host') or ''), re.I)])
+
+
+def emails():
+    """EVERY email the Worker tried: the fake Resend, and any the outbox guard answered."""
+    return W.sent() + [o for o in outbox() if re.search('resend', str(o.get('host') or ''), re.I)]
 
 
 def defaults():
@@ -133,7 +169,7 @@ def shell_form(sid, hid, name, suburb, pc, real):
 
 
 try:
-    sent0, texts0 = len(W.sent()), len(texts())
+    sent0, texts0 = len(emails()), len(texts())
 
     print('\n1. SWITCHED OFF (as live today): no Hosts tab')
     tid, sid = S.open('/app/hq.html?as=admin', 1280, 1000)
@@ -191,7 +227,7 @@ try:
        and hs[0].get('mobile') == '0491 570 005' and hs[0].get('trading_name') == 'Cass Trivia', hs)
     ok('the words: "Added Cass Trivia, Setting up. ... Nothing was sent to them."',
        m and m['t'].startswith('Added Cass Trivia') and 'Nothing was sent to them.' in m['t'] and not m['red'], m)
-    ok('no email and no text went out', len(W.sent()) == sent0 and len(texts()) == texts0, [len(W.sent()) - sent0, len(texts()) - texts0])
+    ok('no email and no text went out', len(emails()) == sent0 and len(texts()) == texts0, [len(emails()) - sent0, len(texts()) - texts0])
     defaults()
     refresh(sid)
     hid = hs[0]['id'] if hs else ''
@@ -202,7 +238,7 @@ try:
     click(sid, '[data-vph-act="shell"][data-host="%s"]' % hid)
     a = asked(sid)
     ok('Make it and add it asks on the page, naming the pub', a and 'Rehearsal Pub B' in a, a)
-    ok('...and the ask says TEST', a and 'TEST' in a.upper(), a)
+    ok('...and the ask says TEST', a and 'as a TEST pub' in a, a)
     answer(sid, False)
     ok('Cancel: no venue made', venues_named('Rehearsal Pub B') == [] and W.table('vp_host_venues') == [])
     ok('...and the form keeps what was typed', js(sid, '(document.querySelector(\'[data-vph-sname="%s"]\')||{}).value' % hid) == 'Rehearsal Pub B')
@@ -228,7 +264,7 @@ try:
     ok('after Refresh the pub is on the host\'s card', 'Rehearsal Pub B' in card, card[:400])
     ok('...with the Test badge and no "Games wait for Terms section 6"',
        js(sid, '(function(){var c=document.querySelector(\'[data-vph-host="%s"]\'); return !!c && !!c.querySelector(\'[data-vph-vtest="test"]\') && !c.querySelector("[data-vph-vheld]");})()' % hid) is True, card[:400])
-    ok('still no email and no text', len(W.sent()) == sent0 and len(texts()) == texts0)
+    ok('still no email and no text', len(emails()) == sent0 and len(texts()) == texts0)
 
     print('\n5. THE SAME PUB AGAIN: refused, with its venue id, still one venue')
     shell_form(sid, hid, 'Rehearsal Pub B', 'Burleigh Heads', '4220', 'test')
@@ -248,6 +284,9 @@ try:
     a = asked(sid)
     ok('a second ask comes up on the page and names Deepwater Hotel', a and 'Deepwater Hotel' in a and 'Deepwater Hotl' in a, a)
     ok('...it asks if it is a different pub', a and 'different pub' in a, a)
+    ok('...and says Deepwater Hotel is a PAYING venue and a pub made next to it would be billed twice',
+       a and 'It is already a PAYING venue (own account).' in a and 'A host plan pub made next to it would be billed twice.' in a
+       and 'Only say yes if this is a different pub.' in a, a)
     answer(sid, False)
     m = msg(sid, hid)
     ok('Cancel: nothing made', venues_named('Deepwater Hotl') == [])
@@ -268,10 +307,66 @@ try:
        js(sid, '(function(){var c=document.querySelector(\'[data-vph-host="%s"]\'); if(!c) return false; var h=c.querySelector("[data-vph-vheld]"); '
                'return !!c.querySelector(\'[data-vph-vtest="real"]\') && !!h && h.textContent === "Games wait for Terms section 6" && /Real Pub C/.test(c.innerText);})()' % hid) is True,
        js(sid, '(document.querySelector(\'[data-vph-host="%s"]\')||{}).innerText||""' % hid))
-    ok('no email and no text in the whole run', len(W.sent()) == sent0 and len(texts()) == texts0, [len(W.sent()) - sent0, len(texts()) - texts0])
+
+    print('\n7b. THE SAME NAME AS AN OLD ROW WITH NO POSTCODE: the "may be the same pub" ask; No makes nothing, Yes makes it')
+    shell_form(sid, hid, 'Old Mill Tavern', 'Palm Beach', '4221', 'test')
+    click(sid, '[data-vph-act="shell"][data-host="%s"]' % hid)
+    asked(sid)
+    answer(sid, True)
+    a = asked(sid)
+    ok('a second ask: "This may be the same pub as Old Mill Tavern", its venue id, "Is it a different pub?"',
+       a and 'This may be the same pub as Old Mill Tavern (venue id %s' % OLD_MILL in a and 'Is it a different pub?' in a, a)
+    ok('...with its own yes button, "Yes, make a new one"', js(sid, '(document.getElementById("vpAskGo")||{}).textContent||""') == 'Yes, make a new one',
+       js(sid, '(document.getElementById("vpAskGo")||{}).textContent||""'))
+    answer(sid, False)
+    m = msg(sid, hid)
+    ok('No: nothing made, and the red words say it may be Old Mill Tavern, no postcode on file, with its venue id',
+       len(venues_named('Old Mill Tavern')) == 1 and m and m['red'] and 'This may be the same pub as Old Mill Tavern' in m['t']
+       and 'no postcode on file' in m['t'] and OLD_MILL in m['t'], [len(venues_named('Old Mill Tavern')), m])
+    shell_form(sid, hid, 'Old Mill Tavern', 'Palm Beach', '4221', 'test')
+    click(sid, '[data-vph-act="shell"][data-host="%s"]' % hid)
+    asked(sid)
+    answer(sid, True)
+    asked(sid)
+    answer(sid, True)
+    S.until(sid, '/Made/.test((document.querySelector(\'[data-vph-msg="%s"]\')||{}).textContent||"")' % hid, 10)
+    m = msg(sid, hid)
+    om = [v for v in venues_named('Old Mill Tavern') if v.get('id') != OLD_MILL]
+    ok('Yes: a NEW Old Mill Tavern is made beside the old row, billed by this host, and the words say Made',
+       len(om) == 1 and om[0].get('host_account_id') == hid and om[0].get('postcode') == '4221' and m and m['t'].startswith('Made Old Mill Tavern') and not m['red'],
+       [om, m])
+    shells = [c[1] for c in W.calls if c[0] == '/admin/host-plan/venue-shell' and (c[1] or {}).get('name') == 'Old Mill Tavern']
+    ok('...the yes went to the Worker as confirm_different exactly true (and no not_same)',
+       len(shells) >= 2 and shells[-1].get('confirm_different') is True and 'not_same' not in shells[-1] and 'confirm_different' not in shells[-2],
+       shells[-2:])
+    defaults()
+
+    print('\n7c. THE SAME NAME AS A CLOSED VENUE AT ITS POSTCODE: a hard stop, never a second ask')
+    shell_form(sid, hid, 'Shut Arms Hotel', 'Currumbin', '4223', 'test')
+    click(sid, '[data-vph-act="shell"][data-host="%s"]' % hid)
+    asked(sid)
+    answer(sid, True)
+    S.until(sid, '/closed/i.test((document.querySelector(\'[data-vph-msg="%s"]\')||{}).textContent||"")' % hid, 10)
+    ok('no second ask comes up (no button to make it anyway)', not S.until(sid, '!!document.getElementById("vpAskGo")', 3))
+    m = msg(sid, hid)
+    ok('...the red words say it is closed, to ask Dean, with its venue id, and nothing is made',
+       m and m['red'] and 'is on venueplay, closed' in m['t'] and 'ask Dean' in m['t'] and SHUT_ARMS in m['t'] and len(venues_named('Shut Arms Hotel')) == 1,
+       [m, len(venues_named('Shut Arms Hotel'))])
+    ok('no email and no text in the whole run', len(emails()) == sent0 and len(texts()) == texts0, [len(emails()) - sent0, len(texts()) - texts0])
     errs = js(sid, 'JSON.stringify(window.__errs||[])')
     ok('no script error at 1280', errs == '[]', errs)
     S.close_tab(tid)
+
+    print('\n7d. THE CAPTURE IS NOT BLIND: one text through each way and one email, sent by the Worker\'s own senders, are seen')
+    t0 = len(texts())
+    r = W._send({'ask': 'control', 'via': 'hook'})
+    ok('a code text through the SMS hook (vpsSendCodeText) is counted', r.get('status') == 200 and len(texts()) == t0 + 1, [r, len(texts()) - t0])
+    t0 = len(texts())
+    r = W._send({'ask': 'control', 'via': 'provider'})
+    ok('a text through Mobile Message / ClickSend (vpaSendSms) is counted', r.get('status') == 200 and len(texts()) >= t0 + 1, [r, len(texts()) - t0])
+    e0 = len(emails())
+    r = W._send({'ask': 'control', 'via': 'email'})
+    ok('an email through Resend (vpaSendEmail) is counted', r.get('status') == 200 and len(emails()) == e0 + 1, [r, len(emails()) - e0])
 
     print('\n8. ON A PHONE (390x844)')
     tid, sid = S.open('/app/hq.html?as=admin', 390, 844, True)
@@ -295,7 +390,7 @@ if FAIL[0] == 0 and total:
     print('ALL %d CHECKS PASSED' % total)
 else:
     print('%d of %d checks passed' % (PASS[0], total))
-EXPECTED = 38
+EXPECTED = 49
 if total != EXPECTED:
     print('EXPECTED %d checks and ran %d.' % (EXPECTED, total))
     sys.exit(1)

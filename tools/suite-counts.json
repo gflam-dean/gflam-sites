@@ -372,7 +372,7 @@
   "counted_by": "lines"
  },
  "tools/hq-hosts-in-chrome.test.py": {
-  "checks": 38,
+  "checks": 49,
   "counted_by": "lines"
  },
  "tools/leave-behinds-in-chrome.test.py": {
