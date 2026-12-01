@@ -213,9 +213,12 @@ try:
     BILL = 'We bill each month ahead. More or fewer teams count from the next bill we make.'
     ok('each venue card carries the billing words: "%s"' % BILL, BILL in d.get('notes', []) and BILL in card(sid, 'The Royal Arms').get('notes', []), d.get('notes'))
     bills = S.js(sid, r'''(function(){ var c=[].filter.call(document.querySelectorAll("#hpBody .card"), function(x){ var h=x.querySelector("h2"); return h && h.textContent==="Your bills"; })[0]; return c ? c.innerText : ""; })()''') or ''
-    ok('the bills card says a venue added part way is never charged for days before it joins, a venue taken off stays on the bill, and "No bills yet."',
+    # The no-bills line is pinned EXACTLY (copy-truth f550eaa6e, claims audit H-4, month-ahead billing), never read from the
+    # page's NOBILL_WORDS: reading it would let any wording change pass. tools/test-host-way-in.js pins the same line.
+    NOBILL = "No bills yet. We send each month's bill before that month starts, and it shows here."
+    ok('the bills card says a venue added part way is never charged for days before it joins, a venue taken off stays on the bill, and "%s"' % NOBILL,
        'never charged for days before it joins' in bills and 'A venue taken off part way through a month we have already billed stays on that bill.' in bills
-       and 'No bills yet. We send your bill each month.' in bills, bills)
+       and NOBILL in bills, bills)
     click_in(sid, 'Deepwater Hotel', None, 'One team fewer'); click_in(sid, 'Deepwater Hotel', None, 'One team fewer')
     ok('one team fewer twice: the stepper shows 4', card(sid, 'Deepwater Hotel').get('teams') == '4', card(sid, 'Deepwater Hotel'))
     click_in(sid, 'Deepwater Hotel', 'Save')
