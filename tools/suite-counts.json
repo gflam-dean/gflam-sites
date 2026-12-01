@@ -1359,6 +1359,10 @@
   "checks": 5,
   "counted_by": "lines"
  },
+ "tools/test-pattern-names-2dec.js": {
+  "checks": 27,
+  "counted_by": "lines"
+ },
  "tools/test-permits-and-compliance-tick.js": {
   "checks": 100,
   "counted_by": "lines"

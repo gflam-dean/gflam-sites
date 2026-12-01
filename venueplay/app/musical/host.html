@@ -397,8 +397,8 @@
             <label for="patternSel">Winning pattern</label>
             <select id="patternSel">
               <option value="any" selected>Any line (across, down or diagonal)</option>
-              <option value="one">One line (any full row)</option>
-              <option value="two">Two lines</option>
+              <option value="one">One line across</option>
+              <option value="two">Two lines across</option>
               <option value="corners">Four corners</option>
               <option value="full">Full house</option>
             </select>
@@ -645,9 +645,10 @@
 
   /* "One line" on a 5x5 card with a FREE centre reads as any row, column or diagonal to anyone
    who has played bingo anywhere else, and the free square makes it look even more like a
-   diagonal counts. For "One line" it does not: checkMusicPattern checks rows only, which is what
-   the host is told in their own dropdown ("any full row"), and the phone and TV say "One line
-   across". "Any line" (Dean, 11 Nov 2026, INBOX 256, the default for new venues) is a full row,
+   diagonal counts. For "One line" it does not: checkMusicPattern checks rows only, so the console,
+   the phone and the TV all call it "One line across", and two rows "Two lines across" (Dean, 2 Dec
+   2026, INBOX 1021: the TV said "One line wins" while the phone said "One line across"; one name on
+   every screen, held by tools/test-pattern-names-2dec.js). "Any line" (Dean, 11 Nov 2026, INBOX 256, the default for new venues) is a full row,
    column or diagonal: the console and the TV say "Any line (across, down or diagonal)", the
    phone just "Any line". */
 var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line across",two:"Two lines across",corners:"Four corners",full:"Full house"};
@@ -2051,7 +2052,6 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
   /* What the host may play for next (Dean, 10 Nov 2026: "jump straight to full house"): after one line,
      two lines or a full house; after two lines, a full house. Four corners and a full house end the game. */
   function nextPatOptions(cur){ return (cur==="one"||cur==="any")?["two","full"]:cur==="two"?["full"]:[]; }
-  var CARRY_LABELS={two:"Two lines",full:"Full house"};
   /* THE CARRY-ON BOX ONLY EXISTS WHILE A WIN IS WAITING FOR A DECISION (10 Nov 2026, Test Charlie: "Audit
      Two won!" stayed over the setup page after End game). Only endGameNow() ever hid it; the two-tap End
      game (endGameAsked), a restore/pick-up and a new game left it, and G._nextPat, standing. So this is
@@ -2076,7 +2076,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
     bcast({ t:"winner", pid:pids[0], name:joinNames(names), cardNo:cards.join(", "), pids:pids, names:names, cardNos:cards, split:(winners.length>1) });
     if(np && G.status==="running"){
       G._nextPat=np; G._nextPats=opts;
-      var _pb=""; for(var oi=0;oi<opts.length;oi++) _pb+='<button type="button" class="btn pink big" data-carrypat="'+opts[oi]+'">'+esc(CARRY_LABELS[opts[oi]]||PATTERN_NAMES[opts[oi]]||opts[oi])+'</button>';
+      var _pb=""; for(var oi=0;oi<opts.length;oi++) _pb+='<button type="button" class="btn pink big" data-carrypat="'+opts[oi]+'">'+esc(PATTERN_NAMES[opts[oi]]||opts[oi])+'</button>';
       $("carryPats").innerHTML=_pb;
       $("carryTitle").innerHTML="&#127881; "+esc(joinNames(names))+" won!";
       $("carryBody").innerHTML=(winners.length>1?"They split <b>":"They took <b>")+esc(G.prize)+"</b> on "+esc(PATTERN_NAMES[G.pattern]||G.pattern)+". Keep the same cards going: pick what to play for next and set its prize, or end the game.";
