@@ -31240,11 +31240,15 @@ const VPH_SHELL_KIND_WORDS = ['hotel', 'tavern', 'pub', 'inn', 'bar', 'bistro'];
    plain object the word 'constructor' read Object's own function and the key became its source text. */
 /* Heads/Hds, Services/Svcs, Victoria/Vic fold the same way (fix 6, re-review 5 silent list): 'Tweed Hds Golf Club',
    'Southport Svcs Club', 'Vic Parade Hotel' were made silently beside their spelt-out twins. Ask only. */
+/* Service/Svcs, Creek/Crk/Ck, Beach/Bch, Bridge/Brdg/Bdge/Br the same way (fix 7, re-review 6 SHOULD-1): 'Twin Towns
+   Service Club', 'Breakfast Ck Hotel', 'Kirra Bch Hotel', 'Story Br Hotel' were made silently or asked naming another
+   row. Whole words only ('Creekside', 'Beaches', 'Bridgewater', 'Brew' untouched). Ask only. */
 const VPH_SHELL_SHORT_WORDS = Object.freeze(Object.assign(Object.create(null), {
   saint: 'st', street: 'st', mount: 'mt', port: 'pt', point: 'pt', fort: 'ft',
   road: 'rd', avenue: 'ave', parade: 'pde', terrace: 'tce', highway: 'hwy', lane: 'ln', place: 'pl', court: 'ct',
   crescent: 'cres', drive: 'dr', boulevard: 'blvd',
-  heads: 'hds', services: 'svcs', victoria: 'vic' }));
+  heads: 'hds', services: 'svcs', victoria: 'vic',
+  service: 'svcs', creek: 'ck', crk: 'ck', beach: 'bch', bridge: 'br', brdg: 'br', bdge: 'br' }));
 function vphShellLongWords(w) { return w.map((x) => VPH_SHELL_SHORT_WORDS[x] || x); }
 /* Single letters in a row are one word (fix 5): 'Tugun R.S.L.' and 'Tugun R S L' are 'tugun-rsl', as 'Tugun RSL' is. */
 function vphShellLetters(w) {
@@ -31300,22 +31304,29 @@ function vphShellCompactWithin(a, b) {
    aside, and only when the smaller name keeps 2 or more words, or one word of 7 letters or more. 'club' is generic here:
    'Club Noosa' is not 'Noosa Heads Surf Club' (the fix 3 free-postcode pin went red without it). */
 const VPH_SHELL_GENERIC_WORDS = ['the', 'of', 'and', 'motel', 'motor', 'club'];
+/* Fix 7 (re-review 6 SHOULD-1): one long word left that only says what kind of CLUB it is is not enough on its own:
+   'Wynnum Manly Leagues' beside a 'Leagues Club' at the same postcode was asked (8 of 540 different pubs on the
+   reviewer's fixture). Two words left ('Tweed Golf Club') still ask. */
+const VPH_SHELL_CLUB_KIND_WORDS = ['leagues', 'league', 'services', 'returned', 'workers', 'memorial', 'bowling', 'football', 'cricket', 'sailing', 'citizens', 'community', 'sports'];
 function vphShellWordSubset(a, b) {
   const words = (k) => Array.from(new Set(k.split('-').filter((x) => x && VPH_SHELL_GENERIC_WORDS.indexOf(x) < 0)));
   const x = words(a), y = words(b);
   const small = x.length <= y.length ? x : y, big = small === x ? y : x;
   if (!small.length || !small.every((w) => big.indexOf(w) >= 0)) return false;
-  return small.length >= 2 || small[0].length >= 7;
+  return small.length >= 2 || (small[0].length >= 7 && VPH_SHELL_CLUB_KIND_WORDS.indexOf(small[0]) < 0);
 }
 /* A spelling slip: a plural or possessive s on a word ('Ships Inn' / 'Ship Inn', 'Brennan Hotel' / "Brennan's Hotel",
    'Cricketers Arm' / 'Cricketers Arms'; compact core 4 letters or more), or ONE letter added, dropped or changed in a
-   compact core of 8 letters or more ('Cafe Royal' / 'Cafe Royale', 'Maguires' / 'McGuires', 'McArthur' / 'MacArthur'). */
+   compact core of 8 letters or more ('Cafe Royal' / 'Cafe Royale', 'Maguires' / 'McGuires', 'McArthur' / 'MacArthur').
+   Fix 7 (re-review 6 SHOULD-1): one letter added or dropped from 6 letters ('Regata' / 'Regatta', 'Waterlo' /
+   'Waterloo'), one letter changed from 7 ('Regetta' / 'Regatta'). Not a change at 6: 'Marina' / 'Marine' are two pubs
+   (the fix 6 guard pin). Not 5: 'Crowne' / 'Crown' asked on the fixture. */
 function vphShellOneEdit(a, b) {
   const x = vphShellCompact(a), y = vphShellCompact(b);
   if (!x || !y || x === y) return false;
   const plural = (k) => k.split('-').map((w) => (w.length >= 4 && /s$/.test(w) ? w.slice(0, -1) : w)).join('');
   if (Math.min(x.length, y.length) >= 4 && plural(a) === plural(b)) return true;
-  if (Math.min(x.length, y.length) < 8 || Math.abs(x.length - y.length) > 1) return false;
+  if (Math.min(x.length, y.length) < (x.length === y.length ? 7 : 6) || Math.abs(x.length - y.length) > 1) return false;
   let i = 0, j = 0, edits = 0;
   while (i < x.length && j < y.length) {
     if (x[i] === y[j]) { i++; j++; continue; }
@@ -31385,10 +31396,15 @@ async function vphShellTwins(env, name, suburb, state, postcode) {
     /* Fix 6 SHOULD-2: the same compact key (spacing and hyphens) is as close as the same core, where the same core asks;
        folded or as typed ('TweedHeads Golf Club' and 'South Port Services Club' match only as typed). */
     else if ((pcOk || sameSub) && (vphShellCompact(mine) === vphShellCompact(theirs) || vphShellCompact(rawMine) === vphShellCompact(rawTheirs))) out.loose.push(Object.assign({}, v, { _near: 3, _typed: typed }));
-    /* Fix 6: compact core inside, a word dropped or added, a spelling slip, initials: at the typed postcode or suburb only. */
-    else if (here && vphShellCompactWithin(mine, theirs)) out.loose.push(Object.assign({}, v, { _near: 1, _typed: typed }));
+    /* Fix 6: compact core inside, a word dropped or added, a spelling slip, initials: at the typed postcode or suburb only.
+       Fix 7 (re-review 6 SHOULD-1): the spelling and compact-inside rules also on the keys AS TYPED, because the fold can
+       hide a slip or a run-together word ('Burleigh Head' beside 'Burleigh Heads': heads folds to hds, head stays;
+       'Breakfast Creak' beside 'Breakfast Creek': creek folds to ck; 'KirraBeach Surf Club' beside 'Kirra Beach': beach
+       folds to bch inside one word only). The word and initials rules gain nothing as typed: the fold maps the same word
+       the same way on both sides and keeps its first letter, so a match as typed is a match folded. */
+    else if (here && (vphShellCompactWithin(mine, theirs) || vphShellCompactWithin(rawMine, rawTheirs))) out.loose.push(Object.assign({}, v, { _near: 1, _typed: typed }));
     else if (here && vphShellWordSubset(mine, theirs)) out.loose.push(Object.assign({}, v, { _near: 1, _typed: typed }));
-    else if (here && vphShellOneEdit(mine, theirs)) out.loose.push(Object.assign({}, v, { _near: 1, _typed: typed }));
+    else if (here && (vphShellOneEdit(mine, theirs) || vphShellOneEdit(rawMine, rawTheirs))) out.loose.push(Object.assign({}, v, { _near: 1, _typed: typed }));
     else if (here && vphShellInitials(mine, theirs)) out.loose.push(Object.assign({}, v, { _near: 1, _typed: typed }));
   });
   /* Fix 6 SHOULD-1: tag the rows here, so the ask lists them before a no-postcode row of the same closeness. */

@@ -1074,6 +1074,60 @@ function texts() { return LOG.filter(function (l) { return /sms|twilio|messageme
     && vphShellWordSubset('duke-edinburgh', 'duke-of-edinburgh') && vphShellWordSubset('sundowner-motor', 'sundowner-motel') && !vphShellWordSubset('noosa', 'noosa-hds-surf') && !vphShellWordSubset('club-noosa', 'noosa-hds-surf-club')
     && vphShellInitials('currumbin-returned-svcs-league', 'currumbin-rsl') && !vphShellInitials('ab-cd', 'ac'));
 
+  section('6h. FIX 7 (re-review 6 SHOULD-1 + NOTE-1 + NOTE-2): the fold no longer hides a slip, Service/Creek/Beach/Bridge short forms, one letter from 6, the club-word guard, the suburb half of _here');
+  // SHOULD-1 (a): the spelling and compact-inside rules also as typed.
+  var raw7 = await asks6([['Burleigh Head Hotel', 'Burleigh Heads Hotel'], ['Burleigh Head Tavern', 'Burleigh Heads Hotel'], ['Breakfast Creak Hotel', 'Breakfast Creek Hotel'], ['Kirra Beech Hotel', 'Kirra Beach Hotel'],
+    ['Story Brige Hotel', 'Story Bridge Hotel'], ['KirraBeach Surf Club', 'Kirra Beach Hotel']], { founding_id: 'f-raw7' });
+  check('SHOULD-1 the fold no longer hides a slip: "Burleigh Head Hotel" / "Burleigh Head Tavern" beside "Burleigh Heads Hotel" (heads folds to hds, head stays), "Breakfast Creak", "Kirra Beech", "Story Brige" beside their Creek/Beach/Bridge twin, and "KirraBeach Surf Club" beside "Kirra Beach Hotel" (as typed, run together): ASKED naming the PAYING twin, nothing written',
+    raw7.length === 0, raw7);
+  // SHOULD-1 (b): Service/Svcs, Creek/Crk/Ck, Beach/Bch, Bridge/Brdg/Bdge/Br, whole words only.
+  one6('Twin Towns Services Club', '2485', { group_id: 'g-tt7' }, [{ name: 'Club Hotel', postcode: '2485' }]);
+  var tt7 = await shell({ name: 'Twin Towns Service Club', suburb: 'Tweed Heads', state: 'NSW', postcode: '2485', request_id: null });
+  check('NOTE-1 "Twin Towns Service Club" beside a PAYING "Twin Towns Services Club" and a "Club Hotel" at 2485: the ask names Twin Towns Services Club FIRST (it named only Club Hotel), nothing written',
+    tt7.status === 409 && tt7.body.code === 'shell_looks_like' && tt7.body.venue_id === U(7600) && (tt7.body.look_alikes || [])[0].id === U(7600) && writes().length === 0,
+    [tt7.status, tt7.body.code, (tt7.body.look_alikes || []).map(function (e) { return e.name; })]);
+  var sf7 = await asks6([['Twin Towns Svcs Club', 'Twin Towns Service Club'], ['Breakfast Ck Hotel', 'Breakfast Creek Hotel'], ['Breakfast Crk Hotel', 'Breakfast Creek Hotel'], ['Kirra Bch Hotel', 'Kirra Beach Hotel'],
+    ['Mermaid Bch Tavern', 'Mermaid Beach Tavern'], ['Story Br Hotel', 'Story Bridge Hotel'], ['Story Bdge Hotel', 'Story Bridge Hotel'], ['Story Brdg Hotel', 'Story Bridge Hotel'], ['Currumbin Ck', 'Currumbin Creek Tavern']], { founding_id: 'f-sf7' });
+  check('Service/Svcs, Creek/Crk/Ck, Beach/Bch, Bridge/Brdg/Bdge/Br folded to one short form: each typing beside its spelt-out PAYING twin at one postcode is ASKED naming it',
+    sf7.length === 0, sf7);
+  check('...whole words only: Creekside, Beaches, Bridgewater, Brew, Servicemen keep their own words in the loose key',
+    vphShellLooseKey('Creekside Hotel', []) === 'creekside' && vphShellLooseKey('Beaches Bar', []) === 'beaches' && vphShellLooseKey('Bridgewater Inn', []) === 'bridgewater'
+    && vphShellLooseKey('Brew Bar', []) === 'brew' && vphShellLooseKey('Servicemen Club', []) === 'servicemen-club' && vphShellLooseKey('Story Bridge Hotel', []) === 'story-br' && vphShellLooseKey('Kirra Beach Hotel', []) === 'kirra-bch',
+    [vphShellLooseKey('Creekside Hotel', []), vphShellLooseKey('Story Bridge Hotel', [])]);
+  // SHOULD-1 (c): one letter added or dropped from 6 letters, changed from 7; the fix 6 guard (Marina/Marine) holds.
+  var oe7 = await asks6([['Regata Hotel', 'Regatta Hotel'], ['Waterlo Hotel', 'Waterloo Hotel'], ['Regetta Hotel', 'Regatta Hotel'], ['Clocktowr Hotel', 'Clocktower Hotel']], { founding_id: 'f-oe7' });
+  var ng7 = [];
+  for (var n7 = 0; n7 < 3; n7++) {
+    var pr7 = [['Marina Hotel', 'Marine Hotel'], ['Crowne Bar', 'Crown Hotel'], ['Caxon Hotel', 'Caxton Hotel']][n7];
+    one6(pr7[1], '4220', { founding_id: 'f-ng7' });
+    var nr7 = await shell({ name: pr7[0], suburb: 'Bilinga', postcode: '4220', request_id: null });
+    if (nr7.status !== 200) ng7.push(pr7[0] + ':' + nr7.status);
+  }
+  check('one letter added or dropped from 6 letters ("Regata", "Waterlo"), changed from 7 ("Regetta"): ASKED naming the twin; "Marina" beside "Marine" (a change at 6), "Crowne" beside "Crown" and "Caxon" beside "Caxton" (5 letters) are MADE',
+    oe7.length === 0 && ng7.length === 0, [oe7, ng7]);
+  check('...the helper on its own: regata/regatta and waterlo/waterloo yes, regetta/regatta yes, marina/marine no, caxon/caxton no, crowne/crown no',
+    vphShellOneEdit('regata', 'regatta') && vphShellOneEdit('waterlo', 'waterloo') && vphShellOneEdit('regetta', 'regatta') && !vphShellOneEdit('marina', 'marine') && !vphShellOneEdit('caxon', 'caxton') && !vphShellOneEdit('crowne', 'crown'));
+  // SHOULD-1 (d): the club-word guard on a word dropped or added.
+  var cg7 = [];
+  for (var c7 = 0; c7 < 3; c7++) {
+    var pc7 = [['Wynnum Manly Leagues', 'Leagues Club'], ['Kedron Wavell Services', 'Services Club'], ['Brothers Leagues', 'Leagues Club']][c7];
+    one6(pc7[1], '4220', { founding_id: 'f-cg7' });
+    var cr7 = await shell({ name: pc7[0], suburb: 'Bilinga', postcode: '4220', request_id: null });
+    if (cr7.status !== 200) cg7.push(pc7[0] + ':' + cr7.status + ':' + cr7.body.code);
+  }
+  var ct7 = await asks6([['Wynnum Leagues', 'Wynnum Manly Leagues Club'], ['Tweed Golf Club', 'Tweed Heads Golf Club'], ['Sundowner Motor Inn', 'Sundowner Hotel Motel']], { founding_id: 'f-ct7' });
+  check('club-word guard: "Wynnum Manly Leagues" beside "Leagues Club", "Kedron Wavell Services" beside "Services Club", "Brothers Leagues" beside "Leagues Club" at one postcode are MADE (one word left that only says what kind of club); "Wynnum Leagues" beside "Wynnum Manly Leagues Club", "Tweed Golf Club", "Sundowner Motor Inn" still ASKED',
+    cg7.length === 0 && ct7.length === 0, [cg7, ct7]);
+  // NOTE-2: the suburb half of _here. The local row has a suburb (Kirra) and another postcode; the old row has no postcode and pays.
+  world();
+  DB.vp_venues.push({ id: U(7700), name: 'Kirra Beach Hotel', slug: 'kirra-beach-hotel', suburb: 'Kirra', postcode: '4225', au_state: 'QLD', founding_id: null, group_id: null, host_account_id: HB, status: 'active', created_at: '2026-09-01T00:00:00Z' });
+  DB.vp_venues.push({ id: U(7701), name: 'Kirra Beach Tavern', slug: 'kirra-beach-tavern', suburb: null, postcode: null, au_state: null, founding_id: 'f-h7', group_id: null, host_account_id: null, status: 'active', created_at: '2025-01-01T00:00:00Z' });
+  LOG = [];
+  var h7 = await shell({ name: 'Kirra Beach Pub', suburb: 'Kirra', postcode: '4226', request_id: null });
+  var hl7 = (h7.body.look_alikes || []).map(function (e) { return e.id; });
+  check('NOTE-2 the suburb half of _here: "Kirra Beach Pub" typed in Kirra at 4226 beside a row IN Kirra (4225, billed to another host) and an old no-postcode PAYING row of the same core: the Kirra row is named FIRST (here by suburb), both listed, nothing written',
+    h7.status === 409 && h7.body.code === 'shell_looks_like' && hl7.length === 2 && hl7[0] === U(7700) && hl7[1] === U(7701) && writes().length === 0, [h7.status, h7.body.code, hl7]);
+
   section('7. THE WORKER\'S SHAPE: one link path, routes behind the switch');
   check('venue-link and the shell share ONE link core (vphVenueLinkCore), so every refusal is the same',
     /async function vphAdminVenueLink\(request, env, json\) \{[\s\S]{0,300}return await vphVenueLinkCore\(env, a, _b\.body, json\);/.test(SRC) && (SRC.match(/vphVenueLinkCore\(env, a, Object\.assign\(\{\}, linkBody/g) || []).length === 2);
