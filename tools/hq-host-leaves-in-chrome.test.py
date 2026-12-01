@@ -139,6 +139,12 @@ def msg(sid):
     return js(sid, '(function(){var m=document.querySelector(\'[data-vph-msg="%s"]\'); return m ? {t:m.textContent, red:/255, 107, 107|#FF6B6B/i.test(m.getAttribute("style")||"")} : null;})()' % HID)
 
 
+def stripe_writes(n0, ids):
+    """Stripe calls since n0 that WRITE (carry a body) or name the host or its pubs. HQ's own panes read Stripe (GET, no
+    body) for the venue list while the page loads; the host plan must neither charge, invoice nor read for this host."""
+    return [c['url'] for c in W.stripe()[n0:] if c.get('body') or any(i in c.get('url', '') for i in ids)]
+
+
 def calls(path):
     return [c for c in W.calls if c[0] == path]
 
@@ -283,9 +289,10 @@ try:
        and len([v for v in W.table('vp_venues') if v['id'] in (VC, VD)]) == 2
        and [b['status'] for b in W.table('vp_host_bills') if b['id'] == BILL] == ['recorded']
        and session('sess-leave-c') and session('sess-leave-d') and len(staff(VD, 'manager')) == 1)
-    ok('no email, no text and no Stripe call in the whole run',
-       len(W.sent()) == sent0 and len(W._send({'ask': 'texts'})['body']) == texts0 and len(W.stripe()) == stripe0,
-       [len(W.sent()) - sent0, len(W.stripe()) - stripe0])
+    print('  info Stripe calls by HQ during the run: %d, e.g. %s' % (len(W.stripe()) - stripe0, sorted(set(c['url'].split('?')[0] for c in W.stripe()[stripe0:]))[:4]))
+    ok('no email, no text, and no Stripe charge, invoice or read for this host in the whole run (HQ\'s own venue-list reads aside)',
+       len(W.sent()) == sent0 and len(W._send({'ask': 'texts'})['body']) == texts0 and stripe_writes(stripe0, (HID, VC, VD)) == [],
+       [len(W.sent()) - sent0, stripe_writes(stripe0, (HID, VC, VD)), [c['url'] for c in W.stripe()[stripe0:]][:6]])
     errs = js(sid, 'JSON.stringify(window.__errs||[])')
     ok('no script error at 1280', errs == '[]', errs)
     S.close_tab(tid)

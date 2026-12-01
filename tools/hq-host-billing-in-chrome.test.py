@@ -153,6 +153,12 @@ def period(sid, ps, pe):
     fill(sid, '[data-vph-pe="%s"]' % HID, pe)
 
 
+def stripe_writes(n0, ids):
+    """Stripe calls since n0 that WRITE (carry a body) or name the host or its pubs. HQ's own panes read Stripe (GET, no
+    body) for the venue list while the page loads; the host plan must neither charge, invoice nor read for this host."""
+    return [c['url'] for c in W.stripe()[n0:] if c.get('body') or any(i in c.get('url', '') for i in ids)]
+
+
 def calls(path):
     return [c for c in W.calls if c[0] == path]
 
@@ -287,8 +293,9 @@ try:
        '2027-01-01 to 2027-02-01 · $29.60 · recorded · INV-77' in row and 'Invoiced' in row and 'Paid' in row and 'Void' in row, row)
     ok('...under "Bills (nothing is charged or sent from here)", and the "going down" note is gone',
        'Bills (nothing is charged or sent from here)' in card(sid) and 'going down to' not in card(sid), card(sid)[:700])
-    ok('no email, no text and no Stripe call', len(W.sent()) == sent0 and len(W._send({'ask': 'texts'})['body']) == texts0 and len(W.stripe()) == stripe0,
-       [len(W.sent()) - sent0, len(W.stripe()) - stripe0])
+    print('  info Stripe calls by HQ during the run: %d, e.g. %s' % (len(W.stripe()) - stripe0, sorted(set(c['url'].split('?')[0] for c in W.stripe()[stripe0:]))[:4]))
+    ok('no email, no text, and no Stripe charge, invoice or read for this host (HQ\'s own Stripe reads for its venue list aside)', len(W.sent()) == sent0 and len(W._send({'ask': 'texts'})['body']) == texts0 and stripe_writes(stripe0, (HID, VA, VB)) == [],
+       [len(W.sent()) - sent0, stripe_writes(stripe0, (HID, VA, VB)), [c['url'] for c in W.stripe()[stripe0:]][:6]])
     period(sid, JAN, FEB)
     fill(sid, '[data-vph-amt="%s"]' % HID, '29.60')
     click(sid, '[data-vph-act="record"][data-host="%s"]' % HID)
