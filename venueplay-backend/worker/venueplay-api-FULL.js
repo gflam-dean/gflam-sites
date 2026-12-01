@@ -2239,6 +2239,12 @@ async function vpaInsert(env, table, obj, wantRow) {
   const data = await res.json();
   return Array.isArray(data) ? data[0] : data;
 }
+/* A UNIQUE-KEY REFUSAL, by its CODE (review of the note duplicate, 2 Dec 2026). vpaInsert's error carries PostgREST's whole
+   answer, and a check failure (23514) echoes the failing row in "details": the customer's words, their name, the Message-ID.
+   Matching the words "duplicate" or "unique" read a check failure on a reply saying "is this a duplicate charge?" as a
+   duplicate, and the mail was dropped with no alert. The code is a JSON field PostgREST writes; text the sender wrote is
+   escaped inside "details" and cannot make "code":"23505" appear. */
+function vpaIsUniqueViolation(e) { return /"code"\s*:\s*"23505"/.test(String(e && e.message)); }
 
 async function vpaPatch(env, table, filter, obj) {
   const res = await fetch(env.SUPABASE_URL + '/rest/v1/' + table + '?' + filter, {
@@ -27024,7 +27030,8 @@ function helpAckAllowed(fromAddr, headers) {
 /* Why nobody was thanked, in the words HQ shows on the ticket (no address, no message text). */
 const HELP_ACK_SKIP_WORDS = { own_domain: 'one of our own addresses', robot_address: 'an automatic or no-reply sender', vendor_domain: 'a system sender',
   auto_submitted: 'an automatic message', precedence: 'bulk mail', list_header: 'a mailing list', autoreply_header: 'an automatic reply',
-  null_return_path: 'an automatic message', delivery_report: 'a delivery report', feedback_id: 'bulk mail', bulk_mailer: 'bulk mail', no_address: 'no usable address' };
+  null_return_path: 'an automatic message', delivery_report: 'a delivery report', feedback_id: 'bulk mail', bulk_mailer: 'bulk mail', no_address: 'no usable address',
+  prospect_unknown: 'the prospect check could not be read, so this may be a lead' };
 /* NO AUTO REPLY TO A KNOWN PROSPECT BY EMAIL (Dean, 2 Nov 2026: "Prospects ... should definitely not
    get an auto reply, and anyone we do get should only be like a lead that is interested, in the help
    desk"). EMAIL-IN only: somebody who fills in the website FORM is acknowledged as before (handleContact,
@@ -27969,7 +27976,7 @@ async function helpAdminBlock(request, env, json) {
       await vpaInsert(env, 'vp_help_blocklist', { kind: scope, value: value, reason: helpLine(t.subject, 200) || null,
         blocked_by: g.admin.label, from_ticket_no: t.ticket_no }, false);
     } catch (e) {
-      if (!/duplicate|unique|23505/i.test(String(e && e.message))) {
+      if (!vpaIsUniqueViolation(e)) {
         return json({ error: 'The block list is not set up yet (it needs migration 184), so nothing was blocked. The ticket is still open.' }, 503);
       }
     }
@@ -28109,6 +28116,40 @@ async function helpJunkSafe(env, email) {
   if (await helpJunkSeen(env, 'vp_prospects', 'email=' + pq + '&select=venue_id')) return false;
   return true;
 }
+/* Is this sender a venue we know (INBOX 1005)? The WHOLE address only, never a domain (two people at one pub
+   group are not one venue's contact, and a free-mail domain is everybody): a venue account's contact, invoice or
+   unconfirmed address (hosts have accounts too), a group's billing address, a marketing login's notify address,
+   or a prospect's address (signed up or not: a venue either way). Our own domains are never a venue.
+   FAIL-SAFE (1 Dec 2026 review): this must never cost a ticket. The four reads run side by side; a read that fails
+   in any way (an HTTP error, a thrown fault such as a network drop, a bad answer) is skipped and the others still
+   count, so any match from a read that worked is a venue; all failed = "no" = General, exactly as before. The whole
+   matcher has HELP_KNOWN_VENUE_MS: a read that hangs answers "no" when the time is up. The caller adds .catch too. */
+const HELP_KNOWN_VENUE_MS = 1500;
+async function helpKnownVenueSender(env, email) {
+  const addr = String(email || '').trim().toLowerCase();
+  if (!HELP_EMAIL_RE.test(addr) || helpOnDomain(helpDomainOf(addr), HELP_OWN_DOMAINS)) return false;
+  const ei = vpaEmailIs(addr);
+  const same = (rows, k) => (rows || []).some((r) => String((r && r[k]) || '').trim().toLowerCase() === addr);
+  const aq = 'ilike.' + vpaPgq(addr.replace(/[*%\\]/g, '_'));   // quoted inside or=(), as helpListSenderKnown
+  const reads = [
+    ['venueplay_founding', 'or=' + encodeURIComponent('(contact_email.' + aq + ',invoice_email.' + aq + ',unverified_email.' + aq + ')') + '&select=contact_email,invoice_email,unverified_email&limit=5', ['contact_email', 'invoice_email', 'unverified_email']],
+    ['vp_venue_groups', 'billing_email=' + ei + '&select=billing_email&limit=5', ['billing_email']],
+    ['vp_venue_staff', 'notify_email=' + ei + '&select=notify_email&limit=5', ['notify_email']],
+    ['vp_prospects', 'email=' + ei + '&select=email&limit=5', ['email']],
+  ];
+  return await new Promise((resolve) => {
+    let left = reads.length, done = false, timer = null;
+    const finish = (v) => { if (done) return; done = true; if (timer && typeof clearTimeout === 'function') clearTimeout(timer); resolve(v); };
+    if (typeof setTimeout === 'function') timer = setTimeout(() => finish(false), HELP_KNOWN_VENUE_MS);   // a hung read: General, never a lost ticket
+    reads.forEach(([table, q, keys]) => {
+      let p;
+      try { p = Promise.resolve(vpaSelect(env, table, q)); } catch (e) { p = Promise.reject(e); }   // even a read that throws at once
+      p.then((rows) => keys.some((k) => same(rows, k)))
+        .then((hit) => { if (hit) finish(true); else if (--left === 0) finish(false); },
+              () => { if (--left === 0) finish(false); });   // a failed read: skip this source, the rest still count
+    });
+  });
+}
 async function helpReadRaw(message) {
   if (typeof message.raw === 'string') return message.raw.slice(0, 2000000);
   const text = await new Response(message.raw).text();
@@ -28168,9 +28209,13 @@ async function helpTicketFromEmail(env, to, mail) {
      helpInboundNoteDrop audits it exactly as it would without the list header (T1 review, 28 Nov 2026). */
   if (why && !listOnly) return { action: 'ignored', why: why === HELP_LIST_DROP ? helpIgnoreEmail(helpWithoutListHeaders(mail)) : why };
   const mid = mail.message_id || null;
+  /* AN OLDER READ THAT FAILS NEVER COSTS THE MAIL (row 658, 1 Dec 2026). vpaSelect answers [] on an HTTP error but lets a thrown
+     fetch (a dropped connection) through, and a throw here used to end in helpInboundEmail's catch: an alert, and no ticket. Each read
+     below now fails SAFE: a failed read is "unknown", and unknown files the ticket. A failed duplicate check is "not a duplicate":
+     the unique email_message_id on vp_help_tickets and vp_help_ticket_notes (migration 106) still stops a second copy at insert. */
   if (mid) {
-    const a = await vpaSelect(env, 'vp_help_tickets', 'email_message_id=eq.' + encodeURIComponent(mid) + '&select=ticket_no&limit=1');
-    const b = await vpaSelect(env, 'vp_help_ticket_notes', 'email_message_id=eq.' + encodeURIComponent(mid) + '&select=id&limit=1');
+    const a = await vpaSelect(env, 'vp_help_tickets', 'email_message_id=eq.' + encodeURIComponent(mid) + '&select=ticket_no&limit=1').catch(() => []);
+    const b = await vpaSelect(env, 'vp_help_ticket_notes', 'email_message_id=eq.' + encodeURIComponent(mid) + '&select=id&limit=1').catch(() => []);
     if ((a && a.length) || (b && b.length)) return { action: 'duplicate' };
   }
   /* WHO WROTE IT: the From address. A Reply-To that differs is only a request, held on the ticket
@@ -28200,13 +28245,25 @@ async function helpTicketFromEmail(env, to, mail) {
   const tagOk = (t) => !!(t && t.reply_token) && (oldTag ? t.reply_token === oldTag[2]
     : helpRef(t.reply_token) === (newTag[2] + '-' + newTag[3]).toUpperCase());
   if (tagNo) {
-    const r = await vpaSelect(env, 'vp_help_tickets', 'ticket_no=eq.' + tagNo + '&select=*&limit=1');
+    const r = await vpaSelect(env, 'vp_help_tickets', 'ticket_no=eq.' + tagNo + '&select=*&limit=1').catch(() => []);   // failed: a new ticket, never a lost one
     const t = r && r[0];
     if (t && tagOk(t) && t.brand === brand) {
       const body = helpStripQuoted(mail.text).slice(0, 20000);
       const known = String(t.contact_email || '').toLowerCase() === contact.email;
-      await vpaInsert(env, 'vp_help_ticket_notes', { ticket_id: t.id, kind: 'email_in', body: body,
-        author: (contact.name ? contact.name + ' ' : '') + '<' + contact.email + '>' + (known ? '' : ' (not the address on this ticket)'), email_message_id: mid }, false);
+      /* NOTE DUPLICATE (1 Dec 2026, review of row 658): a reply already stored as a note, redelivered while the notes duplicate
+         check above is down, is refused here by the unique email_message_id on vp_help_ticket_notes: that is a duplicate, the same
+         answer the ticket insert gives below (no second note, no alert, no new ticket). Any OTHER insert error still throws.
+         The author is capped to the column's 200 (migration 106 checks it), the name to 120 as on a ticket: a long From
+         display name used to fail every reply from that sender with a check error.
+         Known edge, not handled: if the notes check AND the tag read are both down, the redelivered reply skips this block and
+         becomes ONE extra ticket (the unique key is per table; deduping it needs the notes read that is down). */
+      try {
+        await vpaInsert(env, 'vp_help_ticket_notes', { ticket_id: t.id, kind: 'email_in', body: body,
+          author: helpLine((contact.name ? helpLine(contact.name, 120) + ' ' : '') + '<' + contact.email + '>' + (known ? '' : ' (not the address on this ticket)'), 200), email_message_id: mid }, false);
+      } catch (e) {
+        if (mid && vpaIsUniqueViolation(e)) return { action: 'duplicate' };
+        throw e;
+      }
       const patch = { updated_at: helpNow() };
       if (t.status === 'waiting' || t.status === 'closed') { patch.status = 'open'; patch.closed_at = null; }
       const wants = askedElsewhere || (known ? null : contact.email);
@@ -28219,20 +28276,25 @@ async function helpTicketFromEmail(env, to, mail) {
   const local = String(to || '').toLowerCase().split('@')[0].replace(/\+.*$/, '');
   // A VenuePlay sender whose address is an account's contact email is matched to that account's first venue.
   let venueId = null;
+  /* accountNoVenue: the sender IS an account's contact but its venue could not be read. Still a customer (never a prospect, never
+     junk, never phishing, Venue support from hello@); the ticket just has no venue on it. A failed ACCOUNT read is a stranger. */
+  let accountNoVenue = false;
   if (brand === 'venueplay') {
-    const acc = await vpaSelect(env, 'venueplay_founding', 'contact_email=' + vpaEmailIs(contact.email) + '&select=id,contact_email&limit=5');
+    const acc = await vpaSelect(env, 'venueplay_founding', 'contact_email=' + vpaEmailIs(contact.email) + '&select=id,contact_email&limit=5').catch(() => []);
     const mine = (acc || []).filter((x) => String(x.contact_email || '').toLowerCase() === contact.email)[0];
     if (mine) {
-      const v = await vpaSelect(env, 'vp_venues', 'founding_id=eq.' + encodeURIComponent(mine.id) + '&select=id&order=created_at.asc&limit=1');
+      const v = await vpaSelect(env, 'vp_venues', 'founding_id=eq.' + encodeURIComponent(mine.id) + '&select=id&order=created_at.asc&limit=1').catch(() => null);
       if (v && v[0]) venueId = v[0].id;
+      else if (v === null) accountNoVenue = true;
     }
   }
+  const knownAccount = !!venueId || accountNoVenue;
   /* LIST-HEADED MAIL (row listmail): a reply on a ticket has already threaded above, a matched venue goes on; a sender we
      do not know is dropped as before, with one audit row. */
-  if (listOnly && !venueId && !(await helpListSenderKnown(env, contact.email))) return await helpLogListDrop(env, mail);
+  if (listOnly && !knownAccount && !(await helpListSenderKnown(env, contact.email))) return await helpLogListDrop(env, mail);
   /* BRAND IMPERSONATION: after the reply-tag check (a genuine reply to us is never dropped) and the
      account-contact lookup (a venue we know is never dropped). */
-  if (!venueId && !instantlyLead) {
+  if (!knownAccount && !instantlyLead) {
     const phish = helpPhishing(mail);
     if (phish) {
       console.log('[help] phishing filed as spam (' + phish + '): ' + mail.from.email);
@@ -28242,27 +28304,39 @@ async function helpTicketFromEmail(env, to, mail) {
   const remit = !instantlyLead && helpIsRemittance(mail);
   /* A KNOWN PROSPECT (Dean, 2 Nov 2026; see helpProspectFor): a Sales ticket on the prospect venue,
      never auto-replied. A venue we already matched by its account email is a customer, not a prospect. */
-  const prospect = (brand === 'venueplay' && !venueId && !instantlyLead && !remit) ? await helpProspectFor(env, contact.email) : null;
+  /* prospectUnknown (row 658): the prospect read failed. Unknown fails CLOSED for everything a prospect must never get: no Venue support
+     upgrade below (an unsigned prospect never gets the support line), no automatic reply (Dean, 2 Nov), and fails OPEN for the ticket:
+     filed by its address's kind, never sorted into Junk, in Needs reply for a person to look at. */
+  let prospectUnknown = false;
+  const prospect = (brand === 'venueplay' && !knownAccount && !instantlyLead && !remit)
+    ? await helpProspectFor(env, contact.email).catch(() => { prospectUnknown = true; return null; }) : null;
   if (prospect && prospect.venue_id && HELP_UUID.test(String(prospect.venue_id))) venueId = prospect.venue_id;
   /* JUNK (row 581): a machine signal AND nobody we know. A known venue, a prospect, an Instantly lead and a
      remittance are never junk; helpJunkSafe adds earlier tickets, players, a venue's domain, our own domains. */
   let junk = '';
-  if (!venueId && !prospect && !instantlyLead && !remit) {
+  if (!knownAccount && !prospect && !prospectUnknown && !instantlyLead && !remit) {
     const why = helpJunkReason(mail);
     if (why && await helpJunkSafe(env, contact.email)) junk = why;
   }
+  /* A VENUE WE KNOW IS A VENUE (INBOX 1005, 1 Dec 2026): Erica Hotel answered our "How is venueplay going?" email, the
+     answer reached hello@, and hello@ files as General, which HQ treated like a player's ticket (no support line). A
+     sender we know as a venue (helpKnownVenueSender) writing to hello@ is filed as Venue support. support@, accounts@
+     and sales@ keep their own kind; a prospect stays Sales; anybody else stays General as before. */
+  const addrCategory = helpCategoryForAddress(to);
+  const venueSender = brand === 'venueplay' && addrCategory === 'general' && !instantlyLead && !prospect && !prospectUnknown && !remit && !junk
+    && (knownAccount || await helpKnownVenueSender(env, contact.email).catch(() => false));   // never costs the ticket
   let t;
   try {
     t = await helpInsertTicket(env, {
       junk: junk || undefined,
-      brand: brand, category: (instantlyLead || prospect) ? 'sales' : remit ? 'accounts' : helpCategoryForAddress(to), status: (remit || junk) ? 'closed' : undefined,
+      brand: brand, category: (instantlyLead || prospect) ? 'sales' : remit ? 'accounts' : venueSender ? 'venue_support' : addrCategory, status: (remit || junk) ? 'closed' : undefined,
       channel: 'email', title: mail.title || '(no subject)',
       message: mail.text.slice(0, 20000), contact_name: contact.name || null, contact_email: contact.email,
       contact_email_pending: askedElsewhere, venue_id: venueId, source_address: local ? local + '@' + inboxBrand + '.com.au' : null, email_message_id: mid,
     });
   } catch (e) {
     // Two deliveries of one message racing each other: the unique Message-ID let only one in.
-    if (mid && /duplicate|unique|23505/i.test(String(e && e.message))) return { action: 'duplicate' };
+    if (mid && vpaIsUniqueViolation(e)) return { action: 'duplicate' };
     throw e;
   }
   if (remit) return { action: 'filed', ticket_no: t.ticket_no };   // a remittance: on file, closed, nobody woken
@@ -28280,6 +28354,7 @@ async function helpTicketFromEmail(env, to, mail) {
     return { action: 'junk', ticket_no: t.ticket_no, why: junk, alerted: loud };
   }
   await helpAnnounce(env, t, await helpVenueName(env, venueId));
+  if (prospectUnknown) { await helpAckSkipped(env, t, contact.email, 'prospect_unknown'); return { action: 'ticket', ticket_no: t.ticket_no }; }
   // A new ticket by email is acknowledged too; a reply on one is not. Instantly's robot is not thanked:
   // helpAcknowledge refuses every instantly.ai address itself (helpRobotAddress, 9 Nov 2026), one place for it.
   // A known prospect (t.lead) is not thanked at all: the ticket gets the "No auto reply: prospect" note instead.

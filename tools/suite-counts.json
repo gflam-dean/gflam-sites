@@ -408,7 +408,7 @@
   "counted_by": "lines"
  },
  "tools/make-journey-codes.test.py": {
-  "checks": 28,
+  "checks": 51,
   "counted_by": "lines"
  },
  "tools/migration-191-sim.test.py": {
@@ -2388,7 +2388,11 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/help-block-sender.test.js": {
-  "checks": 41,
+  "checks": 43,
+  "counted_by": "lines"
+ },
+ "venueplay-backend/worker/help-venue-reply.test.js": {
+  "checks": 149,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/manager-permissions.test.js": {

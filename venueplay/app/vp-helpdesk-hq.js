@@ -158,6 +158,19 @@
      Worker's helpPhoneAllowed and the email signature. */
   function audienceFor(t) { return t.brand === "partyplay" ? "partyplay" : t.category === "patron_support" ? "player" : "venue"; }
   function phoneOk(t) { return t.brand !== "partyplay" && ["venue_support", "accounts", "sales"].indexOf(t.category) !== -1; }
+  /* The line under the reply box when the support line cannot go in (INBOX 1005, 1 Dec 2026: Dean was told a venue's
+     ticket was "a player ticket"). A VenuePlay General ticket may be a venue (Erica Hotel's #1062 was): it says what
+     to do, and the "This is a venue" tap (venueTapFor) sets the Kind in one go. A Player support ticket IS a player's
+     (the support phone is for venues only, so no nudge to add it there). PartyPlay never takes the line, so it says
+     so. Empty when the line can go in. */
+  function replyHint(t) {
+    if (phoneOk(t)) return "";
+    if (t.brand === "partyplay") return "This is a PartyPlay ticket, so the support phone line cannot go in it.";
+    if (t.category === "patron_support") return "This is a player's ticket, so the support phone line cannot go in it.";
+    return "To add the support number, change Kind to Venue support.";
+  }
+  function venueTapFor(t) { return t.brand !== "partyplay" && t.category === "general"; }
+  var VENUE_PATCH = { category: "venue_support" };
   function hasPhone(s) { return String(s || "").replace(/\D/g, "").indexOf("752283667") !== -1 || /\btel:/i.test(String(s || "")); }
   var FILLIN = /\{[a-z][a-z_]{1,24}\}/;
   function fillReply(text, t, ctx) {
@@ -174,7 +187,8 @@
   }
 
   /* For tools/test-help-saved-replies.js, which runs these against the migration's rows. Nothing secret. */
-  root.VPHelpdeskReplies = { SEED: SEED, fillReply: fillReply, audienceFor: audienceFor, phoneOk: phoneOk, hasPhone: hasPhone };
+  root.VPHelpdeskReplies = { SEED: SEED, fillReply: fillReply, audienceFor: audienceFor, phoneOk: phoneOk, hasPhone: hasPhone,
+    replyHint: replyHint, venueTapFor: venueTapFor, VENUE_PATCH: VENUE_PATCH };
 
   /* ---- the Worker ---- */
   function token() {
@@ -484,7 +498,7 @@
   }
 
   /* ---- one ticket ---- */
-  function openTicket(id, no, fromList) {
+  function openTicket(id, no, fromList, draft) {
     section("tickets"); done("");
     var box = $("hdTicket"); box.classList.remove("hidden"); $("hdListWrap").classList.add("hidden");
     box.innerHTML = '<div class="panel pad"><div class="note" style="margin:0">Opening...</div></div>';
@@ -534,7 +548,8 @@
                 mine.map(function (r, i) { return '<option value="' + i + '">' + hdEsc(r.title) + "</option>"; }).join("") + "</select></div>" +
               '<textarea id="hdtReply" placeholder="Type your reply, or pick a saved reply above"' + (t.contact_email ? "" : " disabled") + "></textarea>" +
               '<div class="hdhint">' + (t.contact_email ? "Goes to " + hdEsc(t.contact_email) + " from " + hdEsc(from) + ", signed with your name." : "") +
-                (phoneOk(t) ? "" : " This is a " + (t.brand === "partyplay" ? "PartyPlay" : "player") + " ticket, so the support phone line cannot go in it.") + "</div>" +
+                (replyHint(t) ? " " + hdEsc(replyHint(t)) : "") +
+                (venueTapFor(t) ? ' <button class="mini" id="hdIsVenue">This is a venue</button>' : "") + "</div>" +
               '<div class="hdacts"><button class="btn pink" id="hdtReplyClose"' + (t.contact_email && t.status !== "closed" ? "" : " disabled") + ">Send and close</button>" +
                 '<button class="btn ghost" id="hdtReplyGo"' + (t.contact_email ? "" : " disabled") + ">Send</button></div>" +
             "</div>" +
@@ -574,6 +589,7 @@
           }).join("") : '<div class="note" style="margin:0">None.</div>') + "</div>" +
         "</div></div>" +
         "</div>";
+      if (draft) $("hdtReply").value = draft;   // "This is a venue" keeps the reply being typed
       $("hdtStatus").value = t.status; $("hdtCat").value = t.category; $("hdtPri").value = t.priority; $("hdtBrand").value = t.brand;
       tvFill(t, $("hdTv"));   // row 208: the venue's TV, filled when the read answers; nothing on an error
       $("hdBack").addEventListener("click", function () { if (root.history.state && root.history.state.hd) { try { root.history.back(); return; } catch (e) {} } backToList(false); });
@@ -603,6 +619,15 @@
       $("hdtSave").addEventListener("click", function () {
         update({ status: $("hdtStatus").value, category: $("hdtCat").value, priority: $("hdtPri").value, brand: $("hdtBrand").value, assigned_to: $("hdtWho").value },
           function () { openTicket(t.id); load(); });
+      });
+      /* "This is a venue" (INBOX 1005): the same /admin/help/update a Save makes, Kind only, then the ticket opens again
+         as Venue support (the support line and the venue saved replies allowed), keeping whatever was typed. */
+      if ($("hdIsVenue")) $("hdIsVenue").addEventListener("click", function () {
+        var b = this, draft = $("hdtReply").value; b.disabled = true;
+        post("/admin/help/update", Object.assign({ id: t.id }, VENUE_PATCH)).then(function (r) {
+          if (r.error) { b.disabled = false; say(r.error); return; }
+          openTicket(t.id, null, false, draft); load();
+        });
       });
       function after(msg) { done(msg); load(); if (root.history.state && root.history.state.hd) { try { root.history.back(); return; } catch (e) {} } backToList(false); }
       if ($("hdCloseT")) $("hdCloseT").addEventListener("click", function () { update({ status: "closed" }, function () { after("Ticket " + t.ticket_no + " closed."); }); });
