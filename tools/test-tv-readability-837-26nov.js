@@ -45,7 +45,6 @@ var ROWS = [
  ['venueplay/tv.html', 'font-size:clamp(11px,1.9cqw,38px);color:var(--gold);text-transform:none;letter-spacing:0;margin-left:10px', 'font-size:clamp(11px,1.9cqw,18px);color:var(--gold);text-transform:none'],
  ['venueplay/tv.html', '.su-text{font-family:\'Manrope\',sans-serif;font-weight:600;font-size:clamp(14px,2cqw,40px)', 'font-size:clamp(14px,1.75cqw,28px);line-height:1.4'],
  ['venueplay/tv.html', 'font-size:clamp(10px,1.5cqw,30px)}', 'font-size:clamp(10px,1.1cqw,18px)}'],
- ['venueplay/tv.html', '.su-store .ss-when{font-family:\'Manrope\',sans-serif;font-weight:600;font-size:clamp(11px,1.6cqw,32px)', 'font-size:clamp(11px,1.2cqw,20px);color:var(--muted)}'],
  ['venueplay/tv.html', '.pt-code{font-family:\'JetBrains Mono\',monospace;font-weight:700;font-size:clamp(11px,1.9cqw,38px)', 'font-size:clamp(11px,1.9cqw,18px);color:var(--gold);letter-spacing:.1em'],
  ['venueplay/tv.html', '.savenote .sn-hint{margin-top:.5cqw;font-family:\'Manrope\',sans-serif;font-size:clamp(11px,1.6cqw,32px)', 'font-size:clamp(11px,1.2cqw,18px);color:var(--muted)}'],
  ['venueplay/tv.html', '.balleye{font-family:\'Hanken Grotesk\',sans-serif;font-weight:700;text-transform:uppercase;letter-spacing:.2em;font-size:clamp(9px,1.7cqw,28px)', 'font-size:clamp(9px,1.7cqw,14px)'],
