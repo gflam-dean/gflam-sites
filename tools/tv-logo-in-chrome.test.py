@@ -7,7 +7,7 @@ and the venue idle card (the name in Anton over a gold glow, "Ask at the bar wha
 the triangle BREATHES, glow only (2.6 s ease-in-out, never fading the shape; still for reduced motion); no
 glow round the whole logo and no gold glow; the logo stays in EXACTLY the same place from one set-up state
 to the next and only the line under it changes, cross-fading (about 300 ms); the /tv card shows the store
-that fits this TV (Google Play, Samsung Apps or the LG Content Store, "coming soon" for the two not live);
+that fits this TV (Google Play; Samsung Apps or the LG Content Store only once live, never "coming soon" since 1 Dec 2026);
 live games keep the plain venueplay corner logo.
 
 Opens the REAL tv.html in headless Chrome (tools/browser-rig/rig.py: the repo's pages, the real game Worker
@@ -350,6 +350,7 @@ CARD = r'''(function(){
   var links=[].map.call(app.querySelectorAll("a"),function(a){return shown(a)?a.getAttribute("href"):null}).filter(Boolean);
   return {panel:shown(p), kind:p.getAttribute("data-tv-kind"), app:shown(app), head:(app.querySelector(".su-head")||{}).textContent,
     play:shown(play), store:shown(box)?box.innerText.replace(/\s+/g," ").trim():"", soon:shown(soon)?soon.textContent:"", links:links,
+    said:p.innerText.replace(/\s+/g," "), codeHead:(document.querySelector("#suCode .su-head")||{}).textContent,
     logo:!!mb&&mb.width>150, logoGlow:m?getComputedStyle(m).filter:"", oldMark:!!p.querySelector("svg[data-vp-mark=wordmark]"),
     fits:p.getBoundingClientRect().bottom<=innerHeight&&p.scrollHeight<=p.clientHeight+1};
 })()'''
@@ -367,16 +368,16 @@ def stores(r):
         ok('%s %d: headed by the venueplay tv lockup, with no glow round it and no plain wordmark' % (kind, w),
            c.get('logo') and c.get('logoGlow') == 'none' and not c.get('oldMark'), c)
         if kind == 'samsung':
-            ok('a Samsung: Samsung Apps, "coming soon", and no Google Play badge', c.get('app') and not c.get('play') and c.get('store') == 'Samsung Apps coming soon' and 'Samsung' in (c.get('head') or ''), c)
+            ok('a Samsung: the app half is off, no store named, nothing "coming soon" (Dean, 1 Dec 2026, T4); the Internet app steps', not c.get('app') and not c.get('store') and not c.get('soon') and 'coming soon' not in (c.get('said') or '').lower() and 'Samsung Apps' not in (c.get('said') or '') and 'Samsung' in (c.get('codeHead') or ''), c)
             ok('a Samsung: nothing in that half is a link (no dead link to a store the app is not in yet)', c.get('links') == [], c.get('links'))
         elif kind == 'lg':
-            ok('an LG: the LG Content Store, "coming soon", and no Google Play badge', c.get('app') and not c.get('play') and c.get('store') == 'LG Content Store coming soon' and 'LG' in (c.get('head') or ''), c)
+            ok('an LG: the app half is off, no store named, nothing "coming soon"; the Web Browser steps', not c.get('app') and not c.get('store') and not c.get('soon') and 'coming soon' not in (c.get('said') or '').lower() and 'LG Content Store' not in (c.get('said') or '') and 'LG' in (c.get('codeHead') or ''), c)
             ok('an LG: nothing in that half is a link', c.get('links') == [], c.get('links'))
         elif kind == 'googletv':
             ok('a Google TV: the Google Play badge, and nothing about the other two stores', c.get('play') and not c.get('store') and not c.get('soon') and c.get('links') == [PLAY], c)
         else:
-            ok('a TV it cannot tell (%d): all three, Google Play first (its badge, the one link) then Samsung Apps and the LG Content Store, "coming soon"' % w,
-               c.get('play') and c.get('links') == [PLAY] and c.get('soon') == 'Samsung Apps and LG Content Store: coming soon' and not c.get('store'), c)
+            ok('a TV it cannot tell (%d): the Google Play badge, the one link, and no Samsung or LG "coming soon" line (Dean, 1 Dec 2026, T4)' % w,
+               c.get('play') and c.get('links') == [PLAY] and not c.get('soon') and not c.get('store') and 'coming soon' not in (c.get('said') or '').lower(), c)
         ok('%s %d: the whole card fits the wall, nothing to scroll' % (kind, w), c.get('fits') is True, c)
         shot(r, t, 'tv-logo-4-store-%s-%d' % (kind, w))
         ok('%s %d: no script errors' % (kind, w), r.ask(t, 'window.__errs.length') == 0, r.ask(t, 'JSON.stringify(window.__errs)'))

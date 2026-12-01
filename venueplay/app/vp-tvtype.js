@@ -91,10 +91,13 @@
   }
 
   /* WHERE THE venueplay TV APP IS (3 Nov 2026). The /tv set-up card shows the store that fits this TV: Google
-     Play for a Google TV, Android TV or Chromecast; Samsung Apps for a Samsung; the LG Content Store for an LG;
-     all three, Google Play first, when it cannot tell. Fire TV has no Google Play and no venueplay app, so it
-     gets the browser steps only, as before. A store with no url is not live yet: the card says "coming soon"
-     and links nowhere. WHEN SAMSUNG OR LG APPROVES THE APP: put its store address here, nothing else. */
+     Play for a Google TV, Android TV or Chromecast; Samsung Apps for a Samsung and the LG Content Store for an LG
+     once they have the app; all three listed, Google Play first, when it cannot tell (tv.html shows only a store
+     with an address; a list of three also keeps /app/vp-tvpaired.js's corner card off laptops and phones). Fire TV has no Google Play and no venueplay app, so it
+     gets the browser steps only, as before. A store with no url is not live yet, and the card never names it
+     (Dean, 1 Dec 2026, item T4: "never name an app people cannot find"; the old "coming soon" line is gone): a
+     Samsung or LG gets the browser steps only, like a Fire TV, and the card offers Google Play alone.
+     WHEN SAMSUNG OR LG APPROVES THE APP: put its store address here, nothing else. */
   var STORES = {
     play:    { name: "Google Play",      url: "https://play.google.com/store/apps/details?id=au.com.venueplay.tv" },
     samsung: { name: "Samsung Apps",     url: "" },
@@ -110,18 +113,14 @@
     var browser = function (head) {
       return { app: "hide", head: head, text: "Put in the six-character screen code from your host console, then save this page as the TV&rsquo;s home page or a bookmark." };
     };
-    /* A TV whose own app store will carry venueplay TV (Samsung, LG): the app half stays, says "coming soon"
-       and names the store, with no link to it, until STORES below has the store's address. */
-    var soon = function (s, store, tvs, where, until) {
+    /* A TV whose own app store will carry venueplay TV (Samsung, LG): until STORES below has the store's address,
+       the browser steps only (the app half comes off, nothing named); the day it has one, the app half offers it. */
+    var soon = function (s, store) {
       if (STORES[store] && STORES[store].url) {
         s.app = "show"; s.stores = [store];
         s.appHead = "This TV has " + STORES[store].name + ". <b>Get the venueplay TV app</b>";
         s.appText = "Search for <b>venueplay TV</b> in " + STORES[store].name + " on this TV, open it and put in your screen code.";
-        return s;
       }
-      s.app = "show"; s.stores = [store];
-      s.appHead = "venueplay TV for " + tvs + " is <b>coming soon</b>";
-      s.appText = "It will be in " + where + ". Until then, set this screen up in " + until + ".";
       return s;
     };
     var withStores = function (s, st) { s.stores = st; return s; };
@@ -130,8 +129,8 @@
       case "googletv":   return { app: "show", head: "Or use this TV&rsquo;s web browser", text: null, appHead: "This TV has Google Play. <b>Get the venueplay TV app</b>", stores: ["play"] };
       case "chromecast": return { app: "show", head: "Or use a web browser", text: null, appHead: "This Chromecast has Google Play. <b>Get the venueplay TV app</b>", stores: ["play"] };
       case "firetv":     return browser("On this Fire TV, use its web browser");
-      case "samsung":    return soon(browser("On this Samsung TV, use its Internet app"), "samsung", "Samsung TVs", "Samsung Apps", "this TV&rsquo;s Internet app");
-      case "lg":         return soon(browser("On this LG TV, use its Web Browser"), "lg", "LG TVs", "the LG Content Store", "this TV&rsquo;s Web Browser");
+      case "samsung":    return soon(browser("On this Samsung TV, use its Internet app"), "samsung");
+      case "lg":         return soon(browser("On this LG TV, use its Web Browser"), "lg");
       case "sony":       return browser("On this Sony TV, use its web browser");
       case "philips":    return browser("On this Philips TV, use its web browser");
       case "hisense":    return browser("On this Hisense TV, use its web browser");
