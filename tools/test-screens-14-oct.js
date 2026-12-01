@@ -190,6 +190,7 @@ print('\n== 6. an idle bingo lobby gives the wall up to a game actually being pl
    console can say before Open lobby must be on NOT_ON_AIR, and every type a console sends at all must be named, either on
    NOT_ON_AIR or on ON_AIR_TYPES below, so a new message type cannot reach a venue's wall unclassified. */
 var EARLY = {};   // what the consoles say before Open lobby, read in section 7, run against the router in section 8
+var ON_AIR_TYPES = {};   // the types section 7 files as play, held against both NOT_ON_AIR lists in section 9
 print('\n== 7. a setting the console says before Open lobby leaves the TV on the ads (1 Dec 2026) ==');
 (function () {
   var m = /var NOT_ON_AIR = \{[\s\S]*?\};/.exec(TV);
@@ -244,7 +245,7 @@ print('\n== 7. a setting the console says before Open lobby leaves the TV on the
   /* EVERY TYPE, ANYWHERE IN A CONSOLE, IS NAMED. These are the ones that DO mean a game is on (or, for state, are judged
      on what they carry). Each is said only from a lobby, a game or a draw the host has started. A new type not on either
      list goes red here: put it on NOT_ON_AIR in tv.html if it is a setting or housekeeping, or here if it is play. */
-  var ON_AIR_TYPES = {
+  ON_AIR_TYPES = {
     mode: 1,          // the host claiming the wall: a lobby opened, a draw, "Put it on the TV" (decided before onAir)
     state: 1,         // judged in onAir by active / playing (musical, members); raffle's carries neither
     started: 1, question: 1, lock: 1, reveal: 1, closed: 1, handin: 1, roundanswers: 1, leaderboard: 1, podium: 1,
@@ -351,6 +352,30 @@ print('\n== 8. a setting said before Open lobby leaves an idle draw board on the
   ok('a running quiz on the wall stays through its own switches, a musical volume and a raffle drawing', nav.length === 0, nav.join());
   NOW += 91000; say('raffle', { t: 'drawing' });
   ok('CONTROL: once the quiz has said no play for 90 s, a raffle drawing still takes the wall', nav.length === 1 && /raffle/.test(nav[0]), nav.join());
+})();
+
+/* 9. NO TYPE FILED AS PLAY MAY SIT ON EITHER NOT_ON_AIR LIST (1 Dec 2026, review of queue/games-router-notonair SHOULD 1).
+   Section 8 only held question and started against the router. A musical `played` (the re-invite a board that missed the
+   mode needs), a raffle `count`, a trivia `intro` or `lock` could join the router's list, or tv.html's, with every jsc suite
+   green, and that board would then sit on the ads through a real game. Both lists are parsed from the real files. The one
+   exception is `mode` on the router's list: the router acts on mode before it ever reads the list. And the reverse: every
+   type a console says before Open lobby is on BOTH lists (section 7 holds tv.html; this holds the router too). */
+print('\n== 9. a type filed as play is on neither NOT_ON_AIR list, and every setting is on both (1 Dec 2026) ==');
+(function () {
+  function parse(text) { var x = /var NOT_ON_AIR = \{[\s\S]*?\};/.exec(text); return x ? (new Function(x[0] + ' return NOT_ON_AIR;'))() : {}; }
+  var RNOT = parse(ROUTER), TNOT = parse(TV);
+  var play = Object.keys(ON_AIR_TYPES).sort();
+  ok('CONTROL: both lists parsed from the real files and section 7 filed the play types',
+     Object.keys(RNOT).length > 15 && Object.keys(TNOT).length > 15 && play.length >= 30 && ON_AIR_TYPES.played === 1 && ON_AIR_TYPES.lock === 1,
+     [Object.keys(RNOT).length, Object.keys(TNOT).length, play.length].join(','));
+  var onRouter = play.filter(function (t) { return RNOT[t] && t !== 'mode'; });
+  ok('no type filed as play is on the router\'s NOT_ON_AIR (vp-screen-router.js; mode excepted, acted on first)', onRouter.length === 0, 'on it: ' + onRouter.join(', '));
+  var onTv = play.filter(function (t) { return TNOT[t]; });
+  ok('no type filed as play is on tv.html\'s NOT_ON_AIR', onTv.length === 0, 'on it: ' + onTv.join(', '));
+  var early = Object.keys(EARLY).sort();
+  var offRouter = early.filter(function (t) { return !RNOT[t]; }), offTv = early.filter(function (t) { return !TNOT[t]; });
+  ok('every type a console says before Open lobby is on BOTH lists', early.length > 5 && offRouter.length === 0 && offTv.length === 0,
+     'router missing: ' + offRouter.join(', ') + '; tv.html missing: ' + offTv.join(', ') + ' of ' + early.join(','));
 })();
 
 print('');

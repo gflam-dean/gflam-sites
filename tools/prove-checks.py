@@ -9849,6 +9849,13 @@ MUTATIONS = [
     ('test-screens-14-oct.js', 'venueplay/app/topanswers/pr-game.js',
      'showall: { t: "ta_showall", rest: rest }', 'showall: { t: "ta_showeverything", rest: rest }',
      'the Top Answers referee sends a message type nobody has classified as a setting or as play'),
+    # 1 Dec 2026 (review of queue/games-router-notonair SHOULD 1): a play type on either NOT_ON_AIR list was green.
+    ('test-screens-14-oct.js', 'venueplay/app/vp-screen-router.js',
+     '    volume: 1, sounds: 1, buzzer: 1, countdown: 1,\n', '    volume: 1, sounds: 1, buzzer: 1, countdown: 1, played: 1,\n',
+     'a musical song is filed as a setting in the router: an idle board on the wall never follows musical bingo once it is playing'),
+    ('test-screens-14-oct.js', 'venueplay/tv.html',
+     '                       countdown:1,\n', '                       countdown:1, lock:1,\n',
+     'a trivia lock is filed as a setting on the TV: a TV on the ads stays there through the quiz'),
     # 16 Nov 2026 (INBOX 426 items 2, 3, 6): the three Chrome suites. Proved by breaking a scratch copy and running the suite on vp-tests-1.
     ('members-name-console-in-chrome.test.py', 'venueplay/app/members/host.html',
      '((nice(x.name)||"The winner")+" won "', '((x.name||"The winner")+" won "',
