@@ -36645,7 +36645,7 @@ MUTATIONS = [
      '  if (!vhsOn(env)) return vhsOff(json);',
      'the card step answers without its own switch'),
     ('test-host-signup-worker.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
-     "  if (!made.ok) return await vhsHold(env, json, p, 'The host account could not be made automatically: ' + made.reason);",
+     "  if (!made.ok) return await vhsHold(env, json, p, 'The host account could not be made automatically: ' + made.reason, true);",
      "  if (!made.ok) return json({ ok: true, outcome: 'made', signin_url: vhsSigninUrl(p.m) });",
      'a host account that failed is told it was made, and HQ never hears'),
     # ---- 30 Nov 2026 (queue/host-signup, slice S3): the host welcome email + text, tools/test-host-signup-worker.js section 4b
@@ -38999,6 +38999,18 @@ MUTATIONS = [
      "/mobilemessage|clicksend|twilio|sms/i.test(smsHost)",
      "/mobilemessage|twilio|sms/i.test(smsHost)",
      'host sign-up in Chrome: the rig stops recording texts sent through ClickSend'),
+    ('host-signup-in-chrome.test.py', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "  let authUserId = login && login.id;",
+     "  if (login && login.id) return await vhsHold(env, json, p, 'known'); let authUserId = login && login.id;",
+     'host sign-up in Chrome: a mobile that already has a login is held for HQ instead of the login being reused'),
+    ('host-signup-in-chrome.test.py', 'tools/rig-billing-worker.js',
+     "stripeCalls.push({url:url,body:String(opts.body||''),method:String(method).toUpperCase()});",
+     "",
+     'host sign-up in Chrome: the rig stops recording Stripe calls, so "no Stripe" would pass blind (the control must go red)'),
+    ('test-host-signup-worker.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "made.reason, true);",
+     "made.reason);",
+     'a held start after the login was made: the HQ ticket no longer says this phone already has a login Add host reuses'),
 ]
 
 
