@@ -65,29 +65,51 @@ check('the forced case really spells the name: the old rule (the name anywhere i
 check('the tool keeps a code that spells a name by chance (it promises no email in a link, not that), and the next code is fresh', fl[0]['code'] == 'SAMPAT' and fl[1]['code'] != 'SAMPAT' and re.fullmatch('[ABCDEFGHJKMNPQRSTVWXYZ23456789]{6}', fl[1]['code']), [r['code'] for r in fl])
 check('the email checks above pass on it: no address, no @, no name outside the code', all(r['email'] not in r['link'].lower() and '@' not in r['link'] + r['code'] and r['link'].endswith('/' + r['code']) and 'sam' not in r['link'][:-6].lower() for r in fl), fl)
 
-print('1c. no rude word in a code (1 Dec 2026): a denied word is redrawn, wherever it sits, any case')
-check('every code made above is clean', not any(mjc.denied(c) for c in codes + [r['code'] for r in fl]), [c for c in codes if mjc.denied(c)])
-check('the deny list is all upper case, unique, and every word can be spelled from the alphabet (else it guards nothing)',
-      all(w == w.upper() for w in mjc.DENY) and len(set(mjc.DENY)) == len(mjc.DENY) and all(set(w) <= set(mjc.ALPHABET) for w in mjc.DENY) and len(mjc.DENY) >= 10, len(mjc.DENY))
-check('a denied word is caught at the start, middle and end of a code', mjc.denied('KKKBCD') and mjc.denied('BCKKKD') and mjc.denied('BCDKKK'))
-check('a denied word is caught in lower case too', mjc.denied('bcdkkk') and mjc.denied('Bckkkd'))
-check('a clean code is not caught (SAMPAT, the forced name case)', not mjc.denied('SAMPAT') and not mjc.denied('2345AB'))
-mjc.secrets = ForcedRandom('BCKKKD' + 'SAMPAT')
+print('1c. no rude word in a code (1 Dec 2026): a denied word is redrawn, wherever it sits, any case, any look-alike spelling')
+# The words live only in tools/make-journey-codes.py: this test reads them from there and never names one.
+import itertools
+REV = {}
+for ch in mjc.ALPHABET:
+    for o in mjc.LOOKALIKE.get(ch, (ch,)):
+        if len(o) == 1:
+            REV.setdefault(o, []).append(ch)
+def spellings(w):
+    """Every 6-or-fewer-character code string whose readings include word w (each letter as every alphabet character that reads as it)."""
+    return [''.join(p) for p in itertools.product(*[REV.get(x, []) for x in w])]
+W0 = mjc.DENY[0]
+pad = lambda w: (w + 'ZZZZZZ')[:6]
+check('every code made above is clean', not any(mjc.denied(c) for c in codes + [r['code'] for r in fl]), sum(mjc.denied(c) for c in codes))
+check('the deny list is letters only, upper case, unique, and every word can be spelled from the alphabet (else it guards nothing)',
+      all(w.isalpha() and w == w.upper() for w in mjc.DENY) and len(set(mjc.DENY)) == len(mjc.DENY) and all(spellings(w) for w in mjc.DENY), len(mjc.DENY))
+check('the deny list holds the round-2 words too (90 or more entries)', len(mjc.DENY) >= 90, len(mjc.DENY))
+check('a denied word is caught at the start, middle and end of a code', mjc.denied(pad(W0)) and mjc.denied(('BC' + W0 + 'D')[:6]) and mjc.denied(('BCD' + W0)[-6:]))
+check('a denied word is caught in lower case too', mjc.denied(pad(W0).lower()) and mjc.denied(('Bc' + W0.lower() + 'd')[:6]))
+check('a clean code is not caught (SAMPAT, the forced name case)', not mjc.denied('SAMPAT') and not mjc.denied('2345AB') and not mjc.denied('HJMNPQ'))
+allsp = [(w, s) for w in mjc.DENY for s in spellings(w)]
+missed = [i for i, (w, s) in enumerate(allsp) if not mjc.denied(pad(s))]
+check('every look-alike spelling of every deny-list word is caught (digits for letters, V for U)', not missed and len(allsp) > len(mjc.DENY), '%d of %d spellings missed' % (len(missed), len(allsp)))
+check('a W read as two U is caught too', any('UU' in r for r in mjc.readings('ZWZ')) and all(len(r) in (3, 4) for r in mjc.readings('ZWZ')))
+digit0 = [s for s in spellings(W0) if any(ch.isdigit() for ch in s)]
+check('the first deny-list word has a digit look-alike spelling (used for the forced case below)', bool(digit0), len(digit0))
+forced0 = pad(digit0[0]) if digit0 else 'ZZZZZZ'
+mjc.secrets = ForcedRandom(forced0 + 'SAMPAT')
 try:
     got = mjc.new_code(set())
 finally:
     mjc.secrets = real_secrets
-check('the random source gives a denied word first, then a clean one: the tool returns the clean one', got == 'SAMPAT', got)
-mjc.secrets = ForcedRandom('SAMPAT' + 'SAMPAT' + 'BCDKKK' + 'HJMNPQ')
+check('the random source gives a digit look-alike of a denied word first, then a clean one: the tool returns the clean one', got == 'SAMPAT', got)
+mjc.secrets = ForcedRandom('SAMPAT' + 'SAMPAT' + ('BCD' + W0)[-6:] + 'HJMNPQ')
 try:
     used = set(); got2 = [mjc.new_code(used), mjc.new_code(used)]
 finally:
     mjc.secrets = real_secrets
 check('a used code and then a denied word are both skipped, in one draw', got2 == ['SAMPAT', 'HJMNPQ'], got2)
-class AlwaysK:
+class AlwaysDenied:
+    def __init__(self):
+        self.q = itertools.cycle(pad(W0))
     def choice(self, seq):
-        return 'K'
-mjc.secrets = AlwaysK()
+        return next(self.q)
+mjc.secrets = AlwaysDenied()
 try:
     mjc.new_code(set()); ok = False
 except RuntimeError:
