@@ -3463,7 +3463,7 @@ async function vpaWebTicketFacts(env, t) {
   };
 }
 function vpaWebTicketIsSale(t) {
-  return !!t && t.brand === 'venueplay' && t.category === 'sales' && t.channel === 'web_form';
+  return !!t && t.brand === 'venueplay' && t.category === 'sales' && t.channel === 'web_form' && !helpStaffWrote(t);   // a hold or an alert is ours, never an enquiry to answer
 }
 async function vpaAutopilotHelpTickets(request, env, json) {
   const no = vpaAutopilotKeyRefusal(request, env, json);
@@ -3473,10 +3473,13 @@ async function vpaAutopilotHelpTickets(request, env, json) {
   const asked = Date.parse(url.searchParams.get('since') || '');
   const since = new Date(isFinite(asked) && asked > floor ? asked : floor).toISOString();
   try {
-    const rows = await vpaReadPage(env, 'vp_help_tickets', 'brand=eq.venueplay&category=eq.sales&channel=eq.web_form'
+    /* OURS ARE LEFT OUT IN THE QUERY (review S1, 2 Dec 2026): filtered only after limit=100, a run of 100 holds and alerts would
+       hide every real enquiry behind them until the 30-day floor passed them (the Mac moves its cursor on what it is given). */
+    const notOurs = 'and=(' + HELP_STAFF_TITLES.map((p) => 'subject.not.like.' + JSON.stringify(p + '*')).join(',') + ')';
+    const rows = await vpaReadPage(env, 'vp_help_tickets', 'brand=eq.venueplay&category=eq.sales&channel=eq.web_form&' + notOurs.replace(/[ "]/g, encodeURIComponent)
       + '&created_at=gte.' + encodeURIComponent(since) + '&select=*&order=created_at.asc,id.asc&limit=100');
     const out = [];
-    for (const t of rows) out.push(await vpaWebTicketFacts(env, t));
+    for (const t of rows) if (vpaWebTicketIsSale(t)) out.push(await vpaWebTicketFacts(env, t));   // tickets we wrote are never listed (and checked again here)
     return json({ ok: true, since: since, tickets: out });
   } catch (e) {
     return json({ error: 'Could not read the help desk: ' + String(e && e.message || e).slice(0, 200) }, 503);
@@ -25975,6 +25978,42 @@ function helpThreadDate(iso) {
   const d = new Date(t + 10 * 3600 * 1000);   // Brisbane, no daylight saving
   return d.getUTCDate() + ' ' + ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getUTCMonth()] + ' ' + d.getUTCFullYear();
 }
+/* TICKETS WE WROTE (2 Dec 2026, builds/FINDING-staff-text-in-reply-emails-2dec.md). A hold, an alert or a logged call has
+   OUR words in its message ("Approve or refuse it in HQ", login and account ids, "Contact them before doing anything"),
+   and since 5 Nov every HQ Reply quoted the message under the reply as "<their name> wrote:" and used the title as the
+   subject. Those tickets are now never quoted, their reply's subject is "Your request", and the prospect autopilot never
+   lists or answers one. Matched by facts already on the row, so tickets already in the database are covered and nothing
+   is lost: HQ still sees every word. A CLOSED LIST: every creator that writes staff text is named here, and
+   venueplay-backend/worker/help-thread-staff.test.js scans the Workers for every ticket made and fails on one that is in neither this list
+   nor its own list of customer-written creators. Phone and manual tickets are always ours (HQ typed them, or a sweep). */
+const HELP_STAFF_CHANNELS = ['phone', 'manual'];
+const HELP_STAFF_TITLES = [
+  'Sign-up to check: ',                     // vpsHoldTicket (/start self sign-up held)
+  /* HOST CHAIN TITLES (inactive on this branch: they simply never match until the host sign-up chain merges; host/chain-8-1dec
+     f4572c303). Their creators' messages carry made.reason and "Make the host account in HQ > Host plan". */
+  'Host sign-up to finish: ',               // vhsHold (host sign-up held for HQ)
+  'Host sign-up door shut: ',               // vhsDoorShut (the door's hour or day cap; no contact address)
+  'Sign-in link ended: ',                   // vpaProspectLinkEndedTicket (VPA_LINK_ENDED_TITLE)
+  'More info wanted: ',                     // vpqMoreInfo
+  'Number bingo review: ',                  // vpaBingoReviewTicket
+  'Short sign-in links: ',                  // vpaShortLinkMiss
+  'Sign-in texts: ',                        // venueplay-sms-hook.js smsgAlert
+  'Chargeback account asked to restart: ',  // vpbRestartRefusal -> vpbRestartAlert (also channel manual)
+  'Day 21: ',                               // vpaProspectDay21Sweep (also channel manual)
+  'Not paused, could not warn: ',           // vpaPauseHeldForHq (also channel manual)
+  'Bad feedback received: ',                // vpfAlertSweep, VPF_LABEL[1] (also channel manual)
+  'Coaster page: ',                         // venueplay-game.js coasterFlagTicket (also channel manual)
+  'NEW LEAD: Coaster Trivia played at ',    // venueplay-game.js coasterPlayAlert (also channel manual)
+  'Coaster Trivia played at prospect ',     // venueplay-game.js coasterPlayAlert (also channel manual)
+  'Same venue, another account: ',          // taken out 6 Nov 2026 (f150f01f7); rows made 5-6 Nov may still exist
+];
+const HELP_STAFF_TITLE_PARTS = [' has re-signed up ['];   // vpbRestartDealAlert: "<venue> has re-signed up [<venue id>]" (also channel manual)
+function helpStaffWrote(t) {
+  if (!t) return false;
+  if (HELP_STAFF_CHANNELS.indexOf(t.channel) >= 0) return true;
+  const s = String(t.subject || '').trim();
+  return HELP_STAFF_TITLES.some((p) => s.indexOf(p) === 0) || HELP_STAFF_TITLE_PARTS.some((p) => s.indexOf(p) > 0);
+}
 async function helpThreadFor(env, t) {
   const rows = (await vpaSelect(env, 'vp_help_ticket_notes', 'ticket_id=eq.' + encodeURIComponent(t.id)
     + '&kind=in.(reply,email_in)&select=kind,body,author,created_at&order=created_at.desc&limit=' + HELP_THREAD_MAX)) || [];
@@ -25984,7 +26023,7 @@ async function helpThreadFor(env, t) {
     const a = String(r.author || '').replace(/^Prospect autopilot, signed /, '').replace(/\s*\(from .*$/, '');
     return { who: helpDisplayName(a) || 'venueplay', at: r.created_at, body: r.body };
   });
-  if (String(t.message || '').trim()) out.push({ who: theirs, at: t.created_at, body: t.message });
+  if (String(t.message || '').trim() && !helpStaffWrote(t)) out.push({ who: theirs, at: t.created_at, body: t.message });   // never our own words as theirs
   return out.slice(0, HELP_THREAD_MAX);
 }
 function helpThreadHtml(items) {
@@ -26328,7 +26367,8 @@ async function helpNotifyStaff(env, ticket, venueName, lead) {
       '<p style="margin-top:16px"><a href="https://www.venueplay.com.au/app/hq.html#help-' + ticket.ticket_no + '">Open it in HQ</a>. ' +
       'Reply from HQ so the answer is kept on the ticket.</p></div>';
     return await helpSendEmail(env, { to: to, from: HELP_BRAND_LABEL[brand] + ' Help Desk <hello@send.' + brand + '.com.au>',
-      reply_to: ticket.contact_email || 'hello@' + brand + '.com.au',
+      /* A ticket WE wrote carries staff text: Reply on its alert goes to our own mailbox, never the customer (review S3, 2 Dec 2026). */
+      reply_to: (helpStaffWrote(ticket) ? '' : ticket.contact_email) || 'hello@' + brand + '.com.au',
       subject: helpAlertSubject(ticket, lead),
       html: vpaStaffCard(html, helpAlertSubject(ticket, lead), ticket.priority === 'urgent' ? 'urgent' : 'action'), headers: { 'X-VP-Help': 'alert', 'Auto-Submitted': 'auto-generated' } });   // Auto-Submitted: a staff out-of-office must not answer the (possibly spoofed) sender in Reply-To
   } catch (e) { return false; }
@@ -27130,7 +27170,7 @@ async function helpAcknowledge(env, t) {
 async function helpSendTicketReply(env, t, body, signer, authorLabel, authorExtra, authorId) {
   const to = String(t.contact_email || '').toLowerCase();
   const f = helpFromFor(t.category, t.brand, env);
-  const subj = helpBareSubject(t.subject).replace(/^(re|fw|fwd):\s*/i, '') || 'Your request';
+  const subj = (helpStaffWrote(t) ? '' : helpBareSubject(t.subject).replace(/^(re|fw|fwd):\s*/i, '')) || 'Your request';   // a staff title never goes out
   const thread = await helpThreadFor(env, t).catch(() => []);
   const ok = await helpSendEmail(env, { to: to, from: f.from, reply_to: f.reply_to,
     subject: 'Re: ' + helpLine(subj, 150) + ' ' + helpReplyTag(t),

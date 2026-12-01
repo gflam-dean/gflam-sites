@@ -468,7 +468,7 @@
   "counted_by": "lines"
  },
  "tools/never-again.test.py": {
-  "checks": 12,
+  "checks": 14,
   "counted_by": "lines"
  },
  "tools/no-live-in-chrome.test.py": {
@@ -2393,6 +2393,10 @@
  },
  "venueplay-backend/worker/help-venue-reply.test.js": {
   "checks": 149,
+  "counted_by": "lines"
+ },
+ "venueplay-backend/worker/help-thread-staff.test.js": {
+  "checks": 94,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/manager-permissions.test.js": {

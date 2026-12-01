@@ -34,7 +34,7 @@
   var CD = dayWords(DEC_COUNTDOWN_ENDS);
   var OFFERS = {
     oct: { code: 'OFFER-OCT-2026',    date: '31 October 2026',  day: '31 October',  month: 'October',  ended: true },
-    nov: { code: 'OFFER-NOV-2026',  date: '30 November 2026', day: '30 November', month: 'November' },
+    nov: { code: 'OFFER-NOV-2026',  date: '30 November 2026', day: '30 November', month: 'November', ended: true },
     dec: { code: 'OFFER-DEC-2026',  date: '31 December 2026', day: '31 December', month: 'December' },
     jan: { code: 'OFFER-JAN-2027',  date: '31 January 2027',  day: '31 January',  month: 'January'  },
     feb: { code: 'OFFER-FEB-2027',  date: '28 February 2027', day: '28 February', month: 'February' },
