@@ -38545,6 +38545,15 @@ MUTATIONS = [
      'if (twins.unsure.length && b.confirm_different !== true)',
      'if (false && twins.unsure.length && b.confirm_different !== true)',
      'the Worker makes a pub with the same name as an old no-postcode row without asking'),
+    # fix 2 (review-host-proof-b-fix1-1dec F1): the capture itself loses one provider; the control must go red
+    ('hq-hosts-in-chrome.test.py', 'tools/browser-rig/billing-stdio.js',
+     "/mobilemessage|clicksend|twilio|sms/i.test(smsHost)",
+     "/clicksend|twilio|sms/i.test(smsHost)",
+     'the rig stops recording texts sent through Mobile Message (a Mobile-Message-only text would read as none)'),
+    ('hq-hosts-in-chrome.test.py', 'tools/browser-rig/billing-stdio.js',
+     "/mobilemessage|clicksend|twilio|sms/i.test(smsHost)",
+     "/mobilemessage|twilio|sms/i.test(smsHost)",
+     'the rig stops recording texts sent through ClickSend'),
     # ---- END hq-hosts-in-chrome rows
 ]
 

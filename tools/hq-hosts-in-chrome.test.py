@@ -34,8 +34,10 @@ host-venue-shell.test.js model it); this suite is the browser half.
 
 NOTHING SENT, AND THE CHECK CAN SEE IT (fix 1, review-host-proof-b-1dec F1): the rig's Worker is given the SMS hook
 address and fake Mobile Message and ClickSend logins, as live has them, so a text from any of the three would be tried;
-every try is recorded (billing-stdio.js: the hook in texts, the providers in sms, anything the outbox guard answers
-itself in outbox) and every email the fake Resend takes. The venues are given host_account_id and closed_at (null) as
+every try is recorded (billing-stdio.js: the hook in texts, the providers in sms) and every email the fake Resend
+takes. (The Worker's outbox guard never answers a send itself in this rig: the rig's URL stand-in has no hostname, so
+every send reaches the recorders above.) Step 7d proves each recorder sees exactly what was sent: the hook 1, Mobile
+Message AND ClickSend 2 (each by its address: Mobile Message answers the rig's 404, so vpaSendSms falls back), email 1. The venues are given host_account_id and closed_at (null) as
 the real table has them after 247, so the Worker reads who pays as it does live (it read 'unknown' without them).
 
 Takes the heavy lock first (VP_WAIT_LOCK seconds to wait): one Chrome suite at a time.
@@ -116,19 +118,14 @@ def msg(sid, key):
     return js(sid, '(function(){var m=document.querySelector(\'[data-vph-msg="%s"]\'); return m ? {t:m.textContent, red:/255, 107, 107|#FF6B6B/i.test(m.getAttribute("style")||"")} : null;})()' % key)
 
 
-def outbox():
-    return W._send({'ask': 'outbox'})['body'] or []
-
-
 def texts():
-    """EVERY text the Worker tried: the SMS hook, Mobile Message / ClickSend / any sms host, and any the outbox guard answered."""
-    return (W._send({'ask': 'texts'})['body'] + W._send({'ask': 'sms'})['body']
-            + [o for o in outbox() if not re.search('resend', str(o.get('host') or ''), re.I)])
+    """EVERY text the Worker tried: the SMS hook, and Mobile Message / ClickSend / any sms host."""
+    return W._send({'ask': 'texts'})['body'] + W._send({'ask': 'sms'})['body']
 
 
 def emails():
-    """EVERY email the Worker tried: the fake Resend, and any the outbox guard answered."""
-    return W.sent() + [o for o in outbox() if re.search('resend', str(o.get('host') or ''), re.I)]
+    """EVERY email the Worker tried: the fake Resend."""
+    return W.sent()
 
 
 def defaults():
@@ -362,8 +359,13 @@ try:
     r = W._send({'ask': 'control', 'via': 'hook'})
     ok('a code text through the SMS hook (vpsSendCodeText) is counted', r.get('status') == 200 and len(texts()) == t0 + 1, [r, len(texts()) - t0])
     t0 = len(texts())
+    s0 = len(W._send({'ask': 'sms'})['body'])
     r = W._send({'ask': 'control', 'via': 'provider'})
-    ok('a text through Mobile Message / ClickSend (vpaSendSms) is counted', r.get('status') == 200 and len(texts()) >= t0 + 1, [r, len(texts()) - t0])
+    sms_new = [x.get('url', '') for x in W._send({'ask': 'sms'})['body'][s0:]]
+    ok('a text through vpaSendSms is counted EXACTLY twice, once at api.mobilemessage.com.au and once at rest.clicksend.com (its fallback)',
+       r.get('status') == 200 and len(texts()) == t0 + 2 and len(sms_new) == 2
+       and any(u.startswith('https://api.mobilemessage.com.au/') for u in sms_new) and any(u.startswith('https://rest.clicksend.com/') for u in sms_new),
+       [r, len(texts()) - t0, sms_new])
     e0 = len(emails())
     r = W._send({'ask': 'control', 'via': 'email'})
     ok('an email through Resend (vpaSendEmail) is counted', r.get('status') == 200 and len(emails()) == e0 + 1, [r, len(emails()) - e0])
