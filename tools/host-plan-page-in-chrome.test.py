@@ -25,7 +25,8 @@ on that Worker inside this rig only, signed in as the host's own login, and chec
   5. TAKEN OFF, at 390x844: a venue taken off this month that is on this month's bill gets its own card, "Taken off on
      <day>. It stays on this month's bill.", the one venue left has no Same as row, and the bill is listed with its amount
 
-Nothing is sent anywhere (the rig's fake Resend and SMS are read at the end). Takes /tmp/vp-heavy.lock first.
+Nothing is sent and nothing calls Stripe (the hook, Mobile Message / ClickSend, Resend and Stripe are read, each with a
+control). Takes /tmp/vp-heavy.lock first.
 
     python3 tools/host-plan-page-in-chrome.test.py
 """
@@ -56,6 +57,15 @@ L1 = '77777777-7777-4777-8777-777777777711'
 L2 = '77777777-7777-4777-8777-777777777712'
 S = admin_site.Site()
 UID, V1, V2 = S.W.info['uid'], S.W.info['venue'], S.W.info['venue2']
+# Every way a text could leave is switched on in the rig, so the capture can see one if the host page ever sends one
+# (review-host-proof-g1-1dec F2): the SMS hook and both providers (all fake addresses inside the rig).
+S.W.env(SEND_SMS_HOOK_URL='https://sms-hook.rig/', SEND_SMS_HOOK_SECRET='dGVzdC1zZWNyZXQtb25seQ==',
+        MOBILEMESSAGE_USERNAME='rig-mm-user', MOBILEMESSAGE_PASSWORD='rig-mm-pass',
+        CLICKSEND_USERNAME='rig-cs-user', CLICKSEND_API_KEY='rig-cs-key')
+
+
+def texts(): return S.W._send({'ask': 'texts'})['body'] + S.W._send({'ask': 'sms'})['body']
+def stripe_writes(calls): return [c for c in (calls or []) if str(c.get('method') or '') != 'GET']
 NIGHTS = [{'day': 'tue', 'time': '19:30', 'game': 'trivia'}, {'day': 'thu', 'time': '20:00', 'game': 'musical'}]
 # The Brisbane day (Queensland is UTC+10 all year): the Worker's own clock decides "this month's bill", so the bill
 # fixture for scene 5 is this month's, whichever month the suite runs in.
@@ -303,8 +313,29 @@ try:
        p.get('cards') == ['Your name on the TV', 'Deepwater Hotel', 'The Royal Arms', 'Your bills'] and p.get('wide', 9) <= 1 and p.get('errs') == 0, p)
     S.close_tab(tid)
 
-    print('\n6. Nothing was sent')
-    ok('the rig\'s fake Resend took no email and nothing called Stripe', len(S.W.sent()) == sent0 and not S.W.stripe(), [S.W.sent(), S.W.stripe()])
+    print('\n6. Nothing was sent and nothing called Stripe; then one of each through the Worker\'s own senders is seen')
+    ok('no email and no text in the whole run (the fake Resend, the SMS hook, Mobile Message / ClickSend), and nothing called Stripe at all',
+       len(S.W.sent()) == sent0 and not texts() and not S.W.stripe(), [S.W.sent(), texts(), S.W.stripe()])
+    t0 = len(texts())
+    rh = S.W._send({'ask': 'control', 'via': 'hook'})
+    t1 = len(texts())
+    s0 = len(S.W._send({'ask': 'sms'})['body'])
+    rp = S.W._send({'ask': 'control', 'via': 'provider'})
+    t2 = len(texts())
+    sms_new = [x.get('url', '') for x in S.W._send({'ask': 'sms'})['body'][s0:]]
+    ok('CONTROL: a code text through the SMS hook is counted EXACTLY once, and one through vpaSendSms EXACTLY twice, once at api.mobilemessage.com.au and once at rest.clicksend.com',
+       rh.get('status') == 200 and rp.get('status') == 200 and t1 == t0 + 1 and t2 == t1 + 2 and len(sms_new) == 2
+       and any(u.startswith('https://api.mobilemessage.com.au/') for u in sms_new) and any(u.startswith('https://rest.clicksend.com/') for u in sms_new),
+       [rh, rp, t1 - t0, t2 - t1, sms_new])
+    e0 = len(S.W.sent())
+    re_ = S.W._send({'ask': 'control', 'via': 'email'})
+    ok('CONTROL: an email through Resend (vpaSendEmail) is counted EXACTLY once', re_.get('status') == 200 and len(S.W.sent()) == e0 + 1, [re_, len(S.W.sent()) - e0])
+    S.W.seed('vp_platform_admins', [])
+    n0 = len(S.W.stripe() or [])
+    rs = S.W.ask('POST', '/account/portal', {}, {'Authorization': 'Bearer fake-token', 'X-VP-Venue': V1, 'Content-Type': 'application/json'})
+    new = (S.W.stripe() or [])[n0:]
+    ok('CONTROL: a real Stripe-writing route (/account/portal) is recorded as ONE POST and counted as a write',
+       rs.get('status') == 200 and len(new) == 1 and new[0].get('method') == 'POST' and stripe_writes(new) == new, [rs, new])
 finally:
     S.close()
 

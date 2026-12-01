@@ -23,7 +23,7 @@ HOST: a 'host' staff row at the pub, the host account's own login, the link for 
                Terms, nothing else)
   switch off   the real shell with VPH_HOST_PLAN not set: still held (section 6 is not behind the host plan switch)
 
-Nothing is sent anywhere. One scenario per rig (one Chrome). Takes /tmp/vp-heavy.lock first.
+This suite drives no send route. One scenario per rig (one Chrome). Takes /tmp/vp-heavy.lock first.
 
     python3 tools/host-console-plan-in-chrome.test.py [trivia-test|musical-test|trivia-real|musical-real|trivia-answered|trivia-real-off]
 """

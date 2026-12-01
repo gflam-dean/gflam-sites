@@ -23,7 +23,8 @@ a paying venue. No Chrome suite ever showed the TV at a pub linked to a host pla
        off        Hosted by switched off on the host's row (the setting): the trivia lobby shows NO line
      and no script error on any TV or console.
 
-Nothing is sent anywhere. Takes /tmp/vp-heavy.lock first.
+Nothing is sent and nothing writes to Stripe in step 1 (the hook, Mobile Message / ClickSend, Resend and Stripe are
+read, each with a control). Takes /tmp/vp-heavy.lock first.
 
     python3 tools/hosted-by-plan-tv-in-chrome.test.py [trivia|musical|logo|trivia-only|off]
 """
@@ -72,6 +73,11 @@ def link_step():
         uid = B.info['uid']
         H = {'Authorization': 'Bearer fake-token'}
         B.env(VPH_HOST_PLAN='1')
+        B.env(SEND_SMS_HOOK_URL='https://sms-hook.rig/', SEND_SMS_HOOK_SECRET='dGVzdC1zZWNyZXQtb25seQ==',
+              MOBILEMESSAGE_USERNAME='rig-mm-user', MOBILEMESSAGE_PASSWORD='rig-mm-pass',
+              CLICKSEND_USERNAME='rig-cs-user', CLICKSEND_API_KEY='rig-cs-key')
+        texts = lambda: B._send({'ask': 'texts'})['body'] + B._send({'ask': 'sms'})['body']
+        writes = lambda calls: [c for c in (calls or []) if str(c.get('method') or '') != 'GET']
         B.seed('vp_platform_admins', [{'auth_user_id': uid, 'role': 'owner', 'label': 'Dean'}])
         B.seed('vp_host_accounts', [{'id': HOSTID, 'auth_user_id': uid, 'trading_name': NAME, 'status': 'active', 'plan_on': True}])
         B.seed('vp_venues', B.table('vp_venues') + [
@@ -95,8 +101,32 @@ def link_step():
         url = ((lg.get('body') or {}).get('brand') or {}).get('logo_url') or ''
         ok('the host uploads a logo on their page: stored under venue-logos/hosts/<their login>/', lg.get('status') == 200
            and '/storage/v1/object/public/venue-logos/hosts/%s/' % uid in url and B.table('vp_host_brands')[0].get('logo_url') == url, lg)
-        ok('nothing was sent (no email, no text)', not B.sent() and not B._send({'ask': 'texts'})['body'], B.sent())
+        sc = B.stripe() or []
+        ok('nothing was sent (no email; no text through the SMS hook, Mobile Message or ClickSend) and nothing wrote to Stripe (any call but a GET is a write)',
+           not B.sent() and not texts() and not writes(sc), [B.sent(), texts(), sc])
         LINKED.update({'uid': uid, 'staff': staff, 'card': dict(cards[0]), 'logo_path': url.split('/storage/v1/object/public/', 1)[-1]})
+        t0 = len(texts())
+        rh = B._send({'ask': 'control', 'via': 'hook'})
+        t1 = len(texts())
+        s0 = len(B._send({'ask': 'sms'})['body'])
+        rp = B._send({'ask': 'control', 'via': 'provider'})
+        t2 = len(texts())
+        sms_new = [x.get('url', '') for x in B._send({'ask': 'sms'})['body'][s0:]]
+        ok('CONTROL: a code text through the SMS hook is counted EXACTLY once, and one through vpaSendSms EXACTLY twice, once at api.mobilemessage.com.au and once at rest.clicksend.com',
+           rh.get('status') == 200 and rp.get('status') == 200 and t1 == t0 + 1 and t2 == t1 + 2 and len(sms_new) == 2
+           and any(u.startswith('https://api.mobilemessage.com.au/') for u in sms_new) and any(u.startswith('https://rest.clicksend.com/') for u in sms_new),
+           [rh, rp, t1 - t0, t2 - t1, sms_new])
+        e0 = len(B.sent())
+        re_ = B._send({'ask': 'control', 'via': 'email'})
+        ok('CONTROL: an email through Resend (vpaSendEmail) is counted EXACTLY once', re_.get('status') == 200 and len(B.sent()) == e0 + 1, [re_, len(B.sent()) - e0])
+        # Step 1 seeded vp_venue_staff empty, so the owner's row goes back for this control only (LINKED was taken above).
+        B.seed('vp_platform_admins', [])
+        B.seed('vp_venue_staff', B.table('vp_venue_staff') + [{'id': 's1', 'auth_user_id': uid, 'venue_id': B.info['venue'], 'role': 'owner', 'permissions': None, 'display_name': 'Olive Owner'}])
+        n0 = len(B.stripe() or [])
+        rs = B.ask('POST', '/account/portal', {}, {'Authorization': 'Bearer fake-token', 'X-VP-Venue': B.info['venue'], 'Content-Type': 'application/json'})
+        new = (B.stripe() or [])[n0:]
+        ok('CONTROL: a real Stripe-writing route (/account/portal) is recorded as ONE POST and counted as a write',
+           rs.get('status') == 200 and len(new) == 1 and new[0].get('method') == 'POST' and writes(new) == new, [rs, new])
     finally:
         B.close()
 
