@@ -14,8 +14,8 @@
      - TODAY: a store with no address is never a link anywhere (no dead "Get it" button), and every
        Google Play link on the site is the one in STORES
      - APPROVAL DAY, simulated on a copy of vp-tvtype.js with the store's address filled in: the TV
-       card says "Get the venueplay TV app", the store button is a real link, the store drops out of
-       the "coming soon" line; AND the page guard below names the NSW lines that still say coming
+       card says "Get the venueplay TV app", the store button is a real link, and the other store (no
+       address) is still never named (Dean, 1 Dec 2026: the card's "coming soon" line is gone); AND the page guard below names the NSW lines that still say coming
        soon, so the day the address goes in, this suite is red until those words are changed too
      - the page guard on the REAL STORES: no page says a live store's app is coming soon
 
@@ -43,13 +43,12 @@ function withLive(text, store, url) {   // a copy of vp-tvtype.js with one store
   return text.replace(re, '$1"' + url + '"');
 }
 
-/* The stand-in page for tvStoresFit: the four elements it touches, and insertBefore. */
+/* The stand-in page for tvStoresFit: the badge it touches, and insertBefore beside it. Since 1 Dec 2026 (Dean, T4)
+   the card has no "coming soon" line and no store box: a store with no address is never named. */
 function page() {
   function el(id) { return { id: id, hidden: false, style: { display: '' }, textContent: '', attrs: {}, setAttribute: function (k, v) { this.attrs[k] = v; } }; }
-  var P = { tvPlayLink: el('tvPlayLink'), suStore: el('suStore'), suStoreName: el('suStoreName'), suSoon: el('suSoon'), inserted: [] };
-  P.suStore.hidden = true;
-  P.suSoon.textContent = 'Samsung Apps and LG Content Store: coming soon';
-  P.suStore.parentNode = { insertBefore: function (node, before) { P.inserted.push({ node: node, before: before && before.id }); } };
+  var P = { tvPlayLink: el('tvPlayLink'), inserted: [] };
+  P.tvPlayLink.parentNode = { insertBefore: function (node, before) { P.inserted.push({ node: node, before: before && before.id }); } };
   return P;
 }
 function runFit(T, stores) {
@@ -128,15 +127,15 @@ check('no page says a LIVE store\'s app is coming soon (when Samsung or LG gets 
   check(k + ' TV card: "Get the venueplay TV app" in ' + L.STORES[k].name + ', no coming soon', /Get the venueplay TV app/.test(s.appHead) && !/coming soon/.test(s.appHead + s.appText) && s.stores.join() === k, s);
   var P = runFit(L, [k]);
   var a = P.inserted[0] && P.inserted[0].node;
-  check(k + ' TV card: the store button is a real link to the address, the coming-soon box hidden',
-        !!a && a.tag === 'a' && a.attrs.href === L.STORES[k].url && a.textContent === 'Get it on ' + L.STORES[k].name && P.suStore.hidden === true && P.tvPlayLink.style.display === 'none', { a: a, box: P.suStore.hidden });
+  check(k + ' TV card: the store button is a real link to the address, beside the hidden Google Play badge',
+        !!a && a.tag === 'a' && a.attrs.href === L.STORES[k].url && a.textContent === 'Get it on ' + L.STORES[k].name && P.inserted[0].before === 'tvPlayLink' && P.tvPlayLink.style.display === 'none', { a: a, play: P.tvPlayLink.style.display });
   var other = k === 'samsung' ? 'lg' : 'samsung';
-  var Q = runFit(L, ['play', 'samsung', 'lg']);
-  check(k + ' on a TV it cannot tell: the coming-soon line names only the store still waiting (' + L.STORES[other].name + ' today), never ' + L.STORES[k].name,
-        Q.tvPlayLink.style.display === '' && (L.STORES[other].url ? Q.suSoon.hidden === true
-          : (Q.suSoon.hidden === false && Q.suSoon.textContent === L.STORES[other].name + ': coming soon')), Q.suSoon);
-  var R = runFit(L, ['play', k]);
-  check(k + ' with Google Play: no coming-soon line at all', R.suSoon.hidden === true, R.suSoon);
+  var Q = runFit(L, L.setup('unknown').stores);
+  check(k + ' on a TV it cannot tell: the Google Play badge, no other store button, ' + L.STORES[other].name + ' (no address) never named',
+        Q.tvPlayLink.style.display === '' && Q.inserted.length === 0, { play: Q.tvPlayLink.style.display, inserted: Q.inserted.length });
+  var O = L.setup(other);
+  check(k + ' approved: the ' + BRAND[other] + ' card still names no store and has no app half',
+        O.app === 'hide' && !O.stores && !/coming soon/i.test([O.head, O.text, O.appHead, O.appText].join(' ')), O);
   var guard = soonLines(FILES, L.STORES), typed = [];
   // an independent, plainer read of the same files: a line where the brand comes before "coming soon"
   FILES.forEach(function (p) { p.said.split('\n').forEach(function (line, i) {

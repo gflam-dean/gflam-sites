@@ -199,14 +199,6 @@
     font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:clamp(16px,2cqw,32px)}
   /* A TV remote moves focus from link to link, so the one it is on has to be obvious across a room. */
   .gplay:focus,.su-btn:focus,.gplay:hover,.su-btn:hover{outline:.35cqw solid var(--gold);outline-offset:.3cqw}
-  /* "coming soon" (3 Nov 2026): Samsung Apps and the LG Content Store have no venueplay TV app yet, so they are
-     named, muted, and never a link. The store box is the badge's size, so the two halves still match. */
-  .su-soon{font-family:'Manrope',sans-serif;font-weight:600;font-size:clamp(12px,1.35cqw,22px);line-height:1.35;color:var(--muted)}
-  .su-soon[hidden],.su-store[hidden]{display:none}
-  .su-store{box-sizing:border-box;width:min(26cqw,440px);min-width:min(220px,100%);height:clamp(48px,5.6cqw,86px);display:flex;flex-direction:column;align-items:center;justify-content:center;
-    border:2px solid var(--line);border-radius:1cqw;line-height:1.1}
-  .su-store .ss-name{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:clamp(15px,1.8cqw,30px);color:#fff}
-  .su-store .ss-when{font-family:'Manrope',sans-serif;font-weight:600;font-size:clamp(11px,1.6cqw,32px);color:var(--muted)}
   .pt-code{font-family:'JetBrains Mono',monospace;font-weight:700;font-size:clamp(11px,1.9cqw,38px);color:var(--gold);letter-spacing:.1em;margin-top:.6cqw}
 
   /* ---- "SAVE THIS PAGE" (a screen that was just set up by its code) ----
@@ -662,8 +654,7 @@
       <div class="su-way" id="suApp">
         <div class="su-head">Got a TV with Google Play? <b>Get the venueplay TV app</b></div>
         <div class="su-text">Search for <b>venueplay TV</b> in Google Play on this TV, open it and put in your screen code.</div>
-        <div class="su-soon" id="suSoon">Samsung Apps and LG Content Store: coming soon</div>
-        <div class="su-go"><div class="su-store" id="suStore" hidden><span class="ss-name" id="suStoreName"></span><span class="ss-when">coming soon</span></div><a class="gplay has-badge" id="tvPlayLink" href="https://play.google.com/store/apps/details?id=au.com.venueplay.tv" target="_blank" rel="noopener"><img class="gp-badge" alt="Get it on Google Play" src="https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png" onerror="this.parentNode.classList.remove('has-badge')"><span class="gp-text"><span class="gp-tri" aria-hidden="true"></span><span class="gp-words"><span class="gp-small">Get it on</span> <span class="gp-big">Google Play</span></span></span></a></div>
+        <div class="su-go"><a class="gplay has-badge" id="tvPlayLink" href="https://play.google.com/store/apps/details?id=au.com.venueplay.tv" target="_blank" rel="noopener"><img class="gp-badge" alt="Get it on Google Play" src="https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png" onerror="this.parentNode.classList.remove('has-badge')"><span class="gp-text"><span class="gp-tri" aria-hidden="true"></span><span class="gp-words"><span class="gp-small">Get it on</span> <span class="gp-big">Google Play</span></span></span></a></div>
       </div>
       <div class="su-way" id="suCode">
         <div class="su-head">Or use this TV&rsquo;s web browser</div>
@@ -3304,29 +3295,18 @@
     var p = $("pairPanel"); if (p) p.setAttribute("data-tv-kind", kind || "unknown");
   }
   /* WHICH STORE (3 Nov 2026). The first store in the list is the button at the foot of the app half: Google
-     Play's own badge, or for a Samsung or an LG its store's name and "coming soon", never a link that goes
-     nowhere (the apps are not in those stores yet; VPTvType.STORES gets their address the day they are).
-     The others, when the TV could not be told, are named on the line above it. No list: left as written. */
+     Play's own badge, or, the day Samsung or LG approves the app (VPTvType.STORES gets its address), our own
+     "Get it on" button to that store. A store with no address is never named and never a link (Dean, 1 Dec
+     2026, item T4: the "Samsung Apps and LG Content Store: coming soon" line and box are gone). No list: left as written. */
   function tvStoresFit(st){
     try{
       if(!st || !st.length || !window.VPTvType || !window.VPTvType.STORES) return;
-      var S = window.VPTvType.STORES, play = $("tvPlayLink"), box = $("suStore"), nm = $("suStoreName"), line = $("suSoon");
-      var first = S[st[0]] ? st[0] : "play";
+      var S = window.VPTvType.STORES, play = $("tvPlayLink");
+      var first = S[st[0]] && S[st[0]].url ? st[0] : "play";
       if (play) play.style.display = first === "play" ? "" : "none";
-      if (box && nm) {
-        if (first === "play") box.hidden = true;
-        else if (S[first].url) {   // live in that store: a real link, in our own button (never Google's badge)
-          box.hidden = true;
-          var go = document.createElement("a"); go.className = "su-btn"; go.setAttribute("href", S[first].url); go.setAttribute("target", "_blank"); go.setAttribute("rel", "noopener");
-          go.textContent = "Get it on " + S[first].name; box.parentNode.insertBefore(go, box);
-        }
-        else { box.hidden = false; nm.textContent = S[first].name; }
-      }
-      if (line) {
-        var later = [];
-        for (var i = 1; i < st.length; i++) if (S[st[i]] && !S[st[i]].url) later.push(S[st[i]].name);
-        line.hidden = !later.length;
-        if (later.length) line.textContent = later.join(" and ") + ": coming soon";
+      if (first !== "play" && play && play.parentNode) {   // live in that store: a real link, in our own button (never Google's badge)
+        var go = document.createElement("a"); go.className = "su-btn"; go.setAttribute("href", S[first].url); go.setAttribute("target", "_blank"); go.setAttribute("rel", "noopener");
+        go.textContent = "Get it on " + S[first].name; play.parentNode.insertBefore(go, play);
       }
     }catch(e){}
   }
