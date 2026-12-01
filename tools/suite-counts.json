@@ -2840,7 +2840,7 @@
   "counted_by": "lines"
  },
  "tools/test-host-way-in.js": {
-  "checks": 114,
+  "checks": 118,
   "counted_by": "lines"
  },
  "tools/test-host-signup-worker.js": {
