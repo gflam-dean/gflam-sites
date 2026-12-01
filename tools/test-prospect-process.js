@@ -1,0 +1,248 @@
+/* DEAN'S PROSPECT PROCESS, THE WORKER SIDE (Dean 2 Dec 2026, INBOX 1015; branch queue/prospect-process-2dec). Behind
+   VPA_PROSPECT_PROCESS exactly '1' (like VPH_HOST_PLAN), OFF by default. Runs the REAL billing Worker (tools/rig-billing-worker.js)
+   through its REAL router and hourly reminder sweep:
+     1. OFF (unset, 'true', 1): the two new routes are the unknown-route 404, the quiet list has no 'process', the card reminders
+        go as before, a cancelling venue is told 2 days before its last day
+     2. ON: no card reminder (email or text) to a prospect we set up; a self sign-up keeps its reminders
+     3. ON: the quiet list carries the signed-in first-month rows with THEIR OWN offer_rate, the standard rate, stop link
+     4. ON: POST /autopilot/prospect/process-sms: once ever per step, send window, a price only from their own deal
+        (offer_rate 2.00 shows $2.00: review-1014 item 5), the guards; save3 marks the venue warned
+     5. ON: POST /autopilot/prospect/process-mark: a save3 email that went counts as warned (27)
+     6. ON: a cancelling venue is told 3 days before its last day (vpaLastDayDue / vpaLastDayLead)
+
+   Run from the repo root:  jsc tools/test-prospect-free-month.js */
+var ran = 0, bad = 0; function badCount() { return bad; }
+function check(n, c, saw) { ran++; if (c) print('  ok   ' + n); else { bad++; print('  FAIL ' + n + (saw !== undefined ? '   saw: ' + String(typeof saw === 'string' ? saw : JSON.stringify(saw)).slice(0, 400) : '')); } }
+function section(t) { print(''); print(t); }
+var __rnd = 7;
+
+/* jsc has no URL or Response; the router needs a pathname and keeps the response's headers. */
+URL = function (u) { u = String(u); var q = u.indexOf('?'), sp = {}; var base = q >= 0 ? u.slice(0, q) : u;
+  this.pathname = base.replace(/^https?:\/\/[^/]+/, '') || '/';
+  if (q >= 0) u.slice(q + 1).split('&').forEach(function (p) { var i = p.indexOf('='); sp[decodeURIComponent(p.slice(0, i))] = decodeURIComponent(p.slice(i + 1)); });
+  this.searchParams = { get: function (k) { return k in sp ? sp[k] : null; } }; };
+Response = function (body, init) { this.body = body; this.status = (init && init.status) || 200; this.headers = (init && init.headers) || {}; };
+Response.redirect = function (u, s) { return { redirect: u, status: s }; };
+
+load('tools/rig-billing-worker.js');
+vpaVerifyJWT = async function (tk) { return tk ? { sub: tk } : null; };
+if (typeof TextEncoder === 'undefined') { TextEncoder = function () {}; TextEncoder.prototype.encode = function (s) { s = unescape(encodeURIComponent(String(s))); var a = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; }; }
+function fnv(bytes, seed) { var out = new Uint8Array(32), h = (2166136261 ^ seed) >>> 0; for (var r = 0; r < 32; r++) { for (var i = 0; i < bytes.length; i++) { h ^= bytes[i] + r; h = Math.imul(h, 16777619) >>> 0; } out[r] = h & 255; } return out; }
+crypto = { subtle: {
+  digest: function (alg, b) { return Promise.resolve(fnv(new Uint8Array(b), 1).buffer); },
+  importKey: function (fmt, raw) { return Promise.resolve({ k: fnv(new Uint8Array(raw), 2)[0] }); },
+  sign: function (alg, key, data) { return Promise.resolve(fnv(new Uint8Array(data), 3 + key.k).buffer); } },
+  getRandomValues: function (a) { for (var i = 0; i < a.length; i++) { __rnd = (Math.imul(__rnd, 1103515245) + 12345) >>> 0; a[i] = (__rnd >>> 16) & 255; } return a; } };
+var B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+if (typeof atob === 'undefined') { atob = function (s) { s = s.replace(/=+$/, ''); var o = '', bits = 0, acc = 0; for (var i = 0; i < s.length; i++) { var v = B64.indexOf(s[i]); if (v < 0) throw new Error('bad base64'); acc = ((acc << 6) | v) & 0xffffff; bits += 6; if (bits >= 8) { bits -= 8; o += String.fromCharCode((acc >> bits) & 255); } } return o; }; }
+function b64(bytes) { var s = ''; for (var i = 0; i < bytes.length; i += 3) { var a = bytes[i], b = i + 1 < bytes.length ? bytes[i + 1] : 0, c = i + 2 < bytes.length ? bytes[i + 2] : 0; var nn = (a << 16) | (b << 8) | c;
+  s += B64[(nn >> 18) & 63] + B64[(nn >> 12) & 63] + (i + 1 < bytes.length ? B64[(nn >> 6) & 63] : '=') + (i + 2 < bytes.length ? B64[nn & 63] : '='); } return s; }
+var PNG = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 7, 128, 0, 0, 4, 56, 8, 2, 0, 0, 0, 1, 2, 3];
+function slide(salt) { var b = PNG.slice(); b.push(salt); return 'data:image/png;base64,' + b64(b); }
+
+var AUTH = [], CANCELS = [], RESEND_IDS = 0, SCREEN_ACTORS = [], STORE = [];
+function RS(status, body) { return Promise.resolve({ ok: status >= 200 && status < 300, status: status, json: function () { return Promise.resolve(body); }, text: function () { return Promise.resolve(typeof body === 'string' ? body : JSON.stringify(body)); } }); }
+var rigFetch = globalThis.fetch;
+globalThis.fetch = function (url, opts) {
+  var u = String(url), method = (opts && opts.method) || 'GET';
+  if (/api\.resend\.com\/emails\/[^/]+\/cancel$/.test(u)) { CANCELS.push(u.split('/emails/')[1].split('/')[0]); return RS(200, { object: 'email', id: 'x' }); }
+  if (u.indexOf('api.resend.com/emails') !== -1 && method === 'POST') { sent.push(JSON.parse(opts.body)); RESEND_IDS++; return RS(200, { id: 're_' + RESEND_IDS }); }
+  if (u.indexOf('/storage/v1/') !== -1) { if (method === 'POST' && u.indexOf('/object/venue-ads/') !== -1) STORE.push(u); return RS(200, {}); }
+  if (u.indexOf('/auth/v1/admin/users') !== -1) {
+    var one = /\/auth\/v1\/admin\/users\/([0-9a-fA-F-]{36})/.exec(u);
+    if (method === 'POST') { var b = JSON.parse(opts.body); var nu = { id: newId(), email: b.email || '', phone: b.phone ? b.phone.replace('+', '') : '' }; AUTH.push(nu); return RS(200, nu); }
+    if (one) { var hit = AUTH.filter(function (x) { return x.id === one[1]; })[0]; return hit ? RS(200, hit) : RS(404, {}); }
+    return RS(200, { users: AUTH });
+  }
+  if (/\/rest\/v1\/vp_venue_screen(\?|$)/.test(u) && method === 'POST') { var hh = (opts && opts.headers) || {}; SCREEN_ACTORS.push(JSON.parse(hh['X-VP-Actor'] || '{}')); }
+  return rigFetch(url, opts);
+};
+function U(nn) { return '53000000-0000-4000-8000-' + ('000000000000' + nn).slice(-12); }
+var ADMIN = U(9), ACCTS = U(8), STAFF = U(7);
+var KEY = 'k3y-' + 'abcdefghijklmnopqrstuvwxyz0123456789';
+function world() {
+  DB = {}; sent.length = 0; stripeCalls.length = 0; FAIL = {}; AUTH = []; CANCELS = []; RESEND_IDS = 0; SCREEN_ACTORS = []; STORE = []; TEXTS = [];
+  ENV.FOUNDING_CODES = 'OFFER-NOV-2099';
+  ENV.PROSPECT_AUTOPILOT_KEY = KEY;
+  DB.vp_platform_admins = [{ auth_user_id: ADMIN, label: 'Dean', role: 'owner' }];
+  DB.vp_venues = []; DB.venueplay_founding = []; DB.vp_venue_staff = []; DB.vp_admin_audit = []; DB.vp_venue_settings = []; DB.vp_screens = []; DB.vp_venue_screen = [];
+  DB.vp_signin_links = []; DB.vp_prospect_welcomes = []; DB.vp_prospects = []; DB.vp_onboarding_stops = [];
+  DB.vp_onboarding_sync = [{ id: 1, last_sync_at: new Date(_realNow()).toISOString(), stale_alert_at: null }];
+}
+var TEXTS = [];
+var procFetch = globalThis.fetch;
+globalThis.fetch = function (url, opts) {
+  if (String(url).indexOf('api.mobilemessage.com.au') !== -1) { var m = JSON.parse(opts.body).messages[0]; TEXTS.push(m);
+    return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve({ results: [{ status: 'success', message_id: 'mm' + TEXTS.length }] }); } }); }
+  return procFetch(url, opts);
+};
+var _realNow = Date.now;
+function at(ms) { Date.now = function () { return ms; }; }
+function unpin() { Date.now = _realNow; }
+function req(path, body, headers, method) {
+  var h = {}; for (var k in (headers || {})) h[k.toLowerCase()] = headers[k];
+  var txt = body === undefined ? '' : JSON.stringify(body);
+  return { method: method || 'POST', url: 'https://venueplay-api.example' + path,
+    headers: { get: function (k) { return h[String(k).toLowerCase()] || null; } },
+    text: function () { return Promise.resolve(txt); }, json: function () { return Promise.resolve(JSON.parse(txt)); } };
+}
+async function call(path, body, headers, method) {
+  var res = await _d.fetch(req(path, body, headers, method), ENV);
+  var parsed = null; try { parsed = res.body ? JSON.parse(res.body) : null; } catch (e) { parsed = res.body; }
+  return { status: res.status, body: parsed || {}, headers: res.headers || {} };
+}
+ENV.CARD_LINK_SECRET = 'card-link-secret-for-tests-only-0123456789';
+var AS = function (who, venue) { var h = { Authorization: 'Bearer ' + who }; if (venue) h['X-VP-Venue'] = venue; return h; };
+var AP = { 'X-Autopilot-Key': KEY };
+var NTH = 0;
+function bne(y, mo, d, h, mi) { return Date.UTC(y, mo - 1, d, h - 10, mi || 0); }
+async function prospect(o, signedInMs, rate, source) {
+  var b = { name: 'Process Hotel ' + (++NTH), first_name: 'Sam', email: 'sam' + NTH + '@process.example', postcode: '4000', entity_type: 'for_profit', send_welcome: false };
+  for (var k in (o || {})) b[k] = o[k];
+  var r = await call('/admin/prospect', b, AS(ADMIN));
+  if (r.status !== 200) throw new Error('setup failed ' + JSON.stringify(r.body));
+  var v = DB.vp_venues.filter(function (x) { return x.id === r.body.venue.id; })[0];
+  if (!v.status) v.status = 'active'; if (!('suspended_reason' in v)) v.suspended_reason = null;
+  var pr = DB.vp_prospects.filter(function (p) { return p.venue_id === v.id; })[0];
+  ['first_signin_at', 'free_month_ends_at', 'card_choice', 'card_choice_at', 'paused_at', 'cancelled_at'].forEach(function (kk) { if (!(kk in pr)) pr[kk] = null; });
+  pr.offer_rate = rate == null ? null : rate; pr.reminders_sent = []; pr.no_contact = false;
+  if (source) pr.source = source;
+  if (signedInMs) { pr.first_signin_at = new Date(signedInMs).toISOString(); pr.free_month_ends_at = new Date(vpaFreeMonthEnd(signedInMs)).toISOString(); }
+  var f = DB.venueplay_founding.filter(function (x) { return x.id === v.founding_id; })[0];
+  if (f) f.mobile = '0412 345 678';
+  return { v: v, row: function () { return DB.vp_prospects.filter(function (p) { return p.venue_id === v.id; })[0]; } };
+}
+var REM = function () { return sent.filter(function (m) { return /first month|How is venueplay going/.test(m.subject || '') && !/^venueplay · /.test(m.subject || ''); }); };
+function sms(vid, step, text) { return call('/autopilot/prospect/process-sms', { venue_id: vid, step: step, text: text }, AP); }
+var T6 = "venueplay: Hi Sam, it's Harry. We noticed you've logged in and had a look around. Let us know if you need a hand, happy to show you on FaceTime or Zoom. Need help? Call 07 5228 3667. Opt out: {stop}";
+function T3(price, std) { return "venueplay: Hi Sam, it's Harry. Your first month at Process Hotel ends Wed 9 December. " + (price ? "Add your card by then to keep " + price + " a player (it's " + (std || '$3.00') + " a player after that)." : 'Add your card in Account at venueplay.com.au/app to keep games on.') + ' Need help? Call 07 5228 3667. Opt out: {stop}'; }
+
+(async function () {
+  var SIGNIN = bne(2026, 11, 2, 10, 0);
+  section('1. OFF: everything exactly as before');
+  world(); delete ENV.VPA_PROSPECT_PROCESS;
+  check('vpaProcessOn: unset, "", "true", "on", "yes", "0" are OFF; exactly "1" is ON',
+    !vpaProcessOn(ENV) && ['', 'true', 'on', 'yes', '0', ' 1'].every(function (x) { return !vpaProcessOn({ VPA_PROSPECT_PROCESS: x }); }) && vpaProcessOn({ VPA_PROSPECT_PROCESS: '1' }) && !vpaProcessOn(null));
+  var A = await prospect({}, SIGNIN, 2.5);
+  var r = await sms(A.v.id, 'day6', T6);
+  check('OFF: process-sms is the unknown-route 404, nothing sent', r.status === 404 && r.body.error === 'not found' && !TEXTS.length, r);
+  r = await call('/autopilot/prospect/process-mark', { venue_id: A.v.id, step: 'save3' }, AP);
+  check('OFF: process-mark is the unknown-route 404, nothing written', r.status === 404 && A.row().reminders_sent.length === 0, r);
+  r = await call('/autopilot/prospects/quiet', undefined, AP, 'GET');
+  check('OFF: the quiet list has no process rows, no process_flag, no top-level standard_rate', r.status === 200 && !('process' in r.body) && !('process_flag' in r.body) && !('standard_rate' in r.body), Object.keys(r.body));
+  await vpaProspectReminderSweep(ENV, bne(2026, 11, 5, 10, 0));
+  check('OFF: the day-3 card reminder goes to a prospect we set up, as before', REM().length === 1, sent.map(function (m) { return m.subject; }));
+  check('OFF: a cancelling venue is told 2 days before its last day (Fri 11 Dec: Wed 9 Dec), as since 16 Sep', vpaLastDayLead(ENV) === 2 && vpaLastDayDue('2026-12-11', vpaLastDayLead(ENV)) === '2026-12-09' && vpaLastDayDue('2026-12-11') === '2026-12-09');
+
+  section('2. ON: no card reminder to a prospect we set up; a self sign-up keeps its own');
+  world(); ENV.VPA_PROSPECT_PROCESS = '1';
+  var H = await prospect({}, SIGNIN, 2.5);
+  var S = await prospect({}, SIGNIN, 2.5, 'self');
+  var o = await vpaProspectReminderSweep(ENV, bne(2026, 11, 5, 10, 0));
+  check('ON: no day-3 card reminder to the venue we set up (the Mac sends day 6 instead)', REM().filter(function (m) { return m.to[0] === H.row().email; }).length === 0 && o.process_skipped >= 1, o);
+  check('ON: the self sign-up still gets its day-3 reminder', REM().filter(function (m) { return m.to[0] === S.row().email; }).length === 1, REM().map(function (m) { return m.to[0]; }));
+  await vpaProspectReminderSweep(ENV, bne(2026, 11, 25, 10, 0)); await vpaProspectReminderSweep(ENV, bne(2026, 12, 2, 10, 0));
+  check('ON: no one-week-left and no last-day reminder to it either, and nothing claimed in its reminders_sent', REM().filter(function (m) { return m.to[0] === H.row().email; }).length === 0 && H.row().reminders_sent.length === 0, H.row().reminders_sent);
+  await vpaProspectReminderSweep(ENV, bne(2026, 12, 3, 10, 0));
+  check('ON: its month ends with no save3 on record: NOT paused, held for HQ (a ticket), as for any venue never warned', H.v.status === 'active' && !H.row().paused_at &&
+    DB.vp_admin_audit.some(function (a) { return a.action === 'prospect_pause_held' && a.target === 'venue:' + H.v.id; }), H.row());
+
+  section('3. ON: the quiet list carries the signed-in first-month rows for the Mac');
+  world(); ENV.VPA_PROSPECT_PROCESS = '1';
+  at(bne(2026, 11, 20, 10, 0));
+  var P1 = await prospect({ name: 'Deal Hotel' }, SIGNIN, 2.0);
+  var P0 = await prospect({ name: 'No Deal Hotel' }, SIGNIN, 3.0);
+  var NS = await prospect({ name: 'Not Signed In Hotel' }, null, null);
+  r = await call('/autopilot/prospects/quiet', undefined, AP, 'GET');
+  var rows = r.body.process || [], d1 = rows.filter(function (x) { return x.name === 'Deal Hotel'; })[0] || {};
+  check('process_flag "2dec" and the top-level standard_rate 3 (VPA_STANDARD_RATE)', r.body.process_flag === '2dec' && r.body.standard_rate === 3 && /const VPA_STANDARD_RATE = 3\.00,/.test(readFile('venueplay-backend/worker/venueplay-api-FULL.js')), r.body.process_flag);
+  check('both signed-in venues are on it, the not-signed-in one is not (it stays on prospects)', rows.length === 2 && !rows.some(function (x) { return x.name === 'Not Signed In Hotel'; }) &&
+    r.body.prospects.some(function (x) { return x.name === 'Not Signed In Hotel'; }), rows.map(function (x) { return x.name; }));
+  check('each row: status free_month, first sign-in, month end, THEIR OWN offer_rate (2.00, not the 2.50 setting), standard_rate, stop link, no_contact false',
+    d1.status === 'free_month' && d1.first_signin_at === P1.row().first_signin_at && d1.free_month_ends_at === P1.row().free_month_ends_at && d1.offer_rate === 2 &&
+    d1.standard_rate === 3 && /\/stop\/[0-9a-f]{48}$/.test(d1.stop_url) && d1.no_contact === false && 'account_manager' in d1 && 'reminders_sent' in d1, d1);
+  P0.row().cancelled_at = new Date(bne(2026, 11, 19, 10, 0)).toISOString();
+  r = await call('/autopilot/prospects/quiet', undefined, AP, 'GET');
+  var c0 = (r.body.process || []).filter(function (x) { return x.name === 'No Deal Hotel'; })[0] || {};
+  check('a venue that cancelled in its month is listed as cancelled with its on_until (the Mac stops on it)', c0.status === 'cancelled' && !!c0.on_until, c0);
+  tbl('vp_onboarding_stops').push({ venue_id: P1.v.id, email: null, mobile: null });
+  r = await call('/autopilot/prospects/quiet', undefined, AP, 'GET');
+  check('a venue on the onboarding stop list is not on it', !(r.body.process || []).some(function (x) { return x.name === 'Deal Hotel'; }), r.body.process);
+
+  section('4. ON: the day6 / save3 text');
+  world(); ENV.VPA_PROSPECT_PROCESS = '1'; ENV.PROSPECT_SMS_ON = 'on'; ENV.MOBILEMESSAGE_USERNAME = 'u'; ENV.MOBILEMESSAGE_PASSWORD = 'p';
+  at(bne(2026, 11, 20, 10, 0));    // Friday 10am Brisbane, a Queensland venue: inside the window
+  var D = await prospect({ name: 'Deal Hotel' }, SIGNIN, 2.0);
+  r = await sms(D.v.id, 'day6', T6);
+  check('day6: sent once, to their mobile, from venueplay, with their own opt-out link in place of {stop}', r.status === 200 && TEXTS.length === 1 && TEXTS[0].to === '+61412345678' &&
+    TEXTS[0].sender === 'venueplay' && /Opt out: api\.venueplay\.com\.au\/stop\/[0-9a-f]{48}/.test(TEXTS[0].message) && TEXTS[0].message.indexOf('{stop}') === -1, [r, TEXTS[0]]);
+  r = await sms(D.v.id, 'day6', T6);
+  check('day6 again: refused, NEVER TWICE', r.status === 409 && TEXTS.length === 1, r);
+  r = await sms(D.v.id, 'save3', T3('$2.50'));
+  check('save3 with $2.50 for a venue whose own deal is $2.00: refused (a price only from their own record)', r.status === 400 && TEXTS.length === 1, r);
+  r = await sms(D.v.id, 'save3', T3('$2.00', '$2.90'));
+  check('save3 with a standard figure that is not VPA_STANDARD_RATE: refused', r.status === 400 && TEXTS.length === 1, r);
+  r = await sms(D.v.id, 'save3', T3('$2.00'));
+  check('save3 with THEIR OWN $2.00 and $3.00 after: sent (review-1014 item 5)', r.status === 200 && TEXTS.length === 2 && TEXTS[1].message.indexOf('keep $2.00 a player') !== -1, r);
+  check('...and the venue now counts as warned before its pause (reminders_sent 27)', D.row().reminders_sent.indexOf(27) !== -1 && vpaProspectWarned(D.row()) && r.body.warned === true, D.row().reminders_sent);
+  var N0 = await prospect({ name: 'No Deal Hotel' }, SIGNIN, 3.0);
+  r = await sms(N0.v.id, 'save3', T3('$3.00'));
+  check('a venue on NO deal: any price is refused', r.status === 400 && TEXTS.length === 2, r);
+  r = await sms(N0.v.id, 'day6', T6.replace('happy to show', 'from $2.00, happy to show'));
+  check('a price in a day6 text: refused', r.status === 400, r);
+  r = await sms(N0.v.id, 'day6', T6.replace(' Opt out: {stop}', ''));
+  check('no opt-out: refused before anything', r.status === 400 && TEXTS.length === 2, r);
+  r = await sms(N0.v.id, 'day6', T6.replace('Need help? Call 07 5228 3667. ', ''));
+  check('no help line: refused', r.status === 400, r);
+  r = await sms(N0.v.id, 'day6', T6 + ' {link}');
+  check('a {link}: refused (signed-in venues sign in by code)', r.status === 400, r);
+  r = await sms(N0.v.id, 'day9', T6);
+  check('an unknown step: refused', r.status === 400, r);
+  at(bne(2026, 11, 20, 12, 30));
+  r = await sms(N0.v.id, 'day6', T6);
+  check('12:30 Brisbane: outside the window, 503 held (the Mac keeps it queued), nothing sent', r.status === 503 && r.body.held === true && TEXTS.length === 2, r);
+  at(bne(2026, 11, 21, 10, 0));
+  r = await sms(N0.v.id, 'day6', T6);
+  check('a Saturday: held, nothing sent', r.status === 503 && TEXTS.length === 2, r);
+  at(bne(2026, 11, 20, 10, 0));
+  var NS2 = await prospect({ name: 'Not Signed In Hotel' }, null, null);
+  r = await sms(NS2.v.id, 'day6', T6);
+  check('not signed in: refused (409), nothing sent', r.status === 409 && TEXTS.length === 2, r);
+  N0.row().no_contact = true;
+  r = await sms(N0.v.id, 'day6', T6);
+  check('HQ do not contact: refused', r.status === 409 && TEXTS.length === 2, r);
+  N0.row().no_contact = false; N0.row().cancelled_at = new Date(bne(2026, 11, 19, 10, 0)).toISOString();
+  r = await sms(N0.v.id, 'day6', T6);
+  check('cancelled: refused', r.status === 409 && TEXTS.length === 2, r);
+  var Z = await prospect({ name: 'Stopped Hotel' }, SIGNIN, null);
+  tbl('vp_onboarding_stops').push({ venue_id: Z.v.id, email: null, mobile: null });
+  r = await sms(Z.v.id, 'day6', T6);
+  check('on the onboarding stop list: refused', r.status === 409 && TEXTS.length === 2, r);
+  r = await call('/autopilot/prospect/process-sms', { venue_id: D.v.id, step: 'day6', text: T6 }, {});
+  check('no autopilot key: refused', r.status === 401 || r.status === 403, r);
+  delete ENV.PROSPECT_SMS_ON;
+  var Q = await prospect({ name: 'Quiet Hotel' }, SIGNIN, null);
+  r = await sms(Q.v.id, 'day6', T6);
+  check('texts switched off at the Worker: 503 sms_off, it stays queued on the Mac', r.status === 503 && r.body.sms_off === true, r);
+
+  section('5. ON: process-mark (save3 went in their Instantly thread)');
+  var M = await prospect({ name: 'Mark Hotel' }, SIGNIN, null);
+  r = await call('/autopilot/prospect/process-mark', { venue_id: M.v.id, step: 'save3', via: 'thread' }, AP);
+  check('recorded: reminders_sent 27, warned', r.status === 200 && M.row().reminders_sent.indexOf(27) !== -1 && vpaProspectWarned(M.row()), [r, M.row().reminders_sent]);
+  r = await call('/autopilot/prospect/process-mark', { venue_id: M.v.id, step: 'save3' }, AP);
+  check('twice: still one 27', r.status === 200 && M.row().reminders_sent.filter(function (x) { return x === 27; }).length === 1);
+  r = await call('/autopilot/prospect/process-mark', { venue_id: M.v.id, step: 'day6' }, AP);
+  check('only save3 is recorded', r.status === 400, r);
+  unpin();
+
+  section('6. ON: a cancelling venue is told 3 days before its last day');
+  check('lead 3; Fri 11 Dec last day: told Tue 8 Dec', vpaLastDayLead(ENV) === 3 && vpaLastDayDue('2026-12-11', 3) === '2026-12-08');
+  check('Mon 14 Dec last day: 3 days before is Fri 11 Dec', vpaLastDayDue('2026-12-14', 3) === '2026-12-11');
+  check('Tue 15 Dec last day: 3 days before is a Saturday, so the Friday before (11 Dec)', vpaLastDayDue('2026-12-15', 3) === '2026-12-11');
+  check('the words are the existing goodbye ("{Day} is your last day on venueplay"): no new email', typeof vpaGoodbyeHtml === 'function');
+  delete ENV.VPA_PROSPECT_PROCESS;
+
+  if (badCount()) throw new Error('prospect process: ' + badCount() + ' of ' + ran + ' failed');
+  print(''); print('ALL ' + ran + ' CHECKS PASSED');
+})().catch(function (e) { print('  FAIL ' + (e && e.message) + ' ' + (e && e.stack || e)); throw e; });
+drainMicrotasks();

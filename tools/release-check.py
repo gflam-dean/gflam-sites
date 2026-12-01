@@ -4136,6 +4136,13 @@ def local_checks(which):
              'the month starts once at the first sign-in (never View as); reminders on day 3, 23 (a week out) and 30 (the last day) only, inside 8am to 5pm weekdays, weekends moved, one at a time, never twice; a card or a cancel stops them; no card at the end pauses the venue with its ads on; the offer held through the month and gone after the pause; cancel asks first; the pause screen says it', 48,
              'A reminder at 3am or on a Sunday, the same email twice, a venue switched off with a card on it, a '
              'scanner cancelling a venue, or a paused venue still charged the offer it lost'),
+            # D1015: Dean's prospect process, the Worker side (Dean, 2 Dec 2026, INBOX 1015), branch queue/prospect-process-2dec.
+            # Numbered by its INBOX row so no other branch's next D number collides.
+            ('D1015. Dean\'s prospect process stays off until VPA_PROSPECT_PROCESS is 1, then the Mac sends the first-month messages and the Worker stops its own',
+             'test-prospect-process.js',
+             'behind VPA_PROSPECT_PROCESS exactly 1: off, the process routes are the unknown-route 404 and the card reminders and the 2-day last-day email are as before; on, no card reminder to a prospect we set up (a self sign-up keeps its own), the quiet list carries the signed-in first-month rows with their own offer rate, the day6 and save3 text goes once ever, in the send window, with a price only from their own deal, save3 counts as warned before the pause, and a cancelling venue is told 3 days before its last day',
+             'A prospect sent the old card reminders and the new messages together, a price that is not their own deal, the same text twice, '
+             'a venue paused without a warning, or the switch going on by itself'),
             # D145: the no-card start (Dean, 5 Nov 2026; INBOX 80B, 81, 84, as changed by 97), branch fix/signup-core-10nov.
             # Items 60 and 61 (the same pub across accounts, the known-person prefill) are parked on fix/same-pub-later.
             ('D145. The no-card start makes an account after the text code from a venue name, postcode and pub or club, flags one not on our licensed list, one free month per mobile and email, and never bills',

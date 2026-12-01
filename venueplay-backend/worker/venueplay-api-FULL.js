@@ -596,6 +596,9 @@ export default {
       if (request.method === 'POST' && path === '/autopilot/prospect/nudge'  && typeof vpaAutopilotProspectNudge === 'function') return await vpaAutopilotProspectNudge(request, env, json);
       if (request.method === 'POST' && path === '/autopilot/prospect/nudge-sms' && typeof vpaAutopilotProspectNudgeSms === 'function') return await vpaAutopilotProspectNudgeSms(request, env, json);
       if (request.method === 'POST' && path === '/autopilot/prospect/signin-link' && typeof vpaAutopilotThreadSigninLink === 'function') return await vpaAutopilotThreadSigninLink(request, env, json);
+      // Dean's prospect process (INBOX 1015). Behind VPA_PROSPECT_PROCESS, OFF: until then these answer exactly the 404 below.
+      if (request.method === 'POST' && path === '/autopilot/prospect/process-sms' && vpaProcessOn(env)) return await vpaAutopilotProcessSms(request, env, json);
+      if (request.method === 'POST' && path === '/autopilot/prospect/process-mark' && vpaProcessOn(env)) return await vpaAutopilotProcessMark(request, env, json);
       // Website sales enquiries for the same autopilot, answered through the help desk (Dean, 2 Nov 2026).
       if (request.method === 'GET'  && path === '/autopilot/help/sales-tickets' && typeof vpaAutopilotHelpTickets === 'function') return await vpaAutopilotHelpTickets(request, env, json);
       if (request.method === 'GET'  && path === '/autopilot/help/ticket'        && typeof vpaAutopilotHelpTicket === 'function')  return await vpaAutopilotHelpTicket(request, env, json);
@@ -6505,6 +6508,9 @@ async function vpaAutopilotQuietProspects(request, env, json) {
   const deliveryOf = {};
   (d.prospects || []).forEach((p) => { deliveryOf[p.venue_id] = p.delivery || null; });
   quiet.forEach((q) => { q.delivery = deliveryOf[q.venue_id] || null; });
+  /* DEAN'S PROSPECT PROCESS (INBOX 1015): the signed-in first-month rows for the Mac's day6 and save3, only behind the switch. */
+  if (vpaProcessOn(env)) return json({ ok: true, prospects: quiet, link_days: VPA_PROSPECT_LINK_DAYS, journey: VPA_JOURNEY_FLAG,
+    process_flag: VPA_PROCESS_FLAG, standard_rate: VPA_STANDARD_RATE, process: await vpaProcessRows(env, d, stops) });
   return json({ ok: true, prospects: quiet, link_days: VPA_PROSPECT_LINK_DAYS, journey: VPA_JOURNEY_FLAG });
 }
 /* THE SAME FOLLOW-UP BY TEXT (Dean, 3 Nov 2026): "if the prospect's mobile came with the lead, ALSO text them
@@ -6647,6 +6653,139 @@ async function vpaAutopilotProspectNudgeSms(request, env, json) {
   }
   await vpaAudit(env, actor, 'prospect_nudge_sms_sent', 'venue:' + venueId, { name: p.name, to_last3: to.slice(-3), id: r.id || undefined, purpose: purpose });
   return json({ ok: true, to_last3: to.slice(-3), purpose: purpose });
+}
+/* ========================================================================
+ * DEAN'S PROSPECT PROCESS (Dean, 2 Dec 2026, INBOX 1015). BEHIND ONE SWITCH, OFF: VPA_PROSPECT_PROCESS exactly '1' (like
+ * VPH_HOST_PLAN). Off (unset, which is today) every line below is unreachable and everything is exactly as before.
+ * On, the Mac's prospect_process.py sends the only first-month messages (in the prospect's own Instantly thread, signed by the
+ * account manager), so this Worker:
+ *   - stops its own card reminders (day 3, one week left, last day: email and text) for every prospect it did not get from a
+ *     self sign-up (vp_prospects.source 'self' keeps them: those venues have no thread and no account manager);
+ *   - lists the signed-in first-month rows on GET /autopilot/prospects/quiet ('process', with process_flag and standard_rate);
+ *   - sends the day6 / save3 TEXT (POST /autopilot/prospect/process-sms), once ever per step per venue, in the send window;
+ *   - records that save3 went (POST /autopilot/prospect/process-mark, or the text itself): reminders_sent gets 27, which is
+ *     "warned" for the pause (vpaProspectWarned: 23 or more). Not warned = the pause is held for HQ, as before;
+ *   - tells a CANCELLING venue its last day 3 days before it (vpaLastDayLead), not 2.
+ * ======================================================================== */
+function vpaProcessOn(env) { return !!(env && String(env.VPA_PROSPECT_PROCESS || '') === '1'); }
+const VPA_PROCESS_FLAG = '2dec';
+const VPA_PROCESS_STEPS = ['day6', 'save3'];
+const VPA_PROCESS_WARNED_DAY = 27;
+/* The Mac's fields for one signed-in prospect (status free_month, or cancelled while still on: the Mac stops on it). */
+function vpaProcessRow(p, stopUrl) {
+  return { venue_id: p.venue_id, name: p.name, contact_name: p.contact_name || '', email: p.email || '', mobile: p.mobile || null,
+    state: p.state || '', source: p.source, status: p.status, no_contact: vpaQuietNoContact(p), created_at: p.created_at,
+    days_since_setup: p.days_since_setup, first_signin_at: p.first_signin_at || null, free_month_ends_at: p.free_month_ends_at || null,
+    days_left: p.days_left == null ? null : p.days_left,
+    /* THEIR OWN offer record (Dean 2 Dec, INBOX 1014): the rate written at their first sign-in; null when not recorded. */
+    offer_rate: p.offer_rate == null ? null : Number(p.offer_rate), standard_rate: VPA_STANDARD_RATE,
+    cancelled_at: p.cancelled_at || null, on_until: p.on_until || null, paused_at: p.paused_at || null,
+    reminders_sent: Array.isArray(p.reminders_sent) ? p.reminders_sent : [], stop_url: stopUrl || '',
+    account_manager: p.account_manager || null };
+}
+async function vpaProcessRows(env, d, stops) {
+  const rows = (d.prospects || []).filter((p) => (p.status === 'free_month' || p.status === 'cancelled') && p.first_signin_at)
+    .filter((p) => !vpaOnbSetHas(stops, { venueId: p.venue_id, email: p.email, mobile: p.mobile || p.phone }));
+  const out = [];
+  for (const p of rows) out.push(vpaProcessRow(p, await vpaOnbStopUrl(env, p.venue_id)));
+  return out;
+}
+/* A save3 went (email in their thread, or its text): the venue counts as warned before its pause. Once; a failed write = false. */
+async function vpaProcessMarkWarned(env, venueId) {
+  const r = await vpaSelect(env, 'vp_prospects', 'venue_id=eq.' + encodeURIComponent(venueId) + '&select=reminders_sent&limit=1').catch(() => null);
+  if (!r || !r[0]) return false;
+  const sent = Array.isArray(r[0].reminders_sent) ? r[0].reminders_sent.slice() : [];
+  if (sent.some((x) => Number(x) === VPA_PROCESS_WARNED_DAY)) return true;
+  sent.push(VPA_PROCESS_WARNED_DAY);
+  return await vpaProspectPatch(env, venueId, { reminders_sent: sent }).catch(() => false);
+}
+/* The one signed-in prospect this step may go to, or { refuse, status }. */
+async function vpaProcessProspect(env, venueId) {
+  const d = await vpaProspectsData(env);
+  if (d.error) return { refuse: d.error, status: d.status || 503 };
+  const p = (d.prospects || []).find((x) => x.venue_id === venueId);
+  if (!p) return { refuse: 'They are not a prospect any more (card added, signed up, cancelled or archived), so nothing was sent.', status: 409 };
+  if (p.status !== 'free_month') return { refuse: 'They are not in their first month any more (' + p.status + '), so nothing was sent.', status: 409 };
+  if (vpaQuietNoContact(p) !== false) return { refuse: 'HQ says do not contact them (or it cannot be read), so nothing was sent.', status: 409 };
+  return { p: p };
+}
+/* A $ figure in a process text must be THEIR OWN deal: save3 only, their offer_rate below the standard rate, and only their rate and
+   the standard rate. Anything else is refused (a price is never typed on the Mac). */
+function vpaProcessPriceProblem(text, step, p) {
+  const figs = String(text).match(/\$\d+(\.\d{2})?/g) || [];
+  if (!figs.length) return '';
+  const rate = Number(p && p.offer_rate);
+  if (step !== 'save3' || !(rate > 0 && rate < VPA_STANDARD_RATE)) return 'A price may only go to a venue on a deal, in the save3 text.';
+  const ok = ['$' + rate.toFixed(2), '$' + VPA_STANDARD_RATE.toFixed(2)];
+  return figs.every((f) => ok.indexOf(f) !== -1) ? '' : 'The price in the text is not their own deal (' + ok.join(', then ') + ').';
+}
+async function vpaAutopilotProcessSms(request, env, json) {
+  const no = vpaAutopilotKeyRefusal(request, env, json);
+  if (no) return no;
+  const _b = await vpaBody(request, json);
+  if (!_b.ok) return _b.res;
+  const b = _b.body || {};
+  const venueId = String(b.venue_id || '').trim();
+  if (!/^[0-9a-fA-F-]{36}$/.test(venueId)) return json({ error: 'Which venue?' }, 400);
+  const step = String(b.step || '');
+  if (VPA_PROCESS_STEPS.indexOf(step) === -1) return json({ error: 'The step must be day6 or save3.' }, 400);
+  const text = String(b.text || '').replace(/\s+/g, ' ').trim();
+  if (!/venueplay/.test(text) || vpaOnbSmsHasOptOut(text) !== true || /\{link\}/.test(text) || /[—–‘’“”]/.test(text)
+      || /\bfree\b/i.test(text) || text.indexOf('07 5228 3667') === -1 || text.length > VPA_NUDGE_SMS_MAX) {
+    return json({ error: 'The text must name venueplay, carry the help line and an opt-out link ({stop}), have no {link}, long dash, curly quote or "free", and be under ' + VPA_NUDGE_SMS_MAX + ' characters.' }, 400);
+  }
+  if (!vpaSmsOn(env)) { return json({ error: 'Texts are switched off until the SMS provider is set up. Nothing was sent; it stays queued.', sms_off: true }, 503); }
+  const actor = VPA_AUTOPILOT_ACTOR;
+  const lock = 'process:' + step + ':' + venueId;
+  const refuse = async (why, status) => {
+    await vpaAudit(env, actor, 'prospect_process_sms_refused', 'venue:' + venueId, { step: step, reason: why });
+    return json({ error: why, refused: true }, status || 409);
+  };
+  const got = await vpaProcessProspect(env, venueId);
+  if (got.refuse) return got.status === 409 ? await refuse(got.refuse) : json({ error: got.refuse }, got.status);
+  const p = got.p;
+  const price = vpaProcessPriceProblem(text, step, p);
+  if (price) return await refuse(price, 400);
+  if (!vpaInSendWindow(Date.now(), p.state)) return json({ error: 'Outside the send window at the venue (Monday to Friday, 9 to 12 and 2 to 5). Nothing was sent; it stays queued.', held: true }, 503);
+  const to = vpaNormaliseMobileAU(String(p.mobile || p.phone || ''));
+  if (!vpaIsAuMobileE164(to)) return await refuse('There is no mobile on file for them, so no text was sent.', 400);
+  if (await vpaSmsOptedOut(env, to)) return await refuse('They opted out of texts, so this text was not sent.');
+  const onb = await vpaOnbRefusal(env, { venueId: venueId, email: p.email, mobile: to, since: vpaOnbAskedAt(p) });
+  if (onb === 'stale' || onb === 'unread') return json({ error: 'The reminder stop list could not be checked, so no text was sent. It stays queued.', held: true }, 503);
+  if (onb === 'stopped') return await refuse('They asked for no more reminders, so no text was sent and none will be.');
+  const stopUrl = await vpaOnbStopUrl(env, venueId);
+  if (!stopUrl) return json({ error: 'The reminder opt-out link could not be made (VP_UNSUB_SECRET is not set), so no text was sent.' }, 503);
+  /* ONCE, EVER, per step per venue: look, then claim; a failed look or claim sends nothing. */
+  const done = await vpaMrGet(env, 'vp_admin_audit', 'action=in.(prospect_process_sms_claimed,prospect_process_sms_sent)&target=eq.' + encodeURIComponent(lock) + '&select=id&limit=1');
+  if (!done.ok) return json({ error: 'Could not check whether this text already went, so nothing was sent. It stays queued.', held: true }, 503);
+  if (done.rows.length) return await refuse('This ' + step + ' text already went to them (or was started), so it was not sent again.');
+  const claimed = await vpaAudit(env, actor, 'prospect_process_sms_claimed', lock, { venue_id: venueId, step: step });
+  if (!claimed) return json({ error: 'Could not record the text before sending, so nothing was sent. It stays queued.', held: true }, 503);
+  let r;
+  try { r = await vpaSendSms(env, to, vpaOnbSmsWords(text, stopUrl), 'proc-' + step + '-' + venueId.slice(0, 8)); } catch (_) { r = { ok: false }; }
+  if (!r.ok && r.blocked) { await vpaSmsRecordOptOut(env, to, venueId); return await refuse('They opted out of texts (Mobile Message blocked it), so no text was sent and none will be.'); }
+  if (!r.ok) {
+    await vpaAudit(env, actor, 'prospect_process_sms_refused', 'venue:' + venueId, { step: step, reason: 'provider ' + (r.status || 'unreachable') });
+    return json({ error: 'The text did not send (the SMS provider said ' + (r.status || 'nothing') + '). It is not tried again.', refused: true }, 409);
+  }
+  await vpaAudit(env, actor, 'prospect_process_sms_sent', lock, { venue_id: venueId, step: step, name: p.name, to_last3: to.slice(-3), id: r.id || undefined });
+  const warned = step === 'save3' ? await vpaProcessMarkWarned(env, venueId) : undefined;
+  return json({ ok: true, to_last3: to.slice(-3), step: step, warned: warned });
+}
+async function vpaAutopilotProcessMark(request, env, json) {
+  const no = vpaAutopilotKeyRefusal(request, env, json);
+  if (no) return no;
+  const _b = await vpaBody(request, json);
+  if (!_b.ok) return _b.res;
+  const b = _b.body || {};
+  const venueId = String(b.venue_id || '').trim();
+  if (!/^[0-9a-fA-F-]{36}$/.test(venueId)) return json({ error: 'Which venue?' }, 400);
+  if (String(b.step || '') !== 'save3') return json({ error: 'Only save3 is recorded here.' }, 400);
+  const got = await vpaProcessProspect(env, venueId);
+  if (got.refuse) return json({ error: got.refuse, refused: got.status === 409 }, got.status);
+  const ok = await vpaProcessMarkWarned(env, venueId);
+  await vpaAudit(env, VPA_AUTOPILOT_ACTOR, ok ? 'prospect_process_marked' : 'prospect_process_mark_failed', 'venue:' + venueId, { step: 'save3', via: String(b.via || 'thread').slice(0, 20) });
+  return ok ? json({ ok: true }) : json({ error: 'The note could not be saved; the pause stays held for HQ if no reminder is on record.' }, 503);
 }
 function vpaNudgeHtml(text) {
   const P = 'margin:0 0 14px;font-size:16px;line-height:1.6;color:#3a3a44';
@@ -8194,6 +8333,10 @@ async function vpaProspectReminderSweep(env, nowMs) {
     /* The pause above is on time, at any hour (it sends nothing). An EMAIL waits for DEAN'S SEND WINDOW at the venue
        (vpaSendAllowedAt: Monday to Friday, 9 to 12 and 2 to 5, its own local time): outside it the reminder stays due
        (nothing is marked sent), so the first sweep inside a window sends it, once. */
+    /* DEAN'S PROSPECT PROCESS (INBOX 1015, behind VPA_PROSPECT_PROCESS): the Mac sends the day6 / save3 messages instead, so no card
+       reminder (email or text) goes to a prospect we set up. The pause above still happens on time; a venue whose save3 never went
+       is not warned, so its pause is held for HQ (vpaPauseHeldForHq). Self sign-ups keep these reminders. */
+    if (vpaProcessOn(env) && p.source !== 'self') { out.process_skipped = (out.process_skipped || 0) + 1; continue; }
     if (!vpaInSendWindow(nowMs, vpaSendState(v))) continue;
     const sent =Array.isArray(p.reminders_sent) ? p.reminders_sent.slice() : [];
     const today = vpaBneDay(nowMs);
@@ -18769,6 +18912,9 @@ function vpaGoodbyeHtml(env, o) {
     + '</div>', heading);
 }
 
+/* How many days before a cancelling venue's last day it is told (INBOX 1015, Dean 2 Dec: "Hey, Friday's your last day", 3 days before):
+   3 behind VPA_PROSPECT_PROCESS, else 2 as since 16 Sep. The cancel itself sends the goodbye instead of the confirmation at or under it. */
+function vpaLastDayLead(env) { return vpaProcessOn(env) ? 3 : 2; }
 async function vpaFireCancelConfirm(env, opts) {
   try {
     if (!env.RESEND_API_KEY) return;
@@ -18797,9 +18943,10 @@ async function vpaFireCancelConfirm(env, opts) {
        window, so a Monday last day cancelled after 5pm on the Friday would otherwise never be told. And only once its
        lock is claimed (vpaLastDayClaim): a claim that fails gets the plain confirmation below instead, and the sweep
        tells them in a later window. */
-    const noWindow = away !== null && away > 2 && opts.endTs
+    const lead = vpaLastDayLead(env);
+    const noWindow = away !== null && away > lead && opts.endTs
       && vpaNoWindowBeforeLastDay(opts.sendState || null, opts.timezone, opts.endTs, Date.now());
-    const lockDetail = (away !== null && (away <= 2 || noWindow)) ? { ends: ends, day: day, name: opts.name || null,
+    const lockDetail = (away !== null && (away <= lead || noWindow)) ? { ends: ends, day: day, name: opts.name || null,
       why: noWindow ? 'cancelled with no send window left before the last day, so the goodbye went instead of the confirmation'
                     : 'cancelled with ' + away + ' day(s) left, so the goodbye went instead of the confirmation' } : null;
     const claim = lockDetail ? await vpaLastDayClaim(env, opts.venueId, 'system', lockDetail) : null;
@@ -18909,9 +19056,9 @@ function vpaLocalWeekday(ts, tz) {       // "Friday"
 }
 /* THE LAST-DAY EMAIL'S DUE DATE (INBOX 722, 19 Nov 2026): two days before the last day, moved back to the Friday when
    that is a Saturday or Sunday. Plain dates (YYYY-MM-DD, the venue's own calendar), so no clock and no timezone here. */
-function vpaLastDayDue(lastYmd) {
+function vpaLastDayDue(lastYmd, lead) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(lastYmd || ''))) return '';
-  let d = vpaAddDays(lastYmd, -2);
+  let d = vpaAddDays(lastYmd, -(lead === 3 ? 3 : 2));
   /* A CLOSED DATE (VPA_CLOSED_DATES, INBOX 853) is moved back like a weekend: the last open day BEFORE it, never after (a last day that is Sun 27 or Mon 28 Dec
      with 25 Dec closed is due Thu 24 Dec, not Fri 25 where it would be held past the end and never sent). No closed date = no change. */
   while (vpaWeekday(d) === 0 || vpaWeekday(d) === 6 || vpaClosedOn(d)) d = vpaAddDays(d, -1);
@@ -19055,7 +19202,7 @@ async function vpaLastDaySweep(env) {
          due day (the window closed before a cancel, or a missed run) is told in the next window up to the day
          before its last day: late inside the window beats never. Never on the last day itself (a cancel that
          close gets this email at once from the cancel, vpaFireCancelConfirm). */
-      const due = vpaLastDayDue(lastDay);
+      const due = vpaLastDayDue(lastDay, vpaLastDayLead(env));
       if (!due || away === null || today < due || away < 1) {
         why.push(v.name + ': ' + away + ' day(s) out, not due (today ' + today + ', last day ' + lastDay + ', due ' + due + ')');
         continue;
