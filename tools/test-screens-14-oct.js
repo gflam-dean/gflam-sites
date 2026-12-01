@@ -251,14 +251,29 @@ print('\n== 7. a setting the console says before Open lobby leaves the TV on the
     nobody: 1, finale: 1, intro: 1, roundintro: 1, ta_reveal: 1, paperwait: 1, answered: 1,   // trivia, a quiz on
     rename: 1,        // to one phone that joined an open lobby, on the players' channel
     played: 1, clipctl: 1, claim_pending: 1, carryon: 1, resume: 1, winner: 1,                // musical, a game on
-    drawing: 1, pick: 1, claimed: 1, redraw: 1, rollover: 1                                    // raffle and members draws
+    drawing: 1, pick: 1, claimed: 1, redraw: 1, rollover: 1,                                   // raffle and members draws
+    /* THE CLOCK BEFORE A DRAW (vp-drawcount.js, loaded by the raffle and members consoles and sent through their send()).
+       count: the host tapped Start on the countdown, which goes through TVC.whenShowing (it takes the TV, a real action), and
+       the raffle and members screens paint the band from it, so it IS the draw on air. count_off: the host cancelled that
+       clock. It is sent only when a count was running (cancel(): `if (was && ...)`), so the wall already holds that draw, and
+       neither tv.html nor the router consult onAir for the game the wall is showing: it can only reach a wall that left the
+       draw since, where the 10-second count resend would already have brought it back. Filed with play, not as a setting,
+       so nothing about the TV changes (1 Dec 2026). */
+    count: 1, count_off: 1,
+    /* TOP ANSWERS (app/topanswers/pr-game.js, the referee the trivia console loads): its board, the rest of the answers
+       and one phone's own result are all said inside a running round. */
+    ta_board: 1, ta_showall: 1, pr_result: 1
   };
-  var all = {}, src = { 'trivia': THOST, 'musical': MHOST, 'raffle': RHOST, 'members': BHOST, 'vp-tvclaim.js': TVCLAIM };
+  /* vp-drawcount.js and pr-game.js are loaded by consoles and send through them (review 1 Dec 2026: without them a renamed
+     count_off stayed green, so "every type" was 40 of 42). */
+  var all = {}, src = { 'trivia': THOST, 'musical': MHOST, 'raffle': RHOST, 'members': BHOST, 'vp-tvclaim.js': TVCLAIM,
+    'vp-drawcount.js': find('venueplay/app/vp-drawcount.js'), 'pr-game.js': find('venueplay/app/topanswers/pr-game.js') };
   Object.keys(src).forEach(function (k) { var t = types(src[k]); Object.keys(t).forEach(function (x) { (all[x] = all[x] || []).push(k); }); });
   var unnamed = Object.keys(all).filter(function (t) { return !NOT_ON_AIR[t] && !ON_AIR_TYPES[t]; });
   ok('every message type the four consoles send is named: on NOT_ON_AIR or on ON_AIR_TYPES',
      unnamed.length === 0, 'unnamed: ' + unnamed.map(function (t) { return t + ' (' + all[t].join('/') + ')'; }).join(', '));
   ok('CONTROL: the whole-console read sees the trivia question, the musical song and the raffle draw', !!(all.question && all.played && all.drawing));
+  ok('CONTROL: the whole-console read sees the draw clock and the Top Answers board', !!(all.count && all.count_off && all.ta_board));
 })();
 
 
