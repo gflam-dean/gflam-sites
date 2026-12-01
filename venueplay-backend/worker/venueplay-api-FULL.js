@@ -27615,6 +27615,24 @@ async function helpJunkSafe(env, email) {
   if (await helpJunkSeen(env, 'vp_prospects', 'email=' + pq + '&select=venue_id')) return false;
   return true;
 }
+/* Is this sender a venue we know (INBOX 1005)? The WHOLE address only, never a domain (two people at one pub
+   group are not one venue's contact, and a free-mail domain is everybody): a venue account's contact, invoice or
+   unconfirmed address (hosts have accounts too), a group's billing address, a marketing login's notify address,
+   or a prospect's address (signed up or not: a venue either way). Our own domains are never a venue. A failed read
+   is "no" (vpaSelect answers [] on an error), so a database blip files the ticket as General, exactly as before. */
+async function helpKnownVenueSender(env, email) {
+  const addr = String(email || '').trim().toLowerCase();
+  if (!HELP_EMAIL_RE.test(addr) || helpOnDomain(helpDomainOf(addr), HELP_OWN_DOMAINS)) return false;
+  const ei = vpaEmailIs(addr);
+  const same = (rows, k) => (rows || []).some((r) => String((r && r[k]) || '').trim().toLowerCase() === addr);
+  const aq = 'ilike.' + vpaPgq(addr.replace(/[*%\\]/g, '_'));   // quoted inside or=(), as helpListSenderKnown
+  const acc = await vpaSelect(env, 'venueplay_founding', 'or=' + encodeURIComponent('(contact_email.' + aq + ',invoice_email.' + aq + ',unverified_email.' + aq + ')') + '&select=contact_email,invoice_email,unverified_email&limit=5');
+  if (same(acc, 'contact_email') || same(acc, 'invoice_email') || same(acc, 'unverified_email')) return true;
+  if (same(await vpaSelect(env, 'vp_venue_groups', 'billing_email=' + ei + '&select=billing_email&limit=5'), 'billing_email')) return true;
+  if (same(await vpaSelect(env, 'vp_venue_staff', 'notify_email=' + ei + '&select=notify_email&limit=5'), 'notify_email')) return true;
+  if (same(await vpaSelect(env, 'vp_prospects', 'email=' + ei + '&select=email&limit=5'), 'email')) return true;
+  return false;
+}
 async function helpReadRaw(message) {
   if (typeof message.raw === 'string') return message.raw.slice(0, 2000000);
   const text = await new Response(message.raw).text();
@@ -27757,11 +27775,18 @@ async function helpTicketFromEmail(env, to, mail) {
     const why = helpJunkReason(mail);
     if (why && await helpJunkSafe(env, contact.email)) junk = why;
   }
+  /* A VENUE WE KNOW IS A VENUE (INBOX 1005, 1 Dec 2026): Erica Hotel answered our "How is venueplay going?" email, the
+     answer reached hello@, and hello@ files as General, which HQ treated like a player's ticket (no support line). A
+     sender we know as a venue (helpKnownVenueSender) writing to hello@ is filed as Venue support. support@, accounts@
+     and sales@ keep their own kind; a prospect stays Sales; anybody else stays General as before. */
+  const addrCategory = helpCategoryForAddress(to);
+  const venueSender = brand === 'venueplay' && addrCategory === 'general' && !instantlyLead && !prospect && !remit && !junk
+    && (!!venueId || await helpKnownVenueSender(env, contact.email));
   let t;
   try {
     t = await helpInsertTicket(env, {
       junk: junk || undefined,
-      brand: brand, category: (instantlyLead || prospect) ? 'sales' : remit ? 'accounts' : helpCategoryForAddress(to), status: (remit || junk) ? 'closed' : undefined,
+      brand: brand, category: (instantlyLead || prospect) ? 'sales' : remit ? 'accounts' : venueSender ? 'venue_support' : addrCategory, status: (remit || junk) ? 'closed' : undefined,
       channel: 'email', title: mail.title || '(no subject)',
       message: mail.text.slice(0, 20000), contact_name: contact.name || null, contact_email: contact.email,
       contact_email_pending: askedElsewhere, venue_id: venueId, source_address: local ? local + '@' + inboxBrand + '.com.au' : null, email_message_id: mid,
