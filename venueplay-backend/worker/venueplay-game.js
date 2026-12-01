@@ -15306,9 +15306,19 @@ async function venueHostPlanHeld(env, venueId, games, authUserId, staff) {
     if (venue && (venue.founding_id || venue.group_id)) return null;
     return on;
   } catch (e) {
-    console.error('host plan lock read failed; the game starts as before');
+    console.error('host plan lock read failed (' + vphHoldFailKind(e) + '); the game starts as before');
     return null;
   }
+}
+/* WHAT KIND of lock failure (review F1, builds/review-host-lookup-failsafe-1dec.md): the 8 Dec live log read must tell a
+   time limit hit (the hold flapping at about VPH_HOLD_READ_MS) from a database that said no. One word, never an id, a
+   name or the database's own words: timeout (vphHoldGet's limit), non-ok (the database answered with an error status,
+   sbGet's dbError), garbage (the answer was not JSON), error (anything else: the network, a bad venue id). */
+function vphHoldFailKind(e) {
+  if (e && e.vphTimeout === true) return 'timeout';
+  if (e && e.status === 502) return 'non-ok';
+  if (e && e.name === 'SyntaxError') return 'garbage';
+  return 'error';
 }
 async function venueHostPlanHold(env, venueId, game, authUserId, staff) {
   const held = await venueHostPlanHeld(env, venueId, [game], authUserId, staff);
@@ -15326,7 +15336,11 @@ const VPH_HOLD_READ_MS = 750;
 function vphHoldGet(env, table, query) {
   let timer = null;
   const late = new Promise(function (resolve, reject) {
-    timer = setTimeout(function () { reject(new Error('host plan lock read slower than ' + VPH_HOLD_READ_MS + ' ms')); }, VPH_HOLD_READ_MS);
+    timer = setTimeout(function () {
+      const e = /** @type {any} */ (new Error('host plan lock read slower than ' + VPH_HOLD_READ_MS + ' ms'));
+      e.vphTimeout = true;   // the catch logs this as 'timeout' (vphHoldFailKind)
+      reject(e);
+    }, VPH_HOLD_READ_MS);
   });
   return Promise.race([sbGet(env, table, query), late]).then(function (v) { clearTimeout(timer); return v; },
                                                              function (e) { clearTimeout(timer); throw e; });

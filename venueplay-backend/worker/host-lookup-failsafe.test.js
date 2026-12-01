@@ -11,6 +11,9 @@
         the game starts (fail-open for the game), 1,000 runs each
      4. flag ON and the lookup HANGS (10 s, or for ever): every start answers within the bound and starts as not hosted
      5. the console's /host/hosted-by: the same bound, and the Hosted by card still comes back
+     7. PER MODE at a normal venue (review F2): hang, never-answer, throw, 503, garbage and a slow-but-ok 700 ms read are
+        EACH held to VPH_HOLD_READ_MS (750 ms) plus a 50 ms margin, and the log line says which kind of failure it was
+        (review F1: timeout / non-ok / garbage / error, never an id or a name)
    Numbers (virtual ms the lookup adds, real CPU ms per start) are printed as NUM lines for the proof page.
 
    Run from the repo root:  jsc venueplay-backend/worker/host-lookup-failsafe.test.js */
@@ -19,7 +22,12 @@ load('tools/rig-game-worker.js');
 var SESSION = '33333333-3333-4333-8333-333333333333';
 var SET = '44444444-4444-4444-8444-444444444444';
 var HOSTLOGIN = '55555555-5555-4555-8555-555555555555', HOSTID = '66666666-6666-4666-8666-666666666666';
-var BOUND_MS = 2500;   // the most the lookup may add to one start, whatever the database does (3 reads x 750 ms, plus slack)
+/* review F2: the limits are per mode, not one loose global. A normal venue makes ONE read, and a linked venue whose
+   first read fails stops there, so either may add at most one read's limit (750 ms) plus a small margin. Only a linked
+   venue whose reads all answer (slowly) can add up to three reads' worth. */
+var READ_MS = 750, MARGIN_MS = 50;
+var NORMAL_BOUND_MS = READ_MS + MARGIN_MS;        // 800: one read's limit, the most any failure adds at a normal venue
+var LINKED_BOUND_MS = 3 * READ_MS + MARGIN_MS;    // 2,300: three slow-but-answering reads at a linked venue
 var RUNS = 1000;
 
 /* ---- the virtual clock ---- */
@@ -72,6 +80,7 @@ fetch = async function (url, opts) {
   if (MODE === 'hang10') return later(10000, resp(200, []));
   if (MODE === 'hangever') return new Promise(function () {});
   if (MODE === 'slow200') return later(200, await rigFetch(url, opts));
+  if (MODE === 'slow700') return later(700, await rigFetch(url, opts));
   if (MODE === 'garbage-object') return resp(200, { rows: 'not a list' });
   if (MODE === 'garbage-string') return resp(200, 'trivia');
   if (MODE === 'garbage-json') return { ok: true, status: 200, json: async function () { throw new SyntaxError('Unexpected token < in JSON'); }, text: async function () { return '<html>'; }, headers: { get: function () { return null; } } };
@@ -138,27 +147,29 @@ function num(label, m) { print('  NUM ' + label + ': started ' + m.ok + '/' + RU
   show('a 200 ms database read adds 200 ms and the start goes ahead', slow.ok === RUNS && slow.worst === 200, slow.worst + ' ms');
 
   print('\n3. flag ON and the lookup fails: the game still starts (fail-open for the game)');
+  ERRS = []; reset(true);
   var modes = ['throw', 'down', 'garbage-object', 'garbage-string', 'garbage-json', 'garbage-games', 'garbage-null', 'stray-host'];
   for (var mi = 0; mi < modes.length; mi++) {
     ERRS = [];
     var m = await many(RUNS, modes[mi], '1', true);
     num('ON, ' + modes[mi], m);
     show(modes[mi] + ': 1,000 of 1,000 trivia starts go ahead, never a 403 or 500', m.ok === RUNS, m.codes);
-    show(modes[mi] + ': no added wait beyond the bound', m.worst <= BOUND_MS, m.worst + ' ms');
-    show(modes[mi] + ': any log line carries no id', ERRS.every(function (l) { return !/[0-9a-f]{8}-[0-9a-f]{4}/.test(l); }), ERRS.slice(0, 1).join(''));
+    show(modes[mi] + ': no added wait beyond one read\'s limit (' + NORMAL_BOUND_MS + ' ms; the first read fails, nothing more is read)', m.worst <= NORMAL_BOUND_MS, m.worst + ' ms');
+    show(modes[mi] + ': any log line carries no id and no venue name', ERRS.every(function (l) { return !/[0-9a-f]{8}-[0-9a-f]{4}/.test(l) && l.indexOf('Shell Tavern') < 0; }), ERRS.slice(0, 1).join(''));
+    show(modes[mi] + ': the lock\'s log line names the kind: ' + (KIND[modes[mi]] || 'no line (not a failure)'), kindOk(modes[mi]), lockLines().slice(0, 1).join('') || 'no lock line');
   }
 
   print('\n4. flag ON and the lookup HANGS: a time limit, then "not hosted"');
   var h10 = await many(RUNS, 'hang10', '1', true);
   num('ON, host read hangs 10 s', h10);
   show('a 10 s hang: every start goes ahead', h10.ok === RUNS, h10.codes);
-  show('...within the bound (' + BOUND_MS + ' ms), not after 10 s', h10.worst <= BOUND_MS, h10.worst + ' ms');
+  show('...within one read\'s limit (' + NORMAL_BOUND_MS + ' ms), not after 10 s', h10.worst <= NORMAL_BOUND_MS, h10.worst + ' ms');
   var hev = await many(RUNS, 'hangever', '1', true);
   num('ON, host read never answers', hev);
   show('a read that never answers: every start goes ahead (none hung)', hev.ok === RUNS, hev.codes);
-  show('...within the bound', hev.worst <= BOUND_MS, hev.worst + ' ms');
+  show('...within one read\'s limit', hev.worst <= NORMAL_BOUND_MS, hev.worst + ' ms');
   var hevM = await many(200, 'hangever', '1', true, startBingoFree);
-  show('musical bingo, read never answers: starts within the bound', hevM.ok === 200 && hevM.worst <= BOUND_MS, hevM.worst + ' ms ' + hevM.codes);
+  show('musical bingo, read never answers: starts within one read\'s limit', hevM.ok === 200 && hevM.worst <= NORMAL_BOUND_MS, hevM.worst + ' ms ' + hevM.codes);
   reset(true); MODE = 'hang10'; ENV.VPH_HOST_PLAN = '1';
   var tm = await settle(startTrivia());
   show('...and the lock\'s own timer is spent: the only timer left is the fake database\'s late 10 s answer', tm.status === 200 && VT === 750 && TIMERS.length === 1 && TIMERS[0].at === 10000, VT + ' ms, ' + TIMERS.map(function (t) { return t.at; }).join(','));
@@ -173,7 +184,7 @@ function num(label, m) { print('  NUM ' + label + ': started ' + m.ok + '/' + RU
   show('...the card is the host\'s name', card.status === 200 && card.body.trivia && card.body.trivia.name === 'Quiz Crew', JSON.stringify(card.body));
   var hbHang = await many(RUNS, 'hangever', '1', true, hostedBy);
   num('ON, hosted-by, host read never answers', hbHang);
-  show('a host read that never answers: hosted-by still answers, within the bound', hbHang.ok === RUNS && hbHang.worst <= BOUND_MS, hbHang.worst + ' ms ' + hbHang.codes);
+  show('a host read that never answers: hosted-by still answers, within one read\'s limit', hbHang.ok === RUNS && hbHang.worst <= NORMAL_BOUND_MS, hbHang.worst + ' ms ' + hbHang.codes);
   reset(true); ENV.VPH_HOST_PLAN = '1'; MODE = 'hangever';
   card = await settle(hostedBy());
   show('...the Hosted by card still comes back and nothing is held', card.status === 200 && card.body.trivia && card.body.trivia.name === 'Quiz Crew' && !card.body.held, JSON.stringify(card.body));
@@ -188,8 +199,36 @@ function num(label, m) { print('  NUM ' + label + ': started ' + m.ok + '/' + RU
   show('...two host-plan reads and the venue, answered at once, no wait', HOSTREADS === 2 && VT === 0, HOSTREADS + ' host reads, ' + VT + ' ms');
   delete ENV.VPH_HOST_PLAN;
 
+  print('\n7. per mode at a NORMAL venue (not hosted): each held to ' + READ_MS + ' ms + ' + MARGIN_MS + ' ms margin, kind logged');
+  var perMode = ['hang10', 'hangever', 'throw', 'down', 'garbage-json', 'garbage-object', 'garbage-null', 'slow700'];
+  for (var pi = 0; pi < perMode.length; pi++) {
+    ERRS = [];
+    var pm = await many(RUNS, perMode[pi], '1', false);
+    num('ON, normal venue, ' + perMode[pi], pm);
+    show('normal venue, ' + perMode[pi] + ': 1,000 of 1,000 start, worst added wait <= ' + NORMAL_BOUND_MS + ' ms', pm.ok === RUNS && pm.worst <= NORMAL_BOUND_MS, pm.worst + ' ms ' + pm.codes);
+    show('normal venue, ' + perMode[pi] + ': log line kind ' + (KIND[perMode[pi]] || 'none'), kindOk(perMode[pi]), lockLines().slice(0, 1).join('') || 'no lock line');
+  }
+  ERRS = [];
+  var s7 = await many(RUNS, 'slow700', '1', false);
+  show('slow but answering (700 ms, under the limit): the read is USED, not cut off: exactly 700 ms added, no timeout logged', s7.ok === RUNS && s7.worst === 700 && s7.v50 === 700 && lockLines().length === 0, s7.worst + ' ms, ' + lockLines().length + ' lock lines');
+  reset(true); ENV.VPH_HOST_PLAN = '1'; MODE = 'slow700'; DB.vp_venues[0].founding_id = null; ERRS = [];
+  var heldSlow = await settle(startTrivia());
+  show('a hosted venue whose two host reads each take 700 ms: still held (403), 1,400 ms, within ' + LINKED_BOUND_MS + ' ms', heldSlow.status === 403 && heldSlow.body.code === 'host_plan_game' && VT === 1400 && VT <= LINKED_BOUND_MS && lockLines().length === 0, heldSlow.status + ' ' + VT + ' ms');
+  reset(false); ENV.VPH_HOST_PLAN = '1'; MODE = 'hang10'; ERRS = [];
+  var once = await settle(startTrivia());
+  show('one hang at a normal venue logs ONE line, word for word: host plan lock read failed (timeout); the game starts as before', once.status === 200 && ERRS.length === 1 && ERRS[0] === 'host plan lock read failed (timeout); the game starts as before', JSON.stringify(ERRS));
+  delete ENV.VPH_HOST_PLAN;
+
   print('');
   if (bad) { print('  FAIL ' + bad + ' of ' + ran + ' CHECKS FAILED'); return; }
   print('ALL ' + ran + ' CHECKS PASSED');
 })().catch(function (e) { print('  FAIL ' + (e && e.message) + ' ' + (e && e.stack || e)); throw e; });
+/* review F1: the kind each mode must log (a mode not listed is not a failure and logs no lock line) */
+var KIND = { 'throw': 'error', 'down': 'non-ok', 'garbage-json': 'garbage', 'hang10': 'timeout', 'hangever': 'timeout' };
+function lockLines() { return ERRS.filter(function (l) { return l.indexOf('host plan lock read failed') === 0; }); }
+function kindOk(mode) {
+  var lines = lockLines(), want = KIND[mode];
+  if (!want) return lines.length === 0;
+  return lines.length > 0 && lines.every(function (l) { return l === 'host plan lock read failed (' + want + '); the game starts as before'; });
+}
 function songs(n) { var out = []; for (var i = 1; i <= n; i++) out.push({ title: 'Song ' + i, artist: 'Artist ' + i }); return out; }

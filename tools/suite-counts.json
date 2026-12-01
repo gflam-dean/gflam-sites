@@ -2384,7 +2384,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/host-lookup-failsafe.test.js": {
-  "checks": 48,
+  "checks": 75,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/host-venue-shell.test.js": {
