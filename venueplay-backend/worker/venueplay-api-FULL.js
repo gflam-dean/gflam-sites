@@ -5305,7 +5305,7 @@ async function vhsHold(env, json, p, why, loginMade) {
   /* The login was made before the hold: tell HQ in an INTERNAL NOTE, never in the ticket's message (review 2 Dec MUST 1:
      helpThreadFor quotes t.message under every HQ reply to contact_email, so a line there reaches the host). */
   if (loginMade) {
-    try { await vpaInsert(env, 'vp_help_ticket_notes', { ticket_id: t.id, kind: 'note', author: 'Host sign-up', body: VHS_HOLD_LOGIN_NOTE }, false); } catch (e) {}
+    try { await vpaInsert(env, 'vp_help_ticket_notes', { ticket_id: t.id, kind: 'note', author: 'Host sign-up', body: VHS_HOLD_LOGIN_NOTE }, false); } catch (e) { console.log('[host-signup] hold note not made'); }
   }
   if (slot) { try { await helpLimit(env, slot, 1, 86400); } catch (e) {} }   // spent only now the ticket is written
   try { await helpAnnounce(env, t, ''); } catch (e) {}

@@ -366,6 +366,12 @@ async function main() {
   world(); HOST_WRITE_FAIL = true; HIT_DOWN = /^hsh:/;
   var td = await call('/host-signup/begin', four()), tdv = await call('/host-signup/verify', { start_id: td.body.start_id, code: lastCode() });
   check('the slot cannot be looked at: the ticket is filed anyway (two tickets beat none) and the host is told held', tdv.body.outcome === 'held' && DB.vp_help_tickets.length === 1, [tdv, DB.vp_help_tickets.length]);
+  world(); HOST_WRITE_FAIL = true; FAIL['vp_help_ticket_notes:POST'] = 1;
+  var tn = await call('/host-signup/begin', four()), tnv = await call('/host-signup/verify', { start_id: tn.body.start_id, code: lastCode() });
+  var tnLog = LOGS.filter(function (l) { return l === '[host-signup] hold note not made'; });
+  check('THE NOTE CANNOT BE WRITTEN (re-review 2 Dec SHOULD): exactly ONE log line "[host-signup] hold note not made" (no ids, no phone, no error text), and the answer is unchanged: the same status and body as the held answer, ONE ticket, no note',
+    tnLog.length === 1 && LOGS.filter(function (l) { return /hold note/.test(l); }).length === 1 && tnv.status === hr.status && JSON.stringify(tnv.body) === JSON.stringify(hr.body)
+    && DB.vp_help_tickets.length === 1 && (DB.vp_help_ticket_notes || []).length === 0, [LOGS, tnv, hr]);
   world();
   var b6 = await call('/host-signup/begin', four()), c6 = lastCode(); MISSING235 = true;
   var hm = await call('/host-signup/verify', { start_id: b6.body.start_id, code: c6 });

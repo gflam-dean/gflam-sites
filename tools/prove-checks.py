@@ -39019,6 +39019,10 @@ MUTATIONS = [
      "  const name = helpLine(b.name, 80);",
      "  const name = helpLine(b.name, 120);",
      'the Worker keeps 120 letters of the host\'s name, not 235\'s 80'),
+    ('test-host-signup-worker.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "} catch (e) { console.log('[host-signup] hold note not made'); }",
+     "} catch (e) { }",
+     'a hold note that cannot be written logs nothing, so HQ never learns the phone already has a login (re-review 2 Dec SHOULD)'),
 ]
 
 
