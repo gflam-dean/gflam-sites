@@ -189,6 +189,7 @@ print('\n== 6. an idle bingo lobby gives the wall up to a game actually being pl
    16 Nov. This runs the TV's real decision with its real onAir and NOT_ON_AIR, then guards the NEXT setting: every type a
    console can say before Open lobby must be on NOT_ON_AIR, and every type a console sends at all must be named, either on
    NOT_ON_AIR or on ON_AIR_TYPES below, so a new message type cannot reach a venue's wall unclassified. */
+var EARLY = {};   // what the consoles say before Open lobby, read in section 7, run against the router in section 8
 print('\n== 7. a setting the console says before Open lobby leaves the TV on the ads (1 Dec 2026) ==');
 (function () {
   var m = /var NOT_ON_AIR = \{[\s\S]*?\};/.exec(TV);
@@ -238,6 +239,7 @@ print('\n== 7. a setting the console says before Open lobby leaves the TV on the
   var notOff = Object.keys(early).filter(function (t) { return !NOT_ON_AIR[t]; });
   ok('everything a console says before Open lobby is on NOT_ON_AIR (the switches, presence and the session)', notOff.length === 0, 'missing: ' + notOff.join(', ') + ' of ' + Object.keys(early).sort().join(', '));
   ok('CONTROL: the before-Open-lobby read sees the countdown switch', early.countdown === 1);
+  EARLY = early;
 
   /* EVERY TYPE, ANYWHERE IN A CONSOLE, IS NAMED. These are the ones that DO mean a game is on (or, for state, are judged
      on what they carry). Each is said only from a lobby, a game or a draw the host has started. A new type not on either
@@ -257,6 +259,83 @@ print('\n== 7. a setting the console says before Open lobby leaves the TV on the
   ok('every message type the four consoles send is named: on NOT_ON_AIR or on ON_AIR_TYPES',
      unnamed.length === 0, 'unnamed: ' + unnamed.map(function (t) { return t + ' (' + all[t].join('/') + ')'; }).join(', '));
   ok('CONTROL: the whole-console read sees the trivia question, the musical song and the raffle draw', !!(all.question && all.played && all.drawing));
+})();
+
+
+/* 8. THE SAME SETTINGS DO NOT MOVE A GAME SCREEN EITHER (1 Dec 2026).
+   vp-screen-router.js keeps its OWN NOT_ON_AIR, run inside every game screen on the wall (trivia, musical, raffle and members
+   screen.html). It never got volume, sounds, buzzer or countdown, so an idle members draw board or raffle board on the wall
+   jumped to TRIVIA, SCAN TO PLAY the moment a trivia console opened with its saved switches (live since 16 Nov for buzzer), and
+   to the musical lobby when a musical console answered a TV hello with its volume. This runs the REAL router on a fake realtime
+   client, with the REAL busy() each screen hands it, and says on another game's channel every type section 7 found a console
+   saying before Open lobby. */
+print('\n== 8. a setting said before Open lobby leaves an idle draw board on the wall (router, 1 Dec 2026) ==');
+(function () {
+  var NOW = 1e12, nav = [];
+  var FakeDate = { now: function () { return NOW; } };
+  var win = { location: { origin: 'https://venueplay.com.au' }, parent: { postMessage: function (m) { nav.push(m.game); } } };
+  win.top = win; win.self = win;
+  Object.defineProperty(win.location, 'href', { set: function (u) { nav.push(u); }, get: function () { return ''; } });
+  var R = {};
+  (new Function('window', 'setTimeout', 'clearTimeout', 'console', 'Date', 'globalThis', ROUTER))
+    .call(R, win, function () { return 0; }, function () {}, { log: function () {} }, FakeDate, R);
+  var Router = R.VPScreenRouter;
+  ok('the real router loads and starts', !!(Router && Router.start && Router.onAir));
+  var m = /var NOT_ON_AIR = \{[\s\S]*?\};/.exec(ROUTER);
+  var RNOT = m ? (new Function(m[0] + ' return NOT_ON_AIR;'))() : {};
+  var TNOT = (function () { var t = /var NOT_ON_AIR = \{[\s\S]*?\};/.exec(TV); return t ? (new Function(t[0] + ' return NOT_ON_AIR;'))() : {}; })();
+  var settings = ['volume', 'sounds', 'buzzer', 'countdown'];
+  ok('the four settings are on BOTH lists (tv.html and the router)', settings.every(function (k) { return RNOT[k] === 1 && TNOT[k] === 1; }),
+     settings.filter(function (k) { return !(RNOT[k] === 1 && TNOT[k] === 1); }).join(', '));
+
+  var chans = [];
+  function client() { return { channel: function (name) { var ch = { name: name, h: [], on: function (a, b, f) { ch.h.push(f); return ch; },
+    subscribe: function (cb) { cb('SUBSCRIBED'); return ch; }, unsubscribe: function () {} }; chans.push(ch); return ch; }, removeChannel: function () {} }; }
+  function screen(self, busy) {
+    chans = []; nav = [];
+    var r = Router.start({ client: client(), self: self, slug: 'the-mini-bar', venueCode: function (s) { return 'C-' + s; }, busy: busy });
+    return function say(game, msg) {
+      if (game === self) { r.seen(msg); return; }
+      chans.filter(function (c) { return c.name === 'vp-C-' + game + '-the-mini-bar'; }).forEach(function (c) { c.h.forEach(function (f) { f({ payload: msg }); }); });
+    };
+  }
+  function busyOf(text, label) {
+    var x = /VPScreenRouter\.start\(\{[\s\S]*?busy:\s*(function\(\)\s*\{[^}]*\}|\w+)\s*\n/.exec(text);
+    if (!x) throw new Error('cannot find the busy() ' + label + ' hands the router');
+    return x[1];
+  }
+  var MS = find('venueplay/app/members/screen.html'), RS = find('venueplay/app/raffle/screen.html'), TS = find('venueplay/app/trivia/screen.html');
+  var membersIdle = (new Function('state', 'return ' + busyOf(MS, 'members/screen.html') + ';'))({ phase: 'idle' });
+  var raffleIdle = (new Function('S', lift(RS, 'raffleLive', 'raffle/screen.html') + 'return ' + busyOf(RS, 'raffle/screen.html') + ';'))({ phase: 'idle' });
+  var triviaRunning = (new Function('state', lift(TS, 'triviaLive', 'trivia/screen.html') + 'return ' + busyOf(TS, 'trivia/screen.html') + ';'))({ phase: 'question' });
+  ok('CONTROL: the screens\' own busy() reads idle boards as idle and a quiz on a question as busy', !membersIdle() && !raffleIdle() && !!triviaRunning());
+
+  var early = Object.keys(EARLY).sort();
+  ok('CONTROL: section 7 found what the consoles say before Open lobby (the settings among them)', settings.every(function (k) { return EARLY[k] === 1; }) && EARLY.host_here === 1, early.join(','));
+  [['members', membersIdle], ['raffle', raffleIdle]].forEach(function (b) {
+    var moved = [];
+    early.forEach(function (t) {
+      ['trivia', 'musical'].forEach(function (from) {
+        var say = screen(b[0], b[1]);
+        say(from, { t: t, on: true, level: 0.8 });
+        if (nav.length) moved.push(t + ' on ' + from);
+      });
+    });
+    ok('an idle ' + b[0] + ' board on the wall stays put for every type a console says before Open lobby', moved.length === 0, 'moved by: ' + moved.join(', '));
+    var say = screen(b[0], b[1]); say('trivia', { t: 'question', qseq: 1 });
+    ok('CONTROL: an idle ' + b[0] + ' board still follows a trivia question', nav.length === 1 && /trivia/.test(nav[0]), nav.join());
+    say = screen(b[0], b[1]); say('musical', { t: 'started', game_id: 'g' });
+    ok('CONTROL: an idle ' + b[0] + ' board still follows musical bingo starting', nav.length === 1 && /musical/.test(nav[0]), nav.join());
+  });
+
+  /* A quiz genuinely on the wall: its own switches said mid-game are not play, and it is still not walked out on. */
+  var say = screen('trivia', triviaRunning);
+  say('trivia', { t: 'question', qseq: 3 });
+  say('trivia', { t: 'countdown', on: true }); say('trivia', { t: 'sounds', on: false }); say('trivia', { t: 'buzzer', on: true });
+  say('musical', { t: 'volume', level: 0.5 }); say('raffle', { t: 'drawing' });
+  ok('a running quiz on the wall stays through its own switches, a musical volume and a raffle drawing', nav.length === 0, nav.join());
+  NOW += 91000; say('raffle', { t: 'drawing' });
+  ok('CONTROL: once the quiz has said no play for 90 s, a raffle drawing still takes the wall', nav.length === 1 && /raffle/.test(nav[0]), nav.join());
 })();
 
 print('');

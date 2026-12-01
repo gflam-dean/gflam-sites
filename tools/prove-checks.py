@@ -9833,6 +9833,16 @@ MUTATIONS = [
     ('test-screens-14-oct.js', 'venueplay/app/raffle/host.html',
      'function sendState(){ send({ t:"state",', 'function sendState(){ send({ t:"jackpotglow" }); send({ t:"state",',
      'a console sends a message type nobody has classified as a setting or as play'),
+    # 1 Dec 2026 (review of queue/games-countdown-notonair): the router's own NOT_ON_AIR in every game screen lacked the four settings.
+    ('test-screens-14-oct.js', 'venueplay/app/vp-screen-router.js',
+     '    volume: 1, sounds: 1, buzzer: 1, countdown: 1,\n', '',
+     'an idle members or raffle board on the wall jumps to the trivia join screen when a trivia console opens with its saved switches'),
+    ('test-screens-14-oct.js', 'venueplay/app/vp-screen-router.js',
+     '    volume: 1, sounds: 1, buzzer: 1, countdown: 1,\n', '    volume: 1, sounds: 1, buzzer: 1,\n',
+     'an idle draw board on the wall jumps to the trivia join screen on the countdown switch alone'),
+    ('test-screens-14-oct.js', 'venueplay/app/vp-screen-router.js',
+     '    volume: 1, sounds: 1, buzzer: 1, countdown: 1,\n', '    volume: 1, sounds: 1, buzzer: 1, countdown: 1, question: 1, started: 1,\n',
+     'a game actually starting is filed as a setting: an idle board never follows it and a running quiz stops counting as live'),
     # 16 Nov 2026 (INBOX 426 items 2, 3, 6): the three Chrome suites. Proved by breaking a scratch copy and running the suite on vp-tests-1.
     ('members-name-console-in-chrome.test.py', 'venueplay/app/members/host.html',
      '((nice(x.name)||"The winner")+" won "', '((x.name||"The winner")+" won "',
