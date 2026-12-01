@@ -93,7 +93,9 @@ globalThis.fetch=function(url,opts){
   url=String(url); opts=opts||{}; var method=opts.method||'GET';
   if(url.indexOf('/emails/')!==-1){var n=url.split('/emails/')[1];return Promise.resolve(resp(200,TPL[n]));}
   if(url.indexOf('api.resend.com')!==-1){sent.push(JSON.parse(opts.body));return Promise.resolve(resp(200,{id:'em'}));}
-  if(url.indexOf('api.stripe.com')!==-1){stripeCalls.push({url:url,body:String(opts.body||'')});return Promise.resolve(resp(200,{id:'cs_x',url:'https://stripe/checkout',client_secret:'sec'}));}
+  /* THE METHOD IS RECORDED (1 Dec 2026, review-host-proof-a-1dec F2): a DELETE (a subscription cancel) and a POST with no
+     params have no body, so {url, body} alone could not tell them from a read. Additive: url and body are as before. */
+  if(url.indexOf('api.stripe.com')!==-1){stripeCalls.push({url:url,body:String(opts.body||''),method:String(method).toUpperCase()});return Promise.resolve(resp(200,{id:'cs_x',url:'https://stripe/checkout',client_secret:'sec'}));}
   if(url.indexOf('/auth/v1/admin/users')!==-1){
     if(method==='POST'){var b=JSON.parse(opts.body);var ex=tbl('auth').filter(function(u){return u.phone===b.phone.replace('+','')})[0];
       if(ex) return Promise.resolve(resp(422,{msg:'Phone number already registered by another user',error_code:'phone_exists'}));

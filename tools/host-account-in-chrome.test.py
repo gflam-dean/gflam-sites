@@ -22,11 +22,21 @@ the host plan switch VPH_HOST_PLAN set on that Worker for each scene:
   5. ON, a host still Setting up with hand billing off: the host page says so at the top (never an error); HQ shows the
      "make them Live first" note and NO hand billing button
 
-Nothing is sent anywhere (the rig's fake Resend and SMS are read at the end). Takes /tmp/vp-heavy.lock first.
+  6. Flag exactness: VPH_HOST_PLAN set to 'true', '0' or 'yes' (anything but exactly '1') is OFF: the host page says
+     "The host plan is not available yet." and shows no card
+
+NOTHING SENT, AND THE CHECKS CAN SEE IT (fix 1, review-host-proof-a-1dec F2/F3; the capture mirrors host proof B's fix,
+queue/host-proof-b-fix1): the rig's Worker is given the SMS hook and fake Mobile Message / ClickSend logins as live has
+them, so a text would really be tried; every try is recorded (billing-stdio.js: the hook in texts, the providers in sms,
+anything the outbox guard answers itself in outbox), every email the fake Resend takes, and every Stripe call WITH ITS
+METHOD (rig-billing-worker.js). At the end: no email, no text, and every Stripe call is a GET (Your account reads the
+owner's own subscription; a DELETE cancel or a POST with no params would be a write). Then the controls: one text
+through the hook, one through Mobile Message / ClickSend, one email, and one real Stripe-writing route (/account/portal)
+are each seen, so the "nothing" above is not blind. Takes /tmp/vp-heavy.lock first.
 
     python3 tools/host-account-in-chrome.test.py
 """
-import os, sys, time
+import os, re, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
@@ -52,6 +62,30 @@ HOSTID = '66666666-6666-4666-8666-666666666601'
 LINK = '77777777-7777-4777-8777-777777777701'
 S = admin_site.Site()
 UID, V1 = S.W.info['uid'], S.W.info['venue']
+# Live has every sender set up: so does this rig (fake addresses and logins; nothing leaves, every try is recorded).
+S.W.env(SEND_SMS_HOOK_URL='https://sms-hook.rig/', SEND_SMS_HOOK_SECRET='dGVzdC1zZWNyZXQtb25seQ==',
+        MOBILEMESSAGE_USERNAME='rig-mm-user', MOBILEMESSAGE_PASSWORD='rig-mm-pass',
+        CLICKSEND_USERNAME='rig-cs-user', CLICKSEND_API_KEY='rig-cs-key')
+
+
+def outbox():
+    return S.W._send({'ask': 'outbox'})['body'] or []
+
+
+def texts():
+    """EVERY text the Worker tried: the SMS hook, Mobile Message / ClickSend / any sms host, and any the outbox guard answered."""
+    return (S.W._send({'ask': 'texts'})['body'] + S.W._send({'ask': 'sms'})['body']
+            + [o for o in outbox() if not re.search('resend', str(o.get('host') or ''), re.I)])
+
+
+def emails():
+    """EVERY email the Worker tried: the fake Resend, and any the outbox guard answered."""
+    return S.W.sent() + [o for o in outbox() if re.search('resend', str(o.get('host') or ''), re.I)]
+
+
+def stripe_writes(calls):
+    """Every recorded Stripe call that is not a plain read: any method but GET, or a call with no method recorded."""
+    return [c for c in (calls or []) if str(c.get('method') or '') != 'GET']
 
 
 def host_row(status, plan_on):
@@ -188,7 +222,7 @@ try:
        'Quiz Co Rig' in c.get('text', '') and c.get('status') == 'Live' and c.get('plan') == 'on' and c.get('badge') == 'Hand billing on'
        and c.get('sw') == 'Turn hand billing off', c)
     ok('ON: its venue Deepwater Hotel shows the 7 teams the host saved; Add host is offered; no script error',
-       'Deepwater Hotel' in c.get('text', '') and '7' in c.get('text', '') and c.get('addhost') is True and c.get('errs') == 0, c)
+       'Deepwater Hotel' in c.get('text', '') and '7 teams' in c.get('text', '') and c.get('addhost') is True and c.get('errs') == 0, c)
     S.close_tab(tid)
 
     print('\n5. Switched ON: a host still Setting up, hand billing off')
@@ -206,10 +240,41 @@ try:
        c.get('status') == 'Setting up' and c.get('plan') == 'off' and c.get('pending') is True and c.get('sw') is None, c)
     S.close_tab(tid)
 
-    print('\n6. Nothing was sent')
-    # Your account READS the owner's own subscription from Stripe (a GET, no body); nothing may write to Stripe.
-    ok('the rig\'s fake Resend took no email and nothing wrote to Stripe (only Your account\'s own reads, with no body)',
-       not S.W.sent() and all(not (c.get('body') or '') for c in (S.W.stripe() or [])), [S.W.sent(), S.W.stripe()])
+    print('\n6. Flag exactness: VPH_HOST_PLAN set to anything but exactly "1" is OFF')
+    seen = {}
+    for val in ('true', '0', 'yes'):
+        seed(True)
+        S.W.env(VPH_HOST_PLAN=val)
+        tid, sid, p = host_page()
+        seen[val] = [p.get('sub'), p.get('cards'), any(c == '/host-plan/me' for c, _b in S.W.calls)]
+        S.close_tab(tid)
+    ok('OFF at VPH_HOST_PLAN "true", "0" and "yes": the host page says "The host plan is not available yet." and shows no card',
+       all(v == ['The host plan is not available yet.', [], True] for v in seen.values()), seen)
+
+    print('\n7. Nothing was sent, and nothing wrote to Stripe')
+    ok('no email and no text went out in the whole run (the fake Resend, the SMS hook, Mobile Message / ClickSend, the outbox guard)',
+       not emails() and not texts(), [emails(), texts()])
+    sc = S.W.stripe() or []
+    ok('nothing wrote to Stripe: every recorded Stripe call is a GET (Your account\'s own subscription read), each with its method',
+       len(sc) >= 1 and not stripe_writes(sc), sc)
+
+    print('\n8. THE CAPTURE IS NOT BLIND: one text each way, one email and one Stripe write, sent by the Worker\'s own code, are seen')
+    t0 = len(texts())
+    r = S.W._send({'ask': 'control', 'via': 'hook'})
+    ok('CONTROL: a code text through the SMS hook (vpsSendCodeText) is counted', r.get('status') == 200 and len(texts()) == t0 + 1, [r, len(texts()) - t0])
+    t0 = len(texts())
+    r = S.W._send({'ask': 'control', 'via': 'provider'})
+    ok('CONTROL: a text through Mobile Message / ClickSend (vpaSendSms) is counted', r.get('status') == 200 and len(texts()) >= t0 + 1, [r, len(texts()) - t0])
+    e0 = len(emails())
+    r = S.W._send({'ask': 'control', 'via': 'email'})
+    ok('CONTROL: an email through Resend (vpaSendEmail) is counted', r.get('status') == 200 and len(emails()) == e0 + 1, [r, len(emails()) - e0])
+    S.W.seed('vp_platform_admins', [])
+    n0 = len(S.W.stripe() or [])
+    r = S.W.ask('POST', '/account/portal', {}, {'Authorization': 'Bearer fake-token', 'X-VP-Venue': V1, 'Content-Type': 'application/json'})
+    new = (S.W.stripe() or [])[n0:]
+    ok('CONTROL: a real Stripe-writing route (/account/portal) is recorded as a POST and counted as a write',
+       r.get('status') == 200 and len(new) == 1 and new[0].get('method') == 'POST' and 'billing_portal/sessions' in new[0].get('url', '')
+       and stripe_writes(new) == new, [r, new])
 finally:
     S.close()
 

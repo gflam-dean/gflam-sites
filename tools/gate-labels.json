@@ -225,6 +225,7 @@
   "home-hero-in-chrome.test.py",
   "home-trusted-heading-in-chrome.test.py",
   "hop-name.test.js",
+  "host-account-in-chrome.test.py",
   "host-billing-parent.test.js",
   "host-manual-billing.test.js",
   "host-plan-held-in-chrome.test.py",

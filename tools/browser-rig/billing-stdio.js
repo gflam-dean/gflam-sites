@@ -54,7 +54,7 @@ if (!crypto.subtle.importKey) crypto.subtle.importKey = function (fmt, k) { retu
 if (!crypto.subtle.sign) crypto.subtle.sign = function (alg, key, msg) { return Promise.resolve(new Uint8Array(SHA.hmac(key._k, msg._s)).buffer); };
 /* crypto.randomUUID is on Cloudflare and not in jsc: the What's on save names a new event with it (INBOX 110). */
 if (!crypto.randomUUID) { var _uu = 0; crypto.randomUUID = function () { _uu++; var h = ('00000000' + (_uu * 2654435761 >>> 0).toString(16)).slice(-8); return h + '-0000-4000-8000-' + ('000000000000' + _uu).slice(-12); }; }
-var STORED = [], TEXTS = [];
+var STORED = [], TEXTS = [], SMS = [];
 /* A TABLE THAT IS NOT THERE YET (29 Oct 2026, tools/helpdesk-hq-in-chrome.test.py): {ask:'missing', table, on}
    makes every request to it answer the way live PostgREST answered for vp_help_saved_replies before
    migration 126 (read-only check, 29 Oct 2026): 404, code PGRST205. The fake database would otherwise
@@ -81,6 +81,14 @@ globalThis.fetch = function (url, opts) {
      this rig takes and keeps ({ask:'texts'}), never sends. Its one-request-wins claim is a conditional PATCH asking for
      return=representation, answered with the rows it changed, as PostgREST does. Auth's user list is paged as Auth
      pages it (page from 1, per_page), because the start's strict search reads to an EMPTY page. */
+  /* EVERY OTHER TEXT, RECORDED (1 Dec 2026, review-host-proof-b-1dec F1): a call to an SMS provider (Mobile Message,
+     ClickSend, Twilio) or to any host with "sms" in its name, other than the rig's own hook (next), is written to SMS
+     ({ask:'sms'}) and then answered as it always was (the rig's 404), so no suite written before this sees a change.
+     Until then such a call was a silent 404 recorded nowhere, and a suite's "no text went out" could not see it. */
+  var smsHost = (/^https?:\/\/([^\/?#]+)/i.exec(u) || [])[1] || '';
+  if (smsHost !== 'sms-hook.rig' && /mobilemessage|clicksend|twilio|sms/i.test(smsHost)) {
+    SMS.push({ url: u.split('?')[0], body: String((opts && opts.body) || '') });
+  }
   if (u.indexOf('sms-hook.rig') !== -1) {
     TEXTS.push(JSON.parse(opts.body));
     return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve({}); }, text: function () { return Promise.resolve('{}'); } });
@@ -159,6 +167,8 @@ for (;;) {
   var rq = JSON.parse(line), out = null;
   if (rq.ask === 'stored') { print(JSON.stringify({ status: 200, body: STORED })); continue; }
   if (rq.ask === 'texts') { print(JSON.stringify({ status: 200, body: TEXTS })); continue; }   // the codes the no-card start texted (6 Nov 2026)
+  if (rq.ask === 'sms') { print(JSON.stringify({ status: 200, body: SMS })); continue; }   // every provider text the Worker tried (1 Dec 2026)
+  if (rq.ask === 'outbox') { print(JSON.stringify({ status: 200, body: globalThis.__vpOutbox || [] })); continue; }   // what the outbox guard caught and answered itself
   if (rq.ask === 'sent') { print(JSON.stringify({ status: 200, body: sent })); continue; }   // the emails the fake Resend took (29 Oct 2026)
   if (rq.ask === 'missing') { MISSING[rq.table] = !!rq.on; print(JSON.stringify({ status: 200, body: { missing: !!rq.on } })); continue; }
   if (rq.ask === 'db') { print(JSON.stringify({ status: 200, body: DB[rq.table] || [] })); continue; }
@@ -178,6 +188,21 @@ for (;;) {
       .then(function (r) { ddone = { status: 200, body: r }; }, function (e) { ddone = { status: 500, body: { error: String(e && e.message || e) } }; });
     for (var di = 0; di < 400 && !ddone; di++) drainMicrotasks();
     print(JSON.stringify(ddone || { status: 504, body: { error: 'the day-21 sweep did not finish' } }));
+    continue;
+  }
+  /* THE CAPTURE'S OWN CONTROL (1 Dec 2026, review-host-proof-b-1dec F1): send ONE text or email through the Worker's own
+     senders (vpaSendSms: Mobile Message then ClickSend; vpsSendCodeText: the SMS hook; vpaSendEmail: Resend), so a suite
+     that says "no text went out" can show its capture sees one when one is sent. Nothing leaves: every address is the
+     rig's own fake. rq.via: 'provider' | 'hook' | 'email'. */
+  if (rq.ask === 'control') {
+    var cdone = null;
+    Promise.resolve().then(function () {
+      if (rq.via === 'hook') return vpsSendCodeText(ENV, rq.to || '+61491570009', '000000', 'vprig_');
+      if (rq.via === 'email') return vpaSendEmail(ENV, rq.to || 'rig-control@test.local', 'rig control', '<p>rig control</p>');
+      return vpaSendSms(ENV, rq.to || '+61491570009', 'rig control', 'rig-control');
+    }).then(function (r) { cdone = { status: 200, body: r == null ? {} : r }; }, function (e) { cdone = { status: 500, body: { error: String(e && e.message || e) } }; });
+    for (var ci = 0; ci < 400 && !cdone; ci++) drainMicrotasks();
+    print(JSON.stringify(cdone || { status: 504, body: { error: 'the control send did not finish' } }));
     continue;
   }
   if (rq.ask === 'provision') {
