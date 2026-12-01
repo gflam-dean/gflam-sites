@@ -39454,6 +39454,11 @@ MUTATIONS = [
      "} catch (e) { console.log('[host-signup] hold note not made'); }",
      "} catch (e) { }",
      'a hold note that cannot be written logs nothing, so HQ never learns the phone already has a login (re-review 2 Dec SHOULD)'),
+    # ---- 2 Dec 2026 (host/chain-10-1dec): staff text (v8) meets the host sign-up hold: the held ticket is never quoted to the host
+    ('test-host-signup-worker.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "  if (String(t.message || '').trim() && !helpStaffWrote(t)) out.push(",
+     "  if (String(t.message || '').trim()) out.push(",
+     'the thread under an HQ reply quotes the held host sign-up ticket (our words to HQ) to the host as "<host> wrote:"'),
 ]
 
 

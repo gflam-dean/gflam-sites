@@ -346,8 +346,12 @@ async function main() {
     DB.vp_help_tickets.length === 1 && hNotes.length === 1 && hNotes[0].kind === 'note' && hNotes[0].author === 'Host sign-up' && hNotes[0].body === 'This phone already has a login: HQ Add host reuses it. Until then they may sign in and see the staff message.'
     && !/already has a login|staff message/.test(DB.vp_help_tickets[0].message) && !/already has a login|staff message/.test(JSON.stringify(hr.body)), [hNotes, DB.vp_help_tickets[0] && DB.vp_help_tickets[0].message, hr.body]);
   var hThread = DB.vp_help_tickets[0] ? await helpThreadFor(ENV, DB.vp_help_tickets[0]) : [];
-  check('and the thread every HQ reply quotes to the host (helpThreadFor) does NOT carry that line, while it does carry the ticket\'s own message (so the look is real)',
-    hThread.length >= 1 && /Name: Sam Host/.test(JSON.stringify(hThread)) && !/already has a login|staff message/.test(JSON.stringify(hThread)), hThread);
+  /* The held ticket's title "Host sign-up to finish: " is on HELP_STAFF_TITLES (help desk staff text, release v8), so
+     helpThreadFor quotes NO message of it to the host: the ticket message is our words to HQ, never "<host> wrote:".
+     The look is real: the ticket is staff-titled AND its message is there to quote (Name: Sam Host). */
+  check('and the thread every HQ reply quotes to the host (helpThreadFor) carries NO message for this staff-titled ticket (our hold words are never quoted as theirs), and NOT that note line either',
+    !!DB.vp_help_tickets[0] && helpStaffWrote(DB.vp_help_tickets[0]) && /Name: Sam Host/.test(DB.vp_help_tickets[0].message)
+    && hThread.length === 0 && !/Name: Sam Host|could not be written/.test(JSON.stringify(hThread)) && !/already has a login|staff message/.test(JSON.stringify(hThread)), [hThread, DB.vp_help_tickets[0] && DB.vp_help_tickets[0].subject]);
   var hr2 = [];
   for (var hx = 0; hx < 3; hx++) hr2.push((await call('/host-signup/verify', { start_id: b5.body.start_id, code: lastCode() })).body.outcome);
   var b5b = await call('/host-signup/begin', four()); hr2.push((await call('/host-signup/verify', { start_id: b5b.body.start_id, code: lastCode() })).body.outcome);
