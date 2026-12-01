@@ -6505,7 +6505,9 @@ async function vpaAutopilotQuietProspects(request, env, json) {
   const deliveryOf = {};
   (d.prospects || []).forEach((p) => { deliveryOf[p.venue_id] = p.delivery || null; });
   quiet.forEach((q) => { q.delivery = deliveryOf[q.venue_id] || null; });
-  return json({ ok: true, prospects: quiet, link_days: VPA_PROSPECT_LINK_DAYS, journey: VPA_JOURNEY_FLAG });
+  /* standard_rate at the top too (Dean, 2 Dec 2026, INBOX 1014): the Mac's 3-days-to-go email quotes a deal venue's standard price after
+     its deal from THIS figure (prospect_stages.standard_rate_of), even on a day nobody is quiet. Read only; nothing else changes. */
+  return json({ ok: true, prospects: quiet, link_days: VPA_PROSPECT_LINK_DAYS, journey: VPA_JOURNEY_FLAG, standard_rate: VPA_STANDARD_RATE });
 }
 /* THE SAME FOLLOW-UP BY TEXT (Dean, 3 Nov 2026): "if the prospect's mobile came with the lead, ALSO text them
    their one-tap sign-in link, at a different time from the email". Dean approves it in the same review email, as
@@ -7508,6 +7510,19 @@ async function vpaTrialEndNoteSweep(env, nowMs) {
   }
   return out;
 }
+/* THE DEAL A CARD REMINDER MAY QUOTE (Dean, 2 Dec 2026, INBOX 1014). Their OWN record only: vp_prospects.offer_rate, written once at
+   their first sign-in (vpaProspectStartMonth). A real number (a number, or a numeric string from the database) above 0 and under
+   VPA_STANDARD_RATE, a month end that is known and not passed, not cancelled and not paused: that rate. Anything else: 0, and the
+   email names no price at all (a missing figure is never filled with a default). The hidden 5-day keep is never quoted. */
+function vpaReminderDealRate(p, endMs, nowMs) {
+  if (!p || p.cancelled_at || p.paused_at) return 0;
+  const raw = p.offer_rate;
+  if (!(typeof raw === 'number' || (typeof raw === 'string' && /^\s*\d+(\.\d+)?\s*$/.test(raw)))) return 0;
+  const r = Number(raw);
+  if (!(isFinite(r) && r > 0 && r < VPA_STANDARD_RATE)) return 0;
+  if (!isFinite(endMs) || !isFinite(nowMs) || nowMs > endMs) return 0;
+  return r;
+}
 /* Which reminder goes on which Brisbane day, from the first sign-in: [{ day: 3, date: '2026-11-02' }, ...]. */
 function vpaReminderPlan(firstMs) {
   const start = vpaBneDay(firstMs), out = [];
@@ -7982,7 +7997,11 @@ async function vpaRenderProspectReminder(env, o) {
   html = html.replace(/ends on \{\{ends_on\}\}/g, 'ends {{ends_when}}').replace(/\{\{ends_when\}\}/g, vpaEsc(endsWhen));
   /* The 5 days a paused prospect keeps their offer are never said in an email (Dean, 7 Nov 2026: never mentioned
      publicly); the price itself still holds them (vpaProspectPrice). */
-  const onOffer = o.offerRate < VPA_STANDARD_RATE;
+  /* DEAL PRICES (Dean, 2 Dec 2026: "If they are on a deal... We can mention the price, that the price will drop off."): a venue
+     ON A DEAL is told its deal price, the day it must add a card by to keep it (its first month's last day) and the standard
+     price after; a venue on no deal gets no price. offerRate is the caller's vpaReminderDealRate (0 = no deal): a figure that is
+     missing, not a number, not under the standard rate, or a month with no end date, says no price (never a default). */
+  const onOffer = typeof o.offerRate === 'number' && o.offerRate > 0 && o.offerRate < VPA_STANDARD_RATE && !!o.endsWords;
   /* THEIR FREE MONTH IN NUMBERS (Dean, 5 Nov 2026 round 7: urgency, and their real stats). Read, never guessed: stats that
      could not be read say nothing at all; read and empty is the gentle "first night" version with the sign-in button. */
   const st = (o.kind === 'last' || o.kind === 'final') && o.stats && o.stats.ok ? o.stats : null;
@@ -8262,7 +8281,7 @@ async function vpaProspectReminderSweep(env, nowMs) {
     const voice = await vpaProspectVoice(env, v.id);
     const msg = await vpaRenderProspectReminder(env, { kind: kind, email: email, firstName: p.contact_name || '', venueName: v.name, senderFirst: voice.name,
       endsWords: vpaBneDateWords(endMs), endsWhen: vpaEndsWhen(endMs, today), daysLeft: Math.max(1, Math.round((vpaBneDayStartMs(vpaBneDay(endMs)) - vpaBneDayStartMs(today)) / 86400000) + 1),
-      offerRate: Number(p.offer_rate) > 0 ? Number(p.offer_rate) : VPA_STANDARD_RATE,
+      offerRate: vpaReminderDealRate(p, endMs, nowMs),   // 0 = no deal, no price line (Dean 2 Dec 2026)
       cardUrl: await vpaCardLink(env, v.founding_id), cancelUrl: await vpaProspectCancelLink(env, v.founding_id), stopUrl: await vpaOnbStopUrl(env, v.id),
       /* Their own free month in numbers, for the last reminder only (Dean, 5 Nov 2026 round 7). Never stops the email. */
       stats: kind !== 'early' ? await vpaVenueStats(env, v.id, v.timezone || 'Australia/Brisbane').catch(() => null) : null });
