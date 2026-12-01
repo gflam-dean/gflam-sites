@@ -96,6 +96,11 @@
     paused: "Your host plan is paused, so nothing can be changed just now. Call us on 07\u00a05228\u00a03667 to start it again."   // the number never breaks over two lines (seen at 390)
   };
   var LEAVE_WORDS = "A venue taken off part way through a month we have already billed stays on that bill.";
+  /* NO BILLS YET (claims audit H-4, INBOX 1006 item 2, 1 Dec 2026). Nothing in code SENDS a host a bill: HQ records it
+     (Record a bill) and the bill is sent BY HAND (main/Dean), month ahead (Dean 30 Nov). The Worker records only the
+     month after today (vphBillableMonth: "Bills are made before the month starts"), and /host-plan/me lists every bill
+     that is not void, so both halves are true; "we send" is the hand step (builds/row-host-copy-truth-1dec.md). */
+  var NOBILL_WORDS = "No bills yet. We send each month's bill before that month starts, and it shows here.";
   /* HOST LEAVES L3 (builds/DESK-PREP-1DEC.md B1), for Dean's yes: a venue taken off this month that is on this month's
      bill (the Worker's left_on_bill: the bill line's own name and the Brisbane day it was taken off; never an amount). */
   var LEFT_WORDS = "Taken off on {date}. It stays on this month's bill.";
@@ -324,7 +329,7 @@
     var c = el("div", "card"); c.appendChild(el("h2", null, "Your bills"));
     c.appendChild(el("p", "note", ADD_WORDS));
     c.appendChild(el("p", "note", LEAVE_WORDS));
-    if (!bills.length){ c.appendChild(el("p", "note", "No bills yet. We send your bill each month.")); return c; }
+    if (!bills.length){ c.appendChild(el("p", "note", NOBILL_WORDS)); return c; }
     bills.forEach(function(b){
       var r = el("div", "bill");
       r.appendChild(el("span", null, b.period_start + " to " + b.period_end + ", " + teams(b.teams)));
