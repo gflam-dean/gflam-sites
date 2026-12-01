@@ -38800,6 +38800,11 @@ MUTATIONS = [
      'var canEdit = REUSE_EDIT[j.host.status] === true;',
      'var canEdit = true;',
      'a paused host can still pick and tap Copy setup'),
+    # host G1 words (2 Dec 2026, builds/row-host-g1-words-1dec.md): the no-bills line pinned to the copy-truth words
+    ('host-plan-page-in-chrome.test.py', 'venueplay/app/host-plan.html',
+     '  var NOBILL_WORDS = "No bills yet. We send each month\'s bill before that month starts, and it shows here.";',
+     '  var NOBILL_WORDS = "No bills yet. We send your bill each month.";',
+     'host page in Chrome: the no-bills line goes back to the old words (no month ahead, no "shows here")'),
     ('host-console-plan-in-chrome.test.py', 'venueplay/app/vp-session.js',
      'return !!(termsMode(ctx) && v.terms_required === true);',
      'return false;',
