@@ -43,6 +43,7 @@ function store() {
 
 /* ============================== 2. the go page ============================== */
 var ONECLICK = readFile('venueplay/app/vp-oneclick.js');
+var SAMETAB = readFile('venueplay/app/vp-sametab.js');   // the same-tab note's one copy; go.html, nsw.html and quick.html load it first
 var GO_HTML = readFile('venueplay/app/go.html');
 function El(id) { this.id = id; this.textContent = ''; this.value = ''; this.disabled = false; this.hidden = false; this.className = ''; this.handlers = {}; var c = {}; this.classList = { add: function (x) { c[x] = true; }, remove: function (x) { delete c[x]; }, contains: function (x) { return !!c[x]; } }; }
 El.prototype.addEventListener = function (ev, fn) { (this.handlers[ev] = this.handlers[ev] || []).push(fn); };
@@ -58,7 +59,7 @@ function goPage(hash, answer, verify) {
     var m = new RegExp('id="' + i + '"[^>]*>([^<]*)<').exec(GO_HTML); els[i].textContent = m ? m[1] : ''; });
   W.window = {
     document: { getElementById: function (id) { return els[id] || null; } },
-    localStorage: (function () { var l = store(); l.setItem('vpSignInWith', 'email'); return l; })(), sessionStorage: store(),
+    localStorage: (function () { var l = store(); l.setItem('vpSignInWith', 'email'); return l; })(), sessionStorage: (function () { var t = store(), sd = goPage.seed; goPage.seed = null; if (sd) Object.keys(sd).forEach(function (k) { t.setItem(k, sd[k]); }); return t; })(),
     location: { hash: hash, replace: function (u) { W.replaced = u; W.order.push('go ' + u); } },
     history: { replaceState: function (a, b, u) { W.history.push(u); W.window.location.hash = ''; } },
     fetch: function (url, opts) { W.calls.push({ url: url, body: JSON.parse(opts.body), method: opts.method });
@@ -71,6 +72,7 @@ function goPage(hash, answer, verify) {
       signOut: function (o) { W.order.push('signout ' + (o && o.scope)); return Promise.resolve({ error: null }); },
       verifyOtp: function (o) { W.verifies.push(o); W.order.push('verify'); return Promise.resolve(verify || { data: { session: { access_token: 'x' }, user: { id: 'u' } }, error: null }); } } }; } }
   };
+  if (!goPage.noShared) (new Function('window', SAMETAB))(W.window);
   (new Function('window', ONECLICK))(W.window);
   W.els = els; W.ls = W.window.localStorage._s; W.ss = W.window.sessionStorage._s;
   W.result = W.window.VPOneClick.start(W.window);
@@ -146,6 +148,132 @@ check('...and its note never promises to email a new link', !/send you a new lin
 var G6 = goPage('#t=' + TOKEN_A, { status: 429, body: {} });
 G6.els.goBtn.click(); settle();
 check('rate-limited: told to wait, the button comes back, the link is not given up on', G6.replaced === null && !gone(G6) && /Wait a few minutes/.test(G6.els.goMsg.textContent) && G6.els.goBtn.disabled === false, G6.els.goMsg.textContent);
+
+/* ============ 2b. no second tap in the tab that just passed the text code (taps audit cut 2, Jobs row 486, 1 Dec 2026) ============ */
+section('2b. The tab that just passed the text code opens the console with no second tap; an emailed link still waits for one');
+var START_JS = readFile('venueplay/app/vp-start.js');
+var QUICK_JS = readFile('venueplay/app/vp-quick.js');
+var TOKEN_B = 'Zz_-9876543210zyxwvutsrqponmlkjihgfedcbaZYX';
+/* The offer page's code step, run for real: the six boxes, POST /start/verify, the done screen. */
+function offerCode(answer) {
+  var els = {}, SS = store(), posts = [];
+  function E(id) { if (!els[id]) { els[id] = new El(id); els[id].attrs = {}; els[id].setAttribute = function (k, v) { this.attrs[k] = v; }; els[id].classList.toggle = function () {}; els[id].focus = function () {}; } return els[id]; }
+  ['st-form', 'st-code', 'st-check', 'st-cerr', 'st-done', 'st-held', 'st-held-words', 'st-tvcode', 'st-tvline', 'st-open', 'st-resend', 'st-change', 'st-end']
+    .concat(['st-c1', 'st-c2', 'st-c3', 'st-c4', 'st-c5', 'st-c6']).forEach(E);
+  '123456'.split('').forEach(function (d, i) { els['st-c' + (i + 1)].value = d; });
+  var root = { document: { getElementById: function (id) { return els[id] || null; }, addEventListener: function () {}, querySelector: function () { return null; } },
+    sessionStorage: SS, VP_START_API: 'https://api.venueplay.com.au', setTimeout: function () {}, clearTimeout: function () {},
+    fetch: function (url, o) { if (!o || !o.body) return Promise.resolve({ status: 200, json: function () { return Promise.resolve({}); } });
+      posts.push({ url: url, body: JSON.parse(o.body) });
+      return Promise.resolve({ status: 200, json: function () { return Promise.resolve(answer); } }); } };
+  (new Function('window', SAMETAB))(root);
+  (new Function(START_JS)).call(root);
+  els['st-code'].handlers.submit[0]({ preventDefault: function () {} });
+  settle();
+  return { els: els, SS: SS, posts: posts };
+}
+var GO_A = 'https://venueplay.com.au/app/go#t=' + TOKEN_A;
+var OC = offerCode({ ok: true, outcome: 'made', venue: 'The Caz', tv_code: 'ABC123', slug: 'caz', go_url: GO_A });
+var note = null; try { note = JSON.parse(OC.SS.getItem('vpGoSameTab')); } catch (e) {}
+check('OFFER PAGE: the code passes, the done screen\'s link is the Worker\'s, and THIS tab keeps a note for that one token only, for at most 10 minutes',
+  OC.posts.length === 1 && /\/start\/verify$/.test(OC.posts[0].url) && OC.els['st-open'].attrs.href === GO_A && !!note && note.t === TOKEN_A &&
+  note.exp > Date.now() && note.exp - Date.now() <= 10 * 60 * 1000 && Object.keys(note).length === 2, [OC.posts, note]);
+goPage.seed = OC.SS._s;
+var SA = goPage('#t=' + TOKEN_A); settle();
+check('opened in that tab: "Open my venueplay" presses itself, ONE request with the token in the body, the 4 hour shift starts, the console opens',
+  SA.result === 'same-tab' && SA.calls.length === 1 && SA.calls[0].body.t === TOKEN_A && SA.verifies.length === 1 && parseInt(SA.ls.vpShiftStart, 10) > 0 &&
+  SA.replaced === '/app/' && JSON.stringify(SA.order) === JSON.stringify(['signout local', 'verify', 'go /app/']), [SA.result, SA.calls, SA.order]);
+check('...the 4 hour shift it starts is the one vp-session.js reads (vpShiftStart, now)', Math.abs(parseInt(SA.ls.vpShiftStart, 10) - Date.now()) < 60000, SA.ls.vpShiftStart);
+check('...and the note is gone the moment it was read', !('vpGoSameTab' in SA.ss), SA.ss);
+var SR = goPage('#t=' + TOKEN_A); settle();
+check('REPLAYED: the same link opened again with no note waits for a tap and sends nothing', SR.result === 'ready' && SR.calls.length === 0, [SR.result, SR.calls]);
+goPage.seed = { vpGoSameTab: JSON.stringify({ t: TOKEN_A, exp: Date.now() + 10 * 60 * 1000 }) };
+var SR2 = goPage('#t=' + TOKEN_A); settle();
+goPage.seed = SR2.ss;
+var SR3 = goPage('#t=' + TOKEN_A); settle();
+check('REPLAYED in the same tab: the first open takes the note, a reload of the link finds none and waits for a tap', SR2.result === 'same-tab' && SR3.result === 'ready' && SR3.calls.length === 0, [SR2.result, SR3.result]);
+goPage.seed = { vpGoSameTab: JSON.stringify({ t: TOKEN_A, exp: Date.now() - 1000 }) };
+var SE = goPage('#t=' + TOKEN_A); settle();
+check('EXPIRED note: waits for the tap, sends nothing, and the note is removed', SE.result === 'ready' && SE.calls.length === 0 && !('vpGoSameTab' in SE.ss), [SE.result, SE.ss]);
+goPage.seed = { vpGoSameTab: JSON.stringify({ t: TOKEN_B, exp: Date.now() + 60000 }) };
+var SO = goPage('#t=' + TOKEN_A); settle();
+check('a note for ANOTHER link (another venue\'s or login\'s token): waits for the tap, sends nothing, note removed', SO.result === 'ready' && SO.calls.length === 0 && !('vpGoSameTab' in SO.ss), [SO.result, SO.calls]);
+goPage.seed = { vpGoSameTab: JSON.stringify({ t: TOKEN_A, exp: Date.now() + 11 * 60 * 1000 }) };
+var SL = goPage('#t=' + TOKEN_A); settle();
+check('a note that claims more than 10 minutes (not one we wrote) is refused', SL.result === 'ready' && SL.calls.length === 0, SL.result);
+goPage.seed = { vpGoSameTab: '{"t":' };
+var SM = goPage('#t=' + TOKEN_A); settle();
+check('a broken note is refused and removed', SM.result === 'ready' && SM.calls.length === 0 && !('vpGoSameTab' in SM.ss), SM.result);
+goPage.seed = { vpGoSameTab: JSON.stringify({ t: TOKEN_A, exp: Date.now() + 60000 }) }; goPage.noShared = true;
+var SX = goPage('#t=' + TOKEN_A); settle(); goPage.noShared = false;
+check('FAIL-SAFE: the go page without /app/vp-sametab.js keeps today\'s tap and sends nothing', SX.result === 'ready' && SX.calls.length === 0, [SX.result, SX.calls]);
+goPage.seed = { vpGoSameTab: JSON.stringify({ t: TOKEN_A, exp: Date.now() + 60000 }) };
+var SG = goPage('#t=' + TOKEN_A, { status: 410, body: { ok: false } }); settle();
+check('the Worker still decides: a spent or expired link refused on the self-press ends on the same friendly page, no session, no shift',
+  SG.result === 'same-tab' && gone(SG) && SG.verifies.length === 0 && !SG.ls.vpShiftStart && SG.replaced === null, [SG.replaced, SG.verifies]);
+goPage.seed = { vpGoSameTab: JSON.stringify({ t: TOKEN_A, exp: Date.now() + 60000 }) };
+var SV = goPage('#t=' + TOKEN_A, null, { data: null, error: { message: 'bad' } }); settle();
+check('a session Supabase refuses on the self-press: the same friendly page, no shift, nothing opens', SV.result === 'same-tab' && gone(SV) && !SV.ls.vpShiftStart && SV.replaced === null, SV.replaced);
+var OCn = offerCode({ ok: true, outcome: 'made', venue: 'The Caz', tv_code: 'ABC123', go_url: null });
+var OCs = offerCode({ ok: true, outcome: 'made', venue: 'The Caz', tv_code: 'ABC123', go_url: 'https://venueplay.com.au/app/go#t=short' });
+check('no link, or a malformed one, from the Worker: no note is left', OCn.SS.getItem('vpGoSameTab') === null && OCs.SS.getItem('vpGoSameTab') === null, [OCn.SS._s, OCs.SS._s]);
+var OCh = offerCode({ ok: true, outcome: 'held', message: 'Thanks' });
+var OCw = offerCode({ ok: false, error: 'That code did not match.', _status: 400 });
+check('NO NOTE WITHOUT A PASSED CODE: held for a check (no account) and a wrong code both leave nothing', OCh.SS.getItem('vpGoSameTab') === null && OCw.SS.getItem('vpGoSameTab') === null, [OCh.SS._s, OCw.SS._s]);
+/* The quick game's code step: its own made() (the account is made), lifted out and run. */
+function quickMade(j) {
+  var SS = store(), LS = store(), R = { nav: null };
+  var root = { sessionStorage: SS, localStorage: LS, vpTrackStep: function () {}, setTimeout: function (f) { f(); }, location: {} };
+  (new Function('window', SAMETAB))(root);
+  (new Function('root', 'show', 'return ' + lift(QUICK_JS, 'made') + ';'))(root, function () {})(j);
+  return { SS: SS, nav: root.location.href };
+}
+var QM = quickMade({ ok: true, outcome: 'made', go_url: GO_A });
+var qn = null; try { qn = JSON.parse(QM.SS.getItem('vpGoSameTab')); } catch (e) {}
+check('QUICK GAME: the code makes the account, the page goes to the Worker\'s link, and THIS tab keeps a note for that token only', QM.nav === GO_A && !!qn && qn.t === TOKEN_A && qn.exp - Date.now() <= 10 * 60 * 1000, [QM.nav, qn]);
+goPage.seed = QM.SS._s;
+var QA = goPage('#t=' + TOKEN_A); settle();
+check('...and the go page presses itself once: signed in, 4 hour shift, on to the next page', QA.result === 'same-tab' && QA.calls.length === 1 && QA.verifies.length === 1 && parseInt(QA.ls.vpShiftStart, 10) > 0 && QA.replaced === '/app/', [QA.result, QA.calls]);
+var QN = quickMade({ ok: true, outcome: 'made', go_url: null });
+check('quick game with no link from the Worker: no note', QN.SS.getItem('vpGoSameTab') === null, QN.SS._s);
+var GWb = {}; (new Function('window', SAMETAB))(GWb);
+var ssX = store(); GWb.VPSameTab.arm(ssX, GO_A);
+check('ONE copy of the note (/app/vp-sametab.js): what it writes it reads once, and neither the offer page, the quick game nor the go page writes or reads the note itself',
+  GWb.VPSameTab.consume(ssX, TOKEN_A) === true && GWb.VPSameTab.consume(ssX, TOKEN_A) === false &&
+  !/vpGoSameTab|10 \* 60 \* 1000|function armSameTab|function sameTab/.test(START_JS + QUICK_JS + ONECLICK) && /VPSameTab\.arm\(/.test(START_JS) && /VPSameTab\.arm\(/.test(QUICK_JS) && /\.consume\(ss, got\.t\)/.test(ONECLICK));
+goPage.seed = { vpGoSameTab: JSON.stringify({ t: TOKEN_A, exp: Date.now() + 60000 }) };
+var SN = goPage(''); settle();
+check('a note in the tab but no token in the link: nothing presses itself, nothing is sent', SN.result === 'no-token' && SN.calls.length === 0, [SN.result, SN.calls]);
+var SC = goPage('#t=' + TOKEN_A); settle();
+check('SCANNER: a fresh browser with nothing in this tab opens the link: it waits for the tap and sends nothing', SC.result === 'ready' && SC.calls.length === 0 && SC.verifies.length === 0, [SC.result, SC.calls]);
+
+/* ============ 3b. the sign-in page checks the code on the 6th digit (taps audit cut 2, Jobs row 486) ============ */
+section('3b. The sign-in page (venue staff and hosts, by text) checks the code by itself on the 6th digit, once per code');
+var INDEX_3B = readFile('venueplay/app/index.html');
+function otpBox() {
+  var els = { otpIn: new El('otpIn'), otpErr: new El('otpErr'), verifyBtn: new El('verifyBtn') }, n = { clicks: 0 };
+  els.verifyBtn.addEventListener('click', function () { n.clicks++; });
+  var auto = INDEX_3B.indexOf('var _otpAutoSent=') >= 0;
+  var src = liftAfter(INDEX_3B, '$("otpIn").addEventListener("input", ');
+  var fn = (new Function('$', (auto ? 'var _otpAutoSent="";\n' : '') + 'return ' + src + ';'))(function (id) { return els[id]; });
+  return { type: function (v) { els.otpIn.value = v; fn.call(els.otpIn, {}); }, els: els, n: n };
+}
+var OB = otpBox();
+OB.type('12345');
+check('5 digits: nothing sent', OB.n.clicks === 0, OB.n);
+OB.type('123456');
+check('the 6th digit checks the code with no Verify tap', OB.n.clicks === 1, OB.n);
+OB.type('123456');
+check('the same code is not sent again by itself (a wrong code waits for a change)', OB.n.clicks === 1, OB.n);
+OB.type('12345'); OB.type('123457');
+check('a changed code is checked again', OB.n.clicks === 2, OB.n);
+var OB2 = otpBox(); OB2.els.verifyBtn.disabled = true; OB2.type('654321');
+check('never while a check is on its way (Verify disabled)', OB2.n.clicks === 0, OB2.n);
+var OB3 = otpBox(); OB3.type('65 43-21');
+check('a pasted code with spaces is cleaned to 6 digits and checked once', OB3.els.otpIn.value === '654321' && OB3.n.clicks === 1, [OB3.els.otpIn.value, OB3.n]);
+var VB = liftAfter(INDEX_3B, '$("verifyBtn").addEventListener("click", ');
+check('the 6th digit runs the SAME Verify: a text code through Supabase verifyOtp, and the 4 hour shift starts only after it passes',
+  /client\.auth\.verifyOtp\(ask\)/.test(VB) && /type:"sms"/.test(VB) && VB.indexOf('if(res && res.error)') >= 0 && VB.indexOf('if(res && res.error)') < VB.indexOf('vpShiftStart'), VB.slice(0, 200));
 
 /* ============================== 3. the sign-in page ============================== */
 section('3. The sign-in page: ALWAYS the mobile and a text code first (Dean, 29 Oct 2026)');

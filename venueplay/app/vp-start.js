@@ -192,6 +192,10 @@
     var tc = $("st-tvcode"); if (tc) tc.textContent = d.tv_code;
     var line = $("st-tvline"); if (line) line.hidden = !d.tv_code;
     var open = $("st-open"); if (open) open.setAttribute("href", d.go_url || "/app");
+    /* NO SECOND TAP ON THE GO PAGE (taps audit cut 2, Jobs row 486): the code just passed in this tab and the link came
+       back in the Worker's answer, not by email, so the go page may press "Open my venueplay" by itself for THIS
+       link, once, within 10 minutes. The note's one copy is /app/vp-sametab.js, loaded before this file. */
+    try { if (root.VPSameTab) root.VPSameTab.arm(root.sessionStorage, d.go_url); } catch (e) {}
     show("st-done");
     /* ONE sign-up event for Meta and GA4 (Dean, 22 Nov 2026), only when the text code made the account (done() runs once per account), guarded like
        the StartTrial line after Stripe on nsw.html. No consent change: vp-pixel.js decides whether fbq exists. */

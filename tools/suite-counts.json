@@ -1296,7 +1296,7 @@
   "counted_by": "lines"
  },
  "tools/test-one-click-signin.js": {
-  "checks": 106,
+  "checks": 134,
   "counted_by": "lines"
  },
  "tools/test-one-room-one-identity.js": {
@@ -2797,6 +2797,10 @@
  },
  "tools/test-starter-slides-341b.js": {
   "checks": 29,
+  "counted_by": "lines"
+ },
+ "tools/shared-scripts-loaded.test.py": {
+  "checks": 9,
   "counted_by": "lines"
  }
 }

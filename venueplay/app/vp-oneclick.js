@@ -152,6 +152,16 @@
         })
         .catch(function () { showGone(); });
     });
+    /* NO SECOND TAP IN THE TAB THAT JUST PASSED THE TEXT CODE (taps audit cut 2; Jobs row 486, rebuilt 1 Dec 2026).
+       The offer page (vp-start.js) and the quick game (vp-quick.js) get this page's link straight back from the
+       Worker's /start/verify answer, not from an email, and leave a same-tab note for that one token (at most 10
+       minutes, read once: /app/vp-sametab.js, the one copy). Only then does the button press itself; it runs the
+       SAME click above, so the Worker still checks the token, the 4 hour shift starts the same way, and any refusal
+       ends on the same friendly page. No note (an emailed link, a mail scanner, another tab or device), a note for
+       another token, a run-out note, no vp-sametab.js, or any error: the tap stays, exactly as before. */
+    var ss = null, ST = w.VPSameTab;
+    try { ss = w.sessionStorage; } catch (e) { ss = null; }
+    try { if (ss && ST && ST.consume(ss, got.t)) { btn.click(); return "same-tab"; } } catch (e) {}
     return "ready";
   }
 
