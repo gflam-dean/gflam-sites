@@ -32334,6 +32334,10 @@ MUTATIONS = [
      "if not email or '@' not in email or email in seen:",
      "if not email or '@' not in email:",
      'a lead in the file twice gets two sets of codes'),
+    ('make-journey-codes.test.py', 'tools/make-journey-codes.py',
+     "link = 'https://venueplay.com.au/%s/%s' % (page, code)",
+     "link = 'https://venueplay.com.au/%s/%s' % (page + '/' + email, code)",
+     'a journey link carries the lead email address'),
     # 15 Nov 2026, INBOX 413: HQ > Journey in Chrome.
     ('hq-journey-in-chrome.test.py', 'venueplay/app/vp-journey-hq.js',
      '"<": "&lt;",',

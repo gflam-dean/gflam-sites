@@ -372,7 +372,7 @@
   "counted_by": "lines"
  },
  "tools/make-journey-codes.test.py": {
-  "checks": 28,
+  "checks": 32,
   "counted_by": "lines"
  },
  "tools/migration-191-sim.test.py": {

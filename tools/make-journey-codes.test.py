@@ -35,10 +35,35 @@ codes = [r['code'] for r in links]
 check('every code is 6 characters from the unambiguous alphabet', all(re.fullmatch('[ABCDEFGHJKMNPQRSTVWXYZ23456789]{6}', c) for c in codes), codes)
 check('no two codes are the same', len(set(codes)) == 16)
 check('a link is the page address plus the code, nothing else (no query string, no email)', all(re.fullmatch(r'https://venueplay\.com\.au/offer-nov/[A-Z0-9]{6}', r['link']) for r in links), links[0])
-check('the email is not in any link or code', all(r['email'].split('@')[0].lower() not in (r['link'] + r['code']).lower() for r in links))
+# The promise (the tool's own doc) is "no email in it, never derived from the email": NOT "a random code never spells a
+# name". Checking that the 3-letter email name (sam, pat) is absent from 6 random characters failed about 1 run in 563
+# (1 Dec 2026, row-journey-codes-flake-1dec). So: the whole address and the '@' are checked on every link, the name is
+# checked on the fixed part of the link, and a code that happens to spell a name is forced below (section 1b).
+check('no email address and no @ in any link or code', all(r['email'] not in r['link'].lower() and '@' not in r['link'] + r['code'] for r in links))
+check('the email name is not in the link outside its random code', all(r['link'].endswith('/' + r['code']) and r['email'].split('@')[0].lower() not in r['link'][:-6].lower() for r in links))
 check('the same lead gets different codes per step and per label', len({r['code'] for r in links if r['email'] == 'sam@grandhotel.example'}) == 4)
 mjc_codes2 = mjc.build(list(csv.DictReader(open(src))), type('A', (), dict(campaign='offer-nov', page='offer-nov', steps='1', labels='x', salt='vp-track-v1', days=120, first_only=False))(), None)[0]
 check('a second run makes NEW codes (random, not derived)', not ({c[5] for c in mjc_codes2} & set(codes)) or len({c[5] for c in mjc_codes2} & set(codes)) <= 1)
+
+print('1b. a random code that happens to spell the email name (forced, so this runs the same way every time)')
+class ForcedRandom:
+    """Stands in for the secrets module: the first code is SAMPAT, then a fixed-seed sequence. Never used outside this test."""
+    def __init__(self, first):
+        import random
+        self.q, self.rng = list(first), random.Random(20261201)
+    def choice(self, seq):
+        return self.q.pop(0) if self.q else self.rng.choice(seq)
+real_secrets = mjc.secrets
+mjc.secrets = ForcedRandom('SAMPAT')
+try:
+    forced = mjc.build([{'id': 'f-1', 'email': 'sam@grandhotel.example', 'first_name': 'Sam'}],
+                       type('A', (), dict(campaign='offer-nov', page='offer-nov', steps='1', labels='play-button,pricing', salt='vp-track-v1', days=120, first_only=False))(), None)[0]
+finally:
+    mjc.secrets = real_secrets
+fl = [dict(zip(['email', 'lead_ref', 'campaign', 'step', 'label', 'code', 'link'], x)) for x in forced]
+check('the forced case really spells the name: the old rule (the name anywhere in link + code) would call it a leak', fl[0]['code'] == 'SAMPAT' and 'sam' in (fl[0]['link'] + fl[0]['code']).lower(), fl[0])
+check('the tool keeps a code that spells a name by chance (it promises no email in a link, not that), and the next code is fresh', fl[0]['code'] == 'SAMPAT' and fl[1]['code'] != 'SAMPAT' and re.fullmatch('[ABCDEFGHJKMNPQRSTVWXYZ23456789]{6}', fl[1]['code']), [r['code'] for r in fl])
+check('the email checks above pass on it: no address, no @, no name outside the code', all(r['email'] not in r['link'].lower() and '@' not in r['link'] + r['code'] and r['link'].endswith('/' + r['code']) and 'sam' not in r['link'][:-6].lower() for r in fl), fl)
 
 print('2. the wide file for Instantly')
 check('one row per lead', len(wide) == 4, len(wide))
