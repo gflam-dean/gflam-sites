@@ -65,6 +65,37 @@ check('the forced case really spells the name: the old rule (the name anywhere i
 check('the tool keeps a code that spells a name by chance (it promises no email in a link, not that), and the next code is fresh', fl[0]['code'] == 'SAMPAT' and fl[1]['code'] != 'SAMPAT' and re.fullmatch('[ABCDEFGHJKMNPQRSTVWXYZ23456789]{6}', fl[1]['code']), [r['code'] for r in fl])
 check('the email checks above pass on it: no address, no @, no name outside the code', all(r['email'] not in r['link'].lower() and '@' not in r['link'] + r['code'] and r['link'].endswith('/' + r['code']) and 'sam' not in r['link'][:-6].lower() for r in fl), fl)
 
+print('1c. no rude word in a code (1 Dec 2026): a denied word is redrawn, wherever it sits, any case')
+check('every code made above is clean', not any(mjc.denied(c) for c in codes + [r['code'] for r in fl]), [c for c in codes if mjc.denied(c)])
+check('the deny list is all upper case, unique, and every word can be spelled from the alphabet (else it guards nothing)',
+      all(w == w.upper() for w in mjc.DENY) and len(set(mjc.DENY)) == len(mjc.DENY) and all(set(w) <= set(mjc.ALPHABET) for w in mjc.DENY) and len(mjc.DENY) >= 10, len(mjc.DENY))
+check('a denied word is caught at the start, middle and end of a code', mjc.denied('KKKBCD') and mjc.denied('BCKKKD') and mjc.denied('BCDKKK'))
+check('a denied word is caught in lower case too', mjc.denied('bcdkkk') and mjc.denied('Bckkkd'))
+check('a clean code is not caught (SAMPAT, the forced name case)', not mjc.denied('SAMPAT') and not mjc.denied('2345AB'))
+mjc.secrets = ForcedRandom('BCKKKD' + 'SAMPAT')
+try:
+    got = mjc.new_code(set())
+finally:
+    mjc.secrets = real_secrets
+check('the random source gives a denied word first, then a clean one: the tool returns the clean one', got == 'SAMPAT', got)
+mjc.secrets = ForcedRandom('SAMPAT' + 'SAMPAT' + 'BCDKKK' + 'HJMNPQ')
+try:
+    used = set(); got2 = [mjc.new_code(used), mjc.new_code(used)]
+finally:
+    mjc.secrets = real_secrets
+check('a used code and then a denied word are both skipped, in one draw', got2 == ['SAMPAT', 'HJMNPQ'], got2)
+class AlwaysK:
+    def choice(self, seq):
+        return 'K'
+mjc.secrets = AlwaysK()
+try:
+    mjc.new_code(set()); ok = False
+except RuntimeError:
+    ok = True
+finally:
+    mjc.secrets = real_secrets
+check('a broken random source that only ever spells a denied word stops with an error (no endless loop)', ok)
+
 print('2. the wide file for Instantly')
 check('one row per lead', len(wide) == 4, len(wide))
 check('a column per step and label', {'link_e1_play_button', 'link_e1_pricing', 'link_e2_play_button', 'link_e2_pricing'} <= set(wide[0].keys()), wide[0].keys())

@@ -9,7 +9,7 @@ INPUT  leads.csv, the Instantly export (instantly-backup/<date>/leads.csv): id, 
        venue master (venue-master/master.sqlite, opened READ ONLY) is also asked, by email, which games the lead data says they run.
 ONE CODE per (lead, email step, link label). A link in an email is  https://venueplay.com.au/<page>/<CODE>  : the page's own address and 6
 characters, no query string, no email in it. CODE = 6 characters from an alphabet with no I L O U 0 1, from the operating system's
-random source (secrets), never derived from the email, unique within the run. 30^6 = 729 million codes against about 12 thousand live.
+random source (secrets), never derived from the email, unique within the run, and never holding a word from the DENY list. 30^6 = 729 million codes against about 12 thousand live.
 OUTPUT (in --out, default the folder of the input; all private, chmod 600, treat like the contacts table):
   journey-links.csv       one row per code: email, lead_ref, campaign, step, label, code, link
   journey-links-wide.csv  one row per lead: email + a column per step and label (link_e1_play_button ...): this is what Fable loads into
@@ -29,12 +29,31 @@ STATE_WORDS = {'new south wales': 'NSW', 'victoria': 'VIC', 'queensland': 'QLD',
                'tasmania': 'TAS', 'northern territory': 'NT', 'australian capital territory': 'ACT', 'new zealand': 'NZ'}
 
 
+# Words a venue owner must never see inside a link (1 Dec 2026): rude words, sexual words, slurs, hate codes, and the
+# look-alikes the digits allow (5 for S, 3 for E, 4 for A, 6 for G). Only words this ALPHABET can spell are listed
+# (no I L O U 0 1, so most English words are impossible already). Checked as a substring of the whole code, any case.
+# Codes already issued are NOT changed: this only decides which NEW codes are kept.
+DENY = (
+    'ASS', 'A55', 'SEX', 'S3X', '5EX', '53X', 'FAG', 'FA6', 'KKK', 'JAP', 'WTF', 'NGGA', 'NGGR', 'TWAT', 'TW4T',
+    'WANK', 'W4NK', 'CRAP', 'DAMN', 'ARSE', 'RAPE', 'R4PE', 'DYKE', 'KYKE', 'SPAZ', 'SHAT', 'SKANK', 'SPERM', 'RETARD',
+)
+MAX_TRIES = 50
+
+
+def denied(code):
+    """True when a deny-list word is anywhere in the code (start, middle or end), any case."""
+    c = (code or '').upper()
+    return any(w in c for w in DENY)
+
+
 def new_code(used):
-    while True:
+    """6 random characters from ALPHABET; redrawn (6 fresh picks) when it holds a deny-list word or is already used."""
+    for _ in range(MAX_TRIES):
         c = ''.join(secrets.choice(ALPHABET) for _ in range(6))
-        if c not in used:
+        if not denied(c) and c not in used:
             used.add(c)
             return c
+    raise RuntimeError('no clean unused code in %d tries: the random source is broken' % MAX_TRIES)
 
 
 def code_hash(salt, code):
