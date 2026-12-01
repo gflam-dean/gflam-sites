@@ -2795,6 +2795,10 @@
   "checks": 44,
   "counted_by": "lines"
  },
+ "tools/test-start-step-tracking.js": {
+  "checks": 51,
+  "counted_by": "lines"
+ },
  "tools/test-starter-slides-341b.js": {
   "checks": 29,
   "counted_by": "lines"
