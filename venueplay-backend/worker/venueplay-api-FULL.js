@@ -12102,7 +12102,7 @@ async function vpaHandleVenueDetail(request, env, json) {
        Stripe says was paid (null = not checked). */
     overage_cents: stats ? stats.overageSpendCents : 0,
     stats: stats,
-    account_manager: await vpaAmVenueChoice(env, v.id),   // INBOX 1016: null = not set
+    account_manager: (typeof vpaAmVenueChoice === 'function') ? await vpaAmVenueChoice(env, v.id) : null,   // INBOX 1016: null = not set (a suite that lifts this handler alone has no helper)
   });
 }
 async function vpaAmVenueChoice(env, venueId) {

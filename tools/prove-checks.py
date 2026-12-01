@@ -3113,7 +3113,7 @@ MUTATIONS = [
      "    await vpaAuthCreateUser(env, { user_metadata: { name: name } }).catch(() => null);\n    row = await vpaInsert(env, 'vp_hq_team_names', { kind: 'sender', display_name: name,",
      'adding a sending name makes a sign-in login for it'),
     ('test-account-manager.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
-     '    account_manager: await vpaAmVenueChoice(env, v.id),   // INBOX 1016: null = not set',
+     "    account_manager: (typeof vpaAmVenueChoice === 'function') ? await vpaAmVenueChoice(env, v.id) : null,   // INBOX 1016: null = not set (a suite that lifts this handler alone has no helper)",
      '    account_manager: null,',
      'the venue Details answer loses its account manager'),
     ('test-account-manager.js', 'venueplay-backend/supabase/venueplay-248-account-managers.sql',
