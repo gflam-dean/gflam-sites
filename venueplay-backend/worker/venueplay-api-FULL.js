@@ -5286,7 +5286,8 @@ async function vhsSlotFree(env, key, windowSecs) {
   } catch (e) { /* fall through */ }
   return null;
 }
-async function vhsHold(env, json, p, why) {
+const VHS_HOLD_LOGIN_NOTE = 'This phone already has a login: HQ Add host reuses it. Until then they may sign in and see the staff message.';
+async function vhsHold(env, json, p, why, loginMade) {
   const held = () => json({ ok: true, outcome: 'held', message: VHS_WORDS.held });
   let slot;
   try { slot = 'hsh:' + (await vhsMobileKey(env, p.m)); } catch (e) { slot = null; }
@@ -5301,6 +5302,11 @@ async function vhsHold(env, json, p, why) {
       contact_name: p.nm, contact_email: p.e, contact_phone: vpaProspectPhone(p.m) || p.m });
   } catch (e) { t = null; }
   if (!t || !t.id) { console.log('[host-signup] hold ticket not made'); return json({ error: VPS_START_WORDS.blip }, 503); }
+  /* The login was made before the hold: tell HQ in an INTERNAL NOTE, never in the ticket's message (review 2 Dec MUST 1:
+     helpThreadFor quotes t.message under every HQ reply to contact_email, so a line there reaches the host). */
+  if (loginMade) {
+    try { await vpaInsert(env, 'vp_help_ticket_notes', { ticket_id: t.id, kind: 'note', author: 'Host sign-up', body: VHS_HOLD_LOGIN_NOTE }, false); } catch (e) { console.log('[host-signup] hold note not made'); }
+  }
   if (slot) { try { await helpLimit(env, slot, 1, 86400); } catch (e) {} }   // spent only now the ticket is written
   try { await helpAnnounce(env, t, ''); } catch (e) {}
   return held();
@@ -5411,7 +5417,7 @@ async function vhsVerify(request, env, json) {
   if (!authUserId) return await vhsHold(env, json, p, 'The phone login could not be made or found.');
   const made = await vhsMakeHost(env, authUserId, p);
   if (made.missing) return vhsOff(json);
-  if (!made.ok) return await vhsHold(env, json, p, 'The host account could not be made automatically: ' + made.reason);
+  if (!made.ok) return await vhsHold(env, json, p, 'The host account could not be made automatically: ' + made.reason, true);
   const signin = vhsSigninUrl(p.m);
   if (!made.created) return json({ ok: true, outcome: 'already', message: VHS_WORDS.already, signin_url: signin });
   const trail = { src: p.s || 'hosts', to_last3: String(p.m).slice(-3) };
@@ -30211,8 +30217,10 @@ async function vpjAdminVenue(request, env, json) {
    WHO SEES WHAT. The four tables are service role only (migration 235), so this file is the only door:
      /host-plan/*        the signed-in HOST, their own host account only (matched by their login, never by an id they send)
      /admin/host-plan/*  HQ, owner or accounts role only (the same roles that may touch billing in vpbRequireOwner)
-   A venue login is never a host account, so it cannot reach a host's team counts or bills. Nothing here reads or returns
-   player data.
+   One login can be both: a mobile that already has a login (a venue owner, staff, anyone) is REUSED by HQ's Add host and
+   by host sign-up, so that login may hold a venue AND a host account (vp-hostway.js sets out the dual role). Every
+   /host-plan/* route still reads only the host account on the signed-in login, so a venue login only ever reaches its OWN
+   host account, never another host's team counts or bills. Nothing here reads or returns player data.
 
    A PAYING VENUE IS NEVER A HOST-PLAN VENUE. A venue with its own venueplay account (founding_id) or in a group
    (group_id) adds its host FREE from Account > People (Dean, 11 Nov 2026: never charge twice for one venue night), so
