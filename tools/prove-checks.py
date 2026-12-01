@@ -38987,6 +38987,27 @@ MUTATIONS = [
      'method:String(method).toUpperCase()',
      "method:'GET'",
      'two venues: the rig records every Stripe call as a GET, so a Stripe write looks like a read'),
+    # host proof two venues fix 1 (review-host-proof-twovenues-1dec F2)
+    ('host-two-venues-in-chrome.test.py', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "  await vphEvent(env, row.host_id, row.venue_id, 'host_venue_ended', { reason: reason, team_count: row.team_count, access: access.state }, a.actorId, a.label);",
+     "  await vphEvent(env, row.host_id, row.venue_id, 'host_venue_ended', { reason: reason, team_count: row.team_count, access: access.state }, a.actorId, a.label);\n  await vphWrite(env, 'DELETE', 'vp_host_brands', 'auth_user_id=not.is.null', undefined);",
+     "two venues: taking pub 1 off deletes the host's card, so pub 2's TV loses its Hosted by name and logo"),
+    ('host-two-venues-in-chrome.test.py', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "  await vphEvent(env, row.host_id, row.venue_id, 'host_venue_ended', { reason: reason, team_count: row.team_count, access: access.state }, a.actorId, a.label);",
+     "  await vphEvent(env, row.host_id, row.venue_id, 'host_venue_ended', { reason: reason, team_count: row.team_count, access: access.state }, a.actorId, a.label);\n  await vphWrite(env, 'DELETE', 'vp_host_events', 'action=eq.host_venue_linked', undefined);",
+     'two venues: taking pub 1 off deletes the audit rows written before it'),
+    ('host-two-venues-in-chrome.test.py', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "  await vphEvent(env, row.host_id, row.venue_id, 'host_venue_ended', { reason: reason, team_count: row.team_count, access: access.state }, a.actorId, a.label);",
+     "  await vphEvent(env, row.host_id, row.venue_id, 'host_venue_ended', { reason: reason, team_count: row.team_count, access: access.state }, a.actorId, a.label);\n  await vphWrite(env, 'DELETE', 'vp_host_bills', 'host_id=eq.' + row.host_id, undefined);",
+     "two venues: taking pub 1 off deletes this month's bill"),
+    ('host-two-venues-in-chrome.test.py', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     'async function vphAdminVenueEnd(request, env, json) {',
+     "async function vphAdminVenueEnd(request, env, json) { await vpaSendEmail(env, 'host@test.local', 'Off', '<p>x</p>');",
+     'two venues: taking a venue off the plan sends an email'),
+    ('host-two-venues-in-chrome.test.py', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     'async function vphVenueSave(request, env, json) {',
+     "async function vphVenueSave(request, env, json) { await fetch('https://api.stripe.com/v1/customers/cus_X', { method: 'POST', body: 'metadata[x]=1' }).catch(() => null);",
+     "two venues: a host's team change writes to Stripe"),
     # ---- END host proof two venues rows
 ]
 

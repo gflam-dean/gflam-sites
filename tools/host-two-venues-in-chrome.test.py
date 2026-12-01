@@ -28,7 +28,11 @@ that has to keep the two pubs apart. VPH_HOST_PLAN is set to '1' on the rig's Wo
                     audit row); then EXACT controls: hook +1, vpaSendSms +2 at api.mobilemessage.com.au and
                     rest.clicksend.com, Resend +1, /account/portal one POST
   PART 2, the game Worker (tools/browser-rig/rig.py: the REAL venueplay-game.js in jsc, the app, the consoles and
-  tv.html in Chrome), holding exactly the rows part 1's Worker wrote (staff rows, card and logo):
+  tv.html in Chrome). The game Worker's tables hold exactly the rows part 1's Worker wrote (staff rows, card and logo).
+  NOT proven here (review-host-proof-twovenues-1dec F3): the host's ACCESS per pub. The game rig stubs requireStaff to
+  answer owner at any venue (tools/rig-game-worker.js), so the lobbies would open with no staff row at all; access per pub is
+  proven on part 1's Worker rows only (made at link, released at one pub, kept at the other). And the app's "Which venue are
+  you at?" list reads the page's own fake database, whose staff rows this suite writes by hand, not part 1's rows:
     b the console   the app asks "Which venue are you at?" with BOTH pubs; picking one and Switch venue to the other
                     each lands on that pub; trivia at Creek Tavern and musical bingo at Harbour Arms in the SAME
                     browser: both lobbies open (one session per pub, its own format), each TV says "Hosted by"
@@ -295,6 +299,7 @@ def part1():
                                   'venues': [{'kind': 'month', 'venue_id': P1, 'name': P1N, 'team_count': 6, 'amount_cents': 6 * RATE},
                                              {'kind': 'month', 'venue_id': P2, 'name': P2N, 'team_count': 5, 'amount_cents': 5 * RATE}]}])
         bills0 = json.dumps(W.table('vp_host_bills'), sort_keys=True)
+        brands0 = json.dumps(W.table('vp_host_brands'), sort_keys=True)   # the host's ONE card: the name and logo every TV shows
         events1 = [e.get('id') or json.dumps(e, sort_keys=True) for e in W.table('vp_host_events')]
         tid, sid = open_hosts()
         n_end = len([c for c in W.calls if c[0] == '/admin/host-plan/venue-end'])
@@ -308,7 +313,8 @@ def part1():
            P1N in a and len(ends) == 1 and ends[0].get('link_id') == L1, [a, ends])
         ls = links()
         ok('Creek Tavern\'s link ended; Harbour Arms\' link still active at 5 teams with both games',
-           ls[P1].get('status') == 'ended' and ls[P2].get('status') == 'active' and ls[P2].get('team_count') == 5 and ls[P2].get('games') == ['trivia', 'musical'], [ls[P1], ls[P2]])
+           (ls.get(P1) or {}).get('status') == 'ended' and (ls.get(P2) or {}).get('status') == 'active' and (ls.get(P2) or {}).get('team_count') == 5
+           and (ls.get(P2) or {}).get('games') == ['trivia', 'musical'], [ls.get(P1), ls.get(P2)])
         s1, s2 = staff(P1), staff(P2)
         ok('the host\'s access at Creek Tavern went; at Harbour Arms it stays, Hosted by still on for both games',
            s1 == [] and len(s2) == 1 and s2[0].get('hosted_by') == {'trivia': True, 'musical': True}, [s1, s2])
@@ -323,7 +329,7 @@ def part1():
         S.close_tab(tid)
         # The day the Worker wrote on the ended link, in Brisbane: venue-end stamps ended_at with new Date(), which this rig's
         # fixed clock ({ask:'now'} fixes Date.now only) leaves on the wall clock.
-        end_ms = calendar.timegm(datetime.datetime.strptime(links()[P1]['ended_at'][:19], '%Y-%m-%dT%H:%M:%S').timetuple()) + 10 * 3600
+        end_ms = calendar.timegm(datetime.datetime.strptime(((links().get(P1) or {}).get('ended_at') or '1970-01-01T00:00:00')[:19], '%Y-%m-%dT%H:%M:%S').timetuple()) + 10 * 3600
         ed = datetime.datetime.utcfromtimestamp(end_ms)
         TAKEN = 'Taken off on %d %s %d. It stays on this month\'s bill.' % (ed.day, MONTHS[ed.month - 1], ed.year)
         tid, sid, p = host_page()
@@ -339,9 +345,10 @@ def part1():
            len(W.sent()) == sent0 and not texts() and not stripe_writes(sc), [W.sent()[sent0:], texts(), stripe_writes(sc)])
         ev = [e.get('id') or json.dumps(e, sort_keys=True) for e in W.table('vp_host_events')]
         vs2 = {v['id']: v for v in W.table('vp_venues') if v.get('id') in (P1, P2)}
-        ok('nothing deleted: the host, both pubs (still billed by the host, not closed), both links (one ended), the bill, every audit row (and one host_venue_ended added)',
+        ok('nothing deleted: the host, both pubs (still billed by the host, not closed), both links (one ended), the bill, the host\'s card (name and logo), every audit row (and one host_venue_ended added)',
            len([h for h in W.table('vp_host_accounts') if h['id'] == HID]) == 1 and len(vs2) == 2 and all(v.get('host_account_id') == HID and not v.get('closed_at') for v in vs2.values())
            and sorted(l['id'] for l in W.table('vp_host_venues')) == sorted([L1, L2]) and json.dumps(W.table('vp_host_bills'), sort_keys=True) == bills0
+           and json.dumps(W.table('vp_host_brands'), sort_keys=True) == brands0
            and all(x in ev for x in events0) and all(x in ev for x in events1)
            and len([e for e in W.table('vp_host_events') if e.get('action') == 'host_venue_ended']) == 1, [len(ev), len(events1)])
         t0 = len(texts())
