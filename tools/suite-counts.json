@@ -1807,6 +1807,10 @@
   "checks": 40,
   "counted_by": "lines"
  },
+ "tools/test-tv-card-player-menu.js": {
+  "checks": 18,
+  "counted_by": "lines"
+ },
  "tools/test-tv-store-approval-day.js": {
   "checks": 21,
   "counted_by": "lines"
@@ -2088,7 +2092,7 @@
   "counted_by": "lines"
  },
  "tools/ux-fixes-in-chrome.test.py": {
-  "checks": 62,
+  "checks": 64,
   "counted_by": "lines"
  },
  "tools/venue-logo-in-chrome.test.py": {
