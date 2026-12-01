@@ -55,6 +55,23 @@ if (!crypto.subtle.sign) crypto.subtle.sign = function (alg, key, msg) { return 
 /* crypto.randomUUID is on Cloudflare and not in jsc: the What's on save names a new event with it (INBOX 110). */
 if (!crypto.randomUUID) { var _uu = 0; crypto.randomUUID = function () { _uu++; var h = ('00000000' + (_uu * 2654435761 >>> 0).toString(16)).slice(-8); return h + '-0000-4000-8000-' + ('000000000000' + _uu).slice(-12); }; }
 var STORED = [], TEXTS = [], SMS = [];
+var HSU = { on: false, ts: [], hits: {} };   // host sign-up in Chrome (2 Dec 2026): see the fetch below; off for every other suite
+/* The host sign-up's start token is base64 of TextEncoder bytes (vhsB64): the stand-in above hands back { _s } with no bytes,
+   so every token came out empty and every code read as "run out". With host sign-up on (only then), encode() answers the real
+   UTF-8 bytes AND keeps _s, so the HMAC stand-in (importKey/sign read _s) is unchanged. */
+(function () {
+  var TE0 = globalThis.TextEncoder;
+  globalThis.TextEncoder = function () {
+    var inner = new TE0();
+    this.encode = function (s) {
+      if (!HSU.on) return inner.encode(s);
+      var u = unescape(encodeURIComponent(String(s))), a = new Uint8Array(u.length);
+      for (var i = 0; i < u.length; i++) a[i] = u.charCodeAt(i);
+      a._s = String(s);
+      return a;
+    };
+  };
+})();
 /* A TABLE THAT IS NOT THERE YET (29 Oct 2026, tools/helpdesk-hq-in-chrome.test.py): {ask:'missing', table, on}
    makes every request to it answer the way live PostgREST answered for vp_help_saved_replies before
    migration 126 (read-only check, 29 Oct 2026): 404, code PGRST205. The fake database would otherwise
@@ -88,6 +105,26 @@ globalThis.fetch = function (url, opts) {
   var smsHost = (/^https?:\/\/([^\/?#]+)/i.exec(u) || [])[1] || '';
   if (smsHost !== 'sms-hook.rig' && /mobilemessage|clicksend|twilio|sms/i.test(smsHost)) {
     SMS.push({ url: u.split('?')[0], body: String((opts && opts.body) || '') });
+  }
+  /* HOST SIGN-UP IN CHROME (2 Dec 2026, tools/host-signup-in-chrome.test.py): OFF unless a suite sends {ask:'hostsignup', on:true},
+     so no suite written before this sees any change. When on: (1) Cloudflare's siteverify is answered here, success only for
+     the token 'rig-human' (every call recorded, {ask:'hostsignup'} reads them); (2) the help desk's durable counter
+     vp_help_hit counts as migration 108 does (a limit of 0 or less only LOOKS; the first hit on a key files its
+     vp_help_limits row, which the one-live-code read finds); (3) the welcome-host email template is read off disk. */
+  if (HSU.on && u.indexOf('challenges.cloudflare.com') !== -1) {
+    var tsb = JSON.parse(String((opts && opts.body) || '{}'));
+    HSU.ts.push(String(tsb.response || ''));
+    return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve({ success: tsb.response === 'rig-human' }); } });
+  }
+  if (HSU.on && u.indexOf('/rest/v1/rpc/vp_help_hit') !== -1) {
+    var hh = JSON.parse(String((opts && opts.body) || '{}')), hk = String(hh.p_key), ans;
+    if (hh.p_limit <= 0) ans = (HSU.hits[hk] || 0) < Math.abs(hh.p_limit);
+    else {
+      HSU.hits[hk] = (HSU.hits[hk] || 0) + 1;
+      if (HSU.hits[hk] === 1) tbl('vp_help_limits').push({ key: hk, window_start: '2026-12-02T00:00:00Z', hits: 1 });
+      ans = HSU.hits[hk] <= hh.p_limit;
+    }
+    return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve(ans); } });
   }
   if (u.indexOf('sms-hook.rig') !== -1) {
     TEXTS.push(JSON.parse(opts.body));
@@ -180,6 +217,10 @@ for (;;) {
   if (rq.ask === 'stored') { print(JSON.stringify({ status: 200, body: STORED })); continue; }
   if (rq.ask === 'texts') { print(JSON.stringify({ status: 200, body: TEXTS })); continue; }   // the codes the no-card start texted (6 Nov 2026)
   if (rq.ask === 'sms') { print(JSON.stringify({ status: 200, body: SMS })); continue; }   // every provider text the Worker tried (1 Dec 2026)
+  if (rq.ask === 'hostsignup') {   // {on:true} switches the host sign-up fakes on (once; the welcome template is read then); {} reads them
+    if (rq.on && !HSU.on) { HSU.on = true; TPL['welcome-host.html'] = readFile('venueplay/emails/welcome-host.html'); }
+    print(JSON.stringify({ status: 200, body: { on: HSU.on, ts: HSU.ts, hits: HSU.hits } })); continue;
+  }
   if (rq.ask === 'outbox') { print(JSON.stringify({ status: 200, body: globalThis.__vpOutbox || [] })); continue; }   // what the outbox guard caught and answered itself
   if (rq.ask === 'sent') { print(JSON.stringify({ status: 200, body: sent })); continue; }   // the emails the fake Resend took (29 Oct 2026)
   if (rq.ask === 'missing') { MISSING[rq.table] = !!rq.on; print(JSON.stringify({ status: 200, body: { missing: !!rq.on } })); continue; }
