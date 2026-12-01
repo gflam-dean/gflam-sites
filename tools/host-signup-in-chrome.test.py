@@ -67,7 +67,8 @@ ALREADY_WORDS = 'You already have a host account. Sign in with your mobile.'
 HELD_WORDS = "Thanks, we'll get you set up, usually within a business day."
 SETUP_WORDS = "Your host plan is still being set up. We'll be in touch."
 WELCOME_TEXT = ("Thanks for signing up as a venueplay host for Rock Trivia. Sign in at venueplay.com.au/app with your mobile to see "
-                "your host plan. We'll be in touch about your venues and nights. We've emailed your login too, check your junk folder.")
+                "your host plan. We'll be in touch about your venues and nights. We've emailed your login too, check your junk folder. "
+                "Need help? Call 07 5228 3667.")   # INBOX 1012 item 4: the help line
 MM_URL, CS_URL = 'https://api.mobilemessage.com.au/', 'https://rest.clicksend.com/'
 
 S = admin_site.Site()

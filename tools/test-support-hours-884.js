@@ -189,7 +189,14 @@ async function main() {
     ['venueplay/app/vp-help.js', 'var SUPPORT_PHONE = BRAND === "venueplay"', 'the number\'s own definition; callLine and the FAQ add the line under it (checked below)'],
     ['partyplay/lib/vp-help.js', 'var SUPPORT_PHONE = BRAND === "venueplay"', 'the same file, the twin; checked below'],
     ['venueplay/app/vp-helpdesk-hq.js', "Hi {first_name},\\n\\nThanks for letting us know. Here's how to get the TV", 'HQ saved reply (a staff draft); sent through the help desk signature'],
-    ['venueplay/app/vp-helpdesk-hq.js', "Hi {first_name},\\n\\nThanks for getting in touch. This one is easier to sort over the phone", 'HQ saved reply (a staff draft); sent through the help desk signature']
+    ['venueplay/app/vp-helpdesk-hq.js', "Hi {first_name},\\n\\nThanks for getting in touch. This one is easier to sort over the phone", 'HQ saved reply (a staff draft); sent through the help desk signature'],
+    /* INBOX 1012 item 4 (2 Dec 2026): the TEXTS carry the number in the Mac texts' short form, "Need help? Call 07 5228 3667.",
+       with no hours: an SMS has no room for them (the sign-in text must stay one part). tools/test-sms-help-line.js holds these. */
+    ['venueplay-backend/worker/venueplay-api-FULL.js', "check junk.' : '') + ' Need help? Call 07 5228 3667.';", 'SMS: account-ready / card sign-up ready text (no room for the hours)'],
+    ['venueplay-backend/worker/venueplay-api-FULL.js', "check your junk folder.' : '') + ' Need help? Call 07 5228 3667.';", 'SMS: host sign-up ready text (no room for the hours)'],
+    ['venueplay-backend/worker/venueplay-api-FULL.js', "  const help = 'Need help? Call 07 5228 3667.';", 'SMS: card reminder texts (no room for the hours)'],
+    ['venueplay-backend/worker/venueplay-api-FULL.js', "' Need help? 07 5228 3667. Reply STOP to opt out';", 'SMS: sign-in link text, one part (no room for the hours)'],
+    ['venueplay-backend/worker/venueplay-api-FULL.js', "'/app.' + tv + ' Need help? Call 07 5228 3667.';", 'SMS: host / manager welcome text (no room for the hours)']
   ];
   var FILES = ['venueplay-backend/worker/venueplay-api-FULL.js', 'venueplay-backend/worker/venueplay-game.js', 'venueplay-backend/worker/venueplay-room.js',
     'venueplay/app/index.html', 'venueplay/app/billing.html', 'venueplay/app/purchase-raffle/index.html', 'venueplay/app/vp-about-you.js', 'venueplay/app/vp-help.js',

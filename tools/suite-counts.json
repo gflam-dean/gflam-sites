@@ -1703,6 +1703,10 @@
   "checks": 22,
   "counted_by": "lines"
  },
+ "tools/test-sms-help-line.js": {
+  "checks": 17,
+  "counted_by": "lines"
+ },
  "tools/test-staff-join-578.js": {
   "checks": 91,
   "counted_by": "lines"

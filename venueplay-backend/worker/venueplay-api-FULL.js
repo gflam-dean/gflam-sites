@@ -4847,9 +4847,13 @@ function vpsReadyVenueWords(name) {
 }
 /* emailed: the Welcome email went first, so the text can say so (Dean, 6 Nov 2026: "one short line that we've also
    emailed their login and it may be in junk"). Two SMS parts at most: the venue's words are cut to 50. */
+/* THE HELP LINE (INBOX 1012 item 4, 2 Dec 2026): every text we send ends with the support landline, in the words the
+   Mac's texts use ("Need help? Call 07 5228 3667."). Only ever VP_SUPPORT_PHONE, never anybody's mobile. Written out in
+   full here (not built from the constant) so a lifted copy of this function in a test needs nothing else;
+   tools/test-account-ready.js pins it to VP_SUPPORT_PHONE. Still two parts at most with the 50-letter venue cut. */
 function vpsReadyText(venueName, emailed) {
   return 'Welcome to venueplay! Your account for ' + vpsReadyVenueWords(venueName) + ' is ready. Sign in any time at venueplay.com.au/app, we\'ll text a code to this mobile.'
-    + (emailed ? ' We\'ve emailed your login too, check junk.' : '');
+    + (emailed ? ' We\'ve emailed your login too, check junk.' : '') + ' Need help? Call 07 5228 3667.';
 }
 /* Has this venue had its ready messages? Fails CLOSED: a read that does not answer counts as yes (never twice). */
 async function vpsReadySentBefore(env, venueId) {
@@ -5331,7 +5335,7 @@ const VHS_READY_ACTION = 'host_signup_ready_sent';
 const VHS_READY_ANY_HOUR = true;   // Dean 27 Nov 2026: self sign-ups any hour
 function vhsReadyText(business, emailed) {
   return 'Thanks for signing up as a venueplay host for ' + vpsReadyVenueWords(business) + '. Sign in at venueplay.com.au/app with your mobile to see your host plan. We\'ll be in touch about your venues and nights.'
-    + (emailed ? ' We\'ve emailed your login too, check your junk folder.' : '');
+    + (emailed ? ' We\'ve emailed your login too, check your junk folder.' : '') + ' Need help? Call 07 5228 3667.';   // INBOX 1012 item 4: the support landline on every text
 }
 async function vhsReadySentBefore(env, authUserId) {
   try {
@@ -8043,9 +8047,11 @@ function vpaReminderSmsText(o) {
   const hi = first ? 'Hi ' + first.slice(0, 20) + ', ' : 'Hi, ';
   const venue = vpsReadyVenueWords(o.venueName);
   const how = 'Sign in at venueplay.com.au/app (we text you a code) and add your card in Account.';
-  if (o.kind === 'final') return hi + 'today is the last day of your first month of venueplay at ' + venue + '. ' + how + ' With no card your games pause tonight.' + (optOut ? ' ' + optOut : '');
-  if (o.kind === 'last') return hi + 'your first month of venueplay at ' + venue + ' ends ' + o.endsWhen + '. ' + how + ' With no card your games pause then. ' + optOut;
-  return hi + 'how is venueplay going at ' + venue + '? Your first month ends ' + o.endsWhen + '. To keep your games on after that: ' + how + ' ' + optOut;
+  /* The help line before the opt-out (INBOX 1012 item 4, 2 Dec 2026), as the Mac's texts: "Need help? Call 07 5228 3667. Opt out: ..." */
+  const help = 'Need help? Call 07 5228 3667.';
+  if (o.kind === 'final') return hi + 'today is the last day of your first month of venueplay at ' + venue + '. ' + how + ' With no card your games pause tonight. ' + help + (optOut ? ' ' + optOut : '');
+  if (o.kind === 'last') return hi + 'your first month of venueplay at ' + venue + ' ends ' + o.endsWhen + '. ' + how + ' With no card your games pause then. ' + help + ' ' + optOut;
+  return hi + 'how is venueplay going at ' + venue + '? Your first month ends ' + o.endsWhen + '. To keep your games on after that: ' + how + ' ' + help + ' ' + optOut;
 }
 /* The mobile to text, in +61 form: the account's (proven by the sign-up code), else the prospect row's phone, through
    vpaProspectMobile (the one rule for "which number is their mobile"). */
@@ -9263,7 +9269,9 @@ function vpaSigninTextBody(first, venueName, url, expiresMs, noEmail) {
   const n = Math.max(1, vpaDaysLeft(expiresMs, Date.now()));
   /* Dean, 6 Nov 2026: one short line that the login went by email too, and may be in junk. The text only ever goes
      with the email (HQ's Resend sends both; a queued text follows the email that already went). */
-  const tail = ': ' + url + (noEmail ? '' : ' We\'ve emailed it too, check junk.') + (n > VPA_LINK_LIFE_SAYABLE_DAYS ? '' : ' Available for ' + n + (n === 1 ? ' day' : ' days') + '.') + ' Reply STOP to opt out';
+  /* THE HELP LINE (INBOX 1012 item 4, 2 Dec 2026), in its short form so the usual text stays ONE part: "Need help? Call
+     07 5228 3667." would make even "Hi there" with no venue 163 characters. Support landline only, never a mobile. */
+  const tail = ': ' + url + (noEmail ? '' : ' We\'ve emailed it too, check junk.') + (n > VPA_LINK_LIFE_SAYABLE_DAYS ? '' : ' Available for ' + n + (n === 1 ? ' day' : ' days') + '.') + ' Need help? 07 5228 3667. Reply STOP to opt out';
   const make = (who, where) => 'Hi ' + (who || 'there') + ', here\'s your venueplay sign-in link' + (where ? ' for ' + where : '') + tail;
   let t = make(f, v);
   if (t.length > VPA_SMS_ONE_PART) t = make(f, '');
@@ -25298,8 +25306,9 @@ async function vpaSendStaffWelcomeSms(env, mobile, opts) {   // opts.isManager i
     const tv = slug ? (' TV: ' + site + '/tv, then type the screen code from your host console.') : '';
     // Nothing about manager vs host here: they will see what they can do the moment they sign in,
     // and the words would mean nothing to them before then.
+    /* The help line last (INBOX 1012 item 4, 2 Dec 2026): support landline only. With the TV line this is two parts. */
     const message =
-      venue + ' has set you up on venueplay. To sign in visit ' + site + '/app.' + tv;
+      venue + ' has set you up on venueplay. To sign in visit ' + site + '/app.' + tv + ' Need help? Call 07 5228 3667.';
     const basicAuth = 'Basic ' + btoa(env.MOBILEMESSAGE_USERNAME + ':' + env.MOBILEMESSAGE_PASSWORD);
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), 10000);

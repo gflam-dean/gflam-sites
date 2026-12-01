@@ -149,7 +149,7 @@ globalThis.fetch = function (url, opts) {
 function readyWorld() { world(); listed(); MM = []; MM_FAIL = false; AUDIT_DOWN = false; ENV.MOBILEMESSAGE_USERNAME = 'mm-user'; ENV.MOBILEMESSAGE_PASSWORD = 'mm-pass'; ENV.RESEND_API_KEY = ENV.RESEND_API_KEY || 're_test_full'; }
 function welcomes() { return sent.filter(function (m) { return m.subject === 'Welcome to venueplay'; }); }
 function readyRows(vid) { return DB.vp_admin_audit.filter(function (a) { return a.action === 'signup_ready_sent' && (!vid || a.target === 'venue:' + vid); }); }
-var DEAN_TEXT = /^Welcome to venueplay! Your account for (.+) is ready\. Sign in any time at venueplay\.com\.au\/app, we'll text a code to this mobile\.( We've emailed your login too, check junk\.)?$/;
+var DEAN_TEXT = /^Welcome to venueplay! Your account for (.+) is ready\. Sign in any time at venueplay\.com\.au\/app, we'll text a code to this mobile\.( We've emailed your login too, check junk\.)? Need help\? Call 07 5228 3667\.$/;   // INBOX 1012 item 4: the help line
 
 async function main() {
   section('1. A venue made straight away: ONE text and ONE email');
@@ -160,7 +160,7 @@ async function main() {
   var t = MM[0] || {};
   check('ONE text, to the mobile that passed the code, from the venueplay sender (the same sender as the code)', MM.length === 1 && t.to === '+61412345678' && t.sender === 'venueplay', MM);
   check('in Dean\'s words, word for word, with their venue, and (the email having gone first) that the login was emailed too, check junk',
-    DEAN_TEXT.test(t.message || '') && DEAN_TEXT.exec(t.message)[1] === 'The Grand Hotel' && /We've emailed your login too, check junk\.$/.test(t.message), t.message);
+    DEAN_TEXT.test(t.message || '') && DEAN_TEXT.exec(t.message)[1] === 'The Grand Hotel' && /We've emailed your login too, check junk\. Need help\? Call 07 5228 3667\.$/.test(t.message), t.message);
   check('two SMS PARTS at most (counted as parts, GSM-7 or UCS-2), even with the longest venue name', smsParts(t.message || '').parts <= 2 && smsParts(vpsReadyText(new Array(90).join('W'), true)).parts <= 2, [smsParts(t.message || ''), smsParts(vpsReadyText(new Array(90).join('W'), true))]);
   check('the text carries no link and no em dash', !/https?:|\/app\/go|#t=/.test(t.message || '') && !/[\u2014\u2013]/.test(t.message || ''), t.message);
   var w = welcomes();
@@ -269,14 +269,16 @@ async function main() {
   check('the free-month reminder greets O\u2019Brien as O\'Brien and Zo\u00eb as Zoe (the same fold as the venue words), an emoji-only name as "Hi,", the 20-letter cut after the fold, GSM-7',
     fBad.length === 0 && smsIsGsm7(fWorst) && /^Hi Zoe's, /.test(fWorst) && hiOf('\u00df'.repeat(15)) === 'Hi ' + 'ss'.repeat(10) + ',', [fBad, fWorst.slice(0, 40)]);
   /* NICE N2: the reminder's PARTS. With a real opt-out link (api.venueplay.com.au/stop/ and 48 hex) and the longest
-     "ends" words ("this Saturday, 30 September"), Sam at The Grand Hotel is two parts for all three kinds. The worst
+     "ends" words ("this Saturday, 30 September"), Sam at The Grand Hotel WAS two parts for all three kinds. The worst
      case (a 20-letter first name and a 50-letter venue) is THREE parts today on the GSM-7 count: pinned at 3 so any
-     growth goes red, and so nobody reads "two parts" into it. */
+     growth goes red, and so nobody reads "two parts" into it.
+     INBOX 1012 item 4 (2 Dec 2026): the help line ("Need help? Call 07 5228 3667.", 30 characters) makes the typical
+     text THREE parts too (318 to 323 units, two parts end at 306); the worst case stays three (384 units, pinned). */
   var STOP = 'https://api.venueplay.com.au/stop/' + new Array(49).join('f'), ENDS = ['this Saturday, 30 September', 'on Wed 30 September'];
   var remParts = function (f, v) { var o = []; ['final', 'last', 'week'].forEach(function (k) { ENDS.forEach(function (e) { var t = vpaReminderSmsText({ kind: k, firstName: f, venueName: v, endsWhen: e, stopUrl: STOP }); o.push([k, e, smsIsGsm7(t), smsParts(t).parts, smsParts(t).units]); }); }); return o; };
   var typ = remParts('Sam', 'The Grand Hotel'), worstR = remParts('Bartholomew-Annabel'.repeat(3), new Array(80).join('W'));
-  check('the free-month reminder in SMS PARTS: Sam at The Grand Hotel is GSM-7 and two parts for every kind with the longest end words and a real opt-out link; a 20-letter first name with a 50-letter venue is GSM-7 and three parts at most (today: 3)',
-    typ.every(function (r) { return r[2] && r[3] <= 2; }) && worstR.every(function (r) { return r[2] && r[3] <= 3; }) && Math.max.apply(null, worstR.map(function (r) { return r[4]; })) === 354, [typ, worstR]);
+  check('the free-month reminder in SMS PARTS, with the help line: Sam at The Grand Hotel is GSM-7 and three parts at most for every kind with the longest end words and a real opt-out link; a 20-letter first name with a 50-letter venue is GSM-7 and three parts at most (today: 3, 384 units)',
+    typ.every(function (r) { return r[2] && r[3] <= 3; }) && worstR.every(function (r) { return r[2] && r[3] <= 3; }) && Math.max.apply(null, worstR.map(function (r) { return r[4]; })) === 384, [typ, worstR]);
   /* THE LIVE PATH: the venue welcome text goes to real venues today. For plain ASCII the cleaner must give exactly what
      it gave before this fix, byte for byte. OLD_WORDS is the 30 Nov 2026 function, frozen here on purpose: never edit it. */
   function OLD_WORDS(name) { var w = String(name || '').replace(/[^A-Za-z0-9 &'\u2019()-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 50).trim(); return w || 'your venue'; }
@@ -306,15 +308,21 @@ async function main() {
     if (o.kind === 'last') return hi + 'your first month of venueplay at ' + venue + ' ends ' + o.endsWhen + '. ' + how + ' With no card your games pause then. ' + optOut;
     return hi + 'how is venueplay going at ' + venue + '? Your first month ends ' + o.endsWhen + '. To keep your games on after that: ' + how + ' ' + optOut;
   }
+  /* INBOX 1012 item 4 (2 Dec 2026): the one change since OLD_REMINDER is the help line, placed before the opt-out (after
+     "pause tonight." on the last-day text). OLD_REMINDER itself stays frozen; this adds exactly that line to its answer. */
+  var OLD_PLUS_HELP = function (o) { var t = OLD_REMINDER(o), H = 'Need help? Call 07 5228 3667.'; if (t === null) return null;
+    if (o.kind === 'final') return t.replace(' With no card your games pause tonight.', ' With no card your games pause tonight. ' + H);
+    if (o.kind === 'last') return t.replace(' With no card your games pause then. ', ' With no card your games pause then. ' + H + ' ');
+    return t.replace(/ Opt out: /, ' ' + H + ' Opt out: '); };
   var ascName = function (max) { var len = Math.floor(rnd() * (max + 1)), nm = ''; for (var k = 0; k < len; k++) { var r = rnd(); nm += r < 0.8 ? POOL.charAt(Math.floor(rnd() * POOL.length)) : String.fromCharCode(Math.floor(rnd() * 128)); } return nm; };
   var remDiff = [], remN = 0;
   for (var n2 = 0; n2 < 500; n2++) {
     var fn = ascName(40), vn = ascName(90), kd = ['final', 'last', 'week'][n2 % 3], su = n2 % 5 === 0 ? '' : 'https://api.venueplay.com.au/stop/' + (n2 * 7919).toString(16);
-    var a1 = vpaReminderSmsText({ kind: kd, firstName: fn, venueName: vn, endsWhen: 'on Fri 4 December', stopUrl: su }), a0 = OLD_REMINDER({ kind: kd, firstName: fn, venueName: vn, endsWhen: 'on Fri 4 December', stopUrl: su });
+    var a1 = vpaReminderSmsText({ kind: kd, firstName: fn, venueName: vn, endsWhen: 'on Fri 4 December', stopUrl: su }), a0 = OLD_PLUS_HELP({ kind: kd, firstName: fn, venueName: vn, endsWhen: 'on Fri 4 December', stopUrl: su });
     remN++; if (a1 !== a0) remDiff.push([fn, vn, a0, a1]);
   }
-  ['Sam', "O'Brien", 'Mary-Jane Smith', '', '  ', 'J. R. R.', 'Tab\tName'].forEach(function (fn) { var a1 = vpaReminderSmsText({ kind: 'final', firstName: fn, venueName: 'The Grand Hotel' }), a0 = OLD_REMINDER({ kind: 'final', firstName: fn, venueName: 'The Grand Hotel' }); remN++; if (a1 !== a0) remDiff.push([fn, a0, a1]); });
-  check('LIVE PATH UNCHANGED FOR ASCII, the free-month reminder: ' + remN + ' texts (500 seeded ASCII first names and venue names, every ASCII code 0 to 127 in the mix, all three kinds, with and without the opt-out link): byte for byte the old text',
+  ['Sam', "O'Brien", 'Mary-Jane Smith', '', '  ', 'J. R. R.', 'Tab\tName'].forEach(function (fn) { var a1 = vpaReminderSmsText({ kind: 'final', firstName: fn, venueName: 'The Grand Hotel' }), a0 = OLD_PLUS_HELP({ kind: 'final', firstName: fn, venueName: 'The Grand Hotel' }); remN++; if (a1 !== a0) remDiff.push([fn, a0, a1]); });
+  check('LIVE PATH UNCHANGED FOR ASCII, the free-month reminder: ' + remN + ' texts (500 seeded ASCII first names and venue names, every ASCII code 0 to 127 in the mix, all three kinds, with and without the opt-out link): byte for byte the old text plus the help line',
     remDiff.length === 0 && remN === 507, remDiff.slice(0, 3));
   /* Any typing at all (accents, the fold letters, curly and look-alike apostrophes, emoji, CJK, Arabic, combining marks,
      zero-width, NBSP, ligatures, fullwidth, math letters): the venue words stay in [A-Za-z0-9 &'()-], 50 at most, and
