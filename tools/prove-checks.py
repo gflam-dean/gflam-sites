@@ -5431,6 +5431,11 @@ MUTATIONS = [
      '    var at=document.createElement("span"); at.className="at"; at.textContent="at "+venue; h.appendChild(at);',
      '    h.textContent=month+" at "+venue;',
      'K: the title is one line again and a pub\'s name splits across lines on a phone'),
+    # 1 Dec 2026 (builds/row-date-hardcodes-1dec.md): K pinned 'October' and went red at 2 am on 1 Dec; it now expects last
+    # month by the Worker's Brisbane night clock. Break the Worker's default month and K must go red on ANY date.
+    ('console-hq-5nov-in-chrome.test.py', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     '  if (!month) month = months[1] || months[0];', '  if (!month) month = months[0];',
+     'K: the report with no month in the address opens on this month (so far), not last month, and the title says so'),
     ('console-hq-5nov-in-chrome.test.py', 'venueplay/app/settings.html',
      '  var scope="group", venueHere="";', '  var scope="venue", venueHere="";',
      'L: This venue is the default again, so a group owner changes one pub when they meant all of them'),
