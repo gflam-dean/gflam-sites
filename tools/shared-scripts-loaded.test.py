@@ -29,7 +29,7 @@ SHARED = {
         'only_here': ['vpGoSameTab'],
     },
 }
-SKIP_DIRS = {'.git', 'node_modules', 'tools', '.claude', '.wrangler'}
+SKIP_DIRS = {'.git', 'node_modules', 'tools', '.claude'}
 
 ran = bad = 0
 def ok(name, cond, saw=''):
