@@ -219,6 +219,7 @@
   "help-block-sender.test.js",
   "help-desk-pages.test.py",
   "help-seed-matches-faq.test.py",
+  "help-thread-staff.test.js",
   "helpdesk-hq-in-chrome.test.py",
   "home-counts-in-chrome.test.py",
   "home-hero-in-chrome.test.py",

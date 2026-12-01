@@ -2347,6 +2347,10 @@
   "checks": 41,
   "counted_by": "lines"
  },
+ "venueplay-backend/worker/help-thread-staff.test.js": {
+  "checks": 89,
+  "counted_by": "lines"
+ },
  "venueplay-backend/worker/manager-permissions.test.js": {
   "checks": 12,
   "counted_by": "lines"
