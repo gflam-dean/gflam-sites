@@ -11032,7 +11032,7 @@ MUTATIONS = [
     ('signup-source.test.js', 'venueplay/app/vp-offer.js',
      "    if (!y || Number(y[1]) !== d.getUTCFullYear()) return null;",
      "    if (!y) return null;",
-     'in November 2027 the banner shows the 2026 November offer, a code the Worker no longer honours'),
+     'in March 2028 the banner shows the 2027 March offer, a code the Worker no longer honours (re-aimed from November 1 Dec 2026: an ended row cannot show it)'),
     ('signup-source.test.js', 'venueplay/app/vp-offer.js',
      "    var d = new Date((nowMs == null ? Date.now() : nowMs) + 10 * 3600 * 1000);",
      "    var d = new Date((nowMs == null ? Date.now() : nowMs));",

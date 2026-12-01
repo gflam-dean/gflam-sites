@@ -40,7 +40,7 @@ pass('11:59pm on 31 January 2027 in Brisbane is still January', VO.forDate(utc(2
 pass('midnight on 1 February 2027 in Brisbane (2pm 31 Jan UTC) is February', VO.forDate(utc(2027, 1, 31, 14, 0)) === 'feb', VO.forDate(utc(2027, 1, 31, 14, 0)));
 pass('January 2027 is the January offer', VO.forDate(utc(2027, 1, 10)) === 'jan');
 pass('October 2026 (marked ended) gives no offer', VO.forDate(utc(2026, 10, 20)) === null, VO.forDate(utc(2026, 10, 20)));
-pass('November 2027 does not reuse the 2026 November row', VO.forDate(utc(2027, 11, 4)) === null, VO.forDate(utc(2027, 11, 4)));
+pass('March 2028 does not reuse the 2027 March row', VO.forDate(utc(2028, 3, 4)) === null, VO.forDate(utc(2028, 3, 4)));
 pass('a month with no row (April 2027) gives no offer', VO.forDate(utc(2027, 4, 4)) === null);
 var g = VO.forPath('/gflam', utc(2027, 1, 4, 2));
 pass('/gflam on 4 January 2027 shows the January row and its code', g.key === 'jan' && g.row.code === 'OFFER-JAN-2027', g);
