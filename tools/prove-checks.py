@@ -5794,6 +5794,10 @@ MUTATIONS = [
      "month: 'October',  ended: true },", "month: 'October' },",
      'October ended on 31 October and nobody marked its row ended, so nothing says the page was '
      'checked: /nsw and /offer-oct could be selling $2.50 the Worker no longer honours'),
+    # 1 Dec 2026 (builds/row-offer-ended-1dec.md): November is marked too. The same duty returns each month: dec on 1 Jan 2027.
+    ('no founding page has outlived its own deadline', 'venueplay/app/vp-offer.js',
+     "month: 'November', ended: true },", "month: 'November' },",
+     'November ended on 30 November and its row is not marked ended, the gate red on every tree since 1 December 2026'),
     ('no founding page has outlived its own deadline', 'venueplay/nsw.html',
      "    document.title = document.title.replace(/founding/i, 'now open');\n    standardPage();\n",
      "    document.title = document.title.replace(/founding/i, 'now open');\n",
@@ -36296,8 +36300,9 @@ MUTATIONS_LIVE = [
     # The rows moved to /app/vp-offer.js on 29 Oct 2026; the check reads nsw.html and that file together.
     ('all 1 founding page(s) have a live code',
      'venueplay/app/vp-offer.js',
-     # On the November row since 1 Nov 2026: October is marked ended, and an ended row is not asked about.
-     "nov: { code: 'OFFER-NOV-2026',", "nov: { code: 'OFFER-NOV-2027',",
+     # On the January row since 1 Dec 2026: October and November are marked ended, and an ended row is not asked about.
+     # (On the November row it would be blind: a marked row's code is skipped.) Move it on when 'jan' is marked ended.
+     "jan: { code: 'OFFER-JAN-2027',", "jan: { code: 'OFFER-JAN-2028',",
      'a founding page offers a code env.FOUNDING_CODES has never heard of, so the venue is '
      'quoted one price and charged another with no error and no explanation'),
 ]

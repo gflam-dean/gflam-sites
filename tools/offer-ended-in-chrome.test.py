@@ -340,15 +340,18 @@ try:
            is_ended == want_ended and is_live != want_ended and not (is_ended and is_live) and (v.get('eyebrow') is None) == want_ended and right_page,
            (is_ended, is_live, v.get('eyebrow'), v.get('asked'), v.get('banner'), re.findall(r'.{25}(?:This offer ended|\$2\.50).{25}', t)[:3]))
         S.close_tab(tid)
-    print('\n548 TRACKED LINKS: /gflam/CODE and /coaster/CODE behave exactly like /gflam and /coaster (inside November, Worker says open)')
+    # 1 Dec 2026 (builds/row-offer-ended-1dec.md): the November row is marked ended (the gate's 1 Dec duty), so /gflam at a
+    # November clock now shows the ended October page, by design. The clock here is INSIDE_MS, inside the month WRITTEN_FOR
+    # names (the campaign being sent now), so marking an older month ended (dec on 1 Jan 2027) never moves this block again.
+    print('\n548 TRACKED LINKS: /gflam/CODE and /coaster/CODE behave exactly like /gflam and /coaster (inside %s, Worker says open)' % WMON)
     seen = {}
     for path in ('/gflam', '/gflam/MPYXPG', '/coaster', '/coaster/MPYXPG'):
-        tid, sid = load(S, path, 'open', 390, 844, True, clock_ms=NOV_INSIDE_MS)
+        tid, sid = load(S, path, 'open', 390, 844, True, clock_ms=INSIDE_MS)
         v = see(S, sid)
         seen[path] = v
-        ok('%s shows today\'s live November offer, not the October "offer ended" page, and asks the Worker about OFFER-NOV-2026' % path,
-           v.get('code') == 'OFFER-NOV-2026' and v.get('ended') is None and 'This offer ended' not in v.get('all', '')
-           and any('OFFER-NOV-2026' in a for a in v.get('asked', [])), (v.get('code'), v.get('ended'), v.get('asked'), v.get('banner')))
+        ok('%s shows today\'s live offer (%s), not the October "offer ended" page, and asks the Worker about it' % (path, WCODE),
+           v.get('code') == WCODE and v.get('ended') is None and 'This offer ended' not in v.get('all', '')
+           and any(WCODE in a for a in v.get('asked', [])), (v.get('code'), v.get('ended'), v.get('asked'), v.get('banner')))
         S.close_tab(tid)
     ok('the tracked pages read word for word like the plain ones (/gflam/CODE = /gflam, /coaster/CODE = /coaster)',
        seen['/gflam/MPYXPG'].get('all') == seen['/gflam'].get('all') and seen['/coaster/MPYXPG'].get('all') == seen['/coaster'].get('all')
