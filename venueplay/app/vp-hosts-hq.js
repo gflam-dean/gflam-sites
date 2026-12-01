@@ -157,10 +157,14 @@
     return name + " looks like " + other + ", already on venueplay. Is " + name + " a different pub? Make it as a new pub?" + payerWords(existing);
   }
   /* SEVERAL look-alikes (fix 5, re-review 4 SHOULD-2): one yes makes the pub beside EVERY one of them, so every one is
-     listed, closest first (the Worker's order), each with its id, TV address, postcode and who pays; the first 5, then
-     "and N more". Shown as plain text (vpAsk sets textContent); each name is put on one line so a name can never add
-     lines of its own to the ask. Never a link suggestion. */
-  var ASK_SHOWN = 5;
+     listed, closest first (the Worker's order), each with its id, TV address, postcode and who pays; the first 10 (5 until
+     fix 6: a true twin came 7th and was hidden), then "and N more". Shown as plain text (vpAsk sets textContent); each
+     name is put on one line so a name can never add lines of its own to the ask. Never a link suggestion.
+     Fix 6: each line is the name, postcode ("no postcode on file" when there is none: it may be anywhere, re-review 5
+     NOTE-1), TV address (one per venue) and who pays. The venue ids stay in the red words a No leaves on the form: with
+     a 36-letter id on each of 10 lines the ask ran past a phone screen and opened scrolled to OK, the question and the
+     closest look-alike out of sight. */
+  var ASK_SHOWN = 10;
   function oneLine(v) { return String(v == null ? "" : v).replace(/[\s\u0000-\u001f\u007f\u2028\u2029]+/g, " ").trim().slice(0, 120); }
   function payerLine(e) {
     var st = e && e.status;
@@ -173,7 +177,7 @@
   looksAsk.all = looksAskAll;   // for the suite (T.looksAsk.all), kept off the export line
   function looksAskAll(name, alikes) {
     var n = oneLine(name), lines = alikes.slice(0, ASK_SHOWN).map(function (e, i) {
-      var at = [e.postcode ? oneLine(e.postcode) : "", e.tv_address ? "TV address " + oneLine(e.tv_address) : "", "venue id " + oneLine(e.id)].filter(Boolean).join(", ");
+      var at = [e.postcode ? oneLine(e.postcode) : "no postcode on file", e.tv_address ? "TV address " + oneLine(e.tv_address) : ""].filter(Boolean).join(", ");
       return (i + 1) + ". " + oneLine(e.name) + " (" + at + "): " + payerLine(e) + ".";
     });
     if (alikes.length > ASK_SHOWN) lines.push("and " + (alikes.length - ASK_SHOWN) + " more.");
@@ -533,6 +537,12 @@
      dialog stops the whole page and a kiosk browser answers it "no" without a word (the gate's rule). Each resolves to
      the answer; with no helper on the page the answer is no, so nothing is sent. */
   function ask(m, opts) { return typeof root.vpAsk === "function" ? Promise.resolve(opts ? root.vpAsk(m, opts) : root.vpAsk(m)).then(function (y) { return y === true; }) : Promise.resolve(false); }
+  /* A long ask opens at its TOP (fix 6): vpAsk puts the focus on OK, which scrolls a card taller than the screen to its
+     end, so on a phone the question and the closest look-alike (line 1) opened out of sight above. The card is put back
+     to its top once vpAsk has built it; OK keeps the focus (Enter still answers), HQ scrolls down to it. */
+  function fromTop() { try { var t = doc && doc.getElementById && doc.getElementById("vpAskT"); if (t && t.parentNode) t.parentNode.scrollTop = 0; } catch (e) {} }
+  function askFromTop(m) { var p = ask(m); Promise.resolve().then(fromTop); if (root.setTimeout) root.setTimeout(fromTop, 0); return p; }
+  looksAsk.top = askFromTop;   // for the suite (T.looksAsk.top), kept off the export line
   function askText(m, v) { return typeof root.vpAskText === "function" ? Promise.resolve(root.vpAskText(m, v)) : Promise.resolve(null); }
   function onClick(e) {
     var t = e.target.closest && e.target.closest("button"); if (!t) return;
@@ -590,7 +600,7 @@
           });
         }
         if (!j || j.code !== "shell_looks_like" || flags.not_same) return j;
-        return ask(looksAsk(sf.name, j.looks_like || "a pub", j.existing, j.look_alikes)).then(function (y2) {
+        return askFromTop(looksAsk(sf.name, j.looks_like || "a pub", j.existing, j.look_alikes)).then(function (y2) {
           if (!y2) return j;
           flags.not_same = true; return send().then(follow);
         });

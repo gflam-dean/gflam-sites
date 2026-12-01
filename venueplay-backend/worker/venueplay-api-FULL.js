@@ -31161,8 +31161,9 @@ function vphShellExisting(v) {
 }
 /* EVERY look-alike, closest first (fix 5, re-review 4 SHOULD-2): one yes (not_same) clears them all, so the ask lists
    them all, each with its id, TV address, postcode and who pays; the page shows the first VPH_SHELL_ASK_SHOWN and "and N
-   more". The words say the first few too, so a No shown red still names them. */
-const VPH_SHELL_ASK_SHOWN = 5;
+   more". The words say the first few too, so a No shown red still names them. 10, not 5 (fix 6, re-review 5 SHOULD-1):
+   the true twin came 7th of 8 behind old no-postcode rows of the same core and fell into "and 3 more". */
+const VPH_SHELL_ASK_SHOWN = 10;
 function vphShellExists(list, hostId, code) {
   const out = vphShellExistsWords(list, hostId, code);
   out.existing = vphShellExisting(list.find((x) => x.id === out.venue_id));
@@ -31213,10 +31214,13 @@ function vphShellExistsWords(list, hostId, code) {
    names 'Port Douglas Hotel', not 'Point Douglas Hotel', which only folds to the same 'pt-douglas'). 'Pt Douglas' beside
    both is truly either: the payer decides which is named, and the ask lists both.
    Payer first named 'St George Hotel' (own account) for 'George St Hotel' beside its true twin 'George Street Hotel'
-   (group): HQ rightly said "different pub" and the twin was made again, billed twice. */
+   (group): HQ rightly said "different pub" and the twin was made again, billed twice.
+   Within one closeness, _here = 1 first (fix 6, re-review 5 SHOULD-1): a row AT the typed postcode (or in the typed
+   suburb) before a row with no postcode, which may be anywhere in Australia. A local 'Royal Hotel' on another host's
+   plan came 7th of 8 behind six old no-postcode own-account 'Royal ...' rows (payer first) and was hidden. */
 function vphShellAskRank(v, hostId) { return v.closed_at ? 4 : v.founding_id ? 0 : v.group_id ? 1 : (v.host_account_id || null) === hostId ? 3 : 2; }
 function vphShellAskOrder(hostId) {
-  return (x, y) => ((y._near || 0) - (x._near || 0)) || ((y._typed || 0) - (x._typed || 0)) || (vphShellAskRank(x, hostId) - vphShellAskRank(y, hostId)) || vphMadeOrder(x, y);
+  return (x, y) => ((y._near || 0) - (x._near || 0)) || ((y._here || 0) - (x._here || 0)) || ((y._typed || 0) - (x._typed || 0)) || (vphShellAskRank(x, hostId) - vphShellAskRank(y, hostId)) || vphMadeOrder(x, y);
 }
 function vphMadeOrder(x, y) {
   const a = String(x.created_at || ''), b = String(y.created_at || '');
@@ -31234,10 +31238,13 @@ const VPH_SHELL_KIND_WORDS = ['hotel', 'tavern', 'pub', 'inn', 'bar', 'bistro'];
 /* Street-type words fold the same way, both directions to the short form (fix 5, re-review 4 SHOULD-3): 'Commercial Rd
    Hotel' beside 'Commercial Road Hotel' is asked. An ask only, as above. A map with NO prototype (re-review 4 NIT): on a
    plain object the word 'constructor' read Object's own function and the key became its source text. */
+/* Heads/Hds, Services/Svcs, Victoria/Vic fold the same way (fix 6, re-review 5 silent list): 'Tweed Hds Golf Club',
+   'Southport Svcs Club', 'Vic Parade Hotel' were made silently beside their spelt-out twins. Ask only. */
 const VPH_SHELL_SHORT_WORDS = Object.freeze(Object.assign(Object.create(null), {
   saint: 'st', street: 'st', mount: 'mt', port: 'pt', point: 'pt', fort: 'ft',
   road: 'rd', avenue: 'ave', parade: 'pde', terrace: 'tce', highway: 'hwy', lane: 'ln', place: 'pl', court: 'ct',
-  crescent: 'cres', drive: 'dr', boulevard: 'blvd' }));
+  crescent: 'cres', drive: 'dr', boulevard: 'blvd',
+  heads: 'hds', services: 'svcs', victoria: 'vic' }));
 function vphShellLongWords(w) { return w.map((x) => VPH_SHELL_SHORT_WORDS[x] || x); }
 /* Single letters in a row are one word (fix 5): 'Tugun R.S.L.' and 'Tugun R S L' are 'tugun-rsl', as 'Tugun RSL' is. */
 function vphShellLetters(w) {
@@ -31266,6 +31273,71 @@ function vphShellCoreWithin(a, b) {
   if (!a || !b || a === b) return false;
   const short = a.length <= b.length ? a : b, long = short === a ? b : a;
   return short.replace(/-/g, '').length >= 3 && ('-' + long + '-').indexOf('-' + short + '-') >= 0;
+}
+/* FIX 6 (re-review 5 SHOULD-2 and its list of 26 twins made silently). Each is an ASK only, never a refusal, and the
+   weaker ones only at the typed postcode or suburb (vphShellTwins). Measured on a 338-row fixture before going in: 300
+   plausible new pub names at a free postcode and at 16 busy ones (4,800 tries), every rule here asked about 1% or fewer
+   of them (builds/row-host-venue-shell-1dec.md, Fix 6).
+   The COMPACT key: the core with its hyphens and spaces gone. 'O Briens' / "O'Briens", 'Mc Guires' / "McGuire's",
+   'Mac Arthur' / 'Mac-Arthur' / 'MacArthur', 'KurriKurri' / 'Kurri-Kurri' are one compact key. */
+function vphShellCompact(k) { return String(k || '').replace(/-/g, ''); }
+/* One compact core inside the other, starting and ending where the longer name's words start and end ('kurrikurri' in
+   'kurri-kurri-sports', 'obriens' in 'o-briens-kirra'), only when the shorter is 6 letters or more: a short core
+   ('royal', 'grand') sits inside too many other names, and a core inside a longer WORD ('bridge' in 'bridgewater',
+   'anchor' in 'anchorage') asked about 3% of different pubs on the fixture. */
+function vphShellCompactWithin(a, b) {
+  const x = vphShellCompact(a), y = vphShellCompact(b);
+  if (!x || !y || x === y) return false;
+  const short = x.length <= y.length ? x : y, longKey = short === x ? b : a, long = vphShellCompact(longKey);
+  if (short.length < 6) return false;
+  const edge = new Set([0]);
+  longKey.split('-').filter(Boolean).reduce((n, w) => { edge.add(n + w.length); return n + w.length; }, 0);
+  for (let i = long.indexOf(short); i >= 0; i = long.indexOf(short, i + 1)) if (edge.has(i) && edge.has(i + short.length)) return true;
+  return false;
+}
+/* A word dropped or added: every word of one name is in the other ('Duke Edinburgh' / 'Duke of Edinburgh', 'Tweed Golf
+   Club' / 'Tweed Heads Golf Club', 'Sundowner Motor Inn' / 'Sundowner Hotel Motel'), with the generic words below set
+   aside, and only when the smaller name keeps 2 or more words, or one word of 7 letters or more. 'club' is generic here:
+   'Club Noosa' is not 'Noosa Heads Surf Club' (the fix 3 free-postcode pin went red without it). */
+const VPH_SHELL_GENERIC_WORDS = ['the', 'of', 'and', 'motel', 'motor', 'club'];
+function vphShellWordSubset(a, b) {
+  const words = (k) => Array.from(new Set(k.split('-').filter((x) => x && VPH_SHELL_GENERIC_WORDS.indexOf(x) < 0)));
+  const x = words(a), y = words(b);
+  const small = x.length <= y.length ? x : y, big = small === x ? y : x;
+  if (!small.length || !small.every((w) => big.indexOf(w) >= 0)) return false;
+  return small.length >= 2 || small[0].length >= 7;
+}
+/* A spelling slip: a plural or possessive s on a word ('Ships Inn' / 'Ship Inn', 'Brennan Hotel' / "Brennan's Hotel",
+   'Cricketers Arm' / 'Cricketers Arms'; compact core 4 letters or more), or ONE letter added, dropped or changed in a
+   compact core of 8 letters or more ('Cafe Royal' / 'Cafe Royale', 'Maguires' / 'McGuires', 'McArthur' / 'MacArthur'). */
+function vphShellOneEdit(a, b) {
+  const x = vphShellCompact(a), y = vphShellCompact(b);
+  if (!x || !y || x === y) return false;
+  const plural = (k) => k.split('-').map((w) => (w.length >= 4 && /s$/.test(w) ? w.slice(0, -1) : w)).join('');
+  if (Math.min(x.length, y.length) >= 4 && plural(a) === plural(b)) return true;
+  if (Math.min(x.length, y.length) < 8 || Math.abs(x.length - y.length) > 1) return false;
+  let i = 0, j = 0, edits = 0;
+  while (i < x.length && j < y.length) {
+    if (x[i] === y[j]) { i++; j++; continue; }
+    if (++edits > 1) return false;
+    if (x.length > y.length) i++; else if (y.length > x.length) j++; else { i++; j++; }
+  }
+  return edits + (x.length - i) + (y.length - j) <= 1;
+}
+/* Initials for 3 or more words in a row ('Currumbin Returned Services League' / 'Currumbin RSL'). */
+function vphShellInitials(a, b) {
+  const one = (l, s) => {
+    for (let i = 0; i < l.length; i++) for (let k = 3; i + k <= l.length; k++) {
+      if (l.slice(0, i).concat([l.slice(i, i + k).map((w) => w[0]).join('')], l.slice(i + k)).join('-') === s.join('-')) return true;
+    }
+    return false;
+  };
+  const x = a.split('-').filter(Boolean), y = b.split('-').filter(Boolean);
+  return x.length !== y.length && (one(x, y) || one(y, x));
+}
+/* The rows read at the typed postcode or in the typed suburb (and state): 'here'. A row with no postcode is not here. */
+function vphShellHere(v, postcode, sub, state) {
+  return vpVenuePostcode(v.postcode) === postcode || (!!v.suburb && String(v.suburb).toLowerCase() === sub && (!v.au_state || v.au_state === state));
 }
 /* Every venue that could be this pub: at the postcode, or in the suburb, or one with neither (an old row). strict =
    the shared venue-match rule says 'same' or 'unsure' (or one name in the same suburb and state); loose = the name
@@ -31298,6 +31370,7 @@ async function vphShellTwins(env, name, suburb, state, postcode) {
     seen.add(v.id);
     const pc = vpVenuePostcode(v.postcode), pcOk = !pc || pc === postcode;
     const sameSub = !!v.suburb && String(v.suburb).toLowerCase() === sub && (!v.au_state || v.au_state === state);
+    const here = vphShellHere(v, postcode, sub, state);
     const m = vpVenueMatch(name, postcode, v.name, v.postcode);
     const mine = vphShellLooseKey(name, [suburb, v.suburb]), theirs = vphShellLooseKey(v.name, [suburb, v.suburb]);
     const rawMine = vphShellLooseKey(name, [suburb, v.suburb], true), rawTheirs = vphShellLooseKey(v.name, [suburb, v.suburb], true);
@@ -31309,7 +31382,17 @@ async function vphShellTwins(env, name, suburb, state, postcode) {
     else if ((pc === postcode || sameSub) && vphShellCoreWithin(mine, theirs)) out.loose.push(Object.assign({}, v, { _near: 1, _typed: typed }));
     /* The same words in another order ('Tugun Club' beside 'Club Tugun') at the same postcode or suburb (fix 3, MUST-1). */
     else if ((pc === postcode || sameSub) && mine.split('-').sort().join('-') === theirs.split('-').sort().join('-')) out.loose.push(Object.assign({}, v, { _near: 2, _typed: typed }));
+    /* Fix 6 SHOULD-2: the same compact key (spacing and hyphens) is as close as the same core, where the same core asks;
+       folded or as typed ('TweedHeads Golf Club' and 'South Port Services Club' match only as typed). */
+    else if ((pcOk || sameSub) && (vphShellCompact(mine) === vphShellCompact(theirs) || vphShellCompact(rawMine) === vphShellCompact(rawTheirs))) out.loose.push(Object.assign({}, v, { _near: 3, _typed: typed }));
+    /* Fix 6: compact core inside, a word dropped or added, a spelling slip, initials: at the typed postcode or suburb only. */
+    else if (here && vphShellCompactWithin(mine, theirs)) out.loose.push(Object.assign({}, v, { _near: 1, _typed: typed }));
+    else if (here && vphShellWordSubset(mine, theirs)) out.loose.push(Object.assign({}, v, { _near: 1, _typed: typed }));
+    else if (here && vphShellOneEdit(mine, theirs)) out.loose.push(Object.assign({}, v, { _near: 1, _typed: typed }));
+    else if (here && vphShellInitials(mine, theirs)) out.loose.push(Object.assign({}, v, { _near: 1, _typed: typed }));
   });
+  /* Fix 6 SHOULD-1: tag the rows here, so the ask lists them before a no-postcode row of the same closeness. */
+  out.loose.forEach((v) => { v._here = vphShellHere(v, postcode, sub, state) ? 1 : 0; });
   out.strict = out.same.concat(out.unsure);
   return out;
 }
