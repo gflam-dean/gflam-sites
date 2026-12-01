@@ -864,8 +864,8 @@ function texts() { return LOG.filter(function (l) { return /sms|twilio|messageme
   check('...and when both have their own account (St George made first) or St George is in a group and the twin is on another host\'s plan: still George Street Hotel named first (closeness before payer and order)',
     m5b.every(function (r) { return r.status === 409 && r.body.code === 'shell_looks_like' && r.body.venue_id === GS5 && r.body.look_alikes[0].id === GS5; })
     && m5b[1].body.existing.status === 'host-billed', m5b.map(function (r) { return [r.status, r.body.code, r.body.looks_like, r.body.existing]; }));
-  check('...closeness is explicit: the same core = 3, the same words in another order = 2, one core inside the other = 1, and the sort is closeness, then here before no postcode (fix 6), then the words as typed, then payer, then made order',
-    /_near: 3, _typed: typed \}\)\);[\s\S]{0,600}\(vphShellCoreWithin\(mine, theirs\) \|\| vphShellCoreWithin\(rawMine, rawTheirs\)\)\) out\.loose\.push\(Object\.assign\(\{\}, v, \{ _near: 1, _typed: typed \}\)\);[\s\S]{0,400}\{ _near: 2, _typed: typed \}\)\);/.test(SRC)
+  check('...closeness is explicit: the same core = 3, the same words in another order = 2, one core inside the other = 1 (as typed only: 0.5, fix 9), and the sort is closeness, then here before no postcode (fix 6), then the words as typed, then payer, then made order',
+    /_near: 3, _typed: typed \}\)\);\n    else if \(\(pc === postcode \|\| sameSub\) && vphShellCoreWithin\(mine, theirs\)\) out\.loose\.push\(Object\.assign\(\{\}, v, \{ _near: 1, _typed: typed \}\)\);[\s\S]{0,400}\{ _near: 2, _typed: typed \}\)\);/.test(SRC)
     && /\(\(y\._near \|\| 0\) - \(x\._near \|\| 0\)\) \|\| \(\(y\._here \|\| 0\) - \(x\._here \|\| 0\)\) \|\| \(\(y\._typed \|\| 0\) - \(x\._typed \|\| 0\)\) \|\| \(vphShellAskRank\(x, hostId\) - vphShellAskRank\(y, hostId\)\) \|\| vphMadeOrder\(x, y\)/.test(SRC));
   // Within one closeness, the words AS TYPED first: Port Douglas and Point Douglas both fold to 'pt-douglas'.
   world();
@@ -1162,6 +1162,36 @@ function texts() { return LOG.filter(function (l) { return /sms|twilio|messageme
   }
   check('...the price, by decision (an ask costs HQ one tap, a missed twin a double bill): "Marina" beside "Marine" and "Orange" beside "Grange" at ONE postcode are now ASKED; beside a NO-postcode row a change at 6 is still made (here only)',
     mo8.length === 0 && far8.length === 0, [mo8, far8]);
+
+  section('6j. FIX 9 (re-review 8 SHOULD-1): a row matched ONLY by the as-typed core-inside rule sorts after every real closeness');
+  // The twin (U(7600), own account) beside a pub that shares only a short word ('Mount Hotel', 'Port Hotel'; older, paying).
+  // On fix 8 the decoy got _near 1 and _typed 1, the twin (a spelling slip) _near 1 and _typed 0: the decoy was named first.
+  var tf9 = [['Mount Lawly Tavern', 'Mount Lawley Tavern', 'Mount Hotel'], ['Mount Lawlley Tavern', 'Mount Lawley Tavern', 'Mount Hotel'],
+    ['Port Adelaid Football Club', 'Port Adelaide Football Club', 'Port Hotel'], ['Port Adelaide Fotball Club', 'Port Adelaide Football Club', 'Port Hotel'],
+    ['Port Adelaide Footbal Club', 'Port Adelaide Football Club', 'Port Hotel'], ['Port Adelaide Club', 'Port Adelaide Football Club', 'Port Hotel']], tb9 = [];
+  for (var t9 = 0; t9 < tf9.length; t9++) {
+    one6(tf9[t9][1], '4220', { founding_id: 'f-tw9' }, [{ name: tf9[t9][2], postcode: '4220' }]);
+    var rt9 = await shell({ name: tf9[t9][0], suburb: 'Bilinga', postcode: '4220', request_id: null });
+    var lt9 = (rt9.body.look_alikes || []).map(function (e) { return e.id; });
+    if (!(rt9.status === 409 && rt9.body.code === 'shell_looks_like' && rt9.body.venue_id === U(7600) && lt9.length === 2 && lt9[0] === U(7600) && lt9[1] === U(7610) && writes().length === 0))
+      tb9.push(tf9[t9][0] + ' -> ' + rt9.status + ':' + rt9.body.code + ':' + JSON.stringify((rt9.body.look_alikes || []).map(function (e) { return e.name; })));
+  }
+  check('SHOULD-1 the closest first: "Mount Lawly / Lawlley Tavern" beside "Mount Lawley Tavern" and a paying "Mount Hotel", "Port Adelaid / Fotball / Footbal Football Club" and "Port Adelaide Club" beside "Port Adelaide Football Club" and a paying "Port Hotel" (one postcode): the ask names the TWIN first, the pub sharing a short word second, nothing written',
+    tb9.length === 0, tb9);
+  // The 4 typings that list only the pub sharing a word (a transposition or a nickname misses the twin): still ASKED, never made.
+  var ka9 = [['Mount Lalwey Tavern', 'Mount Lawley Tavern', 'Mount Hotel'], ['Port Adelaide Footy Club', 'Port Adelaide Football Club', 'Port Hotel'],
+    ['Port Adelaide FC', 'Port Adelaide Football Club', 'Port Hotel'], ['Victoira Point Tavern', 'Victoria Point Tavern', 'Point Hotel']], kb9 = [];
+  for (var k9 = 0; k9 < ka9.length; k9++) {
+    one6(ka9[k9][1], '4220', { founding_id: 'f-ka9' }, [{ name: ka9[k9][2], postcode: '4220' }]);
+    var rk9 = await shell({ name: ka9[k9][0], suburb: 'Bilinga', postcode: '4220', request_id: null });
+    var lk9 = (rk9.body.look_alikes || []).map(function (e) { return e.id; });
+    if (!(rk9.status === 409 && rk9.body.code === 'shell_looks_like' && lk9.indexOf(U(7610)) >= 0 && writes().length === 0)) kb9.push(ka9[k9][0] + ' -> ' + rk9.status + ':' + rk9.body.code);
+  }
+  check('...and no ask lost: "Mount Lalwey Tavern" ~ Mount Hotel, "Port Adelaide Footy Club" and "Port Adelaide FC" ~ Port Hotel, "Victoira Point Tavern" ~ Point Hotel are still ASKED (listing the pub sharing the word), nothing written',
+    kb9.length === 0, kb9);
+  check('...the as-typed-only core-inside test is the LAST branch of the chain at closeness 0.5 (after every real closeness); the folded core-inside line is chain-3\'s again',
+    /\{ _near: 1, _typed: typed \}\)\);\n  \}\);\n/.test(SRC) === false
+    && /else if \(here && vphShellInitials\(mine, theirs\)\) out\.loose\.push\(Object\.assign\(\{\}, v, \{ _near: 1, _typed: typed \}\)\);\n[\s\S]{0,600}else if \(\(pc === postcode \|\| sameSub\) && vphShellCoreWithin\(rawMine, rawTheirs\)\) out\.loose\.push\(Object\.assign\(\{\}, v, \{ _near: 0\.5, _typed: typed \}\)\);\n  \}\);/.test(SRC));
 
   section('7. THE WORKER\'S SHAPE: one link path, routes behind the switch');
   check('venue-link and the shell share ONE link core (vphVenueLinkCore), so every refusal is the same',

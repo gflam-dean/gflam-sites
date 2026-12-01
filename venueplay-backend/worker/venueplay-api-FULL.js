@@ -31392,10 +31392,7 @@ async function vphShellTwins(env, name, suburb, state, postcode) {
     else if (m === 'unsure') out.unsure.push(v);
     /* _near: how close (vphShellAskOrder), on a copy so the row read stays as it was. */
     else if ((pcOk || sameSub) && mine === theirs) out.loose.push(Object.assign({}, v, { _near: 3, _typed: typed }));
-    /* Fix 8 (re-review 7 MUST-1): one core inside the other AS TYPED too. A short form can take a core under the 3
-       letters vphShellCoreWithin needs ('creek' folds to 'ck'), so 'Creek Tavern' beside 'Currumbin Creek Tavern' at one
-       postcode, asked before fix 7, was made silently. */
-    else if ((pc === postcode || sameSub) && (vphShellCoreWithin(mine, theirs) || vphShellCoreWithin(rawMine, rawTheirs))) out.loose.push(Object.assign({}, v, { _near: 1, _typed: typed }));
+    else if ((pc === postcode || sameSub) && vphShellCoreWithin(mine, theirs)) out.loose.push(Object.assign({}, v, { _near: 1, _typed: typed }));
     /* The same words in another order ('Tugun Club' beside 'Club Tugun') at the same postcode or suburb (fix 3, MUST-1). */
     else if ((pc === postcode || sameSub) && mine.split('-').sort().join('-') === theirs.split('-').sort().join('-')) out.loose.push(Object.assign({}, v, { _near: 2, _typed: typed }));
     /* Fix 6 SHOULD-2: the same compact key (spacing and hyphens) is as close as the same core, where the same core asks;
@@ -31411,6 +31408,12 @@ async function vphShellTwins(env, name, suburb, state, postcode) {
     else if (here && vphShellWordSubset(mine, theirs)) out.loose.push(Object.assign({}, v, { _near: 1, _typed: typed }));
     else if (here && (vphShellOneEdit(mine, theirs) || vphShellOneEdit(rawMine, rawTheirs))) out.loose.push(Object.assign({}, v, { _near: 1, _typed: typed }));
     else if (here && vphShellInitials(mine, theirs)) out.loose.push(Object.assign({}, v, { _near: 1, _typed: typed }));
+    /* Fix 8 (re-review 7 MUST-1): one core inside the other AS TYPED too. A short form can take a core under the 3
+       letters vphShellCoreWithin needs ('creek' folds to 'ck'), so 'Creek Tavern' beside 'Currumbin Creek Tavern' at one
+       postcode, asked before fix 7, was made silently. Fix 9 (re-review 8 SHOULD-1): LAST, at closeness 0.5, so a row
+       matched only this way ('Port Hotel' beside 'Port Adelaid Football Club') never pre-empts a closer rule and is named
+       after the true twin ('Port Adelaide Football Club', a spelling slip). It still asks. */
+    else if ((pc === postcode || sameSub) && vphShellCoreWithin(rawMine, rawTheirs)) out.loose.push(Object.assign({}, v, { _near: 0.5, _typed: typed }));
   });
   /* Fix 6 SHOULD-1: tag the rows here, so the ask lists them before a no-postcode row of the same closeness. */
   out.loose.forEach((v) => { v._here = vphShellHere(v, postcode, sub, state) ? 1 : 0; });
