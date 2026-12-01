@@ -2231,6 +2231,12 @@ async function vpaInsert(env, table, obj, wantRow) {
   const data = await res.json();
   return Array.isArray(data) ? data[0] : data;
 }
+/* A UNIQUE-KEY REFUSAL, by its CODE (review of the note duplicate, 2 Dec 2026). vpaInsert's error carries PostgREST's whole
+   answer, and a check failure (23514) echoes the failing row in "details": the customer's words, their name, the Message-ID.
+   Matching the words "duplicate" or "unique" read a check failure on a reply saying "is this a duplicate charge?" as a
+   duplicate, and the mail was dropped with no alert. The code is a JSON field PostgREST writes; text the sender wrote is
+   escaped inside "details" and cannot make "code":"23505" appear. */
+function vpaIsUniqueViolation(e) { return /"code"\s*:\s*"23505"/.test(String(e && e.message)); }
 
 async function vpaPatch(env, table, filter, obj) {
   const res = await fetch(env.SUPABASE_URL + '/rest/v1/' + table + '?' + filter, {
@@ -27476,7 +27482,7 @@ async function helpAdminBlock(request, env, json) {
       await vpaInsert(env, 'vp_help_blocklist', { kind: scope, value: value, reason: helpLine(t.subject, 200) || null,
         blocked_by: g.admin.label, from_ticket_no: t.ticket_no }, false);
     } catch (e) {
-      if (!/duplicate|unique|23505/i.test(String(e && e.message))) {
+      if (!vpaIsUniqueViolation(e)) {
         return json({ error: 'The block list is not set up yet (it needs migration 184), so nothing was blocked. The ticket is still open.' }, 503);
       }
     }
@@ -27753,13 +27759,15 @@ async function helpTicketFromEmail(env, to, mail) {
       /* NOTE DUPLICATE (1 Dec 2026, review of row 658): a reply already stored as a note, redelivered while the notes duplicate
          check above is down, is refused here by the unique email_message_id on vp_help_ticket_notes: that is a duplicate, the same
          answer the ticket insert gives below (no second note, no alert, no new ticket). Any OTHER insert error still throws.
+         The author is capped to the column's 200 (migration 106 checks it), the name to 120 as on a ticket: a long From
+         display name used to fail every reply from that sender with a check error.
          Known edge, not handled: if the notes check AND the tag read are both down, the redelivered reply skips this block and
          becomes ONE extra ticket (the unique key is per table; deduping it needs the notes read that is down). */
       try {
         await vpaInsert(env, 'vp_help_ticket_notes', { ticket_id: t.id, kind: 'email_in', body: body,
-          author: (contact.name ? contact.name + ' ' : '') + '<' + contact.email + '>' + (known ? '' : ' (not the address on this ticket)'), email_message_id: mid }, false);
+          author: helpLine((contact.name ? helpLine(contact.name, 120) + ' ' : '') + '<' + contact.email + '>' + (known ? '' : ' (not the address on this ticket)'), 200), email_message_id: mid }, false);
       } catch (e) {
-        if (mid && /duplicate|unique|23505/i.test(String(e && e.message))) return { action: 'duplicate' };
+        if (mid && vpaIsUniqueViolation(e)) return { action: 'duplicate' };
         throw e;
       }
       const patch = { updated_at: helpNow() };
@@ -27834,7 +27842,7 @@ async function helpTicketFromEmail(env, to, mail) {
     });
   } catch (e) {
     // Two deliveries of one message racing each other: the unique Message-ID let only one in.
-    if (mid && /duplicate|unique|23505/i.test(String(e && e.message))) return { action: 'duplicate' };
+    if (mid && vpaIsUniqueViolation(e)) return { action: 'duplicate' };
     throw e;
   }
   if (remit) return { action: 'filed', ticket_no: t.ticket_no };   // a remittance: on file, closed, nobody woken

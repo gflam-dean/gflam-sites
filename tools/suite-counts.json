@@ -2344,11 +2344,11 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/help-block-sender.test.js": {
-  "checks": 41,
+  "checks": 43,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/help-venue-reply.test.js": {
-  "checks": 141,
+  "checks": 149,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/manager-permissions.test.js": {

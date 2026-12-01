@@ -177,6 +177,15 @@ function reset() { db = { founding: [], groups: [], staff: [], prospects: [], ve
 function rowsWith(rows, k, q) {
   return rows.filter(function (r) { var v = String(r[k] || '').toLowerCase(); return v && decodeURIComponent(q).toLowerCase().indexOf(v) >= 0; });
 }
+/* PostgREST's error as vpaInsert throws it: the table, then the WHOLE JSON answer. A check failure (23514) echoes the
+   failing row in "details" (each value cut to 64 characters), so words the sender wrote can appear in it. */
+function pgErr(table, code, row) {
+  var vals = Object.keys(row || {}).map(function (k) { return String(row[k] == null ? 'null' : row[k]).slice(0, 64); }).join(', ');
+  var body = code === '23505'
+    ? { code: '23505', details: 'Key (email_message_id)=(' + (row && row.email_message_id) + ') already exists.', hint: null, message: 'duplicate key value violates unique constraint "' + table + '_email_message_id_key"' }
+    : { code: '23514', details: 'Failing row contains (' + vals + ').', hint: null, message: 'new row for relation "' + table + '" violates check constraint "' + table + '_author_check"' };
+  return new Error(table + ' insert failed: ' + JSON.stringify(body));
+}
 var older = {}, tagTicket = null;   // row 658: the OLDER reads in helpTicketFromEmail, each able to throw on its own
 function olderRead(table, q) {
   if (table === 'vp_help_tickets' && /^email_message_id=/.test(q)) return 'dup_tickets';
@@ -441,7 +450,7 @@ reset658(); older.dup_tickets = true; older.dup_notes = true;
 var stored = {};
 var fakeInsert = helpInsertTicket;
 helpInsertTicket = async function (env, t) {
-  if (t.email_message_id && stored[t.email_message_id]) throw new Error('duplicate key value violates unique constraint (23505)');
+  if (t.email_message_id && stored[t.email_message_id]) throw pgErr('vp_help_tickets', '23505', t);
   stored[t.email_message_id] = 1; return fakeInsert(env, t);
 };
 var again = mail('stranger@example.test');
@@ -531,9 +540,10 @@ print('');
 print('A reply already stored as a note, redelivered while the notes duplicate check is down: a duplicate, never an alert');
 var REAL_INSERT_ND = vpaInsert, REAL_NOTIFY_ND = helpNotifyStaff, notesStored = {}, noteFault = null, notified = 0;
 vpaInsert = async function (env, table, row) {
-  if (table === 'vp_help_ticket_notes' && noteFault) throw new Error(noteFault);
+  if (table === 'vp_help_ticket_notes' && noteFault) throw (noteFault === '23514' ? pgErr(table, '23514', row) : new Error(noteFault));
+  if (table === 'vp_help_ticket_notes' && String(row.author || '').length > 200) throw pgErr(table, '23514', row);   // migration 106: author <= 200
   if (table === 'vp_help_ticket_notes' && row.email_message_id) {
-    if (notesStored[row.email_message_id]) throw new Error('duplicate key value violates unique constraint "vp_help_ticket_notes_email_message_id_key" (23505)');
+    if (notesStored[row.email_message_id]) throw pgErr(table, '23505', row);
     notesStored[row.email_message_id] = 1;
   }
   return REAL_INSERT_ND(env, table, row);
@@ -581,6 +591,60 @@ check('both down: the redelivered reply becomes ONE new ticket (no throw, no ale
 reset658(); tag1042(); older.dup_notes = true;
 x = file658('stranger@example.test', null, TAGGED_ND);
 check('... while with only the notes check down and the tag read working there is NO extra ticket', x.tickets === 0 && x.action === 'note', x);
+
+/* ================================================================ fix 1 (2 Dec 2026): the duplicate is read from the CODE */
+print('');
+print('A check failure whose row mentions "duplicate" or "unique" is NOT a duplicate (fix 1): failed, one alert, never silent');
+function inboundOnce(m) {
+  var fl = [], al = [], out, err = null;
+  helpInboundFailed = async function (env, info) { fl.push(info); return REAL_INBOUND_FAILED(env, info); };
+  var rl = helpLimit, rs = helpSendEmail, rr = helpReadRaw, rp = helpParseEmail;
+  helpLimit = async function () { return true; };
+  helpSendEmail = async function (env, mm) { al.push(mm); return true; };
+  helpReadRaw = async function () { return 'raw'; };
+  helpParseEmail = function () { return m; };
+  helpInboundEmail({ to: 'hello@help.venueplay.com.au', from: m.from.email, headers: { get: function () { return ''; } } }, ENV)
+    .then(function (v) { out = v; }, function (e) { err = e; }); settle();
+  helpLimit = rl; helpSendEmail = rs; helpReadRaw = rr; helpParseEmail = rp; helpInboundFailed = REAL_INBOUND_FAILED;
+  return { action: out && out.action, err: err ? String(err.message || err) : null, failed: fl.length, alerts: al.length, alertTo: al.map(function (a) { return a.to; }) };
+}
+[['the reply text', { text: 'Hi, is this a duplicate charge on our invoice? It looks unique to us.' }],
+ ['the display name', { from: { name: 'Unique Duplicate Hospitality Group', email: 'stranger@example.test' } }],
+ ['the Message-ID', { message_id: '<unique.duplicate.123@mailer.x>' }]].forEach(function (c) {
+  reset658(); tag1042(); notesStored = {}; noteFault = '23514';
+  var y = inboundOnce(mail('stranger@example.test', null, Object.assign({}, TAGGED_ND, c[1])));
+  var probe = pgErr('vp_help_ticket_notes', '23514', { body: c[1].text || '', author: c[1].from ? c[1].from.name : '', email_message_id: c[1].message_id || '' });
+  check('note insert: a 23514 with "duplicate" in ' + c[0] + ' (the error text does carry the word) = "failed" + ONE staff alert, never "duplicate"',
+    /duplicate/i.test(probe.message) && y.action === 'failed' && !y.err && y.failed === 1 && y.alerts === 1 && y.alertTo[0] !== 'stranger@example.test', y);
+});
+noteFault = null;
+
+print('');
+print('A long From display name never fails the reply (fix 1: the note author is capped to the column\'s 200)');
+reset658(); tag1042(); notesStored = {}; noteFault = null;
+var longName = 'Duplicate Hospitality ' + new Array(40).join('Group ');
+x = file658('other@example.test', null, Object.assign({}, TAGGED_ND, { from: { name: longName, email: 'other@example.test' } }));
+var noteRow = (inserted.filter(function (i) { return i.table === 'vp_help_ticket_notes'; })[0] || {}).row || {};
+check('a 230-character display name from an address that is not the ticket\'s: still a note on #1042, nothing thrown', x.action === 'note' && !x.err && x.notes === 1 && x.tickets === 0, x);
+check('... its author fits the column (<= 200) and still shows the address', String(noteRow.author || '').length <= 200 && /<other@example\.test>/.test(noteRow.author || ''), noteRow.author);
+
+print('');
+print('The TICKET insert reads the code too (fix 1; pre-existing on live main): a 23514 is a failed mail, not a duplicate');
+var REAL_HIT = helpInsertTicket;
+helpInsertTicket = async function (env, t) { throw pgErr('vp_help_tickets', '23514', { message: t.message, contact_name: t.contact_name, email_message_id: t.email_message_id }); };
+reset658();
+var yt = inboundOnce(mail('stranger@example.test', null, { text: 'Is this a duplicate invoice? We are a unique venue.' }));
+helpInsertTicket = REAL_HIT;
+check('ticket insert: a 23514 whose row says "duplicate" = "failed" + ONE staff alert (the mail is never dropped silently)', yt.action === 'failed' && !yt.err && yt.failed === 1 && yt.alerts === 1, yt);
+reset658();
+var dupT = mail('stranger@example.test'), seenT = {};
+helpInsertTicket = async function (env, t) { if (seenT[t.email_message_id]) throw pgErr('vp_help_tickets', '23505', t); seenT[t.email_message_id] = 1; return REAL_HIT(env, t); };
+older.dup_tickets = true; older.dup_notes = true;
+var t1 = file658('stranger@example.test', null, { message_id: dupT.message_id });
+var t2 = file658('stranger@example.test', null, { message_id: dupT.message_id });
+helpInsertTicket = REAL_HIT;
+check('ticket insert: a real 23505 (PostgREST\'s JSON) on a redelivery is still "duplicate", no second ticket', t1.action === 'ticket' && t2.action === 'duplicate' && t2.tickets === 0, [t1, t2]);
+check('the duplicate test reads the code field: a bare 23505 in words is not it, the JSON field is', !vpaIsUniqueViolation(new Error('x insert failed: duplicate key value violates unique constraint (23505)')) && vpaIsUniqueViolation(pgErr('x', '23505', {})) && !vpaIsUniqueViolation(pgErr('x', '23514', { body: '"code":"23505"' })), null);
 vpaInsert = REAL_INSERT_ND; helpNotifyStaff = REAL_NOTIFY_ND; noteFault = null;
 
 print('');
