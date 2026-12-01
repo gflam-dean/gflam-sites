@@ -38555,6 +38555,14 @@ MUTATIONS = [
      'async function vphBrandSave(request, env, json) {',
      "async function vphBrandSave(request, env, json) { await vpaSendSms(env, '+61491570156', 'host rig', 'host-rig');",
      'host account in Chrome: saving the TV name sends a text through Mobile Message / ClickSend'),
+    ('host-account-in-chrome.test.py', 'tools/browser-rig/billing-stdio.js',
+     "/mobilemessage|clicksend|twilio|sms/i.test(smsHost)",
+     "/clicksend|twilio|sms/i.test(smsHost)",
+     'host account in Chrome: the rig stops recording texts sent through Mobile Message'),
+    ('host-account-in-chrome.test.py', 'tools/browser-rig/billing-stdio.js',
+     "/mobilemessage|clicksend|twilio|sms/i.test(smsHost)",
+     "/mobilemessage|twilio|sms/i.test(smsHost)",
+     'host account in Chrome: the rig stops recording texts sent through ClickSend'),
 ]
 
 
