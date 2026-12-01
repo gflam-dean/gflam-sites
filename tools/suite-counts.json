@@ -2886,5 +2886,9 @@
  "tools/host-signup-fits-phone-in-chrome.test.py": {
   "checks": 64,
   "counted_by": "lines"
+ },
+ "tools/host-signup-in-chrome.test.py": {
+  "checks": 32,
+  "counted_by": "lines"
  }
 }
