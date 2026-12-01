@@ -731,9 +731,12 @@ function texts() { return LOG.filter(function (l) { return /sms|twilio|messageme
   }
   check('MUST-1 the reviewer\'s 3 silent twins ("St Kilda Hotel" beside "Saint Kilda Hotel", "Mt Gravatt Hotel" beside "Mount Gravatt Hotel", "Tugun Club" typed in another suburb beside "Club Tugun") and 10 more (St./ST/Pt/Ft/Mount-for-Mt, Hotel Royal, Sports Club Tugun, Bowls Club Currumbin, Mt + Tavern, The St Kilda): every one ASKED naming the right pub, nothing made',
     tw3Bad.length === 0 && writes().length === 0 && DB.vp_venues.length === 2 + FX3.length, tw3Bad);
-  var nm3 = [['Mount Isa Hotel', '4220'], ['Saint Lucia Hotel', '4220'], ['Tugun Club', '4225'], ['Point Douglas Hotel', '4221']], nm3Bad = [];
+  var nm3 = [['Mount Isa Hotel', '4220'], ['Saint Lucia Hotel', '4220'], ['Tugun Club', '4225']], nm3Bad = [];
   for (var n3 = 0; n3 < nm3.length; n3++) { var q3 = await shell({ name: nm3[n3][0], suburb: 'Bilinga', postcode: nm3[n3][1], request_id: null }); if (q3.status !== 200) nm3Bad.push(nm3[n3][0] + ' -> ' + q3.status + ':' + q3.body.code); }
-  check('...near-miss DIFFERENT pubs are not newly asked: "Mount Isa Hotel" and "Saint Lucia Hotel" at the postcode of Mount Gravatt / Saint Kilda, "Tugun Club" at ANOTHER postcode and suburb, "Point" is not "Pt" (Port): all made', nm3Bad.length === 0, nm3Bad);
+  check('...near-miss DIFFERENT pubs are not newly asked: "Mount Isa Hotel" and "Saint Lucia Hotel" at the postcode of Mount Gravatt / Saint Kilda, "Tugun Club" at ANOTHER postcode and suburb: all made', nm3Bad.length === 0, nm3Bad);
+  var pd3 = await shell({ name: 'Point Douglas Hotel', suburb: 'Bilinga', postcode: '4221', request_id: null });
+  check('...(fix 4, re-pinned) "Point Douglas Hotel" beside "Port Douglas Hotel" at one postcode: Pt is both Port and Point, so it is ASKED naming Port Douglas (the safe side), nothing made',
+    pd3.status === 409 && pd3.body.code === 'shell_looks_like' && pd3.body.venue_id === U(7003) && venuesNamed('Point Douglas Hotel').length === 0, pd3);
   var ro3 = await shell({ name: 'Royal Oak Hotel', suburb: 'Bilinga', postcode: '4225', request_id: null });
   check('..."Royal Oak Hotel" beside "Royal Hotel" stays asked, as before', ro3.status === 409 && ro3.body.code === 'shell_looks_like' && ro3.body.venue_id === U(7005), ro3);
   fx3World();
@@ -795,6 +798,43 @@ function texts() { return LOG.filter(function (l) { return /sms|twilio|messageme
     && pw.closed === BASE3 + ' It is a CLOSED venue.' && pw.free === BASE3 && /billed to a host plan\. A pub made next to it would be billed twice/.test(pw.hb)
     && /Who pays for it could not be read/.test(pw.none) && /Who pays for it could not be read/.test(pw.odd)
     && !/link|Add venue|—/i.test(JSON.stringify(pw)), pw);
+
+  section('6e. FIX 4 (re-review 3 MUST-A + SHOULD-B + SHOULD-C): St is street too, whole words only, a CLOSED twin is never got past');
+  // MUST-A: each pair ALONE (no other pub to match by luck), the row paying with its own account, suburb NULL as on LIVE.
+  var ST4 = [['George Street Hotel', 'George St Hotel'], ['Elizabeth Street Hotel', 'Elizabeth St Hotel'], ['Pub Street Bar', 'Pub St Bar'],
+    ['Fort Street Hotel', 'Ft St Hotel'], ['Point Lookout Hotel', 'Pt Lookout Hotel'], ['George St Hotel', 'George Street Hotel']], st4Bad = [];
+  for (var s4 = 0; s4 < ST4.length; s4++) {
+    world();
+    DB.vp_venues.push({ id: U(7100 + s4), name: ST4[s4][0], slug: vpaSlugify(ST4[s4][0]), suburb: null, postcode: '4220', au_state: 'QLD', founding_id: 'f-st4-' + s4, group_id: null, host_account_id: null, status: 'active', created_at: '2026-06-01T00:00:00Z' });
+    LOG = [];
+    var q4 = await shell({ name: ST4[s4][1], suburb: 'Bilinga', postcode: '4220', request_id: null });
+    if (!(q4.status === 409 && q4.body.code === 'shell_looks_like' && q4.body.venue_id === U(7100 + s4) && q4.body.looks_like === ST4[s4][0]
+      && q4.body.existing && q4.body.existing.status === 'paying' && q4.body.existing.paid_by === 'own account' && writes().length === 0)) st4Bad.push(ST4[s4][1] + ' -> ' + q4.status + ':' + q4.body.code + ':' + (q4.body.looks_like || ''));
+  }
+  check('MUST-A "St" meaning STREET: "George St Hotel" beside a PAYING "George Street Hotel" at one postcode (and Elizabeth St, Pub St Bar, Ft St beside Fort Street, Pt Lookout beside Point Lookout, and the other way round): every one ASKED naming that pub with its payer, nothing made',
+    st4Bad.length === 0, st4Bad);
+  world();
+  DB.vp_venues.push({ id: U(7110), name: 'Mount Gravatt Hotel', slug: 'mount-gravatt-hotel', suburb: null, postcode: '4220', au_state: 'QLD', founding_id: 'f-n4a', group_id: null, host_account_id: null, status: 'active', created_at: '2026-06-01T00:00:00Z' },
+    { id: U(7111), name: 'St Kilda Hotel', slug: 'st-kilda-hotel', suburb: null, postcode: '4221', au_state: 'QLD', founding_id: 'f-n4b', group_id: null, host_account_id: null, status: 'active', created_at: '2026-06-01T00:00:00Z' });
+  var n4a = await shell({ name: 'Mount Isa Hotel', suburb: 'Bilinga', postcode: '4220', request_id: null });
+  var n4b = await shell({ name: 'Saint Lucia Hotel', suburb: 'Bilinga', postcode: '4221', request_id: null });
+  check('...near misses still made: "Mount Isa Hotel" beside "Mount Gravatt Hotel", "Saint Lucia Hotel" beside "St Kilda Hotel"', n4a.status === 200 && n4b.status === 200, [n4a, n4b]);
+  // SHOULD-B: the short forms are WHOLE words; a word that only starts (or holds) one is never changed.
+  var WW4 = ['Stables', 'Westfield', 'Hostel', 'Portside', 'Mountain', 'Fortune', 'Pointer', 'Saintly', 'Streeter'], ww4Bad = [];
+  WW4.forEach(function (w) { var k = vphShellLooseKey(w + ' Hotel', []); if (k !== w.toLowerCase()) ww4Bad.push(w + ' -> ' + k); });
+  check('SHOULD-B whole words only: Stables, Westfield, Hostel, Portside, Mountain, Fortune, Pointer, Saintly, Streeter are untouched in the loose key',
+    ww4Bad.length === 0, ww4Bad);
+  check('...and the whole words fold: "Saint Kilda", "St. Kilda", "Street Kilda" -> st-kilda; "Mount Isa" -> mt-isa; "Point Lookout" -> pt-lookout; "Fort Street" -> ft-st',
+    vphShellLooseKey('Saint Kilda Hotel', []) === 'st-kilda' && vphShellLooseKey('St. Kilda Hotel', []) === 'st-kilda' && vphShellLooseKey('Street Kilda Hotel', []) === 'st-kilda'
+    && vphShellLooseKey('Mount Isa Hotel', []) === 'mt-isa' && vphShellLooseKey('Point Lookout', []) === 'pt-lookout' && vphShellLooseKey('Fort Street Hotel', []) === 'ft-st',
+    [vphShellLooseKey('Saint Kilda Hotel', []), vphShellLooseKey('Street Kilda Hotel', []), vphShellLooseKey('Point Lookout', []), vphShellLooseKey('Fort Street Hotel', [])]);
+  // SHOULD-C: a CLOSED exact twin is a hard stop whatever HQ says (only the PAYING one was pinned before).
+  liveWorld(); LOG = [];
+  var c4c = await shell({ name: 'Old Mill Hotel', suburb: 'Miami', postcode: '4220', request_id: null, confirm_different: true, not_same: true });
+  var c4d = await shell({ name: 'Old Mill Hotel', suburb: 'Miami', postcode: '4220', request_id: null, confirm_different: true });
+  check('SHOULD-C confirm_different (with or without not_same) never gets past a CLOSED exact twin (same name, same postcode): 409 shell_exists naming it as closed, nothing made or written',
+    c4c.status === 409 && c4c.body.code === 'shell_exists' && c4c.body.venue_id === VMILL && c4c.body.existing && c4c.body.existing.status === 'closed'
+    && c4d.status === 409 && c4d.body.code === 'shell_exists' && c4d.body.venue_id === VMILL && venuesNamed('Old Mill Hotel').length === 1 && writes().length === 0, [c4c, c4d]);
 
   section('7. THE WORKER\'S SHAPE: one link path, routes behind the switch');
   check('venue-link and the shell share ONE link core (vphVenueLinkCore), so every refusal is the same',

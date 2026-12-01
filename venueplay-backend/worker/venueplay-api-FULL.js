@@ -30998,10 +30998,12 @@ function vphMadeOrder(x, y) {
 const VPH_SHELL_KIND_WORDS = ['hotel', 'tavern', 'pub', 'inn', 'bar', 'bistro'];
 /* The name's core: kind words off, and a trailing suburb ('Royal Hotel Tugun' typed in Tugun is 'royal'; fix 2, re-review
    S-C). suburbs = the typed suburb and the row's own, when it has one. */
-/* Short forms of a place word, as whole words only ('St Kilda' and 'St. Kilda' are 'saint kilda'; 'Stanley' is untouched)
-   (fix 3, re-review MUST-1). 'St' can also mean street: that only ever ADDS an ask, because the loose key decides asks,
-   never a refusal. */
-const VPH_SHELL_SHORT_WORDS = { st: 'saint', mt: 'mount', pt: 'port', ft: 'fort' };
+/* Place words folded to their SHORT form, as whole words only ('Saint Kilda', 'St Kilda' and 'St. Kilda' are all
+   'st kilda'; 'Stables', 'Westfield', 'Portside', 'Mountain' are untouched) (fix 3 MUST-1; fix 4 re-review 3 MUST-A).
+   'St' is both saint and street, and 'Pt' both port and point, so every one of them folds to the one short word:
+   'George St Hotel' beside 'George Street Hotel' and 'Pt Lookout' beside 'Point Lookout' are asked. The cost is only an
+   ask ('St Kilda Hotel' beside a 'Street Kilda Hotel'), because the loose key decides asks, never a refusal. */
+const VPH_SHELL_SHORT_WORDS = { saint: 'st', street: 'st', mount: 'mt', port: 'pt', point: 'pt', fort: 'ft' };
 function vphShellLongWords(w) { return w.map((x) => VPH_SHELL_SHORT_WORDS[x] || x); }
 function vphShellLooseKey(name, suburbs) {
   const k = vpVenueKey(name);
