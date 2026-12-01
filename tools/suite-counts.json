@@ -363,6 +363,14 @@
   "checks": 90,
   "counted_by": "lines"
  },
+ "tools/hq-host-billing-in-chrome.test.py": {
+  "checks": 38,
+  "counted_by": "lines"
+ },
+ "tools/hq-host-leaves-in-chrome.test.py": {
+  "checks": 32,
+  "counted_by": "lines"
+ },
  "tools/hq-hosts-in-chrome.test.py": {
   "checks": 49,
   "counted_by": "lines"
@@ -2105,6 +2113,10 @@
  },
  "tools/ux-fixes-in-chrome.test.py": {
   "checks": 64,
+  "counted_by": "lines"
+ },
+ "tools/venue-account-hosted-in-chrome.test.py": {
+  "checks": 22,
   "counted_by": "lines"
  },
  "tools/venue-logo-in-chrome.test.py": {
