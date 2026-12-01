@@ -27750,8 +27750,18 @@ async function helpTicketFromEmail(env, to, mail) {
     if (t && tagOk(t) && t.brand === brand) {
       const body = helpStripQuoted(mail.text).slice(0, 20000);
       const known = String(t.contact_email || '').toLowerCase() === contact.email;
-      await vpaInsert(env, 'vp_help_ticket_notes', { ticket_id: t.id, kind: 'email_in', body: body,
-        author: (contact.name ? contact.name + ' ' : '') + '<' + contact.email + '>' + (known ? '' : ' (not the address on this ticket)'), email_message_id: mid }, false);
+      /* NOTE DUPLICATE (1 Dec 2026, review of row 658): a reply already stored as a note, redelivered while the notes duplicate
+         check above is down, is refused here by the unique email_message_id on vp_help_ticket_notes: that is a duplicate, the same
+         answer the ticket insert gives below (no second note, no alert, no new ticket). Any OTHER insert error still throws.
+         Known edge, not handled: if the notes check AND the tag read are both down, the redelivered reply skips this block and
+         becomes ONE extra ticket (the unique key is per table; deduping it needs the notes read that is down). */
+      try {
+        await vpaInsert(env, 'vp_help_ticket_notes', { ticket_id: t.id, kind: 'email_in', body: body,
+          author: (contact.name ? contact.name + ' ' : '') + '<' + contact.email + '>' + (known ? '' : ' (not the address on this ticket)'), email_message_id: mid }, false);
+      } catch (e) {
+        if (mid && /duplicate|unique|23505/i.test(String(e && e.message))) return { action: 'duplicate' };
+        throw e;
+      }
       const patch = { updated_at: helpNow() };
       if (t.status === 'waiting' || t.status === 'closed') { patch.status = 'open'; patch.closed_at = null; }
       const wants = askedElsewhere || (known ? null : contact.email);

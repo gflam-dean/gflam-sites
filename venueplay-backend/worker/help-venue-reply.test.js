@@ -526,6 +526,63 @@ check('the handler does not throw and answers "failed"', !inbErr && inb && inb.a
 check('the failure is reported once, stage "file", with the sender', failedInfo.length === 1 && failedInfo[0].stage === 'file' && failedInfo[0].from === 'stranger@example.test', failedInfo);
 check('ONE staff alert goes out, to the staff address only (never the sender)', alerts.length === 1 && alerts[0].to !== 'stranger@example.test' && /could not be filed/.test(alerts[0].subject), alerts.map(function (a) { return [a.to, a.subject]; }));
 
+/* ================================================================ note duplicate (1 Dec 2026, review of row 658) */
+print('');
+print('A reply already stored as a note, redelivered while the notes duplicate check is down: a duplicate, never an alert');
+var REAL_INSERT_ND = vpaInsert, REAL_NOTIFY_ND = helpNotifyStaff, notesStored = {}, noteFault = null, notified = 0;
+vpaInsert = async function (env, table, row) {
+  if (table === 'vp_help_ticket_notes' && noteFault) throw new Error(noteFault);
+  if (table === 'vp_help_ticket_notes' && row.email_message_id) {
+    if (notesStored[row.email_message_id]) throw new Error('duplicate key value violates unique constraint "vp_help_ticket_notes_email_message_id_key" (23505)');
+    notesStored[row.email_message_id] = 1;
+  }
+  return REAL_INSERT_ND(env, table, row);
+};
+helpNotifyStaff = async function () { notified++; };
+var TAGGED_ND = { title: 'Re: your question [#1042-abcdefgh12]' };
+function tag1042() { tagTicket = { id: 'tk1042', ticket_no: 1042, reply_token: 'abcdefgh12', brand: 'venueplay', status: 'open', contact_email: 'stranger@example.test' }; }
+reset658(); tag1042(); notesStored = {}; noteFault = null; older.dup_notes = true;
+var replyND = mail('stranger@example.test', null, TAGGED_ND);
+var nd = [], ndInserts = [];
+[0, 1].forEach(function () {
+  inserted = []; notified = 0;
+  var st = {}; helpTicketFromEmail(ENV, 'hello@venueplay.com.au', replyND).then(function (v) { st.out = v; }, function (e) { st.err = e; }); settle();
+  nd.push({ action: st.out && st.out.action, err: st.err ? String(st.err.message || st.err) : null, notified: notified,
+    notes: inserted.filter(function (i) { return i.table === 'vp_help_ticket_notes'; }).length,
+    tickets: inserted.filter(function (i) { return i.table === 'vp_help_tickets'; }).length });
+});
+check('first delivery (notes check down, tag read works): the reply is a note on #1042', nd[0].action === 'note' && nd[0].notes === 1 && nd[0].tickets === 0 && !nd[0].err, nd[0]);
+check('the same reply redelivered, notes check still down: "duplicate", nothing thrown (so no "could not be filed" alert)', nd[1].action === 'duplicate' && !nd[1].err, nd[1]);
+check('... exactly ONE note on file in all, no second note and no new ticket', Object.keys(notesStored).length === 1 && nd[1].notes === 0 && nd[1].tickets === 0, [notesStored, nd[1]]);
+check('... and the staff are not told about a "reply" a second time', nd[1].notified === 0, nd[1]);
+
+print('');
+print('A note insert failing for any OTHER reason still fails loudly (alert, "failed"), never a silent duplicate');
+reset658(); tag1042(); notesStored = {}; noteFault = 'connection reset by peer'; older.dup_notes = true;
+var failedND = [], alertsND = [];
+helpInboundFailed = async function (env, info) { failedND.push(info); return REAL_INBOUND_FAILED(env, info); };
+var realLimitND = helpLimit, realSendND = helpSendEmail, realReadND = helpReadRaw, realParseND = helpParseEmail;
+helpLimit = async function () { return true; };
+helpSendEmail = async function (env, m) { alertsND.push(m); return true; };
+helpReadRaw = async function () { return 'raw'; };
+helpParseEmail = function () { return mail('stranger@example.test', null, TAGGED_ND); };
+var inbND, inbNDErr = null;
+helpInboundEmail({ to: 'hello@help.venueplay.com.au', from: 'stranger@example.test', headers: { get: function () { return ''; } } }, ENV)
+  .then(function (v) { inbND = v; }, function (e) { inbNDErr = e; }); settle();
+helpLimit = realLimitND; helpSendEmail = realSendND; helpReadRaw = realReadND; helpParseEmail = realParseND; helpInboundFailed = REAL_INBOUND_FAILED;
+check('a non-unique note insert error: the handler answers "failed" (not "duplicate")', !inbNDErr && inbND && inbND.action === 'failed', [inbND, inbNDErr && String(inbNDErr)]);
+check('... one failure record and ONE staff alert, never to the sender', failedND.length === 1 && alertsND.length === 1 && alertsND[0].to !== 'stranger@example.test', [failedND.length, alertsND.map(function (a) { return a.to; })]);
+
+print('');
+print('The known edge (documented, not handled): notes check AND tag read both down');
+reset658(); tag1042(); notesStored = {}; noteFault = null; older.dup_notes = true; older.tag = true;
+x = file658('stranger@example.test', null, TAGGED_ND);
+check('both down: the redelivered reply becomes ONE new ticket (no throw, no alert; staff can merge it). Written on the code', ticketed(x) && x.notes === 0, x);
+reset658(); tag1042(); older.dup_notes = true;
+x = file658('stranger@example.test', null, TAGGED_ND);
+check('... while with only the notes check down and the tag read working there is NO extra ticket', x.tickets === 0 && x.action === 'note', x);
+vpaInsert = REAL_INSERT_ND; helpNotifyStaff = REAL_NOTIFY_ND; noteFault = null;
+
 print('');
 print(ran + ' checks, ' + fails + ' failed');
 if (fails) print('FAILED');
