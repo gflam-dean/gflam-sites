@@ -86,17 +86,27 @@ check('every promised look-alike is read by the tool: 3 E, 4 A, 5 S, 6 G, 7 T, 8
 lost3 = [ch + ' as ' + lt for (ch, lt) in ROUND3 if ('Z' + lt + 'Z') not in mjc.readings('Z' + ch + 'Z')]
 check('Q is read as O and 2 as Z too (round 3; both are in the alphabet)', not lost3 and 'Q' in mjc.ALPHABET and '2' in mjc.ALPHABET, lost3)
 check('V, W and Q are also read as themselves', all(('Z' + ch + 'Z') in mjc.readings('Z' + ch + 'Z') for ch in 'VWQ'))
+# Round 4 (1 Dec 2026): 6 as B, 9 as P or Q, VV as W; and the safety entries 0 as O, 1 as I or L. Pinned here, not read from the tool.
+ROUND4 = [('6', 'B'), ('9', 'P'), ('9', 'Q'), ('VV', 'W')]
+SAFETY = [('0', 'O'), ('1', 'I'), ('1', 'L')]
+lost4 = [ch + ' as ' + lt for (ch, lt) in ROUND4 if ('Z' + lt + 'Z') not in mjc.readings('Z' + ch + 'Z')]
+check('6 is read as B, 9 as P and as Q, and VV as W (round 4)', not lost4, lost4)
+lost0 = [ch + ' as ' + lt for (ch, lt) in SAFETY if ('Z' + lt + 'Z') not in mjc.readings('Z' + ch + 'Z')]
+check('0 is read as O and 1 as I and as L (safety, though the alphabet has neither)', not lost0, lost0)
+check('6 and 9 still read as G, and VV still reads as VV, VU, UV and UU', all(r in mjc.readings('Z6Z9VV') for r in ('ZGZGVV', 'ZBZPVU', 'ZGZQUV', 'ZGZGUU', 'ZGZGW')))
 pad = lambda w: (w + 'ZZZZZZ')[:6]
 check('every code made above is clean', not any(mjc.denied(c) for c in codes + [r['code'] for r in fl]), sum(mjc.denied(c) for c in codes))
 check('the deny list is letters only, upper case, unique, and every word can be spelled from the alphabet (else it guards nothing)',
       all(w.isalpha() and w == w.upper() for w in mjc.DENY) and len(set(mjc.DENY)) == len(mjc.DENY) and all(spellings(w) for w in mjc.DENY), len(mjc.DENY))
-check('the deny list holds the round-2 and round-3 words too (110 or more entries)', len(mjc.DENY) >= 110, len(mjc.DENY))
+check('the deny list holds the round-2, round-3 and round-4 words too (118 or more entries)', len(mjc.DENY) >= 118, len(mjc.DENY))
 check('a denied word is caught at the start, middle and end of a code', mjc.denied(pad(W0)) and mjc.denied(('BC' + W0 + 'D')[:6]) and mjc.denied(('BCD' + W0)[-6:]))
 check('a denied word is caught in lower case too', mjc.denied(pad(W0).lower()) and mjc.denied(('Bc' + W0.lower() + 'd')[:6]))
 check('a clean code is not caught (SAMPAT, the forced name case)', not mjc.denied('SAMPAT') and not mjc.denied('2345AB') and not mjc.denied('HJMNPQ'))
 allsp = [(w, s) for w in mjc.DENY for s in spellings(w)]
 missed = [i for i, (w, s) in enumerate(allsp) if not mjc.denied(pad(s))]
 check('every look-alike spelling of every deny-list word is caught (digits for letters, V for U)', not missed and len(allsp) > len(mjc.DENY), '%d of %d spellings missed' % (len(missed), len(allsp)))
+vvsp = [w.replace('W', 'VV') for w in mjc.DENY if 'W' in w and len(w.replace('W', 'VV')) <= 6]
+check('every deny-list word with a W is caught when the W is written VV (round 4)', bool(vvsp) and all(mjc.denied(pad(x)) for x in vvsp), len(vvsp))
 check('a W read as two U is caught too', any('UU' in r for r in mjc.readings('ZWZ')) and all(len(r) in (3, 4) for r in mjc.readings('ZWZ')))
 digit0 = [s for s in spellings(W0) if any(ch.isdigit() for ch in s)]
 check('the first deny-list word has a digit look-alike spelling (used for the forced case below)', bool(digit0), len(digit0))
