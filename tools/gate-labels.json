@@ -240,6 +240,7 @@
   "hosted-by-in-chrome.test.py",
   "hq-contact-rule.test.js",
   "hq-feedback-in-chrome.test.py",
+  "hq-hosts-in-chrome.test.py",
   "hq-insights-in-chrome.test.py",
   "hq-journey-in-chrome.test.py",
   "hq-lists-in-chrome.test.py",
