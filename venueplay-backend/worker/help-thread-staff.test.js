@@ -187,6 +187,10 @@ async function customerReplyChecks(label, t, theirWords, ownSubject) {
   var tK = staffCase('K', ticketBy(function (t) { return /^Short sign-in links: /.test(t.subject); }), ['Somebody may be guessing']);
   if (tK) tK.contact_email = 'sam@example.com';
 
+  /* A RUN OF OURS AHEAD OF A REAL ENQUIRY (review S1): 120 alert tickets, older than the enquiry, in the same sales web_form
+     listing. Filtered only after limit=100 they would hide it; left out by the query they cannot. */
+  for (var q = 0; q < 120; q++) DB.vp_help_tickets.push({ id: U(7000 + q), ticket_no: 5000 + q, brand: 'venueplay', category: 'sales', channel: 'web_form',
+    status: 'new', subject: (q % 2 ? 'Sign-in texts: a cap was reached (hosts)' : 'Sign-up to check: Pub ' + q + ' (4000)'), message: 'ours', created_at: NOW() });
   print('CONTROLS: THE CUSTOMER\'S OWN WORDS (made by the real routes)');
   var nC = DB.vp_help_tickets.length;
   await call(handleContact, null, { name: 'Lee Customer', email: 'lee@commercial.example', venue: 'The Commercial Hotel', postcode: '2484', message: 'How much is it for two venues, and can we try it first?' });
@@ -207,6 +211,8 @@ async function customerReplyChecks(label, t, theirWords, ownSubject) {
   var listed = ((lst.body && lst.body.tickets) || []).map(function (x) { return x.ticket_no; });
   var ours = [tA, tB, tC, tG, tK].filter(Boolean);
   check('the listing still carries the customer\'s website enquiry (the gate cannot pass on an empty list)', lst.status === 200 && tWeb && listed.indexOf(tWeb.ticket_no) !== -1, [lst.status, listed]);
+  check('120 of ours ahead of it do not push the real enquiry off the list (the query leaves ours out, not a filter after limit=100)',
+    lst.status === 200 && tWeb && listed.indexOf(tWeb.ticket_no) !== -1 && listed.filter(function (n) { return n >= 5000 && n < 5120; }).length === 0, listed.slice(0, 5));
   check('no hold, link-ended, more-info or alert ticket of ours is listed', ours.length === 5 && ours.every(function (t) { return listed.indexOf(t.ticket_no) === -1; }), [listed, ours.map(function (t) { return t.ticket_no; })]);
   var longBody = 'Hi Sam, thanks for signing up to venueplay. Here is everything you need to get your first game going tonight at the pub.';
   var one = await call(vpaAutopilotHelpTicket, null, {}, { method: 'GET', headers: { 'X-Autopilot-Key': KEY }, url: 'https://api.venueplay.com.au/autopilot/help/ticket?id=' + (tA && tA.id) });
@@ -216,6 +222,13 @@ async function customerReplyChecks(label, t, theirWords, ownSubject) {
   check('the autopilot cannot reply on one of ours, and nothing is sent', ap.status === 404 && sent.length === sentBefore, [ap, sent.length - sentBefore]);
   var apOk = await call(vpaAutopilotHelpTicket, null, {}, { method: 'GET', headers: { 'X-Autopilot-Key': KEY }, url: 'https://api.venueplay.com.au/autopilot/help/ticket?id=' + (tWeb && tWeb.id) });
   check('the customer\'s own website enquiry is still the autopilot\'s to read', apOk.status === 200 && apOk.body.ticket && apOk.body.ticket.ticket_no === tWeb.ticket_no, apOk);
+
+  print('THE STAFF ALERT EMAIL: REPLY ON ONE OF OURS GOES TO OUR MAILBOX, NEVER THE CUSTOMER (review S3)');
+  function alertFor(t) { return t && sent.filter(function (m) { return m.headers && m.headers['X-VP-Help'] === 'alert' && (m.subject || '').indexOf('#' + t.ticket_no) !== -1; })[0]; }
+  var alA = alertFor(tA), alC = alertFor(tC), alEm = alertFor(tEm);
+  check('the alert for a held sign-up (staff text, the customer\'s address on the ticket) has Reply-To hello@venueplay.com.au', !!alA && alA.reply_to === 'hello@venueplay.com.au', alA && [alA.subject, alA.reply_to]);
+  check('the alert for a link-ended ticket too', !!alC && alC.reply_to === 'hello@venueplay.com.au', alC && [alC.subject, alC.reply_to]);
+  check('the alert for a customer\'s own email still has Reply-To the customer (unchanged)', !!alEm && alEm.reply_to === 'pat@pub.example', alEm && [alEm.subject, alEm.reply_to]);
 
   print('HQ REPLY ON EACH OF OURS: NOTHING OF OURS IN THE EMAIL, SUBJECT "Your request"');
   await staffReplyChecks('A held sign-up', tA);
@@ -259,22 +272,39 @@ async function customerReplyChecks(label, t, theirWords, ownSubject) {
     'venueplay-game.js': { coasterFlagTicket: 'Coaster page: ', coasterPlayAlert: 'NEW LEAD: Coaster Trivia played at ' },
     'venueplay-sms-hook.js': { smsgAlert: 'param' },
   };
+  /* EVERY TICKET WRITE, IN ANY FORM (review S2, 2 Dec 2026): a helpInsertTicket call, any call that hands the ticket table a row
+     (vpaInsert, sbInsert, any helper: env, 'vp_help_tickets', then a row; a helper named for a read, patch or delete is not a
+     write), or a raw REST URL to it. Each is
+     charged to the top-level function, const or arrow it sits in, and each creator's NUMBER of writes is pinned below, so a
+     second write inside a listed creator, a direct insert, or an arrow creator turns this red until it is classified. */
+  var WRITERS = { 'venueplay-api-FULL.js': { helpInsertTicket: 4 } };   // the one writer: its 4 inserts (with/without migration 129, junk)
   var sites = [];
   Object.keys(OURS).forEach(function (file) {
-    var src = readFile('venueplay-backend/worker/' + file), lines = src.split('\n'), fn = '';
+    var src = readFile('venueplay-backend/worker/' + file), lines = src.split('\n'), fn = '(top of file)';
     for (var n = 0; n < lines.length; n++) {
-      var L = lines[n], fm = /^(?:async )?function ([A-Za-z0-9_]+)\s*\(/.exec(L);
+      var L = lines[n];
+      var fm = /^(?:export\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z0-9_$]+)\s*\(/.exec(L)
+        || /^(?:export\s+)?(?:const|let|var)\s+([A-Za-z0-9_$]+)\s*=\s*(?:async\b|function\b|\(|[A-Za-z0-9_$]+\s*=>)/.exec(L)
+        || /^([A-Za-z0-9_$]+)\s*=\s*(?:async\b|function\b|\([^)]*\)\s*=>|[A-Za-z0-9_$]+\s*=>)/.exec(L);
       if (fm) fn = fm[1];
-      var writes = /helpInsertTicket\(env\b/.test(L) && !/^(?:async )?function helpInsertTicket/.test(L)
-        || /sbInsert\(env, 'vp_help_tickets'/.test(L) || /'\/rest\/v1\/vp_help_tickets'/.test(L);
+      var writes = (/\bhelpInsertTicket\s*\(/.test(L) && !/function\s+helpInsertTicket\s*\(/.test(L) && !/typeof helpInsertTicket/.test(L))
+        || ((/([A-Za-z0-9_$.]+)\s*\(\s*[A-Za-z0-9_$.]+\s*,\s*['"`]vp_help_tickets['"`]\s*,\s*[{\[A-Za-z_$(]/.exec(L) || [])[1] || '').replace(/^$/, '\u0000').search(/select|get|read|seen|patch|delete|count|head|\u0000/i) < 0
+        || /\/rest\/v1\/vp_help_tickets\b/.test(L);
       if (!writes) continue;
       var callText = lines.slice(Math.max(0, n - 6), n + 14).join('\n');   // a title built just before the call counts
       var ch = /channel: (?:[^,]*\? )?'([a-z_]+)'/.exec(callText);
       sites.push({ file: file, fn: fn, line: n + 1, channel: ch ? ch[1] : '', text: callText });
     }
   });
+  var perFn = {};
+  sites.forEach(function (s) { var k = s.file + ' ' + s.fn; perFn[k] = (perFn[k] || 0) + 1; });
+  var countBad = Object.keys(perFn).filter(function (k) { var f = k.split(' ')[0], fnm = k.split(' ')[1];
+    var want = (WRITERS[f] && WRITERS[f][fnm]) || 1; return perFn[k] !== want; });
+  check('each creator writes exactly the number of tickets pinned here (one each; helpInsertTicket 4): a second write inside a listed creator is red until classified',
+    countBad.length === 0, countBad.map(function (k) { return k + ' x' + perFn[k]; }));
+  sites = sites.filter(function (s) { return !(WRITERS[s.file] && WRITERS[s.file][s.fn]); });
   var api = API_SRC;
-  check('the scan finds every ticket made today (20 places on this branch; a scan that finds none proves nothing)', sites.length >= 20, sites.map(function (s) { return s.fn; }));
+  check('the scan finds every ticket made today (20 creators on this branch; a scan that finds none proves nothing)', sites.length >= 20, sites.map(function (s) { return s.fn; }));
   var unlisted = sites.filter(function (s) { return !CUSTOMER[s.fn] && !OURS[s.file][s.fn]; });
   check('every ticket made in the three Workers is named here as the customer\'s words or ours (a new creator must be added to one list, and ours to HELP_STAFF_TITLES)',
     unlisted.length === 0, unlisted.map(function (s) { return s.file + ':' + s.line + ' ' + s.fn; }));

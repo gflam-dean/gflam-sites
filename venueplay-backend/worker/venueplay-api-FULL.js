@@ -3459,10 +3459,13 @@ async function vpaAutopilotHelpTickets(request, env, json) {
   const asked = Date.parse(url.searchParams.get('since') || '');
   const since = new Date(isFinite(asked) && asked > floor ? asked : floor).toISOString();
   try {
-    const rows = await vpaReadPage(env, 'vp_help_tickets', 'brand=eq.venueplay&category=eq.sales&channel=eq.web_form'
+    /* OURS ARE LEFT OUT IN THE QUERY (review S1, 2 Dec 2026): filtered only after limit=100, a run of 100 holds and alerts would
+       hide every real enquiry behind them until the 30-day floor passed them (the Mac moves its cursor on what it is given). */
+    const notOurs = 'and=(' + HELP_STAFF_TITLES.map((p) => 'subject.not.like.' + JSON.stringify(p + '*')).join(',') + ')';
+    const rows = await vpaReadPage(env, 'vp_help_tickets', 'brand=eq.venueplay&category=eq.sales&channel=eq.web_form&' + notOurs.replace(/[ "]/g, encodeURIComponent)
       + '&created_at=gte.' + encodeURIComponent(since) + '&select=*&order=created_at.asc,id.asc&limit=100');
     const out = [];
-    for (const t of rows) if (vpaWebTicketIsSale(t)) out.push(await vpaWebTicketFacts(env, t));   // tickets we wrote are never listed
+    for (const t of rows) if (vpaWebTicketIsSale(t)) out.push(await vpaWebTicketFacts(env, t));   // tickets we wrote are never listed (and checked again here)
     return json({ ok: true, since: since, tickets: out });
   } catch (e) {
     return json({ error: 'Could not read the help desk: ' + String(e && e.message || e).slice(0, 200) }, 503);
@@ -25481,7 +25484,7 @@ function helpThreadDate(iso) {
    subject. Those tickets are now never quoted, their reply's subject is "Your request", and the prospect autopilot never
    lists or answers one. Matched by facts already on the row, so tickets already in the database are covered and nothing
    is lost: HQ still sees every word. A CLOSED LIST: every creator that writes staff text is named here, and
-   tools/test-help-thread-staff.js scans the Workers for every ticket made and fails on one that is in neither this list
+   venueplay-backend/worker/help-thread-staff.test.js scans the Workers for every ticket made and fails on one that is in neither this list
    nor its own list of customer-written creators. Phone and manual tickets are always ours (HQ typed them, or a sweep). */
 const HELP_STAFF_CHANNELS = ['phone', 'manual'];
 const HELP_STAFF_TITLES = [
@@ -25864,7 +25867,8 @@ async function helpNotifyStaff(env, ticket, venueName, lead) {
       '<p style="margin-top:16px"><a href="https://www.venueplay.com.au/app/hq.html#help-' + ticket.ticket_no + '">Open it in HQ</a>. ' +
       'Reply from HQ so the answer is kept on the ticket.</p></div>';
     return await helpSendEmail(env, { to: to, from: HELP_BRAND_LABEL[brand] + ' Help Desk <hello@send.' + brand + '.com.au>',
-      reply_to: ticket.contact_email || 'hello@' + brand + '.com.au',
+      /* A ticket WE wrote carries staff text: Reply on its alert goes to our own mailbox, never the customer (review S3, 2 Dec 2026). */
+      reply_to: (helpStaffWrote(ticket) ? '' : ticket.contact_email) || 'hello@' + brand + '.com.au',
       subject: helpAlertSubject(ticket, lead),
       html: vpaStaffCard(html, helpAlertSubject(ticket, lead), ticket.priority === 'urgent' ? 'urgent' : 'action'), headers: { 'X-VP-Help': 'alert', 'Auto-Submitted': 'auto-generated' } });   // Auto-Submitted: a staff out-of-office must not answer the (possibly spoofed) sender in Reply-To
   } catch (e) { return false; }
