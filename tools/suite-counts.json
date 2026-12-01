@@ -1616,7 +1616,7 @@
   "counted_by": "lines"
  },
  "tools/test-screens-14-oct.js": {
-  "checks": 39,
+  "checks": 48,
   "counted_by": "lines"
  },
  "tools/test-seat-takeover.js": {

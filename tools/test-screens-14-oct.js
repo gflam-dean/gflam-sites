@@ -42,6 +42,7 @@ print('\n== 1. a volume setting is not a game on air ==');
      a game on air and put SCAN TO PLAY on the wall before the host opened the lobby. A setting is not a game. */
   ok('"sounds" (the trivia console opening) is on it', NOT_ON_AIR.sounds === 1);
   ok('"buzzer" (the trivia console opening, or answering a TV hello) is on it', NOT_ON_AIR.buzzer === 1);
+  ok('"countdown" (the trivia console opening with saved prefs, or answering a TV hello) is on it', NOT_ON_AIR.countdown === 1);
   ok('CONTROL: "started" and "question" still put a game on air', !NOT_ON_AIR.started && !NOT_ON_AIR.question);
 })();
 
@@ -179,6 +180,83 @@ print('\n== 6. an idle bingo lobby gives the wall up to a game actually being pl
   finished = true; calls = [];
   f({ t: 'drawing' }, 'raffle', 'bingo', { phase: 'win', called: [5, 12] }, onAir, onGameMode);
   ok('a raffle drawing takes the wall off a FINISHED bingo winner (12 Nov 2026, FINDINGS R3/R7)', calls.join() === 'raffle!', calls.join());
+})();
+
+/* 7. A SETTING SAID BEFORE OPEN LOBBY IS NOT A GAME ON AIR (1 Dec 2026).
+   The trivia countdown sound switch (t:"countdown") is said by the console the moment it opens with the venue's saved
+   game_prefs, and to every TV hello. It was not on tv.html's NOT_ON_AIR, so a TV on the ads took the wall for TRIVIA,
+   SCAN TO PLAY on the second open (trivia-reopen-tv RED on games/g2-day-v3-285). The same fault as sounds and buzzer on
+   16 Nov. This runs the TV's real decision with its real onAir and NOT_ON_AIR, then guards the NEXT setting: every type a
+   console can say before Open lobby must be on NOT_ON_AIR, and every type a console sends at all must be named, either on
+   NOT_ON_AIR or on ON_AIR_TYPES below, so a new message type cannot reach a venue's wall unclassified. */
+print('\n== 7. a setting the console says before Open lobby leaves the TV on the ads (1 Dec 2026) ==');
+(function () {
+  var m = /var NOT_ON_AIR = \{[\s\S]*?\};/.exec(TV);
+  var NOT_ON_AIR = m ? (new Function(m[0] + ' return NOT_ON_AIR;'))() : {};
+  var onAir = (new Function('NOT_ON_AIR', lift(TV, 'onAir', 'tv.html') + ' return onAir;'))(NOT_ON_AIR);
+  var i = TV.indexOf('var idleBingo = ');
+  var body = TV.slice(i, TV.indexOf('onGameMode(game, true);', i) + 'onGameMode(game, true);'.length);
+  var calls = [];
+  function onGameMode(g, force) { calls.push(g + (force ? '!' : '')); }
+  function enterEmbed(g) { calls.push(g + '=>'); }
+  var f0 = new Function('m', 'game', 'tvMode', 'state', 'onAir', 'onGameMode', 'bingoFinished', 'bingoWinUp', 'enterEmbed', body);
+  function onAds(msg) { calls = []; f0(msg, 'trivia', 'ads', null, onAir, onGameMode, function () { return false; }, function () { return false; }, enterEmbed); return calls.join(); }
+  ok('a countdown switch (off) said on open leaves the TV on the ads', onAds({ t: 'countdown', on: false }) === '', calls.join());
+  ok('a countdown switch (on) said to a TV hello leaves the TV on the ads', onAds({ t: 'countdown', on: true }) === '', calls.join());
+  ok('CONTROL: a trivia question on the trivia channel still takes the TV off the ads', onAds({ t: 'question', qseq: 1 }) === 'trivia', calls.join());
+
+  /* ---- what the consoles say ---- */
+  var RHOST = find('venueplay/app/raffle/host.html');
+  var BHOST = find('venueplay/app/members/host.html');
+  var TVCLAIM = find('venueplay/app/vp-tvclaim.js');
+  function uncomment(s) { return s.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/(^|[\s;{}),])\/\/[^\n]*/g, '$1'); }
+  function types(s) { var out = {}, re = /(^|[^\w$])t\s*:\s*["']([a-z_]+)["']/g, x; s = uncomment(s); while ((x = re.exec(s))) out[x[2]] = 1; return out; }
+  function block(s, anchor) {   // the { ... } that follows anchor, braces matched
+    var a = s.indexOf(anchor); if (a < 0) return '';
+    var k = s.indexOf('{', a + anchor.length - 1), d = 0, st = k;
+    do { if (s[k] === '{') d++; else if (s[k] === '}') d--; k++; } while (d > 0 && k < s.length);
+    return s.slice(st, k);
+  }
+  function without(s, head) {   // drop every `head{ ... }` (a branch that only runs once a game is on)
+    var a; while ((a = s.indexOf(head)) >= 0) { var b = block(s.slice(a), head); s = s.slice(0, a) + s.slice(a + head.length - 1 + b.length); }
+    return s;
+  }
+  function upTo(s, stop) { var k = s.indexOf(stop); return k < 0 ? '' : s.slice(0, k); }
+
+  /* BEFORE OPEN LOBBY: what each console can say while it is still on its setup screen. */
+  var tHello = without(block(THOST, 'if(m.hello){'), 'if(G.status!=="setup"){');
+  var tPrefs = upTo(lift(THOST, 'applyTriviaPrefs', 'trivia/host.html'), 'if(!p || G.status!=="setup") return;');
+  var tSet = lift(THOST, 'setCountdown', 'trivia/host.html') + lift(THOST, 'setSounds', 'trivia/host.html') + lift(THOST, 'buzzChanged', 'trivia/host.html');
+  var mHello = without(block(MHOST, 'if(m && m.hello){'), 'if(G.status==="lobby" || G.status==="running"){');
+  var mVol = lift(MHOST, 'setRoomVolume', 'musical/host.html');
+  var rHello = upTo(block(RHOST, 'if(m.hello){'), 'if(!TVC.onAir()) return;');
+  var bHello = upTo(block(BHOST, 'if(m.hello){'), 'if(!TVC.onAir()) return;');
+  ok('found what every console says before Open lobby (trivia hello, prefs and switches; musical hello and volume; raffle and members hello)',
+     tHello.length > 80 && tPrefs.length > 200 && tSet.length > 200 && mHello.length > 80 && mVol.length > 50 && rHello.length > 20 && bHello.length > 20,
+     [tHello.length, tPrefs.length, tSet.length, mHello.length, mVol.length, rHello.length, bHello.length].join(','));
+  var early = types(tHello + tPrefs + tSet + mHello + mVol + rHello + bHello);
+  var notOff = Object.keys(early).filter(function (t) { return !NOT_ON_AIR[t]; });
+  ok('everything a console says before Open lobby is on NOT_ON_AIR (the switches, presence and the session)', notOff.length === 0, 'missing: ' + notOff.join(', ') + ' of ' + Object.keys(early).sort().join(', '));
+  ok('CONTROL: the before-Open-lobby read sees the countdown switch', early.countdown === 1);
+
+  /* EVERY TYPE, ANYWHERE IN A CONSOLE, IS NAMED. These are the ones that DO mean a game is on (or, for state, are judged
+     on what they carry). Each is said only from a lobby, a game or a draw the host has started. A new type not on either
+     list goes red here: put it on NOT_ON_AIR in tv.html if it is a setting or housekeeping, or here if it is play. */
+  var ON_AIR_TYPES = {
+    mode: 1,          // the host claiming the wall: a lobby opened, a draw, "Put it on the TV" (decided before onAir)
+    state: 1,         // judged in onAir by active / playing (musical, members); raffle's carries neither
+    started: 1, question: 1, lock: 1, reveal: 1, closed: 1, handin: 1, roundanswers: 1, leaderboard: 1, podium: 1,
+    nobody: 1, finale: 1, intro: 1, roundintro: 1, ta_reveal: 1, paperwait: 1, answered: 1,   // trivia, a quiz on
+    rename: 1,        // to one phone that joined an open lobby, on the players' channel
+    played: 1, clipctl: 1, claim_pending: 1, carryon: 1, resume: 1, winner: 1,                // musical, a game on
+    drawing: 1, pick: 1, claimed: 1, redraw: 1, rollover: 1                                    // raffle and members draws
+  };
+  var all = {}, src = { 'trivia': THOST, 'musical': MHOST, 'raffle': RHOST, 'members': BHOST, 'vp-tvclaim.js': TVCLAIM };
+  Object.keys(src).forEach(function (k) { var t = types(src[k]); Object.keys(t).forEach(function (x) { (all[x] = all[x] || []).push(k); }); });
+  var unnamed = Object.keys(all).filter(function (t) { return !NOT_ON_AIR[t] && !ON_AIR_TYPES[t]; });
+  ok('every message type the four consoles send is named: on NOT_ON_AIR or on ON_AIR_TYPES',
+     unnamed.length === 0, 'unnamed: ' + unnamed.map(function (t) { return t + ' (' + all[t].join('/') + ')'; }).join(', '));
+  ok('CONTROL: the whole-console read sees the trivia question, the musical song and the raffle draw', !!(all.question && all.played && all.drawing));
 })();
 
 print('');
