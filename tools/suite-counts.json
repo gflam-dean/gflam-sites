@@ -339,12 +339,24 @@
   "checks": 58,
   "counted_by": "lines"
  },
+ "tools/host-plan-page-in-chrome.test.py": {
+  "checks": 43,
+  "counted_by": "lines"
+ },
+ "tools/host-console-plan-in-chrome.test.py": {
+  "checks": 41,
+  "counted_by": "lines"
+ },
  "tools/host-quiet-in-chrome.test.py": {
   "checks": 39,
   "counted_by": "lines"
  },
  "tools/hosted-by-in-chrome.test.py": {
   "checks": 1086,
+  "counted_by": "lines"
+ },
+ "tools/hosted-by-plan-tv-in-chrome.test.py": {
+  "checks": 33,
   "counted_by": "lines"
  },
  "tools/hq-feedback-in-chrome.test.py": {

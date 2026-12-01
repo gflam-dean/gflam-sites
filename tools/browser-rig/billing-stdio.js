@@ -148,6 +148,16 @@ globalThis.fetch = function (url, opts) {
     var hb235 = JSON.stringify(hg235);
     return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve(JSON.parse(hb235)); }, text: function () { return Promise.resolve(hb235); } });
   }
+  /* THE HOST'S LOGO SAVE READS ITS ROW BACK TOO (1 Dec 2026, tools/host-plan-page-in-chrome.test.py): vphLogoSave PATCHes
+     vp_host_brands with the default Prefer return=representation and answers "The logo uploaded but did not save" when no
+     row comes back. Same shape as the block above, for that one table, only when that Prefer is sent. */
+  var hpBrand = /\/rest\/v1\/vp_host_brands\?(.*)$/.exec(u);
+  if (m === 'PATCH' && hpBrand && /return=representation/.test(String(((opts && opts.headers) || {}).Prefer || ''))) {
+    var hqB = parseQ(hpBrand[1]), hsB = JSON.parse(String(opts.body || '{}')), hgB = [];
+    tbl('vp_host_brands').forEach(function (r) { if (match(r, hqB)) { for (var bk in hsB) r[bk] = hsB[bk]; hgB.push(r); } });
+    var hbB = JSON.stringify(hgB);
+    return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve(JSON.parse(hbB)); }, text: function () { return Promise.resolve(hbB); } });
+  }
   /* THE SCREEN ROW IS AN UPSERT ON venue_id (resolution=merge-duplicates): merge it, as PostgREST does.
      The rig's fake database appends every POST, which left a page reading back the venue's FIRST row. */
   if (m === 'POST' && /\/rest\/v1\/vp_venue_screen(\?|$)/.test(u)) {
