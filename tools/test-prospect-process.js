@@ -113,9 +113,10 @@ async function prospect(o, signedInMs, rate, source) {
   return { v: v, row: function () { return DB.vp_prospects.filter(function (p) { return p.venue_id === v.id; })[0]; } };
 }
 var REM = function () { return sent.filter(function (m) { return /first month|How is venueplay going/.test(m.subject || '') && !/^venueplay · /.test(m.subject || ''); }); };
+function VPA_PROCESS_SELF_DAYS_T() { var m = /const VPA_PROCESS_SELF_DAYS = (\[[^\]]*\])/.exec(readFile('venueplay-backend/worker/venueplay-api-FULL.js')); return m ? JSON.parse(m[1]) : null; }
 function sms(vid, step, text) { return call('/autopilot/prospect/process-sms', { venue_id: vid, step: step, text: text }, AP); }
-var T6 = "venueplay: Hi Sam, it's Harry. We noticed you've logged in and had a look around. Let us know if you need a hand, happy to show you on FaceTime or Zoom. Need help? Call 07 5228 3667. Opt out: {stop}";
-function T3(price, std) { return "venueplay: Hi Sam, it's Harry. Your first month at Process Hotel ends Wed 9 December. " + (price ? "Add your card by then to keep " + price + " a player (it's " + (std || '$3.00') + " a player after that)." : 'Add your card in Account at venueplay.com.au/app to keep games on.') + ' Need help? Call 07 5228 3667. Opt out: {stop}'; }
+var T6 = "venueplay: Hi Sam, six days into your free trial, we hope you've had a chance to look around. Need any support, like a phone call or a Zoom? Call us on 07 5228 3667. Opt out: {stop}";
+function T3(price, std) { return "venueplay: Hi Sam, your first month at Process Hotel ends Wed 9 December. " + (price ? "Add your card by then to keep " + price + " a player (it's " + (std || '$3.00') + " a player after that)." : 'Add your card in Account at venueplay.com.au/app to keep games on.') + ' Need help? Call 07 5228 3667. Opt out: {stop}'; }
 
 (async function () {
   var SIGNIN = bne(2026, 11, 2, 10, 0);
@@ -140,9 +141,16 @@ function T3(price, std) { return "venueplay: Hi Sam, it's Harry. Your first mont
   var S = await prospect({}, SIGNIN, 2.5, 'self');
   var o = await vpaProspectReminderSweep(ENV, bne(2026, 11, 5, 10, 0));
   check('ON: no day-3 card reminder to the venue we set up (the Mac sends day 6 instead)', REM().filter(function (m) { return m.to[0] === H.row().email; }).length === 0 && o.process_skipped >= 1, o);
-  check('ON: the self sign-up still gets its day-3 reminder', REM().filter(function (m) { return m.to[0] === S.row().email; }).length === 1, REM().map(function (m) { return m.to[0]; }));
+  check('ON (INBOX 1034 item 7): the self sign-up gets NO day-3 card email any more', REM().filter(function (m) { return m.to[0] === S.row().email; }).length === 0, REM().map(function (m) { return m.to[0]; }));
+  await vpaProspectReminderSweep(ENV, bne(2026, 11, 17, 10, 0));
+  check('ON (1034 item 7): the self sign-up gets ONE reminder on day 15 (Tue 17 Nov)', REM().filter(function (m) { return m.to[0] === S.row().email; }).length === 1 && S.row().reminders_sent.indexOf(15) !== -1, S.row().reminders_sent);
+  await vpaProspectReminderSweep(ENV, bne(2026, 11, 18, 10, 0));
+  check('...and nothing the next day', REM().filter(function (m) { return m.to[0] === S.row().email; }).length === 1);
+  check('the self sign-up plan is day 15, 23 and 30 (weekends moved as before)', vpaReminderPlan(SIGNIN, VPA_PROCESS_SELF_DAYS_T()).map(function (r) { return r.day + '@' + r.date; }).join(' ') === '15@2026-11-17 23@2026-11-25 30@2026-12-02',
+    vpaReminderPlan(SIGNIN, VPA_PROCESS_SELF_DAYS_T()).map(function (r) { return r.day + '@' + r.date; }).join(' '));
   await vpaProspectReminderSweep(ENV, bne(2026, 11, 25, 10, 0)); await vpaProspectReminderSweep(ENV, bne(2026, 12, 2, 10, 0));
   check('ON: no one-week-left and no last-day reminder to it either, and nothing claimed in its reminders_sent', REM().filter(function (m) { return m.to[0] === H.row().email; }).length === 0 && H.row().reminders_sent.length === 0, H.row().reminders_sent);
+  check('ON (1034 item 7): the self sign-up got day 15, one week left and the last day: three in all', REM().filter(function (m) { return m.to[0] === S.row().email; }).length === 3, REM().filter(function (m) { return m.to[0] === S.row().email; }).map(function (m) { return m.subject; }));
   await vpaProspectReminderSweep(ENV, bne(2026, 12, 3, 10, 0));
   check('ON: its month ends with no save3 on record: NOT paused, held for HQ (a ticket), as for any venue never warned', H.v.status === 'active' && !H.row().paused_at &&
     DB.vp_admin_audit.some(function (a) { return a.action === 'prospect_pause_held' && a.target === 'venue:' + H.v.id; }), H.row());
@@ -188,14 +196,16 @@ function T3(price, std) { return "venueplay: Hi Sam, it's Harry. Your first mont
   var N0 = await prospect({ name: 'No Deal Hotel' }, SIGNIN, 3.0);
   r = await sms(N0.v.id, 'save3', T3('$3.00'));
   check('a venue on NO deal: any price is refused', r.status === 400 && TEXTS.length === 2, r);
-  r = await sms(N0.v.id, 'day6', T6.replace('happy to show', 'from $2.00, happy to show'));
+  r = await sms(N0.v.id, 'day6', T6.replace('Need any support', 'From $2.00. Need any support'));
   check('a price in a day6 text: refused', r.status === 400, r);
   r = await sms(N0.v.id, 'day6', T6.replace(' Opt out: {stop}', ''));
   check('no opt-out: refused before anything', r.status === 400 && TEXTS.length === 2, r);
-  r = await sms(N0.v.id, 'day6', T6.replace('Need help? Call 07 5228 3667. ', ''));
+  r = await sms(N0.v.id, 'day6', T6.replace(' Call us on 07 5228 3667.', ''));
   check('no help line: refused', r.status === 400, r);
   r = await sms(N0.v.id, 'day6', T6 + ' {link}');
   check('a {link}: refused (signed-in venues sign in by code)', r.status === 400, r);
+  r = await sms(N0.v.id, 'day6', T6.replace('Need any support', 'A free Zoom'));
+  check('"free" anywhere but Dean\'s "six days into your free trial": refused', r.status === 400, r);
   r = await sms(N0.v.id, 'day9', T6);
   check('an unknown step: refused', r.status === 400, r);
   at(bne(2026, 11, 20, 12, 30));
@@ -224,6 +234,45 @@ function T3(price, std) { return "venueplay: Hi Sam, it's Harry. Your first mont
   var Q = await prospect({ name: 'Quiet Hotel' }, SIGNIN, null);
   r = await sms(Q.v.id, 'day6', T6);
   check('texts switched off at the Worker: 503 sms_off, it stays queued on the Mac', r.status === 503 && r.body.sms_off === true, r);
+
+  section('4b. ON (INBOX 1034 item 8): the hello@ email for a prospect HQ set up by hand (no thread)');
+  ENV.PROSPECT_SMS_ON = 'on';
+  var E6 = "Hi Sam,\n\nSix days into your free trial, we hope you've had a chance to have a look around. Do you need any other support, like a phone call or a Zoom?\n\nSing out if you need a hand: just reply here, or call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).\n\nDon't want these reminders? {stop}\n\nCheers,\nHarry Finch\nvenueplay\nvenueplay.com.au";
+  var HM = await prospect({ name: 'Hand Made Hotel' }, SIGNIN, 2.0);
+  var before = sent.length;
+  r = await call('/autopilot/prospect/process-email', { venue_id: HM.v.id, step: 'day6', subject: 'How is venueplay going at Hand Made Hotel?', text: E6 }, AP);
+  var em = sent[sent.length - 1] || {};
+  check('day6 by email: sent once from plain venueplay hello@, replies to hello@, to their email, their own stop link in place of {stop}, signed by the account manager',
+    r.status === 200 && sent.length === before + 1 && em.from === 'venueplay <hello@send.venueplay.com.au>' && em.to[0] === HM.row().email &&
+    /\/stop\/[0-9a-f]{48}/.test(em.html) && em.html.indexOf('{stop}') === -1 && em.html.indexOf('Harry Finch') !== -1, [r, em.from, em.to]);
+  r = await call('/autopilot/prospect/process-email', { venue_id: HM.v.id, step: 'day6', subject: 'How is venueplay going at Hand Made Hotel?', text: E6 }, AP);
+  check('twice: refused, never twice', r.status === 409 && sent.length === before + 1, r);
+  var E3 = E6.replace("Six days into your free trial, we hope you've had a chance to have a look around. Do you need any other support, like a phone call or a Zoom?",
+    'Your first month ends on Wed 9 December. You started your first month in time for $2.00 a player. If there is no card on your account by Wed 9 December, you lose that discount and it is $3.00 a player after that.');
+  r = await call('/autopilot/prospect/process-email', { venue_id: HM.v.id, step: 'save3', subject: 'Your first month at Hand Made Hotel ends Wed 9 December', text: E3.replace('$2.00', '$2.50') }, AP);
+  check('save3 email with a price that is not their own deal: refused', r.status === 400, r);
+  r = await call('/autopilot/prospect/process-email', { venue_id: HM.v.id, step: 'save3', subject: 'Your first month at Hand Made Hotel ends Wed 9 December', text: E3 }, AP);
+  check('save3 email with THEIR OWN $2.00: sent, and the venue counts as warned', r.status === 200 && HM.row().reminders_sent.indexOf(27) !== -1, [r, HM.row().reminders_sent]);
+  r = await call('/autopilot/prospect/process-email', { venue_id: HM.v.id, step: 'day6', subject: 'x', text: E6.replace(' {stop}', '') }, AP);
+  check('no {stop}: refused', r.status === 400, r);
+
+  section('4c. ON (INBOX 1034 item 6): a first-month cancel with no card gets "your first month ends" 3 days before');
+  unpin(); world(); ENV.VPA_PROSPECT_PROCESS = '1'; delete ENV.TRIAL_END_NOTE;
+  var CX = await prospect({ name: 'Cancel Hotel' }, SIGNIN, null);
+  CX.row().cancelled_at = new Date(bne(2026, 11, 10, 10, 0)).toISOString();
+  var tn = function () { return sent.filter(function (m) { return /^Your first month ends/.test(m.subject || ''); }); };
+  await vpaProspectReminderSweep(ENV, bne(2026, 11, 26, 10, 0));
+  check('Thu 26 Nov (6 days before the Wed 2 Dec end): not yet', tn().length === 0, sent.map(function (m) { return m.subject; }));
+  await vpaProspectReminderSweep(ENV, bne(2026, 11, 27, 10, 0));
+  check('Fri 27 Nov: 3 days before Mon 30 Nov? no: the end is Wed 2 Dec, so 3 days before is Sun 29 Nov, moved back to Fri 27 Nov: sent once', tn().length === 1, sent.map(function (m) { return m.subject; }));
+  await vpaProspectReminderSweep(ENV, bne(2026, 11, 30, 10, 0));
+  check('...once only', tn().length === 1);
+  delete ENV.VPA_PROSPECT_PROCESS; world();
+  var CX2 = await prospect({ name: 'Cancel Hotel Two' }, SIGNIN, null);
+  CX2.row().cancelled_at = new Date(bne(2026, 11, 10, 10, 0)).toISOString();
+  await vpaProspectReminderSweep(ENV, bne(2026, 11, 27, 10, 0));
+  check('OFF (and TRIAL_END_NOTE unset): no note, as today', tn().length === 0);
+  ENV.VPA_PROSPECT_PROCESS = '1'; at(bne(2026, 11, 20, 10, 0));
 
   section('5. ON: process-mark (save3 went in their Instantly thread)');
   var M = await prospect({ name: 'Mark Hotel' }, SIGNIN, null);
