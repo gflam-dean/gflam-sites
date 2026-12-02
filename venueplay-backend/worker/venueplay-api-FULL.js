@@ -3332,6 +3332,14 @@ async function vpaAutopilotWaiting(request, env, json) {
   return json({ ok: true, waiting: out });
 }
 
+/* What the Mac may say it did with a decision, and the word the table keeps for each (migration 128's check
+   allows only queued, held, rejected, already and failed). "approved" (2 Dec 2026, INBOX 1026b): the Mac's seed
+   checklist, thread, tier and load taps all report a tap that worked as "approved", and the Mac itself treats it as
+   "queued" (prospect-autopilot.py: result in ('queued', 'approved')). It was refused here, so those rows were never
+   marked done, sat in GET /autopilot/decisions (50 at most) and hid newer taps. Kept as "queued"; the Mac's own note
+   says what happened. Trimmed and lower-cased first. */
+const VPA_DONE_RESULTS = { queued: 'queued', held: 'held', rejected: 'rejected', already: 'already', failed: 'failed', approved: 'queued' };
+
 /* POST /autopilot/decisions/done { folder, round, result, note } */
 async function vpaAutopilotDecisionDone(request, env, json) {
   const no = vpaAutopilotKeyRefusal(request, env, json);
@@ -3340,9 +3348,10 @@ async function vpaAutopilotDecisionDone(request, env, json) {
   if (!_b.ok) return _b.res;
   const b = _b.body || {};
   const folder = String(b.folder || '').trim(), round = parseInt(b.round, 10);
-  const result = String(b.result || '');
+  const said = String(b.result == null ? '' : b.result).trim().toLowerCase();
   if (!VPA_REVIEW_FOLDER_RE.test(folder) || !(round >= 1)) return json({ error: 'folder and round are required.' }, 400);
-  if (['queued', 'held', 'rejected', 'already', 'failed'].indexOf(result) === -1) return json({ error: 'result must be queued, held, rejected, already or failed.' }, 400);
+  if (!Object.prototype.hasOwnProperty.call(VPA_DONE_RESULTS, said)) return json({ error: 'result must be queued, held, rejected, already, failed or approved.' }, 400);
+  const result = VPA_DONE_RESULTS[said];
   let got;
   try {
     got = await vpaReviewPatch(env, 'folder=eq.' + encodeURIComponent(folder) + '&round=eq.' + round + '&' + VPA_REVIEW_DECISIONS_IN + '&applied_at=is.null',
