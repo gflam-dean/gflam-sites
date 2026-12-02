@@ -227,19 +227,52 @@
     var src = img.currentSrc || img.src;
     if (!src || img.__vpToneFor === src) return;
     img.__vpToneFor = src;
-    readTone(src, function (L) {
+    img.__vpTone = null;
+    readTone(src, function (L, S) {
       if ((img.currentSrc || img.src) !== src) return;          /* a newer logo has replaced it */
-      plate(img, L !== null && L < DARK, kind);
+      img.__vpTone = { L: L, S: S };
+      if (kind === "phone") watchLight(img);
+      tonePlate(img, kind);
     });
   }
+  /* A PHONE IN LIGHT MODE (review of INBOX 1023, 2 Dec 2026). The player's light switch (setLight on the three phone
+     pages: body.light) turns the header almost white, and every uploaded logo that was black ink is WHITE by then
+     (memory venue-logo-dark-to-light), so white on white with the name hidden = a BLANK header. On a light phone the
+     printed sign's rule applies instead of the TV's: a logo whose ink is mostly near white (lightShare over LIGHT)
+     sits on a dark plate; a dark or coloured logo needs none. A logo whose colours could not be read (no CORS answer,
+     nothing painted) gets a mid-grey plate that white ink and black ink both show on, so the header is never blank.
+     The dark phone, the TV and the console are exactly as before. */
+  function lightPhone() {
+    try { return !!(d.body && d.body.classList && d.body.classList.contains("light")); } catch (e) { return false; }
+  }
+  function tonePlate(img, kind) {
+    var t = img.__vpTone; if (!t) return;
+    var L = t.L, S = t.S;
+    img.__vpPlateLight = kind === "phone" && lightPhone();
+    if (img.__vpPlateLight) plate(img, (L === null || S === null) ? "grey" : (S > LIGHT ? "dark" : false), kind);
+    else {
+      plate(img, L !== null && L < DARK, kind);
+    }
+  }
+  /* the player flips the switch mid-game: the plate is decided again from the colours already read (no new read) */
+  function watchLight(img) {
+    if (img.__vpLightWired) return;
+    img.__vpLightWired = true;
+    try {
+      if (w.MutationObserver && d.body) new w.MutationObserver(function () {
+        if (img.__vpTone && img.__vpPlateLight !== lightPhone()) tonePlate(img, "phone");
+      }).observe(d.body, { attributes: true, attributeFilter: ["class"] });
+    } catch (e) {}
+  }
+  var PLATES = { "1": "rgba(255,255,255,.8)", dark: "rgba(20,16,25,.92)", grey: "#76767e" };
   function plate(img, on, kind) {
-    var s = img.style;
-    img.setAttribute("data-backing", on ? "1" : "0");
-    if (!on) { s.background = ""; s.padding = ""; s.borderRadius = ""; s.boxSizing = ""; }
+    var s = img.style, k = on === true ? "1" : (on && PLATES[on] ? on : "0");
+    img.setAttribute("data-backing", k);
+    if (k === "0") { s.background = ""; s.padding = ""; s.borderRadius = ""; s.boxSizing = ""; }
     else {
       var p = Math.max(3, Math.round((parseFloat(s.height) || 40) * 0.07));
       s.boxSizing = "content-box"; s.padding = p + "px"; s.borderRadius = Math.round(p * 1.6) + "px";
-      s.background = "rgba(255,255,255,.8)";
+      s.background = PLATES[k];
     }
     try { if (kind !== "phone" && w.VP_FIT) w.VP_FIT(); } catch (e) {}
     sized(img);
@@ -413,6 +446,7 @@
         img.__vpLogoNameEl = nameEl; img.__vpLogoName = name;
         if (src) {
           if (img.__vpLogoSrc !== src) { img.__vpLogoSrc = src; img.src = src; }
+          img.alt = String(name || "").trim();                  /* the name is hidden while the logo shows: a screen reader reads it here */
           img.classList.remove("hidden");
           fit(img, "phone");
         } else {
@@ -425,5 +459,5 @@
     }
   }
 
-  w.VPVenueLogo = { phoneHeader: phoneHeader, safeShare: safeShare, alignMark: alignMark, alignName: alignName, markBox: markBox, headerName: headerName, keepAligned: keepAligned, watch: watch, box: box, limits: limits, fit: fit, lightness: lightness, lightShare: lightShare, readTone: readTone, analyse: analyse, isWide: isWide, inkCover: inkCover, isThin: isThin, BAND_RATIO: BAND_RATIO, THIN: THIN, DARK: DARK, LIGHT: LIGHT, TV: TV, PHONE: PHONE };
+  w.VPVenueLogo = { phoneHeader: phoneHeader, safeShare: safeShare, alignMark: alignMark, alignName: alignName, markBox: markBox, headerName: headerName, keepAligned: keepAligned, watch: watch, box: box, limits: limits, fit: fit, lightness: lightness, lightShare: lightShare, readTone: readTone, lightPhone: lightPhone, PLATES: PLATES, analyse: analyse, isWide: isWide, inkCover: inkCover, isThin: isThin, BAND_RATIO: BAND_RATIO, THIN: THIN, DARK: DARK, LIGHT: LIGHT, TV: TV, PHONE: PHONE };
 })(window, document);

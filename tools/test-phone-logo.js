@@ -93,12 +93,12 @@ var VLOGO = readFile('venueplay/app/vp-venuelogo.js');
 var PAGES = [['venueplay/play.html', 'bingo90', 'bingo'], ['venueplay/app/trivia/play.html', 'trivia', 'trivia'], ['venueplay/app/musical/play.html', 'musical_bingo', 'musical bingo']];
 /* each page really loads /app/vp-venuelogo.js (a script tag), so the suite does too, and says so if one stops */
 PAGES.forEach(function (pg) { check(pg[0] + ' loads /app/vp-venuelogo.js', readFile(pg[0]).indexOf('<script src="/app/vp-venuelogo.js"></script>') >= 0); });
-function bootPage(path) {
+function bootPage(path, noLogoLib) {
   var dom = makeDom('?room=' + VCODE), sb = baseSandbox(dom, 'phone');
   dom.window.crypto = phoneCrypto; sb.crypto = phoneCrypto; sb.globalThis = dom.window;
   sb.fetch = pageFetch();
   ['VPSign', 'VPFollow', 'VPVenueURL', 'VPVenueLogo'].forEach(function (n) { Object.defineProperty(sb, n, { get: function () { return dom.window[n]; }, set: function (v) { dom.window[n] = v; }, configurable: true }); });
-  var pre = SIGN + '\n' + VLOGO + '\n' + (path === 'venueplay/play.html' ? VURL + '\n' : FOLLOW + '\n');
+  var pre = SIGN + '\n' + (noLogoLib ? '' : VLOGO) + '\n' + (path === 'venueplay/play.html' ? VURL + '\n' : FOLLOW + '\n');
   var ex = runPage(pre + inlineScript(path), sb, ['P']);
   ex.dom = dom; ex.$ = function (id) { return dom.document.getElementById(id); };
   return ex;
@@ -134,9 +134,22 @@ function header(ph) {
   world('bingo90', lookalike);
   var look = (await worker('/join/info', { code: VCODE, fresh: 1 })).body;
   check('nor one on a look-alike host with our storage path (it must START with our own storage address)', lookalike.length === LOGO.length && look.logo_url === '', look.logo_url);
-  world('bingo90', ENV.SUPABASE_URL + '/storage/v1/object/public/venue-logos/../x"onerror=1.png');
+  world('bingo90', ENV.SUPABASE_URL + '/storage/v1/object/public/venue-logos/' + VENUE + '/x"onerror=1.png');   /* no .. in it: the .. rule has its own cases below */
   var odd = (await worker('/join/info', { code: VCODE, fresh: 1 })).body;
   check('nor one with odd characters in it, even in our bucket', odd.logo_url === '', odd.logo_url);
+  /* review S1 (2 Dec 2026): a '..' path segment stays on our host but reaches ANOTHER bucket once the browser resolves it */
+  world('bingo90', ENV.SUPABASE_URL + '/storage/v1/object/public/venue-logos/../private/x.png');
+  var dots = (await worker('/join/info', { code: VCODE, fresh: 1 })).body;
+  check('nor one that climbs out of the logo bucket with a .. segment (venue-logos/../private/x.png)', dots.logo_url === '', dots.logo_url);
+  world('bingo90', ENV.SUPABASE_URL + '/storage/v1/object/public/venue-logos/' + VENUE + '/..');
+  var dots2 = (await worker('/join/info', { code: VCODE, fresh: 1 })).body;
+  check('nor one that ENDS in a .. segment (venue-logos/<id>/..)', dots2.logo_url === '', dots2.logo_url);
+  var enc = ['%2e%2e', '%2E%2E', '%2e.'].map(function (e) {
+    world('bingo90', ENV.SUPABASE_URL + '/storage/v1/object/public/venue-logos/' + e + '/private/x.png');
+    return worker('/join/info', { code: VCODE, fresh: 1 }).then(function (r) { return r.body.logo_url; });
+  });
+  var encOut = []; for (var ei = 0; ei < enc.length; ei++) encOut.push(await enc[ei]);
+  check('nor one with an encoded .. (%2e%2e, %2E%2E, %2e.)', encOut.every(function (v) { return v === ''; }), encOut);
   world('bingo90', LOGO); DOWN_TABLE = 'vp_venue_screen';
   var down = (await worker('/join/info', { code: VCODE, fresh: 1 })).body;
   DOWN_TABLE = null;
@@ -172,6 +185,12 @@ function header(ph) {
     DOWN_TABLE = null;
     var h3 = header(ph3);
     check(pg[2] + ' phone, the logo read fails: the name shows and the page still reaches its join screen', !h3.logoShown && h3.nameShown && h3.name === NAME && !!ph3.P && ph3.P.room === VCODE, [h3, ph3.P && ph3.P.room]);
+
+    /* review S3: vp-venuelogo.js never arrived (a stale cache), so phoneHeader throws: the page's catch puts the NAME up */
+    world(pg[1], LOGO);
+    var ph4 = bootPage(pg[0], true); await advance(3000);
+    var h4 = header(ph4);
+    check(pg[2] + ' phone, the logo script never arrived: the header shows the venue\'s name, never blank', !h4.logoShown && h4.nameShown && h4.name === NAME, h4);
   }
 
   print('\npart three: VPVenueLogo.phoneHeader on its own (the one copy every phone uses)');
@@ -193,6 +212,58 @@ function header(ph) {
   check('no header picture element at all never throws', true);
   V.phoneHeader(im, null, LOGO, 'The Pub');
   check('no name element at all never throws, and the logo still shows', im.src === LOGO && !im.classList.contains('hidden'), im.src);
+  var im5 = dom.document.createElement('img'), nm5 = dom.document.createElement('span');
+  V.phoneHeader(im5, nm5, LOGO, ' The Pub ');
+  check('the header picture is named for a screen reader (alt = the venue\'s name, since the name text is hidden)', im5.alt === 'The Pub', im5.alt);
+
+  print('\npart four: a phone in LIGHT mode (the player\'s switch: the header goes almost white)');
+  /* the browser parts readTone needs, faked: a CORS copy of the picture, a canvas that hands back its pixels (or throws,
+     as a tainted canvas does), and the observer that sees body.light change. PIX = each file's one colour. */
+  var PIX = {}, TAINTED = {}, OBS = [];
+  function lightDom() {
+    var D = makeDom(''), W = D.window, mk = D.document.createElement;
+    W.Image = function () { var me = this, src = ''; Object.defineProperty(me, 'src', { get: function () { return src; }, set: function (v) { src = v; me.naturalWidth = 200; me.naturalHeight = 100; if (me.onload) me.onload(); } }); };
+    D.document.createElement = function (t) {
+      var n = mk();
+      if (t === 'canvas') n.getContext = function () { var drawn = ''; return { drawImage: function (p) { drawn = p.src; },
+        getImageData: function (x, y, cw, ch) { if (TAINTED[drawn]) throw new Error('SecurityError: tainted'); var c = PIX[drawn] || [0, 0, 0, 0], a = []; for (var q = 0; q < cw * ch; q++) a.push(c[0], c[1], c[2], c[3]); return { data: a }; } }; };
+      return n;
+    };
+    W.MutationObserver = function (cb) { this.observe = function (t, o) { OBS.push({ cb: cb, t: t, o: o }); }; };
+    (new Function('window', 'document', VLOGO))(W, D.document);
+    return D;
+  }
+  function flip(D, on) { D.document.body.classList.toggle('light', on); OBS.forEach(function (o) { if (o.t === D.document.body) o.cb([{ attributeName: 'class' }]); }); }
+  function shown(D, url, name) {
+    var i = D.document.createElement('img'), n = D.document.createElement('span');
+    D.window.VPVenueLogo.phoneHeader(i, n, url, name || 'The Pub');
+    i.complete = true; i.naturalWidth = 200; i.naturalHeight = 100;
+    (i._on.load || []).forEach(function (f) { f.call(i, { type: 'load' }); });
+    return { img: i, name: n, plate: i.getAttribute('data-backing'), bg: i.style.background };
+  }
+  var WHITE = LOGO.replace('ab12cd', 'white1'), BLACK = LOGO.replace('ab12cd', 'black1'), RED = LOGO.replace('ab12cd', 'red001'), TAINT = LOGO.replace('ab12cd', 'taint1');
+  PIX[WHITE] = [255, 255, 255, 255]; PIX[BLACK] = [10, 10, 12, 255]; PIX[RED] = [220, 30, 40, 255]; TAINTED[TAINT] = true;
+  var DL = lightDom(); DL.document.body.classList.add('light');
+  var wl = shown(DL, WHITE);
+  check('light phone, a WHITE logo (black ink recoloured on upload): it sits on a dark plate, so the header is not blank', wl.plate === 'dark' && wl.bg === DL.window.VPVenueLogo.PLATES.dark && !wl.img.classList.contains('hidden'), [wl.plate, wl.bg]);
+  var bl = shown(DL, BLACK);
+  check('light phone, a DARK logo: no plate (it shows on the light header as it is)', bl.plate === '0' && !bl.bg, [bl.plate, bl.bg]);
+  var rl = shown(DL, RED);
+  check('light phone, a red logo: no plate', rl.plate === '0', rl.plate);
+  var tl = shown(DL, TAINT);
+  check('light phone, a logo whose colours cannot be read (a tainted canvas): a mid-grey plate both white and black ink show on, never a blank header', tl.plate === 'grey' && tl.bg === DL.window.VPVenueLogo.PLATES.grey, [tl.plate, tl.bg]);
+
+  OBS = [];
+  var DD = lightDom();
+  var wd = shown(DD, WHITE), bd = shown(DD, BLACK), td = shown(DD, TAINT);
+  check('DARK phone exactly as before: a white logo no plate, a black logo the pale plate, an unreadable one no plate', wd.plate === '0' && bd.plate === '1' && bd.img.style.background === 'rgba(255,255,255,.8)' && td.plate === '0', [wd.plate, bd.plate, td.plate]);
+  flip(DD, true);
+  check('the player flips to light mode: the white logo gets its dark plate and the black one loses the pale plate, with no new read',
+        wd.img.getAttribute('data-backing') === 'dark' && bd.img.getAttribute('data-backing') === '0' && td.img.getAttribute('data-backing') === 'grey',
+        [wd.img.getAttribute('data-backing'), bd.img.getAttribute('data-backing'), td.img.getAttribute('data-backing')]);
+  flip(DD, false);
+  check('and back to dark: exactly the dark phone again', wd.img.getAttribute('data-backing') === '0' && bd.img.getAttribute('data-backing') === '1' && !wd.img.style.background,
+        [wd.img.getAttribute('data-backing'), bd.img.getAttribute('data-backing')]);
 
   print('\n' + PASS + ' of ' + (PASS + FAILN) + ' checks passed');
   if (FAILN) throw new Error(FAILN + ' phone logo checks failed');
