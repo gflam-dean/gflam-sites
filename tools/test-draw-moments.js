@@ -6,8 +6,9 @@
      1. names say First Last whatever the list holds ("Hollis,Kate"), and split over two rows only when long
      2. the countdown: 4:59 style clock, the band until 10 seconds, the final ten from 10 to 1, zero at 0
      3. the console's clock: starts, tells the TV the seconds left now and every 10 seconds, calls the draw at 0:00 once, cancels quietly or loudly
-     4. BOTH ARE OFF: the Worker takes draw_winner_big and draw_countdown only as true/false, both consoles start them off, save them only once touched,
-        send nothing extra with them off, and no migration or column is involved
+     4. OFF UNTIL CHOSEN, EXCEPT THE RAFFLE COUNTDOWN: the Worker takes draw_winner_big and draw_countdown only as true/false; the members console
+        starts both off; the RAFFLE console starts its countdown ON (Dean 2 Dec 2026, INBOX 1029 (4)) and keeps a saved Off (also after a reload
+        mid-raffle); both save them only once touched, send nothing extra with them off, and no migration or column is involved
      5. SILENT: the sound slots are named and empty ("splitflap-clean-closemic"), nothing plays
      6. older TVs: both files are ES5; no em dash, "roster" or capital-V venueplay
 
@@ -63,7 +64,9 @@ sent.length = 0; H.cancel(); show('cancelling when nothing runs sends nothing', 
 print('\n== 4. both are OFF, and cost no migration ==');
 show('the Worker takes draw_countdown in the raffle prefs and draw_winner_big + draw_countdown in the members prefs, as true/false only', /raffle: \{[\s\S]*?draw_countdown: gpBool[\s\S]*?\},\n  members: \{[\s\S]*?draw_winner_big: gpBool[\s\S]*?draw_countdown:\s+gpBool/.test(WK));
 show('a text value is not a boolean: gpBool drops it', /const gpBool = \(v\) => \(typeof v === 'boolean'\) \? v : undefined;/.test(WK));
-show('both consoles start with them off', /winBig:false, cdOn:false, momentsSet:false/.test(MH) && /cdOn:false, momentsSet:false/.test(RH));
+show('the members console starts with both off', /winBig:false, cdOn:false, momentsSet:false/.test(MH));
+show('the raffle console starts with the countdown ON for a venue that never chose, and nothing saved (Dean 2 Dec 2026, INBOX 1029 (4))', /ticketsFrom:"", cdOn:true, momentsSet:false,/.test(RH) && !/cdOn:false/.test(RH));
+show('the raffle console takes a saved Off or On BEFORE the recovered-raffle return, so a venue that chose Off keeps Off after a reload mid-raffle', /mergeSavedPrizes\(p\.prizes\);[^\n]*\n    if\(typeof p\.draw_countdown==="boolean"\)\{ G\.cdOn=p\.draw_countdown; G\.momentsSet=true; \}[^\n]*\n    if\(G\.recovered\)\{ renderMoments\(\); return; \}/.test(RH));
 show('both consoles save them only once the venue touched them (absent = off, no other venue moves)', /if\(G\.momentsSet\)\{ p\.draw_winner_big=!!G\.winBig; p\.draw_countdown=!!G\.cdOn; \}/.test(MH) && /if\(G\.momentsSet\) p\.draw_countdown=!!G\.cdOn;/.test(RH));
 show('both consoles read them back as booleans only', /typeof p\.draw_winner_big==="boolean"/.test(MH) && /typeof p\.draw_countdown==="boolean"/.test(MH) && /typeof p\.draw_countdown==="boolean"/.test(RH));
 show('with them off the draw, winner and result messages carry nothing extra', /if\(winBigOn\(\)\) obj\.wx=1;\s*if\(G\.cdOn\) obj\.cd=1;/.test(MH) && /function winBigOn\(\)\{ return !!G\.winBig && usualIsFlip\(\) && currentLook\(\)==="flip"; \}/.test(MH) && /if\(G\.cdOn && obj && \(obj\.t==="drawing"/.test(RH));

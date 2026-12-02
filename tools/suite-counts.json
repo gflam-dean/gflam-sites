@@ -244,7 +244,7 @@
   "counted_by": "lines"
  },
  "tools/draw-moments-console-in-chrome.test.py": {
-  "checks": 44,
+  "checks": 49,
   "counted_by": "lines"
  },
  "tools/dropdowns-in-chrome.test.py": {
@@ -968,7 +968,7 @@
   "counted_by": "lines"
  },
  "tools/test-draw-moments.js": {
-  "checks": 51,
+  "checks": 53,
   "counted_by": "lines"
  },
  "tools/test-draws-keep-an-honest-record.js": {
@@ -1036,7 +1036,7 @@
   "counted_by": "lines"
  },
  "tools/test-game-setup-advanced.js": {
-  "checks": 176,
+  "checks": 180,
   "counted_by": "lines"
  },
  "tools/test-game-setup.js": {
@@ -1048,7 +1048,7 @@
   "counted_by": "lines"
  },
  "tools/test-games-answers.js": {
-  "checks": 127,
+  "checks": 128,
   "counted_by": "lines"
  },
  "tools/test-gaming-rules-letters-15-oct.js": {
