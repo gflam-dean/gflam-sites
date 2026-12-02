@@ -112,6 +112,13 @@ async function prospect(o, signedInMs, rate, source) {
   if (f) f.mobile = '0412 345 678';
   return { v: v, row: function () { return DB.vp_prospects.filter(function (p) { return p.venue_id === v.id; })[0]; } };
 }
+/* The Mac's process heartbeat (W3), written straight into the audit table at a given time. The fake database ignores order=, so the
+   older heartbeats are cleared first: the newest is the only one. */
+function hb(ms, day6, save3) {
+  DB.vp_admin_audit = (DB.vp_admin_audit || []).filter(function (a) { return a.action !== 'prospect_process_heartbeat'; });
+  DB.vp_admin_audit.push({ id: 'hb' + ms, action: 'prospect_process_heartbeat', target: 'process', detail: { day3: true, day6: day6 !== false, save3: save3 !== false }, created_at: new Date(ms).toISOString() });
+}
+async function liveSweep(ms) { hb(ms - 3600000); return await vpaProspectReminderSweep(ENV, ms); }
 var REM = function () { return sent.filter(function (m) { return /first month|How is venueplay going/.test(m.subject || '') && !/^venueplay · /.test(m.subject || ''); }); };
 function VPA_PROCESS_SELF_DAYS_T() { var m = /const VPA_PROCESS_SELF_DAYS = (\[[^\]]*\])/.exec(readFile('venueplay-backend/worker/venueplay-api-FULL.js')); return m ? JSON.parse(m[1]) : null; }
 function sms(vid, step, text) { return call('/autopilot/prospect/process-sms', { venue_id: vid, step: step, text: text }, AP); }
@@ -140,21 +147,64 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   world(); ENV.VPA_PROSPECT_PROCESS = '1';
   var H = await prospect({}, SIGNIN, 2.5);
   var S = await prospect({}, SIGNIN, 2.5, 'self');
-  var o = await vpaProspectReminderSweep(ENV, bne(2026, 11, 5, 10, 0));
+  var o = await liveSweep(bne(2026, 11, 5, 10, 0));
   check('ON: no day-3 card reminder to the venue we set up (the Mac sends day 6 instead)', REM().filter(function (m) { return m.to[0] === H.row().email; }).length === 0 && o.process_skipped >= 1, o);
   check('ON (INBOX 1034 item 7): the self sign-up gets NO day-3 card email any more', REM().filter(function (m) { return m.to[0] === S.row().email; }).length === 0, REM().map(function (m) { return m.to[0]; }));
-  await vpaProspectReminderSweep(ENV, bne(2026, 11, 17, 10, 0));
+  await liveSweep(bne(2026, 11, 17, 10, 0));
   check('ON (1034 item 7): the self sign-up gets ONE reminder on day 15 (Tue 17 Nov)', REM().filter(function (m) { return m.to[0] === S.row().email; }).length === 1 && S.row().reminders_sent.indexOf(15) !== -1, S.row().reminders_sent);
-  await vpaProspectReminderSweep(ENV, bne(2026, 11, 18, 10, 0));
+  await liveSweep(bne(2026, 11, 18, 10, 0));
   check('...and nothing the next day', REM().filter(function (m) { return m.to[0] === S.row().email; }).length === 1);
   check('the self sign-up plan is day 15, 23 and 30 (weekends moved as before)', vpaReminderPlan(SIGNIN, VPA_PROCESS_SELF_DAYS_T()).map(function (r) { return r.day + '@' + r.date; }).join(' ') === '15@2026-11-17 23@2026-11-25 30@2026-12-02',
     vpaReminderPlan(SIGNIN, VPA_PROCESS_SELF_DAYS_T()).map(function (r) { return r.day + '@' + r.date; }).join(' '));
-  await vpaProspectReminderSweep(ENV, bne(2026, 11, 25, 10, 0)); await vpaProspectReminderSweep(ENV, bne(2026, 12, 2, 10, 0));
+  await liveSweep(bne(2026, 11, 25, 10, 0)); await liveSweep(bne(2026, 12, 2, 10, 0));
   check('ON: no one-week-left and no last-day reminder to it either, and nothing claimed in its reminders_sent', REM().filter(function (m) { return m.to[0] === H.row().email; }).length === 0 && H.row().reminders_sent.length === 0, H.row().reminders_sent);
   check('ON (1034 item 7): the self sign-up got day 15, one week left and the last day: three in all', REM().filter(function (m) { return m.to[0] === S.row().email; }).length === 3, REM().filter(function (m) { return m.to[0] === S.row().email; }).map(function (m) { return m.subject; }));
-  await vpaProspectReminderSweep(ENV, bne(2026, 12, 3, 10, 0));
+  await liveSweep(bne(2026, 12, 3, 10, 0));
   check('ON: its month ends with no save3 on record: NOT paused, held for HQ (a ticket), as for any venue never warned', H.v.status === 'active' && !H.row().paused_at &&
     DB.vp_admin_audit.some(function (a) { return a.action === 'prospect_pause_held' && a.target === 'venue:' + H.v.id; }), H.row());
+
+  section('2b. ON (Mac fix round W3): the old card reminders stop ONLY while the Mac heartbeat is fresh and says day6 + save3 on');
+  var W3 = async function (setup) {
+    world(); ENV.VPA_PROSPECT_PROCESS = '1';
+    var X = await prospect({}, SIGNIN, null);
+    setup();
+    var o = await vpaProspectReminderSweep(ENV, bne(2026, 11, 5, 10, 0));
+    return { o: o, n: REM().filter(function (m) { return m.to[0] === X.row().email; }).length };
+  };
+  var w = await W3(function () { hb(bne(2026, 11, 5, 9, 0)); });
+  check('W3 fresh (1 h old), day6 + save3 on: no day-3 card reminder, skipped, process_live true', w.n === 0 && w.o.process_skipped === 1 && w.o.process_live === true, w.o);
+  w = await W3(function () { hb(bne(2026, 11, 4, 7, 0)); });
+  check('W3 stale (27 h old): the old day-3 card reminder goes (never a gap)', w.n === 1 && !w.o.process_skipped && w.o.process_live === false, w.o);
+  w = await W3(function () { hb(bne(2026, 11, 4, 9, 0)); });
+  check('W3 25 h old: still fresh, skipped', w.n === 0 && w.o.process_skipped === 1, w.o);
+  w = await W3(function () { });
+  check('W3 missing (never posted): the old day-3 card reminder goes', w.n === 1 && w.o.process_live === false, w.o);
+  w = await W3(function () { hb(bne(2026, 11, 5, 9, 0), false, true); });
+  check('W3 fresh but day6 OFF: the old day-3 card reminder goes', w.n === 1 && w.o.process_live === false, w.o);
+  w = await W3(function () { hb(bne(2026, 11, 5, 9, 0), true, false); });
+  check('W3 fresh but save3 OFF: the old day-3 card reminder goes', w.n === 1 && w.o.process_live === false, w.o);
+  w = await W3(function () { hb(bne(2026, 11, 5, 9, 0)); delete ENV.VPA_PROSPECT_PROCESS; });
+  check('W3 switch OFF with a fresh heartbeat: as today (reminder goes, no process_live key)', w.n === 1 && !('process_live' in w.o), w.o);
+  w = await W3(function () { hb(bne(2026, 11, 5, 9, 0)); DB.vp_admin_audit.forEach(function (a) { if (a.action === 'prospect_process_heartbeat') a.detail = { day3: true, day6: 'true', save3: 1 }; }); });
+  check('W3 a heartbeat whose day6 / save3 are not exactly true: not live, the reminder goes', w.n === 1, w.o);
+  world(); ENV.VPA_PROSPECT_PROCESS = '1'; at(bne(2026, 11, 20, 10, 0));
+  var HB = function (b, h) { return call('/autopilot/prospect/process-heartbeat', b, h === undefined ? AP : h); };
+  r = await HB({ day3: true, day6: true, save3: true });
+  var beats = DB.vp_admin_audit.filter(function (a) { return a.action === 'prospect_process_heartbeat'; });
+  check('W3 POST process-heartbeat: 200, one audit row with exactly day3/day6/save3, at now', r.status === 200 && r.body.live === true && beats.length === 1 &&
+    JSON.stringify(beats[0].detail) === '{"day3":true,"day6":true,"save3":true}' && Math.abs(Date.parse(beats[0].created_at) - _realNow()) < 60000, [r, beats]);
+  var BT = Date.parse(beats[0].created_at);   // the fake database stamps created_at with the real clock
+  check('W3 ...and the Worker reads it as live an hour later, not 26 hours later', await vpaProcessMacLive(ENV, BT + 3600000) === true && await vpaProcessMacLive(ENV, BT + 26 * 3600000) === false);
+  r = await HB({ day3: true, day6: 'yes', save3: true });
+  check('W3 a step that is not true/false: 400, nothing written', r.status === 400 && DB.vp_admin_audit.filter(function (a) { return a.action === 'prospect_process_heartbeat'; }).length === 1, r);
+  r = await HB({ day3: true, day6: true, save3: true }, { 'X-Autopilot-Key': KEY + 'x' });
+  check('W3 a wrong autopilot key: 401, nothing written', r.status === 401 && DB.vp_admin_audit.filter(function (a) { return a.action === 'prospect_process_heartbeat'; }).length === 1, r);
+  r = await HB({ day3: true, day6: true, save3: true }, {});
+  check('W3 no autopilot key: 401', r.status === 401, r);
+  delete ENV.VPA_PROSPECT_PROCESS;
+  r = await HB({ day3: true, day6: true, save3: true });
+  check('W3 switch OFF: the heartbeat route is the unknown-route 404', r.status === 404 && r.body.error === 'not found', r);
+  unpin();
 
   section('3. ON: the quiet list carries the signed-in first-month rows for the Mac');
   world(); ENV.VPA_PROSPECT_PROCESS = '1';
@@ -174,6 +224,36 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   r = await call('/autopilot/prospects/quiet', undefined, AP, 'GET');
   var c0 = (r.body.process || []).filter(function (x) { return x.name === 'No Deal Hotel'; })[0] || {};
   check('a venue that cancelled in its month is listed as cancelled with its on_until (the Mac stops on it)', c0.status === 'cancelled' && !!c0.on_until, c0);
+  /* W2: the latest mail IN from them (a hello@ reply has no Instantly thread). */
+  check('W2 no mail in: last_inbound_at null, last_inbound_ticket null', 'last_inbound_at' in d1 && d1.last_inbound_at === null && d1.last_inbound_ticket === null && !d1.inbound_unknown, d1);
+  var TK = tbl('vp_help_tickets'), TN = tbl('vp_help_ticket_notes');
+  TK.push({ id: 'tk-raised', ticket_no: 900, channel: 'email', raised_by: 'Dean', contact_email: P1.row().email, venue_id: P1.v.id, created_at: '2026-11-19T05:00:00.000Z' });
+  TK.push({ id: 'tk-linkend', ticket_no: 901, channel: 'web_form', raised_by: null, contact_email: P1.row().email, venue_id: P1.v.id, created_at: '2026-11-19T06:00:00.000Z' });
+  TK.push({ id: 'tk-other', ticket_no: 902, channel: 'email', raised_by: null, contact_email: 'someone@else.example', venue_id: null, created_at: '2026-11-19T07:00:00.000Z' });
+  r = await call('/autopilot/prospects/quiet', undefined, AP, 'GET');
+  d1 = (r.body.process || []).filter(function (x) { return x.name === 'Deal Hotel'; })[0] || {};
+  check('W2 an HQ-raised ticket, a system web-form ticket with no reply and somebody else\'s email: not mail in from them', d1.last_inbound_at === null, d1);
+  TK.push({ id: 'tk-mail', ticket_no: 903, channel: 'email', raised_by: null, contact_email: P1.row().email.toUpperCase(), venue_id: null, created_at: '2026-11-19T08:00:00.000Z' });
+  r = await call('/autopilot/prospects/quiet', undefined, AP, 'GET');
+  d1 = (r.body.process || []).filter(function (x) { return x.name === 'Deal Hotel'; })[0] || {};
+  check('W2 an email that came in from their address (any case, no venue on it): its time and ticket number', d1.last_inbound_at === '2026-11-19T08:00:00.000Z' && d1.last_inbound_ticket === 903, d1);
+  TN.push({ id: 'n1', ticket_id: 'tk-linkend', kind: 'email_in', created_at: '2026-11-19T09:30:00.000Z' });
+  TN.push({ id: 'n2', ticket_id: 'tk-linkend', kind: 'reply', created_at: '2026-11-19T10:00:00.000Z' });
+  r = await call('/autopilot/prospects/quiet', undefined, AP, 'GET');
+  d1 = (r.body.process || []).filter(function (x) { return x.name === 'Deal Hotel'; })[0] || {};
+  var c1 = (r.body.process || []).filter(function (x) { return x.name === 'No Deal Hotel'; })[0] || {};
+  check('W2 a later reply IN on a ticket of their venue wins (our own reply after it does not count); the other venue stays null', d1.last_inbound_at === '2026-11-19T09:30:00.000Z' && d1.last_inbound_ticket === 901 && c1.last_inbound_at === null, [d1.last_inbound_at, c1.last_inbound_at]);
+  TN.push({ id: 'n3', ticket_id: 'tk-raised', kind: 'email_in', created_at: '2026-11-19T11:00:00.000Z' });
+  r = await call('/autopilot/prospects/quiet', undefined, AP, 'GET');
+  d1 = (r.body.process || []).filter(function (x) { return x.name === 'Deal Hotel'; })[0] || {};
+  check('W2 their reply on an HQ-raised ticket counts (the raised ticket itself did not)', d1.last_inbound_at === '2026-11-19T11:00:00.000Z' && d1.last_inbound_ticket === 900, d1);
+  check('W2 only a time and a ticket number: none of their words', JSON.stringify(d1).indexOf('email_in') === -1 && !('last_inbound_text' in d1));
+  var _rf = _d.fetch, _gf = fetch;
+  fetch = function (url, o) { if (String(url).indexOf('/rest/v1/vp_help_tickets?') !== -1) return Promise.resolve({ ok: false, status: 500, text: function () { return Promise.resolve('down'); }, json: function () { return Promise.resolve({}); }, headers: { get: function () { return null; } } }); return _gf(url, o); };
+  r = await call('/autopilot/prospects/quiet', undefined, AP, 'GET');
+  fetch = _gf;
+  d1 = (r.body.process || []).filter(function (x) { return x.name === 'Deal Hotel'; })[0] || {};
+  check('W2 the help desk cannot be read: no last_inbound_at key, inbound_unknown true (the Mac holds, never "no reply")', r.status === 200 && d1.inbound_unknown === true && !('last_inbound_at' in d1), d1);
   var PR = function (o) { var b = { venue_id: 'v', name: 'Row Hotel', status: 'free_month', source: 'hq', no_contact: false, first_signin_at: '2026-11-02T00:00:00.000Z' }; for (var k in o) b[k] = o[k]; return vpaProcessRow(b, ''); };
   check('review S2: an account manager that was read is passed through; null stays null (really not set)', PR({ account_manager: 'Kayla Smith' }).account_manager === 'Kayla Smith' &&
     ('account_manager' in PR({ account_manager: null })) && PR({ account_manager: null }).account_manager === null, PR({ account_manager: null }));

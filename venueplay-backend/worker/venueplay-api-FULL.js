@@ -600,6 +600,7 @@ export default {
       if (request.method === 'POST' && path === '/autopilot/prospect/process-sms' && vpaProcessOn(env)) return await vpaAutopilotProcessSms(request, env, json);
       if (request.method === 'POST' && path === '/autopilot/prospect/process-mark' && vpaProcessOn(env)) return await vpaAutopilotProcessMark(request, env, json);
       if (request.method === 'POST' && path === '/autopilot/prospect/process-email' && vpaProcessOn(env)) return await vpaAutopilotProcessEmail(request, env, json);
+      if (request.method === 'POST' && path === '/autopilot/prospect/process-heartbeat' && vpaProcessOn(env)) return await vpaAutopilotProcessHeartbeat(request, env, json);
       // Website sales enquiries for the same autopilot, answered through the help desk (Dean, 2 Nov 2026).
       if (request.method === 'GET'  && path === '/autopilot/help/sales-tickets' && typeof vpaAutopilotHelpTickets === 'function') return await vpaAutopilotHelpTickets(request, env, json);
       if (request.method === 'GET'  && path === '/autopilot/help/ticket'        && typeof vpaAutopilotHelpTicket === 'function')  return await vpaAutopilotHelpTicket(request, env, json);
@@ -6700,7 +6701,81 @@ async function vpaProcessRows(env, d, stops) {
     .filter((p) => !vpaOnbSetHas(stops, { venueId: p.venue_id, email: p.email, mobile: p.mobile || p.phone }));
   const out = [];
   for (const p of rows) out.push(vpaProcessRow(p, await vpaOnbStopUrl(env, p.venue_id)));
+  /* A REPLY TO A hello@ EMAIL STOPS THE PROCESS (Mac fix round W2): it has no Instantly thread, so the Mac learns of it here. */
+  const inb = await vpaProcessInbound(env, out);
+  out.forEach((r) => {
+    if (!inb) { r.inbound_unknown = true; return; }   // the help desk could not be read: no key, the Mac HOLDS (never "no reply")
+    const got = inb[r.venue_id];
+    r.last_inbound_at = got ? new Date(got.at).toISOString() : null;
+    r.last_inbound_ticket = got ? got.ticket_no : null;
+  });
   return out;
+}
+/* The latest mail IN from each process prospect, from the help desk (read only): a ticket that came in by email (channel 'email',
+   created_at) or a reply on any ticket of theirs (vp_help_ticket_notes kind 'email_in', created_at). Theirs = the ticket's venue_id
+   is the venue, or its contact_email is their email. An HQ-raised ticket (raised_by) is not mail in, but their reply on it is. Only a time and the ticket
+   number go to the Mac, never the words. { venue_id: { at, ticket_no } }, or null when any read failed. */
+async function vpaProcessInbound(env, rows) {
+  const res = {};
+  if (!rows.length) return res;
+  const q = (x) => '"' + String(x).replace(/["\\]/g, '') + '"';
+  try {
+    for (let i = 0; i < rows.length; i += 40) {
+      const chunk = rows.slice(i, i + 40);
+      const byMail = {};
+      chunk.forEach((r) => { const e = String(r.email || '').trim().toLowerCase(); if (e) (byMail[e] = byMail[e] || []).push(r.venue_id); });
+      const vids = chunk.map((r) => r.venue_id).filter(Boolean);
+      const mails = Object.keys(byMail);
+      const ors = ['venue_id.in.(' + vids.map(q).join(',') + ')'];
+      mails.forEach((e) => ors.push('contact_email.ilike.' + q(e.replace(/[*%\\]/g, '_'))));   // any case, as vpaEmailIs
+      const ts = await vpaReadPage(env, 'vp_help_tickets', 'or=(' + encodeURIComponent(ors.join(',')) + ')'
+        + '&select=id,ticket_no,channel,raised_by,contact_email,venue_id,created_at&order=created_at.desc&limit=1000');
+      if (!Array.isArray(ts)) return null;
+      const owners = (t) => {
+        const o = [];
+        if (t.venue_id && vids.indexOf(t.venue_id) !== -1) o.push(t.venue_id);
+        (byMail[String(t.contact_email || '').toLowerCase()] || []).forEach((v) => { if (o.indexOf(v) === -1) o.push(v); });
+        return o;
+      };
+      const note = (vid, at, no) => { if (isFinite(at) && (!res[vid] || at > res[vid].at)) res[vid] = { at: at, ticket_no: no == null ? null : no }; };
+      ts.forEach((t) => { if (t.channel === 'email' && !t.raised_by) owners(t).forEach((v) => note(v, Date.parse(t.created_at), t.ticket_no)); });
+      for (let j = 0; j < ts.length; j += 40) {
+        const part = ts.slice(j, j + 40);
+        const ns = await vpaReadPage(env, 'vp_help_ticket_notes', 'ticket_id=in.(' + part.map((t) => encodeURIComponent(t.id)).join(',') + ')&kind=eq.email_in'
+          + '&select=ticket_id,created_at&order=created_at.desc&limit=1000');
+        if (!Array.isArray(ns)) return null;
+        ns.forEach((n) => { const t = part.filter((x) => x.id === n.ticket_id)[0]; if (t) owners(t).forEach((v) => note(v, Date.parse(n.created_at), t.ticket_no)); });
+      }
+    }
+  } catch (_) { return null; }
+  return res;
+}
+/* THE MAC'S PROCESS HEARTBEAT (Mac fix round W3). The Mac posts { day3, day6, save3 } (true when that step is switched on in
+   prospects/PROSPECT-PROCESS-ON.txt) on every run. Stored in vp_admin_audit (action prospect_process_heartbeat), an existing table,
+   so no migration. The Worker stops the old card reminders to prospects we set up only while the newest heartbeat is under 26 hours
+   old AND says day6 and save3 are on; stale, missing, unreadable or a step off: the old reminders go (never a gap). */
+const VPA_PROCESS_HEARTBEAT_ACTION = 'prospect_process_heartbeat';
+async function vpaProcessMacLive(env, nowMs) {
+  const got = await vpaMrGet(env, 'vp_admin_audit', 'action=eq.' + VPA_PROCESS_HEARTBEAT_ACTION + '&select=created_at,detail&order=created_at.desc&limit=1');
+  if (!got.ok || !got.rows.length) return false;
+  const h = got.rows[0], t = Date.parse(h.created_at || ''), now = nowMs || Date.now(), dt = h.detail || {};
+  if (!isFinite(t) || (now - t) >= VPA_SYNC_MAX_AGE_MS || t > now + 300000) return false;
+  return dt.day6 === true && dt.save3 === true;
+}
+async function vpaAutopilotProcessHeartbeat(request, env, json) {
+  const no = vpaAutopilotKeyRefusal(request, env, json);
+  if (no) return no;
+  const _b = await vpaBody(request, json);
+  if (!_b.ok) return _b.res;
+  const b = _b.body || {};
+  const steps = {};
+  for (const k of ['day3', 'day6', 'save3']) {
+    if (typeof b[k] !== 'boolean') return json({ error: 'Send day3, day6 and save3, each true or false.' }, 400);
+    steps[k] = b[k];
+  }
+  const ok = await vpaAudit(env, VPA_AUTOPILOT_ACTOR, VPA_PROCESS_HEARTBEAT_ACTION, 'process', steps);
+  if (!ok) return json({ error: 'The heartbeat could not be written, so the Worker keeps its own reminders going.' }, 503);
+  return json({ ok: true, live: steps.day6 && steps.save3 });
 }
 /* A save3 went (email in their thread, or its text): the venue counts as warned before its pause. Once; a failed write = false. */
 async function vpaProcessMarkWarned(env, venueId) {
@@ -8364,6 +8439,11 @@ async function vpaProspectReminderSweep(env, nowMs) {
      missing migration 127 below cannot hold it. */
   out.switched_off = await vpaProspectTrialSwitchOff(env, nowMs).catch(() => []);
   let unsub;   // vp_unsubscribes, read the first time a reminder is due (undefined: not read yet; null: could not be read)
+  /* NEVER A GAP (coordinator, 2 Dec, Mac fix round W3): the card reminders to a prospect we set up stop only while the Mac's process
+     heartbeat is fresh and says day6 and save3 are on; the switch on with no fresh heartbeat keeps the old reminders going. */
+  const procOn = vpaProcessOn(env);
+  const procLive = procOn ? await vpaProcessMacLive(env, nowMs) : false;
+  if (procOn) out.process_live = procLive;
   let rows;
   try { rows = await vpaSelectAll(env, 'vp_prospects', 'cancelled_at=is.null&paused_at=is.null&select=*&order=venue_id.asc'); }
   catch (e) { return Object.assign(out, { why: 'migration 127 not run' }); }
@@ -8410,15 +8490,16 @@ async function vpaProspectReminderSweep(env, nowMs) {
        (nothing is marked sent), so the first sweep inside a window sends it, once. */
     /* DEAN'S PROSPECT PROCESS (INBOX 1015, behind VPA_PROSPECT_PROCESS): the Mac sends the day6 / save3 messages instead, so no card
        reminder (email or text) goes to a prospect we set up. The pause above still happens on time; a venue whose save3 never went
-       is not warned, so its pause is held for HQ (vpaPauseHeldForHq). Self sign-ups keep these reminders. */
-    if (vpaProcessOn(env) && p.source !== 'self') { out.process_skipped = (out.process_skipped || 0) + 1; continue; }
+       is not warned, so its pause is held for HQ (vpaPauseHeldForHq). Self sign-ups keep these reminders. Only while the Mac's
+       heartbeat is fresh with day6 and save3 on (procLive); otherwise the old reminders (days 3, 23, 30) go as before. */
+    if (procLive && p.source !== 'self') { out.process_skipped = (out.process_skipped || 0) + 1; continue; }
     if (!vpaInSendWindow(nowMs, vpaSendState(v))) continue;
     const sent =Array.isArray(p.reminders_sent) ? p.reminders_sent.slice() : [];
     const today = vpaBneDay(nowMs);
     /* A day is taken when it went (23) or is claimed and unconfirmed (-23): either way it is never sent again. */
     const taken = (day) => sent.some((x) => Math.abs(Number(x)) === day);
     /* INBOX 1034 item 7 (behind VPA_PROSPECT_PROCESS): a self sign-up gets ONE at day 15, then one week left and the last day. */
-    const due = vpaReminderPlan(firstMs, vpaProcessOn(env) ? VPA_PROCESS_SELF_DAYS : null).filter((r) => r.date <= today && !taken(r.day));
+    const due = vpaReminderPlan(firstMs, (procOn && p.source === 'self') ? VPA_PROCESS_SELF_DAYS : null).filter((r) => r.date <= today && !taken(r.day));
     if (!due.length) continue;
     const r = due[due.length - 1];
     /* 'final' ("ends tonight") only ON the last day: a last day on a weekend is told on the Friday (Dean, 9 Nov 2026), and then it is 'last'. */
