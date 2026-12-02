@@ -27,6 +27,12 @@ turns it into an exit code. Nobody has to remember anything.
   python3 tools/verify-live.py --all              every active venue
   python3 tools/verify-live.py --venue wellshot-hotel
   python3 tools/verify-live.py --stamp            record a pass for this commit
+  python3 tools/verify-live.py --phone-logo       ONLY the player-phone venue logo check (read-only HTTP, no Chrome)
+  python3 tools/verify-live.py --prove            prove that check on stubbed answers (no network at all)
+
+Every default run (and so release.py step 4) also asks live whether a player phone at a venue with an
+uploaded logo is SENT that logo (tools/phonelogo.py, INBOX 1024): red until the game Worker's /join/info
+carries logo_url.
 
 WHY NOT --dump-dom AND --virtual-time-budget, which is three lines instead of two hundred:
 because Chrome's virtual clock races ahead while a WebSocket sits open and idle, so the
@@ -51,6 +57,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -613,6 +620,76 @@ def deploy_has_landed():
     return (not stale), stale
 
 
+# ---- THE PLAYER PHONE'S VENUE LOGO, ON LIVE (INBOX 1023/1024, 2 Dec 2026) ----
+# Dean: "how did that pass your testing?" Every rig test handed the phone a /join/info answer WITH a logo the
+# live Worker never sent. This asks live itself, read only and signed out: tools/phonelogo.py says exactly what.
+def _http(url, body=None, want='json'):
+    data = None
+    headers = {'User-Agent': 'verify-live', 'Cache-Control': 'no-cache'}
+    if body is not None:
+        data = json.dumps(body).encode()
+        headers['Content-Type'] = 'application/json'
+    req = urllib.request.Request(url, data=data, headers=headers, method='POST' if body is not None else 'GET')
+    try:
+        r = urllib.request.urlopen(req, timeout=20)
+        st, ctype, raw = r.status, r.headers.get('Content-Type', ''), r.read(2000000)
+    except urllib.error.HTTPError as e:
+        st, ctype, raw = e.code, e.headers.get('Content-Type', '') if e.headers else '', b''
+    if want == 'head':
+        return st, ctype
+    if want == 'text':
+        return st, raw.decode('utf-8', 'replace')
+    try:
+        return st, json.loads(raw.decode('utf-8', 'replace') or 'null')
+    except ValueError:
+        return st, None
+
+
+LIVE_FETCHERS = (lambda u: _http(u), lambda u, b: _http(u, b), lambda u: _http(u, want='head'),
+                 lambda u: _http(u, want='text'))
+
+
+def phone_logo_rows(fetchers=None):
+    import phonelogo
+    return phonelogo.run(*(fetchers or LIVE_FETCHERS))
+
+
+def print_rows(title, rows):
+    """Prints the rows; returns True when every one is green."""
+    bad = [r for r in rows if not r[0]]
+    print('  %s ... %s' % (title, ('%sOK%s' % (GREEN, OFF)) if not bad else ('%sNOT OK (%d of %d)%s' % (RED, len(bad), len(rows), OFF))))
+    for ok, text, why in rows:
+        if ok:
+            print('      %sok%s   %s' % (GREEN, OFF, text))
+        else:
+            print('      %sFAIL%s %s' % (RED, OFF, text))
+            if why:
+                print('           %s%s%s' % (DIM, why, OFF))
+    return not bad
+
+
+def prove_phone_logo():
+    """--prove: the phone-logo check against stubbed answers, no network, no Chrome. Each case must come out
+    the colour it says: the fixed shape green, today's live shape (no logo_url on /join/info) and the other
+    ways a phone ends up showing text red."""
+    import phonelogo
+    wrong = 0
+    print('\n%sThe phone-logo check, proven on stubbed answers (no network)%s' % (YELL, OFF))
+    for name, want, rows in phonelogo.prove():
+        green = all(r[0] for r in rows)
+        right = green == want
+        wrong += 0 if right else 1
+        print('  %s%s%s  %s: expected %s, got %s' % (GREEN if right else RED, 'ok  ' if right else 'FAIL', OFF,
+                                                     name, 'green' if want else 'red', 'green' if green else 'red'))
+    print('')
+    if wrong:
+        print('%sFAIL: %d case(s) came out the wrong colour. The check cannot be trusted.%s' % (RED, wrong, OFF))
+        return 1
+    print('%sproven: green on the fixed shape, red on today\'s live shape and every other way to lose the logo.%s'
+          % (GREEN, OFF))
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -625,7 +702,19 @@ def main():
                     help='seconds to let one venue run before calling it unfinished')
     ap.add_argument('--stamp', action='store_true',
                     help='on a clean pass, record this commit in .verify-live.json')
+    ap.add_argument('--phone-logo', action='store_true',
+                    help='ONLY the player-phone logo check on live: read-only HTTP, no Chrome, no stamp')
+    ap.add_argument('--prove', action='store_true',
+                    help='prove the phone-logo check on stubbed answers: no network, no Chrome')
     args = ap.parse_args()
+
+    if args.prove or args.phone_logo:
+        if args.stamp or args.only or args.venue or args.all or (args.prove and args.phone_logo):
+            raise SystemExit('--prove and --phone-logo each run alone (no --stamp, --only, --venue, --all).')
+        if args.prove:
+            return prove_phone_logo()
+        print('\n%sThe player phone\'s venue logo, on live (read only)%s' % (YELL, OFF))
+        return 0 if print_rows('phone logo', phone_logo_rows()) else 1
 
     # A STAMP MEANS THE DEFAULT JOB LIST WAS SEEN. --stamp with --only, --venue or --all could
     # write the stamp after a PartyPlay-only run, or a test slug, after a tv.html change, and
@@ -691,6 +780,11 @@ def main():
         br.close()
 
     bad = [r for r in results if r['broke'] or any(x['kind'] == 'bad' for x in r['rows'])]
+    # The player phone's venue logo (INBOX 1024): part of every default run, so release.py step 4 sees it.
+    if args.only != 'partyplay':
+        if not print_rows('phone logo', phone_logo_rows()):
+            bad.append({'slug': 'phone-logo', 'broke': 'the player phone is not shown the venue logo', 'rows': []})
+            results.append(bad[-1])
     print('')
     if bad:
         print('%sNOT OK. %d of %d screen(s) are wrong.%s' % (RED, len(bad), len(results), OFF))

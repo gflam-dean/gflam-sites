@@ -36115,6 +36115,24 @@ MUTATIONS = [
     ('test-tv-card-player-menu.js', 'venueplay/help.html',
      '      <a href="/#offer">Pricing</a>\n', '',
      'the help page menu loses Pricing (a neighbour changed with the join page)'),
+    # INBOX 1024 (2 Dec 2026): the LIVE player-phone logo check (tools/phonelogo.py, run by verify-live.py). Each row
+    # breaks one way the check could pass while a phone shows the venue name as text.
+    ('phonelogo.test.py', 'tools/phonelogo.py',
+     "    row(st2 == 200 and phone_logo == tv_logo,", "    row(st2 == 200,",
+     'the live check passes a /join/info answer with no logo_url: the phone shows the name as text, the check is green'),
+    ('phonelogo.test.py', 'tools/phonelogo.py',
+     "    row(st3 == 200 and _s(ctype).lower().startswith('image/'),", "    row(st3 == 200,",
+     'a logo address that answers a web page, not a picture, passes: the phone shows a broken image'),
+    ('phonelogo.test.py', 'tools/phonelogo.py',
+     "    if not row(st == 200 and scr.get('exists') and tv_logo and code,", "    if not row(st == 200 and scr.get('exists') and code,",
+     'the check venue with no logo passes: nothing was checked and it reads green'),
+    ('phonelogo.test.py', 'tools/phonelogo.py',
+     "        rows.append((False, 'at least one venue with an uploaded logo is checked', 'LOGO_VENUES is empty'))", "        pass",
+     'an empty venue list checks nothing and reads green'),
+    ('phonelogo.test.py', 'tools/verify-live.py',
+     "            bad.append({'slug': 'phone-logo', 'broke': 'the player phone is not shown the venue logo', 'rows': []})\n            results.append(bad[-1])\n",
+     "            pass\n",
+     'release.py step 4 (verify-live) prints the phone-logo FAIL and still exits 0'),
 ]
 
 
