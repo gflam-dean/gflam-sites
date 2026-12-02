@@ -104,12 +104,17 @@ def main():
             if off > 2000000:
                 die('%s did not end after two million rows' % path.split('?')[0])
 
-    venues = q_all('vp_venues?select=id,name,status,suspended_reason,closed_at,player_data_purged_at')
+    venues = q_all('vp_venues?select=id,name,status,suspended_reason,closed_at,player_data_purged_at,nonpayment_since')
     now = datetime.datetime.now(datetime.timezone.utc)
-    shut, undated = {}, []
+    shut, undated, held_fc = {}, [], []
     for v in venues:
         if v.get('status') != 'suspended' or v.get('suspended_reason') not in CLOSED:
             continue
+        # A FAILED CARD STRIPE GAVE UP ON is 'ended' with its nonpayment_since stamp still on: not a closing, so not
+        # overdue here, exactly as sweepRetention holds it (review M1 of INBOX 1033, 2 Dec 2026). An owner's ending
+        # has no stamp and is counted as before.
+        if v.get('suspended_reason') == 'ended' and v.get('nonpayment_since'):
+            held_fc.append(v['name']); continue
         if not v.get('closed_at'):
             undated.append(v['name']); continue
         since = when(v['closed_at'])
@@ -117,6 +122,8 @@ def main():
             undated.append(v['name'] + ' (closed_at is %r, which is not a date)' % v['closed_at']); continue
         shut[v['id']] = (v['name'], (now - since).days, bool(v.get('player_data_purged_at')))
 
+    if held_fc:
+        print('%d failed-card venue(s) Stripe ended are held, not counted as closed (VPB_PURGE_FAILED_CARD decides them).' % len(held_fc))
     if undated:
         # A closed venue with no clock can never come due, which is the promise failing quietly.
         print('%d closed venue(s) have NO closed_at, so their 90 days never start:' % len(undated))

@@ -36418,6 +36418,20 @@ MUTATIONS = [
      '    var a = doc.createElement("a"); a.href = "/#contact";',
      '    var a = doc.createElement("a"); a.href = "/quick";',
      "the quick game's Talk to us link goes back to the quick game, not the Talk to us form"),
+    # ---- Review M1 of INBOX 1033 (2 Dec 2026, queue/purge-failedcard-2dec): a failed card Stripe gave up on ('ended' with
+    # ---- nonpayment_since still set) is not a closing. Each row hand-broken RED on 2 Dec.
+    ('test-retention-sweep.js', 'venueplay-backend/worker/venueplay-game.js',
+     "      + '&or=(suspended_reason.neq.ended,nonpayment_since.is.null)'\n", '',
+     'a failed card Stripe ended is purged as a closing 90 days on, with VPB_PURGE_FAILED_CARD off'),
+    ('test-retention-sweep.js', 'venueplay-backend/worker/venueplay-game.js',
+     "      + '&or=(suspended_reason.neq.ended,nonpayment_since.is.null)'", "      + '&or=(suspended_reason.neq.zzz,nonpayment_since.is.null)'",
+     'the stamp test matches nothing, so every ended venue is a closing again'),
+    ('test-retention-sweep.js', 'venueplay-backend/worker/venueplay-game.js',
+     '&status=eq.suspended&suspended_reason=in.(nonpayment,ended)&player_data_purged_at=is.null', '&status=eq.suspended&suspended_reason=eq.nonpayment&player_data_purged_at=is.null',
+     'with the switch on, a failed card Stripe ended is never purged and never counted as held'),
+    ('test-retention-sweep.js', 'venueplay-backend/worker/venueplay-game.js',
+     'const npCutoff = new Date(Date.parse(cutoff) - NONPAYMENT_WAIT_DAYS * 24 * 60 * 60 * 1000).toISOString();', 'const npCutoff = cutoff;',
+     'the failed-card clock ignores the 30 days off (q21): purged 90 days after the switch-off'),
 ]
 
 
