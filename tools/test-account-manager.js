@@ -332,5 +332,27 @@ var SQL248 = readFile('venueplay-backend/supabase/venueplay-248-account-managers
   check('switching on a name that is already on: 200 no-op saying where it stands, no audit row for it', r.status === 200 && r.body.active === true && r.body.unchanged === true &&
     !DB.vp_admin_audit.some(function (a) { return a.action === 'team_name_on'; }), [r.status, r.body]);
 
+  section('10. A failed read of the choices sends NO account_manager key (null only ever means really not set)');
+  amWorld();
+  var harry3 = (await addName(ADMIN, 'Harry Finch', 'harry@venueplayhq.com.au')).body.id;
+  await setUp({ name: 'Blip Quiet', email: 'bq@blipquiet.example', send_welcome: false });
+  var bv = DB.vp_venues.filter(function (x) { return x.name === 'Blip Quiet'; })[0];
+  await setAm(ADMIN, bv.id, ADMIN);
+  var qrow = async function () { var x = await call('/autopilot/prospects/quiet', undefined, AP, 'GET'); return ((x.body && x.body.prospects) || []).filter(function (y) { return y.venue_id === bv.id; })[0]; };
+  var good = await qrow(), gl = find(await list(), 'Blip Quiet');
+  check('read OK: the rows carry Dean (the control)', good && good.account_manager && good.account_manager.display_name === 'Dean' && gl && gl.account_manager && gl.account_manager.display_name === 'Dean', [good && good.account_manager, gl && gl.account_manager]);
+  FAIL = { 'vp_account_managers:GET': 50 };
+  var fq = await qrow(), fl = find(await list(), 'Blip Quiet'), fd = await call('/admin/venue-detail?venue_id=' + bv.id, undefined, AS(ADMIN), 'GET');
+  FAIL = {};
+  check('choices read FAILED: the quiet row has NO account_manager key (not null)', fq && !('account_manager' in fq), fq && fq.account_manager);
+  check('choices read FAILED: the Prospects row and the venue Details have no key either', fl && !('account_manager' in fl) && fd.status === 200 && !('account_manager' in fd.body), [fl && fl.account_manager, fd.body.account_manager]);
+  FAIL = { 'vp_hq_team_names:GET': 50 };
+  var fq2 = await qrow();
+  FAIL = {};
+  check('team read FAILED: the quiet row has NO account_manager key', fq2 && !('account_manager' in fq2), fq2 && fq2.account_manager);
+  await setAm(ADMIN, bv.id, null);
+  var nq = await qrow();
+  check('really not set (the choice removed, reads fine): the key is there and null', nq && ('account_manager' in nq) && nq.account_manager === null, nq && nq.account_manager);
+
   print(''); print(ran + ' checks, ' + bad + ' failed');
 })().catch(function (e) { print('FAIL crashed: ' + e + '\n' + (e && e.stack)); });

@@ -6516,8 +6516,9 @@ async function vpaAutopilotQuietProspects(request, env, json) {
   /* THE ACCOUNT MANAGER (INBOX 1016): who the Mac signs this venue's reminder with (null = not set: the Mac's default, whoever
      has been emailing them). The sending mailbox is the Mac's (the thread's own); only the name comes from here. */
   const amOf = {};
-  (d.prospects || []).forEach((p) => { amOf[p.venue_id] = p.account_manager || null; });
-  quiet.forEach((q) => { q.account_manager = amOf[q.venue_id] || null; });
+  (d.prospects || []).forEach((p) => { if ('account_manager' in p) amOf[p.venue_id] = p.account_manager || null; });
+  /* A failed read of the choices left NO key on the row: leave it off here too (the Mac then keeps the last synced owner). */
+  quiet.forEach((q) => { if (q.venue_id in amOf) q.account_manager = amOf[q.venue_id]; });
   return json({ ok: true, prospects: quiet, link_days: VPA_PROSPECT_LINK_DAYS, journey: VPA_JOURNEY_FLAG });
 }
 /* THE SAME FOLLOW-UP BY TEXT (Dean, 3 Nov 2026): "if the prospect's mobile came with the lead, ALSO text them
@@ -12106,8 +12107,9 @@ async function vpaHandleVenueDetail(request, env, json) {
   });
 }
 async function vpaAmVenueChoice(env, venueId) {
-  try { const t = await vpaAmTeam(env); if (t.error) return null; const c = await vpaAmChoices(env, t, [String(venueId).toLowerCase()]); return c.venues[String(venueId).toLowerCase()] || null; }
-  catch (_) { return null; }
+  /* A failed read returns undefined (the key is then left out of the answer); null only ever means "really not set". */
+  try { const t = await vpaAmTeam(env); if (t.error) return undefined; const c = await vpaAmChoices(env, t, [String(venueId).toLowerCase()]); if (c.error) return undefined; return c.venues[String(venueId).toLowerCase()] || null; }
+  catch (_) { return undefined; }
 }
 
 /* ------------------------------------------------------------------------------------------
@@ -12623,15 +12625,16 @@ async function vpaAmAttach(env, rows) {
   if (!rows || !rows.length) return;
   try {
     const t = await vpaAmTeam(env);
-    if (t.error) { rows.forEach((p) => { p.account_manager = null; }); return; }
+    if (t.error) { rows.forEach((p) => { delete p.account_manager; }); return; }   // read FAILED: no key at all (null means really not set)
     const ids = rows.map((p) => p.venue_id).filter((id) => VPA_UUID_RE.test(String(id || '')));
     const got = { venues: {} };
     for (let i = 0; i < ids.length; i += 100) {
       const part = await vpaAmChoices(env, t, ids.slice(i, i + 100));
+      if (part.error) { rows.forEach((p) => { delete p.account_manager; }); return; }
       Object.assign(got.venues, part.venues);
     }
     rows.forEach((p) => { p.account_manager = got.venues[String(p.venue_id || '').toLowerCase()] || null; });
-  } catch (_) { rows.forEach((p) => { p.account_manager = null; }); }
+  } catch (_) { rows.forEach((p) => { delete p.account_manager; }); }
 }
 function vpaAmTeamOut(t) {
   return t.team.map((m) => ({ id: m.id, kind: m.kind, display_name: m.display_name, first_name: m.first_name, mailboxes: m.mailboxes,
