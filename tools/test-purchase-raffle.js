@@ -46,6 +46,7 @@ async function enter(phone, person, again) {
   return call(handlePraffleEnter, { venue_id: VENUE, raffle_id: raffle().id, phone: phone, person: person, again: again });
 }
 function audits(action) { return DB.vp_admin_audit.filter(function (a) { return a.action === action; }); }
+function owedOf(res) { return (res && res.body && Array.isArray(res.body.weekly_owed)) ? res.body.weekly_owed : []; }   // the owed weeks a refused grand draw lists
 function liveEntries() { return DB.vp_purchase_raffle_entries.filter(function (e) { return !e.voided_at; }); }
 /* A database that answers one kind of read with a fault (review 2 Dec, MUST 1): a GET whose URL matches gets the status and
    body given; everything else goes to the rig's fake PostgREST as normal. */
@@ -401,7 +402,8 @@ var COLUMN_MISSING = { code: '42703', message: 'column vp_purchase_raffles.shape
   show('weekly terms: the weekly prize, the day and time, the first and last week and how many', /weekly prize of \$50 bar tab \(valued at \$50\), drawn every Friday at 7:30 pm from Friday 23 October 2026 to Friday 20 November 2026 \(5 weekly draws\)/.test(wt), (wt.match(/6\. .*/) || [''])[0]);
   show('weekly terms: the grand prize at the end, and weekly winners stay in', /a grand prize of A Harley/.test(wt) && /Weekly winners remain in the draw for later weekly draws and the grand prize/.test(wt) && /up to that time/.test(wt), (wt.match(/7\. .*/) || [''])[0]);
   show('weekly terms: no em dash', wt.indexOf(String.fromCharCode(0x2014)) < 0);
-  show('weekly terms: clause 9 says how a weekly prize is redrawn, and that weekly draws stop at the grand draw', /9\. If the winner of a weekly draw or of the grand prize draw cannot be contacted within 14 days/.test(wt) && /from the entries that were in that draw/.test(wt) && /a weekly draw not made by then is not made/.test(wt), (wt.match(/9\. .*/) || [''])[0]);
+  show('weekly terms: clause 9 says how a weekly prize is redrawn, that every weekly draw with entries is made before the grand draw, and what happens to a week with no entries (Dean, INBOX 1040)', /9\. If the winner of a weekly draw or of the grand prize draw cannot be contacted within 14 days, or is not eligible, that prize is redrawn at the same place, at the same time of day, 14 days after that draw, from the entries that were in that draw\. Each weekly draw with entries is made before the grand prize draw\. A weekly draw made after its set time is drawn from the entries earned up to its set time\. If there are no entries in a week's draw, there is no draw that week and that week's prize is not given\.$/m.test(wt), (wt.match(/9\. .*/) || [''])[0]);
+  show('weekly terms: the old "a weekly draw not made by then is not made" is gone', !/not made/.test(wt) && !/until the grand prize draw/.test(wt), (wt.match(/9\. .*/) || [''])[0]);
   show('NSW, $25,000 grand plus 5 x $50 weekly: the save works and the console is told to check the rules (a note, not a block)', s.status === 200 && JSON.stringify(s.body.notes) === '["Check the rules for prizes over $10,000."]', JSON.stringify(s.body.notes));
   var st = await call(handlePraffleState, { venue_id: VENUE });
   show('the manager sees the five weekly draws, the first one still upcoming', st.status === 200 && st.body.weekly && st.body.weekly.length === 5 && st.body.weekly[0].week === '2026-10-23' && st.body.weekly[0].at === '2026-10-23T08:30:00.000Z' && st.body.weekly[0].status === 'upcoming' && st.body.weekly[4].week === '2026-11-20', JSON.stringify(st.body.weekly));
@@ -479,24 +481,80 @@ var COLUMN_MISSING = { code: '42703', message: 'column vp_purchase_raffles.shape
   dw = await call(handlePraffleDrawWeek, { venue_id: VENUE, raffle_id: W1.id, week: '2026-11-06' });
   faultOff();
   show('a weekly draw is refused the same way', dw.status === 503 && DB.vp_purchase_raffle_draws.length === drawsBefore, JSON.stringify(dw));
+  print('weekly: every weekly prize is drawn before the grand prize (Dean, INBOX 1040: clause 9 has no "not made")');
+  auditsBefore = DB.vp_admin_audit.length;
   gd = await call(handlePraffleDraw, { venue_id: VENUE, raffle_id: W1.id });
-  var gdr = DB.vp_purchase_raffle_draws[3];
-  show('the grand prize is drawn from every entry, weekly winners included', gd.status === 200 && (gdr.round == null || gdr.round === 'grand') && gdr.prize_index === 0 && gdr.entries_total === 4 && gdr.entrants_total === 3 && /A Harley/.test(gdr.prize_text), JSON.stringify(gdr));
-  show('one grand prize drawn: the raffle is drawn', raffle().status === 'drawn' && gd.body.all_drawn === true);
-  show('the grand draw says three weekly draws were never made (a warning, not a block)', gd.body.weekly_owed === 3 && /^3 weekly draws were not made before the grand prize draw/.test(gd.body.warning || ''), JSON.stringify(gd.body.warning));
+  var owedWeeks = owedOf(gd).map(function (w) { return w.week; }).join(',');
+  show('three weekly draws are owed: the grand draw is refused (409) and lists them by week', gd.status === 409 && owedWeeks === '2026-11-06,2026-11-13,2026-11-20' && owedOf(gd)[0].at === '2026-11-06T08:30:00.000Z' && owedOf(gd)[0].prize === '$50 bar tab (valued at $50)', JSON.stringify(gd.body));
+  show('the refusal names the dates and the prize, in plain words', /^Draw the weekly prizes first\. Still to be drawn: the week of Friday 6 November 2026 \(\$50 bar tab \(valued at \$50\)\); the week of Friday 13 November 2026 /.test(gd.body.error || '') && /The grand prize can be drawn once every weekly prize has been drawn\.$/.test(gd.body.error || ''), gd.body.error);
+  show('nothing was drawn, written or audited, and the raffle is still open', DB.vp_purchase_raffle_draws.length === drawsBefore && DB.vp_admin_audit.length === auditsBefore && raffle().status === 'open');
+  st = await call(handlePraffleState, { venue_id: VENUE });
+  show('the console sees weeks 3, 4 and 5 as due (owed), weeks 1 and 2 drawn', st.body.weekly.map(function (w) { return w.status; }).join(',') === 'drawn,drawn,due,due,due', JSON.stringify(st.body.weekly));
   NOWMS += 20000;
   dw = await call(handlePraffleDrawWeek, { venue_id: VENUE, raffle_id: W1.id, week: '2026-11-06' });
-  show('a week never drawn cannot be drawn after the grand prize draw', dw.status === 409 && /grand prize has been drawn/.test(dw.body.error) && DB.vp_purchase_raffle_draws.length === 4, JSON.stringify(dw.body));
+  var wd3 = DB.vp_purchase_raffle_draws[3];
+  show('a late weekly draw (after entries closed, before the grand) is made, cut at its own time', dw.status === 200 && wd3 && wd3.round === 'w:2026-11-06' && wd3.pool_cut_at === '2026-11-06T08:30:00.000Z' && wd3.entries_total === 4, JSON.stringify(dw.body).slice(0, 200));
+  NOWMS += 20000;
+  gd = await call(handlePraffleDraw, { venue_id: VENUE, raffle_id: W1.id });
+  show('two still owed: the grand draw is still refused, and lists only those two', gd.status === 409 && owedOf(gd).map(function (w) { return w.week; }).join(',') === '2026-11-13,2026-11-20' && DB.vp_purchase_raffle_draws.length === 4, JSON.stringify(gd.body));
+  NOWMS += 20000;
+  await call(handlePraffleDrawWeek, { venue_id: VENUE, raffle_id: W1.id, week: '2026-11-13' });
+  NOWMS += 20000;
+  await call(handlePraffleDrawWeek, { venue_id: VENUE, raffle_id: W1.id, week: '2026-11-20' });
+  NOWMS += 20000;
+  gd = await call(handlePraffleDraw, { venue_id: VENUE, raffle_id: W1.id });
+  var gdr = DB.vp_purchase_raffle_draws[6] || {};
+  show('every week drawn: the grand prize is drawn from every entry, weekly winners included', gd.status === 200 && DB.vp_purchase_raffle_draws.length === 7 && (gdr.round == null || gdr.round === 'grand') && gdr.prize_index === 0 && gdr.entries_total === 4 && gdr.entrants_total === 3 && /A Harley/.test(gdr.prize_text), JSON.stringify(gdr));
+  show('one grand prize drawn: the raffle is drawn', raffle().status === 'drawn' && gd.body.all_drawn === true);
+  show('the grand answer carries no "weekly draws not made" warning any more', gd.body.warning === undefined && gd.body.weekly_owed === undefined, JSON.stringify(gd.body).slice(0, 200));
+  NOWMS += 20000;
+  dw = await call(handlePraffleDrawWeek, { venue_id: VENUE, raffle_id: W1.id, week: '2026-11-06' });
+  show('a drawn week cannot be drawn again after the grand prize draw', dw.status === 409 && dw.body.already_drawn === true && DB.vp_purchase_raffle_draws.length === 7, JSON.stringify(dw.body));
   rd = await call(handlePraffleRedraw, { venue_id: VENUE, draw_id: wd2.id, reason: 'not eligible' });
   show('redrawing a weekly prize after the grand draw leaves the raffle drawn (only that week reopens)', rd.status === 200 && raffle().status === 'drawn' && wd2.outcome === 'redrawn');
   wd2.outcome = 'drawn'; delete wd2.redraw_reason; delete wd2.redrawn_at;
   var rows = await praffleRecordRows(ENV, VENUE);
-  show('the draw record names each weekly draw by its week, and the grand draw plainly', rows.length === 4 && /\(weekly draw, 2026-10-23\)/.test(rows[0].name) && /\(weekly draw, 2026-10-30\)/.test(rows[2].name) && !/weekly/.test(rows[3].name), JSON.stringify(rows.map(function (x) { return x.name; })));
+  show('the draw record names each weekly draw by its week, and the grand draw plainly', rows.length === 7 && /\(weekly draw, 2026-10-23\)/.test(rows[0].name) && /\(weekly draw, 2026-10-30\)/.test(rows[2].name) && /\(weekly draw, 2026-11-20\)/.test(rows[5].name) && !/weekly/.test(rows[6].name), JSON.stringify(rows.map(function (x) { return x.name; })));
   NOWMS += 20000;
   rd = await call(handlePraffleRedraw, { venue_id: VENUE, draw_id: wd2.id, reason: 'no answer after 14 days' });
   NOWMS += 20000;
   dw = await call(handlePraffleDrawWeek, { venue_id: VENUE, raffle_id: W1.id, week: '2026-10-30' });
-  show('after the grand draw, a weekly prize that was redrawn (winner not contacted) can still be drawn again, from the same cut', rd.status === 200 && dw.status === 200 && DB.vp_purchase_raffle_draws[4].round === 'w:2026-10-30' && DB.vp_purchase_raffle_draws[4].pool_cut_at === wd2.pool_cut_at, JSON.stringify(dw.body).slice(0, 200));
+  show('after the grand draw, a weekly prize that was redrawn (winner not contacted) can still be drawn again, from the same cut', rd.status === 200 && dw.status === 200 && (DB.vp_purchase_raffle_draws[7] || {}).round === 'w:2026-10-30' && (DB.vp_purchase_raffle_draws[7] || {}).pool_cut_at === wd2.pool_cut_at, JSON.stringify(dw.body).slice(0, 200));
+
+  print('weekly: a week with nobody to draw has no draw, is never owed, and never holds up the grand prize (clause 9)');
+  world(true); ROLE = 'owner';
+  s = await setup(WK);
+  var W3 = raffle();
+  NOWMS = Date.parse('2026-10-23T09:00:00Z');   // 8 pm on week 1's Friday: nobody has entered yet
+  st = await call(handlePraffleState, { venue_id: VENUE });
+  show('week 1 passed with no entries: "none" (no draw), not "due"', st.body.weekly[0].status === 'none' && st.body.weekly[1].status === 'upcoming', JSON.stringify(st.body.weekly.slice(0, 2)));
+  dw = await call(handlePraffleDrawWeek, { venue_id: VENUE, raffle_id: W3.id, week: '2026-10-23' });
+  show('and it cannot be drawn: "no entries before this week\'s draw time"', dw.status === 409 && /no entries before this week's draw time/.test(dw.body.error) && DB.vp_purchase_raffle_draws.length === 0, JSON.stringify(dw.body));
+  ROLE = 'host';
+  e = await enter('0412000601', { first_name: 'Kim', last_name: 'Ng', email: 'kim@x.au' }); NOWMS += 61000;
+  e = await enter('0412000602', { first_name: 'Lou', last_name: 'Ng', email: 'lou@x.au' });
+  ROLE = 'owner';
+  st = await call(handlePraffleState, { venue_id: VENUE });
+  show('entries made after week 1\'s time do not make week 1 owed', st.body.weekly[0].status === 'none', JSON.stringify(st.body.weekly[0]));
+  NOWMS = Date.parse('2026-10-30T09:00:00Z');
+  st = await call(handlePraffleState, { venue_id: VENUE });
+  show('week 2, with entries before its time, is "due"', st.body.weekly[1].status === 'due', JSON.stringify(st.body.weekly[1]));
+  var wks = ['2026-10-30', '2026-11-06', '2026-11-13', '2026-11-20'];
+  for (var wi = 0; wi < wks.length; wi++) { NOWMS = Date.parse(wks[wi] + 'T09:00:00Z'); await call(handlePraffleDrawWeek, { venue_id: VENUE, raffle_id: W3.id, week: wks[wi] }); }
+  show('weeks 2 to 5 drawn', DB.vp_purchase_raffle_draws.length === 4 && DB.vp_purchase_raffle_draws.every(function (d) { return d.outcome === 'drawn'; }), JSON.stringify(DB.vp_purchase_raffle_draws.map(function (d) { return d.round; })));
+  NOWMS = Date.parse('2026-11-21T08:31:00Z');
+  var w5 = DB.vp_purchase_raffle_draws[3] || {};
+  rd = await call(handlePraffleRedraw, { venue_id: VENUE, draw_id: w5.id, reason: 'not eligible' });
+  NOWMS += 20000;
+  gd = await call(handlePraffleDraw, { venue_id: VENUE, raffle_id: W3.id });
+  show('a weekly winner redrawn before the grand: that week is owed again, and the grand waits for it', rd.status === 200 && gd.status === 409 && owedOf(gd).map(function (w) { return w.week; }).join(',') === '2026-11-20', JSON.stringify(gd.body));
+  dw = await call(handlePraffleDrawWeek, { venue_id: VENUE, raffle_id: W3.id, week: '2026-11-20' });
+  NOWMS += 20000;
+  gd = await call(handlePraffleDraw, { venue_id: VENUE, raffle_id: W3.id });
+  show('week 5 drawn again: the grand prize is drawn, with week 1 (no entries) never owed', dw.status === 200 && gd.status === 200 && raffle().status === 'drawn', JSON.stringify(gd.body).slice(0, 200));
+  NOWMS += 20000;
+  dw = await call(handlePraffleDrawWeek, { venue_id: VENUE, raffle_id: W3.id, week: '2026-10-23' });
+  show('after the grand draw, a week that had no draw stays with no draw: "The grand prize has been drawn"', dw.status === 409 && /grand prize has been drawn/.test(dw.body.error) && DB.vp_purchase_raffle_draws.length === 6, JSON.stringify(dw.body));
 
   print('weekly: an entry made at the exact second of the draw time is out');
   world(true); ROLE = 'owner';
@@ -580,6 +638,20 @@ var COLUMN_MISSING = { code: '42703', message: 'column vp_purchase_raffles.shape
   show('and the draw record reads without the round', rows.length === 1 && !/weekly/.test(rows[0].name), JSON.stringify(rows));
   faultOff();
 
+  print('weekly: a week whose only entrant was redrawn has nobody left to draw, so it is not owed');
+  world(true); ROLE = 'owner';
+  s = await setup(WK);
+  ROLE = 'host'; e = await enter('0412000701', { first_name: 'Mo', last_name: 'Ng', email: 'mo@x.au' }); ROLE = 'owner';
+  NOWMS = Date.parse('2026-10-23T09:00:00Z');
+  await call(handlePraffleDrawWeek, { venue_id: VENUE, raffle_id: raffle().id, week: '2026-10-23' });
+  NOWMS += 20000;
+  rd = await call(handlePraffleRedraw, { venue_id: VENUE, draw_id: (DB.vp_purchase_raffle_draws[0] || {}).id, reason: 'not eligible' });
+  st = await call(handlePraffleState, { venue_id: VENUE });
+  show('Mo (the only entry before week 1) redrawn: week 1 is "none", not "due"', rd.status === 200 && st.body.weekly[0].status === 'none', JSON.stringify(st.body.weekly[0]));
+  NOWMS = Date.parse('2026-11-21T08:31:00Z');
+  gd = await call(handlePraffleDraw, { venue_id: VENUE, raffle_id: raffle().id });
+  show('so the grand waits only for weeks 2 to 5 (Mo is in those)', gd.status === 409 && owedOf(gd).map(function (w) { return w.week; }).join(',') === '2026-10-30,2026-11-06,2026-11-13,2026-11-20', JSON.stringify(gd.body));
+
   print('weekly: a venue that says weekly winners do NOT stay in');
   world(true); ROLE = 'owner';
   s = await setup(Object.assign({}, WK, { weekly_winners_stay_in: false }));
@@ -596,10 +668,19 @@ var COLUMN_MISSING = { code: '42703', message: 'column vp_purchase_raffles.shape
   await call(handlePraffleDrawWeek, { venue_id: VENUE, raffle_id: W2.id, week: '2026-10-30' });
   var x1 = DB.vp_purchase_raffle_draws[0], x2 = DB.vp_purchase_raffle_draws[1];
   show('week two leaves out week one\'s winner', x2 && x2.entrant_id !== x1.entrant_id && x2.entries_total === 2, JSON.stringify(x2));
+  NOWMS = Date.parse('2026-11-20T09:00:00Z');   // 8 pm on the last Friday, after its 7:30 pm draw time: Gil's entry is in no weekly draw
+  ROLE = 'host'; e = await enter('0412000204', { first_name: 'Gil', last_name: 'Ng', email: 'gil@x.au' }); ROLE = 'owner';
   NOWMS = Date.parse('2026-11-21T09:00:00Z');
   gd = await call(handlePraffleDraw, { venue_id: VENUE, raffle_id: W2.id });
-  var x3 = DB.vp_purchase_raffle_draws[2];
-  show('the grand prize leaves out both weekly winners', gd.status === 200 && x3.entries_total === 1 && x3.entrant_id !== x1.entrant_id && x3.entrant_id !== x2.entrant_id, JSON.stringify(x3));
+  show('winners out: Fay is still there to draw, so weeks 3 to 5 are owed and the grand waits', gd.status === 409 && owedOf(gd).length === 3 && DB.vp_purchase_raffle_draws.length === 2, JSON.stringify(gd.body));
+  await call(handlePraffleDrawWeek, { venue_id: VENUE, raffle_id: W2.id, week: '2026-11-06' });
+  var x3w = DB.vp_purchase_raffle_draws[2];
+  st = await call(handlePraffleState, { venue_id: VENUE });
+  show('week 3 drawn (Fay, the last one left): weeks 4 and 5 have nobody left to draw, so "none", not owed', x3w && x3w.entries_total === 1 && st.body.weekly.map(function (w) { return w.status; }).join(',') === 'drawn,drawn,drawn,none,none', JSON.stringify(st.body.weekly));
+  NOWMS += 20000;
+  gd = await call(handlePraffleDraw, { venue_id: VENUE, raffle_id: W2.id });
+  var x3 = DB.vp_purchase_raffle_draws[3] || {};
+  show('the grand prize leaves out all three weekly winners (Gil only)', gd.status === 200 && x3.entries_total === 1 && /^Gil/.test(x3.winner_name) && [x1, x2, x3w].every(function (x) { return x.entrant_id !== x3.entrant_id; }), JSON.stringify(x3));
 
   print('weekly routes leave a one-draw raffle alone');
   world(true); ROLE = 'owner';
