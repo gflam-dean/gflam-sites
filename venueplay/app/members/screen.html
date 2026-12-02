@@ -535,7 +535,7 @@
   function showDrawing(){
     stopAds(); stopSpin(); stopCelebrate(); clearHold(); $("winBurst").classList.remove("show"); $("hostLine").classList.add("hidden");
     hideAll(); $("drawTitle").textContent=state.drawName; $("tvDraw").classList.remove("hidden");
-    $("drawTop").textContent=(state.kind==="entries") ? "Purchase raffle" : "Members draw";   // the purchase raffle's wall never says "members draw" (13 Nov 2026)
+    $("drawTop").textContent=(state.kind==="entries") ? (state.round==="weekly" ? "Weekly draw" : state.round==="grand" ? "Grand prize" : "Purchase raffle") : "Members draw";   // the purchase raffle's wall never says "members draw" (13 Nov 2026); a weekly raffle says which draw (2 Dec 2026)
     $("drawJack").innerHTML=state.jackpotCents>0 ? "Playing for <b>"+money(state.jackpotCents)+"</b>" : "";
     var spin=$("tvSpin"), r=spinRange(), span=r.hi-r.lo+1;
     paintTiles(spin, String(r.hi), "spin"); sizeTiles(spin, 0.40);
@@ -600,7 +600,10 @@
   function showEntriesWinner(m){
     stopAds(); stopSpin(); stopClaimCd(); clearHold(); $("hostLine").classList.add("hidden");
     hideAll(); $("winTitle").textContent=state.drawName; $("tvWin").classList.remove("hidden");
-    $("winEye").textContent=(m.prizeNo>1 ? "Prize "+(m.prizeNo|0)+" winner" : "Our winner");
+    /* A weekly raffle says which draw this is (2 Dec 2026): short label words, the same line and size as "Our winner". */
+    $("winEye").textContent = m.round==="weekly" ? "Weekly draw winner"
+      : m.round==="grand" ? (m.prizeNo>1 ? "Grand prize "+(m.prizeNo|0)+" winner" : "Grand prize winner")
+      : (m.prizeNo>1 ? "Prize "+(m.prizeNo|0)+" winner" : "Our winner");
     var wn=$("tvWinNum"); wn.innerHTML=""; wn.classList.remove("isphone"); wn.classList.add("isname"); wn.textContent=m.name||"Winner"; $("tvWinStrip").classList.add("center");   /* one line: centred in the strip */
     var nm=$("tvWinName"), pr=$("tvPresent");
     nm.classList.add("hidden"); pr.classList.add("hidden"); $("tvClaimCd").classList.add("hidden");
@@ -911,7 +914,7 @@
     if(m.t==="claimed" || m.t==="rollover"){ if(cdCtl) cdCtl.cancel(); }
     if(m.t==="drawing"){
       if(typeof m.drawName==="string") state.drawName=m.drawName;
-      state.kind=(m.kind==="entries") ? "entries" : ""; state.entriesTotal=(m.entriesTotal|0);
+      state.kind=(m.kind==="entries") ? "entries" : ""; state.entriesTotal=(m.entriesTotal|0); state.round=(m.round==="weekly"||m.round==="grand") ? m.round : "";
       state.spinMin=(m.minNumber|0); state.spinMax=(m.maxNumber|0); state.spinSecs=(m.spinSecs|0)||4;
       state.styleKey=(m.style==="flip"||m.style==="race") ? m.style : "";
       if(state.styleKey && window.VPEndShow && VPEndShow.enable) VPEndShow.enable();   // a new-look draw has its end show (12 Nov 2026)

@@ -1460,7 +1460,7 @@
   "counted_by": "lines"
  },
  "tools/test-purchase-raffle.js": {
-  "checks": 179,
+  "checks": 203,
   "counted_by": "lines"
  },
  "tools/test-quick-page.js": {

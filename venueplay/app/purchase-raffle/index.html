@@ -405,6 +405,7 @@
             <div class="field"><label for="sDrawTime">Draw time</label><input type="time" id="sDrawTime" value="19:00"></div>
           </div>
           <p class="note" id="tzNote" style="margin:-4px 0 14px"></p>
+          <p class="note hidden" id="prizeNote" style="margin:-6px 0 14px;color:var(--roll)"></p>
           <div class="field hidden" id="reasonWrap"><label for="sReason">Reason for the change (venueplay only, recorded)</label><input type="text" id="sReason" maxlength="300"></div>
           <div class="msg" id="setupMsg" style="text-align:left;margin:0 0 10px"></div>
           <button type="button" class="btn pink big" id="saveBtn">Save the raffle</button>
@@ -793,6 +794,9 @@
     $("saveBtn").textContent=(r?"Save changes":"Start the raffle")+venueWord();
     $("saveBtn").disabled=termsLocked;
     document.querySelectorAll("#tab-setup input, #tab-setup textarea, #tab-setup select").forEach(function(i){ i.disabled=termsLocked; });
+    /* Once it has started (or has an entry) the way the prizes are drawn is fixed for everyone, venueplay included. */
+    var startedAny = !!(r && (new Date(r.starts_at).getTime()<=Date.now() || (G.totals&&(G.totals.entrants>0||G.totals.entries>0))));
+    if(startedAny){ $("sShapeOne").disabled=true; $("sShapeWeekly").disabled=true; }
     $("setupMsg").textContent = locked ? "This raffle has been drawn, so its settings are part of the record." : (started ? "Started. The dates, prizes and terms are locked. To change them, contact venueplay on 07 5228 3667. "+SUPPORT_HOURS_LINE : "");
     show("saveBtn", !started);
     show("reasonWrap", !!(G.isAdmin && r && r.status==="open"));
@@ -816,7 +820,7 @@
     return { venue_id:G.venueId, raffle_id:G.raffle?G.raffle.id:undefined, name:$("sName").value.trim(), prizes:prizes,
       starts_on:$("sStart").value, ends_on:$("sEnd").value, ends_time:$("sEndTime").value||"23:59",
       draw_on:$("sDrawOn").value, draw_time:$("sDrawTime").value||"19:00", daily_cap:$("sCap").value,
-      shape:$("sShapeWeekly").checked?"weekly_grand":undefined,
+      shape:$("sShapeWeekly").checked?"weekly_grand":"single",   /* always said: the Worker keeps the stored shape only when a body leaves it out */
       weekly_dow:$("sShapeWeekly").checked?$("sWDay").value:undefined, weekly_time:$("sShapeWeekly").checked?($("sWTime").value||""):undefined,
       weekly_prize:$("sShapeWeekly").checked?{ title:$("sWPrizeT").value.trim(), value_cents:($("sWPrizeV").value!==""&&+$("sWPrizeV").value>=0)?Math.round(+$("sWPrizeV").value*100):null }:undefined,
       weekly_winners_stay_in:$("sShapeWeekly").checked?$("sWStay").checked:undefined };
@@ -834,6 +838,7 @@
       api("/host/praffle/save", body).then(function(d){
         if(seq!==_pvSeq) return;
         if(d && d.terms_text) $("termsBox").textContent=d.terms_text;
+        var nt=(d && d.notes && d.notes.length) ? d.notes.join(" ") : ""; $("prizeNote").textContent=nt; show("prizeNote", !!nt);   /* NSW over $10,000: a note, never a block */
       }).catch(function(e){
         if(seq!==_pvSeq) return;
         if(!(G.raffle&&G.raffle.terms_text)) $("termsBox").textContent="The terms appear here as you fill in the raffle. "+(e&&e.message?e.message:"");
@@ -905,27 +910,37 @@
   }
   $("drawBtn").addEventListener("click", function(){
     if(G.busy || !G.raffle) return;
-    runDraw("/host/praffle/draw", { venue_id:G.venueId, raffle_id:G.raffle.id }, "Draw now?\n\nThe winner is picked on the venueplay server from "+n((G.totals||{}).entries)+" entries and shown on the TV. It is recorded and cannot be undone.", null);
+    var wkR=G.raffle.shape==="weekly_grand";
+    var owed=wkR ? (G.weekly||[]).filter(function(w){ return w.status==="due"; }).length : 0;
+    var owedLine=owed ? (owed+" weekly "+(owed===1?"draw has":"draws have")+" not been made yet. Once the grand prize is drawn, "+(owed===1?"it":"they")+" cannot be made.\n\n") : "";
+    runDraw("/host/praffle/draw", { venue_id:G.venueId, raffle_id:G.raffle.id }, owedLine+"Draw now?\n\nThe winner is picked on the venueplay server from "+n((G.totals||{}).entries)+" entries and shown on the TV. It is recorded and cannot be undone.", wkR?"Grand prize winner":null, wkR?"grand":"");
   });
   /* A WEEKLY DRAW: the same server pick, TV spin and winner card as the grand prize, for one week. */
   $("weekList").addEventListener("click", function(e){
     var b=e.target.closest("[data-week]"); if(!b || G.busy || !G.raffle) return;
     runDraw("/host/praffle/draw-week", { venue_id:G.venueId, raffle_id:G.raffle.id, week:b.getAttribute("data-week") },
-      "Draw this week's prize now?\n\nThe winner is picked on the venueplay server from every entry made before this week's draw time, and shown on the TV. It is recorded and cannot be undone.", "Weekly winner");
+      "Draw this week's prize now?\n\nThe winner is picked on the venueplay server from every entry made before this week's draw time, and shown on the TV. It is recorded and cannot be undone.", "Weekly winner", "weekly");
   });
-  function runDraw(path, reqBody, askText, eyeText){
+  /* A WEEKLY RAFFLE'S TV SAYS WHICH DRAW (review 2 Dec): round "weekly" or "grand" rides on the drawing and winner
+     messages, so the wall labels it "Weekly draw" / "Grand prize". A one-draw raffle sends no round (unchanged). */
+  function tvDrawingRound(){
+    var rd=(G.tvRound&&G.tvRound.round)||"";
+    if(!rd){ tvDrawing(); return; }
+    wallSend({ t:"drawing", kind:"entries", drawName:G.raffle?G.raffle.name:"Purchase Raffle", entriesTotal:(G.tvRound&&G.tvRound.entriesTotal)|0, spinSecs:6, round:rd });
+  }
+  function runDraw(path, reqBody, askText, eyeText, round){
     vpAsk(askText, { yes:"Draw", no:"Not yet" }).then(function(yes){
       if(!yes) return;
       G.busy=true; renderDraw(); $("drawMsg").textContent="Drawing…"; $("drawMsg").style.color="var(--muted)"; show("winnerCard",false);
       var spinSecs=6, t0=Date.now();
-      G.tvRound={ phase:"drawing", entriesTotal:(G.totals||{}).entries|0 };
+      G.tvRound={ phase:"drawing", entriesTotal:(G.totals||{}).entries|0, round:round||"" };
       wallSend({ t:"mode", mode:"members" });
-      tvDrawing();
+      tvDrawingRound();
       api(path, reqBody).then(function(res){
         var wait=Math.max(0, spinSecs*1000-(Date.now()-t0));
         setTimeout(function(){
           G.busy=false; $("drawMsg").textContent="";
-          var d=res.draw; G.tvRound={ phase:"winner", draw:d, prizeNo:(d.prize_index|0)+1, entriesTotal:d.entries_total };
+          var d=res.draw; G.tvRound={ phase:"winner", draw:d, prizeNo:(d.prize_index|0)+1, entriesTotal:d.entries_total, round:round||"" };
           tvWinner();
           $("wEye").textContent=eyeText || (((G.raffle.prizes||[]).length>1)?("Prize "+((d.prize_index|0)+1)+" winner"):"Winner");
           $("wName").textContent=d.winner_name; $("wPrize").textContent=d.prize||"";
@@ -934,7 +949,7 @@
           $("wContact").innerHTML='<div><span>Name</span><b>'+esc((c.first_name||"")+" "+(c.last_name||""))+'</b></div><div><span>Mobile</span><b class="mono">'+esc(c.phone||"")+'</b></div><div><span>Email</span><b>'+esc(c.email||"")+'</b></div>';
           show("winnerCard",true);
           clearTimeout(G.adsTimer); G.adsTimer=setTimeout(toAds, 5*60*1000);   // the wall goes back to the venue's ads by itself
-          load();
+          load().then(function(){ if(res.warning){ $("drawMsg").style.color="var(--roll)"; $("drawMsg").textContent=res.warning; } });
         }, wait);
       }).catch(function(e){
         G.busy=false; G.tvRound=null; wallSend({ t:"idle" }); $("drawMsg").style.color=""; $("drawMsg").textContent=e.message; renderDraw();
@@ -968,7 +983,7 @@
   function tvDrawing(){ wallSend({ t:"drawing", kind:"entries", drawName:G.raffle?G.raffle.name:"Purchase Raffle", entriesTotal:(G.tvRound&&G.tvRound.entriesTotal)|0, spinSecs:6 }); }
   function tvWinner(){
     var d=G.tvRound&&G.tvRound.draw; if(!d) return;
-    wallSend({ t:"winner", kind:"entries", name:d.winner_name, last3:d.phone_last3, entries:d.winner_entries, prize:d.prize||"", prizeNo:G.tvRound.prizeNo });
+    wallSend({ t:"winner", kind:"entries", name:d.winner_name, last3:d.phone_last3, entries:d.winner_entries, prize:d.prize||"", prizeNo:G.tvRound.prizeNo, round:G.tvRound.round||"" });
   }
   function toAds(){ clearTimeout(G.adsTimer); G.tvRound=null; wallSend({ t:"idle" }); wallSend({ t:"to_ads" }); $("tvText").textContent="The ads are back on the TV."; }
   $("toAdsBtn").addEventListener("click", toAds);
