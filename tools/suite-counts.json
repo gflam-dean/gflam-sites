@@ -899,6 +899,10 @@
   "checks": 117,
   "counted_by": "lines"
  },
+ "tools/test-slide-size-tip.js": {
+  "checks": 9,
+  "counted_by": "lines"
+ },
  "tools/test-collection-gate.js": {
   "checks": 28,
   "counted_by": "lines"
