@@ -59,6 +59,8 @@ globalThis.fetch = function (url, opts) {
     if (tok === 'human') return RS(200, { success: true, 'error-codes': [] });
     if (tok === 'stale') return RS(200, { success: false, 'error-codes': ['timeout-or-duplicate'] });
     if (tok === 'robot-bare') return RS(200, { success: false });
+    if (tok === 'badsecret') return RS(200, { success: false, 'error-codes': ['invalid-input-secret'] });   // TURNSTILE_SECRET mistyped
+    if (tok === 'nosecret') return RS(200, { success: false, 'error-codes': ['missing-input-secret'] });
     return RS(200, { success: false, 'error-codes': ['invalid-input-response'] });
   }
   if (method === 'PATCH' && /\/rest\/v1\/vp_signup_starts\?/.test(u) && /return=representation/.test(JSON.stringify((opts && opts.headers) || {}))) {
@@ -235,6 +237,55 @@ async function main() {
   section('8. The page (vp-start.js): a second robot refusal hands the details to Talk to us');
   await pageChecks();
 
+  section('9. A WRONG TURNSTILE_SECRET is let through, but LOUDLY (review of 1029 (b))');
+  var SECRET = /^\[turnstile\] SECRET WRONG: every check is being let through/;
+  world();
+  var ws1 = await call('/start/begin', five({ turnstile: 'badsecret' }));
+  check('Cloudflare says invalid-input-secret (the secret mistyped): the free start still goes, 200, 1 text, 1 siteverify call',
+    ws1.status === 200 && !!ws1.body.start_id && TEXTS.length === 1 && TS_CALLS === 1, [ws1, TEXTS.length, TS_CALLS]);
+  check('and the log has exactly ONE "[turnstile] SECRET WRONG" line naming invalid-input-secret, beside the start unverified line',
+    logs(SECRET) === 1 && LOGS.some(function (l) { return SECRET.test(l) && l.indexOf('invalid-input-secret') !== -1; }) && logs(/^start unverified$/) === 1, LOGS);
+  world();
+  var ws2 = await call('/help/ticket', { brand: 'venueplay', kind: 'patron', name: 'Jo', email: 'jo@example.com', message: 'Help', code: 'RYL234', game: 'bingo', device: 'sw-1', turnstile: 'nosecret' });
+  check('missing-input-secret: a help ticket still goes (200, 1 ticket) and the SECRET WRONG line names missing-input-secret',
+    ws2.status === 200 && n('vp_help_tickets') === 1 && logs(SECRET) === 1 && LOGS.some(function (l) { return SECRET.test(l) && l.indexOf('missing-input-secret') !== -1; }), [ws2, LOGS]);
+  world();
+  await call('/start/begin', five());
+  await call('/start/begin', five({ turnstile: 'stale' }));
+  await call('/start/begin', five({ turnstile: 'robot' }));
+  await call('/start/begin', five({ turnstile: 'human' }));
+  TS_MODE = 'http'; await call('/start/begin', five({ turnstile: 'human' }));
+  check('a blocked widget, a stale token, a definite no, a yes and a Cloudflare 500 never write the SECRET WRONG line (it means one thing only)',
+    logs(SECRET) === 0 && logs(/^start unverified$/) === 3, LOGS);
+
+  section('10. A network is an IPv6 /64, not one address (IPv4 unchanged)');
+  check('the same /64 written five ways (full, compressed, upper case, leading zeros, different last half) is one network',
+    ['2001:db8:abcd:12::1', '2001:0db8:abcd:0012:0000:0000:0000:0001', '2001:DB8:ABCD:12:ffff:1:2:3', '2001:db8:abcd:12:a::b', '[2001:db8:abcd:12::99]']
+      .every(function (x) { return helpNetOf(x) === '2001:db8:abcd:12::/64'; }), ['2001:db8:abcd:12::1', '2001:DB8:ABCD:12:ffff:1:2:3'].map(helpNetOf));
+  check('a different /64 is a different network (2001:db8:abcd:13::1, 2001:db8::1, ::1)',
+    helpNetOf('2001:db8:abcd:13::1') === '2001:db8:abcd:13::/64' && helpNetOf('2001:db8::1') === '2001:db8:0:0::/64' && helpNetOf('::1') === '0:0:0:0::/64', [helpNetOf('2001:db8::1'), helpNetOf('::1')]);
+  check('IPv4 is the plain address as before; IPv4 written as IPv6 (::ffff:203.0.113.7, ::ffff:cb00:7107, 0:0:0:0:0:ffff:203.0.113.7) is that IPv4',
+    helpNetOf('203.0.113.7') === '203.0.113.7' && helpNetOf('::ffff:203.0.113.7') === '203.0.113.7' && helpNetOf('::FFFF:cb00:7107') === '203.0.113.7' && helpNetOf('0:0:0:0:0:ffff:203.0.113.7') === '203.0.113.7',
+    ['::ffff:203.0.113.7', '::ffff:cb00:7107', '0:0:0:0:0:ffff:203.0.113.7'].map(helpNetOf));
+  check('nonsense is taken as given (never thrown, never merged with a real network)', helpNetOf('not-an-ip') === 'not-an-ip' && helpNetOf('1:2:3') === '1:2:3' && helpNetOf('1::2::3') === '1::2::3' && helpNetOf('') === '', [helpNetOf('1:2:3')]);
+  var k4 = await helpIpKey(ENV, '203.0.113.7'), k4old = 'ip:' + (await helpSha256Hex((ENV.HELP_LIMIT_SALT || ENV.SUPABASE_SERVICE_KEY || 'vp-help') + '|203.0.113.7')).slice(0, 32);
+  var k6a = await helpIpKey(ENV, '2001:db8:abcd:12::1'), k6b = await helpIpKey(ENV, '2001:db8:abcd:12:9:8:7:6'), k6c = await helpIpKey(ENV, '2001:db8:abcd:13::1');
+  check('the stored key: IPv4 the very same salted hash as before (the counters on vp_help_hit keep their meaning); one /64 one key; another /64 another key',
+    k4 === k4old && k6a === k6b && k6a !== k6c && /^ip:[0-9a-f]{32}$/.test(k6a) && (await helpIpKey(ENV, '::ffff:203.0.113.7')) === k4, [k4, k4old, k6a, k6b, k6c]);
+  world();
+  var v6 = [];
+  for (var w = 1; w <= 4; w++) v6.push(await call('/start/begin', five(), '2001:db8:77:1:' + w + '::' + w));
+  var v6other = await call('/start/begin', five(), '2001:db8:77:2::1');
+  check('a bot stepping through four addresses of ONE /64, unverified: 3 texts, the 4th 429; a neighbour on another /64 still starts',
+    v6[0].status === 200 && v6[1].status === 200 && v6[2].status === 200 && v6[3].status === 429 && v6other.status === 200 && TEXTS.length === 4, [v6.map(function (x) { return x.status; }), v6other.status, TEXTS.length]);
+  world();
+  var v6all = [];
+  for (var w2 = 1; w2 <= 9; w2++) v6all.push(await call('/start/begin', five({ turnstile: 'human' }), '2001:db8:88:1::' + w2));
+  check('the 8 an hour per network (every start) counts the /64 too: 8 texts, the 9th 429', v6all[8].status === 429 && TEXTS.length === 8, [v6all.map(function (x) { return x.status; }), TEXTS.length]);
+
+  section('11. The quick game page (vp-quick.js): too many tries points to Talk to us');
+  await quickPageChecks();
+
   print('');
   if (bad) print(bad + ' of ' + ran + ' checks FAILED'); else print('ALL ' + ran + ' CHECKS PASSED');
 }
@@ -285,9 +336,59 @@ async function pageChecks() {
   var r = boot();
   r.ANSWERS.push({ status: 503, body: { error: 'off', off: true } }); await r.press();
   check('switched off (503 off:true): the hand-over on the first press, as before', r.FALLBACK.length === 1, r.FALLBACK);
+  var t = boot();
+  t.ANSWERS.push({ status: 429, body: { error: 'Too many tries from here. Please try again in an hour.' } }); await t.press();
+  check('TOO MANY TRIES (429, the unverified cap of a blocked office): the hand-over to Talk to us on the first press, with what they typed',
+    t.FALLBACK.length === 1 && t.FALLBACK[0].name === 'Sam' && t.FALLBACK[0].postcode === '4217' && t.POSTS.length === 1, [t.FALLBACK, t.els['st-err'].textContent]);
   var s = boot();
   s.ANSWERS.push({ status: 200, body: { ok: true, start_id: 'x' } }); await s.press();
   check('a start that goes: no hand-over, the code step shows', s.FALLBACK.length === 0 && s.els['st-code'].hidden === false && s.els['st-form'].hidden === true, [s.FALLBACK, s.els['st-code'].hidden]);
+}
+
+/* vp-quick.js run against a small fake page: the real begin(), answers queued per press. */
+async function quickPageChecks() {
+  var src = readFile('venueplay/app/vp-quick.js');
+  function boot() {
+    var els = {}, handlers = {};
+    function mk(tag) {
+      var e = { tag: tag, value: '', hidden: false, disabled: false, children: [], href: '', _text: '', classList: { toggle: function () {}, add: function () {}, remove: function () {} },
+        addEventListener: function (ev, fn) { handlers[(e.id || tag) + ':' + ev] = fn; }, focus: function () {}, setAttribute: function () {}, removeAttribute: function () {},
+        appendChild: function (c) { e.children.push(c); return c; }, closest: function () { return null; } };
+      Object.defineProperty(e, 'textContent', { get: function () { return e._text + e.children.map(function (c) { return c.textContent; }).join(''); },
+        set: function (v) { e._text = String(v); e.children = []; } });
+      return e;
+    }
+    function el(id) { if (!els[id]) { els[id] = mk('div'); els[id].id = id; } return els[id]; }
+    ['qForm', 'qCode', 'qHeld', 'qMade', 'qGo', 'qErr', 'qName', 'qMobile', 'qVenue', 'qPost', 'qSuburb', 'qWeb', 'qTs', 'qPick', 'qPostRow', 'qSuburbRow', 'qEnd', 'qc1',
+     'qc2', 'qc3', 'qc4', 'qc5', 'qc6', 'qResend', 'qChange', 'qCerr', 'qCheck'].forEach(el);
+    els.qName.value = 'Sam'; els.qMobile.value = '0412 345 678'; els.qVenue.value = 'The Grand Hotel'; els.qPost.value = '4217';
+    var ANSWERS = [];
+    var root = {
+      document: { readyState: 'complete', getElementById: function (id) { return els[id] || null; }, querySelector: function () { return null; },
+        querySelectorAll: function () { return []; }, addEventListener: function () {}, createElement: function (t) { return mk(t); },
+        createTextNode: function (t) { return { textContent: String(t) }; }, head: { appendChild: function () {} } },
+      location: { search: '', href: '' }, localStorage: { setItem: function () {} },
+      VPQuick: { cfg: { API: '' }, countTaps: function () {}, leave: function () {} }, vpTrackStep: function () {},
+      fetch: function (u) {
+        if (/\/help\/config/.test(u)) return Promise.resolve({ json: function () { return Promise.resolve({ turnstile: null }); } });
+        var a = ANSWERS.shift() || { status: 500, body: {} };
+        return Promise.resolve({ status: a.status, json: function () { return Promise.resolve(a.body); } });
+      },
+      setTimeout: function () { return 0; }, clearTimeout: function () {}
+    };
+    (new Function(src)).call(root);
+    return { els: els, ANSWERS: ANSWERS, press: async function () { handlers['qForm:submit']({ preventDefault: function () {} }); for (var i = 0; i < 6; i++) await Promise.resolve(); } };
+  }
+  var a = boot();
+  a.ANSWERS.push({ status: 429, body: { error: 'Too many tries from here. Please try again in an hour.' } }); await a.press();
+  var link = a.els.qErr.children.filter(function (c) { return c.tag === 'a'; })[0];
+  check('429 on /quick: the words say Talk to us, with a link to the Talk to us form on the home page (/#contact), not only "in an hour"',
+    !!link && link.href === '/#contact' && link.textContent === 'Talk to us' && /^Too many tries from here\. Talk to us and we’ll set you up, or try again in an hour\.$/.test(a.els.qErr.textContent),
+    [a.els.qErr.textContent, link && link.href]);
+  check('and no em dash, and no "call us" (the Talk to us form is the route)', !/\u2014|call us/i.test(a.els.qErr.textContent), a.els.qErr.textContent);
+  var b = boot();
+  b.ANSWERS.push({ status: 400, body: { error: 'Enter your first name.', field: 'name' } }); await b.press();
+  check('any other refusal on /quick keeps its own words, no Talk to us link', b.els.qErr.textContent === 'Enter your first name.' && b.els.qErr.children.length === 0, b.els.qErr.textContent);
 }
 
 main().catch(function (e) { bad++; print('  FAIL the suite threw: ' + (e && e.stack || e)); print(bad + ' of ' + ran + ' checks FAILED'); });

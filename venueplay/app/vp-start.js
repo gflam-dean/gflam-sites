@@ -126,6 +126,9 @@
       // The robot check refused twice (it should not since the Worker lets a blocked check through, review 1029 (b)): never a
       // dead end. The second 403 hands what they typed to the same Talk to us form, which takes it without the check.
       if (j.bot && j._status === 403) { S.bots = (S.bots || 0) + 1; if (S.bots >= 2 && typeof root.VPFreeAccountEnquiry === "function") { root.VPFreeAccountEnquiry(d); return; } }
+      // Too many tries this hour (429) is never a dead end either (review of 1029 (b), 2 Dec 2026): the cap on starts without
+      // the robot check only ever stops people whose browser or network blocks it (a group office's filter). Talk to us, filled in.
+      if (j._status === 429 && typeof root.VPFreeAccountEnquiry === "function") { root.VPFreeAccountEnquiry(d); return; }
       err("st-err", j.error || WORDS.blip);
       if (j.field) { var fid = j.field === "kind" ? "st-kind-pub" : "st-" + j.field; reveal(fid); var f = $(fid); if (f) f.focus(); }
       try { if (S.ts && S.tsId != null) S.ts.reset(S.tsId); } catch (e) {}

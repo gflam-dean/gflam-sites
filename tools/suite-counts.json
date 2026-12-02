@@ -2804,7 +2804,7 @@
   "counted_by": "lines"
  },
  "tools/test-turnstile-failopen.js": {
-  "checks": 42,
+  "checks": 57,
   "counted_by": "lines"
  }
 }

@@ -25703,8 +25703,35 @@ async function helpLimit(env, key, limit, windowSecs) {
   } catch (e) { /* fall through */ }
   return rateLimit('mem:' + key, limit, windowSecs);
 }
+/* A NETWORK, not one address (review of 1029 (b), 2 Dec 2026). An IPv6 home or office line is handed a whole /64 (18
+   quintillion addresses), so keying a per-network limit by the full address let one bot step past it on every request. IPv6
+   is keyed by its /64 (the first four groups, written one way whatever the compression); IPv4, and IPv4 written as IPv6
+   ('::ffff:1.2.3.4'), by the plain address exactly as before. Anything that does not read as an address: as given. */
+function helpNetOf(ip) {
+  let s = String(ip || '').trim().toLowerCase();
+  if (s.indexOf(':') < 0) return s;   // IPv4 (or nothing): unchanged
+  s = s.replace(/^\[|\]$/g, '').split('%')[0];
+  const v4 = /^(.*:)(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(s);
+  if (v4) {
+    const o = v4.slice(2, 6).map(Number);
+    if (o.some((x) => x > 255)) return s;
+    s = v4[1] + ((o[0] << 8) | o[1]).toString(16) + ':' + ((o[2] << 8) | o[3]).toString(16);
+  }
+  const halves = s.split('::');
+  if (halves.length > 2) return s;
+  const head = halves[0] ? halves[0].split(':') : [];
+  const tail = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  const fill = 8 - head.length - tail.length;
+  if (halves.length === 2 ? fill < 1 : fill !== 0) return s;
+  const g = head.concat(new Array(halves.length === 2 ? fill : 0).fill('0'), tail);
+  if (g.length !== 8 || g.some((x) => !/^[0-9a-f]{1,4}$/.test(x))) return s;
+  const n = g.map((x) => parseInt(x, 16));
+  if (n[0] === 0 && n[1] === 0 && n[2] === 0 && n[3] === 0 && n[4] === 0 && n[5] === 0xffff) return [n[6] >> 8, n[6] & 255, n[7] >> 8, n[7] & 255].join('.');
+  return n.slice(0, 4).map((x) => x.toString(16)).join(':') + '::/64';
+}
 /* A network address as a limit key: hashed with a secret, so the table never holds an address. */
 async function helpIpKey(env, ip) {
+  ip = helpNetOf(ip);   // an IPv6 line is one /64, not one address
   return 'ip:' + (await helpSha256Hex((env.HELP_LIMIT_SALT || env.SUPABASE_SERVICE_KEY || 'vp-help') + '|' + ip)).slice(0, 32);
 }
 /* The per-network limit, never able to take a form down: if the address cannot be hashed, this
@@ -25712,7 +25739,7 @@ async function helpIpKey(env, ip) {
 async function helpIpLimit(env, prefix, ip, limit, windowSecs) {
   if (!ip) return true;
   let key;
-  try { key = await helpIpKey(env, ip); } catch (e) { return rateLimit('mem:' + prefix + ':' + ip, limit, windowSecs); }
+  try { key = await helpIpKey(env, ip); } catch (e) { return rateLimit('mem:' + prefix + ':' + helpNetOf(ip), limit, windowSecs); }
   return helpLimit(env, prefix + ':' + key, limit, windowSecs);
 }
 
@@ -25735,6 +25762,18 @@ const HELP_TS_FLAG_CODES = ['timeout-or-duplicate', 'internal-error', 'missing-i
 function helpTsSignal() {
   try { return (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(HELP_TS_WAIT_MS) : undefined; } catch (e) { return undefined; }
 }
+/* A WRONG OR MISSING TURNSTILE_SECRET (review of 1029 (b), 2 Dec 2026). Cloudflare then answers 'invalid-input-secret' or
+   'missing-input-secret' to EVERY check, and the public forms let that through (HELP_TS_FLAG_CODES: a mistyped secret must
+   never lock anyone out of sign-up). The plain "<form> unverified" line looks exactly like a pile of ad-blockers, so this
+   gets its own loud line. Nothing else changes: still let through, still capped. */
+const HELP_TS_SECRET_CODES = ['invalid-input-secret', 'missing-input-secret'];
+function helpTsSecretWrong(j) {
+  const codes = (j && Array.isArray(j['error-codes'])) ? j['error-codes'] : [];
+  const bad = codes.filter((c) => HELP_TS_SECRET_CODES.indexOf(c) >= 0);
+  if (!bad.length) return false;
+  try { console.log('[turnstile] SECRET WRONG: every check is being let through (' + bad.join(', ') + '). Fix TURNSTILE_SECRET on the api Worker.'); } catch (e) { /* never worth a sign-up */ }
+  return true;
+}
 async function helpTurnstile(env, token, ip, opts) {
   if (!env.TURNSTILE_SECRET) return { ok: true, skipped: true };
   const emptyOk = !!(opts && opts.emptyOk);
@@ -25746,6 +25785,7 @@ async function helpTurnstile(env, token, ip, opts) {
     if (!res || !res.ok) return { ok: true, unchecked: true };
     const j = await res.json();
     if (j && j.success === true) return { ok: true };
+    helpTsSecretWrong(j);   // a wrong secret: let through below, but never quietly
     if (emptyOk) {
       const codes = (j && Array.isArray(j['error-codes'])) ? j['error-codes'] : [];
       if (!j || j.success !== false || codes.some((c) => HELP_TS_FLAG_CODES.indexOf(c) >= 0)) return { ok: true, unverified: true };
