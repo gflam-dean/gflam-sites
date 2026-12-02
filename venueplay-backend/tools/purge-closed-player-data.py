@@ -15,7 +15,10 @@ Nothing deleted anything. This does.
 WHAT COUNTS AS CLOSED, and why it is narrow
 
   suspended_reason      closed?  why
-  ended                 yes      the subscription finished
+  ended                 yes      the subscription finished, BUT NOT when nonpayment_since is set:
+                                 that is a failed card Stripe gave up on (vpaEndAfterLastNight keeps
+                                 the stamp; an owner's ending never has one). It is held with the
+                                 failed cards, as sweepRetention holds it (review M1, 2 Dec 2026).
   archived              yes      archived by HQ or the nightly sweep
   archived_cancelling   yes      the owner cancelled first, then it was archived
   nonpayment            NO       a card that failed. They pay, they come back, and their
@@ -60,6 +63,15 @@ URL = ENV['NEW_SUPABASE_URL']
 H = ['-H', 'apikey: ' + ENV['NEW_SERVICE_KEY'], '-H', 'Authorization: Bearer ' + ENV['NEW_SERVICE_KEY']]
 
 CLOSED_REASONS = ('ended', 'archived', 'archived_cancelling')
+
+
+def is_closing(v):
+    """Closed for good, the way sweepRetention in the game Worker reads it. An 'ended' venue that still carries its
+    failed-card stamp (nonpayment_since) is a failed card Stripe gave up on, not a closing: never purged here (review M1
+    of INBOX 1033, 2 Dec 2026). Every other closed reason, and an owner's ending (no stamp), exactly as before."""
+    if v.get('suspended_reason') not in CLOSED_REASONS:
+        return False
+    return not (v.get('suspended_reason') == 'ended' and v.get('nonpayment_since'))
 PLAYER_FIELDS = ('display_name', 'email', 'first_name', 'last_name', 'mobile',
                  'postcode', 'ip_hash', 'device_id', 'device_hint')
 # DATE OF BIRTH (Jobs 529, migration 229) is a player's detail too and goes with the rest. Before 229 the column does not exist and
@@ -127,8 +139,15 @@ def main():
     a = ap.parse_args()
     now = datetime.datetime.now(datetime.timezone.utc)
 
-    venues = sb('GET', 'vp_venues?status=eq.suspended&select=id,name,suspended_reason,closed_at&order=id.asc&limit=1000')
-    closed = [v for v in venues if v.get('suspended_reason') in CLOSED_REASONS]
+    venues = sb('GET', 'vp_venues?status=eq.suspended&select=id,name,suspended_reason,closed_at,nonpayment_since&order=id.asc&limit=1000')
+    if not isinstance(venues, list):
+        # Before migration 233 (or any refusal) there is no way to tell a failed card from a closing: stop, never guess.
+        print('STOP: could not read the venues with their failed-card stamp (nonpayment_since): %s' % str(venues)[:160])
+        sys.exit(1)
+    closed = [v for v in venues if is_closing(v)]
+    held = [v for v in venues if v.get('suspended_reason') == 'ended' and v.get('nonpayment_since')]
+    for v in held:
+        print('  HELD      %-26s a failed card Stripe ended (not a closing): never purged by this tool' % v['name'][:26])
 
     print('%d suspended venue(s), %d of them closed for good\n' % (len(venues), len(closed)))
     due, waiting, undated = [], [], []

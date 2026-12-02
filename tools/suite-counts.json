@@ -1516,7 +1516,7 @@
   "counted_by": "lines"
  },
  "tools/test-retention-sweep.js": {
-  "checks": 81,
+  "checks": 89,
   "counted_by": "lines"
  },
  "tools/test-dob.js": {

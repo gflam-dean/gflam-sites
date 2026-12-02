@@ -940,6 +940,10 @@ export default {
 const RETENTION_DAYS = 90;
 /* The failed-card purge switch (VPB_ names as VPB_KEEP_PLAN and VPB_SELF_RESTART in the billing Worker): OFF unless exactly '1'. */
 function failedCardPurgeOn(env) { return !!(env && String(env.VPB_PURGE_FAILED_CARD || '') === '1'); }
+/* OPEN QUESTION 21 (Dean, 16 Nov 2026: "yes, 30 days"; kept by INBOX 1032, 2 Dec): a failed card's 90-day player-details
+   clock starts only after it has been off for 30 days, so its stamp (nonpayment_since, the switch-off) must be older
+   than 30 + 90 days. A closed venue keeps its plain 90 days from closed_at. The switch above is untouched: OFF. */
+const NONPAYMENT_WAIT_DAYS = 30;
 async function sweepRetention(env) {
   try {
     const cutoff = new Date(Date.now() - RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString();
@@ -956,6 +960,13 @@ async function sweepRetention(env) {
       /* free_month_ended joined 5 Nov 2026 (INBOX item 33): a prospect paused for want of a card has left
          too, and its pause now stamps closed_at. A card before the 90 days clears closed_at. */
       + '&suspended_reason=in.(ended,cancelled,archived,archived_cancelling,free_month_ended)'
+      /* A FAILED CARD STRIPE GAVE UP ON IS NOT A CLOSING (review M1 of INBOX 1033, 2 Dec 2026). vpaEndAfterLastNight turns
+         its 'nonpayment' into 'ended' with closed_at, the same values an owner's own ending gets, but it keeps its
+         nonpayment_since stamp (every way back on clears it, an owner's ending never sets it). Without this line such a venue
+         was purged here 90 days after Stripe gave up: with VPB_PURGE_FAILED_CARD OFF and without q21's 30 days. It belongs to
+         the failed-card list below. An owner's ending (nonpayment_since null) is selected exactly as before. Before migration
+         233 this read is refused (no column) and the sweep stops for the night, deleting nothing: it never guesses. */
+      + '&or=(suspended_reason.neq.ended,nonpayment_since.is.null)'
       + '&select=id,name,closed_at&limit=200');
     /* A FAILED CARD THAT NEVER CAME BACK (INBOX 843, 26 Nov 2026). A venue switched off for non-payment is 'nonpayment', not
        closed: it has no closed_at (Your account must still say "update your card"), so the list above can never hold it, and
@@ -964,10 +975,13 @@ async function sweepRetention(env) {
        payment brings it back. The SAME 90 days, the SAME purge below, and a venue that paid in between is not suspended
        any more, so this query cannot name it. A database without the column (233 not run) answers an error: that is
        caught here and costs the nightly sweep nothing. */
+    /* AND A FAILED CARD THAT STRIPE THEN ENDED ('ended' with the stamp still on it, review M1 of INBOX 1033): the same
+       venue, the same clock, the same switch. */
     let npVenues = [], nonpaymentError = null;
+    const npCutoff = new Date(Date.parse(cutoff) - NONPAYMENT_WAIT_DAYS * 24 * 60 * 60 * 1000).toISOString();
     try {
       npVenues = await sbGet(env, 'vp_venues',
-        'nonpayment_since=lt.' + enc(cutoff) + '&status=eq.suspended&suspended_reason=eq.nonpayment&player_data_purged_at=is.null'
+        'nonpayment_since=lt.' + enc(npCutoff) + '&status=eq.suspended&suspended_reason=in.(nonpayment,ended)&player_data_purged_at=is.null'
         + '&select=id,name,closed_at&limit=200') || [];
     } catch (e) { npVenues = []; nonpaymentError = String((e && e.message) || e); }
     /* HELD UNTIL DEAN SAYS YES (review of INBOX 843, 26 Nov 2026). Nothing promises this deletion: the privacy page says player

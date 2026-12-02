@@ -35,8 +35,14 @@ function arm(opts) {
   }
   sbGet = function (env, table, q) {
     gets.push(table + '?' + q);
-    if (table === 'vp_venues' && /nonpayment_since=lt\./.test(q)) return opts.noClockColumn ? Promise.reject(new Error('42703 column vp_venues.nonpayment_since does not exist')) : Promise.resolve(opts.nonpaymentVenues || []);
+    /* Before migration 233 PostgREST refuses ANY read that names the column, in a filter or in an or=(...). */
+    if (table === 'vp_venues' && opts.noClockColumn && /nonpayment_since/.test(q)) return Promise.reject(new Error('42703 column vp_venues.nonpayment_since does not exist'));
+    /* opts.table: a REAL venue table, and the fake applies the query's own filters to it the way PostgREST does, so a
+       check reads WHO the sweep selects, not what string it sent (section 10). */
+    if (table === 'vp_venues' && opts.table) return Promise.resolve(pgFilter(opts.table, q));
+    if (table === 'vp_venues' && /nonpayment_since=lt\./.test(q)) return Promise.resolve(opts.nonpaymentVenues || []);
     if (table === 'vp_venues') return Promise.resolve(opts.venues || []);
+    if (table === 'vp_sessions' && opts.table) { var vs = /venue_id=eq\.([^&]+)/.exec(q); return Promise.resolve(page((opts.sessionsByVenue || {})[vs ? decodeURIComponent(vs[1]) : ''] || [], q)); }
     if (table === 'vp_sessions') return Promise.resolve(page(opts.sessions || [], q));
     if (table === 'vp_member_rosters') return Promise.resolve(page(opts.rosters || [], q));
     if (table === 'vp_member_draws') return Promise.resolve(page(opts.draws || [], q));
@@ -63,6 +69,37 @@ function arm(opts) {
     if (table === 'vp_members' && (opts.noContactColumns || opts.membersRefused) && 'email' in body) return Promise.reject(new Error('502'));
     return Promise.resolve({});
   };
+}
+/* PostgREST's filters, the ones the sweep uses, applied to rows: col=lt.<time>, col=eq.<v>, col=neq.<v>, col=in.(a,b),
+   col=is.null, and or=(a,b) of the same (each term col.op.value). ANY other filter throws, so a new filter in the sweep
+   cannot be silently ignored by this fake (the weak-negative trap). select/limit/order/offset are not filters. */
+function pgTerm(row, col, op, val) {
+  var have = row[col];
+  if (!(col in row)) throw new Error('pgFilter: the fixture row has no column ' + col);
+  if (op === 'is' && val === 'null') return have === null;
+  if (op === 'eq') return have !== null && String(have) === val;
+  if (op === 'neq') return have !== null && String(have) !== val;   // SQL: null <> x is not true
+  if (op === 'in') return have !== null && val.replace(/^\(|\)$/g, '').split(',').indexOf(String(have)) >= 0;
+  if (op === 'lt') return have !== null && Date.parse(have) < Date.parse(val);
+  throw new Error('pgFilter: unknown op ' + op);
+}
+function pgFilter(rows, q) {
+  var parts = q.split('&');
+  return rows.filter(function (row) {
+    return parts.every(function (part) {
+      var eqAt = part.indexOf('='), col = part.slice(0, eqAt), rest = decodeURIComponent(part.slice(eqAt + 1));
+      if (/^(select|limit|order|offset)$/.test(col)) return true;
+      if (col === 'or') {
+        var inner = rest.replace(/^\(|\)$/g, ''), terms = [], depth = 0, cur = '';
+        for (var i = 0; i < inner.length; i++) { var ch = inner[i]; if (ch === '(') depth++; if (ch === ')') depth--; if (ch === ',' && !depth) { terms.push(cur); cur = ''; } else cur += ch; }
+        terms.push(cur);
+        return terms.some(function (t) { var m = /^([a-z_]+)\.([a-z]+)\.(.*)$/.exec(t); if (!m) throw new Error('pgFilter: bad or term ' + t); return pgTerm(row, m[1], m[2], m[3]); });
+      }
+      var m = /^([a-z]+)\.(.*)$/.exec(rest);
+      if (!m) throw new Error('pgFilter: bad filter ' + part);
+      return pgTerm(row, col, m[1], m[2]);
+    });
+  }).map(function (r) { return { id: r.id, name: r.name, closed_at: r.closed_at }; });
 }
 function run(opts) {
   arm(opts);
@@ -97,7 +134,10 @@ check('asks only for venues closed BEFORE the cutoff', /closed_at=lt\./.test(q),
    left, and its pause stamps closed_at like every other way of leaving. */
 check('and only for venues whose REASON says closed, never non-payment or manual',
       /suspended_reason=in\.\(ended,cancelled,archived,archived_cancelling,free_month_ended\)/.test(q), q);
-check('non-payment is not in that list', !/nonpayment|manual/.test(q), q);
+check('non-payment is not in that list', !/suspended_reason=(eq|in)\.[^&]*(nonpayment|manual)/.test(q) && !/nonpayment_since=lt\./.test(q), q);
+/* Review M1 of INBOX 1033 (2 Dec 2026): an 'ended' venue still carrying its failed-card stamp is NOT a closing. */
+check('an ended venue counts as closed only with NO failed-card stamp (nonpayment_since null); every other closed reason as before',
+      /&or=\(suspended_reason\.neq\.ended,nonpayment_since\.is\.null\)(&|$)/.test(q), q);
 check('asks only for SUSPENDED venues', /status=eq\.suspended/.test(q), q);
 check('skips venues already purged', /player_data_purged_at=is\.null/.test(q), q);
 var days = /const RETENTION_DAYS = (\d+);/.exec(src);
@@ -222,12 +262,14 @@ check('and does NOT claim it purged anything', r4.venues === undefined, r4);
 /* 8. A FAILED CARD THAT NEVER CAME BACK (INBOX 843, migration 233): the SAME purge, on its own clock, and only a venue
       that is still suspended for non-payment. */
 var rnp = run({ switchOn: '1', venues: [], nonpaymentVenues: [{ id: 'vnp', name: 'Dead Card Pub', closed_at: null }], sessions: [{ id: 'sn1' }] });
-var npq = gets.filter(function (g) { return /nonpayment_since/.test(g); })[0] || '';
+var npq = gets.filter(function (g) { return /nonpayment_since=lt\./.test(g); })[0] || '';
 check('failed card: its own query asks nonpayment_since BEFORE the 90-day cutoff', /nonpayment_since=lt\./.test(npq), npq);
-check('failed card: only SUSPENDED venues whose reason is exactly nonpayment', /status=eq\.suspended/.test(npq) && /suspended_reason=eq\.nonpayment(&|$)/.test(npq), npq);
+check('failed card: only SUSPENDED venues whose reason is nonpayment, or ended with the stamp still on (review M1)', /status=eq\.suspended/.test(npq) && /suspended_reason=in\.\(nonpayment,ended\)(&|$)/.test(npq), npq);
 check('failed card: never one already purged', /player_data_purged_at=is\.null/.test(npq), npq);
-check('failed card: the cutoff is the same 90 days as a closed venue (one date in both queries)',
-      (/closed_at=lt\.([^&]+)/.exec(gets[0]) || [])[1] === (/nonpayment_since=lt\.([^&]+)/.exec(npq) || [])[1], [gets[0], npq]);
+/* Open question 21 (kept by INBOX 1032, 2 Dec 2026): the failed card waits 30 days off, THEN its 90 days run: exactly
+   30 x 24 hours earlier than the closed venue's cutoff in the same run. */
+check('failed card: the cutoff is the closed venue\'s 90-day cutoff less exactly 30 days (q21: the clock after 30 days off)',
+      Date.parse(decodeURIComponent((/closed_at=lt\.([^&]+)/.exec(gets[0]) || [])[1] || '')) - Date.parse(decodeURIComponent((/nonpayment_since=lt\.([^&]+)/.exec(npq) || [])[1] || '')) === 30 * 86400000, [gets[0], npq]);
 check('failed card: a due venue is purged like a closed one (players blanked by session, stamped)',
       rnp.venues === 1 && patches.some(function (p) { return p.table === 'vp_players' && /session_id=in\.\(sn1\)/.test(p.q) && p.body.email === null; })
       && patches.some(function (p) { return p.table === 'vp_venues' && /id=eq\.vnp/.test(p.q) && !!p.body.player_data_purged_at; }), [rnp, patches]);
@@ -237,10 +279,12 @@ var rnp0 = run({ switchOn: '1', venues: [], nonpaymentVenues: [] });
 check('no failed-card venue is due: nothing touched', patches.length === 0 && rnp0.venues === 0, [rnp0, patches]);
 var rdup = run({ switchOn: '1', venues: [{ id: 'vx', name: 'Both', closed_at: '2026-01-01T00:00:00Z' }], nonpaymentVenues: [{ id: 'vx', name: 'Both' }], sessions: [{ id: 's1' }] });
 check('a venue named by both lists is purged once', rdup.venues === 1 && patches.filter(function (p) { return p.table === 'vp_venues'; }).length === 1, [rdup, patches]);
+/* BEFORE MIGRATION 233 (live since 27 Nov 2026): the closed list now names the column too (review M1), so without it the
+   sweep cannot tell a failed card from an owner's ending. It STOPS for the night and deletes nothing: never a guess. */
 var rcol = run({ switchOn: '1', venues: [{ id: 'v1', name: 'Closed', closed_at: '2026-01-01T00:00:00Z' }], sessions: [{ id: 's1' }], noClockColumn: true });
-check('before migration 233 the closed venues are still purged and the sweep does not fail', rcol.venues === 1 && !rcol.error && !!rcol.nonpayment_error, rcol);
+check('before migration 233 the sweep stops with an error and touches nothing (it cannot tell a failed card from a closing)', !!rcol.error && !rcol.venues && patches.length === 0 && deletes.length === 0, [rcol, patches]);
 var rcol0 = run({ switchOn: '1', venues: [], noClockColumn: true });
-check('before 233 with nothing else due it still answers, with the one-line reason', !rcol0.error && rcol0.venues === 0 && !!rcol0.nonpayment_error, rcol0);
+check('before 233 with nothing due it says why, and touches nothing', !!rcol0.error && /nonpayment_since/.test(rcol0.error) && patches.length === 0, rcol0);
 
 /* 9. HELD UNTIL DEAN SAYS YES: the switch VPB_PURGE_FAILED_CARD is OFF by default. */
 var roff = run({ venues: [], nonpaymentVenues: [{ id: 'vnp', name: 'Dead Card Pub' }, { id: 'vnp2', name: 'Another' }], sessions: [{ id: 'sn1' }] });
@@ -255,10 +299,69 @@ check('switch OFF: a closed venue is still purged exactly as before, the failed-
 });
 var ron = run({ switchOn: '1', venues: [], nonpaymentVenues: [{ id: 'vnp', name: 'Dead Card Pub' }], sessions: [{ id: 'sn1' }] });
 check('switch ON: the failed-card venue is purged and nothing is held', ron.venues === 1 && !ron.nonpayment_held, ron);
-var cut = Date.parse(decodeURIComponent(/nonpayment_since=lt\.([^&]+)/.exec(gets.filter(function (g) { return /nonpayment_since/.test(g); })[0])[1]));
-var want = Date.now() - 90 * 86400000;
-check('switch ON: only a stamp STRICTLY OLDER than 90 x 24 hours is asked for (lt, cutoff within a minute of now minus 90 days)', Math.abs(cut - want) < 60000, [cut, want]);
+var cut = Date.parse(decodeURIComponent(/nonpayment_since=lt\.([^&]+)/.exec(gets.filter(function (g) { return /nonpayment_since=lt\./.test(g); })[0])[1]));
+var want = Date.now() - (30 + 90) * 86400000;
+check('switch ON: only a stamp STRICTLY OLDER than (30 + 90) x 24 hours is asked for (lt, cutoff within a minute of now minus 120 days)', Math.abs(cut - want) < 60000, [cut, want]);
 check('the cron logs the held count', /failed-card venue\(s\) past 90 days, NOT purged/.test(src), 'log line');
+
+/* 10. WHO IS ACTUALLY SELECTED (review M1 of INBOX 1033, 2 Dec 2026). A failed card that Stripe gave up on becomes 'ended'
+       with closed_at, like an owner's own ending, but keeps its nonpayment_since stamp. It was purged by the CLOSED list 90
+       days after Stripe gave up, with VPB_PURGE_FAILED_CARD OFF. Here the fake database applies the sweep's own filters to
+       a real table, and the checks count exactly whose players went: positive controls first (an owner's ending and the
+       other closed reasons are STILL purged at 90 days, exactly as before), then the failed card held. */
+function daysAgo(n) { return new Date(Date.now() - n * 86400000).toISOString(); }
+function V(id, status, reason, closedDays, npDays, purged) {
+  return { id: id, name: id, status: status, suspended_reason: reason, closed_at: closedDays == null ? null : daysAgo(closedDays),
+           nonpayment_since: npDays == null ? null : daysAgo(npDays), player_data_purged_at: purged ? daysAgo(1) : null };
+}
+var TABLE = [
+  V('own_due',   'suspended', 'ended',     100, null),        // the owner ended it 100 days ago: purged (positive control)
+  V('own_wait',  'suspended', 'ended',      80, null),        // the owner ended it 80 days ago: not yet
+  V('own_done',  'suspended', 'ended',     100, null, true),  // already purged: never again
+  V('cx_due',    'suspended', 'cancelled', 100, null),        // other closed reasons: unchanged (positive controls)
+  V('arch_due',  'suspended', 'archived',  100, null),
+  V('fmx_due',   'suspended', 'free_month_ended', 100, null),
+  V('fc_old',    'suspended', 'ended',      95, 125),         // failed card, Stripe ended it 95 days ago, off 125 days: q21 due
+  V('fc_young',  'suspended', 'ended',     100, 110),         // failed card ended 100 days ago, off 110 days: NOT due even with the switch on
+  V('np_old',    'suspended', 'nonpayment', null, 125),       // failed card still unpaid, off 125 days
+  V('np_young',  'suspended', 'nonpayment', null, 100),       // off 100 days: inside q21's 30 + 90
+  V('live',      'active',    null,        null, null)        // a paying venue
+];
+var SBV = {}; TABLE.forEach(function (v) { SBV[v.id] = [{ id: 's_' + v.id + '_1' }, { id: 's_' + v.id + '_2' }]; });
+function purgedSet() {
+  var out = {};
+  patches.forEach(function (p) {
+    if (p.table === 'vp_venues' && p.body.player_data_purged_at) { var m = /id=eq\.([^&]+)/.exec(p.q); if (m) out[decodeURIComponent(m[1])] = (out[decodeURIComponent(m[1])] || 0) + 1; }
+  });
+  return out;
+}
+function playerSessions() {
+  var ids = {};
+  patches.forEach(function (p) {
+    if (p.table === 'vp_players' && !isDobPatch(p) && p.body.email === null) (/session_id=in\.\(([^)]*)\)/.exec(p.q) || ['', '']).slice(1)[0].split(',').forEach(function (x) { if (x) ids[decodeURIComponent(x)] = 1; });
+  });
+  return Object.keys(ids).sort();
+}
+function venuesOf(sessions) { var o = {}; sessions.forEach(function (x) { o[x.replace(/^s_|_\d+$/g, '')] = 1; }); return Object.keys(o).sort(); }
+
+var r10off = run({ table: TABLE, sessionsByVenue: SBV });
+var off10 = purgedSet(), offS = playerSessions();
+check('M1 switch OFF: EXACTLY 4 venues purged, the owner ending due at 90 days and the 3 other closed reasons (positive controls), each stamped once',
+      JSON.stringify(Object.keys(off10).sort()) === JSON.stringify(['arch_due', 'cx_due', 'fmx_due', 'own_due']) && Object.keys(off10).every(function (k) { return off10[k] === 1; }) && r10off.venues === 4, [r10off, off10]);
+check('M1 switch OFF: EXACTLY their 8 sessions\' players blanked (2 each), none from any other venue',
+      offS.length === 8 && JSON.stringify(venuesOf(offS)) === JSON.stringify(['arch_due', 'cx_due', 'fmx_due', 'own_due']), offS);
+check('M1 switch OFF: the failed card Stripe ENDED is NOT purged (its players untouched), though it ended 95 days ago',
+      !off10.fc_old && !offS.some(function (x) { return /^s_fc_/.test(x); }) && !deletes.some(function (d) { return /fc_/.test(d.q); }), [off10, offS]);
+check('M1 switch OFF: it is COUNTED as held with the still-unpaid one (exactly 2: fc_old + np_old; the young ones are not due)', r10off.nonpayment_held === 2, r10off);
+check('M1 switch OFF: consent boxes deleted for exactly the 4 purged venues',
+      JSON.stringify(deletes.filter(function (d) { return d.table === 'vp_player_consents'; }).map(function (d) { return decodeURIComponent((/venue_id=eq\.([^&]+)/.exec(d.q) || ['', ''])[1]); }).sort()) === JSON.stringify(['arch_due', 'cx_due', 'fmx_due', 'own_due']), deletes);
+
+var r10on = run({ switchOn: '1', table: TABLE, sessionsByVenue: SBV });
+var on10 = purgedSet(), onS = playerSessions();
+check('M1 switch ON: EXACTLY 6 venues purged: the same 4 plus the two failed cards off more than 30 + 90 days (fc_old, np_old)',
+      JSON.stringify(Object.keys(on10).sort()) === JSON.stringify(['arch_due', 'cx_due', 'fc_old', 'fmx_due', 'np_old', 'own_due']) && Object.keys(on10).every(function (k) { return on10[k] === 1; }) && r10on.venues === 6 && !r10on.nonpayment_held, [r10on, on10]);
+check('M1 switch ON: EXACTLY 12 sessions\' players blanked; a failed card ended 100 days ago but off only 110 days is NOT purged (q21: 30 + 90 from the switch-off)',
+      onS.length === 12 && !onS.some(function (x) { return /^s_(fc_young|np_young|own_wait|own_done|live)_/.test(x); }), onS);
 
 print(fails ? ('FAILED ' + fails) : ('ALL ' + ran + ' CHECKS PASSED'));
 if (fails) { throw new Error('retention: ' + fails + ' failed'); }
