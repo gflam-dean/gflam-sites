@@ -91,7 +91,8 @@ MONEY_SUITES = (
     'billing-words-in-chrome.test.py', 'cancelled-account-in-chrome.test.py', 'cancelled-prospect-hq-in-chrome.test.py',
     'console-paid-and-draw-max-in-chrome.test.py', 'night-pass-hq-in-chrome.test.py', 'leave-behinds-in-chrome.test.py',
     'offer-ended-in-chrome.test.py', 'offer-free-play-in-chrome.test.py', 'offer-float-done-in-chrome.test.py',
-    'purchase-raffle-in-chrome.test.py', 'purchase-raffle-walk-in-chrome.test.py', 'raffle-ticket-stub-in-chrome.test.py',
+    'purchase-raffle-in-chrome.test.py', 'purchase-raffle-walk-in-chrome.test.py', 'purchase-raffle-weekly-in-chrome.test.py',
+    'raffle-ticket-stub-in-chrome.test.py',
     'site-offer-footer-in-chrome.test.py', 'subscribe-in-chrome.test.py', 'trial-cancel-page-in-chrome.test.py',
     'quick-game-in-chrome.test.py',
 )

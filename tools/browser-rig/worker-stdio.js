@@ -127,6 +127,21 @@ fetch = async function (url, opts) {
   }
   return _rf(url, opts);
 };
+/* TWO OPT-IN TEST HOOKS (purchase-raffle-weekly-in-chrome, 2 Dec 2026). Both are off unless a suite sends the message, so
+   every other suite sees exactly what it saw before.
+   {rigAdmin: true|false}: the staff row requireStaff answers carries is_admin, as a venueplay HQ login ("View as") does on
+   Cloudflare (a real vp_platform_admins row). The pages then read is_admin from /host/praffle/state like the live console.
+   {rigFault: {match, status, body}} | {rigFault: null}: every database READ (GET) whose URL matches the regex `match` is
+   answered with that status and JSON body, the shape of a database that fails mid-read (a 5xx, a timeout's 503);
+   everything else goes to the fake PostgREST as normal. The same stub as faultReads() in tools/test-purchase-raffle.js. */
+var _rigStaff = requireStaff;
+requireStaff = async function () { var s = await _rigStaff.apply(this, arguments); if (globalThis.RIG_ADMIN && s) s = Object.assign({}, s, { is_admin: true }); return s; };
+var _rigFetch = fetch;
+fetch = async function (url, opts) {
+  var f = globalThis.RIG_FAULT;
+  if (f && String((opts && opts.method) || 'GET').toUpperCase() === 'GET' && new RegExp(f.match).test(String(url))) return resp(f.status, f.body);
+  return _rigFetch(url, opts);
+};
 print(JSON.stringify({ ready: true, code: CODE, venue: VENUE, slug: SLUG }));
 for (;;) {
   var line = readline();
@@ -136,6 +151,8 @@ for (;;) {
      in before a scene, read a table back after one. Never a Worker route: the pages cannot reach it. */
   if (rq.seed) { DB[rq.seed] = (rq.replace ? [] : (DB[rq.seed] || [])).concat(rq.rows || []); print(JSON.stringify({ status: 200, body: { ok: true } })); continue; }
   if (rq.rigIndex !== undefined) { globalThis.RIG_PLAYER_INDEX = !!rq.rigIndex; print(JSON.stringify({ status: 200, body: { ok: true } })); continue; }
+  if (rq.rigAdmin !== undefined) { globalThis.RIG_ADMIN = !!rq.rigAdmin; print(JSON.stringify({ status: 200, body: { ok: true } })); continue; }
+  if (rq.rigFault !== undefined) { globalThis.RIG_FAULT = rq.rigFault || null; print(JSON.stringify({ status: 200, body: { ok: true } })); continue; }
   if (rq.race !== undefined) { globalThis.RIG_RACE = rq.race; print(JSON.stringify({ status: 200, body: { ok: true } })); continue; }
   if (rq.table) { print(JSON.stringify({ status: 200, body: DB[rq.table] || [] })); continue; }
   /* The Worker's clock, for a scene that has to happen on a given day (the purchase raffle's dates). */

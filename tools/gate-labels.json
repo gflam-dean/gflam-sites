@@ -401,6 +401,7 @@
   "prospects-status-in-chrome.test.py",
   "purchase-raffle-in-chrome.test.py",
   "purchase-raffle-walk-in-chrome.test.py",
+  "purchase-raffle-weekly-in-chrome.test.py",
   "qr-fallback-in-chrome.test.py",
   "quick-demo-in-chrome.test.py",
   "quick-game-in-chrome.test.py",
