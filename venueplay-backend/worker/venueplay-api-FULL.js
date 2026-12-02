@@ -6695,29 +6695,40 @@ function vpaProcessFreeWords(text) { return /\bfree\b/i.test(String(text).replac
 const VPA_DEAN_SIGNOFF_RE = /\n\nCheers,\nDean(?: Tindale)?\nvenueplay\nvenueplay\.com\.au$/;
 /* WHAT COUNTS AS "NAMING DEAN" (review D1, 2 Dec: "Dean Street Tavern", "DEAN ST HOTEL" or a prospect called Dean is not Dean
    speaking). Only the STAFF VOICE is tested: the words and the subject AFTER removing (1) his exact sign-off at the end, and
-   ONLY inside vpaDeanSigns (signer dean, the step, HQ's manager), (2) the greeting at the very start ("Hi <first>," of one to three words: the prospect's own
-   name), and (3) the venue's own name wherever it appears: HQ's name for the venue (p.name) and the name the Mac sent (b.venue,
-   its short name) when every word of it is in HQ's name; a name that is only "Dean" is never removed. Then any "Dean" left, any
-   case, as a whole word ("Dean said", "Dean will call you", "Cheers, Dean Smith") is staff voice and refused. */
+   ONLY inside vpaDeanSigns (signer dean, the step, HQ's manager), (2) the greeting at the very start ("Hi <name>,") ONLY when
+   <name> is the prospect's own name: the first one, two or three words of HQ's contact_name, any case (review D1 2: "Hi Dean
+   here,", "Hi it's Dean," are NOT a greeting), and (3) the venue's own name wherever it appears ON ONE LINE (spaces or tabs
+   between its words, never a newline): HQ's name for the venue (p.name) and the name the Mac sent (b.venue, its short name) only
+   when it is a whole phrase inside HQ's name; a name that is only "Dean" is never removed. Look-alike letters (Cyrillic or
+   Greek a / e, fullwidth) are read as plain letters. Then any "Dean" left, any case, as a whole word ("Dean said", "Dean will
+   call you", "Cheers, Dean Smith") is staff voice and refused. */
 function vpaDeanNorm(s) { return String(s || '').replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, ' ').trim(); }
+function vpaDeanEsc(x) { return x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+function vpaDeanPlain(x) { return String(x).normalize('NFKC').replace(/[\u0430\u0410\u0391\u03b1]/g, 'a').replace(/[\u0435\u0415\u0395\u03b5]/g, 'e').replace(/[\u0501]/g, 'd').replace(/[\u039d]/g, 'N'); }
 function vpaDeanVenueNames(p, sent) {
   const full = vpaDeanNorm(p && p.name), short = vpaDeanNorm(sent);
-  const words = (x) => x.toLowerCase().split(/[^a-z0-9']+/).filter(Boolean);
   const more = (x) => /[a-z0-9]/i.test(x.replace(/\bdean\b/ig, ''));
   const out = [];
   if (full && more(full)) out.push(full);
-  if (short && more(short) && full && words(short).every((w) => words(full).indexOf(w) !== -1)) out.push(short);
+  if (short && more(short) && full && new RegExp('(^|[^a-z0-9])' + vpaDeanEsc(short.toLowerCase()) + '(?![a-z0-9])').test(full.toLowerCase())) out.push(short);
   return out.sort((a, b) => b.length - a.length);
 }
+function vpaDeanGreetingNames(p) {
+  const w = vpaDeanNorm(p && p.contact_name).toLowerCase().split(' ').filter(Boolean);
+  const out = [];
+  for (let i = 1; i <= Math.min(3, w.length); i++) out.push(w.slice(0, i).join(' '));
+  return out;
+}
 function vpaDeanInStaffVoice(text, subject, p, sentVenue) {
-  let t = String(text || '').replace(/^Hi [^\s,]+(?: [^\s,]+){0,2},/, '');
+  let t = String(text || '').replace(/[\u2018\u2019]/g, "'");
+  const g = /^Hi ([^\n,]{1,60}),/.exec(t);
+  if (g && vpaDeanGreetingNames(p).indexOf(vpaDeanNorm(g[1]).toLowerCase()) !== -1) t = t.slice(g[0].length);
   let s = vpaDeanNorm(subject);
-  t = t.replace(/[\u2018\u2019]/g, "'");
   vpaDeanVenueNames(p, sentVenue).forEach((n) => {
-    const re = new RegExp('(^|[^A-Za-z0-9])' + n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+') + '(?![A-Za-z0-9])', 'gi');
+    const re = new RegExp('(^|[^A-Za-z0-9])' + vpaDeanEsc(n).replace(/ /g, '[ \\t]+') + '(?![A-Za-z0-9])', 'gi');
     t = t.replace(re, '$1'); s = s.replace(re, '$1');
   });
-  return /\bDean\b/i.test(t) || /\bDean\b/i.test(s);
+  return /\bDean\b/i.test(vpaDeanPlain(t)) || /\bDean\b/i.test(vpaDeanPlain(s));
 }
 function vpaDeanSigns(text, subject, signer, step, steps, p, sentVenue) {
   if (signer !== 'dean' || steps.indexOf(step) === -1) return false;

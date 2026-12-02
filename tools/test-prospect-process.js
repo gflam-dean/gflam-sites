@@ -684,8 +684,9 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   before = sent.length;
   r = await NG(NH, { signer: 'dean' });
   em = sent[sent.length - 1] || {};
-  check('S3 nudge day3 signed Dean (signer dean) for a prospect Harry set up: From exactly "venueplay <hello@send.venueplay.com.au>" (never "Harry at venueplay", never Dean)',
-    r.status === 200 && sent.length === before + 1 && em.from === PLAINF && /Dean Tindale/.test(em.html || ''), [r, em.from]);
+  check('S3 nudge day3 signed Dean (signer dean) for a prospect Harry set up: From exactly "venueplay <hello@send.venueplay.com.au>" (never "Harry at venueplay", never Dean), replies to hello@',
+    r.status === 200 && sent.length === before + 1 && em.from === PLAINF && /Dean Tindale/.test(em.html || '') &&
+    JSON.stringify(em.reply_to || em.replyTo || '').indexOf('hello@venueplay.com.au') !== -1, [r, em.from, em.reply_to]);
   var NH2 = await prospect({ name: 'From Harry Two Hotel', sender_name: 'Harry Finch', sender_email: 'harry@venueplaylive.com.au' }, null, null);
   before = sent.length;
   r = await NG(NH2, { text: D3W.replace(DSIG, '\n\nCheers,\nHarry Finch\nvenueplay\nvenueplay.com.au') });
@@ -713,6 +714,51 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   var nx3 = await NG(NDx, { signer: 'dean', text: D3W.replace('Dean Tindale', 'Dean Smith') });
   check('review D1 nudge REFUSED (400, nothing sent): "Dean said" signed Dean; "Dean said" signed Harry; a "Dean Smith" sign-off',
     nx1.status === 400 && nx2.status === 400 && nx3.status === 400 && sent.length === before, [nx1, nx2, nx3]);
+
+  section('4b6. (review D1 2) the greeting is stripped ONLY when it is the prospect\'s own name; a venue name never spans a line');
+  var GN = 0;
+  var GP = async function (venue, contact, text, extra) {
+    var o = await prospect({ name: venue + ' ' + (++GN), first_name: contact }, SIGNIN, null);
+    o.v.name = venue; (DB.vp_prospects.filter(function (x) { return x.venue_id === o.v.id; })[0] || {}).name = venue;
+    var b = { venue_id: o.v.id, step: 'day6', subject: 'How is venueplay going?', text: text };
+    for (var k in (extra || {})) b[k] = extra[k];
+    return call('/autopilot/prospect/process-email', b, AP);
+  };
+  var HS = '\n\nCall us on 07 5228 3667.\n\nDon\'t want these reminders? {stop}\n\nCheers,\nHarry Finch\nvenueplay\nvenueplay.com.au';
+  var greetOk = [
+    ['"Hi Dean Smith," (contact Dean Smith)', 'Kings Arms', 'Dean Smith', 'Hi Dean Smith,\n\nHow is it going?' + HS],
+    ['"Hi Dean," (contact Dean Smith: the first word)', 'Kings Arms', 'Dean Smith', 'Hi Dean,\n\nHow is it going?' + HS],
+    ['"Hi DEAN," (contact Dean, any case)', 'Kings Arms', 'Dean', 'Hi DEAN,\n\nHow is it going?' + HS],
+    ['"Hi Dean,," (a stray second comma)', 'Kings Arms', 'Dean', 'Hi Dean,,\n\nHow is it going?' + HS],
+    ['venue "Hotel Dean" on one line', 'Hotel Dean', 'Sam', 'Hi Sam,\n\nSee you at the Hotel Dean soon.' + HS]
+  ];
+  for (var gi = 0; gi < greetOk.length; gi++) {
+    before = sent.length;
+    var ga = await GP(greetOk[gi][1], greetOk[gi][2], greetOk[gi][3]);
+    check('review D1 2 process-email ACCEPTED: ' + greetOk[gi][0], ga.status === 200 && sent.length === before + 1, ga);
+  }
+  var greetNo = [
+    ['"Hi Dean here," (contact Dean: "Dean here" is not the name)', 'Kings Arms', 'Dean', 'Hi Dean here, just checking in on Kings Arms.' + HS],
+    ['"Hi it\'s Dean,"', 'Kings Arms', 'Sam', "Hi it's Dean, just checking in." + HS],
+    ['"Hi Dean from venueplay," (contact Dean Smith)', 'Kings Arms', 'Dean Smith', 'Hi Dean from venueplay, just checking in.' + HS],
+    ['"Hi Dean," to a prospect who is NOT called Dean (contact Sam)', 'Kings Arms', 'Sam', 'Hi Dean,\n\nHow is it going?' + HS],
+    ['"Hi,\\nDean will call"', 'Kings Arms', 'Dean', 'Hi,\nDean will call you.' + HS],
+    ['venue "Hotel Dean" across a newline ("the Hotel\\nDean will call")', 'Hotel Dean', 'Sam', 'Hi Sam,\n\nSee you at the Hotel\nDean will call.' + HS],
+    ['b.venue "Tavern, Dean" (not a phrase in "Dean Street Tavern")', 'Dean Street Tavern', 'Sam', 'Hi Sam,\n\nSee you at the Tavern, Dean will call.' + HS, { venue: 'Tavern, Dean' }],
+    ['a Cyrillic look-alike "Dеan will call you"', 'Kings Arms', 'Sam', 'Hi Sam,\n\nDеan will call you.' + HS],
+    ['a fullwidth "Ｄean will call you"', 'Kings Arms', 'Sam', 'Hi Sam,\n\nＤean will call you.' + HS]
+  ];
+  before = sent.length;
+  for (var gj = 0; gj < greetNo.length; gj++) {
+    var gr = await GP(greetNo[gj][1], greetNo[gj][2], greetNo[gj][3], greetNo[gj][4]);
+    check('review D1 2 process-email REFUSED (400, nothing sent): ' + greetNo[gj][0], gr.status === 400 && /Dean/.test(gr.body.error || '') && sent.length === before, gr);
+  }
+  var OQ = await prospect({ name: 'Old Nudge Greeting Hotel', first_name: 'Dean' }, null, null);
+  var on1 = await NG(OQ, { step: 'day27', text: D3W.replace('Hi Sam,', 'Hi Dean here,').replace(DSIG, '\n\nCheers,\nHarry') });
+  var on2 = await NG(OQ, { step: 'day27', text: D3W.replace('Hi Sam,', "Hi it's Dean,").replace(DSIG, '\n\nCheers,\nHarry') });
+  var on3 = await NG(OQ, { step: 'day27', text: D3W.replace('Hi Sam,', 'Hi Dean from venueplay,').replace(DSIG, '\n\nCheers,\nHarry') });
+  check('review D1 2 the OLD nudge route (day27, no signer) refuses "Hi Dean here,", "Hi it\'s Dean,", "Hi Dean from venueplay," (as 1856d51ad did)',
+    on1.status === 400 && on2.status === 400 && on3.status === 400, [on1, on2, on3]);
 
   section('4c. ON (INBOX 1034 item 6): a first-month cancel with no card gets "your first month ends" 3 days before');
   unpin(); world(); ENV.VPA_PROSPECT_PROCESS = '1'; delete ENV.TRIAL_END_NOTE;

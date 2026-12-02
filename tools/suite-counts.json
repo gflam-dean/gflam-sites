@@ -1004,7 +1004,7 @@
   "counted_by": "lines"
  },
  "tools/test-prospect-process.js": {
-  "checks": 177,
+  "checks": 192,
   "counted_by": "lines"
  },
  "tools/test-win-sounds-26nov.js": {
