@@ -25,10 +25,13 @@
     STEPS: ["games", "try", "demo", "choices"],
     WORDS: {
       CHOOSE_HEAD: "Where would you like to play?",
-      CHOOSE_SUB: "It is the real venueplay trivia, five questions.",
+      CHOOSE_SUB: "Five questions of the real venueplay trivia. Play it all on this phone, or show it on a laptop or TV and answer on this phone.",
+      CHOOSE_SUB_TABLET: "Five questions of the real venueplay trivia. Play it all on this tablet, or show it on a laptop or TV and answer on this tablet.",
       COMPUTER_AS_TV: "Computer as the TV",
-      PHONE_AS_TV: "Phone as the TV",
-      TABLET_AS_TV: "Tablet as the TV",
+      PHONE_AS_TV: "Play it all on this phone",
+      TABLET_AS_TV: "Play it all on this tablet",
+      READY_LINE: "Once the code is in on the big screen, tap I'm ready. This phone is your player.",
+      READY_LINE_TABLET: "Once the code is in on the big screen, tap I'm ready. This tablet is your player.",
       TRY_HEAD: "Which would you like to try?",
       TRY_SUB: "Tap one to play it.",
       SOON: "Coming soon"
