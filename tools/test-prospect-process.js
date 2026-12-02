@@ -130,7 +130,8 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   r = await call('/autopilot/prospect/process-mark', { venue_id: A.v.id, step: 'save3' }, AP);
   check('OFF: process-mark is the unknown-route 404, nothing written', r.status === 404 && A.row().reminders_sent.length === 0, r);
   r = await call('/autopilot/prospects/quiet', undefined, AP, 'GET');
-  check('OFF: the quiet list has no process rows, no process_flag, no top-level standard_rate', r.status === 200 && !('process' in r.body) && !('process_flag' in r.body) && !('standard_rate' in r.body), Object.keys(r.body));
+  /* Only the process keys: queue/offer-price-lines-2dec adds a top-level standard_rate to this OFF return (its own suites need it). */
+  check('OFF: the quiet list has no process rows and no process_flag', r.status === 200 && !('process' in r.body) && !('process_flag' in r.body), Object.keys(r.body));
   await vpaProspectReminderSweep(ENV, bne(2026, 11, 5, 10, 0));
   check('OFF: the day-3 card reminder goes to a prospect we set up, as before', REM().length === 1, sent.map(function (m) { return m.subject; }));
   check('OFF: a cancelling venue is told 2 days before its last day (Fri 11 Dec: Wed 9 Dec), as since 16 Sep', vpaLastDayLead(ENV) === 2 && vpaLastDayDue('2026-12-11', vpaLastDayLead(ENV)) === '2026-12-09' && vpaLastDayDue('2026-12-11') === '2026-12-09');
@@ -168,11 +169,18 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
     r.body.prospects.some(function (x) { return x.name === 'Not Signed In Hotel'; }), rows.map(function (x) { return x.name; }));
   check('each row: status free_month, first sign-in, month end, THEIR OWN offer_rate (2.00, not the 2.50 setting), standard_rate, stop link, no_contact false',
     d1.status === 'free_month' && d1.first_signin_at === P1.row().first_signin_at && d1.free_month_ends_at === P1.row().free_month_ends_at && d1.offer_rate === 2 &&
-    d1.standard_rate === 3 && /\/stop\/[0-9a-f]{48}$/.test(d1.stop_url) && d1.no_contact === false && 'account_manager' in d1 && 'reminders_sent' in d1, d1);
+    d1.standard_rate === 3 && /\/stop\/[0-9a-f]{48}$/.test(d1.stop_url) && d1.no_contact === false && 'reminders_sent' in d1, d1);
   P0.row().cancelled_at = new Date(bne(2026, 11, 19, 10, 0)).toISOString();
   r = await call('/autopilot/prospects/quiet', undefined, AP, 'GET');
   var c0 = (r.body.process || []).filter(function (x) { return x.name === 'No Deal Hotel'; })[0] || {};
   check('a venue that cancelled in its month is listed as cancelled with its on_until (the Mac stops on it)', c0.status === 'cancelled' && !!c0.on_until, c0);
+  var PR = function (o) { var b = { venue_id: 'v', name: 'Row Hotel', status: 'free_month', source: 'hq', no_contact: false, first_signin_at: '2026-11-02T00:00:00.000Z' }; for (var k in o) b[k] = o[k]; return vpaProcessRow(b, ''); };
+  check('review S2: an account manager that was read is passed through; null stays null (really not set)', PR({ account_manager: 'Kayla Smith' }).account_manager === 'Kayla Smith' &&
+    ('account_manager' in PR({ account_manager: null })) && PR({ account_manager: null }).account_manager === null, PR({ account_manager: null }));
+  check('review S2: a FAILED account-manager read (no key on the prospect) leaves the key OFF, so the Mac keeps the synced owner', !('account_manager' in PR({})), PR({}));
+  check('review S4: a mobile-looking phone is the row mobile (as on the quiet list); a landline is not; a real mobile wins',
+    PR({ phone: '0412 345 678' }).mobile === '0412 345 678' && PR({ phone: '07 5228 3667' }).mobile === null && PR({ mobile: '0411 111 111', phone: '0412 345 678' }).mobile === '0411 111 111',
+    [PR({ phone: '0412 345 678' }).mobile, PR({ phone: '07 5228 3667' }).mobile]);
   tbl('vp_onboarding_stops').push({ venue_id: P1.v.id, email: null, mobile: null });
   r = await call('/autopilot/prospects/quiet', undefined, AP, 'GET');
   check('a venue on the onboarding stop list is not on it', !(r.body.process || []).some(function (x) { return x.name === 'Deal Hotel'; }), r.body.process);
@@ -230,6 +238,9 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   check('on the onboarding stop list: refused', r.status === 409 && TEXTS.length === 2, r);
   r = await call('/autopilot/prospect/process-sms', { venue_id: D.v.id, step: 'day6', text: T6 }, {});
   check('no autopilot key: refused', r.status === 401 || r.status === 403, r);
+  var WK = await prospect({ name: 'Wrong Key Hotel' }, SIGNIN, null);
+  r = await call('/autopilot/prospect/process-sms', { venue_id: WK.v.id, step: 'day6', text: T6 }, { 'X-Autopilot-Key': KEY + 'x' });
+  check('review S5: a WRONG autopilot key on process-sms: 401, nothing sent', r.status === 401 && TEXTS.length === 2, r);
   delete ENV.PROSPECT_SMS_ON;
   var Q = await prospect({ name: 'Quiet Hotel' }, SIGNIN, null);
   r = await sms(Q.v.id, 'day6', T6);
@@ -255,6 +266,21 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   check('save3 email with THEIR OWN $2.00: sent, and the venue counts as warned', r.status === 200 && HM.row().reminders_sent.indexOf(27) !== -1, [r, HM.row().reminders_sent]);
   r = await call('/autopilot/prospect/process-email', { venue_id: HM.v.id, step: 'day6', subject: 'x', text: E6.replace(' {stop}', '') }, AP);
   check('no {stop}: refused', r.status === 400, r);
+  var HW = await prospect({ name: 'Window Hotel' }, SIGNIN, null), EW = { venue_id: HW.v.id, step: 'day6', subject: 'How is venueplay going at Window Hotel?', text: E6 };
+  before = sent.length;
+  r = await call('/autopilot/prospect/process-email', EW, { 'X-Autopilot-Key': KEY + 'x' });
+  check('review S5: a WRONG autopilot key on process-email: 401, nothing sent', r.status === 401 && sent.length === before, r);
+  r = await call('/autopilot/prospect/process-email', EW, {});
+  check('review S5: no autopilot key on process-email: 401, nothing sent', r.status === 401 && sent.length === before, r);
+  at(bne(2026, 11, 20, 12, 30));
+  r = await call('/autopilot/prospect/process-email', EW, AP);
+  check('review S5: process-email at 12:30 Brisbane: outside the window, 503 held, nothing sent', r.status === 503 && r.body.held === true && sent.length === before, r);
+  at(bne(2026, 11, 21, 10, 0));
+  r = await call('/autopilot/prospect/process-email', EW, AP);
+  check('review S5: process-email on a Saturday: held, nothing sent', r.status === 503 && r.body.held === true && sent.length === before, r);
+  at(bne(2026, 11, 20, 10, 0));
+  r = await call('/autopilot/prospect/process-email', EW, AP);
+  check('...and the same email inside the window: sent (the hold was only the window)', r.status === 200 && sent.length === before + 1, r);
 
   section('4c. ON (INBOX 1034 item 6): a first-month cancel with no card gets "your first month ends" 3 days before');
   unpin(); world(); ENV.VPA_PROSPECT_PROCESS = '1'; delete ENV.TRIAL_END_NOTE;
@@ -272,6 +298,18 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   CX2.row().cancelled_at = new Date(bne(2026, 11, 10, 10, 0)).toISOString();
   await vpaProspectReminderSweep(ENV, bne(2026, 11, 27, 10, 0));
   check('OFF (and TRIAL_END_NOTE unset): no note, as today', tn().length === 0);
+  /* Review S1: a closed date is skipped like a weekend. With 25 Dec closed, a month ending Mon 28 Dec: 3 days before is Fri 25 Dec
+     (closed), so Thu 24 Dec, never the last day itself. */
+  ENV.VPA_PROSPECT_PROCESS = '1'; world(); ENV.VPA_CLOSED_DATES = '2026-12-25'; vpaClosedInstall(ENV);
+  check('review S1: 25 Dec closed, month ends Mon 28 Dec: the note day is Thu 24 Dec', vpaTrialEndNoteDay(bne(2026, 12, 28, 10, 0), 3) === '2026-12-24', vpaTrialEndNoteDay(bne(2026, 12, 28, 10, 0), 3));
+  check('review S1: a normal month (Thu 3 Dec end) is still Mon 30 Nov; a Tue 15 Dec end is still Fri 11 Dec', vpaTrialEndNoteDay(bne(2026, 12, 3, 10, 0), 3) === '2026-11-30' && vpaTrialEndNoteDay(bne(2026, 12, 15, 10, 0), 3) === '2026-12-11');
+  var CC = await prospect({ name: 'Christmas Hotel' }, bne(2026, 11, 28, 10, 0), null);
+  CC.row().free_month_ends_at = new Date(bne(2026, 12, 28, 23, 59)).toISOString(); CC.row().cancelled_at = new Date(bne(2026, 12, 1, 10, 0)).toISOString();
+  await vpaProspectReminderSweep(ENV, bne(2026, 12, 23, 10, 0));
+  check('review S1: Wed 23 Dec: not yet', tn().length === 0, sent.map(function (m) { return m.subject; }));
+  await vpaProspectReminderSweep(ENV, bne(2026, 12, 24, 10, 0));
+  check('review S1: Thu 24 Dec 10am: sent once (not held to Mon 28 Dec, the last day)', tn().length === 1, sent.map(function (m) { return m.subject; }));
+  delete ENV.VPA_CLOSED_DATES; vpaClosedInstall(ENV); delete ENV.VPA_PROSPECT_PROCESS; world();
   ENV.VPA_PROSPECT_PROCESS = '1'; at(bne(2026, 11, 20, 10, 0));
 
   section('5. ON: process-mark (save3 went in their Instantly thread)');
@@ -282,6 +320,11 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   check('twice: still one 27', r.status === 200 && M.row().reminders_sent.filter(function (x) { return x === 27; }).length === 1);
   r = await call('/autopilot/prospect/process-mark', { venue_id: M.v.id, step: 'day6' }, AP);
   check('only save3 is recorded', r.status === 400, r);
+  var MW = await prospect({ name: 'Mark Key Hotel' }, SIGNIN, null);
+  r = await call('/autopilot/prospect/process-mark', { venue_id: MW.v.id, step: 'save3' }, { 'X-Autopilot-Key': KEY + 'x' });
+  check('review S5: a WRONG autopilot key on process-mark: 401, nothing recorded', r.status === 401 && MW.row().reminders_sent.length === 0, [r, MW.row().reminders_sent]);
+  r = await call('/autopilot/prospect/process-mark', { venue_id: MW.v.id, step: 'save3' }, {});
+  check('review S5: no autopilot key on process-mark: 401, nothing recorded', r.status === 401 && MW.row().reminders_sent.length === 0, [r, MW.row().reminders_sent]);
   unpin();
 
   section('6. ON: a cancelling venue is told 3 days before its last day');

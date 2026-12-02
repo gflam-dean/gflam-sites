@@ -6681,15 +6681,19 @@ const VPA_PROCESS_SELF_DAYS = [15, 23, 30];   // INBOX 1034 item 7: self sign-up
 function vpaProcessFreeWords(text) { return /\bfree\b/i.test(String(text).replace(/six days into your free trial/ig, '')); }
 /* The Mac's fields for one signed-in prospect (status free_month, or cancelled while still on: the Mac stops on it). */
 function vpaProcessRow(p, stopUrl) {
-  return { venue_id: p.venue_id, name: p.name, contact_name: p.contact_name || '', email: p.email || '', mobile: p.mobile || null,
+  /* The mobile by the quiet list's own rule: a mobile-looking phone counts (process-sms texts p.mobile || p.phone). */
+  const row = { venue_id: p.venue_id, name: p.name, contact_name: p.contact_name || '', email: p.email || '', mobile: p.mobile || (vpaIsAuMobileE164(vpaNormaliseMobileAU(p.phone || '')) ? p.phone : null),
     state: p.state || '', source: p.source, status: p.status, no_contact: vpaQuietNoContact(p), created_at: p.created_at,
     days_since_setup: p.days_since_setup, first_signin_at: p.first_signin_at || null, free_month_ends_at: p.free_month_ends_at || null,
     days_left: p.days_left == null ? null : p.days_left,
     /* THEIR OWN offer record (Dean 2 Dec, INBOX 1014): the rate written at their first sign-in; null when not recorded. */
     offer_rate: p.offer_rate == null ? null : Number(p.offer_rate), standard_rate: VPA_STANDARD_RATE,
     cancelled_at: p.cancelled_at || null, on_until: p.on_until || null, paused_at: p.paused_at || null,
-    reminders_sent: Array.isArray(p.reminders_sent) ? p.reminders_sent : [], stop_url: stopUrl || '',
-    account_manager: p.account_manager || null };
+    reminders_sent: Array.isArray(p.reminders_sent) ? p.reminders_sent : [], stop_url: stopUrl || '' };
+  /* The account manager (INBOX 1016) only when it was read: a FAILED read leaves the key off (null means really not set), so the
+     Mac keeps the last synced owner, as the 1016 branch's quiet list does. */
+  if ('account_manager' in p) row.account_manager = p.account_manager || null;
+  return row;
 }
 async function vpaProcessRows(env, d, stops) {
   const rows = (d.prospects || []).filter((p) => (p.status === 'free_month' || p.status === 'cancelled') && p.first_signin_at)
@@ -6782,7 +6786,9 @@ async function vpaAutopilotProcessSms(request, env, json) {
 }
 /* INBOX 1034 item 8: a prospect HQ set up by hand has no Instantly thread, so its day6 / save3 email comes from hello@ (the plain
    venueplay sender, replies to hello@), in the Mac's words, signed by the account manager in those words. The same guards as the
-   text: a signed-in first-month prospect, send window, onboarding stop list, a price only from their own deal, once ever per step. */
+   text: a signed-in first-month prospect, send window, onboarding stop list, a price only from their own deal, once ever per step.
+   OPEN FOR MAIN (review D1, 2 Dec): unlike the day-3 nudge route (vpaAutopilotProspectNudge refuses "Dean" in the sign-off), this
+   route has no Dean check, so a venue managed by Dean is signed "Dean" here but "the venueplay team" on day 3. Main decides. */
 async function vpaAutopilotProcessEmail(request, env, json) {
   const no = vpaAutopilotKeyRefusal(request, env, json);
   if (no) return no;
@@ -7609,7 +7615,8 @@ function vpaBneDayMonth(ms) {
 /* The Brisbane day of the last Friday strictly before the month's last day ('2026-12-04' for an end on Thu 10 Dec). */
 function vpaTrialEndNoteDay(endMs, lead) {
   /* INBOX 1034 item 6 (behind VPA_PROSPECT_PROCESS): 3 days before the last day, moved back to the Friday for a weekend. */
-  if (lead === 3) { let t = vpaAddDays(vpaBneDay(endMs), -3); while (vpaWeekday(t) === 0 || vpaWeekday(t) === 6) t = vpaAddDays(t, -1); return t; }
+  /* A closed date (VPA_CLOSED_DATES) is skipped like a weekend, as vpaLastDayDue does: with 25 Dec closed, a month ending Mon 28 Dec is told Thu 24 Dec. */
+  if (lead === 3) { let t = vpaAddDays(vpaBneDay(endMs), -3); while (vpaWeekday(t) === 0 || vpaWeekday(t) === 6 || vpaClosedOn(t)) t = vpaAddDays(t, -1); return t; }
   let d = vpaAddDays(vpaBneDay(endMs), -1);
   while (vpaWeekday(d) !== 5) d = vpaAddDays(d, -1);
   return d;
