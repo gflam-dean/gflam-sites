@@ -34,10 +34,12 @@ var PNG = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, 73, 72, 
 function slide(salt) { var b = PNG.slice(); b.push(salt); return 'data:image/png;base64,' + b64(b); }
 
 var AUTH = [], CANCELS = [], RESEND_IDS = 0, SCREEN_ACTORS = [], STORE = [], SMS = [], SMS_STATUS = 200;
+var MISSING_T = {};   // MISSING_T[table] = true: that table is not in the database (migration not run): PostgREST answers 404 PGRST205
 function RS(status, body) { return Promise.resolve({ ok: status >= 200 && status < 300, status: status, json: function () { return Promise.resolve(body); }, text: function () { return Promise.resolve(typeof body === 'string' ? body : JSON.stringify(body)); } }); }
 var rigFetch = globalThis.fetch;
 globalThis.fetch = function (url, opts) {
   var u = String(url), method = (opts && opts.method) || 'GET';
+  var mt = /\/rest\/v1\/([a-zA-Z_]+)/.exec(u); if (mt && MISSING_T[mt[1]]) return RS(404, { code: 'PGRST205', message: 'Could not find the table public.' + mt[1] + ' in the schema cache' });
   if (u.indexOf('rest.clicksend.com/v3/sms/send') !== -1) { SMS.push({ auth: (opts.headers || {}).Authorization, body: JSON.parse(opts.body) });
     return RS(SMS_STATUS, { data: { messages: [{ status: SMS_STATUS === 200 ? 'SUCCESS' : 'FAILED', message_id: 'cs_' + SMS.length }] } }); }
   if (/api\.resend\.com\/emails\/[^/]+\/cancel$/.test(u)) { CANCELS.push(u.split('/emails/')[1].split('/')[0]); return RS(200, { object: 'email', id: 'x' }); }
@@ -115,7 +117,7 @@ var SQL248 = readFile('venueplay-backend/supabase/venueplay-248-account-managers
 (async function () {
   section('1. Before migration 248: the HQ logins are listed, nothing can be written, nothing breaks');
   amWorld();
-  FAIL['vp_hq_team_names:GET'] = 50; FAIL['vp_account_managers:GET'] = 50;
+  MISSING_T.vp_hq_team_names = true; MISSING_T.vp_account_managers = true;
   var r = await am();
   check('the list answers with the three HQ logins and says the sending names are not ready (needs 248)',
     r.status === 200 && JSON.stringify(teamIds(r)) === JSON.stringify(['admin:Accounts', 'admin:Dean', 'admin:Helper']) && r.body.senders_ready === false && r.body.need_migration === 248, r.body);
@@ -124,7 +126,26 @@ var SQL248 = readFile('venueplay-backend/supabase/venueplay-248-account-managers
   check('setting an account manager before 248: 503 "Run migration 248 first. Nothing was changed."', r.status === 503 && r.body.error === 'Run migration 248 first. Nothing was changed.', r.body);
   r = await addName(ADMIN, 'Harry Finch', 'harry@venueplayhq.com.au');
   check('adding a sending name before 248: the same 503, and no row', r.status === 503 && /Run migration 248 first/.test(r.body.error) && DB.vp_hq_team_names.length === 0, r.body);
+  MISSING_T = {};
+
+  section('1b. A blip is not a missing migration: a failed read says "try again", never "Run migration 248 first"');
+  amWorld();
+  DB.vp_venues.push({ id: U(501), name: 'Blip Hotel' });
+  var blipOk = true, blipSaw = [];
+  FAIL['vp_hq_team_names:GET'] = 50;
+  r = await addName(ADMIN, 'Harry Finch', 'harry@venueplayhq.com.au'); blipSaw.push([r.status, r.body.error]);
+  blipOk = blipOk && r.status === 503 && /try again/i.test(r.body.error) && !/migration/i.test(r.body.error) && DB.vp_hq_team_names.length === 0;
+  r = await setAm(ADMIN, U(501), ADMIN); blipSaw.push([r.status, r.body.error]);
+  blipOk = blipOk && r.status === 503 && /try again/i.test(r.body.error) && !/migration/i.test(r.body.error);
+  r = await am(); blipSaw.push([r.status, r.body.error]);
+  blipOk = blipOk && r.status === 503 && !/migration/i.test(r.body.error || '');
+  FAIL = {}; FAIL['vp_account_managers:GET'] = 50;
+  r = await setAm(ADMIN, U(501), ADMIN); blipSaw.push([r.status, r.body.error]);
+  blipOk = blipOk && r.status === 503 && /try again/i.test(r.body.error) && !/migration/i.test(r.body.error);
+  r = await call('/autopilot/account-managers', undefined, AP, 'GET'); blipSaw.push([r.status, r.body.error]);
+  blipOk = blipOk && r.status === 503 && !r.body.venues;
   FAIL = {};
+  check('a failed read of the sending names or the choices (not a missing table): 503 "try again", no migration message, nothing written, the Mac route sends no empty file', blipOk, blipSaw);
 
   section('2. The team list is the HQ logins LIVE plus the sending names');
   amWorld();
@@ -270,6 +291,46 @@ var SQL248 = readFile('venueplay-backend/supabase/venueplay-248-account-managers
   check('one tap saves: a change on the dropdown posts /admin/account-manager with the venue and the pick',
     /addEventListener\("change"[\s\S]{0,160}select\[data-am-venue\][\s\S]{0,40}save\(t\)/.test(HQ_JS) && /H\.post\("\/admin\/account-manager", \{ venue_id: vid, manager_id: to \}\)/.test(HQ_JS), 'save');
   check('no em dashes in the new HQ file', !/[—–]/.test(HQ_JS), 'dash');
+
+  section('8. The same venue twice on the page (Details open in Venues AND the Prospects row): the message lands where you tapped');
+  var amSaved = globalThis.VPAccountManager, amDoc = globalThis.document;
+  function fakeSlot(vid) {
+    var sl = { vid: vid, by: null, sel: null, getAttribute: function (a) { return a === 'data-am-slot' ? vid : null; } };
+    sl.sel = { disabled: false, value: '', getAttribute: function (a) { return a === 'data-am-venue' ? vid : null; }, closest: function (q) { return q === '[data-am-slot]' ? sl : null; } };
+    Object.defineProperty(sl, 'innerHTML', { set: function (h) { var m = /data-am-by="[^"]*"[^>]*>([^<]*)</.exec(h); sl.by = { textContent: m ? m[1] : '' }; }, get: function () { return ''; } });
+    sl.querySelector = function (q) { return q.indexOf('data-am-by') !== -1 ? sl.by : null; };
+    sl.innerHTML = '<span data-am-by="' + vid + '">Set earlier</span>';
+    return sl;
+  }
+  var hid = fakeSlot(VEN.id), vis = fakeSlot(VEN.id);
+  globalThis.document = { addEventListener: function () {}, getElementById: function () { return null; }, querySelectorAll: function (q) { return q === '[data-am-slot]' ? [hid, vis] : []; },
+    querySelector: function (q) { return q.indexOf('data-am-by') !== -1 ? hid.by : null; } };
+  (0, eval)(HQ_JS.replace(/\}\)\(typeof window !== "undefined" \? window : this\);\s*$/, '})(globalThis);'));
+  var AM2 = globalThis.VPAccountManager, seen = [];
+  AM2._t.S.team = [{ id: harry, kind: 'sender', display_name: 'Harry Finch', active: true, mailboxes: [] }]; AM2._t.S.venues = {};
+  AM2.init({ get: function () { return Promise.resolve({}); }, canSee: function () { return true; },
+    post: function () { seen.push(hid.by.textContent + '|' + vis.by.textContent); return Promise.resolve({ ok: true, account_manager: { team_id: harry, display_name: 'Harry Finch', changed_by: 'Dean', changed_at: '2026-12-02T00:14:00Z' } }); } });
+  vis.sel.value = harry; AM2._t.save(vis.sel); await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+  check('a save from the Prospects row says Saving then Saved in THAT row\'s line; the other copy of the same venue is not touched',
+    seen[0] === 'Set earlier|Saving…' && /^Saved\. Set 2 Dec/.test(vis.by.textContent) && hid.by.textContent.indexOf('Saved') === -1 && hid.by.textContent.indexOf('Saving') === -1, [seen, vis.by.textContent, hid.by.textContent]);
+  hid = fakeSlot(VEN.id); vis = fakeSlot(VEN.id); AM2._t.S.venues = {};
+  AM2.init({ post: function () { return Promise.resolve({ error: 'Not allowed just now.' }); } });
+  vis.sel.value = harry; AM2._t.save(vis.sel); await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+  check('an error from the Worker shows in the row you tapped, and the hidden copy stays as it was', vis.by.textContent === 'Not allowed just now.' && hid.by.textContent === 'Set earlier', [vis.by.textContent, hid.by.textContent]);
+  globalThis.VPAccountManager = amSaved; globalThis.document = amDoc;
+
+  section('9. Switching a name back on when that name is already on: a plain answer, never a generic 500');
+  amWorld();
+  r = await addName(ADMIN, 'Harry Finch', 'harry@venueplayhq.com.au'); var oldH = r.body.id;
+  await call('/admin/team-name', { id: oldH, active: false }, AS(ADMIN));
+  r = await addName(ADMIN, 'Harry Finch', 'harry@venueplayhq.com.au'); var newH = r.body.id;
+  var nrows = DB.vp_hq_team_names.length;
+  r = await call('/admin/team-name', { id: oldH, active: true }, AS(ADMIN));
+  check('the old Harry switched on while a new active Harry exists: 409 "already on the team list", the old one stays off',
+    r.status === 409 && /already on the team list/.test(r.body.error) && DB.vp_hq_team_names.filter(function (x) { return x.id === oldH; })[0].active === false && DB.vp_hq_team_names.length === nrows, r.body);
+  r = await call('/admin/team-name', { id: newH, active: true }, AS(ADMIN));
+  check('switching on a name that is already on: 200 no-op saying where it stands, no audit row for it', r.status === 200 && r.body.active === true && r.body.unchanged === true &&
+    !DB.vp_admin_audit.some(function (a) { return a.action === 'team_name_on'; }), [r.status, r.body]);
 
   print(''); print(ran + ' checks, ' + bad + ' failed');
 })().catch(function (e) { print('FAIL crashed: ' + e + '\n' + (e && e.stack)); });

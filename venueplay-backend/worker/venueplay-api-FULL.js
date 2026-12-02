@@ -12548,6 +12548,10 @@ const VPA_AM_MIG = 248;
 const VPA_AM_NAME_MAX = 40;
 const VPA_AM_MAILBOX_RE = /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/;
 function vpaAmMigWords() { return 'Run migration ' + VPA_AM_MIG + ' first. Nothing was changed.'; }
+/* A table that is not there (migration 248 not run) reads as PostgREST's PGRST205 / Postgres 42P01 / a 404. A network blip or a 5xx is NOT that:
+   it must say "try again", never "Run migration 248 first". */
+function vpaAmMissing(e) { return /PGRST205|42P01|does not exist|could not find the table|offset \d+: 404\b/i.test(String((e && e.message) || e || '')); }
+const VPA_AM_TRY_AGAIN = 'Could not read the sending names just now. Nothing was changed. Try again in a minute.';
 function vpaAmFirst(name) { return String(name || '').trim().split(/\s+/)[0] || ''; }
 function vpaAmMailboxes(list) {
   const raw = Array.isArray(list) ? list : String(list || '').split(/[\s,;]+/);
@@ -12575,7 +12579,7 @@ async function vpaAmTeam(env) {
   });
   let senders = [], ready = true;
   try { senders = await vpaSelectAll(env, 'vp_hq_team_names', 'select=id,kind,display_name,mailboxes,active,created_at,created_label&order=created_at.asc,id.asc'); }
-  catch (e) { ready = false; senders = []; }
+  catch (e) { if (!vpaAmMissing(e)) return { error: VPA_AM_TRY_AGAIN }; ready = false; senders = []; }
   senders.forEach((s) => {
     if (!s || s.kind !== 'sender' || !VPA_UUID_RE.test(String(s.id || ''))) return;
     const name = String(s.display_name || '').replace(/\s+/g, ' ').trim();
@@ -12603,7 +12607,10 @@ async function vpaAmChoices(env, t, venueIds) {
   try {
     const q = (venueIds && venueIds.length) ? 'venue_id=in.(' + venueIds.map(encodeURIComponent).join(',') + ')&' : '';
     rows = await vpaSelectAll(env, 'vp_account_managers', q + 'select=venue_id,manager_kind,manager_id,changed_label,changed_at&order=venue_id.asc');
-  } catch (e) { return { ok: true, ready: false, venues: {} }; }
+  } catch (e) {
+    if (!vpaAmMissing(e)) return { ok: true, ready: true, venues: {}, error: VPA_AM_TRY_AGAIN };
+    return { ok: true, ready: false, venues: {} };
+  }
   const venues = {};
   rows.forEach((r) => {
     const c = vpaAmChoice(r, t);
@@ -12638,6 +12645,7 @@ async function vpaHandleAccountManagers(request, env, json) {
   const t = await vpaAmTeam(env);
   if (t.error) return json({ error: t.error }, 503);
   const c = await vpaAmChoices(env, t, vid ? [vid] : null);
+  if (c.error) return json({ error: c.error }, 503);
   return json({ ok: true, team: vpaAmTeamOut(t), venues: c.venues, senders_ready: t.senders_ready && c.ready,
     need_migration: (t.senders_ready && c.ready) ? null : VPA_AM_MIG });
 }
@@ -12662,7 +12670,10 @@ async function vpaHandleSetAccountManager(request, env, json) {
   if (!clear && (!who || !who.active)) return json({ error: 'That person is not on the HQ team list any more. Reload and pick again. Nothing was changed.' }, 409);
   let was;
   try { was = await vpaReadPage(env, 'vp_account_managers', 'venue_id=eq.' + encodeURIComponent(venueId) + '&select=venue_id,manager_kind,manager_id,changed_label,changed_at&limit=1'); }
-  catch (e) { return json({ error: vpaAmMigWords(), need_migration: VPA_AM_MIG }, 503); }
+  catch (e) {
+    if (vpaAmMissing(e)) return json({ error: vpaAmMigWords(), need_migration: VPA_AM_MIG }, 503);
+    return json({ error: VPA_AM_TRY_AGAIN }, 503);
+  }
   const before = vpaAmChoice(was && was[0], t);
   const at = new Date().toISOString();
   try {
@@ -12702,7 +12713,18 @@ async function vpaHandleTeamName(request, env, json) {
     const one = t.byId[id];
     if (!VPA_UUID_RE.test(id) || !one || one.kind !== 'sender') return json({ error: 'That sending name is not on the list. An HQ login is removed on the Team list above.' }, 404);
     if (b.active !== false && b.active !== true) return json({ error: 'Say active true or false.' }, 400);
-    await vpaPatch(env, 'vp_hq_team_names', 'id=eq.' + encodeURIComponent(id) + '&kind=eq.sender', { active: b.active });
+    /* Switching ON a name that is already on: nothing to do (a no-op that says where it stands). Another ACTIVE entry with the same
+       name (a sender added again, or an HQ login) would hit the unique index: say so plainly instead of a generic 500. */
+    if (b.active === true) {
+      if (one.active) return json({ ok: true, id: id, active: true, unchanged: true });
+      const dupe = t.team.filter((m) => m.id !== id && m.active && m.display_name.toLowerCase() === one.display_name.toLowerCase())[0];
+      if (dupe) return json({ error: one.display_name + ' is already on the team list' + (dupe.kind === 'admin' ? ' (an HQ login)' : '') + '. Nothing was changed.' }, 409);
+    }
+    try { await vpaPatch(env, 'vp_hq_team_names', 'id=eq.' + encodeURIComponent(id) + '&kind=eq.sender', { active: b.active }); }
+    catch (e) {
+      if (vpaIsUniqueViolation(e)) return json({ error: one.display_name + ' is already on the team list. Nothing was changed.' }, 409);
+      return json({ error: 'Could not change it just now. Nothing was changed. Try again in a minute.' }, 503);
+    }
     await vpaAudit(env, actor, b.active ? 'team_name_on' : 'team_name_off', 'team:' + id, { name: one.display_name });
     return json({ ok: true, id: id, active: b.active });
   }
@@ -12731,6 +12753,7 @@ async function vpaAutopilotAccountManagers(request, env, json) {
   const t = await vpaAmTeam(env);
   if (t.error) return json({ error: t.error }, 503);
   const c = await vpaAmChoices(env, t, null);
+  if (c.error) return json({ error: c.error }, 503);
   /* The Mac keeps only the choices it can sign with: a person no longer on the team is left out (the Mac's default then). */
   const venues = {};
   Object.keys(c.venues).forEach((k) => { if (c.venues[k] && c.venues[k].team_id) venues[k] = c.venues[k]; });

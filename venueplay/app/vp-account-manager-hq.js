@@ -78,7 +78,10 @@
   }
   function save(sel) {
     var vid = sel.getAttribute("data-am-venue"), to = sel.value || null;
-    var by = doc.querySelector('[data-am-by="' + vid + '"]');
+    /* The status line of THIS dropdown: the same venue can be on the page twice (its Details in Venues and its Prospects row). */
+    var slot = sel.closest ? sel.closest("[data-am-slot]") : null;
+    var lineOf = function () { return (slot || doc).querySelector('[data-am-by="' + vid + '"]'); };
+    var by = lineOf();
     sel.disabled = true;
     if (by) by.textContent = "Saving…";
     H.post("/admin/account-manager", { venue_id: vid, manager_id: to }).then(function (j) {
@@ -91,7 +94,7 @@
       }
       if (j.account_manager) S.venues[String(vid).toLowerCase()] = j.account_manager; else delete S.venues[String(vid).toLowerCase()];
       fillAll();
-      var b2 = doc.querySelector('[data-am-by="' + vid + '"]');
+      var b2 = lineOf();
       if (b2) b2.textContent = j.account_manager ? "Saved. " + b2.textContent : "Saved. Not set: they sign with whoever has been emailing them.";
     });
   }
