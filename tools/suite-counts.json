@@ -564,11 +564,15 @@
   "counted_by": "lines"
  },
  "tools/purchase-raffle-in-chrome.test.py": {
-  "checks": 73,
+  "checks": 76,
   "counted_by": "lines"
  },
  "tools/purchase-raffle-walk-in-chrome.test.py": {
   "checks": 67,
+  "counted_by": "lines"
+ },
+ "tools/purchase-raffle-weekly-in-chrome.test.py": {
+  "checks": 150,
   "counted_by": "lines"
  },
  "tools/qr-fallback-in-chrome.test.py": {
@@ -1475,8 +1479,12 @@
   "checks": 24,
   "counted_by": "lines"
  },
+ "tools/test-purchase-raffle-weekly-page.js": {
+  "checks": 26,
+  "counted_by": "lines"
+ },
  "tools/test-purchase-raffle.js": {
-  "checks": 133,
+  "checks": 238,
   "counted_by": "lines"
  },
  "tools/test-quick-page.js": {
