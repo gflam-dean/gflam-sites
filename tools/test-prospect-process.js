@@ -627,6 +627,93 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   check('D1 nudge unchanged: the old "Cheers,\\nDean" line with no signer is still replaced by the Worker (no Dean in the email)',
     r.status === 200 && sent.length === before + 1 && !/\bDean\b/.test((em.html || '') + (em.text || '') + (em.from || '')), [r, em.from]);
 
+  section('4b4. (review D1, 2 Dec) only the STAFF VOICE is tested for Dean: a venue or prospect called Dean is not Dean speaking');
+  var PLAINF = 'venueplay <hello@send.venueplay.com.au>';
+  var DST = await prospect({ name: 'Dean Street Tavern' }, SIGNIN, null);
+  var E6V = E6.replace('Do you need any other support', 'How is Dean Street Tavern going? Do you need any other support');
+  var staffOk = [
+    ['day6 Harry-signed, "Dean Street Tavern" in the subject and the words, no signer', function () { return DP(DST, 'day6', E6V) }],
+    ['day6 Dean-signed (signer dean), "Dean Street Tavern" in the subject and the words', function () { return DP(DST, 'day6', E6V.replace(/\n\nCheers,\nHarry Finch\nvenueplay\nvenueplay\.com\.au$/, DSIG), { signer: 'dean' }) }],
+    ['day6 Harry-signed, the short name the Mac sent ("Dean Street", every word in HQ\'s name) in the words', function () { return DP(DST, 'day6', E6.replace('Do you need', 'How is Dean Street going? Do you need'), { venue: 'Dean Street', subject: 'How is venueplay going at Dean Street?' }) }]
+  ];
+  for (var si = 0; si < staffOk.length; si++) {
+    DB.vp_admin_audit = DB.vp_admin_audit.filter(function (a) { return !(a.action === 'prospect_process_email_claimed' || a.action === 'prospect_process_email_sent') || a.target.indexOf(DST.v.id) === -1; });
+    before = sent.length;
+    var sr = await staffOk[si][1]();
+    check('review D1 process-email ACCEPTED (200, sent once, From plain hello@): ' + staffOk[si][0], sr.status === 200 && sent.length === before + 1 && (sent[sent.length - 1] || {}).from === PLAINF, sr);
+  }
+  var DSH = await prospect({ name: 'DEAN ST HOTEL' }, SIGNIN, null);
+  before = sent.length;
+  r = await DP(DSH, 'save3', E3.replace('$2.00 a player. If', '$2.00 a player at DEAN ST HOTEL. If').replace(/You started your first month in time for \$2\.00 a player at DEAN ST HOTEL\. If there is no card on your account by Wed 9 December, you lose that discount and it is \$3\.00 a player after that\./, 'Add your card for DEAN ST HOTEL in Account.'));
+  check('review D1 process-email ACCEPTED: save3 for "DEAN ST HOTEL" (caps, in the subject and the words), Harry signs', r.status === 200 && sent.length === before + 1, r);
+  var DFN = await prospect({ name: 'First Name Hotel', first_name: 'dean' }, SIGNIN, null);
+  before = sent.length;
+  r = await DP(DFN, 'day6', E6.replace('Hi Sam,', 'Hi dean,'));
+  check('review D1 process-email ACCEPTED: a first name typed "dean" ("Hi dean,"), Harry signs', r.status === 200 && sent.length === before + 1, r);
+  var DFN2 = await prospect({ name: 'First Name Two Hotel', first_name: 'Dean' }, SIGNIN, null);
+  before = sent.length;
+  r = await DP(DFN2, 'day6', E6D.replace('Hi Sam,', 'Hi Dean,'), { signer: 'dean' });
+  check('review D1 process-email ACCEPTED: "Hi Dean," (a prospect called Dean) signed by Dean (signer dean)', r.status === 200 && sent.length === before + 1, r);
+  var DST2 = await prospect({ name: 'Dean Street Tavern', postcode: '4001' }, SIGNIN, null);
+  var staffNo = [
+    ['"Dean said" in the words at Dean Street Tavern (Harry signs)', function () { return DP(DST2, 'day6', E6V.replace('Do you need', 'Dean said to check in. Do you need')) }],
+    ['"Dean said" in the words at Dean Street Tavern (Dean signs, signer dean)', function () { return DP(DST2, 'day6', E6V.replace('Do you need', 'Dean said to check in. Do you need').replace(/\n\nCheers,\nHarry Finch\nvenueplay\nvenueplay\.com\.au$/, DSIG), { signer: 'dean' }) }],
+    ['"dean will call you" (lower case) in the words', function () { return DP(DST2, 'day6', E6V.replace('Do you need', 'dean will call you. Do you need')) }],
+    ['a sign-off "Dean Smith" at Dean Street Tavern, signer dean', function () { return DP(DST2, 'day6', E6V.replace('Harry Finch', 'Dean Smith'), { signer: 'dean' }) }],
+    ['his sign-off at Dean Street Tavern with NO signer', function () { return DP(DST2, 'day6', E6V.replace('Harry Finch', 'Dean Tindale')) }],
+    ['his sign-off at Dean Street Tavern with signer "harry"', function () { return DP(DST2, 'day6', E6V.replace('Harry Finch', 'Dean Tindale'), { signer: 'harry' }) }],
+    ['a sign-off "DEAN TINDALE" (not his exact sign-off), signer dean', function () { return DP(DST2, 'day6', E6.replace('Harry Finch', 'DEAN TINDALE'), { signer: 'dean' }) }],
+    ['a sent venue name that is not HQ\'s ("Dean Says") does not hide "Dean says"', function () { return DP(DST2, 'day6', E6.replace('Do you need', 'Dean says hello. Do you need'), { venue: 'Dean Says' }) }],
+    ['a sent venue name of only "Dean" is never removed', function () { return DP(DST2, 'day6', E6.replace('Do you need', 'Dean says hello. Do you need'), { venue: 'Dean' }) }],
+    ['"Hi Sam, Dean here." (the greeting is only "Hi <first>,")', function () { return DP(DST2, 'day6', E6.replace('Hi Sam,', 'Hi Sam, Dean here.')) }],
+    ['Dean in the subject beyond the venue name', function () { return DP(DST2, 'day6', E6V, { subject: 'Dean here: how is Dean Street Tavern going?' }) }]
+  ];
+  before = sent.length;
+  for (var ti = 0; ti < staffNo.length; ti++) {
+    var tr = await staffNo[ti][1]();
+    check('review D1 process-email REFUSED (400, nothing sent): ' + staffNo[ti][0], tr.status === 400 && /Dean/.test(tr.body.error || '') && sent.length === before, tr);
+  }
+  var DOnly = await prospect({ name: 'Dean' }, SIGNIN, null);
+  r = await DP(DOnly, 'day6', E6.replace('Do you need', 'Dean says hello. Do you need'));
+  check('review D1 process-email REFUSED: a venue named only "Dean" never hides "Dean says"', r.status === 400 && sent.length === before, r);
+  check('review D1 vpaDeanInStaffVoice: case-blind on whole words only ("Deans Hotel", "Deane" are not Dean; "DEAN" is)',
+    vpaDeanInStaffVoice('Hi Sam,\n\nAt Deans Hotel and Deane', 's', {}, '') === false && vpaDeanInStaffVoice('Hi Sam,\n\nDEAN here', 's', {}, '') === true);
+
+  section('4b5. (review D1) the nudge route: the same staff-voice rule; a Dean-signed day-3 email comes From plain venueplay (S3)');
+  var NH = await prospect({ name: 'From Harry Hotel', sender_name: 'Harry Finch', sender_email: 'harry@venueplaylive.com.au' }, null, null);
+  before = sent.length;
+  r = await NG(NH, { signer: 'dean' });
+  em = sent[sent.length - 1] || {};
+  check('S3 nudge day3 signed Dean (signer dean) for a prospect Harry set up: From exactly "venueplay <hello@send.venueplay.com.au>" (never "Harry at venueplay", never Dean)',
+    r.status === 200 && sent.length === before + 1 && em.from === PLAINF && /Dean Tindale/.test(em.html || ''), [r, em.from]);
+  var NH2 = await prospect({ name: 'From Harry Two Hotel', sender_name: 'Harry Finch', sender_email: 'harry@venueplaylive.com.au' }, null, null);
+  before = sent.length;
+  r = await NG(NH2, { text: D3W.replace(DSIG, '\n\nCheers,\nHarry Finch\nvenueplay\nvenueplay.com.au') });
+  em = sent[sent.length - 1] || {};
+  check('S3 unchanged: day3 signed Harry (no signer) for a prospect Harry set up: From "Harry at venueplay <hello@send.venueplay.com.au>"',
+    r.status === 200 && sent.length === before + 1 && em.from === 'Harry at venueplay <hello@send.venueplay.com.au>', [r, em.from]);
+  var NH3 = await prospect({ name: 'From Harry Three Hotel', sender_name: 'Harry Finch', sender_email: 'harry@venueplaylive.com.au' }, null, null);
+  before = sent.length;
+  r = await NG(NH3, { step: 'day27', text: D3W.replace(DSIG, '\n\nCheers,\nHarry') });
+  em = sent[sent.length - 1] || {};
+  check('S3 unchanged: an old nudge (day27, no signer) for a prospect Harry set up: From "Harry at venueplay"',
+    r.status === 200 && sent.length === before + 1 && em.from === 'Harry at venueplay <hello@send.venueplay.com.au>', [r, em.from]);
+  var ND = await prospect({ name: 'Dean Street Tavern', postcode: '4002' }, null, null);
+  before = sent.length;
+  r = await NG(ND, { signer: 'dean', subject: 'Your venueplay at Dean Street Tavern' });
+  check('review D1 nudge ACCEPTED: day3 at "Dean Street Tavern" (the subject), signed Dean', r.status === 200 && sent.length === before + 1 && (sent[sent.length - 1] || {}).from === PLAINF, r);
+  var NDn = await prospect({ name: 'Nudge Dean Name Hotel', first_name: 'Dean' }, null, null);
+  before = sent.length;
+  r = await NG(NDn, { text: D3W.replace('Hi Sam,', 'Hi Dean,').replace(DSIG, '\n\nCheers,\nHarry Finch\nvenueplay\nvenueplay.com.au') });
+  check('review D1 nudge ACCEPTED: "Hi Dean," (a prospect called Dean), Harry signs', r.status === 200 && sent.length === before + 1, r);
+  var NDx = await prospect({ name: 'Dean Street Tavern', postcode: '4003' }, null, null);
+  before = sent.length;
+  var nx1 = await NG(NDx, { signer: 'dean', text: D3W.replace('We noticed', 'Dean said we noticed') });
+  var nx2 = await NG(NDx, { text: D3W.replace('We noticed', 'Dean said we noticed').replace(DSIG, '\n\nCheers,\nHarry Finch\nvenueplay\nvenueplay.com.au') });
+  var nx3 = await NG(NDx, { signer: 'dean', text: D3W.replace('Dean Tindale', 'Dean Smith') });
+  check('review D1 nudge REFUSED (400, nothing sent): "Dean said" signed Dean; "Dean said" signed Harry; a "Dean Smith" sign-off',
+    nx1.status === 400 && nx2.status === 400 && nx3.status === 400 && sent.length === before, [nx1, nx2, nx3]);
+
   section('4c. ON (INBOX 1034 item 6): a first-month cancel with no card gets "your first month ends" 3 days before');
   unpin(); world(); ENV.VPA_PROSPECT_PROCESS = '1'; delete ENV.TRIAL_END_NOTE;
   var CX = await prospect({ name: 'Cancel Hotel' }, bne(2026, 11, 3, 10, 0), null);   // first month ends Thu 3 Dec

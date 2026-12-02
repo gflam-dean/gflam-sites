@@ -6688,16 +6688,42 @@ function vpaProcessFreeWords(text) { return /\bfree\b/i.test(String(text).replac
      1. the Mac says signer 'dean' (exactly that string);
      2. the step is one of that route's process steps (nudge: day3; process-email: day6, save3);
      3. the words END with the Mac's sign-off exactly: "Cheers," / "Dean Tindale" (or "Dean") / "venueplay" / "venueplay.com.au";
-     4. Dean is named nowhere else in the words or the subject;
+     4. Dean is named nowhere else in the staff voice (vpaDeanInStaffVoice: the words and subject less the venue's own name and
+        the "Hi <first>," greeting);
      5. HQ's account manager for the venue, when it was read and is set, is Dean (someone else chosen in HQ = refused).
    Every other use that names Dean is refused exactly as before (the old day-3 / day-27 nudges never send a signer). */
 const VPA_DEAN_SIGNOFF_RE = /\n\nCheers,\nDean(?: Tindale)?\nvenueplay\nvenueplay\.com\.au$/;
-function vpaDeanSigns(text, subject, signer, step, steps, p) {
+/* WHAT COUNTS AS "NAMING DEAN" (review D1, 2 Dec: "Dean Street Tavern", "DEAN ST HOTEL" or a prospect called Dean is not Dean
+   speaking). Only the STAFF VOICE is tested: the words and the subject AFTER removing (1) his exact sign-off at the end, and
+   ONLY inside vpaDeanSigns (signer dean, the step, HQ's manager), (2) the greeting at the very start ("Hi <first>," of one to three words: the prospect's own
+   name), and (3) the venue's own name wherever it appears: HQ's name for the venue (p.name) and the name the Mac sent (b.venue,
+   its short name) when every word of it is in HQ's name; a name that is only "Dean" is never removed. Then any "Dean" left, any
+   case, as a whole word ("Dean said", "Dean will call you", "Cheers, Dean Smith") is staff voice and refused. */
+function vpaDeanNorm(s) { return String(s || '').replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, ' ').trim(); }
+function vpaDeanVenueNames(p, sent) {
+  const full = vpaDeanNorm(p && p.name), short = vpaDeanNorm(sent);
+  const words = (x) => x.toLowerCase().split(/[^a-z0-9']+/).filter(Boolean);
+  const more = (x) => /[a-z0-9]/i.test(x.replace(/\bdean\b/ig, ''));
+  const out = [];
+  if (full && more(full)) out.push(full);
+  if (short && more(short) && full && words(short).every((w) => words(full).indexOf(w) !== -1)) out.push(short);
+  return out.sort((a, b) => b.length - a.length);
+}
+function vpaDeanInStaffVoice(text, subject, p, sentVenue) {
+  let t = String(text || '').replace(/^Hi [^\s,]+(?: [^\s,]+){0,2},/, '');
+  let s = vpaDeanNorm(subject);
+  t = t.replace(/[\u2018\u2019]/g, "'");
+  vpaDeanVenueNames(p, sentVenue).forEach((n) => {
+    const re = new RegExp('(^|[^A-Za-z0-9])' + n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+') + '(?![A-Za-z0-9])', 'gi');
+    t = t.replace(re, '$1'); s = s.replace(re, '$1');
+  });
+  return /\bDean\b/i.test(t) || /\bDean\b/i.test(s);
+}
+function vpaDeanSigns(text, subject, signer, step, steps, p, sentVenue) {
   if (signer !== 'dean' || steps.indexOf(step) === -1) return false;
   const t = String(text || '');
-  const m = VPA_DEAN_SIGNOFF_RE.exec(t);
-  if (!m) return false;
-  if (/\bDean\b/i.test(t.slice(0, m.index)) || /\bDean\b/i.test(String(subject || ''))) return false;
+  if (!VPA_DEAN_SIGNOFF_RE.test(t)) return false;
+  if (vpaDeanInStaffVoice(t.replace(VPA_DEAN_SIGNOFF_RE, ''), subject, p, sentVenue)) return false;
   const am = p && p.account_manager;
   if (am && am.team_id && !/^dean$/i.test(String(am.first_name || '').trim())) return false;
   return true;
@@ -6999,7 +7025,7 @@ async function vpaAutopilotProcessEmail(request, env, json) {
   const p = got.p;
   const price = vpaProcessPriceProblem(text + ' ' + subject, step, p);
   if (price) return await refuse(price, 400);
-  if (/\bDean\b/i.test(text + ' ' + subject) && !vpaDeanSigns(text, subject, b.signer, step, VPA_PROCESS_STEPS, p)) {
+  if (!vpaDeanSigns(text, subject, b.signer, step, VPA_PROCESS_STEPS, p, b.venue) && vpaDeanInStaffVoice(text, subject, p, b.venue)) {
     return json({ error: 'The email must not name Dean, except as the account manager\'s own sign-off (signer dean).' }, 400);
   }
   if (vpaInSendWindow(Date.now(), p.state) !== true) return json({ error: 'Outside the send window at the venue. Nothing was sent; it stays queued.', held: true }, 503);
@@ -7083,7 +7109,10 @@ async function vpaAutopilotProspectNudge(request, env, json) {
   /* INBOX 430 (17 Nov 2026): the sign-off is the Worker's (vpaNudgeSignoff); the rest of the words never name Dean. */
   /* D1 (INBOX 1039(3)): the ONE exception is the prospect process's day-3 hello@ email signed by Dean as the account manager
      (vpaDeanSigns: signer 'dean', step day3, his sign-off at the end and nowhere else). The From stays hello@ (vpaProspectVoice). */
-  if (/\bDean\b/i.test(vpaNudgeSignoff(text, 'X')) && !vpaDeanSigns(text, subjectRaw, b.signer, String(b.step || ''), ['day3'], p)) return json({ error: 'The email must not name Dean; it is signed by the person they met.' }, 400);
+  /* Review D1 (2 Dec): the same staff-voice rule as process-email (vpaDeanInStaffVoice): the venue's own name and the "Hi <first>,"
+     greeting are not Dean speaking; the subject stays untested here unless Dean signs (as before). */
+  const deanSigns = vpaDeanSigns(text, subjectRaw, b.signer, String(b.step || ''), ['day3'], p, b.venue);
+  if (!deanSigns && vpaDeanInStaffVoice(vpaNudgeSignoff(text, 'X'), '', p, b.venue)) return json({ error: 'The email must not name Dean; it is signed by the person they met.' }, 400);
   const winN = await vpaProspectLinkWindow(env, venueId);
   if (await vpaProspectTappedLink(env, venueId, winN ? winN.from : NaN)) return await refuse('They have opened their sign-in link since, so nothing was sent.');
   /* THE ONBOARDING STOP LIST, at send time (23 Nov 2026). Their login email and mobile are checked inside vpaSendSigninLink too. */
@@ -7093,7 +7122,9 @@ async function vpaAutopilotProspectNudge(request, env, json) {
   if (onbN === 'stopped') return await refuse('They asked for no more reminders, so nothing was sent and nothing will be.');
   /* NOT hq: an automatic follow-up never restarts the 90 days, and after them it sends nothing (reason 'ended'
      below): Dean decides from HQ. The HQ per-day link cap still applies (opts.hqCap). */
-  const r = await vpaSendSigninLink(env, authUserId, venueId, { hqCap: true, nudge: text, subject: subjectRaw || 'Your venueplay is ready when you are',
+  /* Review D1 S3 (2 Dec): an email Dean signs comes From plain "venueplay <hello@send.venueplay.com.au>", never "Harry at
+     venueplay" over Dean's sign-off (and never a Dean From: vpaProspectFrom refuses that on purpose). */
+  const r = await vpaSendSigninLink(env, authUserId, venueId, { hqCap: true, nudge: text, subject: subjectRaw || 'Your venueplay is ready when you are', plainFrom: deanSigns,
     tag: vpaLinkTag('account_email', vpaLinkStep(b.step, 'day3')), junkLine: vpaLinkStep(b.step, 'day3') === 'day3' });
   await vpaAudit(env, actor, r.ok ? 'prospect_nudge_sent' : 'prospect_nudge_refused', 'venue:' + venueId,
     { name: p.name, to: r.to || undefined, reason: r.ok ? undefined : r.reason, expires_at: r.ok ? r.expires_at : undefined, days_left: r.ok ? r.days_left : undefined });
@@ -9426,7 +9457,7 @@ async function vpaSendSigninLink(env, authUserId, venueId, opts) {
         + '" style="color:#8a8a95;text-decoration:underline">Stop these reminders</a>. Your account still works.');   // one opt-out only: the words already carry it
     const subj = vpaFillDays(opts.subject || 'Your venueplay sign-in link', daysLeft, expiresAt);
     let sentN = false;
-    try { sentN = await vpaSendEmail(env, email, subj, vpaVenueEmailCard(subj, nudgeInner, subj), VPA_PROSPECT_REPLY_TO, await vpaOnbHeaders(env, pick.venue_id), null, { from: voice.from }); } catch (_) { sentN = false; }
+    try { sentN = await vpaSendEmail(env, email, subj, vpaVenueEmailCard(subj, nudgeInner, subj), VPA_PROSPECT_REPLY_TO, await vpaOnbHeaders(env, pick.venue_id), null, { from: opts.plainFrom ? VPA_PROSPECT_FROM : voice.from }); } catch (_) { sentN = false; }
     if (!sentN) { if (!oneLink) await vpaProspectRetireLink(env, await vpaSigninTokenHash(token)); return { ok: false, reason: 'email_failed', to: email }; }
     return Object.assign(done, { words: words });
   }
