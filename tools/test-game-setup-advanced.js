@@ -467,7 +467,7 @@ function raffleTablet(template, recovered) {
   els.rfStart.value = '1'; els.rfEnd.value = '150'; els.rfTime.value = '180'; els.rfJackAmt.value = '500'; els.rfJackOn = new E(); els.rfAllowRedraw = new E(); els.rfAllowRedraw.checked = true; els.rfPickOrder = new E(); els.rfAnnounce = new E(); els.rfPickOrder.checked = false; els.rfAnnounce.checked = false;
   els.rfJackWrap.classList.add('hidden');
   var sc = { G: { venueId: VENUE, savedPrizes: [], drawLength: 4, recovered: !!recovered, cdOn: true, momentsSet: false, cdRead: 'wait' }, $: function (id) { return els[id] || null; }, getToken: getToken,
-    sent: [], rawSend: function (o) { sc.sent.push(o); },
+    sent: [], rawSend: function (o) { sc.sent.push(o); }, TVA: { stamp: function (o) { return o; }, sent: function () {} },   // TVA: the games line's TV-answer stamp in send(), a pass-through here
     renderPresets: function () {}, renderRange: function () {}, apiPost: function () { return Promise.reject(new Error('Only an owner or manager can save prizes')); },
     VP: vpWith({ loadSettings: function () { return Promise.resolve(template ? { raffle_template: template } : null); } }) };
   tablet('raffle', sc, ['show', 'dollarsText', 'mergeSavedPrizes', 'pickOrder', 'announcing', 'rafflePrefs', 'applyRafflePrefs', 'raffleOldPrefs', 'cdLive', 'cdTake', 'send'], '_rafflePrefs', ['queueRafflePrefs', 'startRafflePrefs', 'savePrize', 'cdRetry']);
