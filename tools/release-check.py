@@ -6067,6 +6067,28 @@ def venue_codes_are_unique():
            '. Re-slug one of them, and do not print signage for either until it is fixed.')
 
 
+def four_switches_dean_said_yes_to():
+    """THE FOUR SWITCHES DEAN SAID YES TO ON 2 DEC (INBOX 1029): the free start, the robot check, the Christmas closed
+    date, the raffle countdown. tools/switched-on.py is the one judge (proven offline by tools/switched-on.test.py);
+    this only prints its lines. Run here with NO expectations, because this gate runs straight after a release's
+    deploy and before main has set anything: broken wiring is red, a switch that is not on yet is a note. Inside the
+    Christmas window the closed date judges itself. Main's own check after setting them:
+    VP_EXPECT_ON=turnstile,closed,countdown python3 tools/switched-on.py"""
+    head('The four switches Dean said yes to on 2 Dec')
+    spec = importlib.util.spec_from_file_location('switched_on', os.path.join(ROOT, 'tools', 'switched-on.py'))
+    so = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(so)
+    except Exception as e:
+        ok('tools/switched-on.py loads', False, why=str(e)[:120])
+        return
+    for kind, label, detail in so.run(lambda u: get(u)[:2], so.today_brisbane(), set()):
+        if kind == 'note':
+            note(label, detail)
+        else:
+            ok(label, kind == 'ok', detail if kind == 'ok' else '', why=detail if kind != 'ok' else '')
+
+
 def founding_windows_are_open():
     """THE PAGE PROMISES A PRICE. THE WORKER DECIDES ONE. Do they agree?
 
@@ -6992,6 +7014,7 @@ def live_half(which, wait):
             each_worker_is_the_right_worker()
             venue_codes_are_unique()
             founding_windows_are_open()
+            four_switches_dean_said_yes_to()
             no_session_left_open()
             nobody_can_reach_another_venue()
             every_active_venue_knows_its_state()
