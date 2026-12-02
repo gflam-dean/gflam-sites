@@ -1360,7 +1360,7 @@
   "counted_by": "lines"
  },
  "tools/test-phone-logo.js": {
-  "checks": 52,
+  "checks": 55,
   "counted_by": "lines"
  },
  "tools/test-phone-signin.js": {

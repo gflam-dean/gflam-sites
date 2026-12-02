@@ -241,7 +241,7 @@
      printed sign's rule applies instead of the TV's: a logo whose ink is mostly near white (lightShare over LIGHT)
      sits on a dark plate; a dark or coloured logo needs none. A logo whose colours could not be read (no CORS answer,
      nothing painted) gets a mid-grey plate that white ink and black ink both show on, so the header is never blank.
-     The dark phone, the TV and the console are exactly as before. */
+     The dark phone with a READABLE logo, the TV and the console are exactly as before; an UNREADABLE logo on a dark phone gets the same grey plate (a black logo a venue uploaded itself would otherwise vanish). */
   function lightPhone() {
     try { return !!(d.body && d.body.classList && d.body.classList.contains("light")); } catch (e) { return false; }
   }
@@ -250,6 +250,7 @@
     var L = t.L, S = t.S;
     img.__vpPlateLight = kind === "phone" && lightPhone();
     if (img.__vpPlateLight) plate(img, (L === null || S === null) ? "grey" : (S > LIGHT ? "dark" : false), kind);
+    else if (kind === "phone" && (L === null || S === null)) plate(img, "grey", kind);   /* dark phone, colours unreadable: a self-uploaded black logo must not vanish */
     else {
       plate(img, L !== null && L < DARK, kind);
     }

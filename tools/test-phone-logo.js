@@ -226,7 +226,7 @@ function header(ph) {
     D.document.createElement = function (t) {
       var n = mk();
       if (t === 'canvas') n.getContext = function () { var drawn = ''; return { drawImage: function (p) { drawn = p.src; },
-        getImageData: function (x, y, cw, ch) { if (TAINTED[drawn]) throw new Error('SecurityError: tainted'); var c = PIX[drawn] || [0, 0, 0, 0], a = []; for (var q = 0; q < cw * ch; q++) a.push(c[0], c[1], c[2], c[3]); return { data: a }; } }; };
+        getImageData: function (x, y, cw, ch) { if (TAINTED[drawn]) throw new Error('SecurityError: tainted'); var c = PIX[drawn] || [0, 0, 0, 0], a = [], n = cw * ch; if (c.mix) { var cut = Math.round(n * c.mix[0]), lo = c.mix[1], hi = c.mix[2]; for (var q = 0; q < n; q++) { var m = q < cut ? lo : hi; a.push(m[0], m[1], m[2], m[3]); } return { data: a }; } for (var q2 = 0; q2 < n; q2++) a.push(c[0], c[1], c[2], c[3]); return { data: a }; } }; };
       return n;
     };
     W.MutationObserver = function (cb) { this.observe = function (t, o) { OBS.push({ cb: cb, t: t, o: o }); }; };
@@ -242,6 +242,12 @@ function header(ph) {
     return { img: i, name: n, plate: i.getAttribute('data-backing'), bg: i.style.background };
   }
   var WHITE = LOGO.replace('ab12cd', 'white1'), BLACK = LOGO.replace('ab12cd', 'black1'), RED = LOGO.replace('ab12cd', 'red001'), TAINT = LOGO.replace('ab12cd', 'taint1');
+  /* a MIXED logo: mix = [share of the pixels that are the first colour, first colour, second colour]. Tugun's crest is white
+     ribbons with black lettering: lightShare 0.83 on the live file (vp-venuelogo.js lightShare note), so it must get the dark plate
+     on a light phone; a logo only 0.4 white (the rest red) must NOT (0.4 is between the 0.3 and the 0.5 a wrong cut-off would use). */
+  var TUGUN = LOGO.replace('ab12cd', 'tugun1'), TUGUN6 = LOGO.replace('ab12cd', 'tugun6'), MOSTLYRED = LOGO.replace('ab12cd', 'red4w1');
+  PIX[TUGUN] = { mix: [0.83, [255, 255, 255, 255], [10, 10, 12, 255]] }; PIX[TUGUN6] = { mix: [0.6, [255, 255, 255, 255], [10, 10, 12, 255]] };
+  PIX[MOSTLYRED] = { mix: [0.4, [255, 255, 255, 255], [220, 30, 40, 255]] };
   PIX[WHITE] = [255, 255, 255, 255]; PIX[BLACK] = [10, 10, 12, 255]; PIX[RED] = [220, 30, 40, 255]; TAINTED[TAINT] = true;
   var DL = lightDom(); DL.document.body.classList.add('light');
   var wl = shown(DL, WHITE);
@@ -253,16 +259,21 @@ function header(ph) {
   var tl = shown(DL, TAINT);
   check('light phone, a logo whose colours cannot be read (a tainted canvas): a mid-grey plate both white and black ink show on, never a blank header', tl.plate === 'grey' && tl.bg === DL.window.VPVenueLogo.PLATES.grey, [tl.plate, tl.bg]);
 
+  var tg = shown(DL, TUGUN), tg6 = shown(DL, TUGUN6), mr = shown(DL, MOSTLYRED);
+  check('light phone, a Tugun-like crest (83% near white, black lettering): the dark plate (pins the 0.5 cut-off from above)', tg.plate === 'dark' && tg6.plate === 'dark', [tg.plate, tg6.plate]);
+  check('light phone, a logo only 40% near white: no plate (pins the 0.5 cut-off from below)', mr.plate === '0', mr.plate);
+
   OBS = [];
   var DD = lightDom();
   var wd = shown(DD, WHITE), bd = shown(DD, BLACK), td = shown(DD, TAINT);
-  check('DARK phone exactly as before: a white logo no plate, a black logo the pale plate, an unreadable one no plate', wd.plate === '0' && bd.plate === '1' && bd.img.style.background === 'rgba(255,255,255,.8)' && td.plate === '0', [wd.plate, bd.plate, td.plate]);
+  check('DARK phone exactly as before: a white logo no plate, a black logo the pale plate (a READABLE dark logo keeps its recolour-to-white plate)', wd.plate === '0' && bd.plate === '1' && bd.img.style.background === 'rgba(255,255,255,.8)', [wd.plate, bd.plate]);
+  check('DARK phone, a logo whose colours cannot be read (a tainted canvas): the same mid-grey plate as light mode, so a black logo the venue uploaded itself never vanishes', td.plate === 'grey' && td.bg === DD.window.VPVenueLogo.PLATES.grey, [td.plate, td.bg]);
   flip(DD, true);
   check('the player flips to light mode: the white logo gets its dark plate and the black one loses the pale plate, with no new read',
         wd.img.getAttribute('data-backing') === 'dark' && bd.img.getAttribute('data-backing') === '0' && td.img.getAttribute('data-backing') === 'grey',
         [wd.img.getAttribute('data-backing'), bd.img.getAttribute('data-backing'), td.img.getAttribute('data-backing')]);
   flip(DD, false);
-  check('and back to dark: exactly the dark phone again', wd.img.getAttribute('data-backing') === '0' && bd.img.getAttribute('data-backing') === '1' && !wd.img.style.background,
+  check('and back to dark: exactly the dark phone again (the unreadable logo keeps its grey plate)', wd.img.getAttribute('data-backing') === '0' && bd.img.getAttribute('data-backing') === '1' && td.img.getAttribute('data-backing') === 'grey' && !wd.img.style.background,
         [wd.img.getAttribute('data-backing'), bd.img.getAttribute('data-backing')]);
 
   print('\n' + PASS + ' of ' + (PASS + FAILN) + ' checks passed');

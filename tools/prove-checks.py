@@ -36259,6 +36259,20 @@ MUTATIONS = [
      '}catch(e){ try{ $("venueLogo").classList.add("hidden"); var vn=$("hdrVenueName"); if(r&&r.venue_name) vn.textContent=r.venue_name; vn.classList.remove("hidden"); }catch(e2){} }   // the uploaded logo',
      '}catch(e){}   // the uploaded logo',
      'musical bingo phone: vp-venuelogo.js missing leaves the header blank'),
+    # Review fixes 2 (2 Dec 2026, builds/review-phone-logo-b-2dec.md S1, S2): the 0.5 cut-off is pinned from both sides by a
+    # Tugun-like crest (83% near white) and a 40%-white logo; an unreadable logo on a DARK phone gets the grey plate too.
+    ('test-phone-logo.js', 'venueplay/app/vp-venuelogo.js',
+     '  var LIGHT = 0.5;',
+     '  var LIGHT = 0.9;',
+     "the near-white cut-off is raised to 0.9: Tugun's crest (83% near white) loses its dark plate on a light phone and its header goes blank"),
+    ('test-phone-logo.js', 'venueplay/app/vp-venuelogo.js',
+     '  var LIGHT = 0.5;',
+     '  var LIGHT = 0.3;',
+     "the near-white cut-off is lowered to 0.3: a logo only 40% white gets a dark plate on a light phone it does not need"),
+    ('test-phone-logo.js', 'venueplay/app/vp-venuelogo.js',
+     '    else if (kind === "phone" && (L === null || S === null)) plate(img, "grey", kind);',
+     '    else if (false) plate(img, "grey", kind);',
+     "a dark phone whose logo colours cannot be read gets no plate, so a black logo the venue uploaded itself vanishes"),
 ]
 
 
