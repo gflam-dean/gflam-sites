@@ -4371,14 +4371,27 @@ MUTATIONS = [
      "let pool = 'raffle_id=eq.' + enc(r.id) + '&voided_at=is.null&created_at=lt.' + enc(new Date(new Date(w.at).getTime() + 1000).toISOString());",
      'an entry made AT the weekly draw time is counted in that week'),
     ('purchase-raffle-weekly-in-chrome.test.py', 'venueplay-backend/worker/venueplay-game.js',
-     '  if (grandMade && !every.some(function (d) { return d.round === round; })) {', '  if (false && grandMade && !every.some(function (d) { return d.round === round; })) {',
-     'a weekly draw owed at the grand draw can still be made after it'),
-    ('purchase-raffle-weekly-in-chrome.test.py', 'venueplay-backend/worker/venueplay-game.js',
      '  if (isWeekly && r.weekly_winners_stay_in === false) {', '  if (isWeekly) {',
      'the weekly winners are taken out of the grand pool by default'),
     ('purchase-raffle-weekly-in-chrome.test.py', 'venueplay/app/vp-drawrecord.js',
      '      if (!r || !r.ok) {', '      if (!r) {',
      'a failed draw-record read still saves a file'),
+    # CLAUSE 9 IN CHROME (Dean, INBOX 1040, final branch 2 Dec 2026): the grand waits for every owed week. Replaces the Chrome copy
+    # of 'a weekly draw owed at the grand draw can still be made after it' (no week is owed at the grand any more; the same line
+    # stays proven by test-purchase-raffle.js 'a week never drawn is drawn after the grand prize draw').
+    ('purchase-raffle-weekly-in-chrome.test.py', 'venueplay-backend/worker/venueplay-game.js',
+     "    if (owed.length) {\n      const prize = prizeWords(r.weekly_prize || {});",
+     "    if (false) {\n      const prize = prizeWords(r.weekly_prize || {});",
+     'the grand draw route draws the grand prize while a weekly draw is still owed'),
+    ('purchase-raffle-weekly-in-chrome.test.py', 'venueplay/app/purchase-raffle/index.html',
+     'var weeksFirst=!open && next>=0 && owed.length>0;', 'var weeksFirst=false;',
+     'the console leaves the grand button open while a weekly draw is owed'),
+    ('purchase-raffle-weekly-in-chrome.test.py', 'venueplay/app/purchase-raffle/index.html',
+     '.undo{background:none;border:1px solid var(--line);', '.undo{white-space:nowrap;min-width:380px;background:none;border:1px solid var(--line);',
+     'the "Draw week of" button runs off a 360 phone'),
+    ('purchase-raffle-weekly-in-chrome.test.py', 'venueplay-backend/worker/venueplay-game.js',
+     'Each weekly draw with entries is made before the grand prize draw. ', '',
+     'the weekly terms leave out that every weekly draw with entries is made before the grand prize draw'),
     # THE WEEKLY DRAW ON THE CONSOLE, NO BROWSER (2 Dec 2026, test-purchase-raffle-weekly-page.js): BUG 1 and BUG 2 from the Chrome suite.
     # CLAUSE 9 (Dean, INBOX 1040): the grand button waits for owed weekly draws (replaces the Chrome row on the old owed confirm line).
     ('test-purchase-raffle-weekly-page.js', 'venueplay/app/purchase-raffle/index.html',

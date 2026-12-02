@@ -20,9 +20,11 @@ frame), the REAL game Worker in jsc (tools/browser-rig/), a fake database. A NSW
   locks         a venue login cannot edit the started weekly raffle (page locked; a forced Save is refused with the words);
                 HQ sees both shape radios disabled, a forced shape change is refused, the "stay in" change is refused
                 after a weekly draw, and HQ moving the close with a reason saves and the raffle is STILL weekly
-  grand         HQ closes entries; the grand confirm starts "1 weekly draw has not been made yet"; the answer's warning
-                shows; TV "Grand prize" / "Grand prize winner"; weekly winners in the grand pool; after it, Draw this week
-                on the owed week is refused with the words and nothing is drawn
+  grand         HQ closes entries; week 3 is owed, so the grand button is shut ("Draw the weekly prizes first", the owed
+                week listed, its own "Draw week of ..." button; fits at 360) and the grand draw route answers 409 with the
+                words and weekly_owed (clause 9: every weekly draw with entries is made first); week 3 is drawn late from
+                the entries before its time; then the grand opens and draws (confirm "Draw now?", no warning); TV "Grand
+                prize" / "Grand prize winner"; weekly winners in the grand pool; after it no week can be drawn again
   record        the draw-record download: a failed read shows "Try again" and saves NO file; then the file has the
                 "(weekly draw, date)" rows and the grand row
   one draw      a fresh one-draw raffle still works end to end: shape "single" sent, no weekly block, clause 9 the
@@ -81,8 +83,9 @@ WEEKS6 = [W1, W2, W3, day(4), day(11), day(18)]                 # entries close 
 NAME = 'Deepwater Weekly Test Raffle'
 LONGPRIZE = 'A $50 bar tab and a jug of the house lager for the whole table'
 CL9W = ('9. If the winner of a weekly draw or of the grand prize draw cannot be contacted within 14 days, or is not eligible, that prize is '
-        'redrawn at the same place, at the same time of day, 14 days after that draw, from the entries that were in that draw. Weekly draws '
-        'are made until the grand prize draw; a weekly draw not made by then is not made.')
+        'redrawn at the same place, at the same time of day, 14 days after that draw, from the entries that were in that draw. Each weekly '
+        'draw with entries is made before the grand prize draw. A weekly draw made after its set time is drawn from the entries earned up '
+        'to its set time. If there are no entries in a week\'s draw, there is no draw that week and that week\'s prize is not given.')
 CL9S = '9. If a winner cannot be contacted within 14 days, or is not eligible, the prize is redrawn at the same place at the same time 14 days after the draw.'
 NSW_NOTE = 'Check the rules for prizes over $10,000.'
 
@@ -281,6 +284,13 @@ try:
     terms = r.get('terms_text') or ''
     ok('the saved terms carry the weekly clause 6 (the weekly prize, every week, 6 weekly draws) and the weekly clause 9 word for word',
        ('6. Each week there is a weekly prize of ' + LONGPRIZE) in terms and '(6 weekly draws)' in terms and CL9W in terms and CL9S not in terms, terms[-900:])
+    # THE TERMS ON THE PAGE, clause 9 as Dean's words (builds/CLAUSE9-NEW-2dec.md, INBOX 1040): the ONE line that starts "9. "
+    # is exactly the new clause, and the old "a weekly draw not made by then is not made" is gone.
+    R.until(sid, 'document.getElementById("termsBox").textContent.indexOf(%s)>=0' % json.dumps(CL9W), 20)
+    c9 = js(sid, '(function(){var t=document.getElementById("termsBox").textContent; return JSON.stringify(t.split("\\n").filter(function(l){return l.indexOf("9. ")===0;}).concat([String(/not made by then/.test(t))]));})()')
+    c9 = json.loads(c9) if isinstance(c9, str) else []
+    ok('the terms on the page after Start: clause 9 is exactly the new weekly clause ("Each weekly draw with entries is made before the grand prize draw. ..."), the one "9." line, and the old "not made by then" words are gone',
+       c9 == [CL9W, 'false'], c9)
     saves = js(sid, 'JSON.stringify(window.__saves)')
     saves = json.loads(saves) if isinstance(saves, str) else []
     shapes = [b.get('shape') for b in saves]
@@ -465,44 +475,103 @@ try:
     admin(False)
 
     # ======================= GRAND =======================
-    print('the grand prize: the owed warning, the TV, weekly winners in the pool, no weekly draw after it')
+    print('the grand prize: shut while week 3 is owed (clause 9), week 3 drawn late, then the grand, nothing after it')
     wait_for(lambda: now_ms() > iso_ms(raffle().get('closes_at')) + 1000, 30)    # the close time is behind both clocks before the page reads it
     reload(sid, 'draw')
-    ok('the grand prize button is open once entries have closed, and week 3 is still owed ("Ready to draw")',
-       R.until(sid, '!document.getElementById("drawBtn").disabled && !!document.querySelector(\'#weekList [data-week="%s"]\')' % W3, 15) is True and text(sid, '#drawBtn') == 'Draw the grand prize',
-       [text(sid, '#drawBtn'), text(sid, '#weekList')])
-    if js(sid, 'document.getElementById("drawBtn").disabled') is True:
-        # BUG 2 (row file): the page counts a WEEKLY winner as grand prize 1 won, so the button reads "All prizes drawn". The
-        # check above is red for it; the button is opened by hand here so the rest of the grand draw is still played.
-        print('  note the grand prize button was shut by the page (BUG 2); opened by hand to play the rest of the grand draw')
-        js(sid, '(function(){var b=document.getElementById("drawBtn"); b.disabled=false; return true;})()')
+    W3AT = week_at(W3)
+    WEEKS_FIRST_END = '. The grand prize can be drawn once every weekly prize has been drawn.'
+    ok('entries closed and week 3 owed: the grand prize button is SHUT and reads "Draw the weekly prizes first"',
+       R.until(sid, 'document.getElementById("drawBtn").disabled && document.getElementById("drawBtn").textContent==="Draw the weekly prizes first"'
+               ' && !!document.querySelector(\'#weekList [data-week="%s"]\')' % W3, 15) is True,
+       [text(sid, '#drawBtn'), js(sid, 'document.getElementById("drawBtn").disabled'), text(sid, '#weekList')])
+    wk3 = text(sid, '#weekList [data-week="%s"]' % W3) or ''
+    W3WORDS = wk3[len('Draw week of '):] if wk3.startswith('Draw week of ') else ''
+    ok('week 3 (and only week 3) has its own button, "Draw week of <its date>"; weeks 1 and 2 read "Won by ..."',
+       bool(W3WORDS) and W3.split('-')[0] in W3WORDS and str(int(W3.split('-')[2])) in W3WORDS
+       and js(sid, 'document.querySelectorAll("#weekList [data-week]").length') == 1 and (text(sid, '#weekList') or '').count('Won by ') == 2,
+       [wk3, text(sid, '#weekList')])
+    ok('the warning lists the owed week in words: "Draw the weekly prizes first. Still to be drawn: the week of <date>. The grand prize can be drawn once every weekly prize has been drawn."',
+       js(sid, visible('#drawWarn')) is True and text(sid, '#drawWarn') == 'Draw the weekly prizes first. Still to be drawn: the week of ' + W3WORDS + WEEKS_FIRST_END,
+       text(sid, '#drawWarn'))
+    shot(sid, '05-console-weekly-first.jpg')
+
+    # the same state on a 360 phone: the shut grand button, the owed-weeks warning and the "Draw week of" button all fit
+    t360, p360 = R.open('/app/purchase-raffle/', width=360, height=740)
+    R.until(p360, visible('#mainView') + ' && ' + visible('#barReady'), 60); tab(p360, 'draw')
+    R.until(p360, 'document.getElementById("drawBtn").textContent==="Draw the weekly prizes first" && !!document.querySelector(\'#weekList [data-week="%s"]\')' % W3, 20)
+    FIT360 = ('(function(){ function m(e){ if(!e) return null; var r=e.getBoundingClientRect(); return {l:r.left, r:r.right, w:r.width, sw:e.scrollWidth, cw:e.clientWidth}; }'
+              ' function fits(b){ return !!b && b.w>0 && b.l>=-0.5 && b.r<=innerWidth+0.5 && b.sw<=b.cw+1; }'
+              ' var btn=document.getElementById("drawBtn"), warn=document.getElementById("drawWarn"), wk=document.querySelector(\'#weekList [data-week="%s"]\');'
+              ' var o={iw:innerWidth, dsw:document.documentElement.scrollWidth, btn:m(btn), warn:m(warn), wk:m(wk), btnT:btn.textContent, wkT:wk?wk.textContent:null};'
+              ' o.btnF=fits(o.btn); o.warnF=fits(o.warn); o.wkF=fits(o.wk); o.page=o.dsw<=o.iw+1;'
+              # the POSITIVE CONTROL: a copy of the week button with a very long text kept to one line (the page wraps words), in the same row, must be caught as NOT fitting
+              ' if(wk){ var c=wk.cloneNode(true); c.removeAttribute("data-week"); c.textContent="Draw week of "+new Array(16).join("Friday 18 December 2026 "); c.style.whiteSpace="nowrap"; c.style.overflowWrap="normal"; c.style.wordBreak="normal"; wk.parentNode.appendChild(c);'
+              '   var cb=m(c), cdsw=document.documentElement.scrollWidth; o.longF=fits(cb) && cdsw<=o.iw+1; c.remove(); o.after=document.documentElement.scrollWidth; }'
+              ' return JSON.stringify(o); })()') % W3
+    g = js(p360, FIT360)
+    g = json.loads(g) if isinstance(g, str) else {}
+    ok('360 phone, the grand shut while a week is owed: no sideways scroll, and the "Draw the weekly prizes first" button is inside the screen with its words inside it',
+       g.get('page') is True and g.get('btnF') is True and g.get('btnT') == 'Draw the weekly prizes first', g)
+    ok('360 phone: the owed-weeks warning is inside the screen, no words cut off', g.get('warnF') is True, g)
+    ok('360 phone: the "Draw week of <date>" button is inside the screen with its words inside it', g.get('wkF') is True and (g.get('wkT') or '').startswith('Draw week of '), g)
+    ok('360 phone: the fit measure is live: a copy of that button with a very long one-line text is caught as NOT fitting (and is gone again after)',
+       g.get('longF') is False and g.get('after', 9999) <= g.get('iw', 0) + 1, g)
+    shot(p360, '06-console-weekly-first-360.jpg')
+    ok('360 phone console: no page errors', errs(p360) == '[]', errs(p360))
+    R.close_tab(t360)
+
+    # the route itself (a stale console, or anything that posts): 409 with the words and the owed list, nothing drawn
+    n_before = len(draws())
+    gr = W.ask('POST', '/host/praffle/draw', {'venue_id': VENUE, 'raffle_id': raffle()['id']})
+    W3WORDS_LONG = datetime.date.fromisoformat(W3).strftime('%A ') + str(int(W3.split('-')[2])) + datetime.date.fromisoformat(W3).strftime(' %B %Y')
+    PRIZE_WORDS = LONGPRIZE + ' (valued at $50)'
+    ok('the grand draw route refuses while week 3 is owed: 409 "Draw the weekly prizes first. Still to be drawn: the week of %s (%s). The grand prize can be drawn once every weekly prize has been drawn."' % (W3WORDS_LONG, PRIZE_WORDS),
+       gr['status'] == 409 and (gr['body'] or {}).get('error') == 'Draw the weekly prizes first. Still to be drawn: the week of ' + W3WORDS_LONG + ' (' + PRIZE_WORDS + ')' + WEEKS_FIRST_END, gr)
+    ok('...its weekly_owed lists exactly week 3: its date, its 7 pm time and the weekly prize',
+       (gr['body'] or {}).get('weekly_owed') == [{'week': W3, 'at': W3AT, 'prize': PRIZE_WORDS}], (gr['body'] or {}).get('weekly_owed'))
+    ok('...and nothing is drawn: no new draw row, the raffle is not marked drawn', len(draws()) == n_before and raffle().get('status') != 'drawn', [len(draws()), n_before, raffle().get('status')])
+
+    # week 3 drawn late, by its own button: from the entries made before ITS time
+    js(sid, 'window.__stateAtRelease=window.__stateDone; void 0')
+    click(sid, '#weekList [data-week="%s"]' % W3); ask_yes(sid)
+    wait_for(lambda: any(d.get('round') == 'w:' + W3 for d in draws()), 30)
+    w3d = [d for d in draws() if d.get('round') == 'w:' + W3]
+    ok('the console shows the late week 3 winner: "Weekly winner"', R.until(sid, visible('#winnerCard') + ' && document.getElementById("wEye").textContent==="Weekly winner"', 30) is True, [text(sid, '#wEye'), text(sid, '#drawMsg')])
+    ok('week 3 drawn LATE (after entries closed), cut at its own 7 pm: one row round w:%s, pool_cut_at = its time, from the 5 entries made before it (weekly winners in)' % W3,
+       len(w3d) == 1 and w3d[0].get('outcome') == 'drawn' and w3d[0].get('pool_cut_at') == W3AT and iso_ms(w3d[0].get('drawn_at')) > iso_ms(W3AT) + 86400000
+       and w3d[0].get('entries_total') == 5 and w3d[0].get('entrants_total') == 5, w3d)
+    # THE POSITIVE CONTROL for the one-draw "no warning" read below: the same ready marker, after a draw, must see what only the
+    # page's reload AFTER the draw paints (at the draw's start the button still read "Draw the weekly prizes first").
+    ok('...read with the ready marker (the POSITIVE CONTROL for the one-draw "no warning" read): once the page has finished loading after the draw, the grand button is OPEN, "Draw the grand prize", and the owed warning is gone',
+       after_draw_loaded(sid, (w3d[0] if w3d else {}).get('winner_name')) and js(sid, '!document.getElementById("drawBtn").disabled') is True
+       and text(sid, '#drawBtn') == 'Draw the grand prize' and js(sid, visible('#drawWarn')) is False, [text(sid, '#drawBtn'), text(sid, '#drawWarn')])
+
+    # the grand prize, now that every week with entries is drawn
+    clock(iso_ms(w3d[0].get('drawn_at')) + 15000 if w3d else now_ms() + 15000)   # past the 10 s draw hold
     click(sid, '#drawBtn')
     a = ask_text(sid)
-    ok('the grand confirm starts "1 weekly draw has not been made yet. Once the grand prize is drawn, it cannot be made."',
-       a.startswith('1 weekly draw has not been made yet. Once the grand prize is drawn, it cannot be made.'), a)
+    ok('the grand confirm starts "Draw now?" (no owed-weeks line any more)', a.startswith('Draw now?') and 'weekly' not in a, a)
     hold_spin(sid); click(sid, '#vpAskGo')
     drawing_label_checks(sid, TVS, 'Grand prize', 'the drawing top label')
     ok('the console: "Grand prize winner"', R.until(sid, visible('#winnerCard') + ' && document.getElementById("wEye").textContent==="Grand prize winner"', 30) is True, text(sid, '#wEye'))
     tv_label_checks(TVS, 'tvWin', 'winEye', 'Grand prize winner', 'the winner eyebrow')
-    ok('the answer\'s warning shows under the draw: "1 weekly draw was not made before the grand prize draw. It is on the draw record."',
-       R.until(sid, 'document.getElementById("drawMsg").textContent==="1 weekly draw was not made before the grand prize draw. It is on the draw record."', 15) is True, text(sid, '#drawMsg'))
     gname = ([d for d in draws() if not d.get('round') or d.get('round') == 'grand'] or [{}])[0].get('winner_name')
-    ok('...read with the same ready marker as the one-draw "no warning" check (the POSITIVE CONTROL for it): the warning is still there once the page has finished loading',
-       after_draw_loaded(sid, gname) and text(sid, '#drawMsg') == '1 weekly draw was not made before the grand prize draw. It is on the draw record.', text(sid, '#drawMsg'))
+    ok('no warning under the grand draw (read with the ready marker, once the page has finished loading)',
+       after_draw_loaded(sid, gname) and (text(sid, '#drawMsg') or '') == '', text(sid, '#drawMsg'))
     gd = [d for d in draws() if not d.get('round') or d.get('round') == 'grand']
     ok('ONE grand draw, from all 5 live entries: the weekly winners stay in the grand pool by default',
        len(gd) == 1 and gd[0].get('entries_total') == 5 and gd[0].get('entrants_total') == 5 and raffle().get('status') == 'drawn', gd)
     shot(s1080, '05-tv-grand-1920.jpg'); shot(s720, '05-tv-grand-1280.jpg')
     n_before = len(draws())
-    clock(iso_ms(gd[0].get('drawn_at')) + 15000 if gd else now_ms() + 15000)   # past the 10 s draw hold, so the refusal is the after-grand rule
+    clock(iso_ms(gd[0].get('drawn_at')) + 15000 if gd else now_ms() + 15000)   # past the 10 s draw hold, so a refusal is the rule, not the hold
     reload(sid, 'draw')
-    R.until(sid, '!!document.querySelector(\'#weekList [data-week="%s"]\')' % W3, 15)
-    click(sid, '#weekList [data-week="%s"]' % W3); ask_yes(sid)
-    ok('after the grand draw, Draw this week on the owed week is refused: "The grand prize has been drawn, so this week\'s draw can no longer be made." and nothing is drawn',
-       R.until(sid, 'document.getElementById("drawMsg").textContent==="The grand prize has been drawn, so this week\'s draw can no longer be made."', 20) is True and len(draws()) == n_before,
-       [text(sid, '#drawMsg'), len(draws())])
+    ok('after the grand draw no week has a Draw button: weeks 1, 2 and 3 all read "Won by ..."',
+       R.until(sid, '!!document.getElementById("weekList").textContent && !document.querySelector("#weekList [data-week]") && (document.getElementById("weekList").textContent.match(/Won by /g)||[]).length===3', 15) is True,
+       text(sid, '#weekList'))
     late = W.ask('POST', '/host/praffle/draw-week', {'venue_id': VENUE, 'raffle_id': raffle()['id'], 'week': W3})
-    ok('...the route answers 409 and nothing is drawn', late['status'] == 409 and len(draws()) == n_before, late)
+    ok('...and the route refuses week 3 again: 409 "This week\'s prize has been drawn. The winner is on the draw list." (already_drawn), nothing drawn',
+       late['status'] == 409 and (late['body'] or {}).get('already_drawn') is True
+       and (late['body'] or {}).get('error') == "This week's prize has been drawn. The winner is on the draw list." and len(draws()) == n_before, late)
 
     # ======================= THE DRAW RECORD =======================
     print('the draw record: a failed read saves no file; then the weekly rows and the grand')
@@ -528,8 +597,9 @@ try:
     except Exception: pass
     rows = [rw for rw in csv.reader(io.StringIO(raw)) if any('purchase raffle' == c for c in rw)]
     flat = ['|'.join(rw) for rw in rows]
-    ok('the file has the 4 purchase raffle rows: week 1 twice (redrawn and drawn), week 2 once, the grand once',
-       len(rows) == 4 and sum(1 for f in flat if '(weekly draw, %s)' % W1 in f) == 2 and sum(1 for f in flat if '(weekly draw, %s)' % W2 in f) == 1
+    ok('the file has the 5 purchase raffle rows: week 1 twice (redrawn and drawn), week 2 once, week 3 (drawn late) once, the grand once',
+       len(rows) == 5 and sum(1 for f in flat if '(weekly draw, %s)' % W1 in f) == 2 and sum(1 for f in flat if '(weekly draw, %s)' % W2 in f) == 1
+       and sum(1 for f in flat if '(weekly draw, %s)' % W3 in f) == 1
        and sum(1 for f in flat if NAME in f and '(weekly draw' not in f) == 1 and sum(1 for f in flat if 'redrawn at' in f and 'no answer after three calls' in f) == 1, flat)
     ok('the console: no page errors', errs(sid) == '[]', errs(sid))
     for nm, s in TVS: ok(nm + ': no page errors', errs(s) == '[]', errs(s))
