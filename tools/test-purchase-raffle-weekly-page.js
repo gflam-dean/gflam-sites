@@ -153,5 +153,84 @@ check('a TV that is already up (no hello) is not sent the spin again', s.length 
 var calls = (SRC.match(/[^\w]tvDrawing\(\);/g) || []).length;
 check('tvDrawing() (no round) is called in ONE place only, the one-draw fallback inside tvDrawingRound', calls === 1 && /if\(!rd\)\{ tvDrawing\(\); return; \}/.test(fnSrc('tvDrawingRound')), calls + ' calls');
 
+print('THE VENUE TIME ZONE (2 Dec 2026, INBOX 1043): every date and time on the console is the venue\'s, never Sydney\'s or the device\'s');
+/* The REAL when, venueTz, localDay, localTime, tzWords, venueToday, showTerms and renderDraw, run with a venue in Perth (UTC+8),
+   Brisbane (UTC+10), Adelaide (UTC+10:30 in summer, +9:30 in winter) and one with no time zone saved (the Worker's praffleTz
+   falls back to Brisbane, so the page must too). jsc itself runs on Brisbane time, so a device clock leak shows in Perth. */
+var TZN = ['when', 'venueTz', 'localDay', 'localTime', 'tzWords', 'venueToday', 'dayStr', 'showTerms'];
+var TZCUT = TZN.map(fnSrc);
+check('the page has when, venueTz, localDay, localTime, tzWords, venueToday, dayStr and showTerms to run', TZCUT.every(function (s) { return s.length > 20; }),
+      TZN.filter(function (n, i) { return TZCUT[i].length <= 20; }).join(','));
+function tzPage(zone) {
+  var els = {}, P = {};
+  var body =
+    'var SUPPORT_HOURS_LINE = "Need a hand?";\n' +
+    'var G = { canManage:true, busy:false, multi:false, venue:(zone===null?{}:{ timezone:zone }), slug:"test-alpha", raffle:null, totals:{entries:5, entrants:5}, draws:[], weekly:[] };\n' +
+    'function $(id){ if(!els[id]) els[id]=mk(id); return els[id]; }\n' +
+    'function show(id,on){ $(id).classList.toggle("hidden", !on); }\n' +
+    'function n(v){ return String(v|0); }\n' +
+    'function esc(s){ return String(s==null?"":s); }\n' +
+    'function venueWord(){ return ""; }\n' +
+    'var _termsShown="";\n' +
+    TZCUT.join('\n') + '\n' + fnSrc('renderDraw') + '\n' +
+    'P.G=G; P.when=when; P.localDay=localDay; P.localTime=localTime; P.tzWords=tzWords; P.venueToday=venueToday; P.renderDraw=renderDraw; P.showTerms=showTerms; P.copyText=function(){ return _termsShown; };\n';
+  new Function('document', 'els', 'mk', 'P', 'zone', body)({ createElement: function () { return el('new'); } }, els, el, P, zone);
+  P.els = els;
+  return P;
+}
+function sp(x) { return String(x).replace(/[\s  ]+/g, ' '); }
+var ZONES = { perth: 'Australia/Perth', brisbane: 'Australia/Brisbane', adelaide: 'Australia/Adelaide' };
+/* One Friday weekly draw at 11 pm in Perth = 15:00Z = 1 am Saturday in Brisbane and 2 am Saturday in Sydney (daylight saving). */
+var PERTH_WEEK = { week: '2026-12-04', at: '2026-12-04T15:00:00.000Z', status: 'upcoming', winner: null };
+function weekRows(zone, w, raffle) {
+  var P = tzPage(zone);
+  P.G.raffle = raffle || { id: 'r1', name: 'Summer Purchase Raffle', shape: 'weekly_grand', closes_at: '2099-12-31T11:00:00.000Z', draw_at: '2099-12-31T11:30:00.000Z', draw_place: 'the bar', prizes: [{ title: 'A trip' }] };
+  P.G.weekly = [w]; P.renderDraw();
+  return { P: P, row: P.els.weekList.kids.length ? sp(P.els.weekList.kids[0].innerHTML) : '' };
+}
+var wr = weekRows(ZONES.perth, PERTH_WEEK);
+check('Perth: the weekly draw list shows the week\'s draw as Fri 4 Dec at 11:00 pm (the venue\'s day and time)', wr.row.indexOf('Fri, 4 Dec 2026 at 11:00 pm') >= 0, wr.row);
+wr = weekRows(ZONES.brisbane, { week: '2026-12-04', at: '2026-12-04T09:00:00.000Z', status: 'due' });
+check('Brisbane: 7 pm Friday 4 Dec (09:00Z) shows as Fri 4 Dec at 7:00 pm, with its Draw this week button for 2026-12-04', wr.row.indexOf('Fri, 4 Dec 2026 at 7:00 pm') >= 0 && wr.row.indexOf('data-week="2026-12-04"') >= 0, wr.row);
+wr = weekRows(ZONES.adelaide, { week: '2026-12-04', at: '2026-12-04T08:30:00.000Z', status: 'upcoming' });
+check('Adelaide in summer (UTC+10:30): 7 pm Friday 4 Dec (08:30Z) shows as Fri 4 Dec at 7:00 pm', wr.row.indexOf('Fri, 4 Dec 2026 at 7:00 pm') >= 0, wr.row);
+wr = weekRows(ZONES.adelaide, { week: '2027-07-02', at: '2027-07-02T09:30:00.000Z', status: 'upcoming' });
+check('Adelaide in winter (UTC+9:30): 7 pm Friday 2 Jul 2027 (09:30Z) shows as Fri 2 Jul at 7:00 pm', wr.row.indexOf('Fri, 2 Jul 2027 at 7:00 pm') >= 0, wr.row);
+wr = weekRows(null, PERTH_WEEK);
+check('no time zone saved: the week list uses Brisbane like the Worker (Sat 5 Dec at 1:00 am), never Sydney (2:00 am)', wr.row.indexOf('Sat, 5 Dec 2026 at 1:00 am') >= 0 && wr.row.indexOf('2:00 am') < 0, wr.row);
+
+function drawLine(zone, closes, drawAt) {
+  var P = tzPage(zone);
+  P.G.raffle = { id: 'r1', name: 'Summer Purchase Raffle', shape: 'weekly_grand', closes_at: closes, draw_at: drawAt, draw_place: 'the bar', prizes: [{ title: 'A trip' }] };
+  P.renderDraw();
+  return sp(P.els.drawWhen.textContent) + ' | ' + sp(P.els.drawWarn.textContent);
+}
+var dl = drawLine(ZONES.perth, '2099-12-31T13:30:00.000Z', '2099-12-31T14:00:00.000Z');
+check('Perth: the Draw tab says entries close Thu 31 Dec at 9:30 pm and the draw is at 10:00 pm, Perth time, on both lines', dl.indexOf('Entries close Thu, 31 Dec 2099 at 9:30 pm') >= 0 && dl.indexOf('Draw set for Thu, 31 Dec 2099 at 10:00 pm') >= 0 && dl.indexOf('still open until Thu, 31 Dec 2099 at 9:30 pm') >= 0, dl);
+dl = drawLine(ZONES.brisbane, '2099-12-31T11:30:00.000Z', '2099-12-31T12:00:00.000Z');
+check('Brisbane: the same close at 11:30Z reads 9:30 pm', dl.indexOf('Entries close Thu, 31 Dec 2099 at 9:30 pm') >= 0, dl);
+dl = drawLine(ZONES.adelaide, '2099-12-31T11:00:00.000Z', '2099-12-31T11:30:00.000Z');
+check('Adelaide in summer: the close at 11:00Z reads 9:30 pm', dl.indexOf('Entries close Thu, 31 Dec 2099 at 9:30 pm') >= 0, dl);
+dl = drawLine(null, '2099-12-31T11:30:00.000Z', '2099-12-31T12:00:00.000Z');
+check('no time zone saved: the close reads in Brisbane (9:30 pm), not Sydney (10:30 pm)', dl.indexOf('at 9:30 pm') >= 0 && dl.indexOf('10:30 pm') < 0, dl);
+
+var Pp = tzPage(ZONES.perth), Pb = tzPage(ZONES.brisbane), Pa = tzPage(ZONES.adelaide), Pn = tzPage(null);
+check('set-up fields: a Perth close stored as 13:30Z on 31 Dec loads as 2026-12-31 at 21:30', Pp.localDay('2026-12-31T13:30:00.000Z') === '2026-12-31' && Pp.localTime('2026-12-31T13:30:00.000Z') === '21:30', Pp.localDay('2026-12-31T13:30:00.000Z') + ' ' + Pp.localTime('2026-12-31T13:30:00.000Z'));
+check('set-up fields: Brisbane 11:30Z and Adelaide 11:00Z (summer) both load as 21:30 on 31 Dec; Adelaide 12:00Z in July loads as 21:30', Pb.localTime('2026-12-31T11:30:00.000Z') === '21:30' && Pa.localTime('2026-12-31T11:00:00.000Z') === '21:30' && Pa.localTime('2027-07-02T12:00:00.000Z') === '21:30' && Pa.localDay('2027-07-02T12:00:00.000Z') === '2027-07-02');
+check('the line under the dates names the venue\'s city: Perth, Brisbane, Adelaide, and Brisbane when none is saved', Pp.tzWords() === 'Perth' && Pb.tzWords() === 'Brisbane' && Pa.tzWords() === 'Adelaide' && Pn.tzWords() === 'Brisbane', [Pp.tzWords(), Pb.tzWords(), Pa.tzWords(), Pn.tzWords()].join(','));
+var AT = Date.parse('2026-12-03T15:30:00.000Z');   // 11:30 pm Thursday in Perth, 1:30 am Friday in Brisbane, 2 am Friday in Adelaide
+check('a new raffle starts on the VENUE\'s today: at 15:30Z on 3 Dec, Perth is still the 3rd while Brisbane and Adelaide are the 4th', Pp.venueToday(AT) === '2026-12-03' && Pb.venueToday(AT) === '2026-12-04' && Pa.venueToday(AT) === '2026-12-04' && Pn.venueToday(AT) === '2026-12-04', [Pp.venueToday(AT), Pb.venueToday(AT), Pa.venueToday(AT), Pn.venueToday(AT)].join(','));
+check('the set-up default start date is venueToday(), not the device\'s date', /var today=venueToday\(\);/.test(fnSrc('renderSetup')) && fnSrc('renderSetup').indexOf('dayStr(new Date())') < 0);
+check('no "Australia/Sydney" is left anywhere on the page', SRC.indexOf('Australia/Sydney') < 0);
+
+print('the terms box and the Copy button are set in one place (2 Dec)');
+var Pt = tzPage(ZONES.perth);
+Pt.showTerms('');
+var cb = Pt.els.copyTerms || {};
+check('with no terms, Copy is switched off and says why', cb.disabled === true && /nothing to copy yet/.test(cb.title) && Pt.els.termsBox.textContent === 'The terms appear here as you fill in the raffle.', JSON.stringify([cb.disabled, cb.title]));
+Pt.els.copyTerms = cb = Pt.els.copyTerms || el('copyTerms'); cb.disabled = true; cb.title = 'stale';
+Pt.showTerms('1. The promoter is The Mini Bar.');
+check('with the preview on screen (before Start), Copy is on and copies exactly what is shown', cb.disabled === false && cb.title === '' && Pt.copyText() === '1. The promoter is The Mini Bar.' && Pt.els.termsBox.textContent === Pt.copyText());
+
 if (bad) throw new Error('purchase raffle weekly page: ' + bad + ' of ' + ran + ' failed');
 print('PASS ' + ran + ' checks');
