@@ -345,23 +345,93 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
     var got; try { got = await vpaProcessInbound(ENV, rowsB); } finally { fetch = _bf; }
     return { reads: calls.t + calls.n, t: calls.t, n: calls.n, unknown: got ? rowsB.filter(function (rw) { return got[rw.venue_id] && got[rw.venue_id].unknown; }).length : -1 };
   };
-  var b1 = await budget(200, 0), b2 = await budget(500, 1), b3 = await budget(50, 1000), b4 = await budget(200, 1000), b5 = await budget(500, 1000);
+  var b1 = await budget(200, 0), b2 = await budget(500, 1), b3 = await budget(50, 999), b4 = await budget(200, 999), b5 = await budget(500, 999);
   check('review 2 S5: 200 prospects, no tickets: 5 reads, nobody held', b1.reads === 5 && b1.unknown === 0, b1);
   check('review 2 S5: 500 prospects, one ticket a read: 13 ticket + 13 notes reads = 26, nobody held', b2.reads === 26 && b2.unknown === 0, b2);
-  check('review 2 S5: worst case (1000 tickets on every read), 50 prospects: 2 x (1 + 10) = 22 reads, nobody held (was 52)', b3.reads === 22 && b3.unknown === 0, b3);
-  check('review 2 S5: worst case, 200 prospects: 33 reads (was 130), the first 120 answered, the last 80 held (inbound_unknown)', b4.reads === 33 && b4.unknown === 80, b4);
+  check('review 2 S5: worst case (999 tickets on every read: 1 + 10 reads; 1000 now holds, review 3), 50 prospects: 2 x (1 + 10) = 22 reads, nobody held (was 52)', b3.reads === 22 && b3.unknown === 0, b3);
+  check('review 2 S5: worst case, 200 prospects: 33 reads (was 130), 120 answered, 80 held (inbound_unknown; which 80 turns over, review 3)', b4.reads === 33 && b4.unknown === 80, b4);
   check('review 2 S5: worst case, 500 prospects: still 33 reads (was 338, never over 40), 380 held', b5.reads === 33 && b5.unknown === 380, b5);
   var _pf = fetch;
   fetch = function (url, o) { var u = String(url);
-    if (u.indexOf('/rest/v1/vp_help_tickets?') !== -1) { var out = []; for (var z = 0; z < 1000; z++) out.push({ id: 'pt' + z, ticket_no: z, channel: 'web_form', raised_by: null, contact_email: 'x@y.example', venue_id: null, created_at: '2026-11-19T05:00:00.000Z' });
+    if (u.indexOf('/rest/v1/vp_help_tickets?') !== -1) { var out = []; for (var z = 0; z < 999; z++) out.push({ id: 'pt' + z, ticket_no: z, channel: 'web_form', raised_by: null, contact_email: 'x@y.example', venue_id: null, created_at: '2026-11-19T05:00:00.000Z' });
       return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve(out); }, text: function () { return Promise.resolve('[]'); }, headers: { get: function () { return null; } } }); }
     if (u.indexOf('/rest/v1/vp_help_ticket_notes?') !== -1) return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve([]); }, text: function () { return Promise.resolve('[]'); }, headers: { get: function () { return null; } } });
     return _pf(url, o); };
   var PB = []; for (var pb = 0; pb < 160; pb++) PB.push({ venue_id: U(7000 + pb), name: 'Budget ' + pb, email: 'p' + pb + '@budget.example', status: 'free_month', source: 'hq', no_contact: false, first_signin_at: '2026-11-02T00:00:00.000Z' });
   var PRB; try { PRB = await vpaProcessRows(ENV, { prospects: PB }, { v: {}, e: {}, m: {} }); } finally { fetch = _pf; }
-  check('review 2 S5: on the quiet rows, the prospects past the read budget carry inbound_unknown true and NO last_inbound_at key (the Mac holds them); the rest are answered',
-    PRB.length === 160 && PRB.slice(0, 120).every(function (x) { return x.last_inbound_at === null && !x.inbound_unknown; }) &&
-    PRB.slice(120).every(function (x) { return x.inbound_unknown === true && !('last_inbound_at' in x); }), PRB.slice(118, 122));
+  var PRBa = PRB.filter(function (x) { return !x.inbound_unknown; }), PRBh = PRB.filter(function (x) { return x.inbound_unknown === true; });
+  check('review 2 S5: on the quiet rows, the prospects past the read budget carry inbound_unknown true and NO last_inbound_at key (the Mac holds them); the rest are answered (120 + 40)',
+    PRB.length === 160 && PRBa.length === 120 && PRBa.every(function (x) { return x.last_inbound_at === null; }) &&
+    PRBh.length === 40 && PRBh.every(function (x) { return !('last_inbound_at' in x); }), [PRBa.length, PRBh.length]);
+  /* REVIEW 3 M1: THE HELD TAIL ROTATES, the most urgent are read on every run, rows that cannot need a message never take a need
+     row's place. A fake help desk in the worst case (999 tickets on every ticket read: 11 reads a chunk, 3 chunks a run), a fake
+     clock passed in (5-minute runs). evaluated = not inbound_unknown. */
+  var R3 = async function (rowsR, nowMs, fullFor) {
+    var _f3 = fetch, reads = 0;
+    fetch = function (url, o) { var u = String(url);
+      if (u.indexOf('/rest/v1/vp_help_tickets?') !== -1) { reads++;
+        var full = (fullFor || []).some(function (v) { return decodeURIComponent(u).indexOf(v) !== -1; });
+        var out = []; for (var z = 0; z < (full ? 1000 : 999); z++) out.push({ id: 'r3t' + z, ticket_no: z, channel: 'web_form', raised_by: null, contact_email: 'x@y.example', venue_id: null, created_at: '2026-11-19T05:00:00.000Z' });
+        if (full) out[0] = { id: 'r3real', ticket_no: 77, channel: 'email', raised_by: null, contact_email: null, venue_id: fullFor[0], created_at: '2026-11-19T06:00:00.000Z' };
+        return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve(out); }, text: function () { return Promise.resolve('[]'); }, headers: { get: function () { return null; } } }); }
+      if (u.indexOf('/rest/v1/vp_help_ticket_notes?') !== -1) { reads++; return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve([]); }, text: function () { return Promise.resolve('[]'); }, headers: { get: function () { return null; } } }); }
+      return _f3(url, o); };
+    var got; try { got = await vpaProcessInbound(ENV, rowsR, nowMs); } finally { fetch = _f3; }
+    var ev = {}; rowsR.forEach(function (rw) { if (got && !(got[rw.venue_id] && got[rw.venue_id].unknown)) ev[rw.venue_id] = got[rw.venue_id] || 'no reply'; });
+    return { ev: ev, n: Object.keys(ev).length, reads: reads, got: got };
+  };
+  var T0 = bne(2026, 12, 2, 9, 0), DAYM = 86400000;
+  /* 700 need rows newest first (as vp_prospects is read); the LAST 40 (the oldest rows, where the held tail always sat) are the most
+     urgent: 1 day left. The rest have 5 to 29 days left. */
+  var R7 = []; for (var r7 = 0; r7 < 700; r7++) R7.push({ venue_id: U(20000 + r7), email: 'r' + r7 + '@rot.example', status: 'free_month', no_contact: false,
+    first_signin_at: '2026-11-20T00:00:00.000Z', free_month_ends_at: new Date(T0 + (r7 >= 660 ? 1 : 5 + (r7 % 25)) * DAYM).toISOString() });
+  var URG = R7.slice(660).map(function (x) { return x.venue_id; });
+  var seen = {}, everyUrg = true, heldSets = [], perRun = [], RUNS = 17;   // 700 rows = 18 chunks: chunk 0 + 17 rotating
+  for (var run = 0; run < RUNS; run++) {
+    var o3 = await R3(R7, T0 + run * 300000);
+    perRun.push(o3.n + '/' + o3.reads);
+    Object.keys(o3.ev).forEach(function (v) { seen[v] = 1; });
+    if (!URG.every(function (v) { return v in o3.ev; })) everyUrg = false;
+    heldSets.push(R7.filter(function (x) { return !(x.venue_id in o3.ev); }).map(function (x) { return x.venue_id; }).join(','));
+  }
+  check('review 3 M1: 700 prospects, worst case, 17 five-minute runs (fake clock): EVERY prospect is evaluated at least once (was: the same 580 held on every run)',
+    Object.keys(seen).length === 700, [Object.keys(seen).length, perRun.join(' ')]);
+  check('review 3 M1: every run still reads at most 40 (33) and answers 3 chunks: 120 of the 700 (100 on the 2 runs that read the short last chunk of 20)', perRun.every(function (x) { return x === '120/33' || x === '100/33'; }) && perRun.filter(function (x) { return x === '100/33'; }).length === 2, perRun);
+  check('review 3 M1: the 40 most urgent (1 day left, the OLDEST rows at the end of the list) are evaluated on EVERY run', everyUrg);
+  check('review 3 M1: the held set turns over: every one of the 17 runs holds a different set', heldSets.filter(function (x, i) { return heldSets.indexOf(x) === i; }).length === RUNS);
+  var o3a = await R3(R7, T0), o3b = await R3(R7, T0 + 299999), o3c = await R3(R7, T0 + 17 * 300000);
+  check('review 3 M1: the rotation follows the 5-minute slot (the same slot = the same rows; 17 slots later = round again)',
+    JSON.stringify(Object.keys(o3a.ev).sort()) === JSON.stringify(Object.keys(o3b.ev).sort()) && JSON.stringify(Object.keys(o3a.ev).sort()) === JSON.stringify(Object.keys(o3c.ev).sort()));
+  /* Rows that cannot need a message (prospect_process.py block()/owed()): cancelled (even with on_until ahead; half still say free_month
+     with a cancelled_at, a cancel inside the month), paused, no contact, the
+     month over, no month dates. 200 of them at the FRONT (newest) of the list never take a need row's place. */
+  var CN = []; for (var cn = 0; cn < 200; cn++) { var k5 = cn % 5;
+    CN.push({ venue_id: U(30000 + cn), email: 'c' + cn + '@cannot.example', status: k5 === 0 && cn % 10 === 0 ? 'cancelled' : 'free_month', no_contact: k5 === 2 ? true : false,
+      cancelled_at: k5 === 0 ? '2026-11-30T00:00:00.000Z' : null, on_until: k5 === 0 ? '2026-12-20' : null, paused_at: k5 === 1 ? '2026-11-30T00:00:00.000Z' : null,
+      first_signin_at: '2026-11-01T00:00:00.000Z', free_month_ends_at: k5 === 3 ? new Date(T0 - DAYM).toISOString() : (k5 === 4 ? null : new Date(T0 + DAYM).toISOString()) }); }
+  var CNids = CN.map(function (x) { return x.venue_id; });
+  check('review 3 M1: vpaProcessNeedsMessage: a free_month row with a month end ahead and no_contact false needs one; cancelled, paused, no contact, month over, no dates do not',
+    typeof vpaProcessNeedsMessage === 'function' && vpaProcessNeedsMessage(R7[0], T0) && CN.every(function (x) { return !vpaProcessNeedsMessage(x, T0); }));
+  var mix = CN.concat(R7.slice(0, 80)), o3m = await R3(mix, T0 + 5 * 300000);
+  check('review 3 M1: 200 cannot-need rows ahead of 80 need rows, worst case: the 80 need rows are all read, 40 cannot-need rows get the rest',
+    R7.slice(0, 80).every(function (x) { return x.venue_id in o3m.ev; }) && CNids.filter(function (v) { return v in o3m.ev; }).length === 40, o3m.n);
+  var o3s = await R3(CN.slice(0, 30).concat(R7.slice(0, 10)), T0);
+  check('review 3 M1: within the budget, the cannot-need rows are still read (the Mac\'s reply check uses them)', o3s.n === 40, o3s.n);
+  /* REVIEW 3 S: a ticket read that comes back FULL (1000 rows, may be cut short) holds that whole chunk; the other chunks answer. */
+  var FX = R7.slice(0, 80), o3f = await R3(FX, T0, [FX[0].venue_id]);
+  var fxHeld = FX.filter(function (x) { return o3f.got && o3f.got[x.venue_id] && o3f.got[x.venue_id].unknown; }).length;
+  check('review 3 S: a FULL ticket read (1000) holds its whole chunk (40 inbound_unknown, even the prospect whose own ticket is in it); the other chunk is answered (40)',
+    fxHeld === 40 && o3f.n === 40 && !(FX[0].venue_id in o3f.ev), [fxHeld, o3f.n]);
+  var _f4 = fetch, nr = 0;
+  fetch = function (url, o) { var u = String(url);
+    if (u.indexOf('/rest/v1/vp_help_tickets?') !== -1) { var out = [{ id: 'f4t', ticket_no: 1, channel: 'web_form', raised_by: null, contact_email: null, venue_id: FX[0].venue_id, created_at: '2026-11-19T05:00:00.000Z' }];
+      return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve(out); }, text: function () { return Promise.resolve('[]'); }, headers: { get: function () { return null; } } }); }
+    if (u.indexOf('/rest/v1/vp_help_ticket_notes?') !== -1) { nr++; var ns = []; for (var z = 0; z < 1000; z++) ns.push({ ticket_id: 'f4t', created_at: '2026-11-19T06:00:00.000Z' });
+      return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve(ns); }, text: function () { return Promise.resolve('[]'); }, headers: { get: function () { return null; } } }); }
+    return _f4(url, o); };
+  var g4; try { g4 = await vpaProcessInbound(ENV, FX.slice(0, 40), T0); } finally { fetch = _f4; }
+  check('review 3 S: a FULL notes read (1000) holds the chunk too (no answer from a list that may be cut short)',
+    !!g4 && nr === 1 && FX.slice(0, 40).every(function (x) { return g4[x.venue_id] && g4[x.venue_id].unknown === true; }), g4 && g4[FX[0].venue_id]);
   var _rf = _d.fetch, _gf = fetch;
   fetch = function (url, o) { if (String(url).indexOf('/rest/v1/vp_help_tickets?') !== -1) return Promise.resolve({ ok: false, status: 500, text: function () { return Promise.resolve('down'); }, json: function () { return Promise.resolve({}); }, headers: { get: function () { return null; } } }); return _gf(url, o); };
   r = await call('/autopilot/prospects/quiet', undefined, AP, 'GET');

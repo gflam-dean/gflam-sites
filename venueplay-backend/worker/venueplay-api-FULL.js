@@ -6702,7 +6702,7 @@ async function vpaProcessRows(env, d, stops) {
   const out = [];
   for (const p of rows) out.push(vpaProcessRow(p, await vpaOnbStopUrl(env, p.venue_id)));
   /* A REPLY TO A hello@ EMAIL STOPS THE PROCESS (Mac fix round W2): it has no Instantly thread, so the Mac learns of it here. */
-  const inb = await vpaProcessInbound(env, out);
+  const inb = await vpaProcessInbound(env, out, Date.now());
   out.forEach((r) => {
     if (!inb) { r.inbound_unknown = true; return; }   // the help desk could not be read: no key, the Mac HOLDS (never "no reply")
     if (inb[r.venue_id] && inb[r.venue_id].unknown) { r.inbound_unknown = true; return; }   // past the read budget: held this run
@@ -6719,22 +6719,58 @@ async function vpaProcessRows(env, d, stops) {
 const VPA_PROCESS_INBOUND_CHUNK = 40;        // prospects per ticket read: each adds ~100 characters to the URL (40 = ~4 KB)
 const VPA_PROCESS_INBOUND_NOTE_IDS = 100;    // ticket ids per notes read (~4 KB of ids)
 const VPA_PROCESS_INBOUND_MAX_READS = 40;    // the most database reads one quiet-list request spends on this
-async function vpaProcessInbound(env, rows) {
+const VPA_PROCESS_INBOUND_ROTATE_MS = 300000; // the held tail turns over once per 5 minutes (the Mac's run interval)
+const VPA_PROCESS_INBOUND_LIMIT = 1000;      // the limit= on each read below; a read that RETURNS this many may be cut short
+/* WHO CAN STILL BE SENT SOMETHING BY THE MAC (review 3 M1; prospect_process.py block() and owed()): status free_month, not cancelled
+   (block: 'cancelled' on cancelled_at, so a cancelled row never gets day6, save3 or a queued text, even with on_until ahead), not paused,
+   no_contact exactly false, and a first-month end still ahead (owed: 'no first-month dates' / 'first month over'; send_texts_due drops a
+   queued text once the month has ended). A card on file is a different status (card_added), so it is never on this list. Every other
+   row on the list cannot need a message; it is read only with what is left of the budget (the Mac's reply check uses it to tell Dean). */
+function vpaProcessNeedsMessage(r, nowMs) {
+  if (!r || r.status !== 'free_month' || r.cancelled_at || r.paused_at || r.no_contact !== false) return false;
+  const end = Date.parse(r.free_month_ends_at || '');
+  return isFinite(end) && end > nowMs;
+}
+/* THE ORDER THE READ BUDGET WALKS (review 3 M1). The rows come newest first (vp_prospects created_at desc), so before this the chunks
+   past the budget were ALWAYS the oldest rows, held on every run for good. Now:
+     1. the rows that can still need a message, FEWEST days left first (the end of the first month, earliest first; ties by venue_id),
+        then the rows that cannot (cancelled, paused, no contact, month over or no dates);
+     2. chunk 0 of the need rows (the 40 most urgent) is read FIRST on every run;
+     3. the other need chunks are walked from a ROTATING start, slot = floor(now / 5 min) % (their count), round the circle, then the
+        cannot-need chunks the same way. The first chunk that does not fit the budget and every chunk after it are held this run.
+   Every run reads at least 3 chunks (40 reads / 11 worst), so chunk 0 plus at least 2 rotating chunks: with n need chunks every one is
+   answered at least once in n - 1 consecutive 5-minute slots, so the worst delay for any held need row is under n x 5 minutes (e.g.
+   1000 need rows = 25 chunks: about 2 hours; in the normal 2-reads-a-chunk case 15 chunks fit, so nobody is held under 600). A run that
+   misses a slot loses nothing as long as every run covers 2 chunks. The cannot-need rows get only what is left over (held, never
+   "no reply"). Returns [[chunk rows], ...] in walking order. */
+function vpaProcessInboundPlan(rows, nowMs) {
+  const C = VPA_PROCESS_INBOUND_CHUNK, slot = Math.floor(nowMs / VPA_PROCESS_INBOUND_ROTATE_MS);
+  const endOf = (r) => Date.parse(r.free_month_ends_at || '');
+  const need = rows.filter((r) => vpaProcessNeedsMessage(r, nowMs))
+    .sort((a, b) => (endOf(a) - endOf(b)) || String(a.venue_id || '').localeCompare(String(b.venue_id || '')));
+  const rest = rows.filter((r) => !vpaProcessNeedsMessage(r, nowMs));
+  const chunksOf = (list) => { const out = []; for (let i = 0; i < list.length; i += C) out.push(list.slice(i, i + C)); return out; };
+  const turn = (list) => { if (!list.length) return list; const s = slot % list.length; return list.slice(s).concat(list.slice(0, s)); };
+  const nc = chunksOf(need);
+  return nc.slice(0, 1).concat(turn(nc.slice(1)), turn(chunksOf(rest)));
+}
+async function vpaProcessInbound(env, rows, nowMs) {
   const res = {};
   if (!rows.length) return res;
+  const now = Number(nowMs) || Date.now();
   const q = (x) => '"' + String(x).replace(/["\\]/g, '') + '"';
   /* A READ BUDGET (review 2 S5): one ticket read per 40 prospects plus one notes read per 100 tickets found; normally 2 reads per 40
      prospects. A chunk is read only while its worst case (1 + 1000/100 = 11 reads) still fits the budget; the prospects of a chunk
      that does not fit get { unknown: true } (inbound_unknown, the Mac holds them this run) and every chunk before it keeps its answer.
      So at least 120 signed-in first-month prospects are answered (600 in the normal 2-reads-a-chunk case), a bigger list holds only its
      tail, and one request never makes more than 40 reads here (Workers Free allows 50 subrequests a request; Workers Paid, on since
-     9 Sep 2026 by ROOM-SERVER.md:203, allows 1,000). */
+     9 Sep 2026 by ROOM-SERVER.md:203, allows 1,000). Which tail is held turns over every 5 minutes (vpaProcessInboundPlan, review 3). */
   let reads = 0;
-  const worst = 1 + Math.ceil(1000 / VPA_PROCESS_INBOUND_NOTE_IDS);
+  const worst = 1 + Math.ceil(VPA_PROCESS_INBOUND_LIMIT / VPA_PROCESS_INBOUND_NOTE_IDS);
+  const hold = (chunk) => chunk.forEach((r) => { if (r.venue_id) res[r.venue_id] = { unknown: true }; });
   try {
-    for (let i = 0; i < rows.length; i += VPA_PROCESS_INBOUND_CHUNK) {
-      const chunk = rows.slice(i, i + VPA_PROCESS_INBOUND_CHUNK);
-      if (reads + worst > VPA_PROCESS_INBOUND_MAX_READS) { chunk.forEach((r) => { if (r.venue_id) res[r.venue_id] = { unknown: true }; }); continue; }
+    for (const chunk of vpaProcessInboundPlan(rows, now)) {
+      if (reads + worst > VPA_PROCESS_INBOUND_MAX_READS) { hold(chunk); continue; }
       const byMail = {};
       chunk.forEach((r) => { const e = String(r.email || '').trim().toLowerCase(); if (e) (byMail[e] = byMail[e] || []).push(r.venue_id); });
       const vids = chunk.map((r) => r.venue_id).filter(Boolean);
@@ -6746,29 +6782,40 @@ async function vpaProcessInbound(env, rows) {
       reads++;
       /* subject is read ONLY to spot an out-of-office (below); it never leaves the Worker. */
       const ts = await vpaReadPage(env, 'vp_help_tickets', 'or=(' + encodeURIComponent(ors.join(',')) + ')'
-        + '&select=id,ticket_no,channel,raised_by,contact_email,venue_id,created_at,subject&order=created_at.desc&limit=1000');
+        + '&select=id,ticket_no,channel,raised_by,contact_email,venue_id,created_at,subject&order=created_at.desc&limit=' + VPA_PROCESS_INBOUND_LIMIT);
       if (!Array.isArray(ts)) return null;
+      /* A FULL READ MAY BE CUT SHORT (review 3 S): a wide pre-filter (an odd address like %@%.%%, or simply a lot of tickets) can fill
+         the limit and push another prospect's older ticket out of reach, which would read as "no reply". The whole chunk is HELD
+         (inbound_unknown) instead, and its notes are not read. */
+      if (ts.length >= VPA_PROCESS_INBOUND_LIMIT) { hold(chunk); continue; }
       const owners = (t) => {
         const o = [];
         if (t.venue_id && vids.indexOf(t.venue_id) !== -1) o.push(t.venue_id);
         (byMail[String(t.contact_email || '').trim().toLowerCase()] || []).forEach((v) => { if (o.indexOf(v) === -1) o.push(v); });
         return o;
       };
-      const note = (vid, at, no) => { if (isFinite(at) && (!res[vid] || at > res[vid].at)) res[vid] = { at: at, ticket_no: no == null ? null : no }; };
+      const got = {};
+      const note = (vid, at, no) => { if (isFinite(at) && (!got[vid] || at > got[vid].at)) got[vid] = { at: at, ticket_no: no == null ? null : no }; };
       /* AN OUT-OF-OFFICE IS NOT A REPLY (review 2 S4): an "Automatic reply: ..." to a hello@ process email arrives with no ticket tag,
          so it is a NEW email ticket from their address. The help desk's own junk rule (helpJunkReason, subject only: Automatic reply:,
          Out of office:, Auto-reply:, ...) says so; that ticket's own arrival does not count. A real reply later on the same ticket (an
-         email_in note) still does. Mail with Auto-Submitted never becomes a ticket at all (helpIgnoreEmail). */
+         email_in note) still does. Mail with Auto-Submitted never becomes a ticket at all (helpIgnoreEmail). The rule is a PREFIX with a
+         colon (or the whole subject), so "Re: Automatic reply: ..." or "Out of the office next week ..." still COUNTS as a reply: the
+         safe way round (the Mac holds the process for a real-looking reply), left as is (review 3 nit). */
       const autoReply = (t) => helpJunkReason({ headers: {}, title: String(t.subject || '') }) === 'auto_reply';
       ts.forEach((t) => { if (t.channel === 'email' && !t.raised_by) owners(t).forEach((v) => { if (!autoReply(t)) note(v, Date.parse(t.created_at), t.ticket_no); }); });
+      let cut = false;
       for (let j = 0; j < ts.length; j += VPA_PROCESS_INBOUND_NOTE_IDS) {
         const part = ts.slice(j, j + VPA_PROCESS_INBOUND_NOTE_IDS);
         reads++;
         const ns = await vpaReadPage(env, 'vp_help_ticket_notes', 'ticket_id=in.(' + part.map((t) => encodeURIComponent(t.id)).join(',') + ')&kind=eq.email_in'
-          + '&select=ticket_id,created_at&order=created_at.desc&limit=1000');
+          + '&select=ticket_id,created_at&order=created_at.desc&limit=' + VPA_PROCESS_INBOUND_LIMIT);
         if (!Array.isArray(ns)) return null;
+        if (ns.length >= VPA_PROCESS_INBOUND_LIMIT) { cut = true; break; }   // the same: a full notes read may be cut short, so HOLD
         ns.forEach((n) => { const t = part.filter((x) => x.id === n.ticket_id)[0]; if (t) owners(t).forEach((v) => note(v, Date.parse(n.created_at), t.ticket_no)); });
       }
+      if (cut) { hold(chunk); continue; }
+      Object.keys(got).forEach((v) => { res[v] = got[v]; });
     }
   } catch (_) { return null; }
   return res;
