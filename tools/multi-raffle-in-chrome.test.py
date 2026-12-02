@@ -105,8 +105,12 @@ def wait_host_idle(host, secs=20):
     """pickRaffle() in host.html refuses with a toast while G.busy or G.round is set (G is private to the
     page's IIFE, so it is read from the DOM it drives): the draw step is hidden (curStep() is not 2, i.e.
     no round and not busy) and the Draw button is enabled again (drawBtnNext/drawBtnIdle ran). Waiting
-    here means a claim still settling cannot swallow the raffle-pick tap that follows."""
-    return R.until(host, 'document.getElementById("drawStep").classList.contains("hidden") && !document.getElementById("drawBtn").disabled', secs)
+    here means a claim still settling cannot swallow the raffle-pick tap that follows.
+    The claim SAVE counts too (2 Dec 2026): drawBtnNext() leaves the button enabled while the claim posts ("Saving the claim...",
+    G.claimUnsaved set), and pickRaffle() then refuses with "Save the claim first, then change raffle." and asks nothing. That
+    race is what made "changing to Meat Raffle ... asks on the page first" red on 27 Nov (zz-tue-832, countdown off) and 2 Dec."""
+    return R.until(host, 'document.getElementById("drawStep").classList.contains("hidden") && !document.getElementById("drawBtn").disabled'
+                   ' && !/Sav(e|ing) the claim/.test(document.getElementById("drawBtn").textContent)', secs)
 
 
 def draw_and_claim(host, tv, prize):
@@ -156,7 +160,7 @@ try:
     js(host, 'document.querySelector(\'#rafflePick button[data-raffle="raf-meat01"]\').click(); true')
     ok('changing to Meat Raffle with a ticket drawn asks on the page first',
        R.until(host, '!!document.getElementById("vpAsk") && /Change to Meat Raffle/.test(document.getElementById("vpAsk").textContent)', 10) is True,
-       js(host, 'document.body.innerText.replace(/\\s+/g," ").slice(0,200)'))
+       js(host, '"error bar: "+((document.getElementById("hostErrText")||{}).textContent||"")+" | button: "+document.getElementById("drawBtn").textContent+" | "+document.body.innerText.replace(/\\s+/g," ").slice(0,200)'))
     js(host, 'document.getElementById("vpAskCancel").click(); true')
     ok('Cancel keeps Chook Raffle and its prize list', R.until(host, '!document.getElementById("vpAsk")', 5) is True and js(host, PICKS).endswith('*Chook Raffle · ' + TODAY)
        and js(host, '/Two chooks/.test(document.getElementById("prizeList").textContent)') is True, js(host, PICKS))
