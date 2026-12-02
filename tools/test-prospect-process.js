@@ -112,8 +112,9 @@ async function prospect(o, signedInMs, rate, source) {
   if (f) f.mobile = '0412 345 678';
   return { v: v, row: function () { return DB.vp_prospects.filter(function (p) { return p.venue_id === v.id; })[0]; } };
 }
-/* The Mac's process heartbeat (W3), written straight into the audit table at a given time. The fake database ignores order=, so the
-   older heartbeats are cleared first: the newest is the only one. */
+/* The Mac's process heartbeat (W3), written straight into the audit table at a given time. The older heartbeats are cleared first, so
+   this one is the only one. (The rig DOES honour order= and limit= on a GET: review 2 S2 below puts two heartbeats in the table in
+   the wrong insert order, so a read that is not newest-first fails.) */
 function hb(ms, day6, save3) {
   DB.vp_admin_audit = (DB.vp_admin_audit || []).filter(function (a) { return a.action !== 'prospect_process_heartbeat'; });
   DB.vp_admin_audit.push({ id: 'hb' + ms, action: 'prospect_process_heartbeat', target: 'process', detail: { day3: true, day6: day6 !== false, save3: save3 !== false }, created_at: new Date(ms).toISOString() });
@@ -201,6 +202,50 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   check('W3 a wrong autopilot key: 401, nothing written', r.status === 401 && DB.vp_admin_audit.filter(function (a) { return a.action === 'prospect_process_heartbeat'; }).length === 1, r);
   r = await HB({ day3: true, day6: true, save3: true }, {});
   check('W3 no autopilot key: 401', r.status === 401, r);
+  /* REVIEW 2 M1: HOURLY OR ON CHANGE. The Mac posts every 5 minutes (launchd StartInterval 300); one audit row each would be 288 a
+     day and bury HQ's audit page (50 rows a page). The fake database stamps created_at with the real clock, so each row this writes
+     is re-stamped with the pinned request time (what the database's now() would say). */
+  var beatRows = function () { return DB.vp_admin_audit.filter(function (a) { return a.action === 'prospect_process_heartbeat'; }); };
+  var HBat = async function (ms, b) { at(ms); var n0 = beatRows().length; var rr = await HB(b);
+    beatRows().slice(n0).forEach(function (a) { a.created_at = new Date(ms).toISOString(); }); return { r: rr, wrote: beatRows().length - n0 }; };
+  var ON3 = { day3: true, day6: true, save3: true }, OFF6 = { day3: true, day6: true, save3: false }, MIN = 60000, T0 = bne(2026, 11, 20, 10, 0);
+  DB.vp_admin_audit = DB.vp_admin_audit.filter(function (a) { return a.action !== 'prospect_process_heartbeat'; });
+  var x = await HBat(T0, ON3);
+  check('review 2 M1: heartbeat at t0: written (one row), ok, written true', x.r.status === 200 && x.r.body.ok === true && x.r.body.written === true && x.wrote === 1, x);
+  x = await HBat(T0 + 10 * MIN, ON3);
+  check('review 2 M1: the same steps at t0+10 min: 200 ok and live (the Mac never retries), NOTHING written, written false',
+    x.r.status === 200 && x.r.body.ok === true && x.r.body.live === true && x.r.body.written === false && x.wrote === 0, x);
+  x = await HBat(T0 + 59 * MIN, ON3);
+  check('review 2 M1: the same steps at t0+59 min: still nothing written', x.r.status === 200 && x.r.body.ok === true && x.wrote === 0, x);
+  x = await HBat(T0 + 61 * MIN, ON3);
+  check('review 2 M1: the same steps at t0+61 min: written (the newest row is over an hour old)', x.r.status === 200 && x.r.body.written === true && x.wrote === 1, x);
+  var day0 = beatRows().length, lastPost = T0 + 61 * MIN;
+  for (var k5 = 1; k5 <= 288; k5++) { lastPost = T0 + 61 * MIN + k5 * 5 * MIN; await HBat(lastPost, ON3); }
+  check('review 2 M1: a day of 5-minute posts (288) with the same steps writes 24 rows, not 288', beatRows().length - day0 === 24, beatRows().length - day0);
+  var newestW = Math.max.apply(null, beatRows().map(function (a) { return Date.parse(a.created_at); }));
+  check('review 2 M1: the 26 h window still works off the newest WRITTEN row: it is under 1 h 5 min old at the last post; live then and 25 h after it, not 26 h after it',
+    lastPost - newestW < 65 * MIN && await vpaProcessMacLive(ENV, lastPost) === true && await vpaProcessMacLive(ENV, newestW + 25 * 3600000) === true &&
+    await vpaProcessMacLive(ENV, newestW + 26 * 3600000) === false, [lastPost - newestW]);
+  DB.vp_admin_audit = DB.vp_admin_audit.filter(function (a) { return a.action !== 'prospect_process_heartbeat'; });
+  x = await HBat(T0, ON3);
+  var x2 = await HBat(T0 + 11 * MIN, OFF6);
+  check('review 2 M1: the steps CHANGE at t0+11 min (save3 off): written at once, live false, and the sweep reads not-live straight away (never a gap)',
+    x.wrote === 1 && x2.wrote === 1 && x2.r.body.ok === true && x2.r.body.live === false && x2.r.body.written === true && await vpaProcessMacLive(ENV, T0 + 11 * MIN + 1000) === false, [x, x2]);
+  x = await HBat(T0 + 12 * MIN, ON3);
+  check('review 2 M1: changed back at t0+12 min: written at once, live again', x.wrote === 1 && x.r.body.live === true && await vpaProcessMacLive(ENV, T0 + 12 * MIN + 1000) === true, x);
+  FAIL['vp_admin_audit:GET'] = 1;
+  x = await HBat(T0 + 13 * MIN, ON3);
+  check('review 2 M1: the newest heartbeat cannot be read: written anyway (never a gap)', x.r.status === 200 && x.wrote === 1 && x.r.body.written === true, x);
+  /* REVIEW 2 S2: the gate reads the NEWEST row. Two heartbeats, inserted oldest first: a read that is oldest-first (or ignores order)
+     takes the wrong one. */
+  var two = function (olderOn) { DB.vp_admin_audit = DB.vp_admin_audit.filter(function (a) { return a.action !== 'prospect_process_heartbeat'; });
+    DB.vp_admin_audit.push({ id: 'hbo', action: 'prospect_process_heartbeat', target: 'process', detail: { day3: true, day6: olderOn, save3: olderOn }, created_at: new Date(T0 - 2 * 3600000).toISOString() });
+    DB.vp_admin_audit.push({ id: 'hbn', action: 'prospect_process_heartbeat', target: 'process', detail: { day3: true, day6: !olderOn, save3: !olderOn }, created_at: new Date(T0 - 3600000).toISOString() }); };
+  two(true);
+  check('review 2 S2: an older all-on heartbeat, then a newer one with day6 + save3 off: NOT live (the newest wins)', await vpaProcessMacLive(ENV, T0) === false);
+  two(false);
+  check('review 2 S2: an older all-off heartbeat, then a newer all-on one: live (the newest wins)', await vpaProcessMacLive(ENV, T0) === true);
+  at(bne(2026, 11, 20, 10, 0));
   delete ENV.VPA_PROSPECT_PROCESS;
   r = await HB({ day3: true, day6: true, save3: true });
   check('W3 switch OFF: the heartbeat route is the unknown-route 404', r.status === 404 && r.body.error === 'not found', r);
@@ -248,6 +293,75 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   d1 = (r.body.process || []).filter(function (x) { return x.name === 'Deal Hotel'; })[0] || {};
   check('W2 their reply on an HQ-raised ticket counts (the raised ticket itself did not)', d1.last_inbound_at === '2026-11-19T11:00:00.000Z' && d1.last_inbound_ticket === 900, d1);
   check('W2 only a time and a ticket number: none of their words', JSON.stringify(d1).indexOf('email_in') === -1 && !('last_inbound_text' in d1));
+  /* REVIEW 2 S1: their words under ANY key. Every ticket and note gets a subject and a body; the rows must carry exactly the allowed keys
+     and the words nowhere; the ticket read never selects the message and the notes read never selects the body. */
+  TK.forEach(function (t) { t.subject = 'SECRET-WORDS in the subject'; t.message = 'SECRET-WORDS in the message'; });
+  TN.forEach(function (n) { n.body = 'SECRET-WORDS in the note'; n.text = 'SECRET-WORDS in the note'; });
+  var URLS = [], _uf = fetch;
+  fetch = function (url, o) { URLS.push(String(url)); return _uf(url, o); };
+  r = await call('/autopilot/prospects/quiet', undefined, AP, 'GET');
+  fetch = _uf;
+  d1 = (r.body.process || []).filter(function (x) { return x.name === 'Deal Hotel'; })[0] || {};
+  var ALLOWED = ['venue_id', 'name', 'contact_name', 'email', 'mobile', 'state', 'source', 'status', 'no_contact', 'created_at', 'days_since_setup',
+    'first_signin_at', 'free_month_ends_at', 'days_left', 'offer_rate', 'standard_rate', 'cancelled_at', 'on_until', 'paused_at', 'reminders_sent',
+    'stop_url', 'last_inbound_at', 'last_inbound_ticket'];   // + account_manager when the 1016 branch read it; + inbound_unknown when unread
+  var extra = function (row) { return Object.keys(row).filter(function (kk) { return ALLOWED.indexOf(kk) === -1 && kk !== 'account_manager' && kk !== 'inbound_unknown'; }); };
+  check('review 2 S1: every process row has EXACTLY the allowed keys (no other field from a ticket, under any name)',
+    (r.body.process || []).length === 2 && (r.body.process || []).every(function (row) { return extra(row).length === 0; }) &&
+    ALLOWED.every(function (kk) { return kk in d1; }), (r.body.process || []).map(extra));
+  check('review 2 S1: their words (subject, message, note body) appear NOWHERE in the answer', JSON.stringify(r.body).indexOf('SECRET-WORDS') === -1);
+  var tkSel = URLS.filter(function (u) { return u.indexOf('/rest/v1/vp_help_tickets?') !== -1; }).map(function (u) { return decodeURIComponent((/[?&]select=([^&]*)/.exec(u) || [])[1] || ''); });
+  var tnSel = URLS.filter(function (u) { return u.indexOf('/rest/v1/vp_help_ticket_notes?') !== -1; }).map(function (u) { return decodeURIComponent((/[?&]select=([^&]*)/.exec(u) || [])[1] || ''); });
+  check('review 2 S1: the ticket read never selects message (subject only, kept in the Worker for the out-of-office rule); the notes read selects only ticket_id,created_at',
+    tkSel.length > 0 && tkSel.every(function (x) { return x && x !== '*' && !/\bmessage\b/.test(x); }) && tnSel.length > 0 && tnSel.every(function (x) { return x === 'ticket_id,created_at'; }), [tkSel, tnSel]);
+  /* REVIEW 2 S4: spaces around the stored address; an out-of-office is not a reply. No Deal Hotel (c1) has had nothing yet. */
+  var P0E = P0.row().email;
+  TK.push({ id: 'tk-jim', ticket_no: 904, channel: 'email', raised_by: null, contact_email: 'jim' + P0E, venue_id: null, created_at: '2026-11-19T12:00:00.000Z' });
+  var c1of = async function () { var rr = await call('/autopilot/prospects/quiet', undefined, AP, 'GET'); return (rr.body.process || []).filter(function (x) { return x.name === 'No Deal Hotel'; })[0] || {}; };
+  c1 = await c1of();
+  check('review 2 S4: jim + their address (a wider match the pre-filter fetches) is not them', c1.last_inbound_at === null, c1);
+  TK.push({ id: 'tk-pad', ticket_no: 905, channel: 'email', raised_by: null, contact_email: '  ' + P0E.toUpperCase() + ' ', venue_id: null, created_at: '2026-11-19T12:30:00.000Z' });
+  c1 = await c1of();
+  check('review 2 S4: their address stored with spaces around it (and in capitals): counted', c1.last_inbound_at === '2026-11-19T12:30:00.000Z' && c1.last_inbound_ticket === 905, c1);
+  TK.push({ id: 'tk-ooo', ticket_no: 906, channel: 'email', raised_by: null, contact_email: P0E, venue_id: null, subject: 'Automatic reply: How is venueplay going at No Deal Hotel?', created_at: '2026-11-19T13:00:00.000Z' });
+  TK.push({ id: 'tk-ooo2', ticket_no: 907, channel: 'email', raised_by: null, contact_email: P0E, venue_id: null, subject: 'Out of Office: back Monday', created_at: '2026-11-19T13:10:00.000Z' });
+  c1 = await c1of();
+  check('review 2 S4: an "Automatic reply:" / "Out of Office:" ticket from them is NOT a reply (the earlier real one stands)', c1.last_inbound_at === '2026-11-19T12:30:00.000Z' && c1.last_inbound_ticket === 905, c1);
+  TN.push({ id: 'n4', ticket_id: 'tk-ooo', kind: 'email_in', created_at: '2026-11-19T14:00:00.000Z' });
+  c1 = await c1of();
+  check('review 2 S4: their real reply later on that out-of-office ticket counts', c1.last_inbound_at === '2026-11-19T14:00:00.000Z' && c1.last_inbound_ticket === 906, c1);
+  TK.push({ id: 'tk-person', ticket_no: 908, channel: 'email', raised_by: null, contact_email: P0E, venue_id: null, subject: 'Out of office next week, can you pause us?', created_at: '2026-11-19T15:00:00.000Z' });
+  c1 = await c1of();
+  check('review 2 S4: a person writing "Out of office next week, can you pause us?" (no colon prefix) IS a reply', c1.last_inbound_at === '2026-11-19T15:00:00.000Z' && c1.last_inbound_ticket === 908, c1);
+  /* REVIEW 2 S5: the read budget. Fake help desk answers counted straight at fetch. */
+  var budget = async function (n, ticketsPerRead) {
+    var calls = { t: 0, n: 0 }, _bf = fetch, seq = 0;
+    fetch = function (url, o) { var u = String(url);
+      if (u.indexOf('/rest/v1/vp_help_tickets?') !== -1) { calls.t++; var out = []; for (var z = 0; z < ticketsPerRead; z++) out.push({ id: 'bt' + (++seq), ticket_no: seq, channel: 'web_form', raised_by: null, contact_email: 'x@y.example', venue_id: null, created_at: '2026-11-19T05:00:00.000Z' });
+        return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve(out); }, text: function () { return Promise.resolve(JSON.stringify(out)); }, headers: { get: function () { return null; } } }); }
+      if (u.indexOf('/rest/v1/vp_help_ticket_notes?') !== -1) { calls.n++; return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve([]); }, text: function () { return Promise.resolve('[]'); }, headers: { get: function () { return null; } } }); }
+      return _bf(url, o); };
+    var rowsB = []; for (var y = 0; y < n; y++) rowsB.push({ venue_id: U(5000 + y), email: 'b' + y + '@budget.example' });
+    var got; try { got = await vpaProcessInbound(ENV, rowsB); } finally { fetch = _bf; }
+    return { reads: calls.t + calls.n, t: calls.t, n: calls.n, unknown: got ? rowsB.filter(function (rw) { return got[rw.venue_id] && got[rw.venue_id].unknown; }).length : -1 };
+  };
+  var b1 = await budget(200, 0), b2 = await budget(500, 1), b3 = await budget(50, 1000), b4 = await budget(200, 1000), b5 = await budget(500, 1000);
+  check('review 2 S5: 200 prospects, no tickets: 5 reads, nobody held', b1.reads === 5 && b1.unknown === 0, b1);
+  check('review 2 S5: 500 prospects, one ticket a read: 13 ticket + 13 notes reads = 26, nobody held', b2.reads === 26 && b2.unknown === 0, b2);
+  check('review 2 S5: worst case (1000 tickets on every read), 50 prospects: 2 x (1 + 10) = 22 reads, nobody held (was 52)', b3.reads === 22 && b3.unknown === 0, b3);
+  check('review 2 S5: worst case, 200 prospects: 33 reads (was 130), the first 120 answered, the last 80 held (inbound_unknown)', b4.reads === 33 && b4.unknown === 80, b4);
+  check('review 2 S5: worst case, 500 prospects: still 33 reads (was 338, never over 40), 380 held', b5.reads === 33 && b5.unknown === 380, b5);
+  var _pf = fetch;
+  fetch = function (url, o) { var u = String(url);
+    if (u.indexOf('/rest/v1/vp_help_tickets?') !== -1) { var out = []; for (var z = 0; z < 1000; z++) out.push({ id: 'pt' + z, ticket_no: z, channel: 'web_form', raised_by: null, contact_email: 'x@y.example', venue_id: null, created_at: '2026-11-19T05:00:00.000Z' });
+      return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve(out); }, text: function () { return Promise.resolve('[]'); }, headers: { get: function () { return null; } } }); }
+    if (u.indexOf('/rest/v1/vp_help_ticket_notes?') !== -1) return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve([]); }, text: function () { return Promise.resolve('[]'); }, headers: { get: function () { return null; } } });
+    return _pf(url, o); };
+  var PB = []; for (var pb = 0; pb < 160; pb++) PB.push({ venue_id: U(7000 + pb), name: 'Budget ' + pb, email: 'p' + pb + '@budget.example', status: 'free_month', source: 'hq', no_contact: false, first_signin_at: '2026-11-02T00:00:00.000Z' });
+  var PRB; try { PRB = await vpaProcessRows(ENV, { prospects: PB }, { v: {}, e: {}, m: {} }); } finally { fetch = _pf; }
+  check('review 2 S5: on the quiet rows, the prospects past the read budget carry inbound_unknown true and NO last_inbound_at key (the Mac holds them); the rest are answered',
+    PRB.length === 160 && PRB.slice(0, 120).every(function (x) { return x.last_inbound_at === null && !x.inbound_unknown; }) &&
+    PRB.slice(120).every(function (x) { return x.inbound_unknown === true && !('last_inbound_at' in x); }), PRB.slice(118, 122));
   var _rf = _d.fetch, _gf = fetch;
   fetch = function (url, o) { if (String(url).indexOf('/rest/v1/vp_help_tickets?') !== -1) return Promise.resolve({ ok: false, status: 500, text: function () { return Promise.resolve('down'); }, json: function () { return Promise.resolve({}); }, headers: { get: function () { return null; } } }); return _gf(url, o); };
   r = await call('/autopilot/prospects/quiet', undefined, AP, 'GET');

@@ -6705,6 +6705,7 @@ async function vpaProcessRows(env, d, stops) {
   const inb = await vpaProcessInbound(env, out);
   out.forEach((r) => {
     if (!inb) { r.inbound_unknown = true; return; }   // the help desk could not be read: no key, the Mac HOLDS (never "no reply")
+    if (inb[r.venue_id] && inb[r.venue_id].unknown) { r.inbound_unknown = true; return; }   // past the read budget: held this run
     const got = inb[r.venue_id];
     r.last_inbound_at = got ? new Date(got.at).toISOString() : null;
     r.last_inbound_ticket = got ? got.ticket_no : null;
@@ -6715,32 +6716,54 @@ async function vpaProcessRows(env, d, stops) {
    created_at) or a reply on any ticket of theirs (vp_help_ticket_notes kind 'email_in', created_at). Theirs = the ticket's venue_id
    is the venue, or its contact_email is their email. An HQ-raised ticket (raised_by) is not mail in, but their reply on it is. Only a time and the ticket
    number go to the Mac, never the words. { venue_id: { at, ticket_no } }, or null when any read failed. */
+const VPA_PROCESS_INBOUND_CHUNK = 40;        // prospects per ticket read: each adds ~100 characters to the URL (40 = ~4 KB)
+const VPA_PROCESS_INBOUND_NOTE_IDS = 100;    // ticket ids per notes read (~4 KB of ids)
+const VPA_PROCESS_INBOUND_MAX_READS = 40;    // the most database reads one quiet-list request spends on this
 async function vpaProcessInbound(env, rows) {
   const res = {};
   if (!rows.length) return res;
   const q = (x) => '"' + String(x).replace(/["\\]/g, '') + '"';
+  /* A READ BUDGET (review 2 S5): one ticket read per 40 prospects plus one notes read per 100 tickets found; normally 2 reads per 40
+     prospects. A chunk is read only while its worst case (1 + 1000/100 = 11 reads) still fits the budget; the prospects of a chunk
+     that does not fit get { unknown: true } (inbound_unknown, the Mac holds them this run) and every chunk before it keeps its answer.
+     So at least 120 signed-in first-month prospects are answered (600 in the normal 2-reads-a-chunk case), a bigger list holds only its
+     tail, and one request never makes more than 40 reads here (Workers Free allows 50 subrequests a request; Workers Paid, on since
+     9 Sep 2026 by ROOM-SERVER.md:203, allows 1,000). */
+  let reads = 0;
+  const worst = 1 + Math.ceil(1000 / VPA_PROCESS_INBOUND_NOTE_IDS);
   try {
-    for (let i = 0; i < rows.length; i += 40) {
-      const chunk = rows.slice(i, i + 40);
+    for (let i = 0; i < rows.length; i += VPA_PROCESS_INBOUND_CHUNK) {
+      const chunk = rows.slice(i, i + VPA_PROCESS_INBOUND_CHUNK);
+      if (reads + worst > VPA_PROCESS_INBOUND_MAX_READS) { chunk.forEach((r) => { if (r.venue_id) res[r.venue_id] = { unknown: true }; }); continue; }
       const byMail = {};
       chunk.forEach((r) => { const e = String(r.email || '').trim().toLowerCase(); if (e) (byMail[e] = byMail[e] || []).push(r.venue_id); });
       const vids = chunk.map((r) => r.venue_id).filter(Boolean);
       const mails = Object.keys(byMail);
       const ors = ['venue_id.in.(' + vids.map(q).join(',') + ')'];
-      mails.forEach((e) => ors.push('contact_email.ilike.' + q(e.replace(/[*%\\]/g, '_'))));   // any case, as vpaEmailIs
+      /* Any case, and SPACES AROUND the stored address (review 2 S4): the * either side lets ' bob@pub.com.au ' through the pre-filter;
+         the owner is still decided by the exact trimmed, lower-cased match below (so jimbob@ is fetched but never counted as bob@). */
+      mails.forEach((e) => ors.push('contact_email.ilike.' + q('*' + e.replace(/[*%\\]/g, '_') + '*')));
+      reads++;
+      /* subject is read ONLY to spot an out-of-office (below); it never leaves the Worker. */
       const ts = await vpaReadPage(env, 'vp_help_tickets', 'or=(' + encodeURIComponent(ors.join(',')) + ')'
-        + '&select=id,ticket_no,channel,raised_by,contact_email,venue_id,created_at&order=created_at.desc&limit=1000');
+        + '&select=id,ticket_no,channel,raised_by,contact_email,venue_id,created_at,subject&order=created_at.desc&limit=1000');
       if (!Array.isArray(ts)) return null;
       const owners = (t) => {
         const o = [];
         if (t.venue_id && vids.indexOf(t.venue_id) !== -1) o.push(t.venue_id);
-        (byMail[String(t.contact_email || '').toLowerCase()] || []).forEach((v) => { if (o.indexOf(v) === -1) o.push(v); });
+        (byMail[String(t.contact_email || '').trim().toLowerCase()] || []).forEach((v) => { if (o.indexOf(v) === -1) o.push(v); });
         return o;
       };
       const note = (vid, at, no) => { if (isFinite(at) && (!res[vid] || at > res[vid].at)) res[vid] = { at: at, ticket_no: no == null ? null : no }; };
-      ts.forEach((t) => { if (t.channel === 'email' && !t.raised_by) owners(t).forEach((v) => note(v, Date.parse(t.created_at), t.ticket_no)); });
-      for (let j = 0; j < ts.length; j += 40) {
-        const part = ts.slice(j, j + 40);
+      /* AN OUT-OF-OFFICE IS NOT A REPLY (review 2 S4): an "Automatic reply: ..." to a hello@ process email arrives with no ticket tag,
+         so it is a NEW email ticket from their address. The help desk's own junk rule (helpJunkReason, subject only: Automatic reply:,
+         Out of office:, Auto-reply:, ...) says so; that ticket's own arrival does not count. A real reply later on the same ticket (an
+         email_in note) still does. Mail with Auto-Submitted never becomes a ticket at all (helpIgnoreEmail). */
+      const autoReply = (t) => helpJunkReason({ headers: {}, title: String(t.subject || '') }) === 'auto_reply';
+      ts.forEach((t) => { if (t.channel === 'email' && !t.raised_by) owners(t).forEach((v) => { if (!autoReply(t)) note(v, Date.parse(t.created_at), t.ticket_no); }); });
+      for (let j = 0; j < ts.length; j += VPA_PROCESS_INBOUND_NOTE_IDS) {
+        const part = ts.slice(j, j + VPA_PROCESS_INBOUND_NOTE_IDS);
+        reads++;
         const ns = await vpaReadPage(env, 'vp_help_ticket_notes', 'ticket_id=in.(' + part.map((t) => encodeURIComponent(t.id)).join(',') + ')&kind=eq.email_in'
           + '&select=ticket_id,created_at&order=created_at.desc&limit=1000');
         if (!Array.isArray(ns)) return null;
@@ -6751,12 +6774,18 @@ async function vpaProcessInbound(env, rows) {
   return res;
 }
 /* THE MAC'S PROCESS HEARTBEAT (Mac fix round W3). The Mac posts { day3, day6, save3 } (true when that step is switched on in
-   prospects/PROSPECT-PROCESS-ON.txt) on every run. Stored in vp_admin_audit (action prospect_process_heartbeat), an existing table,
-   so no migration. The Worker stops the old card reminders to prospects we set up only while the newest heartbeat is under 26 hours
-   old AND says day6 and save3 are on; stale, missing, unreadable or a step off: the old reminders go (never a gap). */
+   prospects/PROSPECT-PROCESS-ON.txt) on every run (every 5 minutes). Stored in vp_admin_audit (action prospect_process_heartbeat), an
+   existing table, so no migration. HOURLY OR ON CHANGE (review 2 M1): a post with the SAME steps as the newest row, under an hour old,
+   writes nothing (288 rows a day would bury HQ's audit page, 50 rows a page); a change writes at once. The gate below reads the newest
+   WRITTEN row, so while the Mac runs it is at most ~1 h 5 min old: far inside the 26 h window. The Worker stops the old card
+   reminders to prospects we set up only while the newest heartbeat is under 26 hours old AND says day6 and save3 are on; stale, missing, unreadable or a step off: the old reminders go (never a gap). */
 const VPA_PROCESS_HEARTBEAT_ACTION = 'prospect_process_heartbeat';
+const VPA_PROCESS_HEARTBEAT_EVERY_MS = 3600000;
+async function vpaProcessNewestHeartbeat(env) {
+  return await vpaMrGet(env, 'vp_admin_audit', 'action=eq.' + VPA_PROCESS_HEARTBEAT_ACTION + '&select=created_at,detail&order=created_at.desc&limit=1');
+}
 async function vpaProcessMacLive(env, nowMs) {
-  const got = await vpaMrGet(env, 'vp_admin_audit', 'action=eq.' + VPA_PROCESS_HEARTBEAT_ACTION + '&select=created_at,detail&order=created_at.desc&limit=1');
+  const got = await vpaProcessNewestHeartbeat(env);
   if (!got.ok || !got.rows.length) return false;
   const h = got.rows[0], t = Date.parse(h.created_at || ''), now = nowMs || Date.now(), dt = h.detail || {};
   if (!isFinite(t) || (now - t) >= VPA_SYNC_MAX_AGE_MS || t > now + 300000) return false;
@@ -6773,9 +6802,16 @@ async function vpaAutopilotProcessHeartbeat(request, env, json) {
     if (typeof b[k] !== 'boolean') return json({ error: 'Send day3, day6 and save3, each true or false.' }, 400);
     steps[k] = b[k];
   }
+  /* Same steps as the newest row and that row under an hour old (and not in the future): taken, nothing written. A failed read of
+     the newest row writes (never a gap). The answer is ok either way, so the Mac never retries. */
+  const last = await vpaProcessNewestHeartbeat(env).catch(() => ({ ok: false, rows: [] }));
+  const h = last.ok && last.rows.length ? last.rows[0] : null, dt = (h && h.detail) || {};
+  const age = h ? Date.now() - Date.parse(h.created_at || '') : NaN;
+  const same = !!h && ['day3', 'day6', 'save3'].every((k) => dt[k] === steps[k]);
+  if (same && isFinite(age) && age > -300000 && age < VPA_PROCESS_HEARTBEAT_EVERY_MS) return json({ ok: true, live: steps.day6 && steps.save3, written: false });
   const ok = await vpaAudit(env, VPA_AUTOPILOT_ACTOR, VPA_PROCESS_HEARTBEAT_ACTION, 'process', steps);
   if (!ok) return json({ error: 'The heartbeat could not be written, so the Worker keeps its own reminders going.' }, 503);
-  return json({ ok: true, live: steps.day6 && steps.save3 });
+  return json({ ok: true, live: steps.day6 && steps.save3, written: true });
 }
 /* A save3 went (email in their thread, or its text): the venue counts as warned before its pause. Once; a failed write = false. */
 async function vpaProcessMarkWarned(env, venueId) {
