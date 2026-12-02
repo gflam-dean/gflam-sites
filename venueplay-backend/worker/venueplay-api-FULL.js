@@ -6731,7 +6731,7 @@ async function vpaAutopilotProcessSms(request, env, json) {
   if (VPA_PROCESS_STEPS.indexOf(step) === -1) return json({ error: 'The step must be day6 or save3.' }, 400);
   const text = String(b.text || '').replace(/\s+/g, ' ').trim();
   if (!/venueplay/.test(text) || vpaOnbSmsHasOptOut(text) !== true || /\{link\}/.test(text) || /[—–‘’“”]/.test(text)
-      || /\bfree\b/i.test(text) || text.replace(/\D/g, '').indexOf('0752283667') === -1 || text.length > VPA_NUDGE_SMS_MAX) {
+      || /\bfree\b/i.test(text) || text.replace(/\D/g, '').indexOf(VP_SUPPORT_TEL.slice(3)) === -1 || text.length > VPA_NUDGE_SMS_MAX) {
     return json({ error: 'The text must name venueplay, carry the help line and an opt-out link ({stop}), have no {link}, long dash, curly quote or "free", and be under ' + VPA_NUDGE_SMS_MAX + ' characters.' }, 400);
   }
   if (!vpaSmsOn(env)) { return json({ error: 'Texts are switched off until the SMS provider is set up. Nothing was sent; it stays queued.', sms_off: true }, 503); }
