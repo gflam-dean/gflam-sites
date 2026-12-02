@@ -568,7 +568,7 @@
   "counted_by": "lines"
  },
  "tools/purchase-raffle-weekly-in-chrome.test.py": {
-  "checks": 129,
+  "checks": 137,
   "counted_by": "lines"
  },
  "tools/qr-fallback-in-chrome.test.py": {

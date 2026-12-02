@@ -65,6 +65,10 @@ clock(now_ms())
 
 # ---- the dates, from the venue's own day (Sydney), worked out once ----
 SYD = zoneinfo.ZoneInfo('Australia/Sydney')
+# Every date below is worked out ONCE from the venue's day. A run that crossed Sydney midnight would mix two days (the
+# Sunday gate runs overnight), so a start in the last 3 minutes of the day waits for the new day first (at most 3 min).
+while datetime.datetime.now(SYD).hour == 23 and datetime.datetime.now(SYD).minute >= 57:
+    time.sleep(5)
 D = datetime.datetime.now(SYD).date()
 def day(k): return (D + datetime.timedelta(days=k)).isoformat()
 def at(k, hh, mm=0, ss=0):
@@ -109,8 +113,9 @@ def draws(): return table('vp_purchase_raffle_draws')
 def tab(sid, t):
     click(sid, '#tabs button[data-tab="%s"]' % t); R.until(sid, visible('#tab-' + t), 10)
 def reload(sid, t=None):
-    js(sid, 'location.reload()'); time.sleep(1)
-    R.until(sid, visible('#mainView') + ' && (' + visible('#barReady') + ' || ' + visible('#noRaffle') + ')', 60)
+    # the old page carries a marker, so the wait below can only be answered by the NEW page (no fixed sleep)
+    js(sid, 'window.__vpOldPage=1; location.reload(); void 0')
+    R.until(sid, '!window.__vpOldPage && document.readyState==="complete" && ' + visible('#mainView') + ' && (' + visible('#barReady') + ' || ' + visible('#noRaffle') + ')', 60)
     if t: tab(sid, t)
 def ask_text(sid): R.until(sid, visible('#vpAsk'), 10); return text(sid, '#vpAsk') or ''
 def ask_yes(sid): R.until(sid, visible('#vpAsk'), 10); click(sid, '#vpAskGo')
@@ -129,8 +134,21 @@ DRAWS_READ = r'vp_purchase_raffle_draws\?.*select=[^&]*round'     # the reads th
 SAVES = '''(function(){ window.__saves=[]; var f=window.fetch; window.fetch=function(u,o){ try{ if(/\\/host\\/praffle\\/save/.test(String(u))) window.__saves.push(JSON.parse(o.body)); }catch(e){}
   return f.apply(this, arguments); }; })();'''
 # The draw-record download: which file names the browser was handed, and what was in them. The real anchor click is kept off.
-DL = '''(function(){ window.__dl=[]; window.__csv=null; HTMLAnchorElement.prototype.click=function(){ window.__dl.push(this.download); };
-  var c=URL.createObjectURL; URL.createObjectURL=function(b){ try{ b.text().then(function(t){ window.__csv=t; }); }catch(e){} return c.call(URL,b); }; })();'''
+# __blobs counts every file made for the browser AT the moment it is made (any save path needs one), __csv is its text.
+DL = '''(function(){ window.__dl=[]; window.__csv=null; window.__blobs=0; HTMLAnchorElement.prototype.click=function(){ window.__dl.push(this.download); };
+  var c=URL.createObjectURL; URL.createObjectURL=function(b){ window.__blobs++; try{ b.text().then(function(t){ window.__csv=t; }); }catch(e){} return c.call(URL,b); }; })();'''
+# THE SPIN, HELD BY THE TEST (flake-proofing, 2 Dec): the console shows its winner 6 s after Draw (a setTimeout whose body calls
+# tvWinner()). With __holdSpin on, that one timer is kept back until __releaseSpin(), so the TVs' "drawing" label is read with
+# no race against the 6 s spin (on the first draw the TV must load the members screen, say hello and be answered inside it).
+# Off unless a scene turns it on; every other timer passes straight through.
+HOLD = '''(function(){ window.__holdSpin=false; window.__held=[]; var st=window.setTimeout;
+  window.setTimeout=function(fn){ if(window.__holdSpin && typeof fn==="function" && /tvWinner\(\)/.test(String(fn))){ window.__held.push(fn); return 0; } return st.apply(this, arguments); };
+  window.__releaseSpin=function(){ window.__holdSpin=false; var h=window.__held; window.__held=[]; h.forEach(function(f){ st(f, 0); }); return h.length; }; })();'''
+# A fetch counter, so "the page has finished loading after the draw" is a state the suite can wait for.
+# __stateDone counts the page's own state reads (/host/praffle/state) that have come back.
+INFLIGHT = '''(function(){ window.__inflight=0; window.__stateDone=0; window.__stateAtRelease=0; var f=window.fetch; window.fetch=function(u){ window.__inflight++;
+  var isState=/\\/host\\/praffle\\/state/.test(String(u));
+  return f.apply(this, arguments).then(function(r){ window.__inflight--; if(isState) window.__stateDone++; return r; }, function(e){ window.__inflight--; throw e; }); }; })();'''
 
 # ---- the TV, inside /tv's game frame ----
 FRAME = ('(function(){var f=document.getElementById("gameFrame"); if(!f||f.style.display==="none"||!/\\/app\\/members\\/screen/.test(f.src||"")) return null;'
@@ -175,6 +193,31 @@ def tv_label_checks(tvs, layer, label_id, want, what):
            bool(g) and g['f'] is True and g['layer'] == [], g)
         ok('%s: the fit measure is live: the same label with a very long text is caught as NOT fitting' % nm, bool(g) and g['long'] is False, g)
 
+def hold_spin(sid): js(sid, 'window.__holdSpin=true; window.__held=[]; void 0')
+def drawing_label_checks(sid, tvs, want, what):
+    """The drawing top label on every TV while the console's spin is HELD (HOLD above), then the spin is let go. Waits on
+    the TVs (up to 40 s, inside the members screen's own 51 s no-winner guard), never on the 6 s spin."""
+    tv_label_checks(tvs, 'tvDraw', 'drawTop', want, what)
+    ok('%s: the spin was held for that read, the console\'s winner step caught and kept back (no race against the 6 s spin)' % what,
+       R.until(sid, 'window.__held.length===1', 30) is True, js(sid, 'window.__held.length'))
+    js(sid, 'window.__stateAtRelease=window.__stateDone; window.__releaseSpin()')
+def after_draw_loaded(sid, who):
+    """The ready marker after a draw: the winner card is up, the page's state read made AFTER the spin was let go has come
+    back (the load() whose end sets any warning), the draw list names the winner, no request is in flight, and the
+    message line has stopped changing for 1.5 s."""
+    up = R.until(sid, visible('#winnerCard') + ' && window.__stateDone>window.__stateAtRelease && window.__inflight===0'
+                 ' && (document.getElementById("drawHist").textContent||"").indexOf(%s)>=0' % json.dumps(who or '?'), 30) is True
+    st = R.settled(sid, '[window.__inflight, window.__stateDone, document.getElementById("drawMsg").textContent].join("|")', 20, 1.5)
+    return up and st not in (False, 'HUNG') and str(st).startswith('0|')
+def wait_for(fn, secs=30):
+    """Poll a Python condition (a database read) until it holds; True or False, never a fixed sleep."""
+    end = time.time() + secs
+    while time.time() < end:
+        try:
+            if fn(): return True
+        except Exception: pass
+        time.sleep(0.25)
+    return False
 ANN, BOB, CAT, DAN, EVE = '0412000111', '0412345678', '0400111222', '0400333444', '0400555666'
 def enter_route(ph, first, last):
     return W.ask('POST', '/host/praffle/enter', {'venue_id': VENUE, 'raffle_id': raffle()['id'], 'phone': ph, 'again': True,
@@ -189,7 +232,7 @@ try:
     # ======================= SET UP (a venue login, on the bar tablet) =======================
     print('set up: the weekly shape, the dates, the NSW note, the terms before Start')
     admin(False)
-    tid, sid = R.open('/app/purchase-raffle/', before=SAVES + DL, width=1180, height=860)
+    tid, sid = R.open('/app/purchase-raffle/', before=SAVES + DL + HOLD + INFLIGHT, width=1180, height=860)
     ok('the page loads with the switch on and no raffle yet', R.until(sid, visible('#noRaffle'), 60) is True, text(sid, 'body'))
     tab(sid, 'setup')
     ok('one draw is the default: the weekly block is hidden and the prizes read "Prizes, in the order they are drawn"',
@@ -215,7 +258,7 @@ try:
 
     # the set-up at 360 with the weekly block open: nothing wider than the phone
     t360, p360 = R.open('/app/purchase-raffle/', width=360, height=740)
-    R.until(p360, visible('#noRaffle'), 60); tab(p360, 'setup'); click(p360, '#sShapeWeekly'); time.sleep(0.5)
+    R.until(p360, visible('#noRaffle'), 60); tab(p360, 'setup'); click(p360, '#sShapeWeekly'); R.until(p360, visible('#weeklyWrap') + ' && ' + visible('#sWDay') + ' && ' + visible('#sWTime'), 15)
     g = js(p360, '(function(){var b=document.getElementById("weeklyWrap").getBoundingClientRect(), dy=document.getElementById("sWDay").getBoundingClientRect(), tm=document.getElementById("sWTime").getBoundingClientRect(); return {sw:document.documentElement.scrollWidth, iw:innerWidth, wr:b.right, day:dy.right, time:tm.right, dayW:dy.width};})()') or {}
     ok('360 phone: the set-up with the weekly block open has no sideways scroll and the day and time boxes are inside the screen',
        g.get('sw', 9999) <= g.get('iw', 0) + 1 and g.get('wr', 9999) <= g.get('iw', 0) + 0.5 and g.get('day', 9999) <= g.get('iw', 0) and g.get('time', 9999) <= g.get('iw', 0) and g.get('dayW', 0) >= 120, g)
@@ -290,9 +333,8 @@ try:
     t2, sid2 = R.open('/app/purchase-raffle/', width=1024, height=768)
     R.until(sid2, visible('#barReady'), 60); tab(sid2, 'draw')
     reload(sid, 'draw')
-    time.sleep(2)
     ok('at 8 pm: week 1 "Ready to draw" with its Draw this week button, week 2 still "Upcoming"',
-       R.until(sid, '!!document.querySelector(\'#weekList [data-week="%s"]\') && !document.querySelector(\'#weekList [data-week="%s"]\') && /Ready to draw/.test(document.getElementById("weekList").textContent)' % (W1, W2), 15) is True,
+       R.until(sid, '!!document.querySelector(\'#weekList [data-week="%s"]\') && !document.querySelector(\'#weekList [data-week="%s"]\') && /Ready to draw/.test(document.getElementById("weekList").textContent)' % (W1, W2), 30) is True,
        text(sid, '#weekList'))
     ok('the second console sees the same Draw this week button', R.until(sid2, '!!document.querySelector(\'#weekList [data-week="%s"]\')' % W1, 15) is True, text(sid2, '#weekList'))
     ok('the grand prize button is shut while entries are open', js(sid, 'document.getElementById("drawBtn").disabled') is True and text(sid, '#drawBtn') == 'Draw the grand prize', text(sid, '#drawBtn'))
@@ -300,10 +342,11 @@ try:
     a = ask_text(sid)
     ok('the confirm says the pool: "Draw this week\'s prize now? ... from every entry made before this week\'s draw time ..."',
        "Draw this week's prize now?" in a and 'every entry made before this week' in a and 'cannot be undone' in a, a)
-    click(sid, '#vpAskGo')
+    hold_spin(sid); click(sid, '#vpAskGo')
     # THE FIRST DRAW OF THE NIGHT: the TVs were on the ads and the draw brings the members screen up; that screen says hello
-    # and the console tells it where the draw is up to. The spin must say "Weekly draw" then too (row file, BUG 1).
-    tv_label_checks(TVS, 'tvDraw', 'drawTop', 'Weekly draw', 'the drawing top label, on the first draw (the TV came off the ads for it)')
+    # and the console tells it where the draw is up to. The spin must say "Weekly draw" then too (row file, BUG 1). There is no
+    # hello to wait for BEFORE Draw (the members screen only loads because of it), so the spin is held until each TV has it.
+    drawing_label_checks(sid, TVS, 'Weekly draw', 'the drawing top label, on the first draw (the TV came off the ads for it)')
     ok('the console shows the weekly winner card: "Weekly winner"', R.until(sid, visible('#winnerCard') + ' && document.getElementById("wEye").textContent==="Weekly winner"', 30) is True, [text(sid, '#wEye'), text(sid, '#drawMsg')])
     ds = draws()
     w1d = ds[0] if len(ds) == 1 else {}
@@ -316,8 +359,8 @@ try:
     tv_label_checks(TVS, 'tvWin', 'winEye', 'Weekly draw winner', 'the winner eyebrow')
     for nm, s in TVS:
         ok(nm + ': shows the same winner', R.until(s, tv('vis("tvWin") && txt("tvWinNum")===%s' % json.dumps(w1d.get('winner_name'))), 20) is True, js(s, tv('txt("tvWin")')))
-    time.sleep(2)
-    for nm, s in TVS:
+    for nm, s in TVS:   # the prize line comes up 1.5 s after the name: wait for it, not a fixed 2 s
+        R.until(s, tv('vis("tvPresent") && txt("tvPresent").indexOf(%s)>=0' % json.dumps(LONGPRIZE)), 20)
         g = js(s, tv('JSON.stringify(layerFits("tvWin"))'))
         ok(nm + ': with the long weekly prize line up, nothing on the winner screen runs off it', g == '[]', [g, js(s, tv('txt("tvPresent")'))])
         shot(s, '03-tv-weekly-winner-%s.jpg' % nm.split()[-1])
@@ -344,8 +387,8 @@ try:
        R.until(sid, '/Recorded\\. Draw again/.test(document.getElementById("drawMsg").textContent) && !!document.querySelector(\'#weekList [data-week="%s"]\')' % W1, 15) is True
        and draws()[0].get('outcome') == 'redrawn' and draws()[0].get('redraw_reason') == 'no answer after three calls', [text(sid, '#drawMsg'), draws()])
     rd = (draws() or [{}])[0].get('redrawn_at'); clock((iso_ms(rd) if rd else at(-17, 20, 2)) + 15000)
-    click(sid, '#weekList [data-week="%s"]' % W1); ask_yes(sid)
-    tv_label_checks(TVS, 'tvDraw', 'drawTop', 'Weekly draw', 'the drawing top label, on a draw with the TV already on the draw screen')
+    click(sid, '#weekList [data-week="%s"]' % W1); hold_spin(sid); ask_yes(sid)
+    drawing_label_checks(sid, TVS, 'Weekly draw', 'the drawing top label, on a draw with the TV already on the draw screen')
     R.until(sid, visible('#winnerCard') + ' && document.getElementById("wEye").textContent==="Weekly winner"', 30)
     tv_label_checks(TVS, 'tvWin', 'winEye', 'Weekly draw winner', 'the winner eyebrow, on the redraw')
     ds = draws(); w1b = [d for d in ds if d.get('outcome') == 'drawn' and d.get('round') == 'w:' + W1]
@@ -416,13 +459,14 @@ try:
     # HQ closes entries early, with a reason (the venue cannot)
     reload(sid, 'setup')
     setv(sid, '#cReason', 'test: closing for the grand draw'); click(sid, '#closeBtn'); ask_yes(sid)
-    time.sleep(1.5)
-    ok('HQ closes entries now, with a reason', iso_ms(raffle().get('closes_at')) <= now_ms() + 1000 and any(x.get('action') == 'purchase_raffle_closed_early' for x in table('vp_admin_audit')), raffle().get('closes_at'))
+    # wait for the close to be RECORDED (the audit row the Worker writes with it), never a fixed 1.5 s; only then is the HQ hook off
+    closed = wait_for(lambda: any(x.get('action') == 'purchase_raffle_closed_early' for x in table('vp_admin_audit')), 30)
+    ok('HQ closes entries now, with a reason', closed and iso_ms(raffle().get('closes_at')) <= now_ms() + 1000, raffle().get('closes_at'))
     admin(False)
 
     # ======================= GRAND =======================
     print('the grand prize: the owed warning, the TV, weekly winners in the pool, no weekly draw after it')
-    time.sleep(1.5)
+    wait_for(lambda: now_ms() > iso_ms(raffle().get('closes_at')) + 1000, 30)    # the close time is behind both clocks before the page reads it
     reload(sid, 'draw')
     ok('the grand prize button is open once entries have closed, and week 3 is still owed ("Ready to draw")',
        R.until(sid, '!document.getElementById("drawBtn").disabled && !!document.querySelector(\'#weekList [data-week="%s"]\')' % W3, 15) is True and text(sid, '#drawBtn') == 'Draw the grand prize',
@@ -436,12 +480,15 @@ try:
     a = ask_text(sid)
     ok('the grand confirm starts "1 weekly draw has not been made yet. Once the grand prize is drawn, it cannot be made."',
        a.startswith('1 weekly draw has not been made yet. Once the grand prize is drawn, it cannot be made.'), a)
-    click(sid, '#vpAskGo')
-    tv_label_checks(TVS, 'tvDraw', 'drawTop', 'Grand prize', 'the drawing top label')
+    hold_spin(sid); click(sid, '#vpAskGo')
+    drawing_label_checks(sid, TVS, 'Grand prize', 'the drawing top label')
     ok('the console: "Grand prize winner"', R.until(sid, visible('#winnerCard') + ' && document.getElementById("wEye").textContent==="Grand prize winner"', 30) is True, text(sid, '#wEye'))
     tv_label_checks(TVS, 'tvWin', 'winEye', 'Grand prize winner', 'the winner eyebrow')
     ok('the answer\'s warning shows under the draw: "1 weekly draw was not made before the grand prize draw. It is on the draw record."',
        R.until(sid, 'document.getElementById("drawMsg").textContent==="1 weekly draw was not made before the grand prize draw. It is on the draw record."', 15) is True, text(sid, '#drawMsg'))
+    gname = ([d for d in draws() if not d.get('round') or d.get('round') == 'grand'] or [{}])[0].get('winner_name')
+    ok('...read with the same ready marker as the one-draw "no warning" check (the POSITIVE CONTROL for it): the warning is still there once the page has finished loading',
+       after_draw_loaded(sid, gname) and text(sid, '#drawMsg') == '1 weekly draw was not made before the grand prize draw. It is on the draw record.', text(sid, '#drawMsg'))
     gd = [d for d in draws() if not d.get('round') or d.get('round') == 'grand']
     ok('ONE grand draw, from all 5 live entries: the weekly winners stay in the grand pool by default',
        len(gd) == 1 and gd[0].get('entries_total') == 5 and gd[0].get('entrants_total') == 5 and raffle().get('status') == 'drawn', gd)
@@ -460,16 +507,22 @@ try:
     # ======================= THE DRAW RECORD =======================
     print('the draw record: a failed read saves no file; then the weekly rows and the grand')
     fault(DRAWS_READ)
-    js(sid, 'window.__dl=[]; window.__csv=null; void 0')
+    js(sid, 'window.__dl=[]; window.__csv=null; window.__blobs=0; void 0')
     click(sid, '#downloadRecordBtn')
     ok('a failed read: the download says "Try again" and NO file is handed to the browser',
        R.until(sid, '/Try again/.test(document.getElementById("downloadRecordMsg").textContent)', 20) is True and js(sid, 'window.__dl.length') == 0,
        [text(sid, '#downloadRecordMsg'), js(sid, 'JSON.stringify(window.__dl)')])
+    ok('...and NO file was even made: no blob for the browser (window.__blobs===0) and window.__csv===null, once the requests have settled',
+       R.until(sid, 'window.__inflight===0', 20) is True and js(sid, 'window.__blobs===0 && window.__csv===null') is True,
+       js(sid, 'JSON.stringify([window.__blobs, window.__csv===null])'))
     fault(None)
     click(sid, '#downloadRecordBtn')
     ok('with the read back (the control): one file, venueplay-draw-record-<date>.csv, "Downloaded."',
        R.until(sid, 'window.__dl.length===1 && /^venueplay-draw-record-\\d{4}-\\d\\d-\\d\\d\\.csv$/.test(window.__dl[0]) && window.__csv!==null && /Downloaded/.test(document.getElementById("downloadRecordMsg").textContent)', 20) is True,
        [text(sid, '#downloadRecordMsg'), js(sid, 'JSON.stringify(window.__dl)')])
+    ok('...the control for that: a good read makes EXACTLY one file (window.__blobs===1) and window.__csv is its text, with the purchase raffle rows in it',
+       R.until(sid, 'window.__csv!==null', 20) is True and js(sid, 'window.__blobs') == 1 and js(sid, 'typeof window.__csv==="string" && window.__csv.length>0 && /purchase raffle/.test(window.__csv)') is True,
+       js(sid, 'JSON.stringify([window.__blobs, String(window.__csv).slice(0,200)])'))
     raw = js(sid, 'window.__csv') or ''
     try: raw = json.loads(raw) if raw.startswith('"') else raw     # the rig hands a text answer through as a JSON string
     except Exception: pass
@@ -501,20 +554,25 @@ try:
     saves = json.loads(js(sid, 'JSON.stringify(window.__saves)') or '[]')
     ok('every body for the one-draw raffle said shape "single"', bool(saves) and all(b.get('shape') == 'single' for b in saves), [b.get('shape') for b in saves])
     for ph, f, l in ((ANN, 'Ann', 'Lee'), (BOB, 'Bob', 'Smith'), (CAT, 'Cat', 'Jones')): enter_route(ph, f, l)
-    admin(True); reload(sid, 'setup'); setv(sid, '#cReason', 'test: closing the one-draw raffle'); click(sid, '#closeBtn'); ask_yes(sid); time.sleep(1.5); admin(False)
-    time.sleep(1.5)
+    admin(True); reload(sid, 'setup'); setv(sid, '#cReason', 'test: closing the one-draw raffle'); click(sid, '#closeBtn'); ask_yes(sid)
+    # the HQ hook stays on until the close is RECORDED (world() emptied the audit table), else a slow close is judged a venue login
+    closed1 = wait_for(lambda: any(x.get('action') == 'purchase_raffle_closed_early' for x in table('vp_admin_audit')) and iso_ms(raffle().get('closes_at')) <= now_ms() + 1000, 30)
+    admin(False)
+    ok('HQ closes the one-draw raffle\'s entries (recorded) before the HQ login is switched off', closed1, [raffle().get('closes_at'), [x.get('action') for x in table('vp_admin_audit')]])
+    wait_for(lambda: now_ms() > iso_ms(raffle().get('closes_at')) + 1000, 30)
     reload(sid, 'draw')
     ok('one draw: no weekly list, the button reads "Draw the winner"', R.until(sid, '!document.getElementById("drawBtn").disabled', 15) is True and js(sid, visible('#weekCard')) is False and text(sid, '#drawBtn') == 'Draw the winner', [text(sid, '#drawBtn'), text(sid, '#drawWarn')])
     click(sid, '#drawBtn')
     a = ask_text(sid)
     ok('the one-draw confirm has no weekly line', a.startswith('Draw now?') and 'weekly' not in a, a)
-    click(sid, '#vpAskGo')
-    tv_label_checks(TVS, 'tvDraw', 'drawTop', 'Purchase raffle', 'the drawing top label (one draw, unchanged)')
+    hold_spin(sid); click(sid, '#vpAskGo')
+    drawing_label_checks(sid, TVS, 'Purchase raffle', 'the drawing top label (one draw, unchanged)')
     ok('the console: "Winner"', R.until(sid, visible('#winnerCard') + ' && document.getElementById("wEye").textContent==="Winner"', 30) is True, text(sid, '#wEye'))
     tv_label_checks(TVS, 'tvWin', 'winEye', 'Our winner', 'the winner eyebrow (one draw, unchanged)')
     ds = draws()
-    ok('one draw recorded from the 3 entries, no round, and no warning on the page', len(ds) == 1 and not ds[0].get('round') and ds[0].get('entries_total') == 3 and raffle().get('status') == 'drawn'
-       and (text(sid, '#drawMsg') or '') == '', [ds, text(sid, '#drawMsg')])
+    loaded = after_draw_loaded(sid, (ds[0] if ds else {}).get('winner_name'))   # the page has finished its reload after the draw
+    ok('one draw recorded from the 3 entries, no round, and no warning on the page (read once the page has finished loading)', loaded and len(ds) == 1 and not ds[0].get('round') and ds[0].get('entries_total') == 3 and raffle().get('status') == 'drawn'
+       and (text(sid, '#drawMsg') or '') == '', [loaded, ds, text(sid, '#drawMsg')])
     ok('the console: no page errors at the end', errs(sid) == '[]', errs(sid))
     for nm, s in TVS: ok(nm + ': no page errors at the end', errs(s) == '[]', errs(s))
 finally:
