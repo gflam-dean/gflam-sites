@@ -1014,9 +1014,17 @@ var PATRON = { brand: 'venueplay', kind: 'patron', name: 'Jo', email: 'Jo@Exampl
   async function tcall(body, ip) { try { return await helpPublicTicket(req(null, body, { ip: ip }), TENV, J); } catch (e) { return { status: 'THREW', body: String(e) }; } }
   check('without the secret set, no check is asked for (today\'s forms keep working)', (await call(helpPublicTicket, null, Object.assign({}, PATRON, { device: 'ts-0', email: 'ts0@example.com' }), { ip: 40 })).status === 200 && verified.length === 0);
   var t1 = await tcall(Object.assign({}, PATRON, { device: 'ts-1', email: 'ts1@example.com' }), 41);
-  check('with it set, a form with no Turnstile answer is refused, and nothing is made', t1.status === 403 && t1.body.turnstile === true && DB.vp_help_tickets.length === 1, t1);
-  VERIFY = { success: false };
-  check('a NO from Cloudflare is refused', (await tcall(Object.assign({}, PATRON, { device: 'ts-2', email: 'ts2@example.com', turnstile: 'bad' }), 42)).status === 403 && DB.vp_help_tickets.length === 1);
+  /* FAIL OPEN WITH A FLAG (review 1029 (b), 2 Dec 2026): a browser that blocks the check sends no token; a stuck person must
+     still reach us. The ticket is made, Cloudflare is not asked, and the flag is a STAFF note, never the title (the title is
+     the subject of our reply to them). */
+  var t1v = verified.length;
+  check('with it set, a form with NO Turnstile answer (the widget blocked) is let through: one ticket made, Cloudflare not asked', t1.status === 200 && t1.body.ok === true && DB.vp_help_tickets.length === 2 && verified.length === t1v, t1);
+  var t1row = DB.vp_help_tickets[1] || {}, t1notes = (DB.vp_help_ticket_notes || []).filter(function (n) { return n.ticket_id === t1row.id; });
+  check('and it carries exactly one [unverified] staff note (kind change), with no [unverified] in the title they see in our reply',
+    t1notes.filter(function (n) { return n.kind === 'change' && /^\[unverified\]/.test(n.body); }).length === 1 && String(t1row.subject || t1row.title || '').indexOf('unverified') === -1, [t1row.subject, t1notes]);
+  VERIFY = { success: false, 'error-codes': ['invalid-input-response'] };
+  var t2 = await tcall(Object.assign({}, PATRON, { device: 'ts-2', email: 'ts2@example.com', turnstile: 'bad' }), 42);
+  check('a definite NO from Cloudflare (a token that is not a person\'s) is still refused, nothing made', t2.status === 403 && t2.body.turnstile === true && DB.vp_help_tickets.length === 2, t2);
   VERIFY = { success: true };
   var t3 = await tcall(Object.assign({}, PATRON, { device: 'ts-3', email: 'ts3@example.com', turnstile: 'good-token' }), 43);
   check('a YES lets it through, and the secret and the answer went to Cloudflare, not the page', t3.status === 200 && verified.pop().secret === 'ts-secret' && verified.length >= 1, t3);

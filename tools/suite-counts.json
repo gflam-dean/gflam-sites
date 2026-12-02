@@ -1052,7 +1052,7 @@
   "counted_by": "lines"
  },
  "tools/test-help-desk.js": {
-  "checks": 534,
+  "checks": 535,
   "counted_by": "lines"
  },
  "tools/test-help-junk.js": {
@@ -2801,6 +2801,10 @@
  },
  "tools/test-starter-slides-341b.js": {
   "checks": 29,
+  "counted_by": "lines"
+ },
+ "tools/test-turnstile-failopen.js": {
+  "checks": 42,
   "counted_by": "lines"
  }
 }

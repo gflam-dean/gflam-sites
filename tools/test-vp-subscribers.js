@@ -280,8 +280,10 @@ var VPS_CONSENT_TEXT = K('VPS_CONSENT_TEXT'), VPS_CONSENT_VERSION = K('VPS_CONSE
   var tn = await sub({ email: 'ts1@pub.com.au' });
   var tb = await sub({ email: 'ts2@pub.com.au', turnstile: 'forged' });
   var tg = await sub({ email: 'ts3@pub.com.au', turnstile: 'good-token' });
-  check('no token or a token Cloudflare rejects: 403, nothing kept', tn.status === 403 && tb.status === 403 && tn.body.turnstile === true, [tn, tb]);
-  check('a token Cloudflare accepts: kept', tg.status === 200 && rows().length === 1 && rows()[0].email === 'ts3@pub.com.au', rows());
+  /* Fail open with a flag (review 1029 (b), 2 Dec 2026), as checkout: no token (a blocked widget) is kept; a token Cloudflare
+     rejects is still refused. */
+  check('no token (the widget blocked): let through and kept; a token Cloudflare rejects: 403, not kept', tn.status === 200 && tb.status === 403 && tb.body.turnstile === true, [tn, tb]);
+  check('a token Cloudflare accepts: kept (exactly the two let through)', tg.status === 200 && rows().length === 2 && rows().map(function (r) { return r.email; }).sort().join() === 'ts1@pub.com.au,ts3@pub.com.au', rows());
 
   section('10. HQ > SUBSCRIBERS');
   world();
