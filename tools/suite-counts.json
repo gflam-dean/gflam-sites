@@ -192,7 +192,7 @@
   "counted_by": "lines"
  },
  "tools/console-hq-5nov-in-chrome.test.py": {
-  "checks": 177,
+  "checks": 183,
   "counted_by": "lines"
  },
  "tools/console-in-chrome.test.py": {
