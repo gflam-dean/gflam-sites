@@ -226,8 +226,10 @@ var npq = gets.filter(function (g) { return /nonpayment_since/.test(g); })[0] ||
 check('failed card: its own query asks nonpayment_since BEFORE the 90-day cutoff', /nonpayment_since=lt\./.test(npq), npq);
 check('failed card: only SUSPENDED venues whose reason is exactly nonpayment', /status=eq\.suspended/.test(npq) && /suspended_reason=eq\.nonpayment(&|$)/.test(npq), npq);
 check('failed card: never one already purged', /player_data_purged_at=is\.null/.test(npq), npq);
-check('failed card: the cutoff is the same 90 days as a closed venue (one date in both queries)',
-      (/closed_at=lt\.([^&]+)/.exec(gets[0]) || [])[1] === (/nonpayment_since=lt\.([^&]+)/.exec(npq) || [])[1], [gets[0], npq]);
+/* Open question 21 (kept by INBOX 1032, 2 Dec 2026): the failed card waits 30 days off, THEN its 90 days run: exactly
+   30 x 24 hours earlier than the closed venue's cutoff in the same run. */
+check('failed card: the cutoff is the closed venue\'s 90-day cutoff less exactly 30 days (q21: the clock after 30 days off)',
+      Date.parse(decodeURIComponent((/closed_at=lt\.([^&]+)/.exec(gets[0]) || [])[1] || '')) - Date.parse(decodeURIComponent((/nonpayment_since=lt\.([^&]+)/.exec(npq) || [])[1] || '')) === 30 * 86400000, [gets[0], npq]);
 check('failed card: a due venue is purged like a closed one (players blanked by session, stamped)',
       rnp.venues === 1 && patches.some(function (p) { return p.table === 'vp_players' && /session_id=in\.\(sn1\)/.test(p.q) && p.body.email === null; })
       && patches.some(function (p) { return p.table === 'vp_venues' && /id=eq\.vnp/.test(p.q) && !!p.body.player_data_purged_at; }), [rnp, patches]);
@@ -256,8 +258,8 @@ check('switch OFF: a closed venue is still purged exactly as before, the failed-
 var ron = run({ switchOn: '1', venues: [], nonpaymentVenues: [{ id: 'vnp', name: 'Dead Card Pub' }], sessions: [{ id: 'sn1' }] });
 check('switch ON: the failed-card venue is purged and nothing is held', ron.venues === 1 && !ron.nonpayment_held, ron);
 var cut = Date.parse(decodeURIComponent(/nonpayment_since=lt\.([^&]+)/.exec(gets.filter(function (g) { return /nonpayment_since/.test(g); })[0])[1]));
-var want = Date.now() - 90 * 86400000;
-check('switch ON: only a stamp STRICTLY OLDER than 90 x 24 hours is asked for (lt, cutoff within a minute of now minus 90 days)', Math.abs(cut - want) < 60000, [cut, want]);
+var want = Date.now() - (30 + 90) * 86400000;
+check('switch ON: only a stamp STRICTLY OLDER than (30 + 90) x 24 hours is asked for (lt, cutoff within a minute of now minus 120 days)', Math.abs(cut - want) < 60000, [cut, want]);
 check('the cron logs the held count', /failed-card venue\(s\) past 90 days, NOT purged/.test(src), 'log line');
 
 print(fails ? ('FAILED ' + fails) : ('ALL ' + ran + ' CHECKS PASSED'));
