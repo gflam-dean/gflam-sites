@@ -3083,6 +3083,8 @@ async function handleNumberStart(request, env, json) {
       const wait = Math.ceil((Date.parse(c.last_sent_at) + NUMBER_CHANGE.resendSecs * 1000 - now) / 1000);
       if (wait > 0) return json({ error: 'Please wait ' + wait + ' seconds before asking again.', resend_in: wait }, 429);
       const cap = Date.parse(c.created_at) + 30 * 60000, had = Number(c.sends);
+      /* the change lives 30 minutes: past that a new text would carry a code that has already expired, so start again (the phone does, on a 410) */
+      if (now >= cap - 60000) return json({ error: 'Please start again.' }, 410);
       const upd = await sbPatchReturning(env, 'vp_number_changes', 'id=eq.' + enc(cid) + '&sends=eq.' + had + '&done_at=is.null',
         { code_hash: await numberChangeHash(cid, code), sends: had + 1, last_sent_at: new Date(now).toISOString(),
           expires_at: new Date(Math.min(now + NUMBER_CHANGE.codeMins * 60000, cap)).toISOString() });
