@@ -377,7 +377,19 @@
       <div class="bargrid">
         <div class="panel">
           <div class="field"><label for="sName">Raffle name</label><input type="text" id="sName" maxlength="120" placeholder="Summer Purchase Raffle"></div>
-          <div class="lbl" style="margin-top:6px">Prizes, in the order they are drawn</div>
+          <div class="lbl" style="margin-top:6px">How the prizes are drawn</div>
+          <label class="tickrow"><input type="radio" name="sShape" id="sShapeOne" value="single" checked><span>One draw at the end</span></label>
+          <label class="tickrow"><input type="radio" name="sShape" id="sShapeWeekly" value="weekly_grand"><span>A weekly prize draw, plus a grand prize at the end</span></label>
+          <div id="weeklyWrap" class="hidden" style="margin-top:6px">
+            <div class="two">
+              <div class="field"><label for="sWDay">Weekly draw day</label><select id="sWDay"><option value="1">Monday</option><option value="2">Tuesday</option><option value="3">Wednesday</option><option value="4">Thursday</option><option value="5" selected>Friday</option><option value="6">Saturday</option><option value="0">Sunday</option></select></div>
+              <div class="field"><label for="sWTime">Weekly draw time</label><input type="time" id="sWTime" value="19:00"></div>
+            </div>
+            <div class="lbl">Weekly prize, the same each week</div>
+            <div class="prize" id="sWPrize"><input type="text" class="pt" id="sWPrizeT" maxlength="120" placeholder="Prize, for example a $50 bar tab"><input type="number" class="pv" id="sWPrizeV" min="0" step="1" placeholder="Value $"></div>
+            <label class="tickrow" style="margin-top:10px"><input type="checkbox" id="sWStay" checked><span>Weekly winners stay in for later weeks and the grand prize</span></label>
+          </div>
+          <div class="lbl" style="margin-top:6px" id="prizesLbl">Prizes, in the order they are drawn</div>
           <div id="prizes"></div>
           <button type="button" class="btn ghost" id="addPrize" style="margin-bottom:16px">Add another prize</button>
           <div class="two">
@@ -420,6 +432,10 @@
           <div class="stats" style="grid-template-columns:repeat(2,minmax(0,1fr))">
             <div class="stat"><div class="k">Entries in the draw</div><div class="v g" id="dsEntries">0</div></div>
             <div class="stat"><div class="k">People</div><div class="v" id="dsPeople">0</div></div>
+          </div>
+          <div id="weekCard" class="hidden" style="margin-bottom:14px">
+            <div class="lbl">Weekly draws</div>
+            <ul class="hist" id="weekList"></ul>
           </div>
           <div id="drawWarn" class="warn hidden" style="margin-bottom:12px"></div>
           <button type="button" class="btn pink big addbtn" id="drawBtn">Draw the winner</button>
@@ -509,7 +525,7 @@
   // ---------------- loading the venue's raffle ----------------
   function load(){
     return api("/host/praffle/state", { venue_id:G.venueId }).then(function(d){
-      G.canManage=!!d.can_manage; G.isAdmin=!!d.is_admin; G.form=d.form||null; G.raffle=d.raffle; G.totals=d.totals||null; G.recent=d.recent||[]; G.draws=d.draws||[]; G.openMsg=d.open_message||"";
+      G.canManage=!!d.can_manage; G.isAdmin=!!d.is_admin; G.form=d.form||null; G.raffle=d.raffle; G.totals=d.totals||null; G.recent=d.recent||[]; G.draws=d.draws||[]; G.weekly=d.weekly||[]; G.openMsg=d.open_message||"";
       if(d.venue){ G.venue=Object.assign({}, G.venue||{}, d.venue); G.slug=d.venue.slug||G.slug; }
       show("loadingView",false); show("offView",false); show("mainView",true);
       document.querySelectorAll("#tabs .mgr").forEach(function(b){ b.classList.toggle("hidden", !G.canManage); });
@@ -754,14 +770,19 @@
         $("sStart").value=localDay(r.starts_at); $("sEnd").value=localDay(r.closes_at); $("sEndTime").value=localTime(r.closes_at);
         $("sDrawOn").value=localDay(r.draw_at); $("sDrawTime").value=localTime(r.draw_at);
         $("sCap").value=r.daily_cap||"";
+        var wk=r.shape==="weekly_grand"; $("sShapeWeekly").checked=wk; $("sShapeOne").checked=!wk;
+        if(wk){ $("sWDay").value=String(r.weekly_dow); $("sWTime").value=r.weekly_time||"19:00"; var wp=r.weekly_prize||{};
+          $("sWPrizeT").value=wp.title||""; $("sWPrizeV").value=(wp.value_cents!=null?Math.round(wp.value_cents/100):""); $("sWStay").checked=r.weekly_winners_stay_in!==false; }
         (r.prizes&&r.prizes.length?r.prizes:[null]).forEach(prizeRow);
       } else {
         var today=dayStr(new Date());
         $("sName").value="";
         $("sStart").value=today; $("sEnd").value=addMonths(today,6); $("sEndTime").value="23:59"; $("sDrawOn").value=addDays($("sEnd").value,1); $("sDrawTime").value="19:00";
         $("sCap").value="";
+        $("sShapeOne").checked=true; $("sShapeWeekly").checked=false; $("sWDay").value="5"; $("sWTime").value="19:00"; $("sWPrizeT").value=""; $("sWPrizeV").value=""; $("sWStay").checked=true;
         prizeRow(null);
       }
+      showShape();
     }
     $("tzNote").textContent="Times are "+tzWords()+" time, where the venue is.";
     G.setupLocked=termsLocked;
@@ -771,7 +792,7 @@
     }
     $("saveBtn").textContent=(r?"Save changes":"Start the raffle")+venueWord();
     $("saveBtn").disabled=termsLocked;
-    document.querySelectorAll("#tab-setup input, #tab-setup textarea").forEach(function(i){ i.disabled=termsLocked; });
+    document.querySelectorAll("#tab-setup input, #tab-setup textarea, #tab-setup select").forEach(function(i){ i.disabled=termsLocked; });
     $("setupMsg").textContent = locked ? "This raffle has been drawn, so its settings are part of the record." : (started ? "Started. The dates, prizes and terms are locked. To change them, contact venueplay on 07 5228 3667. "+SUPPORT_HOURS_LINE : "");
     show("saveBtn", !started);
     show("reasonWrap", !!(G.isAdmin && r && r.status==="open"));
@@ -781,6 +802,12 @@
   }
   /* What the venue answers, and nothing else: the promoter and the draw place come from the venue record and the
      terms are written by venueplay (Dean, 2 Dec 2026). */
+  function showShape(){
+    var wk=$("sShapeWeekly").checked;
+    show("weeklyWrap", wk);
+    $("prizesLbl").textContent = wk ? "Grand prize, drawn at the end (add more in the order they are drawn)" : "Prizes, in the order they are drawn";
+  }
+  $("sShapeOne").addEventListener("change", showShape); $("sShapeWeekly").addEventListener("change", showShape);
   function setupBody(){
     var prizes=[]; Array.prototype.forEach.call($("prizes").children, function(row){
       var t=row.querySelector(".pt").value.trim(), v=row.querySelector(".pv").value;
@@ -788,7 +815,11 @@
     });
     return { venue_id:G.venueId, raffle_id:G.raffle?G.raffle.id:undefined, name:$("sName").value.trim(), prizes:prizes,
       starts_on:$("sStart").value, ends_on:$("sEnd").value, ends_time:$("sEndTime").value||"23:59",
-      draw_on:$("sDrawOn").value, draw_time:$("sDrawTime").value||"19:00", daily_cap:$("sCap").value };
+      draw_on:$("sDrawOn").value, draw_time:$("sDrawTime").value||"19:00", daily_cap:$("sCap").value,
+      shape:$("sShapeWeekly").checked?"weekly_grand":undefined,
+      weekly_dow:$("sShapeWeekly").checked?$("sWDay").value:undefined, weekly_time:$("sShapeWeekly").checked?($("sWTime").value||""):undefined,
+      weekly_prize:$("sShapeWeekly").checked?{ title:$("sWPrizeT").value.trim(), value_cents:($("sWPrizeV").value!==""&&+$("sWPrizeV").value>=0)?Math.round(+$("sWPrizeV").value*100):null }:undefined,
+      weekly_winners_stay_in:$("sShapeWeekly").checked?$("sWStay").checked:undefined };
   }
   function tzWords(){ var z=venueTz(); return (z.split("/").pop()||z).replace(/_/g," "); }
   /* THE TERMS BEFORE THE START. The Worker writes them (preview: true validates like a save and writes nothing), so the
@@ -851,11 +882,21 @@
     else if(next<0) warn="Every prize has been drawn.";
     show("drawWarn", !!warn); $("drawWarn").textContent=warn;
     $("drawBtn").disabled = G.busy || open || next<0;
-    $("drawBtn").textContent = next<0 ? "All prizes drawn" : ("Draw "+(prizes.length>1?"prize "+(next+1)+": "+prizes[next].title:"the winner")+venueWord());
+    var wk=r.shape==="weekly_grand";
+    $("drawBtn").textContent = next<0 ? "All prizes drawn" : ("Draw "+(prizes.length>1?(wk?"grand prize ":"prize ")+(next+1)+": "+prizes[next].title:(wk?"the grand prize":"the winner"))+venueWord());
+    show("weekCard", wk && !!(G.weekly&&G.weekly.length));
+    var wl=$("weekList"); wl.innerHTML="";
+    (wk?(G.weekly||[]):[]).forEach(function(w){
+      var li=document.createElement("li");
+      li.innerHTML='<span><b style="color:#fff">'+esc(when(w.at,true))+'</b><br><span class="note">'+(w.status==="drawn"?("Won by "+esc(w.winner||"")):(w.status==="due"?"Ready to draw":"Upcoming"))+'</span></span>'+
+        (w.status==="due"?'<button type="button" class="undo" data-week="'+esc(w.week)+'">Draw this week</button>':'');
+      wl.appendChild(li);
+    });
     var ul=$("drawHist"); ul.innerHTML="";
     (G.draws||[]).forEach(function(d){
       var li=document.createElement("li");
-      li.innerHTML='<span><b style="color:#fff">'+esc(d.winner_name)+'</b> <span class="mono note">ending '+esc(d.phone_last3)+'</span><br><span class="note">'+esc(d.prize||"")+' &middot; '+esc(when(d.drawn_at,true))+'</span>'+
+      var rw=/^w:(\d{4}-\d{2}-\d{2})$/.exec(String(d.round||"")), rl=rw?("Weekly draw "+rw[1].split("-").reverse().join("/")+": "):((G.raffle&&G.raffle.shape==="weekly_grand")?"Grand prize: ":"");
+      li.innerHTML='<span><b style="color:#fff">'+esc(d.winner_name)+'</b> <span class="mono note">ending '+esc(d.phone_last3)+'</span><br><span class="note">'+esc(rl+(d.prize||""))+' &middot; '+esc(when(d.drawn_at,true))+'</span>'+
         (d.outcome==="redrawn"?'<br><span class="note" style="color:var(--roll)">Redrawn: '+esc(d.redraw_reason||"")+'</span>':'')+'</span>'+
         (d.outcome==="drawn"?'<button type="button" class="undo" data-redraw="'+esc(d.id)+'">Redraw</button>':'');
       ul.appendChild(li);
@@ -864,20 +905,29 @@
   }
   $("drawBtn").addEventListener("click", function(){
     if(G.busy || !G.raffle) return;
-    vpAsk("Draw now?\n\nThe winner is picked on the venueplay server from "+n((G.totals||{}).entries)+" entries and shown on the TV. It is recorded and cannot be undone.", { yes:"Draw", no:"Not yet" }).then(function(yes){
+    runDraw("/host/praffle/draw", { venue_id:G.venueId, raffle_id:G.raffle.id }, "Draw now?\n\nThe winner is picked on the venueplay server from "+n((G.totals||{}).entries)+" entries and shown on the TV. It is recorded and cannot be undone.", null);
+  });
+  /* A WEEKLY DRAW: the same server pick, TV spin and winner card as the grand prize, for one week. */
+  $("weekList").addEventListener("click", function(e){
+    var b=e.target.closest("[data-week]"); if(!b || G.busy || !G.raffle) return;
+    runDraw("/host/praffle/draw-week", { venue_id:G.venueId, raffle_id:G.raffle.id, week:b.getAttribute("data-week") },
+      "Draw this week's prize now?\n\nThe winner is picked on the venueplay server from every entry made before this week's draw time, and shown on the TV. It is recorded and cannot be undone.", "Weekly winner");
+  });
+  function runDraw(path, reqBody, askText, eyeText){
+    vpAsk(askText, { yes:"Draw", no:"Not yet" }).then(function(yes){
       if(!yes) return;
       G.busy=true; renderDraw(); $("drawMsg").textContent="Drawing…"; $("drawMsg").style.color="var(--muted)"; show("winnerCard",false);
       var spinSecs=6, t0=Date.now();
       G.tvRound={ phase:"drawing", entriesTotal:(G.totals||{}).entries|0 };
       wallSend({ t:"mode", mode:"members" });
       tvDrawing();
-      api("/host/praffle/draw", { venue_id:G.venueId, raffle_id:G.raffle.id }).then(function(res){
+      api(path, reqBody).then(function(res){
         var wait=Math.max(0, spinSecs*1000-(Date.now()-t0));
         setTimeout(function(){
           G.busy=false; $("drawMsg").textContent="";
           var d=res.draw; G.tvRound={ phase:"winner", draw:d, prizeNo:(d.prize_index|0)+1, entriesTotal:d.entries_total };
           tvWinner();
-          $("wEye").textContent=(((G.raffle.prizes||[]).length>1)?("Prize "+((d.prize_index|0)+1)+" winner"):"Winner");
+          $("wEye").textContent=eyeText || (((G.raffle.prizes||[]).length>1)?("Prize "+((d.prize_index|0)+1)+" winner"):"Winner");
           $("wName").textContent=d.winner_name; $("wPrize").textContent=d.prize||"";
           $("wOdds").textContent=n(d.winner_entries)+" of "+n(d.entries_total)+" entries, from "+n(d.entrants_total)+" people.";
           var c=d.contact||{};
@@ -890,7 +940,7 @@
         G.busy=false; G.tvRound=null; wallSend({ t:"idle" }); $("drawMsg").style.color=""; $("drawMsg").textContent=e.message; renderDraw();
       });
     });
-  });
+  }
   $("drawHist").addEventListener("click", function(e){
     var b=e.target.closest("[data-redraw]"); if(!b) return;
     vpAskText("Why is this prize being redrawn?\n\nFor example: no answer after 14 days, or not eligible. It goes on the draw record.", "", { yes:"Redraw", no:"Cancel" }).then(function(why){

@@ -813,6 +813,7 @@ export default {
       if (method === 'POST' && path === '/host/praffle/close')    return await handlePraffleClose(request, env, json);
       if (method === 'POST' && path === '/host/praffle/draw')     return await handlePraffleDraw(request, env, json);
       if (method === 'POST' && path === '/host/praffle/redraw')   return await handlePraffleRedraw(request, env, json);
+      if (method === 'POST' && path === '/host/praffle/draw-week') return await handlePraffleDrawWeek(request, env, json);
       if (method === 'POST' && path === '/host/gaming/declare')       return await handleGamingDeclare(request, env, json);
       if (method === 'POST' && path === '/admin/sweep-sessions')      return await handleAdminSweep(request, env, json);
       if (method === 'POST' && path === '/host/members/roster')       return await handleMembersRoster(request, env, json);
@@ -14551,16 +14552,20 @@ function purchaseRaffleTerms(r, venue) {
     'and no purchase of alcohol is needed to enter. Staff add the entry at the time of purchase using the entrant\'s mobile number.');
   lines.push('5. ' + (r.daily_cap ? ('An entrant may earn no more than ' + r.daily_cap + ' ' + (r.daily_cap === 1 ? 'entry' : 'entries') + ' a day.')
                                   : 'There is no limit on the number of entries an entrant may earn.'));
-  if (!prizes.length) {
+  if (r.shape === 'weekly_grand') {
+    praffleWeeklyTermLines(r, venue, prizes, where).forEach(function (l) { lines.push(l); });
+  } else if (!prizes.length) {
     lines.push('6. The prize is as advertised in the venue.');
   } else if (prizes.length === 1) {
     lines.push('6. The prize is ' + prizeWords(prizes[0]) + '.');
   } else {
     lines.push('6. The prizes, drawn in this order, are: ' + prizes.map(function (p, i) { return (i + 1) + ') ' + prizeWords(p); }).join('; ') + '.');
   }
-  lines.push('7. The draw takes place at ' + where + ' on ' + praffleLocalWords(r.draw_at, tz, true) +
-    '. It is drawn by computer on the venueplay server: every entry has an equal chance, so each entrant\'s chance is in proportion to their entries. ' +
-    (prizes.length > 1 ? 'Each entrant can win only one prize.' : 'There is one winner.'));
+  if (r.shape !== 'weekly_grand') {
+    lines.push('7. The draw takes place at ' + where + ' on ' + praffleLocalWords(r.draw_at, tz, true) +
+      '. It is drawn by computer on the venueplay server: every entry has an equal chance, so each entrant\'s chance is in proportion to their entries. ' +
+      (prizes.length > 1 ? 'Each entrant can win only one prize.' : 'There is one winner.'));
+  }
   lines.push('8. Winners will be contacted by phone, and by email if they gave one, within 2 business days of the draw, and the winner\'s first name and last initial may be shown in the venue.');
   lines.push('9. If a winner cannot be contacted within 14 days, or is not eligible, the prize is redrawn at the same place at the same time 14 days after the draw.');
   lines.push('10. Prizes are not transferable and cannot be exchanged for cash. The promoter may substitute a prize of equal or greater value if a prize becomes unavailable.');
@@ -14573,6 +14578,93 @@ function prizeWords(p) {
   const v = p && p.value_cents != null ? (' (valued at $' + (p.value_cents / 100).toLocaleString('en-AU', { maximumFractionDigits: 2 }) + ')') : '';
   return t + v;
 }
+
+/* =====================================================================
+ * A WEEKLY PRIZE DRAW PLUS A GRAND PRIZE AT THE END (Stewart, Deepwater Hotel; Dean, 2 Dec 2026; migration 251)
+ * ---------------------------------------------------------------------
+ * One raffle, one set of entries. Every week on the day and at the time the venue chose, one weekly prize is
+ * drawn from EVERY entry earned since the start up to that moment (entries keep adding up per customer for the
+ * whole raffle, never reset). At the end the grand prize(s) are drawn from every entry, as before. A weekly
+ * winner stays in for later weeks and the grand prize unless the venue said otherwise at set-up
+ * (weekly_winners_stay_in, default true). The schedule is fixed when the raffle starts (it is in the terms):
+ * the venue cannot skip, move or cancel a week; a week drawn late is still cut at its own time, so a late
+ * draw is the same draw. Existing raffles read as shape 'single' and nothing about them moves.
+ * Before migration 251 the extra columns do not exist: every read of them is best effort and a raffle without
+ * them is a single-draw raffle.
+ * ===================================================================== */
+const PRAFFLE_WEEK_COLS = 'shape,weekly_dow,weekly_time,weekly_prize,weekly_winners_stay_in';
+const PRAFFLE_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+async function praffleWithWeekly(env, r) {
+  if (!r) return r;
+  let w = null;
+  try { w = (await sbGet(env, 'vp_purchase_raffles', 'id=eq.' + enc(r.id) + '&select=' + PRAFFLE_WEEK_COLS + '&limit=1'))[0] || null; }
+  catch (e) { w = null; }   // before migration 251: a single-draw raffle
+  r.shape = (w && w.shape === 'weekly_grand') ? 'weekly_grand' : 'single';
+  if (r.shape === 'weekly_grand') {
+    r.weekly_dow = w.weekly_dow; r.weekly_time = w.weekly_time; r.weekly_prize = w.weekly_prize || null;
+    r.weekly_winners_stay_in = w.weekly_winners_stay_in !== false;
+  }
+  return r;
+}
+/* Every weekly draw of a weekly raffle: [{ week: 'YYYY-MM-DD' (the venue's date), at: UTC ISO }], from the
+   first chosen weekday at or after the start to the last one at or before entries close. */
+function praffleWeeks(r, tz) {
+  if (!r || r.shape !== 'weekly_grand' || r.weekly_dow == null || !r.weekly_time) return [];
+  const startMs = new Date(r.starts_at).getTime(), closeMs = new Date(r.closes_at).getTime();
+  if (!(startMs < closeMs)) return [];
+  const out = [];
+  let day = praffleLocalDay(tz, startMs);
+  for (let i = 0; i < 400; i++) {
+    const p = day.split('-').map(Number);
+    const dow = new Date(Date.UTC(p[0], p[1] - 1, p[2])).getUTCDay();
+    if (dow === +r.weekly_dow) {
+      const at = praffleLocalToIso(day, r.weekly_time, tz);
+      const ms = at ? new Date(at).getTime() : NaN;
+      if (ms > closeMs) break;
+      if (ms >= startMs) out.push({ week: day, at: at });
+    }
+    const nd = new Date(Date.UTC(p[0], p[1] - 1, p[2] + 1));
+    day = nd.getUTCFullYear() + '-' + String(nd.getUTCMonth() + 1).padStart(2, '0') + '-' + String(nd.getUTCDate()).padStart(2, '0');
+    if (new Date(praffleLocalToIso(day, '00:00', tz)).getTime() > closeMs) break;
+  }
+  return out;
+}
+function praffleWeekWords(week) {
+  const p = String(week).split('-').map(Number);
+  return new Date(Date.UTC(p[0], p[1] - 1, p[2])).toLocaleDateString('en-AU', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+}
+function praffleTimeWords(hhmm) {
+  const m = /^(\d{1,2}):(\d{2})/.exec(String(hhmm || ''));
+  if (!m) return String(hhmm || '');
+  const h = +m[1], ap = h >= 12 ? 'pm' : 'am', h12 = (h % 12) || 12;
+  return h12 + ':' + m[2] + ' ' + ap;
+}
+function praffleWeeklyTermLines(r, venue, prizes, where) {
+  const tz = venue && venue.timezone;
+  const weeks = praffleWeeks(r, tz);
+  const day = PRAFFLE_DAYS[+r.weekly_dow] || 'week';
+  const first = weeks[0], last = weeks[weeks.length - 1];
+  const grand = !prizes.length ? 'the grand prize as advertised in the venue'
+    : prizes.length === 1 ? 'a grand prize of ' + prizeWords(prizes[0])
+    : 'grand prizes, drawn in this order, of ' + prizes.map(function (p, i) { return (i + 1) + ') ' + prizeWords(p); }).join('; ');
+  const out = [];
+  out.push('6. Each week there is a weekly prize of ' + prizeWords(r.weekly_prize || {}) + ', drawn every ' + day + ' at ' + praffleTimeWords(r.weekly_time) +
+    (first ? ' from ' + praffleWeekWords(first.week) + ' to ' + praffleWeekWords(last.week) + ' (' + weeks.length + ' weekly ' + (weeks.length === 1 ? 'draw' : 'draws') + ')' : '') +
+    '. At the end there is ' + grand + '.');
+  out.push('7. Each weekly draw takes place at ' + where + ' at the time above, from every entry earned from the start of the promotion up to that time. ' +
+    'The grand prize draw takes place at ' + where + ' on ' + praffleLocalWords(r.draw_at, tz, true) + ', from every entry earned during the promotion. ' +
+    'Every draw is made by computer on the venueplay server: every entry has an equal chance, so each entrant\'s chance is in proportion to their entries. ' +
+    (r.weekly_winners_stay_in === false ? 'A weekly winner\'s entries leave the draw for later weekly draws and the grand prize.'
+      : 'Weekly winners remain in the draw for later weekly draws and the grand prize, so one entrant can win more than one prize.') +
+    (prizes.length > 1 ? ' Each entrant can win only one of the grand prizes.' : ''));
+  return out;
+}
+/* A draws read that also asks for the round when the column is there (migration 251), and without it before. */
+async function praffleDrawsGet(env, qs, cols) {
+  try { return await sbGet(env, 'vp_purchase_raffle_draws', qs + '&select=' + cols + ',round'); }
+  catch (e) { return (await sbGet(env, 'vp_purchase_raffle_draws', qs + '&select=' + cols)).map(function (d) { d.round = 'grand'; return d; }); }
+}
+function praffleIsGrand(d) { return !d.round || d.round === 'grand'; }
 
 /* WHERE THE DRAW HAPPENS, FROM THE VENUE RECORD (Dean, 2 Dec 2026: "the draw is on the venue's TV"; never a question).
    The terms still name a place, filled here: the venue's name, then its state and postcode when the record has them
@@ -14648,7 +14740,7 @@ async function praffleEntrantCount(env, entrantId) {
 function praffleDrawOut(d, withContact, entrant) {
   const o = { id: d.id, prize_index: d.prize_index, prize: d.prize_text, winner_name: d.winner_name, phone_last3: d.phone_last3,
     winner_entries: d.winner_entries, entries_total: d.entries_total, entrants_total: d.entrants_total, pick_index: d.pick_index,
-    outcome: d.outcome, redraw_reason: d.redraw_reason || null, drawn_at: d.drawn_at, drawn_by_name: d.drawn_by_name || null };
+    outcome: d.outcome, redraw_reason: d.redraw_reason || null, drawn_at: d.drawn_at, drawn_by_name: d.drawn_by_name || null, round: d.round || 'grand' };
   if (withContact && entrant) {
     o.contact = { first_name: entrant.first_name, last_name: entrant.last_name, phone: praffleShowPhone(entrant.phone), email: entrant.email || '' };
   }
@@ -14662,7 +14754,7 @@ async function handlePraffleState(request, env, json) {
   const g = await praffleGate(env, authUserId, String(b.venue_id || '').trim(), false);
   const tz = g.venue.timezone;
   const list = await sbGet(env, 'vp_purchase_raffles', 'venue_id=eq.' + enc(g.venue.id) + '&status=neq.archived&select=' + PRAFFLE_COLS + '&order=created_at.desc&limit=1');
-  const r = list[0] || null;
+  const r = await praffleWithWeekly(env, list[0] || null);
   const out = { enabled: true, can_manage: g.canManage, is_admin: !!g.staff.is_admin, form: praffleFormFields(await praffleVenueCfg(env, g.venue.id)), venue: { id: g.venue.id, name: g.venue.name, slug: g.venue.slug, timezone: tz || null },
     today: praffleLocalDay(tz), raffle: null };
   if (!r) return json(out);
@@ -14690,6 +14782,13 @@ async function handlePraffleState(request, env, json) {
     const who = {};
     if (wids.length) (await sbGet(env, 'vp_purchase_raffle_entrants', 'id=in.(' + wids.map(enc).join(',') + ')&select=id,first_name,last_name,phone,email')).forEach(function (p) { who[p.id] = p; });
     out.draws = draws.map(function (d) { return praffleDrawOut(d, d.outcome === 'drawn', who[d.entrant_id]); });
+    if (r.shape === 'weekly_grand') {
+      const now = Date.now();
+      out.weekly = praffleWeeks(r, tz).map(function (w) {
+        const won = draws.filter(function (d) { return d.round === 'w:' + w.week && d.outcome === 'drawn'; })[0];
+        return { week: w.week, at: w.at, status: won ? 'drawn' : (new Date(w.at).getTime() <= now ? 'due' : 'upcoming'), winner: won ? won.winner_name : null };
+      });
+    }
   }
   return json(out);
 }
@@ -14704,7 +14803,7 @@ async function handlePraffleSave(request, env, json) {
   let lockReason = null;
   const preview = b.preview === true;   // "show me the terms": validated like a save, nothing written, nothing audited
   if (b.raffle_id) {
-    prior = JSON.parse(JSON.stringify(await praffleLoad(env, String(b.raffle_id))));   // a copy: the audit compares before with after
+    prior = JSON.parse(JSON.stringify(await praffleWithWeekly(env, await praffleLoad(env, String(b.raffle_id)))));   // a copy: the audit compares before with after
     if (prior.venue_id !== g.venue.id) throw httpError(404, 'That raffle was not found.');
     if (prior.status !== 'open') return json({ error: 'This raffle has been drawn, so its settings are part of the record and cannot change.' }, 409);
     /* Dean 14 Nov: once a raffle has started, or has any entry (voided or not), its terms are locked for a venue login. Only HQ changes them, with a reason. */
@@ -14739,6 +14838,22 @@ async function handlePraffleSave(request, env, json) {
   if (new Date(closesAt) <= new Date(startsAt)) return json({ error: 'The end date has to be after the start date.' }, 400);
   if (new Date(closesAt).getTime() <= Date.now()) return json({ error: 'That closing date and time has already passed. Choose one in the future.' }, 400);
   if (new Date(drawAt) < new Date(closesAt)) return json({ error: 'The draw has to be at or after the time entries close.' }, 400);
+  /* THE SHAPE: one draw at the end (as always), or a weekly prize draw plus a grand prize at the end. */
+  const weekly = b.shape === 'weekly_grand';
+  let wk = null;
+  if (weekly) {
+    const dow = parseInt(b.weekly_dow, 10);
+    const wt = /^(\d{1,2}):(\d{2})$/.exec(String(b.weekly_time || ''));
+    if (!(dow >= 0 && dow <= 6) || String(b.weekly_dow).trim() === '') return json({ error: 'Choose the day of the week for the weekly draw.' }, 400);
+    if (!wt || +wt[1] > 23 || +wt[2] > 59) return json({ error: 'Check the time of the weekly draw.' }, 400);
+    const wp = b.weekly_prize || {};
+    const wtitle = praffleCleanText(wp.title, 120);
+    if (!wtitle) return json({ error: 'Add the weekly prize, for example a $50 bar tab.' }, 400);
+    let wcents = null;
+    if (wp.value_cents != null && wp.value_cents !== '') { const n = parseInt(wp.value_cents, 10); if (n >= 0 && n <= 100000000) wcents = n; }
+    wk = { shape: 'weekly_grand', weekly_dow: dow, weekly_time: String(+wt[1]).padStart(2, '0') + ':' + wt[2],
+      weekly_prize: { title: wtitle, value_cents: wcents }, weekly_winners_stay_in: b.weekly_winners_stay_in !== false };
+  }
   let cap = null;
   if (b.daily_cap != null && b.daily_cap !== '' && b.daily_cap !== 0 && b.daily_cap !== '0') {
     cap = parseInt(b.daily_cap, 10);
@@ -14753,6 +14868,11 @@ async function handlePraffleSave(request, env, json) {
     prizes: prizes, starts_at: startsAt, closes_at: closesAt, draw_at: drawAt,
     draw_place: prior ? (prior.draw_place || praffleDrawPlace(g.venue)) : praffleCleanText(praffleDrawPlace(g.venue), 200),
     daily_cap: cap, updated_at: new Date().toISOString() };
+  /* The weekly columns are written only for a weekly raffle, or to turn one back into a single draw, so a
+     single-draw save never names a column a database before migration 251 does not have. */
+  if (wk) Object.assign(row, wk);
+  else if (prior && prior.shape === 'weekly_grand') row.shape = 'single';
+  if (wk && !praffleWeeks(row, tz).length) return json({ error: 'No ' + PRAFFLE_DAYS[wk.weekly_dow] + ' falls between the start and the close, so there would be no weekly draw. Choose another day or longer dates.' }, 400);
   row.terms_text = purchaseRaffleTerms(row, g.venue);
   if (preview) return json({ ok: true, preview: true, terms_text: row.terms_text });
   let saved;
@@ -15025,14 +15145,18 @@ async function handlePraffleDraw(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);
   const b = await readJson(request);
   const g = await praffleGate(env, authUserId, String(b.venue_id || '').trim(), true);
-  const r = await praffleLoad(env, String(b.raffle_id || ''));
+  const r = await praffleWithWeekly(env, await praffleLoad(env, String(b.raffle_id || '')));
   if (r.venue_id !== g.venue.id) throw httpError(404, 'That raffle was not found.');
   if (Date.now() < new Date(r.closes_at).getTime()) {
     return json({ error: 'Entries are still open until ' + praffleLocalWords(r.closes_at, g.venue.timezone, true) + '. A started raffle runs to its end date, so the draw can be made after that. To close it early, contact venueplay on 07 5228 3667. ' + VP_SUPPORT_HOURS_LINE }, 409);
   }
   const prizes = Array.isArray(r.prizes) && r.prizes.length ? r.prizes : [{ title: 'Prize' }];
-  const draws = await sbGet(env, 'vp_purchase_raffle_draws', 'raffle_id=eq.' + enc(r.id) + '&select=id,prize_index,entrant_id,outcome,drawn_at,redrawn_at&order=drawn_at.desc,id.desc');
-  const latest = draws.reduce(function (m, d) { return Math.max(m, new Date(d.drawn_at).getTime() || 0, new Date(d.redrawn_at || 0).getTime() || 0); }, 0);
+  const isWeekly = r.shape === 'weekly_grand';
+  const every = isWeekly ? await praffleDrawsGet(env, 'raffle_id=eq.' + enc(r.id) + '&order=drawn_at.desc,id.desc', 'id,prize_index,entrant_id,outcome,drawn_at,redrawn_at')
+                         : await sbGet(env, 'vp_purchase_raffle_draws', 'raffle_id=eq.' + enc(r.id) + '&select=id,prize_index,entrant_id,outcome,drawn_at,redrawn_at&order=drawn_at.desc,id.desc');
+  /* A weekly raffle: the grand prizes are their own round. Weekly winners stay in unless the venue said otherwise. */
+  const draws = isWeekly ? every.filter(praffleIsGrand) : every;
+  const latest = every.reduce(function (m, d) { return Math.max(m, new Date(d.drawn_at).getTime() || 0, new Date(d.redrawn_at || 0).getTime() || 0); }, 0);
   if (latest && Date.now() - latest < PRAFFLE_DRAW_HOLD_MS) return json({ error: 'A draw has just been made. Give it a few seconds.' }, 429);
   const won = {};
   draws.forEach(function (d) { if (d.outcome === 'drawn') won[d.prize_index] = true; });
@@ -15040,6 +15164,9 @@ async function handlePraffleDraw(request, env, json) {
   for (let i = 0; i < prizes.length; i++) { if (!won[i]) { prizeIndex = i; break; } }
   if (prizeIndex < 0) return json({ error: 'Every prize has been drawn.' }, 409);
   const out = draws.map(function (d) { return d.entrant_id; }).filter(Boolean);
+  if (isWeekly && r.weekly_winners_stay_in === false) {
+    every.forEach(function (d) { if (!praffleIsGrand(d) && d.outcome === 'drawn' && d.entrant_id && out.indexOf(d.entrant_id) < 0) out.push(d.entrant_id); });
+  }
   let pool = 'raffle_id=eq.' + enc(r.id) + '&voided_at=is.null';
   if (out.length) pool += '&entrant_id=not.in.(' + out.map(enc).join(',') + ')';
   const n = await sbCount(env, 'vp_purchase_raffle_entries', pool + '&select=id');
@@ -15077,6 +15204,62 @@ async function handlePraffleDraw(request, env, json) {
   return json({ ok: true, all_drawn: allDone, draw: praffleDrawOut(saved, true, person), prizes_left: prizes.length - Object.keys(won).length - 1 });
 }
 
+/* POST /host/praffle/draw-week { venue_id, raffle_id, week: 'YYYY-MM-DD' } : ONE WEEKLY DRAW of a weekly raffle.
+
+   Open from that week's set time (never before), while entries are still coming in. The pool is every live entry
+   made BEFORE that time, so pressing Draw late draws the same pool it would have at the time. A weekly winner of an
+   earlier week stays in unless the venue set weekly_winners_stay_in false; this week's redrawn winner never comes
+   back for this week. Same CSPRNG (randInt), same count-then-offset read, same record and audit as the grand draw.
+   One winner per week is held by migration 251's unique index on (raffle_id, round, prize_index). */
+async function handlePraffleDrawWeek(request, env, json) {
+  const authUserId = await verifyHostJwt(request, env);
+  const b = await readJson(request);
+  const g = await praffleGate(env, authUserId, String(b.venue_id || '').trim(), true);
+  const r = await praffleWithWeekly(env, await praffleLoad(env, String(b.raffle_id || '')));
+  if (r.venue_id !== g.venue.id) throw httpError(404, 'That raffle was not found.');
+  if (r.shape !== 'weekly_grand') return json({ error: 'This raffle has one draw at the end, not weekly draws.' }, 409);
+  const tz = g.venue.timezone;
+  const w = praffleWeeks(r, tz).filter(function (x) { return x.week === String(b.week || ''); })[0];
+  if (!w) return json({ error: 'That is not one of this raffle\'s weekly draws.' }, 404);
+  if (Date.now() < new Date(w.at).getTime()) return json({ error: 'This week\'s draw opens at ' + praffleLocalWords(w.at, tz, true) + '.' }, 409);
+  const round = 'w:' + w.week;
+  const every = await praffleDrawsGet(env, 'raffle_id=eq.' + enc(r.id) + '&order=drawn_at.desc,id.desc', 'id,prize_index,entrant_id,outcome,drawn_at,redrawn_at');
+  const latest = every.reduce(function (m, d) { return Math.max(m, new Date(d.drawn_at).getTime() || 0, new Date(d.redrawn_at || 0).getTime() || 0); }, 0);
+  if (latest && Date.now() - latest < PRAFFLE_DRAW_HOLD_MS) return json({ error: 'A draw has just been made. Give it a few seconds.' }, 429);
+  if (every.some(function (d) { return d.round === round && d.outcome === 'drawn'; })) return json({ error: 'This week\'s prize has been drawn. The winner is on the draw list.', already_drawn: true }, 409);
+  const out = [];
+  every.forEach(function (d) {
+    if (!d.entrant_id) return;
+    if (d.round === round) out.push(d.entrant_id);                                                          // this week's redrawn winner
+    else if (r.weekly_winners_stay_in === false && !praffleIsGrand(d) && d.outcome === 'drawn') out.push(d.entrant_id);
+  });
+  let pool = 'raffle_id=eq.' + enc(r.id) + '&voided_at=is.null&created_at=lt.' + enc(w.at);
+  if (out.length) { pool += '&entrant_id=not.in.(' + out.map(enc).join(',') + ')'; }
+  const n = await sbCount(env, 'vp_purchase_raffle_entries', pool + '&select=id');
+  if (n < 1) return json({ error: 'There were no entries before this week\'s draw time to draw from.' }, 409);
+  const pick = randInt(+n);   // the same rejection-sampled CSPRNG as the grand draw
+  const hit = await sbGet(env, 'vp_purchase_raffle_entries', pool + '&select=id,entrant_id&order=id.asc&offset=' + pick + '&limit=1');
+  if (!hit.length) return json({ error: 'The entries changed during the draw. Nothing was recorded; draw again.' }, 409);
+  const person = (await sbGet(env, 'vp_purchase_raffle_entrants', 'id=eq.' + enc(hit[0].entrant_id) + '&select=id,first_name,last_name,phone,email&limit=1'))[0];
+  if (!person) return json({ error: 'The entries changed during the draw. Nothing was recorded; draw again.' }, 409);
+  const people = {};
+  (await sbGetAll(env, 'vp_purchase_raffle_entries', pool + '&select=entrant_id&order=id.asc')).forEach(function (e) { people[e.entrant_id] = (people[e.entrant_id] || 0) + 1; });
+  const row = { raffle_id: r.id, venue_id: g.venue.id, prize_index: 0, prize_text: prizeWords(r.weekly_prize || {}), round: round, pool_cut_at: w.at,
+    entrant_id: person.id, entry_id: hit[0].id, winner_name: formatMemberName(person.first_name, person.last_name, 'abbrev_last'),
+    phone_last3: praffleLast3(person.phone), winner_entries: people[person.id] || 1, entries_total: n, entrants_total: Object.keys(people).length,
+    pick_index: pick, outcome: 'drawn', drawn_by: actorRef(g.staff), drawn_by_name: await praffleStaffName(env, g.staff) };
+  let saved;
+  try {
+    saved = (await sbInsert(env, 'vp_purchase_raffle_draws', row, true))[0];
+  } catch (e) {
+    if (e && e.status === 409) return json({ error: 'This week\'s prize has just been drawn on another screen. Nothing was recorded for this tap; the winner is on the draw list.', already_drawn: true }, 409);
+    throw e;
+  }
+  await praffleAudit(env, g.staff, 'purchase_raffle_weekly_drawn', g.venue.id, { raffle_id: r.id, draw_id: saved.id, round: round, pool_cut_at: w.at,
+    prize: row.prize_text, winner: row.winner_name, entries_total: n, entrants_total: row.entrants_total, pick_index: pick });
+  return json({ ok: true, week: w.week, draw: praffleDrawOut(saved, true, person) });
+}
+
 /* POST /host/praffle/redraw { venue_id, draw_id, reason } : the winner could not be contacted or
    is not eligible. The draw stays on the record as redrawn, with the reason; the prize goes back
    in and the next Draw picks again without them. */
@@ -15088,15 +15271,15 @@ async function handlePraffleRedraw(request, env, json) {
   assertUuid(id, 'draw_id');
   const reason = praffleCleanText(b.reason, 300);
   if (!reason) return json({ error: 'Say why the prize is being redrawn. It goes on the draw record.' }, 400);
-  const d = (await sbGet(env, 'vp_purchase_raffle_draws', 'id=eq.' + enc(id) + '&select=id,raffle_id,venue_id,outcome,winner_name,prize_index&limit=1'))[0];
+  const d = (await praffleDrawsGet(env, 'id=eq.' + enc(id) + '&limit=1', 'id,raffle_id,venue_id,outcome,winner_name,prize_index'))[0];
   if (!d || d.venue_id !== g.venue.id) return json({ error: 'That draw was not found.' }, 404);
   if (d.outcome !== 'drawn') return json({ error: 'That draw has already been redrawn.' }, 409);
   const now = new Date().toISOString();
   const changed = await sbPatchReturning(env, 'vp_purchase_raffle_draws', 'id=eq.' + enc(id) + '&outcome=eq.drawn',
     { outcome: 'redrawn', redraw_reason: reason, redrawn_at: now, redrawn_by: actorRef(g.staff) });
   if (!changed.length) return json({ error: 'That draw has already been redrawn.' }, 409);
-  await sbPatch(env, 'vp_purchase_raffles', 'id=eq.' + enc(d.raffle_id) + '&status=eq.drawn', { status: 'open', updated_at: now });
-  await praffleAudit(env, g.staff, 'purchase_raffle_redraw', g.venue.id, { raffle_id: d.raffle_id, draw_id: id, prize_index: d.prize_index, was: d.winner_name, reason: reason });
+  if (praffleIsGrand(d)) await sbPatch(env, 'vp_purchase_raffles', 'id=eq.' + enc(d.raffle_id) + '&status=eq.drawn', { status: 'open', updated_at: now });   // a weekly redraw reopens that week only
+  await praffleAudit(env, g.staff, 'purchase_raffle_redraw', g.venue.id, { raffle_id: d.raffle_id, draw_id: id, prize_index: d.prize_index, round: d.round || 'grand', was: d.winner_name, reason: reason });
   return json({ ok: true });
 }
 
@@ -15105,13 +15288,17 @@ async function handlePraffleRedraw(request, env, json) {
 async function praffleRecordRows(env, venueId) {
   let draws;
   try {
-    draws = await sbGetAll(env, 'vp_purchase_raffle_draws', 'venue_id=eq.' + enc(venueId) + '&select=id,raffle_id,prize_index,prize_text,winner_name,phone_last3,winner_entries,entries_total,entrants_total,pick_index,outcome,redraw_reason,redrawn_at,drawn_at,drawn_by_name&order=drawn_at.asc,id.asc');
+    const cols = 'id,raffle_id,prize_index,prize_text,winner_name,phone_last3,winner_entries,entries_total,entrants_total,pick_index,outcome,redraw_reason,redrawn_at,drawn_at,drawn_by_name';
+    const q = 'venue_id=eq.' + enc(venueId) + '&order=drawn_at.asc,id.asc&select=';
+    try { draws = await sbGetAll(env, 'vp_purchase_raffle_draws', q + cols + ',round'); }
+    catch (e2) { draws = await sbGetAll(env, 'vp_purchase_raffle_draws', q + cols); }   // before migration 251
   } catch (e) { return []; }
   if (!draws.length) return [];
   const names = {};
   (await sbGet(env, 'vp_purchase_raffles', 'venue_id=eq.' + enc(venueId) + '&select=id,name')).forEach(function (r) { names[r.id] = r.name; });
   return draws.map(function (d) {
-    return { when: d.drawn_at || '', game: 'purchase raffle', name: names[d.raffle_id] || 'Purchase raffle',
+    const wk = /^w:(\d{4}-\d{2}-\d{2})$/.exec(String(d.round || ''));
+    return { when: d.drawn_at || '', game: 'purchase raffle', name: (names[d.raffle_id] || 'Purchase raffle') + (wk ? ' (weekly draw, ' + wk[1] + ')' : ''),
       number: 'entry ' + (d.pick_index + 1) + ' of ' + d.entries_total, winner: (d.winner_name || '') + (d.phone_last3 ? ' (mobile ending ' + d.phone_last3 + ')' : ''),
       prize: d.prize_text || '',
       outcome: d.outcome === 'redrawn' ? ('redrawn at ' + (d.redrawn_at || '') + ': ' + (d.redraw_reason || '')) :
