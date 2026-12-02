@@ -459,6 +459,8 @@ var COLUMN_MISSING = { code: '42703', message: 'column vp_purchase_raffles.shape
   show('nor the start date', s.status === 409 && raffle().starts_at === '2026-10-22T13:00:00.000Z' && keptWeekly(), raffle().starts_at);
   s = await setup(Object.assign({}, NOSHAPE, WK, { raffle_id: W1.id, name: 'Summer Purchase Raffle', reason: 'put the name back' }));
   show('HQ with the same schedule and a reason still saves', s.status === 200 && raffle().name === 'Summer Purchase Raffle' && keptWeekly(), JSON.stringify(s.body).slice(0, 200));
+  s = await setup(Object.assign({}, NOSHAPE, WK, { raffle_id: W1.id, weekly_winners_stay_in: false, reason: 'winners out' }));
+  show('once a weekly draw exists, HQ cannot change "weekly winners stay in"', s.status === 409 && /whether weekly winners stay in/.test(s.body.error) && raffle().weekly_winners_stay_in === true, JSON.stringify(s.body));
   ADMIN = false;
   var gd = await call(handlePraffleDraw, { venue_id: VENUE, raffle_id: W1.id });
   show('the grand prize still waits for entries to close', gd.status === 409);
@@ -515,6 +517,45 @@ var COLUMN_MISSING = { code: '42703', message: 'column vp_purchase_raffles.shape
   show('two years of Fridays: 105 weekly draws, in the terms and on the list', s.status === 200 && lw.length === 105 && /\(105 weekly draws\)/.test(raffle().terms_text), lw.length + ' ' + ((raffle() && raffle().terms_text.match(/\(\d+ weekly draws?\)/)) || [''])[0]);
   show('the last week is 7:30 pm Sydney daylight time on Friday 20 October 2028, and a winter week is standard time', lw.length && lw[lw.length - 1].week === '2028-10-20' && lw[lw.length - 1].at === '2028-10-20T08:30:00.000Z' && lw.filter(function (w) { return w.week === '2027-06-04'; })[0].at === '2027-06-04T09:30:00.000Z', JSON.stringify(lw[lw.length - 1]));
   show('no NSW note without a state on the venue record', JSON.stringify(s.body.notes) === '[]', JSON.stringify(s.body.notes));
+
+  print('which errors count as "migration 251 is not there": the error CODE decides (review 2 Dec)');
+  var BODIES = [
+    [400, '{"code":"42703","message":"column vp_purchase_raffles.shape does not exist"}', true],
+    [400, '{"code":"PGRST204","message":"Could not find the \'round\' column of \'vp_purchase_raffle_draws\' in the schema cache"}', true],
+    [404, '{"code":"PGRST205","message":"Could not find the table \'public.vp_purchase_raffles\' in the schema cache (shape)"}', false],
+    [404, '{"code":"42883","message":"function round(text) does not exist"}', false],
+    [503, '<html>503 gateway: shape does not exist, Could not find</html>', false],
+    [500, '{"code":"42703","message":"column vp_purchase_raffles.shape does not exist"}', false],
+    [400, '{"code":"42703","message":"column vp_purchase_raffles.name does not exist"}', false],
+    [404, '{"code":"42P01","message":"relation \"vp_round_x\" does not exist"}', false],
+    [404, '{"code":"42883","message":"operator does not exist: text = integer","hint":"round"}', false],
+    [400, '{"code":"22P02","message":"invalid input syntax for type uuid: shape does not exist"}', false],
+    [400, '{"code":"PGRST100","message":"weekly_dow: Could not find"}', false],
+    [400, 'column vp_purchase_raffles.shape does not exist', true]   // no code at all: the words are the fallback
+  ];
+  BODIES.forEach(function (c) {
+    show('status ' + c[0] + ' ' + c[1].slice(0, 60) + (c[2] ? ' falls back' : ' is refused'), praffle251Missing(c[0], c[1]) === c[2]);
+  });
+
+  print('the draw record download: a failed read fails the download, never a partial record (review 2 Dec)');
+  var exportFn = function (rq, env, j) { return handleDrawsExport({ url: 'https://w/host/draws/export?venue_id=' + VENUE + '&format=csv', headers: rq.headers }, env, j, {}); };
+  world(true); ROLE = 'owner';
+  await setup();
+  ROLE = 'host';
+  e = await enter('0412000501', { first_name: 'Kit', last_name: 'Ng', email: 'kit@x.au' });
+  ROLE = 'owner';
+  NOWMS = Date.parse('2027-04-24T09:31:00Z');
+  await call(handlePraffleDraw, { venue_id: VENUE, raffle_id: raffle().id });
+  var exOk = await call(exportFn);
+  show('with every read working, the download holds the purchase raffle draw', exOk.status === 200 && /purchase raffle,Summer Purchase Raffle/.test(exOk._b || ''), JSON.stringify(exOk).slice(0, 160));
+  faultReads(/vp_purchase_raffle_draws\?.*select=round/, 500, { message: 'upstream timeout' });
+  var exBad = await call(exportFn);
+  faultOff();
+  show('the probe read fails: 503 "Try again", no file', exBad.status === 503 && /Try again/.test(exBad.body.error) && !exBad._b, JSON.stringify(exBad).slice(0, 200));
+  faultReads(/vp_purchase_raffle_draws\?.*order=drawn_at/, 500, { message: 'upstream timeout' });
+  exBad = await call(exportFn);
+  faultOff();
+  show('the draws read fails: 503 "Try again", no file', exBad.status === 503 && /Try again/.test(exBad.body.error) && !exBad._b, JSON.stringify(exBad).slice(0, 200));
 
   print('before migration 251 (the columns are not there): the raffle is a single draw, as before');
   world(true); ROLE = 'owner';

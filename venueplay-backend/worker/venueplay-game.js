@@ -14603,7 +14603,12 @@ const PRAFFLE_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'F
    "column ... does not exist", or PGRST204 / "Could not find ... column"). Nothing else counts. */
 function praffle251Missing(status, text) {
   const t = String(text || '');
-  return status === 400 && /shape|weekly_|round|pool_cut_at/.test(t) && /42703|PGRST204|does not exist|Could not find/.test(t);
+  if (status !== 400 || !/shape|weekly_|round|pool_cut_at/.test(t)) return false;
+  /* The error CODE decides (review 2 Dec, SHOULD): 42703 or PGRST204. Only an answer with no code at all falls back to its words. */
+  let code = null;
+  try { const j = JSON.parse(t); if (j && typeof j.code === 'string') code = j.code; } catch (e) { code = null; }
+  if (code !== null) return code === '42703' || code === 'PGRST204';
+  return /42703|PGRST204|does not exist|Could not find/.test(t);
 }
 function praffleTryAgain() {
   return httpError(503, 'The raffle could not be read just now, so nothing was drawn or changed. Try again in a moment.');
@@ -14921,6 +14926,10 @@ async function handlePraffleSave(request, env, json) {
     const madeRounds = {};
     (await praffleDrawsGet(env, 'raffle_id=eq.' + enc(prior.id), 'id')).forEach(function (d) { if (!praffleIsGrand(d)) madeRounds[d.round] = true; });
     if (Object.keys(madeRounds).length) {
+      /* "Weekly winners stay in" decides who is in the grand pool: once any weekly draw exists it cannot change (review 2 Dec, SHOULD). */
+      if ((wk.weekly_winners_stay_in !== false) !== (prior.weekly_winners_stay_in !== false)) {
+        return json({ error: 'A weekly draw has been made, so whether weekly winners stay in the draw cannot change. Nothing was changed.' }, 409);
+      }
       if (+wk.weekly_dow !== +prior.weekly_dow || String(wk.weekly_time) !== String(prior.weekly_time) ||
           new Date(startsAt).getTime() !== new Date(prior.starts_at).getTime()) {
         return json({ error: 'A weekly draw has been made, so the weekly draw day, time and start date cannot change. Nothing was changed.' }, 409);
@@ -15377,13 +15386,14 @@ async function handlePraffleRedraw(request, env, json) {
 /* The draw record (GET /host/draws/export) carries every purchase raffle draw too. Best effort
    before migration 115: a database without the table adds nothing. */
 async function praffleRecordRows(env, venueId) {
+  /* A failed read fails the whole download (503 "Try again"): a record that silently leaves out purchase raffle draws
+     would be a partial export of the very record that proves a draw was fair (review 2 Dec, SHOULD). */
+  const cols = 'id,raffle_id,prize_index,prize_text,winner_name,phone_last3,winner_entries,entries_total,entrants_total,pick_index,outcome,redraw_reason,redrawn_at,drawn_at,drawn_by_name';
+  const q = 'venue_id=eq.' + enc(venueId) + '&order=drawn_at.asc,id.asc&select=';
+  const probe = await praffleGet251(env, 'vp_purchase_raffle_draws', 'venue_id=eq.' + enc(venueId) + '&select=round&limit=1');
   let draws;
-  try {
-    const cols = 'id,raffle_id,prize_index,prize_text,winner_name,phone_last3,winner_entries,entries_total,entrants_total,pick_index,outcome,redraw_reason,redrawn_at,drawn_at,drawn_by_name';
-    const q = 'venue_id=eq.' + enc(venueId) + '&order=drawn_at.asc,id.asc&select=';
-    const probe = await praffleGet251(env, 'vp_purchase_raffle_draws', 'venue_id=eq.' + enc(venueId) + '&select=round&limit=1');
-    draws = await sbGetAll(env, 'vp_purchase_raffle_draws', q + cols + (probe ? ',round' : ''));   // no round before migration 251
-  } catch (e) { return []; }
+  try { draws = await sbGetAll(env, 'vp_purchase_raffle_draws', q + cols + (probe ? ',round' : '')); }   // no round before migration 251
+  catch (e) { dbError('read', 'vp_purchase_raffle_draws', String((e && e.message) || e)); throw praffleTryAgain(); }
   if (!draws.length) return [];
   const names = {};
   (await sbGet(env, 'vp_purchase_raffles', 'venue_id=eq.' + enc(venueId) + '&select=id,name')).forEach(function (r) { names[r.id] = r.name; });
