@@ -527,6 +527,10 @@
   "checks": 79,
   "counted_by": "lines"
  },
+ "tools/pattern-words-sitewide.test.py": {
+  "checks": 7,
+  "counted_by": "lines"
+ },
  "tools/phone-lobby-fit-in-chrome.test.py": {
   "checks": 44,
   "counted_by": "lines"
@@ -1360,7 +1364,7 @@
   "counted_by": "lines"
  },
  "tools/test-pattern-names-2dec.js": {
-  "checks": 27,
+  "checks": 42,
   "counted_by": "lines"
  },
  "tools/test-permits-and-compliance-tick.js": {

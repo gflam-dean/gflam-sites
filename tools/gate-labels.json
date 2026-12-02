@@ -361,6 +361,7 @@
   "partyplay-run-help.test.py",
   "partyplay/ holds nothing internal",
   "passwording.test.py",
+  "pattern-words-sitewide.test.py",
   "permissions are read per account, most restrictive wins (12 checks)",
   "phone-lobby-fit-in-chrome.test.py",
   "phone-reconnect.test.js",

@@ -28,6 +28,9 @@
       (the sentence is built from the names), "(any full row)", "(any row)"
    6. number bingo: the TV's, the phone's and the console's maps and dropdown are CANON, and none of them has
       picked up a musical name ("One line across") or "One line wins"
+   7. musical: the TV sentence stays on two lines above the strip with a two-line title and a 48 or 120 character
+      prize (line clamp, the size steps RUN, and the bound worked out from the wall's CSS at about 0.55em a
+      character). The site-wide lint of the old words is tools/pattern-words-sitewide.test.py.
 
    Run: jsc tools/test-pattern-names-2dec.js   (from the repo root) */
 var ran = 0, bad = 0;
@@ -147,6 +150,88 @@ show('the console: the same', same(lit('PATTERN_NAMES', BHOST, 'bingo console'),
   show('the console\'s ALL_PATTERNS: CANON', same(m, CANON.number), JSON.stringify(m));
   var stray = [['TV', BTV], ['phone', BPHONE], ['console', BHOST]].filter(function (p) { return /One line across|One line wins|Two lines across/.test(code(p[1])); }).map(function (p) { return p[0]; });
   show('no number bingo screen has a musical name or "One line wins"', stray.length === 0, stray.join(', '));
+})();
+
+print('\n== 7. musical: the TV sentence stays on two lines, above the strip ==');
+/* The review of 1021 (2 Dec 2026): "One line across wins a " is 23 characters where "One line wins a " was 16, nothing
+   limits the prize on the console (the Worker cuts a SAVED prize at 120, the live one not at all), and with a
+   two-line song title three lines of sentence ran over the "played so far" strip; a 120-character prize ran off
+   the bottom of the screen. No suite here can measure a painted page, so this reads the wall's own CSS numbers and
+   works the layout out: the sentence's top is the text column's top plus the eyebrow, the title at its full
+   two-line height, the artist and the sentence's margin; its lines are a greedy word wrap at an ESTIMATED 0.55em a
+   character (Hanken Grotesk 800 is not in the repo to measure) over the column's width. Chrome owes the real look
+   (see builds/row-1021-2dec.md). */
+(function () {
+  function rule(sel) {
+    var i = TV.indexOf('\n  ' + sel + '{');
+    if (i < 0) return '';
+    var s = TV.indexOf('{', i + 3 + sel.length - 1);
+    return TV.slice(s + 1, TV.indexOf('}', s));
+  }
+  function prop(body, name) {
+    var m = new RegExp('(?:^|;)' + name.replace(/[-[\]]/g, '\\$&') + ':([^;]+)').exec(body);
+    return m ? m[1].trim() : '';
+  }
+  function num(v) { return parseFloat(String(v).replace(/^calc\(/, '')); }
+  var mcol = rule('.mcol'), eye = rule('#tvRun .eyebrow'), title = rule('#tvRun .nowtitle'), artist = rule('#tvRun .nowartist');
+  var wins = rule('.mwins'), strip = rule('.mstrip');
+  if (!mcol || !eye || !title || !artist || !wins || !strip) { show('the wall\'s layout rules are all found', false, [!!mcol, !!eye, !!title, !!artist, !!wins, !!strip].join()); return; }
+  var colW = 100 - num(prop(mcol, 'left')) - num(prop(mcol, 'right'));
+  var start = num(prop(mcol, 'top')) + num(prop(eye, 'font-size')) * num(prop(eye, 'line-height'))
+    + num(prop(title, 'margin')) + num(prop(title, 'max-height'))
+    + num(prop(artist, 'margin-top')) + num(prop(artist, 'font-size')) * num(prop(artist, 'line-height'))
+    + num(prop(wins, 'margin-top'));
+  var stripTop = num(prop(strip, 'top')), lh = num(prop(wins, 'line-height'));
+  print('  (sentence top ' + start.toFixed(2) + 'cqw with a two-line title, strip at ' + stripTop + 'cqw, column ' + colW + 'cqw wide)');
+
+  // the line limit: -webkit-line-clamp and the same two lines as a max-height, overflow hidden
+  var clamp = parseInt(prop(wins, '-webkit-line-clamp'), 10), mh = prop(wins, 'max-height');
+  var mhLines = /em$/.test(mh) ? Math.round(num(mh) / lh) : NaN;
+  show('the sentence is held to two lines: -webkit-line-clamp:2, line-clamp:2, max-height 2.4em, overflow hidden',
+    clamp === 2 && prop(wins, 'line-clamp') === '2' && mhLines === 2 && prop(wins, 'overflow') === 'hidden' && prop(wins, 'display') === '-webkit-box',
+    wins);
+  var maxLines = (clamp === 2 && mhLines === 2) ? 2 : Infinity;
+
+  // the step-down: winsFitStep RUN, and each step's size
+  var step = null;
+  try { step = new Function(lift(TV, 'winsFitStep', 'TV') + 'return winsFitStep;')(); } catch (e) { show('winsFitStep is on the wall', false, String(e)); }
+  var fs = { '': num(prop(wins, 'font-size')), '1': num(prop(rule('.mwins[data-fit="1"]'), 'font-size')), '2': num(prop(rule('.mwins[data-fit="2"]'), 'font-size')) };
+  if (step) {
+    var r = [56, 57, 68, 69, 145].map(function (n) { return step(new Array(n + 1).join('x')); });
+    show('the step-down runs: 56 characters full size, 57 to 68 step 1, 69 and over step 2', same(r, ['', '1', '1', '2', '2']), JSON.stringify(r));
+  }
+  show('the steps are 2.7cqw, 2.3cqw and 2cqw', fs[''] === 2.7 && fs['1'] === 2.3 && fs['2'] === 2, JSON.stringify(fs));
+  show('the smallest step is never under 2cqw (the "Now playing" size on the same wall)', fs['2'] >= num(prop(eye, 'font-size')), fs['2']);
+  show('the wall sets the step from the sentence every time it is drawn',
+    /\$\("tvWins"\)\.textContent=winsLine\(state\.pattern, state\.prize\);\n\s*var wf=winsFitStep\(\$\("tvWins"\)\.textContent\); if\(wf\) \$\("tvWins"\)\.setAttribute\("data-fit", wf\); else \$\("tvWins"\)\.removeAttribute\("data-fit"\);/.test(TV));
+  // each step's threshold fits two lines by the estimate: 2 x floor(width / 0.55em) less 8 for the word lost at the break
+  function cap(f) { return Math.floor(colW / (0.55 * f)); }
+  show('by the 0.55em estimate each step holds its longest sentence in two lines (58 >= 56 at 2.7, 70 >= 68 at 2.3)',
+    2 * cap(fs['']) - 8 >= 56 && 2 * cap(fs['1']) - 8 >= 68, [2 * cap(fs['']) - 8, 2 * cap(fs['1']) - 8].join());
+
+  // the computed bound, for a two-line title and three prizes
+  function lines(text, f) {
+    var c = cap(f), n = 1, cur = 0;
+    String(text).split(' ').forEach(function (w) { if (cur && cur + 1 + w.length > c) { n++; cur = w.length; } else cur += (cur ? 1 : 0) + w.length; });
+    return n;
+  }
+  var wl = new Function('PATTERN_NAMES', 'PATTERN_SHORT', lift(TV, 'winsLine', 'TV') + 'return winsLine;')(CANON.musical, lit('PATTERN_SHORT', TV, 'TV'));
+  var p48 = 'Meat tray, a slab and a $50 bar tab for the team';
+  var p120 = 'Meat tray from Tugun Butchers, a slab of your choice, a $50 bar tab and two tickets to the Sunday roasts for the winners';
+  show('the prizes are the lengths the review named (48 and 120 characters)', p48.length === 48 && p120.length === 120, p48.length + ',' + p120.length);
+  [['Meat tray', 'Meat tray'], ['a 48-character prize', p48], ['a 120-character prize', p120]].forEach(function (pz) {
+    ['one', 'two'].forEach(function (pat) {
+      var s = wl(pat, pz[1]), k = step ? step(s) : '', f = fs[k] || fs[''], est = lines(s, f), shown = Math.min(est, maxLines);
+      var bottom = start + shown * lh * f;
+      show(CANON.musicalShort[pat] + ', ' + pz[0] + ' (' + s.length + ' characters): ' + shown + ' line' + (shown > 1 ? 's' : '') + ' at ' + f + 'cqw end at ' +
+        bottom.toFixed(2) + 'cqw, above the strip at ' + stripTop + (est > shown ? ' (the second line ends in "...")' : ''), bottom <= stripTop, bottom.toFixed(2));
+    });
+  });
+  var ms = wl('one', 'Meat tray');
+  show('a short prize keeps the full 2.7cqw on one line ("One line across wins a Meat tray")', (step ? step(ms) : '') === '' && lines(ms, fs['']) === 1);
+  var s48 = wl('two', p48);
+  show('a 48-character prize is shown whole, no "..." (Two lines across: ' + s48.length + ' characters, ' + lines(s48, fs[step ? step(s48) : '']) + ' lines by the estimate)',
+    lines(s48, fs[step ? step(s48) : '']) <= 2 && maxLines === 2);
 })();
 
 print('');
