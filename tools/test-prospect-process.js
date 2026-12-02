@@ -258,14 +258,14 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
 
   section('4c. ON (INBOX 1034 item 6): a first-month cancel with no card gets "your first month ends" 3 days before');
   unpin(); world(); ENV.VPA_PROSPECT_PROCESS = '1'; delete ENV.TRIAL_END_NOTE;
-  var CX = await prospect({ name: 'Cancel Hotel' }, SIGNIN, null);
+  var CX = await prospect({ name: 'Cancel Hotel' }, bne(2026, 11, 3, 10, 0), null);   // first month ends Thu 3 Dec
   CX.row().cancelled_at = new Date(bne(2026, 11, 10, 10, 0)).toISOString();
   var tn = function () { return sent.filter(function (m) { return /^Your first month ends/.test(m.subject || ''); }); };
-  await vpaProspectReminderSweep(ENV, bne(2026, 11, 26, 10, 0));
-  check('Thu 26 Nov (6 days before the Wed 2 Dec end): not yet', tn().length === 0, sent.map(function (m) { return m.subject; }));
   await vpaProspectReminderSweep(ENV, bne(2026, 11, 27, 10, 0));
-  check('Fri 27 Nov: 3 days before Mon 30 Nov? no: the end is Wed 2 Dec, so 3 days before is Sun 29 Nov, moved back to Fri 27 Nov: sent once', tn().length === 1, sent.map(function (m) { return m.subject; }));
+  check('Fri 27 Nov (the old "last Friday before" day): not yet', tn().length === 0, sent.map(function (m) { return m.subject; }));
   await vpaProspectReminderSweep(ENV, bne(2026, 11, 30, 10, 0));
+  check('Mon 30 Nov, 3 days before the Thu 3 Dec end: sent once', tn().length === 1, sent.map(function (m) { return m.subject; }));
+  await vpaProspectReminderSweep(ENV, bne(2026, 12, 1, 10, 0));
   check('...once only', tn().length === 1);
   delete ENV.VPA_PROSPECT_PROCESS; world();
   var CX2 = await prospect({ name: 'Cancel Hotel Two' }, SIGNIN, null);
