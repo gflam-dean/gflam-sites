@@ -879,7 +879,7 @@
     var t=G.totals||{};
     $("dsEntries").textContent=n(t.entries); $("dsPeople").textContent=n(t.entrants);
     var prizes=(r.prizes&&r.prizes.length)?r.prizes:[{title:"Prize"}];
-    var won={}; (G.draws||[]).forEach(function(d){ if(d.outcome==="drawn") won[d.prize_index]=true; });
+    var won={}; (G.draws||[]).forEach(function(d){ if(d.outcome==="drawn" && (!d.round || d.round==="grand")) won[d.prize_index]=true; });   // a weekly draw (round "w:...") is not a grand prize won (praffleIsGrand in the game Worker)
     var next=-1; for(var i=0;i<prizes.length;i++){ if(!won[i]){ next=i; break; } }
     var open=Date.now()<new Date(r.closes_at).getTime();
     var warn="";
@@ -998,7 +998,7 @@
       if(m.t==="tv_here"){
         $("tvDot").classList.add("on"); $("tvText").textContent="TV connected.";
         // A screen that has just switched over (or reloaded) is told where the draw is up to.
-        if(m.hello && G.tvRound){ if(G.tvRound.phase==="winner") tvWinner(); else tvDrawing(); }
+        if(m.hello && G.tvRound){ if(G.tvRound.phase==="winner") tvWinner(); else tvDrawingRound(); }   // keeps the round ("Weekly draw" / "Grand prize"); a one-draw raffle falls back to tvDrawing
       }
     });
     ch.subscribe(function(status){
