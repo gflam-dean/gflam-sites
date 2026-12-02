@@ -160,7 +160,7 @@ async function main() {
     ['held: only the JSON caller adds the line (the add-card PAGE already has it under its number)', /if \(held\) return json\(\{ error: held \+ ' ' \+ VP_SUPPORT_HOURS_LINE, held: true \}, 410\)/],
     ['held: vpbProspectHeld itself carries no line', /and we will set you up again\.';\n\}\n\/\* The first moment/],
     ['restart: the shared call-us sentence', /const VPB_RESTART_CALL = [^\n]*and we will sort it out with you\. ' \+ VP_SUPPORT_HOURS_LINE;/],
-    ['too many tries', /or call us on ' \+ VP_SUPPORT_PHONE \+ '\. ' \+ VP_SUPPORT_HOURS_LINE \}, 429/],
+    ['too many tries', /'Too many tries\. Please try again in an hour\. ' \+ VP_SUPPORT_HOURS_LINE \}, 429/],   // review S4 (2 Dec 2026): no "or call us", the help line only
     ['the stop page, by hand', /and we will take you off by hand\. ' \+ VP_SUPPORT_HOURS_LINE;/]
   ].forEach(function (c) {
     check('Worker message: ' + c[0], c[1].test(WSRC), c[0]);

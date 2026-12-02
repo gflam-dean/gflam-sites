@@ -236,6 +236,8 @@ globalThis.fetch = function (url, opts) {
   var key = opts && opts.headers && opts.headers['Idempotency-Key'];
   stripeCalls.push({ url: u, body: body, method: method, key: key || null });
   if (method !== 'GET') ST.posts.push({ path: path.split('?')[0], method: method, key: key || null, form: sform(body) });
+  /* The pay call's answer LOST (review S1): the network drops it, so the Worker never sees Stripe's reply. */
+  var pt = /^invoices\/([^/?]+)\/pay/.exec(path); if (method === 'POST' && pt && ST.payThrow && ST.payThrow[pt[1]]) return Promise.reject(new Error('the connection dropped'));
   if (key && ST.inflight) return RS(409, { error: { type: 'idempotency_error', message: 'There is currently another in-progress request using this Idempotent Key.' } });
   if (key && ST.idem[key]) { ST.idem[key].replays++; return RS(ST.idem[key].status, ST.idem[key].body); }
   var a = stripeAnswer(method, path, sform(body));
@@ -850,19 +852,128 @@ function newSubs() { return ST.created.length; }
 
   /* i) the page's words, from the quote (WORDS FOR MAIN in builds/row-failed-card-2dec.md) */
   var w1 = restartView(o1q.body);
-  check('the page, one bill and a card: "Pay $95.00 and come back on Visa ending 4242", the month and amount, first pays the bill, then the month, and the safety line',
-    w1.owing === true && w1.label === 'Pay $95.00 and come back on Visa ending 4242' &&
-    w1.note.indexOf('There is $45.00 still owing from before One Bill Hotel left (October 2026: $45.00). Coming back pays that first, then $50.00 for your first month: $95.00 today on Visa ending 4242, then $50.00 a month.') === 0 &&
+  check('the page, one bill and a card: "Pay $95.00 today and come back on Visa ending 4242", the month and amount, the total split (bill + first month), and the safety line',
+    w1.owing === true && w1.label === 'Pay $95.00 today and come back on Visa ending 4242' &&
+    w1.note.indexOf('There is $45.00 still owing on your last bill (October 2026: $45.00). Coming back pays that first, then your first month: $95.00 today on Visa ending 4242 ($45.00 for the bill owing and $50.00 for your first month), then $50.00 a month.') === 0 &&
     /If a payment does not go through, your plan does not start and nothing else is charged\./.test(w1.note), w1);
   var w2 = restartView(o6q.body);
   check('the page, no card: "Pay the $45.00 from before", Stripe\'s secure page, then come back here', w2.label === 'Pay the $45.00 from before' && /Pay it on Stripe’s secure page with any card, then come back to this page to start again/.test(w2.note), w2);
   var w3 = restartView(o2q.body);
-  check('the page, two bills: both months listed, oldest first', /\(September 2026: \$4950\.00, November 2026: \$50\.00\)/.test(w3.note) && w3.label === 'Pay $5050.00 and come back on Visa ending 4242', w3);
+  check('the page, two bills: both months listed, oldest first', /still owing on your last 2 bills \(September 2026: \$4950\.00, November 2026: \$50\.00\)/.test(w3.note) && /\(\$5000\.00 for the bills owing and \$50\.00 for your first month\)/.test(w3.note) && w3.label === 'Pay $5050.00 today and come back on Visa ending 4242', w3);
   check('no page word says call us, blocked, banned, failed card, unpaid; no em dash; lowercase venueplay',
     [w1, w2, w3].every(function (x) { var t = x.label + ' ' + x.note; return noCallUs(t) && !/unpaid|overdue|debt/i.test(t) && !/[—–]/.test(t) && !/VenuePlay/.test(t); }), [w1, w2, w3]);
   var BH = readFile('venueplay/app/billing.html');
   check('the page opens a pay link only on invoice.stripe.com, and shows the refusal words (not red) with a "Pay it with another card" button',
     /r\.pay_url && \/\^https:\\\/\\\/invoice\\\.stripe\\\.com\\\/\/\.test\(r\.pay_url\)/.test(BH) && /btn\.textContent = "Pay it with another card"/.test(BH) && /The bill from before is paid and your games are on again\./.test(BH));
+
+
+  /* j) REVIEW FIXES (2 Dec 2026, builds/review-failed-card-billing-2dec.md F1, F2, S1, S2, S4, the cap). */
+  section('10b. Review fixes: no venue mail on a refused old bill, today\'s total with a discount, honest lost answers, the cap');
+  /* F1: Stripe's own invoice.payment_failed for the OLD bill, as it is sent when the come-back's pay is refused (an ended
+     subscription's invoice: status open, parent.subscription_details.subscription = the old id the account still holds). */
+  function pfEvent(A, invId, tries, cents) { return { id: 'evt_pf_' + invId + '_' + tries, object: 'event', type: 'invoice.payment_failed', data: { object: {
+    id: invId, object: 'invoice', customer: A.cus, customer_email: A.f().contact_email, status: 'open', billing_reason: 'subscription_cycle', collection_method: 'charge_automatically',
+    attempt_count: tries, attempted: true, amount_due: cents, amount_remaining: cents, amount_paid: 0, currency: 'aud', hosted_invoice_url: 'https://invoice.stripe.com/i/acct_test/' + invId,
+    parent: { type: 'subscription_details', subscription_details: { subscription: A.oldSub } } } } }; }
+  function venueMail(A) { return sent.filter(function (m) { return JSON.stringify(m.to || '').indexOf(A.f().contact_email) !== -1; }).length; }
+  var SUSP_AT = vpaFailuresBeforeSuspend('monthly');
+  var HELP_LINE = 'Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).';   // VP_SUPPORT_HOURS_LINE, the normal footer line
+  var P1 = paidLeft({ name: 'Refused Old Bill Ended Hotel', reason: 'ended' });
+  bill(P1, 'in_pf1', 4500, 'open', at2(2026, 10, 23, 0)); ST.payDecline.in_pf1 = 'insufficient_funds';
+  var p1r = await restartAt(P1, T10);
+  var p1v = JSON.stringify(P1.v), p1f = JSON.stringify(P1.f()), p1sent = sent.length, p1aud = DB.vp_admin_audit.length;
+  await withClock(T10 + 5000, function () { return vpaHandleStripeEvent(ENV, pfEvent(P1, 'in_pf1', SUSP_AT + 1, 4500)); });
+  check('F1: the come-back\'s refused old bill (failed card, Stripe ended it): Stripe\'s invoice.payment_failed sends EXACTLY 0 mails (0 to the venue, 0 to anyone), suspends nothing, writes nothing',
+    p1r.status === 402 && venueMail(P1) === 0 && sent.length - p1sent === 0 && JSON.stringify(P1.v) === p1v && JSON.stringify(P1.f()) === p1f && DB.vp_admin_audit.length - p1aud === 0,
+    [p1r.status, sent.slice(p1sent).map(function (m) { return [m.to, m.subject]; }), P1.v]);
+  var P2 = paidLeft({ name: 'Refused Old Bill Cancelled Hotel' });   // the owner's own cancel (reason cancelled, closed_at set)
+  bill(P2, 'in_pf2', 4500, 'open', at2(2026, 10, 23, 0));
+  var p2sent = sent.length, p2v = JSON.stringify(P2.v);
+  await withClock(T10, function () { return vpaHandleStripeEvent(ENV, pfEvent(P2, 'in_pf2', 1, 4500)); });
+  check('F1: the same for a venue its owner cancelled: EXACTLY 0 mails, nothing changed', sent.length - p2sent === 0 && venueMail(P2) === 0 && JSON.stringify(P2.v) === p2v, sent.slice(p2sent).map(function (m) { return [m.to, m.subject]; }));
+  /* The positive control: a CURRENT, active venue on its live subscription. The normal dunning is unchanged. */
+  var P3 = paidLeft({ name: 'Current Card Hotel', live: true });
+  P3.v.status = 'active'; P3.v.suspended_reason = null; P3.v.closed_at = null; P3.v.cancel_at_period_end = false;
+  var p3sent = sent.length;
+  await withClock(T10, function () { return vpaHandleStripeEvent(ENV, pfEvent(P3, 'in_cur', 1, 5000)); });
+  check('F1 control: a current active venue\'s first failed try still emails the venue EXACTLY 1 ("did not go through") and suspends nothing',
+    venueMail(P3) === 1 && sent.length - p3sent === 1 && /did not go through/i.test(JSON.stringify(sent[sent.length - 1])) && P3.v.status === 'active', [sent.slice(p3sent).map(function (m) { return [m.to, m.subject]; }), P3.v]);
+  await withClock(T10 + 86400000, function () { return vpaHandleStripeEvent(ENV, pfEvent(P3, 'in_cur', SUSP_AT, 5000)); });
+  check('F1 control: the try that uses up the grace emails EXACTLY 1 more (2 in all) and suspends it for non-payment, as before',
+    venueMail(P3) === 2 && P3.v.status === 'suspended' && P3.v.suspended_reason === 'nonpayment', [venueMail(P3), P3.v]);
+  check('F1 unit: an account has left only when EVERY venue is off because it left (ended / cancelled / a closed_at clock)',
+    vpaAccountHasLeft([{ status: 'suspended', suspended_reason: 'ended' }]) === true && vpaAccountHasLeft([{ status: 'suspended', suspended_reason: 'cancelled' }]) === true &&
+    vpaAccountHasLeft([{ status: 'suspended', suspended_reason: 'nonpayment', closed_at: '2026-12-02T05:00:00.000Z' }]) === true &&
+    vpaAccountHasLeft([{ status: 'suspended', suspended_reason: 'nonpayment', closed_at: null }]) === false && vpaAccountHasLeft([{ status: 'active', suspended_reason: 'ending' }]) === false &&
+    vpaAccountHasLeft([{ status: 'suspended', suspended_reason: 'ended' }, { status: 'active', suspended_reason: null }]) === false && vpaAccountHasLeft([]) === false);
+
+  /* S2: invoice.paid for the old bill does not apply a player cut set before the venue left. */
+  var P4 = paidLeft({ name: 'Old Bill Pending Cut Hotel', reason: 'ended' }); P4.v.pending_players = 10;
+  await withClock(T10, function () { return vpaHandleStripeEvent(ENV, { id: 'evt_paid_old', type: 'invoice.paid', data: { object: { id: 'in_old_paid', customer: P4.cus, customer_email: P4.f().contact_email,
+    status: 'paid', billing_reason: 'subscription_cycle', amount_due: 4500, amount_paid: 4500, amount_remaining: 0, currency: 'aud', parent: { subscription_details: { subscription: P4.oldSub } } } } }); });
+  check('S2: invoice.paid for an old bill of a venue that has left: max_players stays 20 and the pending cut (10) stays pending, the venue stays off',
+    P4.v.max_players === 20 && P4.v.pending_players === 10 && P4.v.status === 'suspended' && P4.v.suspended_reason === 'ended', P4.v);
+  var P5 = paidLeft({ name: 'Renewal Pending Cut Hotel', live: true });
+  P5.v.status = 'active'; P5.v.suspended_reason = null; P5.v.closed_at = null; P5.v.cancel_at_period_end = false; P5.v.pending_players = 10;
+  await withClock(T10, function () { return vpaHandleStripeEvent(ENV, { id: 'evt_paid_cur', type: 'invoice.paid', data: { object: { id: 'in_renew', customer: P5.cus, customer_email: P5.f().contact_email,
+    status: 'paid', billing_reason: 'subscription_cycle', amount_due: 5000, amount_paid: 5000, amount_remaining: 0, currency: 'aud', parent: { subscription_details: { subscription: P5.oldSub } } } } }); });
+  check('S2 control: a current venue\'s renewal still applies its pending cut: max_players 20 -> 10, pending cleared', P5.v.max_players === 10 && P5.v.pending_players === null && P5.v.status === 'active', P5.v);
+
+  /* S1: the pay call's answer is LOST and the bill still reads open: never "nothing has been charged". */
+  var P6 = paidLeft({ name: 'Lost Answer Hotel' });
+  bill(P6, 'in_la', 4500, 'open', at2(2026, 10, 23, 0)); ST.payThrow = { in_la: true };
+  var p6 = await restartAt(P6, T10); ST.payThrow = {};
+  check('S1: the answer to the pay is lost, the bill reads open: 502 "We could not confirm ... refresh this page in a minute", NEVER "nothing has been charged", 0 subscriptions, still off',
+    p6.status === 502 && /^We could not confirm the payment for the bill from before just now\. Please refresh this page in a minute to see where it is up to\. A bill is never charged twice\.$/.test(p6.body.error) &&
+    !/nothing has been charged/i.test(JSON.stringify(p6.body)) && subPostsN() === 0 && P6.v.status === 'suspended' &&
+    DB.vp_admin_audit.filter(function (x) { return x.action === 'venue_restart_old_bill_unknown' && x.target === 'venue:' + P6.vid && x.detail.lost_answer === true; }).length === 1, p6.body);
+  var BH2 = readFile('venueplay/app/billing.html'), RT = lift(BH2, 'restartTap');
+  check('S1 page: the tap\'s own fallback and lost-connection words never say "nothing has been charged"',
+    !/Nothing has been charged/i.test(RT) && (RT.match(/RESTART_UNCONFIRMED/g) || []).length === 2 &&
+    /var RESTART_UNCONFIRMED = "We could not confirm that just now\. Please refresh this page in a minute to see where it is up to before trying again\. A bill is never charged twice\.";/.test(BH2), RT.slice(0, 200));
+
+  /* F2: a kept discount with a bill owing: today's TOTAL before the tap. 20 players x $2.50 = $50.00, 20% off = $40.00. */
+  var P7 = paidLeft({ name: 'Discount Owing Hotel' });
+  ST.subs[P7.oldSub].discounts = [{ coupon: { id: 'c_forever', percent_off: 20, duration: 'forever', valid: true } }];
+  bill(P7, 'in_dk', 4500, 'open', at2(2026, 10, 23, 0));
+  var p7q = await quoteAt(P7, T10), w7 = restartView(p7q.body);
+  check('F2: kept 20% discount + $45.00 owing: the quote says first month $40.00 and today $85.00, before any tap',
+    p7q.body.today === null && p7q.body.discount_kept === true && p7q.body.first_month === '$40.00' && p7q.body.first_month_cents === 4000 && p7q.body.today_total === '$85.00' && p7q.body.today_total_cents === 8500, p7q.body);
+  check('F2 page: "Pay $85.00 today and come back on Visa ending 4242", and the note splits it ($45.00 for the bill owing and $40.00 for your first month with your discount)',
+    w7.label === 'Pay $85.00 today and come back on Visa ending 4242' &&
+    w7.note.indexOf('There is $45.00 still owing on your last bill (October 2026: $45.00). Coming back pays that first, then your first month: $85.00 today on Visa ending 4242 ($45.00 for the bill owing and $40.00 for your first month with your discount).') === 0, w7);
+  check('F2 money: amount_off, percent_off, rounding to the nearest cent, and an exact half cent left to the words (null)',
+    vpbCouponCents(5000, { amount_off: 500, currency: 'aud' }) === 4500 && vpbCouponCents(5000, { amount_off: 9000 }) === 0 && vpbCouponCents(5000, { percent_off: 33.3 }) === 3335 &&
+    vpbCouponCents(5000, { percent_off: 33.33 }) === null && vpbCouponCents(5000, { amount_off: 500, currency: 'nzd' }) === null && vpbCouponCents(5000, {}) === null &&
+    vpbCouponCents(5000, { percent_off: 20 }) === 4000, [vpbCouponCents(5000, { percent_off: 33.3 })]);
+  var P8 = paidLeft({ name: 'Half Cent Hotel' });
+  ST.subs[P8.oldSub].discounts = [{ coupon: { id: 'c_half', percent_off: 33.33, duration: 'forever', valid: true } }];
+  bill(P8, 'in_hc', 4500, 'open', at2(2026, 10, 23, 0));
+  var p8q = await quoteAt(P8, T10), w8 = restartView(p8q.body);
+  check('F2 fallback: no exact figure (a half cent): no total claimed, and the words say the first month is charged in the same tap',
+    !('today_total' in p8q.body) && !('first_month' in p8q.body) && w8.label === 'Pay the $45.00 owing and come back on Visa ending 4242' && /then your first month in the same tap on Visa ending 4242, less your discount\./.test(w8.note), [p8q.body, w8]);
+
+  /* S4: "paused, bill owing" words: never left, cancelled or ended on the come-back screen; the rate limit says no "call us". */
+  check('S4: no come-back owing words say left, cancelled or ended', [w1, w2, w3, w7, w8].every(function (x) { return !/\b(left|cancel+ed|ended)\b/i.test(x.label + ' ' + x.note); }), [w1.note, w7.note]);
+  var RL2 = paidLeft({ name: 'Rate Limit Words Hotel', reason: 'archived' }), rl2 = null;
+  for (var rj = 0; rj < 7; rj++) rl2 = await restartAt(RL2, at2(2026, 12, 7, 10, 0));
+  check('S4: the 7th tap in an hour says exactly "Too many tries. Please try again in an hour." and the normal help line, no "or call us"',
+    rl2.status === 429 && rl2.body.error === 'Too many tries. Please try again in an hour. ' + HELP_LINE && !/or call us/i.test(rl2.body.error), rl2.body);
+
+  /* The cap: at most 24 bills paid in one come-back. 25: nothing starts. 24: all paid. */
+  var P9 = paidLeft({ name: 'Too Many Bills Hotel' });
+  for (var bi = 0; bi < 25; bi++) bill(P9, 'in_m' + (100 + bi), 100, 'open', at2(2026, 9, 1, 0) + bi * 3600000);
+  var p9q = await quoteAt(P9, T10), p9r = await restartAt(P9, T10);
+  var CAPW = 'There are more bills owing on this account than this page can pay in one go, so nothing has been charged. We will sort it out with you. ' + HELP_LINE;
+  check('cap: 25 bills: the quote cannot restart and the tap is 409 with the exact words; EXACTLY 0 pay calls, 0 charges, 0 subscriptions, still off',
+    p9q.body.can_restart === false && p9q.body.error === CAPW && !('too_many_bills' in p9q.body) && p9r.status === 409 && p9r.body.error === CAPW &&
+    pays().length === 0 && ST.charges.length === 0 && subPostsN() === 0 && P9.v.status === 'suspended', [p9q.body, p9r.body]);
+  check('cap: HQ told EXACTLY once (one ticket naming the 25 bills), NOTHING to the venue', tickets(P9).length === 1 && /There are 25 bills/.test(tickets(P9)[0].message) && toVenue(P9) === 0, tickets(P9));
+  var P10 = paidLeft({ name: 'Twenty Four Bills Hotel' });
+  for (var bj = 0; bj < 24; bj++) bill(P10, 'in_n' + (100 + bj), 100, 'open', at2(2026, 9, 1, 0) + bj * 3600000);
+  var p10 = await restartAt(P10, T10);
+  check('cap control: 24 bills: all 24 paid (EXACTLY 24 pay calls, 24 charges), then EXACTLY 1 subscription, back on',
+    p10.status === 200 && pays().length === 24 && ST.charges.length === 24 && newSubs() === 1 && P10.v.status === 'active', [p10.status, p10.body, pays().length]);
 
   if (badCount()) throw new Error('self-serve restart: ' + badCount() + ' of ' + ran + ' failed');
   print(''); print('ALL ' + ran + ' CHECKS PASSED');

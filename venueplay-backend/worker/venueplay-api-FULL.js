@@ -1459,6 +1459,11 @@ async function vpaHandleStripeEvent(env, event) {
   // A declined card: tell them, suspend nothing. Stripe keeps retrying for about a fortnight.
   if (event.type === 'invoice.payment_failed') {
     const inv = event.data.object || {};
+    /* AN OLD BILL OF A VENUE THAT HAS LEFT (review F1, 2 Dec 2026): the come-back pays it and the card is refused, or Stripe
+       tries it after the subscription ended. Send NOTHING to the venue and suspend NOTHING: the come-back page already says
+       what happened in plain words, and HQ has its one notice. Checked FIRST, before both branches below. */
+    const afterLeaving = await vpaInvoiceCustomerHasLeft(env, inv);
+    if (afterLeaving) { /* nothing: no email, no suspend, no mover */ }
     /* AN EXTRAS INVOICE IS NOT THE SUBSCRIPTION. The game Worker raises a standalone invoice on
        the night for extra players ($2 a head). If that card try fails, a small one moves onto the
        next subscription invoice and a big one stays open for Stripe to chase; either way it never
@@ -1468,7 +1473,7 @@ async function vpaHandleStripeEvent(env, event) {
        and the first version returned here, so both live extras events on 11 Sep 2026 were left
        with completed_at null: Stripe's retry would have re-run the mover and sent the email a
        second time once the claim went stale. if/else, so the event falls through and finishes. */
-    if (vpaIsExtrasInvoice(inv)) {
+    else if (vpaIsExtrasInvoice(inv)) {
       /* The bank's answer is read BEFORE the mover voids the invoice: voiding cancels the
          PaymentIntent and Stripe clears its error. The charge keeps it either way (see
          vpaLookupDecline), but this is the answer as Stripe reported it at the time. */
@@ -15252,8 +15257,36 @@ async function vpaVenuesForCustomer(env, customerId) {
      as a chargeback, and the last night is taken off all of them. */
   const venues = await vpaSelect(env, 'vp_venues',
     'founding_id=eq.' + encodeURIComponent(acct.id)
-    + '&select=id,name,status,suspended_reason,cancel_at_period_end,timezone');
+    + '&select=id,name,status,suspended_reason,cancel_at_period_end,timezone,closed_at');
   return [(venues || []), acct];
+}
+
+/* HAS THIS ACCOUNT LEFT? (review F1 + S2 of the failed-card come-back, 2 Dec 2026, INBOX 1032.) Every venue on it is off
+   because it left: suspended with reason 'ended' (Stripe ended the subscription, a failed card included) or 'cancelled'
+   (the owner's own cancel at the end of its period), or it carries a closed_at clock. A venue still on 'nonpayment'
+   (Stripe still retrying), an 'ending' venue (still playing its last night) or any live venue means NO: the account is
+   current and everything acts as before. An account with no venues: NO (nothing to judge, act as before).
+   Why it matters: an account keeps the OLD subscription id after it leaves (vpaMarkAccountCancelled keeps it), so the
+   "is this the current subscription" guard passes an old bill's events as current. When the come-back pays an old bill
+   (POST invoices/{id}/pay) and the card is refused, Stripe sends invoice.payment_failed for that bill; it must not tell
+   the venue "your games are running as normal, we will try again" (false: its games are off and Stripe does not retry
+   an ended subscription's bill) and it must not touch the venue. Same signal for invoice.paid on an old bill: no pending
+   player cut is applied to a venue that has left (it comes back on the player count its come-back quoted). */
+function vpaAccountHasLeft(venues) {
+  const vs = Array.isArray(venues) ? venues : [];
+  if (!vs.length) return false;
+  return vs.every((v) => v && v.status === 'suspended'
+    && (v.suspended_reason === 'ended' || v.suspended_reason === 'cancelled' || !!v.closed_at));
+}
+/* The invoice's customer has left (vpaAccountHasLeft). A failed read is NOT "left": act as before (never silence a
+   current venue's notice on a database hiccup). */
+async function vpaInvoiceCustomerHasLeft(env, inv) {
+  const cust = inv && inv.customer;
+  if (!cust || typeof cust !== 'string') return false;
+  try {
+    const r = await vpaVenuesForCustomer(env, cust);
+    return vpaAccountHasLeft(r && r[0]);
+  } catch (_) { return false; }
 }
 
 /* HOW MANY FAILED ATTEMPTS BEFORE THE GAMES STOP.
@@ -19421,6 +19454,22 @@ async function vpbRestartDealAlert(env, venue, account, deal) {
   return vpbRestartAlert(env, venue, account, (venue.name || 'A venue') + ' has re-signed up',
     (venue.name || 'A venue') + ' has re-signed up; they previously had ' + deal + '. They are back on the standard rate. Sort any discount from HQ.');
 }
+/* One price line less a coupon, in cents, or null when we cannot be sure of Stripe's own figure (review F2). */
+function vpbCouponCents(baseCents, coupon) {
+  if (!(baseCents >= 0) || !coupon || typeof coupon !== 'object') return null;
+  if (typeof coupon.amount_off === 'number') {
+    if (coupon.currency && String(coupon.currency).toLowerCase() !== 'aud') return null;
+    return Math.max(0, baseCents - Math.round(coupon.amount_off));
+  }
+  if (typeof coupon.percent_off === 'number' && coupon.percent_off >= 0 && coupon.percent_off <= 100) {
+    const bp = Math.round(coupon.percent_off * 100);        // basis points: 33.3% -> 3330
+    if (Math.abs(bp - coupon.percent_off * 100) > 1e-6) return null;
+    const num = baseCents * bp;                              // discount x 10000, whole
+    if (num % 10000 === 5000) return null;                   // an exact half cent: not ours to guess
+    return baseCents - Math.round(num / 10000);
+  }
+  return null;
+}
 function vpbRestartMoney(cents) { return '$' + (Math.round(cents) / 100).toFixed(2); }
 function vpbCardOf(pm) {
   if (!pm || typeof pm !== 'object' || !pm.id) return null;
@@ -19441,6 +19490,9 @@ const VPB_RESTART_CALL = 'Call us on ' + VP_SUPPORT_PHONE + ' or email support@v
    Amounts are Stripe's own, in the invoice's own currency, GST inside them as Stripe made them: nothing here
    works out or adds tax (memory stripe-manages-gst). Reads only. */
 const VPB_OWING_PAGES = 5;
+/* At most this many bills are paid in one come-back (review cap, 2 Dec 2026). 1 to 3 in practice (an ended subscription stops
+   invoicing); up to 1000 in theory, far past a Worker's call limit. Over it: no payment starts, plain words, HQ told once. */
+const VPB_OWING_MAX_BILLS = 24;
 async function vpbOwingBills(env, customer) {
   try {
     const bills = [];
@@ -19606,6 +19658,10 @@ async function vpbRestartPlan(env, o, venueId, nowMs) {
     const ob = await vpbOwingBills(env, customer);
     if (!ob) return refuse(503, 'We could not reach our payment provider just now. Nothing has been charged. Please try again in a minute.');
     if (ob.bills.length) owing = ob;
+    if (ob.bills.length > VPB_OWING_MAX_BILLS) {
+      return refuse(409, 'There are more bills owing on this account than this page can pay in one go, so nothing has been charged. We will sort it out with you. ' + VP_SUPPORT_HOURS_LINE,
+        { too_many_bills: { venue: venue, owing: ob, clockMs: clockMs } });
+    }
   }
   /* THE CARD: the customer's default first (the portal sets it when a card is updated), then the old
      subscription's own. Unreadable: no card, so the owner adds one on Stripe's page rather than us guessing.
@@ -19617,11 +19673,16 @@ async function vpbRestartPlan(env, o, venueId, nowMs) {
   /* With a kept discount the charge today is Stripe's to work out (the coupon applies to it); the page says the
      rate and that their discount carries on, never a number we did not compute. */
   const perPeriodCents = keepCoupon ? null : Math.round(rate * 100) * players * (plan === 'annual' ? 12 : 1);
+  /* WITH A BILL OWING AND A KEPT DISCOUNT (review F2): the first month is charged in the same tap as the bill, so the
+     page must show today's TOTAL before the tap. The figure is the coupon on our own price, one line, exactly as Stripe
+     works it: amount_off taken off (never below 0), or percent_off rounded to the nearest cent. An exact half cent
+     (Stripe's tie rule not assumed) or an unknown coupon shape: null, and the page says the words without a figure. */
+  const firstMonthCents = (keepCoupon && owing) ? vpbCouponCents(Math.round(rate * 100) * players * (plan === 'annual' ? 12 : 1), oldCoupon) : null;
   /* With a bill owing and no card held: 'pay_old', the bill's own Stripe page first (any card), then back here. */
   return Object.assign(base, { kind: 'new_sub', mode: card ? 'confirm' : (owing ? 'pay_old' : 'card'), plan: plan, rate: rate, price_id: priceId,
     offer: keepOffer, was_offer: wasOffer, deal: deal,
     kept_previous: keepPrevious, coupon: keepCoupon,
-    contact_email: o.account.contact_email || null, customer: customer, card: card, today_cents: perPeriodCents, owing: owing, monthly_cents: Math.round(rate * 100) * players });
+    contact_email: o.account.contact_email || null, customer: customer, card: card, today_cents: perPeriodCents, owing: owing, first_month_cents: firstMonthCents, monthly_cents: Math.round(rate * 100) * players });
 }
 
 /* What the page shows: the plan, without the internals. */
@@ -19643,6 +19704,10 @@ function vpbRestartPublic(p) {
     out.owing = { total: vpbRestartMoney(p.owing.cents), total_cents: p.owing.cents, count: p.owing.bills.length,
       bills: p.owing.bills.map((b) => ({ month: vpbBillMonthWords(b.created), amount: vpbRestartMoney(b.cents) })) };
     if (p.today_cents != null) { out.today_total = vpbRestartMoney(p.owing.cents + p.today_cents); out.today_total_cents = p.owing.cents + p.today_cents; }
+    else if (p.first_month_cents != null) {   // a kept discount (review F2): the first month with it, and today's total
+      out.first_month = vpbRestartMoney(p.first_month_cents); out.first_month_cents = p.first_month_cents;
+      out.today_total = vpbRestartMoney(p.owing.cents + p.first_month_cents); out.today_total_cents = p.owing.cents + p.first_month_cents;
+    }
   }
   if (p.card) out.card = { brand: p.card.brand, last4: p.card.last4 };
   return out;
@@ -19654,7 +19719,7 @@ async function vpbRestartGate(request, env, json, limitKey, limit) {
   const o = await vpbRequireOwner(request, env);
   if (o.error) return { res: json({ error: o.error }, o.status) };
   if (o.actingAsAdmin) return { res: json({ error: 'Restarting uses the venue\'s own card. HQ View as cannot do it.' }, 403) };
-  if (!rateLimit(limitKey + ':' + o.authUserId, limit, 3600)) return { res: json({ error: 'Too many tries. Please wait a while and try again, or call us on ' + VP_SUPPORT_PHONE + '. ' + VP_SUPPORT_HOURS_LINE }, 429) };
+  if (!rateLimit(limitKey + ':' + o.authUserId, limit, 3600)) return { res: json({ error: 'Too many tries. Please try again in an hour. ' + VP_SUPPORT_HOURS_LINE }, 429) };   // the window is 3600 s (review S4: no "call us" in the words)
   const _b = await vpaBody(request, json);
   if (!_b.ok) return { res: _b.res };
   return { o: o, venueId: String((_b.body && _b.body.venue_id) || '').trim() };
@@ -19729,7 +19794,7 @@ async function vpbRestartRefusal(env, o, r) {
     await vpbRestartAlert(env, r.venue, o.account, 'Chargeback account asked to restart: ' + (r.venue.name || 'a venue'),
       (r.venue.name || 'A venue') + ' tried to restart venueplay from its Account page. The account has a recorded chargeback, so it was NOT restarted and NOT switched on. Contact them before doing anything.');
   }
-  delete out.venue; delete out.dispute;
+  delete out.venue; delete out.dispute; delete out.too_many_bills;
   return out;
 }
 
@@ -19737,6 +19802,10 @@ async function vpbRestartRefusal(env, o, r) {
    switched off (Dean, INBOX 55g: that undo now charges the part-month stub too). The caller has checked who it is. */
 async function vpbRestartRun(env, o, venueId, nowMs, json) {
   const p = await vpbRestartPlan(env, o, venueId, nowMs);
+  if (p.refuse && p.refuse.too_many_bills) {
+    const tm = p.refuse.too_many_bills;
+    await vpbOldBillNotice(env, o, tm, 'There are ' + tm.owing.bills.length + ' bills, more than the ' + VPB_OWING_MAX_BILLS + ' a come-back pays in one go, so NOTHING was charged and they are NOT back on; the page asked them to get in touch.');
+  }
   if (p.refuse) return json(Object.assign({ ok: false }, await vpbRestartRefusal(env, o, p.refuse)), p.refuse.status);
   if (p.already) return json({ ok: true, already: true, restarted: false });
 
@@ -19816,15 +19885,17 @@ async function vpbRestartRun(env, o, venueId, nowMs, json) {
     for (const b of p.owing.bills) {
       let r = null;
       try { r = await vpbStripePost(env, 'invoices/' + encodeURIComponent(b.id) + '/pay', { payment_method: p.card.id, off_session: 'true' }, 'oldbill:' + b.id + ':' + p.card.id); }
-      catch (_) { r = null; }
+      catch (_) { r = null; }   // the answer was lost (network, or not JSON): Stripe may have charged
       if (r && !r.error && r.status === 'paid') { oldBillPaid += b.cents; continue; }
       const e = (r && r.error) || {};
       if (/idempotency/i.test(String(e.type || '') + ' ' + String(e.code || ''))) return json({ error: 'That is already on its way. Give it a moment and refresh the page.' }, 409);
       /* Not a clear yes: what does the invoice itself say now? (Paid already, by us a moment ago or on Stripe's page.) */
       const inv = await vpbStripeGet(env, 'invoices/' + encodeURIComponent(b.id)).catch(() => null);
       if (inv && !inv.error && inv.status === 'paid') { oldBillPaid += b.cents; continue; }
-      if (!inv || inv.error || !inv.status) {
-        await oldAudit('venue_restart_old_bill_unknown', { invoice: b.id, paid_cents: oldBillPaid });
+      /* NO ANSWER FROM THE PAY CALL (review S1): even if the bill reads open now, the payment may still be on its way, so
+         never say "nothing has been charged": the same honest "could not confirm" words as an unreadable invoice. */
+      if (!r || !inv || inv.error || !inv.status) {
+        await oldAudit('venue_restart_old_bill_unknown', { invoice: b.id, paid_cents: oldBillPaid, lost_answer: !r });
         return json({ error: 'We could not confirm the payment for the bill from before just now. Please refresh this page in a minute to see where it is up to. A bill is never charged twice.' }, 502);
       }
       const left = p.owing.cents - oldBillPaid;
@@ -22573,7 +22644,12 @@ async function vpbApplyPendingOnInvoice(env, invoice) {
     const acct = accts && accts[0];
     if (!acct) return;
     const venues = await vpaSelect(env, 'vp_venues',
-      'founding_id=eq.' + encodeURIComponent(acct.id) + '&select=id,max_players,pending_players,cancel_at_period_end,status');
+      'founding_id=eq.' + encodeURIComponent(acct.id) + '&select=id,max_players,pending_players,cancel_at_period_end,status,suspended_reason,closed_at');
+    /* AN OLD BILL OF AN ACCOUNT THAT HAS LEFT (review S2, 2 Dec 2026): the come-back pays it (or the owner pays it on Stripe's
+       page). The account still holds that old subscription id, so this would apply a player cut set before it left: a
+       database change in a "nothing changes" outcome (part paid), or a cut to max_players while the new subscription is made
+       at the count the come-back quoted. Nothing here for a venue that has left; its come-back sets its plan. */
+    if (vpaAccountHasLeft(venues)) return;
     let changed = false;
     for (const v of (venues || [])) {
       // A venue flagged to cancel has now reached the end of its paid period: suspend it
