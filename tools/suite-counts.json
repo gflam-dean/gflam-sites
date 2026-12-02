@@ -1464,11 +1464,11 @@
   "counted_by": "lines"
  },
  "tools/test-purchase-raffle-weekly-page.js": {
-  "checks": 18,
+  "checks": 26,
   "counted_by": "lines"
  },
  "tools/test-purchase-raffle.js": {
-  "checks": 219,
+  "checks": 238,
   "counted_by": "lines"
  },
  "tools/test-quick-page.js": {

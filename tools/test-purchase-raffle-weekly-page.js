@@ -8,6 +8,10 @@
           night was labelled "Purchase raffle". The hello now goes through tvDrawingRound(), which falls back to
           tvDrawing() for a one-draw raffle (unchanged).
 
+   CLAUSE 9 (Dean, INBOX 1040): while any weekly draw is owed (status "due" from the game Worker) the grand button is shut and
+   reads "Draw the weekly prizes first", the warning lists the owed weeks, each owed week has its own "Draw week of <date>"
+   button, and a week with no entries ("none") has no draw and no button.
+
    The REAL renderDraw, tvDrawingRound, tvDrawing, tvWinner and openTv are cut out of
    venueplay/app/purchase-raffle/index.html and run on a fake DOM and a fake TV channel.
    Run from the repo root:  jsc tools/test-purchase-raffle-weekly-page.js */
@@ -68,10 +72,11 @@ function weekly(prizes) { return { id: 'r1', name: 'Summer Purchase Raffle', sha
 function single(prizes) { return { id: 'r1', name: 'Summer Purchase Raffle', closes_at: PAST, draw_at: PAST, draw_place: 'the bar', prizes: prizes }; }
 var DID = 0;
 function draw(outcome, round, idx) { var d = { id: 'd' + (++DID), outcome: outcome, prize_index: idx | 0, winner_name: 'Ann B', phone_last3: '123', prize: 'x', drawn_at: PAST }; if (round !== undefined) d.round = round; return d; }
-function btn(raffle, draws) {
-  var P = page(); P.G.raffle = raffle; P.G.draws = draws; P.renderDraw();
+function btn(raffle, draws, weeks) {
+  var P = page(); P.G.raffle = raffle; P.G.draws = draws; P.G.weekly = weeks || []; P.renderDraw();
   var b = P.els.drawBtn, w = P.els.drawWarn;
-  return { text: b.textContent, disabled: b.disabled, warn: w.classList.contains('hidden') ? '' : w.textContent };
+  return { text: b.textContent, disabled: b.disabled, warn: w.classList.contains('hidden') ? '' : w.textContent,
+           list: (P.els.weekList ? P.els.weekList.kids : []).map(function (k) { return k.innerHTML; }) };
 }
 
 print('BUG 2: a weekly winner is not a grand prize won');
@@ -100,6 +105,30 @@ r = btn(single([{ title: 'A car' }, { title: 'A TV' }]), [draw('drawn', undefine
 check('two prizes, prize 1 drawn: "Draw prize 2: A TV"', r.text === 'Draw prize 2: A TV' && !r.disabled, JSON.stringify(r));
 r = btn(single([{ title: 'A trip to Fiji' }]), [draw('redrawn', undefined, 0)]);
 check('a redrawn prize is open again', r.text === 'Draw the winner' && !r.disabled, JSON.stringify(r));
+
+print('every weekly prize is drawn before the grand prize (Dean, INBOX 1040, clause 9)');
+function wk(week, status, winner) { return { week: week, at: week + 'T08:30:00.000Z', status: status, winner: winner || null }; }
+var OWED2 = [wk('2026-12-04', 'drawn', 'Ann B'), wk('2026-12-11', 'due'), wk('2026-12-18', 'due'), wk('2026-12-25', 'none')];
+r = btn(weekly([{ title: 'A trip to Fiji' }]), [draw('drawn', 'w:2026-12-04', 0)], OWED2);
+check('two weeks owed, entries closed: the grand button reads "Draw the weekly prizes first" and is shut',
+      r.text === 'Draw the weekly prizes first' && r.disabled === true, JSON.stringify(r));
+check('the warning lists the owed weeks (and only those), in plain words',
+      r.warn === 'Draw the weekly prizes first. Still to be drawn: the week of 2026-12-11T08:30:00.000Z; the week of 2026-12-18T08:30:00.000Z. The grand prize can be drawn once every weekly prize has been drawn.', r.warn);
+check('each owed week has its own one-tap "Draw week of <date>" button',
+      /data-week="2026-12-11">Draw week of 2026-12-11T08:30:00.000Z<\/button>/.test(r.list[1] || '') && /data-week="2026-12-18">Draw week of 2026-12-18T08:30:00.000Z<\/button>/.test(r.list[2] || ''), JSON.stringify(r.list));
+check('a week with no entries says so and has no button; a drawn week has no button',
+      /No entries before this draw, so there is no draw this week/.test(r.list[3] || '') && !/data-week/.test(r.list[3] || '') && !/data-week/.test(r.list[0] || '') && /Won by Ann B/.test(r.list[0] || ''), JSON.stringify(r.list));
+r = btn(weekly([{ title: 'A trip to Fiji' }]), [draw('drawn', 'w:2026-12-04', 0)], [wk('2026-12-04', 'drawn', 'Ann B'), wk('2026-12-11', 'none')]);
+check('nothing owed (a week with no entries is not owed): "Draw the grand prize", open, no warning',
+      r.text === 'Draw the grand prize' && r.disabled === false && r.warn === '', JSON.stringify(r));
+var openR = weekly([{ title: 'A trip to Fiji' }]); openR.closes_at = '2999-01-01T00:00:00.000Z';
+r = btn(openR, [], [wk('2026-12-04', 'due')]);
+check('entries still open with a week due: the button keeps its name and the "still open" warning (weekly draws go on as normal)',
+      r.text === 'Draw the grand prize' && r.disabled === true && /^Entries are still open until/.test(r.warn) && /Draw week of/.test(r.list[0] || ''), JSON.stringify(r));
+r = btn(weekly([{ title: 'A trip to Fiji' }]), [draw('drawn', 'grand', 0), draw('redrawn', 'w:2026-12-11', 0)], [wk('2026-12-11', 'due')]);
+check('grand drawn, a weekly winner redrawn after it: "All prizes drawn", and the week can still be drawn again',
+      r.text === 'All prizes drawn' && r.disabled === true && /data-week="2026-12-11"/.test(r.list[0] || ''), JSON.stringify(r));
+check('the grand confirm no longer says weekly draws "cannot be made" once the grand is drawn', !/cannot be made/.test(SRC) && !/not been made yet/.test(SRC));
 
 print('BUG 1: a TV that says hello mid-spin is told which draw it is');
 function hello(tvRound, msg) {

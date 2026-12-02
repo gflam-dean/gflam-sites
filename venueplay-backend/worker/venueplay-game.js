@@ -14568,7 +14568,7 @@ function purchaseRaffleTerms(r, venue) {
   }
   lines.push('8. Winners will be contacted by phone, and by email if they gave one, within 2 business days of the draw, and the winner\'s first name and last initial may be shown in the venue.');
   lines.push(r.shape === 'weekly_grand'
-    ? '9. If the winner of a weekly draw or of the grand prize draw cannot be contacted within 14 days, or is not eligible, that prize is redrawn at the same place, at the same time of day, 14 days after that draw, from the entries that were in that draw. Weekly draws are made until the grand prize draw; a weekly draw not made by then is not made.'
+    ? '9. If the winner of a weekly draw or of the grand prize draw cannot be contacted within 14 days, or is not eligible, that prize is redrawn at the same place, at the same time of day, 14 days after that draw, from the entries that were in that draw. Each weekly draw with entries is made before the grand prize draw. A weekly draw made after its set time is drawn from the entries earned up to its set time. If there are no entries in a week\'s draw, there is no draw that week and that week\'s prize is not given.'
     : '9. If a winner cannot be contacted within 14 days, or is not eligible, the prize is redrawn at the same place at the same time 14 days after the draw.');
   lines.push('10. Prizes are not transferable and cannot be exchanged for cash. The promoter may substitute a prize of equal or greater value if a prize becomes unavailable.');
   lines.push('11. Entrant details are collected by the promoter to run this promotion and contact winners. They are used for marketing only if the entrant ticks the box to agree, and can be removed on request.');
@@ -14815,10 +14815,9 @@ async function handlePraffleState(request, env, json) {
     if (wids.length) (await sbGet(env, 'vp_purchase_raffle_entrants', 'id=in.(' + wids.map(enc).join(',') + ')&select=id,first_name,last_name,phone,email')).forEach(function (p) { who[p.id] = p; });
     out.draws = draws.map(function (d) { return praffleDrawOut(d, d.outcome === 'drawn', who[d.entrant_id]); });
     if (r.shape === 'weekly_grand') {
-      const now = Date.now();
-      out.weekly = praffleWeeks(r, tz).map(function (w) {
-        const won = draws.filter(function (d) { return d.round === 'w:' + w.week && d.outcome === 'drawn'; })[0];
-        return { week: w.week, at: w.at, status: won ? 'drawn' : (new Date(w.at).getTime() <= now ? 'due' : 'upcoming'), winner: won ? won.winner_name : null };
+      /* 'due' = owed (the grand draw waits for it); 'none' = its time passed with nobody to draw, so no draw that week. */
+      out.weekly = (await praffleWeekStates(env, r, tz, draws)).map(function (w) {
+        return { week: w.week, at: w.at, status: w.status, winner: w.draw ? w.draw.winner_name : null };
       });
     }
   }
@@ -15239,6 +15238,19 @@ async function handlePraffleDraw(request, env, json) {
   let prizeIndex = -1;
   for (let i = 0; i < prizes.length; i++) { if (!won[i]) { prizeIndex = i; break; } }
   if (prizeIndex < 0) return json({ error: 'Every prize has been drawn.' }, 409);
+  /* EVERY WEEKLY PRIZE IS DRAWN BEFORE THE GRAND PRIZE (Dean, INBOX 1040, clause 9). While any week is owed (its time has
+     passed, it has someone to draw, and no standing winner), the grand draw is refused and the owed weeks are listed. A week
+     with nobody to draw has no draw and is not owed. Nothing is drawn, written or audited here. */
+  if (isWeekly) {
+    const owed = (await praffleWeekStates(env, r, g.venue.timezone, every)).filter(function (w) { return w.status === 'due'; });
+    if (owed.length) {
+      const prize = prizeWords(r.weekly_prize || {});
+      return json({ error: 'Draw the weekly prizes first. Still to be drawn: ' +
+        owed.map(function (w) { return 'the week of ' + praffleWeekWords(w.week) + ' (' + prize + ')'; }).join('; ') +
+        '. The grand prize can be drawn once every weekly prize has been drawn.',
+        weekly_owed: owed.map(function (w) { return { week: w.week, at: w.at, prize: prize }; }) }, 409);
+    }
+  }
   const out = draws.map(function (d) { return d.entrant_id; }).filter(Boolean);
   if (isWeekly && r.weekly_winners_stay_in === false) {
     every.forEach(function (d) { if (!praffleIsGrand(d) && d.outcome === 'drawn' && d.entrant_id && out.indexOf(d.entrant_id) < 0) out.push(d.entrant_id); });
@@ -15277,23 +15289,51 @@ async function handlePraffleDraw(request, env, json) {
   if (allDone) await sbPatch(env, 'vp_purchase_raffles', 'id=eq.' + enc(r.id), { status: 'drawn', updated_at: new Date().toISOString() });
   await praffleAudit(env, g.staff, 'purchase_raffle_drawn', g.venue.id, { raffle_id: r.id, draw_id: saved.id, prize_index: prizeIndex,
     prize: row.prize_text, winner: row.winner_name, entries_total: n, entrants_total: entrantsTotal, pick_index: pick });
-  /* WEEKLY DRAWS STILL OWED (review 2 Dec): said, never a block. The console asks before the grand draw; the answer
-     says it too. A week never drawn before the grand draw cannot be drawn after it (handlePraffleDrawWeek). */
-  const out2 = { ok: true, all_drawn: allDone, draw: praffleDrawOut(saved, true, person), prizes_left: prizes.length - Object.keys(won).length - 1 };
-  if (isWeekly) {
-    const owed = praffleWeeksOwed(r, g.venue.timezone, every);
-    out2.weekly_owed = owed;
-    if (owed) out2.warning = owed + ' weekly ' + (owed === 1 ? 'draw was' : 'draws were') + ' not made before the grand prize draw. It is on the draw record.';
-  }
-  return json(out2);
+  return json({ ok: true, all_drawn: allDone, draw: praffleDrawOut(saved, true, person), prizes_left: prizes.length - Object.keys(won).length - 1 });
 }
 
-/* How many weekly draws are due (their time has passed) and have no standing winner. */
-function praffleWeeksOwed(r, tz, every) {
-  const made = {};
-  (every || []).forEach(function (d) { if (!praffleIsGrand(d) && d.outcome === 'drawn') made[d.round] = true; });
-  const now = Date.now();
-  return praffleWeeks(r, tz).filter(function (w) { return !made['w:' + w.week] && new Date(w.at).getTime() <= now; }).length;
+/* EVERY WEEKLY PRIZE IS DRAWN (Dean, INBOX 1040, 2 Dec 2026: clause 9 no longer lets a weekly draw go unmade).
+   The state of each week of a weekly raffle, from its draws and its entries:
+     'drawn'     a standing (not redrawn) weekly winner;
+     'upcoming'  its set time has not come yet;
+     'due'       its time has passed, no standing winner, and there IS someone to draw (OWED: the grand draw waits for it);
+     'none'      its time has passed, no standing winner, and nobody to draw: no entries before its time (or, when weekly
+                 winners do not stay in, none left). That week has no draw (clause 9), so it is never owed.
+   "Someone to draw" is exactly the pool handlePraffleDrawWeek would count (live entries made before the week's time, less
+   this week's redrawn winners, less earlier weekly winners when they do not stay in), so 'due' and "Draw week" agree.
+   One read per distinct set of people left out (usually one for the whole raffle), never one per week. */
+async function praffleWeekStates(env, r, tz, every) {
+  const weeks = praffleWeeks(r, tz);
+  if (!weeks.length) return [];
+  const now = Date.now(), made = {}, redrawn = {}, baseOut = [];
+  (every || []).forEach(function (d) {
+    if (praffleIsGrand(d)) return;
+    if (d.outcome === 'drawn') {
+      made[d.round] = d;
+      if (r.weekly_winners_stay_in === false && d.entrant_id && baseOut.indexOf(d.entrant_id) < 0) baseOut.push(d.entrant_id);
+    } else if (d.entrant_id) { (redrawn[d.round] = redrawn[d.round] || []).push(d.entrant_id); }
+  });
+  const first = {};   // the earliest live entry of anyone not left out, per set of people left out
+  const out = [];
+  for (let i = 0; i < weeks.length; i++) {
+    const w = weeks[i], round = 'w:' + w.week, atMs = new Date(w.at).getTime();
+    let status;
+    if (made[round]) status = 'drawn';
+    else if (atMs > now) status = 'upcoming';
+    else {
+      const excl = baseOut.concat(redrawn[round] || []).filter(function (v, j, a) { return a.indexOf(v) === j; }).sort();
+      const key = excl.join(',');
+      if (!(key in first)) {
+        let q = 'raffle_id=eq.' + enc(r.id) + '&voided_at=is.null';
+        if (excl.length) q += '&entrant_id=not.in.(' + excl.map(enc).join(',') + ')';
+        const e = await sbGet(env, 'vp_purchase_raffle_entries', q + '&select=created_at&order=created_at.asc,id.asc&limit=1');
+        first[key] = e.length ? new Date(e[0].created_at).getTime() : null;
+      }
+      status = (first[key] !== null && first[key] < atMs) ? 'due' : 'none';
+    }
+    out.push({ week: w.week, at: w.at, status: status, draw: made[round] || null });
+  }
+  return out;
 }
 
 /* POST /host/praffle/draw-week { venue_id, raffle_id, week: 'YYYY-MM-DD' } : ONE WEEKLY DRAW of a weekly raffle.
@@ -15319,9 +15359,12 @@ async function handlePraffleDrawWeek(request, env, json) {
   const latest = every.reduce(function (m, d) { return Math.max(m, new Date(d.drawn_at).getTime() || 0, new Date(d.redrawn_at || 0).getTime() || 0); }, 0);
   if (latest && Date.now() - latest < PRAFFLE_DRAW_HOLD_MS) return json({ error: 'A draw has just been made. Give it a few seconds.' }, 429);
   if (every.some(function (d) { return d.round === round && d.outcome === 'drawn'; })) return json({ error: 'This week\'s prize has been drawn. The winner is on the draw list.', already_drawn: true }, 409);
-  /* NO WEEKLY DRAW AFTER THE GRAND DRAW, or once the raffle is archived (review 2 Dec; Dean to confirm "until when"). A
-     week that was drawn and then redrawn (the winner could not be contacted) can still be drawn again after the grand
-     draw while the raffle is not archived: that is the unclaimed-prize redraw in the terms, from the same cut pool. */
+  /* LATE WEEKLY DRAWS ARE MADE ANY TIME UNTIL THE GRAND DRAW (Dean, INBOX 1040), and the grand draw is refused while
+     any week is owed (handlePraffleDraw), so every week with entries is drawn before it. After the grand draw a week
+     with no row at all is a week that had nobody to draw (no draw, clause 9) and stays undrawn; so is any week once the
+     raffle is archived. A week that was drawn and then redrawn (the winner could not be contacted) can still be drawn
+     again after the grand draw while the raffle is not archived: that is the unclaimed-prize redraw in the terms, from
+     the same cut pool. */
   if (r.status === 'archived') return json({ error: 'This raffle has been archived, so no more draws can be made.' }, 409);
   const grandMade = every.some(function (d) { return praffleIsGrand(d); }) || r.status === 'drawn';
   if (grandMade && !every.some(function (d) { return d.round === round; })) {

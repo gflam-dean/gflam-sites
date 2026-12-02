@@ -882,19 +882,24 @@
     var won={}; (G.draws||[]).forEach(function(d){ if(d.outcome==="drawn" && (!d.round || d.round==="grand")) won[d.prize_index]=true; });   // a weekly draw (round "w:...") is not a grand prize won (praffleIsGrand in the game Worker)
     var next=-1; for(var i=0;i<prizes.length;i++){ if(!won[i]){ next=i; break; } }
     var open=Date.now()<new Date(r.closes_at).getTime();
+    var wk=r.shape==="weekly_grand";
+    /* EVERY WEEKLY PRIZE IS DRAWN BEFORE THE GRAND PRIZE (Dean, INBOX 1040, clause 9): while a week is owed ("due" from the
+       game Worker: its time has passed and it has someone to draw) the grand button is shut and says why, with the weeks. */
+    var owed=wk ? (G.weekly||[]).filter(function(w){ return w.status==="due"; }) : [];
+    var weeksFirst=!open && next>=0 && owed.length>0;
     var warn="";
     if(open) warn="Entries are still open until "+when(r.closes_at,true)+". The draw unlocks when they close. To draw early, contact venueplay on 07 5228 3667. "+SUPPORT_HOURS_LINE;
     else if(next<0) warn="Every prize has been drawn.";
+    else if(weeksFirst) warn="Draw the weekly prizes first. Still to be drawn: "+owed.map(function(w){ return "the week of "+when(w.at,false); }).join("; ")+". The grand prize can be drawn once every weekly prize has been drawn.";
     show("drawWarn", !!warn); $("drawWarn").textContent=warn;
-    $("drawBtn").disabled = G.busy || open || next<0;
-    var wk=r.shape==="weekly_grand";
-    $("drawBtn").textContent = next<0 ? "All prizes drawn" : ("Draw "+(prizes.length>1?(wk?"grand prize ":"prize ")+(next+1)+": "+prizes[next].title:(wk?"the grand prize":"the winner"))+venueWord());
+    $("drawBtn").disabled = G.busy || open || next<0 || weeksFirst;
+    $("drawBtn").textContent = next<0 ? "All prizes drawn" : weeksFirst ? "Draw the weekly prizes first" : ("Draw "+(prizes.length>1?(wk?"grand prize ":"prize ")+(next+1)+": "+prizes[next].title:(wk?"the grand prize":"the winner"))+venueWord());
     show("weekCard", wk && !!(G.weekly&&G.weekly.length));
     var wl=$("weekList"); wl.innerHTML="";
     (wk?(G.weekly||[]):[]).forEach(function(w){
       var li=document.createElement("li");
-      li.innerHTML='<span><b style="color:#fff">'+esc(when(w.at,true))+'</b><br><span class="note">'+(w.status==="drawn"?("Won by "+esc(w.winner||"")):(w.status==="due"?"Ready to draw":"Upcoming"))+'</span></span>'+
-        (w.status==="due"?'<button type="button" class="undo" data-week="'+esc(w.week)+'">Draw this week</button>':'');
+      li.innerHTML='<span><b style="color:#fff">'+esc(when(w.at,true))+'</b><br><span class="note">'+(w.status==="drawn"?("Won by "+esc(w.winner||"")):(w.status==="due"?"Ready to draw":(w.status==="none"?"No entries before this draw, so there is no draw this week":"Upcoming")))+'</span></span>'+
+        (w.status==="due"?'<button type="button" class="undo" data-week="'+esc(w.week)+'">Draw week of '+esc(when(w.at,false))+'</button>':'');
       wl.appendChild(li);
     });
     var ul=$("drawHist"); ul.innerHTML="";
@@ -911,9 +916,7 @@
   $("drawBtn").addEventListener("click", function(){
     if(G.busy || !G.raffle) return;
     var wkR=G.raffle.shape==="weekly_grand";
-    var owed=wkR ? (G.weekly||[]).filter(function(w){ return w.status==="due"; }).length : 0;
-    var owedLine=owed ? (owed+" weekly "+(owed===1?"draw has":"draws have")+" not been made yet. Once the grand prize is drawn, "+(owed===1?"it":"they")+" cannot be made.\n\n") : "";
-    runDraw("/host/praffle/draw", { venue_id:G.venueId, raffle_id:G.raffle.id }, owedLine+"Draw now?\n\nThe winner is picked on the venueplay server from "+n((G.totals||{}).entries)+" entries and shown on the TV. It is recorded and cannot be undone.", wkR?"Grand prize winner":null, wkR?"grand":"");
+    runDraw("/host/praffle/draw", { venue_id:G.venueId, raffle_id:G.raffle.id }, "Draw now?\n\nThe winner is picked on the venueplay server from "+n((G.totals||{}).entries)+" entries and shown on the TV. It is recorded and cannot be undone.", wkR?"Grand prize winner":null, wkR?"grand":"");
   });
   /* A WEEKLY DRAW: the same server pick, TV spin and winner card as the grand prize, for one week. */
   $("weekList").addEventListener("click", function(e){
