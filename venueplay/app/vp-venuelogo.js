@@ -392,5 +392,38 @@
     el.classList.remove("hidden");
   }
 
-  w.VPVenueLogo = { safeShare: safeShare, alignMark: alignMark, alignName: alignName, markBox: markBox, headerName: headerName, keepAligned: keepAligned, watch: watch, box: box, limits: limits, fit: fit, lightness: lightness, lightShare: lightShare, readTone: readTone, analyse: analyse, isWide: isWide, inkCover: inkCover, isThin: isThin, BAND_RATIO: BAND_RATIO, THIN: THIN, DARK: DARK, LIGHT: LIGHT, TV: TV, PHONE: PHONE };
+  /* EVERY PLAYER PHONE'S HEADER, IN ONE PLACE (INBOX 1023, Dean 2 Dec 2026: the venue's REAL uploaded logo on the phone
+     header, its name as text only when it has none). img is the header's #venueLogo, nameEl its .vname, logo the
+     logo_url /join/info hands over, name the venue's name. A logo that will not load (a deleted file, a storage blip)
+     puts the NAME back and is not tried again on the next poll, so a broken picture never sits in the header. Never
+     throws: a game screen and the join flow must not stop for a logo. */
+  function phoneHeader(img, nameEl, logo, name) {
+    try {
+      var src = (typeof logo === "string" && /^(https:\/\/|\/[^\/])/.test(logo)) ? logo : "";
+      if (img && src && img.__vpLogoFailed === src) src = "";
+      if (img) {
+        if (!img.__vpLogoFallback) {
+          img.__vpLogoFallback = true;
+          img.addEventListener("error", function () {
+            img.__vpLogoFailed = img.__vpLogoSrc || "";
+            img.classList.add("hidden");
+            headerName(img.__vpLogoNameEl, "", img.__vpLogoName);
+          });
+        }
+        img.__vpLogoNameEl = nameEl; img.__vpLogoName = name;
+        if (src) {
+          if (img.__vpLogoSrc !== src) { img.__vpLogoSrc = src; img.src = src; }
+          img.classList.remove("hidden");
+          fit(img, "phone");
+        } else {
+          img.classList.add("hidden");
+        }
+      }
+      headerName(nameEl, src, name);
+    } catch (e) {
+      try { if (img) img.classList.add("hidden"); headerName(nameEl, "", name); } catch (e2) {}
+    }
+  }
+
+  w.VPVenueLogo = { phoneHeader: phoneHeader, safeShare: safeShare, alignMark: alignMark, alignName: alignName, markBox: markBox, headerName: headerName, keepAligned: keepAligned, watch: watch, box: box, limits: limits, fit: fit, lightness: lightness, lightShare: lightShare, readTone: readTone, analyse: analyse, isWide: isWide, inkCover: inkCover, isThin: isThin, BAND_RATIO: BAND_RATIO, THIN: THIN, DARK: DARK, LIGHT: LIGHT, TV: TV, PHONE: PHONE };
 })(window, document);

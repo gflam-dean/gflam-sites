@@ -239,19 +239,23 @@ check('the Punters Reckon demo screen paints no logo (it has no venue)', readFil
 print('\n== 3. the phone header asks the same rule ==');
 ['venueplay/play.html', 'venueplay/app/trivia/play.html', 'venueplay/app/musical/play.html'].forEach(function (f) {
   var S = readFile(f), short = f.replace('venueplay/', '');
-  var m = /\n(\s*var lg=\$\("venueLogo"\);[^\n]*)\n/.exec(S);
+  /* one line since 2 Dec 2026 (INBOX 1023): VPVenueLogo.phoneHeader draws the logo, or the name when there is none */
+  var m = /\n\s*(try\{ VPVenueLogo\.phoneHeader\(\$\("venueLogo"\), \$\("hdrVenueName"\), r&&r\.logo_url, r&&r\.venue_name\); \}catch\(e\)\{\})/.exec(S);
   check(short + ': the logo line is there to run', !!m);
   if (!m) return;
-  var D = DOM(), lg = D.el(); lg.classList = { hidden: true, remove: function (c) { if (c === 'hidden') this.hidden = false; }, add: function (c) { if (c === 'hidden') this.hidden = true; } };
+  function hid(h) { return { hidden: h, remove: function (c) { if (c === 'hidden') this.hidden = false; }, add: function (c) { if (c === 'hidden') this.hidden = true; }, toggle: function () {}, contains: function (c) { return c === 'hidden' && this.hidden; } }; }
+  var D = DOM(), lg = D.el(), nm = D.el(); lg.classList = hid(true); nm.classList = hid(false);
   var win = loadSizer(390, 844);
   var run = new Function('$', 'r', 'VPVenueLogo', m[1]);
-  run(function () { return lg; }, { logo_url: 'https://db/x.png' }, win.VPVenueLogo);
+  function pick(a, b) { return function (id) { return id === 'venueLogo' ? a : id === 'hdrVenueName' ? b : null; }; }
+  run(pick(lg, nm), { logo_url: 'https://db/x.png', venue_name: 'The Pub' }, win.VPVenueLogo);
   lg.arrive(2000, 2000);
   var want = V.box(2000, 2000, V.limits('phone', 390, 844));
   check(short + ': a square logo is drawn ' + want.w + 'x' + want.h + ' in the header (it was 30x30)', !lg.classList.hidden && lg.src === 'https://db/x.png' && lg.style.width === want.w + 'px' && lg.style.height === want.h + 'px', lg.style);
   check(short + ': the phone logo is not moved into the TV corner', !lg.style.top && !lg.style.left, lg.style);
-  var lg2 = D.el(); lg2.classList = { hidden: false, add: function () { this.hidden = true; }, remove: function () {} };
-  run(function () { return lg2; }, { logo_url: '' }, win.VPVenueLogo);
+  check(short + ': with a logo, the name is not typed beside it', nm.classList.hidden === true);
+  var lg2 = D.el(), nm2 = D.el(); lg2.classList = hid(false); nm2.classList = hid(true);
+  run(pick(lg2, nm2), { logo_url: '', venue_name: 'The Pub' }, win.VPVenueLogo);
   check(short + ': no logo: the header hides it', lg2.classList.hidden === true);
 });
 

@@ -1355,6 +1355,10 @@
   "checks": 116,
   "counted_by": "lines"
  },
+ "tools/test-phone-logo.js": {
+  "checks": 38,
+  "counted_by": "lines"
+ },
  "tools/test-phone-signin.js": {
   "checks": 95,
   "counted_by": "lines"
@@ -1784,7 +1788,7 @@
   "counted_by": "lines"
  },
  "tools/test-tv-logo-mark.js": {
-  "checks": 160,
+  "checks": 163,
   "counted_by": "lines"
  },
  "tools/test-tv-reads-its-venue.js": {
