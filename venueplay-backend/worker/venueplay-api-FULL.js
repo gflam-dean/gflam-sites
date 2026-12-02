@@ -26129,6 +26129,7 @@ const HELP_STAFF_TITLES = [
   'Short sign-in links: ',                  // vpaShortLinkMiss
   'Sign-in texts: ',                        // venueplay-sms-hook.js smsgAlert
   'Chargeback account asked to restart: ',  // vpbRestartRefusal -> vpbRestartAlert (also channel manual)
+  'Coming back with a bill from before: ',  // vpbOldBillNotice -> vpbRestartAlert (INBOX 1032; channel manual)
   'Day 21: ',                               // vpaProspectDay21Sweep (also channel manual)
   'Not paused, could not warn: ',           // vpaPauseHeldForHq (also channel manual)
   'Bad feedback received: ',                // vpfAlertSweep, VPF_LABEL[1] (also channel manual)

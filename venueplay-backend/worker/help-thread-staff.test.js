@@ -371,10 +371,10 @@ async function customerReplyChecks(label, t, theirWords, ownSubject) {
   var smsTitles = smsCalls.map(function (l) { var m = /, '(Sign-in texts: [^']*)/.exec(l); return m ? m[1] : l.trim(); });
   check('every sign-in text alert (venueplay-sms-hook.js) is titled "Sign-in texts: ", a title HELP_STAFF_TITLES lists',
     smsTitles.length >= 4 && smsTitles.every(function (s) { return helpStaffWrote({ channel: 'web_form', subject: s }); }), smsTitles);
-  var restartCalls = (api.match(/vpbRestartAlert\(env, [^,]+, [^,]+, [^\n]*/g) || []).filter(function (c) { return !/subject, message\) \{/.test(c); });
+  var restartCalls = (api.match(/vpbRestartAlert\(env, [^,]+, [^,]+, [^\n]*/g) || []).filter(function (c) { return !/subject, message(, priority)?\) \{/.test(c); });
   check('every restart alert (vpbRestartAlert) is a manual ticket, and each caller\'s title is listed too',
     restartCalls.length >= 2 && /channel: 'manual'/.test(api.slice(api.indexOf('async function vpbRestartAlert'), api.indexOf('async function vpbRestartAlert') + 900))
-    && restartCalls.every(function (c) { return /'Chargeback account asked to restart: '|' has re-signed up'/.test(c); }), restartCalls);
+    && restartCalls.every(function (c) { return /'Chargeback account asked to restart: '|' has re-signed up'|'Coming back with a bill from before: '/.test(c); }), restartCalls);
   /* The host sign-up chain (merged on host/chain-10-1dec) makes two more tickets of ours. The scan above finds vhsHold
      and vhsDoorShut in the source; their titles are on the closed list. */
   check('the host sign-up chain\'s two titles are already on the closed list (vhsHold, vhsDoorShut)',
