@@ -689,6 +689,28 @@ var COLUMN_MISSING = { code: '42703', message: 'column vp_purchase_raffles.shape
   e = await enter('0412000007', { first_name: 'Fay', last_name: 'Lee', email: 'fay@x.au', postcode: '4000', marketing_opt_in: false });
   show('another venue\'s member with the same email is not touched or linked', DB.vp_captures.filter(function (c) { return c.id === 'c-fay'; })[0].mobile === null && DB.vp_purchase_raffle_entrants.filter(function (x) { return x.phone === '+61412000007'; })[0].member_capture_id === null);
 
+  // THE THREE PAGE FIXES (2 Dec, onto the weekly line): read the shipped page, because the page is not run here.
+  var PAGE = readFile('venueplay/app/purchase-raffle/index.html');
+  show('removing a prize refreshes the terms preview straight away', /if\(x && \$\("prizes"\)\.children\.length>1\)\{ x\.parentNode\.remove\(\); previewSoon\(\); \}/.test(PAGE));
+  show('Copy the terms copies the terms on screen (the preview), and is switched off when there are none', /var t=_termsShown; if\(!t\) return;/.test(PAGE) && /\$\("copyTerms"\)\.disabled=!_termsShown;/.test(PAGE) && PAGE.indexOf('G.raffle&&G.raffle.terms_text)||""; if(!t) return;') < 0);
+  show('dates and times on the page use the same venue zone as the set-up fields (Brisbane if blank, like the Worker), never Sydney', /var tz=venueTz\(\), o=/.test(PAGE) && /function venueTz\(\)\{ return \(G\.venue&&G\.venue\.timezone\)\|\|"Australia\/Brisbane"; \}/.test(PAGE) && PAGE.indexOf('||"Australia/Sydney"') < 0);
+
+  print('the weekly draw dates in Perth, Brisbane and Adelaide (2 Dec, INBOX 1043): the venue\'s day and time, daylight saving included');
+  var tzW = function (tz, from, to, dow, hhmm) {
+    return praffleWeeks({ shape: 'weekly_grand', weekly_dow: dow, weekly_time: hhmm, starts_at: praffleLocalToIso(from, '00:00', tz), closes_at: praffleLocalToIso(to, '21:30', tz) }, tz);
+  };
+  var wkP = tzW('Australia/Perth', '2026-12-01', '2026-12-31', 5, '23:00');
+  show('Perth, Fridays at 11 pm: the weeks are the Perth Fridays (4, 11, 18, 25 Dec) at 15:00Z, though that is Saturday in Brisbane', JSON.stringify(wkP.map(function (w) { return w.week; })) === '["2026-12-04","2026-12-11","2026-12-18","2026-12-25"]' && wkP[0].at === '2026-12-04T15:00:00.000Z', JSON.stringify(wkP));
+  var wkB = tzW('Australia/Brisbane', '2026-12-01', '2026-12-31', 5, '19:00');
+  show('Brisbane, Fridays at 7 pm: 09:00Z each week', wkB.length === 4 && wkB[0].week === '2026-12-04' && wkB[0].at === '2026-12-04T09:00:00.000Z' && wkB[3].at === '2026-12-25T09:00:00.000Z', JSON.stringify(wkB));
+  var wkA = tzW('Australia/Adelaide', '2027-03-26', '2027-04-16', 5, '19:00');
+  show('Adelaide across the end of daylight saving (4 Apr 2027): 7 pm is 08:30Z (UTC+10:30) before and 09:30Z (UTC+9:30) after', JSON.stringify(wkA.map(function (w) { return w.at; })) === '["2027-03-26T08:30:00.000Z","2027-04-02T08:30:00.000Z","2027-04-09T09:30:00.000Z","2027-04-16T09:30:00.000Z"]', JSON.stringify(wkA));
+  show('the close time: 9:30 pm on 31 Dec is 13:30Z in Perth, 11:30Z in Brisbane, 11:00Z in Adelaide', praffleLocalToIso('2026-12-31', '21:30', 'Australia/Perth') === '2026-12-31T13:30:00.000Z' && praffleLocalToIso('2026-12-31', '21:30', 'Australia/Brisbane') === '2026-12-31T11:30:00.000Z' && praffleLocalToIso('2026-12-31', '21:30', 'Australia/Adelaide') === '2026-12-31T11:00:00.000Z');
+  var sp2 = function (x) { return String(x).replace(/[\s  ]+/g, ' '); };
+  show('the terms words for that close read 9:30 pm on Thursday 31 December 2026 in each venue\'s own zone', ['Australia/Perth', 'Australia/Brisbane', 'Australia/Adelaide'].every(function (tz) { var w = sp2(praffleLocalWords(praffleLocalToIso('2026-12-31', '21:30', tz), tz, true)); return /Thursday,? 31 December 2026/.test(w) && /9:30 pm/.test(w); }), sp2(praffleLocalWords('2026-12-31T13:30:00.000Z', 'Australia/Perth', true)));
+  show('the week\'s draw date label is the venue\'s date ("Friday 4 December 2026" for the Perth week at 15:00Z), whatever the server clock\'s zone', praffleWeekWords(wkP[0].week) === 'Friday 4 December 2026', praffleWeekWords(wkP[0].week));
+  show('no time zone saved: the weeks are worked out in Brisbane (the page falls back to Brisbane too)', tzW(null, '2026-12-01', '2026-12-31', 5, '19:00')[0].at === '2026-12-04T09:00:00.000Z');
+
   finished = true;
 })().catch(function (e) { print('  FAIL the test itself threw: ' + e + '\n' + (e && e.stack)); bad++; });
 drainMicrotasks();

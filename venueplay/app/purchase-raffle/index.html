@@ -419,7 +419,7 @@
           <div class="lbl">Terms and conditions</div>
           <p class="note" style="margin-bottom:10px" id="termsNote">We write these from your answers, so you do not write anything. Put them up where customers can see them.</p>
           <div class="terms" id="termsBox">The terms appear here as you fill in the raffle.</div>
-          <button type="button" class="btn ghost" id="copyTerms" style="margin-top:10px">Copy the terms</button>
+          <button type="button" class="btn ghost" id="copyTerms" disabled title="There is nothing to copy yet. The terms appear once you fill in the raffle." style="margin-top:10px">Copy the terms</button>
         </div>
       </div>
     </section>
@@ -516,7 +516,7 @@
   function n(v){ return (v|0).toLocaleString("en-AU"); }
   function when(iso, withTime){
     if(!iso) return "";
-    var tz=(G.venue&&G.venue.timezone)||"Australia/Sydney", o={ timeZone:tz, weekday:"short", day:"numeric", month:"short", year:"numeric" };
+    var tz=venueTz(), o={ timeZone:tz, weekday:"short", day:"numeric", month:"short", year:"numeric" };
     if(withTime){ o.hour="numeric"; o.minute="2-digit"; }
     try{ return new Date(iso).toLocaleString("en-AU", o); }catch(e){ return String(iso).slice(0,10); }
   }
@@ -742,6 +742,9 @@
   function addMonths(s, m){ var p=s.split("-"), mo=+p[1]-1+m, last=new Date(+p[0], mo+1, 0).getDate(); return dayStr(new Date(+p[0], mo, Math.min(+p[2], last))); }
   function addDays(s, k){ var p=s.split("-"); var d=new Date(+p[0], +p[1]-1, +p[2]+k); return dayStr(d); }
   function venueTz(){ return (G.venue&&G.venue.timezone)||"Australia/Brisbane"; }   // the Worker's own fallback (praffleTz)
+  /* Today at the venue, not on the device: HQ in Brisbane setting up a Perth venue just after midnight is still on the
+     venue's yesterday (2 Dec 2026). */
+  function venueToday(ms){ return localDay(new Date(ms==null?Date.now():ms).toISOString()); }
   function localDay(iso){ var tz=venueTz(); try{ return new Date(iso).toLocaleDateString("en-CA",{ timeZone:tz }); }catch(e){ return String(iso).slice(0,10); } }
   function localTime(iso){ var tz=venueTz(); try{ return new Date(iso).toLocaleTimeString("en-GB",{ timeZone:tz, hour:"2-digit", minute:"2-digit", hour12:false }); }catch(e){ return "19:00"; } }
   function prizeRow(p){
@@ -751,8 +754,8 @@
       '<button type="button" class="x" title="Remove this prize" aria-label="Remove this prize">&times;</button>';
     $("prizes").appendChild(d);
   }
-  $("addPrize").addEventListener("click", function(){ if($("prizes").children.length<10) prizeRow(null); });
-  $("prizes").addEventListener("click", function(e){ var x=e.target.closest(".x"); if(x && $("prizes").children.length>1) x.parentNode.remove(); });
+  $("addPrize").addEventListener("click", function(){ if($("prizes").children.length<10){ prizeRow(null); previewSoon(); } });
+  $("prizes").addEventListener("click", function(e){ var x=e.target.closest(".x"); if(x && $("prizes").children.length>1){ x.parentNode.remove(); previewSoon(); } });
   $("sEnd").addEventListener("change", function(){ if($("sEnd").value && (!$("sDrawOn").value || $("sDrawOn").value<=$("sEnd").value)) $("sDrawOn").value=addDays($("sEnd").value,1); });
   var _setupFor="";
   function renderSetup(){
@@ -776,7 +779,7 @@
           $("sWPrizeT").value=wp.title||""; $("sWPrizeV").value=(wp.value_cents!=null?Math.round(wp.value_cents/100):""); $("sWStay").checked=r.weekly_winners_stay_in!==false; }
         (r.prizes&&r.prizes.length?r.prizes:[null]).forEach(prizeRow);
       } else {
-        var today=dayStr(new Date());
+        var today=venueToday();
         $("sName").value="";
         $("sStart").value=today; $("sEnd").value=addMonths(today,6); $("sEndTime").value="23:59"; $("sDrawOn").value=addDays($("sEnd").value,1); $("sDrawTime").value="19:00";
         $("sCap").value="";
@@ -788,7 +791,7 @@
     $("tzNote").textContent="Times are "+tzWords()+" time, where the venue is.";
     G.setupLocked=termsLocked;
     if(filled){
-      $("termsBox").textContent=(r&&r.terms_text)||"The terms appear here as you fill in the raffle.";
+      showTerms((r&&r.terms_text)||"");
       if(!termsLocked) previewSoon(0);
     }
     $("saveBtn").textContent=(r?"Save changes":"Start the raffle")+venueWord();
@@ -828,7 +831,14 @@
   function tzWords(){ var z=venueTz(); return (z.split("/").pop()||z).replace(/_/g," "); }
   /* THE TERMS BEFORE THE START. The Worker writes them (preview: true validates like a save and writes nothing), so the
      venue reads exactly what will be stored before it presses Start. Only the newest answer is shown. */
-  var _pvTimer=null, _pvSeq=0;
+  var _pvTimer=null, _pvSeq=0, _termsShown="";
+  /* The terms on screen are the terms the Copy button copies: one place sets both. */
+  function showTerms(t){
+    _termsShown=t||"";
+    $("termsBox").textContent=_termsShown||"The terms appear here as you fill in the raffle.";
+    $("copyTerms").disabled=!_termsShown;
+    $("copyTerms").title=_termsShown?"":"There is nothing to copy yet. The terms appear once you fill in the raffle.";
+  }
   function previewSoon(ms){
     clearTimeout(_pvTimer);
     _pvTimer=setTimeout(function(){
@@ -837,11 +847,11 @@
       if(G.isAdmin) body.reason=$("sReason").value.trim();
       api("/host/praffle/save", body).then(function(d){
         if(seq!==_pvSeq) return;
-        if(d && d.terms_text) $("termsBox").textContent=d.terms_text;
+        if(d && d.terms_text) showTerms(d.terms_text);
         var nt=(d && d.notes && d.notes.length) ? d.notes.join(" ") : ""; $("prizeNote").textContent=nt; show("prizeNote", !!nt);   /* NSW over $10,000: a note, never a block */
       }).catch(function(e){
         if(seq!==_pvSeq) return;
-        if(!(G.raffle&&G.raffle.terms_text)) $("termsBox").textContent="The terms appear here as you fill in the raffle. "+(e&&e.message?e.message:"");
+        if(!(G.raffle&&G.raffle.terms_text)){ showTerms(""); $("termsBox").textContent="The terms appear here as you fill in the raffle. "+(e&&e.message?e.message:""); }
       });
     }, ms==null?600:ms);
   }
@@ -860,7 +870,7 @@
     });
   });
   $("copyTerms").addEventListener("click", function(){
-    var t=(G.raffle&&G.raffle.terms_text)||""; if(!t) return;
+    var t=_termsShown; if(!t) return;
     var done=function(){ $("copyTerms").textContent="Copied"; setTimeout(function(){ $("copyTerms").textContent="Copy the terms"; }, 2000); };
     try{ navigator.clipboard.writeText(t).then(done, function(){ vpTell(t); }); }catch(e){ vpTell(t); }
   });
