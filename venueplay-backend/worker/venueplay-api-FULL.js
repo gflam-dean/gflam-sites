@@ -6731,7 +6731,7 @@ async function vpaAutopilotProcessSms(request, env, json) {
   if (VPA_PROCESS_STEPS.indexOf(step) === -1) return json({ error: 'The step must be day6 or save3.' }, 400);
   const text = String(b.text || '').replace(/\s+/g, ' ').trim();
   if (!/venueplay/.test(text) || vpaOnbSmsHasOptOut(text) !== true || /\{link\}/.test(text) || /[—–‘’“”]/.test(text)
-      || /\bfree\b/i.test(text) || text.indexOf('07 5228 3667') === -1 || text.length > VPA_NUDGE_SMS_MAX) {
+      || /\bfree\b/i.test(text) || text.replace(/\D/g, '').indexOf('0752283667') === -1 || text.length > VPA_NUDGE_SMS_MAX) {
     return json({ error: 'The text must name venueplay, carry the help line and an opt-out link ({stop}), have no {link}, long dash, curly quote or "free", and be under ' + VPA_NUDGE_SMS_MAX + ' characters.' }, 400);
   }
   if (!vpaSmsOn(env)) { return json({ error: 'Texts are switched off until the SMS provider is set up. Nothing was sent; it stays queued.', sms_off: true }, 503); }
@@ -18943,7 +18943,7 @@ async function vpaFireCancelConfirm(env, opts) {
        window, so a Monday last day cancelled after 5pm on the Friday would otherwise never be told. And only once its
        lock is claimed (vpaLastDayClaim): a claim that fails gets the plain confirmation below instead, and the sweep
        tells them in a later window. */
-    const lead = vpaLastDayLead(env);
+    const lead = typeof vpaLastDayLead === 'function' ? vpaLastDayLead(env) : 2;   // a test that lifts this function alone: as before
     const noWindow = away !== null && away > lead && opts.endTs
       && vpaNoWindowBeforeLastDay(opts.sendState || null, opts.timezone, opts.endTs, Date.now());
     const lockDetail = (away !== null && (away <= lead || noWindow)) ? { ends: ends, day: day, name: opts.name || null,
@@ -19202,7 +19202,7 @@ async function vpaLastDaySweep(env) {
          due day (the window closed before a cancel, or a missed run) is told in the next window up to the day
          before its last day: late inside the window beats never. Never on the last day itself (a cancel that
          close gets this email at once from the cancel, vpaFireCancelConfirm). */
-      const due = vpaLastDayDue(lastDay, vpaLastDayLead(env));
+      const due = vpaLastDayDue(lastDay, typeof vpaLastDayLead === 'function' ? vpaLastDayLead(env) : 2);   // lifted alone by a test: as before
       if (!due || away === null || today < due || away < 1) {
         why.push(v.name + ': ' + away + ' day(s) out, not due (today ' + today + ', last day ' + lastDay + ', due ' + due + ')');
         continue;
