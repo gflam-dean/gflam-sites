@@ -1067,6 +1067,7 @@
      Six characters check themselves, exactly as six clicks do; Enter is left alone, because on a TV remote OK sends
      Enter to the key it is on, and that must keep clicking it. Ctrl, Cmd and Alt keys are never taken. */
   var codeKeyTo = null;   // the open keypad's press(k), or null when no keypad is up
+  var codeKeyTyped = function(){ return 0; };   // how many characters are typed (Backspace on an empty entry is left alone: some TVs send 8 for Back)
   function codeKeypadUp(){
     var box = $("venuePick"), list = $("vpList");
     return !!(codeKeyTo && box && !box.classList.contains("hidden") && list && list.querySelector && list.querySelector("a[data-ck]"));
@@ -1083,6 +1084,7 @@
     if(!codeKeypadUp()) return;
     var k = codeKeyOf(ev);
     if(!k) return;
+    if(k === "del" && !codeKeyTyped()) return;   // nothing typed: that may be Back on some TVs, so pass it on
     ev.preventDefault();
     codeKeyTo(k);
   });
@@ -1094,13 +1096,16 @@
     t = t.toUpperCase().replace(/[\s-]/g, "");   // "ACD 234" or "ACD-234" from a text message is fine
     if(!t || t.length > 6) return;
     for(var i = 0; i < t.length; i++){ if(CODE_ALPHA.indexOf(t.charAt(i)) < 0) return; }   // one wrong character: nothing goes in
+    if(t.length === 6 && codeKeyTo) codeKeyTo("clear");   // a whole code replaces what is typed; a partial one is added (up to six)
     t.split("").forEach(function(c){ if(codeKeyTo) codeKeyTo(c); });
   });
   function askCode(back){
     var typed = "", err = "";
     /* A key or a paste never adds a seventh character while six are being checked (a click still does what it always did). */
     codeKeyTo = function(k){ if(k !== "del" && typed.length >= 6) return; press(k); };
+    codeKeyTyped = function(){ return typed.length; };
     function press(k){
+      if(k === "clear"){ typed = ""; err = ""; return; }
       if(k === "back"){ codeKeyTo = null; back(); return; }
       if(k === "del"){ typed = typed.slice(0,-1); err=""; draw(); return; }
       if(typed.length < 6) typed += k;

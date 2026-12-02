@@ -1816,7 +1816,7 @@
   "counted_by": "lines"
  },
  "tools/test-tv-code-keys.js": {
-  "checks": 29,
+  "checks": 33,
   "counted_by": "lines"
  },
  "tools/test-tv-type.js": {

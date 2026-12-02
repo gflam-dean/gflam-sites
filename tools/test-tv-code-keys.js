@@ -70,6 +70,12 @@ open();
 key(undefined, { keyCode: 65 }); key(undefined, { keyCode: 50 }); key(undefined, { keyCode: 79 }); key(undefined, { keyCode: 8 }); key(undefined, { keyCode: 57 });
 check('keyCode 65 (A) and 50 (2) go in, 79 (O) is refused, 8 is Backspace, 57 (9) goes in', shown() === 'A9____', shown());
 
+open();
+var e8 = key(undefined, { keyCode: 8 }), e8b = key('Backspace');
+check('Backspace (keyCode 8, or key Backspace) on an EMPTY entry is ignored and not taken: on some TVs it is Back', e8.prevented === false && e8b.prevented === false && shown() === '______', [e8.prevented, e8b.prevented, shown()]);
+open(); key('a'); key('c'); var e8c = key(undefined, { keyCode: 8 });
+check('keyCode 8 with characters typed deletes exactly one and is taken', e8c.prevented === true && shown() === 'A_____', shown());
+
 section('3. A seventh key never goes in, and a wrong code says where to look');
 open(); reply = { exists: false };
 ['a', 'c', 'd', '2', '3'].forEach(function (k) { key(k); });
@@ -97,6 +103,12 @@ check('a paste longer than a code puts nothing in', shown() === '______' && fetc
 open(); key('a');
 paste('CD');
 check('a short paste adds to what is typed', shown() === 'ACD___', shown());
+open(); key('a'); key('c');
+var pr = paste('d2e3f4');
+check('a full code paste REPLACES what is typed (it does not mix with it)', pr.prevented === true && fetched.join() === 'https://game.example/venue?code=D2E3F4', fetched);
+open(); key('a'); key('c');
+paste('de');
+check('a partial paste still adds to what is typed', shown() === 'ACDE__' && fetched.length === 0, shown());
 
 section('5. Clicks still work as they always did, and keys only reach an open keypad');
 open();
