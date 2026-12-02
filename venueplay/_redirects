@@ -121,3 +121,8 @@
 # code from the address and fetches /look-data/<code>/look.json. The code is 128 random bits (tools/look-publish.py)
 # and nothing on the site lists them: Pages never lists a folder, and look-data is in no sitemap or page.
 /look/*   /look  200
+
+# THE CHRISTMAS PLACEMAT (INBOX 1022, 2 Dec 2026). /christmas is christmas.html (the A4 and A3 downloads); /xmas is the
+# short spelling people may type. A 301, so the address bar shows the real page.
+/xmas        /christmas  301
+/xmas.html   /christmas  301
