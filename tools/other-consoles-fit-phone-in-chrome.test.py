@@ -193,7 +193,6 @@ def purchase_raffle():
         setv(r, sid, '#sName', 'Summer Purchase Raffle')
         setv(r, sid, '#sStart', today); setv(r, sid, '#sEnd', '2027-04-23'); setv(r, sid, '#sDrawOn', '2027-04-24'); setv(r, sid, '#sDrawTime', '19:30')
         setv(r, sid, '#prizes .pt', 'Trip for two to Fiji'); setv(r, sid, '#prizes .pv', '5000')
-        setv(r, sid, '#sPlace', 'the main bar at Deepwater Hotel')
         click(r, sid, '#saveBtn'); r.until(sid, visible('#vpAsk'), 10); click(r, sid, '#vpAskGo')
         ok('CONTROL: the raffle is saved (the terms are on the page)', r.until(sid, '/one entry/.test(document.getElementById("termsBox").textContent)', 20) is True, text(r, sid, '#setupMsg'))
         TABS = '#tabs button'

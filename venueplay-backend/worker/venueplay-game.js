@@ -14574,13 +14574,24 @@ function prizeWords(p) {
   return t + v;
 }
 
+/* WHERE THE DRAW HAPPENS, FROM THE VENUE RECORD (Dean, 2 Dec 2026: "the draw is on the venue's TV"; never a question).
+   The terms still name a place, filled here: the venue's name, then its state and postcode when the record has them
+   ("Deepwater Hotel, NSW 2371"). vp_venues holds no suburb, so the postcode stands in for it. */
+function praffleDrawPlace(venue) {
+  const name = String((venue && venue.name) || '').trim() || 'the venue';
+  const st = String((venue && venue.au_state) || '').trim().toUpperCase();
+  const pc = String((venue && venue.postcode) || '').trim();
+  const tail = (st + ' ' + (/^\d{4}$/.test(pc) ? pc : '')).trim();
+  return tail ? name + ', ' + tail : name;
+}
+
 /* The venue, the switch, and the caller's rights, in one place. Throws the right status. */
 async function praffleGate(env, authUserId, venueId, manage) {
   assertUuid(venueId, 'venue_id');
   const staff = await requireStaff(env, authUserId, venueId, 'host');   // staff at THIS venue (also the kill-switch)
   let rows;
   try {
-    rows = await sbGet(env, 'vp_venues', 'id=eq.' + enc(venueId) + '&select=id,name,slug,timezone,purchase_raffle_on');
+    rows = await sbGet(env, 'vp_venues', 'id=eq.' + enc(venueId) + '&select=id,name,slug,timezone,au_state,postcode,purchase_raffle_on');
   } catch (e) {
     throw httpError(409, 'The purchase raffle is not switched on for this venue yet. venueplay turns it on for you.');
   }
@@ -14691,6 +14702,7 @@ async function handlePraffleSave(request, env, json) {
   const tz = g.venue.timezone;
   let prior = null;
   let lockReason = null;
+  const preview = b.preview === true;   // "show me the terms": validated like a save, nothing written, nothing audited
   if (b.raffle_id) {
     prior = JSON.parse(JSON.stringify(await praffleLoad(env, String(b.raffle_id))));   // a copy: the audit compares before with after
     if (prior.venue_id !== g.venue.id) throw httpError(404, 'That raffle was not found.');
@@ -14700,7 +14712,7 @@ async function handlePraffleSave(request, env, json) {
     if (new Date(prior.starts_at).getTime() <= Date.now() || anyEntry > 0) {
       if (!g.staff.is_admin) return json({ error: 'This raffle has started, so its dates, prizes and terms are locked. To change them, contact venueplay on 07 5228 3667. ' + VP_SUPPORT_HOURS_LINE }, 409);
       lockReason = praffleCleanText(b.reason, 300);
-      if (lockReason.length < 3) return json({ error: 'Give a reason (3 to 300 characters) for changing a raffle that has started.' }, 400);
+      if (!preview && lockReason.length < 3) return json({ error: 'Give a reason (3 to 300 characters) for changing a raffle that has started.' }, 400);
     }
   }
   const name = praffleCleanText(b.name, 120);
@@ -14712,21 +14724,37 @@ async function handlePraffleSave(request, env, json) {
     return title ? { title: title, value_cents: cents } : null;
   }).filter(Boolean);
   if (!prizes.length) return json({ error: 'Add at least one prize.' }, 400);
+  /* ENTRIES CLOSE AT A DATE AND A TIME, IN THE VENUE'S OWN ZONE (Dean, 2 Dec 2026). No time sent, or 11:59 pm, is the
+     end of that day (11:59:59 pm), as it always was. Stored in UTC; daylight saving is settled by praffleLocalToIso. */
+  let endTime = b.ends_time == null || b.ends_time === '' ? '23:59:59' : String(b.ends_time).trim();
+  if (endTime !== '23:59:59') {
+    const tm = /^(\d{1,2}):(\d{2})$/.exec(endTime);
+    if (!tm || +tm[1] > 23 || +tm[2] > 59) return json({ error: 'Check the closing time.' }, 400);
+    if (endTime === '23:59') endTime = '23:59:59';
+  }
   const startsAt = praffleLocalToIso(b.starts_on, '00:00', tz);
-  const closesAt = praffleLocalToIso(b.ends_on, '23:59:59', tz);
+  const closesAt = praffleLocalToIso(b.ends_on, endTime, tz);
   const drawAt = praffleLocalToIso(b.draw_on, b.draw_time || '19:00', tz);
   if (!startsAt || !closesAt || !drawAt) return json({ error: 'Check the start, end and draw dates.' }, 400);
   if (new Date(closesAt) <= new Date(startsAt)) return json({ error: 'The end date has to be after the start date.' }, 400);
-  if (new Date(drawAt) < new Date(closesAt)) return json({ error: 'The draw has to be after entries close. Set the draw on or after the day after the end date.' }, 400);
+  if (new Date(closesAt).getTime() <= Date.now()) return json({ error: 'That closing date and time has already passed. Choose one in the future.' }, 400);
+  if (new Date(drawAt) < new Date(closesAt)) return json({ error: 'The draw has to be at or after the time entries close.' }, 400);
   let cap = null;
   if (b.daily_cap != null && b.daily_cap !== '' && b.daily_cap !== 0 && b.daily_cap !== '0') {
     cap = parseInt(b.daily_cap, 10);
     if (!(cap >= 1 && cap <= 100)) return json({ error: 'A daily limit is a number from 1 to 100, or leave it empty for no limit.' }, 400);
   }
-  const row = { name: name, promoter: praffleCleanText(b.promoter, 200) || g.venue.name, description: praffleCleanText(b.description, 2000) || null,
+  /* ASK ONLY WHAT IS NEEDED (Dean, 2 Dec 2026). The promoter and the draw place come from the venue record and the venue
+     writes no part of the terms, so the request's promoter, draw_place and description are never read. A raffle set up
+     before this keeps the ones it was saved with, so its terms read the same after any edit. */
+  const row = { name: name,
+    promoter: prior ? (prior.promoter || g.venue.name) : praffleCleanText(g.venue.name, 200),
+    description: prior ? (prior.description || null) : null,
     prizes: prizes, starts_at: startsAt, closes_at: closesAt, draw_at: drawAt,
-    draw_place: praffleCleanText(b.draw_place, 200) || g.venue.name, daily_cap: cap, updated_at: new Date().toISOString() };
+    draw_place: prior ? (prior.draw_place || praffleDrawPlace(g.venue)) : praffleCleanText(praffleDrawPlace(g.venue), 200),
+    daily_cap: cap, updated_at: new Date().toISOString() };
   row.terms_text = purchaseRaffleTerms(row, g.venue);
+  if (preview) return json({ ok: true, preview: true, terms_text: row.terms_text });
   let saved;
   if (prior) {
     saved = (await sbPatchReturning(env, 'vp_purchase_raffles', 'id=eq.' + enc(prior.id) + '&status=eq.open', row))[0];

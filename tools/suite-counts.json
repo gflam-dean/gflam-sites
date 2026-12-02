@@ -560,7 +560,7 @@
   "counted_by": "lines"
  },
  "tools/purchase-raffle-in-chrome.test.py": {
-  "checks": 72,
+  "checks": 76,
   "counted_by": "lines"
  },
  "tools/purchase-raffle-walk-in-chrome.test.py": {
@@ -1460,7 +1460,7 @@
   "counted_by": "lines"
  },
  "tools/test-purchase-raffle.js": {
-  "checks": 133,
+  "checks": 150,
   "counted_by": "lines"
  },
  "tools/test-quick-page.js": {

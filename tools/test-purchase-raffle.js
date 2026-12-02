@@ -97,11 +97,11 @@ function liveEntries() { return DB.vp_purchase_raffle_entries.filter(function (e
   show('terms: one entry per purchase transaction', /Each purchase transaction .* earns one entry/.test(terms));
   show('terms: never per drink or by the amount of alcohol', /not earned per drink or by the amount of alcohol/.test(terms));
   show('terms: 18 or over', /aged 18 or over/.test(terms));
-  show('terms: the draw date, time and place', /the front bar on Saturday 24 April 2027 at 7:30\s?pm/i.test(terms), (terms.match(/7\. .*/) || [''])[0]);
+  show('terms: the draw date, time and place (the place from the venue record, not the request)', /takes place at Deepwater Hotel on Saturday 24 April 2027 at 7:30\s?pm/i.test(terms) && terms.indexOf('the front bar') < 0, (terms.match(/7\. .*/) || [''])[0]);
   show('terms: how winners are told', /contacted by phone, and by email if they gave one, within 2 business days/.test(terms));
   show('terms: the prize and its value', /A trip for two to Fiji \(valued at \$5,000\)/.test(terms));
   show('terms: no limit stated as no limit', /no limit on the number of entries/.test(terms));
-  show('terms: never "at" a date (closes on, draw on)', !/(closes|place) at (Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day/.test(terms.replace(/the front bar/, '')) && /closes on /.test(terms));
+  show('terms: never "at" a date (closes on, draw on)', !/(closes|place) at (Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day/.test(terms.replace(/Deepwater Hotel/g, '')) && /closes on /.test(terms));
   show('terms: no em dash', terms.indexOf(String.fromCharCode(0x2014)) < 0);
   show('creation is audited with who did it', audits('purchase_raffle_created').length === 1 && audits('purchase_raffle_created')[0].actor_label === 'host:staff-1');
   s = await setup({ raffle_id: r0.id, daily_cap: 3 });
@@ -324,6 +324,51 @@ function liveEntries() { return DB.vp_purchase_raffle_entries.filter(function (e
   show('after the start: HQ without a reason is refused', s.status === 400 && raffle().name === 'Renamed');
   s = await setup(Object.assign({ raffle_id: raffle().id, name: 'Fixed by HQ', reason: 'Venue typed the wrong name' }, FUT));
   show('after the start: HQ with a reason works and the reason is audited', s.status === 200 && raffle().name === 'Fixed by HQ' && audits('purchase_raffle_updated').slice(-1)[0].detail.reason === 'Venue typed the wrong name', JSON.stringify(s.body));
+  ADMIN = false;
+
+  print('set-up asks only what is needed (Dean, 2 Dec 2026): a closing time, the place and the promoter from the venue record, no venue-written terms, terms shown before the start');
+  world(true); ROLE = 'owner';
+  DB.vp_venues[0].au_state = 'NSW'; DB.vp_venues[0].postcode = '2371';
+  s = await setup({ ends_on: '2027-04-23', ends_time: '21:30', draw_on: '2027-04-23', draw_time: '22:00' });
+  show('entries close at the time the venue chose, in the venue zone (9:30 pm Sydney standard time is 11:30 UTC)', s.status === 200 && raffle() && raffle().closes_at === '2027-04-23T11:30:00.000Z', JSON.stringify(s.body).slice(0, 200) + ' ' + (raffle() && raffle().closes_at));
+  show('the draw can be later the same evening as the close', s.status === 200 && raffle().draw_at === '2027-04-23T12:00:00.000Z', raffle() && raffle().draw_at);
+  show('the terms state the closing time', /closes on Friday 23 April 2027 at 9:30\s?pm/i.test(raffle().terms_text), (raffle().terms_text.match(/3\. .*/) || [''])[0]);
+  world(true); ROLE = 'owner'; DB.vp_venues[0].au_state = 'NSW'; DB.vp_venues[0].postcode = '2371';
+  s = await setup({ ends_on: '2027-01-15', ends_time: '21:30', draw_on: '2027-01-16' });
+  show('daylight saving: 9:30 pm Sydney in January is 10:30 UTC', s.status === 200 && raffle().closes_at === '2027-01-15T10:30:00.000Z', raffle() && raffle().closes_at);
+  world(true); ROLE = 'owner'; DB.vp_venues[0].au_state = 'NSW'; DB.vp_venues[0].postcode = '2371';
+  s = await setup({ starts_on: '2026-10-20', ends_on: '2026-10-23', ends_time: '12:00', draw_on: '2026-10-24' });
+  show('a closing time that has already passed is refused and nothing is written', s.status === 400 && /already passed/.test(s.body.error) && DB.vp_purchase_raffles.length === 0, JSON.stringify(s.body));
+  s = await setup({ ends_time: '25:99' });
+  show('a closing time that is not a time is refused', s.status === 400 && DB.vp_purchase_raffles.length === 0, JSON.stringify(s.body));
+  s = await setup({ ends_on: '2027-04-23', ends_time: '21:30', draw_on: '2027-04-23', draw_time: '21:00' });
+  show('a draw before the closing time is refused', s.status === 400 && DB.vp_purchase_raffles.length === 0, JSON.stringify(s.body));
+  s = await setup({ preview: true, promoter: 'Somebody Else Pty Ltd', draw_place: 'the front bar', description: 'Extra words the venue wrote' });
+  show('a preview answers with the terms and writes nothing, not even an audit row', s.status === 200 && s.body.preview === true && /Each purchase transaction/.test(s.body.terms_text || '') && DB.vp_purchase_raffles.length === 0 && DB.vp_admin_audit.length === 0, JSON.stringify(s.body).slice(0, 200));
+  show('the preview is the same text the save will store', s.body.terms_text && s.body.terms_text.indexOf('1. The promoter is Deepwater Hotel.') >= 0);
+  var pv = await setup({ preview: true, prizes: [] });
+  show('a preview with no prize says what is missing and writes nothing', pv.status === 400 && DB.vp_purchase_raffles.length === 0);
+  s = await setup({ promoter: 'Somebody Else Pty Ltd', draw_place: 'the front bar', description: 'Extra words the venue wrote' });
+  var rv = raffle();
+  show('the promoter is the venue record, whatever the request says', s.status === 200 && rv.promoter === 'Deepwater Hotel' && /1\. The promoter is Deepwater Hotel\./.test(rv.terms_text), rv && rv.promoter);
+  show('the draw place is filled from the venue record (name, state, postcode), never asked', rv.draw_place === 'Deepwater Hotel, NSW 2371' && /The draw takes place at Deepwater Hotel, NSW 2371 on /.test(rv.terms_text), rv.draw_place);
+  show('a new raffle carries no venue-written words in its terms', rv.description === null && rv.terms_text.indexOf('Extra words') < 0, String(rv.description));
+  world(true); ROLE = 'owner';
+  s = await setup();
+  show('a venue with no postcode on record: the place is its name alone', s.status === 200 && raffle().draw_place === 'Deepwater Hotel', raffle() && raffle().draw_place);
+  world(true); ROLE = 'owner';
+  DB.vp_purchase_raffles.push({ id: '44444444-4444-4444-8444-444444444444', venue_id: VENUE, name: 'Old Raffle', promoter: 'Old Promoter Pty Ltd', description: 'Words written before 2 Dec',
+    prizes: [{ title: 'A Harley', value_cents: null }], starts_at: '2026-11-01T13:00:00.000Z', closes_at: '2027-04-23T13:59:59.000Z', draw_at: '2027-04-24T09:30:00.000Z',
+    draw_place: 'the front bar', daily_cap: null, terms_text: 'stored terms', status: 'open', created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z' });
+  s = await setup({ raffle_id: '44444444-4444-4444-8444-444444444444', name: 'Old Raffle renamed', starts_on: '2026-11-02', ends_on: '2027-04-23', draw_on: '2027-04-24' });
+  rv = raffle();
+  show('a raffle set up before this change keeps its promoter, place and words when edited before its start', s.status === 200 && rv.promoter === 'Old Promoter Pty Ltd' && rv.draw_place === 'the front bar' && rv.description === 'Words written before 2 Dec' && /Words written before 2 Dec/.test(rv.terms_text), JSON.stringify(s.body).slice(0, 200));
+  NOWMS = Date.parse('2026-11-05T00:00:00Z');
+  s = await setup({ raffle_id: rv.id, name: 'Changed', ends_on: '2027-04-23', draw_on: '2027-04-24' });
+  show('once it has started its stored terms do not move for the venue', s.status === 409 && raffle().name === 'Old Raffle renamed' && raffle().promoter === 'Old Promoter Pty Ltd');
+  ADMIN = true;
+  s = await setup({ raffle_id: rv.id, name: 'Fixed', starts_on: '2026-11-02', ends_on: '2027-04-23', draw_on: '2027-04-24', reason: 'venue asked', promoter: 'New Pty Ltd', draw_place: 'elsewhere' });
+  show('an HQ change to a started raffle keeps its promoter and place', s.status === 200 && raffle().promoter === 'Old Promoter Pty Ltd' && raffle().draw_place === 'the front bar', JSON.stringify(s.body).slice(0, 200));
   ADMIN = false;
 
   print('members list: matched by mobile at THIS venue only, details and opt-in carried over, never invented');

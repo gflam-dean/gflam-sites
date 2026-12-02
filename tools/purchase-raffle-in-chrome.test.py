@@ -92,13 +92,19 @@ try:
     setv(sid, '#sStart', TODAY); setv(sid, '#sEnd', '2027-04-23'); setv(sid, '#sDrawOn', '2027-04-24'); setv(sid, '#sDrawTime', '19:30')
     setv(sid, '#prizes .pt', 'Trip for two to Fiji'); setv(sid, '#prizes .pv', '5000')
     click(sid, '#addPrize'); setv(sid, '#prizes .prize:nth-child(2) .pt', '$500 bar tab'); setv(sid, '#prizes .prize:nth-child(2) .pv', '500')
-    setv(sid, '#sPlace', 'the main bar at Deepwater Hotel')
+    setv(sid, '#sEndTime', '21:30')
+    # Dean 2 Dec 2026: ask only what is needed. No "Run by", no "Where the draw happens", no venue-written terms.
+    ok('set-up asks no promoter, no draw place and no words for the terms', js(sid, '!document.getElementById("sPromoter") && !document.getElementById("sPlace") && !document.getElementById("sDesc") && !document.querySelector("#tab-setup textarea")') is True)
+    ok('entries close at a date AND a time, in the venue zone', js(sid, visible('#sEndTime')) is True and 'Sydney time' in (text(sid, '#tzNote') or ''), text(sid, '#tzNote'))
+    ok('the terms show BEFORE the raffle is started, and nothing is saved yet',
+       R.until(sid, '/closes on Friday 23 April 2027 at 9:30/.test(document.getElementById("termsBox").textContent)', 20) is True
+       and len(line({'table': 'vp_purchase_raffles'})['body'] or []) == 0, (text(sid, '#termsBox') or '')[:300])
     click(sid, '#saveBtn'); R.until(sid, visible('#vpAsk'), 10); click(sid, '#vpAskGo')   # the first-create confirm
-    ok('saving writes the terms onto the page', R.until(sid, '/one entry/.test(document.getElementById("termsBox").textContent)', 20) is True, text(sid, '#setupMsg'))
+    ok('saving writes the terms onto the page', R.until(sid, '/one entry/.test(document.getElementById("termsBox").textContent) && /Saved/.test(document.getElementById("setupMsg").textContent)', 20) is True, text(sid, '#setupMsg'))
     terms = text(sid, '#termsBox') or ''
-    ok('the terms say one entry per purchase, 18 or over, the draw place and time, and both prizes',
-       'Each purchase transaction' in terms and '18 or over' in terms and 'main bar at Deepwater Hotel' in terms and '7:30' in terms
-       and 'Fiji' in terms and 'bar tab' in terms, terms[:500])
+    ok('the terms say one entry per purchase, 18 or over, the draw place (the venue) and time, the closing time, and both prizes',
+       'Each purchase transaction' in terms and '18 or over' in terms and 'takes place at Deepwater Hotel' in terms and '7:30' in terms
+       and '9:30' in terms and 'Fiji' in terms and 'bar tab' in terms, terms[:500])
     shot(sid, '03-setup-tablet.jpg')
 
     print('the bar: a new customer, then one tap a purchase')
