@@ -28174,6 +28174,28 @@ MUTATIONS = [
     ('switched-on.test.py', 'venueplay/app/raffle/host.html',
      'ticketsFrom:"", cdOn:true, momentsSet:false,', 'ticketsFrom:"", cdOn:false, momentsSet:false,',
      'raffle countdown ON default: the release would ship the raffle console with the countdown off and the switch check would not know'),
+    # 2 Dec 2026 (review-v9-raffle MUST 1): the raffle countdown's ON default counts only once the venue's settings answered; a failed
+    # or pending read sends no cd to the TV and saves nothing. tools/test-game-setup-advanced.js, tools/test-draw-moments.js
+    ('test-game-setup-advanced.js', 'venueplay/app/raffle/host.html',
+     'function cdLive(){ return !!G.cdOn && G.cdRead==="ok"; }', 'function cdLive(){ return !!G.cdOn; }',
+     'raffle countdown read: a failed or pending settings read puts the claim clock on the TV from the console\'s unsaved ON default'),
+    ('test-game-setup-advanced.js', 'venueplay/app/raffle/host.html',
+     'var asked = (how==="venue" || how==="sent") ? {} : (how==="default" ? _rafflePrefs.load() : null);', 'var asked = {};',
+     'raffle countdown read: a failed settings read is taken as an answer, so an Off venue gets the countdown'),
+    ('test-game-setup-advanced.js', 'venueplay/app/raffle/host.html',
+     '(how==="default" ? _rafflePrefs.load() : null)', 'null',
+     'raffle countdown read: a venue whose settings answered with nothing saved never gets the ON default'),
+    ('test-game-setup-advanced.js', 'venueplay/app/raffle/host.html',
+     'G.cdRead="wait"; renderMoments(); return _rafflePrefs.load().then(cdTake, function(){ cdTake(null); }); }', 'G.cdRead="wait"; renderMoments(); return Promise.resolve(cdTake(null)); }',
+     'raffle countdown read: Try again after a failed read never reads the venue\'s setting'),
+    ('test-draw-moments.js', 'venueplay/app/raffle/host.html',
+     'if(!b || G.cdRead!=="ok") return; G.cdOn=', 'if(!b) return; G.cdOn=',
+     'raffle countdown read: a chip tap before the venue\'s setting is read can save a countdown choice over it'),
+    # 2 Dec 2026 (review-v9-raffle SHOULD 1): weekly winners NOT staying in, a weekly winner redrawn after the grand must not make a
+    # week with no row owed (it had no draw, and draw-week refuses it), or a grand redraw is refused for ever. tools/test-purchase-raffle.js
+    ('test-purchase-raffle.js', 'venueplay-backend/worker/venueplay-game.js',
+     "    else if (grandMade && !redrawn[round]) status = 'none';\n", '',
+     'weekly raffle, winners out: a week with no draw turns owed after the grand and blocks a grand redraw for ever'),
     ('test-draw-moments.js', 'venueplay/app/members/screen.html',
      '      if(state.phase==="counting") return;   // a countdown holds the wall until count_off or the draw\n', '',
      'an idle message drops the members wall out of the countdown'),

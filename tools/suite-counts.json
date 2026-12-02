@@ -972,7 +972,7 @@
   "counted_by": "lines"
  },
  "tools/test-draw-moments.js": {
-  "checks": 53,
+  "checks": 54,
   "counted_by": "lines"
  },
  "tools/test-draws-keep-an-honest-record.js": {
@@ -1040,7 +1040,7 @@
   "counted_by": "lines"
  },
  "tools/test-game-setup-advanced.js": {
-  "checks": 180,
+  "checks": 200,
   "counted_by": "lines"
  },
  "tools/test-game-setup.js": {
@@ -1484,7 +1484,7 @@
   "counted_by": "lines"
  },
  "tools/test-purchase-raffle.js": {
-  "checks": 248,
+  "checks": 250,
   "counted_by": "lines"
  },
  "tools/test-quick-page.js": {

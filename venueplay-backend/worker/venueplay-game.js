@@ -15351,8 +15351,9 @@ async function praffleWeekStates(env, r, tz, every) {
   const weeks = praffleWeeks(r, tz);
   if (!weeks.length) return [];
   const now = Date.now(), made = {}, redrawn = {}, baseOut = [];
+  let grandMade = r.status === 'drawn';   // once the grand is made, a week with no row at all had no draw (as draw-week :15425 says)
   (every || []).forEach(function (d) {
-    if (praffleIsGrand(d)) return;
+    if (praffleIsGrand(d)) { grandMade = true; return; }
     if (d.outcome === 'drawn') {
       made[d.round] = d;
       if (r.weekly_winners_stay_in === false && d.entrant_id && baseOut.indexOf(d.entrant_id) < 0) baseOut.push(d.entrant_id);
@@ -15364,6 +15365,7 @@ async function praffleWeekStates(env, r, tz, every) {
     const w = weeks[i], round = 'w:' + w.week, atMs = new Date(w.at).getTime();
     let status;
     if (made[round]) status = 'drawn';
+    else if (grandMade && !redrawn[round]) status = 'none';
     else if (atMs > now) status = 'upcoming';
     else {
       const excl = baseOut.concat(redrawn[round] || []).filter(function (v, j, a) { return a.indexOf(v) === j; }).sort();

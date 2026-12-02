@@ -681,6 +681,17 @@ var COLUMN_MISSING = { code: '42703', message: 'column vp_purchase_raffles.shape
   gd = await call(handlePraffleDraw, { venue_id: VENUE, raffle_id: W2.id });
   var x3 = DB.vp_purchase_raffle_draws[3] || {};
   show('the grand prize leaves out all three weekly winners (Gil only)', gd.status === 200 && x3.entries_total === 1 && /^Gil/.test(x3.winner_name) && [x1, x2, x3w].every(function (x) { return x.entrant_id !== x3.entrant_id; }), JSON.stringify(x3));
+  /* Review 2 Dec 2026 SHOULD 1: week 1's winner redrawn AFTER the grand puts them back in weeks 4 and 5's pools. Those weeks have no
+     row and the grand is made, so they had no draw (draw-week refuses them): never owed, and a later grand redraw is not blocked. */
+  NOWMS += 20000;
+  rd = await call(handlePraffleRedraw, { venue_id: VENUE, draw_id: x1.id, reason: 'not eligible' });
+  st = await call(handlePraffleState, { venue_id: VENUE });
+  show('winners out, week 1 redrawn after the grand: weeks 4 and 5 (no row) stay "none", not owed', rd.status === 200 && st.body.weekly.map(function (w) { return w.status; }).join(',') === 'none,drawn,drawn,none,none', JSON.stringify(st.body.weekly));
+  NOWMS += 20000;
+  rd = await call(handlePraffleRedraw, { venue_id: VENUE, draw_id: x3.id, reason: 'not eligible' });
+  NOWMS += 20000;
+  gd = await call(handlePraffleDraw, { venue_id: VENUE, raffle_id: W2.id });
+  show('and the grand prize can then be redrawn (no week owed for ever)', rd.status === 200 && gd.status === 200 && owedOf(gd).length === 0, JSON.stringify(gd.body).slice(0, 300));
 
   print('weekly routes leave a one-draw raffle alone');
   world(true); ROLE = 'owner';

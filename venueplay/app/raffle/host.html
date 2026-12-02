@@ -356,6 +356,7 @@
                 <button type="button" data-cdon="off">Off</button>
                 <button type="button" data-cdon="on">On</button>
               </div>
+              <div class="note hidden" id="cdRetry" style="margin-top:5px">Could not load your venue's setting, so the countdown is off for now. <button type="button" class="btn ghost" id="cdRetryBtn">Tap to try again</button></div>
             </div>
             <div class="field" id="drawLenField">
               <button type="button" class="btn ghost" id="drawLenWrap" style="text-align:left;width:100%">
@@ -498,7 +499,7 @@
   var ch=null, subscribed=false, sendQueue=[];
   function rawSend(p){ if(subscribed && ch){ ch.send({ type:"broadcast", event:"msg", payload:p }); } else { sendQueue.push(p); } }
   /* THE DRAW MOMENTS (13 Nov 2026): with the countdown on, the draw, winner and result carry cd so the TV puts the claim clock in the countdown band. Off sends nothing extra. */
-  function send(obj){ if(G.cdOn && obj && (obj.t==="drawing" || obj.t==="winner" || obj.t==="claimed")) obj.cd=1; if(window.VPSign){ VPSign.signSend(obj, rawSend); } else { rawSend(obj); } }
+  function send(obj){ if(cdLive() && obj && (obj.t==="drawing" || obj.t==="winner" || obj.t==="claimed")) obj.cd=1; if(window.VPSign){ VPSign.signSend(obj, rawSend); } else { rawSend(obj); } }
   function flushQueue(){ while(sendQueue.length && ch){ ch.send({ type:"broadcast", event:"msg", payload:sendQueue.shift() }); } }
   /* THE TV IS TAKEN BY DRAW, NEVER BY OPENING THIS PAGE (12 Nov 2026, INBOX 282.8 and 286; /app/vp-tvclaim.js).
      Opening the console, coming back to its tab and a TV saying hello used to put the raffle on the wall;
@@ -516,7 +517,7 @@
           serverPad:null, drawn:{}, round:null, results:[],
           raffles:[], raffleId:"", prizeRows:null, prefPrizes:[],   // the venue's raffles (2+ shows the picker), the one picked, every saved prize with its raffle_id, game_prefs' prizes
           busy:false, spinTimer:null, countdownTimer:null, celebrateWait:null,
-          lastWin:null, ticketsFrom:"", cdOn:true, momentsSet:false, drawStyle:"ticket", drawTime:"normal", styleOnce:null };   // styleOnce: this draw's own look (null = the venue's usual), 11 Nov 2026   // ticketsFrom: "", "host", "front", "entrance", "bar" or "sellers" (Dean, 9 Nov 2026)   // the prize just won ({ nums, prize, claimed }): the console is on step 3 until the next draw
+          lastWin:null, ticketsFrom:"", cdOn:true, momentsSet:false, cdRead:"wait", drawStyle:"ticket", drawTime:"normal", styleOnce:null };   // styleOnce: this draw's own look (null = the venue's usual), 11 Nov 2026   // ticketsFrom: "", "host", "front", "entrance", "bar" or "sellers" (Dean, 9 Nov 2026)   // the prize just won ({ nums, prize, claimed }): the console is on step 3 until the next draw
   var DEFAULT_PRIZES=G.savedPrizes.slice();   // shown until the venue has saved prizes of its own
 
   /* "240-320, 512" becomes [[240,320],[512,512]].
@@ -1724,10 +1725,20 @@
   renderLook();
   /* THE COUNTDOWN: the switch, and the control above the Draw button. The clock is this console's; the TV is told the seconds left. */
   var CD=null;
+  /* ON COUNTS ONLY ONCE THE VENUE'S SETTINGS ANSWERED (review 2 Dec 2026, MUST 1). G.cdOn starts true, the default for a venue that never
+     chose, but until the venue's settings have been read (cdRead "ok") the countdown is off for this session: no cd on the TV, no
+     control, neither chip lit, the chips locked. A failed read stays off and offers a retry; nothing is ever saved from it. */
+  function cdLive(){ return !!G.cdOn && G.cdRead==="ok"; }
+  function cdTake(p){   // p: the venue's raffle settings as read (an object, {} = nothing saved), or null = the read failed
+    if(p && typeof p.draw_countdown==="boolean"){ G.cdOn=p.draw_countdown; G.momentsSet=true; }
+    G.cdRead = p ? "ok" : "fail";
+    renderMoments();
+  }
   function renderMoments(){
-    var b=document.querySelectorAll("#cdChips button"), i;
-    for(i=0;i<b.length;i++) b[i].classList.toggle("on", (b[i].getAttribute("data-cdon")==="on")===!!G.cdOn);
-    $("cdCtl").classList.toggle("hidden", !G.cdOn);
+    var b=document.querySelectorAll("#cdChips button"), i, rd=G.cdRead==="ok";
+    for(i=0;i<b.length;i++){ b[i].classList.toggle("on", rd && (b[i].getAttribute("data-cdon")==="on")===!!G.cdOn); b[i].disabled=!rd; }
+    $("cdRetry").classList.toggle("hidden", G.cdRead!=="fail");
+    $("cdCtl").classList.toggle("hidden", !cdLive());
     renderCd();
   }
   function renderCd(){
@@ -1737,7 +1748,8 @@
   }
   function cdStartDraw(){ if(G.busy) return; $("drawBtn").click(); }
   CD=(window.VPDrawCount ? VPDrawCount.host({ send:function(m){ send(m); }, onZero:cdStartDraw, onChange:renderCd }) : null);
-  $("cdChips").addEventListener("click", function(e){ var b=e.target.closest("button[data-cdon]"); if(!b) return; G.cdOn=b.getAttribute("data-cdon")==="on"; G.momentsSet=true; if(!G.cdOn && CD) CD.cancel(); renderMoments(); queueRafflePrefs(); });
+  $("cdChips").addEventListener("click", function(e){ var b=e.target.closest("button[data-cdon]"); if(!b || G.cdRead!=="ok") return; G.cdOn=b.getAttribute("data-cdon")==="on"; G.momentsSet=true; if(!G.cdOn && CD) CD.cancel(); renderMoments(); queueRafflePrefs(); });
+  $("cdRetryBtn").addEventListener("click", function(){ cdRetry(); });
   $("cdMins").addEventListener("click", function(e){
     var b=e.target.closest("button[data-cdm]"); if(!b || !CD || G.busy) return;
     if(G.claimUnsaved){ hostError("Save the claim first, then start the countdown.", "claimsave"); return; }
@@ -1839,7 +1851,16 @@
   var _rafflePrefs=(window.VP && VP.gamePrefs) ? VP.gamePrefs("raffle", { venueId:function(){ return G.venueId; },
     api:function(){ return VP_GAME_API; }, token:getToken, collect:rafflePrefs, apply:applyRafflePrefs, fallback:raffleOldPrefs }) : null;
   function queueRafflePrefs(){ if(_rafflePrefs) _rafflePrefs.queue(); }
-  function startRafflePrefs(){ return _rafflePrefs ? _rafflePrefs.start() : Promise.resolve(null); }
+  /* start() says how it went: "venue" or "sent" = the venue's settings answered; "local" = they did not (the old template filled in);
+     "default" = either, so the settings are asked once more. Only an answer makes the countdown's ON default real (cdTake). */
+  function startRafflePrefs(){
+    if(!_rafflePrefs){ cdTake(null); return Promise.resolve(null); }
+    return _rafflePrefs.start().then(function(how){
+      var asked = (how==="venue" || how==="sent") ? {} : (how==="default" ? _rafflePrefs.load() : null);
+      return Promise.resolve(asked).then(cdTake, function(){ cdTake(null); }).then(function(){ return how; });
+    }, function(e){ cdTake(null); throw e; });
+  }
+  function cdRetry(){ if(!_rafflePrefs || G.cdRead!=="fail") return Promise.resolve(); G.cdRead="wait"; renderMoments(); return _rafflePrefs.load().then(cdTake, function(){ cdTake(null); }); }
   if(window.VP && VP.advanced) VP.advanced($("raffleAdv"), "raffle");   // closed unless this browser left it open
 
   // ---- boot: resolve the host login, load saved prizes, then pair with the screen ----
