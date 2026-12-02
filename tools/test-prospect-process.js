@@ -546,6 +546,87 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   r = await call('/autopilot/prospect/process-email', EW, AP);
   check('...and the same email inside the window: sent (the hold was only the window)', r.status === 200 && sent.length === before + 1, r);
 
+  section('4b2. ON (D1, INBOX 1039(3)): the hello@ process emails may be SIGNED Dean as the account manager, never sent AS Dean');
+  var DSIG = '\n\nCheers,\nDean Tindale\nvenueplay\nvenueplay.com.au';
+  var E6D = E6.replace(/\n\nCheers,\nHarry Finch\nvenueplay\nvenueplay\.com\.au$/, DSIG);
+  var E3D = E3.replace(/\n\nCheers,\nHarry Finch\nvenueplay\nvenueplay\.com\.au$/, DSIG);
+  var DP = function (o, step, text, extra) { var b = { venue_id: o.v.id, step: step, subject: step === 'day6' ? 'How is venueplay going at ' + o.v.name + '?' : 'Your first month at ' + o.v.name + ' ends Wed 9 December', text: text };
+    for (var k in (extra || {})) b[k] = extra[k]; return call('/autopilot/prospect/process-email', b, AP); };
+  var PD = await prospect({ name: 'Signer One Hotel' }, SIGNIN, null);
+  before = sent.length;
+  r = await DP(PD, 'day6', E6D, { signer: 'dean' });
+  em = sent[sent.length - 1] || {};
+  check('D1 process-email ACCEPTED: day6 signed "Dean Tindale" with signer dean: sent once, From plain venueplay hello@, replies to hello@, his name only in the sign-off',
+    r.status === 200 && sent.length === before + 1 && em.from === 'venueplay <hello@send.venueplay.com.au>' && !/dean/i.test(em.from) &&
+    JSON.stringify(em.reply_to || em.replyTo || '').indexOf('hello@venueplay.com.au') !== -1 && /Dean Tindale/.test(em.html) && !/04[0-9]{2} ?[0-9]{3} ?[0-9]{3}|\+614/.test(em.html + (em.text || '')), [r, em.from, em.reply_to]);
+  var PD3 = await prospect({ name: 'Signer Two Hotel' }, SIGNIN, 2.0);
+  before = sent.length;
+  r = await DP(PD3, 'save3', E3D, { signer: 'dean' });
+  check('D1 process-email ACCEPTED: save3 signed "Dean Tindale" with signer dean: sent', r.status === 200 && sent.length === before + 1 && /Dean Tindale/.test((sent[sent.length - 1] || {}).html), r);
+  var PDn = await prospect({ name: 'Signer Three Hotel' }, SIGNIN, null);
+  var refusedDean = [
+    ['no signer', function () { return DP(PDn, 'day6', E6D) }],
+    ['signer "Dean" (not exactly dean)', function () { return DP(PDn, 'day6', E6D, { signer: 'Dean' }) }],
+    ['signer true', function () { return DP(PDn, 'day6', E6D, { signer: true }) }],
+    ['Dean in the words as well', function () { return DP(PDn, 'day6', E6D.replace('Hi Sam,', 'Hi Sam, Dean here.'), { signer: 'dean' }) }],
+    ['Dean in the subject', function () { return DP(PDn, 'day6', E6D, { signer: 'dean', subject: 'Dean here: how is venueplay going?' }) }],
+    ['his sign-off not at the end', function () { return DP(PDn, 'day6', E6D + '\n\nPS more', { signer: 'dean' }) }],
+    ['a sign-off of another shape ("Dean Tindale" then the site, no venueplay line)', function () { return DP(PDn, 'day6', E6D.replace('Dean Tindale\nvenueplay\n', 'Dean Tindale\n'), { signer: 'dean' }) }],
+    ['a surname that is not his ("Dean Smith")', function () { return DP(PDn, 'day6', E6D.replace('Dean Tindale', 'Dean Smith'), { signer: 'dean' }) }],
+    ['Dean in the words with Harry signing (no signer)', function () { return DP(PDn, 'day6', E6.replace('Hi Sam,', 'Hi Sam, Dean says hi.')) }]
+  ];
+  before = sent.length;
+  for (var di = 0; di < refusedDean.length; di++) {
+    var rr = await refusedDean[di][1]();
+    check('D1 process-email REFUSED (400, nothing sent): ' + refusedDean[di][0], rr.status === 400 && /Dean/.test(rr.body.error || '') && sent.length === before, rr);
+  }
+  r = await DP(PDn, 'day6', E6, { signer: 'dean' });
+  check('D1 process-email: signer dean on words that do not name Dean (Harry signs): sent as before', r.status === 200 && sent.length === before + 1 && /Harry Finch/.test((sent[sent.length - 1] || {}).html), r);
+  check('D1 vpaDeanSigns: HQ chose someone else (Harry) as the account manager: refused',
+    vpaDeanSigns(E6D, 's', 'dean', 'day6', ['day6', 'save3'], { account_manager: { team_id: 'x1', first_name: 'Harry' } }) === false);
+  check('D1 vpaDeanSigns: HQ chose Dean: accepted; not set (null), left the team, or not read (no key): accepted (the Mac\'s default, the person emailing them)',
+    vpaDeanSigns(E6D, 's', 'dean', 'day6', ['day6', 'save3'], { account_manager: { team_id: 'x2', first_name: 'Dean' } }) === true &&
+    vpaDeanSigns(E6D, 's', 'dean', 'day6', ['day6', 'save3'], { account_manager: null }) === true &&
+    vpaDeanSigns(E6D, 's', 'dean', 'day6', ['day6', 'save3'], { account_manager: { team_id: null, left_team: true } }) === true &&
+    vpaDeanSigns(E6D, 's', 'dean', 'day6', ['day6', 'save3'], {}) === true);
+  check('D1 vpaDeanSigns: the exact step lists: process-email day6 + save3 only, nudge day3 only',
+    vpaDeanSigns(E6D, 's', 'dean', 'save3', ['day6', 'save3'], {}) === true && vpaDeanSigns(E6D, 's', 'dean', 'day3', ['day6', 'save3'], {}) === false &&
+    vpaDeanSigns(E6D, 's', 'dean', 'day3', ['day3'], {}) === true && vpaDeanSigns(E6D, 's', 'dean', 'day27', ['day3'], {}) === false &&
+    vpaDeanSigns(E6D, 's', 'dean', 'day6', ['day3'], {}) === false && vpaDeanSigns(E6D.replace('Dean Tindale', 'Dean'), 's', 'dean', 'day3', ['day3'], {}) === true);
+
+  section('4b3. (D1) the day-3 hello@ email through the nudge route: Dean signs ONLY for the process day3 with signer dean');
+  var D3W = "Hi Sam,\n\nWe noticed you haven't signed in yet, so we thought we'd send you the link again.\n\nSing out if you need a hand: call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).\n\nDon't want these reminders? {stop}" + DSIG;
+  var NG = function (o, extra) { var b = { venue_id: o.v.id, step: 'day3', subject: 'Your venueplay sign-in link', text: D3W };
+    for (var k in (extra || {})) b[k] = extra[k]; return call('/autopilot/prospect/nudge', b, AP); };
+  var Q1 = await prospect({ name: 'Signer Four Hotel' }, null, null);
+  before = sent.length;
+  r = await NG(Q1, { signer: 'dean' });
+  em = sent[sent.length - 1] || {};
+  check('D1 nudge ACCEPTED: day3 with signer dean and his sign-off: sent once with the sign-in button, From hello@ (never Dean), signed "Dean Tindale"',
+    r.status === 200 && sent.length === before + 1 && /hello@send\.venueplay\.com\.au>$/.test(em.from || '') && !/dean/i.test(em.from || '') &&
+    /Dean Tindale/.test(em.html || '') && /Open your venueplay/.test(em.html || ''), [r, em.from]);
+  var Q2 = await prospect({ name: 'Signer Five Hotel' }, null, null);
+  var refusedNudge = [
+    ['no signer (the old day-3 / day-27 nudges never send one)', function () { return NG(Q2) }],
+    ['signer dean on step day27', function () { return NG(Q2, { signer: 'dean', step: 'day27' }) }],
+    ['signer dean with no step', function () { return NG(Q2, { signer: 'dean', step: undefined }) }],
+    ['signer dean on step day6 (not a nudge step)', function () { return NG(Q2, { signer: 'dean', step: 'day6' }) }],
+    ['signer "DEAN"', function () { return NG(Q2, { signer: 'DEAN' }) }],
+    ['Dean in the words as well', function () { return NG(Q2, { signer: 'dean', text: D3W.replace('Hi Sam,', 'Hi Sam, Dean here.') }) }],
+    ['Dean in the subject', function () { return NG(Q2, { signer: 'dean', subject: 'Dean: your venueplay sign-in link' }) }],
+    ['his sign-off not at the end', function () { return NG(Q2, { signer: 'dean', text: D3W + '\n\nPS' }) }]
+  ];
+  before = sent.length;
+  for (var ni = 0; ni < refusedNudge.length; ni++) {
+    var nr = await refusedNudge[ni][1]();
+    check('D1 nudge REFUSED (400 "must not name Dean", nothing sent): ' + refusedNudge[ni][0], nr.status === 400 && /must not name Dean/.test(nr.body.error || '') && sent.length === before, nr);
+  }
+  var Q3 = await prospect({ name: 'Old Nudge Hotel' }, null, null);
+  r = await NG(Q3, { text: D3W.replace(DSIG, '\n\nCheers,\nDean') });
+  em = sent[sent.length - 1] || {};
+  check('D1 nudge unchanged: the old "Cheers,\\nDean" line with no signer is still replaced by the Worker (no Dean in the email)',
+    r.status === 200 && sent.length === before + 1 && !/\bDean\b/.test((em.html || '') + (em.text || '') + (em.from || '')), [r, em.from]);
+
   section('4c. ON (INBOX 1034 item 6): a first-month cancel with no card gets "your first month ends" 3 days before');
   unpin(); world(); ENV.VPA_PROSPECT_PROCESS = '1'; delete ENV.TRIAL_END_NOTE;
   var CX = await prospect({ name: 'Cancel Hotel' }, bne(2026, 11, 3, 10, 0), null);   // first month ends Thu 3 Dec

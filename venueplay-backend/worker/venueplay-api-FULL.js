@@ -6680,6 +6680,28 @@ const VPA_PROCESS_WARNED_DAY = 27;
 const VPA_PROCESS_SELF_DAYS = [15, 23, 30];   // INBOX 1034 item 7: self sign-ups (no thread): day 15, one week left, the last day
 /* Dean's own words on day 6 (INBOX 1034 item 3) are the one place "free" may appear in a process message. */
 function vpaProcessFreeWords(text) { return /\bfree\b/i.test(String(text).replace(/six days into your free trial/ig, '')); }
+/* WHO SIGNS THE PROCESS EMAILS FROM hello@ (D1; main's ruling INBOX 1039(3), Dean 2 Dec 2026: "sign them off as the person that's
+   been emailing them"). The three process emails from hello@ (day3 through the nudge route, day6 and save3 through process-email)
+   are signed by the venue's account manager, and that may be Dean. "Never send AS Dean" still holds: the From stays hello@ on
+   send.venueplay.com.au under plain "venueplay" or the name they met (VPA_PROSPECT_FROM / vpaProspectVoice never carry Dean),
+   replies go to hello@, and the only phone is the support line. The name Dean is accepted ONLY when ALL of these hold:
+     1. the Mac says signer 'dean' (exactly that string);
+     2. the step is one of that route's process steps (nudge: day3; process-email: day6, save3);
+     3. the words END with the Mac's sign-off exactly: "Cheers," / "Dean Tindale" (or "Dean") / "venueplay" / "venueplay.com.au";
+     4. Dean is named nowhere else in the words or the subject;
+     5. HQ's account manager for the venue, when it was read and is set, is Dean (someone else chosen in HQ = refused).
+   Every other use that names Dean is refused exactly as before (the old day-3 / day-27 nudges never send a signer). */
+const VPA_DEAN_SIGNOFF_RE = /\n\nCheers,\nDean(?: Tindale)?\nvenueplay\nvenueplay\.com\.au$/;
+function vpaDeanSigns(text, subject, signer, step, steps, p) {
+  if (signer !== 'dean' || steps.indexOf(step) === -1) return false;
+  const t = String(text || '');
+  const m = VPA_DEAN_SIGNOFF_RE.exec(t);
+  if (!m) return false;
+  if (/\bDean\b/i.test(t.slice(0, m.index)) || /\bDean\b/i.test(String(subject || ''))) return false;
+  const am = p && p.account_manager;
+  if (am && am.team_id && !/^dean$/i.test(String(am.first_name || '').trim())) return false;
+  return true;
+}
 /* The Mac's fields for one signed-in prospect (status free_month, or cancelled while still on: the Mac stops on it). */
 function vpaProcessRow(p, stopUrl) {
   /* The mobile by the quiet list's own rule: a mobile-looking phone counts (process-sms texts p.mobile || p.phone). */
@@ -6945,8 +6967,8 @@ async function vpaAutopilotProcessSms(request, env, json) {
 /* INBOX 1034 item 8: a prospect HQ set up by hand has no Instantly thread, so its day6 / save3 email comes from hello@ (the plain
    venueplay sender, replies to hello@), in the Mac's words, signed by the account manager in those words. The same guards as the
    text: a signed-in first-month prospect, send window, onboarding stop list, a price only from their own deal, once ever per step.
-   OPEN FOR MAIN (review D1, 2 Dec): unlike the day-3 nudge route (vpaAutopilotProspectNudge refuses "Dean" in the sign-off), this
-   route has no Dean check, so a venue managed by Dean is signed "Dean" here but "the venueplay team" on day 3. Main decides. */
+   D1 (main's ruling INBOX 1039(3)): Dean may sign it as the account manager, only by vpaDeanSigns (signer 'dean', his sign-off
+   at the end, nowhere else); the From stays plain venueplay hello@. Any other words naming Dean are refused. */
 async function vpaAutopilotProcessEmail(request, env, json) {
   const no = vpaAutopilotKeyRefusal(request, env, json);
   if (no) return no;
@@ -6977,6 +6999,9 @@ async function vpaAutopilotProcessEmail(request, env, json) {
   const p = got.p;
   const price = vpaProcessPriceProblem(text + ' ' + subject, step, p);
   if (price) return await refuse(price, 400);
+  if (/\bDean\b/i.test(text + ' ' + subject) && !vpaDeanSigns(text, subject, b.signer, step, VPA_PROCESS_STEPS, p)) {
+    return json({ error: 'The email must not name Dean, except as the account manager\'s own sign-off (signer dean).' }, 400);
+  }
   if (vpaInSendWindow(Date.now(), p.state) !== true) return json({ error: 'Outside the send window at the venue. Nothing was sent; it stays queued.', held: true }, 503);
   const email = vpqRealEmail(p.email);
   if (!email) return await refuse('There is no email on their account, so nothing was sent.', 400);
@@ -7056,7 +7081,9 @@ async function vpaAutopilotProspectNudge(request, env, json) {
   }
   if (/[\u2014\u2013]/.test(text) || /VenuePlay/.test(text)) return json({ error: 'The email must have no long dash, and venueplay in lowercase.' }, 400);
   /* INBOX 430 (17 Nov 2026): the sign-off is the Worker's (vpaNudgeSignoff); the rest of the words never name Dean. */
-  if (/\bDean\b/i.test(vpaNudgeSignoff(text, 'X'))) return json({ error: 'The email must not name Dean; it is signed by the person they met.' }, 400);
+  /* D1 (INBOX 1039(3)): the ONE exception is the prospect process's day-3 hello@ email signed by Dean as the account manager
+     (vpaDeanSigns: signer 'dean', step day3, his sign-off at the end and nowhere else). The From stays hello@ (vpaProspectVoice). */
+  if (/\bDean\b/i.test(vpaNudgeSignoff(text, 'X')) && !vpaDeanSigns(text, subjectRaw, b.signer, String(b.step || ''), ['day3'], p)) return json({ error: 'The email must not name Dean; it is signed by the person they met.' }, 400);
   const winN = await vpaProspectLinkWindow(env, venueId);
   if (await vpaProspectTappedLink(env, venueId, winN ? winN.from : NaN)) return await refuse('They have opened their sign-in link since, so nothing was sent.');
   /* THE ONBOARDING STOP LIST, at send time (23 Nov 2026). Their login email and mobile are checked inside vpaSendSigninLink too. */
