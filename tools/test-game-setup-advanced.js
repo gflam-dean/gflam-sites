@@ -500,6 +500,20 @@ ok('with its unsold box empty', r2.els.rfSkip.value === '');
 ok('a cash jackpot on: the prize list folds and the amount shows', !r2.els.rfJackWrap.classList.contains('hidden') && r2.els.prizeField.classList.contains('hidden'));
 var r3 = raffleTablet(null, true); r3.startRafflePrefs(); flush();
 ok('a raffle brought back mid-night keeps its own range and takes only the prize buttons', r3.els.rfEnd.value === '150' && r3.G.savedPrizes[0] === 'Meat Tray');
+/* The countdown before the draw: ON unless the venue chose Off (Dean 2 Dec 2026, INBOX 1029 (4)). It is a VENUE setting, so a raffle
+   brought back mid-night still takes the venue's saved Off; a venue that never chose keeps the console's ON and nothing is written. */
+resetDb({ raffle: { draw_countdown: false } }); POSTS = [];
+var rc1 = raffleTablet(null, true); rc1.G.cdOn = true; rc1.G.momentsSet = false; rc1.startRafflePrefs(); flush();
+ok('countdown: a venue that chose Off keeps Off after a reload mid-raffle (recovered)', rc1.G.cdOn === false && rc1.G.momentsSet === true, [rc1.G.cdOn, rc1.G.momentsSet]);
+var rc2 = raffleTablet(null, false); rc2.G.cdOn = true; rc2.G.momentsSet = false; rc2.startRafflePrefs(); flush();
+ok('countdown: a venue that chose Off keeps Off on a normal open', rc2.G.cdOn === false && rc2.G.momentsSet === true, [rc2.G.cdOn, rc2.G.momentsSet]);
+resetDb({ raffle: { prizes: ['Meat Tray'] } }); POSTS = [];
+var rc3 = raffleTablet(null, false); rc3.G.cdOn = true; rc3.G.momentsSet = false; rc3.startRafflePrefs(); flush();
+rc3.queueRafflePrefs(); flush();
+ok('countdown: a venue that never chose stays ON and nothing about it is saved', rc3.G.cdOn === true && rc3.G.momentsSet === false && !('draw_countdown' in (saved('raffle') || {})), [rc3.G.cdOn, saved('raffle')]);
+resetDb({ raffle: { draw_countdown: true } }); POSTS = [];
+var rc4 = raffleTablet(null, true); rc4.G.cdOn = true; rc4.G.momentsSet = false; rc4.startRafflePrefs(); flush();
+ok('countdown: a venue that chose On keeps On after a reload mid-raffle', rc4.G.cdOn === true && rc4.G.momentsSet === true, [rc4.G.cdOn, rc4.G.momentsSet]);
 resetDb({}); POSTS = [];
 var r4 = raffleTablet({ range_min: 1, range_max: 300, time_to_present: 90, spin_seconds: 8, allow_redraw: false, jackpot_on: true, jackpot_amount_cents: 20000, excluded_ranges: [[150, 200]] });
 r4.startRafflePrefs(); flush();

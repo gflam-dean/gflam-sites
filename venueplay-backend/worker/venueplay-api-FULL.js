@@ -23578,7 +23578,7 @@ const VPR_SETTINGS = {
     { k: 'jackpot_on', l: 'Cash prize', d: false, w: ['cash prize on', 'cash prize off'], c: 1 },
     { k: 'allow_redraw', l: 'Draw again if the winner is not here', d: true, w: ['draw again on', 'draw again off'] },
     { k: 'spin_seconds', l: 'Seconds the numbers spin', d: 4, w: '# seconds spin' },
-    { k: 'draw_countdown', l: 'Countdown before the draw', d: false, w: ['countdown on', 'countdown off'] },
+    { k: 'draw_countdown', l: 'Countdown before the draw', d: true, w: ['countdown on', 'countdown off'] },   // ON unless the venue chose Off: the raffle console's own default (Dean 2 Dec 2026, INBOX 1029 (4))
     { k: 'pick_order', l: 'Host chooses the next prize', d: false, w: ['host picks the prize', 'prizes in order'] },
     { k: 'announce_prize', l: 'TV shows each prize before its draw', d: false, w: ['prize shown first', 'prize not shown first'] },
   ],
