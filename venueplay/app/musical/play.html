@@ -1320,8 +1320,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
     /* with this phone's /join/known answer on it (r.known_info): a known phone at this venue (INBOX 416, /app/vp-known.js) */
     (typeof VPKnown==="object" ? VPKnown.withInfo(playerPost("/join/info",{ code:P.room, ad:1 }), VP_GAME_API, P.room) : playerPost("/join/info",{ code:P.room, ad:1 })).then(function(r){   // ad:1, the venue's slides for its ad too (4 Nov 2026)
       // Venue logo in the header (same one as the TV), so the phone shows whose game this is.
-      var lg=$("venueLogo"); if(lg){ if(r&&r.logo_url){ lg.src=r.logo_url; lg.classList.remove("hidden"); if(typeof VPVenueLogo==="object") VPVenueLogo.fit(lg,"phone"); } else { lg.classList.add("hidden"); } }
-      try{ VPVenueLogo.headerName($("hdrVenueName"), r&&r.logo_url, r&&r.venue_name); }catch(e){}   // option 5: the name top left when there is no logo
+      try{ VPVenueLogo.phoneHeader($("venueLogo"), $("hdrVenueName"), r&&r.logo_url, r&&r.venue_name); }catch(e){ try{ $("venueLogo").classList.add("hidden"); var vn=$("hdrVenueName"); if(r&&r.venue_name) vn.textContent=r.venue_name; vn.classList.remove("hidden"); }catch(e2){} }   // the uploaded logo, else the name; a logo that fails to load puts the name back (INBOX 1023)
       /* The venue's own TV slides, for its ad on the lobby and after the game (/app/vp-phonead.js). */
       try{ if(window.VPPhoneAd) VPPhoneAd.set((r&&r.slides)||[], (r&&r.venue_name)||""); }catch(e){}
       /* The venue's game week for the This week here strip (/join/info, from the setup answers; nothing when it never gave them). */

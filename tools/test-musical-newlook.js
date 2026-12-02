@@ -167,13 +167,15 @@ await (async function () {
     .map(function (re) { var m = re.exec(GAME); if (!m) throw new Error('cannot find ' + re); return m[0].replace('const ', 'var '); }).join('\n');
   src += '\n' + lift(GAME, 'joinInfoKeep', 'game Worker') + lift(GAME, 'joinInfoStaticRead', 'game Worker', true) + lift(GAME, 'handleJoinInfo', 'game Worker', true) +
          lift(GAME, 'joinInfoWithSlides', 'game Worker', true) + lift(GAME, 'phoneSlides', 'game Worker') +
+         lift(GAME, 'joinInfoScreenRow', 'game Worker', true) + lift(GAME, 'joinInfoWithLogo', 'game Worker', true) + lift(GAME, 'phoneLogoUrl', 'game Worker') +   // the header logo rides the same read (INBOX 1023)
          lift(GAME, 'publicEvents', 'game Worker');   // the What's on nights ride the same read (INBOX 110)
   var W = new Function('sbGet', 'enc', 'joinInfoLookup', 'readJson', src + '\nreturn { h: handleJoinInfo, p: phoneSlides, cache: joinInfoCache, stat: joinInfoStatic };')(sbGet, enc, joinInfoLookup, readJson);
   function json(o) { return o; }
   var plain = await W.h({ b: { code: 'K7MQ2P' } }, env, json);
-  show('a phone that does not ask (bingo, trivia): the answer is exactly what it was, no slides, no extra read', !('slides' in plain) && reads === 0 && JSON.stringify(plain) === JSON.stringify(body), JSON.stringify(plain));
+  /* Since 2 Dec 2026 (INBOX 1023) every answer carries the venue's header logo, read from the same 30 s copy of the screen row as the ad. */
+  show('a phone that does not ask (bingo): the answer is what it was plus only the header logo, no slides, one read of the screen row', !('slides' in plain) && reads === 1 && JSON.stringify(plain) === JSON.stringify(Object.assign({}, body, { logo_url: '' })), JSON.stringify(plain));
   var ad = await W.h({ b: { code: 'K7MQ2P', ad: 1 } }, env, json);
-  show('the musical phone (ad:1): the same answer plus the venue\'s slides', ad.venue_name === 'Tugun Bowls Club' && Array.isArray(ad.slides) && reads === 1, JSON.stringify(ad));
+  show('the musical phone (ad:1): the same answer plus the venue\'s slides, from that same kept read', ad.venue_name === 'Tugun Bowls Club' && Array.isArray(ad.slides) && reads === 1, JSON.stringify(ad));
   show('pictures with a plain https address only; a text slide and an http one stay on the TV; a bad date is dropped, a good one kept',
        JSON.stringify(ad.slides) === JSON.stringify([{ image_url: 'https://x.supabase.co/s1.jpg', starts: '2026-11-01' }, { image_url: 'https://x/s3.jpg' }]), JSON.stringify(ad.slides));
   show('the answer it hands out is a copy: the kept body never gains the slides', !('slides' in W.cache.get('K7MQ2P').body));

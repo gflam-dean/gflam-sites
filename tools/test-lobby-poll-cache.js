@@ -114,7 +114,9 @@ function startTrivia() { DB.vp_games.push({ id: 'g-triv', session_id: S1, seq: 1
   check('one routine poll later (8 s, the shortest gap any page polls at) the database is read again', later.cost > 0, later.cost + ' calls');
   check('and that read is only the live part: the venue row and its settings come from the 30 s copy', later.cost === 2, later.cost + ' calls');
   var fr = await ask(VCODE, { fresh: true });
-  check('fresh:1 is answered from the database even with a copy in date, the venue row and settings included', fr.cost === first.cost && fr.cost >= 4 && same(fr.body, first.body), fr.cost + ' calls');
+  /* every read the first phone made, less ONE: the venue's screen row (its header logo, INBOX 1023, 2 Dec 2026), which keeps its
+     30 s copy on fresh:1 like the ad's slides do, because a logo a few seconds old is harmless */
+  check('fresh:1 is answered from the database even with a copy in date, the venue row and settings included', fr.cost === first.cost - 1 && fr.cost >= 4 && same(fr.body, first.body), fr.cost + ' calls');
 
   print('a game starting reaches the phones');
   world('QLD', 'bingo90');

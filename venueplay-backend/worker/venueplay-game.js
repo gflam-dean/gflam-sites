@@ -1934,7 +1934,7 @@ async function joinInfoStaticRead(key, load, fresh) {
 /* THE VENUE'S OWN TV SLIDES, FOR ITS AD ON THE PLAYER'S PHONE (Dean, 3 Nov 2026: "What's on at <venue>" on the lobby
    and after the game, /app/vp-phonead.js). The same pictures the venue's own TV already shows anyone in the room
    (GET /screen answers them by slug), and nothing else. ONLY FOR A PHONE THAT ASKS (ad:1, the musical bingo phone,
-   4 Nov 2026), so bingo's and trivia's answers are byte for byte what they were and cost what they did. Kept 30 s per
+   4 Nov 2026), so bingo's answer carries no slides (since 2 Dec 2026 it does carry the header logo, joinInfoWithLogo). Kept 30 s per
    venue, and a fresh:1 lookup does NOT bypass it: a picture a few seconds old is harmless, unlike the age and paper
    rules the fresh read is for. So a busy room costs one read every 30 s, not one a phone. A failed read, or no venue,
    is no slides: the ad is a nicety and must never cost a phone its join. */
@@ -1945,15 +1945,35 @@ async function joinInfoWithSlides(env, body, venueId) {
   let slides = [], events = [];
   if (venueId) {
     try {
-      const rows = await joinInfoStaticRead('a:' + venueId, async () => {
-        try { return await sbGet(env, 'vp_venue_screen', 'venue_id=eq.' + enc(venueId) + '&select=slides,events&limit=1'); }
-        catch (e) { return await sbGet(env, 'vp_venue_screen', 'venue_id=eq.' + enc(venueId) + '&select=slides&limit=1'); }
-      }, false);
+      const rows = await joinInfoScreenRow(env, venueId);
       slides = phoneSlides(rows && rows[0] && rows[0].slides);
       events = publicEvents(rows && rows[0] && rows[0].events);
     } catch (e) { slides = []; events = []; }
   }
-  return Object.assign({}, body, { slides: slides, events: events });
+  return Object.assign({}, await joinInfoWithLogo(env, body, venueId), { slides: slides, events: events });
+}
+/* The venue's screen row as the phone may see it, read once per venue per 30 s and shared by the ad (slides, events) and
+   the header logo (INBOX 1023). A fresh:1 lookup does NOT bypass it, as for the ad: a picture a few seconds old is harmless.
+   Before migration 177 there is no events column, so it is asked again without it (the logo and slides still come). */
+async function joinInfoScreenRow(env, venueId) {
+  return await joinInfoStaticRead('a:' + venueId, async () => {
+    try { return await sbGet(env, 'vp_venue_screen', 'venue_id=eq.' + enc(venueId) + '&select=slides,events,logo_url&limit=1'); }
+    catch (e) { return await sbGet(env, 'vp_venue_screen', 'venue_id=eq.' + enc(venueId) + '&select=slides,logo_url&limit=1'); }
+  }, false);
+}
+/* THE VENUE'S UPLOADED LOGO, FOR EVERY PLAYER PHONE'S HEADER (INBOX 1023, Dean 2 Dec 2026). play.html, app/trivia/play.html
+   and app/musical/play.html have drawn /join/info's logo_url in their header since 20 Aug 2026 (f03b7eb26), but the Worker
+   half (57a9f853f) stayed on the unmerged fix/audit-40, so no live phone was ever sent one and every header fell back to
+   the venue's name. The SAME file the TV draws (vp_venue_screen.logo_url, already public on GET /screen), only a URL in
+   our own public storage (phoneLogoUrl), on every answer (bingo's plain one too). No venue, no row, a failed read, or a
+   URL that is not ours: logo_url '' and the phone shows the name. Never a failed join for a logo. */
+async function joinInfoWithLogo(env, body, venueId) {
+  let logo = '';
+  if (venueId) {
+    try { const rows = await joinInfoScreenRow(env, venueId); logo = phoneLogoUrl(env, rows && rows[0] && rows[0].logo_url); }
+    catch (e) { logo = ''; }
+  }
+  return Object.assign({}, body, { logo_url: logo });
 }
 /* The venue's game week for its What's on slide: joinNights' week, or nothing. */
 function screenWeek(rows) {
@@ -2028,14 +2048,25 @@ async function handleJoinInfo(request, env, json) {
   const wantAd = b.ad === 1 || b.ad === true;
   if (!fresh) {
     const hit = joinInfoCache.get(code);
-    if (hit && hit.until > now) return json(wantAd ? await joinInfoWithSlides(env, hit.body, hit.venueId) : hit.body);
+    if (hit && hit.until > now) return json(wantAd ? await joinInfoWithSlides(env, hit.body, hit.venueId) : await joinInfoWithLogo(env, hit.body, hit.venueId));
   }
   // Stamped from BEFORE the lookup, so a copy never outlives the moment it was read by more than the
   // window, and never replaces a copy read after it (a slow lookup finishing behind a fresh one).
   const out = await joinInfoLookup(env, code, fresh);
   const until = now + JOIN_INFO_TTL_MS, prev = joinInfoCache.get(code);
   if (out.keep && !(prev && prev.until > until)) joinInfoKeep(joinInfoCache, code, { until: until, body: out.body, venueId: out.venueId || null });
-  return json(wantAd ? await joinInfoWithSlides(env, out.body, out.venueId) : out.body);
+  return json(wantAd ? await joinInfoWithSlides(env, out.body, out.venueId) : await joinInfoWithLogo(env, out.body, out.venueId));
+}
+/* The logo /join/info hands a phone: a public URL in our own storage (the venue-logos or venue-ads bucket, where the
+   account page and HQ put every venue's logo, the same rule as the billing Worker's vpbOurLogoUrl, minus the venue
+   match so a logo moved with a prospect's board still shows), or ''. Nothing private: the TV's GET /screen already
+   returns this same value to anyone who knows the slug. */
+function phoneLogoUrl(env, url) {
+  if (typeof url !== 'string' || !url || url.length > 500 || !env.SUPABASE_URL) return '';
+  const base = String(env.SUPABASE_URL) + '/storage/v1/object/public/';
+  if (url.indexOf(base) !== 0 || base.indexOf('https://') !== 0) return '';
+  if (/(^|\/)\.{1,2}(\/|$)/.test(url.slice(base.length)) || /%2e/i.test(url)) return '';   // no . or .. path segment, plain or %2e-encoded: <base>venue-logos/../private/x.png would reach another bucket
+  return /^(venue-logos|venue-ads)\/[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+){1,3}$/.test(url.slice(base.length)) ? url : '';
 }
 async function joinInfoLookup(env, code, fresh) {
   let venueId = null;

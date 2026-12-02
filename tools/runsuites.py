@@ -94,6 +94,7 @@ READ_OK = {
     'tools/never-again.test.py': 'reads tools/prove-checks.py as text; no process',
     'tools/drag-bingo-clubs-page.test.py': 'subprocess only runs jsc on a temp file; the https strings are page text',
     'tools/offer-page-start-first.test.py': 'subprocess only runs jsc on a temp file',
+    'tools/phonelogo.test.py': 'subprocess only runs jsc on tools/phonelogo-realbody.js (real Worker, fake PostgREST); verify-live.py is only read as text (GATELIB_NO_CHROME)',
     'tools/make-journey-codes.test.py': 'sqlite3.connect on a local temp db; the test asserts the script imports no network library',
     'tools/prefs-shapes.test.py': 'subprocess runs tools/prefs-shapes.py (imports io/json/os/sys only)',
     'tools/staging/staging-site.test.py': 'stubs socket connect to raise; module only runs git rev-parse HEAD; refs are strings',

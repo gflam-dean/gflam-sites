@@ -143,6 +143,9 @@ eval(liftLine(/^const joinInfoStatic[^\n]*/m));
 eval(lift('joinInfoKeep'));
 eval(lift('joinInfoStaticRead'));
 eval(lift('handleJoinInfo'));
+eval(lift('joinInfoWithLogo'));   // every /join/info answer carries the header logo (INBOX 1023, 2 Dec 2026)
+eval(lift('joinInfoScreenRow'));
+eval(lift('phoneLogoUrl'));
 eval(lift('isDemoSession'));
 eval('var DEMO_MAX_PLAYERS=' + (/const DEMO_MAX_PLAYERS = (\d+)/.exec(src)||[,'10'])[1] + ';');   // the try-it demo (migration 172)
 eval(lift('joinInfoLookup'));
