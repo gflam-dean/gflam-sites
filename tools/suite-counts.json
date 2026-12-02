@@ -2780,7 +2780,7 @@
   "counted_by": "lines"
  },
  "tools/test-christmas-placemat-page.js": {
-  "checks": 35,
+  "checks": 36,
   "counted_by": "lines"
  },
  "tools/test-hq-insights.js": {
