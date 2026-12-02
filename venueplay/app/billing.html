@@ -2800,8 +2800,8 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
   // venueplay-api-FULL.js: the Worker trims anything past it, so a page that let you add
   // more would show you slides the television will never play. The gate compares them.
   var VP_MAX_SLIDES = 20;
-  // The slide size tip under Slides (row 360). OFF until it ships: set to true to show it.
-  var SLIDE_SIZE_TIP_ON = false;
+  // The slide size tip under Slides (row 360). ON: Dean "slides yes" 26 Nov 2026 (open question 161, INBOX 1028).
+  var SLIDE_SIZE_TIP_ON = true;
   if (SLIDE_SIZE_TIP_ON && $("slideSizeTip")) $("slideSizeTip").hidden = false;
   // THE BIGGEST IMAGE THE WORKER WILL TAKE. Must equal VPB_MAX_IMAGE_BYTES in
   // venueplay-api-FULL.js; the gate compares them. The 8MB gate below is deliberately
