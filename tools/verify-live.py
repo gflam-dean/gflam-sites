@@ -30,9 +30,10 @@ turns it into an exit code. Nobody has to remember anything.
   python3 tools/verify-live.py --phone-logo       ONLY the player-phone venue logo check (read-only HTTP, no Chrome)
   python3 tools/verify-live.py --prove            prove that check on stubbed answers (no network at all)
 
-Every default run (and so release.py step 4) also asks live whether a player phone at a venue with an
-uploaded logo is SENT that logo (tools/phonelogo.py, INBOX 1024): red until the game Worker's /join/info
-carries logo_url.
+Every default run (and so release.py step 4), and every --venue and --all run, also asks live whether a player
+phone at a venue with an uploaded logo is SENT that logo (tools/phonelogo.py, INBOX 1024); only --only partyplay
+skips it. It ships in the same release as the Worker fix that sends logo_url (INBOX 1023), never before it: on a
+Worker without that fix it is red, and a red here stops release.py at step 4, after the push.
 
 WHY NOT --dump-dom AND --virtual-time-budget, which is three lines instead of two hundred:
 because Chrome's virtual clock races ahead while a WebSocket sits open and idle, so the
@@ -625,7 +626,7 @@ def deploy_has_landed():
 # live Worker never sent. This asks live itself, read only and signed out: tools/phonelogo.py says exactly what.
 def _http(url, body=None, want='json'):
     data = None
-    headers = {'User-Agent': 'verify-live', 'Cache-Control': 'no-cache'}
+    headers = {'User-Agent': 'verify-live (venueplay release check)', 'Cache-Control': 'no-cache'}
     if body is not None:
         data = json.dumps(body).encode()
         headers['Content-Type'] = 'application/json'

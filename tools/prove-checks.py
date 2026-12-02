@@ -36199,6 +36199,28 @@ MUTATIONS = [
      "            bad.append({'slug': 'phone-logo', 'broke': 'the player phone is not shown the venue logo', 'rows': []})\n            results.append(bad[-1])\n",
      "            pass\n",
      'release.py step 4 (verify-live) prints the phone-logo FAIL and still exits 0'),
+    # INBOX 1024-b (2 Dec 2026, queue/live-check-logo-2dec-b): the check re-anchored on the 1023 pages
+    # (VPVenueLogo.phoneHeader) and its stubs proven against the REAL Worker run under jsc (tools/phonelogo-realbody.js).
+    ('phonelogo.test.py', 'tools/phonelogo.py',
+     r"""                   r'[^,\n]{1,80},\s*r\s*&&\s*r\s*\.\s*logo_url\s*[,)]')""",
+     r"""                   r'')""",
+     'the page pattern stops needing r.logo_url: a page that hands the header the NAME reads as painting the logo'),
+    ('phonelogo.test.py', 'tools/phonelogo.py',
+     r"""                   r'[^,\n]{1,80},\s*r\s*&&\s*r\s*\.\s*logo_url\s*[,)]')""",
+     r"""                   r'[^,\n]{1,80},\s*r\s*&&\s*r\s*\.\s*logo_url\s*[,)][^\n]*lg\.src')""",
+     'the page pattern no longer matches the shipped pages: the live check is red for ever after the fix (the 1024 review MUST 1)'),
+    ('phonelogo.test.py', 'venueplay-backend/worker/venueplay-game.js',
+     '  return json(wantAd ? await joinInfoWithSlides(env, out.body, out.venueId) : await joinInfoWithLogo(env, out.body, out.venueId));',
+     '  return json(wantAd ? await joinInfoWithSlides(env, out.body, out.venueId) : out.body);',
+     'the real Worker stops sending a bingo phone the logo and the offline check still says its stubs match it (the 1024 review MUST 2)'),
+    ('phonelogo.test.py', 'tools/phonelogo.py',
+     "               'paper_reason': '', 'age_gate': False, 'collect': {'first_name': True}}",
+     "               'paper_reason': '', 'age_gate': False, 'collect': {'first_name': True}, 'logo': ''}",
+     'the stub /join/info grows a field the real Worker never sends (the made-up answer drifts from the real one)'),
+    ('phonelogo.test.py', 'tools/phonelogo-realbody.js',
+     '  world(LOGO);\n  out.plain',
+     '  world(undefined);\n  out.plain',
+     'the real-Worker run asks for a venue with no logo, so "the Worker sends the logo" is never really asked'),
 ]
 
 
