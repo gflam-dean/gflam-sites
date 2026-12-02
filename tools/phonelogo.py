@@ -127,8 +127,10 @@ def run(get_json, post_json, get_head, get_text, venues=None):
 # phonelogo.test.py runs the REAL handlers under jsc (tools/phonelogo-realbody.js) and fails if these field sets
 # drift from them. join_info_has_logo=False is the live shape before INBOX 1023 (no logo_url at all).
 STUB_LOGO = 'https://ijkzgmdtwtgfkedqspxm.supabase.co/storage/v1/object/public/venue-logos/v1/logo.png'
-PAINT_LINE = ('      try{ VPVenueLogo.phoneHeader($("venueLogo"), $("hdrVenueName"), r&&r.logo_url, r&&r.venue_name); }catch(e){}'
-              '   // the uploaded logo, else the name; a logo that fails to load puts the name back (INBOX 1023)')
+PAINT_LINE = ('      try{ VPVenueLogo.phoneHeader($("venueLogo"), $("hdrVenueName"), r&&r.logo_url, r&&r.venue_name); }'
+              'catch(e){ try{ $("venueLogo").classList.add("hidden"); var vn=$("hdrVenueName"); if(r&&r.venue_name) '
+              'vn.textContent=r.venue_name; vn.classList.remove("hidden"); }catch(e2){} }   // the uploaded logo, else the '
+              'name; a logo that fails to load puts the name back (INBOX 1023)')
 
 
 def stubs(join_info_has_logo=True, tv_has_logo=True, image_type='image/png', page_paints=True, image_status=200):

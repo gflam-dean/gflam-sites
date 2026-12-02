@@ -81,7 +81,9 @@ for f in ('venueplay/play.html', 'venueplay/app/trivia/play.html', 'venueplay/ap
     with open(os.path.join(ROOT, f), encoding='utf-8') as fh:
         ok('%s hands r.logo_url to VPVenueLogo.phoneHeader for #venueLogo (the line the live page is checked for)' % f,
            len(PL.PAINT.findall(fh.read())) == 1)
-ok('the stub page line is the real call (it matches the pattern)', bool(PL.PAINT.search(PL.PAINT_LINE)))
+with open(os.path.join(ROOT, 'venueplay/play.html'), encoding='utf-8') as fh:
+    ok('the stub page line is a real line of play.html, word for word, and it matches the pattern',
+       PL.PAINT_LINE in fh.read().splitlines() and bool(PL.PAINT.search(PL.PAINT_LINE)))
 ok('harmless formatting still matches (spaces, single quotes)', bool(PL.PAINT.search(
     "VPVenueLogo.phoneHeader( $('venueLogo'), $('hdrVenueName'), r && r.logo_url, r && r.venue_name )")))
 ok('a call that passes the venue NAME where the logo goes does not match',

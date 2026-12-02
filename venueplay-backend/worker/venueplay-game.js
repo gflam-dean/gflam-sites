@@ -2051,6 +2051,7 @@ function phoneLogoUrl(env, url) {
   if (typeof url !== 'string' || !url || url.length > 500 || !env.SUPABASE_URL) return '';
   const base = String(env.SUPABASE_URL) + '/storage/v1/object/public/';
   if (url.indexOf(base) !== 0 || base.indexOf('https://') !== 0) return '';
+  if (/(^|\/)\.{1,2}(\/|$)/.test(url.slice(base.length)) || /%2e/i.test(url)) return '';   // no . or .. path segment, plain or %2e-encoded: <base>venue-logos/../private/x.png would reach another bucket
   return /^(venue-logos|venue-ads)\/[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+){1,3}$/.test(url.slice(base.length)) ? url : '';
 }
 async function joinInfoLookup(env, code, fresh) {

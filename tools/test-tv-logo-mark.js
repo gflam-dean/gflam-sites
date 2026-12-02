@@ -240,7 +240,7 @@ print('\n== 3. the phone header asks the same rule ==');
 ['venueplay/play.html', 'venueplay/app/trivia/play.html', 'venueplay/app/musical/play.html'].forEach(function (f) {
   var S = readFile(f), short = f.replace('venueplay/', '');
   /* one line since 2 Dec 2026 (INBOX 1023): VPVenueLogo.phoneHeader draws the logo, or the name when there is none */
-  var m = /\n\s*(try\{ VPVenueLogo\.phoneHeader\(\$\("venueLogo"\), \$\("hdrVenueName"\), r&&r\.logo_url, r&&r\.venue_name\); \}catch\(e\)\{\})/.exec(S);
+  var m = /\n\s*(try\{ VPVenueLogo\.phoneHeader\(\$\("venueLogo"\), \$\("hdrVenueName"\), r&&r\.logo_url, r&&r\.venue_name\); \}catch\(e\)\{[^\n]*?\})   \/\//.exec(S);   /* the catch puts the name back since the 2 Dec review (S3) */
   check(short + ': the logo line is there to run', !!m);
   if (!m) return;
   function hid(h) { return { hidden: h, remove: function (c) { if (c === 'hidden') this.hidden = false; }, add: function (c) { if (c === 'hidden') this.hidden = true; }, toggle: function () {}, contains: function (c) { return c === 'hidden' && this.hidden; } }; }

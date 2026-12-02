@@ -1758,7 +1758,7 @@
     /* with this phone's /join/known answer on it (r.known_info) while it is still to join: a known phone at this venue (INBOX 416, /app/vp-known.js) */
     (typeof VPKnown==="object" && !P.joined ? VPKnown.withInfo(askJoinInfo(P.room, true), VP_GAME_API, P.room) : askJoinInfo(P.room, true)).then(function(r){
       // Venue logo in the header (same one as the TV), so the phone shows whose game this is.
-      try{ VPVenueLogo.phoneHeader($("venueLogo"), $("hdrVenueName"), r&&r.logo_url, r&&r.venue_name); }catch(e){}   // the uploaded logo, else the name; a logo that fails to load puts the name back (INBOX 1023)
+      try{ VPVenueLogo.phoneHeader($("venueLogo"), $("hdrVenueName"), r&&r.logo_url, r&&r.venue_name); }catch(e){ try{ $("venueLogo").classList.add("hidden"); var vn=$("hdrVenueName"); if(r&&r.venue_name) vn.textContent=r.venue_name; vn.classList.remove("hidden"); }catch(e2){} }   // the uploaded logo, else the name; a logo that fails to load puts the name back (INBOX 1023)
       /* PAPER-TICKET STATES. South Australia, Victoria and Tasmania expect a printed ticket in
          the player's hand for bingo (Anisimoff Legal, 8 Oct 2026, for VIC and TAS), so this
          phone must not show one. The Worker decides it from the venue's state and sends
