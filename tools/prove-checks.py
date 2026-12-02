@@ -730,6 +730,10 @@ MUTATIONS = [
     ('test-christmas-placemat-page.js', 'venueplay/christmas.html',
      '<p class="more">venueplay puts', '<p class="more" title="AUD3 a team">venueplay puts',
      'a price in AUD inside an attribute on the christmas page'),
+    # review 1028a (2 Dec): the entity WITHOUT its semicolon is still a dollar sign in a browser
+    ('test-christmas-placemat-page.js', 'venueplay/christmas.html',
+     "for the kids' tables.</p>", "for the kids' tables. venueplay is &#36 3 a team.</p>",
+     'a price written as the &#36 entity with no semicolon on the christmas page'),
     ('test-christmas-placemat-page.js', 'venueplay/christmas.html',
      'Both print landscape.', 'Both print landscape. Printed for Your Local.',
      'a venue name on the christmas page'),

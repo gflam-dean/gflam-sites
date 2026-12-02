@@ -80,7 +80,7 @@ show('never a capital-V VenuePlay (outside a link address) and never "roster"', 
 show('no price: no dollar sign, no "per team", no cents', !/\$/.test(text + meta) && !/per team|per player|\bcents?\b|\bAUD\b/i.test(text + meta));
 // Review R2 (2 Dec): the tags are stripped but entities are not decoded, so "&#36;3 a team" passed the line above.
 // Read the raw page (head and body, attributes too) for every way to write a dollar sign or the currency.
-show('no price written as an entity or a currency: no &#36; &#x24; &dollar;, no AUD (A$, AU$, 3AUD), no "dollars"', !/&#0*36;|&#x0*24;|&dollar;/i.test(PG) && !/\bAUD|AUD\b|\bAU?\$|\$\s?\d/.test(PG.replace(/<script[\s\S]*?<\/script>/g, ' ').replace(/(href|src)="[^"]*"/g, '')) && !/\bdollars?\b/i.test(text + meta), (PG.match(/&#0*36;|&#x0*24;|&dollar;|AUD|\bdollars?\b/g) || []));
+show('no price written as an entity or a currency: no &#36; &#x24; &dollar;, no AUD (A$, AU$, 3AUD), no "dollars"', !/&#0*36(?![0-9])|&#x0*24(?![0-9a-f])|&dollar;/i.test(PG) && !/\bAUD|AUD\b|\bAU?\$|\$\s?\d/.test(PG.replace(/<script[\s\S]*?<\/script>/g, ' ').replace(/(href|src)="[^"]*"/g, '')) && !/\bdollars?\b/i.test(text + meta), (PG.match(/&#0*36(?![0-9])|&#x0*24(?![0-9a-f])|&dollar;|AUD|\bdollars?\b/g) || []));
 show('no venue name: no hotel, tavern, bowls club, RSL, inn or any venue we know by name', !/\b(hotel|tavern|bowls|bowlo|RSL|inn|Tugun|Wellshot|Mini ?Bar|Your Local|Deepwater|Garfield|Lunatic|Cecil|Test (Alpha|Bravo|Charlie))\b/i.test(text + meta));
 show('no phone number (the 07 line is for signed-in help only)', !/\b0[2-478][\s\d]{8,}|\b1[38]00\b|\+61/.test(text));
 show('no .dev or workers.dev link', !/\.dev\b/.test(PG));
