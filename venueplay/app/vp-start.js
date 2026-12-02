@@ -23,6 +23,8 @@
    NOT SWITCHED ON YET (the Worker answers off: true before migration 170 or without the SMS settings): the
    page falls back to Friday's stopgap, the Talk to us form set to "Set me up a free account", with what they
    typed already in it (window.VPFreeAccountEnquiry, nsw.html). So the button never leads nowhere.
+   The same fallback on a SECOND robot-check refusal (403 bot:true): a browser or network that blocks Cloudflare's check
+   can still reach us (review 1029 (b), 2 Dec 2026). The Worker now lets an empty token through, so this is the safety net.
 
    For the try-it demo (JOB B1): when an account is made this fires `vp-start-done` on document with
    { venue, tv_code, go_url, slug, players } and fills window.VPStart.done the same way. The demo draws into
@@ -121,6 +123,12 @@
       }
       // Not switched on, or a Worker from before the start (no route: 404): Friday's Talk to us form, filled in.
       if ((j.off || j._status === 404) && typeof root.VPFreeAccountEnquiry === "function") { root.VPFreeAccountEnquiry(d); return; }
+      // The robot check refused twice (it should not since the Worker lets a blocked check through, review 1029 (b)): never a
+      // dead end. The second 403 hands what they typed to the same Talk to us form, which takes it without the check.
+      if (j.bot && j._status === 403) { S.bots = (S.bots || 0) + 1; if (S.bots >= 2 && typeof root.VPFreeAccountEnquiry === "function") { root.VPFreeAccountEnquiry(d); return; } }
+      // Too many tries this hour (429) is never a dead end either (review of 1029 (b), 2 Dec 2026): the cap on starts without
+      // the robot check only ever stops people whose browser or network blocks it (a group office's filter). Talk to us, filled in.
+      if (j._status === 429 && typeof root.VPFreeAccountEnquiry === "function") { root.VPFreeAccountEnquiry(d); return; }
       err("st-err", j.error || WORDS.blip);
       if (j.field) { var fid = j.field === "kind" ? "st-kind-pub" : "st-" + j.field; reveal(fid); var f = $(fid); if (f) f.focus(); }
       try { if (S.ts && S.tsId != null) S.ts.reset(S.tsId); } catch (e) {}

@@ -4506,6 +4506,10 @@ async function vpaProspectThreadLink(env, venueId, authUserId, mobileLogin, mobi
 const VPS_START_PER_IP = 8;            // code requests per network per hour (a pub's wifi is one address)
 const VPS_START_PER_MOBILE = 3;        // codes per mobile per hour
 const VPS_START_PER_EMAIL = 3;         // starts per email per hour
+/* A start let through WITHOUT Cloudflare's yes (no token, stale token, Cloudflare slow or down: helpTurnstile emptyOk) sends a
+   text, so it is a cost and a bot door. Its own per-network cap, on the same durable counter (vp_help_hit), shared by the
+   free start and Play a quick game, on top of the 8 an hour, the per-mobile 3 and per-email 3 and the SMS hook's caps. */
+const VPS_START_UNVERIFIED_PER_IP = 3;
 const VPS_START_VERIFY_PER_IP = 40;    // code tries per network per ten minutes
 const VPS_START_CODE_MIN = 10;         // a code lasts ten minutes
 const VPS_START_MAX_TRIES = 5;         // wrong codes before the start is spent
@@ -4634,6 +4638,11 @@ async function vpsMobileLimit(env, e164) {
   return await helpLimit(env, 'start:m:' + mk.slice(0, 32), VPS_START_PER_MOBILE, 3600);
 }
 
+async function vpsUnverifiedLimit(env, bot, ip, where) {
+  if (!helpTsUnverified(bot)) return true;
+  try { console.log(where + ' unverified'); } catch (e) { /* a log line is never worth a sign-up */ }
+  return await helpIpLimit(env, 'start:unv', ip, VPS_START_UNVERIFIED_PER_IP, 3600);
+}
 async function vpsStartBegin(request, env, json) {
   const ip = request.headers.get('cf-connecting-ip') || '';
   if (!(await helpIpLimit(env, 'start', ip, VPS_START_PER_IP, 3600))) return json({ error: VPS_START_WORDS.busy }, 429);
@@ -4644,9 +4653,12 @@ async function vpsStartBegin(request, env, json) {
   if (String(b.website || '').trim()) return json({ ok: true, start_id: vpsUuid() });
   const f = vpsStartFields(b);
   if (f.error) return json({ error: f.error, field: f.field }, 400);
-  const bot = await helpTurnstile(env, b.turnstile, ip);
-  if (!bot.ok) return json({ error: VPS_START_WORDS.bot, bot: true }, 403);
+  // The off switch FIRST (review 1029 (b)): a start rolled back while TURNSTILE_SECRET stays set always reaches the page's
+  // Talk to us fallback, never the robot words.
   if (vpsStartOff(env)) return json({ error: VPS_START_WORDS.off, off: true }, 503);
+  const bot = await helpTurnstile(env, b.turnstile, ip, { emptyOk: true });
+  if (!bot.ok) return json({ error: VPS_START_WORDS.bot, bot: true }, 403);
+  if (!(await vpsUnverifiedLimit(env, bot, ip, 'start'))) return json({ error: VPS_START_WORDS.busy }, 429);
   const ek = await helpSha256Hex('e|' + f.email);
   if (!(await vpsMobileLimit(env, f.mobile))) return json({ error: VPS_START_WORDS.busy }, 429);
   if (!(await helpLimit(env, 'start:e:' + ek.slice(0, 32), VPS_START_PER_EMAIL, 3600))) return json({ error: VPS_START_WORDS.busy }, 429);
@@ -5042,9 +5054,10 @@ async function vpqQuickBegin(request, env, json) {
   if (!name) return json({ error: 'Enter your first name.', field: 'name' }, 400);
   if (!vpaIsAuMobileE164(mobile)) return json({ error: 'Enter your mobile (04...). We text your code to it.', field: 'mobile' }, 400);
   if (!vpVenueKey(venue)) return json({ error: 'Enter your venue\'s name.', field: 'venue' }, 400);
-  const bot = await helpTurnstile(env, b.turnstile, ip);
+  if (vpsStartOff(env)) return json({ error: VPS_START_WORDS.off, off: true }, 503);   // the off switch first, as the start
+  const bot = await helpTurnstile(env, b.turnstile, ip, { emptyOk: true });
   if (!bot.ok) return json({ error: VPS_START_WORDS.bot, bot: true, quick: true }, 403);
-  if (vpsStartOff(env)) return json({ error: VPS_START_WORDS.off, off: true }, 503);
+  if (!(await vpsUnverifiedLimit(env, bot, ip, 'quick'))) return json({ error: VPS_START_WORDS.busy }, 429);
   let postcode = vpVenuePostcode(b.postcode);
   if (!postcode || !vpaStateFromPostcode(postcode)) {
     postcode = await vpqPostcodeForSuburb(env, b.suburb);
@@ -25690,8 +25703,35 @@ async function helpLimit(env, key, limit, windowSecs) {
   } catch (e) { /* fall through */ }
   return rateLimit('mem:' + key, limit, windowSecs);
 }
+/* A NETWORK, not one address (review of 1029 (b), 2 Dec 2026). An IPv6 home or office line is handed a whole /64 (18
+   quintillion addresses), so keying a per-network limit by the full address let one bot step past it on every request. IPv6
+   is keyed by its /64 (the first four groups, written one way whatever the compression); IPv4, and IPv4 written as IPv6
+   ('::ffff:1.2.3.4'), by the plain address exactly as before. Anything that does not read as an address: as given. */
+function helpNetOf(ip) {
+  let s = String(ip || '').trim().toLowerCase();
+  if (s.indexOf(':') < 0) return s;   // IPv4 (or nothing): unchanged
+  s = s.replace(/^\[|\]$/g, '').split('%')[0];
+  const v4 = /^(.*:)(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(s);
+  if (v4) {
+    const o = v4.slice(2, 6).map(Number);
+    if (o.some((x) => x > 255)) return s;
+    s = v4[1] + ((o[0] << 8) | o[1]).toString(16) + ':' + ((o[2] << 8) | o[3]).toString(16);
+  }
+  const halves = s.split('::');
+  if (halves.length > 2) return s;
+  const head = halves[0] ? halves[0].split(':') : [];
+  const tail = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  const fill = 8 - head.length - tail.length;
+  if (halves.length === 2 ? fill < 1 : fill !== 0) return s;
+  const g = head.concat(new Array(halves.length === 2 ? fill : 0).fill('0'), tail);
+  if (g.length !== 8 || g.some((x) => !/^[0-9a-f]{1,4}$/.test(x))) return s;
+  const n = g.map((x) => parseInt(x, 16));
+  if (n[0] === 0 && n[1] === 0 && n[2] === 0 && n[3] === 0 && n[4] === 0 && n[5] === 0xffff) return [n[6] >> 8, n[6] & 255, n[7] >> 8, n[7] & 255].join('.');
+  return n.slice(0, 4).map((x) => x.toString(16)).join(':') + '::/64';
+}
 /* A network address as a limit key: hashed with a secret, so the table never holds an address. */
 async function helpIpKey(env, ip) {
+  ip = helpNetOf(ip);   // an IPv6 line is one /64, not one address
   return 'ip:' + (await helpSha256Hex((env.HELP_LIMIT_SALT || env.SUPABASE_SERVICE_KEY || 'vp-help') + '|' + ip)).slice(0, 32);
 }
 /* The per-network limit, never able to take a form down: if the address cannot be hashed, this
@@ -25699,7 +25739,7 @@ async function helpIpKey(env, ip) {
 async function helpIpLimit(env, prefix, ip, limit, windowSecs) {
   if (!ip) return true;
   let key;
-  try { key = await helpIpKey(env, ip); } catch (e) { return rateLimit('mem:' + prefix + ':' + ip, limit, windowSecs); }
+  try { key = await helpIpKey(env, ip); } catch (e) { return rateLimit('mem:' + prefix + ':' + helpNetOf(ip), limit, windowSecs); }
   return helpLimit(env, prefix + ':' + key, limit, windowSecs);
 }
 
@@ -25708,19 +25748,54 @@ async function helpIpLimit(env, prefix, ip, limit, windowSecs) {
    edit is needed) and TURNSTILE_SECRET (secret). Without the secret nothing is asked of the page
    and the durable limits are the guard, exactly as before. A NO from Cloudflare refuses the form; a
    Cloudflare outage lets it through to the limits, because a punter who cannot ask for help is
-   worse than one more ticket the limits would catch anyway. */
-async function helpTurnstile(env, token, ip) {
+   worse than one more ticket the limits would catch anyway.
+   FAIL OPEN WITH A FLAG (Dean's rule: a sign-up is never blocked by a slow or blocked widget; review 1029 (b), 2 Dec 2026).
+   A caller that passes { emptyOk: true } (the free start, Play a quick game, the help desk incl. PartyPlay help and the
+   trivia call-back, the newsletter) gets { ok: true, unverified: true } for NO token (the widget never loaded: an ad-blocker,
+   a corporate filter, slow pub wifi) and for a stale or odd answer (HELP_TS_FLAG_CODES: 'timeout-or-duplicate' is a slow
+   form fill), the same rule as /contact and /checkout. A token Cloudflare answers with a definite "not human"
+   (success:false and no flag code) is STILL refused. Cloudflare not answering within HELP_TS_WAIT_MS, an error or a non-200
+   is { ok: true, unchecked: true } (let through, flagged by the caller). The caller flags and limits what is let through.
+   Without the option the old answer stands: no token is refused. Host sign-up does NOT use this (vhsTurnstile, fail-closed). */
+const HELP_TS_WAIT_MS = 4000;
+const HELP_TS_FLAG_CODES = ['timeout-or-duplicate', 'internal-error', 'missing-input-secret', 'invalid-input-secret', 'bad-request'];
+function helpTsSignal() {
+  try { return (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(HELP_TS_WAIT_MS) : undefined; } catch (e) { return undefined; }
+}
+/* A WRONG OR MISSING TURNSTILE_SECRET (review of 1029 (b), 2 Dec 2026). Cloudflare then answers 'invalid-input-secret' or
+   'missing-input-secret' to EVERY check, and the public forms let that through (HELP_TS_FLAG_CODES: a mistyped secret must
+   never lock anyone out of sign-up). The plain "<form> unverified" line looks exactly like a pile of ad-blockers, so this
+   gets its own loud line. Nothing else changes: still let through, still capped. */
+const HELP_TS_SECRET_CODES = ['invalid-input-secret', 'missing-input-secret'];
+function helpTsSecretWrong(j) {
+  const codes = (j && Array.isArray(j['error-codes'])) ? j['error-codes'] : [];
+  const bad = codes.filter((c) => HELP_TS_SECRET_CODES.indexOf(c) >= 0);
+  if (!bad.length) return false;
+  try { console.log('[turnstile] SECRET WRONG: every check is being let through (' + bad.join(', ') + '). Fix TURNSTILE_SECRET on the api Worker.'); } catch (e) { /* never worth a sign-up */ }
+  return true;
+}
+async function helpTurnstile(env, token, ip, opts) {
   if (!env.TURNSTILE_SECRET) return { ok: true, skipped: true };
-  if (!token) return { ok: false };
+  const emptyOk = !!(opts && opts.emptyOk);
+  if (!token) return emptyOk ? { ok: true, unverified: true } : { ok: false };
   try {
     const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json' }, signal: helpTsSignal(),
       body: JSON.stringify({ secret: env.TURNSTILE_SECRET, response: String(token).slice(0, 2048), remoteip: ip || undefined }) });
     if (!res || !res.ok) return { ok: true, unchecked: true };
     const j = await res.json();
-    return { ok: !!(j && j.success) };
+    if (j && j.success === true) return { ok: true };
+    helpTsSecretWrong(j);   // a wrong secret: let through below, but never quietly
+    if (emptyOk) {
+      const codes = (j && Array.isArray(j['error-codes'])) ? j['error-codes'] : [];
+      if (!j || j.success !== false || codes.some((c) => HELP_TS_FLAG_CODES.indexOf(c) >= 0)) return { ok: true, unverified: true };
+    }
+    return { ok: false };
   } catch (e) { return { ok: true, unchecked: true }; }
 }
+/* Let through without Cloudflare's yes (no token, stale, Cloudflare slow or down): the caller adds [unverified]. */
+const HELP_TS_UNVERIFIED_NOTE = '[unverified] Sent without the robot check passing (the check was blocked, slow or stale on their browser). Let through on purpose; the limits still applied.';
+function helpTsUnverified(bot) { return !!(bot && (bot.unverified || bot.unchecked)); }
 function helpRandomToken(bytes) { const a = new Uint8Array(bytes || 9); crypto.getRandomValues(a); return helpB64url(a); }
 
 async function helpInsertTicket(env, t) {
@@ -26058,8 +26133,10 @@ async function helpPublicTicket(request, env, json) {
   if (name.length > 120 || email.length > 200 || phone.length > 40 || message.length > HELP_MESSAGE_MAX || (email && !HELP_EMAIL_RE.test(email))) {
     return json({ error: 'That message is too long or the email address does not look right.' }, 400);
   }
-  const ts = await helpTurnstile(env, b.turnstile, ip);
+  const ts = await helpTurnstile(env, b.turnstile, ip, { emptyOk: true });   // a stuck person must reach us: fail open, flagged
   if (!ts.ok) return json({ error: 'Please complete the check above Send, then try again.', turnstile: true }, 403);
+  const tsFlag = helpTsUnverified(ts);
+  if (tsFlag) { try { console.log('help ticket unverified'); } catch (e) { /* as above */ } }
   const device = helpLine(b.device, 64);
   if (device && !(await helpLimit(env, 'tk:dev:' + device, HELP_MAX_PER_DEVICE, 600))) {
     return json({ error: 'You have sent a few already. Give us a little while to reply.' }, 429);
@@ -26102,6 +26179,12 @@ async function helpPublicTicket(request, env, json) {
     return json({ error: 'We could not send that just now. Please email ' + support + '.' }, 503);
   }
   await helpNoteTicketFromIssue(env, issue);
+  /* [unverified] as a STAFF note (kind change), never in the title: a public ticket's title becomes the subject of our reply
+     to them (helpSendTicketReply), and the thread they see reads only replies and their emails. */
+  if (tsFlag && t && t.id) {
+    await vpaInsert(env, 'vp_help_ticket_notes', { ticket_id: t.id, kind: 'change', author: 'Help desk',
+      body: HELP_TS_UNVERIFIED_NOTE }, false).catch(() => null);
+  }
   await helpAnnounce(env, t, await helpVenueName(env, t.venue_id));
   // A call-back is answered by a call: the acknowledgement says "reply by email", so it is not sent.
   if (!demoCall) await helpAcknowledge(env, t);
@@ -28543,8 +28626,9 @@ async function vpsHandleSubscribe(request, env, json) {
     pc = vpsPostcode(b.postcode);
     if (pc.error) return json({ error: pc.error }, 400);
   }
-  const ts = await helpTurnstile(env, b.turnstile, ip);
+  const ts = await helpTurnstile(env, b.turnstile, ip, { emptyOk: true });   // as checkout: no token is let through, flagged in the log
   if (!ts.ok) return json({ error: 'Please complete the check above the button, then try again.', turnstile: true }, 403);
+  if (helpTsUnverified(ts)) { try { console.log('subscribe unverified'); } catch (e) { /* as above */ } }
   if (!(await helpLimit(env, 'sub:em:' + email, VPS_MAX_PER_EMAIL, 3600))) {
     return json({ error: 'That address has been tried a few times already. Please give it an hour.' }, 429);
   }
