@@ -32,6 +32,9 @@ def page(rel):
 
 
 NSW, INDEX, QUICK, RAFFLE = page('nsw.html'), page('index.html'), page('quick.html'), page('app/raffle/host.html')
+# The repo's raffle console defaults the countdown ON since 2 Dec 2026 (Dean, INBOX 1029 (4)); live before that release
+# said cdOn:false. world() answers like live BEFORE the release; the repo page itself is the switched-on answer.
+RAFFLE_OFF = RAFFLE.replace('cdOn:true', 'cdOn:false')
 KEY = '0x4AAAAAAAB' + 'cDeFgHiJkLmN'   # the shape of a Turnstile site key, made up
 
 
@@ -41,7 +44,7 @@ def world(**over):
         so.SITE + '/nsw': (200, NSW), so.SITE + '/': (200, INDEX), so.SITE + '/quick': (200, QUICK),
         so.API + '/help/config?brand=venueplay': (200, json.dumps({'turnstile': None})),
         so.API + '/help/closure': (200, json.dumps({'closure': None})),
-        so.SITE + '/app/raffle/host.html': (200, RAFFLE),
+        so.SITE + '/app/raffle/host.html': (200, RAFFLE_OFF),
     }
     for k, v in over.items():
         ans[{'nsw': so.SITE + '/nsw', 'home': so.SITE + '/', 'quick': so.SITE + '/quick',
@@ -79,7 +82,7 @@ check('the site key off is a note, not red', k['the robot check site key (TURNST
 check('before 18 Dec the closed date is a note saying when it becomes visible',
       k['the Christmas closed date (VPA_CLOSED_DATES)'] == ('note', 'not visible until 2026-12-18: not judged (VP_EXPECT_ON does not name it)'),
       k['the Christmas closed date (VPA_CLOSED_DATES)'])
-check('the raffle console today defaults off, read as a note', k['the raffle countdown default for a venue that never chose'][0] == 'note')
+check('a raffle console that defaults off (live before the release) is read as a note', k['the raffle countdown default for a venue that never chose'][0] == 'note')
 check('the free start switch is always a note (only a POST could tell)', k['the free start switch (SEND_SMS_HOOK_URL + SECRET)'][0] == 'note')
 check('it asks only public GETs of the six known addresses', sorted(set(g.asked)) == sorted([
     so.SITE + '/nsw', so.SITE + '/', so.SITE + '/quick', so.API + '/help/config?brand=venueplay', so.API + '/help/closure',
@@ -94,11 +97,13 @@ check('a closed date not visible yet is not red even when expected before 18 Dec
       'the Christmas closed date (VPA_CLOSED_DATES)' not in dict(fails(so.run(world(), BEFORE, {'closed'}))))
 
 # 3. SWITCHED ON: ok.
-rows = so.run(world(config=(200, json.dumps({'turnstile': KEY})), raffle=(200, RAFFLE.replace('cdOn:false', 'cdOn:true'))),
+rows = so.run(world(config=(200, json.dumps({'turnstile': KEY})), raffle=(200, RAFFLE)),
               BEFORE, {'turnstile', 'countdown'})
 k = kinds(rows)
 check('a site key handed out is ok when expected', k['the robot check site key (TURNSTILE_SITEKEY)'][0] == 'ok' and not fails(rows), fails(rows))
 check('cdOn:true is ok when expected', k['the raffle countdown default for a venue that never chose'][0] == 'ok')
+check('this tree\'s raffle console defaults the countdown ON, with one default (Dean 2 Dec 2026, INBOX 1029 (4))',
+      so.countdown_verdict(200, RAFFLE) == ('on', None), so.countdown_verdict(200, RAFFLE))
 
 # 4. THE CHRISTMAS WINDOW judges itself.
 f = dict(fails(so.run(world(), INSIDE, set())))
@@ -138,9 +143,9 @@ r, f = red_for('/help/config', config=(200, '<html>home page</html>'))
 check('/help/config answering a page instead of JSON is red', r, f)
 r, f = red_for('/help/closure', closure=(404, ''))
 check('/help/closure missing is red', r, f)
-r, f = red_for('countdown default', raffle=(200, RAFFLE.replace('cdOn:false', 'cdOn:G.x')))
+r, f = red_for('countdown default', raffle=(200, RAFFLE_OFF.replace('cdOn:false', 'cdOn:G.x')))
 check('a raffle console whose default cannot be read is red (re-aim, never a silent pass)', r, f)
-r, f = red_for('countdown default', raffle=(200, RAFFLE + ' cdOn:true '))
+r, f = red_for('countdown default', raffle=(200, RAFFLE_OFF + ' cdOn:true '))
 check('two countdown defaults is red', r, f)
 
 # 6. THE COMMAND LINE and VP_EXPECT_ON are read before anything is asked.

@@ -732,7 +732,7 @@
   "counted_by": "lines"
  },
  "tools/switched-on.test.py": {
-  "checks": 39,
+  "checks": 40,
   "counted_by": "lines"
  },
  "tools/test-a-player-bills-once-alive.js": {
