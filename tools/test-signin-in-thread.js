@@ -9,7 +9,11 @@
      2. POST /autopilot/prospect/signin-link: the key only; a quiet prospect gets a fresh link, older unused links
         retired, NOTHING emailed; signed in, cancelled or not a prospect: refused, nothing made
      3. HQ > Prospects and the quiet list carry delivery in plain words: delivered, bounced at their domain,
-        cancelled, link opened, signed in; Resend not answering is "could not say", never "delivered"
+        cancelled, link opened, signed in; no webhook event is "not confirmed", never "delivered", and after
+        24 hours "not confirmed: check"
+     3b. (INBOX 1069, 3 Dec 2026) the delivery comes from the Resend WEBHOOK, kept on the welcome's row: delivered,
+        a bounce after delivered, delivered after a bounce, repeats, an unknown id, a forged post; and HQ asks Resend
+        NOTHING (the old GET /emails/<id> used a send-only key and every ask was a 401)
      4. GET /autopilot/decisions says the features, so a Mac only uses them on a Worker that has them
 
    Run from the repo root:  jsc tools/test-signin-in-thread.js */
@@ -43,14 +47,15 @@ var PNG = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, 73, 72, 
 function slide(salt) { var b = PNG.slice(); b.push(salt); return 'data:image/png;base64,' + b64(b); }
 
 var VPA_ALPHA_T = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-var SMS = [], AUTH = [], CANCELS = [], RESEND_IDS = 0, STORE = [], RESEND_EVENTS = {}, RESEND_GETS = 0;
+var SMS = [], AUTH = [], CANCELS = [], RESEND_IDS = 0, STORE = [], RESEND_GETS = 0;
 function RS(status, body) { return Promise.resolve({ ok: status >= 200 && status < 300, status: status, json: function () { return Promise.resolve(body); }, text: function () { return Promise.resolve(typeof body === 'string' ? body : JSON.stringify(body)); } }); }
 var rigFetch = globalThis.fetch;
 globalThis.fetch = function (url, opts) {
   var u = String(url), method = (opts && opts.method) || 'GET';
   if (/api\.resend\.com\/emails\/[^/]+\/cancel$/.test(u)) { CANCELS.push(u.split('/emails/')[1].split('/')[0]); return RS(200, { object: 'email', id: 'x' }); }
   var g = /api\.resend\.com\/emails\/([^/?]+)$/.exec(u);
-  if (g && method === 'GET') { RESEND_GETS++; var ev = RESEND_EVENTS[g[1]]; return ev === 'DOWN' ? RS(500, {}) : RS(200, { id: g[1], last_event: ev || 'sent' }); }
+  /* Live, the Worker's key is SEND-ONLY, so Resend refuses every read (401). Counted: HQ must never ask (INBOX 1069). */
+  if (g && method === 'GET') { RESEND_GETS++; return RS(401, { name: 'restricted_api_key', message: 'This API key is restricted to only send emails' }); }
   if (u.indexOf('api.resend.com/emails') !== -1 && method === 'POST') { sent.push(JSON.parse(opts.body)); RESEND_IDS++; return RS(200, { id: 're_' + RESEND_IDS }); }
   if (u.indexOf('api.mobilemessage.com.au/v1/messages') !== -1) { SMS.push(JSON.parse(opts.body).messages[0]); return RS(200, { results: [{ status: 'success', message_id: 'mm_' + SMS.length }] }); }
   if (u.indexOf('/storage/v1/') !== -1) return RS(200, {});
@@ -67,7 +72,8 @@ function U(nn) { return '53000000-0000-4000-8000-' + ('000000000000' + nn).slice
 var ADMIN = U(9);
 var KEY = 'k3y-' + 'abcdefghijklmnopqrstuvwxyz0123456789';
 function world() {
-  DB = {}; sent.length = 0; stripeCalls.length = 0; FAIL = {}; AUTH = []; CANCELS = []; RESEND_IDS = 0; STORE = []; RESEND_EVENTS = {}; RESEND_GETS = 0;
+  DB = {}; sent.length = 0; stripeCalls.length = 0; FAIL = {}; AUTH = []; CANCELS = []; RESEND_IDS = 0; STORE = []; RESEND_GETS = 0;
+  ENV.RESEND_WEBHOOK_SECRET = HOOK_SECRET;
   ENV.FOUNDING_CODES = 'OFFER-NOV-2099'; ENV.PROSPECT_AUTOPILOT_KEY = KEY; ENV.RESEND_API_KEY = ENV.RESEND_API_KEY || 're_test_full';
   DB.vp_platform_admins = [{ auth_user_id: ADMIN, label: 'Dean', role: 'owner' }];
   DB.vp_venues = []; DB.venueplay_founding = []; DB.vp_venue_staff = []; DB.vp_admin_audit = []; DB.vp_venue_settings = []; DB.vp_screens = []; DB.vp_venue_screen = [];
@@ -91,7 +97,28 @@ var N = 0;
 function body(o) { N++; var b = { name: 'Test Charlie Thread Hotel ' + N, first_name: 'Sam', email: 'sam' + N + '@testcharlie.example', postcode: '2065', entity_type: 'for_profit' };
   for (var k in (o || {})) b[k] = o[k]; return b; }
 function liveLinks(vid) { return DB.vp_signin_links.filter(function (l) { return l.venue_id === vid && !l.used_at; }); }
+/* THE RESEND WEBHOOK, SIGNED THE WAY SVIX SIGNS IT (id.timestamp.body, HMAC, base64), through the real router. */
+var HOOK_SECRET = 'whsec_' + btoa('rig-webhook-secret-1069'), HOOK_N = 0;
+async function svixSig(id, ts, raw, secret) {
+  var bin = atob(String(secret).replace(/^whsec_/, '')), kb = new Uint8Array(bin.length);
+  for (var i = 0; i < bin.length; i++) kb[i] = bin.charCodeAt(i);
+  var key = await crypto.subtle.importKey('raw', kb, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  var mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(id + '.' + ts + '.' + raw)));
+  var str = ''; for (var j = 0; j < mac.length; j++) str += String.fromCharCode(mac[j]);
+  return 'v1,' + btoa(str);
+}
+async function hook(type, emailId, createdAt, o) {
+  o = o || {}; HOOK_N++;
+  var raw = JSON.stringify({ type: type, created_at: createdAt || new Date().toISOString(),
+    data: { email_id: emailId, to: [o.to || 'nobody@nowhere.example'], subject: 'Your venueplay account', bounce: type === 'email.bounced' ? { message: '550 no such user' } : undefined } });
+  var id = 'msg_' + HOOK_N, ts = String(Math.floor(Date.now() / 1000));
+  var h = { 'svix-id': id, 'svix-timestamp': ts, 'svix-signature': await svixSig(id, ts, raw, o.secret || HOOK_SECRET) };
+  var res = await _d.fetch({ method: 'POST', url: 'https://venueplay-api.example/webhooks/resend', headers: { get: function (k) { return h[String(k).toLowerCase()] || null; } },
+    text: function () { return Promise.resolve(raw); }, json: function () { return Promise.resolve(JSON.parse(raw)); } }, ENV);
+  return res.status;
+}
 function prospects(res) { return (res.body && res.body.prospects) || []; }
+function pOf3(res, v) { return prospects(res).filter(function (p) { return p.venue_id === v.id; })[0] || {}; }
 function named(res, name) { return prospects(res).filter(function (p) { return p.name === name; })[0]; }
 
 (async function () {
@@ -164,20 +191,20 @@ function named(res, name) { return prospects(res).filter(function (p) { return p
   for (var i = 0; i < 6; i++) { r = await call('/admin/prospect', body({ send_in_minutes: 0 }), HQ); names.push(r.body.venue.name); }
   var W = DB.vp_prospect_welcomes;
   function wOf(nm) { var v = DB.vp_venues.filter(function (q) { return q.name === nm; })[0]; return W.filter(function (w) { return w.venue_id === v.id; })[0]; }
-  RESEND_EVENTS[wOf(names[0]).resend_id] = 'delivered';
-  RESEND_EVENTS[wOf(names[1]).resend_id] = 'bounced';
+  await hook('email.delivered', wOf(names[0]).resend_id);
+  await hook('email.bounced', wOf(names[1]).resend_id, null, { to: wOf(names[1]).email });
   wOf(names[2]).status = 'cancelled';
-  RESEND_EVENTS[wOf(names[3]).resend_id] = 'DOWN';
-  RESEND_EVENTS[wOf(names[4]).resend_id] = 'delivered';
+  wOf(names[3]).send_at = new Date(Date.now() - 25 * 3600000).toISOString();   // no webhook event, 25 hours on
+  await hook('email.delivered', wOf(names[4]).resend_id);
   var v4 = DB.vp_venues.filter(function (q) { return q.name === names[4]; })[0];
   DB.vp_admin_audit.push({ id: newId(), action: 'signin_link_used', target: 'venue:' + v4.id, created_at: new Date(Date.now() + 1000).toISOString(), detail: {} });   // a second after setup, as a real tap is
   var v5 = DB.vp_venues.filter(function (q) { return q.name === names[5]; })[0];
   DB.vp_admin_audit.push({ id: newId(), action: 'email_bounced', target: 'venue:' + v5.id, created_at: new Date().toISOString(), detail: { address: 'sam' + 46 + '@testcharlie.example', reason: '550 mailbox unavailable' } });
   var L = await call('/admin/prospects', {}, HQ);
   check('delivered, never tapped: "Delivered, link not opened yet"', (named(L, names[0]).delivery || {}).words === 'Delivered, link not opened yet', named(L, names[0]).delivery);
-  check('bounced at Resend: "Bounced at" their domain', (named(L, names[1]).delivery || {}).welcome === 'bounced' && /^Bounced at testcharlie\.example/.test(named(L, names[1]).delivery.words), named(L, names[1]).delivery);
+  check('bounced (the webhook said so): "Bounced at" their domain', (named(L, names[1]).delivery || {}).welcome === 'bounced' && /^Bounced at testcharlie\.example/.test(named(L, names[1]).delivery.words), named(L, names[1]).delivery);
   check('cancelled in HQ: "Cancelled, never sent", and Resend not even asked for it', (named(L, names[2]).delivery || {}).words === 'Cancelled, never sent', named(L, names[2]).delivery);
-  check('Resend not answering: "could not say", NEVER "delivered"', (named(L, names[3]).delivery || {}).welcome === 'unknown' && /could not say/.test(named(L, names[3]).delivery.words), named(L, names[3]).delivery);
+  check('no webhook event after a day: "Not confirmed delivered after 24 hours: check", NEVER "delivered"', (named(L, names[3]).delivery || {}).welcome === 'unconfirmed' && named(L, names[3]).delivery.words === 'Not confirmed delivered after 24 hours: check', named(L, names[3]).delivery);
   check('a tap on their link: "Link opened <day>, not signed in yet"', /^Link opened \w{3} \d+ \w+, not signed in yet$/.test((named(L, names[4]).delivery || {}).words || ''), named(L, names[4]).delivery);
   check('a bounce the webhook recorded: bounced, with its reason', (named(L, names[5]).delivery || {}).welcome === 'bounced' && /550 mailbox unavailable/.test(named(L, names[5]).delivery.words), named(L, names[5]).delivery);
   var st0 = DB.vp_venue_staff.filter(function (s) { return s.venue_id === DB.vp_venues.filter(function (q) { return q.name === names[0]; })[0].id; })[0];
@@ -187,9 +214,58 @@ function named(res, name) { return prospects(res).filter(function (p) { return p
   var Q = await call('/autopilot/prospects/quiet', undefined, AP, 'GET');
   var q1 = prospects(Q).filter(function (p) { return p.name === names[1]; })[0] || {};
   check('the autopilot\'s quiet list carries the same delivery (so the Mac can catch a bounce)', Q.status === 200 && q1.delivery && q1.delivery.welcome === 'bounced', q1);
+  check('HQ > Prospects and the quiet list asked Resend NOTHING (no GET /emails/<id>, so no 401 in their logs)', RESEND_GETS === 0, RESEND_GETS);
   var gets = RESEND_GETS;
   await vpaProspectsData(ENV);
   check('a send-time check (no delivery asked) never calls Resend', RESEND_GETS === gets, RESEND_GETS - gets);
+
+  section('3b. The webhook keeps the welcome\'s delivery on its row (INBOX 1069, 3 Dec 2026)');
+  world(); N = 80;
+  var vb = [];
+  for (var ib = 0; ib < 4; ib++) { r = await call('/admin/prospect', body({ send_in_minutes: 0 }), HQ); vb.push(r.body.venue); }
+  function wb(v) { return DB.vp_prospect_welcomes.filter(function (w) { return w.venue_id === v.id; })[0]; }
+  function dl(v) { return (wb(v).detail || {}).delivery || null; }
+  var T1 = '2026-12-03T01:00:00.000Z', T2 = '2026-12-03T02:00:00.000Z', T3 = '2026-12-03T03:00:00.000Z';
+  var st = await hook('email.delivered', wb(vb[0]).resend_id, T1);
+  check('delivered: the row says delivered, with the event and its time, and nothing else (no address, no subject)', st === 200 && JSON.stringify(dl(vb[0])) === JSON.stringify({ state: 'delivered', event: 'email.delivered', at: T1 }), [st, dl(vb[0])]);
+  check('...and the welcome\'s render is kept as it was (Send now still has what it needs)', wb(vb[0]).detail.venueName === vb[0].name && !!wb(vb[0]).detail.email, wb(vb[0]).detail);
+  await hook('email.delivered', wb(vb[0]).resend_id, T2);
+  check('a repeat of delivered changes nothing: the first time is kept', (dl(vb[0]) || {}).at === T1, dl(vb[0]));
+  await hook('email.bounced', wb(vb[0]).resend_id, T2);
+  check('a bounce after delivered: bounced wins', (dl(vb[0]) || {}).state === 'bounced' && dl(vb[0]).at === T2, dl(vb[0]));
+  await hook('email.delivered', wb(vb[0]).resend_id, T3);
+  check('delivered arriving AFTER the bounce (out of order) cannot hide it: still bounced', (dl(vb[0]) || {}).state === 'bounced' && dl(vb[0]).at === T2, dl(vb[0]));
+  await hook('email.complained', wb(vb[1]).resend_id, T1);
+  await hook('email.delivered', wb(vb[1]).resend_id, T2);
+  check('marked as spam: complained, and a later delivered does not replace it', (dl(vb[1]) || {}).state === 'complained', dl(vb[1]));
+  await hook('email.delivery_delayed', wb(vb[2]).resend_id, T1);
+  check('delivery delayed: delayed', (dl(vb[2]) || {}).state === 'delayed', dl(vb[2]));
+  await hook('email.delivered', wb(vb[2]).resend_id, T2);
+  await hook('email.delivery_delayed', wb(vb[2]).resend_id, T3);
+  check('delayed then delivered: delivered, and a late delayed does not take it back', (dl(vb[2]) || {}).state === 'delivered' && dl(vb[2]).at === T2, dl(vb[2]));
+  var snap = JSON.stringify(DB.vp_prospect_welcomes);
+  st = await hook('email.delivered', 're_not_ours_123', T1);
+  check('an unknown email id: 200 (Resend stops retrying) and no welcome row touched', st === 200 && JSON.stringify(DB.vp_prospect_welcomes) === snap, st);
+  st = await hook('email.delivered', 'bad id; drop table', T1);
+  check('an id that is not an id: ignored, no row touched', st === 200 && JSON.stringify(DB.vp_prospect_welcomes) === snap, st);
+  st = await hook('email.delivered', wb(vb[3]).resend_id, T1, { secret: 'whsec_' + btoa('somebody-else') });
+  check('a forged post (wrong signature): 401 and the row is not touched', st === 401 && dl(vb[3]) === null, [st, dl(vb[3])]);
+  var gb = RESEND_GETS, outbound = [], realFetch = globalThis.fetch;
+  globalThis.fetch = function (u, o) { outbound.push(((o && o.method) || 'GET') + ' ' + String(u)); return realFetch(u, o); };
+  var Lb = await call('/admin/prospects', {}, HQ);
+  globalThis.fetch = realFetch;
+  check('HQ reads the rows: bounced, spam, delivered; and the untouched one is "Sent, not confirmed delivered yet" (under a day)', (pOf3(Lb, vb[0]).delivery || {}).welcome === 'bounced' && (pOf3(Lb, vb[1]).delivery || {}).welcome === 'complained'
+    && (pOf3(Lb, vb[2]).delivery || {}).words === 'Delivered, link not opened yet' && (pOf3(Lb, vb[3]).delivery || {}).words === 'Sent, not confirmed delivered yet', prospects(Lb).map(function (p) { return p.delivery; }));
+  check('HQ > Prospects makes NO call to api.resend.com/emails/ at all (the 401s in Resend\'s logs)', RESEND_GETS === gb && !outbound.some(function (x) { return /api\.resend\.com\/emails\//.test(x); }), outbound.filter(function (x) { return /resend/.test(x); }));
+  wb(vb[3]).send_at = new Date(Date.now() - 23 * 3600000).toISOString();
+  Lb = await call('/admin/prospects', {}, HQ);
+  var u23 = (pOf3(Lb, vb[3]).delivery || {}).welcome;
+  wb(vb[3]).send_at = new Date(Date.now() - 25 * 3600000).toISOString();
+  Lb = await call('/admin/prospects', {}, HQ);
+  check('no event: 23 hours on is still "sent", 25 hours on is "not confirmed: check"', u23 === 'sent' && (pOf3(Lb, vb[3]).delivery || {}).welcome === 'unconfirmed', [u23, pOf3(Lb, vb[3]).delivery]);
+  var rec = await vpaProspectWelcomeRecord(ENV, { actorId: null, label: 'rig' }, vb[3].id, 're_fresh_1', Date.now(), 'sent', null, Object.assign({}, wb(vb[0]).detail));
+  var fresh1 = DB.vp_prospect_welcomes.filter(function (w) { return w.resend_id === 're_fresh_1'; })[0] || {};
+  check('a new welcome made from an older one\'s details never carries its delivery', !!fresh1.detail && !fresh1.detail.delivery && fresh1.detail.venueName === vb[0].name, fresh1.detail);
 
   section('4. The features, so the Mac knows');
   var D = await call('/autopilot/decisions', undefined, AP, 'GET');
@@ -454,9 +530,9 @@ function named(res, name) { return prospects(res).filter(function (p) { return p
   function agoIso(d) { return new Date(Date.now() - d * DAYMS).toISOString(); }
   function pOf(L2, v) { return prospects(L2).filter(function (p) { return p.venue_id === v.id; })[0] || {}; }
   var bounced = vn[0], quiet = vn[1], fresh = vn[2], tapped = vn[3], follow = vn[4];
-  RESEND_EVENTS[wRow(bounced).resend_id] = 'bounced';
-  [quiet, tapped, follow].forEach(function (v) { RESEND_EVENTS[wRow(v).resend_id] = 'delivered'; });
-  RESEND_EVENTS[wRow(fresh).resend_id] = 'delivered';
+  await hook('email.bounced', wRow(bounced).resend_id, null, { to: wRow(bounced).email });
+  for (var k6b = 0; k6b < 3; k6b++) await hook('email.delivered', wRow([quiet, tapped, follow][k6b]).resend_id);
+  await hook('email.delivered', wRow(fresh).resend_id);
   [bounced, quiet, tapped, follow].forEach(function (v) { wRow(v).send_at = agoIso(4); });
   DB.vp_prospects.forEach(function (pr) { if (pr.venue_id === tapped.id) pr.created_at = agoIso(6); });   // set up 6 days ago, tapped 3 days ago
   DB.vp_admin_audit.push({ id: newId(), action: 'signin_link_used', target: 'venue:' + tapped.id, created_at: agoIso(3), detail: {} });
