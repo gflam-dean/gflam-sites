@@ -10,7 +10,7 @@ Both are OFF for every venue until a host switches them on, so this suite plays 
      not the stage; the collected card has the name and no amount
   2. THE SAME WITHOUT wx: the strip, the old name flap, the stage's own clock, no tiles (nothing changed for a venue that has not switched it on)
   3. COUNTDOWN (t:count): members = the blank flip board under the band "Draw in 0:40" and a draining bar; the final ten dims the screen
-     and shows one huge number with "Get to the screen"; raffle = the band over Get your tickets, "Last tickets, now"; the draw cancels it;
+     and shows one huge number with "The draw is about to start"; raffle = the band over Get your tickets, "Last chance to buy a ticket"; the draw cancels it;
      count_off returns; a screen that never hears a count makes no overlay at all
   4. SILENT: no audio is made; no page errors
   5. NAMES: a members-list "Last,First" is First Last in the flip and race looks with the winner screen OFF, on the
@@ -177,7 +177,7 @@ def countdown_members():
         says(r, s, [{'t': 'state', 'drawName': 'Friday members draw', 'jackpotCents': 145000, 'playing': False}, {'t': 'idle', 'drawName': 'Friday members draw', 'jackpotCents': 145000, 'draws': []}])
         ok('a routine state or idle does not drop the countdown', r.ask(s, BAND).startswith('Draw in 0:') and r.ask(s, vis('tvStyle')) is True, r.ask(s, BAND))
         says(r, s, [{'t': 'count', 'secs': 9, 'total': 60, 'look': 'flip', 'wx': 1}])
-        ok('the final ten: the screen dims, ONE huge number, Get to the screen, and the band steps aside', r.until(s, '/^(9|8)$/.test(' + BIG + ')', 3) is True and r.ask(s, LINE) == 'Get to the screen' and r.ask(s, BAND) == '', [r.ask(s, BIG), r.ask(s, LINE), r.ask(s, BAND)])
+        ok('the final ten: the screen dims, ONE huge number, The draw is about to start, and the band steps aside', r.until(s, '/^(9|8)$/.test(' + BIG + ')', 3) is True and r.ask(s, LINE) == 'The draw is about to start' and r.ask(s, BAND) == '', [r.ask(s, BIG), r.ask(s, LINE), r.ask(s, BAND)])
         ok('the final ten sits inside the safe box', r.ask(s, BOXES) == [], r.ask(s, BOXES))
         shot(r, s, 'moments-count-members-final')
         time.sleep(2.2)
@@ -204,7 +204,7 @@ def countdown_raffle():
         ok('the band is over Get your tickets', (r.ask(s, BAND) or '').startswith('Draw in 0:1'), r.ask(s, BAND))
         ok('the bar is nearly empty of a 5 minute countdown', r.ask(s, FILL) < 0.06, r.ask(s, FILL))
         time.sleep(3)
-        ok('the final ten says Last tickets, now, with one big number', r.ask(s, LINE) == 'Last tickets, now' and r.ask(s, 'parseInt(' + BIG + ',10)') in (8, 9), [r.ask(s, LINE), r.ask(s, BIG)])
+        ok('the final ten says Last chance to buy a ticket, with one big number', r.ask(s, LINE) == 'Last chance to buy a ticket' and r.ask(s, 'parseInt(' + BIG + ',10)') in (8, 9), [r.ask(s, LINE), r.ask(s, BIG)])
         ok('inside the safe box', r.ask(s, BOXES) == [], r.ask(s, BOXES))
         shot(r, s, 'moments-count-raffle-final')
         says(r, s, [{'t': 'drawing', 'prizeLabel': 'Meat tray', 'pad': 3, 'min': 1, 'max': 150, 'spinSecs': 7.2, 'style': 'ticket', 'drawSecs': 6, 'cd': 1}, {'t': 'pick', 'numbers': [47], 'pad': 3, 'min': 1, 'max': 150}])
