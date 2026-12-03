@@ -879,6 +879,73 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
     /return dt\.day6 === true && dt\.save3 === true;/.test(readFile('venueplay-backend/worker/venueplay-api-FULL.js')));
   unpin();
 
+  section('4e. (INBOX 1057, seed test 3 Dec) the hello@ process emails render EXACTLY the approved words page: one help line, a labelled opt-out');
+  /* The golden renders (tools/fixtures/process-email-1057/<step>.txt = the text/plain part, .html = the HTML) were cut from
+     reports/prospect-process-words-2dec.html ("A prospect HQ set up by hand", Harry Finch / Nicole / Lunatic Hotel & Motel) by
+     builds/row-1057-2dec/make_golden.py. Their sign-in link reads {link}, their opt-out link {stop}. Byte for byte. */
+  unpin(); world(); ENV.VPA_PROSPECT_PROCESS = '1'; ENV.PROSPECT_SMS_ON = 'on';
+  var G = 'tools/fixtures/process-email-1057/';
+  var GNOW = bne(2026, 12, 8, 10, 0);
+  var HARRY = '\n\nCheers,\nHarry Finch\nvenueplay\nvenueplay.com.au';
+  var GHELP = 'Sing out if you need a hand: call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).';
+  var GW = {
+    day3: "Hi Nicole,\n\nWe noticed you haven't signed in yet, so we thought we'd send you the link again.\n\n" + GHELP + "\n\nDon't want these reminders? {stop}" + HARRY,
+    day6: "Hi Nicole,\n\nSix days into your free trial, we hope you've had a chance to have a look around. Do you need any other support, like a phone call or a Zoom?\n\n" + GHELP + "\n\nDon't want these reminders? {stop}" + HARRY,
+    save3: "Hi Nicole,\n\nJust a heads up: your first month of venueplay at Lunatic Hotel & Motel ends on Wed 9 December.\n\nTo keep your games running, sign in at venueplay.com.au/app (we text you a code) and add your card in Account. If you'd rather not carry on, there's nothing to do: with no card on it, your account simply pauses.\n\nYou started your first month in time for $2.50 a player. If there is no card on your account by Wed 9 December, you lose that discount and it is $3.00 a player after that.\n\n" + GHELP + "\n\nDon't want these reminders? {stop}" + HARRY,
+    day30: "Hi Nicole,\n\nJust a quick reminder that you haven't signed in to venueplay yet. Here's your link for Lunatic Hotel & Motel again, it signs you straight in, no password needed:\n{link}\n\nSing out if you need a hand: just reply here, or call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).\n\nDon't want these reminders? {stop}" + HARRY
+  };
+  GW.day60 = GW.day30;
+  var GSUBJ = { day3: 'Your venueplay sign-in link', day6: 'How is venueplay going at Lunatic Hotel & Motel?', save3: 'Your first month at Lunatic Hotel & Motel ends Wed 9 December',
+    day30: 'Your venueplay sign-in link', day60: 'Your venueplay sign-in link' };
+  var GAGE = { day3: 3, day30: 30, day60: 60 };
+  var GOT = {};
+  var gnorm = function (s) { return String(s || '').replace(/https:\/\/(www\.)?venueplay\.com\.au\/(s\/[A-Z0-9]{12}|app\/go#t=)[^"\s)<&]*(&amp;[^"\s)<]*)*/g, '{link}')
+    .replace(/https:\/\/api\.venueplay\.com\.au\/stop\/[0-9a-f]{48}/g, '{stop}'); };
+  var GSTEPS = ['day3', 'day6', 'save3', 'day30', 'day60'];
+  for (var gi = 0; gi < GSTEPS.length; gi++) {
+    var gs = GSTEPS[gi], gv, gr;
+    if (GAGE[gs]) {
+      at(GNOW - GAGE[gs] * 86400000);
+      gv = await prospect({ name: 'Lunatic Hotel & Motel', first_name: 'Nicole', postcode: String(4101 + gi) }, null, null);
+      at(GNOW); gv.row().created_at = new Date(GNOW - GAGE[gs] * 86400000 - 3600000).toISOString();
+      gr = await call('/autopilot/prospect/nudge', { venue_id: gv.v.id, step: gs, subject: GSUBJ[gs], text: GW[gs], venue: 'Lunatic Hotel & Motel' }, AP);
+    } else {
+      at(GNOW);
+      gv = await prospect({ name: 'Lunatic Hotel & Motel', first_name: 'Nicole', postcode: String(4101 + gi) }, bne(2026, 11, 9, 10, 0), gs === 'save3' ? 2.5 : null);
+      gr = await call('/autopilot/prospect/process-email', { venue_id: gv.v.id, step: gs, subject: GSUBJ[gs], text: GW[gs], venue: 'Lunatic Hotel & Motel' }, AP);
+    }
+    var gm = sent[sent.length - 1] || {};
+    GOT[gs] = { status: gr.status, subject: gm.subject, text: gnorm(gm.text), html: gnorm(gm.html), raw: gm };
+    if (typeof GDUMP !== 'undefined') { print('=====' + gs + '.txt'); print(GOT[gs].text); print('=====' + gs + '.html'); print(GOT[gs].html); print('=====end'); }
+  }
+  unpin();
+  var gvis = function (h) { return String(h || '').replace(/<(head|title)\b[\s\S]*?<\/\1>/gi, '').replace(/<div style="display:none[^"]*"[^>]*>[\s\S]*?<\/div>/gi, '').replace(/<[^>]+>/g, ' '); };
+  var gcount = function (s, w) { return String(s).split(w).length - 1; };
+  for (gi = 0; gi < GSTEPS.length; gi++) {
+    gs = GSTEPS[gi];
+    var gt = readFile(G + gs + '.txt'), gh = readFile(G + gs + '.html').replace(/\n$/, ''), go = GOT[gs];
+    check('1057 ' + gs + ' hello@: sent (200), the subject as the page, and the text/plain part is the approved page words BYTE FOR BYTE (golden ' + gs + '.txt)',
+      go.status === 200 && go.subject === GSUBJ[gs] && go.text === gt, [go.status, go.subject, go.text]);
+    check('1057 ' + gs + ' hello@: the HTML is the golden render byte for byte (golden ' + gs + '.html: words, button, the two lines, the logo foot, nothing else)',
+      go.html === gh, go.html.slice(-1500));
+    var glines = gt.split('\n').filter(function (l) { return l.trim(); }), gtl = go.text.split('\n'), gmiss = glines.filter(function (l) { return gtl.filter(function (x) { return x === l; }).length !== 1; });
+    check('1057 ' + gs + ' hello@: every line of the approved words is in the email EXACTLY once (' + glines.length + ' lines; none missing, none repeated)', gmiss.length === 0, gmiss);
+    check('1057 ' + gs + ' hello@: ONE help line: the number once in the text and once in the HTML (tappable), no "Need a hand?", no "press 2" anywhere',
+      gcount(go.text, '07 5228 3667') === 1 && gcount(gvis(go.html), '07 5228 3667') === 1 && gcount(go.html, 'href="tel:+61752283667"') === 1
+      && !/Need a hand\?/.test(go.text + gvis(go.html)) && !/press 2/i.test(go.text + go.html), [gcount(go.text, '07 5228 3667'), go.text.slice(-500)]);
+    check('1057 ' + gs + ' hello@: the opt-out is a SHORT labelled link "Stop these reminders" (once, their own /stop/ address behind it), never the address typed out where they read',
+      gcount(go.html, '<a href="{stop}" style="color:#3a3a44;text-decoration:underline">Stop these reminders</a>') === 1 && gcount(go.html, '{stop}') === 1
+      && gvis(go.html).indexOf('{stop}') === -1 && /\/stop\/[0-9a-f]{48}/.test(go.raw.html) && gcount(go.text, '\nStop these reminders: {stop}\n') === 1, go.html.match(/Don&#39;t want[\s\S]{0,160}/));
+  }
+  at(GNOW - 3 * 86400000);
+  var GO = await prospect({ name: 'Old Words Hotel', first_name: 'Nicole', postcode: '4199' }, null, null);
+  at(GNOW); GO.row().created_at = new Date(GNOW - 3 * 86400000 - 3600000).toISOString();
+  r = await call('/autopilot/prospect/nudge', { venue_id: GO.v.id, step: 'day3', subject: 'Your venueplay sign-in link', text: "Hi Nicole,\n\nHere is your link again.\n\nCheers,\nHarry Finch\nvenueplay\nvenueplay.com.au" }, AP);
+  em = sent[sent.length - 1] || {};
+  check('1057: words WITHOUT the help line (and without {stop}) still get the full foot: the help line once and the "Stop these reminders" foot link (the number is never dropped altogether)',
+    r.status === 200 && /Need a hand\? Call us on/.test(em.html || '') && /Not for you\? <a href="https:\/\/api\.venueplay\.com\.au\/stop\/[0-9a-f]{48}"[^>]*>Stop these reminders<\/a>/.test(em.html || ''), [r.status, (em.html || '').slice(-900)]);
+  unpin();
+
   section('4c. ON (INBOX 1034 item 6): a first-month cancel with no card gets "your first month ends" 3 days before');
   unpin(); world(); ENV.VPA_PROSPECT_PROCESS = '1'; delete ENV.TRIAL_END_NOTE;
   var CX = await prospect({ name: 'Cancel Hotel' }, bne(2026, 11, 3, 10, 0), null);   // first month ends Thu 3 Dec

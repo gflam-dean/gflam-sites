@@ -7122,7 +7122,7 @@ async function vpaAutopilotProcessEmail(request, env, json) {
   if (!(await vpaAudit(env, actor, 'prospect_process_email_claimed', lock, { venue_id: venueId, step: step }))) return json({ error: 'Could not record the email before sending, so nothing was sent.', held: true }, 503);
   const words = vpaOnbFill(text, stopUrl, false);
   let sent = false;
-  try { sent = await vpaSendEmail(env, email, subject, vpaVenueEmailCard(subject, vpaNudgeHtml(words) + vpaReplyEmailFoot(''), subject), VPA_PROSPECT_REPLY_TO, await vpaOnbHeaders(env, venueId), null, { from: VPA_PROSPECT_FROM }); } catch (_) { sent = false; }
+  try { sent = await vpaSendEmail(env, email, subject, vpaVenueEmailCard(subject, vpaWordsEmailHtml(words, stopUrl) + vpaWordsEmailFoot(words, ''), subject), VPA_PROSPECT_REPLY_TO, await vpaOnbHeaders(env, venueId), null, { from: VPA_PROSPECT_FROM }); } catch (_) { sent = false; }
   if (!sent) {
     await vpaAudit(env, actor, 'prospect_process_email_refused', 'venue:' + venueId, { step: step, reason: 'email did not send' });
     return json({ error: 'The email did not send. It is not tried again.', refused: true }, 409);
@@ -7150,6 +7150,29 @@ function vpaNudgeHtml(text) {
   const P = 'margin:0 0 14px;font-size:16px;line-height:1.6;color:#3a3a44';
   return String(text).split(/\n\s*\n/).map((para) => para.trim()).filter(Boolean)
     .map((para) => '<p style="' + P + '">' + vpaEsc(para).replace(/\n/g, '<br>') + '</p>').join('');
+}
+/* INBOX 1057 (seed test 3 Dec 2026): the hello@ emails whose words are the Mac's (the prospect process day3 / day6 / save3 /
+   day30 / day60, and the older nudges) read EXACTLY as the approved words page, nothing more:
+     - their opt-out is a short link, "Stop these reminders", not the long /stop/ address typed out (the text/plain part keeps the
+       address, on its own line: "Stop these reminders: https://...", in vpaSendEmail: only a link that ENDS its line, so the foot's "Not for you? Stop these
+       reminders (...). Your account still works." is left as it was);
+     - the number in their help line is tappable (only where the hours go with it, as everywhere: INBOX 884);
+     - the foot under them is the logo only when their words already carry the help line: never a second or third
+       "Need a hand?" ("and press 2" is the venue game-night key, never a prospect's) and never a second venueplay.com.au. */
+function vpaWordsStopLink(html, stopUrl) {
+  if (!stopUrl) return html;
+  return String(html).split(vpaEsc(stopUrl)).join('<a href="' + vpaEsc(stopUrl) + '" style="color:#3a3a44;text-decoration:underline">Stop these reminders</a>');
+}
+function vpaWordsCarryHelp(words) {
+  return String(words).indexOf(VP_SUPPORT_PHONE + ', ' + VP_SUPPORT_HOURS) !== -1;
+}
+function vpaWordsEmailHtml(words, stopUrl) {
+  const h = vpaWordsStopLink(vpaNudgeHtml(words), stopUrl);
+  return vpaWordsCarryHelp(words) ? h.split(vpaEsc(VP_SUPPORT_PHONE + ', ' + VP_SUPPORT_HOURS)).join('<a href="tel:' + VP_SUPPORT_TEL
+    + '" style="color:#3a3a44;text-decoration:none;white-space:nowrap">' + VP_SUPPORT_PHONE + '</a>, ' + vpaEsc(VP_SUPPORT_HOURS)) : h;
+}
+function vpaWordsEmailFoot(words, why) {
+  return vpaWordsCarryHelp(words) ? vpaEmailFootBlock(why || '', []) : vpaReplyEmailFoot(why || '');
 }
 async function vpaAutopilotProspectNudge(request, env, json) {
   const no = vpaAutopilotKeyRefusal(request, env, json);
@@ -9545,11 +9568,11 @@ async function vpaSendSigninLink(env, authUserId, venueId, opts) {
     const stopUrl = await vpaOnbStopUrl(env, pick.venue_id);
     const words = vpaNudgeSignoff(vpaFillDays(vpaOnbFill(opts.nudge, stopUrl, false), daysLeft, expiresAt), voice.name);
     /* INBOX 1053 (opts.linkInWords, day30 / day60): Dean's words carry {link} on its own line: the same link as the button. */
-    const wordsHtml = opts.linkInWords ? vpaNudgeHtml(words).split('{link}').join('<a href="' + vpaEsc(url) + '" style="color:#3a3a44;text-decoration:underline">' + vpaEsc(url) + '</a>') : vpaNudgeHtml(words);
+    const wordsHtml = opts.linkInWords ? vpaWordsEmailHtml(words, stopUrl).split('{link}').join('<a href="' + vpaEsc(url) + '" style="color:#3a3a44;text-decoration:underline">' + vpaEsc(url) + '</a>') : vpaWordsEmailHtml(words, stopUrl);
     const nudgeInner = wordsHtml + BUTTON
       + '<p style="margin:0;font-size:14px;line-height:1.6;color:#6a6a74">The button opens your own account and nothing else.</p>'   // 23 Nov 2026: no "available for N days" line (the link life is never told)
       + (opts.junkLine ? '<p style="margin:10px 0 0;font-size:14px;line-height:1.6;color:#6a6a74" data-junk-line="1">' + VPA_JUNK_LINE_HTML + '</p>' : '')   // INBOX 857 (26 Nov 2026): the day-3 email only; same words as the account email and the sign-in screen
-      + vpaReplyEmailFoot(String(words).indexOf(stopUrl) >= 0 ? '' : 'Not for you? <a href="' + vpaEsc(stopUrl)
+      + vpaWordsEmailFoot(words, String(words).indexOf(stopUrl) >= 0 ? '' : 'Not for you? <a href="' + vpaEsc(stopUrl)
         + '" style="color:#8a8a95;text-decoration:underline">Stop these reminders</a>. Your account still works.');   // one opt-out only: the words already carry it
     const subj = vpaFillDays(opts.subject || 'Your venueplay sign-in link', daysLeft, expiresAt);
     let sentN = false;
@@ -14481,7 +14504,7 @@ async function vpaSendEmail(env, to, subject, html, replyTo, headers, attachment
     html: html,
     /* A text/plain part made from the same HTML (helpPlainFromHtml, 28 Oct 2026): an HTML-only
        email is one of the things Outlook's filter scores towards junk. */
-    text: helpPlainFromHtml(html),
+    text: helpPlainFromHtml(html).replace(/ Stop these reminders \((https:\/\/[^\s()]+\/stop\/[0-9a-f]+)\)$/gm, '\nStop these reminders: $1'),   // INBOX 1057: the opt-out on its own line
   };
   if (headers && typeof headers === 'object' && Object.keys(headers).length) msg.headers = headers;
   if (Array.isArray(attachments) && attachments.length) msg.attachments = attachments.map((a) => ({ filename: String(a.filename), content: String(a.content) }));
