@@ -1076,7 +1076,7 @@
   "counted_by": "lines"
  },
  "tools/test-help-saved-replies.js": {
-  "checks": 80,
+  "checks": 107,
   "counted_by": "lines"
  },
  "tools/test-help-supplier-mail-913.js": {
