@@ -334,6 +334,11 @@ async function main() {
   var cPg = cPage.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/<!--[\s\S]*?-->/g, ' ');
   check('INBOX 1104: the cancel page file: no "press 2", and its three error lines show the number once each',
     !/press\s*2/i.test(cPg) && count(cPg, '"That did not go through. Please try again, or call us on 07 5228 3667."') === 3 && count(cPg, NUMBER) === 3, count(cPg, NUMBER));
+  /* INBOX 1104 (4 Dec 2026): the billing cancel screen's keep / transfer fallbacks (the Worker did not answer): no "press 2",
+     the number once (in the help line). */
+  var BIL = readFile('venueplay/app/billing.html').replace(/\/\*[\s\S]*?\*\//g, ' ');
+  check('INBOX 1104: billing.html: no "press 2", and the keep / transfer fallbacks show the number once (the help line only)',
+    !/press\s*2/i.test(BIL) && count(BIL, 'showMsg((r && r.error) || "That did not go through. Please try again. " + SUPPORT_HOURS_LINE, false);') === 2, count(BIL, 'press 2'));
   var faq = readFile('venueplay/data/help-faq.json');
   check('the FAQ file is unchanged in spirit: the venue answer keeps its number and "press 2", and holds no hours line (the console adds it under the answer)', faq.indexOf('call 07 5228 3667 and press 2.') !== -1 && faq.indexOf(HOURS_WORDS) === -1);
   ['venueplay/index.html', 'venueplay/nsw.html', 'venueplay/terms.html', 'venueplay/privacy.html'].forEach(function (f) {

@@ -1374,7 +1374,7 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
         api("/account/keep-request", { venue_id:v.id, reason:pick.value || null, reason_detail:(more.value || "").trim() || null }).then(function(r){
           mainBtn.disabled = false;
           if (r && r.ok) { close(); showMsg("Thanks. We have your request to move " + v.name + " to Keep the basics, and we\u2019ll be in touch. Nothing has been cancelled.", true); return; }
-          showMsg((r && r.error) || "That did not go through. Please try again, or call us on 07 5228 3667, press 2. " + SUPPORT_HOURS_LINE, false);
+          showMsg((r && r.error) || "That did not go through. Please try again. " + SUPPORT_HOURS_LINE, false);
         });
         return;
       }
@@ -1383,7 +1383,7 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
       api("/account/transfer-request", { venue_id:v.id, new_name:val("nwName"), new_email:val("nwEmail"), new_mobile:val("nwMobile") }).then(function(r){
         mainBtn.disabled = false;
         if (r && r.ok) { close(); showMsg("Thanks. We have your request to hand " + v.name + " to its new owner, and we\u2019ll be in touch. Nothing has been cancelled.", true); return; }
-        showMsg((r && r.error) || "That did not go through. Please try again, or call us on 07 5228 3667, press 2. " + SUPPORT_HOURS_LINE, false);
+        showMsg((r && r.error) || "That did not go through. Please try again. " + SUPPORT_HOURS_LINE, false);
       });
     });
     function close(){ w.remove(); }
