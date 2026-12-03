@@ -6,7 +6,7 @@ between windows) as a brand-new venue's owner, the way the one-tap sign-in leave
   A. A LAPTOP (1440): this page IS the TV: the real /tv full screen, nothing of ours drawn over it (no header, no side panel, no
      "scan with your phone" text of ours: the QR, logo and room code are the real TV's own); the console runs itself out of sight; ONE phone
      joins by the room code with the real trivia phone screen, pre-filled with first name and mobile and NEVER an email; 5 questions to the
-     podium; then "What games do you run now?" (nothing ticked, the line "We'll show you how each one works on venueplay."), the choices in
+     podium; then "What games do you run now?" (nothing ticked, the line "Let's start with a quick game of trivia."), the choices in
      one consistent set, "I'd like more info" posts once and shows only the thank-you, "Add my card" asks for the card page and never opens it itself.
   B. A PHONE VISITOR (390): never "scan with your phone"; first "Where would you like to play?" with Phone as the TV and Computer as the TV;
      Phone as the TV runs the real trivia phone screen (question, answers, result) on the phone itself; the other button
@@ -145,7 +145,7 @@ def scene_a(RIG):
            r.until(lap, 'document.getElementById("qpGames").classList.contains("on")', 120) is True and
            r.ask(lap, '[].filter.call(document.querySelectorAll("#qpChips input"),function(i){return i.checked;}).length') == 0 and
            r.ask(lap, 'document.querySelector("#qpGames .st-h").textContent') == 'What games do you run now?' and
-           "We'll show you how each one works on venueplay." in (r.ask(lap, 'document.getElementById("qpGames").innerText') or ''), r.ask(lap, 'document.body.className'))
+           "Let's start with a quick game of trivia." in (r.ask(lap, 'document.getElementById("qpGames").innerText') or ''), r.ask(lap, 'document.body.className'))
         ok('  the wizard\'s own five games', r.ask(lap, '[].map.call(document.querySelectorAll("#qpChips span"),function(b){return b.textContent;}).join("|")') == 'Trivia|Musical bingo|Bingo|Raffles|Members draws')
         if SHOTS: r.shot(lap, os.path.join(SHOTS, 'quick-games-1440.jpg'))
         r.ask(lap, 'window.__saved=[]; var o=VP.saveSettings; VP.saveSettings=function(i,p){ window.__saved.push(p); return o.apply(VP,arguments); }; true')
