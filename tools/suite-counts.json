@@ -1232,7 +1232,7 @@
   "counted_by": "lines"
  },
  "tools/test-monthly-report.js": {
-  "checks": 148,
+  "checks": 153,
   "counted_by": "lines"
  },
  "tools/test-monthly-sweep-skip.js": {
@@ -1904,7 +1904,7 @@
   "counted_by": "lines"
  },
  "tools/test-venue-tz-api-1077.js": {
-  "checks": 31,
+  "checks": 54,
   "counted_by": "lines"
  },
  "tools/test-venue-tz-game-1077.js": {
@@ -2344,7 +2344,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/cancel-emails.test.js": {
-  "checks": 121,
+  "checks": 126,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/cancel-link-card.test.js": {
@@ -2612,7 +2612,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/venue-timezone.test.js": {
-  "checks": 21,
+  "checks": 24,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/venueplay-room-handover.test.js": {

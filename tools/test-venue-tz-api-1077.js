@@ -6,6 +6,11 @@
    "Wednesday, 24 September" when 24 September is a Thursday; a Sydney end between 11pm and midnight Brisbane in
    daylight saving the same the other way. vpaLocalDateWords puts both words on one clock.
 
+   AND ON THE RIGHT NIGHT (review of INBOX 1077, 3 Dec 2026): an /add-card subscription ends at 11:59:59pm BRISBANE,
+   already the next day in Sydney/Melbourne/Hobart/Adelaide in daylight saving, and the venue plays on until 3am its own
+   time. So every "last day" words its weekday and date from vpaLastNightTs (one second before 3 hours before the end)
+   on the venue's clock: section 4.
+
    RUN, not read: the shipped Worker is evaluated here (as tools/test-cancel-reason.js does) and
      1. vpaLocalDateWords itself: Perth, Brisbane, Sydney, Melbourne, Hobart, Adelaide, Darwin, Auckland, the first
         Sunday in October (daylight saving starts, 2am NSW) and the first Sunday in April (it ends, 3am back to 2am),
@@ -14,6 +19,8 @@
      2. vpbCancelVenue, the cancel button: the date in the answer and in the confirmation email is the venue's own,
         from its timezone, or its postcode when the row has none
      3. vpaHandleVenueDetail, HQ's venue panel: "Last day" pairs the weekday and date from one clock
+     4. vpaLastNightTs: an 11:59:59pm Brisbane end and a 00:00 Brisbane end name the venue's last NIGHT in Perth,
+        Brisbane, Sydney, Adelaide, Darwin and Auckland, on the daylight saving start and end days too
 
    Run from the repo root:  jsc tools/test-venue-tz-api-1077.js
 */
@@ -53,7 +60,10 @@ check('the old Brisbane words beside a Perth weekday named two different days (t
 
 // Daylight saving in summer: 11:30pm Thursday 10 December Brisbane is 12:30am Friday 11 December in Sydney.
 var DEC = S('2026-12-10T13:30:00Z');
-check('Sydney in daylight saving: 11:30pm Brisbane on the 10th is the 11th in Sydney', vpaLocalDateWords(DEC, 'Australia/Sydney') === '11 December 2026', vpaLocalDateWords(DEC, 'Australia/Sydney'));
+check('Sydney in daylight saving: the INSTANT 11:30pm Brisbane on the 10th is the 11th on the Sydney calendar (the helper is a plain clock)', vpaLocalDateWords(DEC, 'Australia/Sydney') === '11 December 2026', vpaLocalDateWords(DEC, 'Australia/Sydney'));
+check('...but a period ending then leaves Sydney its last NIGHT on Thursday the 10th (off at 3am Friday): vpaLastNightTs',
+      vpaLocalDateWords(vpaLastNightTs(DEC), 'Australia/Sydney') === '10 December 2026' && vpaLocalWeekday(vpaLastNightTs(DEC), 'Australia/Sydney') === 'Thursday',
+      [vpaLocalWeekday(vpaLastNightTs(DEC), 'Australia/Sydney'), vpaLocalDateWords(vpaLastNightTs(DEC), 'Australia/Sydney')]);
 check('Brisbane vs Sydney, same instant: Brisbane still the 10th', vpaLocalDateWords(DEC, 'Australia/Brisbane') === '10 December 2026');
 check('Melbourne and Hobart in summer: the 11th too', vpaLocalDateWords(DEC, 'Australia/Melbourne') === '11 December 2026' && vpaLocalDateWords(DEC, 'Australia/Hobart') === '11 December 2026');
 check('Adelaide in summer (+10:30): midnight passed half an hour ago, the 11th', vpaLocalDateWords(DEC, 'Australia/Adelaide') === '11 December 2026');
@@ -132,13 +142,20 @@ var perth = cancelWith({ postcode: '6000' }, BNE_MIDNIGHT_24SEP);   // no timezo
 check('Perth (postcode 6000, no zone saved): the answer says 23 September', perth.ends === '23 September 2026', perth);
 check('...the confirmation email is handed the same date, with Perth as its clock for the weekday',
       perth.confirm[1] === '23 September 2026' && perth.confirm[3] === 'Australia/Perth', perth.confirm);
-check('...and that weekday and date are one day', dayOfWords(perth.confirm[1]) === vpaLocalWeekday(perth.confirm[2], perth.confirm[3]),
-      [perth.confirm[1], vpaLocalWeekday(perth.confirm[2], perth.confirm[3])]);
+check('...and that weekday (named from the last night) and date are one day', dayOfWords(perth.confirm[1]) === vpaLocalWeekday(vpaLastNightTs(perth.confirm[2]), perth.confirm[3]),
+      [perth.confirm[1], vpaLocalWeekday(vpaLastNightTs(perth.confirm[2]), perth.confirm[3])]);
 var bris = cancelWith({ postcode: '4220' }, BNE_MIDNIGHT_24SEP);
-check('Brisbane (4220): 24 September, unchanged', bris.ends === '24 September 2026' && bris.confirm[1] === '24 September 2026', bris);
+check('Brisbane (4220), period ending at 00:00 Thursday 24 September: off at 3am that morning, so the last night is Wednesday 23 September',
+      bris.ends === '23 September 2026' && bris.confirm[1] === '23 September 2026', bris);
 var syd = cancelWith({ postcode: '2000', timezone: 'Australia/Sydney' }, DEC);
-check('Sydney in daylight saving, period ending 11:30pm Brisbane on the 10th: 11 December, a Friday',
-      syd.ends === '11 December 2026' && vpaLocalWeekday(syd.confirm[2], syd.confirm[3]) === 'Friday', syd);
+check('Sydney in daylight saving, period ending 11:30pm Brisbane on the 10th (12:30am Friday in Sydney): the last night is 10 December, a Thursday',
+      syd.ends === '10 December 2026' && vpaLocalWeekday(vpaLastNightTs(syd.confirm[2]), syd.confirm[3]) === 'Thursday', syd);
+// A checkout end at 2:30am Thursday 24 December PERTH (4:30am Brisbane): Perth's last night is Wednesday 23, while on
+// Brisbane's clock that same night is already the 24th. No zone saved: the postcode must give Perth.
+var PERTH_0230 = S('2026-12-23T18:30:00Z');
+var perthNight = cancelWith({ postcode: '6000' }, PERTH_0230);
+check('Perth (6000, no zone saved), an end at 2:30am Thu 24 Dec Perth: 23 December from the postcode\'s clock, not Brisbane\'s 24th',
+      perthNight.ends === '23 December 2026' && perthNight.confirm[3] === 'Australia/Perth', perthNight);
 var savedTz = cancelWith({ postcode: '4220', timezone: 'Australia/Perth' }, BNE_MIDNIGHT_24SEP);
 check('a saved timezone wins over the postcode', savedTz.ends === '23 September 2026', savedTz);
 
@@ -174,7 +191,52 @@ check('Perth: "Wednesday, 23 September 2026", weekday and date from one clock',
       !!ld && ld.day === 'Wednesday' && ld.date === '23 September 2026', d1 && d1.body && (d1.body.last_day || d1.body.error));
 DETAIL_TZ = 'Australia/Brisbane';
 var d2 = detail(), ld2 = d2 && d2.body && d2.body.last_day;
-check('Brisbane: "Thursday, 24 September 2026", as before', !!ld2 && ld2.day === 'Thursday' && ld2.date === '24 September 2026', ld2);
+check('Brisbane, period ending 00:00 Thursday 24 September: "Wednesday, 23 September 2026", the last night (off at 3am Thursday)',
+      !!ld2 && ld2.day === 'Wednesday' && ld2.date === '23 September 2026', ld2);
+DETAIL_TZ = 'Australia/Sydney';
+var DETAIL_END = S('2026-12-24T13:59:59Z');   // 11:59:59pm Thursday 24 December Brisbane = 12:59:59am Friday in Sydney
+vpbStripeGet = function (env, path) {
+  if (/^subscriptions\//.test(path)) return Promise.resolve({ id: 'sub_1', current_period_end: DETAIL_END, items: { data: [{ price: { id: 'p', unit_amount: 300 }, quantity: 40 }] } });
+  return Promise.resolve({ data: [] });
+};
+var d3 = detail(), ld3 = d3 && d3.body && d3.body.last_day;
+check('Sydney in summer, an /add-card end at 11:59:59pm Brisbane: "Thursday, 24 December 2026", never Friday the 25th',
+      !!ld3 && ld3.day === 'Thursday' && ld3.date === '24 December 2026', ld3);
+
+DETAIL_TZ = 'Australia/Perth';
+DETAIL_END = S('2026-12-23T18:30:00Z');   // 2:30am Thursday 24 December Perth = 4:30am Brisbane
+var d4 = detail(), ld4 = d4 && d4.body && d4.body.last_day;
+check('Perth, a checkout end at 2:30am Thu 24 Dec Perth: "Wednesday, 23 December 2026" on Perth\'s clock, never Brisbane\'s 24th',
+      !!ld4 && ld4.day === 'Wednesday' && ld4.date === '23 December 2026', ld4);
+
+print('\n4. vpaLastNightTs: the venue\'s last NIGHT, on every clock');
+check('the helper is in the Worker', typeof vpaLastNightTs === 'function');
+function night(endIso, tz) { var t = vpaLastNightTs(S(endIso)); return vpaLocalWeekday(t, tz) + ' ' + vpaLocalDateWords(t, tz); }
+var SIX = ['Australia/Perth', 'Australia/Brisbane', 'Australia/Sydney', 'Australia/Adelaide', 'Australia/Darwin', 'Pacific/Auckland'];
+// 11:59:59pm Brisbane Thursday 24 December 2026 (the /add-card end): every zone's last night is that Thursday.
+SIX.forEach(function (z) {
+  check('11:59:59pm Brisbane Thu 24 Dec, ' + z + ': Thursday 24 December', night('2026-12-24T13:59:59Z', z) === 'Thursday 24 December 2026', night('2026-12-24T13:59:59Z', z));
+});
+// 00:00 Brisbane Friday 25 December (a midnight end): every zone is off at 3am that morning, so Thursday 24.
+SIX.forEach(function (z) {
+  check('00:00 Brisbane Fri 25 Dec, ' + z + ': Thursday 24 December', night('2026-12-24T14:00:00Z', z) === 'Thursday 24 December 2026', night('2026-12-24T14:00:00Z', z));
+});
+// Daylight saving STARTS Sunday 4 Oct 2026 (Sydney/Adelaide +1 at 2am; Auckland started 27 Sep).
+check('DST start day: an 11:59:59pm Brisbane end on Sunday 4 October is Sunday 4 October in Sydney and Adelaide (12:59:59am / 12:29:59am Monday there)',
+      night('2026-10-04T13:59:59Z', 'Australia/Sydney') === 'Sunday 4 October 2026' && night('2026-10-04T13:59:59Z', 'Australia/Adelaide') === 'Sunday 4 October 2026',
+      [night('2026-10-04T13:59:59Z', 'Australia/Sydney'), night('2026-10-04T13:59:59Z', 'Australia/Adelaide')]);
+check('DST start: an 11:59:59pm Brisbane end on Saturday 3 October (before the change) is Saturday 3 October in Sydney, Perth and Darwin',
+      night('2026-10-03T13:59:59Z', 'Australia/Sydney') === 'Saturday 3 October 2026' && night('2026-10-03T13:59:59Z', 'Australia/Perth') === 'Saturday 3 October 2026'
+      && night('2026-10-03T13:59:59Z', 'Australia/Darwin') === 'Saturday 3 October 2026');
+// Daylight saving ENDS Sunday 4 Apr 2027 (Sydney 3am back to 2am, 16:00Z on the 3rd).
+check('DST end: an 11:59:59pm Brisbane end on Saturday 3 April 2027 (12:59:59am Sunday Sydney, still summer time) is Saturday 3 April',
+      night('2027-04-03T13:59:59Z', 'Australia/Sydney') === 'Saturday 3 April 2027' && night('2027-04-03T13:59:59Z', 'Australia/Adelaide') === 'Saturday 3 April 2027',
+      [night('2027-04-03T13:59:59Z', 'Australia/Sydney'), night('2027-04-03T13:59:59Z', 'Australia/Adelaide')]);
+check('DST end: a 00:00 Brisbane end on Monday 5 April 2027 (winter again) is Sunday 4 April in Sydney and Brisbane',
+      night('2027-04-04T14:00:00Z', 'Australia/Sydney') === 'Sunday 4 April 2027' && night('2027-04-04T14:00:00Z', 'Australia/Brisbane') === 'Sunday 4 April 2027');
+check('a checkout end at 10:19am Wednesday 9 December Brisbane: Wednesday in Brisbane and Sydney',
+      night('2026-12-09T00:19:00Z', 'Australia/Brisbane') === 'Wednesday 9 December 2026' && night('2026-12-09T00:19:00Z', 'Australia/Sydney') === 'Wednesday 9 December 2026');
+check('no time stamp: passed through untouched (the words stay "your launch date")', vpaLastNightTs(0) === 0 && vpaLastNightTs(null) === null);
 
 print('');
 print(fails ? (fails + ' of ' + ran + ' checks FAILED') : ('ALL ' + ran + ' CHECKS PASSED'));

@@ -64,11 +64,12 @@ function fakeStripe(env, path) {
   return Promise.resolve(STRIPE[key] || { error: { message: 'no' } });
 }
 var json = function (b, st) { return { status: st || 200, body: b }; };
-var DETAIL = new Function('vpaRequireAdmin', 'vpaSelect', 'vpbStripeGet', 'vpaTimezoneFromPostcode', 'vpaFmtDate', 'vpaLocalWeekday', 'vpaSelectAll', 'vpaLocalDateWords', 'VPA_NOT_DEMO', 'VPA_NOT_PLAYED', 'VPA_OVERAGE_CENTS',
+var DETAIL = new Function('vpaRequireAdmin', 'vpaSelect', 'vpbStripeGet', 'vpaTimezoneFromPostcode', 'vpaFmtDate', 'vpaLocalWeekday', 'vpaSelectAll', 'vpaLocalDateWords', 'vpaLastNightTs', 'VPA_NOT_DEMO', 'VPA_NOT_PLAYED', 'VPA_OVERAGE_CENTS',
   lift(WSRC, 'vpaTenureWords') + '\n' + lift(WSRC, 'vpaTenureMonths') + '\n' + lift(WSRC, 'vpaTenureExact') + '\n' + lift(WSRC, 'vpaCardBilling') + '\n' +
   'async ' + lift(WSRC, 'vpaVenueStats') + '\nasync ' + lift(WSRC, 'vpaHandleVenueDetail') + '\nreturn vpaHandleVenueDetail;');
 var handle = DETAIL(function () { return Promise.resolve({ id: 'a1' }); }, fakeSelect, fakeStripe, function () { return 'Australia/Brisbane'; }, function () { return '26 Dec 2026'; }, function () { return 'Saturday'; },
-  function () { return Promise.resolve([]); }, function () { return '26 Dec 2026'; } /* vpaLocalDateWords, the same stub date (INBOX 1077) */, '&is_demo=not.is.true', new Set(['raffle', 'members_draw']), 200);
+  function () { return Promise.resolve([]); }, function () { return '26 Dec 2026'; } /* vpaLocalDateWords, the same stub date (INBOX 1077) */,
+  new Function(lift(WSRC, 'vpaLastNightTs') + '\nreturn vpaLastNightTs;')() /* the real last-night helper (review of INBOX 1077) */, '&is_demo=not.is.true', new Set(['raffle', 'members_draw']), 200);
 function call(qs) {
   var out = null, err = null;
   handle({ url: 'https://api.test/admin/venue-detail?venue_id=v1' + (qs || '') }, {}, json).then(function (r) { out = r; }, function (e) { err = e; });

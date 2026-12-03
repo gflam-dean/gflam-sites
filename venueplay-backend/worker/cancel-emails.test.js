@@ -71,6 +71,7 @@ eval(lift(BILL,"vpaLocalHour"));
 eval(lift(BILL,"vpaLocalDate"));
 eval(lift(BILL,"vpaLocalWeekday"));
 eval(lift(BILL,"vpaLocalDateWords"));   // the last day's date on the venue's clock (INBOX 1077)
+eval(lift(BILL,"vpaLastNightTs"));      // the venue's last NIGHT, 3 hours and a second before the end (review of INBOX 1077)
 eval(lift(BILL,"vpaDaysBetween"));
 eval(lift(BILL,"vpaLastDaySweep"));
 /* DEAN'S SEND WINDOW (INBOX 720 and 722, 19 Nov 2026): the due day and the window, lifted from the Worker. */
@@ -169,7 +170,9 @@ var END_TS=1789084740, FAKE_HOUR=8, TODAY="2026-09-16", LASTDAY="2026-09-18";
 var PERTH_HOUR=6, TODAY_PERTH="2026-09-15";
 vpaLocalHour=function(tz){ return tz==="Australia/Perth" ? PERTH_HOUR : FAKE_HOUR; };
 vpaLocalDate=function(ts,tz){
-  if(ts===END_TS) return LASTDAY;
+  /* The last day is the venue's last NIGHT (vpaLastNightTs, review of INBOX 1077): only that time stamp is "the last
+     day" here, so a caller that names the day from the raw end again reads "today" and goes red. */
+  if(ts===vpaLastNightTs(END_TS)) return LASTDAY;
   return tz==="Australia/Perth" ? TODAY_PERTH : TODAY;
 };
 vpaLocalWeekday=function(ts,tz){ return "Friday"; };
@@ -638,7 +641,7 @@ await cancelNear({sendState:"WA"});
 pass("three days out with no window left: the goodbye goes at once, locked",
      SENT.length===2 && SENT.every(function(m){ return /last day on venueplay/.test(m.subject); })
      && AUDIT.some(function(a){ return a.action==="venue_last_day_emailed" && /no send window left/.test(a.detail.why||""); }), SENT.map(function(m){ return m.subject; }).join(" | "));
-pass("and the window is asked on the venue's own state clock", NW_ARGS && NW_ARGS[0]==="WA" && NW_ARGS[1]==="Australia/Brisbane" && NW_ARGS[2]===END_TS, JSON.stringify(NW_ARGS));
+pass("and the window is asked on the venue's own state clock", NW_ARGS && NW_ARGS[0]==="WA" && NW_ARGS[1]==="Australia/Brisbane" && NW_ARGS[2]===vpaLastNightTs(END_TS), JSON.stringify(NW_ARGS));
 vpaNoWindowBeforeLastDay=function(){ return false; };
 await cancelNear();
 pass("three days out with a window still to come: the plain confirmation, as before",
@@ -666,6 +669,62 @@ pass("the last open hour counts from the sweep's next tick: 4:30pm Friday Brisba
 var ownerSel=(BILL.match(/'&select=id,name,founding_id,group_id,max_players,pending_players,status,slug,cancel_at_period_end,suspended_reason,timezone,created_at,postcode[^']*'/g)||[]);
 pass("both owner-session venue reads carry au_state, so the cancel and the sweep use the same state clock",
      ownerSel.length===2 && ownerSel.every(function(x){ return /,au_state,/.test(x); }), ownerSel.join(" | "));
+
+/* --- THE LAST-DAY EMAIL ON THE REAL CLOCK (review of INBOX 1077, 3 Dec 2026) ---------------------------------------
+   Every sweep check above stubs vpaLocalDate, so the zone it is handed was never looked at: the email's date put back on
+   Brisbane's clock (vpaLocalDateWords(nightTs, null)) passed all of them. Here the sweep runs with the REAL vpaLocalDate
+   and vpaLocalWeekday, a pinned Date.now and a real subscription end, so the venue's zone and its last NIGHT
+   (vpaLastNightTs) decide the words.
+     Sydney in summer, an /add-card end at 11:59:59pm Brisbane Thursday 24 December (12:59:59am Friday in Sydney): the
+       last night is Thursday 24 December, never Friday 25 (it is switched off at 3am that Friday).
+     Perth, a checkout end at 2:30am Thursday 24 December Perth (4:30am Brisbane): the last night is Wednesday 23
+       December where the pub is; on Brisbane's clock that same night is already the 24th. */
+async function realClockSweep(tz, endTs, nowIso){
+  SENT=[]; AUDIT=[];
+  TABLES={
+    vp_venues:[{id:"v9",name:"The Corner",founding_id:"f9",timezone:tz,created_at:"2026-01-05T00:00:00Z",max_players:20}],
+    venueplay_founding:[{id:"f9",contact_email:"accounts@thecorner.com.au",stripe_subscription_id:"sub_9"}],
+    vp_venue_staff:[], vp_admin_audit:[],
+  };
+  STRIPE={ sub_9:{ cancel_at: endTs, items:{data:[{price:{id:"price_standard_m",unit_amount:300}}]} } };
+  var sLD=vpaLocalDate, sWD=vpaLocalWeekday;
+  vpaLocalDate=REAL_date; vpaLocalWeekday=REAL_weekday; AT(nowIso);
+  try { return await vpaLastDaySweep(env); }
+  finally { vpaLocalDate=sLD; vpaLocalWeekday=sWD; Date.now=REAL_NOW_FN; }
+}
+var SV_H=FAKE_HOUR, SV_PH=PERTH_HOUR, SV_T=TODAY, SV_TP=TODAY_PERTH;
+FAKE_HOUR=10; TODAY="2026-12-22";                              // the window stub: Tuesday 22 December, 10am
+var sydR=await realClockSweep("Australia/Sydney", Date.UTC(2026,11,24,13,59,59)/1000, "2026-12-21T23:00:00Z");   // now 10am Tue 22 Dec Sydney
+var sydM=SENT[0]||{subject:"",html:""};
+pass("REAL clock, Sydney in summer, an end at 11:59:59pm Brisbane Thu 24 Dec: told on the Tuesday, \"Thursday is your last day\", dated 24 December, never Friday the 25th",
+     sydR.sent===1 && sydM.subject==="Thursday is your last day on venueplay" && sydM.html.indexOf("24 December 2026")!==-1 && sydM.html.indexOf("25 December 2026")===-1,
+     sydM.subject+" | "+(sydM.html.match(/\d{1,2} [A-Z][a-z]+ 2026/g)||[]).join("|")+" | "+JSON.stringify(sydR.why));
+PERTH_HOUR=10; TODAY_PERTH="2026-12-21";                       // the window stub: Monday 21 December, 10am Perth
+var perR=await realClockSweep("Australia/Perth", Date.UTC(2026,11,23,18,30,0)/1000, "2026-12-21T02:00:00Z");      // now 10am Mon 21 Dec Perth
+var perM=SENT[0]||{subject:"",html:""};
+pass("REAL clock, Perth, an end at 2:30am Thu 24 Dec Perth: \"Wednesday is your last day\", dated 23 December (Perth's night), not Brisbane's 24 December",
+     perR.sent===1 && perM.subject==="Wednesday is your last day on venueplay" && perM.html.indexOf("23 December 2026")!==-1 && perM.html.indexOf("24 December 2026")===-1,
+     perM.subject+" | "+(perM.html.match(/\d{1,2} [A-Z][a-z]+ 2026/g)||[]).join("|")+" | "+JSON.stringify(perR.why));
+/* The cancel button's email on the REAL clock: vpaFireCancelConfirm names the weekday, counts the days left and asks
+   whether a send window is left, all from the last NIGHT (vpaLastNightTs). Sydney in summer, ends 11:59:59pm Brisbane. */
+async function realClockCancel(endTs, nowIso, ends){
+  var sLD=vpaLocalDate, sWD=vpaLocalWeekday;
+  vpaLocalDate=REAL_date; vpaLocalWeekday=REAL_weekday; AT(nowIso);
+  try { await cancelNear({ endTs:endTs, timezone:"Australia/Sydney", sendState:"NSW", ends:ends }); }
+  finally { vpaLocalDate=sLD; vpaLocalWeekday=sWD; Date.now=REAL_NOW_FN; }
+  return SENT[0]||{subject:"",html:""};
+}
+var cc1=await realClockCancel(Date.UTC(2026,11,24,13,59,59)/1000, "2026-12-21T23:00:00Z", "24 December 2026");   // cancelled 10am Tue 22 Dec Sydney
+pass("REAL clock, cancel on Tue 22 Dec, Sydney ending 11:59:59pm Brisbane Thu 24 Dec: two days left, so the goodbye goes, \"Thursday is your last day\" (never Friday)",
+     cc1.subject==="Thursday is your last day on venueplay", cc1.subject);
+var cc2=await realClockCancel(Date.UTC(2026,11,28,13,59,59)/1000, "2026-12-25T07:00:00Z", "28 December 2026");   // cancelled 6pm Fri 25 Dec Sydney
+pass("REAL clock, cancel at 6pm Fri 25 Dec, Sydney's last night Monday 28 Dec: no send window left before it (Monday 9am IS the last day), so the goodbye goes at once",
+     cc2.subject==="Monday is your last day on venueplay", cc2.subject);
+var cc3=await realClockCancel(Date.UTC(2026,11,24,13,59,59)/1000, "2026-12-13T23:00:00Z", "24 December 2026");   // cancelled 10am Mon 14 Dec Sydney
+pass("REAL clock, cancel ten days out: the plain confirmation, naming \"Thursday, 24 December 2026\"",
+     /cancellation is confirmed/.test(cc3.subject) && cc3.html.indexOf("Thursday, 24 December 2026")!==-1 && !/Friday, \d{1,2} [A-Z][a-z]+ 2026/.test(cc3.html),
+     cc3.subject+" | "+(cc3.html.match(/[A-Z][a-z]+day, \d{1,2} [A-Z][a-z]+ 2026/g)||[]).join("|"));
+FAKE_HOUR=SV_H; PERTH_HOUR=SV_PH; TODAY=SV_T; TODAY_PERTH=SV_TP;
 
 /* --- the last night is kept, and only for a real cancellation ------------- */
 SENT=[]; AUDIT=[];
