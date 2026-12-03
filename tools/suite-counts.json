@@ -1744,7 +1744,7 @@
   "counted_by": "lines"
  },
  "tools/test-trial-cancel-579.js": {
-  "checks": 72,
+  "checks": 76,
   "counted_by": "lines"
  },
  "tools/test-tv-reload-state-17nov.js": {

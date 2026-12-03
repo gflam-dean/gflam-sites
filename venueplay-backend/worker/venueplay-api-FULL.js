@@ -7315,35 +7315,36 @@ function vpaTrialCancelledText(name, keepMs) {
  * cancel reply carry and has no copy of its own. No dashes, lowercase venueplay, no price. The only number is the support
  * line, written once as VP_SUPPORT_HOURS_LINE (INBOX 884).
  * ======================================================================== */
+/* NO "free" IN THESE WORDS (Dean 3 Dec 2026, INBOX 1076.6, as his 12 Nov rule INBOX 331): "first month". */
 const VPA_CARD_TRIAL = {
   /* the cancel dialog (billing.html askWhy) */
-  dialog: (ends) => 'Your free month runs until ' + ends + '. If you cancel now you keep using venueplay until then, we will not charge your card, and then it switches off. You can change your mind any time before then.',
+  dialog: (ends) => 'Your first month runs until ' + ends + '. If you cancel now you keep using venueplay until then, we will not charge your card, and then it switches off. You can change your mind any time before then.',
   /* the cancel reply, shown by showMsg */
-  done: (name, ends) => 'Cancelled. Your free month at ' + name + ' runs until ' + ends + ', so you can keep playing until then. Your card will not be charged. Changed your mind? Press Keep this venue any time before then.',
+  done: (name, ends) => 'Cancelled. Your first month at ' + name + ' runs until ' + ends + ', so you can keep playing until then. Your card will not be charged. Changed your mind? Press Keep this venue any time before then.',
   /* the cancelled venue's row on the billing page, and the Keep this venue question and reply */
-  banner: (ends) => 'This venue is set to cancel. Your free month runs until ' + ends + ' and your card will not be charged.',
-  keepAsk: (name) => 'Keep ' + name + ' on your account? Your free month carries on and your first payment stays on its original date.',
-  keepDone: (name) => name + ' will stay on your account. Your free month carries on and your first payment stays on its original date.',
+  banner: (ends) => 'This venue is set to cancel. Your first month runs until ' + ends + ' and your card will not be charged.',
+  keepAsk: (name) => 'Keep ' + name + ' on your account? Your first month carries on and your first payment stays on its original date.',
+  keepDone: (name) => name + ' will stay on your account. Your first month carries on and your first payment stays on its original date.',
   /* the confirmation email to the account (the goodbye email for two days or fewer is not this one) */
-  confirmSubject: (ends) => 'Your venueplay cancellation is confirmed - free month runs to ' + ends,
+  confirmSubject: (ends) => 'Your venueplay cancellation is confirmed - first month runs to ' + ends,
   confirmHeading: 'Your cancellation is confirmed.',
-  confirmPreheader: (ends) => 'Free month runs to ' + ends + '. Nothing to pay.',
-  confirmLead: (name, ends) => 'You have cancelled ' + name + '. Your free month runs through <b>' + vpaEsc(ends) + '</b>, so every game and your TV advertising keep running until close that day. We will not charge your card, and there is nothing to pay.',
+  confirmPreheader: (ends) => 'First month runs to ' + ends + '. Nothing to pay.',
+  confirmLead: (name, ends) => 'You have cancelled ' + name + '. Your first month runs through <b>' + vpaEsc(ends) + '</b>, so every game and your TV advertising keep running until close that day. We will not charge your card, and there is nothing to pay.',
   confirmLastDay: 'Last day',
   confirmUntilClose: 'Until close that day',
   confirmUntilCloseText: 'Every game runs as normal, and the TVs keep showing your advertising.',
-  confirmExtra: (ends) => 'Changed your mind? You can undo this yourself on your billing page any time up to close on ' + ends + ', and your free month carries on as before.',
-  confirmCta: 'Keep my free month going',
+  confirmExtra: (ends) => 'Changed your mind? You can undo this yourself on your billing page any time up to close on ' + ends + ', and your first month carries on as before.',
+  confirmCta: 'Undo this cancellation',   /* the normal cancel email's own button: nothing special (Dean 3 Dec, INBOX 1076.6) */
   /* the alert to dean@ and hello@ (Dean reads it, so it is plain) */
-  alertSubjectTail: (name) => name + ' (free month, card on file)',
-  alertHeading: (name) => name + ' has cancelled during their free month',
-  alertLead: (name, ends, reason) => name + ' has cancelled during their free month. Their card is on file but nothing has been charged and nothing will be. They keep using venueplay until <b>' + vpaEsc(ends) + '</b>, so there is a window to call them.' + (reason ? ' Reason: ' + vpaEsc(reason) + '.' : ''),
-  alertPlan: 'Free month, card on file, not charged',
+  alertSubjectTail: (name) => name + ' (first month, card on file)',
+  alertHeading: (name) => name + ' has cancelled during their first month',
+  alertLead: (name, ends, reason) => name + ' has cancelled during their first month. Their card is on file but nothing has been charged and nothing will be. They keep using venueplay until <b>' + vpaEsc(ends) + '</b>, so there is a window to call them.' + (reason ? ' Reason: ' + vpaEsc(reason) + '.' : ''),
+  alertPlan: 'First month, card on file, not charged',
   alertReplyButton: 'Reply to owner',
   /* the reply DRAFT behind that button: a mailto link Dean reads, edits and sends himself; nothing is sent by us */
-  draftSubject: (venue) => 'Your venueplay free month at ' + venue,
+  draftSubject: (venue) => 'Your venueplay first month at ' + venue,
   draftBody: (first, venue, ends, costWorry) =>
-    'Hi' + (first ? ' ' + first : '') + ',\n\nit is Dean from venueplay. I saw you have cancelled ' + venue + '. You still have your free month until ' + ends
+    'Hi' + (first ? ' ' + first : '') + ',\n\nit is Dean from venueplay. I saw you have cancelled ' + venue + '. You still have your first month until ' + ends
     + ' and nothing will be charged, so there is no rush. If something about it is not working for you' + (costWorry ? ', or the cost is the worry,' : ',')
     + ' I would like to hear it, and I am happy to talk it through.\n\n' + VP_SUPPORT_HOURS_LINE + '\n\nThanks,\nDean',
 };
