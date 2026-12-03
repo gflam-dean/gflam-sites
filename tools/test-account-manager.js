@@ -197,6 +197,12 @@ var SQL248 = readFile('venueplay-backend/supabase/venueplay-248-account-managers
   check('migration 248 is additive and idempotent: if not exists on every create, no alter of an existing table, no drop outside the rollback comment',
     /create table if not exists public\.vp_hq_team_names/.test(SQL248) && /create table if not exists public\.vp_account_managers/.test(SQL248) &&
     !/^\s*alter table public\.(vp_venues|vp_prospects|vp_platform_admins)/m.test(SQL248) && !/^\s*drop /m.test(SQL248) && /VP-STAGING-GUARD-END/.test(SQL248), 'sql');
+  /* review 3 Dec (S1, runbook C1): the foreign key on vp_account_managers locks vp_venues; the paste must give up after 3 s, not queue every venue write */
+  var AFTER248 = SQL248.split('-- VP-STAGING-GUARD-END')[1] || '';
+  check('migration 248: the first statement after the TEST guard is set lock_timeout = \'3s\', before the foreign key on vp_venues is created',
+    /^\s*set lock_timeout = '3s';/.test(AFTER248) && AFTER248.indexOf("set lock_timeout = '3s';") < AFTER248.indexOf('references public.vp_venues(id)'), AFTER248.slice(0, 60));
+  check('migration 248: the lock timeout is reset as the last statement (it does not outlive the paste)',
+    /reset lock_timeout;\s*$/.test(AFTER248.replace(/--[^\n]*/g, '')) && AFTER248.indexOf('reset lock_timeout;') > AFTER248.lastIndexOf('comment on table'), AFTER248.slice(-60));
 
   section('4. Setting the account manager: one tap, who and when, an active team member only');
   var VEN = { id: U(501), name: 'Lakeside Tavern' }; DB.vp_venues.push(VEN);

@@ -3680,6 +3680,13 @@ MUTATIONS = [
      '  display_name   text not null,\n  mailboxes',
      '  display_name   text not null,\n  auth_user_id   uuid,\n  mailboxes',
      'migration 248 gives a sending name a login column'),
+    # review 3 Dec (S1, 248 runbook C1): the foreign key on vp_account_managers locks vp_venues; the paste gives up after 3 s
+    ('test-account-manager.js', 'venueplay-backend/supabase/venueplay-248-account-managers.sql',
+     "-- VP-STAGING-GUARD-END\nset lock_timeout = '3s';\n", '-- VP-STAGING-GUARD-END\n',
+     'migration 248 waits for the vp_venues lock for ever, queueing every venue write behind it'),
+    ('test-account-manager.js', 'venueplay-backend/supabase/venueplay-248-account-managers.sql',
+     '\nreset lock_timeout;\n', '\n',
+     'the 3 second lock timeout of migration 248 outlives the paste'),
     ('test-account-manager.js', 'venueplay/app/vp-account-manager-hq.js',
      'H.post("/admin/account-manager", { venue_id: vid, manager_id: to })',
      'H.post("/admin/account-managers", { venue_id: vid, manager_id: to })',

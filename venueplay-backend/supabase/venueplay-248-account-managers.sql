@@ -79,6 +79,10 @@ begin
 end
 $guard$;
 -- VP-STAGING-GUARD-END
+set lock_timeout = '3s';
+-- LOCK LIMIT (review 3 Dec, S1): the foreign key on vp_account_managers locks vp_venues (venue writes wait, reads do not).
+-- If that lock is not free within 3 s this stops with "canceling statement due to lock timeout": paste again later (safe
+-- twice). reset lock_timeout at the end, so the limit does not outlive this paste.
 
 do $pre248$
 begin
@@ -143,3 +147,5 @@ comment on table public.vp_hq_team_names is
   'HQ team SENDING NAMES with NO LOGIN (migration 248): display name + mailboxes it signs for. Never a sign-in. HQ logins are read live from vp_platform_admins, never copied here. Service role only.';
 comment on table public.vp_account_managers is
   'Account manager per venue (migration 248): who signs its automatic emails and texts. manager_kind admin = vp_platform_admins.auth_user_id, sender = vp_hq_team_names.id. No row = not set. Service role only.';
+
+reset lock_timeout;
