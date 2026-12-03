@@ -70,6 +70,7 @@ eval(lift(BILL,"vpaFireCancelConfirm"));
 eval(lift(BILL,"vpaLocalHour"));
 eval(lift(BILL,"vpaLocalDate"));
 eval(lift(BILL,"vpaLocalWeekday"));
+eval(lift(BILL,"vpaLocalDateWords"));   // the last day's date on the venue's clock (INBOX 1077)
 eval(lift(BILL,"vpaDaysBetween"));
 eval(lift(BILL,"vpaLastDaySweep"));
 /* DEAN'S SEND WINDOW (INBOX 720 and 722, 19 Nov 2026): the due day and the window, lifted from the Worker. */
@@ -480,6 +481,14 @@ var SAVE_TODAY=TODAY;
 TODAY="2026-09-18";
 pass("a Monday last day: told on the Friday at 10am",
      (await sweepWith("2026-09-21",10,false)).sent===1);
+/* ONE CLOCK FOR THE DAY AND THE DATE (INBOX 1077, 3 Dec 2026). The sweep decides the last day with vpaLocalDate on the
+   venue's clock; the date in the email came from vpaFmtDate (Brisbane's), so the two could differ. Here the stubbed
+   venue clock says the last day is Monday 21 September while END_TS on Brisbane's calendar is 11 September: the email
+   must carry the venue's date. */
+var monSent=SENT.filter(function(m){ return /last day/i.test(m.subject); });
+pass("the email's date is the venue's last day (21 September), the same clock the sweep decided it on, not Brisbane's",
+     monSent.length>=1 && monSent.every(function(m){ return m.html.indexOf("21 September 2026")!==-1 && m.html.indexOf("11 September 2026")===-1; }),
+     monSent.length ? (monSent[0].html.match(/\d{1,2} [A-Z][a-z]+ 2026/g)||[]).join("|") : "no email");
 var tue = await sweepWith("2026-09-22",10,false);
 pass("a Tuesday last day: told on the Friday too, not left to a Sunday", tue.sent===1, JSON.stringify(tue.why));
 TODAY="2026-09-19";

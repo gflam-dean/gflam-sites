@@ -36,7 +36,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '30 Nov 2026, 11:34 · 9aebb502';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '3 Dec 2026, 16:44 · 58e48e38';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -12083,7 +12083,7 @@ async function vpaHandleVenueDetail(request, env, json) {
       reason_detail: lastCancel && lastCancel.detail ? lastCancel.detail.reason_detail : null,
       notes: notes,
     },
-    last_day: endTs ? { at: endTs, date: vpaFmtDate(endTs), day: vpaLocalWeekday(endTs, tz) } : null,
+    last_day: endTs ? { at: endTs, date: vpaLocalDateWords(endTs, tz), day: vpaLocalWeekday(endTs, tz) } : null,   // one clock for both (INBOX 1077)
     rate: { cents: rateCents, founding: founding },
     /* Row 919: the rate x players x months ESTIMATE that read $150 for a free trial is gone. billing.paid_cents is what
        Stripe says was paid (null = not checked). */
@@ -18907,6 +18907,20 @@ function vpaLocalWeekday(ts, tz) {       // "Friday"
       { timeZone: tz || 'Australia/Brisbane', weekday: 'long' }).format(new Date(ts * 1000));
   } catch (e) { return ''; }
 }
+/* "24 September 2026" on the VENUE's calendar (INBOX 1077, 3 Dec 2026: Dean, "check every time a venue sees uses the
+   venue's own time zone"). The last-day and cancel emails name the weekday from vpaLocalWeekday (the venue's clock)
+   but took the date from vpaFmtDate (Brisbane's), so a Perth venue whose period ends at midnight Brisbane (10pm Perth
+   the day before) was told "Wednesday, 24 September" when 24 September is a Thursday, and a Sydney end between 11pm
+   and midnight Brisbane in daylight saving the same the other way. Both words now come from one clock, the same
+   vpaLocalDate the last-day sweep uses to decide the day. No time stamp, or a zone that cannot be read: Brisbane's
+   words, exactly as before. */
+function vpaLocalDateWords(ts, tz) {
+  if (!parseInt(ts, 10)) return vpaFmtDate(ts);
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(vpaLocalDate(parseInt(ts, 10), tz) || ''));
+  if (!m) return vpaFmtDate(ts);
+  const months = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+  return (+m[3]) + ' ' + months[+m[2] - 1] + ' ' + m[1];
+}
 /* THE LAST-DAY EMAIL'S DUE DATE (INBOX 722, 19 Nov 2026): two days before the last day, moved back to the Friday when
    that is a Saturday or Sunday. Plain dates (YYYY-MM-DD, the venue's own calendar), so no clock and no timezone here. */
 function vpaLastDayDue(lastYmd) {
@@ -19076,7 +19090,7 @@ async function vpaLastDaySweep(env) {
       if (!to.length) { why.push(v.name + ': no email address on the account'); continue; }
 
       const day = vpaLocalWeekday(endTs, tz);
-      const dated = vpaFmtDate(endTs);
+      const dated = vpaLocalDateWords(endTs, tz);   // the same clock as the weekday (INBOX 1077)
       /* What they actually did with us, for the wrap at the bottom. Never allowed to stop
          the email: a venue must be told its last day even if not one number can be counted. */
       const stats = await vpaVenueStats(env, v.id, tz).catch(() => null);
@@ -19215,7 +19229,8 @@ async function vpbCancelVenue(request, env, json) {
     await vpaPatch(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venueId), before);
     return json({ error: 'We could not update your billing just now, so nothing has changed. Please try again in a minute, or email accounts@venueplay.com.au.' }, 502);
   }
-  const endsDate = info && info.periodEnd ? vpaFmtDate(info.periodEnd) : null;
+  /* The venue's own date (INBOX 1077), the same clock the confirmation's weekday is named from just below. */
+  const endsDate = info && info.periodEnd ? vpaLocalDateWords(info.periodEnd, venue.timezone || vpaTimezoneFromPostcode(venue.postcode)) : null;
   /* B3 (13 Nov 2026): a pub cancelled before its monthly pro rata free month credit was used takes that
      credit with it (it is not on the next bill, so neither is its free part); un-cancelling puts it back.
      Yearly is left alone: a cancelled yearly pub runs, and is paid for, to the renewal. */

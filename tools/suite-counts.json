@@ -1903,6 +1903,14 @@
   "checks": 4,
   "counted_by": "lines"
  },
+ "tools/test-venue-tz-api-1077.js": {
+  "checks": 31,
+  "counted_by": "lines"
+ },
+ "tools/test-venue-tz-game-1077.js": {
+  "checks": 31,
+  "counted_by": "lines"
+ },
  "tools/test-venue-url.js": {
   "checks": 139,
   "counted_by": "lines"
@@ -2336,7 +2344,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/cancel-emails.test.js": {
-  "checks": 120,
+  "checks": 121,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/cancel-link-card.test.js": {
