@@ -316,7 +316,7 @@
   "counted_by": "lines"
  },
  "tools/helpdesk-hq-in-chrome.test.py": {
-  "checks": 79,
+  "checks": 103,
   "counted_by": "lines"
  },
  "tools/home-counts-in-chrome.test.py": {
@@ -1153,6 +1153,10 @@
  },
  "tools/test-hosted-by.js": {
   "checks": 37,
+  "counted_by": "lines"
+ },
+ "tools/test-hq-details-390.js": {
+  "checks": 21,
   "counted_by": "lines"
  },
  "tools/test-hq-no-member-contacts.js": {
