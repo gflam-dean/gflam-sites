@@ -360,5 +360,55 @@ var SQL248 = readFile('venueplay-backend/supabase/venueplay-248-account-managers
   var nq = await qrow();
   check('really not set (the choice removed, reads fine): the key is there and null', nq && ('account_manager' in nq) && nq.account_manager === null, nq && nq.account_manager);
 
+
+  section('11. The Team tab never shows a raw login id: its two tables, exactly, on the real code (hq-tabs-in-chrome.test.py checks the same in Chrome)');
+  /* What a person sees: tags and their attributes dropped (an id in a data-* attribute is never on screen), entities read back. */
+  function seenText(html) { return String(html).replace(/<[^>]*>/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&'); }
+  function headsOf(html) { var out = [], re = /<thead>([\s\S]*?)<\/thead>/g, m; while ((m = re.exec(html))) out.push((m[1].match(/<th[^>]*>[\s\S]*?<\/th>/g) || []).map(function (t) { return seenText(t).trim(); })); return out; }
+  var UUID_OR_MOBILE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|(?:\+?61\s?|0)4\d{2}\s?\d{3}\s?\d{3}/i;
+  var EMAIL_G = /[^\s@<>]+@[^\s@<>]+\.[a-z]{2,}/gi;
+  var TEAM_TABLES = [['Login', 'Role', ''], ['Name', 'Mailboxes it signs for', '']];
+  var p0 = HQ_HTML.indexOf('<div id="paneTeam"'), p1 = HQ_HTML.indexOf('<!-- ============', p0);
+  var PANE = p0 >= 0 && p1 > p0 ? HQ_HTML.slice(p0, p1) : '';
+  check('hq.html: the Team tab has ONE table of its own, headers exactly Login, Role and the buttons column, around #teamRows',
+    JSON.stringify(headsOf(PANE)) === JSON.stringify([TEAM_TABLES[0]]) && /<tbody id="teamRows"><\/tbody>/.test(PANE), headsOf(PANE));
+  /* hq.html's own renderTeam, lifted and run on HQ logins whose rows also carry an email and a mobile, one with no name yet. */
+  var tRows = { innerHTML: '', kids: [], appendChild: function (n) { this.kids.push(n); } }, tEls = { teamRows: tRows, tmName: {}, tmMobile: {}, tmEmail: {}, tmRole: {}, tmAdd: {} };
+  var TS = { ctx: { user: { id: ADMIN } }, admins: [
+    { auth_user_id: ADMIN, label: 'Dean', role: 'owner', email: 'dean@venueplay.example', mobile: '0412 345 678' },
+    { auth_user_id: STAFF, label: null, role: 'staff', email: 'helper@venueplay.example', phone: '61412000111' },
+    { auth_user_id: ACCTS, label: 'Accounts', role: 'accounts' }] };
+  var hqEsc = (new Function(lift(HQ_HTML, 'esc') + '\nreturn esc;'))();
+  var renderTeam = (new Function('S', '$', 'esc', 'canTeam', 'show', 'document', lift(HQ_HTML, 'renderTeam') + '\nreturn renderTeam;'))(
+    TS, function (id) { return tEls[id]; }, hqEsc, function () { return true; }, function () {}, { createElement: function () { return { innerHTML: '' }; } });
+  renderTeam();
+  var loginHtml = tRows.innerHTML + tRows.kids.map(function (k) { return '<tr>' + k.innerHTML + '</tr>'; }).join(''), loginSeen = seenText(loginHtml);
+  check('each staff login row shows its name (or "(no label)") and role, never its login id, email or mobile, and no cut-off "…"; the ids are only in the buttons\' attributes',
+    tRows.kids.length === 3 && /Dean\s+\(you\)/.test(loginSeen) && loginSeen.indexOf('(no label)') !== -1 && loginSeen.indexOf('Accounts') !== -1 &&
+    !UUID_OR_MOBILE.test(loginSeen) && !(loginSeen.match(EMAIL_G) || []).length && loginSeen.indexOf('…') === -1 &&
+    loginHtml.indexOf('data-rmadmin="' + STAFF + '"') !== -1, loginSeen.replace(/\s+/g, ' '));
+  /* vp-account-manager-hq.js's teamBlock, on a fake Team pane: an HQ login and two sending names (one switched off). */
+  var tmSaved = globalThis.VPAccountManager, tmDoc = globalThis.document, tPane = { kids: [], appendChild: function (n) { this.kids.push(n); } };
+  globalThis.document = { addEventListener: function () {}, querySelectorAll: function () { return []; },
+    getElementById: function (id) { return id === 'paneTeam' ? tPane : (id === 'amTeam' ? (tPane.kids[0] || null) : null); },
+    createElement: function () { return { id: '', innerHTML: '' }; } };
+  (0, eval)(HQ_JS.replace(/\}\)\(typeof window !== "undefined" \? window : this\);\s*$/, '})(globalThis);'));
+  var AM3 = globalThis.VPAccountManager;
+  AM3.init({ get: function () { return Promise.resolve({}); }, post: function () { return Promise.resolve({}); }, canSee: function () { return true; }, canTeam: function () { return true; } });
+  AM3._t.S.team = [{ id: ADMIN, kind: 'admin', display_name: 'Dean', active: true, mailboxes: [], login: true },
+    { id: U(601), kind: 'sender', display_name: 'Harry Finch', active: true, mailboxes: ['harry@venueplayhq.com.au'] },
+    { id: U(602), kind: 'sender', display_name: 'Kayla Prentice', active: false, mailboxes: [] }];
+  AM3.teamBlock();
+  var amHtml = (tPane.kids[0] && tPane.kids[0].innerHTML) || '', amSeen = seenText(amHtml);
+  globalThis.VPAccountManager = tmSaved; globalThis.document = tmDoc;
+  check('the Team tab\'s second table, Sending names (no login), has exactly Name, Mailboxes it signs for and the buttons column',
+    tPane.kids.length === 1 && tPane.kids[0].id === 'amTeam' && JSON.stringify(headsOf(amHtml)) === JSON.stringify([TEAM_TABLES[1]]), headsOf(amHtml));
+  check('a sending name row shows its name and the mailboxes it signs for, never an id or a mobile; an HQ login is not listed there; the ids are only in the buttons\' attributes',
+    amSeen.indexOf('Harry Finch') !== -1 && amSeen.indexOf('Kayla Prentice') !== -1 && !UUID_OR_MOBILE.test(amSeen) && !/\bDean\b/.test(amSeen) &&
+    (amSeen.match(EMAIL_G) || []).every(function (e) { return e === 'harry@venueplayhq.com.au'; }) && amHtml.indexOf('data-am-onoff="' + U(601) + '"') !== -1, amSeen.replace(/\s+/g, ' '));
+  var CHROME_T = readFile('tools/hq-tabs-in-chrome.test.py');
+  check('hq-tabs-in-chrome.test.py pins the same two header lists (a new Team column changes both, never one)',
+    CHROME_T.indexOf("TEAM_TABLES = [['Login', 'Role', ''], ['Name', 'Mailboxes it signs for', '']]") !== -1 && /th == TEAM_TABLES/.test(CHROME_T), 'TEAM_TABLES');
+
   print(''); print(ran + ' checks, ' + bad + ' failed');
 })().catch(function (e) { print('FAIL crashed: ' + e + '\n' + (e && e.stack)); });
