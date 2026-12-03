@@ -25929,24 +25929,25 @@ function helpInstantlyFyiNote(lead) {
    HELP_VENDORS is the one list (the From ADDRESS only, exact domain or a real subdomain; never the display name, never a
    look-alike), kept SMALL and to senders seen in the help desk:
      - any address there is NEVER acknowledged (helpAckAllowed: reason vendor_domain);
-     - a NOTICE (its subject matches the vendor's notice words and is not a reply) is ONE ticket across all our addresses:
+     - a NOTICE (its subject STARTS with the vendor's status-page tag, "[Mobile Message Status] ...", and is not a reply) is ONE ticket across all our addresses:
        venueplay, Support, the phone buzzes once, an FYI note, HQ shows a "Vendor notice" badge and the FYI in place of the
        Reply box, and no reply may go back (helpReplyRefusal, 409). The copies to our other addresses are duplicates, and an
        "Update:" / "Resolved:" on the same incident within HELP_VENDOR_THREAD_HOURS is one note on that ticket (keys in
        email_message_id, unique on tickets and notes, so two copies racing each other still make one);
-     - anything else from them (a person at Mobile Message answering us) is an ordinary ticket, never thanked, Reply open.
+     - anything else from them (a person at Mobile Message answering us, even "Your sender ID application status" or "Scheduled
+       maintenance this Sunday" written by a person) is an ordinary ticket, never thanked, Reply open.
    Not listed on purpose: Stripe and Link (a dispute or a failed payment may need a person: they keep their own rules),
    Instantly (row 913 supplier mail and the 1059 lead FYI). The generic robot signals (no-reply, Auto-Submitted,
    Precedence, list headers, notifications@) were already handled before this: helpIgnoreEmail drops them before a
    ticket, helpJunkReason sorts the rest, helpAckAllowed never thanks them. */
 const HELP_VENDORS = [
   { key: 'mobilemessage', name: 'Mobile Message', what: 'our SMS provider', domains: ['mobilemessage.com.au'],
-    notice: /\b(status|incident|outage|maintenance|degraded|delayed|resolved|investigating|monitoring)\b/i },
+    notice: /^\s*\[[^\[\]]{0,80}\bstatus\s*\]/i },   // the status page's own tag, "[Mobile Message Status] ..." (review of 1070: a person's "Your sender ID application status" stays a ticket with a Reply)
 ];
 const HELP_VENDOR_DEDUPE_MIN = 60;       // the bucket of the unique key: copies arriving together are one ticket
 const HELP_VENDOR_THREAD_HOURS = 24;     // "Update:" / "Resolved:" on the same incident within this goes on its ticket as a note
 function helpVendorOf(addr) {
-  const a = String(addr || '').trim().toLowerCase();
+  const a = helpBareAddress(addr);   // 'Name <x@mobilemessage.com.au>' and a trailing dot, the same as the Instantly test (review of 1058/1059)
   const at = a.lastIndexOf('@');
   if (at < 1) return null;
   const dom = a.slice(at + 1);

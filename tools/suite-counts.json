@@ -1088,7 +1088,7 @@
   "counted_by": "lines"
  },
  "tools/test-help-desk.js": {
-  "checks": 586,
+  "checks": 591,
   "counted_by": "lines"
  },
  "tools/test-help-junk.js": {
