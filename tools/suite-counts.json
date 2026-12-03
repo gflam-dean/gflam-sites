@@ -1904,7 +1904,7 @@
   "counted_by": "lines"
  },
  "tools/test-venue-tz-api-1077.js": {
-  "checks": 54,
+  "checks": 68,
   "counted_by": "lines"
  },
  "tools/test-venue-tz-game-1077.js": {

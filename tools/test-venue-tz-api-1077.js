@@ -8,8 +8,9 @@
 
    AND ON THE RIGHT NIGHT (review of INBOX 1077, 3 Dec 2026): an /add-card subscription ends at 11:59:59pm BRISBANE,
    already the next day in Sydney/Melbourne/Hobart/Adelaide in daylight saving, and the venue plays on until 3am its own
-   time. So every "last day" words its weekday and date from vpaLastNightTs (one second before 3 hours before the end)
-   on the venue's clock: section 4.
+   time. So every "last day" words its weekday and date from vpaLastNightTs (one second before 5 hours before the end)
+   on the venue's clock: section 4. Section 5 runs it against the game Worker's real switch-off (its own clock and
+   3-5am window) in 10 zones for 18 end times, the daylight saving change days included.
 
    RUN, not read: the shipped Worker is evaluated here (as tools/test-cancel-reason.js does) and
      1. vpaLocalDateWords itself: Perth, Brisbane, Sydney, Melbourne, Hobart, Adelaide, Darwin, Auckland, the first
@@ -21,6 +22,8 @@
      3. vpaHandleVenueDetail, HQ's venue panel: "Last day" pairs the weekday and date from one clock
      4. vpaLastNightTs: an 11:59:59pm Brisbane end and a 00:00 Brisbane end name the venue's last NIGHT in Perth,
         Brisbane, Sydney, Adelaide, Darwin and Auckland, on the daylight saving start and end days too
+     5. vpaLastNightTs against the game Worker's real switch-off: 10 zones x 18 end times
+     6. vpbAccountSummary + the billing page's cancelling banner: the venue's last night on its clock
 
    Run from the repo root:  jsc tools/test-venue-tz-api-1077.js
 */
@@ -150,11 +153,11 @@ check('Brisbane (4220), period ending at 00:00 Thursday 24 September: off at 3am
 var syd = cancelWith({ postcode: '2000', timezone: 'Australia/Sydney' }, DEC);
 check('Sydney in daylight saving, period ending 11:30pm Brisbane on the 10th (12:30am Friday in Sydney): the last night is 10 December, a Thursday',
       syd.ends === '10 December 2026' && vpaLocalWeekday(vpaLastNightTs(syd.confirm[2]), syd.confirm[3]) === 'Thursday', syd);
-// A checkout end at 2:30am Thursday 24 December PERTH (4:30am Brisbane): Perth's last night is Wednesday 23, while on
+// A checkout end at 4:00am Thursday 24 December PERTH (6:00am Brisbane; off at Perth's 4am sweep): Perth's last night is Wednesday 23, while on
 // Brisbane's clock that same night is already the 24th. No zone saved: the postcode must give Perth.
-var PERTH_0230 = S('2026-12-23T18:30:00Z');
+var PERTH_0230 = S('2026-12-23T20:00:00Z');   // 4:00am Perth (name kept)
 var perthNight = cancelWith({ postcode: '6000' }, PERTH_0230);
-check('Perth (6000, no zone saved), an end at 2:30am Thu 24 Dec Perth: 23 December from the postcode\'s clock, not Brisbane\'s 24th',
+check('Perth (6000, no zone saved), an end at 4:00am Thu 24 Dec Perth: 23 December from the postcode\'s clock, not Brisbane\'s 24th',
       perthNight.ends === '23 December 2026' && perthNight.confirm[3] === 'Australia/Perth', perthNight);
 var savedTz = cancelWith({ postcode: '4220', timezone: 'Australia/Perth' }, BNE_MIDNIGHT_24SEP);
 check('a saved timezone wins over the postcode', savedTz.ends === '23 September 2026', savedTz);
@@ -204,9 +207,9 @@ check('Sydney in summer, an /add-card end at 11:59:59pm Brisbane: "Thursday, 24 
       !!ld3 && ld3.day === 'Thursday' && ld3.date === '24 December 2026', ld3);
 
 DETAIL_TZ = 'Australia/Perth';
-DETAIL_END = S('2026-12-23T18:30:00Z');   // 2:30am Thursday 24 December Perth = 4:30am Brisbane
+DETAIL_END = S('2026-12-23T20:00:00Z');   // 4:00am Thursday 24 December Perth = 6:00am Brisbane (off at Perth's 4am sweep)
 var d4 = detail(), ld4 = d4 && d4.body && d4.body.last_day;
-check('Perth, a checkout end at 2:30am Thu 24 Dec Perth: "Wednesday, 23 December 2026" on Perth\'s clock, never Brisbane\'s 24th',
+check('Perth, a checkout end at 4:00am Thu 24 Dec Perth: "Wednesday, 23 December 2026" on Perth\'s clock, never Brisbane\'s 24th',
       !!ld4 && ld4.day === 'Wednesday' && ld4.date === '23 December 2026', ld4);
 
 print('\n4. vpaLastNightTs: the venue\'s last NIGHT, on every clock');
@@ -237,6 +240,105 @@ check('DST end: a 00:00 Brisbane end on Monday 5 April 2027 (winter again) is Su
 check('a checkout end at 10:19am Wednesday 9 December Brisbane: Wednesday in Brisbane and Sydney',
       night('2026-12-09T00:19:00Z', 'Australia/Brisbane') === 'Wednesday 9 December 2026' && night('2026-12-09T00:19:00Z', 'Australia/Sydney') === 'Wednesday 9 December 2026');
 check('no time stamp: passed through untouched (the words stay "your launch date")', vpaLastNightTs(0) === 0 && vpaLastNightTs(null) === null);
+// An end between 3am and 5am on the venue's clock (checkout path only): the 4am sweep switches it off THAT morning.
+check('a checkout end at 03:00 Brisbane Thu 24 Dec (4:00am Sydney summer): Sydney is off at the 4am sweep that morning, so its last night is Wednesday 23',
+      night('2026-12-23T17:00:00Z', 'Australia/Sydney') === 'Wednesday 23 December 2026', night('2026-12-23T17:00:00Z', 'Australia/Sydney'));
+check('...and an end at 4:59am Sydney (03:59 Brisbane) is Wednesday 23 too, an end at 6:30am Sydney is Thursday 24 (played that night)',
+      night('2026-12-23T17:59:00Z', 'Australia/Sydney') === 'Wednesday 23 December 2026' && night('2026-12-23T19:30:00Z', 'Australia/Sydney') === 'Thursday 24 December 2026',
+      [night('2026-12-23T17:59:00Z', 'Australia/Sydney'), night('2026-12-23T19:30:00Z', 'Australia/Sydney')]);
+
+print('\n5. The helper against the REAL switch-off: the game Worker\'s own clock and window, 10 zones x 18 ends');
+/* The game Worker's sweepEndingVenues switches a marked venue off at the first hourly cron run (crons "0 * * * *",
+   about 42 seconds past the hour) where venueLocalHour(v.timezone) is in its window. Both are LIFTED from the shipped
+   game Worker (venueLocalHour run on a pinned clock, the window bounds read from the filter), so a change to either
+   turns these red. The venue's true last night = the calendar day before the morning it is switched off, on its clock. */
+var GSRC = readFile('venueplay-backend/worker/venueplay-game.js');
+var vlhSrc = (/\nfunction venueLocalHour\(tz\) \{[\s\S]*?\n\}\n/.exec(GSRC) || [''])[0];
+var win = /const h = venueLocalHour\(v\.timezone\);\s*return h >= (\d+) && h <= (\d+);/.exec(GSRC);
+check('the game Worker\'s venueLocalHour and its 3-5 window are found', !!vlhSrc && !!win && win[1] === '3' && win[2] === '5', win && [win[1], win[2]]);
+var PIN = 0;
+function PinnedDate(a) { return arguments.length ? new Date(a) : new Date(PIN * 1000); }
+var gameHourAt = new Function('Date', vlhSrc + '\nreturn venueLocalHour;')(PinnedDate);
+var WLO = win ? +win[1] : 3, WHI = win ? +win[2] : 5;
+function trueNight(endTs, tz) {
+  for (var k = Math.floor(endTs / 3600); k < Math.floor(endTs / 3600) + 50; k++) {
+    var tick = k * 3600 + 42;
+    if (tick < endTs) continue;
+    PIN = tick;
+    var h = gameHourAt(tz);
+    if (h >= WLO && h <= WHI) return vpaAddDays(vpaLocalDate(tick, tz), -1);
+  }
+  return '?';
+}
+var TEN = ['Australia/Perth', 'Australia/Darwin', 'Australia/Brisbane', 'Australia/Adelaide', 'Australia/Sydney', 'Australia/Melbourne',
+           'Australia/Hobart', 'Pacific/Auckland', 'Australia/Broken_Hill', 'Australia/Lord_Howe'];
+var ENDS = [
+  ['11:59:59pm Bne Thu 24 Dec', '2026-12-24T13:59:59Z'], ['00:00 Bne Thu 24 Dec', '2026-12-23T14:00:00Z'],
+  ['03:00 Bne Thu 24 Dec', '2026-12-23T17:00:00Z'], ['10:19am Bne Wed 23 Dec', '2026-12-23T00:19:00Z'],
+  ['DST start instant (2am Sydney Sun 4 Oct)', '2026-10-03T16:00:00Z'],
+  ['00:00 Bne Sat 3 Oct', '2026-10-02T14:00:00Z'], ['00:00 Bne Sun 4 Oct', '2026-10-03T14:00:00Z'], ['00:00 Bne Mon 5 Oct', '2026-10-04T14:00:00Z'],
+  ['11:59:59pm Bne Sat 3 Oct', '2026-10-03T13:59:59Z'], ['11:59:59pm Bne Sun 4 Oct', '2026-10-04T13:59:59Z'], ['11:59:59pm Bne Mon 5 Oct', '2026-10-05T13:59:59Z'],
+  ['DST end instant (3am Sydney Sun 5 Apr)', '2026-04-04T16:00:00Z'],
+  ['00:00 Bne Sat 4 Apr', '2026-04-03T14:00:00Z'], ['00:00 Bne Sun 5 Apr', '2026-04-04T14:00:00Z'], ['00:00 Bne Mon 6 Apr', '2026-04-05T14:00:00Z'],
+  ['11:59:59pm Bne Sat 4 Apr', '2026-04-04T13:59:59Z'], ['11:59:59pm Bne Sun 5 Apr', '2026-04-05T13:59:59Z'], ['11:59:59pm Bne Mon 6 Apr', '2026-04-06T13:59:59Z']];
+var cells = 0, misses = [], bneRowsRight = 0, bneRows = 0;
+ENDS.forEach(function (e) {
+  TEN.forEach(function (z) {
+    var t = S(e[1]), said = vpaLocalDate(vpaLastNightTs(t), z), real = trueNight(t, z);
+    cells++;
+    if (/^(11:59:59pm|00:00) Bne/.test(e[0])) { bneRows++; if (said === real) bneRowsRight++; }
+    if (said !== real) misses.push(e[0] + ' ' + z + ': said ' + said + ', last night ' + real);
+  });
+});
+check('every one of the ' + cells + ' cells names the night the venue really gets (was 8 wrong at 3 hours: ends 3:00:01 to 5:00 local)', misses.length === 0, misses);
+check('every 11:59:59pm and 00:00 Brisbane end (both daylight saving change days included) is right in all 10 zones', bneRows === 140 && bneRowsRight === 140, [bneRowsRight, bneRows]);
+check('an /add-card end (11:59:59pm Bne Thu 24 Dec) in Auckland (2:59:59am Fri there, off at 3am): Thursday 24 December',
+      vpaLocalDate(vpaLastNightTs(S('2026-12-24T13:59:59Z')), 'Pacific/Auckland') === '2026-12-24' && trueNight(S('2026-12-24T13:59:59Z'), 'Pacific/Auckland') === '2026-12-24');
+
+
+print('\n6. The billing page\'s "set to cancel. It stays live until X": the venue\'s last night, on its clock');
+/* vpbAccountSummary (/account/summary) RUN with a stubbed owner and Stripe; then the billing.html banner lines LIFTED and
+   run on its answer, so the page and the Worker are checked together. */
+var SUM_END = 0, SUM_VENUES = [];
+vpbRequireOwner = function () { return Promise.resolve({ account: { id: 'f1', plan: 'monthly', stripe_subscription_id: 'sub_1', status: 'active' }, venues: SUM_VENUES, otherAccounts: [] }); };
+vpbStripeGet = function (env, path) {
+  if (/^subscriptions\//.test(path)) return Promise.resolve({ id: 'sub_1', status: 'active', customer: null, current_period_end: SUM_END, items: { data: [{ id: 'si_1', price: { id: 'p', unit_amount: 300 }, quantity: 40 }] } });
+  return Promise.resolve({ data: [] });
+};
+function summary(end, venues) {
+  SUM_END = end; SUM_VENUES = venues; var out = null;
+  vpbAccountSummary({ url: 'https://x.invalid/account/summary', headers: { get: function () { return null; } }, json: function () { return Promise.resolve({}); } }, ENV,
+    function (b, status) { return { body: b, status: status || 200 }; })
+    .then(function (r) { out = r; }, function (e) { out = { body: { error: 'THREW ' + e }, status: 0 }; });
+  drainMicrotasks();
+  return out && out.body;
+}
+function venue(id, tz, pc, cancelling) { return { id: id, name: 'Pub ' + id, max_players: 40, pending_players: null, status: 'active', cancel_at_period_end: cancelling, timezone: tz, postcode: pc }; }
+var BILLSRC = readFile('venueplay/app/billing.html');
+var banner = /\n(\s*var lastNight = [^\n]*\n\s*var until = [^\n]*)\n/.exec(BILLSRC);
+check('the billing page\'s banner lines are found', !!banner, null);
+var bannerUntil = new Function('v', 'd', 'esc', (banner ? banner[1] : 'var until = "?";') + '\nreturn until;');
+function escH(x) { return String(x == null ? '' : x); }
+// Sydney summer checkout end at 12:30am Fri 25 Dec Sydney (11:30pm Thu 24 Brisbane): Brisbane's date is the 24th, the night is the 24th.
+// Perth: a checkout end at 4:00am Thu 24 Dec Perth (6:00am Brisbane): Brisbane's date is the 24th, Perth's last night is Wednesday 23.
+var PERTH_END = S('2026-12-23T20:00:00Z');
+var s1 = summary(PERTH_END, [venue('w1', 'Australia/Perth', '6000', true), venue('w2', null, '6000', true), venue('w3', 'Australia/Perth', '6000', false)]);
+var sv = (s1 && s1.venues) || [];
+check('Perth, an end at 4:00am Thu 24 Dec Perth: the Worker sends "23 December 2026" for the cancelling venue (Brisbane\'s next_charge is the 24th)',
+      sv[0] && sv[0].last_night_words === '23 December 2026' && s1.next_charge === '24 December 2026', s1 && (s1.error || [sv[0], s1.next_charge]));
+check('...from the postcode when no zone is saved', sv[1] && sv[1].last_night_words === '23 December 2026', sv[1]);
+check('...and nothing for a venue that is not cancelling', sv[2] && sv[2].last_night_words === null, sv[2]);
+check('the page\'s banner says "It stays live until 23 December 2026", the emails\' date, not Brisbane\'s 24th',
+      bannerUntil(sv[0] || {}, s1 || {}, escH) === ' until 23 December 2026', bannerUntil(sv[0] || {}, s1 || {}, escH));
+// A Sydney checkout end at 1:30am Fri 25 Dec Sydney (12:30am Fri 25 Brisbane): Brisbane says 25th; the night is Thursday 24.
+var s2 = summary(S('2026-12-24T14:30:00Z'), [venue('n1', 'Australia/Sydney', '2000', true)]);
+check('Sydney, a checkout end at 1:30am Fri 25 Dec Sydney: banner "until 24 December 2026" (Brisbane\'s 25th before)',
+      s2 && s2.next_charge === '25 December 2026' && bannerUntil(s2.venues[0], s2, escH) === ' until 24 December 2026', s2 && (s2.error || [s2.next_charge, s2.venues[0]]));
+// The /add-card end at 11:59:59pm Brisbane Thu 24 Dec: the same date as before, everywhere.
+var s3 = summary(S('2026-12-24T13:59:59Z'), [venue('a1', 'Australia/Sydney', '2000', true), venue('a2', 'Australia/Perth', '6000', true), venue('a3', 'Australia/Brisbane', '4000', true)]);
+check('an /add-card end (11:59:59pm Brisbane): every zone\'s banner names 24 December, as it did',
+      s3 && s3.venues.every(function (v) { return bannerUntil(v, s3, escH) === ' until 24 December 2026'; }), s3 && (s3.error || s3.venues));
+check('an older Worker with no last_night_words: the banner still names next_charge', bannerUntil({}, { next_charge: '24 December 2026' }, escH) === ' until 24 December 2026');
 
 print('');
 print(fails ? (fails + ' of ' + ran + ' checks FAILED') : ('ALL ' + ran + ' CHECKS PASSED'));

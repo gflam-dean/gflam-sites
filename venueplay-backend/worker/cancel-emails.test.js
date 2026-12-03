@@ -71,7 +71,7 @@ eval(lift(BILL,"vpaLocalHour"));
 eval(lift(BILL,"vpaLocalDate"));
 eval(lift(BILL,"vpaLocalWeekday"));
 eval(lift(BILL,"vpaLocalDateWords"));   // the last day's date on the venue's clock (INBOX 1077)
-eval(lift(BILL,"vpaLastNightTs"));      // the venue's last NIGHT, 3 hours and a second before the end (review of INBOX 1077)
+eval(lift(BILL,"vpaLastNightTs"));      // the venue's last NIGHT, 5 hours and a second before the end (review of INBOX 1077)
 eval(lift(BILL,"vpaDaysBetween"));
 eval(lift(BILL,"vpaLastDaySweep"));
 /* DEAN'S SEND WINDOW (INBOX 720 and 722, 19 Nov 2026): the due day and the window, lifted from the Worker. */
@@ -677,7 +677,7 @@ pass("both owner-session venue reads carry au_state, so the cancel and the sweep
    (vpaLastNightTs) decide the words.
      Sydney in summer, an /add-card end at 11:59:59pm Brisbane Thursday 24 December (12:59:59am Friday in Sydney): the
        last night is Thursday 24 December, never Friday 25 (it is switched off at 3am that Friday).
-     Perth, a checkout end at 2:30am Thursday 24 December Perth (4:30am Brisbane): the last night is Wednesday 23
+     Perth, a checkout end at 4:00am Thursday 24 December Perth (6:00am Brisbane, off at Perth's 4am sweep): the last night is Wednesday 23
        December where the pub is; on Brisbane's clock that same night is already the 24th. */
 async function realClockSweep(tz, endTs, nowIso){
   SENT=[]; AUDIT=[];
@@ -700,9 +700,9 @@ pass("REAL clock, Sydney in summer, an end at 11:59:59pm Brisbane Thu 24 Dec: to
      sydR.sent===1 && sydM.subject==="Thursday is your last day on venueplay" && sydM.html.indexOf("24 December 2026")!==-1 && sydM.html.indexOf("25 December 2026")===-1,
      sydM.subject+" | "+(sydM.html.match(/\d{1,2} [A-Z][a-z]+ 2026/g)||[]).join("|")+" | "+JSON.stringify(sydR.why));
 PERTH_HOUR=10; TODAY_PERTH="2026-12-21";                       // the window stub: Monday 21 December, 10am Perth
-var perR=await realClockSweep("Australia/Perth", Date.UTC(2026,11,23,18,30,0)/1000, "2026-12-21T02:00:00Z");      // now 10am Mon 21 Dec Perth
+var perR=await realClockSweep("Australia/Perth", Date.UTC(2026,11,23,20,0,0)/1000, "2026-12-21T02:00:00Z");      // now 10am Mon 21 Dec Perth
 var perM=SENT[0]||{subject:"",html:""};
-pass("REAL clock, Perth, an end at 2:30am Thu 24 Dec Perth: \"Wednesday is your last day\", dated 23 December (Perth's night), not Brisbane's 24 December",
+pass("REAL clock, Perth, an end at 4:00am Thu 24 Dec Perth: \"Wednesday is your last day\", dated 23 December (Perth's night), not Brisbane's 24 December",
      perR.sent===1 && perM.subject==="Wednesday is your last day on venueplay" && perM.html.indexOf("23 December 2026")!==-1 && perM.html.indexOf("24 December 2026")===-1,
      perM.subject+" | "+(perM.html.match(/\d{1,2} [A-Z][a-z]+ 2026/g)||[]).join("|")+" | "+JSON.stringify(perR.why));
 /* The cancel button's email on the REAL clock: vpaFireCancelConfirm names the weekday, counts the days left and asks

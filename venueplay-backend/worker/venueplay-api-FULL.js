@@ -36,7 +36,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '3 Dec 2026, 17:29 · 9a35068b';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '3 Dec 2026, 18:21 · f137c238';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -16356,6 +16356,12 @@ async function vpbAccountSummary(request, env, json) {
       id: v.id, name: v.name, players: players,
       pending: pending, monthly: '$' + (players * rate).toFixed(2),
       cancelling: !!v.cancel_at_period_end,
+      /* THE LAST NIGHT A CANCELLING VENUE PLAYS, on its own clock (re-check of INBOX 1077, 3 Dec 2026): the billing page's
+         "It stays live until" named Brisbane's date of the raw Stripe end (next_charge), a day after the emails for a
+         checkout end between local midnight and 3am or a Perth end after 10pm. Same helper, zone and postcode fallback as
+         the cancel answer (vpbCancelVenue's endsDate), so the page, the answer and the emails name one night. */
+      last_night_words: (v.cancel_at_period_end && info && info.periodEnd)
+        ? vpaLocalDateWords(vpaLastNightTs(info.periodEnd), v.timezone || vpaTimezoneFromPostcode(v.postcode)) : null,
       /* Off after leaving (the self-serve restart, INBOX 54.3): the page offers to bring it back, not to "keep" it. */
       left: v.status === 'suspended' && VPB_RESTART_REASONS.indexOf(String(v.suspended_reason || '')) !== -1,
     };
@@ -18934,14 +18940,17 @@ function vpaLocalDateWords(ts, tz) {
    /add-card ends at 11:59:59pm BRISBANE, which in daylight saving is already 12:59:59am the NEXT day in Sydney, Melbourne
    and Hobart (12:29:59am in Adelaide). The venue keeps playing until the first 3am on its own clock after the end
    (vpaEndAfterLastNight marks it, the game Worker's sweepEndingVenues switches it off at 3 to 5am local), so its last
-   night is the evening BEFORE that 3am. One second before 3 hours before the end lands on that evening's date on every
+   night is the evening BEFORE that 3am. One second before 5 hours before the end lands on that evening's date on every
    clock: an 11:59:59pm Brisbane end is that same day everywhere in Australia, an end at 00:00 Brisbane is the day
-   before (off at 3am that morning), a checkout end at 10:19am Wednesday is Wednesday. Every day, date and due day
-   for "your last day" (last-day email, cancel confirmation, cancel answer, HQ) is named from this.
-   Known edge: an end between 3am and 6am local depends on which hourly sweep sees it first (rare, checkout path only). */
+   before (off at 3am that morning), a checkout end at 10:19am Wednesday is Wednesday. FIVE hours, not three (re-check
+   of INBOX 1077): the sweep's window is 3, 4 and 5am, so an end between 3am and 5am local is switched off that same
+   morning and its last night is the evening before. Every day, date and due day for "your last day" (last-day email,
+   cancel confirmation, cancel answer, HQ, billing page, first-month card-trial words) is named from this.
+   Known edge: an end in the 42 seconds after the 5am cron run (5:00:00 to 5:00:42 local) is switched off that morning
+   but named that day (checkout path only, a card added at 5am). */
 function vpaLastNightTs(endTs) {
   const t = parseInt(endTs, 10);
-  return t > 0 ? t - 3 * 3600 - 1 : endTs;
+  return t > 0 ? t - 5 * 3600 - 1 : endTs;
 }
 /* THE LAST-DAY EMAIL'S DUE DATE (INBOX 722, 19 Nov 2026): two days before the last day, moved back to the Friday when
    that is a Saturday or Sunday. Plain dates (YYYY-MM-DD, the venue's own calendar), so no clock and no timezone here. */
