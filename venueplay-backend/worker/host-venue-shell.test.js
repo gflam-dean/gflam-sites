@@ -208,7 +208,7 @@ function texts() { return LOG.filter(function (l) { return /sms|twilio|messageme
     v.host_account_id === HA && v.founding_id == null && v.group_id == null && payers(v) === 1, v);
   check('the prospect defaults: 10 players, the clock from the postcode, state, suburb, postcode, pub',
     v.max_players === 10 && v.timezone === 'Australia/Brisbane' && v.au_state === 'QLD' && v.suburb === 'Miami' && v.postcode === '4220' && v.venue_kind === 'pub' && v.entity_type === 'for_profit', v);
-  check('...paid entry off, and a real shell waits for section 6 (terms_required, no acceptance)', v.paid_entry_enabled === false && v.terms_required === true && v.compliance_accepted_at === null, v);
+  check('...paid entry off, and a real shell is NOT held for section 6 (Dean Q1 (b), builds/row-host-q1-3dec: terms_required false, no acceptance)', v.paid_entry_enabled === false && v.terms_required === false && v.compliance_accepted_at === null, v);
   check('...a real TV address (no test- in it)', v.slug === 'the-shell-tavern' && s1.body.shell.slug === 'the-shell-tavern', v.slug);
   check('...its default settings row and one Main screen', DB.vp_venue_settings.filter(function (r) { return r.venue_id === v.id; }).length === 1
     && DB.vp_screens.filter(function (r) { return r.venue_id === v.id && r.name === 'Main screen'; }).length === 1, [DB.vp_venue_settings, DB.vp_screens]);
@@ -225,7 +225,7 @@ function texts() { return LOG.filter(function (l) { return /sms|twilio|messageme
     mk.length === 1 && mk[0].venue_id === v.id && mk[0].detail.request_id === RQ1 && mk[0].detail.real === true && mk[0].detail.slug === v.slug && mk[0].actor === ADMIN
     && audit('host_shell_venue_made').length === 1 && audit('host_shell_venue_made')[0].target === 'venue:' + v.id && audit('venue_marked_test').length === 0, [mk, DB.vp_admin_audit]);
   check('...and the link\'s own audit row (venue-link\'s one copy)', ev('host_venue_linked').length === 1 && ev('host_venue_linked')[0].venue_id === v.id, ev('host_venue_linked'));
-  check('...the answer says its games wait for section 6', s1.body.shell.held === true && /section 6 of the Terms/.test(s1.body.held_words), s1.body);
+  check('...the answer does not say its games wait (not held, no held words: Q1 (b))', s1.body.shell.held === false && s1.body.held_words === undefined, s1.body);
   var me = await call('/host-plan/me', {}, HOSTA);
   check('the venue is on the host\'s OWN page', me.status === 200 && me.body.venues.length === 1 && me.body.venues[0].venue_id === v.id && me.body.venues[0].name === 'The Shell Tavern', me.body);
   var ls = await call('/admin/host-plan/list', {}, ADMIN);
@@ -384,8 +384,8 @@ function texts() { return LOG.filter(function (l) { return /sms|twilio|messageme
   check('"yes": the page sends exactly the form (real true, the games, the teams, a request id) and the pub is made and linked',
     sentMade().length === 1 && SENT[0].path === '/admin/host-plan/venue-shell' && SENT[0].body.real === true && SENT[0].body.postcode === '4221' && SENT[0].body.games.join() === 'trivia'
     && SENT[0].body.team_count === 6 && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(SENT[0].body.request_id) && active(pv.id).length === 1, SENT);
-  check('...and says what was made, its TV address, the card and that its games wait for section 6',
-    /^Made Page Pub \(Palm Beach, TV address page-pub\) and put it on the plan\. Hosted by card made\. Its games wait until section 6/.test(T.S.msg[HA].text) && T.S.msg[HA].bad === false, T.S.msg[HA]);
+  check('...and says what was made, its TV address and the card, and NO "games wait" line (a real shell is not held: Q1 (b))',
+    /^Made Page Pub \(Palm Beach, TV address page-pub\) and put it on the plan\. Hosted by card made\.$/.test(T.S.msg[HA].text) && !/section 6/.test(T.S.msg[HA].text) && T.S.msg[HA].bad === false, T.S.msg[HA]);
   var firstReq = SENT[0].body.request_id; SENT = [];
   await click({ 'data-vph-act': 'shell', 'data-host': HA, 'data-name': 'Quiz Co A' }, HA);
   check('a second tap on the same filled form: a NEW request id (the first went through), refused as the same pub, red',
@@ -630,8 +630,14 @@ function texts() { return LOG.filter(function (l) { return /sms|twilio|messageme
   var ls8 = await call('/admin/host-plan/list', {}, ADMIN);
   var vs8 = (((ls8.body.hosts || []).filter(function (h) { return h.id === HA; })[0] || {}).venues || []);
   var realRow = vs8.filter(function (x) { return x.name === 'The Shell Tavern'; })[0] || {}, testRow = vs8.filter(function (x) { return x.name === 'Test Bill Pub'; })[0] || {};
-  check('S6 HQ list: the real shell is Real and held for section 6, the test shell is Test and not held',
-    realRow.test === false && realRow.held === true && testRow.test === true && testRow.held === false, vs8);
+  check('S6 HQ list: the real shell is Real and NOT held (Q1 (b)), the test shell is Test and not held',
+    realRow.test === false && realRow.held === false && testRow.test === true && testRow.held === false, vs8);
+  // A shell made BEFORE Q1 (b) still carries terms_required true (main clears those by hand): HQ still tags it held.
+  DB.vp_venues.forEach(function (x) { if (x.name === 'The Shell Tavern') x.terms_required = true; });
+  var ls8o = await call('/admin/host-plan/list', {}, ADMIN);
+  var oldRow = ((((ls8o.body.hosts || []).filter(function (h) { return h.id === HA; })[0] || {}).venues || []).filter(function (x) { return x.name === 'The Shell Tavern'; })[0] || {});
+  check('...a shell made before Q1 (b) (terms_required still true, nothing accepted) is still tagged held in HQ', oldRow.test === false && oldRow.held === true, oldRow);
+  DB.vp_venues.forEach(function (x) { if (x.name === 'The Shell Tavern') x.terms_required = false; });
   var me8 = await call('/host-plan/me', {}, HOSTA);
   check('...the host\'s own page carries no tags (HQ only)', me8.status === 200 && me8.body.venues.every(function (x) { return x.test === undefined && x.held === undefined; }), me8.body.venues);
   var tg = T.venueTags({ test: false, held: true }) + '|' + T.venueTags({ test: true, held: false }) + '|' + T.venueTags({});

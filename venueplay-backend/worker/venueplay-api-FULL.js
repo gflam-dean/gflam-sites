@@ -36,7 +36,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '3 Dec 2026, 18:22 · 3ea537c3';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '3 Dec 2026, 21:34 · d7177fe2';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -32856,17 +32856,21 @@ async function vphAdminVenueAccess(request, env, json) {
        - REAL OR TEST IS ASKED, never assumed ("real" must be true or false). A real one is a customer venue: counted in
          HQ > Insights like any other. A test one gets a test- TV address and HQ's own test mark, so every count leaves
          it out (vprTestVenueIds), the way Test Alpha is left out;
-       - section 6 of the Terms (the venue's responsibilities): a REAL shell is made with terms_required, so no game starts
-         there until it is accepted (VPH_SHELL_TERMS_REQUIRED). Who accepts it at a pub with no owner is Dean's and legal's
-         answer (the console's own acceptance takes an owner or a manager); until then a real shell is made, linked and
-         its TV pairs, and its games wait. A test shell is not held (it is ours).
+       - section 6 of the Terms (the venue's responsibilities): Dean's Q1 option (b) (builds/row-host-q1-3dec): trivia and
+         musical bingo are not gaming, so a REAL shell is made with terms_required FALSE and its host's games start (the
+         shell has no owner, and /account/compliance-accept takes only an owner or a manager, so a held shell could never
+         run a night). VPH_SHELL_TERMS_REQUIRED = true puts the old hold back for NEW shells only. Nothing else moves:
+         HQ's Set up a prospect still makes its venue with terms_required true; a shell made before this keeps its
+         row as it is (main clears those by hand: builds/row-host-q1-3dec/shells-with-terms-READONLY.sql); the tick
+         itself (compliance_accepted_at) is still written the same way if an owner ever accepts it. A test shell is
+         never held (it is ours).
      ONE PUB, ONCE: the same name at the same postcode (vpVenueMatch, the shared venue-match rule; 'unsure' too), or in
      the same suburb, is refused with a plain sentence that says what it already is and its venue id, or, when it is this very request again (request_id on its audit row), the
      same venue is answered and the link finished: a retry never makes a second venue. A venue with its own account or a
      group is never made or moved here (venue-link's own refusals still stand after the make). Before 247: 503, nothing
      made. */
 const VPH_SHELL_STATES = ['QLD', 'NSW', 'ACT', 'VIC', 'TAS', 'SA', 'WA', 'NT'];
-const VPH_SHELL_TERMS_REQUIRED = true;
+const VPH_SHELL_TERMS_REQUIRED = false;
 const VPH_SHELL_NEEDS_247 = 'Making a pub for a host needs database change 247 (one billing parent) first. Nothing was made.';
 const VPH_SHELL_HELD_WORDS = 'Its games wait until section 6 of the Terms is accepted for it (who accepts it at a host\'s pub is Dean\'s answer).';
 function vphShellSuburb(v) {
