@@ -1360,7 +1360,7 @@
   "counted_by": "lines"
  },
  "tools/test-one-click-signin.js": {
-  "checks": 108,
+  "checks": 110,
   "counted_by": "lines"
  },
  "tools/test-one-room-one-identity.js": {
@@ -1760,7 +1760,7 @@
   "counted_by": "lines"
  },
  "tools/test-support-hours-884.js": {
-  "checks": 98,
+  "checks": 101,
   "counted_by": "lines"
  },
  "tools/test-ta-match.js": {

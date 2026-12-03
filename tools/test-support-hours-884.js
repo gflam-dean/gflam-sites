@@ -200,7 +200,7 @@ async function main() {
   print('The wording of the JSON messages the console shows (read from the shipped code, one hours reference each)');
   [
     ['more than 200 players: call us', /call us on ' \+ VP_SUPPORT_PHONE\.replace\(\/ \/g, '\\u00a0'\) \+ '\. ' \+ VP_SUPPORT_HOURS_LINE \}/],
-    ['could not send that just now (two places)', /We could not send that just now\. Call us on 07 5228 3667, press 2\. ' \+ VP_SUPPORT_HOURS_LINE \}/g],
+    ['could not send that just now (two places; INBOX 1104: no "press 2", the number once, in the line)', /We could not send that just now\. ' \+ VP_SUPPORT_HOURS_LINE \}/g],
     ['restart gate: more than 90 days (JSON refusal)', /and we will set you up again\. ' \+ VP_SUPPORT_HOURS_LINE, \{ held: true \}/],
     ['held: only the JSON caller adds the line (the add-card PAGE already has it under its number)', /if \(held\) return json\(\{ error: held \+ ' ' \+ VP_SUPPORT_HOURS_LINE, held: true \}, 410\)/],
     ['held: vpbProspectHeld itself carries no line', /and we will set you up again\.';\n\}\n\/\* The first moment/],
@@ -221,10 +221,10 @@ async function main() {
   var EXCEPTIONS = [
     ['venueplay-backend/worker/venueplay-api-FULL.js', "page('That link has not worked', 'Call us on 07 5228 3667 and we will sort it out for you.'", 'cancel page: its FOOT (the same line) ends the page'],
     ['venueplay-backend/worker/venueplay-api-FULL.js', "page('We could not check just now', 'Nothing has been cancelled. Please try this link again in a few minutes, or call us on 07 5228 3667 and we will sort it out for you.'", 'cancel page (843 card check unavailable): its FOOT (the same line) ends the page'],
-    ['venueplay-backend/worker/venueplay-api-FULL.js', "page('That has not gone through', 'Call us on 07 5228 3667, press 2, and we will sort it out for you.'", 'cancel page: its FOOT (the same line) ends the page'],
+    ['venueplay-backend/worker/venueplay-api-FULL.js', "page('That has not gone through', 'Call us on 07 5228 3667 and we will sort it out for you.'", 'cancel page: its FOOT (the same line) ends the page'],
     ['venueplay-backend/worker/venueplay-api-FULL.js', 'function vpaFootPhone(after, color) {', 'the tappable number helper\'s declaration; its callers add the line'],
     ['venueplay-backend/worker/venueplay-api-FULL.js', "left, so the account is on hold and cannot be restarted from here. Call us on ' + VP_SUPPORT_PHONE + ' or email support@venueplay.com.au and we will set you up again.';", 'vpbProspectHeld: its two callers add the line once (the add-card page has it under its number; the JSON caller adds it)'],
-    ['venueplay/prospect/cancel/index.html', 'That did not go through. Please try again, or call us on 07 5228 3667, press 2.', 'cancel page error fallbacks: the page foot (the Worker\'s FOOT) already shows the line, so adding it here showed it twice'],
+    ['venueplay/prospect/cancel/index.html', 'That did not go through. Please try again, or call us on 07 5228 3667.', 'cancel page error fallbacks: the page foot (the Worker\'s FOOT) already shows the line, so adding it here showed it twice'],
     ['venueplay-backend/worker/venueplay-api-FULL.js', "const VP_SUPPORT_PHONE = '07 5228 3667';", 'the number\'s own definition'],
     ['venueplay-backend/worker/venueplay-api-FULL.js', "+ VP_SUPPORT_PHONE + '</a>' + (after || '') + '</span>';", 'the tappable number helper; the callers add the line'],
     ['venueplay-backend/worker/venueplay-api-FULL.js', "html).replace(/\\{\\{support_phone\\}\\}/g, VP_SUPPORT_PHONE)", 'the template filler'],
@@ -323,6 +323,17 @@ async function main() {
   check('the PartyPlay copy of vp-help.js is the same file (the twin)', VH === PH);
   var pub = readFile('venueplay/help.html');
   check('the public /help page: no number, no tel: link, no hours line', pub.indexOf('5228') === -1 && pub.indexOf('tel:') === -1 && pub.indexOf('Need a hand? Call us on') === -1 && pub.indexOf(HOURS_WORDS) === -1, 'has it');
+  /* INBOX 1104 (4 Dec 2026): the cancel page errors (the Worker's page and the venueplay.com.au page) and the keep / transfer
+     JSON errors: no "press 2" (the game-night key, wrong in a cancel or card question) and the number ONCE per message. */
+  var WNC = WSRC.replace(/\/\*[\s\S]*?\*\//g, ' ');
+  check('INBOX 1104: the Worker\'s cancel page "That has not gone through" (keep, transfer): no "press 2", the number once',
+    count(WNC, "page('That has not gone through', 'Call us on 07 5228 3667 and we will sort it out for you.')") === 2 && WNC.indexOf('press 2, and we will') === -1);
+  check('INBOX 1104: the keep / transfer JSON errors: no "press 2", the number once (in the help line)',
+    count(WNC, "json({ error: 'We could not send that just now. ' + VP_SUPPORT_HOURS_LINE }, 503)") === 2 && WNC.indexOf("press 2. ' + VP_SUPPORT_HOURS_LINE") === -1
+    && count('We could not send that just now. ' + __HOURS_LINE, NUMBER) === 1);
+  var cPg = cPage.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/<!--[\s\S]*?-->/g, ' ');
+  check('INBOX 1104: the cancel page file: no "press 2", and its three error lines show the number once each',
+    !/press\s*2/i.test(cPg) && count(cPg, '"That did not go through. Please try again, or call us on 07 5228 3667."') === 3 && count(cPg, NUMBER) === 3, count(cPg, NUMBER));
   var faq = readFile('venueplay/data/help-faq.json');
   check('the FAQ file is unchanged in spirit: the venue answer keeps its number and "press 2", and holds no hours line (the console adds it under the answer)', faq.indexOf('call 07 5228 3667 and press 2.') !== -1 && faq.indexOf(HOURS_WORDS) === -1);
   ['venueplay/index.html', 'venueplay/nsw.html', 'venueplay/terms.html', 'venueplay/privacy.html'].forEach(function (f) {

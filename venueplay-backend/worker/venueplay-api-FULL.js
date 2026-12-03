@@ -8639,7 +8639,7 @@ async function vpaProspectCancel(request, env, json) {
   /* "Keep the basics" while its plan switch is off (Dean, 10 Nov 2026, INBOX 149): a help request to HQ, nothing cancelled. */
   if (postedForm.action === 'keep') {
     try { await vpaKeepTicket(env, v, { name: prow.contact_name || '', email: prow.email || '', phone: prow.phone || '' }, postedWhy); }
-    catch (e) { return page('That has not gone through', 'Call us on 07 5228 3667, press 2, and we will sort it out for you.'); }
+    catch (e) { return page('That has not gone through', 'Call us on 07 5228 3667 and we will sort it out for you.'); }
     await vpaAudit(env, { actorId: null, label: 'the venue (cancel link)' }, 'keep_plan_requested', 'venue:' + v.id, { name: v.name });
     return asJson && json ? json({ ok: true, state: 'keep_sent', title: 'Thanks, we\u2019ll be in touch',
       text: 'We have your request to move ' + (v.name || 'your venue') + ' to Keep the basics. We will contact you to set it up. Nothing has been cancelled.', foot: FOOT })
@@ -8650,7 +8650,7 @@ async function vpaProspectCancel(request, env, json) {
     const nw = vpaTransferFields(postedForm);
     if (nw.error) return (asJson && json) ? json({ ok: false, state: 'transfer_bad', error: nw.error }, 400) : page('One more thing', vpaEsc(nw.error));
     try { await vpaTransferTicket(env, v, { name: prow.contact_name || '', email: prow.email || '', phone: prow.phone || '' }, nw); }
-    catch (e) { return page('That has not gone through', 'Call us on 07 5228 3667, press 2, and we will sort it out for you.'); }
+    catch (e) { return page('That has not gone through', 'Call us on 07 5228 3667 and we will sort it out for you.'); }
     await vpaAudit(env, { actorId: null, label: 'the venue (cancel link)' }, 'transfer_requested', 'venue:' + v.id, { name: v.name });
     return asJson && json ? json({ ok: true, state: 'transfer_sent', title: 'Thanks, we\u2019ll be in touch',
       text: 'We have your request to hand ' + (v.name || 'your venue') + ' to its new owner. We will contact you and them to move it across. Nothing has been cancelled.', foot: FOOT })
@@ -19047,7 +19047,7 @@ async function vpbKeepRequest(request, env, json) {
   if (!venue) return json({ error: 'That venue is not on your account.' }, 403);
   let t;
   try { t = await vpaKeepTicket(env, venue, { name: o.account.contact_name || '', email: o.account.email || o.account.contact_email || '', phone: '' }, vpaCancelReasonOf(b, false)); }
-  catch (e) { return json({ error: 'We could not send that just now. Call us on 07 5228 3667, press 2. ' + VP_SUPPORT_HOURS_LINE }, 503); }
+  catch (e) { return json({ error: 'We could not send that just now. ' + VP_SUPPORT_HOURS_LINE }, 503); }
   await vpaAudit(env, { actorId: null, label: 'the venue (cancel screen)' }, 'keep_plan_requested', 'venue:' + venue.id, { name: venue.name, ticket_no: t && t.ticket_no });
   return json({ ok: true, ticket_no: t && t.ticket_no });
 }
@@ -19065,7 +19065,7 @@ async function vpbTransferRequest(request, env, json) {
   if (nw.error) return json({ error: nw.error }, 400);
   let t;
   try { t = await vpaTransferTicket(env, venue, { name: o.account.contact_name || '', email: o.account.email || o.account.contact_email || '', phone: '' }, nw); }
-  catch (e) { return json({ error: 'We could not send that just now. Call us on 07 5228 3667, press 2. ' + VP_SUPPORT_HOURS_LINE }, 503); }
+  catch (e) { return json({ error: 'We could not send that just now. ' + VP_SUPPORT_HOURS_LINE }, 503); }
   await vpaAudit(env, { actorId: null, label: 'the venue (cancel screen)' }, 'transfer_requested', 'venue:' + venue.id, { name: venue.name, ticket_no: t && t.ticket_no });
   return json({ ok: true, ticket_no: t && t.ticket_no });
 }

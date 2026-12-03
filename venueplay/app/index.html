@@ -1313,9 +1313,11 @@
   var TEXT_AU_ONLY="Sign-in texts only go to Australian mobile numbers (starting 04). "+
     "This number cannot get a sign-in code. "+SUPPORT_HOURS_LINE;
   var PREFILL_E164="";
+  /* INBOX 1104 (4 Dec 2026): no "(press 2)" (2 is the game-night key, wrong in a sign-in) and the number ONCE per message:
+     the help line carries it, a tel: link here because these two lines are HTML. */
   var WRONG_NUMBER_LINES={
-    changed: "That's not the number we have for your venue. <span class=\"wnlink\" id=\"useOursBtn\" role=\"button\" tabindex=\"0\">Use that one</span>, or call us on <a href=\"tel:+61752283667\">07 5228 3667</a> (press 2) to change it. "+SUPPORT_HOURS_LINE,
-    help: "That's the number we have for your venue. If it's not yours, call us on <a href=\"tel:+61752283667\">07 5228 3667</a> (press 2) to change it. "+SUPPORT_HOURS_LINE
+    changed: "That's not the number we have for your venue. <span class=\"wnlink\" id=\"useOursBtn\" role=\"button\" tabindex=\"0\">Use that one</span>, or call us to change it. "+SUPPORT_HOURS_LINE.replace("07 5228 3667","<a href=\"tel:+61752283667\">07 5228 3667</a>"),
+    help: "That's the number we have for your venue. If it's not yours, call us to change it. "+SUPPORT_HOURS_LINE.replace("07 5228 3667","<a href=\"tel:+61752283667\">07 5228 3667</a>")
   };
   function wrongNumberLine(kind){
     var box=$("wrongNum"); if(!box) return;
@@ -1339,9 +1341,9 @@
      wait a minute. None of them sends a code. */
   var SHORT_ATTACH_WORDS={
     busy: "Something went wrong. Wait a minute and try again.",
-    used: "This link has already been used. Sign in with the number we have for your venue, or call us on 07 5228 3667 (press 2). "+SUPPORT_HOURS_LINE,
-    has_mobile: "We already have a mobile for your venue. Sign in with that number, or call us on 07 5228 3667 (press 2) to change it. "+SUPPORT_HOURS_LINE,
-    emailed: "We've emailed a sign-in link to the email address on this account. Tap it to sign in, then add your mobile. Nothing there? Check junk, or call us on 07 5228 3667 (press 2). "+SUPPORT_HOURS_LINE
+    used: "This link has already been used. Sign in with the number we have for your venue. "+SUPPORT_HOURS_LINE,
+    has_mobile: "We already have a mobile for your venue. Sign in with that number, or call us to change it. "+SUPPORT_HOURS_LINE,
+    emailed: "We've emailed a sign-in link to the email address on this account. Tap it to sign in, then add your mobile. Nothing there? Check junk. "+SUPPORT_HOURS_LINE
   };
   function shortAttachVerdict(status, j){
     j=j||{};

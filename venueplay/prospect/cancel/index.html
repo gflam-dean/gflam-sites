@@ -214,12 +214,12 @@
       .then(function (a) {
         mainEl.disabled = false;
         if (a && (a.state === "transfer_sent" || a.state === "keep_sent")) { show({ state: "done", title: a.title, text: a.text, foot: a.foot }); return; }
-        $("err").textContent = (a && a.error) || "That did not go through. Please try again, or call us on 07 5228 3667, press 2.";
+        $("err").textContent = (a && a.error) || "That did not go through. Please try again, or call us on 07 5228 3667.";
         $("err").className = "err";
       })
       .catch(function () {
         mainEl.disabled = false;
-        $("err").textContent = "That did not go through. Please try again, or call us on 07 5228 3667, press 2.";
+        $("err").textContent = "That did not go through. Please try again, or call us on 07 5228 3667.";
         $("err").className = "err";
       });
   });
@@ -238,7 +238,7 @@
       })
       .catch(function () {
         resumeEl.disabled = false;
-        $("err").textContent = "That did not go through. Please try again, or call us on 07 5228 3667, press 2.";
+        $("err").textContent = "That did not go through. Please try again, or call us on 07 5228 3667.";
         $("err").className = "err";
       });
   });
