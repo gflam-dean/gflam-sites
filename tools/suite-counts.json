@@ -1724,7 +1724,7 @@
   "counted_by": "lines"
  },
  "tools/test-signin-in-thread.js": {
-  "checks": 123,
+  "checks": 139,
   "counted_by": "lines"
  },
  "tools/test-signing-15-oct.js": {

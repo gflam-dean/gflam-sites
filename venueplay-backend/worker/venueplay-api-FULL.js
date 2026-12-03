@@ -1957,6 +1957,33 @@ async function vpaVenuesForEmail(env, addr) {
    because it matches what Resend reports back, not what we typed. */
 const VPA_LEAVING_SUBJECT = /last day on VenuePlay|cancellation is confirmed/i;
 
+/* THE WELCOME'S DELIVERY FROM THE WEBHOOK (INBOX 1069). Only an event whose email_id is a prospect welcome's
+   resend_id is kept; any other id is ignored. What is kept is three things in detail.delivery: the state, the
+   event's type and its time. Never the address, the subject or the body.
+     RANK  bounced and complained (3) beat delivered (2), which beats delayed (1). An event never replaces a
+           higher one, so a "delivered" that arrives after the bounce (Resend does not promise order) cannot
+           hide it, and a repeat of the same event changes nothing (the first time is kept).
+   A bounce is also written to vp_admin_audit by the code below, as before, and HQ still reads that, so even
+   two events racing on this row cannot make a bounced welcome look delivered. */
+const VPA_WELCOME_DELIVERY_RANK = { 'email.delivery_delayed': 1, 'email.delivered': 2, 'email.bounced': 3, 'email.complained': 3 };
+const VPA_WELCOME_DELIVERY_STATE = { 'email.delivery_delayed': 'delayed', 'email.delivered': 'delivered', 'email.bounced': 'bounced', 'email.complained': 'complained' };
+async function vpaRecordWelcomeDelivery(env, type, ev) {
+  const rank = VPA_WELCOME_DELIVERY_RANK[type];
+  const id = String((ev && ev.data && ev.data.email_id) || '');
+  if (!rank || !/^[A-Za-z0-9_-]{1,100}$/.test(id)) return { ok: false, why: 'no id' };
+  const rows = await vpaSelect(env, 'vp_prospect_welcomes', 'resend_id=eq.' + encodeURIComponent(id) + '&select=id,detail&limit=1');
+  const row = rows && rows[0];
+  if (!row) return { ok: false, why: 'not a welcome' };
+  const detail = (row.detail && typeof row.detail === 'object') ? row.detail : {};
+  const was = detail.delivery && VPA_WELCOME_DELIVERY_RANK[detail.delivery.event];
+  if (was && was >= rank) return { ok: true, kept: detail.delivery.state };
+  const atMs = Date.parse((ev && ev.created_at) || '');
+  const delivery = { state: VPA_WELCOME_DELIVERY_STATE[type], event: type, at: new Date(isFinite(atMs) ? atMs : Date.now()).toISOString() };
+  await fetch(env.SUPABASE_URL + '/rest/v1/vp_prospect_welcomes?id=eq.' + encodeURIComponent(row.id), {
+    method: 'PATCH', headers: vpaHeaders(env), body: JSON.stringify({ detail: Object.assign({}, detail, { delivery: delivery }) }) });
+  return { ok: true, state: delivery.state };
+}
+
 async function vpaHandleResendWebhook(request, env, json) {
   const raw = await request.text();
   const ok = await vpaVerifyResendSig(raw, request.headers, env.RESEND_WEBHOOK_SECRET);
@@ -1966,6 +1993,10 @@ async function vpaHandleResendWebhook(request, env, json) {
   let ev = null;
   try { ev = JSON.parse(raw); } catch (e) { return json({ error: 'bad json' }, 400); }
   const type = String((ev && ev.type) || '');
+  /* A PROSPECT WELCOME'S DELIVERY, ON ITS OWN ROW (INBOX 1069, 3 Dec 2026). Before this, HQ asked Resend
+     GET /emails/<id> for every welcome with the Worker's SEND-ONLY key: every ask was refused (401), quietly,
+     so "check delivery within a day" (Dean, 23 Nov) never worked. Now Resend tells us, and HQ reads the row. */
+  if (VPA_WELCOME_DELIVERY_RANK[type]) await vpaRecordWelcomeDelivery(env, type, ev).catch(() => {});
   /* bounced and complained always matter. delivered matters for ONE thing: the two emails
      that decide whether a venue knows its games are stopping.
 
@@ -7356,29 +7387,22 @@ async function vpaAutopilotThreadSigninLink(request, env, json) {
   return json(out);
 }
 /* WHERE A PROSPECT'S ACCOUNT EMAIL GOT TO, IN PLAIN WORDS (Dean, 5 Nov 2026). Three sources, each said as it is:
-     Resend    the welcome's own record at Resend (GET /emails/{id}, the Worker's full key, never the Mac's
-               send-only one): delivered, bounced, cancelled, still booked, or sent and not confirmed yet.
+     webhook   what Resend's webhook told us about THIS welcome, kept on its row (detail.delivery, written by
+               vpaRecordWelcomeDelivery): delivered, bounced, marked as spam or delayed. Nothing is asked of
+               Resend here: the old GET /emails/{id} used the send-only key and every ask was refused with a
+               401 (INBOX 1069, 3 Dec 2026), so it was removed. No event after VPA_WELCOME_CONFIRM_HOURS (24,
+               Dean's "check delivery within a day", 23 Nov) says "not confirmed: check".
                Resend cannot see a junk folder; nothing can. "Delivered" means their mail server took it.
-     webhook   a bounce the Resend webhook recorded (email_bounced), which also carries the reason.
+     audit     a bounce the Resend webhook recorded (email_bounced), which also carries the reason.
      our link  signin_link_used (vpaProspectTappedLink's record) and their first sign-in.
    Returns { welcome, welcome_at, bounce_domain, bounce_reason, link_opened_at, signed_in_at, words }. */
-const VPA_RESEND_STATE = { delivered: 'delivered', opened: 'delivered', clicked: 'delivered', bounced: 'bounced', complained: 'complained',
-  canceled: 'cancelled', cancelled: 'cancelled', scheduled: 'scheduled', sent: 'sent', queued: 'sent', delivery_delayed: 'delayed', failed: 'failed' };
-async function vpaResendLastEvent(env, id) {
-  if (!id || !env.RESEND_API_KEY) return null;
-  try {
-    const res = await fetch('https://api.resend.com/emails/' + encodeURIComponent(id), { headers: { 'Authorization': 'Bearer ' + env.RESEND_API_KEY } });
-    if (!res || !res.ok) return null;
-    const e = await res.json().catch(() => null);
-    return e && e.last_event ? String(e.last_event).toLowerCase() : null;
-  } catch (_) { return null; }
-}
+const VPA_WELCOME_CONFIRM_HOURS = 24;
 async function vpaProspectDelivery(env, p, w, nowMs) {
   if (w) {
-    // The list's own read keeps to send_at and status; the Resend id and address are read here, for this one.
+    // The list's own read keeps to send_at and status; the address and the webhook's record are read here, for this one.
     try {
-      const full = await vpaSelect(env, 'vp_prospect_welcomes', 'venue_id=eq.' + encodeURIComponent(p.venue_id) + '&select=resend_id,email,send_at,status&order=send_at.desc&limit=1');
-      if (full && full[0]) w = Object.assign({}, w, { resend_id: full[0].resend_id, email: full[0].email });
+      const full = await vpaSelect(env, 'vp_prospect_welcomes', 'venue_id=eq.' + encodeURIComponent(p.venue_id) + '&select=email,send_at,status,detail&order=send_at.desc&limit=1');
+      if (full && full[0]) w = Object.assign({}, w, { email: full[0].email, delivery: (full[0].detail && full[0].detail.delivery) || null });
     } catch (_) {}
   }
   const out = { welcome: 'none', welcome_at: w ? w.send_at : null, bounce_domain: null, bounce_reason: null, link_opened_at: null, signed_in_at: p.last_sign_in_at || null };
@@ -7387,10 +7411,11 @@ async function vpaProspectDelivery(env, p, w, nowMs) {
     if (w.status === 'cancelled') out.welcome = 'cancelled';
     else if (w.status === 'failed') out.welcome = 'failed';
     else if (w.status === 'scheduled' && Date.parse(w.send_at) > nowMs) out.welcome = 'scheduled';
-    else {
-      const ev = await vpaResendLastEvent(env, w.resend_id);
-      out.welcome = ev ? (VPA_RESEND_STATE[ev] || 'sent') : 'unknown';
+    else if (w.delivery && /^(delivered|bounced|complained|delayed)$/.test(w.delivery.state || '')) {
+      out.welcome = w.delivery.state;
+      out.welcome_event_at = w.delivery.at || null;
     }
+    else out.welcome = nowMs - Date.parse(w.send_at) >= VPA_WELCOME_CONFIRM_HOURS * 3600000 ? 'unconfirmed' : 'sent';
   }
   try {
     const targets = ['venue:' + p.venue_id].concat(addr ? ['email:' + addr] : []).map((t) => '"' + t.replace(/"/g, '') + '"').join(',');
@@ -7449,7 +7474,7 @@ async function vpaProspectEmailsAttach(env, p, nowMs) {
     emails.push(chip('welcome', 'Welcome email', d.welcome_at, st, d.signed_in_at ? 'Signed in' : d.link_opened_at ? 'Link opened, not signed in yet'
       : d.welcome === 'bounced' ? 'Bounced' + (d.bounce_domain ? ' at ' + d.bounce_domain : '') : d.welcome === 'complained' ? 'Marked as spam'
       : d.welcome === 'delivered' ? 'Delivered, link not opened' : d.welcome === 'cancelled' ? 'Cancelled, never sent' : d.welcome === 'failed' ? 'Did not send'
-      : d.welcome === 'scheduled' ? 'Booked, not sent yet' : d.welcome === 'delayed' ? 'Delayed at their end' : d.welcome === 'sent' ? 'Sent, not confirmed delivered' : 'Sent, Resend could not say where it got to'));
+      : d.welcome === 'scheduled' ? 'Booked, not sent yet' : d.welcome === 'delayed' ? 'Delayed at their end' : d.welcome === 'sent' ? 'Sent, not confirmed delivered' : d.welcome === 'unconfirmed' ? 'Not confirmed after a day: check' : 'Sent, Resend could not say where it got to'));
   }
   const LABEL = { prospect_nudge_sent: 'Follow-up email', signin_link_sent: 'Sign-in link from HQ', prospect_resend_draft_sent: 'Resend Dean approved' };
   rows.filter((r) => LABEL[r.action]).forEach((r) => {
@@ -7465,7 +7490,7 @@ async function vpaProspectEmailsAttach(env, p, nowMs) {
   p.resend_draft = null;
   if (p.status !== 'not_signed_in' || d.signed_in_at || !addr || (p.link_days_left != null && p.link_days_left <= 0)) return;
   const welcomeBad = /^(bounced|complained|failed)$/.test(d.welcome || '');
-  const welcomeQuiet = /^(delivered|sent|delayed|unknown)$/.test(d.welcome || '') && d.welcome_at
+  const welcomeQuiet = /^(delivered|sent|unconfirmed|delayed|unknown)$/.test(d.welcome || '') && d.welcome_at
     && nowMs - Date.parse(d.welcome_at) >= VPA_RESEND_DRAFT_AFTER_DAYS * 86400000;
   const latest = emails.filter((e) => e.kind !== 'welcome')[0];
   const oldEnough = (e) => nowMs - Date.parse(e.at) >= VPA_RESEND_DRAFT_AFTER_DAYS * 86400000;
@@ -7538,6 +7563,7 @@ function vpaDeliveryWords(d) {
     case 'delivered': return 'Delivered, link not opened yet';
     case 'delayed': return 'Delivery delayed at their end, link not opened yet';
     case 'sent': return 'Sent, not confirmed delivered yet';
+    case 'unconfirmed': return 'Not confirmed delivered after ' + VPA_WELCOME_CONFIRM_HOURS + ' hours: check';
     case 'unknown': return 'Sent, Resend could not say where it got to';
     default: return 'No account email recorded';
   }
@@ -10606,7 +10632,8 @@ async function vpaProspectWelcomeRecord(env, actor, venueId, resendId, sendAtMs,
   try {
     return await vpaInsert(env, 'vp_prospect_welcomes', {
       venue_id: venueId, email: render.email, resend_id: resendId || null, send_at: new Date(sendAtMs).toISOString(),
-      status: status, signin_token_hash: linkHash || null, detail: render,
+      // never an older welcome's delivery: a new email starts with no webhook record (INBOX 1069)
+      status: status, signin_token_hash: linkHash || null, detail: Object.assign({}, render, { delivery: undefined }),
       created_by: actor.actorId || null, created_label: actor.label || null,
     });
   } catch (e) { return null; }
