@@ -796,6 +796,8 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   check("day30 hello@: sent once, Dean's words, their link IN the words where {link} was (and on the button), their stop link, no {gap} left",
     r.status === 200 && sent.length === before + 1 && em.html.indexOf('{link}') === -1 && em.html.indexOf('{stop}') === -1 && /no password needed:<br><a href="(https:\/\/(www\.)?venueplay\.com\.au\/(s\/[A-Z0-9]{12}|app\/go#t=)[^"]*)"[^>]*>\1<\/a><\/p>/.test(em.html)
     && /Open your venueplay/.test(em.html) && /\/stop\/[0-9a-f]{48}/.test(em.html) && em.subject === 'Your venueplay sign-in link', [r.status, em.subject, (em.html || '').replace(/^[\s\S]*?Just a quick/, '').slice(0, 500)]);
+  check('day30 hello@: the junk-folder line under the button, as day 3 (review d30 NICE: pinned; the link-click tag counts it as day 3)',
+    (em.html.match(/data-junk-line="1"/g) || []).length === 1 && /Can&#39;t see it\? Check your junk or spam folder\./.test(em.html), (em.html || '').slice(-600));
   check('day30 hello@: no expiry words, no "90 days", no days left anywhere in the email', !/expir|90 days|days left|\{days\}/i.test(em.html + ' ' + (em.text || '')), (em.html || '').match(/expir[^<]{0,40}|90 days/i));
   check('day30 link NOT dead on arrival: it ends at their 90 days from set-up (60 days from today), never "now"',
     Date.parse(r.body.expires_at) > NOW30 + 59 * 86400000 && Date.parse(r.body.expires_at) <= Date.parse(NV.row().created_at) + 90 * 86400000 + 60000, [r.body.expires_at, NV.row().created_at]);
