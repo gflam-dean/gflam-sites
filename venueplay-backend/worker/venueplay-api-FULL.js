@@ -6511,8 +6511,11 @@ async function vpaAutopilotQuietProspects(request, env, json) {
   (d.prospects || []).forEach((p) => { deliveryOf[p.venue_id] = p.delivery || null; });
   quiet.forEach((q) => { q.delivery = deliveryOf[q.venue_id] || null; });
   /* DEAN'S PROSPECT PROCESS (INBOX 1015): the signed-in first-month rows for the Mac's day6 and save3, only behind the switch. */
-  if (vpaProcessOn(env)) return json({ ok: true, prospects: quiet, link_days: VPA_PROSPECT_LINK_DAYS, journey: VPA_JOURNEY_FLAG,
-    process_flag: VPA_PROCESS_FLAG, standard_rate: VPA_STANDARD_RATE, process: await vpaProcessRows(env, d, stops) });
+  if (vpaProcessOn(env)) {
+    await vpaNeverInbound(env, quiet);   // INBOX 1053: day 30 to 68 rows carry their latest mail in (a hello@ reply stops day 60)
+    return json({ ok: true, prospects: quiet, link_days: VPA_PROSPECT_LINK_DAYS, journey: VPA_JOURNEY_FLAG,
+      process_flag: VPA_PROCESS_FLAG, standard_rate: VPA_STANDARD_RATE, never_steps: VPA_NEVER_STEPS, process: await vpaProcessRows(env, d, stops) });
+  }
   return json({ ok: true, prospects: quiet, link_days: VPA_PROSPECT_LINK_DAYS, journey: VPA_JOURNEY_FLAG });
 }
 /* THE SAME FOLLOW-UP BY TEXT (Dean, 3 Nov 2026): "if the prospect's mobile came with the lead, ALSO text them
@@ -6595,7 +6598,10 @@ async function vpaAutopilotProspectNudgeSms(request, env, json) {
      'yes_reply' only labels it, so the audit and HQ can tell the welcome text from a later nudge. */
   const purpose = b.purpose === 'yes_reply' ? 'yes_reply' : 'nudge';
   if (vpaRetiredStep(b.step)) return json({ error: VPA_RETIRED_STEP_WORDS, retired_step: true }, 400);
+  const never = vpaNeverStep(b.step);   // INBOX 1053: day30 / day60, only with the process switch on
+  if (never && !vpaProcessOn(env)) return json({ error: 'The ' + b.step + ' text is not on this Worker (VPA_PROSPECT_PROCESS), so nothing was sent.' }, 404);
   const text = String(b.text || '').replace(/\s+/g, ' ').trim();
+  if (never && !vpaNeverSmsOk(text)) return json({ error: 'The ' + b.step + " text must be Dean's approved words exactly (INBOX 1053), with {link} and {stop} once each." }, 400);
   if (vpaStepWithoutDays(b.step) && /\{(days|expires)\}/.test(text)) return json({ error: 'The ' + b.step + ' text must not carry {days} or {expires}: the Worker adds no link-days sentence.' }, 400);
   if (text.indexOf('{link}') < 0 || !/venueplay/.test(text) || !vpaOnbSmsHasOptOut(text) || /[\u2014\u2013]/.test(text) || text.length > VPA_NUDGE_SMS_MAX) {
     return json({ error: 'The text must name venueplay, carry {link} and an opt-out link ({stop}), have no long dash, and be under ' + VPA_NUDGE_SMS_MAX + ' characters.' }, 400);
@@ -6635,6 +6641,13 @@ async function vpaAutopilotProspectNudgeSms(request, env, json) {
   const win = await vpaProspectLinkWindow(env, venueId);
   if (win && win.ended) return await refuse('Their ' + VPA_PROSPECT_LINK_DAYS + ' days from setup ended ' + vpaBneDateWords(win.end) + ', so no text was sent. Press Start a fresh ' + VPA_PROSPECT_LINK_DAYS + ' days in HQ to give them a new link.', 409, { ended: true });
   if (await vpaProspectTappedLink(env, venueId, win ? win.from : NaN)) return await refuse('They have opened their sign-in link since, so no text was sent.');
+  let neverLock = null;
+  if (never) {
+    const c = await vpaNeverClaim(env, 'sms', b.step, venueId, p.state, refuse);
+    if (c.refused) return c.refused;
+    if (!c.lock) return json(c.res, c.status);
+    neverLock = c.lock;
+  }
   let token, minted;
   try { minted = (await vpaProspectOneLink(env, venueId, authUserId, { win: win })) || await vpaMintSigninLinkFor(env, authUserId, venueId, Date.now(), win ? win.end : null); token = minted.token; }
   catch (e) { return json({ error: 'Sign-in links need migration 123, which is not on this database.' }, 503); }
@@ -6654,6 +6667,7 @@ async function vpaAutopilotProspectNudgeSms(request, env, json) {
     return json({ error: 'The text did not send (the SMS provider said ' + (r.status || 'nothing') + '). Nothing reached them.' }, 502);
   }
   await vpaAudit(env, actor, 'prospect_nudge_sms_sent', 'venue:' + venueId, { name: p.name, to_last3: to.slice(-3), id: r.id || undefined, purpose: purpose });
+  if (neverLock) await vpaAudit(env, actor, 'prospect_never_sms_sent', neverLock, { venue_id: venueId, step: b.step, name: p.name, to_last3: to.slice(-3) });
   return json({ ok: true, to_last3: to.slice(-3), purpose: purpose });
 }
 /* ========================================================================
@@ -6676,6 +6690,54 @@ async function vpaAutopilotProspectNudgeSms(request, env, json) {
 function vpaProcessOn(env) { return !!(env && String(env.VPA_PROSPECT_PROCESS || '') === '1'); }
 const VPA_PROCESS_FLAG = '2dec';
 const VPA_PROCESS_STEPS = ['day6', 'save3'];
+/* DAY 30 AND DAY 60 (Dean 3 Dec 2026, INBOX 1053; his yes INBOX 1054: "EXACTLY as written"). A prospect who NEVER signs in gets the
+   same words on day 30 and on day 60 from set-up: the email (their Instantly thread from the Mac, or hello@ through the nudge route
+   for a prospect HQ set up by hand) and a text (nudge-sms), each with a fresh sign-in link and ONCE EVER per step per venue, in the
+   send window, Dean's words exactly (vpaNeverEmailOk / vpaNeverSmsOk). The link is the prospect's own window (90 days from set-up,
+   VPA_PROSPECT_LINK_DAYS), so on day 30 it has 60 days left and on day 60 30 days; the words never say so. Behind the same
+   switch: off, these two steps get a 404 on both routes (nothing sent; the Mac waits) and the quiet list does not offer them. */
+const VPA_NEVER_STEPS = ['day30', 'day60'];
+const VPA_NEVER_INBOUND_DAYS = [30, 68];      // quiet rows this old carry last_inbound_at: a hello@ reply to day 30 stops day 60
+function vpaNeverStep(step) { return VPA_NEVER_STEPS.indexOf(String(step || '')) !== -1; }
+/* The help line as the words print it (07 5228 3667), from VP_SUPPORT_TEL: never a second copy of the number. */
+function vpaNeverTel() { const d = '0' + String(VP_SUPPORT_TEL).replace(/\D/g, '').slice(2); return d.slice(0, 2) + ' ' + d.slice(2, 6) + ' ' + d.slice(6); }
+/* Dean's email words, from hello@ (the Mac's hello_words): "Hi <first>," ... "your link for <venue> again" ... {link} on its own line ...
+   the help line ... the hello@ opt-out line ({stop}) ... "Cheers," and the account manager's signature. Nothing else, nothing more. */
+function vpaNeverEmailOk(text) {
+  const tel = vpaDeanEsc(vpaNeverTel());
+  return new RegExp("^Hi [^\\n{}]{1,60},\\n\\nJust a quick reminder that you haven't signed in to venueplay yet\\. Here's your link for [^\\n{}]{1,120} again, "
+    + "it signs you straight in, no password needed:\\n\\{link\\}\\n\\nSing out if you need a hand: just reply here, or call us on " + tel
+    + ", Monday to Friday, 9am to 5pm \\(Brisbane time\\)\\.\\n\\nDon't want these reminders\\? \\{stop\\}\\n\\nCheers,\\n[^\\n{}]{1,60}(\\nvenueplay)?\\nvenueplay\\.com\\.au$").test(String(text));
+}
+/* Dean's text words (spaces already collapsed by the route): {link} for their sign-in link, {stop} for their opt-out link. */
+function vpaNeverSmsOk(text) {
+  const tel = vpaDeanEsc(vpaNeverTel());
+  return new RegExp("^venueplay: Hi [^,{}]{1,40}, just a reminder you haven't signed in yet\\. Your sign-in link: \\{link\\} We've emailed it too, check junk\\. "
+    + "Need help\\? Call " + tel + "\\. Opt out: \\{stop\\}$").test(String(text));
+}
+/* ONCE EVER per step per venue (look, then claim; a failed look or claim sends nothing), the send window at the venue. null = go on. */
+async function vpaNeverClaim(env, what, step, venueId, state, refuse) {
+  if (vpaInSendWindow(Date.now(), state) !== true) return { res: { error: 'Outside the send window at the venue. Nothing was sent; it stays queued.', held: true }, status: 503 };
+  const lock = 'never-' + what + ':' + step + ':' + venueId;
+  const done = await vpaMrGet(env, 'vp_admin_audit', 'action=in.(prospect_never_' + what + '_claimed,prospect_never_' + what + '_sent)&target=eq.' + encodeURIComponent(lock) + '&select=id&limit=1');
+  if (!done.ok) return { res: { error: 'Could not check whether this ' + what + ' already went, so nothing was sent. It stays queued.', held: true }, status: 503 };
+  if (done.rows.length) return { refused: await refuse('This ' + step + ' ' + (what === 'sms' ? 'text' : what) + ' already went to them (or was started), so it was not sent again.') };
+  if (!(await vpaAudit(env, VPA_AUTOPILOT_ACTOR, 'prospect_never_' + what + '_claimed', lock, { venue_id: venueId, step: step }))) {
+    return { res: { error: 'Could not record the ' + what + ' before sending, so nothing was sent. It stays queued.', held: true }, status: 503 };
+  }
+  return { lock: lock };
+}
+async function vpaNeverInbound(env, rows) {
+  const pick = (rows || []).filter((r) => { const d = Number(r.days_since_setup); return isFinite(d) && d >= VPA_NEVER_INBOUND_DAYS[0] && d <= VPA_NEVER_INBOUND_DAYS[1]; });
+  if (!pick.length) return;
+  const inb = await vpaProcessInbound(env, pick, Date.now());
+  pick.forEach((r) => {
+    if (!inb || (inb[r.venue_id] && inb[r.venue_id].unknown)) { r.inbound_unknown = true; return; }   // never "no reply" when unread
+    const got = inb[r.venue_id];
+    r.last_inbound_at = got ? new Date(got.at).toISOString() : null;
+    r.last_inbound_ticket = got ? got.ticket_no : null;   // the same two keys as a process row (vpaProcessRows)
+  });
+}
 const VPA_PROCESS_WARNED_DAY = 27;
 const VPA_PROCESS_SELF_DAYS = [15, 23, 30];   // INBOX 1034 item 7: self sign-ups (no thread): day 15, one week left, the last day
 /* Dean's own words on day 6 (INBOX 1034 item 3) are the one place "free" may appear in a process message. */
@@ -6908,12 +6970,19 @@ async function vpaAutopilotProcessHeartbeat(request, env, json) {
     if (typeof b[k] !== 'boolean') return json({ error: 'Send day3, day6 and save3, each true or false.' }, 400);
     steps[k] = b[k];
   }
+  /* INBOX 1053: a Mac with day30 / day60 sends them too (stored; the card-reminder rule still reads day6 + save3 only). A Mac before
+     them sends neither: taken as before. */
+  for (const k of VPA_NEVER_STEPS) {
+    if (!(k in b)) continue;
+    if (typeof b[k] !== 'boolean') return json({ error: 'day30 and day60, when sent, must each be true or false.' }, 400);
+    steps[k] = b[k];
+  }
   /* Same steps as the newest row and that row under an hour old (and not in the future): taken, nothing written. A failed read of
      the newest row writes (never a gap). The answer is ok either way, so the Mac never retries. */
   const last = await vpaProcessNewestHeartbeat(env).catch(() => ({ ok: false, rows: [] }));
   const h = last.ok && last.rows.length ? last.rows[0] : null, dt = (h && h.detail) || {};
   const age = h ? Date.now() - Date.parse(h.created_at || '') : NaN;
-  const same = !!h && ['day3', 'day6', 'save3'].every((k) => dt[k] === steps[k]);
+  const same = !!h && ['day3', 'day6', 'save3'].every((k) => dt[k] === steps[k]);   // day30 / day60 ride along: written at the next hourly row
   if (same && isFinite(age) && age > -300000 && age < VPA_PROCESS_HEARTBEAT_EVERY_MS) return json({ ok: true, live: steps.day6 && steps.save3, written: false });
   const ok = await vpaAudit(env, VPA_AUTOPILOT_ACTOR, VPA_PROCESS_HEARTBEAT_ACTION, 'process', steps);
   if (!ok) return json({ error: 'The heartbeat could not be written, so the Worker keeps its own reminders going.' }, 503);
@@ -7093,6 +7162,12 @@ async function vpaAutopilotProspectNudge(request, env, json) {
   const text = String(b.text || '').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').trim();
   if (vpaRetiredStep(b.step)) return json({ error: VPA_RETIRED_STEP_WORDS, retired_step: true }, 400);
   if (vpaStepWithoutDays(b.step) && /\{(days|expires)\}/.test(text)) return json({ error: 'The ' + b.step + ' email must not carry {days} or {expires}: the Worker adds no link-days sentence.' }, 400);
+  /* INBOX 1053: day30 / day60 from hello@, only with the process switch on, Dean's words exactly; their sign-in link goes where his
+     words put it ({link}) as well as on the button. Any other step that carries {link} is refused (it would go out as typed). */
+  const never = vpaNeverStep(b.step);
+  if (never && !vpaProcessOn(env)) return json({ error: 'The ' + b.step + ' email is not on this Worker (VPA_PROSPECT_PROCESS), so nothing was sent.' }, 404);
+  if (never && !vpaNeverEmailOk(text)) return json({ error: 'The ' + b.step + " email must be Dean's approved words exactly (INBOX 1053), with {link} and {stop} once each." }, 400);
+  if (!never && /\{link\}/.test(text)) return json({ error: 'Only the day30 / day60 email carries {link}.' }, 400);
   if (text.length < 20 || text.length > VPA_NUDGE_TEXT_MAX) return json({ error: 'The email needs some words (20 to ' + VPA_NUDGE_TEXT_MAX + ' characters).' }, 400);
   const actor = VPA_AUTOPILOT_ACTOR;
   const refuse = async (why, status) => {
@@ -7122,7 +7197,7 @@ async function vpaAutopilotProspectNudge(request, env, json) {
      (vpaDeanSigns: signer 'dean', step day3, his sign-off at the end and nowhere else). The From stays hello@ (vpaProspectVoice). */
   /* Review D1 (2 Dec): the same staff-voice rule as process-email (vpaDeanInStaffVoice): the venue's own name and the "Hi <first>,"
      greeting are not Dean speaking; the subject stays untested here unless Dean signs (as before). */
-  const deanSigns = vpaDeanSigns(text, subjectRaw, b.signer, String(b.step || ''), ['day3'], p, b.venue);
+  const deanSigns = vpaDeanSigns(text, subjectRaw, b.signer, String(b.step || ''), ['day3'].concat(VPA_NEVER_STEPS), p, b.venue);   // INBOX 1053: Dean as the account manager
   if (!deanSigns && vpaDeanInStaffVoice(vpaNudgeSignoff(text, 'X'), '', p, b.venue)) return json({ error: 'The email must not name Dean; it is signed by the person they met.' }, 400);
   const winN = await vpaProspectLinkWindow(env, venueId);
   if (await vpaProspectTappedLink(env, venueId, winN ? winN.from : NaN)) return await refuse('They have opened their sign-in link since, so nothing was sent.');
@@ -7131,14 +7206,22 @@ async function vpaAutopilotProspectNudge(request, env, json) {
   if (onbN === 'stale') return json({ error: 'The Mac has not checked the stop lists for over 26 hours, so nothing was sent. It stays queued and goes once it has.', held: true, sync_stale: true }, 503);
   if (onbN === 'unread') return json({ error: 'The reminder stop list could not be read, so nothing was sent. Try again later.' }, 503);
   if (onbN === 'stopped') return await refuse('They asked for no more reminders, so nothing was sent and nothing will be.');
+  let neverLock = null;
+  if (never) {
+    const c = await vpaNeverClaim(env, 'email', b.step, venueId, p.state, refuse);
+    if (c.refused) return c.refused;
+    if (!c.lock) return json(c.res, c.status);
+    neverLock = c.lock;
+  }
   /* NOT hq: an automatic follow-up never restarts the 90 days, and after them it sends nothing (reason 'ended'
      below): Dean decides from HQ. The HQ per-day link cap still applies (opts.hqCap). */
   /* Review D1 S3 (2 Dec): an email Dean signs comes From plain "venueplay <hello@send.venueplay.com.au>", never "Harry at
      venueplay" over Dean's sign-off (and never a Dean From: vpaProspectFrom refuses that on purpose). */
-  const r = await vpaSendSigninLink(env, authUserId, venueId, { hqCap: true, nudge: text, subject: subjectRaw || 'Your venueplay is ready when you are', plainFrom: deanSigns,
+  const r = await vpaSendSigninLink(env, authUserId, venueId, { hqCap: true, linkInWords: never, nudge: text, subject: subjectRaw || 'Your venueplay is ready when you are', plainFrom: deanSigns,
     tag: vpaLinkTag('account_email', vpaLinkStep(b.step, 'day3')), junkLine: vpaLinkStep(b.step, 'day3') === 'day3' });
   await vpaAudit(env, actor, r.ok ? 'prospect_nudge_sent' : 'prospect_nudge_refused', 'venue:' + venueId,
     { name: p.name, to: r.to || undefined, reason: r.ok ? undefined : r.reason, expires_at: r.ok ? r.expires_at : undefined, days_left: r.ok ? r.days_left : undefined });
+  if (neverLock && r.ok) await vpaAudit(env, actor, 'prospect_never_email_sent', neverLock, { venue_id: venueId, step: b.step, name: p.name, to: r.to || undefined });
   if (r.ok) return json({ ok: true, to: r.to, expires_at: r.expires_at, days_left: r.days_left, shortened: !!r.shortened });
   if (r.reason === 'ended') return json({ error: 'Their ' + VPA_PROSPECT_LINK_DAYS + ' days from setup ended ' + vpaBneDateWords(Date.parse(r.window_end)) + ', so nothing was sent. Press Start a fresh ' + VPA_PROSPECT_LINK_DAYS + ' days in HQ to give them a new link.', refused: true, ended: true }, 409);
   if (r.reason === 'limit') return json({ error: r.count + ' sign-in links have gone to ' + r.to + ' in the last day, so nothing more was sent.' }, 429);
@@ -9461,7 +9544,9 @@ async function vpaSendSigninLink(env, authUserId, venueId, opts) {
   if (opts.nudge) {
     const stopUrl = await vpaOnbStopUrl(env, pick.venue_id);
     const words = vpaNudgeSignoff(vpaFillDays(vpaOnbFill(opts.nudge, stopUrl, false), daysLeft, expiresAt), voice.name);
-    const nudgeInner = vpaNudgeHtml(words) + BUTTON
+    /* INBOX 1053 (opts.linkInWords, day30 / day60): Dean's words carry {link} on its own line: the same link as the button. */
+    const wordsHtml = opts.linkInWords ? vpaNudgeHtml(words).split('{link}').join('<a href="' + vpaEsc(url) + '" style="color:#3a3a44;text-decoration:underline">' + vpaEsc(url) + '</a>') : vpaNudgeHtml(words);
+    const nudgeInner = wordsHtml + BUTTON
       + '<p style="margin:0;font-size:14px;line-height:1.6;color:#6a6a74">The button opens your own account and nothing else.</p>'   // 23 Nov 2026: no "available for N days" line (the link life is never told)
       + (opts.junkLine ? '<p style="margin:10px 0 0;font-size:14px;line-height:1.6;color:#6a6a74" data-junk-line="1">' + VPA_JUNK_LINE_HTML + '</p>' : '')   // INBOX 857 (26 Nov 2026): the day-3 email only; same words as the account email and the sign-in screen
       + vpaReplyEmailFoot(String(words).indexOf(stopUrl) >= 0 ? '' : 'Not for you? <a href="' + vpaEsc(stopUrl)

@@ -760,6 +760,123 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   check('review D1 2 the OLD nudge route (day27, no signer) refuses "Hi Dean here,", "Hi it\'s Dean,", "Hi Dean from venueplay," (as 1856d51ad did)',
     on1.status === 400 && on2.status === 400 && on3.status === 400, [on1, on2, on3]);
 
+  section('4d. ON (INBOX 1053, Dean yes 1054 3 Dec): day30 / day60 for a prospect who NEVER signed in, Dean\'s words exactly, once ever');
+  unpin(); world(); ENV.VPA_PROSPECT_PROCESS = '1'; ENV.PROSPECT_SMS_ON = 'on'; ENV.MOBILEMESSAGE_USERNAME = 'u'; ENV.MOBILEMESSAGE_PASSWORD = 'p';
+  var NOW30 = bne(2026, 12, 8, 10, 0);    // Tuesday 10am Brisbane (a Queensland venue: inside the window)
+  at(NOW30 - 30 * 86400000);
+  var NV = await prospect({ name: 'Thirty Hotel' }, null, null);
+  at(NOW30 - 60 * 86400000);
+  var NV6 = await prospect({ name: 'Sixty Hotel' }, null, null);
+  at(NOW30 - 3 * 86400000);
+  var NV3 = await prospect({ name: 'Young Hotel' }, null, null);
+  at(NOW30);
+  NV.row().created_at = new Date(NOW30 - 30 * 86400000 - 3600000).toISOString(); NV6.row().created_at = new Date(NOW30 - 60 * 86400000 - 3600000).toISOString();
+  NV3.row().created_at = new Date(NOW30 - 3 * 86400000 - 3600000).toISOString();
+  var W30 = function (first, venue, sig) { return 'Hi ' + first + ",\n\nJust a quick reminder that you haven't signed in to venueplay yet. Here's your link for " + venue
+    + " again, it signs you straight in, no password needed:\n{link}\n\nSing out if you need a hand: just reply here, or call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).\n\n"
+    + "Don't want these reminders? {stop}\n\nCheers,\n" + (sig || 'Harry Finch\nvenueplay') + '\nvenueplay.com.au'; };
+  var S30 = "venueplay: Hi Sam, just a reminder you haven't signed in yet. Your sign-in link: {link} We've emailed it too, check junk. Need help? Call 07 5228 3667. Opt out: {stop}";
+  var NE = function (o, step, text, extra) { var b = { venue_id: o.v.id, step: step, subject: 'Your venueplay sign-in link', text: text, venue: o.v.name };
+    for (var k in (extra || {})) b[k] = extra[k]; return call('/autopilot/prospect/nudge', b, AP); };
+  var NS = function (o, step, text) { return call('/autopilot/prospect/nudge-sms', { venue_id: o.v.id, step: step, text: text }, AP); };
+  r = await call('/autopilot/prospects/quiet', undefined, AP, 'GET');
+  var q30 = (r.body.prospects || []).filter(function (x) { return x.name === 'Thirty Hotel'; })[0] || {}, q3 = (r.body.prospects || []).filter(function (x) { return x.name === 'Young Hotel'; })[0] || {};
+  check('quiet list ON: never_steps ["day30","day60"] (the Mac sends them only on this Worker)', JSON.stringify(r.body.never_steps) === '["day30","day60"]', r.body.never_steps);
+  check('quiet list ON: a never-signed-in row aged 30 carries days_since_setup 30 and last_inbound_at (null: no mail in); a 3-day row carries neither key',
+    q30.days_since_setup === 30 && 'last_inbound_at' in q30 && q30.last_inbound_at === null && !q30.inbound_unknown && q3.days_since_setup === 3 && !('last_inbound_at' in q3), [q30, q3]);
+  tbl('vp_help_tickets').push({ id: 'tk-30', ticket_no: 930, channel: 'email', raised_by: null, contact_email: NV.row().email, venue_id: null, created_at: new Date(NOW30 - 3600000).toISOString(), subject: 'Re: Your venueplay sign-in link' });
+  r = await call('/autopilot/prospects/quiet', undefined, AP, 'GET');
+  q30 = (r.body.prospects || []).filter(function (x) { return x.name === 'Thirty Hotel'; })[0] || {};
+  check('quiet list ON: their reply to hello@ (a help desk ticket from their address) shows as last_inbound_at on the day-30 row (it stops day 60)',
+    q30.last_inbound_at === new Date(NOW30 - 3600000).toISOString() && q30.last_inbound_ticket === 930, q30);
+  DB.vp_help_tickets = [];
+  var before = sent.length;
+  r = await NE(NV, 'day30', W30('Sam', 'Thirty Hotel'));
+  var em = sent[sent.length - 1] || {};
+  check("day30 hello@: sent once, Dean's words, their link IN the words where {link} was (and on the button), their stop link, no {gap} left",
+    r.status === 200 && sent.length === before + 1 && em.html.indexOf('{link}') === -1 && em.html.indexOf('{stop}') === -1 && /no password needed:<br><a href="(https:\/\/(www\.)?venueplay\.com\.au\/(s\/[A-Z0-9]{12}|app\/go#t=)[^"]*)"[^>]*>\1<\/a><\/p>/.test(em.html)
+    && /Open your venueplay/.test(em.html) && /\/stop\/[0-9a-f]{48}/.test(em.html) && em.subject === 'Your venueplay sign-in link', [r.status, em.subject, (em.html || '').replace(/^[\s\S]*?Just a quick/, '').slice(0, 500)]);
+  check('day30 hello@: no expiry words, no "90 days", no days left anywhere in the email', !/expir|90 days|days left|\{days\}/i.test(em.html + ' ' + (em.text || '')), (em.html || '').match(/expir[^<]{0,40}|90 days/i));
+  check('day30 link NOT dead on arrival: it ends at their 90 days from set-up (60 days from today), never "now"',
+    Date.parse(r.body.expires_at) > NOW30 + 59 * 86400000 && Date.parse(r.body.expires_at) <= Date.parse(NV.row().created_at) + 90 * 86400000 + 60000, [r.body.expires_at, NV.row().created_at]);
+  r = await NE(NV, 'day30', W30('Sam', 'Thirty Hotel'));
+  check('day30 hello@ AGAIN: 409 "already went", nothing sent (once ever per step per venue)', r.status === 409 && /already went/.test(r.body.error || '') && sent.length === before + 1, r);
+  r = await NE(NV6, 'day60', W30('Sam', 'Sixty Hotel'));
+  check('day60 hello@ (another venue, 60 days old): sent; its link still has ~30 days (their 90 days from set-up), not more',
+    r.status === 200 && sent.length === before + 2 && Date.parse(r.body.expires_at) > NOW30 + 29 * 86400000 && Date.parse(r.body.expires_at) < NOW30 + 31 * 86400000, [r.status, r.body.expires_at]);
+  r = await NE(NV6, 'day30', W30('Sam', 'Sixty Hotel'));
+  check('day30 for the 60-day venue is its own step (a separate lock): the Worker takes it (the Mac decides the day)', r.status === 200 && sent.length === before + 3, r);
+  var badWords = [
+    ['a word changed', W30('Sam', 'Thirty Hotel').replace('quick reminder', 'friendly reminder')],
+    ['an extra sentence', W30('Sam', 'Thirty Hotel').replace('no password needed:', 'no password needed. It expires in 3 days:')],
+    ['no {link}', W30('Sam', 'Thirty Hotel').replace('\n{link}', '')],
+    ['{link} twice', W30('Sam', 'Thirty Hotel').replace('{link}', '{link} {link}')],
+    ['no {stop}', W30('Sam', 'Thirty Hotel').replace('{stop}', 'reply STOP')],
+    ['another phone number', W30('Sam', 'Thirty Hotel').replace('07 5228 3667', '0412 345 678')],
+    ['a price', W30('Sam', 'Thirty Hotel').replace('Thirty Hotel again', 'Thirty Hotel again at $2.50')],
+    ['{days}', W30('Sam', 'Thirty Hotel').replace('again,', 'again for {days} days,')],
+    ['a PS after the sign-off', W30('Sam', 'Thirty Hotel') + '\n\nPS call me']];
+  var NB = await prospect({ name: 'Bad Words Hotel' }, null, null);
+  before = sent.length;
+  for (var bi = 0; bi < badWords.length; bi++) {
+    var br = await NE(NB, bi % 2 ? 'day60' : 'day30', badWords[bi][1]);
+    check('day30 / day60 hello@ REFUSED (400, nothing sent, no lock taken): ' + badWords[bi][0], br.status === 400 && sent.length === before, br);
+  }
+  r = await NE(NB, 'day30', W30('Sam', 'Bad Words Hotel'));
+  check('...the right words afterwards: sent (no lock was taken by a refusal)', r.status === 200 && sent.length === before + 1, r);
+  r = await NE(NB, 'day3', W30('Sam', 'Bad Words Hotel'));
+  check('{link} in a day3 (or any other step) email: refused 400 (it would go out as typed)', r.status === 400 && /Only the day30/.test(r.body.error || ''), r);
+  var ND = await prospect({ name: 'Dean Signs Thirty Hotel' }, null, null);
+  r = await NE(ND, 'day30', W30('Sam', 'Dean Signs Thirty Hotel', 'Dean Tindale\nvenueplay'), { signer: 'dean' });
+  em = sent[sent.length - 1] || {};
+  check('day30 signed by Dean as the account manager (signer dean, D1 rule): sent From plain venueplay hello@ (never Dean)', r.status === 200 && em.from === 'venueplay <hello@send.venueplay.com.au>' && /Dean Tindale/.test(em.html), [r, em.from]);
+  var ND2 = await prospect({ name: 'Dean Unsigned Thirty Hotel' }, null, null);
+  r = await NE(ND2, 'day30', W30('Sam', 'Dean Unsigned Thirty Hotel', 'Dean Tindale\nvenueplay'));
+  check('day30 with Dean\'s sign-off but NO signer: refused 400 (never names Dean otherwise)', r.status === 400 && /must not name Dean/.test(r.body.error || ''), r);
+  at(bne(2026, 12, 12, 10, 0));    // Saturday
+  var NW = await prospect({ name: 'Weekend Hotel' }, null, null);
+  before = sent.length;
+  r = await NE(NW, 'day30', W30('Sam', 'Weekend Hotel'));
+  check('day30 hello@ on a Saturday: 503 held (outside the send window), nothing sent, no lock', r.status === 503 && r.body.held === true && sent.length === before, r);
+  at(bne(2026, 12, 14, 10, 0));
+  r = await NE(NW, 'day30', W30('Sam', 'Weekend Hotel'));
+  check('...Monday 10am: sent', r.status === 200 && sent.length === before + 1, r);
+  r = await NS(NW, 'day30', S30);
+  check("day30 text (nudge-sms): sent once, their sign-in link and their opt-out link filled, Dean's words", r.status === 200 && TEXTS.length >= 1
+    && /^venueplay: Hi Sam, just a reminder you haven't signed in yet\. Your sign-in link: venueplay\.com\.au\/s\/[A-Z0-9]{12}/.test(TEXTS[TEXTS.length - 1].message)
+    && /Opt out: api\.venueplay\.com\.au\/stop\/[0-9a-f]{48}$/.test(TEXTS[TEXTS.length - 1].message), [r, TEXTS[TEXTS.length - 1]]);
+  var nt = TEXTS.length;
+  r = await NS(NW, 'day30', S30);
+  check('day30 text AGAIN: 409 already went, no second text', r.status === 409 && TEXTS.length === nt, r);
+  r = await NS(NW, 'day60', S30.replace('just a reminder', 'a reminder'));
+  check('day60 text with a word changed: 400, nothing sent', r.status === 400 && TEXTS.length === nt, r);
+  r = await NS(NW, 'day60', S30.replace('Need help?', 'It expires soon. Need help?'));
+  check('day60 text with expiry words: 400, nothing sent', r.status === 400 && TEXTS.length === nt, r);
+  r = await NS(NW, 'day60', S30);
+  check('day60 text (its own step): sent', r.status === 200 && TEXTS.length === nt + 1, r);
+  check('the text of day30 / day60 is at most 2 parts with a 13-letter first name and the real link lengths (GSM-7)',
+    (function () { var m = S30.replace('Sam', 'Bartholomewzz').replace('{link}', 'venueplay.com.au/s/ABCDEFGHJKLM/t3').replace('{stop}', 'api.venueplay.com.au/stop/' + new Array(49).join('0'));
+      return m.length <= 306 && /^[\x20-\x7e]*$/.test(m); })());
+  delete ENV.VPA_PROSPECT_PROCESS;
+  var NO = await prospect({ name: 'Off Thirty Hotel' }, null, null);
+  before = sent.length; nt = TEXTS.length;
+  r = await NE(NO, 'day30', W30('Sam', 'Off Thirty Hotel'));
+  var r2 = await NS(NO, 'day60', S30);
+  check('switch OFF: day30 email and day60 text answer 404 (nothing sent; the Mac waits)', r.status === 404 && r2.status === 404 && sent.length === before && TEXTS.length === nt, [r, r2]);
+  r = await call('/autopilot/prospects/quiet', undefined, AP, 'GET');
+  check('switch OFF: the quiet list does not offer never_steps', !('never_steps' in r.body), Object.keys(r.body));
+  ENV.VPA_PROSPECT_PROCESS = '1';
+  r = await call('/autopilot/prospect/process-heartbeat', { day3: true, day6: true, save3: true, day30: true, day60: true }, AP);
+  var hbr = (DB.vp_admin_audit || []).filter(function (a) { return a.action === 'prospect_process_heartbeat'; }).slice(-1)[0] || {};
+  check('heartbeat from the new Mac (day30 / day60 too): taken, live, stored', r.status === 200 && r.body.ok === true && r.body.live === true && hbr.detail && hbr.detail.day30 === true && hbr.detail.day60 === true, [r, hbr.detail]);
+  r = await call('/autopilot/prospect/process-heartbeat', { day3: true, day6: true, save3: true, day30: 'yes', day60: true }, AP);
+  check('heartbeat with day30 not a boolean: 400', r.status === 400, r);
+  r = await call('/autopilot/prospect/process-heartbeat', { day3: true, day6: true, save3: true }, AP);
+  check('heartbeat from a Mac before day30 / day60 (three keys): still taken', r.status === 200 && r.body.ok === true, r);
+  check('the card-reminder rule still reads day6 + save3 only (day30 / day60 are never-signed-in: no overlap with the signed-in card reminders)',
+    /return dt\.day6 === true && dt\.save3 === true;/.test(readFile('venueplay-backend/worker/venueplay-api-FULL.js')));
+  unpin();
+
   section('4c. ON (INBOX 1034 item 6): a first-month cancel with no card gets "your first month ends" 3 days before');
   unpin(); world(); ENV.VPA_PROSPECT_PROCESS = '1'; delete ENV.TRIAL_END_NOTE;
   var CX = await prospect({ name: 'Cancel Hotel' }, bne(2026, 11, 3, 10, 0), null);   // first month ends Thu 3 Dec
