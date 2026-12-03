@@ -1739,6 +1739,10 @@
   "checks": 22,
   "counted_by": "lines"
  },
+ "tools/test-sms-help-line.js": {
+  "checks": 17,
+  "counted_by": "lines"
+ },
  "tools/test-staff-join-578.js": {
   "checks": 91,
   "counted_by": "lines"
@@ -1984,7 +1988,7 @@
   "counted_by": "lines"
  },
  "tools/test-vp-subscribers.js": {
-  "checks": 116,
+  "checks": 117,
   "counted_by": "lines"
  },
  "tools/test-vp-tonight.js": {
@@ -2384,7 +2388,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/cancel-emails.test.js": {
-  "checks": 126,
+  "checks": 129,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/cancel-link-card.test.js": {

@@ -40,7 +40,7 @@ async function signup(email, mobile, venues) {
 }
 async function run(session) { try { await vpaProvisionFromCheckout(ENV, session); return 'ok'; } catch (e) { return 'threw'; } }
 function ledger() { return (DB.vp_admin_audit || []).filter(function (a) { return a.action === 'signup_ready_sent'; }); }
-var WORDS = /^Welcome to venueplay! Your account for (.+) is ready\. Sign in any time at venueplay\.com\.au\/app, we'll text a code to this mobile\.( We've emailed your login too, check junk\.)?$/;
+var WORDS = /^Welcome to venueplay! Your account for (.+) is ready\. Sign in any time at venueplay\.com\.au\/app, we'll text a code to this mobile\.( We've emailed your login too, check junk\.)? Need help\? Call 07 5228 3667\.$/;   // INBOX 1012 item 4: the help line
 var V = [{ name: 'Royal Hotel', seats: 80, postcode: '2000' }];
 
 (async function () {
@@ -49,7 +49,7 @@ var V = [{ name: 'Royal Hotel', seats: 80, postcode: '2000' }];
   var s = await signup('bob@royalhotel.com.au', '0412 345 678', V);
   check('CONTROL: the sign-up is provisioned', await run(s) === 'ok' && DB.vp_venues.length === 1);
   check('ONE text, to the mobile they typed, from the venueplay sender', MM.length === 1 && MM[0].to === '+61412345678' && MM[0].sender === 'venueplay', MM);
-  check('same words as the no-card start, with their venue and the emailed-too line', WORDS.test(MM[0].message) && WORDS.exec(MM[0].message)[1] === 'Royal Hotel' && /check junk\.$/.test(MM[0].message), MM[0] && MM[0].message);
+  check('same words as the no-card start, with their venue and the emailed-too line', WORDS.test(MM[0].message) && WORDS.exec(MM[0].message)[1] === 'Royal Hotel' && /check junk\. Need help\? Call 07 5228 3667\.$/.test(MM[0].message), MM[0] && MM[0].message);
   check('no link, no em dash', !/https?:/.test(MM[0].message) && !/[—–]/.test(MM[0].message));
   check('and the welcome email went to their address', toCustomer('bob@royalhotel.com.au').length === 1, toCustomer('bob@royalhotel.com.au').length);
   check('the ledger has ONE row for the venue', ledger().length === 1 && ledger()[0].target === 'venue:' + DB.vp_venues[0].id, ledger());
