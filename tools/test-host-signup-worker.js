@@ -304,7 +304,7 @@ async function main() {
   var h1 = hosts()[0];
   check('ONE host account in 235\'s shape: that login, trading name, contact name, email lower case, mobile, pending, the source, plan OFF', hosts().length === 1 && h1.auth_user_id === AUTH[0].id && h1.trading_name === 'Rock Trivia' && h1.contact_name === 'Sam Host' && h1.email === 'sam@rocktrivia.example' && h1.mobile === '+61412345678' && h1.status === 'pending' && h1.src === 'cold_email' && !('plan_on' in h1) && !('billing_mode' in h1), h1);
   check('no venue, no staff row, no founding row, no player row, no Stripe call', DB.vp_venues.length === 0 && DB.vp_venue_staff.length === 0 && DB.venueplay_founding.length === 0 && DB.vp_players.length === 0 && stripeCalls.length === 0 && STRIPE_HIT === 0);
-  var au = audit('host_signup_made'), ev = DB.vp_host_events;
+  var au = audit('host_signup_made'), ev = DB.vp_host_events.filter(function (e) { return e.action !== 'host_terms_accepted'; });   // the Terms record has its own section (6)
   check('one audit row on login:<id> and one signup event on the host trail, last 3 digits only (no mobile, email or code)', au.length === 1 && au[0].target === 'login:' + AUTH[0].id && au[0].detail.to_last3 === '678' && ev.length === 1 && ev[0].action === 'signup' && ev[0].host_id === h1.id && JSON.stringify([au, ev]).indexOf('412345678') === -1 && JSON.stringify([au, ev]).indexOf('rocktrivia') === -1, [au, ev]);
   var again = await call('/host-signup/verify', { start_id: tok, code: lastCode() });
   check('the same code again (a double tap, a second tab): already, ONE host account, ONE login', again.body.outcome === 'already' && hosts().length === 1 && AUTH.length === 1, again);
@@ -576,6 +576,40 @@ async function main() {
   finally { globalThis.fetch = before5; }
   check('on staging a host code with a binding there still goes over the public URL (the fetch the outbox guard holds back), with the "staging-" secret read and the vphost_ id kept',
     s5 && s5.ok === true && BIND5s.length === 0 && WIRE5s.length === 1 && /^vphost_[0-9a-f]{32}$/.test(String(WIRE5s[0])), [s5, BIND5s, WIRE5s]);
+
+  /* 6. THE HOST'S OWN TERMS RECORD AT SIGN-UP (Jobs row 656 slice, INBOX 1090 (3), 3 Dec 2026; builds/row-host-terms-record-3dec.md).
+     Before this a sign-up stored NO record that the host agreed to the Terms. Now /host-signup/verify writes ONE
+     host_terms_accepted row on vp_host_events (vphEventWrite, read back), never a second, and a failed write never stops
+     the done screen but is logged. */
+  section('6. Sign-up records the host\'s own Terms acceptance: once, read back, never blocking');
+  /* The Worker's own constants, read from its source (a top-level const inside the rig's eval is not a global). */
+  var SRC6 = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
+  function k6(name) { var m = new RegExp('\\nconst ' + name + " = '([^']*)';").exec(SRC6); return m ? m[1] : null; }
+  var VPA_TERMS_EFFECTIVE = k6('VPA_TERMS_EFFECTIVE'), VPH_TERMS_VERSION = k6('VPH_TERMS_VERSION'), VPH_TERMS_SIGNUP_WORDS = k6('VPH_TERMS_SIGNUP_WORDS');
+  check('the three constants are read from the Worker (a check against null would prove nothing)', !!VPA_TERMS_EFFECTIVE && !!VPH_TERMS_VERSION && !!VPH_TERMS_SIGNUP_WORDS, [VPA_TERMS_EFFECTIVE, VPH_TERMS_VERSION, VPH_TERMS_SIGNUP_WORDS]);
+  function terms6() { return DB.vp_host_events.filter(function (e) { return e.action === 'host_terms_accepted'; }); }
+  world();
+  var t6b = await call('/host-signup/begin', four({ src: 'website' })), t6tok = t6b.body.start_id, t6code = lastCode();
+  var t6v = await call('/host-signup/verify', { start_id: t6tok, code: t6code });
+  var t6 = terms6(), t6d = t6[0] && t6[0].detail;
+  check('a sign-up that makes the host account records exactly ONE host_terms_accepted event for that host, by that login',
+    t6v.body.outcome === 'made' && t6.length === 1 && t6[0].host_id === hosts()[0].id && t6[0].actor === AUTH[0].id && t6[0].venue_id === null, [t6v.body, t6]);
+  check('the record holds the Terms effective date, the version, source self_signup, where signup_page, the page\'s own words and when',
+    t6d && t6d.terms_effective === VPA_TERMS_EFFECTIVE && t6d.terms_version === VPH_TERMS_VERSION && t6d.source === 'self_signup' && t6d.where === 'signup_page' &&
+    t6d.words === VPH_TERMS_SIGNUP_WORDS && /^\d{4}-\d\d-\d\dT/.test(String(t6d.accepted_at)) && t6[0].actor_label === 'Sam Host', t6);
+  check('the record holds no mobile, no email and no IP', JSON.stringify(t6).indexOf('412345678') === -1 && !/rocktrivia|10\.1\.0\./i.test(JSON.stringify(t6)), t6);
+  var t6again = await call('/host-signup/verify', { start_id: t6tok, code: t6code });
+  var t6b2 = await call('/host-signup/begin', four()), t6v2 = await call('/host-signup/verify', { start_id: t6b2.body.start_id, code: lastCode() });
+  check('a replay of the same code, and a fresh sign-up on the same mobile, both answer already and write NO second record',
+    t6again.body.outcome === 'already' && t6v2.body.outcome === 'already' && terms6().length === 1, [t6again.body, t6v2.body, terms6().length]);
+  world();
+  var errs6 = [], err6Was = console.error; console.error = function () { errs6.push([].slice.call(arguments).join(' ')); };
+  FAIL['vp_host_events:POST'] = 2;   // the signup trail row (swallowed, as before) and then the Terms write
+  var f6b = await call('/host-signup/begin', four()), f6v;
+  try { f6v = await call('/host-signup/verify', { start_id: f6b.body.start_id, code: lastCode() }); } finally { console.error = err6Was; }
+  check('the Terms write fails: the sign-up still finishes (made, welcome sent), NO record, and it is LOGGED (host id only), not swallowed',
+    f6v.body.outcome === 'made' && hosts().length === 1 && terms6().length === 0 && MM.length === 1 &&
+    errs6.some(function (l) { return /^\[host-terms\] NOT RECORDED/.test(l) && l.indexOf(hosts()[0].id) >= 0 && !/412345678|rocktrivia/i.test(l); }), [f6v && f6v.body, errs6]);
 
   print('');
   if (bad) print(bad + ' of ' + ran + ' checks FAILED'); else print('ALL ' + ran + ' CHECKS PASSED');

@@ -311,6 +311,15 @@
       ? "Shown on the TV as: <b>" + esc(n) + "</b> (unless they have set their own)"
       : "Shown on the TV as: nothing (no usable name)") + "</div>";
   }
+  /* THE HOST'S OWN TERMS RECORD (row 656 slice, 3 Dec 2026): the list's terms_accepted, earliest row. Absent = the read
+     failed (never shown as "not on record"); null = no record yet. HQ only: the host's page is not told. */
+  function termsLine(h) {
+    if (!h || !("terms_accepted" in h)) return '<div class="note" data-vph-terms="unknown" style="margin:2px 0 0">Terms: could not check just now</div>';
+    var t = h.terms_accepted, d = t && String(t.at || "").slice(0, 10);
+    if (!t) return '<div class="note" data-vph-terms="none" style="margin:2px 0 0">Terms: not on record yet (recorded when they sign up, or first open their host page)</div>';
+    return '<div class="note" data-vph-terms="yes" style="margin:2px 0 0">Terms accepted ' + esc(/^\d{4}-\d\d-\d\d$/.test(d) ? (+d.slice(8, 10)) + " " + MONTHS[+d.slice(5, 7) - 1] + " " + d.slice(0, 4) : "(no date)")
+      + (t.source === "hq_added" ? " (added by HQ, on their host page)" : t.source === "self_signup" ? " (their own sign-up)" : "") + "</div>";
+  }
   function hostHtml(h, timing) {
     var id = esc(h.id), m = S.msg[h.id];
     var venues = h.venues || [];
@@ -319,7 +328,7 @@
       + ' <span class="badge" data-vph-status>' + esc(STATUS[h.status] || h.status) + "</span>"
       + planBadge(h)
       + tvNameHtml(h)
-      + '<div class="note" style="margin:2px 0 0">' + esc(h.contact_name || "") + (h.src ? " · from " + esc(h.src) : "") + " · " + esc(teams(h.total_teams)) + " across " + venues.length + (venues.length === 1 ? " venue" : " venues") + "</div></div>"
+      + '<div class="note" style="margin:2px 0 0">' + esc(h.contact_name || "") + (h.src ? " · from " + esc(h.src) : "") + " · " + esc(teams(h.total_teams)) + " across " + venues.length + (venues.length === 1 ? " venue" : " venues") + "</div>" + termsLine(h) + "</div>"
       + '<span class="sp"></span>'
       + billingSwitchHtml(h)
       + '<button class="btn ghost" data-vph-act="close" data-host="' + id + '" data-name="' + esc(h.trading_name) + '"' + (S.closing[h.id] ? " disabled" : "") + '>Close host</button> '

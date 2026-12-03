@@ -333,6 +333,92 @@ var ROUTES = ['/host-plan/me', '/host-plan/venue-save', '/host-plan/brand-save',
   check('the page writes no HTML from data (textContent only)', !/innerHTML|insertAdjacentHTML|document\.write/.test(PAGE));
   check('the page is kept out of search', /<meta name="robots" content="noindex, nofollow">/.test(PAGE));
   check('a 404 (switch off) reads "not available yet", never an error', /\(j\._status === 404\) \? "The host plan is not available yet\."/.test(PAGE));
+
+  /* 7. THE HOST'S OWN TERMS RECORD ON THE HOST PAGE (Jobs row 656 slice, INBOX 1090 (3), 3 Dec 2026;
+     builds/row-host-terms-record-3dec.md). A host HQ added never saw the Terms and nothing recorded any host's agreement.
+     Now the host page shows one line and tells /host-plan/me so (terms_shown); the Worker writes ONE host_terms_accepted
+     row (vphEventWrite, read back) the first time, never a second; the console's {} ask never records; a failed write
+     or read never stops the page and is logged; HQ's list carries the earliest record per host. */
+  section('7. The host\'s own Terms record: first host page records once, never blocks, HQ sees it');
+  function k7(name) { var m = new RegExp('\\nconst ' + name + " = '([^']*)';").exec(SRC); return m ? m[1] : null; }
+  var EFF7 = k7('VPA_TERMS_EFFECTIVE'), VER7 = k7('VPH_TERMS_VERSION'), PW7 = k7('VPH_TERMS_PAGE_WORDS'), SW7 = k7('VPH_TERMS_SIGNUP_WORDS');
+  function terms7() { return DB.vp_host_events.filter(function (e) { return e.action === 'host_terms_accepted'; }); }
+  var ERR7 = [], err7Was = console.error; console.error = function () { ERR7.push([].slice.call(arguments).join(' ')); };
+  try {
+    world(); ENV.VPH_HOST_PLAN = '1'; DB.vp_host_accounts[0].src = 'hq';
+    var ask7 = await call('/host-plan/me', {}, HOSTA);
+    check('the console\'s "is this a host?" ask ({}) never records', ask7.status === 200 && terms7().length === 0, terms7());
+    var me7 = await call('/host-plan/me', { terms_shown: true }, HOSTA);
+    var t7 = terms7(), d7 = t7[0] && t7[0].detail;
+    check('an HQ-added host\'s first host page (terms_shown) records exactly ONE host_terms_accepted row, and the page loads as before',
+      me7.status === 200 && me7.body.host.trading_name === 'Quiz Co A' && me7.body.venues.length === 1 && t7.length === 1 && t7[0].host_id === HA && t7[0].actor === HOSTA && t7[0].venue_id === null, [me7, t7]);
+    check('the record: source hq_added, where host_page, the Terms effective date and version, the page\'s words, when, the host\'s name',
+      !!EFF7 && d7 && d7.source === 'hq_added' && d7.where === 'host_page' && d7.terms_effective === EFF7 && d7.terms_version === VER7 && d7.words === PW7 &&
+      /^\d{4}-\d\d-\d\dT/.test(String(d7.accepted_at)) && t7[0].actor_label === 'Ann', t7);
+    var me7b = await call('/host-plan/me', { terms_shown: true }, HOSTA);
+    check('a second host page load (and every load after a Save) writes NO second record', me7b.status === 200 && terms7().length === 1, terms7());
+    var other7 = await call('/host-plan/me', { terms_shown: true }, HOSTB);
+    check('another host gets their OWN record (source self_signup when they did not come from HQ)', other7.status === 200 && terms7().length === 2 && terms7()[1].host_id === HB && terms7()[1].detail.source === 'self_signup', terms7());
+
+    world(); ENV.VPH_HOST_PLAN = '1';
+    DB.vp_host_events.push({ id: 'e-old', host_id: HA, action: 'host_terms_accepted', detail: { accepted_at: '2026-11-02T01:00:00Z', source: 'self_signup' }, at: '2026-11-02T01:00:00Z' });
+    var have7 = await call('/host-plan/me', { terms_shown: true }, HOSTA);
+    check('a host with a sign-up record already: the host page reads it and writes nothing', have7.status === 200 && terms7().length === 1, terms7());
+
+    world(); ENV.VPH_HOST_PLAN = '1'; DB.vp_host_accounts[0].contact_name = 'N'.repeat(100);
+    await call('/host-plan/me', { terms_shown: true }, HOSTA);
+    check('actor_label is cut to 80 (235\'s actor_label rule), the whole record still written', terms7().length === 1 && terms7()[0].actor_label === 'N'.repeat(80), terms7()[0]);
+
+    world(); ENV.VPH_HOST_PLAN = '1'; ERR7 = []; FAIL['vp_host_events:POST'] = 1;
+    var wf7 = await call('/host-plan/me', { terms_shown: true }, HOSTA);
+    check('the write fails: the page still loads (200, venues), NO record, and it is LOGGED with the host id (not swallowed)',
+      wf7.status === 200 && wf7.body.venues.length === 1 && terms7().length === 0 && ERR7.some(function (l) { return /^\[host-terms\] NOT RECORDED/.test(l) && l.indexOf(HA) >= 0; }), [wf7.status, ERR7]);
+    var wf7b = await call('/host-plan/me', { terms_shown: true }, HOSTA);
+    check('...and the next host page load records it', wf7b.status === 200 && terms7().length === 1, terms7());
+
+    world(); ENV.VPH_HOST_PLAN = '1'; ERR7 = []; FAIL['vp_host_events:GET'] = 1;
+    var rf7 = await call('/host-plan/me', { terms_shown: true }, HOSTA);
+    check('the record cannot be READ: nothing is written (a failed read is never "none"), the page loads, it is logged',
+      rf7.status === 200 && terms7().length === 0 && ERR7.some(function (l) { return /^\[host-terms\] NOT RECORDED/.test(l); }), [rf7.status, terms7(), ERR7]);
+
+    world(); ENV.VPH_HOST_PLAN = '1';
+    DB.vp_host_events.push({ id: 'e-2', host_id: HA, action: 'host_terms_accepted', detail: { accepted_at: '2026-11-05T01:00:00Z', source: 'hq_added' }, at: '2026-11-05T01:00:00Z' });
+    DB.vp_host_events.push({ id: 'e-1', host_id: HA, action: 'host_terms_accepted', detail: { accepted_at: '2026-11-03T01:00:00Z', source: 'self_signup' }, at: '2026-11-03T01:00:00Z' });
+    var hq7 = await call('/admin/host-plan/list', {}, ADMIN);
+    var ha7 = (hq7.body.hosts || []).filter(function (h) { return h.id === HA; })[0], hb7 = (hq7.body.hosts || []).filter(function (h) { return h.id === HB; })[0];
+    check('HQ\'s host list: the EARLIEST record per host (two racing rows never change it), null for a host with none',
+      hq7.status === 200 && ha7 && ha7.terms_accepted && ha7.terms_accepted.at === '2026-11-03T01:00:00Z' && ha7.terms_accepted.source === 'self_signup' && hb7 && hb7.terms_accepted === null, [ha7, hb7]);
+    FAIL['vp_host_events:GET'] = 1;
+    var hq7d = await call('/admin/host-plan/list', {}, ADMIN);
+    check('the record cannot be read for HQ: the list still loads, with terms_accepted LEFT OUT (never shown as "not on record")',
+      hq7d.status === 200 && (hq7d.body.hosts || []).length === 2 && (hq7d.body.hosts || []).every(function (h) { return !('terms_accepted' in h); }), hq7d.body.hosts);
+  } finally { console.error = err7Was; }
+
+  /* The words: the record names exactly what each page shows, and the version is the Terms page's own date. */
+  function plain7(html) { return String(html).replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim(); }
+  var HP7 = /<p class="note" id="hpTerms"[^>]*>([\s\S]*?)<\/p>/.exec(PAGE);
+  var SU7 = readFile('venueplay/host-signup.html'), SL7 = /<p class="st-legal">([\s\S]*?)<\/p>/.exec(SU7);
+  var TP7 = readFile('venueplay/terms.html'), TD7 = /Effective date: (\d+ [A-Za-z]+ \d{4})/.exec(TP7);
+  var MON7 = { January: '01', February: '02', March: '03', April: '04', May: '05', June: '06', July: '07', August: '08', September: '09', October: '10', November: '11', December: '12' };
+  function iso7(d) { var p = String(d || '').split(' '); return p.length === 3 ? p[2] + '-' + MON7[p[1]] + '-' + ('0' + p[0]).slice(-2) : null; }
+  check('the host page shows VPH_TERMS_PAGE_WORDS word for word, with the Terms and Privacy links, and only sends terms_shown while it does',
+    !!PW7 && HP7 && plain7(HP7[1]) === PW7 && /href="\/terms"/.test(HP7[1]) && /href="\/privacy"/.test(HP7[1]) &&
+    /var ME_ASK = \{ terms_shown: !!document\.getElementById\("hpTerms"\) \};/.test(PAGE) && /api\("\/host-plan\/me", ME_ASK\)/.test(PAGE), HP7 && plain7(HP7[1]));
+  check('the sign-up page shows VPH_TERMS_SIGNUP_WORDS word for word, with the Terms link', !!SW7 && SL7 && plain7(SL7[1]) === SW7 && /href="\/terms"/.test(SL7[1]), SL7 && plain7(SL7[1]));
+  check('the version and effective date are the Terms page\'s own (' + (TD7 && TD7[1]) + ')', TD7 && EFF7 === TD7[1] && VER7 === 'terms-' + iso7(TD7[1]), [EFF7, VER7, TD7 && TD7[1]]);
+  check('no em dash and lowercase venueplay in the new words', !/\u2014/.test(PW7 + SW7 + (HP7 ? HP7[1] : '')) && !/VenuePlay|Venueplay/.test(PW7 + (HP7 ? HP7[1] : '')));
+
+  /* HQ's card line, the function itself run on the three states (cut from vp-hosts-hq.js). */
+  var HQJS7 = readFile('venueplay/app/vp-hosts-hq.js');
+  var TL7 = /\n  function termsLine\(h\) \{[\s\S]*?\n  \}\n/.exec(HQJS7);
+  var termsLine7 = null;
+  try { termsLine7 = TL7 ? (new Function('esc', 'MONTHS', TL7[0] + ' return termsLine;'))(
+    function (x) { return String(x == null ? '' : x).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); },
+    ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']) : null; } catch (e) { termsLine7 = null; }
+  var l7a = termsLine7 && termsLine7({ terms_accepted: { at: '2026-11-03T01:00:00Z', source: 'hq_added' } }), l7b = termsLine7 && termsLine7({ terms_accepted: null }), l7c = termsLine7 && termsLine7({});
+  check('HQ\'s host card: "Terms accepted 3 November 2026", "not on record yet", or "could not check" (a failed read is never "not on record")',
+    !!termsLine7 && /data-vph-terms="yes"[^>]*>Terms accepted 3 November 2026 \(added by HQ, on their host page\)/.test(l7a) && /data-vph-terms="none"[^>]*>Terms: not on record yet/.test(l7b) &&
+    /data-vph-terms="unknown"[^>]*>Terms: could not check just now/.test(l7c) && /\+ termsLine\(h\) \+/.test(HQJS7), [l7a, l7b, l7c]);
   print('');
   if (bad) { print(bad + ' of ' + ran + ' CHECKS FAILED'); throw new Error(bad + ' failed'); }
   print('ALL ' + ran + ' CHECKS PASSED');
