@@ -1512,7 +1512,7 @@
   "counted_by": "lines"
  },
  "tools/test-prospect-terms-first-game.js": {
-  "checks": 17,
+  "checks": 21,
   "counted_by": "lines"
  },
  "tools/test-prospect-welcome-v2.js": {
@@ -2480,7 +2480,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/host-venue-shell.test.js": {
-  "checks": 179,
+  "checks": 180,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/metering.test.js": {
