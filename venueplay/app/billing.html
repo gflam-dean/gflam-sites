@@ -1277,7 +1277,7 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
         '<h3 id="whyH">Cancel ' + esc(v.name) + '?</h3>' +
         '<p class="dtext">' +
           /* A FREE MONTH (Dean, 11 Nov 2026, INBOX 191): the Worker's own words, with the date it stays on to. */
-          (v.trial && v.trial.cancel_text ? esc(v.trial.cancel_text) : lastOne
+          (v.trial && v.trial.cancel_text ? esc(v.trial.cancel_text) : v.card_trial && v.card_trial.cancel_text ? esc(v.card_trial.cancel_text) : lastOne
             ? "It stays live until the end of your current paid period, then your subscription ends. You can undo this any time before then."
             : "It stays live until the end of your current paid period, then it is removed and you stop paying for it. Your other venues are unaffected. You can undo this any time before then.") +
         '</p>' +
@@ -1574,13 +1574,13 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
         var until = d.next_charge ? (" until " + d.next_charge) : " until the end of your paid period";
         row.innerHTML =
           '<div class="nm"><b>' + esc(v.name) + '</b><small>Cancelling</small></div>' +
-          '<div class="cxbanner"><span>This venue is set to cancel. It stays live' + until + '.</span>' +
+          '<div class="cxbanner"><span>' + (v.card_trial && v.card_trial.banner_text ? esc(v.card_trial.banner_text) : 'This venue is set to cancel. It stays live' + until + '.') + '</span>' +
           '<button class="keep" type="button">Keep this venue</button></div>';
         row.querySelector(".keep").addEventListener("click", function(){
-          vpAsk("Keep " + v.name + " on your account? Billing continues as normal.").then(function(ok){ if (!ok) return;
+          vpAsk(v.card_trial && v.card_trial.keep_ask ? v.card_trial.keep_ask : "Keep " + v.name + " on your account? Billing continues as normal.").then(function(ok){ if (!ok) return;
           api("/account/cancel-venue", { venue_id:v.id, undo:true }).then(function(r){
             if (r.error){ showMsg(r.error); return; }
-            showMsg(v.name + " will stay on your account.", true); load();
+            showMsg(r.trial && r.text ? r.text : v.name + " will stay on your account.", true); load();
           });
           });
         });
