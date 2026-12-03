@@ -1,0 +1,158 @@
+/* THE STANDING MESSAGE CHECK'S WORKER HALF (INBOX 1051, 3 Dec 2026). Run by tools/standing-message-check.py, never by hand:
+     jsc standing-message-render.js -- <input.json>
+
+   It loads the SHIPPED billing Worker (export lines stripped, nothing else changed) the way
+   builds/weekly-inbox-test-2dec/work/render_emails.js and tools/email-footer-in-chrome.test.py do, sets the clock to the
+   moment the check asks for (Date.now() and new Date() with no argument), stubs fetch / the database / crypto, and calls the
+   SAME functions every automatic venue message goes through. A call to api.resend.com is caught and kept: that payload is
+   what the live Worker would hand Resend. jsc has no network at all; nothing is sent from here.
+
+   THE OFFER IN FORCE: the Worker's own offerInForce / vpaOfferInForce(env, nowMs) when the tree has one (INBOX 1050), else
+   venueplay/app/vp-offer.js: VPOffer.forDate(now), then its SERVES map (dec -> jan since 10 Nov). Which one was used is
+   printed with the answer.
+
+   Input JSON: { worker, root, now_ms, founding_codes, samples: [ {key, first, venue, email, mobile, manager_first, sender_name,
+   sender_email} ] }. Output: one line "@@" + JSON { offer: {...}, messages: [...], errors: {...} }. */
+var INPUT = JSON.parse(readFile(arguments[0]));
+var NOW = Number(INPUT.now_ms);
+var RealDate = Date;
+Date = (function () {
+  function D(a, b, c, d, e, f, g) {
+    if (!(this instanceof D)) return new RealDate(NOW).toString();
+    var n = arguments.length;
+    return n === 0 ? new RealDate(NOW) : n === 1 ? new RealDate(a) : new RealDate(a, b, c === undefined ? 1 : c, d || 0, e || 0, f || 0, g || 0);
+  }
+  D.prototype = RealDate.prototype;
+  D.now = function () { return NOW; };
+  D.UTC = RealDate.UTC; D.parse = RealDate.parse;
+  return D;
+})();
+var src = readFile(INPUT.worker).replace(/^export default/m, 'var _d =').replace(/^export\s+(?=(async\s+)?(class|function|const|let|var)\b)/mg, '').replace(/^export\s*\{[^}]*\}\s*;?/mg, '');
+console = { log: function () {}, warn: function () {}, error: function () {} };
+if (typeof AbortController === 'undefined') { AbortController = function () { this.signal = {}; }; AbortController.prototype.abort = function () {}; }
+if (typeof clearTimeout === 'undefined') { clearTimeout = function () {}; }
+if (typeof setTimeout === 'undefined') { setTimeout = function (f) { Promise.resolve().then(f); return 1; }; }
+if (typeof TextEncoder === 'undefined') { TextEncoder = function () {}; TextEncoder.prototype.encode = function (s) { s = unescape(encodeURIComponent(String(s))); var a = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; }; }
+function fnv(bytes, seed) { var out = new Uint8Array(32), h = (2166136261 ^ seed) >>> 0; for (var r = 0; r < 32; r++) { for (var i = 0; i < bytes.length; i++) { h ^= bytes[i] + r; h = Math.imul(h, 16777619) >>> 0; } out[r] = h & 255; } return out; }
+crypto = { subtle: { digest: function (a, b) { return Promise.resolve(fnv(new Uint8Array(b), 1).buffer); },
+  importKey: function (f, raw) { return Promise.resolve({ k: fnv(new Uint8Array(raw), 2)[0] }); },
+  sign: function (a, key, data) { return Promise.resolve(fnv(new Uint8Array(data), 3 + key.k).buffer); } },
+  getRandomValues: function (a) { for (var i = 0; i < a.length; i++) a[i] = (i * 37 + 11) & 255; return a; }, randomUUID: function () { return '00000000-0000-4000-8000-000000000000'; } };
+(0, eval)(src + '\n;globalThis.__C = { FROM: VPA_PROSPECT_FROM, OFFER: VPA_OFFER_RATE, STANDARD: VPA_STANDARD_RATE };');
+var C = globalThis.__C;
+function drain() { if (typeof drainMicrotasks === 'function') for (var i = 0; i < 400; i++) drainMicrotasks(); }
+
+var ROOT = INPUT.root, sent = [];
+fetch = function (url, opts) {
+  url = String(url);
+  var m = /\/emails\/([a-z-]+\.html)$/.exec(url);
+  if (m) { var t = readFile(ROOT + '/venueplay/emails/' + m[1]); return Promise.resolve({ ok: true, status: 200, text: function () { return Promise.resolve(t); } }); }
+  if (/api\.resend\.com\/emails$/.test(url)) { sent.push(JSON.parse(opts.body)); return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve({ id: 'caught' }); }, text: function () { return Promise.resolve('{"id":"caught"}'); } }); }
+  return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve([]); }, text: function () { return Promise.resolve('[]'); } });
+};
+var SEQ = 0;
+function id(p) { SEQ++; return p + '-0000-4000-8000-' + ('000000000000' + SEQ).slice(-12); }
+vpaInsert = function (env, table, row) { return Promise.resolve(Object.assign({ id: id('aaaaaaaa') }, row || {})); };
+vpaPatch = function () { return Promise.resolve({}); };
+vpaAudit = function () { return Promise.resolve(true); };
+vpaSelect = function () { return Promise.resolve([]); };
+if (typeof vpaSelectAll === 'function') vpaSelectAll = function () { return Promise.resolve([]); };
+vpaFindAuthUser = function () { return Promise.resolve(null); };
+vpaUniqueSlug = function () { return Promise.resolve('sample-venue'); };
+vpaProspectLogin = function () { return Promise.resolve({ id: id('bbbbbbbb'), mobile: false }); };
+vpaProspectOneLink = function () { return Promise.resolve(null); };
+vpaMintSigninLinkFor = function (env, uid, vid, startMs, endMs) { return Promise.resolve({ token: 'ABCDEFGHJKMN', hash: 'h', expiresAt: endMs || (NOW + 90 * 86400000), short: true, shortened: false }); };
+vpaProspectWelcomeRecord = function () { return Promise.resolve({ id: id('cccccccc') }); };
+vpaProspectCancelLink = function () { return Promise.resolve('https://api.venueplay.com.au/cancel?f=sample&t=sample'); };
+if (typeof vpaOnbStopUrl === 'function') vpaOnbStopUrl = function () { return Promise.resolve('https://api.venueplay.com.au/stop/' + '0'.repeat(48)); };
+if (typeof vpaProspectThreadLink === 'function') vpaProspectThreadLink = function () { return Promise.resolve({ url: 'https://venueplay.com.au/s/ABCDEFGHJKMN' }); };
+if (typeof vpaCoasterSwitch === 'function') vpaCoasterSwitch = function () { return Promise.resolve(null); };
+
+var ENV = { RESEND_API_KEY: 'caught-here-never-used', SITE_URL: 'https://venueplay.com.au', CARD_LINK_SECRET: 'standing-check-not-a-secret',
+            VP_UNSUB_SECRET: 'standing-check-not-a-secret', FOUNDING_CODES: INPUT.founding_codes || '', SUPABASE_URL: 'https://db.invalid', SUPABASE_SERVICE_KEY: 'none' };
+var MSG = [], ERR = {};
+function keep(o) { MSG.push(o); }
+function caughtTo(to) { return sent.filter(function (m) { return [].concat(m.to || []).indexOf(to) !== -1; }); }
+
+/* THE OFFER IN FORCE, and where it came from. */
+function smcOfferInForce() {
+  var MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  var dayOf = function (code) { return typeof vpaOfferDayWords === 'function' ? vpaOfferDayWords(code) : ''; };
+  var fn = (typeof vpaOfferInForce === 'function') ? ['vpaOfferInForce', vpaOfferInForce] : (typeof offerInForce === 'function') ? ['offerInForce', offerInForce] : null;
+  if (fn) {
+    try {
+      var r = fn[1](ENV, NOW);
+      var code = typeof r === 'string' ? r : (r && (r.code || r.offer_code)) || null;
+      if (code) return { code: code, day: (r && r.day) || dayOf(code), source: 'Worker ' + fn[0] + '(env, now)' };
+    } catch (e) { ERR.offer_worker = String(e); }
+  }
+  var w = {}; (function () { var window = w; eval(readFile(ROOT + '/venueplay/app/vp-offer.js').replace('typeof window !== \'undefined\' ? window : this', 'w')); })();
+  var V = w.VPOffer;
+  if (!V) return { code: null, day: '', source: 'vp-offer.js did not load' };
+  var key = V.forDate(NOW);
+  if (key && V.SERVES && V.SERVES[key]) key = V.SERVES[key];
+  var row = key ? V.OFFERS[key] : null;
+  return row ? { code: row.code, day: row.day, source: 'venueplay/app/vp-offer.js forDate(now) + SERVES (' + key + ')' } : { code: null, day: '', source: 'vp-offer.js: no offer this month' };
+}
+
+async function setup(kind, s, via, extra) {
+  sent = [];
+  var to = kind + '.' + s.email;
+  var body = Object.assign({ name: s.venue, first_name: s.first, email: to, postcode: '4000', entity_type: 'for_profit' }, extra || {});
+  var cap = null;
+  await vpaProspectSetUp(ENV, { actorId: null, label: via ? 'autopilot' : 'HQ' }, body, function (o, st) { cap = { body: o, status: st || 200 }; return cap; }, via ? { via: via } : {});
+  var hits = caughtTo(to);
+  if (hits.length !== 1) { ERR[kind + '|' + s.key] = 'set-up handed Resend ' + hits.length + ' email(s) (answer ' + JSON.stringify(cap).slice(0, 200) + ')'; return null; }
+  return hits[0];
+}
+function email(kind, s, m, extra) {
+  keep(Object.assign({ id: kind, sample: s.key, channel: 'email', from: m.from, subject: m.subject, text: m.text || '', html: m.html || '' }, extra || {}));
+}
+async function main() {
+  var I = INPUT, OF = smcOfferInForce();
+  for (var k = 0; k < I.samples.length; k++) {
+    var s = I.samples[k];
+    // 1. HQ > Set up a prospect (by hand: no sender, no offer code: the Worker picks the offer)
+    try { var m = await setup('hq_welcome', s, null, {}); if (m) email('hq_welcome', s, m, { signer_rule: 'met_or_team', met: '' }); } catch (e) { ERR['hq_welcome|' + s.key] = String(e) + ' ' + String(e && e.stack).slice(0, 200); }
+    // 2. The Instantly reply's account (the autopilot: sender = the mailbox they wrote to, offer = their campaign's code)
+    try { var m2 = await setup('autopilot_welcome', s, 'autopilot_prospect', { sender_name: s.sender_name, sender_email: s.sender_email, offer_code: OF.code || '' });
+          if (m2) email('autopilot_welcome', s, m2, { signer_rule: 'met_or_team', met: String(s.sender_name || '').split(' ')[0] }); } catch (e) { ERR['autopilot_welcome|' + s.key] = String(e) + ' ' + String(e && e.stack).slice(0, 200); }
+    // 3. The website: a self sign-up (the same set-up, via self_signup, then the "Welcome to venueplay" email and its text)
+    try { var m3 = await setup('website_welcome', s, 'self_signup', { mobile: s.mobile }); if (m3) email('website_welcome', s, m3, { signer_rule: 'met_or_team', met: '' }); } catch (e) { ERR['website_welcome|' + s.key] = String(e) + ' ' + String(e && e.stack).slice(0, 200); }
+    try {
+      var r = await vpsRenderReady(ENV, { venueName: s.venue, contactName: s.first, mobileWords: s.mobile, tvCode: 'ABC123', email: 'ready.' + s.email });
+      if (r) keep({ id: 'website_ready_email', sample: s.key, channel: 'email', from: C.FROM, subject: r.subject, text: helpPlainFromHtml(r.html), html: r.html, signer_rule: 'met_or_team', met: '' });
+      keep({ id: 'website_ready_text', sample: s.key, channel: 'sms', text: vpsReadyText(s.venue, true), with_email: true, junk_rule: 'any_junk' });
+    } catch (e) { ERR['website_ready|' + s.key] = String(e); }
+    // 4. The sign-in text (HQ's "Send them a new sign-in link": the email and this text go together)
+    try { keep({ id: 'signin_text', sample: s.key, channel: 'sms', text: vpaSigninTextBody(s.first, s.venue, vpaShortSigninUrl(ENV.SITE_URL, 'ABCDEFGHJKMN'), NOW + 90 * 86400000, false), with_email: true }); }
+    catch (e) { ERR['signin_text|' + s.key] = String(e); }
+    // 5. The card reminders (Worker sweep: day 3 'early', one week left 'last', last day 'final'), email and text, a deal venue and not
+    var ends = NOW + 7 * 86400000;
+    var kinds = [['early', 26], ['last', 8], ['final', 1]];
+    for (var j = 0; j < kinds.length; j++) {
+      for (var d = 0; d < 2; d++) {
+        try {
+          var rate = d ? C.OFFER : C.STANDARD;
+          var rr = await vpaRenderProspectReminder(ENV, { kind: kinds[j][0], firstName: s.first, venueName: s.venue, endsWhen: 'on ' + vpaPlainDateWords(ends), endsWords: vpaPlainDateWords(ends),
+            daysLeft: kinds[j][1], offerRate: rate, cardUrl: 'https://api.venueplay.com.au/add-card?f=x&t=y', cancelUrl: 'https://api.venueplay.com.au/cancel?f=x&t=y',
+            stopUrl: 'https://api.venueplay.com.au/stop/' + '0'.repeat(48), email: 'rem.' + s.email, senderFirst: String(s.sender_name || '').split(' ')[0], stats: null });
+          if (rr) keep({ id: 'card_reminder_' + kinds[j][0] + (d ? '_deal' : ''), sample: s.key, channel: 'email', subject: rr.subject, text: helpPlainFromHtml(rr.html), html: rr.html,
+                         signer_rule: 'met_or_team', met: String(s.sender_name || '').split(' ')[0], deal: d ? { rate: '$' + C.OFFER.toFixed(2), standard: '$' + C.STANDARD.toFixed(2) } : null });
+        } catch (e) { ERR['card_reminder_' + kinds[j][0] + '|' + s.key] = String(e); }
+      }
+      try { var t = vpaReminderSmsText({ kind: kinds[j][0], firstName: s.first, venueName: s.venue, endsWhen: 'on ' + vpaPlainDateWords(ends), stopUrl: 'https://api.venueplay.com.au/stop/' + '0'.repeat(48) });
+            if (t) keep({ id: 'card_reminder_text_' + kinds[j][0], sample: s.key, channel: 'sms', text: t, with_email: false }); }
+      catch (e) { ERR['card_reminder_text|' + s.key] = String(e); }
+    }
+    // 6. Cancel (the cancel link's page words: before, and done with and without a month to keep)
+    try {
+      var prow = { venue_id: 'v', first_signin_at: new RealDate(NOW - 5 * 86400000).toISOString(), free_month_ends_at: new RealDate(NOW + 25 * 86400000).toISOString() };
+      keep({ id: 'cancel_page', sample: s.key, channel: 'page', text: vpaTrialCancelText(prow, NOW) });
+      keep({ id: 'cancel_done', sample: s.key, channel: 'page', text: vpaTrialCancelledText(s.venue, NOW + 25 * 86400000) + ' ' + vpaTrialCancelledText(s.venue, NaN) });
+    } catch (e) { ERR['cancel|' + s.key] = String(e); }
+  }
+  print('@@' + JSON.stringify({ offer: OF, messages: MSG, errors: ERR }));
+}
+main().then(function () {}, function (e) { print('@@' + JSON.stringify({ offer: null, messages: MSG, errors: { main: String(e) + ' ' + String(e && e.stack).slice(0, 300) } })); });
+drain();

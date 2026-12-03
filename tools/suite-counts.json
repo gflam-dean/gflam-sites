@@ -719,6 +719,10 @@
   "checks": 27,
   "counted_by": "lines"
  },
+ "tools/standing-message-check.test.py": {
+  "checks": 71,
+  "counted_by": "lines"
+ },
  "tools/stripe-fields-detector.test.py": {
   "checks": 14,
   "counted_by": "lines"

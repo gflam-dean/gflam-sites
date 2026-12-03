@@ -510,6 +510,7 @@
   "stale-answer-after-rejoin-in-chrome.test.py",
   "stale-phone-and-end-once-in-chrome.test.py",
   "stamp-workers.test.py",
+  "standing-message-check.test.py",
   "stripe-fields-detector.test.py",
   "stripe-idempotency.test.js",
   "subscribe-in-chrome.test.py",
