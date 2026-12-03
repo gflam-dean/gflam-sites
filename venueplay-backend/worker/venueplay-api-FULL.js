@@ -36,7 +36,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '3 Dec 2026, 21:34 · d7177fe2';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '3 Dec 2026, 22:37 · 7a7b0230';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -5502,6 +5502,9 @@ async function vhsVerify(request, env, json) {
   const trail = { src: p.s || 'hosts', to_last3: String(p.m).slice(-3) };
   await vpaAudit(env, { actorId: null, label: 'Host sign-up' }, 'host_signup_made', 'login:' + authUserId, Object.assign({ host_id: made.host_id }, trail));
   try { await vpaInsert(env, VHS_EVENTS, { host_id: made.host_id, action: 'signup', detail: trail, actor: authUserId, actor_label: 'Host sign-up' }, false); } catch (e) {}
+  /* The host's own Terms record (row 656 slice): the page they just used says VPH_TERMS_SIGNUP_WORDS. Never throws, never
+     stops the done screen; a failure is logged and the host page records it on its first load (vphTermsRecord). */
+  await vphTermsRecord(env, { id: made.host_id, src: p.s || 'hosts', contact_name: p.nm, trading_name: p.b }, authUserId, 'signup_page');
   const ready = await vhsAccountReady(env, p, authUserId);
   return json({ ok: true, outcome: 'made', business: p.b, mobile_end: String(p.m).slice(-3), signin_url: signin, ready: ready });
 }
@@ -32040,6 +32043,50 @@ async function vphEvent(env, hostId, venueId, action, detail, actor, actorLabel)
   catch (e) { console.error('host plan audit failed', action, String((e && e.message) || e).slice(0, 200)); }
 }
 
+/* THE HOST'S OWN TERMS RECORD (Jobs row 656 slice, INBOX 1090 (3), 3 Dec 2026; builds/row-host-terms-record-3dec.md).
+   Until now a host sign-up stored NO record that the host agreed to the Terms (the page said "By starting you agree",
+   vhsMakeHost saved only the name and contact fields), and a host HQ added saw no Terms at all. Now ONE
+   host_terms_accepted row goes on the existing vp_host_events trail (migration 235: no migration, no new column):
+     - a self sign-up: when /host-signup/verify makes the host account (the sign-up page shows VPH_TERMS_SIGNUP_WORDS);
+     - a host HQ added (or a sign-up whose write failed): the first time the host page (/app/host-plan.html) loads,
+       which shows VPH_TERMS_PAGE_WORDS above everything and says so (terms_shown) when it asks /host-plan/me.
+   Fields: host_id, actor (the host's login), actor_label (their contact name, already on vp_host_accounts; cut to 80 by
+   vphEventWrite), detail { terms_effective (VPA_TERMS_EFFECTIVE), terms_version, source (self_signup | hq_added),
+   where (signup_page | host_page), words (the sentence shown), accepted_at }. No IP, no mobile, no email.
+   ONE RECORD: the trail is read first by host id + action; a host with one is never written again. Two requests at the
+   same instant could both write (no unique rule without a migration): every reader takes the EARLIEST row, so the
+   record never changes. WRITTEN WITH vphEventWrite (it throws) and READ BACK; a failure is LOGGED ('[host-terms] NOT
+   RECORDED', the host id only) and answered { ok: false }, never thrown: it never stops a sign-up or the host page,
+   HQ's host card shows "Terms: not on record yet", and the next host page load tries again. */
+const VPH_TERMS_ACTION = 'host_terms_accepted';
+const VPH_TERMS_VERSION = 'terms-2026-10-28';   // the effective date of venueplay/terms.html; a suite holds it to VPA_TERMS_EFFECTIVE
+const VPH_TERMS_SIGNUP_WORDS = 'By starting you agree to the Terms and Conditions and Privacy Policy.';   // venueplay/host-signup.html, word for word
+const VPH_TERMS_PAGE_WORDS = 'By using your host plan you agree to the venueplay Terms and Conditions and Privacy Policy.';   // venueplay/app/host-plan.html, word for word
+/* The host's Terms record: the EARLIEST row, or null. A read that fails throws (never read as "none"). */
+async function vphTermsOnRecord(env, hostId) {
+  const rows = await vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(hostId) + '&action=eq.' + VPH_TERMS_ACTION +
+    '&order=at.asc,id.asc&select=id,at,detail&limit=1');
+  return rows[0] || null;
+}
+/* host = { id, src, contact_name, trading_name }; where = 'signup_page' | 'host_page'. -> { ok, already?, at? }. Never throws. */
+async function vphTermsRecord(env, host, authUserId, where) {
+  try {
+    const have = await vphTermsOnRecord(env, host.id);
+    if (have) return { ok: true, already: true, at: (have.detail && have.detail.accepted_at) || have.at || null };
+    const at = new Date().toISOString();
+    await vphEventWrite(env, host.id, null, VPH_TERMS_ACTION, { terms_effective: VPA_TERMS_EFFECTIVE, terms_version: VPH_TERMS_VERSION,
+      source: host.src === 'hq' ? 'hq_added' : 'self_signup', where: where,
+      words: where === 'signup_page' ? VPH_TERMS_SIGNUP_WORDS : VPH_TERMS_PAGE_WORDS, accepted_at: at },
+      authUserId || null, host.contact_name || host.trading_name || 'host');
+    const back = await vphTermsOnRecord(env, host.id);
+    if (!back) throw new Error('written but not read back');
+    return { ok: true, already: false, at: (back.detail && back.detail.accepted_at) || back.at || at };
+  } catch (e) {
+    console.error('[host-terms] NOT RECORDED', String((host && host.id) || ''), String((e && e.message) || e).slice(0, 120));
+    return { ok: false };
+  }
+}
+
 /* --- shapes, one copy each --- */
 function vphGames(v) {
   if (!Array.isArray(v)) return null;
@@ -32208,7 +32255,7 @@ async function vphRequireHost(request, env) {
   const payload = await vpaVerifyJWT(token, env.SUPABASE_JWT_SECRET, env);
   if (!payload || !payload.sub) return { error: 'Invalid or expired session. Please sign in again.', status: 401 };
   const rows = await vphRead(env, 'vp_host_accounts',
-    'auth_user_id=eq.' + encodeURIComponent(payload.sub) + '&select=id,auth_user_id,trading_name,contact_name,status,plan_on,billing_mode&limit=1');
+    'auth_user_id=eq.' + encodeURIComponent(payload.sub) + '&select=id,auth_user_id,trading_name,contact_name,status,plan_on,billing_mode,src&limit=1');
   const host = rows[0];
   if (!host) return { error: 'This login has no host account.', status: 403 };
   if (host.status === 'ended') return { error: 'This host account has closed. Call us if that is not right.', status: 403 };
@@ -32251,6 +32298,12 @@ async function vphRoute(request, env, json, path) {
 async function vphMe(request, env, json) {
   const h = await vphRequireHost(request, env);
   if (h.error) return json({ error: h.error }, h.status);
+  /* THE HOST PAGE'S TERMS LINE (row 656 slice): only /app/host-plan.html sends terms_shown, and only while it shows
+     VPH_TERMS_PAGE_WORDS. The console's "is this a host?" ask (vp-hostway.js) sends {}, so it never records. A host HQ
+     added gets the record here on their first host page; a host with one already is read, not written. Never stops the page. */
+  let meBody = {};
+  try { const t = await request.text(); meBody = t ? JSON.parse(t) : {}; } catch (e) { meBody = {}; }
+  if (meBody && meBody.terms_shown === true) await vphTermsRecord(env, h.host, h.authUserId, 'host_page');
   const links = await vphRead(env, 'vp_host_venues',
     'host_id=eq.' + encodeURIComponent(h.host.id) + '&status=eq.active&order=started_at.asc,id.asc&select=id,venue_id,games,nights,team_count,pending_team_count,status,started_at&limit=200');
   const byId = await vphVenuesById(env, links.map((l) => l.venue_id));
@@ -32400,9 +32453,18 @@ async function vphAdminList(request, env, json) {
       (rows || []).forEach((r) => { tag[r.id] = { test: tests.has(r.id), held: r.terms_required === true && !r.compliance_accepted_at }; });
     }
   } catch (e) { /* tags are a help, not the list */ }
+  /* Each host's own Terms record (row 656 slice): the EARLIEST host_terms_accepted row, as vphTermsOnRecord reads it.
+     null = not on record. A read that fails leaves terms_accepted out (HQ says "could not check"); it never stops the list. */
+  let termsBy = null;
+  try {
+    termsBy = {};
+    (await vpaSelectAll(env, 'vp_host_events', 'action=eq.' + VPH_TERMS_ACTION + '&select=host_id,at,detail&order=at.asc,id.asc'))
+      .forEach((e) => { if (e && e.host_id && !termsBy[e.host_id]) termsBy[e.host_id] = { at: (e.detail && e.detail.accepted_at) || e.at || null, source: (e.detail && e.detail.source) || null }; });
+  } catch (e) { termsBy = null; }
   return json({ ok: true, rate_cents: VPH_TEAM_RATE_CENTS, bill_timing: VPH_BILL_TIMING, hosts: hosts.map((x) => {
     const mine = links.filter((l) => l.host_id === x.id);
-    return Object.assign({}, x, { venues: mine.map((l) => Object.assign(vphPublicLink(l, byId), tag[l.venue_id] || {})),
+    const terms = termsBy ? { terms_accepted: termsBy[x.id] || null } : {};
+    return Object.assign({}, x, terms, { venues: mine.map((l) => Object.assign(vphPublicLink(l, byId), tag[l.venue_id] || {})),
       total_teams: mine.reduce((s, l) => s + l.team_count, 0),
       bills: bills.filter((bl) => bl.host_id === x.id).slice(0, 12) });
   }) });

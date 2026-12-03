@@ -2452,7 +2452,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/host-plan.test.js": {
-  "checks": 115,
+  "checks": 132,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/host-plan-lock.test.js": {
@@ -2948,7 +2948,7 @@
   "counted_by": "lines"
  },
  "tools/test-host-signup-worker.js": {
-  "checks": 120,
+  "checks": 126,
   "counted_by": "lines"
  },
  "tools/host-signup-fits-phone-in-chrome.test.py": {
@@ -2956,7 +2956,7 @@
   "counted_by": "lines"
  },
  "tools/host-signup-in-chrome.test.py": {
-  "checks": 32,
+  "checks": 33,
   "counted_by": "lines"
  }
 }

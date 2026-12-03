@@ -71,6 +71,10 @@
 <main class="wrap">
   <h1>Your host plan</h1>
   <p class="sub" id="hpSub">Loading your venues...</p>
+  <!-- THE HOST'S OWN TERMS LINE (row 656 slice, 3 Dec 2026): shown before anything loads. The page tells /host-plan/me it
+       showed it (terms_shown), and the Worker records the host's acceptance once (vphTermsRecord, VPH_TERMS_PAGE_WORDS,
+       word for word). Nothing to tick, nothing blocks the page. -->
+  <p class="note" id="hpTerms" style="margin:-12px 0 18px">By using your host plan you agree to the venueplay <a href="/terms" style="color:inherit">Terms and Conditions</a> and <a href="/privacy" style="color:inherit">Privacy Policy</a>.</p>
   <div id="hpBody"></div>
 </main>
 <script src="/app/vendor/supabase-js-2.118.0.min.js"></script>
@@ -356,7 +360,9 @@
     (Array.isArray(j.left_on_bill) ? j.left_on_bill : []).forEach(function(v){ body.appendChild(leftCard(v)); });
     body.appendChild(billsCard(j.bills || []));
   }
-  function load(){ api("/host-plan/me", {}).then(show); }
+  /* terms_shown only while the Terms line above is on the page (row 656 slice): the record is of words the host was shown. */
+  var ME_ASK = { terms_shown: !!document.getElementById("hpTerms") };
+  function load(){ api("/host-plan/me", ME_ASK).then(show); }
   load();
 
   /* A WAY OUT (review S4, 30 Nov 2026). Sign out is the same as every other app page (VP.signOut, back to the sign-in).

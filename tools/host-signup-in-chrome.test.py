@@ -262,11 +262,16 @@ try:
        and rows[0].get('src') == 'hosts', rows)
     ok('MADE: on a NEW phone login (one, for 61412345678) with NO email on it (the typed email is a contact, never a login)',
        len(auth) == 1 and not auth[0].get('email') and rows and rows[0].get('auth_user_id') == auth[0].get('id'), [auth, rows])
-    ev = S.W.table('vp_host_events') or []
+    allev = S.W.table('vp_host_events') or []
+    ev = [e for e in allev if e.get('action') != 'host_terms_accepted']   # the Terms record is its own row, checked on the next line
+    tr = [e for e in allev if e.get('action') == 'host_terms_accepted']
     au = [a for a in (S.W.table('vp_admin_audit') or []) if str(a.get('action', '')).startswith('host_signup')]
     ok('MADE: the trail: one host event "signup" and one each of host_signup_made and host_signup_ready_sent on this login',
        len(ev) == 1 and ev[0].get('action') == 'signup' and sorted(a.get('action') for a in au) == ['host_signup_made', 'host_signup_ready_sent']
        and all(a.get('target') == 'login:' + auth[0]['id'] for a in au), [ev, au])
+    ok('MADE: the Terms record: exactly one host_terms_accepted event for this host, source self_signup, where signup_page',
+       len(tr) == 1 and (tr[0].get('detail') or {}).get('source') == 'self_signup' and (tr[0].get('detail') or {}).get('where') == 'signup_page'
+       and rows and tr[0].get('host_id') == rows[0].get('id'), tr)
     em = emails()
     html = (em[0].get('html') or '') if em else ''
     ok('WELCOME EMAIL: exactly one, to sam@rocktrivia.example, from hello@send.venueplay.com.au, "Welcome to venueplay", "Hi Sam,", Rock Trivia and the sign-in link',
