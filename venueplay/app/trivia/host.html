@@ -315,6 +315,16 @@
     .vp-runbar>.btn,#startBar.vp-actionbar>.btn{padding:8px;font-size:15px;letter-spacing:0}
     .vp-press-txt::after{font-size:11px}
   }
+  /* THE REVEAL'S END ROUND (re-check 3 Dec 2026, M3): on the reveal End round comes from endRoundBtn as a .btn.big, so it
+     was UPPERCASE with letter spacing and "END ROUND / PRESS AND HOLD" took three lines: the bar was 92 px at 320 and 97 at
+     375/390 (81 to 85 on the question). The hold in the bar is in plain words on every moment, so the bar never grows. */
+  .vp-runbar>.btn.vp-press{text-transform:none;letter-spacing:0}
+  /* 360 wide and under: the right answer's "✓ correct" is the tick alone, so a two-word answer ("Pacific Ocean") keeps
+     one line on the reveal (the words stay in the page for a screen reader) */
+  @media (max-width:360px){
+    body.vp-live .opt .ck{font-size:0}
+    body.vp-live .opt .ck::before{content:"\2713";font-size:14px}
+  }
   .vp-presshint{position:absolute;left:16px;right:16px;bottom:calc(100% + 6px);text-align:center;font-size:13px;font-weight:700;color:var(--roll);
     opacity:0;transition:opacity .2s;pointer-events:none}
   .vp-presshint.on{opacity:1}
@@ -392,7 +402,7 @@
      on the question moment, so on a phone under 700 high the Next up card is not drawn on the QUESTION (it is on the
      reveal, which is where the host starts reading the next one); between 700 and 860 high it is one line on the
      question. Under 600 high the stage gives back a few px more: the page and card gutters and the answer rows. */
-  @media (max-width:767px) and (max-height:700px){
+  @media (max-width:767px) and (max-height:660px){
     body.vp-live .nextup.nu-q{display:none}
   }
   @media (max-width:767px) and (min-height:701px) and (max-height:860px){

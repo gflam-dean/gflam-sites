@@ -10,8 +10,11 @@ stand-in database, realtime between windows), with real CDP touches and keys:
 
   a. at 320x568, 360x640, 375x667, 390x844, 412x915, 820x1180, 1180x820 and 1024x768, on the Round armed moment, the
      question and the reveal: the page is not scrolled, nothing runs off the side, and the LAST thing on the stage ends at
-     least 8 px above the bar's top; on a phone under 700 high the question draws no Next up card (the peek strip has its
-     room) and the reveal's Next up card is wholly on screen, 8 px above the bar (review M3 and its re-check)
+     least 8 px above the bar's top; on a phone up to 660 high the question draws no Next up card (the peek strip has its
+     room; 375x667 and up show it, 8 px above the bar) and the reveal's Next up card is wholly on screen, 8 px above the
+     bar (review M3 and its re-checks); on a phone the bar is 90 px tall or less on every moment (re-check 3: the
+     reveal's End round was UPPERCASE in three lines, 92 to 97 px). The reveal is measured for ALL THREE questions (the
+     Worker draws the order; the Great Barrier Reef one, with its two-word right answer, was the one that failed)
   b. the main button is the bar's bottom right: its right edge within 24 px of the window and its bottom within 40 px, at
      every size, on the setup, lobby, armed and question moments, and on a tablet with the panel shown and hidden
   c. End round is a press and hold: a 150 ms tap ends nothing and shows "Hold the button to end the round"; held 1 s and
@@ -25,7 +28,8 @@ stand-in database, realtime between windows), with real CDP touches and keys:
   g. the end of the night: while the TV waits or reveals the winners, "Start a new round" (one tap ends the night) is
      never in the bar, so never at the bottom right (review M2); "Show the whole leaderboard now" sits at the LEFT of the
      bar, not in the bottom right thumb spot (re-check); once the whole leaderboard is up Start a new round is the main button
-  h. a real long press (CDP touch held 0.9 s) on the hold opens no context menu and selects no text
+  h. a real long press (CDP touch held 0.9 s) on the hold opens no context menu and selects no text; the row is red
+     when the long press fired no real contextmenu on the hold (a dispatched one proves only the handler)
   plus: Close lobby sits at least 24 px from Start round (review S3).
 
 WRITTEN 3 Dec 2026 and NOT RUN by its builder (no Chrome in the build session): main runs it before the release.
@@ -45,7 +49,9 @@ ran = bad = 0
 R = None
 SET = '5e75e75e-0000-4000-8000-000000000233'
 PHONES = ((320, 568), (360, 640), (375, 667), (390, 844), (412, 915))
-SHORT = tuple(s for s in PHONES if s[1] <= 700)   # the phones where the question draws no Next up card (host.html, M3)
+SHORT = tuple(s for s in PHONES if s[1] <= 660)   # the phones where the question draws no Next up card (host.html, M3;
+                                                   # 660 since re-check 3 of 3 Dec 2026: 375x667 shows it as one line)
+NEXTUP_Q = tuple(s for s in PHONES if s[1] > 660)  # the phones where the question's Next up card is on screen
 TABLETS = ((820, 1180), (1180, 820), (1024, 768))
 SIZES = PHONES + TABLETS
 NQ = 3
@@ -153,7 +159,12 @@ def fits(sid, state, want, sizes, nextup_at=(), no_nextup_at=()):
             nu = m.get('nextup')
             ok(tag + ': (a, M3) the Next up card is wholly on screen, at least 8 px above the bar, no scrolling', bool(nu) and bool(bar) and nu['top'] >= 0 and nu['bottom'] <= bar['top'] - 8 and m['sy'] == 0, m)
         if (w, h) in no_nextup_at:
-            ok(tag + ': (a, M3) a phone under 700 high draws no Next up card on the question (the peek strip has its room)', m.get('nextup') is None, m)
+            ok(tag + ': (a, M3) a phone up to 660 high draws no Next up card on the question (the peek strip has its room)', m.get('nextup') is None, m)
+        if w < 768:
+            # Re-check 3 Dec 2026: the bar is 81 to 85 px on every phone moment (End round in plain words, two lines). On the
+            # reveal End round is a .btn.big, and when it was UPPERCASE it took three lines: 92 px at 320, 97 at 375 and 390.
+            ok(tag + ': (a) the bar is 90 px tall or less (End round in plain words, two lines, no jump between moments)',
+               bool(bar) and bar['bottom'] - bar['top'] <= 90, m)
 
 
 # ---- real touches (CDP), so pointer events come as a finger makes them ----
@@ -279,7 +290,7 @@ def play():
     time.sleep(1.5)
     rows = seed_board({'Quiz Wizards': 900, 'Slow Coaches': 600})
     ok('CONTROL: the scores are on tonight\'s game (2 teams)', len(rows) == 2, rows)
-    fits(host, 'question', 'Reveal answer', SIZES, nextup_at=((390, 844), (412, 915)), no_nextup_at=SHORT)
+    fits(host, 'question', 'Reveal answer', SIZES, nextup_at=NEXTUP_Q, no_nextup_at=SHORT)
 
     # (f) the answer, hidden until the host holds to peek; never on the TV or a phone before Reveal
     size(host, 390, 844)
@@ -310,8 +321,11 @@ def play():
                  'if(!cm.length){ var e=new MouseEvent("contextmenu",{bubbles:true,cancelable:true}); b.dispatchEvent(e); cm=[{prevented:e.defaultPrevented, onHold:true}]; how="no contextmenu from the long press; dispatched one"; }'
                  'return JSON.stringify({how:how, cm:cm, prevented:cm.every(function(c){ return c.prevented; }), selected:String(getSelection()||""), sel:s.userSelect||s.webkitUserSelect, ta:s.touchAction}); })(%s)' % HOLDBTN)
     print('  ((h) %s)' % (h or {}).get('how'))
-    ok('(h) End round: a real long press opens no menu (any contextmenu prevented), selects no text, and the browser does not take the touch',
-       bool(h) and h.get('prevented') is True and h.get('selected') == '' and h.get('sel') == 'none' and h.get('ta') == 'none' and js(host, ENDED) is False, h)
+    # Re-check 3 Dec 2026: only a REAL contextmenu from the long press, on the hold itself, counts. If this Chrome fired none
+    # the row is red (it says so): a dispatched event proves the handler, not that a long press is caught.
+    ok('(h) End round: a real long press fires a real contextmenu on the hold and it is prevented (no menu), selects no text, and the browser does not take the touch',
+       bool(h) and h.get('how') == 'real long press' and all(c.get('onHold') for c in h.get('cm') or [{}]) and h.get('prevented') is True
+       and h.get('selected') == '' and h.get('sel') == 'none' and h.get('ta') == 'none' and js(host, ENDED) is False, h)
     R.until(host, '!document.getElementById("holdHint").classList.contains("on")', 5)   # the hint from that press is gone before (c) looks for it
 
     # (c) the hold
@@ -333,7 +347,13 @@ def play():
             mid['tv'] = 'Correct answer' in (js(tv, F_TEXT) or '')
             if not mid['tv']: time.sleep(0.05)
         mid['held'] = js(host, '(function(b){ return !!b && b.isConnected; })(%s)' % HOLDBTN)
-    press(host, HOLDBTN, 1150, during=reveal_under_finger); time.sleep(2.0)
+    t_m1 = time.time()
+    press(host, HOLDBTN, 1150, during=reveal_under_finger)
+    # Re-check 3 Dec 2026: a condition wait, not a fixed 2 s: the waiting repaint (Next question) or the end of the round,
+    # whichever comes; then on only to 0.4 s past the moment a hold would have fired (1.5 s from the touch), so an end that
+    # wrongly fires is seen.
+    R.until(host, has_btn('Next question') + ' || ' + ENDED, 10)
+    time.sleep(max(0.0, t_m1 + 1.9 - time.time()))
     # Re-check 3 Dec 2026: ASSERTED, not printed. If the reveal reached the TV only after the finger let go, the rows below
     # would pass without testing M1 at all; this row says so (a slow rig makes it red, never a false green).
     ok('(c, M1) the repaint really came while the finger held: the TV had the answer and the held button was still on the page',
@@ -341,8 +361,9 @@ def play():
     ok('(c, M1) held while the moment repainted under it, let go at 1.15 s: nothing ends', js(host, ENDED) is False and js(host, 'document.body.innerText.indexOf("Players are joining")<0') is True, text(host))
     ok('(c, M1) ... and the waiting repaint shows once the finger is off: the reveal, Next question at the bottom right',
        R.until(host, has_btn('Next question'), 10) is True and bottom_right(jj(host, MEASURE), 'Next question'), jj(host, MEASURE))
-    # the reveal (question 1 of 3, so a Next up card behind it) on every phone: ends 8 px above the bar, Next up included
-    fits(host, 'reveal', 'Next question', PHONES, nextup_at=PHONES)
+    # the reveal (question 1 of 3, so a Next up card behind it) on every phone: ends 8 px above the bar, Next up included.
+    # Questions 2 and 3 are measured below too: the Worker draws the order, so every question's reveal is measured.
+    fits(host, 'reveal of question 1', 'Next question', PHONES, nextup_at=PHONES)
     size(host, 390, 844)
 
     # (d) a keyboard: Enter asks, Cancel keeps the quiz
@@ -392,6 +413,10 @@ def play():
         ok('CONTROL: question %d is up' % n, R.until(host, has_btn('Reveal answer'), 30) is True, js(host, ERRT))
         time.sleep(1.0)
         ok('CONTROL: question %d is revealed' % n, reveal_now(host), [text(host), js(host, ERRT)])
+        # Re-check 3 Dec 2026: every question's reveal on every phone (the last has no Next up card behind it)
+        last_q = n == NQ
+        fits(host, 'reveal of question %d' % n, 'Reveal leaderboard' if last_q else 'Next question', PHONES, nextup_at=() if last_q else PHONES)
+        size(host, 390, 844)
 
     # (g) the end of the night: Start a new round never in the bar while the TV waits or reveals
     ok('CONTROL: the last reveal offers Reveal leaderboard', js(host, has_btn('Reveal leaderboard')) is True, text(host))

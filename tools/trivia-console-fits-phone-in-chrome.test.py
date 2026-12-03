@@ -6,8 +6,10 @@ make everything easier." On his phone the Time's-up buzzer, Game sounds and "Rev
 rows sat above the question card, and the green Reveal button was below the fold.
 
 This opens a REAL room on the browser rig (a signed-in trivia host, tv.html on the venue's link, the real game
-Worker in jsc), plays a two-question quiz (both six-line questions since 27 Nov 2026) on a phone-sized console, and at 375x667, 390x844, 360x640 and 320x568 checks (the last two added 27 Nov 2026), at
-"First question", on both questions and on the reveal:
+Worker in jsc), plays a three-question quiz (all six-line questions; the third, added 3 Dec 2026 in the re-check of row
+233, has a two-word right answer, "Pacific Ocean", whose reveal ended under the bar at 320x568) on a phone-sized console,
+and at 375x667, 390x844, 360x640, 320x568 and 412x915 checks, at "First question", on every question and on every
+question's reveal (the Worker draws the order, so all three are measured whatever it draws):
 
   - the page is not scrolled and has no sideways scroll
   - the question card (#runBody .qwrap) is wholly inside the screen
@@ -37,12 +39,17 @@ SET = '33333333-3333-4333-8333-333333333333'
 SIZES = ((375, 667), (390, 844), (360, 640), (320, 568), (412, 915))   # 412x915 (a big Android) added 3 Dec 2026 (re-check of row 233)
 QS = [
     # 27 Nov 2026: this one is six lines too. The Worker draws the order, and only question 1's reveal is measured, so with
-    # one short question the reveal of the long one was measured in about half the runs (the L8 gate "flake").
+    # one short question the reveal of the long one was measured in about half the runs (the L8 gate "flake"). Since 3 Dec
+    # 2026 every question's reveal is measured.
     ('Australia has hosted the Summer Olympics twice, in 1956 and in 2000, when over 10,000 athletes came. '
      'Which Australian city hosted the 2000 Olympics?', ['Melbourne', 'Sydney', 'Brisbane', 'Perth'], 1),
     ('In Irish legend, the giant Finn McCool is said to have created Lough Neagh, the largest lake in the British Isles. '
      'In which country is Lough Neagh?', ['Northern Ireland', 'Scotland', 'Wales', 'Republic of Ireland'], 0),
-]   # two questions, so both are asked whatever order the Worker draws them in: a long one is always measured, on the reveal too
+    # 3 Dec 2026 (re-check 3 of row 233): a LONG RIGHT ANSWER. "Pacific Ocean ✓ correct" took two lines on the reveal at 320
+    # wide and its Next up card ended under the bar; under 360 wide the mark is now the tick alone.
+    ('The Great Barrier Reef, off the coast of Queensland, is the largest coral reef system in the world and can be seen '
+     'from space. Which ocean is the Great Barrier Reef in?', ['Indian Ocean', 'Pacific Ocean', 'Southern Ocean', 'Atlantic Ocean'], 1),
+]   # three questions, all asked and all revealed whatever order the Worker draws them in: each reveal is measured
 
 
 def ok(name, cond, saw=''):
@@ -240,11 +247,22 @@ def play():
         if wait_btn(r, host, 'Next question', 8) is not True:
             click_btn(r, host, 'Reveal answer')    # with auto reveal on, the first tap during the clock asks for a second
         ok('question 1 revealed', wait_btn(r, host, 'Next question', 25) is True, r.ask(host, ERRT))
-        fits(r, host, 'reveal', 'Next question')
+        fits(r, host, 'reveal-1', 'Next question')
 
-        click_btn(r, host, 'Next question')
-        ok('question 2 is up', wait_btn(r, host, 'Reveal answer', 30) is True, r.ask(host, ERRT))
-        fits(r, host, 'question-2', 'Reveal answer')
+        # 3 Dec 2026 (re-check 3 of row 233): every question and every reveal, so the long right answer is always measured
+        for n in range(2, len(QS) + 1):
+            last_q = n == len(QS)
+            size(r, host, 390, 844)
+            click_btn(r, host, 'Next question')
+            ok('question %d is up' % n, wait_btn(r, host, 'Reveal answer', 30) is True, r.ask(host, ERRT))
+            fits(r, host, 'question-%d' % n, 'Reveal answer')
+            size(r, host, 390, 844)
+            want = 'Reveal leaderboard' if last_q else 'Next question'
+            click_btn(r, host, 'Reveal answer')
+            if wait_btn(r, host, want, 8) is not True:
+                click_btn(r, host, 'Reveal answer')    # with auto reveal on, the first tap during the clock asks for a second
+            ok('question %d revealed' % n, wait_btn(r, host, want, 25) is True, r.ask(host, ERRT))
+            fits(r, host, 'reveal-%d' % n, want)
         ok('no script errors on the console', r.ask(host, 'window.__errs.length') == 0, r.ask(host, 'JSON.stringify(window.__errs)'))
         r.close_tab(t2); r.close_tab(t1)
     finally:

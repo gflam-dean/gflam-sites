@@ -1764,7 +1764,7 @@
   "counted_by": "lines"
  },
  "tools/test-trivia-console-233.js": {
-  "checks": 103,
+  "checks": 105,
   "counted_by": "lines"
  },
  "tools/test-trivia-endnight.js": {
@@ -2000,11 +2000,11 @@
   "counted_by": "lines"
  },
  "tools/trivia-console-233-in-chrome.test.py": {
-  "checks": 100,
+  "checks": 150,
   "counted_by": "lines"
  },
  "tools/trivia-console-fits-phone-in-chrome.test.py": {
-  "checks": 150,
+  "checks": 258,
   "counted_by": "lines"
  },
  "tools/trivia-demo-phone-in-chrome.test.py": {

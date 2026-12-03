@@ -310,6 +310,13 @@ show('M1: a full hold still ends the round once', ended === 1, ended);
 eval(lift('nextUpPanel'));
 var LETTERS = ['A', 'B', 'C', 'D'];
 function answeredCount() { return 0; } function playerCount() { return 2; } function remainingSecs() { return 30; } function isDouble() { return false; }
+// MERGE-SAFE (re-check 3 Dec 2026): the Sunday games line (g2, and hide-countdown-sound which carries it) draws the
+// question's line with dblTag(), which calls dRound / dRoundIsLast / isDouble. When host.html has them, the real dblTag,
+// dRound and dRoundIsLast are lifted as global assignments (a function declaration in this eval would clash with the
+// isDouble stub above in jsc; the stub and the real isDouble both say false here, as G has no double round). On a tree
+// without them nothing is lifted.
+if (HOST.indexOf('function dblTag(') >= 0)
+  eval(['dRoundIsLast', 'dRound', 'dblTag'].map(function (n) { return n + ' = (' + lift(n).trim() + ');'; }).join('\n'));
 function peekStrip() { var d = el('div', 'peekstrip'); d.id = 'peekBtn'; return d; } function revealTap() {} function nextQuestion() {}
 G.status = 'question'; G.qtotal = 3; G.autoReveal = false; G.noPlayersNote = false; G.split = [1, 1, 0, 0];
 G.current = { qi: 1, qseq: 1, text: 'Which city hosted the 2000 Olympics?', options: ['Melbourne', 'Sydney', 'Brisbane', 'Perth'], correctIndex: 1 };
@@ -374,8 +381,12 @@ var lostW = words.filter(function (w) { return HOST.indexOf(w) < 0; });
 show('the buttons keep their words (suites and hosts find them by them)', lostW.length === 0, lostW.join(','));
 show('M3: a phone under 700 high shows the Next up card as one line, "Next up: <question>" (re-check: 360x640 too)',
   /@media \(max-width:767px\) and \(max-height:700px\)\{\n    body\.vp-live \.nextup\{padding:6px 10px;margin-top:6px\}\n    body\.vp-live \.nextup \.nuh\{display:none\}/.test(HOST) && cssHas(/body\.vp-live \.nextup \.nut::before\{content:"Next up: "/));
-show('M3: a phone under 700 high does not draw Next up on the question (the peek strip took its room)',
-  /@media \(max-width:767px\) and \(max-height:700px\)\{\n    body\.vp-live \.nextup\.nu-q\{display:none\}\n  \}/.test(HOST));
+show('M3: a phone up to 660 high (320x568, 360x640) does not draw Next up on the question (the peek strip took its room); 375x667 shows it as one line',
+  /@media \(max-width:767px\) and \(max-height:660px\)\{\n    body\.vp-live \.nextup\.nu-q\{display:none\}\n  \}/.test(HOST) && !/and \(max-height:700px\)\{\n    body\.vp-live \.nextup\.nu-q\{display:none\}/.test(HOST));
+show('M3 (re-check 3): the hold in the bar is in plain words on every moment (the reveal\'s End round is a .btn.big: no uppercase, no letter spacing), so the bar does not grow to three lines',
+  cssHas(/\n  \.vp-runbar>\.btn\.vp-press\{text-transform:none;letter-spacing:0\}\n/) && HOST.indexOf('.vp-runbar>.btn.vp-press{text-transform:none') > HOST.indexOf('.btn.big{width:100%;padding:16px;font-size:16px;text-transform:uppercase'));
+show('M3 (re-check 3): 360 wide and under the right answer is marked by the tick alone, so a two-word answer keeps one line on the reveal',
+  /@media \(max-width:360px\)\{\n    body\.vp-live \.opt \.ck\{font-size:0\}\n    body\.vp-live \.opt \.ck::before\{content:"\\2713";font-size:14px\}\n  \}/.test(HOST));
 show('M3: a phone 701 to 860 high (390x844) shows the question\'s Next up as one line, no answer chips',
   /@media \(max-width:767px\) and \(min-height:701px\) and \(max-height:860px\)\{\n    body\.vp-live \.nextup\.nu-q \.nut\{white-space:nowrap;overflow:hidden;text-overflow:ellipsis\}\n    body\.vp-live \.nextup\.nu-q \.nuopts,body\.vp-live \.nextup\.nu-q \.qimg-h\{display:none\}/.test(HOST));
 show('M3: under 600 high the gutters, card and answer rows give back a few px (text stays 15 px and up)',
