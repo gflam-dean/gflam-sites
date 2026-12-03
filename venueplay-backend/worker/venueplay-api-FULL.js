@@ -7301,6 +7301,91 @@ function vpaTrialCancelledText(name, keepMs) {
     ? 'venueplay for ' + name + ' is cancelled and nothing was ever charged. You can keep using it until ' + vpaPlainDateWords(keepMs) + ', then we’ll switch it off. You won’t get any more reminders.'
     : 'venueplay for ' + name + ' is cancelled. Nothing was ever charged, and you will not hear from us about it again.';
 }
+/* ===========================================================================
+ * A SELF SIGN-UP CANCELLING INSIDE ITS FREE MONTH, WITH A CARD ON FILE (queue row 579, INBOX 874 + 877, spec
+ * builds/trial-cancel-spec-877-26nov.md, variant A). Words only: what is POSTed to Stripe, the database write and the
+ * rollback of vpbCancelVenue are untouched (cancel_at_period_end on a trialing subscription already ends it at the
+ * trial's end with no invoice). Before this, the dialog, the confirmation email and Dean's alert all said "paid period".
+ *
+ * THE RULE: this wording is used ONLY when Stripe said, in this same request, that the subscription is trialing with its
+ * trial end still ahead (vpaCardTrialNow), and only for the account's last live venue (a group's other venues are still
+ * billed, so "your card will not be charged" would not be true of the account). Anything else keeps the paid wording.
+ *
+ * EVERY CUSTOMER-VISIBLE STRING IS IN VPA_CARD_TRIAL BELOW, and nowhere else: billing.html shows what the summary and the
+ * cancel reply carry and has no copy of its own. No dashes, lowercase venueplay, no price. The only number is the support
+ * line, written once as VP_SUPPORT_HOURS_LINE (INBOX 884).
+ * ======================================================================== */
+const VPA_CARD_TRIAL = {
+  /* the cancel dialog (billing.html askWhy) */
+  dialog: (ends) => 'Your free month runs until ' + ends + '. If you cancel now you keep using venueplay until then, we will not charge your card, and then it switches off. You can change your mind any time before then.',
+  /* the cancel reply, shown by showMsg */
+  done: (name, ends) => 'Cancelled. Your free month at ' + name + ' runs until ' + ends + ', so you can keep playing until then. Your card will not be charged. Changed your mind? Press Keep this venue any time before then.',
+  /* the cancelled venue's row on the billing page, and the Keep this venue question and reply */
+  banner: (ends) => 'This venue is set to cancel. Your free month runs until ' + ends + ' and your card will not be charged.',
+  keepAsk: (name) => 'Keep ' + name + ' on your account? Your free month carries on and your first payment stays on its original date.',
+  keepDone: (name) => name + ' will stay on your account. Your free month carries on and your first payment stays on its original date.',
+  /* the confirmation email to the account (the goodbye email for two days or fewer is not this one) */
+  confirmSubject: (ends) => 'Your venueplay cancellation is confirmed - free month runs to ' + ends,
+  confirmHeading: 'Your cancellation is confirmed.',
+  confirmPreheader: (ends) => 'Free month runs to ' + ends + '. Nothing to pay.',
+  confirmLead: (name, ends) => 'You have cancelled ' + name + '. Your free month runs through <b>' + vpaEsc(ends) + '</b>, so every game and your TV advertising keep running until close that day. We will not charge your card, and there is nothing to pay.',
+  confirmLastDay: 'Last day',
+  confirmUntilClose: 'Until close that day',
+  confirmUntilCloseText: 'Every game runs as normal, and the TVs keep showing your advertising.',
+  confirmExtra: (ends) => 'Changed your mind? You can undo this yourself on your billing page any time up to close on ' + ends + ', and your free month carries on as before.',
+  confirmCta: 'Keep my free month going',
+  /* the alert to dean@ and hello@ (Dean reads it, so it is plain) */
+  alertSubjectTail: (name) => name + ' (free month, card on file)',
+  alertHeading: (name) => name + ' has cancelled during their free month',
+  alertLead: (name, ends, reason) => name + ' has cancelled during their free month. Their card is on file but nothing has been charged and nothing will be. They keep using venueplay until <b>' + vpaEsc(ends) + '</b>, so there is a window to call them.' + (reason ? ' Reason: ' + vpaEsc(reason) + '.' : ''),
+  alertPlan: 'Free month, card on file, not charged',
+  alertReplyButton: 'Reply to owner',
+  /* the reply DRAFT behind that button: a mailto link Dean reads, edits and sends himself; nothing is sent by us */
+  draftSubject: (venue) => 'Your venueplay free month at ' + venue,
+  draftBody: (first, venue, ends, costWorry) =>
+    'Hi' + (first ? ' ' + first : '') + ',\n\nit is Dean from venueplay. I saw you have cancelled ' + venue + '. You still have your free month until ' + ends
+    + ' and nothing will be charged, so there is no rush. If something about it is not working for you' + (costWorry ? ', or the cost is the worry,' : ',')
+    + ' I would like to hear it, and I am happy to talk it through.\n\n' + VP_SUPPORT_HOURS_LINE + '\n\nThanks,\nDean',
+};
+/* Stripe's own word, read this request: trialing, and the trial end still ahead (seconds). */
+function vpaCardTrialNow(sub, nowSec) {
+  return !!(sub && !sub.error && sub.status === 'trialing' && Number(sub.trial_end) > nowSec);
+}
+/* "Saturday 26 December": the weekday and the date, both on the venue's own clock so they cannot disagree. */
+function vpaCardTrialEndWords(endTs, tz) {
+  /* The game sweep switches a marked venue off at 3 to 5am local (sweepEndingVenues), so a trial that ends between
+     midnight and 6am local has its last night on the DAY BEFORE. Name the local day of (trial_end minus 6 hours). */
+  endTs = Number(endTs) - 6 * 3600;
+  const p = String(vpaLocalDate(endTs, tz) || '').split('-');
+  const m = parseInt(p[1], 10), d = parseInt(p[2], 10);
+  if (!(m >= 1 && m <= 12 && d >= 1)) return '';
+  return vpaLocalWeekday(endTs, tz) + ' ' + d + ' ' + VPA_MONTH_NAMES[m - 1];
+}
+/* THE ONE SAFETY RULE (review MUST 1, 27 Nov): the free month words say "your card will not be charged", which is true ONLY when
+   no OTHER venue on the account is still billed. vpbBilledPlayers is the billing rule (it ignores status, so a venue suspended
+   'manual', 'nonpayment' or by the prospect cancel but NOT flagged to cancel is still billed). The reply, the email, the alert and
+   the summary all ask this one function, over every venue of the account (not only the ones the owner login can see). */
+function vpaCardTrialOthersUnbilled(rows, exceptVenueId) {
+  return Array.isArray(rows) && !rows.some((r) => r && r.id !== exceptVenueId && vpbBilledPlayers(r) > 0);
+}
+/* Every venue of the account, read directly (vpaSelect hides a failed read as []): throws when the read fails, and every caller
+   then keeps the paid words. */
+async function vpaCardTrialAccountRows(env, foundingId) {
+  const res = await fetch(env.SUPABASE_URL + '/rest/v1/vp_venues?founding_id=eq.' + encodeURIComponent(foundingId)
+    + '&select=id,max_players,pending_players,cancel_at_period_end', { headers: vpaHeaders(env) });
+  if (!res.ok) throw new Error('could not read venues (' + res.status + ')');
+  const vs = await res.json();
+  if (!Array.isArray(vs)) throw new Error('unexpected response');
+  return vs;
+}
+/* The mailto link behind "Reply to owner": subject and body filled in as a draft. null when there is no address. */
+function vpaCardTrialMailto(contact, venue, ends, reason) {
+  const to = String((contact && contact.email) || '').trim();
+  if (!to || to.indexOf('@') < 1) return null;
+  const first = vpaFirstName(contact && contact.name, venue);
+  return 'mailto:' + encodeURIComponent(to).replace(/%40/g, '@') + '?subject=' + encodeURIComponent(VPA_CARD_TRIAL.draftSubject(venue))
+    + '&body=' + encodeURIComponent(VPA_CARD_TRIAL.draftBody(first, venue, ends, reason === 'expensive'));
+}
 /* THE OFFER'S PERIOD (rule 4): the last moment of the month their offer code belongs to (vpaOfferStartDeadlineMs).
    With no dated code recorded, the Brisbane calendar month their free month started in (or they cancelled in), as
    the offers run a month at a time. NaN: nothing to go on. */
@@ -16298,7 +16383,8 @@ async function vpaSyncAccountQuantity(env, foundingId, subId) {
   // Return a NEW object rather than reassigning the const, and rather than mutating what
   // vpbSubItem handed us: callers read periodEnd off it and none of them expect it to change
   // shape underneath them.
-  return failed ? Object.assign({}, info, { syncFailed: failed }) : info;
+  // wholeEnds (queue 579): this call just cancelled the WHOLE subscription (no billed players left on the account).
+  return Object.assign({}, info, { wholeEnds: total <= 0 }, failed ? { syncFailed: failed } : {});
 }
 
 // Fetch the subscription's item id + price id (needed to change quantity).
@@ -16447,6 +16533,21 @@ async function vpbAccountSummary(request, env, json) {
   const sub = info && info.sub;
   const subStatus = (sub && !sub.error && sub.status) || null;
   const pastDue = subStatus === 'past_due' || subStatus === 'unpaid';
+  /* queue 579: a self sign-up in its free month with a card on file. NOT v.trial (that hides the steppers and is for
+     prospects with no card). Only when Stripe says trialing now, and only for the account's last live venue. */
+  if (vpaCardTrialNow(sub, Math.floor(Date.now() / 1000))) {
+    let _acctRows = null;
+    try { _acctRows = await vpaCardTrialAccountRows(env, o.account.id); } catch (_) { _acctRows = null; }   // no read: the paid words
+    venues.forEach((v) => {
+      if (v.trial) return;
+      if (!vpaCardTrialOthersUnbilled(_acctRows, v.id)) return;
+      const ov = o.venues.filter((x) => x.id === v.id)[0] || {};
+      const ends = vpaCardTrialEndWords(Number(sub.trial_end), ov.timezone || vpaTimezoneFromPostcode(ov.postcode));
+      if (!ends) return;
+      v.card_trial = { ends_words: ends, cancel_text: VPA_CARD_TRIAL.dialog(ends), banner_text: VPA_CARD_TRIAL.banner(ends),
+        keep_ask: VPA_CARD_TRIAL.keepAsk(v.name), keep_done: VPA_CARD_TRIAL.keepDone(v.name) };
+    });
+  }
   let failed = null;
   if (pastDue) {
     try {
@@ -17977,13 +18078,19 @@ async function vpaFireCancelAlert(env, opts) {
        "CANCEL UNDONE: <name> (free month)"; opts.ends is the end date they keep it to, or null when it went off
        at once (nobody had signed in). */
     const free = !!(opts && opts.freeMonth);
-    const heading = free ? (undo ? name + ' has taken back their free month cancel' : name + ' has cancelled their free month')
+    /* A SELF SIGN-UP CANCELLING IN ITS FREE MONTH WITH A CARD ON FILE (queue 579): opts.cardTrial, with the end words,
+       the account's contact and the draft reply. Not on an undo (that keeps the plain words). */
+    const ct = !!(opts && opts.cardTrial) && !undo;
+    const ctEnds = (opts && opts.endsWords) || when;
+    const heading = ct ? VPA_CARD_TRIAL.alertHeading(name) : free ? (undo ? name + ' has taken back their free month cancel' : name + ' has cancelled their free month')
       : (undo ? (name + ' has UN-cancelled') : (name + ' has cancelled'));
     /* The subject says the kind first so the inbox reads as a queue; the heading inside stays
        a sentence, because that is what a person reads once the email is open. */
     const subject = free ? vpaAlertSubject(undo ? 'cancel_undone' : 'cancelled', name + ' (free month)')
-      : vpaAlertSubject(undo ? 'uncancelled' : 'cancelled', name);
-    const lead = free
+      : vpaAlertSubject(undo ? 'uncancelled' : 'cancelled', ct ? VPA_CARD_TRIAL.alertSubjectTail(name) : name);
+    const reasonLabel = (opts && opts.reason && VPA_CANCEL_REASONS[opts.reason]) || '';
+    const lead = ct ? VPA_CARD_TRIAL.alertLead(vpaEsc(name), ctEnds, reasonLabel)
+      : free
       ? (undo
         ? (vpaEsc(name) + ' cancelled their free month and has just changed their mind' + (opts.via ? ' (' + vpaEsc(opts.via) + ')' : '')
            + '. The same free month carries on' + (opts.ends ? ' until <b>' + vpaEsc(opts.ends) + '</b>' : '') + '. Nothing further to do.')
@@ -17995,16 +18102,20 @@ async function vpaFireCancelAlert(env, opts) {
       ? (vpaEsc(name) + ' was scheduled to end and the owner has just reversed it. Nothing further to do.')
       : (vpaEsc(name) + ' has scheduled their cancellation. They keep playing until <b>'
          + vpaEsc(when) + '</b>, so there is a window to call them before it takes effect.');
-    const reasonLabel = (opts && opts.reason && VPA_CANCEL_REASONS[opts.reason]) || '';
+    const cc = (ct && opts.contact) || {};
+    const telHref = String(cc.mobile || '').replace(/[^0-9+]/g, '');
     const rows = [
       ['Venue', vpaEsc(name)],
       ['Slug', vpaEsc((opts && opts.slug) || '')],
-      ['Plan', free ? 'Free month, no card' : ''],
+      ['Plan', ct ? VPA_CARD_TRIAL.alertPlan : (free ? 'Free month, no card' : '')],
       ['Cancelled from', free && opts.via ? vpaEsc(opts.via) : ''],
-      ['Stops', undo ? 'no longer stopping' : (free && !opts.ends ? 'now (switched off)' : vpaEsc(when))],
+      ['Stops', undo ? 'no longer stopping' : (ct ? vpaEsc(ctEnds) : (free && !opts.ends ? 'now (switched off)' : vpaEsc(when)))],
       ['Players on the plan', String((opts && opts.players) != null ? opts.players : '')],
       ['Worth', (opts && opts.monthly) ? vpaEsc(opts.monthly) + ' a month' : ''],
       ['Reason', undo ? '' : vpaEsc(reasonLabel)],
+      ['Contact', ct ? vpaEsc(cc.name || '') : ''],
+      ['Mobile', ct && telHref ? '<a href="tel:' + vpaEsc(telHref) + '" style="color:#1a1a22">' + vpaEsc(cc.mobile) + '</a>' : ''],
+      ['Email', ct && cc.email ? vpaEsc(cc.email) : ''],
     ].filter((r) => r[1] !== '');
     /* THEIR OWN WORDS GET THEIR OWN BLOCK, not a table cell. This is the only part of
        the email worth reading twice, and a paragraph of feedback squeezed into a
@@ -18023,6 +18134,8 @@ async function vpaFireCancelAlert(env, opts) {
                       + '</td><td style="padding:4px 0"><b>' + r[1] + '</b></td></tr>').join('')
       + '</table>'
       + said
+      + (ct && vpaCardTrialMailto(cc, name, ctEnds, opts.reason)
+          ? vpaEmailButton(vpaEsc(vpaCardTrialMailto(cc, name, ctEnds, opts.reason)), VPA_CARD_TRIAL.alertReplyButton, true) + '<div style="height:12px;line-height:12px;font-size:0">&nbsp;</div>' : '')
       + vpaEmailButton(site + '/app/hq', 'Open HQ') + '<div style="height:20px;line-height:20px;font-size:0">&nbsp;</div>'
       + '<p style="font-size:12px;color:#c2c2cc;margin:14px 0 0">venueplay.com.au &middot; venueplay, ABN ' + VP_ABN + '</p>'
       + '</div>';
@@ -18034,7 +18147,7 @@ async function vpaFireCancelAlert(env, opts) {
     await say(sent === VPA_CANCEL_ALERTS.length ? 'sent'
               : (sent ? 'sent to ' + sent + ' of ' + VPA_CANCEL_ALERTS.length : 'not sent: Resend refused it'),
               { to: VPA_CANCEL_ALERTS, undo: undo, ends: (opts && opts.ends) || null,
-                sent: sent, subject: subject, free_month: free });
+                sent: sent, subject: subject, free_month: free, card_trial: ct });
   } catch (e) {
     await say('not sent: ' + String((e && e.message) || e).slice(0, 120));
   }
@@ -18829,10 +18942,24 @@ async function vpaFireCancelConfirm(env, opts) {
       await vpaLastDayRecord(env, claim, del, ref, lockDetail);
       return;
     }
+    /* A SELF SIGN-UP IN ITS FREE MONTH (queue 579): nothing was paid, so none of the paid-period words. */
+    const ct = !!(opts.cardTrial && opts.endsWords);
     const rows = [['Venue', opts.name || 'your venue']];
+    if (ct) {
+      rows.push([VPA_CARD_TRIAL.confirmLastDay, opts.endsWords]);
+      rows.push([VPA_CARD_TRIAL.confirmUntilClose, VPA_CARD_TRIAL.confirmUntilCloseText]);
+    } else {
     if (whenPhrase) rows.push(['Last day', whenPhrase]);
     rows.push(['Until close that day', 'Every game runs as normal, and the TVs keep showing your advertising.']);
-    const html = vpaLeavingHtml(env, {
+    }
+    const html = ct ? vpaLeavingHtml(env, {
+      heading: VPA_CARD_TRIAL.confirmHeading,
+      preheader: VPA_CARD_TRIAL.confirmPreheader(opts.endsWords),
+      lead: VPA_CARD_TRIAL.confirmLead(vpaEsc(opts.name || 'your venue'), opts.endsWords),
+      rows: rows,
+      extra: '<p style="font-size:13.5px;color:#3a3a44;margin:0 0 18px">' + vpaEsc(VPA_CARD_TRIAL.confirmExtra(opts.endsWords)) + '</p>',
+      cta: VPA_CARD_TRIAL.confirmCta,
+    }) : vpaLeavingHtml(env, {
       heading: 'Your cancellation is confirmed.',
       preheader: (whenPhrase ? 'Last day ' + whenPhrase + '. ' : '') + 'Undo it any time up to close on your last day.',
       lead: whenPhrase
@@ -18864,7 +18991,7 @@ async function vpaFireCancelConfirm(env, opts) {
        anything. */
     const delivered = [], refused = [];
     for (const addr of to) {
-      const ok = await vpaSendEmail(env, addr, 'Your venueplay cancellation is confirmed'
+      const ok = await vpaSendEmail(env, addr, ct ? VPA_CARD_TRIAL.confirmSubject(opts.endsWords) : 'Your venueplay cancellation is confirmed'
         + (ends ? ' - last day ' + ends : ''), html).catch(() => false);
       (ok ? delivered : refused).push(addr);
     }
@@ -19235,7 +19362,25 @@ async function vpbCancelVenue(request, env, json) {
   /* Tell us, now, while there is still a window to ring them. Awaited so the write
      cannot be cancelled when the response returns, and caught so a mail failure can
      never stop a venue leaving. */
+  /* queue 579: Stripe's own word, this request. Only the LAST live venue (a group's other venues are still billed). */
+  const _tz = venue.timezone || vpaTimezoneFromPostcode(venue.postcode);
+  /* the same rule as the summary: no OTHER venue on the account is still billed (read account-wide, status ignored), and a cancel
+     must have ended the WHOLE subscription (the sync's own answer). */
+  let _lastLive = false;
+  try { _lastLive = vpaCardTrialOthersUnbilled(await vpaCardTrialAccountRows(env, foundingId), venueId) && (undo || !!(info && info.wholeEnds)); } catch (_) { _lastLive = false; }
+  const cardTrial = _lastLive && vpaCardTrialNow(info && info.sub, Math.floor(Date.now() / 1000));
+  const endsWords = cardTrial ? vpaCardTrialEndWords(Number(info.sub.trial_end), _tz) : '';
+  let _contact = null;
+  if (cardTrial && !undo) {
+    _contact = { name: '', mobile: '', email: (o.account && o.account.contact_email) || '' };
+    try {
+      const fr = await vpaSelect(env, 'venueplay_founding', 'id=eq.' + encodeURIComponent(foundingId) + '&select=contact_name,mobile,contact_email&limit=1');
+      const a = (fr && fr[0]) || {};
+      _contact = { name: a.contact_name || '', mobile: a.mobile || '', email: a.contact_email || _contact.email };
+    } catch (_) { /* the account email alone is still worth showing */ }
+  }
   await vpaFireCancelAlert(env, {
+    cardTrial: cardTrial && !!endsWords, endsWords: endsWords, contact: _contact,
     venueId: venueId, name: venue.name, slug: venue.slug || '', undo: undo,
     ends: endsDate, players: venue.max_players,
     monthly: (info && info.monthly) || null,
@@ -19274,9 +19419,14 @@ async function vpbCancelVenue(request, env, json) {
       rate: _rateCents ? '$' + (_rateCents / 100).toFixed(2) : '',
       founding: _founding,
       contactName: o.account && o.account.contact_name,
+      cardTrial: cardTrial && !!endsWords, endsWords: endsWords,
     }).catch(() => {});
   }
 
+  if (cardTrial && endsWords) {
+    return json({ ok: true, cancelling: !undo, ends: endsDate, trial: true,
+      text: undo ? VPA_CARD_TRIAL.keepDone(venue.name) : VPA_CARD_TRIAL.done(venue.name, endsWords) });
+  }
   return json({ ok: true, cancelling: !undo, ends: endsDate });
 }
 

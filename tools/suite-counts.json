@@ -1743,6 +1743,10 @@
   "checks": 80,
   "counted_by": "lines"
  },
+ "tools/test-trial-cancel-579.js": {
+  "checks": 72,
+  "counted_by": "lines"
+ },
  "tools/test-tv-reload-state-17nov.js": {
   "checks": 18,
   "counted_by": "lines"
