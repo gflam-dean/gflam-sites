@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Run trivia nights with venueplay | For trivia hosts</title>
-<meta name="description" content="For trivia hosts: you bring the questions and the room, venueplay puts it on the TV, teams answer on their phones and the scores are done for you. Trivia and musical bingo for hosts, one monthly price for each team.">
+<meta name="description" content="For trivia hosts: you bring the questions and the room, venueplay puts it on the TV, teams answer on their phones and the scores are done for you. Trivia and musical bingo for hosts, $2.50 a team a month.">
 <meta property="og:title" content="Your night. Your mic. We'll do the marking.">
 <meta property="og:description" content="Run trivia and musical bingo nights on venueplay: the TV, the phones and the scoring done for you.">
 <meta property="og:type" content="website">
@@ -32,7 +32,8 @@
      buttons go to /host-signup, which answers "not switched on" until the billing Worker's HOST_SIGNUP setting is on.
      Every claim is a row in the claims table of host-emails-v2-30nov.md (venue-enrich reports): a claim that slips
      there comes off this page too. WHETHER THE PRICE IS SHOWN is one switch, PRICE_SHOWN in tools/hosts-page-price.py:
-     the description and the What it costs line are written from it (--apply). Change the figure only with the emails. -->
+     the description and the What it costs line are written from it (--apply). The figure is never typed here: the tool
+     reads it from the billing Worker (VPH_TEAM_RATE_CENTS), so the page and the bill cannot drift apart. -->
 <style>
   :root{--ink:#0A0A0B;--ink-2:#121214;--ink-3:#17171B;--pink:#FF1F8E;--white:#FFFFFF;--muted:#9A9AA4;--muted-2:#8E8E98;
     --line:rgba(255,255,255,0.08);--line-2:rgba(255,255,255,0.14);--glow:rgba(255,31,142,0.55);--maxw:1120px;
@@ -192,7 +193,7 @@
     <div class="sec-head">
       <h2 class="sec-title">What it costs</h2>
     </div>
-    <p class="cost">One monthly price for each team, with trivia and musical bingo both included. Your bill follows the team count you set at each venue, and the venue pays nothing for your nights. We'll take you through the price when we set up your venues.</p>
+    <p class="cost">$2.50 a team a month, billed a month ahead, with trivia and musical bingo both included. That's under 60 cents a team a week. Your bill follows the team count you set at each venue. The venue pays nothing for your nights.</p>
   </div>
 </section>
 

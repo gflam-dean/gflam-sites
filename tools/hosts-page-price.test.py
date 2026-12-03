@@ -3,8 +3,9 @@
 the two priced parts of venueplay/hosts.html (the meta description and the What it costs line). This pins:
   - the page on disk is the variant PRICE_SHOWN names (a flipped switch with no --apply is red);
   - the NOT SHOWN variant has no figure anywhere in the source, comments and meta included;
-  - the SHOWN variant has the settled host price only ($2.50 a team a month, under 60 cents a team a week), the same
-    figure as the billing Worker's VPH_TEAM_RATE_CENTS;
+  - the SHOWN variant has the host price only, worked out from the billing Worker's VPH_TEAM_RATE_CENTS (read here from
+    the Worker source, never typed), "billed a month ahead" only while VPH_BILL_TIMING is 'advance'; a new rate moves
+    the page; no other file under venueplay/ carries the host price, and the home page keeps its own venue prices;
   - both variants keep the house rules (no em or en dash, no .dev, lowercase venueplay, no "free", never "a team on one
     phone counts as one": nothing counts phones on a host bill);
   - the switch is exact: either way round and back gives the same page, a page with a part missing or doubled is refused,
@@ -73,12 +74,66 @@ ok('it still says both games are in, the bill follows the team count the host se
    'trivia and musical bingo both included' in T.PARTS['cost'][1] and 'Your bill follows the team count you set at each venue' in T.PARTS['cost'][1]
    and 'the venue pays nothing for your nights' in T.PARTS['cost'][1])
 
-print('3. Shown: the settled host price, one figure only')
+print('3. Shown: the billing Worker\'s host rate, one figure only (never a typed copy)')
+# The rate is read HERE from the Worker source with this suite's own pattern, not from the tool, so a tool that stops
+# reading the Worker (or reads the wrong line) is red too.
+W_RATE = re.findall(r'^const VPH_TEAM_RATE_CENTS = (\d+);', WORKER, re.M)
+W_TIMING = re.findall(r"^const VPH_BILL_TIMING = '([a-z]+)';", WORKER, re.M)
+ok('the billing Worker declares VPH_TEAM_RATE_CENTS once and VPH_BILL_TIMING once, as \'advance\'', len(W_RATE) == 1 and W_TIMING == ['advance'], (W_RATE, W_TIMING))
+BILL_CENTS = int(W_RATE[0]) if len(W_RATE) == 1 else -1
+BILL_FIG = ('$%d' % (BILL_CENTS // 100)) if BILL_CENTS % 100 == 0 else ('$%d.%02d' % (BILL_CENTS // 100, BILL_CENTS % 100))
+WEEK = BILL_CENTS * 12 / 52.0
+ok('the tool\'s rate is the Worker\'s rate (%s cents) and its timing is advance' % BILL_CENTS, T.RATE_CENTS == BILL_CENTS and T.BILL_TIMING == 'advance', (T.RATE_CENTS, T.BILL_TIMING))
+ok('the tool carries no typed figure: no dollar amount and no 250 outside its comments and docstring',
+   not re.search(r'\$\d|\b250\b|2\.50', re.sub(r'"""[\s\S]*?"""|#[^\n]*', '', io.open(T.__file__, encoding='utf-8').read())))
 figs = re.findall(r'\$\s?[\d.,]+[^.<"]*', no_svg(ON))
-ok('every dollar figure is "$2.50 a team a month", in the description and the cost line (2)', len(figs) == 2 and all(f.startswith('$2.50 a team a month') for f in figs), figs)
-ok('the only cents figure is "under 60 cents a team a week", once', len(re.findall(r'\bcents?\b', no_svg(ON))) == 1 and no_svg(ON).count('under 60 cents a team a week') == 1)
-ok('the figure is the billing Worker\'s host rate (VPH_TEAM_RATE_CENTS = 250), and 250 x 12 / 52 is under 60 cents a week',
-   re.search(r'^const VPH_TEAM_RATE_CENTS = 250;', WORKER, re.M) is not None and 250 * 12 / 52.0 < 60)
+ok('every dollar figure is "%s a team a month" (the Worker\'s rate), in the description and the cost line (2)' % BILL_FIG,
+   len(figs) == 2 and all(f.startswith(BILL_FIG + ' a team a month') for f in figs), figs)
+cents = re.findall(r'under (\d+) cents a team a week', no_svg(ON))
+ok('the only cents figure is "under N cents a team a week", once, and N is above the true weekly figure (%.1f) by less than 10' % WEEK,
+   len(re.findall(r'\bcents?\b', no_svg(ON))) == 1 and len(cents) == 1 and WEEK < int(cents[0]) <= WEEK + 10, cents)
+ok('the cost line says billed a month ahead (the Worker bills in advance)', 'a team a month, billed a month ahead, with' in T.PARTS['cost'][0])
+ok('the shown cost line is exactly the agreed words with the Worker\'s figure', T.PARTS['cost'][0] == (
+   '<p class="cost">%s a team a month, billed a month ahead, with trivia and musical bingo both included. That\'s under %s cents a team a week. '
+   'Your bill follows the team count you set at each venue. The venue pays nothing for your nights.</p>' % (BILL_FIG, cents[0] if cents else '?')), T.PARTS['cost'][0])
+if T.PRICE_SHOWN:
+    ok('PRICE_SHOWN is True and the page on disk carries the Worker\'s figure in the cost line and the description',
+       ('<p class="cost">%s a team a month, billed a month ahead,' % BILL_FIG) in PAGE and ('Trivia and musical bingo for hosts, %s a team a month.">' % BILL_FIG) in PAGE)
+
+print('3b. A different billing rate moves the page figure (the page can never keep an old price)')
+for c, fig, wk in ((300, '$3', 70), (275, '$2.75', 70), (199, '$1.99', 50)):
+    alt = T.parts(c)['cost'][0]
+    ok('rate %d cents: the cost line reads %s a team a month and under %d cents a week' % (c, fig, wk), alt.startswith('<p class="cost">%s a team a month,' % fig) and ('under %d cents a team a week' % wk) in alt, alt)
+fake_worker = WORKER.replace('const VPH_TEAM_RATE_CENTS = %d;' % BILL_CENTS, 'const VPH_TEAM_RATE_CENTS = %d;' % (BILL_CENTS + 25), 1)
+ok('a Worker at a new rate makes the page on disk the WRONG variant (so --check is red until --apply)',
+   T.render(PAGE, True) == PAGE and PAGE.replace(T.PARTS['cost'][0], T.parts(T.billing_rate(fake_worker)[0])['cost'][0]) != PAGE
+   and T.PARTS['cost'][0] != T.parts(T.billing_rate(fake_worker)[0])['cost'][0])
+refusals = []
+for broken in (WORKER.replace("const VPH_BILL_TIMING = 'advance';", "const VPH_BILL_TIMING = 'arrears';", 1),
+               WORKER.replace('const VPH_TEAM_RATE_CENTS = %d;' % BILL_CENTS, 'const VPH_TEAM_RATE_CENTS = RATE;', 1),
+               WORKER + '\nconst VPH_TEAM_RATE_CENTS = 1;\n'):
+    try:
+        T.billing_rate(broken)
+        refusals.append(False)
+    except ValueError:
+        refusals.append(True)
+ok('the tool refuses a Worker billing in arrears, a rate that is not a plain number, and a rate declared twice', refusals == [True, True, True], refusals)
+
+print('3c. The host price is on /hosts only (every other public page keeps its own prices)')
+# venueplay/app/ is the signed-in area: HQ's host cards and the host's own page show the bill from the Worker's
+# rate_cents answer, which is where a host's price belongs once they are in. Everything else is public.
+SITE = os.path.join(ROOT, 'venueplay')
+pages = []
+for base, dirs, files in os.walk(SITE):
+    dirs[:] = [d for d in dirs if not d.startswith('.') and d != 'node_modules' and not (base == SITE and d == 'app')]
+    pages += [os.path.join(base, f) for f in files if f.endswith(('.html', '.js', '.txt', '.xml', '.json'))]
+host_price = re.compile(r'a team a (?:month|week)|%s a team|cents a team' % re.escape(BILL_FIG))
+elsewhere = sorted(os.path.relpath(f, SITE) for f in pages if os.path.basename(f) != 'hosts.html' and host_price.search(io.open(f, encoding='utf-8', errors='replace').read()))
+ok('no other public file under venueplay/ (app/ is signed-in) carries the host price words ("%s a team", "a team a month", "a team a week", "cents a team")' % BILL_FIG, elsewhere == [], elsewhere)
+HOME = io.open(os.path.join(SITE, 'index.html'), encoding='utf-8').read()
+HOME_WORDS = re.sub(r'<!--[\s\S]*?-->', '', no_svg(HOME))
+ok('the home page keeps the venue price ($3 a player) and carries no host price: no "a team a", no "%s a team"' % BILL_FIG,
+   '$3 per player' in HOME_WORDS and not re.search(r'a team a (?:month|week)|%s a team|cents a team' % re.escape(BILL_FIG), HOME_WORDS))
 
 print('4. House rules, both ways')
 for name, t in (('not shown', OFF), ('shown', ON)):

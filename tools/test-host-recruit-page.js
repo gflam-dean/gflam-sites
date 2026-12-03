@@ -8,7 +8,16 @@ function rd(p) { try { return readFile(p); } catch (e) { return readFile('../' +
 var H = rd('venueplay/hosts.html'), INDEX = rd('venueplay/index.html'), BUILDER = rd('venueplay/app/trivia/builder.html'), REDIR = rd('venueplay/_redirects'),
     QCFG = rd('venueplay/app/vp-quick-config.js'), SUB = rd('venueplay/app/vp-subscribe.js'),
     PRICE_TOOL = rd('tools/hosts-page-price.py'), SITEMAP = rd('venueplay/sitemap.xml'), HEADERS = rd('venueplay/_headers'),
-    ROBOTS = rd('venueplay/robots.txt'), HELP = rd('venueplay/help.html'), THEMES = rd('tools/build-trivia-theme-pages.py');
+    ROBOTS = rd('venueplay/robots.txt'), HELP = rd('venueplay/help.html'), THEMES = rd('tools/build-trivia-theme-pages.py'),
+    BILLING = rd('venueplay-backend/worker/venueplay-api-FULL.js');
+/* THE FIGURE (4 Dec 2026, owner: show the price, the same figure as billing): read from the billing Worker, never typed.
+   RATE = VPH_TEAM_RATE_CENTS (one team, one month), FIG its dollars ("$2.50", or "$3" for a whole dollar), WEEK the
+   round ten of cents a week the rate is under (a month is 12/52 of a year in weeks). */
+var RM = BILLING.match(/^const VPH_TEAM_RATE_CENTS = (\d+);/mg) || [], TM = BILLING.match(/^const VPH_BILL_TIMING = '([a-z]+)';/mg) || [];
+var RATE = RM.length === 1 ? +/(\d+)/.exec(RM[0])[1] : -1, TIMING = TM.length === 1 ? /'([a-z]+)'/.exec(TM[0])[1] : '';
+var FIG = RATE % 100 === 0 ? '$' + (RATE / 100) : '$' + Math.floor(RATE / 100) + '.' + ('0' + (RATE % 100)).slice(-2);
+var WEEK = (Math.floor(RATE * 12 / 52 / 10) + 1) * 10;
+function reEsc(t) { return t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 /* THE PRICE SWITCH (3 Dec 2026): PRICE_SHOWN in tools/hosts-page-price.py says whether /hosts may carry the host price.
    False (until the owner's yes): no figure anywhere in the page source. True: the settled price, one figure only. */
 var PS = /^PRICE_SHOWN = (True|False)$/m.exec(PRICE_TOOL), PRICE_SHOWN = PS ? PS[1] === 'True' : null;
@@ -16,14 +25,15 @@ var SHOWN = H.replace(/<!--[\s\S]*?-->/g, '').replace(/<style[\s\S]*?<\/style>/g
 var TEXT = SHOWN.replace(/<[^>]+>/g, ' ');
 var NOCOMMENT = H.replace(/<!--[\s\S]*?-->/g, '');
 
-section('1. The host price only when PRICE_SHOWN says so (' + (PRICE_SHOWN ? 'shown: $2.50 a team a month' : 'not shown') + '), no offer, no phone number, no internal notes');
+section('1. The host price only when PRICE_SHOWN says so (' + (PRICE_SHOWN ? 'shown: ' + FIG + ' a team a month, from the billing Worker' : 'not shown') + '), no offer, no phone number, no internal notes');
 var PRICED = TEXT + ' ' + NOCOMMENT.replace(/<style[\s\S]*?<\/style>/g, '').replace(/<script[\s\S]*?<\/script>/g, '').replace(/<svg[\s\S]*?<\/svg>/g, '');
 var PRICES = PRICED.match(/\$\s?[\d.,]+[^.<"]*/g) || [];
 check('PRICE_SHOWN is set on one line of tools/hosts-page-price.py, True or False', PRICE_SHOWN !== null && (PRICE_TOOL.match(/^PRICE_SHOWN = /mg) || []).length === 1);
 if (PRICE_SHOWN) {
-  check('shown: every dollar figure on the page (text and meta) is "$2.50 a team a month", and the weekly figure is only "under 60 cents a team a week"', PRICES.length >= 2 && PRICES.every(function (p) { return /^\$2\.50 a team a month/.test(p); }) && (PRICED.match(/\bcents?\b/gi) || []).length === (PRICED.match(/under 60 cents a team a week/g) || []).length && /under 60 cents a team a week/.test(TEXT) && !/\d\s?%|\d+c a team/i.test(PRICED), PRICES);
-  check('shown: the cost line has the price, both games, the bill on the team count the host sets, and the venue paying nothing', /<p class="cost">\$2\.50 a team a month, with trivia and musical bingo both included\. That's under 60 cents a team a week\. Your bill follows the team count you set at each venue\. The venue pays nothing for your nights\.<\/p>/.test(H));
-  check('shown: the meta description carries the same price line', /<meta name="description" content="[^"]*Trivia and musical bingo for hosts, \$2\.50 a team a month\.">/.test(H));
+  check('shown: the billing Worker declares the host rate once and bills in advance (the page says billed a month ahead)', RATE > 0 && TIMING === 'advance', [RM.length, TIMING]);
+  check('shown: every dollar figure on the page (text and meta) is "' + FIG + ' a team a month" (the billing Worker\'s rate), and the weekly figure is only "under ' + WEEK + ' cents a team a week"', PRICES.length >= 2 && PRICES.every(function (p) { return p.indexOf(FIG + ' a team a month') === 0; }) && (PRICED.match(/\bcents?\b/gi) || []).length === (PRICED.match(new RegExp('under ' + WEEK + ' cents a team a week', 'g')) || []).length && new RegExp('under ' + WEEK + ' cents a team a week').test(TEXT) && RATE * 12 / 52 < WEEK && !/\d\s?%|\d+c a team/i.test(PRICED), PRICES);
+  check('shown: the cost line has the billing figure, billed a month ahead, both games, the bill on the team count the host sets, and the venue paying nothing', new RegExp('<p class="cost">' + reEsc(FIG) + " a team a month, billed a month ahead, with trivia and musical bingo both included\\. That's under " + WEEK + ' cents a team a week\\. Your bill follows the team count you set at each venue\\. The venue pays nothing for your nights\\.</p>').test(H));
+  check('shown: the meta description carries the same billing figure', new RegExp('<meta name="description" content="[^"]*Trivia and musical bingo for hosts, ' + reEsc(FIG) + ' a team a month\\.">').test(H));
 } else {
   check('not shown: no price anywhere in the page source (no dollar figure, no 2.50, no cents, no a-week figure), comments and meta included (only the drawn icon path numbers left out)', !/\$\s?\d|\b2\.50\b|\bcents?\b|\d+c\b|a team a week/i.test(H.replace(/<svg[\s\S]*?<\/svg>/g, '')), PRICES);
   check('not shown: the cost line has both games, the bill on the team count the host sets, the venue paying nothing, and when the price is given', /<p class="cost">One monthly price for each team, with trivia and musical bingo both included\. Your bill follows the team count you set at each venue, and the venue pays nothing for your nights\. We'll take you through the price when we set up your venues\.<\/p>/.test(H));
