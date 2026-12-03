@@ -1,6 +1,6 @@
 /* THE MUSICAL BINGO TRIAL IN "PLAY A QUICK GAME" (Jobs 411, 27 Nov 2026): /app/vp-musical-try.js, the ?demo=try round on the
-   real musical phone (/app/musical/play.html), and its switch and wiring in the quick game (vp-quick-config.js, play-quick.html).
-   Runs the round's rules, the phone's try block and the quick page's musical step for real (fake page, fake clock).
+   real musical phone (/app/musical/play.html). Since 3 Dec (INBOX 1076 item 5) the quick game no longer offers it (straight to
+   trivia), so section 5 checks the quick page frames no trial. Runs the round's rules and the phone's try block for real (fake page, fake clock).
    Run from the repo root:  jsc tools/test-musical-try.js */
 var bad = 0, ran = 0;
 function check(n, c, saw) { ran++; if (c) print('  ok   ' + n); else { bad++; print('  FAIL ' + n + (saw !== undefined ? '   saw: ' + String(typeof saw === 'string' ? saw : JSON.stringify(saw)).slice(0, 300) : '')); } }
@@ -116,25 +116,10 @@ check('framed (the quick page\'s frame) the same page does run the trial: timers
 check('the line under the card shows the called song in the trial and the usual hint otherwise', /\(P\.tryNow \|\| "Tap a song when you hear it\."\)/.test(MP));
 check('the called song is never hidden behind the first 30 s text size row', /szOn=!noteOn && _sizeNowOn && !P\.tryNow;/.test(MP));
 
-section('5. The quick game: OFF until Dean says yes, one word to switch on');
+section('5. The quick game no longer offers the trial (Dean, 3 Dec, INBOX 1076 item 5: straight to trivia, no "Which would you like to try?")');
 (0, eval)(CONFIG); var Q = win.VPQuick;
-check('MUSICAL_TRY is false: musical bingo stays Coming soon and is not a demo game', Q.cfg.MUSICAL_TRY === false && Q.cfg.TRY_GAMES[1][2] === 'soon' && JSON.stringify(Q.cfg.DEMO_GAMES) === '["trivia"]');
-win.VPQuick = null; (0, eval)(CONFIG.replace('MUSICAL_TRY: false,', 'MUSICAL_TRY: true,')); var Qon = win.VPQuick;
-check('switched on: musical bingo is live in the list (still second, after trivia) and a demo game, so Play another game shows', Qon.cfg.TRY_GAMES[0][0] === 'trivia' && Qon.cfg.TRY_GAMES[1][0] === 'musical' && Qon.cfg.TRY_GAMES[1][2] === 'live' && JSON.stringify(Qon.cfg.DEMO_GAMES) === '["trivia","musical"]');
-(0, eval)(CONFIG);   // back to the shipped config for anything after
-/* the quick page's musical step, run for real */
-var seg = QP.slice(QP.indexOf('  function playMusical(){'), QP.indexOf('  $("qpSkip").addEventListener'));
-var stage = { className: '', innerHTML: '', kids: [], appendChild: function (c) { this.kids.push(c); } }, bodyCls = {};
-var Sq = {}, frames = [];
-var pm = new Function('S', 'stage', 'document', 'frame', '$', 'VPQuick', 'var driver; ' + seg + ' return playMusical;')(Sq, stage,
-  { body: { classList: { add: function (c) { bodyCls[c] = 1; } } } }, function (src, cls, title) { var f = { src: src, cls: cls, title: title }; frames.push(f); return f; }, function () { return { hidden: true }; }, Q);
-pm();
-check('the trial is one frame: the musical phone on ?demo=try, phone wide, no hidden console, no TV, no room code', frames.length === 1 && frames[0].src === '/app/musical/play.html?demo=try' && stage.className === 'mu' && stage.kids.length === 1 && Sq.plan && Sq.plan.musical === true && bodyCls.playing === 1);
-check('no skip link over the card (at the foot of a phone it would cover "I\'ve got a line")', !/qpSkip/.test(seg));
-check('picking musical bingo goes straight to its trial, never the "Where would you like to play?" chooser', /if\(step==="demo" && S\.tryGame==="musical"\) return playMusical\(\);\s*\/\/[^\n]*\n\s*if\(step==="demo"\) return needsChoice\(\)/.test(QP) && /S\.tryGame=g\[0\];/.test(QP));
-check('the end of the trial moves on once, 8 s later (the win first), and is not counted as the trivia podium', /if\(d\.game==="musical"\)\{ if\(d\.status==="done" && S\.plan && S\.plan\.musical\)\{ S\.plan=null; setTimeout\(endDemo, 8000\); \} return; \}/.test(QP));
-check('the frame is phone width on a laptop and fills a phone', /#qpStage\.mu iframe\.screen\{[^}]*width:min\(100vw, 480px\); height:100%; \}/.test(QP));
-check('the quick page still calls no new route (no billing, no text message) for the trial', (QP.match(/bill\("[^"]+"/g) || []).sort().join('|') === 'bill("/account/card-link"|bill("/quick/more-info"' && !/bill\(|fetch\(/.test(seg));
+check('no MUSICAL_TRY switch and no try list in the quick game config; trivia is the only quick demo', Q.cfg.MUSICAL_TRY === undefined && Q.cfg.TRY_GAMES === undefined && JSON.stringify(Q.cfg.DEMO_GAMES) === '["trivia"]' && !/MUSICAL_TRY|TRY_GAMES/.test(CONFIG.replace(/\/\*[\s\S]*?\*\//, '')));
+check('the quick page frames no musical trial (no ?demo=try, no musical step, no musical end message)', !/demo=try|playMusical|tryGame|S\.plan\.musical|d\.game==="musical"|#qpStage\.mu/.test(QP));
 
 section('6. House rules on the new words');
 var WORDS = ['Now playing: ', 'The first song is on its way.', 'At your venue, the winner shows this screen to the host.', "Time's up.", 'Nobody called a line this time.'];

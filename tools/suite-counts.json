@@ -1268,7 +1268,7 @@
   "counted_by": "lines"
  },
  "tools/test-musical-try.js": {
-  "checks": 49,
+  "checks": 43,
   "counted_by": "lines"
  },
  "tools/test-musical-tv-10nov.js": {
@@ -1492,7 +1492,7 @@
   "counted_by": "lines"
  },
  "tools/test-quick-phase2.js": {
-  "checks": 28,
+  "checks": 25,
   "counted_by": "lines"
  },
  "tools/test-quick-start.js": {

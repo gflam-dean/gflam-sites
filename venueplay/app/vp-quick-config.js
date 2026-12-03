@@ -3,15 +3,11 @@
    ONE SETTING EACH, easy to change:
      LABEL  the button's words everywhere it appears (every element with data-vpq-label gets them). Dean has not picked the
             final wording; change it here and every button follows.
-     STEPS  the order of the steps AFTER the account is made. Phase 2 (Dean, 14 Nov; INBOX 412 / Jobs 410): ["games","try","demo","choices"],
-            "What games do you run?", then "Which would you like to try?", then the game, then the choices. The phase 1 order was
-            ["demo","games","choices"]: going back is this one line. (The form and the text code always come first: the account
-            has to exist to play on it.)
-     WORDS  the words of the "Where would you like to play?" chooser (Jobs 426) and the "Which would you like to try?" step, in one place.
-     TRY_GAMES  the games "Which would you like to try?" lists, in the game order (trivia first), each "live" (it has a quick demo) or "soon".
-     MUSICAL_TRY  the musical bingo trial (Jobs 411, /app/musical/play.html?demo=try, no sound, titles shown). OFF: musical bingo
-            stays "Coming soon". On (Dean's yes, due Tue 1 Dec) makes it "live" in TRY_GAMES and adds it to DEMO_GAMES, so
-            "Play another game" shows too. One word to change.
+     STEPS  the order of the steps AFTER the account is made: ["games","demo","choices"], "What games do you run now?", then
+            straight into the trivia game, then the choices (Dean, 3 Dec; INBOX 1076 item 5: the "Which would you like to try?"
+            screen and its "Musical bingo: Coming soon" button are gone). The phase 1 order was ["demo","games","choices"]:
+            going back is this one line. (The form and the text code always come first: the account has to exist to play on it.)
+     WORDS  the words of the "Where would you like to play?" chooser (Jobs 426), in one place.
      PATH   where the flow starts (the page every old "see a night" link now goes to).
    Also here: the drop-off tracking (INBOX 412 UPDATE 8) and the tap counter (UPDATE 7). An event is one step name, an
    anonymous session id (random, this browser only), where it came from, and how many taps so far. NEVER a name, a mobile,
@@ -22,28 +18,19 @@
   var doc = root.document;
   var CFG = {
     LABEL: "Play a quick game",
-    STEPS: ["games", "try", "demo", "choices"],
+    STEPS: ["games", "demo", "choices"],
     WORDS: {
       CHOOSE_HEAD: "Where would you like to play?",
       CHOOSE_SUB: "It is the real venueplay trivia, five questions.",
       COMPUTER_AS_TV: "Computer as the TV",
       PHONE_AS_TV: "Phone as the TV",
-      TABLET_AS_TV: "Tablet as the TV",
-      TRY_HEAD: "Which would you like to try?",
-      TRY_SUB: "Tap one to play it.",
-      SOON: "Coming soon"
+      TABLET_AS_TV: "Tablet as the TV"
     },
-    TRY_GAMES: [["trivia", "Trivia", "live"], ["musical", "Musical bingo", "soon"]],
-    DEMO_GAMES: ["trivia"],     // the games that have a quick demo. "Play another game" shows only when there are two or more (add "musical" on 1 Dec)
-    MUSICAL_TRY: false,          // Jobs 411: the musical bingo trial. OFF until Dean says yes (see above)
+    DEMO_GAMES: ["trivia"],     // the games that have a quick demo. "Play another game" shows only when there are two or more
     SKIP_AFTER_MS: 90000,        // a laptop visitor with nobody joined after this long is offered a way on
     PATH: "/quick",
     API: root.VP_START_API || "https://api.venueplay.com.au"
   };
-  if (CFG.MUSICAL_TRY === true) {
-    CFG.TRY_GAMES.forEach(function (g) { if (g[0] === "musical") g[2] = "live"; });
-    if (CFG.DEMO_GAMES.indexOf("musical") < 0) CFG.DEMO_GAMES.push("musical");
-  }
   /* The step names the journey store accepts (kept identical to VPJ_EVENTS in the Worker; a suite compares them). */
   var EVENTS = ["page_opened", "button_tapped", "form_started", "form_sent", "account_made", "signed_in",
     "demo_q1", "demo_q2", "demo_q3", "demo_q4", "demo_q5", "podium_seen", "games_answered",

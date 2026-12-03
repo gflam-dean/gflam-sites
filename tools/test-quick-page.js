@@ -26,8 +26,8 @@ win.fetch = function (u, o) { posts.push({ url: u, body: o && o.body ? JSON.pars
 var Q = win.VPQuick;
 check('the label is "Play a quick game" and lives only in the config', Q.cfg.LABEL === 'Play a quick game' && (CONFIG.match(/Play a quick game/g) || []).length === 1);
 check('every page default text equals the setting (so a failed script still shows the right words)', (INDEX + HELP + QHTML).match(/data-vpq-label[^>]*>([^<]*)</g).every(function (m) { return />Play a quick game</.test(m); }));
-check('the steps after the account are games, try, demo, choices (phase 2: what games do you run, which would you like to try, then the game)', JSON.stringify(Q.cfg.STEPS) === '["games","try","demo","choices"]');
-check('next() follows the order and ends on choices', Q.next('games') === 'try' && Q.next('try') === 'demo' && Q.next('demo') === 'choices' && Q.next('choices') === 'choices' && Q.first() === 'games');
+check('the steps after the account are games, demo, choices (what games do you run now, then straight to the trivia game; Dean 3 Dec)', JSON.stringify(Q.cfg.STEPS) === '["games","demo","choices"]');
+check('next() follows the order and ends on choices', Q.next('games') === 'demo' && Q.next('demo') === 'choices' && Q.next('choices') === 'choices' && Q.first() === 'games');
 Q.cfg.STEPS = ['demo', 'games', 'choices'];
 check('going back to the phase 1 order (the demo first) is one line: swap the array', Q.first() === 'demo' && Q.next('demo') === 'games' && Q.next('games') === 'choices');
 check('the try page runs whatever the setting says (no step order of its own)', /run\(VPQuick\.first\(\)\)/.test(TRY) && /run\(VPQuick\.next\(QSTEP\)\)/.test(TRY));
