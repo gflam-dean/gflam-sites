@@ -81,7 +81,8 @@ print('The site templates the Worker fills');
 var TEMPLATES = ['welcome', 'welcome-group', 'welcome-hq', 'venue-onboarding', 'welcome-self', 'welcome-prospect', 'prospect-reminder'];
 TEMPLATES.forEach(function (n) {
   var h = VP_FILL(readFile('venueplay/emails/' + n + '.html'));
-  check('emails/' + n + '.html: filled, the line once, after "press 2", the number tappable', once(h) && !/\{\{support_(phone|tel)\}\}/.test(h.replace(/<!--[\s\S]*?-->/g, ' ')) && count(h, 'href="tel:+61752283667"') >= 2, visible(h).slice(-300));
+  /* INBOX 1103 (4 Dec 2026): the card reminder's foot is ONE help line now (no "or call ... and press 2."), so its number shows once. */
+  check('emails/' + n + '.html: filled, the line once, after "press 2", the number tappable', once(h) && !/\{\{support_(phone|tel)\}\}/.test(h.replace(/<!--[\s\S]*?-->/g, ' ')) && count(h, 'href="tel:+61752283667"') >= (n === 'prospect-reminder' ? 1 : 2), visible(h).slice(-300));
 });
 /* The senders, run (the same harness as support-phone-emails.test.js). */
 var sent = [];
@@ -140,6 +141,34 @@ async function main() {
   check('the first-month-ends note: the line once, after "press 2"', once(te.html), visible(te.html).slice(-300));
   var mr = vpaRenderMembersReminder(ENV, { firstName: 'Sam', venueName: 'The Royal Hotel', link: 'https://venueplay.com.au/app/members', email: 'owner@pub.com' });
   check('the members list reminder: the line once, after "press 2"', once(mr.html), visible(mr.html).slice(-300));
+
+  /* INBOX 1103 (4 Dec 2026, review-process-ready-4dec): the card reminders and the sign-in link email had "or call 07 5228 3667
+     and press 2." (2 is the GAME-NIGHT key, wrong for a card or sign-in question) and "Need a hand?" twice. Now: no "press 2"
+     anywhere in them, and ONE help line, the line above, the number once. The sign-in link email's own render is held in
+     test-phone-signin.js; its foot is vpaReplyEmailFoot, held here. */
+  print('');
+  print('INBOX 1103: the card reminders and the sign-in link email: no "press 2", ONE help line');
+  function oneHelp(html) {
+    var t = visible(html);
+    return !!html && !/press\s*2/i.test(html) && count(t, 'Need a hand?') === 1 && count(t, CANON) === 1 && count(t, NUMBER) === 1
+      && count(String(html), 'href="tel:+61752283667"') === 1;
+  }
+  var tplRaw = readFile('venueplay/emails/prospect-reminder.html').replace(/<!--[\s\S]*?-->/g, ' ');   // its notes list the placeholders
+  check('emails/prospect-reminder.html (the file itself): no "press 2", "Need a hand?" once, the number placeholder once',
+    !/press\s*2/i.test(tplRaw) && count(tplRaw, 'Need a hand?') === 1 && count(tplRaw, '{{support_phone}}') === 1, visible(tplRaw).slice(-300));
+  var KINDS = [['early', 0], ['early', 2.5], ['last', 0], ['last', 2.5], ['final', 0], ['final', 2.5]];
+  for (var ki = 0; ki < KINDS.length; ki++) {
+    var rk = await vpaRenderProspectReminder(ENV, { kind: KINDS[ki][0], offerRate: KINDS[ki][1], email: 'owner@pub.com', firstName: 'Sam',
+      venueName: 'The Royal Hotel', endsWords: 'Wednesday 30 December', daysLeft: KINDS[ki][0] === 'final' ? 1 : 8,
+      cardUrl: 'https://api.venueplay.com.au/add-card?f=1&t=2', cancelUrl: 'https://api.venueplay.com.au/prospect/cancel/x', senderFirst: '' });
+    check('the card reminder (' + KINDS[ki][0] + (KINDS[ki][1] ? ', on a deal' : '') + '), as rendered: no "press 2", ONE help line, the number once',
+      oneHelp(rk && rk.html), rk ? visible(rk.html).slice(-320) : 'not rendered');
+  }
+  check('the first-month-ends note (a card reminder): no "press 2", ONE help line, the number once', oneHelp(te.html), visible(te.html).slice(-320));
+  check('vpaReplyEmailFoot (the sign-in link email\'s foot): no "press 2", ONE help line, the number once', oneHelp(vpaReplyEmailFoot('')), visible(vpaReplyEmailFoot('')));
+  check('vpaReplyEmailFoot with a why line: the same', oneHelp(vpaReplyEmailFoot('You are getting this because you asked.')), visible(vpaReplyEmailFoot('You are getting this because you asked.')));
+  check('the hello@ process email foot, when the words carry no help line: no "press 2", ONE help line', oneHelp(vpaWordsEmailFoot('Hi Sam,\n\nHere is your link.', '')), visible(vpaWordsEmailFoot('Hi Sam,\n\nHere is your link.', '')));
+  check('the venue game-night foot still says "If a game is on right now, press 2." (out of scope, unchanged)', /If a game is on right now, press 2\./.test(visible(vpaVenueEmailFoot(true))));
   var un = await vpUnsubFooterHtml(ENV, 'owner@pub.com', 'winback');
   check('the venue win-back footer: the line once', once(un), visible(un).slice(-300));
   var sub = vpsFooterHtml(ENV, 'fan@example.com');

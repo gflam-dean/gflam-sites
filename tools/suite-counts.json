@@ -1424,7 +1424,7 @@
   "counted_by": "lines"
  },
  "tools/test-phone-signin.js": {
-  "checks": 95,
+  "checks": 96,
   "counted_by": "lines"
  },
  "tools/test-phone-total-matches-board.js": {
@@ -1760,7 +1760,7 @@
   "counted_by": "lines"
  },
  "tools/test-support-hours-884.js": {
-  "checks": 80,
+  "checks": 92,
   "counted_by": "lines"
  },
  "tools/test-ta-match.js": {

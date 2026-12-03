@@ -8175,8 +8175,7 @@ function vpaRenderTrialEndNote(env, o) {
     + '<p style="margin:20px 0 0;font-size:16px;line-height:1.6;color:#3a3a44">Either way, thanks for giving venueplay a go. This is the last email you’ll get from us about it.</p>'
     + '<p style="margin:18px 0 0;font-size:16px;line-height:1.6;color:#3a3a44">' + vpaProspectSignoff(o.senderFirst || '') + '</p>'
     + vpaEmailFootBlock('You are getting this because we set up venueplay for ' + vpaEsc(venue) + ' at your request.', [
-        'Need a hand? Just reply to this email,',
-        'or call ' + vpaFootPhone(' and press 2.'),
+        /* INBOX 1103 (4 Dec 2026): ONE help line, no "and press 2" (the game-night key) and no second "Need a hand?". */
         vpaSupportHoursLines()[0], vpaSupportHoursLines()[1],
         'venueplay &middot; <a href="' + site + '/terms" style="' + A + '">Terms</a> &middot; <a href="' + site + '/privacy" style="' + A + '">Privacy</a>',
         '<a href="' + site + '/unsubscribe?e=' + encodeURIComponent(String(o.email || '')) + '" style="' + A + '">Unsubscribe from product emails</a>']);
@@ -15325,10 +15324,12 @@ function vpaSupportPhoneHtml() {
 function vpaVenueEmailFoot(withAbn, why) {
   return vpaEmailFootBlock(why || '', vpaSupportPhoneLines().concat(['venueplay.com.au' + (withAbn ? ' &middot; venueplay, ABN ' + VP_ABN : '')]));
 }
-/* The foot of the emails from hello@ that a person answers (sign-in links, the members list reminder): "Need a hand?
-   Just reply to this email, or call 07 5228 3667 and press 2.", in the words the prospect emails use, on two lines. */
+/* The foot of the emails from hello@ that a person answers (sign-in links, the members list reminder, the card reminders):
+   ONE help line, "Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).", on two lines.
+   INBOX 1103 (4 Dec 2026): no "and press 2" (2 is the game-night key, wrong for a card or sign-in question) and no second
+   "Need a hand?" (the old "Need a hand? Just reply to this email, or call 07 5228 3667 and press 2." sentence is gone). */
 function vpaReplyEmailFoot(why) {
-  return vpaEmailFootBlock(why || '', ['Need a hand? Just reply to this email,', 'or call ' + vpaFootPhone(' and press 2.')].concat(vpaSupportHoursLines(), ['venueplay.com.au']));
+  return vpaEmailFootBlock(why || '', vpaSupportHoursLines().concat(['venueplay.com.au']));
 }
 
 /* EVERY EMAIL IS A DOCUMENT, NOT A FRAGMENT. Email audit, 23 Oct 2026: the receipt, the
