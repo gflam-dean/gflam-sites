@@ -191,6 +191,10 @@ async function customerReplyChecks(label, t, theirWords, ownSubject) {
      listing. Filtered only after limit=100 they would hide it; left out by the query they cannot. */
   for (var q = 0; q < 120; q++) DB.vp_help_tickets.push({ id: U(7000 + q), ticket_no: 5000 + q, brand: 'venueplay', category: 'sales', channel: 'web_form',
     status: 'new', subject: (q % 2 ? 'Sign-in texts: a cap was reached (hosts)' : 'Sign-up to check: Pub ' + q + ' (4000)'), message: 'ours', created_at: NOW() });
+  /* AND ONE OF OURS FOR EVERY TITLE ON THE LIST (review S2 of fix 1, 2 Dec 2026): the query must leave out each title, not
+     only the two above, so the rows the query itself hands back are read below (the filter after it would hide a gap). */
+  var perTitle = HELP_STAFF_TITLES.map(function (p, i) { var t = { id: U(7500 + i), ticket_no: 5500 + i, brand: 'venueplay', category: 'sales', channel: 'web_form',
+    status: 'new', subject: p + 'Pub ' + i, message: 'ours', created_at: NOW() }; DB.vp_help_tickets.push(t); return t; });
   print('CONTROLS: THE CUSTOMER\'S OWN WORDS (made by the real routes)');
   var nC = DB.vp_help_tickets.length;
   await call(handleContact, null, { name: 'Lee Customer', email: 'lee@commercial.example', venue: 'The Commercial Hotel', postcode: '2484', message: 'How much is it for two venues, and can we try it first?' });
@@ -207,8 +211,20 @@ async function customerReplyChecks(label, t, theirWords, ownSubject) {
     [!!tWeb, !!tPat, !!tEm, !!tTr]);
 
   print('THE PROSPECT AUTOPILOT NEVER LISTS OR ANSWERS A TICKET WE WROTE');
+  var queried = null, fetchBefore = globalThis.fetch;
+  globalThis.fetch = function (url, opts) {
+    var r = fetchBefore(url, opts);
+    if (/\/rest\/v1\/vp_help_tickets\?/.test(String(url)) && /category=eq\.sales/.test(String(url)) && ((opts && opts.method) || 'GET') === 'GET')
+      return r.then(function (res) { return res.json().then(function (b) { queried = (queried || []).concat(Array.isArray(b) ? b : []); return res; }); });
+    return r;
+  };
   var lst = await call(vpaAutopilotHelpTickets, null, {}, { method: 'GET', headers: { 'X-Autopilot-Key': KEY }, url: 'https://api.venueplay.com.au/autopilot/help/sales-tickets' });
+  globalThis.fetch = fetchBefore;
   var listed = ((lst.body && lst.body.tickets) || []).map(function (x) { return x.ticket_no; });
+  var leakedTitles = HELP_STAFF_TITLES.filter(function (p, i) { return !queried || queried.some(function (r) { return r.id === perTitle[i].id; }); });
+  check('the listing\'s query itself leaves out one of ours for EVERY title on HELP_STAFF_TITLES (' + HELP_STAFF_TITLES.length + ' titles), and still returns the enquiry',
+    perTitle.length === HELP_STAFF_TITLES.length && perTitle.length >= 16 && !!queried && leakedTitles.length === 0 && !!tWeb && queried.some(function (r) { return r.id === tWeb.id; }),
+    [queried ? queried.length : 'no query seen', leakedTitles]);
   var ours = [tA, tB, tC, tG, tK].filter(Boolean);
   check('the listing still carries the customer\'s website enquiry (the gate cannot pass on an empty list)', lst.status === 200 && tWeb && listed.indexOf(tWeb.ticket_no) !== -1, [lst.status, listed]);
   check('120 of ours ahead of it do not push the real enquiry off the list (the query leaves ours out, not a filter after limit=100)',
@@ -266,8 +282,8 @@ async function customerReplyChecks(label, t, theirWords, ownSubject) {
     'venueplay-api-FULL.js': { vpsHoldTicket: 'Sign-up to check: ', vpqMoreInfo: 'More info wanted: ', vpaProspectDay21Sweep: 'Day 21: ', vpaPauseHeldForHq: 'Not paused, could not warn: ',
       vpaShortLinkMiss: 'Short sign-in links: ', vpaProspectLinkEndedTicket: 'VPA_LINK_ENDED_TITLE', vpaBingoReviewTicket: 'Number bingo review: ', vpbRestartAlert: 'param',
       helpAdminLogCall: 'manual', vpfAlertSweep: 'VPF_LABEL[1]',
-      /* HOST CHAIN (host/chain-8-1dec f4572c303, merging Tuesday): not on this branch, so the scan does not find them yet; named
-         now so the scan checks them the moment the chain merges (their title must be in the creator and caught). */
+      /* HOST CHAIN (merged on host/chain-10-1dec): the scan finds vhsHold and vhsDoorShut in the source; their titles
+         must be in the creator and caught. */
       vhsHold: 'Host sign-up to finish: ', vhsDoorShut: 'Host sign-up door shut: ' },
     'venueplay-game.js': { coasterFlagTicket: 'Coaster page: ', coasterPlayAlert: 'NEW LEAD: Coaster Trivia played at ' },
     'venueplay-sms-hook.js': { smsgAlert: 'param' },
@@ -278,24 +294,52 @@ async function customerReplyChecks(label, t, theirWords, ownSubject) {
      charged to the top-level function, const or arrow it sits in, and each creator's NUMBER of writes is pinned below, so a
      second write inside a listed creator, a direct insert, or an arrow creator turns this red until it is classified. */
   var WRITERS = { 'venueplay-api-FULL.js': { helpInsertTicket: 4 } };   // the one writer: its 4 inserts (with/without migration 129, junk)
+  /* SPLIT LINES AND NAMED TABLES (review S1 of fix 1, 2 Dec 2026): the scan reads each call from the line it starts on
+     through the lines after it (so `sbInsert(\n env,\n 'vp_help_tickets',\n {...})` is one write), and a const, let or var
+     holding the table's name (`const TT = 'vp_help_tickets'; sbInsert(env, TT, ...)`, or '/rest/v1/' + TT) counts as the
+     table. Each write is counted on the line its call starts. */
+  function tableAliases(src) {
+    var out = [], re = /\b(?:const|let|var)\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*['"`]vp_help_tickets['"`]/g, m;
+    while ((m = re.exec(src))) out.push(m[1]);
+    return out;
+  }
+  function writesOn(lines, n, aliases) {
+    var L = lines[n], win = lines.slice(n, n + 12).join('\n'), count = 0, m;
+    var tbl = '(?:[\'"`]vp_help_tickets[\'"`]' + aliases.map(function (a) { return '|' + a.replace(/\$/g, '\\$') + '\\b'; }).join('') + ')';
+    var helper = new RegExp('([A-Za-z0-9_$.]+)\\s*\\(\\s*[A-Za-z0-9_$.]+\\s*,\\s*' + tbl + '\\s*,\\s*[{\\[A-Za-z_$(]', 'g');
+    while ((m = helper.exec(win)) && m.index < L.length) if (!/select|get|read|seen|patch|delete|count|head/i.test(m[1])) count++;
+    var ins = /\bhelpInsertTicket\s*\(/g;
+    while ((m = ins.exec(win)) && m.index < L.length) if (!/function\s+$/.test(L.slice(0, m.index)) && !/typeof\s+$/.test(L.slice(0, m.index))) count++;
+    var aliasAlt = aliases.length ? '(?:' + aliases.map(function (a) { return a.replace(/\$/g, '\\$'); }).join('|') + ')' : '(?!)';
+    var raw = new RegExp('\\/rest\\/v1\\/(?:vp_help_tickets\\b|[\'"`]\\s*\\+\\s*' + aliasAlt + '\\b|\\$\\{\\s*' + aliasAlt + '\\s*\\})', 'g');   // table name, '/rest/v1/' + ALIAS, or `/rest/v1/${ALIAS}`
+    while ((m = raw.exec(win)) && m.index < L.length) count++;
+    return count;
+  }
   var sites = [];
   Object.keys(OURS).forEach(function (file) {
-    var src = readFile('venueplay-backend/worker/' + file), lines = src.split('\n'), fn = '(top of file)';
+    var src = readFile('venueplay-backend/worker/' + file), lines = src.split('\n'), fn = '(top of file)', aliases = tableAliases(src);
     for (var n = 0; n < lines.length; n++) {
       var L = lines[n];
       var fm = /^(?:export\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z0-9_$]+)\s*\(/.exec(L)
         || /^(?:export\s+)?(?:const|let|var)\s+([A-Za-z0-9_$]+)\s*=\s*(?:async\b|function\b|\(|[A-Za-z0-9_$]+\s*=>)/.exec(L)
         || /^([A-Za-z0-9_$]+)\s*=\s*(?:async\b|function\b|\([^)]*\)\s*=>|[A-Za-z0-9_$]+\s*=>)/.exec(L);
       if (fm) fn = fm[1];
-      var writes = (/\bhelpInsertTicket\s*\(/.test(L) && !/function\s+helpInsertTicket\s*\(/.test(L) && !/typeof helpInsertTicket/.test(L))
-        || ((/([A-Za-z0-9_$.]+)\s*\(\s*[A-Za-z0-9_$.]+\s*,\s*['"`]vp_help_tickets['"`]\s*,\s*[{\[A-Za-z_$(]/.exec(L) || [])[1] || '').replace(/^$/, '\u0000').search(/select|get|read|seen|patch|delete|count|head|\u0000/i) < 0
-        || /\/rest\/v1\/vp_help_tickets\b/.test(L);
+      var writes = writesOn(lines, n, aliases);
       if (!writes) continue;
       var callText = lines.slice(Math.max(0, n - 6), n + 14).join('\n');   // a title built just before the call counts
       var ch = /channel: (?:[^,]*\? )?'([a-z_]+)'/.exec(callText);
-      sites.push({ file: file, fn: fn, line: n + 1, channel: ch ? ch[1] : '', text: callText });
+      for (var w = 0; w < writes; w++) sites.push({ file: file, fn: fn, line: n + 1, channel: ch ? ch[1] : '', text: callText });
     }
   });
+  /* The scan's own reach, on fixed text (so a scan that stops seeing a form is red here, not only in prove-checks). */
+  var probe = ["async function probeA(env) {", "  await sbInsert(", "    env,", "    'vp_help_tickets',", "    { subject: 'x' });", "}",
+    "const PROBE_TT = 'vp_help_tickets';", "  await vpaInsert(env, PROBE_TT, { subject: 'x' });", "  await fetch(env.SUPABASE_URL + '/rest/v1/' + PROBE_TT, { method: 'POST' });",
+    "  await vpaPatch(env, PROBE_TT, 'id=eq.1', {});", "  await sbGet(env,\n 'vp_help_tickets', 'select=id');",
+    "  await fetch(`${env.SUPABASE_URL}/rest/v1/${PROBE_TT}`, { method: 'POST' });",
+    "  // rows are kept in vp_help_tickets (the table), read in HQ; no call on this line"];
+  var probeAl = tableAliases(probe.join('\n')), probeHits = probe.map(function (_, i) { return writesOn(probe, i, probeAl); });
+  check('the scan sees a write split over lines, a table held in a const (helper, raw URL, template URL), and not a patch, a read or a comment naming it',
+    probeAl.join() === 'PROBE_TT' && probeHits.join() === '0,1,0,0,0,0,0,1,1,0,0,1,0', [probeAl, probeHits]);
   var perFn = {};
   sites.forEach(function (s) { var k = s.file + ' ' + s.fn; perFn[k] = (perFn[k] || 0) + 1; });
   var countBad = Object.keys(perFn).filter(function (k) { var f = k.split(' ')[0], fnm = k.split(' ')[1];
@@ -331,8 +375,8 @@ async function customerReplyChecks(label, t, theirWords, ownSubject) {
   check('every restart alert (vpbRestartAlert) is a manual ticket, and each caller\'s title is listed too',
     restartCalls.length >= 2 && /channel: 'manual'/.test(api.slice(api.indexOf('async function vpbRestartAlert'), api.indexOf('async function vpbRestartAlert') + 900))
     && restartCalls.every(function (c) { return /'Chargeback account asked to restart: '|' has re-signed up'/.test(c); }), restartCalls);
-  /* The host sign-up chain (host/chain-8-1dec f4572c303, merging Tuesday) makes two more tickets of ours. Listed ahead so the
-     list is whole the moment it merges; at that merge the scan above finds vhsHold and vhsDoorShut and they go in OURS. */
+  /* The host sign-up chain (merged on host/chain-10-1dec) makes two more tickets of ours. The scan above finds vhsHold
+     and vhsDoorShut in the source; their titles are on the closed list. */
   check('the host sign-up chain\'s two titles are already on the closed list (vhsHold, vhsDoorShut)',
     helpStaffWrote({ channel: 'web_form', subject: 'Host sign-up to finish: Quiz Co' }) && helpStaffWrote({ channel: 'web_form', subject: 'Host sign-up door shut: no more codes today' }));
   check('the coaster lead alert\'s other title is listed too', helpStaffWrote({ channel: 'web_form', subject: 'Coaster Trivia played at prospect The Pub, Town' }));

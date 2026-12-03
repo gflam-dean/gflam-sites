@@ -508,7 +508,7 @@
   }
 
   /* ---- one ticket ---- */
-  function openTicket(id, no, fromList) {
+  function openTicket(id, no, fromList, draft) {
     section("tickets"); done("");
     var box = $("hdTicket"); box.classList.remove("hidden"); $("hdListWrap").classList.add("hidden");
     box.innerHTML = '<div class="panel pad"><div class="note" style="margin:0">Opening...</div></div>';
@@ -598,6 +598,7 @@
           }).join("") : '<div class="note" style="margin:0">None.</div>') + "</div>" +
         "</div></div>" +
         "</div>";
+      if (draft) $("hdtReply").value = draft;   // a caller re-opening the ticket keeps the reply being typed
       $("hdtStatus").value = t.status; $("hdtCat").value = t.category; $("hdtPri").value = t.priority; $("hdtBrand").value = t.brand;
       tvFill(t, $("hdTv"));   // row 208: the venue's TV, filled when the read answers; nothing on an error
       $("hdBack").addEventListener("click", leaveTicket);
@@ -628,6 +629,8 @@
         update({ status: $("hdtStatus").value, category: $("hdtCat").value, priority: $("hdtPri").value, brand: $("hdtBrand").value, assigned_to: $("hdtWho").value },
           function () { openTicket(t.id); load(); });
       });
+      /* The 1005 "This is a venue" tap is gone (review-1063, 3 Dec 2026): with the 1063 phone rule a General ticket
+         already carries the support line, so Kind (above) is the one way to change who a ticket is for. */
       function after(msg) { done(msg); load(); if (root.history.state && root.history.state.hd) { try { root.history.back(); return; } catch (e) {} } backToList(false); }
       if ($("hdCloseT")) $("hdCloseT").addEventListener("click", function () { update({ status: "closed" }, function () { after("Ticket " + t.ticket_no + " closed."); }); });
       if ($("hdBlockT")) {

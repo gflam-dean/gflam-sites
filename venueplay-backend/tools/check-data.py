@@ -60,13 +60,43 @@ def flag(sev, headline, detail=""):
     findings.append((sev, headline, detail))
 
 
+# ---- PURE RULES (no database): tools/check-data-payers.test.py loads these two and checks them on made-up rows ----
+def has_billing_parent(v):
+    """Migration 247: exactly one of three payers bills a venue: its own account (founding_id), a group (group_id), or
+    a trivia host (host_account_id, a pub HQ made for a host on HQ > Hosts). Any one of them is a billing parent."""
+    return bool(v.get("founding_id") or v.get("group_id") or v.get("host_account_id"))
+
+
+def sign_in_findings(active, staff):
+    """Who can sign in, by venue. A venue a host pays for has NO owner or manager by design: the host's own login runs
+    it (a host staff row), so it is never 'hosts but no manager/owner'. With no staff row at all it is waiting for the
+    host's access (LOW, host_no_login), not 'NOBODY can sign in' (HIGH), which stays for a venue with its own payer."""
+    have_mgr = {s["venue_id"] for s in staff if s.get("role") in ("manager", "owner")}
+    have_any = {s["venue_id"] for s in staff}
+    hosted = lambda v: bool(v.get("host_account_id")) and not v.get("founding_id") and not v.get("group_id")
+    return {
+        "no_login": [v for v in active if v["id"] not in have_any and not hosted(v)],
+        "no_owner": [v for v in active if v["id"] in have_any and v["id"] not in have_mgr and not hosted(v)],
+        "host_no_login": [v for v in active if v["id"] not in have_any and hosted(v)],
+    }
+
+
 print("VenuePlay live data check")
 print("=" * 62)
 
 # ---------------------------------------------------------------- venues
-venues, n_venues = q("vp_venues", "select=id,name,slug,status,founding_id,group_id,"
-                                  "max_players,included_players,postcode,au_state,"
-                                  "cancel_at_period_end&limit=2000", count=True)
+VENUE_COLS = ("select=id,name,slug,status,founding_id,group_id,"
+              "max_players,included_players,postcode,au_state,"
+              "cancel_at_period_end")
+# Migration 247 (one billing parent) adds the THIRD payer, host_account_id: a venue a trivia host pays for. Before it
+# runs, naming the column is a 400, so the read is tried with it and then without it (and says so), never left empty.
+venues, n_venues = q("vp_venues", VENUE_COLS + ",host_account_id&limit=2000", count=True)
+if not venues:
+    notes[:] = [n for n in notes if not n.startswith("query failed on vp_venues")]
+    venues, n_venues = q("vp_venues", VENUE_COLS + "&limit=2000", count=True)
+    if venues:
+        notes.append("vp_venues has no host_account_id (migration 247 not run): a venue billed by a host cannot be "
+                     "told apart here")
 print("\nVenues: %s" % (n_venues if n_venues is not None else len(venues)))
 
 active = [v for v in venues if (v.get("status") or "") not in ("archived", "suspended")]
@@ -95,26 +125,28 @@ if dupes:
     flag("HIGH", "%d duplicate venue slug(s)" % len(dupes),
          "Two venues on one TV link. " + ", ".join(dupes.keys()))
 
-orphans = [v for v in active if not v.get("founding_id") and not v.get("group_id")]
+orphans = [v for v in active if not has_billing_parent(v)]
 if orphans:
     flag("MED", "%d live venue(s) have no billing parent at all" % len(orphans),
-         "Neither founding_id nor group_id, so nothing bills them and nothing caps them: "
+         "Neither founding_id, group_id nor host_account_id, so nothing bills them and nothing caps them: "
          + ", ".join(v["slug"] for v in orphans[:12]))
 
 # ------------------------------------------------------------- can anyone sign in
 staff, _ = q("vp_venue_staff", "select=venue_id,role&limit=5000")
-have_mgr = {s["venue_id"] for s in staff if s.get("role") in ("manager", "owner")}
-have_any = {s["venue_id"] for s in staff}
-no_login = [v for v in active if v["id"] not in have_any]
+who = sign_in_findings(active, staff)
+no_login, no_owner, host_wait = who["no_login"], who["no_owner"], who["host_no_login"]
 if no_login:
     flag("HIGH", "%d live venue(s) have NOBODY who can sign in" % len(no_login),
          "No staff row at all, so the console tells them to ask their venue owner for access: "
          + ", ".join(v["slug"] for v in no_login[:12]))
-no_owner = [v for v in active if v["id"] in have_any and v["id"] not in have_mgr]
 if no_owner:
     flag("MED", "%d venue(s) have hosts but no manager/owner" % len(no_owner),
          "Nobody there can change settings or add another host: "
          + ", ".join(v["slug"] for v in no_owner[:12]))
+if host_wait:
+    flag("LOW", "%d host-billed venue(s) have no sign-in yet" % len(host_wait),
+         "Billed by a trivia host whose login has not been given access there (a host still setting up, or Give "
+         "access not done in HQ > Hosts): " + ", ".join(v["slug"] for v in host_wait[:12]))
 
 # ------------------------------------------------------------- setup completeness
 sets_, _ = q("vp_venue_settings", "select=venue_id&limit=5000")
