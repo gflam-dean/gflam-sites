@@ -36939,6 +36939,9 @@ MUTATIONS = [
     ('standing-message-check.test.py', 'tools/standing-message-check.py',
      '            print(USAGE)\n            return 2\n', '            pass\n',
      'standing message check: an unknown flag (or --help) runs the check'),
+    ('standing-message-check.test.py', 'tools/standing-message-check.py',
+     '        if want and (not code or _code_end(code) is None or _code_end(code) < _code_end(want)):\n', '        if False:\n',
+     'standing message check: a Mac-made set-up that sends a code ending before the offer in force passes (INBOX 1050)'),
 ]
 
 

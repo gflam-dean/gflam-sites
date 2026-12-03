@@ -225,6 +225,14 @@ def draft_reply(p, offer, n, reply_at=None):
     reached = '' if so_.socket.connect.__name__ == 'refuse' and so_.getaddrinfo.__name__ == 'refuse' else 'NETWORK NOT REFUSED'
     name = {'harry': 'Harry Finch', 'dean': 'Dean Tindale'}[p['mailbox'].split('@')[0]]
     return 'Hi Nicole,\\n\\nHere is your link: [sign-in link] ' + reached + '\\n\\nCheers,\\n' + name + '\\nvenueplay\\nvenueplay.com.au\\n'
+def now_bne():
+    return None
+def _offer_open(code):
+    return False
+def offer_code_from_thread(items):
+    return 'OFFER-DEC-2026'
+def offer_now(code=None):
+    return {'code': code or 'OFFER-JAN-2027'}
 ''')
 code, d, text = run_on(smc.parse_when('2026-12-03'), mac=mac)
 mm = {(m['id'], m['sample']): m for m in d['messages'] if m.get('where') == 'Mac'}
@@ -236,6 +244,11 @@ check('Mac half: a day-3 hello@ email for Dean as manager signed "the venueplay 
       mm[('process_day3_hello|Dean', 'typical')]['reasons'] == ['signed "the venueplay team" but the account manager is Dean Tindale'], mm[('process_day3_hello|Dean', 'typical')]['reasons'])
 check('Mac half: the Instantly reply from Harry\'s mailbox is signed Harry Finch: PASS', mm[('instantly_reply|Harry', 'typical')]['reasons'] == [], mm[('instantly_reply|Harry', 'typical')]['reasons'])
 check('Mac half: the child process refuses every connection and name lookup before it loads a Mac file', 'NETWORK NOT REFUSED' not in json.dumps(d['messages']), '')
+check('Mac half: a set-up whose /offer-dec link still sends OFFER-DEC-2026 on 3 Dec FAILS (INBOX 1050); one that sends the offer in force PASSES',
+      mm[('mac_setup_code|offer_dec_link', '-')]['reasons'] == ['the set-up sends OFFER-DEC-2026 but the offer in force is OFFER-JAN-2027 (31 January)']
+      and mm[('mac_setup_code|no_link', '-')]['reasons'] == [], (mm.get(('mac_setup_code|offer_dec_link', '-')), mm.get(('mac_setup_code|no_link', '-'))))
+check('a set-up code that ends AFTER the offer in force (OFFER-FEB-2027) PASSES; no code at all FAILS',
+      reasons({'id': 's', 'channel': 'setup', 'code': 'OFFER-FEB-2027'}) == [] and reasons({'id': 's', 'channel': 'setup', 'code': None}) != [], '')
 check('Mac half: any FAIL makes the run exit 1', code == 1, code)
 open(os.path.join(mac, 'prospect_nudge.py'), 'w').write('def sms_text(p, kind):\n    raise RuntimeError("broken on purpose")\n')
 code, d, text = run_on(smc.parse_when('2026-12-03'), mac=mac)

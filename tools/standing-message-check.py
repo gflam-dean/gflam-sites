@@ -26,7 +26,8 @@ WHERE EACH MESSAGE COMES FROM (the code that really sends it, never a copy of it
           folders pointed at a temp dir): the welcome text (prospect_nudge.sms_text 'signup'), the old day 3 and day 27 texts
           while they are on, prospect_process.words() for day3 / day6 / save3 (thread email + text) and hello_words() (the
           hello@ email) for Harry, Dean and no one as account manager, deal and no deal, and the Instantly reply
-          (prospect-autopilot.draft_reply) from Harry's and Dean's mailboxes.
+          (prospect-autopilot.draft_reply) from Harry's and Dean's mailboxes, and the offer code a Mac-made set-up sends the
+          Worker (offer_now(offer_code_from_thread(...)), for a reply to the /offer-dec email and for no link at all).
 NOT RENDERED HERE (said, never silent): the Instantly campaign emails and the offer countdown emails (their words live in
 Instantly, Fable's area; nothing on this Mac holds them), the help desk's own signature on a website reply.
 
@@ -34,7 +35,8 @@ THE OFFER IN FORCE: the Worker's offerInForce / vpaOfferInForce(env, now) once t
 venueplay/app/vp-offer.js (VPOffer.forDate(now), then its SERVES map). The table header says which.
 
 THE RULES (each FAIL says which, in words):
-  (a) offer date: every "sign in by <day>" / "before <day>" / "the <Month> offer" in a message is the offer in force's day.
+  (a) offer date: every "sign in by <day>" / "before <day>" / "the <Month> offer" in a message is the offer in force's day,
+      and a Mac-made set-up never sends the Worker a code that ends before the offer in force (INBOX 1050).
   (b) signer: a process email (day3 / day6 / save3 / day30 / day60, thread or hello@) and the Instantly reply are signed by
       the venue's account manager by name (Dean too: the D1 ruling, builds/row-d1-signer-2dec.md); the welcome, the card
       reminders and the sign-in email are signed by the person they met, else "the venueplay team", never Dean (D1: "those
@@ -119,6 +121,12 @@ LONG_DASHES = chr(0x2014) + chr(0x2013)    # the em dash and the en dash (house 
 EXPIRY_OK = ('expires in 3 days',)       # day 27's words, approved by Dean 23 Nov 2026 (prospect_nudge.py SMS_TEXT_DAY27 note)
 
 
+def _code_end(code):
+    m = re.match(r'^[A-Z]{2,8}-([A-Z]{3})-(20\d\d)$', str(code or ''))
+    mons = [x[:3].upper() for x in MONTHS]
+    return (int(m.group(2)), mons.index(m.group(1)) + 1) if m and m.group(1) in mons else None
+
+
 def money(s):
     return '$%.2f' % float(s.replace('$', '').replace(',', '').strip())
 
@@ -146,6 +154,13 @@ def signoff(text):
 
 def judge(m, offer):
     """One message -> (found, reasons). found: offer dates, prices, signer, junk, parts. reasons: [] = PASS."""
+    if m.get('channel') == 'setup':
+        # a Mac-made set-up call: its offer code must not END before the offer in force (INBOX 1050)
+        code, want = m.get('code'), (offer or {}).get('code')
+        found = {'offer_dates': [code or '(none)'], 'signer': '-'}
+        if want and (not code or _code_end(code) is None or _code_end(code) < _code_end(want)):
+            return found, ['the set-up sends %s but the offer in force is %s (%s)' % (code or 'no offer code', want, (offer or {}).get('day'))]
+        return found, []
     text = norm_space(m.get('text') or '')
     if m.get('channel') == 'sms':
         text = fill_sms(text)
@@ -400,6 +415,16 @@ def mac_child(mac, when):
                          'signer_rule': 'account_manager', 'manager': name, 'venue': s['venue']})
     except Exception as x:
         errs['prospect-autopilot'] = 'could not render the Instantly reply: %s' % str(x)[:300]
+    try:
+        # INBOX 1050: the code a Mac-made set-up sends the Worker (offer_now(offer_code_from_thread(...))): a reply to the 10 Nov
+        # /offer-dec email, and a set-up with no offer link. The Worker's /founding answer is stubbed open for every code.
+        ap._offer_open = lambda code: True
+        ap.now_bne = lambda: nowl
+        thread = [{'ue_type': 1, 'timestamp_email': '2026-11-10T09:00:00Z', 'body': {'text': 'venueplay.com.au/offer-dec'}}]
+        for tag, code0 in (('offer_dec_link', ap.offer_code_from_thread(thread)), ('no_link', None)):
+            msgs.append({'id': 'mac_setup_code|%s' % tag, 'sample': '-', 'channel': 'setup', 'code': (ap.offer_now(code0) or {}).get('code'), 'text': ''})
+    except Exception as x:
+        errs['prospect-autopilot offer'] = 'could not work out the set-up offer code: %s' % str(x)[:300]
     for m in msgs:
         m['where'] = 'Mac'
     print('@@' + json.dumps({'messages': msgs, 'errors': errs}))
