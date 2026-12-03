@@ -23,6 +23,10 @@
 var CANON = 'Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).';
 var HOURS_WORDS = 'Monday to Friday, 9am to 5pm (Brisbane time)';
 var NUMBER = '07 5228 3667';
+/* INBOX 1113 (3): the day-0 welcomes (a reply reaches the help desk: hello@) say it the way every approved process email does. */
+var REPLY_LINE = 'Just reply here, or call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).';
+/* INBOX 1113 (4): the one game-night sentence the paying-venue welcomes keep (no number in it: the line under it has it). */
+var GAME_NIGHT_EMAIL = 'If a game is on and you need us right now, call the number below and press 2.';
 
 var WSRC = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
 var src = WSRC
@@ -83,8 +87,29 @@ TEMPLATES.forEach(function (n) {
   var h = VP_FILL(readFile('venueplay/emails/' + n + '.html'));
   /* INBOX 1103 (4 Dec 2026): the card reminder's foot is ONE help line now (no "or call ... and press 2."), so its number shows once.
      INBOX 1104 (4 Dec 2026): the two welcome emails (welcome-prospect, welcome-self) too. */
-  var ONE_LINE_FOOT = { 'prospect-reminder': 1, 'welcome-prospect': 1, 'welcome-self': 1 };
-  check('emails/' + n + '.html: filled, the line once, after "press 2", the number tappable', once(h) && !/\{\{support_(phone|tel)\}\}/.test(h.replace(/<!--[\s\S]*?-->/g, ' ')) && count(h, 'href="tel:+61752283667"') >= (ONE_LINE_FOOT[n] ? 1 : 2), visible(h).slice(-300));
+  /* INBOX 1113 (4 Dec 2026): EVERY one of these now shows the number ONCE (one tel: link). The two day-0 welcomes say it in the
+     reply line (REPLY_LINE, below), not the "Need a hand?" line; the paying-venue four keep their game-night sentence, without
+     the number ("call the number below and press 2."), above the one line. */
+  var DAY0 = { 'welcome-prospect': 1, 'welcome-self': 1 };
+  check('emails/' + n + '.html: filled, the line once, after "press 2", the number tappable ONCE (INBOX 1113: never twice)',
+    (DAY0[n] ? (count(visible(h), REPLY_LINE) === 1 && count(visible(h), CANON) === 0) : once(h)) && !/\{\{support_(phone|tel)\}\}/.test(h.replace(/<!--[\s\S]*?-->/g, ' ')) && count(h, 'href="tel:+61752283667"') === 1 && count(visible(h), NUMBER) === 1, visible(h).slice(-300));
+});
+/* INBOX 1113 (2): the paying-venue welcomes (welcome, welcome-group, welcome-hq, venue-onboarding) had "If a game is on and you need
+   us right now, call 07 5228 3667 and press 2." beside "Need a hand? Call us on 07 5228 3667, ...": the number twice. The game-night
+   sentence stays (it IS about a game on right now) but points at the one line under it. "press 2" only in that sentence. */
+['welcome', 'welcome-group', 'welcome-hq', 'venue-onboarding'].forEach(function (n) {
+  var raw = readFile('venueplay/emails/' + n + '.html').replace(/<!--[\s\S]*?-->/g, ' ');
+  var ft = visible(VP_FILL(raw));
+  check('INBOX 1113: emails/' + n + '.html: the game-night sentence once, with no number in it, then the one help line under it; the number once',
+    count(ft, GAME_NIGHT_EMAIL) === 1 && count(ft, 'press 2') === 1 && ft.indexOf(GAME_NIGHT_EMAIL) < ft.indexOf(CANON) && count(ft, CANON) === 1 && count(ft, NUMBER) === 1
+    && count(raw, '{{support_phone}}') === 1 && count(raw, 'tel:{{support_tel}}') === 1, ft.slice(-400));
+});
+/* INBOX 1113: no "press 2" anywhere in the email templates outside the game-night allow list (one sentence, word for word). */
+['welcome', 'welcome-group', 'welcome-hq', 'venue-onboarding', 'welcome-self', 'welcome-prospect', 'prospect-reminder', 'welcome-host',
+ 'upcoming-payment', 'upcoming-payment-group'].forEach(function (n) {
+  var t = visible(readFile('venueplay/emails/' + n + '.html'));
+  check('INBOX 1113: emails/' + n + '.html: every "press 2" is the game-night sentence (allow list), never a help or setup line',
+    count(t, 'press 2') === count(t, GAME_NIGHT_EMAIL), t.slice(-300));
 });
 /* INBOX 1104 (4 Dec 2026, main's order): the first email every prospect gets (welcome-prospect) and the self sign-up welcome
    (welcome-self) had "Need a hand? Just reply to this email, or call 07 5228 3667 and press 2." AND "Need a hand? Call us on ...":
@@ -92,11 +117,12 @@ TEMPLATES.forEach(function (n) {
    "Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).", the number a tel: link once. */
 ['welcome-prospect', 'welcome-self'].forEach(function (n) {
   var raw = readFile('venueplay/emails/' + n + '.html').replace(/<!--[\s\S]*?-->/g, ' ');
-  check('INBOX 1104: emails/' + n + '.html (the file itself): no "press 2", no "Just reply to this email", "Need a hand?" once, the number placeholder once',
-    !/press\s*2/i.test(raw) && raw.indexOf('Just reply to this email') === -1 && count(raw, 'Need a hand?') === 1 && count(raw, '{{support_phone}}') === 1 && count(raw, 'tel:{{support_tel}}') === 1, visible(raw).slice(-300));
+  /* INBOX 1113 (3): the help line is "Just reply here, or call us on ..." (a reply to hello@ reaches the help desk), as every approved process email. */
+  check('INBOX 1104/1113: emails/' + n + '.html (the file itself): no "press 2", no "Just reply to this email", no "Need a hand?", "Just reply here, or call us on" once, the number placeholder once',
+    !/press\s*2/i.test(raw) && raw.indexOf('Just reply to this email') === -1 && count(raw, 'Need a hand?') === 0 && count(raw, 'Just reply here, or call us on <span') === 1 && count(raw, '{{support_phone}}') === 1 && count(raw, 'tel:{{support_tel}}') === 1, visible(raw).slice(-300));
   var fh = VP_FILL(readFile('venueplay/emails/' + n + '.html')), ft = visible(fh);
-  check('INBOX 1104: emails/' + n + '.html, filled: ONE help line, word for word, the number once and tappable once, no "press 2"',
-    !/press\s*2/i.test(fh) && count(ft, CANON) === 1 && count(ft, 'Need a hand?') === 1 && count(ft, NUMBER) === 1 && count(fh, 'href="tel:+61752283667"') === 1, ft.slice(-300));
+  check('INBOX 1104/1113: emails/' + n + '.html, filled: ONE help line, "' + REPLY_LINE + '" word for word, the number once and tappable once, no "press 2"',
+    !/press\s*2/i.test(fh) && count(ft, REPLY_LINE) === 1 && count(ft, CANON) === 0 && count(ft, 'Need a hand?') === 0 && count(ft, NUMBER) === 1 && count(fh, 'href="tel:+61752283667"') === 1, ft.slice(-300));
   check('INBOX 1104: emails/' + n + '.html keeps its other foot lines (Terms, Privacy, Unsubscribe, the ABN)',
     /\{\{terms_url\}\}/.test(raw) && /\{\{privacy_url\}\}/.test(raw) && /Unsubscribe from product emails/.test(raw) && /ABN 35 679 383 049/.test(raw), visible(raw).slice(-300));
 });
