@@ -1104,3 +1104,21 @@ for a moment). TEST first, then the TEST-only proof `tools/staging/proof-247-bil
 answers, undoes everything). NOT RUN (not on TEST, not on LIVE). After the live run: dump-rls-baseline.py (two definer
 functions) and the COLUMNS dump (vp_venues.host_account_id). Either order with the Worker (before 247 venue-link answers
 503 "needs database change 247", nothing written).
+
+`venueplay-248-account-managers.sql` (INBOX 1016-1019, 2 Dec 2026; branch `queue/account-manager-2dec`; builds/row-1016-account-manager-2dec.md):
+ACCOUNT MANAGER PER VENUE, and the HQ team's sending names without a login. Two NEW tables, nothing existing changed (no column,
+row, policy or grant on any existing table): `vp_hq_team_names` (a sending name such as Harry, Kayla or Sarah with the mailboxes it
+signs for; no auth_user_id, email, mobile, password or role column, so it can never sign in; kind always 'sender'; switched off
+with `active`, never deleted) and `vp_account_managers` (ONE ROW PER VENUE, prospect and venue share the venue_id; `manager_kind`
+'admin' = an HQ login's auth_user_id, 'sender' = a vp_hq_team_names id; `changed_by`, `changed_label`, `changed_at`; deleted with
+its venue). Both: RLS on, NO policy, every privilege revoked from public/anon/authenticated, service role only. Prerequisites:
+`vp_venues` and `vp_platform_admins` (the file REFUSES, "Nothing was changed.", if either is missing); no other numbered migration.
+Carries the TEST guard; the live run is the statements after its END marker. Files in builds/row-1016-am-2dec/: `248-TEST-paste.sql`
+(the committed file, guard included), `248-LIVE-paste.sql` (exactly the part after VP-STAGING-GUARD-END), `248-READBACK.sql` (read
+only; expect TWO rows: rls_on true, policies 0, anon_any/authenticated_any/public_any false, service_role_all true,
+senders_kind_check true, sender_login_columns 0) and `248-SEED-sending-names.sql` (TEST seed of the 12 mailboxes). Run on TEST first,
+twice, then the read-back; Dean pastes the LIVE copy after. Safe to run twice (create if not exists, constraints added only if
+absent). Either order with the Worker (before 248 its writes answer 503 "Run migration 248 first. Nothing was changed."). NUMBER 248:
+reserved by MIGRATIONS-AUDIT-2dec.md (246 and 244 are already LIVE; 249 is held for the 235 insert guard; 250 is the raffle
+countdown default; 251 free). NOT RUN (not on TEST, not on LIVE). After the live run: dump-rls-baseline.py and the COLUMNS dump (two
+new tables). Rollback: `drop table if exists public.vp_account_managers; drop table if exists public.vp_hq_team_names;`.

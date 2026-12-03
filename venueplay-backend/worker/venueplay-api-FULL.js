@@ -593,6 +593,8 @@ export default {
       if (request.method === 'GET'  && path === '/autopilot/holds'          && typeof vpaAutopilotHolds === 'function')        return await vpaAutopilotHolds(request, env, json);
       // The follow-up to a prospect who never signed in (3 Nov 2026): who is quiet, and send on Dean's yes.
       if (request.method === 'GET'  && path === '/autopilot/prospects/quiet' && typeof vpaAutopilotQuietProspects === 'function') return await vpaAutopilotQuietProspects(request, env, json);
+      // Who signs each venue's automatic messages, for the Mac's prospects/ACCOUNT-MANAGERS.json (INBOX 1016; migration 248).
+      if (request.method === 'GET'  && path === '/autopilot/account-managers' && typeof vpaAutopilotAccountManagers === 'function') return await vpaAutopilotAccountManagers(request, env, json);
       if (request.method === 'POST' && path === '/autopilot/prospect/nudge'  && typeof vpaAutopilotProspectNudge === 'function') return await vpaAutopilotProspectNudge(request, env, json);
       if (request.method === 'POST' && path === '/autopilot/prospect/nudge-sms' && typeof vpaAutopilotProspectNudgeSms === 'function') return await vpaAutopilotProspectNudgeSms(request, env, json);
       if (request.method === 'POST' && path === '/autopilot/prospect/signin-link' && typeof vpaAutopilotThreadSigninLink === 'function') return await vpaAutopilotThreadSigninLink(request, env, json);
@@ -678,6 +680,10 @@ export default {
       if (request.method === 'POST' && path === '/admin/staff-name'      && typeof vpaHandleStaffName === 'function')      return await vpaHandleStaffName(request, env, json);
       // Remove an HQ staff login from the Team list (18 Nov 2026, review F1): owner only; the browser can no longer write the table.
       if (request.method === 'POST' && path === '/admin/staff-remove'    && typeof vpaHandleStaffRemove === 'function')    return await vpaHandleStaffRemove(request, env, json);
+      // Account manager per prospect / venue, and the HQ team list it picks from (Dean, 2 Dec 2026, INBOX 1016-1019; migration 248).
+      if (request.method === 'GET'  && path === '/admin/account-managers' && typeof vpaHandleAccountManagers === 'function')   return await vpaHandleAccountManagers(request, env, json);
+      if (request.method === 'POST' && path === '/admin/account-manager'  && typeof vpaHandleSetAccountManager === 'function') return await vpaHandleSetAccountManager(request, env, json);
+      if (request.method === 'POST' && path === '/admin/team-name'        && typeof vpaHandleTeamName === 'function')          return await vpaHandleTeamName(request, env, json);
       // Remove a login that belongs to no other venue (Dean, 30 Oct 2026). HQ only; the delete is owner only, on his own tap.
       if (request.method === 'POST' && path === '/admin/logins'          && typeof vpaHandleLogins === 'function')         return await vpaHandleLogins(request, env, json);
       if (request.method === 'POST' && path === '/admin/login-find'      && typeof vpaHandleLoginFind === 'function')      return await vpaHandleLoginFind(request, env, json);
@@ -5991,6 +5997,8 @@ async function vpaProspectsData(env, dopts) {
   /* DAY 21 (Dean, 10 Nov 2026, INBOX 129): the games they picked and have not played, on every read. A failed read
      leaves day21 null (no flag), and never stops the list. */
   try { await vpaDay21Attach(env, out.concat(cardAdded), now); } catch (_) { out.concat(cardAdded).forEach((p) => { p.day21 = null; }); }
+  /* WHO SIGNS THEIR MESSAGES (INBOX 1016; migration 248): the HQ Account manager, null = not set (the Mac's default). Never stops the list. */
+  await vpaAmAttach(env, out.concat(cardAdded));
   const RANK = { call_requested: 0, no_sign_in: 1 };
   out.sort((a, b) => ((a.flag ? RANK[a.flag] : 2) - (b.flag ? RANK[b.flag] : 2)) || (Date.parse(b.created_at) - Date.parse(a.created_at)));
   cardAdded.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
@@ -6523,6 +6531,12 @@ async function vpaAutopilotQuietProspects(request, env, json) {
   const deliveryOf = {};
   (d.prospects || []).forEach((p) => { deliveryOf[p.venue_id] = p.delivery || null; });
   quiet.forEach((q) => { q.delivery = deliveryOf[q.venue_id] || null; });
+  /* THE ACCOUNT MANAGER (INBOX 1016): who the Mac signs this venue's reminder with (null = not set: the Mac's default, whoever
+     has been emailing them). The sending mailbox is the Mac's (the thread's own); only the name comes from here. */
+  const amOf = {};
+  (d.prospects || []).forEach((p) => { if ('account_manager' in p) amOf[p.venue_id] = p.account_manager || null; });
+  /* A failed read of the choices left NO key on the row: leave it off here too (the Mac then keeps the last synced owner). */
+  quiet.forEach((q) => { if (q.venue_id in amOf) q.account_manager = amOf[q.venue_id]; });
   /* DEAN'S PROSPECT PROCESS (INBOX 1015): the signed-in first-month rows for the Mac's day6 and save3, only behind the switch. */
   if (vpaProcessOn(env)) {
     await vpaNeverInbound(env, quiet);   // INBOX 1053: day 30 to 68 rows carry their latest mail in (a hello@ reply stops day 60)
@@ -12694,7 +12708,13 @@ async function vpaHandleVenueDetail(request, env, json) {
        Stripe says was paid (null = not checked). */
     overage_cents: stats ? stats.overageSpendCents : 0,
     stats: stats,
+    account_manager: (typeof vpaAmVenueChoice === 'function') ? await vpaAmVenueChoice(env, v.id) : null,   // INBOX 1016: null = not set (a suite that lifts this handler alone has no helper)
   });
+}
+async function vpaAmVenueChoice(env, venueId) {
+  /* A failed read returns undefined (the key is then left out of the answer); null only ever means "really not set". */
+  try { const t = await vpaAmTeam(env); if (t.error) return undefined; const c = await vpaAmChoices(env, t, [String(venueId).toLowerCase()]); if (c.error) return undefined; return c.venues[String(venueId).toLowerCase()] || null; }
+  catch (_) { return undefined; }
 }
 
 /* ------------------------------------------------------------------------------------------
@@ -13100,6 +13120,253 @@ async function vpaHandleStaffRemove(request, env, json) {
   const row = { label: out.label, role: out.was_role };
   await vpaAudit(env, actor, 'staff_removed', 'admin:' + target, { label: row.label || null, role: row.role || null });
   return json({ ok: true, auth_user_id: target });
+}
+
+/* ===========================================================================
+ * ACCOUNT MANAGER AND THE HQ TEAM LIST   (Dean, 2 Dec 2026; INBOX 1016-1019; migration 248)
+ *
+ * Dean: an 'Account manager' DROPDOWN on every prospect (HQ > Prospects row) and every venue (its Details in HQ > Venues).
+ * One tap saves it, with who changed it and when. Every automatic email and text in the prospect process signs with the
+ * account manager's name (the Mac reads it: GET /autopilot/account-managers and the quiet list's account_manager); the
+ * sending mailbox stays the thread's own, which the Mac keeps.
+ *
+ * THE TEAM LIST (what the dropdown lists) is two lists read together on every call, never a copy:
+ *   1. every HQ login, LIVE from vp_platform_admins (kind 'admin', id = its auth_user_id, name = its Team tab name):
+ *      adding an HQ login adds it to the dropdown, renaming it renames it, removing it takes it off;
+ *   2. the SENDING NAMES with NO LOGIN (kind 'sender': Harry, Kayla, Sarah), vp_hq_team_names (migration 248): a display
+ *      name and the mailboxes it signs for. NO sign-in, NO password, NO permissions: this file never makes an Auth user
+ *      for one, the table has no login column, and vpaRequireAdmin only ever reads vp_platform_admins, so a sender id can
+ *      never authenticate anywhere (test-account-manager.js proves it).
+ *
+ * THE CHOICE lives in vp_account_managers (migration 248): one row per venue (a prospect IS a venue: vp_prospects is keyed
+ * by venue_id), so the Prospects row and the venue's Details read and write the same one. No row = not set = the Mac's
+ * default (whoever has been emailing them, from prospect.json). A choice whose person has left the team (login removed,
+ * sending name switched off) reads as not set, with left_team so HQ can say so; the Mac then uses its default.
+ *
+ *   GET  /admin/account-managers[?venue_id=]  owner/accounts  -> { ok, team, venues: { <venue_id>: choice }, senders_ready }
+ *   POST /admin/account-manager  { venue_id, manager_id | null }  owner/accounts  -> { ok, account_manager }
+ *   POST /admin/team-name  { display_name, mailboxes }  OWNER ONLY: add a sending name (no login)
+ *                          { id, active:false }          OWNER ONLY: switch one off (never deleted: the audit keeps it)
+ *   GET  /autopilot/account-managers  X-Autopilot-Key  -> { ok, team, venues } for the Mac's prospects/ACCOUNT-MANAGERS.json
+ * Before migration 248: the reads answer the HQ logins only with senders_ready false (nothing breaks), and every write
+ * answers 503 'Run migration 248 first. Nothing was changed.'
+ * ======================================================================== */
+const VPA_AM_MIG = 248;
+const VPA_AM_NAME_MAX = 40;
+const VPA_AM_MAILBOX_RE = /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/;
+function vpaAmMigWords() { return 'Run migration ' + VPA_AM_MIG + ' first. Nothing was changed.'; }
+/* A table that is not there (migration 248 not run) reads as PostgREST's PGRST205 / Postgres 42P01 / a 404. A network blip or a 5xx is NOT that:
+   it must say "try again", never "Run migration 248 first". */
+function vpaAmMissing(e) { return /PGRST205|42P01|does not exist|could not find the table|offset \d+: 404\b/i.test(String((e && e.message) || e || '')); }
+const VPA_AM_TRY_AGAIN = 'Could not read the sending names just now. Nothing was changed. Try again in a minute.';
+function vpaAmFirst(name) { return String(name || '').trim().split(/\s+/)[0] || ''; }
+function vpaAmMailboxes(list) {
+  const raw = Array.isArray(list) ? list : String(list || '').split(/[\s,;]+/);
+  const out = [];
+  for (const m of raw) {
+    const e = String(m || '').trim().toLowerCase();
+    if (!e) continue;
+    if (!VPA_AM_MAILBOX_RE.test(e) || e.length > 120) return { error: '"' + String(m).slice(0, 60) + '" is not an email address.' };
+    if (out.indexOf(e) === -1) out.push(e);
+  }
+  if (out.length > 20) return { error: 'Twenty mailboxes at most.' };
+  return { list: out };
+}
+/* The whole team, read now. -> { ok, team, byId, senders_ready } or { error } when the HQ logins cannot be read. */
+async function vpaAmTeam(env) {
+  let admins;
+  try { admins = await vpaSelectAll(env, 'vp_platform_admins', 'select=auth_user_id,role,label&order=auth_user_id.asc'); }
+  catch (e) { return { error: 'Could not read the HQ team just now. Try again in a minute.' }; }
+  const team = [];
+  admins.forEach((a) => {
+    if (!a || !VPA_UUID_RE.test(String(a.auth_user_id || ''))) return;
+    const name = String(a.label || '').replace(/\s+/g, ' ').trim() || 'HQ login (no name yet)';
+    team.push({ id: String(a.auth_user_id).toLowerCase(), kind: 'admin', display_name: name, first_name: vpaAmFirst(name), role: a.role || null,
+      mailboxes: [], active: true, login: true });
+  });
+  let senders = [], ready = true;
+  try { senders = await vpaSelectAll(env, 'vp_hq_team_names', 'select=id,kind,display_name,mailboxes,active,created_at,created_label&order=created_at.asc,id.asc'); }
+  catch (e) { if (!vpaAmMissing(e)) return { error: VPA_AM_TRY_AGAIN }; ready = false; senders = []; }
+  senders.forEach((s) => {
+    if (!s || s.kind !== 'sender' || !VPA_UUID_RE.test(String(s.id || ''))) return;
+    const name = String(s.display_name || '').replace(/\s+/g, ' ').trim();
+    if (!name) return;
+    team.push({ id: String(s.id).toLowerCase(), kind: 'sender', display_name: name, first_name: vpaAmFirst(name), role: null,
+      mailboxes: Array.isArray(s.mailboxes) ? s.mailboxes.map((m) => String(m).toLowerCase()) : [], active: s.active !== false, login: false,
+      created_at: s.created_at || null, created_label: s.created_label || null });
+  });
+  team.sort((x, y) => (x.kind === y.kind ? 0 : (x.kind === 'admin' ? -1 : 1)) || x.display_name.localeCompare(y.display_name));
+  const byId = {};
+  team.forEach((t) => { byId[t.id] = t; });
+  return { ok: true, team: team, byId: byId, senders_ready: ready };
+}
+/* One choice row -> what HQ and the Mac see. A person no longer on the team (or switched off) reads as not set. */
+function vpaAmChoice(row, t) {
+  if (!row) return null;
+  const who = t.byId[String(row.manager_id || '').toLowerCase()];
+  const base = { changed_by: row.changed_label || null, changed_at: row.changed_at || null };
+  if (!who || !who.active || who.kind !== row.manager_kind) return Object.assign({ team_id: null, left_team: true }, base);
+  return Object.assign({ team_id: who.id, kind: who.kind, display_name: who.display_name, first_name: who.first_name, mailboxes: who.mailboxes }, base);
+}
+/* Every venue's choice (or only the ones asked for). -> { ok, venues: { id: choice } } ; ready false before migration 248. */
+async function vpaAmChoices(env, t, venueIds) {
+  let rows;
+  try {
+    const q = (venueIds && venueIds.length) ? 'venue_id=in.(' + venueIds.map(encodeURIComponent).join(',') + ')&' : '';
+    rows = await vpaSelectAll(env, 'vp_account_managers', q + 'select=venue_id,manager_kind,manager_id,changed_label,changed_at&order=venue_id.asc');
+  } catch (e) {
+    if (!vpaAmMissing(e)) return { ok: true, ready: true, venues: {}, error: VPA_AM_TRY_AGAIN };
+    return { ok: true, ready: false, venues: {} };
+  }
+  const venues = {};
+  rows.forEach((r) => {
+    const c = vpaAmChoice(r, t);
+    if (c && r.venue_id) venues[String(r.venue_id).toLowerCase()] = c;
+  });
+  return { ok: true, ready: true, venues: venues };
+}
+/* For the Prospects list and the quiet list: account_manager on every row (null = not set). Never stops the list. */
+async function vpaAmAttach(env, rows) {
+  if (!rows || !rows.length) return;
+  try {
+    const t = await vpaAmTeam(env);
+    if (t.error) { rows.forEach((p) => { delete p.account_manager; }); return; }   // read FAILED: no key at all (null means really not set)
+    const ids = rows.map((p) => p.venue_id).filter((id) => VPA_UUID_RE.test(String(id || '')));
+    const got = { venues: {} };
+    for (let i = 0; i < ids.length; i += 100) {
+      const part = await vpaAmChoices(env, t, ids.slice(i, i + 100));
+      if (part.error) { rows.forEach((p) => { delete p.account_manager; }); return; }
+      Object.assign(got.venues, part.venues);
+    }
+    rows.forEach((p) => { p.account_manager = got.venues[String(p.venue_id || '').toLowerCase()] || null; });
+  } catch (_) { rows.forEach((p) => { delete p.account_manager; }); }
+}
+function vpaAmTeamOut(t) {
+  return t.team.map((m) => ({ id: m.id, kind: m.kind, display_name: m.display_name, first_name: m.first_name, mailboxes: m.mailboxes,
+    active: m.active, login: m.login, role: m.kind === 'admin' ? m.role : null }));
+}
+async function vpaHandleAccountManagers(request, env, json) {
+  const actor = await vpaRequireAdmin(request, env, ['owner', 'accounts']);
+  if (actor.error) return json({ error: actor.error }, actor.status);
+  const vid = String(new URL(request.url).searchParams.get('venue_id') || '').trim().toLowerCase();
+  if (vid && !VPA_UUID_RE.test(vid)) return json({ error: 'Which venue?' }, 400);
+  const t = await vpaAmTeam(env);
+  if (t.error) return json({ error: t.error }, 503);
+  const c = await vpaAmChoices(env, t, vid ? [vid] : null);
+  if (c.error) return json({ error: c.error }, 503);
+  return json({ ok: true, team: vpaAmTeamOut(t), venues: c.venues, senders_ready: t.senders_ready && c.ready,
+    need_migration: (t.senders_ready && c.ready) ? null : VPA_AM_MIG });
+}
+async function vpaHandleSetAccountManager(request, env, json) {
+  const actor = await vpaRequireAdmin(request, env, ['owner', 'accounts']);
+  if (actor.error) return json({ error: actor.error }, actor.status);
+  const _b = await vpaBody(request, json);
+  if (!_b.ok) return _b.res;
+  const b = _b.body || {};
+  const venueId = String(b.venue_id || '').trim().toLowerCase();
+  if (!VPA_UUID_RE.test(venueId)) return json({ error: 'Which venue?' }, 400);
+  const raw = b.manager_id;
+  const clear = raw === null || raw === '' || raw === undefined;
+  const managerId = clear ? null : String(raw).trim().toLowerCase();
+  if (!clear && !VPA_UUID_RE.test(managerId)) return json({ error: 'Pick somebody from the list.' }, 400);
+  const vs = await vpaSelect(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venueId) + '&select=id,name&limit=1');
+  if (!vs || !vs[0]) return json({ error: 'That venue is not there any more.' }, 404);
+  const t = await vpaAmTeam(env);
+  if (t.error) return json({ error: t.error }, 503);
+  if (!t.senders_ready) return json({ error: vpaAmMigWords(), need_migration: VPA_AM_MIG }, 503);
+  const who = clear ? null : t.byId[managerId];
+  if (!clear && (!who || !who.active)) return json({ error: 'That person is not on the HQ team list any more. Reload and pick again. Nothing was changed.' }, 409);
+  let was;
+  try { was = await vpaReadPage(env, 'vp_account_managers', 'venue_id=eq.' + encodeURIComponent(venueId) + '&select=venue_id,manager_kind,manager_id,changed_label,changed_at&limit=1'); }
+  catch (e) {
+    if (vpaAmMissing(e)) return json({ error: vpaAmMigWords(), need_migration: VPA_AM_MIG }, 503);
+    return json({ error: VPA_AM_TRY_AGAIN }, 503);
+  }
+  const before = vpaAmChoice(was && was[0], t);
+  const at = new Date().toISOString();
+  try {
+    if (clear) {
+      await vpaDelete(env, 'vp_account_managers', 'venue_id=eq.' + encodeURIComponent(venueId));
+    } else {
+      const res = await fetch(env.SUPABASE_URL + '/rest/v1/vp_account_managers?on_conflict=venue_id', { method: 'POST',
+        headers: { ...vpaHeaders(env), 'Prefer': 'resolution=merge-duplicates,return=minimal' },
+        body: JSON.stringify({ venue_id: venueId, manager_kind: who.kind, manager_id: who.id, changed_by: actor.actorId || null,
+          changed_label: actor.label || null, changed_at: at }) });
+      if (!res || !res.ok) throw new Error('vp_account_managers write ' + (res ? res.status : 'failed'));
+    }
+  } catch (e) {
+    return json({ error: 'Could not save the account manager just now. Nothing was changed. Try again in a minute.' }, 503);
+  }
+  const now = clear ? null : { team_id: who.id, kind: who.kind, display_name: who.display_name, first_name: who.first_name,
+    mailboxes: who.mailboxes, changed_by: actor.label || null, changed_at: at };
+  await vpaAudit(env, actor, 'account_manager_set', 'venue:' + venueId, {
+    venue_name: vs[0].name || null,
+    from: before && before.team_id ? { id: before.team_id, name: before.display_name, kind: before.kind } : null,
+    to: now ? { id: now.team_id, name: now.display_name, kind: now.kind } : null });
+  return json({ ok: true, venue_id: venueId, account_manager: now });
+}
+async function vpaHandleTeamName(request, env, json) {
+  const actor = await vpaRequireAdmin(request, env, ['owner']);
+  if (actor.error) return json({ error: actor.error }, actor.status);
+  const _b = await vpaBody(request, json);
+  if (!_b.ok) return _b.res;
+  const b = _b.body || {};
+  const t = await vpaAmTeam(env);
+  if (t.error) return json({ error: t.error }, 503);
+  if (!t.senders_ready) return json({ error: vpaAmMigWords(), need_migration: VPA_AM_MIG }, 503);
+  /* SWITCH ONE OFF: { id, active:false }. Never deleted (the audit and old choices keep its name); a choice that named
+     it reads as not set from now on. Only a sending name: an HQ login comes off the list on the Team tab. */
+  if (b.id !== undefined) {
+    const id = String(b.id || '').trim().toLowerCase();
+    const one = t.byId[id];
+    if (!VPA_UUID_RE.test(id) || !one || one.kind !== 'sender') return json({ error: 'That sending name is not on the list. An HQ login is removed on the Team list above.' }, 404);
+    if (b.active !== false && b.active !== true) return json({ error: 'Say active true or false.' }, 400);
+    /* Switching ON a name that is already on: nothing to do (a no-op that says where it stands). Another ACTIVE entry with the same
+       name (a sender added again, or an HQ login) would hit the unique index: say so plainly instead of a generic 500. */
+    if (b.active === true) {
+      if (one.active) return json({ ok: true, id: id, active: true, unchanged: true });
+      const dupe = t.team.filter((m) => m.id !== id && m.active && m.display_name.toLowerCase() === one.display_name.toLowerCase())[0];
+      if (dupe) return json({ error: one.display_name + ' is already on the team list' + (dupe.kind === 'admin' ? ' (an HQ login)' : '') + '. Nothing was changed.' }, 409);
+    }
+    try { await vpaPatch(env, 'vp_hq_team_names', 'id=eq.' + encodeURIComponent(id) + '&kind=eq.sender', { active: b.active }); }
+    catch (e) {
+      if (vpaIsUniqueViolation(e)) return json({ error: one.display_name + ' is already on the team list. Nothing was changed.' }, 409);
+      return json({ error: 'Could not change it just now. Nothing was changed. Try again in a minute.' }, 503);
+    }
+    await vpaAudit(env, actor, b.active ? 'team_name_on' : 'team_name_off', 'team:' + id, { name: one.display_name });
+    return json({ ok: true, id: id, active: b.active });
+  }
+  /* ADD ONE: a display name and the mailboxes it signs for. Nothing else: no mobile, no email login, no role. */
+  const name = String(b.display_name || '').replace(/\s+/g, ' ').trim();
+  if (!name) return json({ error: 'Type the name it signs with, for example Harry Finch.' }, 400);
+  if (name.length > VPA_AM_NAME_MAX || /[<>"]/.test(name) || /[—–]/.test(name)) return json({ error: 'Keep the name to ' + VPA_AM_NAME_MAX + ' letters or fewer, with no < > " or long dashes.' }, 400);
+  const mb = vpaAmMailboxes(b.mailboxes);
+  if (mb.error) return json({ error: mb.error }, 400);
+  const clash = t.team.filter((m) => m.active && m.display_name.toLowerCase() === name.toLowerCase())[0];
+  if (clash) return json({ error: name + ' is already on the team list' + (clash.kind === 'admin' ? ' (an HQ login)' : '') + '. Nothing was added.' }, 409);
+  let row;
+  try {
+    row = await vpaInsert(env, 'vp_hq_team_names', { kind: 'sender', display_name: name, mailboxes: mb.list, active: true,
+      created_by: actor.actorId || null, created_label: actor.label || null });
+  } catch (e) {
+    if (vpaIsUniqueViolation(e)) return json({ error: name + ' is already on the team list. Nothing was added.' }, 409);
+    return json({ error: 'Could not add the name just now. Nothing was added. Try again in a minute.' }, 503);
+  }
+  await vpaAudit(env, actor, 'team_name_added', 'team:' + ((row && row.id) || ''), { name: name, mailboxes: mb.list });
+  return json({ ok: true, id: (row && row.id) || null, display_name: name, mailboxes: mb.list });
+}
+async function vpaAutopilotAccountManagers(request, env, json) {
+  const no = vpaAutopilotKeyRefusal(request, env, json);
+  if (no) return no;
+  const t = await vpaAmTeam(env);
+  if (t.error) return json({ error: t.error }, 503);
+  const c = await vpaAmChoices(env, t, null);
+  if (c.error) return json({ error: c.error }, 503);
+  /* The Mac keeps only the choices it can sign with: a person no longer on the team is left out (the Mac's default then). */
+  const venues = {};
+  Object.keys(c.venues).forEach((k) => { if (c.venues[k] && c.venues[k].team_id) venues[k] = c.venues[k]; });
+  return json({ ok: true, team: vpaAmTeamOut(t).filter((m) => m.active), venues: venues, ready: t.senders_ready && c.ready,
+    synced_at: new Date().toISOString() });
 }
 
 
