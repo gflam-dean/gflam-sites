@@ -3,8 +3,9 @@
 
      var c = VPDrawCount.make(tvEl, { mode:"raffle"|"members" });
      c.count(secsLeft, secsTotal)   a band along the bottom: "Draw in 4:59" over a pink bar that drains. From 10 seconds the
-                                    screen dims and ONE huge yellow number counts down, with "Get to the screen" (members) or
-                                    "Last tickets, now" (raffle). Call it again with the host's fresh figure to re-sync.
+                                    screen dims and ONE huge yellow number counts down, with "The draw is about to start" (members)
+                                    or "Last chance to buy a ticket" (raffle): plain words, Dean 3 Dec 2026 (INBOX 1076 (4)).
+                                    Call it again with the host's fresh figure to re-sync.
      c.cancel()                     takes the countdown away
      c.claim(secsLeft, secsTotal)   after the draw: the claim clock in the same band, big, over a yellow bar
      c.state()                      { kind:"count"|"claim"|"", secs, phase }
@@ -23,7 +24,7 @@
   function fmt(secs) { secs = Math.max(0, Math.ceil(secs)); var m = Math.floor(secs / 60), s = secs % 60; return m + ":" + (s < 10 ? "0" : "") + s; }
   /* what the screen is in at this many seconds left: "band" until 10, "final" from 10 down to 1, "zero" at 0 */
   function phase(secs) { var c = Math.ceil(secs); return c <= 0 ? "zero" : (c <= FINAL_AT ? "final" : "band"); }
-  function finalLine(mode) { return mode === "members" ? "Get to the screen" : "Last tickets, now"; }
+  function finalLine(mode) { return mode === "members" ? "The draw is about to start" : "Last chance to buy a ticket"; }
   function clampFrac(x) { return x < 0 ? 0 : (x > 1 ? 1 : x); }
 
   var CSS = [

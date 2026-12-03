@@ -972,7 +972,7 @@
   "counted_by": "lines"
  },
  "tools/test-draw-moments.js": {
-  "checks": 54,
+  "checks": 56,
   "counted_by": "lines"
  },
  "tools/test-draws-keep-an-honest-record.js": {

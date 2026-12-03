@@ -41,7 +41,9 @@ print('\n== 2. the countdown clock and phases ==');
 show('clock: 4:59, 0:05, 10:00, 0:00', DC.fmt(299) === '4:59' && DC.fmt(5) === '0:05' && DC.fmt(600) === '10:00' && DC.fmt(0) === '0:00' && DC.fmt(-3) === '0:00');
 show('a part second rounds up (the room sees 0:01, never 0:00, until it is zero)', DC.fmt(0.2) === '0:01' && DC.fmt(59.01) === '1:00');
 show('band above 10 seconds, final from 10 down to 1, zero at 0', DC.phase(300) === 'band' && DC.phase(10.9) === 'band' && DC.phase(10) === 'final' && DC.phase(9.2) === 'final' && DC.phase(11) === 'band' && DC.phase(1) === 'final' && DC.phase(0) === 'zero');
-show('the final ten says Get to the screen for members and Last tickets, now for the raffle', DC.finalLine('members') === 'Get to the screen' && DC.finalLine('raffle') === 'Last tickets, now');
+show('the final ten says The draw is about to start for members and Last chance to buy a ticket for the raffle (plain words, Dean 3 Dec 2026, INBOX 1076 (4))', DC.finalLine('members') === 'The draw is about to start' && DC.finalLine('raffle') === 'Last chance to buy a ticket', DC.finalLine('members') + ' / ' + DC.finalLine('raffle'));
+show('the old words Dean did not understand are gone from the countdown file (Last tickets, now / Get to the screen)', DCsrc.indexOf('Last tickets') < 0 && DCsrc.indexOf('Get to the screen') < 0);
+show('any other mode reads as the raffle (the default), and both lines fit one line on the 1920 stage (32 characters at most)', DC.finalLine('') === DC.finalLine('raffle') && DC.finalLine('members').length <= 32 && DC.finalLine('raffle').length <= 32);
 
 print('\n== 3. the console\'s clock ==');
 var sent = [], zero = 0, changes = 0;
