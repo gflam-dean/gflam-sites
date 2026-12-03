@@ -206,10 +206,10 @@ function runLifted(fnText, over) {
 
   var PG = { speedBonus:true, buzzer:false, buzzWhere:'tv', doublePoints:true, doubleLast:10, doubleMode:'round', doubleRound:2, countdown:true };
   var prefs = runLifted(liftFrom(H, 'triviaPrefs'), { G:PG, $:function(){ return null; } })();
-  show('the console saves the countdown switch, the mode and the round for the venue', prefs.countdown === true && prefs.double_mode === 'round' && prefs.double_round === 2 && prefs.double_points === true, JSON.stringify(prefs));
+  show('the console saves the mode and the round for the venue, and no countdown sound key at all (no switch; a saved value is left alone, Dean 3 Dec 2026)', !('countdown' in prefs) && prefs.double_mode === 'round' && prefs.double_round === 2 && prefs.double_points === true, JSON.stringify(prefs));
   PG.countdown = false; PG.doubleMode = 'last';
   prefs = runLifted(liftFrom(H, 'triviaPrefs'), { G:PG, $:function(){ return null; } })();
-  show('OFF and "last" are saved as such (the saved keys merge, so leaving one out would keep the old value)', prefs.countdown === false && prefs.double_mode === 'last', JSON.stringify(prefs));
+  show('"last" is saved as such (the saved keys merge, so leaving one out would keep the old value), and still no countdown key', !('countdown' in prefs) && prefs.double_mode === 'last', JSON.stringify(prefs));
 
   var sent = [], AG = { status:'setup', countdown:false, doubleMode:'round', doubleRound:0, doublePoints:false, doubleLast:10 };
   var apply = runLifted(liftFrom(H, 'applyTriviaPrefs'), { G:AG, $:function(){ return null; }, send:function(m){ sent.push(m); },
@@ -218,7 +218,7 @@ function runLifted(fnText, over) {
   show('an existing venue with "last 4 questions" saved opens on exactly that', AG.doubleMode === 'last' && AG.doubleLast === 4 && AG.doublePoints === true, JSON.stringify(AG));
   show('and its countdown stays OFF: nothing was saved, so nothing is switched on', AG.countdown === false && !sent.some(function(m){ return m.t === 'countdown' && m.on; }), JSON.stringify(sent));
   apply({ countdown:true, double_points:true, double_mode:'round', double_round:2 });
-  show('a venue that switched it on: the countdown is on and the TV is told at once', AG.countdown === true && sent.some(function(m){ return m.t === 'countdown' && m.on === true; }), JSON.stringify(sent));
+  show('a venue that had saved the countdown ON (none can: it was never live): it stays OFF, the TV is never told on, and round 2 still reads', AG.countdown === false && !sent.some(function(m){ return m.t === 'countdown' && m.on === true; }), JSON.stringify(sent));
   show('and round 2 is the round', AG.doubleMode === 'round' && AG.doubleRound === 2);
 
   var dR = runLifted(liftFrom(H, 'dRound'), { G:{ doubleRoundNo:3 }, isDouble:function(q){ return q === 21; }, dRoundIsLast:function(){ return false; } });
@@ -296,7 +296,20 @@ function runLifted(fnText, over) {
   ir1.NQ.nextQuestion();
   show('Next on a one-round game asks question 1 at once (no intro sent, no 2.6 s wait)', ir1.asked === 1 && ir1.timers.length === 0 && !ir1.sent.some(function(m){ return m.t === 'roundintro'; }), ir1.asked + ' ' + JSON.stringify(ir1.sent));
   var tvc = runLifted(liftFrom(H, 'tvCountdown'), { G:{ countdown:true }, DEMO:true });
-  show('a demo console never asks the TV to tick', tvc() === false && runLifted(liftFrom(H, 'tvCountdown'), { G:{ countdown:true }, DEMO:false })() === true);
+  show('a demo console never asks the TV to tick, and neither does a real one, even with a saved ON (Dean, 3 Dec 2026: kind of annoying, off for every venue)', tvc() === false && runLifted(liftFrom(H, 'tvCountdown'), { G:{ countdown:true }, DEMO:false })() === false);
+  print('\nTHE COUNTDOWN SOUND SWITCH IS GONE (Dean, 3 Dec 2026, INBOX 1076 (1) and 1080)');
+  show('the console renders no countdown sound switch: no field, group, label, note, painter or click handler left behind',
+       !/countdownField|cfgCountdown|countdownNote|Countdown sound|paintCountdown|setCountdown/.test(H) && (H.match(/class="seg"/g) || []).length >= 1 && H.indexOf('id="cfgSpeed"') > 0 && H.indexOf('id="cfgDouble"') > 0);
+  var sentOn = [], SG = { status:'question', countdown:true, doubleMode:'round', doubleRound:0, doublePoints:false, doubleLast:10 };
+  var applyOn = runLifted(liftFrom(H, 'applyTriviaPrefs'), { G:SG, $:function(){ return null; }, send:function(m){ sentOn.push(m); },
+    tvCountdown:runLifted(liftFrom(H, 'tvCountdown'), { G:SG, DEMO:false }), doubleModeOf:modeOf, paintDouble:function(){}, paintBuzzer:function(){}, setFromUrl:function(){ return true; } });
+  applyOn({ countdown:true, double_points:true });
+  show('a stored countdown ON (even mid-quiz) tells the TV nothing and starts no sound: no countdown message goes out, tvCountdown() is false',
+       !sentOn.some(function(m){ return m.t === 'countdown'; }) && runLifted(liftFrom(H, 'tvCountdown'), { G:SG, DEMO:false })() === false, JSON.stringify(sentOn));
+  var Sx = readFile('venueplay/app/trivia/screen.html');
+  show('the TV never reads a countdown on a question or from a message: COUNT.on is only ever set from setCountdown(false) and the starting false; no sound starts even if a console says on',
+       !/COUNT\.on\s*=\s*m\./.test(Sx) && /setCountdown\(false\)/.test(Sx) && !/setCountdown\(m\.on\)/.test(Sx) && /COUNT=\{ on:false \}/.test(Sx));
+
 
   /* ------------------------------------------------------------------ the TV */
   /* A REAL RECORDING (Dean, 30 Nov 2026, main INBOX 978: "the countdown sounds ... are not real"): the TV fetches and

@@ -1390,7 +1390,7 @@
       state.phase="question"; state.done=false;
       if(typeof m.colour==="boolean") state.colour=m.colour;
       if(typeof m.buzzer==="boolean") BUZZ.on=m.buzzer;
-      if(typeof m.countdown==="boolean") COUNT.on=m.countdown;
+      /* the countdown sound is OFF for every venue (Dean, 3 Dec 2026): a "countdown" on a question is not read, COUNT.on stays false */
       renderQuestion(m);
     }
     /* "answer" and the host's "answered" tally are not painted: the wall never says how many answered (Dean, 4 Nov 2026). */
@@ -1411,7 +1411,7 @@
       if(typeof m.on==="boolean") BUZZ.on=m.on;
     }
     else if(m.t==="countdown"){                         // the countdown sound switch (Advanced settings)
-      if(typeof m.on==="boolean") setCountdown(m.on);
+      if(typeof m.on==="boolean") setCountdown(false);   // OFF for every venue (Dean, 3 Dec 2026): whatever a console says, the TV never ticks
     }
     else if(m.t==="roundintro"){                        // "Round 3, Double points" before the round's first question
       showRoundIntro(m);

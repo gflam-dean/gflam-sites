@@ -270,7 +270,7 @@ print('\n== 5. the console: a compact Time\'s-up buzzer switch, OFF unless switc
     var win = { VPBuzzer: buzzerLib(), AudioContext: AC };
     var doc = { addEventListener: function () {} };
     var api = new Function('G', 'localStorage', '$', 'send', 'queueTriviaPrefs', 'setFromUrl', 'syncSetCount', 'paintRoundQs', 'paintDouble', 'window', 'document', 'DEMO',
-      liftAll(HOSTP, ['buzzKey', 'whereKey', 'tvBuzz', 'tvCountdown', 'tvSound', 'paintCountdown', 'doubleModeOf', 'paintSeg', 'paintBuzzer', 'loadBuzzer', 'buzzChanged', 'setBuzzer', 'setBuzzWhere', 'unlockHostAudio', 'hostTimesUp', 'triviaPrefs', 'applyTriviaPrefs'], 'trivia/host.html') +
+      liftAll(HOSTP, ['buzzKey', 'whereKey', 'tvBuzz', 'tvCountdown', 'tvSound', 'doubleModeOf', 'paintSeg', 'paintBuzzer', 'loadBuzzer', 'buzzChanged', 'setBuzzer', 'setBuzzWhere', 'unlockHostAudio', 'hostTimesUp', 'triviaPrefs', 'applyTriviaPrefs'], 'trivia/host.html') +
       'var _hac=null; return { load: loadBuzzer, set: setBuzzer, where: setBuzzWhere, up: hostTimesUp, tv: tvBuzz, collect: triviaPrefs, apply: applyTriviaPrefs };')(
       G, localStorage, $, function (o) { sent.push(o); }, function () { queued++; }, function () { return ''; }, function () {}, function () {}, function () {}, win, doc, false);
     api.G = G; api.store = store; api.sent = sent; api.note = note; api.queued = function () { return queued; }; api.starts = function () { return starts; };
