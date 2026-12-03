@@ -257,6 +257,7 @@
   "hq-journey-in-chrome.test.py",
   "hq-lists-in-chrome.test.py",
   "hq-tabs-in-chrome.test.py",
+  "hq-ticket-bar-in-chrome.test.py",
   "it discloses members lists, the browser identifier and the hashed address, and never says \"a name only\"",
   "it does not promise that a venue can remove a player itself, which no screen can do",
   "kogan-shot.test.py",
