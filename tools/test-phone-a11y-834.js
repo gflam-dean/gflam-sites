@@ -42,8 +42,16 @@ var PAIRS = [
   ['light win PIN number (bingo and musical, 22px bold): #075c37 on the bingo page, its green stage box, the musical page (was #35D07F, 1.45 and 1.76:1)', '#075c37', ['bingo', 'stage', 'page'], PHONE, 'body.light .winpin b{color:#075c37}'],
   ['light trivia final: "N points" (22px bold) and the PIN line (17px): dark text (was white, 1.14:1)', '#191420', ['page'], PHONE, 'body.light .scorebox,body.light .finalwrap .winpin,body.light .winner #finalSub{color:var(--text,#191420)}'],
   ['light trivia final: the winner kicker (15px) and the PIN number (22px bold): dark gold #7a4f00 (was #FFD93D, 1.21:1)', '#7a4f00', ['page'], PHONE, 'body.light .finalwrap .winpin b,body.light .finalwrap.winner .fk{color:#7a4f00}'],
-  ['musical text-size buttons: dark A on #EFEAF2 (was on #232329, 1.16:1)', '#191420', ['ink3'], MUSICAL, 'body.light .czbtn{color:#191420;background:#EFEAF2}']
+  ['musical text-size buttons: dark A on #EFEAF2 (was on #232329, 1.16:1)', '#191420', ['ink3'], MUSICAL, 'body.light .czbtn{color:#191420;background:#EFEAF2}'],
+  ['light trivia late-join line "You’ve joined at question 4. This one’s yours." (16px bold, #pStatus.late): dark text on the page (was white, 1.14:1; 3 Dec 2026)', '#191420', ['page'], PHONE, 'body.light .pstatus.late{color:var(--text,#191420)}'],
+  ['light trivia "Too late, next one!" and the send errors (#pStatus.warn): dark amber #7a4f00 (was #F5A524, 1.8:1)', '#7a4f00', ['page'], PHONE, 'body.light .pstatus.warn{color:#7a4f00}']
 ];
+// the late-join and warn lines: the shipped dark-screen rules are still the ones this light rule must beat (white and amber), and the
+// light rule outranks them (body.light .pstatus.late is 0,3,1 against .pstatus.late 0,2,0) and sits in the light block after the dark ones load
+show('trivia: the dark screen keeps .pstatus.late{color:#fff;...} and .pstatus.warn{color:var(--roll)} (dark untouched: 19.8:1 and 9.7:1 on #0A0A0B)', TRIVIA.indexOf('.pstatus.late{color:#fff;font-weight:700}') >= 0 && TRIVIA.indexOf('.pstatus.warn{color:var(--roll)}') >= 0 && ratio('#FFFFFF', '#0A0A0B') >= 4.5 && ratio('#F5A524', '#0A0A0B') >= 4.5);
+show('trivia: the late-join line is still drawn with class "pstatus late" (what the light rule targets)', TRIVIA.indexOf('$("pStatus").className="pstatus late"; $("pStatus").textContent=lateLine(+m.qi, true);') >= 0);
+show('trivia: the late-join words are unchanged', TRIVIA.indexOf('function lateLine(n, live){ return "You\\u2019ve joined at question "+n+". "+(live ? "This one\\u2019s yours." : "The next one\\u2019s yours."); }') >= 0);
+show('trivia: no .pstatus colour is !important (the light rules win on specificity alone, 0,3,1 over 0,2,0, whatever the load order)',!/\.pstatus[^{]*\{[^}]*color:[^;}]*!important/.test(TRIVIA));
 PAIRS.forEach(function (p) {
   var worst = 99; p[2].forEach(function (k) { worst = Math.min(worst, ratio(p[1], BG[k])); });
   show(p[0] + ': worst ' + worst.toFixed(2) + ':1 (needs 4.5)', worst >= 4.5, worst);
