@@ -6,18 +6,30 @@ function check(n, c, saw) { ran++; if (c) print('  ok   ' + n); else { bad++; pr
 function section(t) { print(''); print(t); }
 function rd(p) { try { return readFile(p); } catch (e) { return readFile('../' + p); } }
 var H = rd('venueplay/hosts.html'), INDEX = rd('venueplay/index.html'), BUILDER = rd('venueplay/app/trivia/builder.html'), REDIR = rd('venueplay/_redirects'),
-    QCFG = rd('venueplay/app/vp-quick-config.js'), SUB = rd('venueplay/app/vp-subscribe.js');
+    QCFG = rd('venueplay/app/vp-quick-config.js'), SUB = rd('venueplay/app/vp-subscribe.js'),
+    PRICE_TOOL = rd('tools/hosts-page-price.py'), SITEMAP = rd('venueplay/sitemap.xml'), HEADERS = rd('venueplay/_headers'),
+    ROBOTS = rd('venueplay/robots.txt'), HELP = rd('venueplay/help.html'), THEMES = rd('tools/build-trivia-theme-pages.py');
+/* THE PRICE SWITCH (3 Dec 2026): PRICE_SHOWN in tools/hosts-page-price.py says whether /hosts may carry the host price.
+   False (until the owner's yes): no figure anywhere in the page source. True: the settled price, one figure only. */
+var PS = /^PRICE_SHOWN = (True|False)$/m.exec(PRICE_TOOL), PRICE_SHOWN = PS ? PS[1] === 'True' : null;
 var SHOWN = H.replace(/<!--[\s\S]*?-->/g, '').replace(/<style[\s\S]*?<\/style>/g, '').replace(/<script[\s\S]*?<\/script>/g, '').replace(/<svg[\s\S]*?<\/svg>/g, '');
 var TEXT = SHOWN.replace(/<[^>]+>/g, ' ');
 var NOCOMMENT = H.replace(/<!--[\s\S]*?-->/g, '');
 
-section('1. One host price (as set: $2.50 a team a month), no offer, no phone number, no internal notes on a public page');
+section('1. The host price only when PRICE_SHOWN says so (' + (PRICE_SHOWN ? 'shown: $2.50 a team a month' : 'not shown') + '), no offer, no phone number, no internal notes');
 var PRICED = TEXT + ' ' + NOCOMMENT.replace(/<style[\s\S]*?<\/style>/g, '').replace(/<script[\s\S]*?<\/script>/g, '').replace(/<svg[\s\S]*?<\/svg>/g, '');
 var PRICES = PRICED.match(/\$\s?[\d.,]+[^.<"]*/g) || [];
-check('every dollar figure on the page (text and meta) is "$2.50 a team a month"', PRICES.length >= 3 && PRICES.every(function (p) { return /^\$2\.50 a team a month/.test(p); }), PRICES);
-check('the weekly figure is only "under 60 cents a team a week", and there is no percentage', (PRICED.match(/\bcents?\b/gi) || []).length === (PRICED.match(/under 60 cents a team a week/g) || []).length && /under 60 cents a team a week/.test(TEXT) && !/\d\s?%|\d+c a team/i.test(PRICED));
-check('the cost section says both games are in, a team on one phone is one, and the venue pays nothing for the host\'s nights', /<p class="cost">\$2\.50 a team a month, with trivia and musical bingo both included\. That's under 60 cents a team a week\. A team on one phone counts as one\. The venue pays nothing for your nights\.<\/p>/.test(H));
-check('the meta description carries the same price line', /<meta name="description" content="[^"]*Trivia and musical bingo for hosts, \$2\.50 a team a month\.">/.test(H));
+check('PRICE_SHOWN is set on one line of tools/hosts-page-price.py, True or False', PRICE_SHOWN !== null && (PRICE_TOOL.match(/^PRICE_SHOWN = /mg) || []).length === 1);
+if (PRICE_SHOWN) {
+  check('shown: every dollar figure on the page (text and meta) is "$2.50 a team a month", and the weekly figure is only "under 60 cents a team a week"', PRICES.length >= 2 && PRICES.every(function (p) { return /^\$2\.50 a team a month/.test(p); }) && (PRICED.match(/\bcents?\b/gi) || []).length === (PRICED.match(/under 60 cents a team a week/g) || []).length && /under 60 cents a team a week/.test(TEXT) && !/\d\s?%|\d+c a team/i.test(PRICED), PRICES);
+  check('shown: the cost line has the price, both games, the bill on the team count the host sets, and the venue paying nothing', /<p class="cost">\$2\.50 a team a month, with trivia and musical bingo both included\. That's under 60 cents a team a week\. Your bill follows the team count you set at each venue\. The venue pays nothing for your nights\.<\/p>/.test(H));
+  check('shown: the meta description carries the same price line', /<meta name="description" content="[^"]*Trivia and musical bingo for hosts, \$2\.50 a team a month\.">/.test(H));
+} else {
+  check('not shown: no price anywhere in the page source (no dollar figure, no 2.50, no cents, no a-week figure), comments and meta included (only the drawn icon path numbers left out)', !/\$\s?\d|\b2\.50\b|\bcents?\b|\d+c\b|a team a week/i.test(H.replace(/<svg[\s\S]*?<\/svg>/g, '')), PRICES);
+  check('not shown: the cost line has both games, the bill on the team count the host sets, the venue paying nothing, and when the price is given', /<p class="cost">One monthly price for each team, with trivia and musical bingo both included\. Your bill follows the team count you set at each venue, and the venue pays nothing for your nights\. We'll take you through the price when we set up your venues\.<\/p>/.test(H));
+  check('not shown: the meta description has no price', /<meta name="description" content="[^"$]*Trivia and musical bingo for hosts, one monthly price for each team\.">/.test(H));
+}
+check('the page never says a team on one phone counts as one (nothing counts phones on a host bill: the bill is the team count the host sets)', !/one phone counts|counts? (as )?one team|per phone/i.test(TEXT));
 check('no "free", "per team", "per player", "discount", "trial" or "offer" wording on the page', !/\bfree\b|per team|per player|discount|\btrial\b|\boffer\b|\bpays? (?!nothing)/i.test(TEXT.replace(/\bPricing\b/g, '').replace(/We pay our respects/, '')));
 check('no phone number (a landline or a mobile) anywhere on the page', !/\b0[2-478][\s-]?\d{4}[\s-]?\d{4}\b|\b04\d{2}[\s-]?\d{3}[\s-]?\d{3}\b|\+61/.test(H));
 var COMMENTS = (H.match(/<!--[\s\S]*?-->/g) || []).join(' ');
@@ -83,11 +95,23 @@ check('every image has alt text and the inline wordmark is hidden from readers b
 check('skip link goes to main, and main exists', /class="vp-skip" href="#main"/.test(H) && /<main id="main">/.test(H));
 check('the social links open safely with a name for readers', /aria-label="venueplay on Facebook"/.test(H) && /aria-label="venueplay on Instagram"/.test(H) && (NOCOMMENT.match(/target="_blank"/g) || []).length === (NOCOMMENT.match(/target="_blank" rel="noopener"/g) || []).length);
 check('a question line is a 44px tap on a phone', /\.q summary\{[^}]*min-height:44px/.test(H));
-check('it is unlisted: noindex,nofollow like every other outreach page', /<meta name="robots" content="noindex,nofollow">/.test(H));
+check('it is public: no robots meta on the page, no X-Robots-Tag rule for /hosts in _headers, and robots.txt does not block it', !/<meta name="robots"/i.test(H) && !/^\/hosts?\b[^\n]*\n\s+X-Robots-Tag/m.test(HEADERS) && !/^Disallow:\s*\/hosts?\b/m.test(ROBOTS));
 check('no dead .free rule is left in the source', !/\.free\b/.test(H));
 check('the page has no form, so it collects nothing itself (no honeypot or bot check needed)', !/<form|<input|<textarea|<select/.test(NOCOMMENT));
 check('the header nav is the same six links as the home page', ['/play', '/#modes', '/#offer', '/#faq', '/help', '/#contact'].every(function (l) { return H.indexOf('<a href="' + l + '">') >= 0; }));
 check('the footer has the same links as the home page, with Pricing', /<a href="\/#offer">Pricing<\/a>/.test(H.slice(H.indexOf('foot-links'))));
 check('the Traditional Owners line and the company line are in the footer', /acknowledge the Traditional Owners/.test(H) && /Gflam Group Pty Ltd, trading as venueplay/.test(H));
+
+section('7. Listed and linked (Tue 8 Dec 2026)');
+check('the sitemap lists https://venueplay.com.au/hosts once, the same address as the canonical', (SITEMAP.match(/<loc>https:\/\/venueplay\.com\.au\/hosts<\/loc>/g) || []).length === 1);
+var FOOTED = ['index', 'nsw', 'help', 'christmas', 'function-nights', 'trivia-themes', 'christmas-trivia', 'music-trivia', 'sports-trivia', '80s-90s-trivia', 'aussie-trivia', 'hosts'];
+var footBad = FOOTED.filter(function (n) {
+  var t = rd('venueplay/' + n + '.html'), f = t.slice(t.indexOf('<span class="foot-links">')), g1 = f.slice(0, f.indexOf('</span><span class="dot"'));
+  return (f.match(/href="\/hosts"/g) || []).length !== 1 || !/<span class="dot" aria-hidden="true"> · <\/span><a href="\/hosts"( aria-current="page")?>Trivia hosts<\/a>$/.test(g1);
+});
+check('every public page with the shared footer links /hosts once, as "Trivia hosts", at the end of the first group of links', footBad.length === 0, footBad);
+check('the trivia theme page builder writes the same footer link, so a rebuild keeps it', /<a href="\/#modes">Game modes<\/a><span class="dot" aria-hidden="true"> · <\/span><a href="\/hosts">Trivia hosts<\/a><\/span>/.test(THEMES));
+check('/help has one plain line for hosts, outside the hidden panels, linking /hosts as a 44px tap', /<p class="host-way">Run trivia nights as a host\? <a href="\/hosts">See venueplay for trivia hosts<\/a><\/p>\s*<p class="pick-hint"/.test(HELP) && /\.host-way a\{[^}]*min-height:44px/.test(HELP) && HELP.indexOf('class="host-way"') < HELP.indexOf('<section class="panels">'));
+check('/host goes to /hosts (301, exact address only, so /host-signup is untouched)', /^\/host  \/hosts  301$/m.test(REDIR) && !/^\/host[-*:\/]/m.test(REDIR));
 print(''); print((bad ? 'FAILED ' + bad + ' of ' + ran : 'ALL ' + ran + ' CHECKS PASSED'));
 if (bad) throw new Error('failed');

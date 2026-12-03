@@ -2872,7 +2872,7 @@
   "counted_by": "lines"
  },
  "tools/test-host-recruit-page.js": {
-  "checks": 57,
+  "checks": 63,
   "counted_by": "lines"
  },
  "tools/test-first60-850-1-trynow.js": {
@@ -2957,6 +2957,10 @@
  },
  "tools/host-signup-in-chrome.test.py": {
   "checks": 32,
+  "counted_by": "lines"
+ },
+ "tools/hosts-page-price.test.py": {
+  "checks": 19,
   "counted_by": "lines"
  }
 }
