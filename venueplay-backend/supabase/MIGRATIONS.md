@@ -1087,7 +1087,10 @@ billed by hand per period, GST inclusive, one live bill per host per period star
 trigger). All four: RLS on, NO policy, revoked from public/anon/authenticated, service role only; the file REFUSES if a policy or a
 browser grant is left. No player data. Either order with the Worker (its routes sit behind VPH_HOST_PLAN, OFF). Carries the TEST
 guard; the live run is the statements after its END marker. Safe to run twice. NOT RUN (not on TEST, not on LIVE). After the live run:
-dump-rls-baseline.py and the COLUMNS dump. Rollback: in the file (drops the four tables and the trigger function).
+dump-rls-baseline.py and the COLUMNS dump. Rollback: in the file (drops the four tables and the trigger function). 3 Dec 2026 (review M1 + M2):
+NO row probe (vp_host_accounts is empty until the host night, and release step 0 reads an empty probe answer as "not live"; the
+four tables are asked for by name), and the one block starts with a 3 s `lock_timeout` (the foreign keys lock auth.users and
+vp_venues; refused after 3 s = nothing changed, paste again).
 
 `venueplay-247-host-billing-parent.sql` (INBOX 1000, 1 Dec 2026; branch `queue/host-billing-parent`; design
 builds/HOST-BILLING-PARENT-DESIGN-1DEC.md): ONE BILLING PARENT, with the host plan as the third kind. The hand-made rule

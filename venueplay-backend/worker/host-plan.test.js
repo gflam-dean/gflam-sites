@@ -166,7 +166,12 @@ var ROUTES = ['/host-plan/me', '/host-plan/venue-save', '/host-plan/brand-save',
   check('235 names no player table and no Stripe', !/vp_players|vp_captures|vp_members|stripe/i.test(body));
   var gb = function (t) { var mm = /-- VP-STAGING-GUARD-BEGIN\n[\s\S]*?-- VP-STAGING-GUARD-END/.exec(t); return mm ? mm[0] : ''; };
   check('235 carries the TEST guard, identical to tools/staging/guard.sql', gb(SQL) !== '' && gb(SQL) === gb(GUARD));
-  check('235 has a live probe, a read-back and a rollback', /^-- live-probe: vp_host_accounts\?select=id&limit=1$/m.test(SQL) && /-- Read back/.test(SQL) && /-- ROLLBACK/.test(SQL));
+  // NO row probe (review 3 Dec, M1): release step 0 (tools/check-migrations-live.py) passes a live-probe only on HTTP 200
+  // with at least one row, and vp_host_accounts is empty until the host night, which is after the push. A probe here would
+  // hold step 0 red after a correct paste. The four tables are asked for by name, which proves 235 ran.
+  // M2 rides on the same check (so the suite count stays): the 3 s lock limit is the first statement of the one block,
+  // because the foreign keys lock auth.users and vp_venues and a queued 235 would queue every sign-in behind it.
+  check('235 has a read-back and a rollback, no row probe (an empty table would hold release step 0 red), and a 3 s lock limit first', !/^\s*--\s*live-probe:/mi.test(SQL) && /-- Read back/.test(SQL) && /-- ROLLBACK/.test(SQL) && /do \$m235\$\ndeclare t text;\nbegin\n  perform set_config\('lock_timeout', '3s', true\);/.test(SQL));
 
   section('3. SWITCH ON: the host side');
   world(); ENV.VPH_HOST_PLAN = '1';

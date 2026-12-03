@@ -433,6 +433,15 @@ MUTATIONS = [
      '    plan_on       boolean not null default false,',
      '    plan_on       boolean not null default true,',
      'every new host starts with the plan switched on'),
+    # ---- 3 Dec 2026: review of the host migrations (builds/review-host-migrations-3dec.md, M1 + M2)
+    ('host-plan.test.js', 'venueplay-backend/supabase/venueplay-235-host-plan.sql',
+     '-- rollback-safe: an older Worker keeps working after this runs (it never names these tables).\n',
+     '-- live-probe: vp_host_accounts?select=id&limit=1\n-- rollback-safe: an older Worker keeps working after this runs (it never names these tables).\n',
+     '235 carries a row probe on a table that is empty until the host night, so release step 0 stays red after a correct paste'),
+    ('host-plan.test.js', 'venueplay-backend/supabase/venueplay-235-host-plan.sql',
+     "  perform set_config('lock_timeout', '3s', true);   -- auth.users and vp_venues: never queue sign-ins behind a long transaction\n",
+     '',
+     '235 waits for its locks on auth.users and vp_venues with no limit, so one long open transaction queues every sign-in'),
     # ---- 30 Nov 2026: the host plan's hand-billing switch, its own route (INBOX 991 piece 3), venueplay-backend/worker/host-manual-billing.test.js
     ('host-manual-billing.test.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      "    if (path === '/admin/host-plan/manual-billing') return await vphAdminManualBilling(request, env, json);\n",
