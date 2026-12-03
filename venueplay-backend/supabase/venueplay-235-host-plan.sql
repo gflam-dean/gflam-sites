@@ -37,6 +37,10 @@
 -- REFUSES on the live project: the LIVE run is the statements between the guard's END marker and the end of the file.
 -- TEST first (python3 tools/staging/run-on-test.py run venueplay-backend/supabase/venueplay-235-host-plan.sql), twice
 -- (it is safe twice), with the read-back after each.
+-- NO ROW PROBE on purpose (review 3 Dec, M1): vp_host_accounts is empty until the host night, and release step 0 reads an
+-- empty answer to a row probe as "not live". The four tables are asked for by name, which proves this ran.
+-- LOCK LIMIT (review 3 Dec, M2): the block's first statement sets a 3 s lock_timeout (the foreign keys lock auth.users and
+-- vp_venues). Refused after 3 s = nothing changed; paste again a minute later.
 -- After it runs on LIVE: python3 venueplay-backend/tools/dump-rls-baseline.py (four tables, RLS on, no policy, no grant)
 -- and commit RLS-BASELINE.json + COLUMNS-BASELINE.json on this branch.
 --
@@ -50,7 +54,6 @@
 --   drop function if exists public.vp_host_events_append_only();
 --   commit;
 -- =====================================================================
--- live-probe: vp_host_accounts?select=id&limit=1
 
 -- rollback-safe: an older Worker keeps working after this runs (it never names these tables).
 -- VP-STAGING-GUARD-BEGIN
@@ -78,6 +81,7 @@ $guard$;
 do $m235$
 declare t text;
 begin
+  perform set_config('lock_timeout', '3s', true);   -- auth.users and vp_venues: never queue sign-ins behind a long transaction
   if to_regclass('public.vp_venues') is null or to_regclass('public.vp_host_brands') is null then
     raise exception 'REFUSED: vp_venues or vp_host_brands (migration 181) is missing. Nothing was changed.';
   end if;
