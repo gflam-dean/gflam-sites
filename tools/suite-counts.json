@@ -772,7 +772,7 @@
   "counted_by": "lines"
  },
  "tools/support-phone.test.py": {
-  "checks": 33,
+  "checks": 34,
   "counted_by": "lines"
  },
  "tools/switched-on.test.py": {
@@ -1760,7 +1760,7 @@
   "counted_by": "lines"
  },
  "tools/test-support-hours-884.js": {
-  "checks": 92,
+  "checks": 98,
   "counted_by": "lines"
  },
  "tools/test-ta-match.js": {

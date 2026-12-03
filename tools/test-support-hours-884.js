@@ -81,8 +81,24 @@ print('The site templates the Worker fills');
 var TEMPLATES = ['welcome', 'welcome-group', 'welcome-hq', 'venue-onboarding', 'welcome-self', 'welcome-prospect', 'prospect-reminder'];
 TEMPLATES.forEach(function (n) {
   var h = VP_FILL(readFile('venueplay/emails/' + n + '.html'));
-  /* INBOX 1103 (4 Dec 2026): the card reminder's foot is ONE help line now (no "or call ... and press 2."), so its number shows once. */
-  check('emails/' + n + '.html: filled, the line once, after "press 2", the number tappable', once(h) && !/\{\{support_(phone|tel)\}\}/.test(h.replace(/<!--[\s\S]*?-->/g, ' ')) && count(h, 'href="tel:+61752283667"') >= (n === 'prospect-reminder' ? 1 : 2), visible(h).slice(-300));
+  /* INBOX 1103 (4 Dec 2026): the card reminder's foot is ONE help line now (no "or call ... and press 2."), so its number shows once.
+     INBOX 1104 (4 Dec 2026): the two welcome emails (welcome-prospect, welcome-self) too. */
+  var ONE_LINE_FOOT = { 'prospect-reminder': 1, 'welcome-prospect': 1, 'welcome-self': 1 };
+  check('emails/' + n + '.html: filled, the line once, after "press 2", the number tappable', once(h) && !/\{\{support_(phone|tel)\}\}/.test(h.replace(/<!--[\s\S]*?-->/g, ' ')) && count(h, 'href="tel:+61752283667"') >= (ONE_LINE_FOOT[n] ? 1 : 2), visible(h).slice(-300));
+});
+/* INBOX 1104 (4 Dec 2026, main's order): the first email every prospect gets (welcome-prospect) and the self sign-up welcome
+   (welcome-self) had "Need a hand? Just reply to this email, or call 07 5228 3667 and press 2." AND "Need a hand? Call us on ...":
+   the game-night key in a welcome, the number twice. Now the foot is ONE help line, the same as the card reminder's (INBOX 1103):
+   "Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).", the number a tel: link once. */
+['welcome-prospect', 'welcome-self'].forEach(function (n) {
+  var raw = readFile('venueplay/emails/' + n + '.html').replace(/<!--[\s\S]*?-->/g, ' ');
+  check('INBOX 1104: emails/' + n + '.html (the file itself): no "press 2", no "Just reply to this email", "Need a hand?" once, the number placeholder once',
+    !/press\s*2/i.test(raw) && raw.indexOf('Just reply to this email') === -1 && count(raw, 'Need a hand?') === 1 && count(raw, '{{support_phone}}') === 1 && count(raw, 'tel:{{support_tel}}') === 1, visible(raw).slice(-300));
+  var fh = VP_FILL(readFile('venueplay/emails/' + n + '.html')), ft = visible(fh);
+  check('INBOX 1104: emails/' + n + '.html, filled: ONE help line, word for word, the number once and tappable once, no "press 2"',
+    !/press\s*2/i.test(fh) && count(ft, CANON) === 1 && count(ft, 'Need a hand?') === 1 && count(ft, NUMBER) === 1 && count(fh, 'href="tel:+61752283667"') === 1, ft.slice(-300));
+  check('INBOX 1104: emails/' + n + '.html keeps its other foot lines (Terms, Privacy, Unsubscribe, the ABN)',
+    /\{\{terms_url\}\}/.test(raw) && /\{\{privacy_url\}\}/.test(raw) && /Unsubscribe from product emails/.test(raw) && /ABN 35 679 383 049/.test(raw), visible(raw).slice(-300));
 });
 /* The senders, run (the same harness as support-phone-emails.test.js). */
 var sent = [];

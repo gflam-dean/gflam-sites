@@ -211,10 +211,16 @@ contact = [it for it in faq['venue']['items'] if it['q'] == 'Contacting us']
 check('the venue FAQ "Contacting us" says: if a game is on right now, call %s and press 2' % SHOW,
       len(contact) == 1 and ('call %s and press 2' % SHOW) in contact[0]['a'], contact)
 
-for t in ('welcome', 'welcome-group', 'welcome-hq', 'venue-onboarding', 'welcome-prospect'):
+for t in ('welcome', 'welcome-group', 'welcome-hq', 'venue-onboarding'):
     s = no_comments(read('venueplay/emails/%s.html' % t), 'html')
     check('email template %s: its footer has the call line, as the tags the Worker fills (one place)' % t,
           re.search(r'<a href="tel:\{\{support_tel\}\}"[^>]*>\{\{support_phone\}\}</a> and press 2', s) is not None and SHOW not in s)
+# INBOX 1104 (4 Dec 2026): the prospect and self sign-up welcomes have ONE help line, no "press 2" (the game-night key).
+for t in ('welcome-prospect', 'welcome-self'):
+    s = no_comments(read('venueplay/emails/%s.html' % t), 'html')
+    check('email template %s: its footer has ONE help line, as the tags the Worker fills, and no "press 2" (INBOX 1104)' % t,
+          re.search(r'Need a hand\? Call us on <span style="white-space:nowrap"><a href="tel:\{\{support_tel\}\}"[^>]*>\{\{support_phone\}\}</a>,</span>', s) is not None
+          and 'press 2' not in s and s.count('{{support_phone}}') == 1 and SHOW not in s)
 
 # ---------------------------------------------------------------- where a player looks
 PLAYER = ['venueplay/play.html', 'venueplay/app/musical/play.html', 'venueplay/app/trivia/play.html', 'venueplay/tv.html']
