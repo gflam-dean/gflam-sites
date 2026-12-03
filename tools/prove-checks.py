@@ -17344,7 +17344,7 @@ MUTATIONS = [
     ('test-signin-in-thread.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      '  if (dopts.delivery) {',
      '  if (true) {',
-     'every send-time check calls Resend for every prospect'),
+     'every send-time check works out delivery for every prospect (extra reads per prospect)'),
     ('test-signin-in-thread.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      "  return json({ ok: true, decisions: rows, features: ['needs_you', 'signin_in_reply', 'thread_link', 'delivery', 'one_tap', 'waiting'] });   // one_tap, waiting: 16 Nov 2026",
      "  return json({ ok: true, decisions: rows, features: ['needs_you'] });",

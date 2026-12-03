@@ -216,8 +216,8 @@ function named(res, name) { return prospects(res).filter(function (p) { return p
   check('the autopilot\'s quiet list carries the same delivery (so the Mac can catch a bounce)', Q.status === 200 && q1.delivery && q1.delivery.welcome === 'bounced', q1);
   check('HQ > Prospects and the quiet list asked Resend NOTHING (no GET /emails/<id>, so no 401 in their logs)', RESEND_GETS === 0, RESEND_GETS);
   var gets = RESEND_GETS;
-  await vpaProspectsData(ENV);
-  check('a send-time check (no delivery asked) never calls Resend', RESEND_GETS === gets, RESEND_GETS - gets);
+  var sendTime = await vpaProspectsData(ENV);
+  check('a send-time check (no delivery asked) never works out delivery (no per-prospect reads) and never calls Resend', RESEND_GETS === gets && (sendTime.prospects || []).length > 0 && (sendTime.prospects || []).every(function (p) { return !p.delivery; }), [RESEND_GETS - gets, (sendTime.prospects || []).map(function (p) { return p.delivery; })]);
 
   section('3b. The webhook keeps the welcome\'s delivery on its row (INBOX 1069, 3 Dec 2026)');
   world(); N = 80;
