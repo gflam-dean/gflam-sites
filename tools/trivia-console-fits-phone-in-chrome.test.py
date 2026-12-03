@@ -12,7 +12,8 @@ Worker in jsc), plays a two-question quiz (both six-line questions since 27 Nov 
   - the page is not scrolled and has no sideways scroll
   - the question card (#runBody .qwrap) is wholly inside the screen
   - the main action button (First question / Reveal answer / Next question) is wholly inside the screen
-  - the last thing on the stage (the Next up card when there is one) ends above the bar (review 3 Dec 2026, M3)
+  - the last thing on the stage (the Next up card when there is one) ends at least 8 px above the bar (review 3 Dec
+    2026, M3; 412x915 added and the 8 px asked for by its re-check)
   - the settings are behind one closed "Settings" control (#hostSettings) IN THE MENU during a game (Jobs row 233,
     3 Dec 2026: one screen per moment), and the main button sits in the bar at the bottom right of the window
 
@@ -33,7 +34,7 @@ SHOTS = os.environ.get('VP_SHOTS', '')
 ran = bad = 0
 SET = '33333333-3333-4333-8333-333333333333'
 # 27 Nov 2026 (queue/phonefit-320-suites): 360x640 and 320x568 added after 798.D. Same strict checks at every size (no known limit is documented for trivia).
-SIZES = ((375, 667), (390, 844), (360, 640), (320, 568))
+SIZES = ((375, 667), (390, 844), (360, 640), (320, 568), (412, 915))   # 412x915 (a big Android) added 3 Dec 2026 (re-check of row 233)
 QS = [
     # 27 Nov 2026: this one is six lines too. The Worker draws the order, and only question 1's reveal is measured, so with
     # one short question the reveal of the long one was measured in about half the runs (the L8 gate "flake").
@@ -173,8 +174,10 @@ def fits(r, sid, state, want):
         # Review 3 Dec 2026 (M3): the LAST thing on the stage (the Next up card on a question with one behind it) ends above
         # the bar too, with the page not scrolled: at 320x568 it sat partly under the bar and the page scrolled to it.
         la = (m.get('last') or {}).get('r')
-        ok(tag + ': the last thing on the stage (%s) ends above the bar, no scrolling' % ((m.get('last') or {}).get('what')),
-           bool(la) and bool(m.get('bar')) and la['bottom'] <= m['bar']['top'] + 1 and m['sy'] == 0, m)
+        # Re-check 3 Dec 2026: at least 8 px clear of the bar, not just touching it (the CSS was measured to 18 px or more
+        # at every size here; 8 leaves room for a font that wraps one line differently).
+        ok(tag + ': the last thing on the stage (%s) ends at least 8 px above the bar, no scrolling' % ((m.get('last') or {}).get('what')),
+           bool(la) and bool(m.get('bar')) and la['bottom'] <= m['bar']['top'] - 8 and m['sy'] == 0, m)
 
 
 def play():

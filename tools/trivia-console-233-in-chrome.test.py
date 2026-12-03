@@ -8,9 +8,10 @@ The logic is held by tools/test-trivia-console-233.js (jsc, fake timers). This s
 the venue's own /tv and two real phones on the browser rig (tools/browser-rig/rig.py: the real game Worker in jsc, a
 stand-in database, realtime between windows), with real CDP touches and keys:
 
-  a. at 320x568, 360x640, 375x667, 390x844, 820x1180, 1180x820 and 1024x768, on the Round armed moment and the question:
-     the page is not scrolled, nothing runs off the side, and the LAST thing on the stage ends above the bar's top; at
-     320x568 and 375x667 the Next up card is wholly on screen above the bar with no scrolling (review M3)
+  a. at 320x568, 360x640, 375x667, 390x844, 412x915, 820x1180, 1180x820 and 1024x768, on the Round armed moment, the
+     question and the reveal: the page is not scrolled, nothing runs off the side, and the LAST thing on the stage ends at
+     least 8 px above the bar's top; on a phone under 700 high the question draws no Next up card (the peek strip has its
+     room) and the reveal's Next up card is wholly on screen, 8 px above the bar (review M3 and its re-check)
   b. the main button is the bar's bottom right: its right edge within 24 px of the window and its bottom within 40 px, at
      every size, on the setup, lobby, armed and question moments, and on a tablet with the panel shown and hidden
   c. End round is a press and hold: a 150 ms tap ends nothing and shows "Hold the button to end the round"; held 1 s and
@@ -22,8 +23,9 @@ stand-in database, realtime between windows), with real CDP touches and keys:
   f. the right answer is not marked on the question until the host holds "Hold here to peek"; the TV and a phone never
      show it before Reveal; the big winner check PIN shows on the console's end of the game and never on the TV
   g. the end of the night: while the TV waits or reveals the winners, "Start a new round" (one tap ends the night) is
-     never in the bar, so never at the bottom right (review M2); once the whole leaderboard is up it is the main button
-  h. a long press on the hold opens no context menu and selects no text
+     never in the bar, so never at the bottom right (review M2); "Show the whole leaderboard now" sits at the LEFT of the
+     bar, not in the bottom right thumb spot (re-check); once the whole leaderboard is up Start a new round is the main button
+  h. a real long press (CDP touch held 0.9 s) on the hold opens no context menu and selects no text
   plus: Close lobby sits at least 24 px from Start round (review S3).
 
 WRITTEN 3 Dec 2026 and NOT RUN by its builder (no Chrome in the build session): main runs it before the release.
@@ -42,7 +44,8 @@ SHOTS = os.environ.get('VP_SHOTS', '')
 ran = bad = 0
 R = None
 SET = '5e75e75e-0000-4000-8000-000000000233'
-PHONES = ((320, 568), (360, 640), (375, 667), (390, 844))
+PHONES = ((320, 568), (360, 640), (375, 667), (390, 844), (412, 915))
+SHORT = tuple(s for s in PHONES if s[1] <= 700)   # the phones where the question draws no Next up card (host.html, M3)
 TABLETS = ((820, 1180), (1180, 820), (1024, 768))
 SIZES = PHONES + TABLETS
 NQ = 3
@@ -51,8 +54,10 @@ QS = [
      'In which country is Lough Neagh?', ['Northern Ireland', 'Scotland', 'Wales', 'Republic of Ireland'], 0),
     ('Australia has hosted the Summer Olympics twice, in 1956 and in 2000, when over 10,000 athletes came. '
      'Which Australian city hosted the 2000 Olympics?', ['Melbourne', 'Sydney', 'Brisbane', 'Perth'], 1),
-    ('Which animal is on the Australian coat of arms with the emu?', ['Koala', 'Kangaroo', 'Wombat', 'Platypus'], 1),
-]   # every question has a Next up card behind it but the last; the Worker draws the order
+    ('The Great Barrier Reef, off the coast of Queensland, is the largest coral reef system in the world and can be seen '
+     'from space. Which ocean is the Great Barrier Reef in?', ['Indian Ocean', 'Pacific Ocean', 'Southern Ocean', 'Atlantic Ocean'], 1),
+]   # every question has a Next up card behind it but the last; the Worker draws the order, so ALL THREE are six lines long
+    # at 320 wide (re-check 3 Dec 2026: with one short question about 1 run in 3 measured it and passed a layout that fails)
 
 
 def ok(name, cond, saw=''):
@@ -131,21 +136,24 @@ def bottom_right(m, want):
     return bool(b) and m.get('brText', '').startswith(want) and m['w'] - b['right'] <= 24 and m['h'] - b['bottom'] <= 40
 
 
-def fits(sid, state, want, sizes, nextup_at=()):
+def fits(sid, state, want, sizes, nextup_at=(), no_nextup_at=()):
     for (w, h) in sizes:
         size(sid, w, h)
         m = jj(sid, MEASURE)
         tag = '%s at %dx%d' % (state, w, h)
         png(sid, 'c233-%s-%dx%d' % (state, w, h))
         last, bar = m.get('last'), m.get('bar')
-        # (the page keeps 120 px under the stage for the bar, so its scrollHeight is printed, not judged: what matters is that the
-        # host never has to scroll to see the moment, i.e. the stage's last element ends above the bar with the page at the top)
-        ok(tag + ': (a) not scrolled, nothing sideways, the last thing on the stage (%s) ends above the bar' % m.get('lastWhat'),
-           m['sy'] == 0 and m['sw'] <= m['w'] and bool(last) and bool(bar) and last['bottom'] <= bar['top'] + 1, m)
+        # (the page keeps 120 px under the stage for the bar, on a phone during a game too since the re-check of 3 Dec 2026, so
+        # its scrollHeight is printed, not judged: what matters is that the host never has to scroll to see the moment, i.e.
+        # the stage's last element ends above the bar with the page at the top)
+        ok(tag + ': (a) not scrolled, nothing sideways, the last thing on the stage (%s) ends at least 8 px above the bar' % m.get('lastWhat'),
+           m['sy'] == 0 and m['sw'] <= m['w'] and bool(last) and bool(bar) and last['bottom'] <= bar['top'] - 8, m)
         ok(tag + ': (b) "%s" is the bottom right of the bar (right edge within 24 px, bottom within 40 px)' % want, bottom_right(m, want), m)
         if (w, h) in nextup_at:
             nu = m.get('nextup')
-            ok(tag + ': (a, M3) the Next up card is wholly on screen above the bar, no scrolling', bool(nu) and bool(bar) and nu['top'] >= 0 and nu['bottom'] <= bar['top'] + 1 and m['sy'] == 0, m)
+            ok(tag + ': (a, M3) the Next up card is wholly on screen, at least 8 px above the bar, no scrolling', bool(nu) and bool(bar) and nu['top'] >= 0 and nu['bottom'] <= bar['top'] - 8 and m['sy'] == 0, m)
+        if (w, h) in no_nextup_at:
+            ok(tag + ': (a, M3) a phone under 700 high draws no Next up card on the question (the peek strip has its room)', m.get('nextup') is None, m)
 
 
 # ---- real touches (CDP), so pointer events come as a finger makes them ----
@@ -172,6 +180,7 @@ def press(sid, expr, ms, slide_to=None, during=None):
     return True
 
 
+WORD = '(function(){ return document.getElementById("boardToggle").textContent.trim()===%s; })()'
 HOLDBTN = '[].filter.call(document.querySelectorAll("#runBar .vp-press"), function(b){ return b.getBoundingClientRect().height>0; })[0]'
 
 
@@ -270,7 +279,7 @@ def play():
     time.sleep(1.5)
     rows = seed_board({'Quiz Wizards': 900, 'Slow Coaches': 600})
     ok('CONTROL: the scores are on tonight\'s game (2 teams)', len(rows) == 2, rows)
-    fits(host, 'question', 'Reveal answer', SIZES, nextup_at=((320, 568), (375, 667)))
+    fits(host, 'question', 'Reveal answer', SIZES, nextup_at=((390, 844), (412, 915)), no_nextup_at=SHORT)
 
     # (f) the answer, hidden until the host holds to peek; never on the TV or a phone before Reveal
     size(host, 390, 844)
@@ -281,24 +290,33 @@ def play():
     p = center(host, 'document.getElementById("peekBtn")')
     seen = None
     if p:
-        touch(host, 'touchStart', p['x'], p['y']); time.sleep(0.4)
-        seen = js(host, TICK)
-        touch(host, 'touchEnd'); time.sleep(0.3)
+        touch(host, 'touchStart', p['x'], p['y'])
+        seen = R.until(host, TICK, 3)
+        touch(host, 'touchEnd')
+        R.until(host, '!' + TICK, 3)
     ok('(f) holding "Hold here to peek" shows the tick; letting go hides it again', seen is True and js(host, TICK) is False, [p, seen, js(host, TICK)])
     tvt = js(tv, F_TEXT) or ''
     pht = [js(ph, 'document.body.innerText') or '' for _, ph in phones]
     ok('(f) before Reveal the TV and the phones show no right answer ("Correct answer", a tick)',
        'Correct answer' not in tvt and '✓' not in tvt and all('✓' not in t and 'correct' not in t.lower() for t in pht), [tvt[:200], [t[:120] for t in pht]])
 
-    # (h) a long press: no context menu, no text selection
-    h = jj(host, '(function(b){ if(!b) return null; var e=new MouseEvent("contextmenu",{bubbles:true,cancelable:true}); b.dispatchEvent(e); var s=getComputedStyle(b);'
-                 'return JSON.stringify({prevented:e.defaultPrevented, sel:s.userSelect||s.webkitUserSelect, ta:s.touchAction}); })(%s)' % HOLDBTN)
-    ok('(h) End round: a long press opens no menu (contextmenu prevented), selects no text, and the browser does not take the touch',
-       bool(h) and h.get('prevented') is True and h.get('sel') == 'none' and h.get('ta') == 'none', h)
+    # (h) a REAL long press (a CDP touch held 0.9 s, under the 1.5 s hold): no context menu, no text selection. Chrome's touch
+    # emulation fires contextmenu on a long press; if this Chrome does not, the handler is proven by a dispatched event instead
+    # and the row says so (it is the iOS long-press menu this guards, which no desktop Chrome can show).
+    js(host, '(function(){ window.__c233cm=[]; document.addEventListener("contextmenu", function(e){ var t=e.target; setTimeout(function(){ window.__c233cm.push({prevented:e.defaultPrevented, onHold:!!(t && t.closest && t.closest(".vp-press"))}); }, 0); }, true); try{ getSelection().removeAllRanges(); }catch(e){} return true; })()')
+    press(host, HOLDBTN, 900)
+    R.until(host, '(window.__c233cm||[]).length>0', 1)
+    h = jj(host, '(function(b){ if(!b) return null; var s=getComputedStyle(b), cm=window.__c233cm||[], how="real long press";'
+                 'if(!cm.length){ var e=new MouseEvent("contextmenu",{bubbles:true,cancelable:true}); b.dispatchEvent(e); cm=[{prevented:e.defaultPrevented, onHold:true}]; how="no contextmenu from the long press; dispatched one"; }'
+                 'return JSON.stringify({how:how, cm:cm, prevented:cm.every(function(c){ return c.prevented; }), selected:String(getSelection()||""), sel:s.userSelect||s.webkitUserSelect, ta:s.touchAction}); })(%s)' % HOLDBTN)
+    print('  ((h) %s)' % (h or {}).get('how'))
+    ok('(h) End round: a real long press opens no menu (any contextmenu prevented), selects no text, and the browser does not take the touch',
+       bool(h) and h.get('prevented') is True and h.get('selected') == '' and h.get('sel') == 'none' and h.get('ta') == 'none' and js(host, ENDED) is False, h)
+    R.until(host, '!document.getElementById("holdHint").classList.contains("on")', 5)   # the hint from that press is gone before (c) looks for it
 
     # (c) the hold
     HINT = '(function(h){ return !!h && h.classList.contains("on") && h.textContent.trim(); })(document.getElementById("holdHint"))'
-    press(host, HOLDBTN, 150); time.sleep(0.4)
+    press(host, HOLDBTN, 150); R.until(host, HINT, 3)
     ok('(c) a 150 ms tap on End round ends nothing: the question is still up', js(host, has_btn('Reveal answer')) is True and js(host, ENDED) is False, text(host))
     ok('(c) ... and the line "Hold the button to end the round" shows', js(host, HINT) == 'Hold the button to end the round', js(host, HINT))
     pb = center(host, HOLDBTN)
@@ -310,14 +328,22 @@ def play():
     mid = {}
     def reveal_under_finger():
         js(host, '(function(){ var b=document.getElementById("revealBtn"); if(b){ b.click(); setTimeout(function(){ var c=document.getElementById("revealBtn"); if(c) c.click(); }, 250); } return true; })()')
-        time.sleep(0.7)
-        mid['tv'] = 'Correct answer' in (js(tv, F_TEXT) or '')
+        t_by = time.time() + 0.75   # the finger lets go at 1.15 s; look until 0.95 s
+        while time.time() < t_by and not mid.get('tv'):
+            mid['tv'] = 'Correct answer' in (js(tv, F_TEXT) or '')
+            if not mid['tv']: time.sleep(0.05)
         mid['held'] = js(host, '(function(b){ return !!b && b.isConnected; })(%s)' % HOLDBTN)
-    press(host, HOLDBTN, 1150, during=reveal_under_finger); time.sleep(2.5)
-    print('  (M1 diagnostic: the TV had the answer while the finger held: %s; the held button was still on the page: %s)' % (mid.get('tv'), mid.get('held')))
+    press(host, HOLDBTN, 1150, during=reveal_under_finger); time.sleep(2.0)
+    # Re-check 3 Dec 2026: ASSERTED, not printed. If the reveal reached the TV only after the finger let go, the rows below
+    # would pass without testing M1 at all; this row says so (a slow rig makes it red, never a false green).
+    ok('(c, M1) the repaint really came while the finger held: the TV had the answer and the held button was still on the page',
+       mid.get('tv') is True and mid.get('held') is True, mid)
     ok('(c, M1) held while the moment repainted under it, let go at 1.15 s: nothing ends', js(host, ENDED) is False and js(host, 'document.body.innerText.indexOf("Players are joining")<0') is True, text(host))
     ok('(c, M1) ... and the waiting repaint shows once the finger is off: the reveal, Next question at the bottom right',
        R.until(host, has_btn('Next question'), 10) is True and bottom_right(jj(host, MEASURE), 'Next question'), jj(host, MEASURE))
+    # the reveal (question 1 of 3, so a Next up card behind it) on every phone: ends 8 px above the bar, Next up included
+    fits(host, 'reveal', 'Next question', PHONES, nextup_at=PHONES)
+    size(host, 390, 844)
 
     # (d) a keyboard: Enter asks, Cancel keeps the quiz
     js(host, '(function(b){ if(b) b.focus(); return true; })(%s)' % HOLDBTN)
@@ -325,7 +351,8 @@ def play():
         R.B.call('Input.dispatchKeyEvent', {'type': t, 'key': 'Enter', 'code': 'Enter', 'windowsVirtualKeyCode': 13}, session=host)
     ask = R.until(host, '(function(t){ return !!t && /End the whole quiz now\\?/.test(t.textContent); })(document.getElementById("vpAskT"))', 5)
     ok('(d) Enter on End round asks "End the whole quiz now?"', ask is True, text(host))
-    js(host, '(function(b){ if(b) b.click(); return true; })(document.getElementById("vpAskCancel"))'); time.sleep(1.0)
+    js(host, '(function(b){ if(b) b.click(); return true; })(document.getElementById("vpAskCancel"))')
+    R.until(host, '(function(t){ return !t || t.getBoundingClientRect().height===0; })(document.getElementById("vpAskT"))', 5)
     ok('(d) Cancel: the quiz is still running (Next question, nothing ended)', js(host, has_btn('Next question')) is True and js(host, ENDED) is False, text(host))
 
     # (e) the tablet panel: hide, reload, still hidden; show; storage blocked still works
@@ -333,7 +360,7 @@ def play():
             'return JSON.stringify({word:t.textContent.trim(), exp:t.getAttribute("aria-expanded"), shown:b.width>0 && b.height>0, stage:Math.round(s.width), w:innerWidth}); })()'
     size(host, 1180, 820)
     before = jj(host, PANEL)
-    tap(host, 'boardToggle'); time.sleep(0.6)
+    tap(host, 'boardToggle'); R.until(host, WORD % '"Show scores"', 5)
     hid = jj(host, PANEL)
     ok('(e) iPad 1180: Hide scores hides the panel, the stage takes the width, the switch says "Show scores" (aria-expanded false)',
        before.get('shown') is True and hid.get('shown') is False and hid.get('word') == 'Show scores' and hid.get('exp') == 'false' and hid.get('stage', 0) > before.get('stage', 0) + 200, [before, hid])
@@ -341,18 +368,19 @@ def play():
         size(host, w, hh)
         ok('(b) iPad %dx%d, panel hidden: "Next question" is still the bottom right' % (w, hh), bottom_right(jj(host, MEASURE), 'Next question'), jj(host, MEASURE))
     size(host, 1180, 820)
+    js(host, 'window.__c233old=1; true')
     R.B.call('Page.reload', {'ignoreCache': False}, session=host)
-    time.sleep(3); answer_dialogs(host)
+    R.until(host, '!window.__c233old && document.readyState==="complete"', 30); answer_dialogs(host)
     R.until(host, has_btn('Next question'), 30)
     ok('(e) after a reload the panel is still hidden on this device', R.until(host, '(function(){ var p=document.getElementById("sidePanel").getBoundingClientRect(); return p.width===0 && document.getElementById("boardToggle").textContent.trim()==="Show scores"; })()', 10) is True, jj(host, PANEL))
-    tap(host, 'boardToggle'); time.sleep(0.6)
+    tap(host, 'boardToggle'); R.until(host, WORD % '"Hide scores"', 5)
     ok('(e) Show scores brings the panel back', jj(host, PANEL).get('shown') is True, jj(host, PANEL))
     js(host, '(function(){ var S=Storage.prototype, g=S.getItem, s=S.setItem; window.__c233=[g,s];'
              'S.getItem=function(k){ if(k==="vpTriviaBoardPanel") throw new Error("blocked"); return g.apply(this, arguments); };'
              'S.setItem=function(k,v){ if(k==="vpTriviaBoardPanel") throw new Error("blocked"); return s.apply(this, arguments); }; return true; })()')
-    tap(host, 'boardToggle'); time.sleep(0.6)
+    tap(host, 'boardToggle'); R.until(host, WORD % '"Show scores"', 5)
     off = jj(host, PANEL)
-    tap(host, 'boardToggle'); time.sleep(0.6)
+    tap(host, 'boardToggle'); R.until(host, WORD % '"Hide scores"', 5)
     on = jj(host, PANEL)
     ok('(e, S4) storage blocked: Hide scores still hides the panel and Show scores brings it back', off.get('shown') is False and on.get('shown') is True, [off, on])
     js(host, '(function(){ var S=Storage.prototype; S.getItem=window.__c233[0]; S.setItem=window.__c233[1]; return true; })()')
@@ -383,7 +411,12 @@ def play():
     bad_s = [x for x in samples if (x.get('skip') or x.get('go')) and x.get('againInBar')]
     ok('(g, M2) while the TV waits or reveals, "Start a new round" is never in the bar (%d samples)' % len(samples), len(bad_s) == 0 and any(x.get('again') for x in rev), bad_s[:3] or samples[-3:])
     m = jj(host, MEASURE)
-    ok('(g, M2) during the reveal the bottom right of the bar is "Show the whole leaderboard now", nothing that ends the night', m.get('brId') == 'finSkip', m)
+    # Re-check 3 Dec 2026: the skip is the bar's only button during the reveal and no longer stretches across it, so it is
+    # NOT in the bottom right thumb spot (a stray thumb there skipped the drumroll): it sits at the left, 40 px or more short
+    # of the window's right edge.
+    sk = m.get('br') or {}
+    ok('(g) during the reveal "Show the whole leaderboard now" sits at the LEFT of the bar, not in the bottom right thumb spot',
+       m.get('brId') == 'finSkip' and bool(sk) and sk['left'] <= 24 and m['w'] - sk['right'] >= 40, m)
     png(host, 'c233-finale-reveal')
     # (f) the PIN, big on the console's end of the game, never on the TV
     pin = jj(host, '(function(e){ if(!e) return null; var b=e.getBoundingClientRect(); return JSON.stringify({t:e.textContent, h:b.height>0 && !e.classList.contains("hidden"), fs:parseFloat(getComputedStyle(e).fontSize)}); })(document.getElementById("endPin"))')
@@ -392,7 +425,7 @@ def play():
     ok('(f) ... and the TV never has it', bool(digits) and digits not in (js(tv, F_HTML) or '') and digits not in (js(tv, 'document.documentElement.outerHTML') or ''), digits)
     tap(host, 'finSkip')
     R.until(host, '!document.getElementById("finSkip")', 12)
-    time.sleep(0.6)
+    R.until(host, '(function(a,b){ return !!a && !!b && b.contains(a); })(document.getElementById("finAgain"), document.getElementById("runBar"))', 6)
     m = jj(host, MEASURE)
     ok('(g) once the whole leaderboard is up, "Start a new round" is the main button at the bottom right', m.get('brId') == 'finAgain' and m.get('brGhost') is False and bottom_right(m, 'Start a new round'), m)
     png(host, 'c233-finale-board')

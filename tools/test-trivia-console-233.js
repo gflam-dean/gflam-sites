@@ -138,6 +138,14 @@ running = true; G1.b.fire('click', { detail: 0 });
 show('End game with a quiz running: a keyboard click asks', G1.log.ask === 1 && G1.log.done === 2, G1.log);
 G1.b.fire('click', { detail: 1 });
 show('End game with a quiz running: a pointer tap does nothing', G1.log.ask === 1 && G1.log.done === 2, G1.log);
+// RE-CHECK 3 DEC 2026 (NIT a): a hold on End game that fired and ended with no click (finger slid off), then the quiz is
+// over: the next plain tap on End game must act at once, not be swallowed by the leftover finished hold
+var live2 = true;
+var G2 = mk({ holding: function () { return live2; } });
+G2.b.fire('pointerdown', { clientX: 10, clientY: 10 }); advance(1600); G2.b.fire('pointermove', { clientX: 400, clientY: 300 }); G2.b.fire('pointerup');
+live2 = false;
+G2.b.fire('pointerdown', { clientX: 10, clientY: 10 }); G2.b.fire('pointerup'); G2.b.fire('click', { detail: 1 });
+show('NIT: End game held to the end with no click, then nothing live: the next plain tap ends it at once (not swallowed)', G2.log.done === 2 && G2.log.ask === 0, G2.log);
 
 
 // REVIEW 3 DEC 2026, M1: a hold whose button leaves the page mid-touch (the moment repainted) never ends anything
@@ -297,6 +305,22 @@ var er2 = find(rb2, 'runBar').children.filter(function (c) { return c.textConten
 er2.fire('pointerdown', { clientX: 5, clientY: 5 }); advance(1600);
 show('M1: a full hold still ends the round once', ended === 1, ended);
 
+// RE-CHECK 3 DEC 2026 (M3): the real renderRunMoment on the question and the reveal. The question's Next up card carries
+// nu-q (the CSS does not draw it on a phone under 700 high); the reveal's does not (the host reads the next one there).
+eval(lift('nextUpPanel'));
+var LETTERS = ['A', 'B', 'C', 'D'];
+function answeredCount() { return 0; } function playerCount() { return 2; } function remainingSecs() { return 30; } function isDouble() { return false; }
+function peekStrip() { var d = el('div', 'peekstrip'); d.id = 'peekBtn'; return d; } function revealTap() {} function nextQuestion() {}
+G.status = 'question'; G.qtotal = 3; G.autoReveal = false; G.noPlayersNote = false; G.split = [1, 1, 0, 0];
+G.current = { qi: 1, qseq: 1, text: 'Which city hosted the 2000 Olympics?', options: ['Melbourne', 'Sydney', 'Brisbane', 'Perth'], correctIndex: 1 };
+G.nextUp = { text: 'In which country is Lough Neagh?', options: ['Northern Ireland', 'Scotland', 'Wales', 'Republic of Ireland'], correct_index: 0 };
+renderRun();
+var nq = rb2.children.filter(function (c) { return c.classList.contains('nextup'); })[0];
+show('M3: the question moment draws its Next up card marked nu-q (not drawn on a phone under 700 high)', !!nq && nq.classList.contains('nu-q'), rb2.children.map(function (c) { return c.className; }));
+G.status = 'reveal'; renderRun();
+var nr = rb2.children.filter(function (c) { return c.classList.contains('nextup'); })[0];
+show('M3: the reveal draws its Next up card WITHOUT nu-q (shown on every phone, one line under 700 high)', !!nr && !nr.classList.contains('nu-q'), rb2.children.map(function (c) { return c.className; }));
+
 } catch (e) { show('section 2 ran to the end (the console functions are there and work)', false, e); }
 print('\n3. The page: the bar at the bottom right, the answer hidden, nothing lost');
 function liftOr(name) { try { return lift(name); } catch (e) { return ''; } }
@@ -348,8 +372,21 @@ show('control map: the moment buttons keep their ids (First question, Reveal, St
 var words = ['"Open lobby"', '"Start round"', '>Close lobby<', '"First question"', '"Reveal answer"', '"Close the question"', '"Next question"', '"Reveal leaderboard"', '"Start a new round"', '"End round"', 'End game', '"Show the whole leaderboard now"'];
 var lostW = words.filter(function (w) { return HOST.indexOf(w) < 0; });
 show('the buttons keep their words (suites and hosts find them by them)', lostW.length === 0, lostW.join(','));
-show('M3: a phone under 600 high shows the Next up card as one line, "Next up: <question>"',
-  /@media \(max-width:767px\) and \(max-height:600px\)\{\n    body\.vp-live \.nextup\{padding:6px 10px;margin-top:6px\}\n    body\.vp-live \.nextup \.nuh\{display:none\}/.test(HOST) && cssHas(/body\.vp-live \.nextup \.nut::before\{content:"Next up: "/));
+show('M3: a phone under 700 high shows the Next up card as one line, "Next up: <question>" (re-check: 360x640 too)',
+  /@media \(max-width:767px\) and \(max-height:700px\)\{\n    body\.vp-live \.nextup\{padding:6px 10px;margin-top:6px\}\n    body\.vp-live \.nextup \.nuh\{display:none\}/.test(HOST) && cssHas(/body\.vp-live \.nextup \.nut::before\{content:"Next up: "/));
+show('M3: a phone under 700 high does not draw Next up on the question (the peek strip took its room)',
+  /@media \(max-width:767px\) and \(max-height:700px\)\{\n    body\.vp-live \.nextup\.nu-q\{display:none\}\n  \}/.test(HOST));
+show('M3: a phone 701 to 860 high (390x844) shows the question\'s Next up as one line, no answer chips',
+  /@media \(max-width:767px\) and \(min-height:701px\) and \(max-height:860px\)\{\n    body\.vp-live \.nextup\.nu-q \.nut\{white-space:nowrap;overflow:hidden;text-overflow:ellipsis\}\n    body\.vp-live \.nextup\.nu-q \.nuopts,body\.vp-live \.nextup\.nu-q \.qimg-h\{display:none\}/.test(HOST));
+show('M3: under 600 high the gutters, card and answer rows give back a few px (text stays 15 px and up)',
+  /@media \(max-width:767px\) and \(max-height:600px\)\{\n    body\.vp-live \.wrap\{padding-top:8px\}\n    body\.vp-live \.runpanel\{padding:10px\}\n    body\.vp-live \.qwrap\{padding:9px 12px;margin-bottom:6px\}\n    body\.vp-live \.qtext-h\{line-height:1\.18;margin-bottom:6px\}\n    body\.vp-live \.qmeta\{margin-bottom:4px\}\n    body\.vp-live \.opt\{padding:5px 10px;margin-bottom:4px\}/.test(HOST));
+var small360 = HOST.indexOf('@media (max-width:360px){\n    .vp-runbar>.btn,#startBar.vp-actionbar>.btn{padding:8px;font-size:15px;letter-spacing:0}');
+show('M3: the 360-wide bar block comes AFTER the bar\'s own rules (before them it never applied and "Press and hold" wrapped at 320)',
+  small360 > 0 && small360 > HOST.indexOf('.vp-runbar>.btn,#startBar.vp-actionbar>.btn{width:auto!important;margin:0!important;min-height:60px;'));
+show('a phone during a game keeps 120 px under the stage too (a page that scrolls, the paper scores form, never ends under the bar)',
+  cssHas(/body\.vp-live \.wrap\{padding:10px 16px calc\(120px \+ env\(safe-area-inset-bottom,0px\)\)\}/) && !cssHas(/body\.vp-live \.wrap\{padding:10px 16px 22px\}/));
+show('the reveal\'s "Show the whole leaderboard now" is small and at the LEFT of the bar, never stretched into the bottom right',
+  cssHas(/\.vp-runbar>#finSkip\{flex:0 0 auto;margin-right:auto!important\}/));
 show('M3: a tap on the Next up card opens it in full', /d\.addEventListener\("click", function\(\)\{ d\.classList\.toggle\("open"\); \}\);/.test(liftOr('nextUpPanel')) && cssHas(/body\.vp-live \.nextup\.open \.nut\{white-space:normal\}/));
 show('S3: Close lobby sits 24 px from Start round in the start bar', cssHas(/#startBar\.vp-actionbar\{column-gap:24px\}/));
 var added = HOST.slice(HOST.indexOf('/* ---- ONE SCREEN PER MOMENT'), HOST.indexOf('</style>'));

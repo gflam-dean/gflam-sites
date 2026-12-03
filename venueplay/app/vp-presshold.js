@@ -65,11 +65,12 @@
       try { opts.done && opts.done(); } finally { flush(); }
     }
     function start(ev) {
-      if (!holding()) return;
+      fired = false;                                      // a new press: a finished hold that ended with no click is over
+      if (!holding()) return;                             // (re-check 3 Dec 2026: End game with nothing live swallowed a tap)
       if (t0) { cancel(); return; }                       // a second finger cancels
       if (ev && ev.preventDefault) ev.preventDefault();
       if (gone(btn)) return;
-      fired = false; t0 = now(); live.push(quiet);
+      t0 = now(); live.push(quiet);
       timer = setTimeout(fire, ms);
       raf = setInterval(function () { if (gone(btn)) { quiet(); return; } var p = (now() - t0) / ms; paint(p); if (p > TAP_MS / ms) say(keep); }, 50);
     }
