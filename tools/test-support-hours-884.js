@@ -219,12 +219,8 @@ async function main() {
   print('THE SCAN: no customer-facing place shows the number without the line (the listed places are on purpose)');
   /* [file, a snippet of the line, why it is on purpose] */
   var EXCEPTIONS = [
-    ['venueplay-backend/worker/venueplay-api-FULL.js', "page('That link has not worked', 'Call us on 07 5228 3667 and we will sort it out for you.'", 'cancel page: its FOOT (the same line) ends the page'],
-    ['venueplay-backend/worker/venueplay-api-FULL.js', "page('We could not check just now', 'Nothing has been cancelled. Please try this link again in a few minutes, or call us on 07 5228 3667 and we will sort it out for you.'", 'cancel page (843 card check unavailable): its FOOT (the same line) ends the page'],
-    ['venueplay-backend/worker/venueplay-api-FULL.js', "page('That has not gone through', 'Call us on 07 5228 3667 and we will sort it out for you.'", 'cancel page: its FOOT (the same line) ends the page'],
     ['venueplay-backend/worker/venueplay-api-FULL.js', 'function vpaFootPhone(after, color) {', 'the tappable number helper\'s declaration; its callers add the line'],
     ['venueplay-backend/worker/venueplay-api-FULL.js', "left, so the account is on hold and cannot be restarted from here. Call us on ' + VP_SUPPORT_PHONE + ' or email support@venueplay.com.au and we will set you up again.';", 'vpbProspectHeld: its two callers add the line once (the add-card page has it under its number; the JSON caller adds it)'],
-    ['venueplay/prospect/cancel/index.html', 'That did not go through. Please try again, or call us on 07 5228 3667.', 'cancel page error fallbacks: the page foot (the Worker\'s FOOT) already shows the line, so adding it here showed it twice'],
     ['venueplay-backend/worker/venueplay-api-FULL.js', "const VP_SUPPORT_PHONE = '07 5228 3667';", 'the number\'s own definition'],
     ['venueplay-backend/worker/venueplay-api-FULL.js', "+ VP_SUPPORT_PHONE + '</a>' + (after || '') + '</span>';", 'the tappable number helper; the callers add the line'],
     ['venueplay-backend/worker/venueplay-api-FULL.js', "html).replace(/\\{\\{support_phone\\}\\}/g, VP_SUPPORT_PHONE)", 'the template filler'],
@@ -281,7 +277,7 @@ async function main() {
   URL = function (u) { var q = String(u).split('?')[1] || '', m = {}; q.split('&').forEach(function (kv) { var i = kv.indexOf('='); if (i > 0) m[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1)); }); this.searchParams = { get: function (k) { return k in m ? m[k] : null; } }; this.pathname = String(u).split('?')[0].replace(/^https?:\/\/[^\/]+/, ''); this.origin = 'https://api.venueplay.com.au'; };
   var cReq = function (q, m) { return { url: 'https://api.venueplay.com.au/prospect/cancel' + q, method: m || 'GET', text: function () { return Promise.resolve(''); }, headers: { get: function () { return ''; } } }; };
   var cHtml = (await vpaProspectCancel(cReq(''), ENV, null)).b;
-  check('the cancel page (a link that did not work), as HTML: the line once on the screen', count(visible(cHtml), CANON) === 1 && visible(cHtml).indexOf('Call us on 07 5228 3667 and we will sort it out') !== -1, visible(cHtml).slice(-260));
+  check('the cancel page (a link that did not work), as HTML: the line once on the screen', count(visible(cHtml), CANON) === 1 && visible(cHtml).indexOf('Call us and we will sort it out') !== -1 && count(visible(cHtml), NUMBER) === 1, visible(cHtml).slice(-260));
   var cJson = await vpaProspectCancel(cReq('?reply=json'), ENV, function (o) { return o; });
   check('the cancel page as JSON: the foot is the line, and the message text does not carry it (the page shows both)', cJson.foot === CANON && String(cJson.text).indexOf(HOURS_WORDS) === -1, cJson);
   var cPage = readFile('venueplay/prospect/cancel/index.html');
@@ -327,13 +323,18 @@ async function main() {
      JSON errors: no "press 2" (the game-night key, wrong in a cancel or card question) and the number ONCE per message. */
   var WNC = WSRC.replace(/\/\*[\s\S]*?\*\//g, ' ');
   check('INBOX 1104: the Worker\'s cancel page "That has not gone through" (keep, transfer): no "press 2", the number once',
-    count(WNC, "page('That has not gone through', 'Call us on 07 5228 3667 and we will sort it out for you.')") === 2 && WNC.indexOf('press 2, and we will') === -1);
+    count(WNC, "page('That has not gone through', 'Call us and we will sort it out for you.')") === 2 && WNC.indexOf('press 2, and we will') === -1);
+  /* Review of 3-4dec (S2): every message of the Worker's cancel page keeps its action words and drops the number; the page's
+     foot (FOOT, the help line) carries it, so the screen shows it ONCE. */
+  var CXL = (function () { var i = WNC.indexOf('async function vpaProspectCancel('), j = WNC.indexOf('\nasync function ', i + 10); return i < 0 ? '' : WNC.slice(i, j < 0 ? undefined : j); })();
+  check('INBOX 1104: the Worker\'s cancel page: no message body names the number (the foot carries it once): link not worked x2, could not check, not gone through x2',
+    !!CXL && CXL.indexOf(NUMBER) === -1 && count(CXL, "'Call us and we will sort it out for you.')") === 4 && count(CXL, 'or call us and we will sort it out for you.') === 1, CXL ? CXL.indexOf(NUMBER) : 'no function');
   check('INBOX 1104: the keep / transfer JSON errors: no "press 2", the number once (in the help line)',
     count(WNC, "json({ error: 'We could not send that just now. ' + VP_SUPPORT_HOURS_LINE }, 503)") === 2 && WNC.indexOf("press 2. ' + VP_SUPPORT_HOURS_LINE") === -1
     && count('We could not send that just now. ' + __HOURS_LINE, NUMBER) === 1);
   var cPg = cPage.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/<!--[\s\S]*?-->/g, ' ');
-  check('INBOX 1104: the cancel page file: no "press 2", and its three error lines show the number once each',
-    !/press\s*2/i.test(cPg) && count(cPg, '"That did not go through. Please try again, or call us on 07 5228 3667."') === 3 && count(cPg, NUMBER) === 3, count(cPg, NUMBER));
+  check('INBOX 1104: the cancel page file: no "press 2", and its three error lines name no number (the page foot shows it once)',
+    !/press\s*2/i.test(cPg) && count(cPg, '"That did not go through. Please try again."') === 3 && count(cPg, NUMBER) === 0, count(cPg, NUMBER));
   /* INBOX 1104 (4 Dec 2026): the billing cancel screen's keep / transfer fallbacks (the Worker did not answer): no "press 2",
      the number once (in the help line). */
   var BIL = readFile('venueplay/app/billing.html').replace(/\/\*[\s\S]*?\*\//g, ' ');

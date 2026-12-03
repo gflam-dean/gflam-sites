@@ -8571,11 +8571,11 @@ async function vpaProspectCancel(request, env, json) {
     postedForm = form;
   }
   const want = await vpaProspectCancelToken(env, f);
-  if (!f || !want || !vpaSameSecret(t, want)) return page('That link has not worked', 'Call us on 07 5228 3667 and we will sort it out for you.');
+  if (!f || !want || !vpaSameSecret(t, want)) return page('That link has not worked', 'Call us and we will sort it out for you.');
   const prow = await vpaProspectRowFor(env, 'founding_id', f);
   const vr = prow ? await vpaSelect(env, 'vp_venues', 'id=eq.' + encodeURIComponent(prow.venue_id) + '&select=id,name,status,suspended_reason,group_id,founding_id&limit=1') : [];
   const v = vr && vr[0];
-  if (!prow || !v) return page('That link has not worked', 'Call us on 07 5228 3667 and we will sort it out for you.');
+  if (!prow || !v) return page('That link has not worked', 'Call us and we will sort it out for you.');
   const name = vpaEsc(v.name || 'your venue');
   /* THE CARD CHECK (INBOX 843, 26 Nov 2026). This link is in every prospect email and never expires, so it can be
      opened long after the venue added a card. A venue with a card, comp, invoice or group is not a prospect any more:
@@ -8604,7 +8604,7 @@ async function vpaProspectCancel(request, env, json) {
     }
     return cs.known
       ? page('This link cannot cancel this venue', 'There is a card or a plan on this account, so nothing has been cancelled. To cancel or change it, sign in and open Your account, then Billing, at ' + billingWords + '.')
-      : page('We could not check just now', 'Nothing has been cancelled. Please try this link again in a few minutes, or call us on 07 5228 3667 and we will sort it out for you.');
+      : page('We could not check just now', 'Nothing has been cancelled. Please try this link again in a few minutes, or call us and we will sort it out for you.');
   }
   /* THE TRIAL CANCEL RULES (INBOX 191): the moment, read once, so the words and the write agree. */
   const nowMs = Date.now();
@@ -8639,7 +8639,7 @@ async function vpaProspectCancel(request, env, json) {
   /* "Keep the basics" while its plan switch is off (Dean, 10 Nov 2026, INBOX 149): a help request to HQ, nothing cancelled. */
   if (postedForm.action === 'keep') {
     try { await vpaKeepTicket(env, v, { name: prow.contact_name || '', email: prow.email || '', phone: prow.phone || '' }, postedWhy); }
-    catch (e) { return page('That has not gone through', 'Call us on 07 5228 3667 and we will sort it out for you.'); }
+    catch (e) { return page('That has not gone through', 'Call us and we will sort it out for you.'); }
     await vpaAudit(env, { actorId: null, label: 'the venue (cancel link)' }, 'keep_plan_requested', 'venue:' + v.id, { name: v.name });
     return asJson && json ? json({ ok: true, state: 'keep_sent', title: 'Thanks, we\u2019ll be in touch',
       text: 'We have your request to move ' + (v.name || 'your venue') + ' to Keep the basics. We will contact you to set it up. Nothing has been cancelled.', foot: FOOT })
@@ -8650,7 +8650,7 @@ async function vpaProspectCancel(request, env, json) {
     const nw = vpaTransferFields(postedForm);
     if (nw.error) return (asJson && json) ? json({ ok: false, state: 'transfer_bad', error: nw.error }, 400) : page('One more thing', vpaEsc(nw.error));
     try { await vpaTransferTicket(env, v, { name: prow.contact_name || '', email: prow.email || '', phone: prow.phone || '' }, nw); }
-    catch (e) { return page('That has not gone through', 'Call us on 07 5228 3667 and we will sort it out for you.'); }
+    catch (e) { return page('That has not gone through', 'Call us and we will sort it out for you.'); }
     await vpaAudit(env, { actorId: null, label: 'the venue (cancel link)' }, 'transfer_requested', 'venue:' + v.id, { name: v.name });
     return asJson && json ? json({ ok: true, state: 'transfer_sent', title: 'Thanks, we\u2019ll be in touch',
       text: 'We have your request to hand ' + (v.name || 'your venue') + ' to its new owner. We will contact you and them to move it across. Nothing has been cancelled.', foot: FOOT })
