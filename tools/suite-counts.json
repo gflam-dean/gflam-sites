@@ -2960,7 +2960,7 @@
   "counted_by": "lines"
  },
  "tools/hosts-page-price.test.py": {
-  "checks": 31,
+  "checks": 35,
   "counted_by": "lines"
  }
 }

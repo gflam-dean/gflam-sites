@@ -3,6 +3,7 @@
 the two priced parts of venueplay/hosts.html (the meta description and the What it costs line). This pins:
   - the page on disk is the variant PRICE_SHOWN names (a flipped switch with no --apply is red);
   - the NOT SHOWN variant has no figure anywhere in the source, comments and meta included;
+  - "about N cents a team a week": N = rate x 12 / 52 to the nearest cent, refused near a half cent or at a dollar;
   - the SHOWN variant has the host price only, worked out from the billing Worker's VPH_TEAM_RATE_CENTS (read here from
     the Worker source, never typed), "billed a month ahead" only while VPH_BILL_TIMING is 'advance'; a new rate moves
     the page; no other file under venueplay/ carries the host price, and the home page keeps its own venue prices;
@@ -17,7 +18,14 @@ import importlib.util, io, os, re, sys, tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 spec = importlib.util.spec_from_file_location('hosts_page_price', os.path.join(ROOT, 'tools', 'hosts-page-price.py'))
 T = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(T)
+try:
+    spec.loader.exec_module(T)
+except ValueError as e:
+    # the tool refuses the billing Worker as it stands (arrears, a rate that is not a plain number, a rate that does not
+    # round to "about N cents"): a FAIL line, never a traceback (review 4 Dec S5)
+    print('  FAIL the price tool refuses the billing Worker, so the page price cannot be worked out   saw: %s' % (e,))
+    print('\n0 of 1 checks passed')
+    sys.exit(1)
 PAGE = io.open(os.path.join(ROOT, 'venueplay', 'hosts.html'), encoding='utf-8').read()
 WORKER = io.open(os.path.join(ROOT, 'venueplay-backend', 'worker', 'venueplay-api-FULL.js'), encoding='utf-8').read()
 
@@ -89,22 +97,40 @@ ok('the tool carries no typed figure: no dollar amount and no 250 outside its co
 figs = re.findall(r'\$\s?[\d.,]+[^.<"]*', no_svg(ON))
 ok('every dollar figure is "%s a team a month" (the Worker\'s rate), in the description and the cost line (2)' % BILL_FIG,
    len(figs) == 2 and all(f.startswith(BILL_FIG + ' a team a month') for f in figs), figs)
-cents = re.findall(r'under (\d+) cents a team a week', no_svg(ON))
-ok('the only cents figure is "under N cents a team a week", once, and N is above the true weekly figure (%.1f) by less than 10' % WEEK,
-   len(re.findall(r'\bcents?\b', no_svg(ON))) == 1 and len(cents) == 1 and WEEK < int(cents[0]) <= WEEK + 10, cents)
+cents = re.findall(r'about (\d+) cents a team a week', no_svg(ON))
+ok('the only cents figure is "about N cents a team a week", once, and N is the true weekly figure (%.2f = rate x 12 / 52) to the nearest cent' % WEEK,
+   len(re.findall(r'\bcents?\b', no_svg(ON))) == 1 and len(cents) == 1 and abs(int(cents[0]) - WEEK) < 0.4 and int(cents[0]) == int(WEEK + 0.5), cents)
 ok('the cost line says billed a month ahead (the Worker bills in advance)', 'a team a month, billed a month ahead, with' in T.PARTS['cost'][0])
 ok('the shown cost line is exactly the agreed words with the Worker\'s figure', T.PARTS['cost'][0] == (
-   '<p class="cost">%s a team a month, billed a month ahead, with trivia and musical bingo both included. That\'s under %s cents a team a week. '
+   '<p class="cost">%s a team a month, billed a month ahead, with trivia and musical bingo both included. That\'s about %s cents a team a week. '
    'Your bill follows the team count you set at each venue. The venue pays nothing for your nights.</p>' % (BILL_FIG, cents[0] if cents else '?')), T.PARTS['cost'][0])
 if T.PRICE_SHOWN:
     ok('PRICE_SHOWN is True and the page on disk carries the Worker\'s figure in the cost line and the description',
        ('<p class="cost">%s a team a month, billed a month ahead,' % BILL_FIG) in PAGE and ('Trivia and musical bingo for hosts, %s a team a month.">' % BILL_FIG) in PAGE)
 
 print('3b. A different billing rate moves the page figure (the page can never keep an old price)')
-for c, fig, wk in ((300, '$3', 70), (275, '$2.75', 70), (199, '$1.99', 50)):
+for c, fig, wk in ((300, '$3', 69), (270, '$2.70', 62), (199, '$1.99', 46), (260, '$2.60', 60)):
     alt = T.parts(c)['cost'][0]
-    ok('rate %d cents: the cost line reads %s a team a month and under %d cents a week' % (c, fig, wk), alt.startswith('<p class="cost">%s a team a month,' % fig) and ('under %d cents a team a week' % wk) in alt, alt)
-fake_worker = WORKER.replace('const VPH_TEAM_RATE_CENTS = %d;' % BILL_CENTS, 'const VPH_TEAM_RATE_CENTS = %d;' % (BILL_CENTS + 25), 1)
+    ok('rate %d cents: the cost line reads %s a team a month and about %d cents a week' % (c, fig, wk), alt.startswith('<p class="cost">%s a team a month,' % fig) and ('about %d cents a team a week' % wk) in alt, alt)
+print('3a. The rounding rule (main 1113: 250 / 4.33 weeks = 57.7 -> about 58)')
+ok('nearest whole cent: 250 -> 58 (57.69), 251 -> 58 (57.92), 247 -> 57 (57.00), 248 -> 57 (57.23)',
+   [T.week_cents(c) for c in (250, 251, 247, 248)] == [58, 58, 57, 57], [T.week_cents(c) for c in (250, 251, 247, 248)])
+ref = []
+for c in (249, 245, 434, 500):   # 57.46 and 56.54: a coin toss between two figures; 100.15 and 115.4: not cents any more
+    try:
+        T.week_cents(c)
+        ref.append(False)
+    except ValueError:
+        ref.append(True)
+ok('refused when the figure would not round honestly to the words: within 0.1 c of a half cent (249, 245) or a dollar or more a week (434, 500)', ref == [True] * 4, ref)
+def said(c):
+    try:
+        return T.week_cents(c)
+    except ValueError:
+        return None
+ok('every rate the tool accepts (100 to 500 cents tried) says a figure within 0.4 c of the truth and under 100',
+   all(abs(said(c) - c * 12 / 52.0) < 0.4 and said(c) < 100 for c in range(100, 501) if said(c) is not None) and said(250) == 58)
+fake_worker = WORKER.replace('const VPH_TEAM_RATE_CENTS = %d;' % BILL_CENTS, 'const VPH_TEAM_RATE_CENTS = %d;' % (BILL_CENTS + 10), 1)
 ok('a Worker at a new rate makes the page on disk the WRONG variant (so --check is red until --apply)',
    T.render(PAGE, True) == PAGE and PAGE.replace(T.PARTS['cost'][0], T.parts(T.billing_rate(fake_worker)[0])['cost'][0]) != PAGE
    and T.PARTS['cost'][0] != T.parts(T.billing_rate(fake_worker)[0])['cost'][0])

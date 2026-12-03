@@ -19,7 +19,7 @@ THE SWITCH: PRICE_SHOWN below. To change it:
 THE FIGURE IS NEVER TYPED HERE (4 Dec 2026, owner's answer: show the price, the same figure as billing). It is read
 from the billing Worker, venueplay-backend/worker/venueplay-api-FULL.js: VPH_TEAM_RATE_CENTS (what a host is billed for
 one team for one month) and VPH_BILL_TIMING (must be 'advance': the page says "billed a month ahead"). The dollar
-figure and the "under N cents a team a week" figure are worked out from that one number. If the Worker's rate changes,
+figure and the "about N cents a team a week" figure are worked out from that one number. If the Worker's rate changes,
 --check goes red until --apply rewrites the page, and the tests compare the page with the Worker, never with a copy.
 """
 import io, math, os, re, sys
@@ -53,20 +53,29 @@ def dollars(cents):
     return '$%d' % (cents // 100) if cents % 100 == 0 else '$%d.%02d' % (cents // 100, cents % 100)
 
 
-def week_cap(cents):
-    """The round ten of cents a week the monthly rate is UNDER: a month is 12/52 of a year in weeks.
-    250 -> 57.7c a week -> 60. Always strictly above the true weekly figure."""
-    return (int(math.floor(cents * 12 / 52.0 / 10)) + 1) * 10
+def week_cents(cents):
+    """The whole cents a week the monthly rate is ABOUT (4 Dec 2026, main 1113: "about 58 cents", Dean's 10 Nov sum
+    $2.50 / 4.33 weeks). A month is 12/52 of a year in weeks: 250 x 12 / 52 = 57.69 -> 58.
+    ROUNDING RULE (pinned by the test): to the nearest whole cent, a half rounds up. Refuses (ValueError) when the
+    figure would not honestly round to the words: within 0.1 c of a half cent (a coin toss between two figures), or a
+    dollar or more a week (the words say cents)."""
+    w = cents * 12 / 52.0
+    if abs((w - math.floor(w)) - 0.5) < 0.1:
+        raise ValueError('host rate %d cents is %.3f cents a week: too close to a half cent to say "about N cents"' % (cents, w))
+    n = int(math.floor(w + 0.5))
+    if n >= 100:
+        raise ValueError('host rate %d cents is %d cents a week: the words say cents, not dollars' % (cents, n))
+    return n
 
 
 def parts(cents):
     """{part: (the words with the price, the words without it)} for a rate in cents."""
-    d, w = dollars(cents), week_cap(cents)
+    d, w = dollars(cents), week_cents(cents)
     return {
         'description': (DESC_HEAD + ', %s a team a month.">' % d,
                         DESC_HEAD + ', one monthly price for each team.">'),
         'cost': ('<p class="cost">%s a team a month, billed a month ahead, with trivia and musical bingo both included. '
-                 'That\'s under %d cents a team a week. Your bill follows the team count you set at each venue. The venue '
+                 'That\'s about %d cents a team a week. Your bill follows the team count you set at each venue. The venue '
                  'pays nothing for your nights.</p>' % (d, w),
                  '<p class="cost">One monthly price for each team, with trivia and musical bingo both included. Your bill follows the team '
                  'count you set at each venue, and the venue pays nothing for your nights. We\'ll take you through the price when we set '
