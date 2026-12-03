@@ -6821,6 +6821,17 @@ const VPA_PROCESS_WARNED_DAY = 27;
 const VPA_PROCESS_SELF_DAYS = [15, 23, 30];   // INBOX 1034 item 7: self sign-ups (no thread): day 15, one week left, the last day
 /* Dean's own words on day 6 (INBOX 1034 item 3) are the one place "free" may appear in a process message. */
 function vpaProcessFreeWords(text) { return /\bfree\b/i.test(String(text).replace(/six days into your free trial/ig, '')); }
+/* THE SHAPE DEAN APPROVED (reports/prospect-process-words-2dec.html, INBOX 1034 item 1; checked 4 Dec 2026, row process-ready):
+   every process TEXT starts "venueplay: Hi <first name>," and names nobody after it; every process EMAIL starts "Hi <first name>,"
+   on its own line and ends with the sign-off "Cheers," / the account manager (or "the venueplay team") / "venueplay.com.au".
+   The Mac writes the words ("Hi there," when no first name is known); the Worker only refuses a text or email that is not that
+   shape, so a Mac that drifts sends nothing (its 400 is a refusal: nothing went). Behind the switch: these two routes are the
+   unknown-route 404 while VPA_PROSPECT_PROCESS is off. */
+function vpaProcessSmsShapeOk(text) { return /^venueplay: Hi [^,{}\n]{1,40}, (?!it's )[a-z]/.test(String(text)); }   // never "it's Harry" (1034 item 1)
+function vpaProcessEmailShapeOk(text) {
+  const t = String(text);
+  return /^Hi [^,{}\n]{1,60},\n\n/.test(t) && /\n\nCheers,\n[^\n{}]{1,60}(\nvenueplay)?\nvenueplay\.com\.au$/.test(t);
+}
 /* WHO SIGNS THE PROCESS EMAILS FROM hello@ (D1; main's ruling INBOX 1039(3), Dean 2 Dec 2026: "sign them off as the person that's
    been emailing them"). The three process emails from hello@ (day3 through the nudge route, day6 and save3 through process-email)
    are signed by the venue's account manager, and that may be Dean. "Never send AS Dean" still holds: the From stays hello@ on
@@ -7111,6 +7122,7 @@ async function vpaAutopilotProcessSms(request, env, json) {
       || vpaProcessFreeWords(text) || text.replace(/\D/g, '').indexOf(VP_SUPPORT_TEL.slice(3)) === -1 || text.length > VPA_NUDGE_SMS_MAX) {
     return json({ error: 'The text must name venueplay, carry the help line and an opt-out link ({stop}), have no {link}, long dash, curly quote or "free", and be under ' + VPA_NUDGE_SMS_MAX + ' characters.' }, 400);
   }
+  if (!vpaProcessSmsShapeOk(text)) return json({ error: 'The text must start "venueplay: Hi <their first name>," as Dean approved. Nothing was sent.' }, 400);
   if (!vpaSmsOn(env)) { return json({ error: 'Texts are switched off until the SMS provider is set up. Nothing was sent; it stays queued.', sms_off: true }, 503); }
   const actor = VPA_AUTOPILOT_ACTOR;
   const lock = 'process:' + step + ':' + venueId;
@@ -7172,6 +7184,7 @@ async function vpaAutopilotProcessEmail(request, env, json) {
       || text.replace(/\D/g, '').indexOf(VP_SUPPORT_TEL.slice(3)) === -1) {
     return json({ error: 'The email needs a subject, the help line and {stop}, no long dash or curly quote, venueplay in lowercase, no "free", and 20 to ' + VPA_NUDGE_TEXT_MAX + ' characters.' }, 400);
   }
+  if (!vpaProcessEmailShapeOk(text)) return json({ error: 'The email must start "Hi <their first name>," and end with the sign-off (Cheers, the account manager, venueplay.com.au) as Dean approved. Nothing was sent.' }, 400);
   if (!env.RESEND_API_KEY) return json({ error: 'No email key on this Worker. Nothing was sent; it stays queued.', held: true }, 503);
   const actor = VPA_AUTOPILOT_ACTOR;
   const lock = 'process-email:' + step + ':' + venueId;

@@ -89,6 +89,10 @@ async function main() {
     vpsAccountReady: 'vpsReadyText', vpaCardSignupReadyText: 'vpsReadyText', vhsAccountReady: 'vhsReadyText',
     vpaProspectReminderText: 'vpaReminderSmsText', vpaSendSigninLink: 'vpaSigninTextBody', vpaSigninTextSend: 'vpaSigninTextBody',
     vpaAutopilotProspectNudgeSms: 'the Mac\'s words (prospect_nudge.py adds "Need help? Call 07 5228 3667.")',
+    /* 4 Dec 2026 (row process-ready): the prospect process day6 / save3 text (behind VPA_PROSPECT_PROCESS). The Mac's words
+       (prospect_process.py HELP_SMS "Need help? Call 07 5228 3667."); the route refuses a text without the number
+       (tools/test-prospect-process.js section 4 "no help line: refused", proven in prove-checks). */
+    vpaAutopilotProcessSms: 'the Mac\'s words (prospect_process.py adds "Need help? Call 07 5228 3667."; the route refuses one without it)',
     vpaSendSms: 'the sender itself (Mobile Message, ClickSend as backup)', vpaSendStaffWelcomeSms: 'its own words (above)'
   };
   function fnAt(i) { var re = /(?:async\s+)?function\s+([A-Za-z0-9_$]+)\s*\(/g, m, last = null; while ((m = re.exec(SRC)) && m.index < i) last = m[1]; return last; }

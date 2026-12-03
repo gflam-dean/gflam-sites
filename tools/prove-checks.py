@@ -41815,6 +41815,37 @@ MUTATIONS = [
      "journey: VPA_JOURNEY_FLAG, standard_rate: VPA_STANDARD_RATE });",
      "journey: VPA_JOURNEY_FLAG });",
      "the quiet list stops carrying the standard rate at its top, so the Mac's 3-days-to-go deal line has no figure on a day nobody is quiet"),
+    # ---- 4 Dec 2026 (row process-ready, branch queue/process-ready-4dec-a7c26): Dean's approved process words, word for word through the
+    # real routes; the shape of every process text ("venueplay: Hi <name>,", nobody named) and hello@ email ("Hi <name>," ... sign-off);
+    # the account manager on the rows the Mac signs from; the self sign-up card reminders on day 15 / 23 / 30 with the 1014 deal line.
+    ('test-prospect-process.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "  if (!vpaProcessSmsShapeOk(text)) return json(",
+     "  if (false) return json(",
+     'a process text that does not start "venueplay: Hi <first name>," is sent'),
+    ('test-prospect-process.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     ", (?!it's )[a-z]/.test(String(text)); }",
+     ", [a-z]/.test(String(text)); }",
+     'a process text that names the account manager ("it\'s Harry.") after the greeting is sent (Dean 1034 item 1: texts name nobody)'),
+    ('test-prospect-process.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "  if (!vpaProcessEmailShapeOk(text)) return json(",
+     "  if (false) return json(",
+     'a hello@ process email with no "Hi <name>," first line or no sign-off is sent'),
+    ('test-prospect-process.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "  return /^Hi [^,{}\\n]{1,60},\\n\\n/.test(t) && /\\n\\nCheers,",
+     "  return /^Hi [^{}\\n]{1,60},\\n\\n/.test(t) && /\\n\\nCheers,",
+     'a hello@ process email greeting "Hi Dean,," (not Dean\'s shape) is sent'),
+    ('test-prospect-process.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "(\\nvenueplay)?\\nvenueplay\\.com\\.au$/.test(t);",
+     "(\\nvenueplay)?\\nvenueplay\\.com\\.au/.test(t);",
+     'a hello@ process email with words after its sign-off is sent'),
+    ('test-prospect-process.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "  try { r = await vpaSendSms(env, to, vpaOnbSmsWords(text, stopUrl), 'proc-' + step",
+     "  try { r = await vpaSendSms(env, to, vpaOnbSmsWords(text, stopUrl).replace('Hi ', 'Hey '), 'proc-' + step",
+     "the process text the venue gets is not Dean's approved words as the Mac sent them"),
+    ('test-prospect-process.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "  quiet.forEach((q) => { if (q.venue_id in amOf) q.account_manager = amOf[q.venue_id]; });",
+     "",
+     "the never-signed-in quiet rows lose HQ's account manager, so the Mac signs day3 / day30 / day60 with its own default"),
 ]
 
 
