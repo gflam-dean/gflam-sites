@@ -45,8 +45,36 @@ var PAIRS = [
   ['musical text-size buttons: dark A on #EFEAF2 (was on #232329, 1.16:1)', '#191420', ['ink3'], MUSICAL, 'body.light .czbtn{color:#191420;background:#EFEAF2}'],
   ['light trivia late-join line "You’ve joined at question 4. This one’s yours." (16px bold, #pStatus.late): dark text on the page (was white, 1.14:1; 3 Dec 2026)', '#191420', ['page'], PHONE, 'body.light .pstatus.late{color:var(--text,#191420)}'],
   ['light trivia "Too late, next one!" and the send errors (#pStatus.warn): dark amber #7a4f00 (was #F5A524, 1.8:1)', '#7a4f00', ['page'], PHONE, 'body.light .pstatus.warn{color:#7a4f00}'],
-  ['light trivia waiting block "You’re in" (56px) and the player name (24px bold) over the late-join wait line: dark text (was white, 1.14:1)', '#191420', ['page'], PHONE, 'body.light .vp-in .vp-h,body.light .vp-in .vp-name{color:var(--text,#191420)}']
+  ['light trivia waiting block "You’re in" (56px) and the player name (24px bold) over the late-join wait line: dark text (was white, 1.14:1)', '#191420', ['page'], PHONE, 'body.light .vp-in .vp-h,body.light .vp-in .vp-name{color:var(--text,#191420)}'],
+  // 3 Dec 2026 (row latejoin-light-b): the claim notes and ticket labels on the light bingo and musical card, measured in Chrome
+  ['light bingo "BINGO sent. The host is checking your ticket" (#vCard .pmsg.wait): bingo light text #191420 on the bingo page (was white, 1.38:1)', '#191420', ['bingo'], PHONE, 'body.light #vCard .pmsg.wait{color:var(--text,#191420)}'],
+  ['light bingo "Not a win yet. Keep playing!" (#vCard .pmsg.no): dark amber on the bingo page (was #F5A524, 1.48:1)', '#7a4f00', ['bingo'], PHONE, 'body.light #vCard .pmsg.no{color:#7a4f00}'],
+  ['light bingo how-to line (#vCard .pmsg): bingo muted on the bingo page (was #9A9AA4, 2.0:1)', '#4a4453', ['bingo'], PHONE, 'body.light #vCard .pmsg{color:var(--muted,#4a4453)}'],
+  ['light musical "Sent. The host is checking your card" and "Not yet..." (.bingonote.wait/.no on the white note): dark amber (were gold 1.61:1, #FFD9A0 1.34:1)', '#7a4f00', ['white'], PHONE, 'body.light .bingonote.wait,body.light .bingonote.no{color:#7a4f00}'],
+  ['light bingo ticket label and "5 to go" (#vCard .tklabel, .tkg): bingo muted on the white and pale pink tickets (was #8A8A95, 3.1 to 3.4:1)', '#4a4453', ['white', 'best'], PHONE, 'body.light #vCard .ticket .tklabel,body.light #vCard .ticket .tklabel .tkg{color:var(--muted,#4a4453)}'],
+  ['light bingo closest ticket "2 to go" (.ticket.best .tkg): deep pink on #FFF1F7 (was #FF1F8E, 3.28:1)', '#A80B58', ['best'], PHONE, 'body.light #vCard .ticket.best .tklabel .tkg{color:#A80B58}'],
+  ['light bingo finished-line label (.tklabel.tkdone): dark green on the tickets (was #35D07F)', '#08683f', ['white', 'best'], PHONE, 'body.light #vCard .ticket .tklabel.tkdone,body.light #vCard .ticket .tklabel.tkdone .tkg{color:#08683f}']
 ];
+BG.best = '#FFF1F7';   // the closest bingo ticket in light (play.html body.light #vCard .ticket.best): set before the table is read below
+// the dark rules these beat are still the ones shipped (dark untouched), and every new light rule carries #vCard where the dark one
+// does (an id outranks any number of classes: without it the light colour silently loses, which is how these were missed)
+show('bingo dark card notes and ticket labels unchanged (#vCard .pmsg #9A9AA4, .pmsg.no var(--roll), .pmsg.wait #fff, .tklabel #8A8A95, .best .tkg pink, .tkdone var(--win))',
+  BINGO.indexOf('#vCard .pmsg{font-size:15px;line-height:1.4;margin:12px 4px 0;min-height:0;color:#9A9AA4}') >= 0 && BINGO.indexOf('#vCard .pmsg.no{color:var(--roll)}') >= 0 && BINGO.indexOf('#vCard .pmsg.wait{color:#fff}') >= 0 &&
+  /#vCard \.ticket \.tklabel\{[^}]*color:#8A8A95/.test(BINGO) && BINGO.indexOf('#vCard .ticket.best .tklabel .tkg{color:var(--pink)}') >= 0 && BINGO.indexOf('#vCard .ticket .tklabel.tkdone,#vCard .ticket .tklabel.tkdone .tkg{color:var(--win)}') >= 0);
+show('musical dark notes unchanged (.bingonote.no #FFD9A0, .bingonote.wait gold)', MUSICAL.indexOf('.bingonote.no{border-color:rgba(245,165,36,.55);color:#FFD9A0}') >= 0 && MUSICAL.indexOf('.bingonote.wait{border-color:rgba(255,194,75,.55);color:var(--gold)}') >= 0);
+(function () {
+  // specificity, computed: each light rule must outrank the dark rule it repaints (ids, classes, elements)
+  function spec(sel) { sel = sel.replace(/:not\(([^)]*)\)/g, ' $1'); var ids = (sel.match(/#[\w-]+/g) || []).length, cls = (sel.match(/\.[\w-]+|:[\w-]+|\[[^\]]+\]/g) || []).length, el = (sel.replace(/#[\w-]+|\.[\w-]+|:[\w-]+|\[[^\]]+\]/g, ' ').match(/[a-z][\w-]*/gi) || []).length; return ids * 10000 + cls * 100 + el; }
+  [['body.light #vCard .pmsg.wait', '#vCard .pmsg.wait'], ['body.light #vCard .pmsg.no', '#vCard .pmsg.no'], ['body.light #vCard .pmsg', '#vCard .pmsg'],
+   ['body.light .bingonote.wait', '.bingonote.wait'], ['body.light .bingonote.no', '.bingonote.no'],
+   ['body.light #vCard .ticket .tklabel .tkg', '#vCard .ticket .tklabel .tkg'], ['body.light #vCard .ticket.best .tklabel .tkg', '#vCard .ticket.best .tklabel .tkg'],
+   ['body.light #vCard .ticket .tklabel.tkdone .tkg', '#vCard .ticket .tklabel.tkdone .tkg'], ['body.light #vCard .ticket.best .tklabel .tkg', 'body.light #vCard .ticket .tklabel .tkg'],
+   ['body.light #vCard .pmsg.no', 'body.light #vCard .pmsg']
+  ].forEach(function (p) { show('specificity: "' + p[0] + '" (' + spec(p[0]) + ') outranks "' + p[1] + '" (' + spec(p[1]) + ')', spec(p[0]) > spec(p[1]) && PHONE.indexOf(p[0]) >= 0); });
+  // a finished line on the closest ticket: tkdone and best tie (1,5,1): the tkdone rule must come LATER in the file
+  show('a finished line on the closest ticket stays green: the tkdone rule comes after the best rule (equal specificity, later wins)',
+    PHONE.indexOf('body.light #vCard .ticket .tklabel.tkdone .tkg{color:#08683f}') > PHONE.indexOf('body.light #vCard .ticket.best .tklabel .tkg{color:#A80B58}') && PHONE.indexOf('body.light #vCard .ticket.best .tklabel .tkg{color:#A80B58}') > 0);
+})();
 show('trivia: the waiting block still draws "You’re in" and the name as .vp-h and .vp-name inside .vp-in (what the light rule targets)', /<div class="vp-in" id="waitIn">\s*<div class="vp-tick"[\s\S]*?<\/div>\s*<div class="vp-h" id="waitHead">/.test(TRIVIA) && TRIVIA.indexOf('<div class="vp-name" id="waitName">') > TRIVIA.indexOf('<div class="vp-in" id="waitIn">'));
 show('the dark waiting block keeps white: vp-phone.css .vp-h and .vp-in .vp-name are still #fff outside body.light', /\n\.vp-h\{[^}]*color:#fff/.test(PHONE) && /\n\.vp-in \.vp-name\{[^}]*color:#fff/.test(PHONE));
 // the late-join and warn lines: the shipped dark-screen rules are still the ones this light rule must beat (white and amber), and the
