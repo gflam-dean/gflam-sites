@@ -42,13 +42,26 @@ def shown_text(t):
     return re.sub(r'<[^>]+>', ' ', t)
 
 
+def on_disk_matches():
+    try:
+        return T.render(PAGE, T.PRICE_SHOWN) == PAGE
+    except ValueError:
+        return False
+
+
 print('1. The switch and the page agree')
 ok('PRICE_SHOWN is a plain True or False on one line of the tool',
    isinstance(T.PRICE_SHOWN, bool) and len(re.findall(r'^PRICE_SHOWN = (?:True|False)$', io.open(T.__file__, encoding='utf-8').read(), re.M)) == 1)
-ok('hosts.html on disk is the variant PRICE_SHOWN names (else run: python3 tools/hosts-page-price.py --apply)', T.render(PAGE, T.PRICE_SHOWN) == PAGE, T.PRICE_SHOWN)
+ok('hosts.html on disk is the variant PRICE_SHOWN names (else run: python3 tools/hosts-page-price.py --apply)', on_disk_matches(), T.PRICE_SHOWN)
 ok('the tool writes only venueplay/hosts.html', os.path.relpath(T.PAGE, ROOT) == os.path.join('venueplay', 'hosts.html'))
 
-OFF, ON = T.render(PAGE, False), T.render(PAGE, True)
+try:
+    OFF, ON = T.render(PAGE, False), T.render(PAGE, True)
+except ValueError as e:
+    # a hand-edited cost line or description: report FAIL cleanly, never a traceback
+    print('  FAIL the page is not one of the two variants (a cost line or description was edited by hand; run: python3 tools/hosts-page-price.py --apply, or restore it)   saw: %s' % (e,))
+    print('\n0 of 1 checks passed')
+    sys.exit(1)
 
 print('2. Not shown: no figure anywhere in the source')
 ok('no dollar figure, no 2.50, no cents and no a-week figure in the page source (comments and meta included)',

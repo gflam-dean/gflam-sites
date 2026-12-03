@@ -79,6 +79,7 @@ check('the one-login card says one login covers every venue you run (no venue-ad
 check('the new card: your games, your login, worded as built (start only from your login, never locked or greyed)', /<h3>Your games, your login<\/h3><p>At each venue you pick trivia, musical bingo or both, and set your team count\. Those games start only from your login\.<\/p>/.test(H) && !/\blocked\b|greyed/i.test(TEXT));
 check('the team count answer: up any time, down from the next bill', /<summary>Can I change my team count\?<\/summary><div class="a">Yes\. Raise it any time\. A lower count starts from your next bill\.<\/div>/.test(H));
 check('it never calls a host a cost, and the host is the hero', !/no host|replace.*host|host.*cost/i.test(TEXT) && /You're the reason people come back on trivia night/.test(H));
+check('what you get is six cards in a 3 by 3 grid, so no card sits alone on the last row at 1280 (the games line is in the hero and the games card)', (H.match(/<div class="card">/g) || []).length === 6 && /\.grid\{[^}]*repeat\(3,/.test(H));
 check('trivia is named before musical bingo', TEXT.indexOf('Trivia and musical bingo') >= 0 && !/Musical bingo and trivia/.test(TEXT));
 check('"Hosted by" says the host adds it, and only a venue that adds a host switches it on', /on the TV during your games, so the room knows whose night it is\. You add them yourself\./.test(H) && !/\(the venue switches it on\)/.test(H) && /switch your Hosted by card on/.test(H));
 check('the page makes no claim about what player details are collected, held or handed over', !/collect|marketing list|held on the side|handed over|opt-in|postcode|last name|first name|belongs? to that venue|player data|player details are|only ever/i.test(TEXT.replace(/Where can I read how player details are handled\?/, '')));
@@ -98,8 +99,8 @@ check('a question line is a 44px tap on a phone', /\.q summary\{[^}]*min-height:
 check('it is public: no robots meta on the page, no X-Robots-Tag rule for /hosts in _headers, and robots.txt does not block it', !/<meta name="robots"/i.test(H) && !/^\/hosts?\b[^\n]*\n\s+X-Robots-Tag/m.test(HEADERS) && !/^Disallow:\s*\/hosts?\b/m.test(ROBOTS));
 check('no dead .free rule is left in the source', !/\.free\b/.test(H));
 check('the page has no form, so it collects nothing itself (no honeypot or bot check needed)', !/<form|<input|<textarea|<select/.test(NOCOMMENT));
-check('the header nav is the same six links as the home page', ['/play', '/#modes', '/#offer', '/#faq', '/help', '/#contact'].every(function (l) { return H.indexOf('<a href="' + l + '">') >= 0; }));
-check('the footer has the same links as the home page, with Pricing', /<a href="\/#offer">Pricing<\/a>/.test(H.slice(H.indexOf('foot-links'))));
+check('the header nav is the same six links as the home page, with Pricing pointing at What it costs on this page', ['/play', '/#modes', '#cost', '/#faq', '/help', '/#contact'].every(function (l) { return H.indexOf('<a href="' + l + '">') >= 0; }));
+check('the footer has the same links as the home page, with Pricing pointing at What it costs on this page (#cost exists)', /<a href="#cost">Pricing<\/a>/.test(H.slice(H.indexOf('foot-links'))) && (H.match(/id="cost"/g) || []).length === 1 && !/href="\/#offer"/.test(H));
 check('the Traditional Owners line and the company line are in the footer', /acknowledge the Traditional Owners/.test(H) && /Gflam Group Pty Ltd, trading as venueplay/.test(H));
 
 section('7. Listed and linked (Tue 8 Dec 2026)');
@@ -111,7 +112,7 @@ var footBad = FOOTED.filter(function (n) {
 });
 check('every public page with the shared footer links /hosts once, as "Trivia hosts", at the end of the first group of links', footBad.length === 0, footBad);
 check('the trivia theme page builder writes the same footer link, so a rebuild keeps it', /<a href="\/#modes">Game modes<\/a><span class="dot" aria-hidden="true"> · <\/span><a href="\/hosts">Trivia hosts<\/a><\/span>/.test(THEMES));
-check('/help has one plain line for hosts, outside the hidden panels, linking /hosts as a 44px tap', /<p class="host-way">Run trivia nights as a host\? <a href="\/hosts">See venueplay for trivia hosts<\/a><\/p>\s*<p class="pick-hint"/.test(HELP) && /\.host-way a\{[^}]*min-height:44px/.test(HELP) && HELP.indexOf('class="host-way"') < HELP.indexOf('<section class="panels">'));
+check('/help has one plain line for hosts, outside the hidden panels, linking /hosts as a 44px tap', /<p class="host-way">Run trivia nights as a host\? <a href="\/hosts">See how it works for hosts<\/a><\/p>\s*<p class="pick-hint"/.test(HELP) && /\.host-way a\{[^}]*min-height:44px/.test(HELP) && HELP.indexOf('class="host-way"') < HELP.indexOf('<section class="panels">'));
 check('/host goes to /hosts (301, exact address only, so /host-signup is untouched)', /^\/host  \/hosts  301$/m.test(REDIR) && !/^\/host[-*:\/]/m.test(REDIR));
 print(''); print((bad ? 'FAILED ' + bad + ' of ' + ran : 'ALL ' + ran + ' CHECKS PASSED'));
 if (bad) throw new Error('failed');

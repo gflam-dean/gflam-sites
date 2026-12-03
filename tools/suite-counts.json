@@ -2872,7 +2872,7 @@
   "counted_by": "lines"
  },
  "tools/test-host-recruit-page.js": {
-  "checks": 63,
+  "checks": 64,
   "counted_by": "lines"
  },
  "tools/test-first60-850-1-trynow.js": {
