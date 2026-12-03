@@ -99,6 +99,7 @@
   "anything a venue may collect, it may also download (33 checks)",
   "archiving starts the purge clock and reactivating clears it",
   "assess() on the paid path matches the Anisimoff tables; the gate offers free entry, never a paid game, where the state says no",
+ "behind VPA_PROSPECT_PROCESS exactly 1: off, the process routes are the unknown-route 404 and the card reminders and the 2-day last-day email are as before; on, no card reminder to a prospect we set up and a self sign-up is reminded on day 15, one week left and the last day, the quiet list carries the signed-in first-month rows with their own offer rate, the day6 and save3 text goes once ever, in the send window, with a price only from their own deal, save3 counts as warned before the pause, a cancelling venue is told 3 days before its last day, a prospect HQ set up by hand gets the hello@ email and a first-month cancel with no card its month-ends note 3 days before",
   "billing-emails.test.js",
   "billing-hosts.test.js",
   "billing-resecure-hq.test.js",

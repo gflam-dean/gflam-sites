@@ -521,7 +521,7 @@ step(function () {
     ok('a day27 email goes (200)', r.status === 200 && nonAlert().length === 1, r.status + ' ' + r.body.slice(0, 160));
     ok('the Worker adds NO link-days sentence to it ("This link is available for N days, until ...", "expires in N days", 90): its only "expires" is the 3 days the Mac wrote',
        !/available for \d+ days?|link is available|\{days\}|\b90\b/i.test(m.html || '') && /expires in 3 days/.test(m.html || '') && !/expires in (?!3 days)\d+/.test(m.html || ''), (m.html || '').slice(-400));
-    ok('ONE opt-out only: the words already carry the venue\'s own stop link, so the Worker adds no second "Stop these reminders" footer line', !/Stop these reminders/.test(m.html || '') && (m.html || '').indexOf('/stop/' + TOKEN) >= 0, (m.html || '').slice(-600));
+    ok('ONE opt-out only: the words already carry the venue\'s own stop link (INBOX 1057: shown as the one "Stop these reminders" link), so the Worker adds no second "Stop these reminders" footer line', ((m.html || '').match(/Stop these reminders/g) || []).length === 1 && ((m.html || '').match(/\/stop\//g) || []).length === 1 && new RegExp('<a href="[^"]*/stop/' + TOKEN + '"[^>]*>Stop these reminders</a>').test(m.html || '') && !/Not for you\?/.test(m.html || ''), (m.html || '').slice(-600));
     ok('INBOX 857: the day27 email does NOT carry the junk line (day3 only, as asked)', !/junk or spam/i.test(m.html || '') && !/junk or spam/i.test(m.text || ''), (m.html || '').slice(-300));
     ok('...the button line is still there, and the link carries the day-27 tag /e7', /The button opens your own account and nothing else\./.test(m.html || '') && /\/s\/[A-Z0-9]{12}\/e7/.test(m.html || ''), (m.html || '').slice(-500));
     reset(); stubSendPath();
