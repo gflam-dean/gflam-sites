@@ -27,8 +27,8 @@
   body{ min-height:100dvh; display:flex; flex-direction:column; }
   main{ flex:1; display:flex; align-items:center; }
   main .sec{ padding:20px 0; width:100%; }
-  #qpWait,#qpPhone,#qpCode,#qpGames,#qpTry,#qpChoices{ display:none; }
-  #qpWait.on,#qpPhone.on,#qpCode.on,#qpGames.on,#qpTry.on,#qpChoices.on{ display:block; }
+  #qpWait,#qpPhone,#qpCode,#qpGames,#qpChoices{ display:none; }
+  #qpWait.on,#qpPhone.on,#qpCode.on,#qpGames.on,#qpChoices.on{ display:block; }
   .narrow{ max-width:640px; margin:0 auto; }
   .stack .btn{ display:flex; width:100%; margin:0 0 12px; padding:16px; }
   .stack .btn:last-child{ margin-bottom:0; }
@@ -43,7 +43,6 @@
   #qpStage iframe{ position:absolute; border:0; }
   #qpStage.tv iframe.screen{ left:0; right:0; top:0; bottom:0; margin:auto; width:min(100vw, calc(100dvh * 16 / 9)); height:min(100dvh, calc(100vw * 9 / 16)); }
   #qpStage.ph iframe.screen{ inset:0; width:100%; height:100%; }
-  #qpStage.mu iframe.screen{ top:0; bottom:0; left:0; right:0; margin:0 auto; width:min(100vw, 480px); height:100%; }   /* the musical trial: the phone card, phone wide on a laptop */
   iframe.driver{ left:-10px; top:-10px; width:1px; height:1px; opacity:0; pointer-events:none; }
   [hidden]{ display:none !important; }   /* the website's .success.show would otherwise show the thank-you before it is earned */
   @media (max-height:700px){ .nav{ height:52px; } .st-h{ font-size:var(--fs-lg); line-height:1.1; margin-bottom:6px; } .st-p{ margin-bottom:8px; } .st-kind-opt span{ min-height:44px; } .st-kind{ gap:8px; } #qpGamesGo{ margin-top:12px; padding:12px; } .stack .btn{ padding:12px; margin-bottom:8px; } .form-shell{ padding:20px; } main .sec{ padding:0; } }
@@ -86,14 +85,8 @@
     <h2 class="st-h">What games do you run now?</h2>
     <p class="st-p">Tap all that apply.</p>
     <div class="st-kind" id="qpChips" role="group" aria-label="Games you run now"></div>
-    <p class="st-small" style="text-align:left">We'll show you how each one works on venueplay.</p>
+    <p class="st-small" style="text-align:left">Let's start with a quick game of trivia.</p>
     <button class="btn btn-primary" type="button" id="qpGamesGo">Next</button>
-  </div></div></div></section>
-
-  <section class="sec" id="qpTry"><div class="wrap narrow"><div class="form-shell"><div class="inner">
-    <h2 class="st-h" id="qpTryHead">Which would you like to try?</h2>
-    <p class="st-p" id="qpTrySub">Tap one to play it.</p>
-    <div class="stack" id="qpTryList" style="margin-top:18px"></div>
   </div></div></div></section>
 
   <section class="sec" id="qpChoices"><div class="wrap narrow"><div class="form-shell"><div class="inner">
@@ -132,7 +125,7 @@
   function touch(){ try{ return ("ontouchstart" in window) || (navigator.maxTouchPoints||0)>0; }catch(e){ return false; } }
   S.device=VPDemo.deviceKind(window.innerWidth, window.innerHeight, touch());
   (function(){ var m=/[?&]device=(phone|tablet|computer)(&|$)/.exec(location.search); if(m) S.device=m[1]; })();   // for the suites and the local preview
-  var SECTIONS=["qpWait","qpPhone","qpCode","qpGames","qpTry","qpChoices"];
+  var SECTIONS=["qpWait","qpPhone","qpCode","qpGames","qpChoices"];
   function show(id){ document.body.classList.remove("playing"); SECTIONS.forEach(function(s){ $(s).classList.toggle("on", s===id); }); window.scrollTo(0,0); }
   function mobileShow(p){ p=String(p||"").replace(/[^0-9]/g,""); if(/^614\d{8}$/.test(p)) p="0"+p.slice(2); return /^04\d{8}$/.test(p) ? p.slice(0,4)+" "+p.slice(4,7)+" "+p.slice(7) : ""; }
   /* What the real join screen is pre-filled with: first name and mobile. NEVER the login's address: a quick-game login has none of its own. */
@@ -169,10 +162,8 @@
   }
   function run(step){
     QSTEP=step;
-    if(step==="demo" && S.tryGame==="musical") return playMusical();   // Jobs 411: one screen, so no "Where would you like to play?"
     if(step==="demo") return needsChoice() ? chooser() : playOnBigScreen();
     if(step==="games") return games();
-    if(step==="try") return tryStep();
     return choices();
   }
   function after(){ run(VPQuick.next(QSTEP)); }
@@ -204,14 +195,6 @@
     /* Nobody has joined after a while (a laptop visitor with no phone to hand): a quiet way on. The demo console starts itself only when a same-origin page frames it (as here, with one player expected); a real console never does. */
     skipT=setTimeout(function(){ var a=$("qpSkip"); if(a && document.body.classList.contains("playing")) a.hidden=false; }, VPQuick.cfg.SKIP_AFTER_MS||90000);
   }
-  /* THE MUSICAL BINGO TRIAL (Jobs 411; VPQuick.cfg.MUSICAL_TRY): the real musical phone on its own round, joined to nothing,
-     no sound, the song titles shown. No hidden console and no room: nothing to start, nothing billed, no text sent. */
-  function playMusical(){
-    S.plan={ musical:true }; driver=null;
-    document.body.classList.add("playing"); stage.className="mu"; stage.innerHTML="";
-    stage.appendChild(frame("/app/musical/play.html?demo=try", "screen", "Your musical bingo card"));
-    /* No skip link over it: at the foot of a phone it would sit on "I've got a line". The round ends itself in about two minutes. */
-  }
   $("qpSkip").addEventListener("click", function(e){ e.preventDefault(); qtrack("skipped_game"); endDemo(); });
   $("qpOnPhone").addEventListener("click", function(){          // a phone, no big screen: the real trivia phone screen does the lot
     S.plan={ player:true, driver:true, phoneOnly:true };
@@ -231,7 +214,6 @@
   window.addEventListener("message", function(e){
     if(e.origin!==location.origin || !e.data || e.data.vpDemo!==true || e.data.cmd) return;
     var d=e.data;
-    if(d.game==="musical"){ if(d.status==="done" && S.plan && S.plan.musical){ S.plan=null; setTimeout(endDemo, 8000); } return; }   // the win (or time's up) first, then on; no trivia funnel step
     if(d.joinCode) S.joinCode=d.joinCode;
     if(skipT && (d.joined>=1 || d.status==="question")){ clearTimeout(skipT); skipT=null; $("qpSkip").hidden=true; }
     if(d.joinCode && d.status!=="setup" && S.plan && S.plan.player) playerFrame(d.joinCode);
@@ -264,23 +246,6 @@
       try{ save=Promise.resolve(VP.saveSettings(S.venueId, { setup_answers:ans })).then(function(){ return true; }, function(){ return false; }); }catch(e){}
       save.then(function(ok){ try{ localStorage.setItem("vpqGames-"+S.venueId, "1"); }catch(e){} qtrack("games_answered"); after(); });
     };
-  }
-
-  /* ---- which would you like to try? (Jobs 410): only a game with a quick demo can be tapped; the rest say Coming soon ---- */
-  function tryStep(){
-    var W=VPQuick.cfg.WORDS, box=$("qpTryList"); box.innerHTML="";
-    $("qpTryHead").textContent=W.TRY_HEAD; $("qpTrySub").textContent=W.TRY_SUB;
-    (VPQuick.cfg.TRY_GAMES||[]).forEach(function(g){
-      var b=document.createElement("button"); b.type="button"; b.id="qpTry-"+g[0];
-      if(g[2]==="live"){
-        b.className="btn btn-primary"; b.textContent=g[1];
-        b.addEventListener("click", function(){ S.tryGame=g[0]; try{ localStorage.setItem("vpqTry-"+S.venueId, g[0]); }catch(e){} after(); });
-      } else {
-        b.className="btn btn-ghost"; b.disabled=true; b.setAttribute("aria-disabled","true"); b.textContent=g[1]+": "+W.SOON;
-      }
-      box.appendChild(b);
-    });
-    show("qpTry");
   }
 
   /* ---- the choices ---- */

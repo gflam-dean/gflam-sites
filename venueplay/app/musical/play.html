@@ -1757,7 +1757,8 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
      is not at a licensed venue). Joined to nothing: no Worker, no room, no card fetch, no PIN, no feedback post, no marks
      kept. The claim is checked here with the page's own checkPattern(). When it is over it tells the quick game page
      ({vpDemo:true, game:"musical", status:"done"}, same origin only). OFF unless a page opens it with ?demo=try:
-     the quick game offers it only when VPQuick.cfg.MUSICAL_TRY is on, and it runs only inside a frame
+     no page frames it now (3 Dec, INBOX 1076 item 5: the quick game goes straight to trivia, its MUSICAL_TRY switch
+     and "Which would you like to try?" step are gone), and it runs only inside a frame
      (window.parent!==window): opened directly it is the normal page. */
   var VP_TRY = VP_TRY_FRAMED && typeof VPMusicalTry==="object";   // VP_TRY_FRAMED: the one framed ?demo=try test, at the top of the page
   if(VP_TRY){
