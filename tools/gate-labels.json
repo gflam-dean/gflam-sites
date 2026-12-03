@@ -248,6 +248,7 @@
   "host.html takes its names from the same place, so they cannot drift",
   "hosted-by-in-chrome.test.py",
   "hosted-by-plan-tv-in-chrome.test.py",
+  "hosts-page-price.test.py",
   "hq-contact-rule.test.js",
   "hq-feedback-in-chrome.test.py",
   "hq-host-billing-in-chrome.test.py",
