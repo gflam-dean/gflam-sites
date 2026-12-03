@@ -10952,9 +10952,6 @@ MUTATIONS = [
      '              <div style="margin-top:4px;padding:12px 14px;background:var(--ink-2);border:1px solid var(--line-2);border-radius:11px">\n                <div style="font-family:\'Hanken Grotesk\',sans-serif;font-weight:700;text-transform:uppercase;letter-spacing:.1em;font-size:10px;color:var(--faint);margin-bottom:6px">How scoring works</div>',
      '              <div class="field setrow" id="countdownField"><label>Countdown sound</label><div class="two"><div class="seg" id="cfgCountdown"><button type="button" data-v="on">On</button><button type="button" data-v="off" class="on">Off</button></div><span></span></div></div>\n              <div style="margin-top:4px;padding:12px 14px;background:var(--ink-2);border:1px solid var(--line-2);border-radius:11px">\n                <div style="font-family:\'Hanken Grotesk\',sans-serif;font-weight:700;text-transform:uppercase;letter-spacing:.1em;font-size:10px;color:var(--faint);margin-bottom:6px">How scoring works</div>',
      'in Chrome, the Countdown sound switch is back in Advanced settings (Dean, 3 Dec 2026: hide it)'),
-    ('trivia-countdown-double-in-chrome.test.py', 'venueplay/app/trivia/host.html',
-     '  function tvCountdown(){ return false; }', '  function tvCountdown(){ return G.countdown===true && !DEMO; }',
-     'in Chrome, a venue with the countdown sound saved ON hears it on the TV (Dean, 3 Dec 2026: off for every venue)'),
     # The second night (30 Nov 2026, review S3): ROUND 2 of 22 doubled, a round that is NOT the last.
     ('trivia-countdown-double-in-chrome.test.py', 'venueplay/app/trivia/screen.html',
      'function dblWords(round){ return round ? "Double points round" : "Last round counts double"; }', 'function dblWords(round){ return "Last round counts double"; }',

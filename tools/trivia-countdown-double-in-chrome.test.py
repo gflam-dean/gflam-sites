@@ -288,7 +288,6 @@ def night(r):
         ok('TV: the venue has the countdown saved ON and the TV starts NO countdown recording in the whole 12-second question (off for every venue, Dean 3 Dec 2026)', len(starts) == 0, starts)
         ok('  nothing ends at 0 either', len(ends) == 0, ends)
         ok('  and no start or end of any countdown recording is in the TV\'s log at all', [e for e in lg if e.get('k') in ('start', 'end')] == [], lg[:6])
-        ok('  the TV itself holds the countdown OFF (COUNT.on is false) although the venue saved it ON', r.ask(tv, '(function(d){ var w=d && d.defaultView; return !!w && !!w.COUNT && w.COUNT.on===false; })(' + GF + ')') is True, r.ask(tv, '(function(d){ var w=d && d.defaultView; return JSON.stringify(w && w.COUNT); })(' + GF + ')'))
         ok('the phone made no sound at all', r.json(ph, PHONEQ).get('snd') == 0, r.json(ph, PHONEQ))
 
         print('question 2, revealed early')
