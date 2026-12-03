@@ -194,7 +194,7 @@ async function main() {
   vpaRenderProspectReminder(ENV, R).then(function (x) { RAW += x.html; roff = visible(x.html); });
   vpaRenderProspectReminder(ENV, clone(R, { offerRate: 3 })).then(function (x) { RAW += x.html; rstd = visible(x.html); }); drain();
   check('the reminder: it pauses, the games switch off, the TV keeps its ads, and the offer price goes with the pause; never 5 days',
-    roff.indexOf('Your account pauses: your games switch off and your TV keeps showing your ads. Nothing is lost, and adding a card switches it all back on.') !== -1 && roff.indexOf('That price ends with the pause') !== -1 && roff.indexOf('5 days') === -1, roff && roff.slice(0, 900));
+    roff.indexOf('Your account pauses: your games switch off and your TV keeps showing your ads. Nothing is lost, and adding a card switches it all back on.') !== -1 && roff.indexOf('You started your first month in time for $2.50 a player. Add your card by Wed 2 December to keep it. A card added after that is at $3.00 a player.') !== -1 && roff.indexOf('5 days') === -1, roff && roff.slice(0, 900));
   check('a venue not on an offer hears neither: it pauses, and a card switches it back on', rstd.indexOf('Your account pauses. Nothing is lost, and adding a card switches it all back on.') !== -1 && !/offer|5 days/.test(rstd.replace(/Unsubscribe[\s\S]*$/, '')), rstd && rstd.slice(0, 700));
   check('no raw IF tags or tokens are left in any of them (the html, comments included)', RAW.length > 5000 && !/IF:|ENDIF|\{\{/.test(RAW));
 

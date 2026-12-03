@@ -290,6 +290,7 @@ var NOV5 = bms(2026, 11, 5, 10, 0), NOV9 = bms(2026, 11, 9, 10, 0), NOV11 = bms(
   var qr2 = await withClock(DEC_FIRST, function () { return call('/autopilot/prospects/quiet', undefined, AP, 'GET'); });
   var qp2 = ((qr2.body && qr2.body.prospects) || []).filter(function (p) { return p.venue_id === Q.v.id; })[0] || {};
   check('once the day has passed: offer_open false and no sentence', qp2.offer_open === false && qp2.offer_words === '', qp2);
+  check('the quiet list also carries the standard rate at its top, for the Mac\'s deal line (INBOX 1014), equal to the rate every row carries', qr2.body && qr2.body.standard_rate === 3 && qp2.standard_rate === 3, qr2.body && qr2.body.standard_rate);
   var Q1 = await setupAt(NOV5, { name: 'Got It Hotel', offer_code: 'OFFER-NOV-2026' }), Q2 = await setupAt(NOV5, { name: 'Missed It Hotel', offer_code: 'OFFER-NOV-2026' });
   await signInAt(Q1, bms(2026, 11, 29, 10, 0)); await signInAt(Q2, bms(2026, 12, 2, 10, 0));
   check('signed in: the rate they got, "$2.50 a player, first sign-in by 30 November" / "$3.00 a player, first sign-in after 30 November"',
