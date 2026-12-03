@@ -86,7 +86,7 @@
 /* The build stamp every other Worker carries. Without it deploy-worker.py refuses to ship
    this file, which is why the SMS hook had been pasted by hand and nothing could say which
    version was running. */
-const BUILD = '29 Nov 2026, 11:57 · 23efe983';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '3 Dec 2026, 17:18 · 4fb7ba16';   // tools/stamp-workers.py, do not edit by hand
 
 const FIVE_MINUTES_SECONDS = 60 * 5;
 
