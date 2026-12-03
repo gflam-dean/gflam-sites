@@ -15,8 +15,8 @@ game Worker in jsc, which now saves game_prefs as the SQL does, merged) and chec
       before time up), then ONE end at 0; the phone is silent (real recordings since 30 Nov 2026)
     - question 2 revealed early: the recording never starts, nothing at 0
     - before question 11 the round intro: "Round 2" with "Double points" under it, about 2.6 seconds, no clock, no
-      sound; then question 11 with the pink label LEFT of "Question 11 of 12" (same size, sentence case), flashing
-      3 times then steady; the LAST round keeps Dean's 11 Nov words "Last round counts double" (TV) and COUNTS DOUBLE (console),
+      sound; then question 11 with the pink label LEFT of "Question 11 of 12" (same size, sentence case), steady from
+      the first frame (Dean, 3 Dec 2026: no white flash); the phone's label has the TV's look (pink, white words); the LAST round keeps Dean's 11 Nov words "Last round counts double" (TV) and COUNTS DOUBLE (console),
       the phone says "Counts double" (Dean, 30 Nov 2026: "Double points round" only for a round other than the last, on the
       TV and console; the phone keeps "Counts double"); the ring beats in the last three seconds
     - BOTH leaderboards are really due under that intro (1 Dec 2026): round 1's scores are written into the rig (it has no
@@ -143,7 +143,7 @@ def frame_style(r, sid, css):
 
 
 VIEW = '(function(){var v=["vNoRoom","vJoin","vWait","vQ","vRes","vFinal"];for(var i=0;i<v.length;i++){var e=document.getElementById(v[i]);if(e&&!e.classList.contains("hidden"))return v[i];}return "";})()'
-PHONEQ = '(function(){ var c=document.getElementById("pqCount"), b=c && c.querySelector(".dblpts"); var r=b?b.getBoundingClientRect():null; return { badge: b ? b.textContent : null, right: r ? r.right : 0, W: innerWidth, sw: document.documentElement.scrollWidth, snd: (window.__snd||[]).length }; })()'
+PHONEQ = '(function(){ var c=document.getElementById("pqCount"), b=c && c.querySelector(".dblpts"); var r=b?b.getBoundingClientRect():null; var cs=b?getComputedStyle(b):null; return { badge: b ? b.textContent : null, right: r ? r.right : 0, W: innerWidth, bg: cs ? cs.backgroundColor : "", fg: cs ? cs.color : "", rad: cs ? parseFloat(cs.borderTopLeftRadius) : 99, anim: cs ? cs.animationName : "", fs: cs ? parseFloat(cs.fontSize) : 0, fw: cs ? cs.fontWeight : "", sw: document.documentElement.scrollWidth, snd: (window.__snd||[]).length }; })()'
 
 
 def btn(r, sid, text, click=False, secs=25):
@@ -368,23 +368,17 @@ def night(r):
         q = r.json(tv, TVQ)
         ok('  the intro is gone', q.get('intro') is False, q)
         ok('TV: the LAST round keeps "Last round counts double" on the question (Dean, 30 Nov 2026: "Double points round" is for a round other than the last)', q.get('badge') == 'Last round counts double', q)
-        ok('  it flashes 3 times as the question goes up', q.get('anim') == 'dblflash' and q.get('iters') == '3', [q.get('anim'), q.get('iters')])
+        ok('  it is steady as the question goes up: no flash, never white (Dean, 3 Dec 2026, INBOX 1076 (2))', q.get('anim') == 'none' and q.get('bg') == PINK and q.get('fg') == 'rgb(255, 255, 255)', [q.get('anim'), q.get('bg'), q.get('fg')])
         ok('  nothing was played during the intro', len(played(q.get('log') or [])) == lg0, played(q.get('log') or [])[lg0:])
         ok('the phone says "Counts double" (Dean, 30 Nov 2026: the phone keeps it)', r.until(ph, '(function(){ var b=document.querySelector("#pqCount .dblpts"); return !!b && b.textContent==="Counts double"; })()', 15) is True, r.ask(ph, 'JSON.stringify(' + PHONEQ + ')'))
         p = r.json(ph, PHONEQ)
+        ok('phone 390: the label has the TV\'s look: venueplay pink, white words, a plain rectangle, steady, large bold (Dean, 3 Dec 2026)',
+           p.get('bg') == PINK and p.get('fg') == 'rgb(255, 255, 255)' and p.get('rad', 99) < 12 and p.get('anim') == 'none' and p.get('fs', 0) >= 18.66 and p.get('fw') == '800', p)
         ok('phone 390: the badge fits on the screen, no sideways scroll', p.get('right', 999) <= p.get('W', 0) and p.get('sw', 999) <= p.get('W', 0), p)
         shot(r, ph, 'phone-double-round-390.jpg')
         ok('the console says it too: COUNTS DOUBLE on the question line (the last round)', r.ask(host, '[].some.call(document.querySelectorAll(".qmeta b"),function(b){ return b.textContent==="COUNTS DOUBLE"; })') is True, '')
-        time.sleep(2.0)   # the three flashes (1.5 s) are over before the colours are read
         line_checks('TV 1920', r.json(tv, TVQ))
         shot(r, tv, 'tv-double-round-1920.jpg')
-        for i, at in enumerate(('0.02', '0.25', '0.42')):
-            # a new animation name, or Chrome keeps the finished flash and the still shows the steady label (design review R2)
-            frame_style(r, tv, '@keyframes dblflashStill{0%%,100%%{background:#FF1F8E;color:#fff}50%%{background:#fff;color:#FF1F8E}}'
-                               '.dblpts.flash{animation:dblflashStill .5s ease-in-out 3 both!important;animation-play-state:paused!important;animation-delay:-%ss!important}' % at)
-            shot(r, tv, 'tv-flash-frame-%d-1920.jpg' % (i + 1))
-        frame_style(r, tv, '')
-        time.sleep(1.6)   # taking the still's style away starts the flash again: read the colours once it is over
         resize(r, tv, 1280, 720)
         line_checks('TV 1280', r.json(tv, TVQ))
         shot(r, tv, 'tv-double-round-1280.jpg')
@@ -527,7 +521,7 @@ def night_round2(r):
         ok('round 2:   not sooner than 2 seconds and not later than 5', 2.0 <= took <= 5.0, took)
         q = r.json(tv, TVQ)
         ok('round 2: TV says exactly "Double points round" on question 11 (Dean, 30 Nov 2026: a round other than the last)', q.get('badge') == 'Double points round' and q.get('intro') is False, q)
-        ok('round 2:   it flashes 3 times as the question goes up', q.get('anim') == 'dblflash' and q.get('iters') == '3', [q.get('anim'), q.get('iters')])
+        ok('round 2:   steady as the question goes up: no flash, never white (Dean, 3 Dec 2026)', q.get('anim') == 'none' and q.get('bg') == PINK and q.get('fg') == 'rgb(255, 255, 255)', [q.get('anim'), q.get('bg'), q.get('fg')])
         ok('round 2:   nothing was played during the intro', len(played(q.get('log') or [])) == lg0, played(q.get('log') or [])[lg0:])
         ok('round 2: the console says "Double points round" on the question line, not COUNTS DOUBLE', r.until(host, CONSOLE_TAG + '==="Double points round"', 10) is True, r.ask(host, CONSOLE_TAG))
         ok('round 2: the phone says "Counts double" (the phone keeps it, Dean 30 Nov 2026)', r.until(ph, '(function(x){ return x.badge==="Counts double"; })(' + PHQ + ')', 15) is True, r.ask(ph, 'JSON.stringify(' + PHQ + ')'))

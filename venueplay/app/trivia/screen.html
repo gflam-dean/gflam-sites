@@ -331,8 +331,9 @@
   @keyframes pulse{0%,100%{opacity:1}50%{opacity:.55}}
   /* THE DOUBLE POINTS LABEL (Dean, 9 Nov 2026): the venueplay pink with white words, sentence case, a plain
      rectangle (no pill), LEFT on the line under the answers with "Question N of M" on the RIGHT, both the same
-     size. It flashes 3 times on every question of the double round, then stays steady (Dean picked this, look A,
-     9 Nov 2026; the band of look B is gone: it covered the answers). A whole round on double also gets the round
+     size. Steady from the first frame: it used to flash white 3 times as each question went up (look A, 9 Nov 2026),
+     and Dean saw it flash and said no white flash (3 Dec 2026, INBOX 1076 (2)). The phone has the same look.
+     The band of look B is gone: it covered the answers. A whole round on double also gets the round
      intro below before its first question. */
   .qround .dblslot:empty{display:none}
   .layer.qgrid:not(.pic) .qround{left:8.9cqw;right:8.9cqw;display:flex;justify-content:space-between;align-items:center;min-height:2.7cqw;margin-top:.4cqw}   /* the count never jumps when the label comes and goes */
@@ -341,8 +342,6 @@
   .dblpts{display:inline-block;padding:.35cqw 1cqw;border-radius:.35cqw;background:var(--pink);color:#fff;font-size:1.6cqw;line-height:1.2;
     font-family:'Hanken Grotesk',sans-serif;font-weight:800;letter-spacing:0;text-transform:none;white-space:nowrap}
   .layer.pic .dblpts{font-size:1.15cqw}
-  .dblpts.flash{animation:dblflash .5s ease-in-out 3}
-  @keyframes dblflash{0%,100%{background:var(--pink);color:#fff}50%{background:#fff;color:var(--pink)}}
   /* THE ROUND INTRO (Dean, 9 Nov 2026): before the first question of a double points round, while no clock runs,
      a big "Round 3" (the real number) with "Double points" under it at the bottom, about 2.5 seconds, then the
      question. A punch in, then still. The console waits for it before it asks the question. */
@@ -356,7 +355,7 @@
   @keyframes riUp{0%{transform:translateY(3cqw);opacity:0}100%{transform:translateY(0);opacity:1}}
   .ringwrap.urgent{animation:ringBeat .333s ease-in-out infinite}
   @keyframes ringBeat{0%,100%{transform:scale(1)}40%{transform:scale(1.07)}}
-  @media (prefers-reduced-motion:reduce){.dblpts.flash,.rintro.show .ri-round,.rintro.show .ri-sub,.ringwrap.urgent{animation:none}}
+  @media (prefers-reduced-motion:reduce){.rintro.show .ri-round,.rintro.show .ri-sub,.ringwrap.urgent{animation:none}}
 </style>
 <link rel="stylesheet" href="/app/vp-tvsafe.css">   <!-- every TV screen inside a 5% title-safe margin (INBOX 287.1, 12 Nov 2026) -->
 <script src="/app/vp-tvgame.js"></script>   <!-- the game name and the join screen, shared by the game walls (4 Nov 2026) -->
@@ -1125,13 +1124,13 @@
     if(ringTimer && curQ && state.phase==="question"){ stopRing(); ringTimer=setInterval(tickRing, COUNT.on ? 100 : 300); }
   }
   function dblWords(round){ return round ? "Double points round" : "Last round counts double"; }   // a doubled ROUND other than the last: Dean's words of 30 Nov 2026 (option a; the console sends dround 0 for the last round); the last round and "the last N questions" keep his 11 Nov words (INBOX 168/170 item 4b)
-  /* The label in its slot, left of "Question N of M". live: a question just put up (the reveal never flashes). */
+  /* The label in its slot, left of "Question N of M". Always steady, never a flash (Dean, 3 Dec 2026, INBOX 1076 (2));
+     live (a question just put up, or the answer screen) no longer changes how it looks. */
   function paintDouble(slot, on, round, live){
     if(!slot) return;
     slot.innerHTML="";
     if(!on) return;
     var dp=document.createElement("span"); dp.className="dblpts"; dp.textContent=dblWords(round); slot.appendChild(dp);
-    if(live) dp.classList.add("flash");   // 3 flashes, then steady: never through the whole question
   }
   /* THE ROUND INTRO: the console sends "roundintro" before the first question of a double points round and
      asks the question about 2.6 seconds later. Silent, no clock. Any other screen ends it (show). */

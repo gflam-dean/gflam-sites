@@ -1752,7 +1752,7 @@
   "counted_by": "lines"
  },
  "tools/test-trivia-countdown-double.js": {
-  "checks": 127,
+  "checks": 133,
   "counted_by": "lines"
  },
  "tools/test-trivia-live-fixes-6nov.js": {
@@ -1992,7 +1992,7 @@
   "counted_by": "lines"
  },
  "tools/trivia-countdown-double-in-chrome.test.py": {
-  "checks": 117,
+  "checks": 118,
   "counted_by": "lines"
  },
  "tools/trivia-demo-phone-in-chrome.test.py": {
