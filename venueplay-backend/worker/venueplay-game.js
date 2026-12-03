@@ -145,7 +145,7 @@
  * crypto.getRandomValues / crypto.subtle. Australian English throughout.
  * ----------------------------------------------------------------------------
  */
-const BUILD = '3 Dec 2026, 17:18 · b460b58e';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '3 Dec 2026, 18:22 · 2da4b481';   // tools/stamp-workers.py, do not edit by hand
 /* The regulated bingo code (VP-DRAW, venueplay-backend/worker/vp-draw.js) and the hash of its manifest
    (tools/regulated-manifest.json). Both on /health. tools/regulated.py writes this line; never by hand. */
 const VP_DRAW_MANIFEST = '5a38cc075ab78ca7f8454df47914fc862b204b86c0bdd44471bd7a7f1001f244';
@@ -1223,6 +1223,19 @@ function venueLocalHour(tz) {
       timeZone: 'Australia/Brisbane', hour: 'numeric', hour12: false,
     }).format(new Date()), 10);
   }
+}
+
+/* The venue's own calendar day, "YYYY-MM-DD", for an instant (INBOX 1077, 3 Dec 2026: every date a venue sees is on
+   its own clock, daylight saving included). Same fallback as venueLocalHour: no zone is Brisbane's; a zone that
+   cannot be read is Brisbane's day too, which is what the callers showed before. */
+function venueLocalYmd(ms, tz) {
+  try {
+    const o = {};
+    new Intl.DateTimeFormat('en-CA', { timeZone: tz || 'Australia/Brisbane', year: 'numeric', month: '2-digit', day: '2-digit' })
+      .formatToParts(new Date(ms)).forEach(function (p) { o[p.type] = p.value; });
+    if (/^\d{4}$/.test(o.year || '') && /^\d{2}$/.test(o.month || '') && /^\d{2}$/.test(o.day || '')) return o.year + '-' + o.month + '-' + o.day;
+  } catch (e) { /* below */ }
+  return new Date(ms + 10 * 3600 * 1000).toISOString().slice(0, 10);
 }
 
 /* atLocal3am: the nightly run. It closes EVERY unended session at a venue whose own
@@ -6386,14 +6399,15 @@ async function handleScreen(request, env, json) {
      The extra lookup happens ONLY when there is no screen row. This endpoint is the
      single most-called thing in the product, every TV every thirty seconds, and the
      ordinary path must not pay for a case that is rare by definition. */
-  let name = '', joinCode = '', venueIsReal = !!cfg;
+  let name = '', joinCode = '', venueTz = '', venueIsReal = !!cfg;
   if (!cfg) {
     const v0 = await sbGet(env, 'vp_venues',
-      'slug=eq.' + enc(slug) + '&select=name,join_code&limit=1').catch(() => null);
+      'slug=eq.' + enc(slug) + '&select=name,join_code,timezone&limit=1').catch(() => null);
     if (v0 && v0[0]) {
       venueIsReal = true;
       name = v0[0].name || '';
       joinCode = v0[0].join_code || '';
+      venueTz = v0[0].timezone || '';
     }
   }
   /* The venue's game nights for the What's on slide (Dean, 6 Nov 2026: "list our game nights too"), from its setup
@@ -6405,8 +6419,9 @@ async function handleScreen(request, env, json) {
     : Promise.resolve(null);
   if (cfg && cfg.venue_id) {
     const v = await sbGet(env, 'vp_venues',
-      'id=eq.' + enc(cfg.venue_id) + '&select=name,join_code&limit=1').catch(() => null);
+      'id=eq.' + enc(cfg.venue_id) + '&select=name,join_code,timezone&limit=1').catch(() => null);
     name = (v && v[0] && v[0].name) || '';
+    venueTz = (v && v[0] && v[0].timezone) || '';   // the TV's clock for "today" (INBOX 1077)
     /* The venue's own code, so the screen shows what the console shows and what a
        player types. Absent until migration 68 runs, and the TV falls back to the
        legacy derived code in that case rather than showing nothing. */
@@ -6435,6 +6450,10 @@ async function handleScreen(request, env, json) {
     exists: venueIsReal,
     name: name,
     join_code: joinCode,
+    /* THE VENUE'S TIME ZONE (INBOX 1077, 3 Dec 2026). The TV took its clock only from a members draw row, so a venue
+       with no draw kept Brisbane's: What's on and tonight's raffle turned to tomorrow at 10pm in Perth. '' = not
+       known, and the TV keeps its Brisbane default as before. */
+    timezone: venueTz,
     logo_url: (cfg && cfg.logo_url) || '',
     slides: (cfg && Array.isArray(cfg.slides)) ? cfg.slides : [],
     raffle: (cfg && cfg.raffle) || null,
@@ -14379,7 +14398,7 @@ async function checkWeeklyFormatLimit(env, session, isTrivia) {
   if (isDemoSession(session)) return null;   // a try-it demo never uses the week (INBOX 168/170), whatever calls this
   const col = isTrivia ? 'last_trivia' : 'last_musical';
   const label = isTrivia ? 'Trivia' : 'Musical bingo';
-  const base = 'id=eq.' + enc(session.venue_id) + '&select=id,' + col + '_at,' + col + '_session_id';
+  const base = 'id=eq.' + enc(session.venue_id) + '&select=id,' + col + '_at,' + col + '_session_id,timezone';   // timezone: the "available from" day (INBOX 1077)
   /* UNLIMITED NIGHTS, A VENUE AT A TIME (migration 107, Dean 19 Oct 2026, for Deepwater Hotel).
      vp_venues.weekly_limit_off is set ONLY from HQ by a platform admin (billing Worker
      /admin/venue-gaming, audited; a trigger keeps a venue's own login off it). When it is true
@@ -14440,8 +14459,9 @@ async function checkWeeklyFormatLimit(env, session, isTrivia) {
          stampWeeklyFormat, which uses it up only after the game row exists, so a start that fails
          validation never spends it. */
       if (nightPassWaiting(v, fmt, Date.now())) { session.__nightPass = fmt; return null; }
-      // Display the "available from" day in Brisbane (UTC+10, no DST in QLD).
-      const nextDay = new Date(new Date(lastAt).getTime() + WEEK + 10 * 3600 * 1000).toISOString().slice(0, 10);
+      /* The "available from" day on the VENUE's calendar (INBOX 1077, 3 Dec 2026). It was Brisbane's, so a Perth night
+         started after 10pm, or a Sydney one after midnight in daylight saving, was told the wrong day. */
+      const nextDay = venueLocalYmd(new Date(lastAt).getTime() + WEEK, v.timezone);
       return label + ' runs once a week per venue. Your next ' + label.toLowerCase() +
              ' night is available from ' + nextDay + '.';
     }

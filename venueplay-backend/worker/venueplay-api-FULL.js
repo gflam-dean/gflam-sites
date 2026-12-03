@@ -36,7 +36,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '3 Dec 2026, 17:18 · 9b34b08f';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '3 Dec 2026, 18:22 · 3ea537c3';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -762,7 +762,7 @@ export default {
     try { await vpaProspectReminderSweep(env, Date.now()); } catch (e4) { /* the next hour looks again */ }
     /* The monthly report email (31 Oct 2026). OFF: it returns before reading anything unless
        MONTHLY_REPORTS is 'on', and then only acts in the first 7 days of a month, Monday to Friday, 9 to 12 and
-       2 to 5 Brisbane (vprInSendWindow), each venue's sent row claimed before its email. */
+       2 to 5 on each venue's own state clock (vprInSendWindow, review of INBOX 1077), each venue's sent row claimed before its email. */
     try {
       /* A venue whose look or claim failed this tick is held (review 2 SHOULD 3): said in the log and in one audit row
          per tick that held any, so the monthly check can find venues that never got a sent or skipped row. */
@@ -7976,8 +7976,10 @@ function vpaCardTrialNow(sub, nowSec) {
 /* "Saturday 26 December": the weekday and the date, both on the venue's own clock so they cannot disagree. */
 function vpaCardTrialEndWords(endTs, tz) {
   /* The game sweep switches a marked venue off at 3 to 5am local (sweepEndingVenues), so a trial that ends between
-     midnight and 6am local has its last night on the DAY BEFORE. Name the local day of (trial_end minus 6 hours). */
-  endTs = Number(endTs) - 6 * 3600;
+     midnight and 5am local has its last night on the DAY BEFORE. ONE rule for the last night everywhere (re-check of
+     INBOX 1077, 3 Dec 2026): vpaLastNightTs, the same night the last-day email, the cancel words, HQ and the billing
+     page name (it was trial_end minus 6 hours here, which named the night before for an end 5-6am that plays on). */
+  endTs = vpaLastNightTs(Number(endTs));
   const p = String(vpaLocalDate(endTs, tz) || '').split('-');
   const m = parseInt(p[1], 10), d = parseInt(p[2], 10);
   if (!(m >= 1 && m <= 12 && d >= 1)) return '';
@@ -12841,7 +12843,8 @@ async function vpaHandleVenueDetail(request, env, json) {
       reason_detail: lastCancel && lastCancel.detail ? lastCancel.detail.reason_detail : null,
       notes: notes,
     },
-    last_day: endTs ? { at: endTs, date: vpaFmtDate(endTs), day: vpaLocalWeekday(endTs, tz) } : null,
+    /* The venue's last NIGHT (vpaLastNightTs, review of INBOX 1077): one clock and one rule for the day and the date. */
+    last_day: endTs ? { at: endTs, date: vpaLocalDateWords(vpaLastNightTs(endTs), tz), day: vpaLocalWeekday(vpaLastNightTs(endTs), tz) } : null,
     rate: { cents: rateCents, founding: founding },
     /* Row 919: the rate x players x months ESTIMATE that read $150 for a free trial is gone. billing.paid_cents is what
        Stripe says was paid (null = not checked). */
@@ -14052,6 +14055,12 @@ function vpaFoundingStateOk(postcode, codeState) {
 }
 
 function vpaTimezoneFromPostcode(pc) {
+  /* Two NSW postcodes keep their own clock (review of INBOX 1077, 3 Dec 2026): Broken Hill 2880 runs on Adelaide time
+     (30 minutes behind Sydney all year, so its 3am close was at 3:30am) and Lord Howe Island 2898 is +10:30 / +11.
+     The state stays NSW (vpaStateFromPostcode): only the clock differs. */
+  const n = parseInt(String(pc || '').replace(/\D/g, ''), 10);
+  if (n === 2880) return 'Australia/Broken_Hill';
+  if (n === 2898) return 'Australia/Lord_Howe';
   switch (vpaStateFromPostcode(pc)) {
     case 'NSW': case 'ACT': return 'Australia/Sydney';
     case 'VIC': return 'Australia/Melbourne';
@@ -17389,6 +17398,12 @@ async function vpbAccountSummary(request, env, json) {
       id: v.id, name: v.name, players: players,
       pending: pending, monthly: '$' + (players * rate).toFixed(2),
       cancelling: !!v.cancel_at_period_end,
+      /* THE LAST NIGHT A CANCELLING VENUE PLAYS, on its own clock (re-check of INBOX 1077, 3 Dec 2026): the billing page's
+         "It stays live until" named Brisbane's date of the raw Stripe end (next_charge), a day after the emails for a
+         checkout end between local midnight and 3am or a Perth end after 10pm. Same helper, zone and postcode fallback as
+         the cancel answer (vpbCancelVenue's endsDate), so the page, the answer and the emails name one night. */
+      last_night_words: (v.cancel_at_period_end && info && info.periodEnd)
+        ? vpaLocalDateWords(vpaLastNightTs(info.periodEnd), v.timezone || vpaTimezoneFromPostcode(v.postcode)) : null,
       /* Off after leaving (the self-serve restart, INBOX 54.3): the page offers to bring it back, not to "keep" it. */
       left: v.status === 'suspended' && VPB_RESTART_REASONS.indexOf(String(v.suspended_reason || '')) !== -1,
     };
@@ -19849,7 +19864,9 @@ async function vpaFireCancelConfirm(env, opts) {
        week, and "Friday" is the word that tells them whether it lands on their big night.
        The weekday is computed in the VENUE's timezone, same as the last-day email, so the
        two can never name different days for the same date. */
-    const day = (opts.endTs && opts.timezone) ? vpaLocalWeekday(opts.endTs, opts.timezone) : null;
+    /* The venue's last NIGHT (vpaLastNightTs, review of INBOX 1077), the same night the sweep and the date words name. */
+    const nightTs = opts.endTs ? vpaLastNightTs(opts.endTs) : null;
+    const day = (nightTs && opts.timezone) ? vpaLocalWeekday(nightTs, opts.timezone) : null;
     const whenPhrase = ends ? (day ? day + ', ' + ends : ends) : null;
 
     /* TWO DAYS OR FEWER AND THIS IS THE ONLY EMAIL THEY GET, so it has to be the good one.
@@ -19860,7 +19877,7 @@ async function vpaFireCancelConfirm(env, opts) {
     if (opts.endTs && opts.timezone) {
       try {
         away = vpaDaysBetween(vpaLocalDate(Math.floor(Date.now() / 1000), opts.timezone),
-                              vpaLocalDate(opts.endTs, opts.timezone));
+                              vpaLocalDate(nightTs, opts.timezone));
       } catch (e) { away = null; }
     }
     /* Also when no send window opens before the last day (review 1 SHOULD 6, 19 Nov 2026): the sweep keeps Dean's
@@ -19869,7 +19886,7 @@ async function vpaFireCancelConfirm(env, opts) {
        tells them in a later window. */
     const lead = typeof vpaLastDayLead === 'function' ? vpaLastDayLead(env) : 2;   // a test that lifts this function alone: as before
     const noWindow = away !== null && away > lead && opts.endTs
-      && vpaNoWindowBeforeLastDay(opts.sendState || null, opts.timezone, opts.endTs, Date.now());
+      && vpaNoWindowBeforeLastDay(opts.sendState || null, opts.timezone, nightTs, Date.now());
     const lockDetail = (away !== null && (away <= lead || noWindow)) ? { ends: ends, day: day, name: opts.name || null,
       why: noWindow ? 'cancelled with no send window left before the last day, so the goodbye went instead of the confirmation'
                     : 'cancelled with ' + away + ' day(s) left, so the goodbye went instead of the confirmation' } : null;
@@ -19991,6 +20008,36 @@ function vpaLocalWeekday(ts, tz) {       // "Friday"
     return new Intl.DateTimeFormat('en-AU',
       { timeZone: tz || 'Australia/Brisbane', weekday: 'long' }).format(new Date(ts * 1000));
   } catch (e) { return ''; }
+}
+/* "24 September 2026" on the VENUE's calendar (INBOX 1077, 3 Dec 2026: Dean, "check every time a venue sees uses the
+   venue's own time zone"). The last-day and cancel emails name the weekday from vpaLocalWeekday (the venue's clock)
+   but took the date from vpaFmtDate (Brisbane's), so a Perth venue whose period ends at midnight Brisbane (10pm Perth
+   the day before) was told "Wednesday, 24 September" when 24 September is a Thursday, and a Sydney end between 11pm
+   and midnight Brisbane in daylight saving the same the other way. Both words now come from one clock, the same
+   vpaLocalDate the last-day sweep uses to decide the day. No time stamp, or a zone that cannot be read: Brisbane's
+   words, exactly as before. */
+function vpaLocalDateWords(ts, tz) {
+  if (!parseInt(ts, 10)) return vpaFmtDate(ts);
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(vpaLocalDate(parseInt(ts, 10), tz) || ''));
+  if (!m) return vpaFmtDate(ts);
+  const months = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+  return (+m[3]) + ' ' + months[+m[2] - 1] + ' ' + m[1];
+}
+/* THE VENUE'S LAST NIGHT, not the second Stripe ends (review of INBOX 1077, 3 Dec 2026). A subscription made through
+   /add-card ends at 11:59:59pm BRISBANE, which in daylight saving is already 12:59:59am the NEXT day in Sydney, Melbourne
+   and Hobart (12:29:59am in Adelaide). The venue keeps playing until the first 3am on its own clock after the end
+   (vpaEndAfterLastNight marks it, the game Worker's sweepEndingVenues switches it off at 3 to 5am local), so its last
+   night is the evening BEFORE that 3am. One second before 5 hours before the end lands on that evening's date on every
+   clock: an 11:59:59pm Brisbane end is that same day everywhere in Australia, an end at 00:00 Brisbane is the day
+   before (off at 3am that morning), a checkout end at 10:19am Wednesday is Wednesday. FIVE hours, not three (re-check
+   of INBOX 1077): the sweep's window is 3, 4 and 5am, so an end between 3am and 5am local is switched off that same
+   morning and its last night is the evening before. Every day, date and due day for "your last day" (last-day email,
+   cancel confirmation, cancel answer, HQ, billing page, first-month card-trial words) is named from this.
+   Known edge: an end in the 42 seconds after the 5am cron run (5:00:00 to 5:00:42 local) is switched off that morning
+   but named that day (checkout path only, a card added at 5am). */
+function vpaLastNightTs(endTs) {
+  const t = parseInt(endTs, 10);
+  return t > 0 ? t - 5 * 3600 - 1 : endTs;
 }
 /* THE LAST-DAY EMAIL'S DUE DATE (INBOX 722, 19 Nov 2026): two days before the last day, moved back to the Friday when
    that is a Saturday or Sunday. Plain dates (YYYY-MM-DD, the venue's own calendar), so no clock and no timezone here. */
@@ -20130,7 +20177,8 @@ async function vpaLastDaySweep(env) {
          out" at a fixed number of seconds: it is two sleeps away, and a date subtraction
          says that correctly through a daylight saving change where an hour count does not. */
       const today = vpaLocalDate(Math.floor(Date.now() / 1000), tz);
-      const lastDay = vpaLocalDate(endTs, tz);
+      const nightTs = vpaLastNightTs(endTs);   // the venue's last NIGHT, not the moment Stripe ends (review of INBOX 1077)
+      const lastDay = vpaLocalDate(nightTs, tz);
       const away = vpaDaysBetween(today, lastDay);
       /* DEAN'S SEND WINDOW (INBOX 720 and 722, 19 Nov 2026; DEAN-OPEN-QUESTIONS row 136, settled): this is an
          automatic email, so it goes only Monday to Friday, 9 to 12 and 2 to 5, venue local time, like every other
@@ -20160,8 +20208,8 @@ async function vpaLastDaySweep(env) {
       const to = await vpaAccountContacts(env, acct, v.id);
       if (!to.length) { why.push(v.name + ': no email address on the account'); continue; }
 
-      const day = vpaLocalWeekday(endTs, tz);
-      const dated = vpaFmtDate(endTs);
+      const day = vpaLocalWeekday(nightTs, tz);
+      const dated = vpaLocalDateWords(nightTs, tz);   // the same clock and the same night as the weekday (INBOX 1077)
       /* What they actually did with us, for the wrap at the bottom. Never allowed to stop
          the email: a venue must be told its last day even if not one number can be counted. */
       const stats = await vpaVenueStats(env, v.id, tz).catch(() => null);
@@ -20300,7 +20348,8 @@ async function vpbCancelVenue(request, env, json) {
     await vpaPatch(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venueId), before);
     return json({ error: 'We could not update your billing just now, so nothing has changed. Please try again in a minute, or email accounts@venueplay.com.au.' }, 502);
   }
-  const endsDate = info && info.periodEnd ? vpaFmtDate(info.periodEnd) : null;
+  /* The venue's own date of its last NIGHT (INBOX 1077), the same clock and night the confirmation's weekday is named from just below. */
+  const endsDate = info && info.periodEnd ? vpaLocalDateWords(vpaLastNightTs(info.periodEnd), venue.timezone || vpaTimezoneFromPostcode(venue.postcode)) : null;
   /* B3 (13 Nov 2026): a pub cancelled before its monthly pro rata free month credit was used takes that
      credit with it (it is not on the next bill, so neither is its free part); un-cancelling puts it back.
      Yearly is left alone: a cancelled yearly pub runs, and is paid for, to the renewal. */
@@ -25617,11 +25666,16 @@ async function vprGamesSend(env, month, venues, tests) {
    since 19 Nov 2026 the claim: written BEFORE that venue's email, see the loop). It reads
    nothing at all while the switch is off, so turning the feature on costs a variable, not a deploy.
    Skips: a test venue, a venue that ran nothing in either month, a contact who unsubscribed. */
-function vprInSendWindow(ms) {
-  const b = new Date(Number(ms) + 10 * 3600 * 1000), wd = b.getUTCDay(), h = b.getUTCHours();
-  /* INBOX 853: a closed date (VPA_CLOSED_DATES) is shut here too: the January report goes on Mon 4 Jan, not New Year's Day, when 1 Jan is listed. No list = no change. */
-  return b.getUTCDate() <= 7 && wd >= 1 && wd <= 5 && ((h >= 9 && h < 12) || (h >= 14 && h < 17)) && !vpaClosedOn(b.toISOString().slice(0, 10));
+/* ON THE VENUE'S CLOCK (review of INBOX 1077, 3 Dec 2026; Dean's standing send window, 7 Nov: venue local time). It was
+   9 to 12 and 2 to 5 BRISBANE for every venue, so a Perth pub got its report from 7am. state = the venue's state
+   (vpaSendState), its clock from VPA_SEND_TZ; none = Brisbane, exactly as before. The same hours, weekdays and closed
+   dates as every other automatic send (vpaSendOpen), and the first 7 days of the month on the venue's own calendar.
+   INBOX 853: a closed date (VPA_CLOSED_DATES) is shut here too: the January report goes on Mon 4 Jan, not New Year's Day, when 1 Jan is listed. No list = no change. */
+function vprInSendWindow(ms, state) {
+  const p = vpaSendLocal(vpaSendTz(state), Number(ms));
+  return parseInt(p.ymd.slice(8, 10), 10) <= 7 && vpaSendOpen(p);
 }
+const VPR_SEND_STATES = ['QLD', 'NSW', 'VIC', 'TAS', 'SA', 'NT', 'WA'];
 async function vprMonthlySweep(env, nowMs, opts) {
   const o = opts || {};
   if (String(env.MONTHLY_REPORTS || '').trim() !== VPR_SWITCH) return { off: true, sent: 0 };
@@ -25630,10 +25684,12 @@ async function vprMonthlySweep(env, nowMs, opts) {
   /* DEAN'S SEND WINDOW (7 Nov 2026), not the middle of the night: it was the 1st to the 3rd, 2am to 7am, so the
      first send (Tue 1 Dec 2026) would have gone at 2am. Now the first 7 days of the month, Monday to Friday,
      9am to 12 noon or 2pm to 5pm Brisbane, so a 1st on a weekend goes the Monday after. */
-  if (!o.anyTime && !vprInSendWindow(now)) return { off: false, waiting: true, sent: 0 };
+  /* Each venue on its own clock (review of INBOX 1077): the run goes ahead when any state's window is open, and only
+     the venues whose own window is open are sent this tick (below). */
+  if (!o.anyTime && !VPR_SEND_STATES.some((st) => vprInSendWindow(now, st))) return { off: false, waiting: true, sent: 0 };
   const month = vprLastMonth(now);
   const batch = parseInt(env.MONTHLY_REPORTS_BATCH, 10) > 0 ? parseInt(env.MONTHLY_REPORTS_BATCH, 10) : VPR_BATCH;
-  const venues = await vpaSelectAll(env, 'vp_venues', 'status=eq.active&select=id,name,slug,status,timezone,founding_id,created_at,au_state&order=id.asc');
+  const venues = await vpaSelectAll(env, 'vp_venues', 'status=eq.active&select=id,name,slug,status,timezone,founding_id,created_at,au_state,postcode&order=id.asc');
   const tests = await vprTestVenueIds(env, venues);
   /* ALL THEIR EMAILS STOP AT THE CANCEL (INBOX 258.1): a free month cancelled part way is still active to its end date.
      A list that cannot be read holds this tick (no report goes blind to a venue that said stop). */
@@ -25646,14 +25702,16 @@ async function vprMonthlySweep(env, nowMs, opts) {
     ncIds = new Set(pr.filter((r) => r.no_contact === true).map((r) => r.venue_id));
   }
   catch (e) { return { off: false, waiting: true, sent: 0, why: 'cancelled prospects not readable' }; }
-  /* What venues play, to Dean only, once a month. Never throws, so it cannot hold up a venue's report. */
-  const games = await vprGamesSend(env, month, venues, tests);
+  /* What venues play, to Dean only, once a month. Never throws, so it cannot hold up a venue's report. Dean's own email,
+     so on Brisbane's window as before. */
+  const games = (o.anyTime || vprInSendWindow(now)) ? await vprGamesSend(env, month, venues, tests) : null;
   const done = new Set((await vpaSelectAll(env, 'vp_admin_audit',
     'action=in.(monthly_report_sent,monthly_report_skipped)&target=like.' + encodeURIComponent('month-report:*:' + month) + '&select=target&order=id.asc'))
     .map((r) => String(r.target || '').split(':')[1]));
-  const todo = venues.filter((v) => !done.has(v.id)).slice(0, batch);
+  /* Only the venues inside THEIR OWN window this tick (review of INBOX 1077); the rest wait for theirs. */
+  const todo = venues.filter((v) => !done.has(v.id) && (o.anyTime || vprInSendWindow(now, vpaSendState(v)))).slice(0, batch);
   const out = { month: month, games: games, sent: 0, skipped: 0, left: Math.max(0, venues.filter((v) => !done.has(v.id)).length - todo.length) };
-  if (!todo.length) return out;
+  if (!todo.length) return (o.anyTime || vprInSendWindow(now)) ? out : Object.assign(out, { waiting: true });
   const unsub = await vpaUnsubscribedSet(env);
   /* BOUNCES AND SPAM COMPLAINTS (INBOX 650a, 19 Nov 2026): the Resend webhook writes vp_admin_audit rows
      email_bounced / email_marked_spam with detail.address. A bounced or complaining address is never mailed again.

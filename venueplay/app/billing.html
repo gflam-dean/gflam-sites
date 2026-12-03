@@ -1571,7 +1571,10 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
       }
       if (v.cancelling){
         // Cancelled venues keep access until the period ends; offer a one-click "keep it".
-        var until = d.next_charge ? (" until " + d.next_charge) : " until the end of your paid period";
+        /* The venue's last NIGHT on its own clock (last_night_words, re-check of INBOX 1077), the same date the cancel
+           answer and the emails name; Brisbane's date of the period end only from a Worker that does not send it yet. */
+        var lastNight = v.last_night_words || d.next_charge;
+        var until = lastNight ? (" until " + esc(lastNight)) : " until the end of your paid period";
         row.innerHTML =
           '<div class="nm"><b>' + esc(v.name) + '</b><small>Cancelling</small></div>' +
           '<div class="cxbanner"><span>' + (v.card_trial && v.card_trial.banner_text ? esc(v.card_trial.banner_text) : 'This venue is set to cancel. It stays live' + until + '.') + '</span>' +

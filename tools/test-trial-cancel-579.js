@@ -231,7 +231,12 @@ print('');
 print('Which day is named (the 3 to 5am switch-off)');
 check('a trial ending 01:30 Sydney on 26 Dec (14:30 UTC 25 Dec) names the PREVIOUS day, Friday 25 December', vpaCardTrialEndWords(Date.UTC(2026, 11, 25, 14, 30) / 1000, 'Australia/Sydney') === 'Friday 25 December', vpaCardTrialEndWords(Date.UTC(2026, 11, 25, 14, 30) / 1000, 'Australia/Sydney'));
 check('a trial ending 15:00 Sydney on 26 Dec (04:00 UTC) names the same day, Saturday 26 December', vpaCardTrialEndWords(Date.UTC(2026, 11, 26, 4, 0) / 1000, 'Australia/Sydney') === 'Saturday 26 December', vpaCardTrialEndWords(Date.UTC(2026, 11, 26, 4, 0) / 1000, 'Australia/Sydney'));
-check('a trial ending 05:59 local names the previous day (05:59 on the 10th is Tuesday 9th), 06:00 names the day itself', vpaCardTrialEndWords(Date.UTC(2026, 5, 9, 19, 59) / 1000, 'Australia/Brisbane') === 'Tuesday 9 June' && vpaCardTrialEndWords(Date.UTC(2026, 5, 9, 20, 0) / 1000, 'Australia/Brisbane') === 'Wednesday 10 June', [vpaCardTrialEndWords(Date.UTC(2026, 5, 9, 19, 59) / 1000, 'Australia/Brisbane'), vpaCardTrialEndWords(Date.UTC(2026, 5, 9, 20, 0) / 1000, 'Australia/Brisbane')]);
+/* ONE rule with the last-day email (vpaLastNightTs, re-check of INBOX 1077): an end before the 5am sweep is off that morning,
+   an end after it plays that night (off at 3am the next morning). */
+check('a trial ending 04:59 local names the previous day (04:59 on the 10th is Tuesday 9th), 05:59 names the day itself (it plays that night)', vpaCardTrialEndWords(Date.UTC(2026, 5, 9, 18, 59) / 1000, 'Australia/Brisbane') === 'Tuesday 9 June' && vpaCardTrialEndWords(Date.UTC(2026, 5, 9, 19, 59) / 1000, 'Australia/Brisbane') === 'Wednesday 10 June', [vpaCardTrialEndWords(Date.UTC(2026, 5, 9, 18, 59) / 1000, 'Australia/Brisbane'), vpaCardTrialEndWords(Date.UTC(2026, 5, 9, 19, 59) / 1000, 'Australia/Brisbane')]);
+check('the free-month words and the last-day email name ONE night: vpaCardTrialEndWords is vpaLastNightTs\'s day for every hour of a year in Sydney',
+      (function () { var bad = 0, t0 = Date.UTC(2026, 0, 1) / 1000; for (var h = 0; h < 366 * 24; h += 1) { var e = t0 + h * 3600 + 1234; var w = vpaCardTrialEndWords(e, 'Australia/Sydney'), n = vpaLastNightTs(e);
+        if (w !== vpaLocalWeekday(n, 'Australia/Sydney') + ' ' + (+vpaLocalDate(n, 'Australia/Sydney').slice(8)) + ' ' + ['January','February','March','April','May','June','July','August','September','October','November','December'][+vpaLocalDate(n, 'Australia/Sydney').slice(5, 7) - 1]) bad++; } return bad; })() === 0);
 
 print('');
 print('Keep this venue, during the free month');

@@ -1260,7 +1260,7 @@
   "counted_by": "lines"
  },
  "tools/test-monthly-report.js": {
-  "checks": 148,
+  "checks": 153,
   "counted_by": "lines"
  },
  "tools/test-monthly-sweep-skip.js": {
@@ -1780,7 +1780,7 @@
   "counted_by": "lines"
  },
  "tools/test-trial-cancel-579.js": {
-  "checks": 76,
+  "checks": 77,
   "counted_by": "lines"
  },
  "tools/test-tv-reload-state-17nov.js": {
@@ -1941,6 +1941,14 @@
  },
  "tools/test-venue-search-is-limited.js": {
   "checks": 4,
+  "counted_by": "lines"
+ },
+ "tools/test-venue-tz-api-1077.js": {
+  "checks": 68,
+  "counted_by": "lines"
+ },
+ "tools/test-venue-tz-game-1077.js": {
+  "checks": 31,
   "counted_by": "lines"
  },
  "tools/test-venue-url.js": {
@@ -2376,7 +2384,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/cancel-emails.test.js": {
-  "checks": 120,
+  "checks": 126,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/cancel-link-card.test.js": {
@@ -2644,7 +2652,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/venue-timezone.test.js": {
-  "checks": 21,
+  "checks": 24,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/venueplay-room-handover.test.js": {
