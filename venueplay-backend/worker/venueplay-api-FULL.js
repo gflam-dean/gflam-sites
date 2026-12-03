@@ -36,7 +36,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '3 Dec 2026, 15:31 · 6cc6dc93';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '3 Dec 2026, 16:10 · cde0e99a';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -6898,6 +6898,11 @@ async function vpaProspectEmailsAttach(env, p, nowMs) {
   p.resend_draft = { reason: reason, label: 'DRAFT FOR DEAN', to: addr, address_ok: reason !== 'bounced' || !badAddr, text: vpaResendDraftText(reason, first),
     why: reason === 'bounced' ? 'The email to ' + addr + ' bounced.' + (badAddr ? ' Change their email in Edit details first.' : '') : 'Their welcome went ' + vpaBneDateWords(Date.parse(d.welcome_at)) + ' and the link was never opened.' };
 }
+/* True when a line of the words is a sign-off naming Dean: "Dean", "Dean Tindale", "- Dean", "Thanks, Dean", "Cheers Dean."
+   A sentence that mentions Dean ("edited by Dean") is not a sign-off. */
+function vpaSignsOffDean(text) {
+  return String(text || '').split('\n').some((l) => /^\s*(?:[-~]\s*)?(?:(?:cheers|thanks|thank you|regards|kind regards|best|best wishes|all the best|warm regards|talk soon|speak soon)[,!.]?\s+)?dean(?:\s+tindale)?\s*[.,!]?\s*$/i.test(l));
+}
 /* POST /admin/prospect/resend-draft (owner | accounts) { venue_id, decision: 'yes' | 'no', text? }: the Yes / No (and Edit, as
    changed words with Yes) on a resend draft. It sends only on a tap, and checks again that the draft still stands. */
 async function vpaProspectResendDraft(request, env, json) {
@@ -6923,6 +6928,12 @@ async function vpaProspectResendDraft(request, env, json) {
   if (/[\u2014\u2013]/.test(text) || /VenuePlay/.test(text)) return json({ error: 'The email must have no long dash, and venueplay in lowercase.' }, 400);
   let authUserId = null;
   try { const pr = await vpaSelect(env, 'vp_prospects', 'venue_id=eq.' + encodeURIComponent(venueId) + '&select=auth_user_id&limit=1'); authUserId = pr && pr[0] && pr[0].auth_user_id; } catch (_) {}
+  /* NEVER SIGNED DEAN BY SOMEONE ELSE (review of 1058, 3 Dec 2026): the words as they will GO (vpaNudgeSignoff replaces the
+     name after "Cheers,") must not sign off as Dean unless the HQ login pressing Yes is Dean's. An edit like "Thanks,\nDean"
+     or a P.S. after the name is refused, nothing sent. Dean's own Yes is unchanged. */
+  if (vpaSignsOffDean(vpaNudgeSignoff(text, 'X')) && helpFirstName(actor.label) !== 'Dean') {
+    return json({ error: 'These words are signed Dean, and you are not Dean. Sign with your own name, or end on "Cheers," and we add it. Nothing was sent.', signs_dean: true }, 400);
+  }
   const r = await vpaSendSigninLink(env, authUserId, venueId, { hqCap: true, nudge: text, subject: 'Your venueplay is ready when you are' });
   await vpaAudit(env, actor, r.ok ? 'prospect_resend_draft_sent' : 'prospect_resend_draft_refused', 'venue:' + venueId,
     { name: p.name, to: r.to || undefined, reason: r.ok ? p.resend_draft.reason : r.reason, edited: (b.text != null && String(b.text).trim() !== p.resend_draft.text) || undefined });
@@ -25870,17 +25881,34 @@ function helpIsInstantlyLead(mail) {
    ticket is still made and still buzzes as a sales lead (Dean, 3 Nov 2026), and the autopilot still closes it once the
    lead is answered (vpaAutopilotHelpSolve reads its contact as Instantly's address). */
 const HELP_INSTANTLY_DOMAINS = ['instantly.ai', 'instantly.com'];
+/* The bare address, as the domain test needs it (review of 1059, 3 Dec 2026): 'Instantly <x@nt1.instantly.ai>' is the
+   address inside the brackets, and a trailing dot ('x@instantly.ai.', which HELP_EMAIL_RE lets through) is dropped. */
+function helpBareAddress(addr) {
+  let a = String(addr || '').trim().toLowerCase();
+  const br = /<([^<>]*)>\s*$/.exec(a);
+  if (br) a = br[1].trim();
+  return a.replace(/\.+$/, '');
+}
 function helpIsInstantlyAddress(addr) {
-  const a = String(addr || '').trim().toLowerCase();
+  const a = helpBareAddress(addr);
   const at = a.lastIndexOf('@');
   if (at < 1) return false;
   const dom = a.slice(at + 1);
   return HELP_INSTANTLY_DOMAINS.some((d) => dom === d || dom.slice(-(d.length + 1)) === '.' + d);
 }
 /* The lead an Instantly alert is about: the address in "<lead> may have sent a positive reply", else the first address in
-   the subject, then the first lines, that is not Instantly's and not ours. '' when none. */
+   the subject, then the first lines, that is not Instantly's and not ours. '' when none. OURS includes the cold mailboxes
+   (review of 1059: an alert body that lists harry@venueplaytrivia.com.au first named our own cold box as "the lead"):
+   HELP_OWN_DOMAINS, VPA_OUR_MAIL_DOMAINS, and any domain named for our brands (venueplaytrivia, venueplaymusicalbingo,
+   getpartyplay and the next one bought). */
+function helpOurAddress(e) {
+  const dom = helpDomainOf(helpBareAddress(e));
+  if (!dom) return false;
+  return helpOnDomain(dom, HELP_OWN_DOMAINS) || helpOnDomain(dom, VPA_OUR_MAIL_DOMAINS)
+    || /(^|\.)(get)?(venueplay|partyplay)[a-z0-9-]*\.(com\.au|net\.au|com|net|online)$/.test(dom);
+}
 function helpInstantlyLeadEmail(subject, text) {
-  const ok = (e) => e && !helpIsInstantlyAddress(e) && !/@([a-z0-9-]+\.)*(venueplay|partyplay)\.com\.au$/.test(e);
+  const ok = (e) => e && !helpIsInstantlyAddress(e) && !helpOurAddress(e);
   const m = /([a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+)\s+may have sent a positive reply/i.exec(String(subject || ''));
   if (m && ok(m[1].toLowerCase())) return m[1].toLowerCase();
   const all = (String(subject || '') + '\n' + String(text || '').slice(0, 4000)).toLowerCase().match(/[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+/g) || [];
@@ -25989,7 +26017,14 @@ function helpBareSubject(s) {
 function helpNameCaps(s) {
   return String(s || '').replace(/(^|[\s'-])([a-z])/g, (m, pre, c) => pre + c.toUpperCase());
 }
+/* A ROLE IS NOT A NAME (review of 1058, 3 Dec 2026): an HQ login labelled 'admin' signed its replies "Admin". These words
+   are refused as a first name, so helpAdminReply answers need_name (as for an email address) and nothing is sent. */
+const HELP_ROLE_WORDS = ['admin', 'administrator', 'root', 'hq', 'owner', 'staff', 'superuser', 'sysadmin'];
 function helpFirstName(label) {
+  const n = helpFirstWord(label);
+  return HELP_ROLE_WORDS.indexOf(n.toLowerCase()) === -1 ? n : '';
+}
+function helpFirstWord(label) {
   const l = helpLine(label, 40);
   return /^\p{L}[\p{L}'\u2019 -]{1,39}$/u.test(l) ? helpNameCaps(l.split(/\s+/)[0]) : '';
 }

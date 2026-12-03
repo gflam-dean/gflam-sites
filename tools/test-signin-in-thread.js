@@ -481,6 +481,14 @@ function named(res, name) { return prospects(res).filter(function (p) { return p
   check('Yes where there is no draft is refused, nothing sent', x6.status === 409 && sent.length === sentBefore, x6);
   x6 = await rd(quiet, { decision: 'yes', text: 'Hey there, this has a long dash \u2014 in it, so it must not go out.' });
   check('words with a long dash are refused, nothing sent', x6.status === 400 && sent.length === sentBefore, x6);
+  /* REVIEW OF 1058 (3 Dec 2026): words that SIGN OFF as Dean go only when the HQ login pressing Yes is Dean's. */
+  check('a sign-off naming Dean is found ("Thanks,\\nDean", "Dean Tindale", "- Dean", "Cheers Dean."); a sentence about Dean and the unedited draft (its name line is replaced on send) are not', vpaSignsOffDean('Hi\n\nThanks,\nDean') && vpaSignsOffDean('Hi\n\nDean Tindale') && vpaSignsOffDean('Hi\n- Dean') && vpaSignsOffDean('Hi\nCheers Dean.')
+    && !vpaSignsOffDean('Hey Sam, edited by Dean. Your link.') && !vpaSignsOffDean('Hi Deanne,\n\nCheers,\nKayla') && !vpaSignsOffDean(vpaNudgeSignoff(vpaResendDraftText('never_opened', 'Sam'), 'X')) && !vpaSignsOffDean(vpaNudgeSignoff(vpaResendDraftText('bounced', ''), 'X')));
+  DB.vp_platform_admins[0].label = 'Kayla Smith';
+  x6 = await rd(quiet, { decision: 'yes', text: 'Hey Sam, your link is below and expires in {days} days.\n\nThanks,\nDean' });
+  var x6b = await rd(quiet, { decision: 'yes', text: 'Hey Sam, your link is below and expires in {days} days.\n\nCheers,\nDean\nP.S. Any questions, just reply.' });
+  check('Yes by an HQ login that is NOT Dean on words signed Dean ("Thanks,\\nDean", or a P.S. after the name): refused, nothing sent', x6.status === 400 && x6.body.signs_dean === true && x6b.status === 400 && x6b.body.signs_dean === true && sent.length === sentBefore, [x6, x6b.status, sent.length - sentBefore]);
+  DB.vp_platform_admins[0].label = 'Dean';
   x6 = await rd(quiet, { decision: 'yes', text: 'Hey Sam, edited by Dean. Your link is below and expires in {days} days.\n\nCheers,\nDean' });
   var em = sent[sent.length - 1] || {};
   check('Yes with Edit: the edited words go to their login address with a sign-in button', x6.status === 200 && sent.length === sentBefore + 1 && /^sam\d+@testcharlie\.example$/.test(String(em.to)) && /edited by Dean/.test(String(em.html || '')) && /app\/go#t=/.test(String(em.html || '')), [x6, em.to]);

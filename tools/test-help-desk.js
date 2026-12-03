@@ -1651,6 +1651,43 @@ var PATRON = { brand: 'venueplay', kind: 'patron', name: 'Jo', email: 'Jo@Exampl
   var hqSrc = readFile('venueplay/app/vp-helpdesk-hq.js');
   check('the hold banner goes at the TOP of the reply box, scrolled into view, and the Instantly FYI replaces the reply box\'s controls', /\$\("hdReplyBox"\)\.insertBefore\(box3, \$\("hdReplyBox"\)\.firstChild\)/.test(hqSrc) && /scrollIntoView/.test(hqSrc) && /inst \? fyiHtml\(t\)/.test(hqSrc));
 
+  print('REVIEW FIXES FOR 1058 + 1059 (3 Dec 2026): bracketed and dotted Instantly addresses, our cold boxes, role names, the blind rows');
+  world();
+  check('an Instantly address written "Name <x@instantly.ai>", or with a trailing dot, is still Instantly (Worker): refused', helpIsInstantlyAddress('Instantly <notifications@nt1.instantly.ai>') && helpIsInstantlyAddress('x@instantly.ai.') && helpIsInstantlyAddress('  X@INSTANTLY.AI.. ') && helpIsInstantlyAddress('"Instantly" <a@instantly.com>')
+    && helpReplyRefusal({ contact_email: 'Instantly <notifications@nt1.instantly.ai>' }) !== '' && helpReplyRefusal({ contact_email: 'x@instantly.ai.' }) !== '',
+    [helpIsInstantlyAddress('Instantly <notifications@nt1.instantly.ai>'), helpIsInstantlyAddress('x@instantly.ai.')]);
+  check('look-alikes stay allowed (instantly.ai.evil.com, instantly.com.au, a bracketed venue), and a venue forwarding an alert is answered as the venue', !helpIsInstantlyAddress('a@instantly.ai.evil.com') && !helpIsInstantlyAddress('a@instantly.com.au') && !helpIsInstantlyAddress('Rob <rob@tottenhamhotel.com.au>') && !helpIsInstantlyAddress('a@notinstantly.ai.')
+    && helpReplyRefusal({ contact_email: 'rob@tottenhamhotel.com.au', subject: 'Fwd: rob@tottenhamhotel.com.au may have sent a positive reply', message: 'From: notifications@nt1.instantly.ai' }) === '');
+  if (RP) {
+    check('HQ knows the same bracketed and dotted Instantly addresses, and the same look-alikes are not alerts', RP.instantlyAlert({ contact_email: 'Instantly <notifications@nt1.instantly.ai>' }) && RP.instantlyAlert({ contact_email: 'x@instantly.ai.' })
+      && !RP.instantlyAlert({ contact_email: 'a@instantly.ai.evil.com' }) && !RP.instantlyAlert({ contact_email: 'a@instantly.com.au' }) && !RP.instantlyAlert({ contact_email: 'Rob <rob@tottenhamhotel.com.au>' }));
+  }
+  var coldBody = 'Mailbox: harry@venueplaytrivia.com.au\nAlso: kayla@venueplaymusicalbingo.com.au, dean.t@venueplaygames.com.au, sue@getpartyplay.com.au, rhys@getvenueplay.com.au, hello@help.venueplay.com.au\nLead: Kim@Pub.example';
+  check('the lead read from an alert never names one of OUR cold mailboxes (venueplaytrivia, venueplaymusicalbingo, venueplaygames, getpartyplay, getvenueplay, help.venueplay)', helpInstantlyLeadEmail('New lead interested', coldBody) === 'kim@pub.example'
+    && helpInstantlyLeadEmail('Lead', 'harry@venueplaytrivia.com.au only') === '' && helpOurAddress('Harry <harry@venueplayhq.com>') && !helpOurAddress('rob@tottenhamhotel.com.au') && !helpOurAddress('jo@playvenue.com.au'),
+    [helpInstantlyLeadEmail('New lead interested', coldBody), helpInstantlyLeadEmail('Lead', 'harry@venueplaytrivia.com.au only')]);
+  check('a role is not a name: admin, administrator, root, hq, owner, staff never sign a reply (the team signs a no-name reply instead)', ['admin', 'Administrator', 'ROOT', 'hq', 'Admin User', 'owner', 'staff'].every(function (w) { return helpFirstName(w) === '' && helpSigner(ENV, w) === 'The venueplay team'; })
+    && helpFirstName('Adam') === 'Adam' && helpFirstName('Hayley') === 'Hayley', ['admin', 'hq', 'Admin User'].map(function (w) { return helpSigner(ENV, w); }));
+  DB.vp_help_tickets.push({ id: U(955), ticket_no: 1955, brand: 'venueplay', category: 'venue_support', channel: 'email', status: 'open', priority: 'normal', subject: 'TV', contact_email: 'kim@pub.example', contact_name: 'Kim', reply_token: 'tok12345678abcd', created_at: NOW() });
+  DB.vp_platform_admins[0].label = 'admin'; sent.length = 0;
+  r = await call(helpAdminReply, ADMIN, { id: U(955), body: 'Sorted, Kim.' });
+  check('an HQ login labelled "admin" is asked for its name (need_name), like an email label: nothing sent, never signed "Admin"', r.status === 400 && r.body.need_name === true && sent.length === 0 && notesOf(T(1955)).every(function (n) { return n.kind !== 'reply'; }), [r.status, r.body, sent.length]);
+  DB.vp_platform_admins[0].label = 'Dean';
+  ENV.PROSPECT_AUTOPILOT_KEY = APKEY;
+  DB.vp_help_tickets.push({ id: U(956), ticket_no: 1956, brand: 'venueplay', category: 'sales', channel: 'web_form', status: 'new', priority: 'normal', subject: 'Website enquiry', message: 'Trivia please', contact_email: 'notifications@nt1.instantly.ai', contact_name: 'Instantly', reply_token: 'tok12345678abcd', created_at: NOW() });
+  sent.length = 0;
+  var apI = await ap(vpaAutopilotHelpReply, '/autopilot/help/reply', { id: U(956), signer: 'Harry Finch', body: 'Hi there,\n\nThanks for filling in the form on our website. venueplay turns the TV you already have into a games night.\n\nKind regards,' });
+  check('the autopilot\'s reply route refuses an Instantly contact with a plain 409 (instantly_alert), not a 502 "did not send": nothing sent', apI.status === 409 && apI.body.instantly_alert === true && /would go to Instantly/.test(apI.body.error || '') && sent.length === 0, [apI.status, apI.body, sent.length]);
+  var actA = hqSrc.indexOf('\'<div class="hdacts"><button class="btn pink" id="hdtReplyClose"'), actEnd = hqSrc.indexOf('(inst ? "</div>" : "")', actA);
+  var actsFn = null; try { actsFn = (actA > 0 && actEnd > actA) ? new Function('t', 'inst', 'return ' + hqSrc.slice(actA, actEnd + '(inst ? "</div>" : "")'.length) + ';') : null; } catch (e) { actsFn = null; }
+  var actAlert = actsFn ? actsFn({ contact_email: 'notifications@nt1.instantly.ai', status: 'new' }, true) : '', actOrd = actsFn ? actsFn({ contact_email: 'kim@pub.example', status: 'open' }, false) : '';
+  check('HQ RENDERS both Send buttons disabled on an Instantly alert (and closes the hidden div), and enabled on an ordinary ticket', !!actsFn && /id="hdtReplyClose" disabled>/.test(actAlert) && /id="hdtReplyGo" disabled>/.test(actAlert) && /<\/div><\/div>$/.test(actAlert)
+    && /id="hdtReplyClose">/.test(actOrd) && /id="hdtReplyGo">/.test(actOrd) && !/<\/div><\/div>$/.test(actOrd), [actAlert, actOrd]);
+  if (RP) {
+    var hz = RP.holdHtml({ already_replied: true, last_at: null, address: 'a-very-long-address-with-no-spaces-at-all-0123456789@pub.example' }), fz = RP.fyiHtml({ contact_email: 'notifications@nt1.instantly.ai', subject: 'x' });
+    check('the hold\'s Send anyway is HQ\'s deep pink (white on it 5.67:1, AA), 48px tall, and a long address wraps in the hold and the FYI', /id="hdAgainGo" style="[^"]*background:var\(--pink-deep\)/.test(hz) && /min-height:48px/.test(hz) && /id="hdAgain"[^>]*overflow-wrap:anywhere/.test(hz) && /id="hdFyi"[^>]*overflow-wrap:anywhere/.test(fz), [hz, fz]);
+  }
+
   print('EVERY HELP DESK EMAIL HAS A TEXT PART (28 Oct 2026: HTML-only mail scores towards junk)');
   var kinds = {};
   ALLMAIL.forEach(function (m2) { var k = (m2.headers && m2.headers['X-VP-Help']) || (/^Re: /.test(m2.subject) ? 'reply' : 'other'); kinds[k] = (kinds[k] || 0) + 1; });

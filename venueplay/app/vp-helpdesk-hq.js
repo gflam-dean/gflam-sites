@@ -72,7 +72,9 @@
      venue. The reply box shows an FYI in its place: the lead, and where to answer them. The Worker refuses such a reply too
      (helpReplyRefusal, 409), so an older page cannot send one either. */
   function instantlyAlert(t) {
-    var d = String((t && t.contact_email) || "").trim().toLowerCase().split("@");
+    /* The bare address: 'Name <x@y>' is the part in brackets, and a trailing dot is dropped (review of 1059, as the Worker). */
+    var a = String((t && t.contact_email) || "").trim().toLowerCase(), br = /<([^<>]*)>\s*$/.exec(a);
+    var d = (br ? br[1].trim() : a).replace(/\.+$/, "").split("@");
     return d.length === 2 && !!d[0] && /(^|\.)instantly\.(ai|com)$/.test(d[1]);
   }
   function leadOf(t) {
@@ -81,7 +83,7 @@
   }
   function fyiHtml(t) {
     var lead = leadOf(t);
-    return '<div class="restrict" id="hdFyi" role="note" style="margin:0;font-size:13.5px;line-height:1.55">' +
+    return '<div class="restrict" id="hdFyi" role="note" style="margin:0;font-size:13.5px;line-height:1.55;overflow-wrap:anywhere">' +
       "<b>Instantly alert, not the venue.</b> " + (lead ? hdEsc(lead) + " replied to a cold email. " : "A lead replied to a cold email. ") +
       "Answer them in Instantly, or through the autopilot action email. There is no Reply here: it would go to Instantly. " +
       "Add a note, or close it once they are answered (the autopilot closes it by itself when it replies).</div>";
@@ -89,7 +91,8 @@
   /* ---- ONE REPLY A DAY: THE HOLD CANNOT BE MISSED (INBOX 1059, from the 1058 report) ----
      A second reply to the same person within 12 hours is held by the Worker (already_replied). It used to be a small grey
      box under the Send buttons, easy to miss; now it is a full-width banner at the TOP of the reply box, the reason in
-     words, and a big Send anyway button. nowMs is for the test; the page passes nothing. */
+     words, and a big Send anyway button. nowMs is for the test; the page passes nothing. The button is HQ's --pink-deep
+     (#C70F69: white on it 5.67:1, AA at 15px bold; the house #FF1F8E is 3.60:1), and a long address wraps, never clips. */
   function holdAgo(iso, nowMs) {
     var t = Date.parse(iso); if (isNaN(t)) return "";
     var m = Math.max(0, Math.round(((nowMs == null ? Date.now() : nowMs) - t) / 60000));
@@ -101,10 +104,10 @@
     var why = ago2 ? "One reply a day: " + addr + " had a reply from us " + ago2 + (r.last_at ? " (" + when(r.last_at) + ")" : "") + "."
       : "One reply a day. Could not check when " + addr + " last heard from us.";
     return '<div class="restrict" id="hdAgain" role="alert" style="display:block;width:100%;box-sizing:border-box;margin:0 0 12px;padding:14px 16px;' +
-        'font-size:14px;line-height:1.5;color:#fff;background:rgba(245,165,36,.16);border:2px solid var(--roll)">' +
+        'font-size:14px;line-height:1.5;color:#fff;background:rgba(245,165,36,.16);border:2px solid var(--roll);overflow-wrap:anywhere">' +
       '<div style="font-weight:800;font-size:15px;margin:0 0 4px;color:var(--roll)">Not sent yet</div>' +
       hdEsc(why) + " Add anything new to the next one, or send this one now." +
-      '<button class="btn pink" id="hdAgainGo" style="display:block;width:100%;min-height:48px;margin-top:12px;font-size:15px">Send anyway</button></div>';
+      '<button class="btn pink" id="hdAgainGo" style="display:block;width:100%;min-height:48px;margin-top:12px;font-size:15px;background:var(--pink-deep)">Send anyway</button></div>';
   }
 
   /* ---- THE VENUE'S TV, BESIDE A TICKET (Jobs row 208, 30 Nov 2026; fixed after review the same night) ----

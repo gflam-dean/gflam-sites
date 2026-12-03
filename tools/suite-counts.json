@@ -1088,7 +1088,7 @@
   "counted_by": "lines"
  },
  "tools/test-help-desk.js": {
-  "checks": 557,
+  "checks": 566,
   "counted_by": "lines"
  },
  "tools/test-help-junk.js": {
@@ -1688,7 +1688,7 @@
   "counted_by": "lines"
  },
  "tools/test-signin-in-thread.js": {
-  "checks": 121,
+  "checks": 123,
   "counted_by": "lines"
  },
  "tools/test-signing-15-oct.js": {
