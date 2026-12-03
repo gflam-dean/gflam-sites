@@ -81,7 +81,16 @@
     var m = /([a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+)\s+may have sent a positive reply/i.exec(String((t && t.subject) || ""));
     return m ? m[1].toLowerCase() : "";
   }
+  /* A VENDOR'S STATUS EMAIL IS AN FYI TOO (INBOX 1070: Mobile Message's "Delayed delivery reports for Telstra numbers" became six
+     tickets and was thanked six times). The Worker decides (helpVendorNotice, one list) and says so on the ticket it hands HQ
+     (vendor_notice: "Mobile Message (our SMS provider)"); HQ only shows it: the badge, and this FYI in place of the Reply box. */
+  function vendorFyiHtml(t) {
+    return '<div class="restrict" id="hdFyi" role="note" style="margin:0;font-size:13.5px;line-height:1.55">' +
+      "<b>Vendor notice from " + hdEsc(t.vendor_notice) + ".</b> Information only: there is nobody to reply to, and a reply would go to their system. " +
+      "No automatic reply was sent. Add a note if it matters (a delay to sign-in texts, say), then close it.</div>";
+  }
   function fyiHtml(t) {
+    if (t && t.vendor_notice) return vendorFyiHtml(t);
     var lead = leadOf(t);
     return '<div class="restrict" id="hdFyi" role="note" style="margin:0;font-size:13.5px;line-height:1.55;overflow-wrap:anywhere">' +
       "<b>Instantly alert, not the venue.</b> " + (lead ? hdEsc(lead) + " replied to a cold email. " : "A lead replied to a cold email. ") +
@@ -567,14 +576,14 @@
       var email = String(t.contact_email || "").toLowerCase();
       var past = S.all.filter(function (x) { return x.id !== t.id && ((email && String(x.contact_email || "").toLowerCase() === email) || (t.venue_id && x.venue_id === t.venue_id)); })
         .sort(function (a, b) { return String(b.created_at).localeCompare(String(a.created_at)); }).slice(0, 6);
-      var aud = audienceFor(t), mine = repliesFor(t), inst = instantlyAlert(t);
+      var aud = audienceFor(t), mine = repliesFor(t), inst = instantlyAlert(t) || !!t.vendor_notice;   // 1070: a vendor notice is an FYI too
       box.innerHTML =
         '<div class="hdhead"><button class="mini" id="hdBack">Back to tickets</button></div>' +
         '<div class="cxhead"><span class="badge hdbrand ' + (t.brand === "partyplay" ? "pp" : "grouped") + '">' + hdEsc(BR[t.brand]) + "</span>" +
           '<span class="cxname">#' + t.ticket_no + " " + hdEsc(t.subject) + "</span>" +
           '<span class="badge ' + st + '">' + hdEsc(ST[t.status] || t.status) + "</span>" +
           (t.lead ? '<span class="badge lead">Interested lead</span>' : "") +
-          (inst ? '<span class="badge lead">Instantly alert</span>' : "") +
+          (inst ? '<span class="badge lead">' + (t.vendor_notice ? "Vendor notice" : "Instantly alert") + "</span>" : "") +
           (t.priority === "urgent" ? '<span class="badge urgent">Urgent</span>' : "") + "</div>" +
         '<div class="hdtk"><div>' +
           (t.junk ? '<div class="restrict" id="hdJunkNote" style="margin:0 0 12px">Sorted into Junk: ' + hdEsc(JUNK_WORDS[t.junk] || "automatic mail") + (t.junk === "bulk" || t.junk === "spam_flag" ? ". The team was alerted; no automatic reply went." : ". No alert and no automatic reply went.") + " If a person wrote this, tap Not junk below.</div>" : "") +

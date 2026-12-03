@@ -3517,7 +3517,7 @@ async function vpaAutopilotHelpReply(request, env, json) {
   if (facts.staff_replies) return json({ error: 'Someone has already replied on this ticket, so nothing was sent.', answered: true }, 409);
   if (t.status === 'closed') return json({ error: 'The ticket is closed, so nothing was sent.', closed: true }, 409);
   if (t.contact_typed) return json({ error: 'The address on this ticket was typed in by HQ, so the autopilot does not send to it.' }, 409);
-  if (helpReplyRefusal(t)) return json({ error: helpReplyRefusal(t), instantly_alert: true }, 409);   // INBOX 1059
+  if (helpReplyRefusal(t)) return json(Object.assign({ error: helpReplyRefusal(t) }, helpIsInstantlyAddress(t.contact_email) ? { instantly_alert: true } : { vendor_notice: true }), 409);   // INBOX 1059, 1070
   if (!t.contact_email || !HELP_EMAIL_RE.test(String(t.contact_email))) return json({ error: 'This ticket has no email address to reply to.' }, 400);
   const body = helpText(b.body);
   if (body.length < 80) return json({ error: 'The reply is missing or too short.' }, 400);
@@ -25920,6 +25920,57 @@ function helpInstantlyFyiNote(lead) {
   return HELP_INSTANTLY_FYI + (lead ? lead + ' replied to a cold email. ' : 'a lead replied to a cold email. ')
     + 'Reply to them in Instantly or through the autopilot action email. The help desk cannot reply on this ticket: it would go to Instantly.';
 }
+/* A VENDOR'S STATUS EMAIL IS ONE FYI, NEVER THANKED, NEVER ANSWERED (INBOX 1070, 3 Dec 2026). Mobile Message (our SMS
+   provider) mailed "[Mobile Message Status] New Incident / Update: Delayed delivery reports for Telstra numbers" on 30 Nov.
+   It became SIX tickets (#1063-1068: two notices x three copies, one each to sales@, support@ and hello@, so Sales, Support
+   and General) and the acknowledgement went back to Mobile Message six times. Why three: the same message delivered to
+   several of our addresses is ONE ticket (its Message-ID, unique on vp_help_tickets); three tickets in three kinds means
+   three separate messages, each To one address: their status page mails each subscribed address on its own.
+   HELP_VENDORS is the one list (the From ADDRESS only, exact domain or a real subdomain; never the display name, never a
+   look-alike), kept SMALL and to senders seen in the help desk:
+     - any address there is NEVER acknowledged (helpAckAllowed: reason vendor_domain);
+     - a NOTICE (its subject matches the vendor's notice words and is not a reply) is ONE ticket across all our addresses:
+       venueplay, Support, the phone buzzes once, an FYI note, HQ shows a "Vendor notice" badge and the FYI in place of the
+       Reply box, and no reply may go back (helpReplyRefusal, 409). The copies to our other addresses are duplicates, and an
+       "Update:" / "Resolved:" on the same incident within HELP_VENDOR_THREAD_HOURS is one note on that ticket (keys in
+       email_message_id, unique on tickets and notes, so two copies racing each other still make one);
+     - anything else from them (a person at Mobile Message answering us) is an ordinary ticket, never thanked, Reply open.
+   Not listed on purpose: Stripe and Link (a dispute or a failed payment may need a person: they keep their own rules),
+   Instantly (row 913 supplier mail and the 1059 lead FYI). The generic robot signals (no-reply, Auto-Submitted,
+   Precedence, list headers, notifications@) were already handled before this: helpIgnoreEmail drops them before a
+   ticket, helpJunkReason sorts the rest, helpAckAllowed never thanks them. */
+const HELP_VENDORS = [
+  { key: 'mobilemessage', name: 'Mobile Message', what: 'our SMS provider', domains: ['mobilemessage.com.au'],
+    notice: /\b(status|incident|outage|maintenance|degraded|delayed|resolved|investigating|monitoring)\b/i },
+];
+const HELP_VENDOR_DEDUPE_MIN = 60;       // the bucket of the unique key: copies arriving together are one ticket
+const HELP_VENDOR_THREAD_HOURS = 24;     // "Update:" / "Resolved:" on the same incident within this goes on its ticket as a note
+function helpVendorOf(addr) {
+  const a = String(addr || '').trim().toLowerCase();
+  const at = a.lastIndexOf('@');
+  if (at < 1) return null;
+  const dom = a.slice(at + 1);
+  return HELP_VENDORS.filter((v) => v.domains.some((d) => dom === d || dom.slice(-(d.length + 1)) === '.' + d))[0] || null;
+}
+/* The vendor whose NOTICE this is (address + subject), or null. A reply or forward ("Re:", "Fwd:") is a conversation, not a notice. */
+function helpVendorNotice(fromAddr, subject) {
+  const v = helpVendorOf(fromAddr), s = String(subject || '').trim();
+  if (!v || !s || /^(re|fwd?|aw|sv)\s*:/i.test(s) || !v.notice.test(s)) return null;
+  return v;
+}
+/* The incident a notice is about: the subject without the status page's tag ("[Mobile Message Status]") and its status words
+   ("New Incident:", "Update:", "Resolved:"), so the incident and its updates are ONE ticket. */
+function helpVendorIncident(subject) {
+  return String(subject || '').replace(/^\s*(\[[^\]]{1,80}\]\s*)?((status|new|incident|update|updated|resolved|investigating|identified|monitoring|scheduled|maintenance|completed|in progress|postmortem)\s*)+[:\-]\s*/i, '').trim() || String(subject || '');
+}
+/* The duplicate key's stem: vendor + the subject in plain letters (copies of one notice share it). */
+function helpVendorKeyStem(v, subject) {
+  return 'vendor-notice:' + v.key + ':' + String(subject || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 120) + ':';
+}
+function helpVendorFyiNote(v) {
+  return 'Vendor notice from ' + v.name + ' (' + v.what + '): information only, there is nobody to reply to. '
+    + 'No automatic reply was sent. Copies to our other addresses are not made into tickets, and their updates on the same incident are added here. Close it once read.';
+}
 /* Why a help desk reply on this ticket must not be sent, or '' when it may. */
 function helpReplyRefusal(t) {
   if (t && helpIsInstantlyAddress(t.contact_email)) {
@@ -25927,6 +25978,8 @@ function helpReplyRefusal(t) {
     return 'This ticket is an Instantly alert: a reply here would go to Instantly, not the venue. Reply to '
       + (lead || 'the lead') + ' in Instantly or through the autopilot action email. Nothing was sent.';
   }
+  const vn = t && helpVendorNotice(t.contact_email, t.subject);   // INBOX 1070
+  if (vn) return 'This ticket is a notice from ' + vn.name + ' (' + vn.what + '), not a person: a reply would go to their system. Nothing was sent.';
   return '';
 }
 function helpBrandForAddress(addr) {
@@ -26952,6 +27005,8 @@ async function helpAdminGet(request, env, json) {
   // The venue's slug as well as its name (29 Oct 2026): a saved reply's {tv_link} is that venue's TV address.
   const v = t.venue_id && HELP_UUID.test(String(t.venue_id)) ? await vpaSelect(env, 'vp_venues', 'id=eq.' + encodeURIComponent(t.venue_id) + '&select=name,slug&limit=1') : [];
   t = Object.assign({}, t, { lead: notes.some((n) => n.kind === 'change' && n.body === HELP_LEAD_NOTE) });
+  const vn = helpVendorNotice(t.contact_email, t.subject);   // INBOX 1070: HQ shows the Vendor notice badge and the FYI in place of Reply
+  t.vendor_notice = vn ? vn.name + ' (' + vn.what + ')' : '';
   return json({ ticket: t, notes: notes, venue_name: (v && v[0] && v[0].name) || '', venue_slug: (v && v[0] && v[0].slug) || '' });
 }
 
@@ -27150,6 +27205,7 @@ function helpAckAllowed(fromAddr, headers) {
   if (helpOnDomain(dom, HELP_OWN_DOMAINS)) return { ok: false, reason: 'own_domain' };
   if (helpRobotAddress(a) || HELP_ACK_ROBOT_LOCAL.test(local)) return { ok: false, reason: 'robot_address' };
   if (helpOnDomain(dom, HELP_ACK_VENDOR_DOMAINS)) return { ok: false, reason: 'vendor_domain' };
+  if (helpVendorOf(a)) return { ok: false, reason: 'vendor_domain' };   // HELP_VENDORS (INBOX 1070): a vendor is never thanked
   const g = (k) => String(h[k] === undefined || h[k] === null ? '' : h[k]).trim();
   if (g('auto-submitted') && !/^no$/i.test(g('auto-submitted'))) return { ok: false, reason: 'auto_submitted' };
   if (/^(bulk|junk|list|auto_reply)$/i.test(g('precedence'))) return { ok: false, reason: 'precedence' };
@@ -27312,7 +27368,8 @@ async function helpAdminReply(request, env, json) {
   if (!t) return json({ error: 'That ticket is not there any more.' }, 404);
   if (!t.contact_email) return json({ error: 'This ticket has no email address to reply to. Add a note instead.' }, 400);
   const refusal = helpReplyRefusal(t);   // INBOX 1059: an Instantly alert is never answered by email from here
-  if (refusal) return json({ error: refusal, instantly_alert: true, lead_email: helpInstantlyLeadEmail(t.subject, t.message) || null }, 409);
+  if (refusal && helpIsInstantlyAddress(t.contact_email)) return json({ error: refusal, instantly_alert: true, lead_email: helpInstantlyLeadEmail(t.subject, t.message) || null }, 409);
+  if (refusal) return json({ error: refusal, vendor_notice: true }, 409);   // INBOX 1070: a vendor's status email
   /* SIGNED BY A PERSON, BY FIRST NAME (Dean, 5 Nov 2026): no name on the HQ login, no send, and no fallback to a team name. */
   if (!helpFirstName(g.admin.label)) return json({ error: 'Add your name to your profile first, so your reply can be signed with it. Nothing was sent.', need_name: true }, 400);
   const body = helpText(g.body.body);
@@ -28371,8 +28428,10 @@ async function helpTicketFromEmail(env, to, mail) {
      2026): Instantly still mails hello@partyplay.com.au, but the cold campaigns are venueplay's.
      Everything else to a partyplay address stays partyplay. */
   const instantlyLead = helpIsInstantlyLead(mail);
+  /* A vendor's status email (INBOX 1070, HELP_VENDORS): venueplay (the SMS account is venueplay's) Support, one ticket across our addresses. */
+  const vendorNotice = instantlyLead ? null : helpVendorNotice(contact.email, mail.title);
   const inboxBrand = helpBrandForAddress(to);
-  const brand = instantlyLead ? 'venueplay' : inboxBrand;
+  const brand = (instantlyLead || vendorNotice) ? 'venueplay' : inboxBrand;
   /* A reply to one of ours has to quote the ticket's number AND its secret. Since 28 Oct 2026 every
      email we send ends its subject "(ticket 1042, ref K7QP-2XMA)", the reference being made from the
      secret (helpRef); the subject is looked at first, then the body, where a reply quotes ours. The
@@ -28450,7 +28509,7 @@ async function helpTicketFromEmail(env, to, mail) {
      upgrade below (an unsigned prospect never gets the support line), no automatic reply (Dean, 2 Nov), and fails OPEN for the ticket:
      filed by its address's kind, never sorted into Junk, in Needs reply for a person to look at. */
   let prospectUnknown = false;
-  const prospect = (brand === 'venueplay' && !knownAccount && !instantlyLead && !remit)
+  const prospect = (brand === 'venueplay' && !knownAccount && !instantlyLead && !vendorNotice && !remit)
     ? await helpProspectFor(env, contact.email).catch(() => { prospectUnknown = true; return null; }) : null;
   if (prospect && prospect.venue_id && HELP_UUID.test(String(prospect.venue_id))) venueId = prospect.venue_id;
   /* JUNK (row 581): a machine signal AND nobody we know. A known venue, a prospect, an Instantly lead and a
@@ -28460,13 +28519,43 @@ async function helpTicketFromEmail(env, to, mail) {
     const why = helpJunkReason(mail);
     if (why && await helpJunkSafe(env, contact.email)) junk = why;
   }
+  if (vendorNotice) junk = '';   // INBOX 1070: a vendor notice is the one FYI in Support, never sorted into Junk
   /* A VENUE WE KNOW IS A VENUE (INBOX 1005, 1 Dec 2026): Erica Hotel answered our "How is venueplay going?" email, the
      answer reached hello@, and hello@ files as General, which HQ treated like a player's ticket (no support line). A
      sender we know as a venue (helpKnownVenueSender) writing to hello@ is filed as Venue support. support@, accounts@
      and sales@ keep their own kind; a prospect stays Sales; anybody else stays General as before. */
-  const addrCategory = helpCategoryForAddress(to);
+  const addrCategory = vendorNotice ? 'venue_support' : helpCategoryForAddress(to);   // INBOX 1070: a vendor notice is Support, whichever address it reached
   const venueSender = brand === 'venueplay' && addrCategory === 'general' && !instantlyLead && !prospect && !prospectUnknown && !remit && !junk
     && (knownAccount || await helpKnownVenueSender(env, contact.email).catch(() => false));   // never costs the ticket
+  /* ONE TICKET PER VENDOR INCIDENT (INBOX 1070). A copy of the same notice to another of our addresses (its own Message-ID) is a
+     duplicate; an "Update:" or "Resolved:" on the same incident within HELP_VENDOR_THREAD_HOURS goes on that ticket as one note
+     (no second buzz, no reply), its copies duplicates too. The keys go in email_message_id (unique on tickets and on notes), so
+     copies arriving together still make one. A failed read is "not seen": at worst one ticket too many, never a lost one. */
+  let vendorKey = null;
+  if (vendorNotice) {
+    const nowMs = Date.parse(helpNow()), bucket = Math.floor(nowMs / (HELP_VENDOR_DEDUPE_MIN * 60000));
+    const inc = helpVendorKeyStem(vendorNotice, helpVendorIncident(mail.title)), self = helpVendorKeyStem(vendorNotice, mail.title);
+    const dup = { action: 'duplicate', vendor: vendorNotice.key };
+    const r = await vpaSelect(env, 'vp_help_tickets', 'email_message_id=like.' + encodeURIComponent(inc + '*') + '&created_at=gte.'
+      + encodeURIComponent(new Date(nowMs - HELP_VENDOR_THREAD_HOURS * 3600000).toISOString()) + '&select=id,ticket_no,subject&order=created_at.desc&limit=1').catch(() => []);
+    const first = r && r[0];
+    if (first) {
+      if (helpVendorKeyStem(vendorNotice, first.subject) === self) return Object.assign(dup, { ticket_no: first.ticket_no });   // a copy of the first notice
+      const had = await vpaSelect(env, 'vp_help_ticket_notes', 'ticket_id=eq.' + encodeURIComponent(first.id) + '&email_message_id=like.'
+        + encodeURIComponent(self + '*') + '&select=id&limit=1').catch(() => []);
+      if (had && had.length) return Object.assign(dup, { ticket_no: first.ticket_no });   // a copy of an update already on it
+      try {
+        await vpaInsert(env, 'vp_help_ticket_notes', { ticket_id: first.id, kind: 'email_in', body: (helpLine(mail.title, 200) + '\n\n' + helpStripQuoted(mail.text)).slice(0, 20000),
+          author: helpLine(vendorNotice.name + ' <' + contact.email + '>', 200), email_message_id: self + bucket }, false);
+      } catch (e) {
+        if (vpaIsUniqueViolation(e)) return Object.assign(dup, { ticket_no: first.ticket_no });
+        throw e;
+      }
+      await vpaPatch(env, 'vp_help_tickets', 'id=eq.' + encodeURIComponent(first.id), { updated_at: helpNow() }).catch(() => null);
+      return { action: 'note', ticket_no: first.ticket_no, vendor: vendorNotice.key };
+    }
+    vendorKey = inc + bucket;
+  }
   let t;
   try {
     t = await helpInsertTicket(env, {
@@ -28474,9 +28563,10 @@ async function helpTicketFromEmail(env, to, mail) {
       brand: brand, category: (instantlyLead || prospect) ? 'sales' : remit ? 'accounts' : venueSender ? 'venue_support' : addrCategory, status: (remit || junk) ? 'closed' : undefined,
       channel: 'email', title: mail.title || '(no subject)',
       message: mail.text.slice(0, 20000), contact_name: contact.name || null, contact_email: contact.email,
-      contact_email_pending: askedElsewhere, venue_id: venueId, source_address: local ? local + '@' + inboxBrand + '.com.au' : null, email_message_id: mid,
+      contact_email_pending: askedElsewhere, venue_id: venueId, source_address: local ? local + '@' + inboxBrand + '.com.au' : null, email_message_id: vendorKey || mid,
     });
   } catch (e) {
+    if (vendorKey && vpaIsUniqueViolation(e)) return { action: 'duplicate', vendor: vendorNotice.key };   // INBOX 1070: another copy won on the vendor key
     // Two deliveries of one message racing each other: the unique Message-ID let only one in.
     if (mid && vpaIsUniqueViolation(e)) return { action: 'duplicate' };
     throw e;
@@ -28500,6 +28590,11 @@ async function helpTicketFromEmail(env, to, mail) {
   if (instantlyLead) {
     await vpaInsert(env, 'vp_help_ticket_notes', { ticket_id: t.id, kind: 'change',
       body: helpInstantlyFyiNote(helpInstantlyLeadEmail(mail.title, mail.text)), author: 'Help desk' }, false).catch(() => null);
+  }
+  /* INBOX 1070: a vendor notice gets its FYI note and is never acknowledged (helpAckAllowed refuses the vendor too). */
+  if (vendorNotice) {
+    await vpaInsert(env, 'vp_help_ticket_notes', { ticket_id: t.id, kind: 'change', body: helpVendorFyiNote(vendorNotice), author: 'Help desk' }, false).catch(() => null);
+    return { action: 'ticket', ticket_no: t.ticket_no, vendor: vendorNotice.key };
   }
   if (prospectUnknown) { await helpAckSkipped(env, t, contact.email, 'prospect_unknown'); return { action: 'ticket', ticket_no: t.ticket_no }; }
   // A new ticket by email is acknowledged too; a reply on one is not. Instantly's robot is not thanked:
