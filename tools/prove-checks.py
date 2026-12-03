@@ -41694,6 +41694,9 @@ MUTATIONS = [
     ('audit-a9-hq-length.test.py', 'tools/audit-a9-hq-length.py',
      "            if r.get('measured') is False or not vh:\n", '            if not vh:\n                continue\n            if False:\n',
      'audit A9: a row the snippet could not measure is dropped in silence (review S3)'),
+    ('audit-a2-live-lint.test.py', 'tools/audit-a2-live-lint.py',
+     "    if '.' in segs or '..' in segs:\n", '    if False:\n',
+     'audit A2: a dot segment (/./s/x, /x/../s/x, %2e%2e) gets past the token check (re-check B1)'),
     # ---- 3 Dec 2026 (queue/helpdesk-fixes-2dec, INBOX 1058 + 1059): never Dean by default; an Instantly alert is an FYI; the hold banner; the Resend id
     ('test-help-desk.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      '  return helpDisplayName(label) || helpTeamSigner(brand);\n',

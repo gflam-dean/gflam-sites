@@ -221,7 +221,10 @@ for url, why in [('https://example.com/', 'another host'), ('http://venueplay.co
                  ('https://venueplay.com.au//s/abc', 'a doubled slash before /s/'), ('https://venueplay.com.au/%2fs/abc', 'an encoded slash before s/'),
                  ('https://venueplay.com.au/%2573/abc', 'a twice-encoded s'), ('https://api.venueplay.com.au/prospect/cancel', 'the api cancel route with no token'),
                  ('https://api.venueplay.com.au/x/stop/abc', '/stop/ further down a path'), ('https://venueplay.com.au/look?a=1;t=2', 'a ;t= in the query'),
-                 ('https://venueplay.com.au/look;t=abc', 'a ;t= path parameter'), ('https://venueplay.com.au/look%3Ft=abc', 'an encoded ? before t=')]:
+                 ('https://venueplay.com.au/look;t=abc', 'a ;t= path parameter'), ('https://venueplay.com.au/look%3Ft=abc', 'an encoded ? before t='),
+                 ('https://venueplay.com.au/./s/x', 'a ./ segment before s/'), ('https://venueplay.com.au/x/../s/x', 'a ../ that lands on /s/'),
+                 ('https://venueplay.com.au/%2e/s/x', 'an encoded ./'), ('https://venueplay.com.au/%2e%2e/s/x', 'an encoded ../'),
+                 ('https://venueplay.com.au/help/..%5cs/x', 'an encoded backslash ..')]:
     try:
         a2.check_url(url)
         check('refused: %s (%s)' % (url, why), False, 'allowed')
@@ -256,6 +259,16 @@ class FakeClock:
         self.t += s
 
 
+CALLS[:] = []
+
+
+def dots_get(u):
+    CALLS.append(u)
+    return (301, {'location': '/x/../s/abc'}, '') if u.endswith('old-dots') else (200, {}, '')
+
+
+f, n, errs = a2.run_urls(['https://venueplay.com.au/old-dots'], {}, JAN, TODAY, limiter=a2.RateLimit(0), getter=dots_get)
+check('a redirect to a dot-segment path is refused and NOT fetched', CALLS == ['https://venueplay.com.au/old-dots'] and errs and 'refused' in errs[0], (CALLS, errs))
 CALLS[:] = []
 with contextlib.redirect_stdout(io.StringIO()):
     rc = a2.main(['a2', 'https://venueplay.com.au/', 'https://example.com/x', '--offer', 'OFFER-JAN-2027'], getter=fake_get)

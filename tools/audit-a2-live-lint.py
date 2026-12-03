@@ -702,6 +702,10 @@ def check_url(url):
     if (u.hostname or '').lower() not in ALLOWED_HOSTS:
         raise Refused('%s: host %s is not one of ours (%s)' % (url, u.hostname, ', '.join(ALLOWED_HOSTS)))
     segs, keys = path_parts(u.path, u.query)
+    if '.' in segs or '..' in segs:
+        # a dot segment ("/./s/x", "/x/../s/x", "/%2e%2e/s/x") would be resolved by the server into a path this check never
+        # saw; refused outright, so the path a request sends never holds one
+        raise Refused('%s: a "." or ".." path segment (resolved by the server: never sent)' % url)
     if (segs and segs[0] in TOKEN_FIRST) or TOKEN_ANY.intersection(segs) or TOKEN_KEYS.intersection(keys):
         raise Refused('%s: a token route (a venue\'s own link), never opened by the audit' % url)
     return url
