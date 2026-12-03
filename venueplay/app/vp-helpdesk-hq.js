@@ -170,6 +170,13 @@
     if (t.brand === "partyplay") return "This is a PartyPlay ticket, so the support phone line cannot go in it.";
     return "This is a Player support ticket, so the support phone line cannot go in it. If a venue sent it, change Kind to Venue support under Ticket details and save.";
   }
+  /* Review 1063 (3 Dec 2026): a General ticket with no venue matched may be a player (hello@ is where privacy.html
+     sends a player to delete their profile, and hello@ is filed General). Its automatic acknowledgement already
+     went without the phone line; Dean's reply still carries it, so the reply box says how to keep it out. */
+  function kindHint(t) {
+    if (t.brand === "partyplay" || t.category !== "general" || t.venue_id) return "";
+    return "No venue is matched to this ticket. If a player sent it, change Kind to Player support under Ticket details and save, so the support phone line stays out of your reply.";
+  }
   function hasPhone(s) { return String(s || "").replace(/\D/g, "").indexOf("752283667") !== -1 || /\btel:/i.test(String(s || "")); }
   var FILLIN = /\{[a-z][a-z_]{1,24}\}/;
   function fillReply(text, t, ctx) {
@@ -186,7 +193,7 @@
   }
 
   /* For tools/test-help-saved-replies.js, which runs these against the migration's rows. Nothing secret. */
-  root.VPHelpdeskReplies = { SEED: SEED, fillReply: fillReply, audienceFor: audienceFor, phoneOk: phoneOk, hasPhone: hasPhone, phoneWhyNot: phoneWhyNot };
+  root.VPHelpdeskReplies = { SEED: SEED, fillReply: fillReply, audienceFor: audienceFor, phoneOk: phoneOk, hasPhone: hasPhone, phoneWhyNot: phoneWhyNot, kindHint: kindHint };
 
   /* ---- the Worker ---- */
   function token() {
@@ -551,7 +558,7 @@
                 mine.map(function (r, i) { return '<option value="' + i + '">' + hdEsc(r.title) + "</option>"; }).join("") + "</select></div>" +
               '<textarea id="hdtReply" placeholder="Type your reply, or pick a saved reply above"' + (t.contact_email ? "" : " disabled") + "></textarea>" +
               '<div class="hdhint">' + (t.contact_email ? "Goes to " + hdEsc(t.contact_email) + " from " + hdEsc(from) + ", signed with your name." : "") +
-                (phoneOk(t) ? "" : " " + hdEsc(phoneWhyNot(t))) + "</div>" +
+                (phoneOk(t) ? "" : " " + hdEsc(phoneWhyNot(t))) + (kindHint(t) ? " " + hdEsc(kindHint(t)) : "") + "</div>" +
               '<div class="hdacts"><button class="btn pink" id="hdtReplyClose"' + (t.contact_email && t.status !== "closed" ? "" : " disabled") + ">Send and close</button>" +
                 '<button class="btn ghost" id="hdtReplyGo"' + (t.contact_email ? "" : " disabled") + ">Send</button></div>" +
             "</div>" +

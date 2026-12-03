@@ -36,7 +36,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '3 Dec 2026, 15:23 · d55ceaf7';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '3 Dec 2026, 15:43 · 879207e8';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -25595,15 +25595,20 @@ const HELP_LINK = 'class="hd-a" style="color:#C70F69;text-decoration:underline"'
 function helpCountry(pp) {
   return (pp ? 'PartyPlay' : 'venueplay') + ' and The Gflam Group of Companies acknowledge the Traditional Owners of the land on which we work and create. We pay our respects to Elders past and present.';
 }
-function helpSignatureHtml(ticket, signer, replyTo, signedOff, named) {
+function helpSignatureHtml(ticket, signer, replyTo, signedOff, named, auto) {
   /* INBOX 1063 (Dean, 3 Dec 2026): the P line is on by default, General included; only a player (Player support) or PartyPlay
      goes without. The same rule as helpPhoneAllowed and HQ's phoneOk, written out here because
-     tools/email-fit-in-chrome.test.py lifts this function out alone. */
+     tools/email-fit-in-chrome.test.py lifts this function out alone.
+     auto (review 1063, 3 Dec 2026): only the AUTOMATIC acknowledgement (helpAckHtml) passes it. There a General
+     ticket with no venue_id is a sender we do not know: a player emailing hello@ to delete their profile
+     (privacy.html), a stranger or spam that got past the junk filters. Nobody has looked at it yet, so its
+     acknowledgement goes without the P line. A General ticket matched to a venue (Hotel Cecil) still gets it.
+     HQ's typed replies never pass auto, so Dean's own General replies keep the line. */
   const pp = ticket.brand === 'partyplay';
   const brand = pp ? 'PartyPlay' : 'venueplay';
   const site = pp ? 'partyplay.com.au' : 'venueplay.com.au';
   const icon = pp ? 'https://partyplay.com.au/logos/email-signature-partyplay.png' : 'https://venueplay.com.au/logos/email-signature-venueplay.gif';
-  const phone = !pp && ticket.category !== 'patron_support';
+  const phone = !pp && ticket.category !== 'patron_support' && !(auto && ticket.category === 'general' && !ticket.venue_id);
   const L = (k, v) => '<strong style="color:#FF1F8E">' + k + '</strong>&nbsp;&nbsp;' + v;
   return (signedOff ? '' : '<p style="margin:22px 0 0">Kind regards,</p>')
     + '<table role="presentation" cellpadding="0" cellspacing="0" style="margin:20px 0 0;border-collapse:collapse"><tr>'
@@ -26618,11 +26623,12 @@ function helpAckHtml(t, nowMs) {
        2026: "as a prospect, it seems very not good that they're being told if you're in the middle of
        a game call us"). Never sales (a prospect or a website enquiry has no game on), accounts, a player
        or PartyPlay. The signature's P line goes to every VenuePlay ticket but Player support, General
-       included (helpSignatureHtml, INBOX 1063). */
+       included (helpSignatureHtml, INBOX 1063), EXCEPT a General ticket with no venue_id here: the last
+       argument (auto) leaves it off, because that sender may be a player (review 1063). */
     + (!pp && t.category === 'venue_support'
         ? P + 'If a game is on right now and something has gone wrong, call <a href="tel:' + VP_SUPPORT_TEL + '" ' + HELP_LINK + '>' + VP_SUPPORT_PHONE + '</a> and press 2. Phone hours are ' + VP_SUPPORT_HOURS + '.</p>' : '')
     + P + 'To add anything, just reply to this email.</p>'
-    + helpSignatureHtml(t, '', support, false);
+    + helpSignatureHtml(t, '', support, false, false, true);
   return helpEmailCard(pp, inner, helpBrandFooter(pp) + '.', 'Thanks, we\'ve got your message');
 }
 /* The number, then the ticket's reference so a reply threads back onto it (helpTicketFromEmail). */
