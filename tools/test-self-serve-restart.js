@@ -975,6 +975,101 @@ function newSubs() { return ST.created.length; }
   check('cap control: 24 bills: all 24 paid (EXACTLY 24 pay calls, 24 charges), then EXACTLY 1 subscription, back on',
     p10.status === 200 && pays().length === 24 && ST.charges.length === 24 && newSubs() === 1 && P10.v.status === 'active', [p10.status, p10.body, pays().length]);
 
+  section('11. Paused, bill owing: a failed card comes back at ANY age by paying the bill (Dean, INBOX 1032 + 1033; built 4 Dec 2026, INBOX 1100)');
+  /* A failed card Stripe gave up on is 'ended' WITH the failed-card clock (nonpayment_since, migration 233). It is never held at
+     90 days with "call us": it pays the bill and comes back. An owner's own ending (no clock, or cancel_at_period_end) keeps
+     every rule it had. */
+  /* THE REAL DATABASE ANSWERS ONLY THE COLUMNS ASKED FOR. The rig hands back whole rows, so a read that never asks for the
+     failed-card clock would still "see" it here and the check could not fail. From this section on, a vp_venues read with a
+     select gets exactly its columns (and a column the real table lacks would be a 400 there). */
+  var PROJ_ON = true, preProj = globalThis.fetch;
+  globalThis.fetch = function (url, opts) {
+    var u = String(url), mth = (opts && opts.method) || 'GET';
+    var pm = PROJ_ON && mth === 'GET' && /\/rest\/v1\/vp_venues\?/.test(u) ? /[?&]select=([^&]*)/.exec(u) : null;
+    if (!pm || decodeURIComponent(pm[1]) === '*') return preProj(url, opts);
+    var want = decodeURIComponent(pm[1]).split(',').filter(Boolean);
+    return preProj(url, opts).then(function (r) { if (!r.ok) return r; return r.json().then(function (rows) {
+      if (!Array.isArray(rows)) return RS(r.status, rows);
+      return RS(r.status, rows.map(function (x) { var o = {}; want.forEach(function (c) { if (c in x) o[c] = x[c]; }); return o; })); }); });
+  };
+  function failedCard(o) { var A = paidLeft(Object.assign({ reason: 'ended' }, o || {})); A.v.nonpayment_since = new Date(LEFT0 - 20 * DAY).toISOString(); return A; }
+  var T200 = LEFT0 + 200 * DAY;   // well past the 90 days
+  var F1 = failedCard({ name: 'Paused Bill Hotel' });
+  bill(F1, 'in_f1', 4500, 'open', at2(2026, 11, 23, 0));
+  var f1q = await quoteAt(F1, T200), f1w = restartView(f1q.body);
+  check('11a: 200 days after Stripe gave up, the failed card CAN come back (no 90-day hold, no "call us"): bill_owing, the bill shown, no last day',
+    f1q.body.can_restart === true && f1q.body.bill_owing === true && f1q.body.restart_until === null && f1q.body.restart_until_words === null &&
+    f1q.body.owing && f1q.body.owing.count === 1 && f1q.body.owing.total === '$45.00' && noCallUs(f1q.body), f1q.body);
+  check('11a: the page says the bill and the total, never "You can come back from here until", never left/cancelled/ended',
+    f1w && /^Pay \$\d+\.\d\d today and come back on Visa ending 4242$/.test(f1w.label) && f1w.note.indexOf('There is $45.00 still owing on your last bill') === 0 &&
+    !/come back from here until/.test(f1w.note) && !/\b(left|cancel+ed|ended|banned|blocked)\b/i.test(f1w.label + ' ' + f1w.note), f1w);
+  check('11a: past its 90 days it is on the standard rate (the 90 days only decide the price), so its old rate is not promised',
+    f1q.body.kept_previous === false, f1q.body);
+  var f1r = await restartAt(F1, T200), f1charges = ST.charges.length, f1subs = newSubs();
+  check('11b: one tap pays the bill FIRST (EXACTLY 1 charge, on in_f1) then EXACTLY 1 subscription; the venue is back on, its failed-card clock cleared',
+    f1r.status === 200 && f1r.body.restarted === true && f1charges === 1 && ST.charges[0].invoice === 'in_f1' && f1subs === 1 &&
+    F1.v.status === 'active' && F1.v.suspended_reason === null && F1.v.closed_at === null && !F1.v.nonpayment_since, [f1r.status, f1r.body, ST.charges, F1.v]);
+  var f1r2 = await restartAt(F1, T200 + 60000);
+  check('11b: a second pay tap (a double click, a refresh) charges NOTHING more: already back on, still exactly 1 charge and 1 subscription',
+    (f1r2.body.already === true || f1r2.body.restarted === true) && ST.charges.length === 1 && newSubs() === 1, [f1r2.status, f1r2.body, ST.charges.length, newSubs()]);
+  var f1s = await withClock(T200 + 120000, async function () { return call('/account/summary', {}, AS(F1.owner, F1.vid)); });
+  check('11b: after it has paid it looks like any paying venue: /account/summary standing active', f1s.body.standing && f1s.body.standing.state === 'active', f1s.body.standing);
+
+  /* Controls: a genuine cancellation is NOT this path. */
+  var C1 = paidLeft({ name: 'Owner Ended Hotel', reason: 'ended' });
+  var c1q = await quoteAt(C1, T200), c1r = await restartAt(C1, T200);
+  check('11c control: an owner\'s ending (no failed-card clock) 200 days on is held exactly as before (410, held), nothing charged, no subscription',
+    c1q.body.can_restart === false && c1q.body.held === true && c1r.status === 410 && ST.charges.length === 0 && newSubs() === 0 && C1.v.status === 'suspended', [c1q.body, c1r.status]);
+  var C2 = failedCard({ name: 'Asked To Cancel Hotel' }); C2.v.cancel_at_period_end = true;
+  var c2q = await quoteAt(C2, T200);
+  check('11c control: an owner who had asked to cancel stays a cancellation even with the clock (the Mac lists\' rule): held at 200 days',
+    c2q.body.can_restart === false && c2q.body.held === true && c2q.body.bill_owing !== true, c2q.body);
+  var C3 = paidLeft({ name: 'Cancelled Venue Hotel', reason: 'cancelled' }); C3.v.nonpayment_since = new Date(LEFT0).toISOString();
+  var c3q = await quoteAt(C3, T200);
+  check('11c control: reason cancelled (the owner\'s cancel at period end) is never bill owing, whatever the clock says: held at 200 days',
+    c3q.body.can_restart === false && c3q.body.held === true, c3q.body);
+  var C4 = failedCard({ name: 'Purged Failed Card Hotel', purged: true });
+  var c4q = await quoteAt(C4, T200);
+  check('11c: a failed card whose player details are already gone (only if the purge switch was ever on) is held like any leaver: HQ sets it up by hand',
+    c4q.body.can_restart === false && c4q.body.held === true, c4q.body);
+  var F2 = failedCard({ name: 'Inside Ninety Hotel' });
+  var f2q = await quoteAt(F2, LEFT0 + 10 * DAY);
+  check('11d: inside the 90 days a failed card keeps its previous plan and price like any venue that comes back, and still shows no last day',
+    f2q.body.can_restart === true && f2q.body.kept_previous === true && f2q.body.restart_until_words === null && f2q.body.bill_owing === true, f2q.body);
+
+  /* Your account: the state is paused_bill_owing, and no "kept until, then deleted" date (its player details are held). */
+  var F3 = failedCard({ name: 'Summary Paused Hotel' });
+  var f3s = await withClock(T10, async function () { return call('/account/summary', {}, AS(F3.owner, F3.vid)); });
+  check('11e: /account/summary: standing paused_bill_owing, no games, kept_until null (never "cancelled")',
+    f3s.body.standing && f3s.body.standing.state === 'paused_bill_owing' && f3s.body.standing.games === false && f3s.body.standing.kept_until === null, f3s.body.standing);
+  var C5 = paidLeft({ name: 'Summary Cancelled Hotel', reason: 'ended' });
+  var c5s = await withClock(T10, async function () { return call('/account/summary', {}, AS(C5.owner, C5.vid)); });
+  check('11e control: an owner\'s ending is still "cancelled" with its 90-day date', c5s.body.standing && c5s.body.standing.state === 'cancelled' && !!c5s.body.standing.kept_until, c5s.body.standing);
+  check('11e pure: vpaFailedCardEnding needs suspended + ended + the clock + no cancel flag; vpaBillOwingPaused adds nonpayment',
+    vpaFailedCardEnding({ status: 'suspended', suspended_reason: 'ended', nonpayment_since: 'x', cancel_at_period_end: false }) === true &&
+    vpaFailedCardEnding({ status: 'suspended', suspended_reason: 'ended', nonpayment_since: null }) === false &&
+    vpaFailedCardEnding({ status: 'suspended', suspended_reason: 'ended', nonpayment_since: 'x', cancel_at_period_end: true }) === false &&
+    vpaFailedCardEnding({ status: 'active', suspended_reason: 'ended', nonpayment_since: 'x' }) === false &&
+    vpaFailedCardEnding({ status: 'suspended', suspended_reason: 'cancelled', nonpayment_since: 'x' }) === false &&
+    vpaBillOwingPaused({ status: 'suspended', suspended_reason: 'nonpayment' }) === true && vpaBillOwingPaused({ status: 'suspended', suspended_reason: 'cancelled' }) === false);
+
+  /* No card saved, past the 90 days, nothing owing: Stripe's card page stays open 23 h (no last day caps it). */
+  var F4 = failedCard({ name: 'No Card Paused Hotel', card: false });
+  var f4r = await restartAt(F4, T200);
+  check('11f: no card past 90 days, nothing owing: a card page (Stripe Checkout) open 23 hours, no charge',
+    !!f4r.body.card_url && ST.sessions.length === 1 && Number(ST.sessions[0].form.expires_at) === Math.floor(T200 / 1000) + 23 * 3600 && ST.charges.length === 0, [f4r.body, ST.sessions[0] && ST.sessions[0].form.expires_at]);
+
+  /* HQ > Cancelled > Invite them back: a failed card is not a leaver, so no win-back email. */
+  var F5 = failedCard({ name: 'No Winback Hotel' });
+  var sentBefore = sent.length;
+  var f5i = await call('/admin/invite-back', { venue_id: F5.vid }, AS(ADMIN));
+  check('11g: Invite them back refuses a venue paused with a bill owing (409, nothing sent)',
+    f5i.status === 409 && /paused with a bill owing, not cancelled, so nothing was sent/.test(f5i.body.error || '') && sent.length === sentBefore, f5i);
+  var C6 = paidLeft({ name: 'Winback Control Hotel', reason: 'ended' });
+  var c6i = await call('/admin/invite-back', { venue_id: C6.vid }, AS(ADMIN));
+  check('11g control: an owner\'s ending is still invited back (200, one email)', c6i.status === 200 && sent.length === sentBefore + 1, [c6i.status, c6i.body]);
+  PROJ_ON = false; globalThis.fetch = preProj;
+
   if (badCount()) throw new Error('self-serve restart: ' + badCount() + ' of ' + ran + ' failed');
   print(''); print('ALL ' + ran + ' CHECKS PASSED');
 })().catch(function (e) { print('  FAIL ' + (e && e.message) + ' ' + (e && e.stack || e)); throw e; });

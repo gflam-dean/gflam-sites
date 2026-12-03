@@ -1929,6 +1929,18 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
         text: "Nothing has been lost, and nothing was ever charged. Start again below and your games, members list, slides and draws are all just as you left them.",
         keep: keep, restart: true };
     }
+    /* PAUSED, BILL OWING (Dean, 2 Dec 2026, INBOX 1032 + 1033): a card that failed until Stripe gave up. Never "cancelled"
+       or "ended": paused, with a bill owing. With the come-back on, the restart card below shows the bill and pays it
+       first (at any age: no last day); with it off, the way back is to call or email us, as for every venue today. */
+    if (st.state === "paused_bill_owing"){
+      return d && d.restart
+        ? { title: "Your games are paused, with a bill owing",
+            text: "Nothing has been lost. Pay the bill below to come back, and your games, members list, slides and draws are all just as you left them.",
+            keep: keep, restart: true }
+        : { title: "Your games are paused, with a bill owing",
+            text: "Nothing has been lost. Your invoices, opt-ins, members list and draw history are still here. To pay the bill and come back, call us on 07 5228 3667 or email support@venueplay.com.au and we will switch it back on. " + SUPPORT_HOURS_LINE,
+            keep: keep };
+    }
     if (d && d.restart && (st.state === "paused_prospect" || st.state === "cancelled")){
       return { title: st.state === "paused_prospect" ? "Your free month has ended, so your games are paused" : "Your games are off",
         text: st.state === "paused_prospect" ? "Nothing has been lost. Come back below and your games, members list, slides and draws are all just as you left them."

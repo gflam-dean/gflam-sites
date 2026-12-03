@@ -1411,6 +1411,10 @@
   "checks": 5,
   "counted_by": "lines"
  },
+ "tools/test-paused-bill-owing-4dec.js": {
+  "checks": 32,
+  "counted_by": "lines"
+ },
  "tools/test-permits-and-compliance-tick.js": {
   "checks": 100,
   "counted_by": "lines"
@@ -1692,7 +1696,7 @@
   "counted_by": "lines"
  },
  "tools/test-self-serve-restart.js": {
-  "checks": 198,
+  "checks": 215,
   "counted_by": "lines"
  },
  "tools/test-session-lifecycle-client.js": {

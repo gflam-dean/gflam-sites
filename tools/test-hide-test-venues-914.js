@@ -37,7 +37,7 @@ var els = {};
 function $(id) { return els[id] || (els[id] = { textContent: '', innerHTML: '' }); }
 var HQFN = new Function('S', '$', 'window', 'esc', 'cxWhen', 'needsStateStub',
   lift(HQ, 'cxVenueId') + '\n' + lift(HQ, 'isArchived') + '\n' + lift(HQ, 'isTest') + '\n' + lift(HQ, 'isTestAny') + '\n' + lift(HQ, 'hideAsTest') + '\n' + lift(HQ, 'venueById') + '\n' +
-  lift(HQ, 'hideAsTestId') + '\n' + lift(HQ, 'loadTestFlags') + '\n' + lift(HQ, 'hasLeft') + '\n' + lift(HQ, 'isCancelling') + '\n' + lift(HQ, 'needsState') + '\n' +
+  lift(HQ, 'hideAsTestId') + '\n' + lift(HQ, 'loadTestFlags') + '\n' + lift(HQ, 'isFailedCardEnding') + '\n' + lift(HQ, 'hasLeft') + '\n' + lift(HQ, 'isCancelling') + '\n' + lift(HQ, 'needsState') + '\n' +
   'var LEFT_REASONS = ["ended", "cancelled", "archived", "archived_cancelling"];\n' +
   'function isProspect(){ return false; }\n' + lift(HQ, 'venuePasses') + '\n' + lift(HQ, 'renderStats') + '\n' + lift(HQ, 'renderHealth') + '\n' +
   /* Row 949: renderStats now also asks the one test rule by name, the house mark and the Stripe split (a staff-shaped S here, so no read). */

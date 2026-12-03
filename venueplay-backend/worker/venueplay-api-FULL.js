@@ -1564,7 +1564,7 @@ async function vpaHandleStripeEvent(env, event) {
        sets it on a dispute. */
     /* NOT THE ACCOUNT'S CURRENT SUBSCRIPTION AND THE CURRENT ONE IS STILL LIVE: nothing below runs (INBOX 806 review S4/M1). */
     if (!(await vpaIgnoreOtherSubscriptionEvent(env, cust, event.data && event.data.object && event.data.object.id, 'an ended subscription'))) {
-      await vpaEndAfterLastNight(env, cust);
+      await vpaEndAfterLastNight(env, cust, event.data && event.data.object);
       await vpaClearCreditOnEnd(env, cust, event.id);   // the subscription is over, so the credit is too
       // LAST, and it may throw (Stripe then retries; every step above is safe to run again): the account's own label.
       await vpaMarkAccountCancelled(env, event.data && event.data.object, event.id);
@@ -11577,8 +11577,10 @@ async function vpaHandleQuietVenues(request, env, json) {
      name.asc alone is not a stable order either. Seven percent of venue names are shared
      and there are a hundred Royal Hotels, so ties can repeat one row and skip another
      across a page boundary. */
-  const venues = await vpaSelectAll(env, 'vp_venues',
-    'select=id,name,slug,status,suspended_reason,created_at&order=name.asc,id.asc');
+  /* INBOX 1033 (4 Dec 2026): the failed-card clock merged on (best effort), so a venue paused with a bill owing stays on
+     the call list (Dean, 19 Oct 2026: "keep unpaid visible, those need chasing") instead of being dropped as left. */
+  const venues = await vpaWithNonpaymentClock(env, await vpaSelectAll(env, 'vp_venues',
+    'select=id,name,slug,status,suspended_reason,created_at&order=name.asc,id.asc'));
   if (!venues || !venues.length) return json({ ok: true, days: days, venues: [] });
 
   /* ROW 949b (HQ numbers audit 28 Nov 2026, finding 6, MUST). TWO FIXES, ONE RULE EACH.
@@ -11656,7 +11658,7 @@ async function vpaHandleQuietVenues(request, env, json) {
 
   /* Row 949b-fix S2: a venue that has LEFT (archived, ended, cancelled: HQ's hasLeft) is not a retention call and HQ
      drops it anyway, so it spends no count and is not sent. */
-  const left = (v) => VPA_QUIET_LEFT.indexOf(v.suspended_reason) >= 0 ||
+  const left = (v) => !vpaFailedCardEnding(v) && VPA_QUIET_LEFT.indexOf(v.suspended_reason) >= 0 ||
     v.status === 'cancelled' || v.status === 'ended' || v.status === 'closed';
   const skip = (v) => left(v) || (!withTests && (tests.has(v.id) || house.has(v.id)));
   let budget = VPA_QUIET_MAX_COUNTS;
@@ -11744,6 +11746,7 @@ async function vpaHandleQuietVenues(request, env, json) {
     out.push({
       id: v.id, name: v.name, slug: v.slug,
       status: v.status, suspended_reason: v.suspended_reason || null,
+      nonpayment_since: v.nonpayment_since || null,   // INBOX 1033: HQ labels a failed-card ending "Paused, bill owing"
       days_quiet: quiet,
       last_game: last ? new Date(last).toISOString().slice(0, 10) : null,
       // When this quiet spell began (their last night, or set-up if none). HQ counts a
@@ -16276,6 +16279,48 @@ async function vpaVenuesForCustomer(env, customerId) {
   return [(venues || []), acct];
 }
 
+/* PAUSED, BILL OWING (Dean, 2 Dec 2026, INBOX 1033; built 4 Dec, INBOX 1100): a venue whose card failed until Stripe gave
+   up is NOT a venue that left. It is "paused, bill owing", never banned, blocked, cancelled or "do not contact", and once
+   it pays and comes back nothing says it was ever behind. No new column: a failed card stamps nonpayment_since
+   (vpaSuspendForNonpayment, migration 233) and vpaEndAfterLastNight keeps it when Stripe ends the subscription, so
+   "ended + nonpayment_since" is exactly the failed-card ending. Every way back on clears the stamp (vpbRestartSwitchOn,
+   vpaReactivateOnPayment through vpaClearNonpaymentClock). The same rule as the Mac lists (is_failed_card_ending in
+   social-follow/build-queue.py and promises/check-promises.py, row-failed-card-mac-2dec): an owner who had already
+   asked to cancel (cancel_at_period_end) stays a cancellation. A row read without the column (a database before 233,
+   or a select that did not ask for it) is NOT a failed-card ending: the old safe behaviour, it reads as it did before. */
+function vpaFailedCardEnding(v) {
+  return !!(v && v.status === 'suspended' && v.suspended_reason === 'ended' && v.nonpayment_since && v.cancel_at_period_end !== true);
+}
+/* Paused with a bill owing: the failed-card ending above, or a venue switched off for a failed card while Stripe still
+   retries ('nonpayment'). The words HQ and the venue's pages use for both. */
+function vpaBillOwingPaused(v) {
+  return !!(v && v.status === 'suspended' && (v.suspended_reason === 'nonpayment' || vpaFailedCardEnding(v)));
+}
+/* The failed-card clock and the cancel flag for these venue ids, merged onto copies of the rows. A SEPARATE read on purpose,
+   and best effort: the callers (the owner's sign-in, the restart quote, HQ's quiet list) must work exactly as before on a
+   database without the column or when this read fails; the rows then come back unchanged (no venue reads as bill owing). */
+async function vpaWithNonpaymentClock(env, venues) {
+  if (!Array.isArray(venues)) return venues;   // whatever the caller read (null on a failed read) goes back untouched
+  const list = venues;
+  const ids = list.filter((v) => v && v.id && v.status === 'suspended' && v.suspended_reason === 'ended').map((v) => v.id);
+  if (!ids.length) return list;
+  /* In chunks of 100 ids (a URL stays short, a page never nears PostgREST's 1000). A chunk that fails is simply not merged. */
+  const rows = [];
+  for (let i = 0; i < ids.length; i += 100) {
+    try {
+      const r = await vpaSelect(env, 'vp_venues', 'id=in.(' + ids.slice(i, i + 100).map(encodeURIComponent).join(',') + ')&select=id,nonpayment_since,cancel_at_period_end');
+      if (Array.isArray(r)) r.forEach((x) => rows.push(x));
+    } catch (_) { /* best effort */ }
+  }
+  if (!rows.length) return list;
+  const by = {};
+  rows.forEach((r) => { if (r && r.id) by[r.id] = r; });
+  return list.map((v) => (v && by[v.id])
+    ? Object.assign({}, v, { nonpayment_since: by[v.id].nonpayment_since || null,
+        cancel_at_period_end: v.cancel_at_period_end != null ? v.cancel_at_period_end : by[v.id].cancel_at_period_end })
+    : v);
+}
+
 /* HAS THIS ACCOUNT LEFT? (review F1 + S2 of the failed-card come-back, 2 Dec 2026, INBOX 1032.) Every venue on it is off
    because it left: suspended with reason 'ended' (Stripe ended the subscription, a failed card included) or 'cancelled'
    (the owner's own cancel at the end of its period), or it carries a closed_at clock. A venue still on 'nonpayment'
@@ -16417,7 +16462,13 @@ function vpaInvoiceSubId(inv) {
    carries and it is why the sweep at the other end closes anything marked whose local
    clock reads 3, 4 or 5, rather than 3 exactly: two missed cron runs still end the night
    on the right morning. */
-async function vpaEndAfterLastNight(env, customerId) {
+/* sub (4 Dec 2026, INBOX 1033): the ended subscription from the event. When Stripe says it ended because payments failed
+   (cancellation_details.reason 'payment_failed') a venue still on when it ended (Stripe gave up before our grace
+   switched it off) is a failed card too: it gets the failed-card stamp, so it reads "paused, bill owing", not
+   "cancelled", and its player details are held like any failed card (venueplay-game.js keeps that list behind
+   VPB_PURGE_FAILED_CARD, OFF). Best effort AFTER the switch-off: a database without the column changes nothing. */
+async function vpaEndAfterLastNight(env, customerId, sub) {
+  const gaveUp = !!(sub && sub.cancellation_details && sub.cancellation_details.reason === 'payment_failed');
   try {
     const [venues, acct] = await vpaVenuesForCustomer(env, customerId);
     if (!venues || !venues.length) return;
@@ -16445,7 +16496,12 @@ async function vpaEndAfterLastNight(env, customerId) {
       } else {
         await vpaPatch(env, 'vp_venues', 'id=eq.' + encodeURIComponent(v.id),
           { status: 'suspended', suspended_reason: 'ended', closed_at: new Date().toISOString() });
-        off++;
+        let stamped = false;
+        if (gaveUp) {
+          try { await vpaPatch(env, 'vp_venues', 'id=eq.' + encodeURIComponent(v.id), { nonpayment_since: new Date().toISOString() }); stamped = true; }
+          catch (_) { /* column not there yet, or refused: it reads as an ending, as before */ }
+        }
+        if (stamped) unpaid++; else off++;
       }
     }
     if (marked || off || unpaid) {
@@ -17154,12 +17210,19 @@ function vpbAccountStanding(venues) {
   const list = Array.isArray(venues) ? venues : [];
   if (!list.length || list.some((v) => v && v.status !== 'suspended')) return { state: 'active', games: true, kept_until: null };
   const why = list.map((v) => String((v && v.suspended_reason) || ''));
+  /* PAUSED, BILL OWING (INBOX 1033, 4 Dec 2026): a card that failed until Stripe gave up is never "cancelled". Closed by us
+     (archived) still wins; otherwise one failed-card ending on the account makes it paused_bill_owing (the come-back
+     pays the bill first, whichever venue taps it). Needs nonpayment_since on the rows (vpaWithNonpaymentClock): without
+     it the state is what it always was. */
   const state = why.some((r) => r === 'archived') ? 'closed'
+              : list.some(vpaFailedCardEnding) ? 'paused_bill_owing'
               : why.some((r) => r === 'cancelled' || r === 'ended' || r === 'archived_cancelling') ? 'cancelled'
               : why.every((r) => r === 'free_month_ended') ? 'paused_prospect'
               : 'paused';
+  /* A failed-card ending starts no 90-day clock on this page: its player details are held (venueplay-game.js keeps the
+     failed-card list behind VPB_PURGE_FAILED_CARD, OFF), so "kept until <closed + 90>, then deleted" would be untrue. */
   let first = null;
-  list.forEach((v) => { const t = Date.parse((v && v.closed_at) || ''); if (isFinite(t) && (first == null || t < first)) first = t; });
+  list.forEach((v) => { if (vpaFailedCardEnding(v)) return; const t = Date.parse((v && v.closed_at) || ''); if (isFinite(t) && (first == null || t < first)) first = t; });
   return { state: state, games: false,
            kept_until: first == null ? null : new Date(first + VPB_RETENTION_DAYS * 86400000).toISOString() };
 }
@@ -17582,7 +17645,7 @@ async function vpbAccountSummary(request, env, json) {
     is_owner: vpbIsOwner(o),
     perms: o.perms || null,
     /* After a venue leaves (INBOX item 33): which tabs the page shows, and whether games can run. */
-    standing: vpbAccountStanding(o.venues),
+    standing: vpbAccountStanding(await vpaWithNonpaymentClock(env, o.venues)),   // INBOX 1033: paused, bill owing
     restart: vpbRestartOn(env),   // the self-serve restart is switched on (VPB_SELF_RESTART, INBOX 54.3)
     /* Dean's billing rules (vpbRules): the page's wording and the Add players question follow these,
        so what a venue reads is always what this Worker does. Both off until Dean says yes. */
@@ -20672,10 +20735,17 @@ async function vpbRestartPlan(env, o, venueId, nowMs) {
   if (!mine) return refuse(400, 'Pick one of your venues.');
   const vr = await vpaSelect(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venueId)
     + '&select=id,name,status,suspended_reason,closed_at,player_data_purged_at,max_players,founding_id,cancel_at_period_end,created_at&limit=1');
-  const venue = vr && vr[0];
-  if (!venue) return refuse(503, 'We could not check your account just now. Please try again in a minute.');
-  if (venue.founding_id !== o.account.id) return refuse(400, 'Pick one of your venues.');
-  if (venue.status !== 'suspended') return { already: true, venue: venue };
+  const venue0 = vr && vr[0];
+  if (!venue0) return refuse(503, 'We could not check your account just now. Please try again in a minute.');
+  if (venue0.founding_id !== o.account.id) return refuse(400, 'Pick one of your venues.');
+  if (venue0.status !== 'suspended') return { already: true, venue: venue0 };
+  /* PAUSED, BILL OWING (Dean, 2 Dec 2026, INBOX 1032): "let them rejoin as long as they are paying it", at ANY age. A
+     failed-card ending is not held at 90 days and is not told "call us": it pays the bill and comes back. Only when its
+     player details are already gone (the purge switch VPB_PURGE_FAILED_CARD was turned on) is it held like any leaver,
+     because then HQ sets it up again by hand. The clock is read best effort (vpaWithNonpaymentClock): without it the
+     venue is treated as before. */
+  const venue = (await vpaWithNonpaymentClock(env, [venue0]))[0] || venue0;
+  const billOwing = vpaFailedCardEnding(venue);
   const reason = String(venue.suspended_reason || '');
   if (reason === 'nonpayment') return refuse(409, 'Your games are off until the card is updated. Update your card below and everything comes straight back on.', { update_card: true });
   if (VPB_RESTART_REASONS.indexOf(reason) === -1) return refuse(409, 'This account was switched off by us, so it is switched back on by us too. ' + VPB_RESTART_CALL);
@@ -20684,7 +20754,7 @@ async function vpbRestartPlan(env, o, venueId, nowMs) {
   const clockMs = vpbRestartClockMs(venue, prow);
   if (!isFinite(clockMs)) return refuse(409, 'We could not tell when ' + (venue.name || 'this venue') + ' left. ' + VPB_RESTART_CALL);
   const deadlineMs = vpbRestartDeadlineMs(clockMs);
-  if (venue.player_data_purged_at || !(nowMs < deadlineMs)) {
+  if (venue.player_data_purged_at || (!billOwing && !(nowMs < deadlineMs))) {
     return refuse(410, 'It has been more than 90 days since ' + (venue.name || 'your venue') + ' left, so the account is on hold and cannot be restarted from here. Call us on ' + VP_SUPPORT_PHONE + ' or email support@venueplay.com.au and we will set you up again. ' + VP_SUPPORT_HOURS_LINE, { held: true });
   }
   /* A chargeback is recorded against the account (vpaRecordDispute). Read with a query that THROWS, so a failed
@@ -20695,8 +20765,10 @@ async function vpbRestartPlan(env, o, venueId, nowMs) {
   if (disputed && disputed.length) return refuse(409, VPB_RESTART_NEUTRAL, { dispute: true, venue: venue });
 
   const players = Math.max(1, parseInt(venue.max_players, 10) || 0);
-  const base = { venue: venue, prow: prow, clockMs: clockMs, deadlineMs: deadlineMs, players: players,
-                 deadline_words: vpaBneDateWords(deadlineMs - 1) };
+  /* bill_owing: no "You can come back from here until <date>" (there is no last day for it); the 90 days still decide
+     whether its previous price is kept, exactly as for any venue that comes back. */
+  const base = { venue: venue, prow: prow, clockMs: clockMs, deadlineMs: deadlineMs, players: players, bill_owing: billOwing,
+                 deadline_words: billOwing ? null : vpaBneDateWords(deadlineMs - 1) };
 
   /* A PROSPECT WHO NEVER ADDED A CARD: their own signed card link, priced by the prospect rules. */
   if (prow && !o.account.stripe_subscription_id && !o.account.stripe_customer_id) {
@@ -20814,7 +20886,8 @@ function vpbRestartPublic(p) {
   const out = { ok: true, available: true, can_restart: true, kind: p.kind, mode: p.mode, venue_id: p.venue.id, venue_name: p.venue.name || '',
     players: p.players, rate: p.rate, monthly: vpbRestartMoney(p.monthly_cents),
     today: p.today_cents == null ? null : vpbRestartMoney(p.today_cents || 0), today_cents: p.today_cents == null ? null : (p.today_cents || 0),
-    restart_until: new Date(p.deadlineMs).toISOString(), restart_until_words: p.deadline_words };
+    restart_until: p.bill_owing ? null : new Date(p.deadlineMs).toISOString(), restart_until_words: p.deadline_words };
+  if (p.bill_owing) out.bill_owing = true;   // INBOX 1033: the page says "paused, with a bill owing", never "cancelled"
   if (p.kind === 'group') {
     Object.assign(out, { stub: vpbRestartMoney(p.stub_cents), stub_cents: p.stub_cents, stub_words: p.stub_words,
       next_bill_at: p.next_bill_at, next_bill_words: p.next_bill_words, trialing: p.trialing });
@@ -20876,7 +20949,8 @@ async function vpbRestartCheckout(env, o, p, nowMs) {
     'subscription_data[metadata][row_id]': o.account.id, 'subscription_data[metadata][venue]': p.venue.name || '',
     'subscription_data[metadata][tier]': p.offer ? 'founding' : 'standard',
     /* Open no longer than the 90 days allow (Stripe: 30 minutes to 24 hours): the previous price is never paid after them. */
-    expires_at: String(Math.max(nowS + 31 * 60, Math.min(nowS + 23 * 3600, Math.floor(p.deadlineMs / 1000)))),
+    /* A failed-card ending past its 90 days (INBOX 1032: no last day to come back; it is on the standard rate by then): 23 hours. */
+    expires_at: String((p.bill_owing && !(nowMs < p.deadlineMs)) ? nowS + 23 * 3600 : Math.max(nowS + 31 * 60, Math.min(nowS + 23 * 3600, Math.floor(p.deadlineMs / 1000)))),
     success_url: site + '/app/billing.html?restarted=1',
     cancel_url: site + '/app/billing.html',
   };
@@ -23686,8 +23760,11 @@ async function vpaHandleInviteBack(request, env, json) {
   if (!/^[0-9a-fA-F-]{36}$/.test(venueId)) return json({ error: 'venue_id is required.' }, 400);
   const vs = await vpaReadPage(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venueId)
     + '&select=id,name,founding_id,group_id,status,suspended_reason,cancel_at_period_end&limit=1');
-  const v = vs[0];
+  const v = vs[0] ? ((await vpaWithNonpaymentClock(env, [vs[0]]))[0] || vs[0]) : null;
   if (!v) return json({ error: 'That venue no longer exists.' }, 404);
+  /* PAUSED, BILL OWING (INBOX 1033, 4 Dec 2026): a failed card is not a venue that left, so it gets no win-back email. Its
+     own Account page already shows what is owing and the way back. */
+  if (vpaFailedCardEnding(v)) return json({ error: v.name + ' is paused with a bill owing, not cancelled, so nothing was sent. Their Account page shows what is owing and how to come back.' }, 409);
   if (v.group_id && !v.founding_id) return json({ error: 'This venue is billed through its group. Talk to the group; there is no card of theirs to invite back.' }, 409);
   if (v.status === 'active' && !v.cancel_at_period_end) return json({ error: v.name + ' is not cancelling, so there is nothing to invite them back to.' }, 409);
   const as = await vpaReadPage(env, 'venueplay_founding', 'id=eq.' + encodeURIComponent(v.founding_id || '') + '&select=id,contact_email,contact_name&limit=1');
@@ -31376,7 +31453,7 @@ function vpiTally(o) {
   (o.venues || []).forEach((v) => {
     if (!real(v.id)) return;
     if (v.created_at && inWeek(bris(v.created_at))) signups++;
-    if (v.closed_at && inWeek(bris(v.closed_at))) closed++;
+    if (v.closed_at && !vpaFailedCardEnding(v) && inWeek(bris(v.closed_at))) closed++;   // INBOX 1033: paused, bill owing is not a closure
   });
   const order = (w) => { const i = VPI_GAME_ORDER.indexOf(w); return i < 0 ? 99 : i; };
   return {
@@ -31504,7 +31581,9 @@ async function vpaHandleInsights(request, env, json) {
   const from = vpiWeekOf(b.week, new Date().toISOString()), to = vpiAddDays(from, 6);
   const vid = /^[0-9a-fA-F-]{36}$/.test(String(b.venue_id || '')) ? String(b.venue_id) : '';
   try {
-    const venues = await vpaSelectAll(env, 'vp_venues', 'select=id,name,slug,au_state,timezone,created_at,closed_at&order=id.asc');
+    /* status + suspended_reason + the failed-card clock (INBOX 1033, 4 Dec 2026): a failed card is paused with a bill owing,
+       not a closure, so it is not in Cancelled (vpiTally). The clock is merged best effort (vpaWithNonpaymentClock). */
+    const venues = await vpaWithNonpaymentClock(env, await vpaSelectAll(env, 'vp_venues', 'select=id,name,slug,au_state,timezone,created_at,closed_at,status,suspended_reason&order=id.asc'));
     const house = new Set();
     const marked = await vprTestVenueIds(env, venues, house);
     /* Row 949: house venues (ours, real nights, not customers: The Mini Bar) are out of the country numbers like a test

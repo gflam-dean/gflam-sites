@@ -144,7 +144,7 @@ function renderOptin() { RENDERED++; } function renderFlagged() {} function rend
   check('a staff login: no billing badge at all, never Card account', sb === null, sb);
   check('the Groups row draws no badge when there is none (and does not throw on it)', /var badges=st \? '<span class="badge '\+st\.cls\+'">'\+esc\(st\.txt\)\+'<\/span>' : '';/.test(HQ));
   S = { adminRole: 'owner', healthBad: { 'account:f-00002': true } }; applyAccounts(null);
-  check('a failing payment still shows as Payment failing when the list could not be read', (acctStatusOf('f-00002') || {}).txt === 'Payment failing', acctStatusOf('f-00002'));
+  check('a failing payment still shows as Bill owing (INBOX 1033 words, was Payment failing) when the list could not be read', (acctStatusOf('f-00002') || {}).txt === 'Bill owing', acctStatusOf('f-00002'));
   S = { adminRole: 'owner' }; WG = function () { return get(DEAN).then(function (r) { return r.body; }); };
   applyAccounts(await readAccounts());
   check('a read list with no row for that account still reads Card account', acctStatusOf('f-99999').txt === 'Card account', acctStatusOf('f-99999'));
