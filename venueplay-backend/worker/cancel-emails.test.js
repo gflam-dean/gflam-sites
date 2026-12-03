@@ -225,7 +225,18 @@ var c=SENT[0]||{subject:"",html:""};
 pass("the subject says what it is", c.subject.indexOf("cancellation is confirmed")!==-1, c.subject);
 pass("the last day is in the subject, not just buried in the body", c.subject.indexOf("18 September 2026")!==-1);
 pass("the body names the venue", c.html.indexOf("The Pub")!==-1);
-pass("it says the service runs until the last day", c.html.indexOf("keep playing right through")!==-1);
+pass("it says the service runs until the last day", c.html.indexOf("Your account stays on until midnight on <b>18 September 2026</b>")!==-1,
+     (c.html.match(/You have cancelled[^.]*\.[^.]*\./)||[""])[0]);
+/* MIDNIGHT ON THE NAMED DAY (Dean 4 Dec 2026, INBOX 1106/1113 option A): the access line says "until midnight on <day>",
+   the undo line says "any time on <day>" (the undo ends at the Stripe end, 9:59:59pm in Perth), and "close" is gone. */
+pass("MIDNIGHT: the confirmation says no \"close\" for the last day any more (no \"until close\", \"up to close\", \"to close\")",
+     !/until close|up to close|to close|Until close/i.test(c.html), (c.html.match(/[^.>]*(until close|up to close|to close)[^.<]*/i)||[""])[0]);
+pass("MIDNIGHT: the confirmation's row is \"Until midnight that day\"", c.html.indexOf("Until midnight that day")!==-1);
+pass("MIDNIGHT: the confirmation's undo line is \"any time on 18 September 2026\", with no \"until\"",
+     /Changed your mind\? You can undo this yourself on your billing page any time on 18 September 2026, and nothing will have been interrupted\./.test(c.html)
+     && !/until/.test((c.html.match(/Changed your mind\?[^<]*/)||[""])[0]), (c.html.match(/Changed your mind\?[^<]*/)||[""])[0]);
+pass("MIDNIGHT: the confirmation's preheader says \"Undo it any time on your last day.\"",
+     c.html.indexOf("Undo it any time on your last day.")!==-1 && c.html.indexOf("up to close")===-1);
 pass("and that the screens keep earning until close",
      c.html.indexOf("TVs keep showing your advertising")!==-1);
 pass("it says there is no further charge", c.html.indexOf("no further charge")!==-1);
@@ -366,12 +377,24 @@ var d=SENT[0]||{subject:"",html:""};
 pass("the subject NAMES THE DAY, which is what a publican plans around",
      d.subject==="Friday is your last day on venueplay", d.subject);
 pass("the body names the day too", d.html.indexOf("Friday is your last day")!==-1);
-pass("it says the account stays on until the last day, games and ads included",
-     /Your account stays on until <b>Friday \d{1,2} September 2026<\/b>\. Keep running games, and your screens keep showing your ads until then\./.test(d.html),
-     (d.html.match(/Your account stays on[^.]*\./)||[""])[0]);
-pass("and that they can undo it, with ONE button, any time until close that day",
-     /<b>Changed your mind\?<\/b> You can undo this any time until close on Friday \d{1,2} September 2026\./.test(d.html)
+pass("it says the account stays on until MIDNIGHT on the last day, games and ads included",
+     /Your account stays on until midnight on <b>Friday \d{1,2} September 2026<\/b>\. Keep running games, and your screens keep showing your ads until then\./.test(d.html),
+     (d.html.match(/Your account stays on until midnight on <b>[^.]*\./)||[""])[0]);
+pass("and that they can undo it, with ONE button, any time ON that day (no \"until close\")",
+     /<b>Changed your mind\?<\/b> You can undo this any time on Friday \d{1,2} September 2026\./.test(d.html)
      && (d.html.match(/<a href="[^"]*" style="display:inline-block;background:#FF1F8E/g)||[]).length===1);
+var dBody=d.html.replace(/<div[^>]*display:none[^>]*>[\s\S]*?<\/div>/g,"");
+pass("MIDNIGHT: the goodbye has no \"until close on\" (or any \"close\" for the last day) left",
+     !/until close|up to close|to close|Until close/i.test(d.html), (d.html.match(/[^.>]*(until close|up to close|to close)[^.<]*/i)||[""])[0]);
+pass("MIDNIGHT: \"until midnight on\" is in the body ONCE, in the access line",
+     (dBody.match(/until midnight on/g)||[]).length===1 && /<p[^>]*>Your account stays on until midnight on <b>/.test(dBody),
+     (dBody.match(/until midnight on/g)||[]).length+" in the body");
+pass("MIDNIGHT: the undo line has no \"until\" (the undo really ends at the Stripe end, 9:59:59pm in Perth)",
+     /<b>Changed your mind\?<\/b> You can undo this any time on /.test(d.html) && !/until/.test((d.html.match(/<b>Changed your mind\?<\/b>[^<]*/)||[""])[0]),
+     (d.html.match(/<b>Changed your mind\?<\/b>[^<]*/)||[""])[0]);
+pass("MIDNIGHT: the preheader reads \"Your account stays on until midnight on Friday 18 September 2026, and you can undo this any time on Friday 18 September 2026.\"",
+     d.html.indexOf("Your account stays on until midnight on Friday 18 September 2026, and you can undo this any time on Friday 18 September 2026.")!==-1
+     && d.html.indexOf("any time until then")===-1);
 /* The "two days seemed fairer" line was cut on Dean's instruction, 17 Sep 2026. What
    replaced it as the opening is the thing worth protecting: this email exists to be warm
    before it is administrative, so it must still open by being sorry they are going and
@@ -733,10 +756,31 @@ pass("REAL clock, cancel on Tue 22 Dec, Sydney ending 11:59:59pm Brisbane Thu 24
 var cc2=await realClockCancel(Date.UTC(2026,11,28,13,59,59)/1000, "2026-12-25T07:00:00Z", "28 December 2026");   // cancelled 6pm Fri 25 Dec Sydney
 pass("REAL clock, cancel at 6pm Fri 25 Dec, Sydney's last night Monday 28 Dec: no send window left before it (Monday 9am IS the last day), so the goodbye goes at once",
      cc2.subject==="Monday is your last day on venueplay", cc2.subject);
+/* THE DAY IN THE ACCESS LINE IS THE DAY IN THE SUBJECT (INBOX 1113): the words changed, the named day did not. */
+function accessDay(h){ var m=/Your account stays on until midnight on <b>([A-Z][a-z]+day),? (\d{1,2} [A-Z][a-z]+ 2026)<\/b>/.exec(h||""); return m ? m[1]+" "+m[2] : null; }
+function undoDay(h){ var m=/(?:<b>Changed your mind\?<\/b> You can undo this|on your billing page) any time on ([A-Z][a-z]+day),? (\d{1,2} [A-Z][a-z]+ 2026)/.exec(h||""); return m ? m[1]+" "+m[2] : null; }
+function subjDay(s){ var m=/^([A-Z][a-z]+day) is your last day on venueplay$/.exec(s||""); return m ? m[1] : null; }
+pass("MIDNIGHT, Sydney summer (end 11:59:59pm Brisbane Thu 24 Dec): the access and undo lines name \"Thursday 24 December 2026\", the subject's Thursday",
+     accessDay(sydM.html)==="Thursday 24 December 2026" && undoDay(sydM.html)==="Thursday 24 December 2026" && subjDay(sydM.subject)==="Thursday", accessDay(sydM.html)+" | "+undoDay(sydM.html)+" | "+sydM.subject);
+pass("MIDNIGHT, Perth (end 4:00am Thu 24 Dec Perth): the access and undo lines name \"Wednesday 23 December 2026\", the subject's Wednesday",
+     accessDay(perM.html)==="Wednesday 23 December 2026" && undoDay(perM.html)==="Wednesday 23 December 2026" && subjDay(perM.subject)==="Wednesday", accessDay(perM.html)+" | "+undoDay(perM.html)+" | "+perM.subject);
+pass("MIDNIGHT, cancel two days out, Sydney: the goodbye's access line names the subject's day (Thursday 24 December 2026)",
+     accessDay(cc1.html)==="Thursday 24 December 2026" && subjDay(cc1.subject)==="Thursday", accessDay(cc1.html)+" | "+cc1.subject);
+pass("MIDNIGHT, cancel at 6pm Fri 25 Dec, Sydney: the goodbye's access line names the subject's day (Monday 28 December 2026)",
+     accessDay(cc2.html)==="Monday 28 December 2026" && subjDay(cc2.subject)==="Monday", accessDay(cc2.html)+" | "+cc2.subject);
+FAKE_HOUR=10; TODAY="2026-12-22";
+var adlR=await realClockSweep("Australia/Adelaide", Date.UTC(2026,11,24,13,59,59)/1000, "2026-12-21T23:30:00Z");   // now 10am Tue 22 Dec Adelaide
+var adlM=SENT[0]||{subject:"",html:""};
+pass("MIDNIGHT, Adelaide summer (end 11:59:59pm Brisbane Thu 24 Dec = 12:29:59am Fri Adelaide): \"Thursday is your last day\", access and undo lines name Thursday 24 December 2026",
+     adlR.sent===1 && subjDay(adlM.subject)==="Thursday" && accessDay(adlM.html)==="Thursday 24 December 2026" && undoDay(adlM.html)==="Thursday 24 December 2026",
+     adlM.subject+" | "+accessDay(adlM.html)+" | "+JSON.stringify(adlR.why));
 var cc3=await realClockCancel(Date.UTC(2026,11,24,13,59,59)/1000, "2026-12-13T23:00:00Z", "24 December 2026");   // cancelled 10am Mon 14 Dec Sydney
 pass("REAL clock, cancel ten days out: the plain confirmation, naming \"Thursday, 24 December 2026\"",
      /cancellation is confirmed/.test(cc3.subject) && cc3.html.indexOf("Thursday, 24 December 2026")!==-1 && !/Friday, \d{1,2} [A-Z][a-z]+ 2026/.test(cc3.html),
      cc3.subject+" | "+(cc3.html.match(/[A-Z][a-z]+day, \d{1,2} [A-Z][a-z]+ 2026/g)||[]).join("|"));
+pass("MIDNIGHT, the plain confirmation (Sydney): access and undo lines name \"Thursday, 24 December 2026\", the subject's date",
+     accessDay(cc3.html)==="Thursday 24 December 2026" && undoDay(cc3.html)==="Thursday 24 December 2026" && /last day 24 December 2026$/.test(cc3.subject),
+     accessDay(cc3.html)+" | "+undoDay(cc3.html)+" | "+cc3.subject);
 FAKE_HOUR=SV_H; PERTH_HOUR=SV_PH; TODAY=SV_T; TODAY_PERTH=SV_TP;
 
 /* --- the last night is kept, and only for a real cancellation ------------- */
