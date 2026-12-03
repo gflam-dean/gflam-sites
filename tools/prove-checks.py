@@ -39638,10 +39638,9 @@ MUTATIONS = [
      "  return HELP_VENDORS.filter((v) => v.domains.some((d) => dom === d || dom.slice(-(d.length + 1)) === '.' + d))[0] || null;",
      '  return HELP_VENDORS.filter((v) => v.domains.some((d) => dom.indexOf(d) >= 0))[0] || null;',
      'INBOX 1070: a look-alike domain (mobilemessage.com.au.evil.example) is taken for the vendor and silenced'),
-    ('test-help-desk.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
-     '  if (!v || !s || /^(re|fwd?|aw|sv)\\s*:/i.test(s) || !v.notice.test(s)) return null;',
-     '  if (!v || !s || !v.notice.test(s)) return null;',
-     'INBOX 1070: a reply from the vendor (Re:) is taken for a status notice and loses its Reply box'),
+    # RETIRED 3 Dec 2026 (queue/helpdesk-vendor-fyi-2-3dec): the row that took the "Re:/Fwd:" test out of helpVendorNotice went BLIND
+    # once review of 1070 S1 anchored the notice on a subject STARTING with "[... Status]": a "Re: ..." subject can never match that, so
+    # the Re: test is a spare guard only. "Re: [Mobile Message Status] ..." stays an ordinary ticket and is pinned by the S1 rows below.
     ('test-help-desk.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      '  if (!v || !s || /^(re|fwd?|aw|sv)\\s*:/i.test(s) || !v.notice.test(s)) return null;',
      '  if (!v || !s || /^(re|fwd?|aw|sv)\\s*:/i.test(s)) return null;',
