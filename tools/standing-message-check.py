@@ -13,7 +13,12 @@ when a message breaks one of Dean's standing rules. It sends nothing, reads no d
                                                                  (the day 30 / day 60 words, builds/row-d30-2dec/messages.json)
     python3 tools/standing-message-check.py --json OUT           also write every message and verdict to OUT
 Anything else (-h and --help included) prints this and runs NOTHING (exit 2).
+    python3 tools/standing-message-check.py --known-open FILE   the known-open list (default tools/standing-check-known-open.json)
 Exit 0 every message PASS; 1 any FAIL; 2 bad arguments; 3 a message could not be rendered (that is never a pass).
+KNOWN-OPEN (review MUST 1): a failure stays a failure unless main / Dean LIST it in tools/standing-check-known-open.json
+({"known_open": [{"id", "reason", "name", "date", "owner"}]}: the message id, words found in its failure reason, what it is,
+the day it was listed, who owns the fix). Then it prints KNOWN-OPEN with those words and does not fail the exit code. The
+file is EMPTY in the repo. An entry missing a field stops the run (exit 3), never a quiet pass.
 
 WHERE EACH MESSAGE COMES FROM (the code that really sends it, never a copy of its words):
   Worker  venueplay-backend/worker/venueplay-api-FULL.js, run under jsc by tools/standing-message-render.js with the clock set
@@ -32,15 +37,18 @@ NOT RENDERED HERE (said, never silent): the Instantly campaign emails and the of
 Instantly, Fable's area; nothing on this Mac holds them), the help desk's own signature on a website reply.
 
 THE OFFER IN FORCE: the Worker's offerInForce / vpaOfferInForce(env, now) once the tree has one (INBOX 1050), else
-venueplay/app/vp-offer.js (VPOffer.forDate(now), then its SERVES map). The table header says which.
+venueplay/app/vp-offer.js (VPOffer.inForce(now), else forDate(now) then its SERVES map). The table header says which. Every
+place that holds it must AGREE (row offer_in_force_sources): the Worker, vp-offer.js and, with --mac, the Mac's
+offer-lists/offer-calendar.json (the last row whose 'from' has come): a month added to one and not the others is a FAIL.
 
 THE RULES (each FAIL says which, in words):
   (a) offer date: every "sign in by <day>" / "before <day>" / "the <Month> offer" in a message is the offer in force's day,
       and a Mac-made set-up never sends the Worker a code that ends before the offer in force (INBOX 1050).
-  (b) signer: a process email (day3 / day6 / save3 / day30 / day60, thread or hello@) and the Instantly reply are signed by
-      the venue's account manager by name (Dean too: the D1 ruling, builds/row-d1-signer-2dec.md); the welcome, the card
-      reminders and the sign-in email are signed by the person they met, else "the venueplay team", never Dean (D1: "those
-      stay never-Dean"); a text names nobody.
+  (b) signer: EVERY prospect email (welcomes, sign-in link, card reminders, process day3 / day6 / save3 / day30 / day60,
+      thread or hello@, the Instantly reply) is signed by the venue's account manager, first or full name, Dean too when he is
+      the manager (Dean 1039(3) "sign them off as the person that's been emailing them"; the words page "Emails are signed by
+      the venue's account manager"; review 1051 MUST 1). "the venueplay team" only where there is no manager (a website self
+      sign-up). A text names nobody.
   (c) price: no $ figure at all, except: a welcome may carry the offer rate (only beside the offer in force's date), the
       standard rate and the plan total at either; a deal message (save3 or a card reminder for a venue ON a deal) may carry
       that venue's deal rate and the standard rate. (memory dont-touch-a-price, offer-not-state, no-offers-on-home-page.)
@@ -112,9 +120,9 @@ def offer_codes(tree):
 
 # ------------------------------------------------------------------------------------------------ the rules
 DAY_RX = r'(\d{1,2}) (%s)' % '|'.join(MONTHS)
-OFFER_DATE_RXS = [re.compile(r'(?i)\bsign(?:ed)?[ -]in by ' + DAY_RX), re.compile(r'(?i)\b(?:start|join|sign up)\w*(?: [a-z]+){0,4} (?:by|before) ' + DAY_RX),
+OFFER_DATE_RXS = [re.compile(r'(?i)\bsign(?:ed)?[ -]in by ' + DAY_RX), re.compile(r'(?i)\block (?:it |this |the offer )?in by ' + DAY_RX), re.compile(r'(?i)\b(?:start|join|sign up)\w*(?: [a-z]+){0,4} (?:by|before) ' + DAY_RX),
                   re.compile(r'(?i)\bbefore ' + DAY_RX + r'\b(?! to)')]
-OFFER_MONTH_RX = re.compile(r'\bthe (%s) offer\b' % '|'.join(MONTHS))
+OFFER_MONTH_RX = re.compile(r'(?i)\b(?:the|our) (%s) offer\b' % '|'.join(MONTHS))
 PRICE_RX = re.compile(r'\$\s?\d[\d,]*(?:\.\d{1,2})?')
 PHONE_RX = re.compile(r'(?<![\d/=?&])(?:\+?61 ?|0)[2-478](?:[ -]?\d){8}(?!\d)|(?<!\d)1[38]00(?:[ -]?\d){6}(?!\d)')
 LONG_DASHES = chr(0x2014) + chr(0x2013)    # the em dash and the en dash (house rule: never in anything a person reads)
@@ -154,6 +162,13 @@ def signoff(text):
 
 def judge(m, offer):
     """One message -> (found, reasons). found: offer dates, prices, signer, junk, parts. reasons: [] = PASS."""
+    if m.get('channel') == 'sources':
+        # the offer in force from every place that holds it must agree (review MUST 3): the Worker, vp-offer.js, offer-calendar.json
+        src = {k: v for k, v in (m.get('sources') or {}).items() if v is not None}
+        found = {'offer_dates': ['%s %s' % (k, v) for k, v in sorted(src.items())], 'signer': '-'}
+        if len(set(src.values())) > 1:
+            return found, ['the offer in force disagrees: %s' % ', '.join('%s says %s' % (k, v) for k, v in sorted(src.items()))]
+        return found, []
     if m.get('channel') == 'setup':
         # a Mac-made set-up call: its offer code must not END before the offer in force (INBOX 1050)
         code, want = m.get('code'), (offer or {}).get('code')
@@ -170,7 +185,7 @@ def judge(m, offer):
     for rx in OFFER_DATE_RXS:
         dates += ['%d %s' % (int(d), mo.capitalize()) for d, mo in rx.findall(text)]
     dates = sorted(set(dates))
-    months = sorted(set(OFFER_MONTH_RX.findall(text)))
+    months = sorted(set(x.capitalize() for x in OFFER_MONTH_RX.findall(text)))
     found['offer_dates'] = dates + ['the %s offer' % x for x in months]
     want = (offer or {}).get('day') or ''
     for d in dates:
@@ -221,8 +236,8 @@ def judge(m, offer):
                 reasons.append('signed by Dean on a message that is never Dean (D1)')
         else:
             mgr = (m.get('manager') or '').strip()
-            want_first = mgr if mgr else TEAM
-            if not so or so[0] != want_first:
+            ok_first = {mgr, mgr.split(' ')[0]} if mgr else {TEAM}
+            if not so or so[0] not in ok_first:
                 reasons.append('signed "%s" but the account manager is %s' % (' / '.join(so) or '(nothing)', mgr or '(not set: "the venueplay team")'))
     elif srule == 'none':
         names = [n for n in MANAGERS if re.search(r'\b%s\b' % n, text) and n not in (m.get('venue') or '')]
@@ -303,6 +318,10 @@ def render_worker(tree, now):
             m['price_rule'] = 'deal'
         s = next((x for x in SAMPLES if x['key'] == m.get('sample')), {})
         m['venue'] = s.get('venue', '')
+        if m['channel'] == 'email' and not m['id'].startswith('website_'):
+            # review MUST 1 (Dean 1039(3), the words page): every prospect email is signed by the account manager (the sample's
+            # sender is its account manager); only the website self sign-up has none ("the venueplay team")
+            m['signer_rule'], m['manager'] = 'account_manager', s.get('sender_name', '')
         if m['id'] == 'website_ready_email':
             m['own_mobile'] = s.get('mobile')
         m['where'] = 'Worker'
@@ -432,6 +451,57 @@ def mac_child(mac, when):
 
 
 # ------------------------------------------------------------------------------------------------ the table
+def verdict(m):
+    if not m['reasons']:
+        return 'PASS'
+    if m.get('known_open'):
+        k = m['known_open']
+        return 'KNOWN-OPEN: %s (listed %s by %s: %s)' % ('; '.join(m['reasons']), k['date'], k['owner'], k['name'])
+    return 'FAIL: ' + '; '.join(m['reasons'])
+
+
+# ------------------------------------------------------------------------------------------------ known open (review MUST 1)
+KNOWN_OPEN_FILE = 'standing-check-known-open.json'
+
+
+def load_known_open(path):
+    """[{id, reason, name, date, owner}] from the file main / Dean fill (empty by default). A missing file = none. A bad entry
+    raises: a known-open list nobody can read must never quietly excuse a failure."""
+    if not path or not os.path.isfile(path):
+        return []
+    d = json.load(open(path))
+    rows = d.get('known_open') if isinstance(d, dict) else d
+    out = []
+    for i, r in enumerate(rows or []):
+        miss = [k for k in ('id', 'reason', 'name', 'date', 'owner') if not str((r or {}).get(k) or '').strip()]
+        if miss or not re.match(r'^\d{4}-\d\d-\d\d$', str(r.get('date'))):
+            raise ValueError('%s entry %d needs id, reason, name, date (YYYY-MM-DD) and owner (missing: %s)' % (os.path.basename(path), i + 1, ', '.join(miss) or 'date form'))
+        out.append(r)
+    return out
+
+
+def known_open_for(m, known):
+    """The entry that excuses EVERY reason of this message (same id; each reason contains that entry's reason words), or None."""
+    rows = [k for k in known if k['id'] == m['id']]
+    if not rows or not m['reasons']:
+        return None
+    for why in m['reasons']:
+        if not any(k['reason'] in why for k in rows):
+            return None
+    return rows[0]
+
+
+def offer_calendar_code(mac, when):
+    """The Mac's offer-lists/offer-calendar.json: the last row whose 'from' has come (the ramp-new-leads.py rule), or None."""
+    try:
+        offers = json.load(open(os.path.join(mac, 'offer-lists', 'offer-calendar.json'))).get('offers') or []
+    except (OSError, ValueError):
+        return None
+    day = when.astimezone(BNE).date()
+    past = [o for o in offers if datetime.date.fromisoformat(o['from']) <= day]
+    return ('OFFER-%s-%d' % (past[-1]['key'].upper(), int(past[-1]['ym'][:4]))) if past else None
+
+
 def table(offer, rows):
     out = ['THE STANDING MESSAGE CHECK, %s Brisbane' % rows['when'],
            'offer in force: %s, sign in by %s  (from %s)' % (offer.get('code') or 'none', offer.get('day') or '-', offer.get('source') or '?'), '']
@@ -441,14 +511,23 @@ def table(offer, rows):
         f = m['found']
         out.append(' | '.join([m['id'], m.get('sample', ''), m.get('where', ''), m.get('channel', ''), ', '.join(f.get('offer_dates') or []) or '-',
                                ', '.join(f.get('prices') or []) or '-', f.get('signer', '-'), f.get('junk', '-'), f.get('sms', '-'),
-                               'PASS' if not m['reasons'] else 'FAIL: ' + '; '.join(m['reasons'])]))
+                               verdict(m)]))
     return out
 
 
-def run(tree, mac, when, extra_files, json_out):
+def run(tree, mac, when, extra_files, json_out, known_open=None):
+    known = load_known_open(known_open if known_open is not None else os.path.join(tree, 'tools', KNOWN_OPEN_FILE))
     offer, wmsgs, werrs = render_worker(tree, when)
     offer = dict(offer or {}, rate='$2.50', standard='$3.00')
     msgs, errs = list(wmsgs), dict(werrs)
+    sources = {'vp-offer.js': offer.get('vp_offer')}
+    if str(offer.get('source', '')).startswith('Worker'):
+        sources['Worker'] = offer.get('code')
+    if mac:
+        sources['offer-calendar.json'] = offer_calendar_code(mac, when)
+        if sources['offer-calendar.json'] is None:
+            errs['offer-calendar.json'] = 'the Mac offer calendar could not be read (or has no row for today)'
+    msgs.append({'id': 'offer_in_force_sources', 'sample': '-', 'channel': 'sources', 'sources': sources, 'text': '', 'where': 'check'})
     if mac:
         mm, me = render_mac(mac, when)
         msgs += mm
@@ -458,15 +537,18 @@ def run(tree, mac, when, extra_files, json_out):
         for m in (d.get('messages') if isinstance(d, dict) else d) or []:
             m.setdefault('where', os.path.basename(f))
             msgs.append(m)
-    nfail = 0
+    nfail = nknown = 0
     for m in msgs:
         m['found'], m['reasons'] = judge(m, offer)
-        nfail += bool(m['reasons'])
+        m['known_open'] = known_open_for(m, known)
+        nknown += bool(m['known_open'])
+        nfail += bool(m['reasons']) and not m['known_open']
     rows = {'when': when.strftime('%a %d %b %Y %H:%M'), 'messages': msgs}
     print('\n'.join(table(offer, rows)))
     for k, v in sorted(errs.items()):
         print('NOT RENDERED %s: %s' % (k, v))
-    print('\n%d message(s): %d PASS, %d FAIL%s%s' % (len(msgs), len(msgs) - nfail, nfail, ('; %d NOT RENDERED' % len(errs)) if errs else '',
+    print('\n%d message(s): %d PASS, %d FAIL%s%s%s' % (len(msgs), len(msgs) - nfail - nknown, nfail, ('; %d KNOWN-OPEN (listed in %s)' % (nknown, KNOWN_OPEN_FILE)) if nknown else '',
+                                                    ('; %d NOT RENDERED' % len(errs)) if errs else '',
                                                     '' if mac else '; Mac messages not in this run (no --mac)'))
     if json_out:
         json.dump({'offer': offer, 'messages': msgs, 'errors': errs, 'when': when.isoformat()}, open(json_out, 'w'), indent=1)
@@ -477,7 +559,7 @@ def main(argv):
     a = list(argv[1:])
     if len(a) == 3 and a[0] == '--mac-child':
         return mac_child(a[1], a[2])
-    opts = {'--tree': None, '--mac': None, '--date': None, '--json': None}
+    opts = {'--tree': None, '--mac': None, '--date': None, '--json': None, '--known-open': None}
     extra = []
     while a:
         k = a.pop(0)
@@ -496,7 +578,7 @@ def main(argv):
     tree = os.path.abspath(opts['--tree'] or os.path.dirname(HERE))
     mac = os.path.abspath(os.path.expanduser(opts['--mac'])) if opts['--mac'] else None
     try:
-        return run(tree, mac, when, extra, opts['--json'])
+        return run(tree, mac, when, extra, opts['--json'], opts['--known-open'])
     except Exception as x:
         print('NOT RENDERED: %s' % str(x)[:600])
         return 3

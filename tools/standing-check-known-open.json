@@ -1,0 +1,4 @@
+{
+ "_why": "INBOX 1051 review MUST 1: a standing message check failure that main or Dean have accepted for now, by name. EMPTY by default: every failure fails. One entry per known gap: id = the message id in the table, reason = words found in its failure reason, name = what it is, date = YYYY-MM-DD listed, owner = who fixes it. A listed failure prints KNOWN-OPEN and does not fail the exit code.",
+ "known_open": []
+}

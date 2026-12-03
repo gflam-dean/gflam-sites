@@ -58,6 +58,9 @@ check('the same welcome saying 31 January: PASS (and $2.50 / $25.00 are allowed 
 check('"before 31 December" and "the December offer" are read as offer dates too',
       len(reasons(dict(w, text='Start your first month before 31 December. While the December offer runs.' + SIG % 'the venueplay team'))) == 2,
       reasons(dict(w, text='Start your first month before 31 December. While the December offer runs.' + SIG % 'the venueplay team')))
+check('"lock it in by 31 December" and "our December offer" are offer dates too (review SHOULD a)',
+      len(reasons(dict(w, text='While our December offer runs (lock it in by 31 December).' + SIG % 'the venueplay team'))) == 2,
+      reasons(dict(w, text='While our December offer runs (lock it in by 31 December).' + SIG % 'the venueplay team')))
 check('no offer in force at all: an offer date is a FAIL', reasons(dict(w, text=w['text'].replace('31 December', '31 January')), {'code': None, 'day': ''}) != [], '')
 check('a first month end date ("ends on Wed 9 December") is NOT an offer date', J({'id': 'x', 'channel': 'email', 'signer_rule': 'skip',
       'text': 'Your first month at Lunatic ends on Wed 9 December.'})[0]['offer_dates'] == [], '')
@@ -81,6 +84,10 @@ check('a day-3 hello@ email signed "the venueplay team" when Dean is the account
 check('signed "Dean Tindale / venueplay": PASS', reasons(dict(am, text='Hi Nicole,' + SIG % 'Dean Tindale\nvenueplay')) == [], reasons(dict(am, text='Hi Nicole,' + SIG % 'Dean Tindale\nvenueplay')))
 check('no account manager set: "the venueplay team" is right', reasons(dict(am, manager='')) == [], reasons(dict(am, manager='')))
 check('signed by Harry when Kayla is the manager: FAIL', reasons(dict(am, manager='Kayla Prentice', text='Hi,' + SIG % 'Harry Finch\nvenueplay')) != [], '')
+check('the account manager signing by first name ("Harry / the venueplay team") is the account manager', reasons(dict(am, manager='Harry Finch', text='Hi,' + SIG % 'Harry\nthe venueplay team')) == [], '')
+check('Dean signing when DEAN is the account manager: PASS ("Dean / the venueplay team" on a welcome)', reasons(dict(am, id='hq_welcome', text='Hi,' + SIG % 'Dean\nthe venueplay team')) == [], '')
+check('a welcome signed "the venueplay team" when Harry is the account manager: FAIL (review MUST 1)',
+      reasons(dict(am, id='hq_welcome', manager='Harry Finch')) == ['signed "the venueplay team" but the account manager is Harry Finch'], reasons(dict(am, id='hq_welcome', manager='Harry Finch')))
 met = {'id': 'autopilot_welcome', 'channel': 'email', 'signer_rule': 'met_or_team', 'met': 'Harry', 'text': 'Hi,' + SIG % 'Harry\nthe venueplay team'}
 check('a welcome signed by the person they met ("Harry / the venueplay team"): PASS', reasons(met) == [], reasons(met))
 check('the same welcome signed only "the venueplay team" when they met Harry: FAIL', reasons(dict(met, text='Hi,' + SIG % 'the venueplay team')) != [], '')
@@ -140,14 +147,15 @@ check('--date YYYY-MM-DD is 10:00 that day in Brisbane', smc.parse_when('2026-12
 print('2. THIS TREE\'S WORKER, RENDERED')
 WANT_IDS = {'hq_welcome', 'autopilot_welcome', 'website_welcome', 'website_ready_email', 'website_ready_text', 'signin_text', 'card_reminder_early',
             'card_reminder_early_deal', 'card_reminder_last', 'card_reminder_last_deal', 'card_reminder_final', 'card_reminder_final_deal',
-            'card_reminder_text_early', 'card_reminder_text_last', 'card_reminder_text_final', 'cancel_page', 'cancel_done'}
+            'card_reminder_text_early', 'card_reminder_text_last', 'card_reminder_text_final', 'cancel_page', 'cancel_done',
+            'signin_link_email', 'signin_link_email_older_code', 'day3_hello_as_sent', 'cancel_month_ends_note'}
 
 
-def run_on(when, tree=ROOT, extra=(), mac=None):
+def run_on(when, tree=ROOT, extra=(), mac=None, known=None):
     out = os.path.join(TMP, 'r.json')
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
-        code = smc.run(tree, mac, when, list(extra), out)
+        code = smc.run(tree, mac, when, list(extra), out, known)
     return code, json.load(open(out)), buf.getvalue()
 
 
@@ -155,16 +163,30 @@ TMP = tempfile.mkdtemp(prefix='smc-test-')
 for label, when in (('Thu 3 Dec 2026 (the day Dean found the 31 December welcome)', smc.parse_when('2026-12-03')),
                     ('Fri 15 Jan 2027', smc.parse_when('2027-01-15')), ('today', smc.parse_when(None))):
     code, d, text = run_on(when)
-    ids = set(m['id'] for m in d['messages'])
-    check('%s: every automatic Worker message rendered (17 kinds x 2 samples), nothing NOT RENDERED' % label,
-          ids == WANT_IDS and len(d['messages']) == 2 * len(WANT_IDS) and not d['errors'], (sorted(WANT_IDS ^ ids), d['errors']))
-    fails = ['%s|%s: %s' % (m['id'], m['sample'], '; '.join(m['reasons'])) for m in d['messages'] if m['reasons']]
-    check('%s: EVERY Worker message PASSES Dean\'s rules (offer in force %s, %s)' % (label, d['offer'].get('code'), d['offer'].get('source')), not fails and code == 0, fails)
+    wm = [m for m in d['messages'] if m.get('where') == 'Worker']
+    ids = set(m['id'] for m in wm)
+    check('%s: every automatic Worker message rendered (%d kinds x 2 samples), nothing NOT RENDERED' % (label, len(WANT_IDS)),
+          ids == WANT_IDS and len(wm) == 2 * len(WANT_IDS) and not d['errors'], (sorted(WANT_IDS ^ ids), d['errors']))
+    fails = ['%s|%s: %s' % (m['id'], m['sample'], '; '.join(m['reasons'])) for m in d['messages'] if m['reasons'] and not m.get('known_open')]
+    check('%s: EVERY message PASSES Dean\'s rules, or is KNOWN-OPEN by name in tools/standing-check-known-open.json (offer in force %s, %s)'
+          % (label, d['offer'].get('code'), d['offer'].get('source')), not fails and code == 0, fails)
+    src = [m for m in d['messages'] if m['id'] == 'offer_in_force_sources']
+    check('%s: the offer in force agrees everywhere this tree holds it (%s)' % (label, src and src[0]['found']['offer_dates']), len(src) == 1 and src[0]['reasons'] == [], src)
     if label.startswith('Thu'):
         check('3 Dec 2026: the offer in force is OFFER-JAN-2027, "31 January"', d['offer'].get('code') == 'OFFER-JAN-2027' and d['offer'].get('day') == '31 January', d['offer'])
         hq = [m for m in d['messages'] if m['id'] == 'hq_welcome']
         check('3 Dec 2026: the HQ set-up welcome names exactly the offer in force (31 January) and its price', all(m['found']['offer_dates'] == ['31 January'] and '$2.50' in m['found']['prices'] for m in hq),
               [(m['found'], m['reasons']) for m in hq])
+        hq_ = [m for m in d['messages'] if m['id'] in ('hq_welcome', 'autopilot_welcome', 'signin_link_email', 'card_reminder_last', 'cancel_month_ends_note')]
+        check('3 Dec 2026: every prospect email is judged against the ACCOUNT MANAGER (review MUST 1), the website self sign-up against the team',
+              all(m['signer_rule'] == 'account_manager' and m['manager'] in ('Harry Finch', 'Kayla Prentice') for m in hq_)
+              and all(m['signer_rule'] == 'met_or_team' for m in d['messages'] if m['id'] in ('website_welcome', 'website_ready_email')), [(m['id'], m['signer_rule']) for m in hq_])
+        old_ = [m for m in d['messages'] if m['id'] == 'signin_link_email_older_code']
+        check('3 Dec 2026: HQ\'s new sign-in link email for a prospect recorded on OFFER-DEC-2026 says "Sign in by 31 December" and is RED (review MUST 2)',
+              old_ and all(m['found']['offer_dates'] == ['31 December'] and any('offer date 31 December' in r for r in m['reasons']) for m in old_), [(m['found'], m['reasons']) for m in old_])
+        new_ = [m for m in d['messages'] if m['id'] == 'signin_link_email']
+        check('3 Dec 2026: the same email for a prospect on the offer in force says "Sign in by 31 January to keep $2.50"', new_ and all(m['found']['offer_dates'] == ['31 January'] and m['reasons'] == [] for m in new_),
+              [(m['found'], m['reasons']) for m in new_])
         check('3 Dec 2026: the table says where the offer in force came from', 'offer in force: OFFER-JAN-2027, sign in by 31 January' in text, text[:300])
 
 # the offer in force comes from the Worker once it has one (INBOX 1050): a copy of this Worker with a fake vpaOfferInForce
@@ -180,6 +202,9 @@ code, d, text = run_on(smc.parse_when('2026-12-03'), tree=fake)
 check('a Worker with vpaOfferInForce: the check takes the offer in force from it (OFFER-FEB-2027, 28 February) and says so',
       d['offer'].get('code') == 'OFFER-FEB-2027' and d['offer'].get('day') == '28 February' and 'Worker vpaOfferInForce' in d['offer'].get('source', ''), d['offer'])
 au = [m for m in d['messages'] if m['id'] == 'autopilot_welcome']
+srcf = [m for m in d['messages'] if m['id'] == 'offer_in_force_sources'][0]
+check('...and the Worker (FEB) disagreeing with vp-offer.js (JAN) is a FAIL "the offer in force disagrees" (review MUST 3)',
+      len(srcf['reasons']) == 1 and srcf['reasons'][0].startswith('the offer in force disagrees: Worker says OFFER-FEB-2027, vp-offer.js says OFFER-JAN-2027'), srcf['reasons'])
 check('...and the HQ welcome, which does not name 28 February, is RED against it', au and all(m['reasons'] and '28 February' not in m['found']['offer_dates'] for m in [x for x in d['messages'] if x['id'] == 'hq_welcome']),
       [m['reasons'] for m in d['messages'] if m['id'] == 'hq_welcome'])
 
@@ -187,11 +212,12 @@ check('...and the HQ welcome, which does not name 28 February, is RED against it
 bare = os.path.join(TMP, 'bare')
 os.makedirs(os.path.join(bare, 'venueplay-backend', 'worker'))
 os.makedirs(os.path.join(bare, 'venueplay', 'app'))
-open(os.path.join(bare, 'venueplay', 'app', 'vp-offer.js'), 'w').write(open(os.path.join(ROOT, 'venueplay', 'app', 'vp-offer.js')).read())
+# (vp-offer.js without its inForce, as on a tree before row 1050, so the forDate + SERVES path is the one proven)
+open(os.path.join(bare, 'venueplay', 'app', 'vp-offer.js'), 'w').write(open(os.path.join(ROOT, 'venueplay', 'app', 'vp-offer.js')).read().replace('inForce: inForce, ', ''))
 open(os.path.join(bare, 'venueplay-backend', 'worker', 'venueplay-api-FULL.js'), 'w').write('var nothing_here = 1;\n')
 code, d, text = run_on(smc.parse_when('2026-12-03'), tree=bare)
 check('a Worker with no offer in force of its own: vp-offer.js decides, and on 3 Dec 2026 its SERVES map makes December the JANUARY offer',
-      d['offer'].get('code') == 'OFFER-JAN-2027' and 'vp-offer.js' in d['offer'].get('source', '') and code == 3, (d['offer'], code))
+      d['offer'].get('code') == 'OFFER-JAN-2027' and 'forDate(now) + SERVES' in d['offer'].get('source', '') and code == 3, (d['offer'], code))
 
 # extra messages (the day 30 / day 60 words): a list file
 xf = os.path.join(TMP, 'x.json')
@@ -202,9 +228,31 @@ x = {m['id']: m['reasons'] for m in d['messages'] if m['id'].startswith('process
 check('--messages: an added day 30 text with the junk line PASSES, a day 60 one without it FAILS, and the run exits 1',
       x.get('process_day30_text') == [] and x.get('process_day60_text') == ['goes with an email but has no "We\'ve emailed it too, check junk."'] and code == 1, (x, code))
 
+# KNOWN-OPEN (review MUST 1): only an entry naming the message AND words of each of its reasons excuses it; the file is empty in the repo
+ko = smc.load_known_open(os.path.join(ROOT, 'tools', 'standing-check-known-open.json'))
+check('the repo\'s known-open list loads and every entry names id, reason, name, date and owner (it ships EMPTY; main / Dean fill it)', isinstance(ko, list), ko)
+kf = os.path.join(TMP, 'ko.json')
+json.dump({'known_open': [{'id': 'website_welcome', 'reason': 'offer date 31 December', 'name': 'the self sign-up welcome date', 'date': '2026-12-03', 'owner': 'row 1050'}]}, open(kf, 'w'))
+code, d, text = run_on(smc.parse_when('2026-12-03'), tree=bare, known=kf)
+m_ = {'id': 'website_welcome', 'reasons': ['offer date 31 December but the offer in force is 31 January (OFFER-JAN-2027)']}
+k_ = smc.load_known_open(kf)
+check('a listed failure (id + words of its reason) is KNOWN-OPEN with who and when', smc.known_open_for(m_, k_) is not None
+      and smc.verdict(dict(m_, known_open=k_[0])).startswith('KNOWN-OPEN: offer date 31 December') and 'listed 2026-12-03 by row 1050' in smc.verdict(dict(m_, known_open=k_[0])), '')
+check('a message with a SECOND reason the list does not name stays a FAIL', smc.known_open_for(dict(m_, reasons=m_['reasons'] + ['signed "the venueplay team" but the account manager is Harry Finch']), k_) is None, '')
+check('the same words under another message id stay a FAIL', smc.known_open_for(dict(m_, id='hq_welcome'), k_) is None, '')
+json.dump({'known_open': [{'id': 'hq_welcome', 'reason': 'x', 'name': 'n', 'date': '3 Dec', 'owner': ''}]}, open(kf, 'w'))
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    code = smc.main(['x', '--tree', bare, '--date', '2026-12-03', '--known-open', kf])
+check('an entry without an owner or a YYYY-MM-DD date stops the run (exit 3), never a quiet pass', code == 3 and 'needs id, reason, name, date' in buf.getvalue(), (code, buf.getvalue()[-200:]))
+
 # the Mac half, on a fake Mac folder (the real files are not in the repo): the child process, its rules, and a broken file
 mac = os.path.join(TMP, 'mac')
 os.makedirs(os.path.join(mac, 'prospects'))
+os.makedirs(os.path.join(mac, 'offer-lists'))
+CALROWS = [{'key': 'nov', 'ym': '2026-11', 'from': '2026-10-10', 'ends': '2026-11-30'}, {'key': 'dec', 'ym': '2026-12', 'from': '2026-11-10', 'ends': '2026-12-31'},
+           {'key': 'jan', 'ym': '2027-01', 'from': '2026-11-11', 'ends': '2027-01-31'}]
+json.dump({'offers': CALROWS}, open(os.path.join(mac, 'offer-lists', 'offer-calendar.json'), 'w'))
 open(os.path.join(mac, 'prospect_nudge.py'), 'w').write('''
 def sms_text(p, kind='day3'):
     if kind == 'signup':
@@ -259,7 +307,15 @@ check('Mac half: a set-up whose /offer-dec link still sends OFFER-DEC-2026 on 3 
       and mm[('mac_setup_code|no_link', '-')]['reasons'] == [], (mm.get(('mac_setup_code|offer_dec_link', '-')), mm.get(('mac_setup_code|no_link', '-'))))
 check('a set-up code that ends AFTER the offer in force (OFFER-FEB-2027) PASSES; no code at all FAILS',
       reasons({'id': 's', 'channel': 'setup', 'code': 'OFFER-FEB-2027'}) == [] and reasons({'id': 's', 'channel': 'setup', 'code': None}) != [], '')
+srcm = [m for m in d['messages'] if m['id'] == 'offer_in_force_sources'][0]
+check('Mac half: offer-calendar.json is a third source and agrees today (OFFER-JAN-2027)', 'offer-calendar.json OFFER-JAN-2027' in srcm['found']['offer_dates'] and srcm['reasons'] == [], srcm)
 check('Mac half: any FAIL makes the run exit 1', code == 1, code)
+json.dump({'offers': CALROWS + [{'key': 'feb', 'ym': '2027-02', 'from': '2026-12-01', 'ends': '2027-02-28'}]}, open(os.path.join(mac, 'offer-lists', 'offer-calendar.json'), 'w'))
+code, d, text = run_on(smc.parse_when('2026-12-03'), mac=mac)
+srcm = [m for m in d['messages'] if m['id'] == 'offer_in_force_sources'][0]
+check('a month row added ONLY to offer-calendar.json (February from 1 Dec): RED "the offer in force disagrees" (review MUST 3)',
+      srcm['reasons'] and 'offer-calendar.json says OFFER-FEB-2027' in srcm['reasons'][0] and 'vp-offer.js says OFFER-JAN-2027' in srcm['reasons'][0], srcm['reasons'])
+json.dump({'offers': CALROWS}, open(os.path.join(mac, 'offer-lists', 'offer-calendar.json'), 'w'))
 open(os.path.join(mac, 'prospect_nudge.py'), 'w').write('def sms_text(p, kind):\n    raise RuntimeError("broken on purpose")\n')
 code, d, text = run_on(smc.parse_when('2026-12-03'), mac=mac)
 check('Mac half: a file that cannot render is NOT RENDERED by name, never a quiet pass', 'prospect_nudge' in d['errors'] and 'NOT RENDERED prospect_nudge' in text, (d['errors'], text[-300:]))

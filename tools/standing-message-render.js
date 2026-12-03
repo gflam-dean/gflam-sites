@@ -55,7 +55,8 @@ function id(p) { SEQ++; return p + '-0000-4000-8000-' + ('000000000000' + SEQ).s
 vpaInsert = function (env, table, row) { return Promise.resolve(Object.assign({ id: id('aaaaaaaa') }, row || {})); };
 vpaPatch = function () { return Promise.resolve({}); };
 vpaAudit = function () { return Promise.resolve(true); };
-vpaSelect = function () { return Promise.resolve([]); };
+var DBX = {};
+vpaSelect = function (env, table) { return Promise.resolve(DBX[table] || []); };
 if (typeof vpaSelectAll === 'function') vpaSelectAll = function () { return Promise.resolve([]); };
 vpaFindAuthUser = function () { return Promise.resolve(null); };
 vpaUniqueSlug = function () { return Promise.resolve('sample-venue'); };
@@ -86,9 +87,19 @@ function smcOfferInForce() {
       if (code) return { code: code, day: (r && r.day) || dayOf(code), source: 'Worker ' + fn[0] + '(env, now)' };
     } catch (e) { ERR.offer_worker = String(e); }
   }
+  var vp = smcVpOffer();
+  return { code: vp.code, day: vp.day, source: vp.source };
+}
+/* vp-offer.js's own answer: VPOffer.inForce(now) once it has one (row 1050), else forDate(now) then its SERVES map. */
+function smcVpOffer() {
   var w = {}; (function () { var window = w; eval(readFile(ROOT + '/venueplay/app/vp-offer.js').replace('typeof window !== \'undefined\' ? window : this', 'w')); })();
   var V = w.VPOffer;
   if (!V) return { code: null, day: '', source: 'vp-offer.js did not load' };
+  if (typeof V.inForce === 'function') {
+    var c = V.inForce(NOW), r0 = null;
+    for (var k0 in V.OFFERS) if (V.OFFERS[k0].code === c && !V.OFFERS[k0].endsOn) r0 = r0 || V.OFFERS[k0];
+    return { code: c || null, day: r0 ? r0.day : '', source: 'venueplay/app/vp-offer.js inForce(now)' };
+  }
   var key = V.forDate(NOW);
   if (key && V.SERVES && V.SERVES[key]) key = V.SERVES[key];
   var row = key ? V.OFFERS[key] : null;
@@ -110,13 +121,14 @@ function email(kind, s, m, extra) {
 }
 async function main() {
   var I = INPUT, OF = smcOfferInForce();
+  OF.vp_offer = smcVpOffer().code;   // the second source, compared by the check (INBOX 1051 review MUST 3)
   for (var k = 0; k < I.samples.length; k++) {
     var s = I.samples[k];
     // 1. HQ > Set up a prospect (by hand: no sender, no offer code: the Worker picks the offer)
-    try { var m = await setup('hq_welcome', s, null, {}); if (m) email('hq_welcome', s, m, { signer_rule: 'met_or_team', met: '' }); } catch (e) { ERR['hq_welcome|' + s.key] = String(e) + ' ' + String(e && e.stack).slice(0, 200); }
+    try { var m = await setup('hq_welcome', s, null, {}); if (m) email('hq_welcome', s, m, { signer_rule: 'account_manager', manager: s.sender_name }); } catch (e) { ERR['hq_welcome|' + s.key] = String(e) + ' ' + String(e && e.stack).slice(0, 200); }
     // 2. The Instantly reply's account (the autopilot: sender = the mailbox they wrote to, offer = their campaign's code)
     try { var m2 = await setup('autopilot_welcome', s, 'autopilot_prospect', { sender_name: s.sender_name, sender_email: s.sender_email, offer_code: OF.code || '' });
-          if (m2) email('autopilot_welcome', s, m2, { signer_rule: 'met_or_team', met: String(s.sender_name || '').split(' ')[0] }); } catch (e) { ERR['autopilot_welcome|' + s.key] = String(e) + ' ' + String(e && e.stack).slice(0, 200); }
+          if (m2) email('autopilot_welcome', s, m2, { signer_rule: 'account_manager', manager: s.sender_name }); } catch (e) { ERR['autopilot_welcome|' + s.key] = String(e) + ' ' + String(e && e.stack).slice(0, 200); }
     // 3. The website: a self sign-up (the same set-up, via self_signup, then the "Welcome to venueplay" email and its text)
     try { var m3 = await setup('website_welcome', s, 'self_signup', { mobile: s.mobile }); if (m3) email('website_welcome', s, m3, { signer_rule: 'met_or_team', met: '' }); } catch (e) { ERR['website_welcome|' + s.key] = String(e) + ' ' + String(e && e.stack).slice(0, 200); }
     try {
@@ -145,6 +157,39 @@ async function main() {
             if (t) keep({ id: 'card_reminder_text_' + kinds[j][0], sample: s.key, channel: 'sms', text: t, with_email: false }); }
       catch (e) { ERR['card_reminder_text|' + s.key] = String(e); }
     }
+    // 7. The sign-in link EMAIL (vpaSendSigninLink): HQ's "Send them a new sign-in link" (it adds the offer's sign-in sentence for a
+    //    prospect not signed in yet, from THEIR recorded code: rendered with the code in force AND with an older one, OFFER-DEC-2026),
+    //    and the day-3 hello@ email as the Worker sends it (opts.nudge: the Mac's words, the Worker's button, junk line and foot).
+    var SIGN = [['signin_link_email', OF.code || 'OFFER-JAN-2027', null], ['signin_link_email_older_code', 'OFFER-DEC-2026', null],
+                ['day3_hello_as_sent', OF.code || 'OFFER-JAN-2027', 'Hi ' + s.first + ',\n\nWe noticed you haven\'t signed in yet, so we thought we\'d send you the link again.\n\nSing out if you need a hand: call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).\n\nDon\'t want these reminders? {stop}\n\nCheers,\n' + s.sender_name + '\nvenueplay\nvenueplay.com.au']];
+    for (var q = 0; q < SIGN.length; q++) {
+      try {
+        sent = [];
+        var to = SIGN[q][0] + '.' + s.email, uid = 'dddddddd-0000-4000-8000-00000000000' + q, vid = 'eeeeeeee-0000-4000-8000-00000000000' + q, codeQ = SIGN[q][1];
+        DBX = { vp_venue_staff: [{ venue_id: vid, role: 'owner' }], vp_signin_links: [], vp_venues: [{ id: vid, name: s.venue }],
+                vp_prospects: [{ created_at: new RealDate(NOW - 3 * 86400000).toISOString(), link_from: null }] };
+        vpaAuthGetUser = function () { return Promise.resolve({ id: uid, email: to, phone: '', user_metadata: { full_name: s.first } }); };
+        vpaProspectLinkWindow = function () { return Promise.resolve({ from: NOW - 3 * 86400000, end: NOW + 87 * 86400000, ended: false }); };
+        vpaProspectVoice = function () { var f = String(s.sender_name || '').split(' ')[0]; return Promise.resolve({ from: f + ' at venueplay <hello@send.venueplay.com.au>', name: f }); };
+        vpaOnbRefusal = function () { return Promise.resolve('ok'); };
+        vpaProspectRowFor = function () { return Promise.resolve({ venue_id: vid, first_signin_at: null, paused_at: null, cancelled_at: null }); };
+        vpaProspectOfferCode = function () { return Promise.resolve(codeQ); };
+        var rq = await vpaSendSigninLink(ENV, uid, vid, SIGN[q][2] ? { hqCap: true, nudge: SIGN[q][2], subject: 'Your venueplay sign-in link', junkLine: true } : { hq: true });
+        DBX = {};
+        var hq = caughtTo(to);
+        if (hq.length !== 1) { ERR[SIGN[q][0] + '|' + s.key] = 'vpaSendSigninLink handed Resend ' + hq.length + ' email(s) (' + JSON.stringify(rq).slice(0, 160) + ')'; continue; }
+        keep({ id: SIGN[q][0], sample: s.key, channel: 'email', from: hq[0].from, subject: hq[0].subject, text: hq[0].text || helpPlainFromHtml(hq[0].html || ''), html: hq[0].html || '',
+               signer_rule: SIGN[q][2] ? 'account_manager' : 'met_or_team', manager: s.sender_name, met: String(s.sender_name || '').split(' ')[0], price_rule: 'offer', code: codeQ });
+      } catch (e) { DBX = {}; ERR[SIGN[q][0] + '|' + s.key] = String(e) + ' ' + String(e && e.stack).slice(0, 200); }
+    }
+    // 8. The "your first month ends" note to a venue that cancelled with a month left (vpaRenderTrialEndNote; TRIAL_END_NOTE switch)
+    try {
+      if (typeof vpaRenderTrialEndNote === 'function') {
+        var te = vpaRenderTrialEndNote(ENV, { venueName: s.venue, firstName: s.first, endsLong: vpaPlainDateWords(NOW + 6 * 86400000), endsShort: vpaPlainDateWords(NOW + 6 * 86400000),
+          cardUrl: 'https://api.venueplay.com.au/add-card?f=x&t=y', senderFirst: String(s.sender_name || '').split(' ')[0], email: 'te.' + s.email });
+        keep({ id: 'cancel_month_ends_note', sample: s.key, channel: 'email', subject: te.subject, text: helpPlainFromHtml(te.html), html: te.html, signer_rule: 'met_or_team', met: String(s.sender_name || '').split(' ')[0] });
+      }
+    } catch (e) { ERR['cancel_month_ends_note|' + s.key] = String(e); }
     // 6. Cancel (the cancel link's page words: before, and done with and without a month to keep)
     try {
       var prow = { venue_id: 'v', first_signin_at: new RealDate(NOW - 5 * 86400000).toISOString(), free_month_ends_at: new RealDate(NOW + 25 * 86400000).toISOString() };
