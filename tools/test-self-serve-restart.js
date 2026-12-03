@@ -1068,6 +1068,36 @@ function newSubs() { return ST.created.length; }
   var C6 = paidLeft({ name: 'Winback Control Hotel', reason: 'ended' });
   var c6i = await call('/admin/invite-back', { venue_id: C6.vid }, AS(ADMIN));
   check('11g control: an owner\'s ending is still invited back (200, one email)', c6i.status === 200 && sent.length === sentBefore + 1, [c6i.status, c6i.body]);
+
+  /* 11h: A DATABASE WITHOUT MIGRATION 233's COLUMN (review NICE, 4 Dec 2026: no suite pinned it). A read naming
+     nonpayment_since gets the real 400 (42703), a write setting it too, and a select=* row has no such key. A failed card
+     then reads exactly as an owner's ending did before: held past 90 days, "cancelled" with its date, invited back. */
+  var NO233 = true, pre233 = globalThis.fetch, NOCOL = { code: '42703', message: 'column vp_venues.nonpayment_since does not exist' };
+  globalThis.fetch = function (url, opts) {
+    var u = decodeURIComponent(String(url)), mth = (opts && opts.method) || 'GET';
+    if (NO233 && /\/rest\/v1\/vp_venues\?/.test(u)) {
+      if (mth === 'GET' && /[?&]select=[^&]*nonpayment_since/.test(u)) return RS(400, NOCOL);
+      if (mth === 'PATCH' && /nonpayment_since/.test(String((opts && opts.body) || ''))) return RS(400, NOCOL);
+      if (mth === 'GET') return pre233(url, opts).then(function (r) { if (!r.ok) return r; return r.json().then(function (rows) {
+        return RS(r.status, Array.isArray(rows) ? rows.map(function (x) { var o = Object.assign({}, x); delete o.nonpayment_since; return o; }) : rows); }); });
+    }
+    return pre233(url, opts);
+  };
+  var G1 = failedCard({ name: 'Old Database Hotel' });
+  bill(G1, 'in_g1', 4500, 'open', at2(2026, 11, 23, 0));
+  var chargesG = ST.charges.length, subsG = newSubs();
+  var g1q = await quoteAt(G1, T200), g1r = await restartAt(G1, T200);
+  check('11h: no column: a failed card 200 days on is held exactly like an owner\'s ending before (410, held, no bill_owing), nothing charged, no subscription',
+    g1q.body.can_restart === false && g1q.body.held === true && g1q.body.bill_owing !== true && g1r.status === 410 &&
+    ST.charges.length === chargesG && newSubs() === subsG && G1.v.status === 'suspended', [g1q.body, g1r.status]);
+  var G2 = failedCard({ name: 'Old Database Summary Hotel' });
+  var g2s = await withClock(T10, async function () { return call('/account/summary', {}, AS(G2.owner, G2.vid)); });
+  check('11h: no column: /account/summary answers and reads "cancelled" with its 90-day date, as before', g2s.status === 200 &&
+    g2s.body.standing && g2s.body.standing.state === 'cancelled' && !!g2s.body.standing.kept_until, [g2s.status, g2s.body.standing]);
+  var G3 = failedCard({ name: 'Old Database Winback Hotel' }), sentG = sent.length;
+  var g3i = await call('/admin/invite-back', { venue_id: G3.vid }, AS(ADMIN));
+  check('11h: no column: Invite them back sends, as before (200, one email)', g3i.status === 200 && sent.length === sentG + 1, [g3i.status, g3i.body]);
+  NO233 = false; globalThis.fetch = pre233;
   PROJ_ON = false; globalThis.fetch = preProj;
 
   if (badCount()) throw new Error('self-serve restart: ' + badCount() + ' of ' + ran + ' failed');

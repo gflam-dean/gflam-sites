@@ -1129,15 +1129,17 @@
         link: owner ? { href: '#vp-card', label: 'Add your card' } : null };
     }
     /* PAUSED, BILL OWING (Dean, 2 Dec 2026, INBOX 1033): a card that failed until Stripe gave up. Never "cancelled", never
-       a mark against them: their games are paused with a bill owing, and the account page shows what is owing and the way
-       back (pay it and come back, Dean INBOX 1032). The full venue row (loadVenue, select *) carries nonpayment_since; a
+       a mark against them: their games are paused with a bill owing, and the account page shows how to pay it and come back
+       (Dean INBOX 1032). WORDS TRUE WITH THE COME-BACK SWITCH (VPB_SELF_RESTART) ON OR OFF (review S2, 4 Dec 2026): with it
+       on, the page shows the bill and a pay button; with it off, it shows no amount and says to call or email us. So these
+       words never say the page "shows what is owing". The full venue row (loadVenue, select *) carries nonpayment_since; a
        row without it reads as before. The rule is the billing Worker's vpaFailedCardEnding. */
     if (isFailedCardEnding(v)) {
       return { reason: 'bill_owing',
         title: 'This venue is paused, with a bill owing',
         text: owner
-          ? 'Nothing has been lost. Your account page shows what is owing and how to come back, and everything is just as you left it.'
-          : 'Nothing has been lost. Ask the venue owner to settle it from their account page, and everything comes straight back on.',
+          ? 'Nothing has been lost. Your account page shows how to pay the bill and come back, and everything is just as you left it.'
+          : 'Nothing has been lost. Ask the venue owner to sort it out from their account page, and everything comes straight back on.',
         link: owner ? { href: '/app/billing.html', label: 'Open your account' } : null };
     }
     /* CANCELLED: SAY SO, AND OFFER THE WAY BACK (Dean, 11 Nov 2026, INBOX 236.2 and 237). "This venue's subscription has
@@ -1631,9 +1633,12 @@
           ? 'Your free month has ended, so your games are paused. Nothing has been lost. <a href="/app/billing.html" style="color:#180d00;text-decoration:underline">Add your card</a> and everything comes straight back on.'
           : 'The free month has ended, so games are paused here. Nothing has been lost. Ask the venue owner or a manager to add a card and everything comes straight back on.')
       : isFailedCardEnding(v)   /* INBOX 1033: paused, bill owing (the same words as the console card, holdWords) */
-      ? (owner
-          ? 'This venue is paused, with a bill owing. Nothing has been lost. <a href="/app/billing.html" style="color:#180d00;text-decoration:underline">Open your account</a> to see what is owing and how to come back.'
-          : 'This venue is paused, with a bill owing. Nothing has been lost. Ask the venue owner to settle it from their account page and everything comes straight back on.')
+      /* ONLY THE OWNER CAN PAY IT (review S1, 4 Dec 2026): the come-back is owner only (vpbRestartGate), so a manager gets
+         the non-owner words here, as on the console card. HQ View as (isAdmin) sees the owner's. True with the switch on
+         or off (review S2): the page says how to pay and come back either way. */
+      ? ((ctx.role === 'owner' || ctx.isAdmin)
+          ? 'This venue is paused, with a bill owing. Nothing has been lost. <a href="/app/billing.html" style="color:#180d00;text-decoration:underline">Open your account</a> to see how to pay the bill and come back.'
+          : 'This venue is paused, with a bill owing. Nothing has been lost. Ask the venue owner to sort it out from their account page and everything comes straight back on.')
       : (v.suspended_reason === 'cancelled' || v.suspended_reason === 'ended')
       ? (owner   /* the same words as the console card (holdWords, INBOX 237): one message per case */
           ? 'This venue\'s games are off. It was cancelled, and nothing has been lost. <a href="/app/billing.html" style="color:#180d00;text-decoration:underline">Start again</a> from your account and everything is just as you left it.'

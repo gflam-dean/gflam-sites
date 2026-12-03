@@ -11,8 +11,10 @@
      B. HQ > Quiet (POST /admin/quiet-venues, the real handler): a failed card stays on the call list, an ending drops off
      C. HQ > Insights' weekly "Cancelled" count (vpiTally): a failed card is not a closure
      D. the console card and the sign-in bar (vp-session.js holdWords, suspensionBanner), owner and host words
-     E. Your account (billing.html leftWords), with the come-back switch on and off
+     E. Your account (billing.html leftWords), with the come-back switch on and off, and the words on the console card
+        and the bar true in BOTH switch states (review S2); once the bill is paid on Stripe's page, no "bill owing" (S3)
      F. HQ's venue badges, the Cancelled filter, the billing line and the account badge (hq.html), lifted by name
+     G. a database WITHOUT migration 233's column: everything reads exactly as before (review NICE, 4 Dec 2026)
 
    Run from the repo root:  jsc tools/test-paused-bill-owing-4dec.js */
 load('tools/rig-billing-worker.js');
@@ -107,21 +109,28 @@ var D = (new Function(lift(SES, 'isArchived') + '\n' + lift(SES, 'isFailedCardEn
 document = { getElementById: function () { return null; }, createElement: function () { return { style: {}, setAttribute: function () {} }; } };
 var FC = { status: 'suspended', suspended_reason: 'ended', nonpayment_since: ago(40), cancel_at_period_end: false };
 var ENDED = { status: 'suspended', suspended_reason: 'ended', nonpayment_since: null };
-var hwO = D.holdWords(FC, 'owner'), hwH = D.holdWords(FC, 'host');
-check('owner: "This venue is paused, with a bill owing", the account page shows what is owing and the way back, a link to it',
+var hwO = D.holdWords(FC, 'owner'), hwH = D.holdWords(FC, 'host'), hwM = D.holdWords(FC, 'manager');
+var STAFF_CARD = 'Nothing has been lost. Ask the venue owner to sort it out from their account page, and everything comes straight back on.';
+var STAFF_BAR = 'This venue is paused, with a bill owing. Nothing has been lost. Ask the venue owner to sort it out from their account page and everything comes straight back on.';
+check('owner: "This venue is paused, with a bill owing", the account page shows how to pay the bill and come back, a link to it',
   hwO.reason === 'bill_owing' && hwO.title === 'This venue is paused, with a bill owing' &&
-  hwO.text === 'Nothing has been lost. Your account page shows what is owing and how to come back, and everything is just as you left it.' &&
+  hwO.text === 'Nothing has been lost. Your account page shows how to pay the bill and come back, and everything is just as you left it.' &&
   hwO.link && hwO.link.href === '/app/billing.html' && hwO.link.label === 'Open your account', hwO);
-check('a host or manager: the same title, ask the venue owner to settle it, no link',
-  hwH.title === 'This venue is paused, with a bill owing' && hwH.text === 'Nothing has been lost. Ask the venue owner to settle it from their account page, and everything comes straight back on.' && hwH.link === null, hwH);
+check('a host or manager: the same title, ask the venue owner to sort it out, no link',
+  hwH.title === 'This venue is paused, with a bill owing' && hwH.text === STAFF_CARD && hwH.link === null &&
+  hwM.title === hwH.title && hwM.text === STAFF_CARD && hwM.link === null, [hwH, hwM]);
 var hwE = D.holdWords(ENDED, 'owner');
 check('control: an owner\'s ending still says it was cancelled (unchanged)', hwE.reason === 'ended' && /It was cancelled/.test(hwE.text), hwE);
 var bO = D.banner({ venue: FC, role: 'owner' }), bH = D.banner({ venue: FC, role: 'host' }), bE = D.banner({ venue: ENDED, role: 'owner' });
+var bM = D.banner({ venue: FC, role: 'manager' }), bA = D.banner({ venue: FC, role: 'manager', isAdmin: true });
 check('the sign-in bar for the owner says paused, with a bill owing, never cancelled', /^This venue is paused, with a bill owing\. Nothing has been lost\. <a href="\/app\/billing\.html"/.test(bO || '') && !/cancel/i.test(bO), bO);
-check('the sign-in bar for a host: ask the venue owner to settle it', bH === 'This venue is paused, with a bill owing. Nothing has been lost. Ask the venue owner to settle it from their account page and everything comes straight back on.', bH);
+check('the sign-in bar for a host: ask the venue owner to sort it out', bH === STAFF_BAR, bH);
+check('the sign-in bar for a MANAGER (who cannot pay: the come-back is owner only): the non-owner words, no link, as on the console card (review S1)',
+  bM === STAFF_BAR && !/<a /.test(bM), bM);
+check('HQ View as (isAdmin) still sees the owner\'s bar, with the link', /^This venue is paused, with a bill owing\. Nothing has been lost\. <a href="\/app\/billing\.html"/.test(bA || ''), bA);
 check('control: the bar for an owner\'s ending still says it was cancelled', /It was cancelled/.test(bE || ''), bE);
 check('none of these words says banned, blocked, barred, debt or do not contact, and no em dash',
-  [hwO.title, hwO.text, hwH.text, bO, bH].every(function (t) { return !BAD_WORDS.test(t) && !/[—–]/.test(t); }));
+  [hwO.title, hwO.text, hwH.text, hwM.text, bO, bH, bM].every(function (t) { return !BAD_WORDS.test(t) && !/[\u2014\u2013]/.test(t); }));
 
 /* ================= E. Your account ================= */
 section('E. Your account (billing.html): "Your games are paused, with a bill owing"');
@@ -136,6 +145,46 @@ check('come-back on: the title, pay the bill below to come back, the restart car
   /^Nothing has been deleted\./.test(eOn.keep), eOn);
 check('come-back off (as live until Dean switches it on): the same title, and how to pay and come back by phone or email',
   eOff.title === 'Your games are paused, with a bill owing' && !eOff.restart && /To pay the bill and come back, call us on 07 5228 3667 or email support@venueplay\.com\.au/.test(eOff.text), eOff);
+/* REVIEW S2 (4 Dec 2026): the console card and the bar cannot see the come-back switch, so what they promise about the
+   account page must be true with it OFF (live until Dean says yes: no amount, call or email) AND with it ON (the pay button). */
+var VPS_WORDS = [hwO.text, hwH.text, hwM.text, bO, bH, bM].join(' | ');
+check('switch OFF: the card and bar promise only that the account page shows HOW to pay the bill and come back, and the OFF page does: call 07 5228 3667 or email support@, no amount shown',
+  /Your account page shows how to pay the bill and come back,/.test(hwO.text) && /to see how to pay the bill and come back\.$/.test(bO) &&
+  !/what is owing|settle it/.test(VPS_WORDS) &&
+  /To pay the bill and come back, call us on 07 5228 3667 or email support@venueplay\.com\.au/.test(eOff.text) && !/\$\d/.test(eOff.text + ' ' + eOff.keep), [VPS_WORDS, eOff]);
+check('switch ON: the same promise is true: the ON page says "Pay the bill below to come back" and carries the pay card',
+  /Your account page shows how to pay the bill and come back,/.test(hwO.text) && /^Nothing has been lost\. Pay the bill below to come back,/.test(eOn.text) && eOn.restart === true, [hwO.text, eOn]);
+/* REVIEW S3 (4 Dec 2026): the old bill paid on Stripe's own page, the venue still paused (it comes back from here). Once the
+   quote says nothing is owing, the card is just paused; until then, or with a bill in the quote, the bill-owing words stand. */
+var ST_BO = { state: 'paused_bill_owing', games: false, kept_until: null };
+var Q_PAID = { available: true, can_restart: true, bill_owing: true, players: 20, rate: 2.5, today: '$50.00', monthly: '$50.00', card: { brand: 'visa', last4: '4242' } };
+var Q_OWING = Object.assign({}, Q_PAID, { owing: { count: 1, total: '$45.00', cents: 4500, bills: [{ month: 'October 2026', amount: '$45.00' }] }, today_total: '$95.00' });
+var ePaid = E(ST_BO, { restart: true, venues: [] }, Q_PAID), eOwing = E(ST_BO, { restart: true, venues: [] }, Q_OWING);
+var eRef = E(ST_BO, { restart: true, venues: [] }, { available: true, can_restart: false, held: true }), eOffQ = E(ST_BO, { restart: false, venues: [] }, Q_PAID);
+check('paid on Stripe\'s page (the quote has nothing owing): "Your games are paused", come back below, the restart card; never "bill owing", never "nothing is owing"',
+  ePaid.title === 'Your games are paused' && ePaid.restart === true &&
+  ePaid.text === 'Nothing has been lost. Come back below, and your games, members list, slides and draws are all just as you left them.' &&
+  !/owing|bill/i.test(ePaid.title + ' ' + ePaid.text) && !BAD_WORDS.test(ePaid.text) && !/[\u2014\u2013]/.test(ePaid.text), ePaid);
+check('control: a quote with the bill in it, a refused quote, and the switch off all keep the bill-owing words',
+  eOwing.title === eOn.title && eOwing.text === eOn.text && eRef.title === eOn.title && eRef.text === eOn.text &&
+  eOffQ.title === eOff.title && eOffQ.text === eOff.text, [eOwing, eRef, eOffQ]);
+/* The wiring: leftRestart repaints the card's words from the quote it reads (lifted by name, the page's restartView real). */
+function restartRig(q) {
+  var els = { leftRestartBtn: { parentNode: { style: {} }, disabled: true }, leftRestartNote: { classList: { toggle: function () {} } },
+    leftCardTitle: { textContent: 'Your games are paused, with a bill owing' }, leftCardText: { textContent: eOn.text } };
+  var R = (new Function('ELS', 'Q', 'var SUPPORT_HOURS_LINE = "Need a hand?"; var location = { search: "" };\n' +
+    'function $(id) { return ELS[id] || null; } function restartVenueId() { return "v1"; } function restartTap() {} function load() {}\n' +
+    'function api() { return { then: function (cb) { cb(Q); } }; }\n' +
+    lift(BILL, 'fmtDay') + '\n' + lift(BILL, 'leftWords') + '\n' + lift(BILL, 'restartView') + '\n' + lift(BILL, 'leftRestart') + '\nreturn leftRestart;'))(els, q);
+  R({ restart: true, venues: [] }, ST_BO);
+  return els;
+}
+var rPaid = restartRig(Q_PAID), rOwing = restartRig(Q_OWING);
+check('on the page: once the quote says nothing is owing, the card\'s title and words change to paused, come back below (the button still from the quote)',
+  rPaid.leftCardTitle.textContent === 'Your games are paused' && rPaid.leftCardText.textContent === ePaid.text && /^Come back: \$50\.00 today on Visa ending 4242$/.test(rPaid.leftRestartBtn.textContent || ''),
+  [rPaid.leftCardTitle.textContent, rPaid.leftCardText.textContent, rPaid.leftRestartBtn.textContent]);
+check('control: on the page, a quote with the bill in it leaves "Your games are paused, with a bill owing" and "Pay the bill below"',
+  rOwing.leftCardTitle.textContent === eOn.title && rOwing.leftCardText.textContent === eOn.text, [rOwing.leftCardTitle.textContent, rOwing.leftCardText.textContent]);
 var eCx = E({ state: 'cancelled', games: false, kept_until: ago(-80) }, { restart: true, venues: [] });
 check('control: a cancelled account still says it was cancelled, with its kept-until date', /was cancelled/.test(eCx.text) && /kept until/.test(eCx.keep), eCx);
 check('no banned or blocked words, no "cancelled" or "ended", no em dash in the bill-owing words',
@@ -172,6 +221,48 @@ var acctBody = lift(HQ, 'acctStatusOf');
 check('the account badge for a failing card says "Bill owing" (it said "Payment failing")', /txt:"Bill owing"/.test(acctBody) && !/Payment failing/.test(acctBody));
 check('the venue list asks for the failed-card clock (vp-session COLS_233), with its own retry for a database without it',
   /var COLS_233 = "nonpayment_since,cancel_at_period_end";/.test(SES) && /cols233 = false;/.test(SES));
+
+/* ================= G. A database without migration 233's column ================= */
+section('G. A database WITHOUT the failed-card column (nonpayment_since): everything reads and writes exactly as before');
+/* The real database answers 400 (42703) to a read that names a column it does not have, and to a write that sets one; a
+   select=* row simply has no such key. Every caller must then carry on as it did before migration 233: no venue reads as
+   paused with a bill owing, nothing fails. (Review NICE, 4 Dec 2026: no suite pinned this.) */
+var pre233 = globalThis.fetch;
+var NO_COL = { code: '42703', message: 'column vp_venues.nonpayment_since does not exist' };
+globalThis.fetch = function (url, opts) {
+  var u = decodeURIComponent(String(url)), mth = (opts && opts.method) || 'GET';
+  if (/\/rest\/v1\/vp_venues\?/.test(u)) {
+    if (mth === 'GET' && /[?&]select=[^&]*nonpayment_since/.test(u)) return Promise.resolve(resp(400, NO_COL));
+    if (mth === 'PATCH' && /nonpayment_since/.test(String(opts.body || ''))) return Promise.resolve(resp(400, NO_COL));
+    if (mth === 'GET') return pre233(url, opts).then(function (r) { if (!r.ok) return r; return r.json().then(function (rows) {
+      return resp(r.status, Array.isArray(rows) ? rows.map(function (x) { var o = Object.assign({}, x); delete o.nonpayment_since; return o; }) : rows); }); });
+  }
+  return pre233(url, opts);
+};
+endWorld([{ id: V(31), name: 'Old Database Pub' }]);
+var g1 = settle(vpaEndAfterLastNight(ENV, 'cus_1', { id: 'sub_1', cancellation_details: { reason: 'payment_failed' } }));
+var g1a = tbl('vp_admin_audit').filter(function (r) { return r.action === 'venue_subscription_ended'; });
+check('Stripe gives up on the card: the stamp is refused, the handler still finishes, and the venue is switched off as an ending, exactly as before',
+  !g1.threw && venue(V(31)).status === 'suspended' && venue(V(31)).suspended_reason === 'ended' && !venue(V(31)).nonpayment_since &&
+  g1a.length === 1 && g1a[0].detail.switched_off_now === 1 && g1a[0].detail.ended_after_failed_card === 0, [g1, venue(V(31)), g1a]);
+DB = {};
+tbl('vp_venues').push(
+  { id: V(32), name: 'Old Database Arms', slug: 'old-database-arms', status: 'suspended', suspended_reason: 'ended', nonpayment_since: ago(50), cancel_at_period_end: false, closed_at: ago(20), created_at: ago(300) },
+  { id: V(33), name: 'Old Database Paused Arms', slug: 'old-database-paused-arms', status: 'suspended', suspended_reason: 'nonpayment', created_at: ago(300) });
+['vp_sessions', 'vp_players', 'vp_games', 'vp_game_reports', 'vp_admin_audit'].forEach(function (t) { tbl(t); });
+var gq = settle(vpaHandleQuietVenues(RQ({ days: 7 }), ENV, J)), gqv = (gq.ok && gq.ok.body && gq.ok.body.venues) || [];
+function gq1(id) { return gqv.filter(function (v) { return v.id === id; })[0]; }
+check('HQ > Quiet answers 200 and drops the ended venue as left, as before (the clock cannot be read), and keeps the card-retry pause',
+  gq.ok && gq.ok.status === 200 && !gq1(V(32)) && !!gq1(V(33)), [gq, gqv.map(function (v) { return v.name; })]);
+var gw = settle(vpaWithNonpaymentClock(ENV, [{ id: V(32), status: 'suspended', suspended_reason: 'ended', closed_at: ago(20) }]));
+check('the clock read fails quietly: the rows come back unchanged and the account reads cancelled with its 90-day date, as before',
+  gw.ok && gw.ok.length === 1 && !('nonpayment_since' in gw.ok[0]) && !vpaFailedCardEnding(gw.ok[0]) &&
+  vpbAccountStanding(gw.ok).state === 'cancelled' && !!vpbAccountStanding(gw.ok).kept_until, [gw, gw.ok && vpbAccountStanding(gw.ok)]);
+var OLDROW = { status: 'suspended', suspended_reason: 'ended' };   // vp-session's select * on a database without the column
+var gH = D.holdWords(OLDROW, 'owner'), gB = D.banner({ venue: OLDROW, role: 'owner' });
+check('the console card and the bar for a row with no such column: the ended words, as before',
+  gH.reason === 'ended' && /It was cancelled/.test(gH.text) && /It was cancelled/.test(gB || ''), [gH, gB]);
+globalThis.fetch = pre233;
 
 print('');
 if (fails) throw new Error('paused, bill owing: ' + fails + ' of ' + ran + ' failed');
