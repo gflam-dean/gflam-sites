@@ -6482,6 +6482,8 @@ MUTATIONS = [
     ('test-phone-a11y-834.js', 'venueplay/app/trivia/play.html', '$("pStatus").className="pstatus late"; $("pStatus").textContent=lateLine', '$("pStatus").className="pstatus joinlate"; $("pStatus").textContent=lateLine', 'the late-join line loses the class the light rule targets'),
     ('test-phone-a11y-834.js', 'venueplay/app/trivia/play.html', '.pstatus.late{color:#fff;font-weight:700}', '.pstatus.late{color:#fff!important;font-weight:700}', 'the dark late-join white becomes !important and beats the light rule'),
     ('test-phone-a11y-834.js', 'venueplay/app/trivia/play.html', '(live ? "This one\\u2019s yours." : ', '(live ? "This one is yours." : ', 'the late-join words change'),
+    ('test-phone-a11y-834.js', 'venueplay/app/vp-phone.css', 'body.light .vp-in .vp-h,body.light .vp-in .vp-name{color:var(--text,#191420)}', 'body.light .vp-in .vp-h{color:var(--text,#191420)}', 'the light trivia waiting block name is white on the pale page again (1.14:1)'),
+    ('test-phone-a11y-834.js', 'venueplay/app/trivia/play.html', '<div class="vp-h" id="waitHead">', '<div class="vp-big" id="waitHead">', 'the trivia "You\'re in" heading leaves the class the light rule targets'),
     ('test-consent-split.js', 'venueplay/privacy.html',
      'never for trivia or musical bingo.',
      'never for trivia, but always for musical bingo.',

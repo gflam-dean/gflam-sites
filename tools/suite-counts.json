@@ -1368,7 +1368,7 @@
   "counted_by": "lines"
  },
  "tools/test-phone-a11y-834.js": {
-  "checks": 124,
+  "checks": 128,
   "counted_by": "lines"
  },
  "tools/test-phone-logo.js": {

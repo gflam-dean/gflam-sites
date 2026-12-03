@@ -44,8 +44,11 @@ var PAIRS = [
   ['light trivia final: the winner kicker (15px) and the PIN number (22px bold): dark gold #7a4f00 (was #FFD93D, 1.21:1)', '#7a4f00', ['page'], PHONE, 'body.light .finalwrap .winpin b,body.light .finalwrap.winner .fk{color:#7a4f00}'],
   ['musical text-size buttons: dark A on #EFEAF2 (was on #232329, 1.16:1)', '#191420', ['ink3'], MUSICAL, 'body.light .czbtn{color:#191420;background:#EFEAF2}'],
   ['light trivia late-join line "You’ve joined at question 4. This one’s yours." (16px bold, #pStatus.late): dark text on the page (was white, 1.14:1; 3 Dec 2026)', '#191420', ['page'], PHONE, 'body.light .pstatus.late{color:var(--text,#191420)}'],
-  ['light trivia "Too late, next one!" and the send errors (#pStatus.warn): dark amber #7a4f00 (was #F5A524, 1.8:1)', '#7a4f00', ['page'], PHONE, 'body.light .pstatus.warn{color:#7a4f00}']
+  ['light trivia "Too late, next one!" and the send errors (#pStatus.warn): dark amber #7a4f00 (was #F5A524, 1.8:1)', '#7a4f00', ['page'], PHONE, 'body.light .pstatus.warn{color:#7a4f00}'],
+  ['light trivia waiting block "You’re in" (56px) and the player name (24px bold) over the late-join wait line: dark text (was white, 1.14:1)', '#191420', ['page'], PHONE, 'body.light .vp-in .vp-h,body.light .vp-in .vp-name{color:var(--text,#191420)}']
 ];
+show('trivia: the waiting block still draws "You’re in" and the name as .vp-h and .vp-name inside .vp-in (what the light rule targets)', /<div class="vp-in" id="waitIn">\s*<div class="vp-tick"[\s\S]*?<\/div>\s*<div class="vp-h" id="waitHead">/.test(TRIVIA) && TRIVIA.indexOf('<div class="vp-name" id="waitName">') > TRIVIA.indexOf('<div class="vp-in" id="waitIn">'));
+show('the dark waiting block keeps white: vp-phone.css .vp-h and .vp-in .vp-name are still #fff outside body.light', /\n\.vp-h\{[^}]*color:#fff/.test(PHONE) && /\n\.vp-in \.vp-name\{[^}]*color:#fff/.test(PHONE));
 // the late-join and warn lines: the shipped dark-screen rules are still the ones this light rule must beat (white and amber), and the
 // light rule outranks them (body.light .pstatus.late is 0,3,1 against .pstatus.late 0,2,0) and sits in the light block after the dark ones load
 show('trivia: the dark screen keeps .pstatus.late{color:#fff;...} and .pstatus.warn{color:var(--roll)} (dark untouched: 19.8:1 and 9.7:1 on #0A0A0B)', TRIVIA.indexOf('.pstatus.late{color:#fff;font-weight:700}') >= 0 && TRIVIA.indexOf('.pstatus.warn{color:var(--roll)}') >= 0 && ratio('#FFFFFF', '#0A0A0B') >= 4.5 && ratio('#F5A524', '#0A0A0B') >= 4.5);
