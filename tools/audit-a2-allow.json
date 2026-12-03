@@ -1,8 +1,31 @@
 {
  "_about": "AUDIT A2 allow list (tools/audit-a2-live-lint.py). Each page entry: prices allowed on that page and/or rule id -> words that are allowed there, and WHY (an entry without a why stops the run). Main or Dean add entries; an agent never adds one to make a finding go away.",
  "pages": {
-  "/index.html": {"prices": ["$5,000"], "why": "the South Australian members draw prize limit (law), not a price"},
-  "/nsw.html": {"prices": ["$5,000"], "why": "the South Australian members draw prize limit (law), not a price"},
-  "/terms.html": {"prices": ["$2.50", "$2.30", "$100"], "why": "the terms state offer pricing is by invitation through an offer link (no-offers-on-home-page memory) and the $100 refund threshold"}
+  "/index.html": {
+   "prices": [
+    "$5,000"
+   ],
+   "why": "the South Australian members draw prize limit (law), not a price"
+  },
+  "/nsw.html": {
+   "prices": [
+    "$5,000"
+   ],
+   "why": "the South Australian members draw prize limit (law), not a price"
+  },
+  "/terms.html": {
+   "prices": [
+    "$2.50",
+    "$2.30",
+    "$100"
+   ],
+   "why": "the terms state offer pricing is by invitation through an offer link (no-offers-on-home-page memory) and the $100 refund threshold"
+  },
+  "/look.html": {
+   "prices": [
+    "$2.50"
+   ],
+   "why": "the prospect's own noindex page: the offer card (#lkOffer, look.html:128) is hidden unless the prospect's manifest names an offer (look.html:243-245), then takes its day from VPOffer and links to that offer's own page; otherwise #lkStandard shows $3 (review-audit-tools-4dec). TIDY: $2.50 is hard-coded while the day comes from VPOffer"
+  }
  }
 }

@@ -17,12 +17,13 @@ network (Python stdlib, nothing opened), so A9 is built in three parts that toge
                                                                 one row a tab a width, worst first.
   options: --json OUT   also write the rows to OUT
 Anything else (-h and --help included) prints this and runs NOTHING (exit 2).
-Exit 0 nothing to fix; 1 any SHOULD (an action below the first screen, a tab over 4 screens long, a note over 30 words
-above the first action); 2 bad arguments; 3 a file could not be read or holds no measurement (never a pass).
+Exit 0 nothing to fix; 1 any SHOULD (an action below the first screen, a note over 30 words above the first action) or
+any tab NOT MEASURED (hidden for that login, or no pane showed: never a silent skip); 2 bad arguments; 3 a file could not be read or holds no measurement (never a pass).
 
 GRADES (the old plan's output format: MUST / SHOULD / TIDY; A9 finds no MUST, HQ length is never a live fault):
   SHOULD  the first action button of a tab is below the first screen (y > the window height) at that width
   SHOULD  (static) a note of more than 30 words above a pane's first action ("explanations one short line")
+  NOT MEASURED  a tab the snippet could not measure (hidden for that login, or no pane showed after the click)
   TIDY    a tab more than 4 screens long; more than 12 tabs in one row (T7: 20 HQ tabs in one row)
   INFO    buttons below the first screen (counted, not graded: a long list has them by design)
 """
@@ -38,24 +39,30 @@ MAX_TABS_IN_ROW = 12
 # clicks a row button, a form, Save, Send or anything else, never types, and leaves HQ on the tab it found.
 SNIPPET = r'''(async function () {
   var nav = document.getElementById('hqNav'); if (!nav) { console.log('A9: no #hqNav here: open HQ first'); return; }
-  var start = nav.querySelector('button.on'), tabs = Array.prototype.filter.call(nav.querySelectorAll('button[data-pane]'), function (b) { return !b.hidden && b.offsetParent !== null; });
+  /* EVERY tab: the HQ menu hides the tabs of the other sections (vpm-off, display:none) and a click still opens them (the
+     menu follows the pane). A tab hidden for this login, or one whose pane does not show, is a row that says "not measured". */
+  var start = nav.querySelector('button.on'), tabs = Array.prototype.slice.call(nav.querySelectorAll('button[data-pane]'));
+  var shown = tabs.filter(function (b) { return !b.hidden && b.offsetParent !== null; }).length;
   var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); }, rows = [];
   var ACT = 'button, a.btn, input[type=submit], input[type=button], select';
   for (var i = 0; i < tabs.length; i++) {
+    var base = { tab: tabs[i].textContent.trim(), pane: tabs[i].getAttribute('data-pane'), width: window.innerWidth };
+    if (tabs[i].hidden) { rows.push(Object.assign(base, { measured: false, why: 'hidden for this login' })); continue; }
     tabs[i].click(); await sleep(2500); window.scrollTo(0, 0);
     var panes = Array.prototype.filter.call(document.querySelectorAll('[id^=pane]'), function (p) { return p.offsetParent !== null; });
-    var pane = panes[0] || document.body, acts = [], below = 0, vh = window.innerHeight;
+    if (!panes.length) { rows.push(Object.assign(base, { measured: false, why: 'no pane showed after the click' })); continue; }
+    var pane = panes[0], acts = [], below = 0, vh = window.innerHeight;
     Array.prototype.forEach.call(pane.querySelectorAll(ACT), function (b) {
       if (b.offsetParent === null || nav.contains(b)) return;
       var y = Math.round(b.getBoundingClientRect().top + window.scrollY); acts.push(y); if (y > vh) below++;
     });
     acts.sort(function (a, b) { return a - b; });
-    rows.push({ tab: tabs[i].textContent.trim(), pane: tabs[i].getAttribute('data-pane'), width: window.innerWidth, viewport_h: vh,
-                scroll_h: document.documentElement.scrollHeight, pane_top: Math.round(pane.getBoundingClientRect().top + window.scrollY),
-                first_action_y: acts.length ? acts[0] : null, buttons: acts.length, buttons_below: below });
+    rows.push(Object.assign(base, { measured: true, viewport_h: vh, scroll_h: document.documentElement.scrollHeight,
+                pane_top: Math.round(pane.getBoundingClientRect().top + window.scrollY),
+                first_action_y: acts.length ? acts[0] : null, buttons: acts.length, buttons_below: below }));
   }
   if (start) start.click();
-  console.log('A9JSON ' + JSON.stringify({ a9: 1, url: location.origin + location.pathname, at: new Date().toISOString(), tabs_in_nav: tabs.length, rows: rows }));
+  console.log('A9JSON ' + JSON.stringify({ a9: 1, url: location.origin + location.pathname, at: new Date().toISOString(), tabs_in_nav: shown, tabs_all: tabs.length, rows: rows }));
 })();'''
 
 
@@ -165,7 +172,8 @@ def grade_rows(runs):
     for d in runs:
         for r in d['rows']:
             vh, w = int(r.get('viewport_h') or 0), r.get('width')
-            if not vh:
+            if r.get('measured') is False or not vh:
+                out.append({'grade': 'NOT MEASURED', 'tab': r.get('tab'), 'width': w, 'why': r.get('why') or 'no window height in the row'})
                 continue
             screens = (r.get('scroll_h') or 0) / float(vh)
             fa = r.get('first_action_y')
@@ -180,7 +188,7 @@ def grade_rows(runs):
     return out
 
 
-ORDER = {'MUST': 0, 'SHOULD': 1, 'TIDY': 2, 'INFO': 3}
+ORDER = {'MUST': 0, 'SHOULD': 1, 'NOT MEASURED': 2, 'TIDY': 3, 'INFO': 4}
 
 
 def report(rows, title, json_out):
@@ -190,10 +198,10 @@ def report(rows, title, json_out):
     for r in rows:
         print('%s | %s | %s | %s' % (r['grade'], r['tab'], r['width'], r['why']))
     n = {g: sum(1 for r in rows if r['grade'] == g) for g in ORDER}
-    print('\n%d row(s): %d SHOULD, %d TIDY, %d INFO' % (len(rows), n['SHOULD'], n['TIDY'], n['INFO']))
+    print('\n%d row(s): %d SHOULD, %d NOT MEASURED, %d TIDY, %d INFO' % (len(rows), n['SHOULD'], n['NOT MEASURED'], n['TIDY'], n['INFO']))
     if json_out:
         json.dump(rows, open(json_out, 'w'), indent=1)
-    return 1 if n['SHOULD'] or n['MUST'] else 0
+    return 1 if n['SHOULD'] or n['MUST'] or n['NOT MEASURED'] else 0
 
 
 def main(argv):

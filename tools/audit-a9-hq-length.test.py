@@ -68,6 +68,11 @@ with tempfile.TemporaryDirectory() as td:
     open(empty, 'w').write('nothing pasted here\n')
     rc, out = run(['--grade', empty])
     check('a file with no measurement: exit 3, never a pass', rc == 3 and 'NOT READ' in out, (rc, out))
+    nm = os.path.join(td, 'notmeasured.txt')
+    open(nm, 'w').write(line([GOOD, {'tab': 'Prospects', 'pane': 'prospects', 'width': 1280, 'measured': False, 'why': 'hidden for this login'}]) + '\n')
+    rc, out = run(['--grade', nm])
+    check('a tab the snippet could not measure is its own NOT MEASURED row and exit 1 (never a silent skip)',
+          rc == 1 and 'NOT MEASURED | Prospects | 1280 | hidden for this login' in out, (rc, out))
     rc, out = run(['--grade', os.path.join(td, 'missing.txt')])
     check('a missing file: exit 3', rc == 3, (rc, out))
 
@@ -117,6 +122,10 @@ clicks = [sn[max(0, m.start() - 12):m.start()] for m in re.finditer(r'\.click\('
 check('it clicks only the #hqNav tab buttons and the tab it started on (2 clicks in the code, nothing else)',
       len(clicks) == 2 and all(c.endswith('tabs[i]') or c.endswith('start') for c in clicks), clicks)
 check('the tabs it clicks come from #hqNav button[data-pane] only', "nav.querySelectorAll('button[data-pane]')" in sn)
+check('it takes EVERY tab, not only the open section\'s (the menu hides the others with display:none: review S3)',
+      "tabs = Array.prototype.slice.call(nav.querySelectorAll('button[data-pane]'));" in sn and not re.search(r'tabs = [^;]*offsetParent', sn))
+check('a tab hidden for this login, or with no pane after the click, is a "measured: false" row with its reason',
+      "measured: false, why: 'hidden for this login'" in sn and "measured: false, why: 'no pane showed after the click'" in sn)
 for word in ('.submit(', 'requestSubmit', 'fetch(', 'XMLHttpRequest', '.value =', 'localStorage', 'sessionStorage', 'dispatchEvent', 'document.cookie', '.focus(', 'keydown', 'innerHTML ='):
     check('it never uses %s' % word, word not in sn)
 check('it prints one A9JSON line the grader reads', "console.log('A9JSON '" in sn)

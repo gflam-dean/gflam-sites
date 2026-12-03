@@ -13,21 +13,25 @@ say "lint A2"). Read only: GET, nothing else, ever.
     --allow FILE            the allow list (default tools/audit-a2-allow.json)
     --site venueplay|partyplay   which site's rules (default: from the host, or from the --dir name)
 Anything else (-h and --help included) prints this and runs NOTHING (exit 2).
-Exit 0 no MUST; 1 any MUST; 2 bad arguments or a refused URL (nothing fetched); 3 a page could not be read (never a pass).
+Exit 0 no MUST; 1 any MUST (every page read); 2 bad arguments or a refused URL (nothing fetched); 3 a page could not be read
+(never a pass); 4 a MUST AND a page not read (both: read the NOT READ section too).
 
 LIVE SAFETY (every one is code below, and the test proves each):
   hosts       ONLY venueplay.com.au, www.venueplay.com.au, api.venueplay.com.au, partyplay.com.au, www.partyplay.com.au, https
               only. Any other host, an IP, a port, a user:password@ or http:// stops the run BEFORE the first request (exit 2).
-  routes      token routes are refused the same way: /s/ /c/ /go/ /stop/ /unsubscribe /cancel /add-card /join /r/ and any
-              query string carrying t= / token= / f= (a link out of a venue's email is theirs, never ours to open).
+  routes      token routes are refused the same way, AFTER the path is percent-decoded, its slashes collapsed and its ;params
+              split off: /s/ /c/ /go/ /r/ /join first, /stop /prospect /unsubscribe /cancel /add-card anywhere, and t= token= f=
+              k= code= key= sig= in the query or a ;param (a link out of a venue's email is theirs, never ours to open).
   requests    GET only; 10 s timeout; User-Agent "venueplay-audit"; no cookies, no Authorization, no body; at most
               1 request a second (redirects count); a redirect is followed only to an allowed host and route, at most 5.
   --dir       reads files; the network is never touched (the run refuses every socket while it reads).
 
 THE RULES (memory files named in the old plan's 2b table; each finding says which):
-  R1  MUST    "VenuePlay" / "Venueplay" / "VENUEPLAY" in text a person reads (the name is lowercase venueplay)
-  R2  MUST    an em dash or en dash in text a person reads
-  R3  MUST    a phone number other than 07 5228 3667 anywhere; 07 5228 3667 on a public page (before sign-in)
+  R1  MUST    any spelling but "venueplay" in text a person reads, an address in that text included ("VenuePlay.com.au")
+  R2  MUST    an em or en dash between words in text a person reads (script escapes and &mdash; decoded; a lone dash
+              in a table cell means "no value" and passes)
+  R3  MUST    a phone number other than 07 5228 3667 anywhere ("(07) 5555 1234", "0413.345.678", "+61 (0) 4.." too);
+              07 5228 3667 on a public page (before sign-in)
               (EYES on /app/ pages: the number must show only after a venue signs in)
   R4  SHOULD  a support line that is not the one wording "Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm
               (Brisbane time)."; MUST when a message carries the number more than once (A8)
@@ -61,8 +65,9 @@ USAGE = __doc__.split('LIVE SAFETY')[0]
 UA = 'venueplay-audit'
 TIMEOUT = 10
 ALLOWED_HOSTS = ('venueplay.com.au', 'www.venueplay.com.au', 'api.venueplay.com.au', 'partyplay.com.au', 'www.partyplay.com.au')
-TOKEN_PATHS = re.compile(r'^/(?:s|c|go|stop|r|join)(?:/|$)|^/(?:unsubscribe|cancel|add-card)(?:[/.?]|$)', re.I)
-TOKEN_QUERY = re.compile(r'(?:^|&)(?:t|token|f|k|code|key|sig)=', re.I)
+TOKEN_FIRST = {'s', 'c', 'go', 'r', 'join'}                                # /s/<token>: only as the first part of a path
+TOKEN_ANY = {'stop', 'prospect', 'unsubscribe', 'cancel', 'add-card'}        # anywhere in a path (api /prospect/cancel, /x/stop/)
+TOKEN_KEYS = {'t', 'token', 'f', 'k', 'code', 'key', 'sig'}
 MAX_BYTES = 5 * 1024 * 1024
 SUPPORT = '07 5228 3667'
 HELP_LINE = 'Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).'
@@ -79,7 +84,10 @@ def _load_smc():
 
 
 SMC = _load_smc()
-PHONE_RX = SMC.PHONE_RX
+# Phone numbers: broader than the standing check's PHONE_RX (that file is not changed here): also "(07) 5555 1234",
+# "0413.345.678" and "+61 (0) 413 345 678", which a person reads as a number just the same.
+PHONE_RX = re.compile(r'(?<![\d/=?&])(?:(?:\+?61[ .-]?(?:\(0\)[ .-]?)?|0)[2-478]|\(0[2-478]\))(?:[ .-]?\d){8}(?!\d)'
+                      r'|(?<!\d)1[38]00(?:[ .-]?\d){6}(?!\d)')
 PRICE_RX = SMC.PRICE_RX
 OFFER_DATE_RXS = SMC.OFFER_DATE_RXS
 OFFER_MONTH_RX = SMC.OFFER_MONTH_RX
@@ -131,6 +139,14 @@ PROSE = re.compile(r'[A-Za-z]{2,}[,.!?]? [A-Za-z$0-9]{2,}')
 CODEY = re.compile(r'[<>{}=;]|^\s*(?:\.|#)[\w-]|\b(?:function|return|var|const|let|document|window|querySelector)\b|[a-z][A-Z]\w*\(')
 
 
+def js_text(raw):
+    """A script string as a person would read it once written: \\u2014 / \\x97-style escapes and &mdash; entities decoded."""
+    t = re.sub(r'\\u\{?([0-9a-fA-F]{4})\}?', lambda m: chr(int(m.group(1), 16)), raw)
+    t = re.sub(r'\\x([0-9a-fA-F]{2})', lambda m: chr(int(m.group(1), 16)), t)
+    t = t.replace('\\n', ' ').replace('\\t', ' ').replace("\\'", "'").replace('\\"', '"')
+    return html.unescape(t)
+
+
 class Visible(html.parser.HTMLParser):
     """Segments of text a person reads, each with the line it starts on: [(line, text, kind)] where kind is 'text', 'attr'
     (alt / title / placeholder / aria-label / meta description / a button's value) or 'href' (a link or source address)."""
@@ -149,6 +165,8 @@ class Visible(html.parser.HTMLParser):
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
         line = self.getpos()[0]
+        if tag in SKIP and a.get('src'):
+            self.segs.append((line, a['src'].strip(), 'href'))       # <script src=...>: an address the page loads
         if tag in SKIP:
             self.skip += 1
             self.in_script = tag == 'script' and (a.get('type') or 'text/javascript').endswith('javascript')
@@ -163,7 +181,7 @@ class Visible(html.parser.HTMLParser):
         if tag == 'input' and (a.get('type') or '').lower() in ('submit', 'button') and a.get('value'):
             self.segs.append((line, a['value'].strip(), 'attr'))
         for k in ('href', 'src', 'action'):
-            if a.get(k):
+            if a.get(k) and tag not in SKIP:
                 self.segs.append((line, a[k].strip(), 'href'))
 
     def handle_startendtag(self, tag, attrs):
@@ -183,9 +201,11 @@ class Visible(html.parser.HTMLParser):
         if self.skip:
             if self.in_script and self.scripts:
                 line0 = self.getpos()[0]
-                for at, t in js_strings(data):
-                    if PROSE.search(t) and not CODEY.search(t):
-                        self.segs.append((line0 + data.count('\n', 0, at), '[script] ' + t.replace('\\n', ' '), 'script'))
+                for at, raw in js_strings(data):
+                    t = js_text(raw)
+                    words = re.sub(r'<[^>]+>', ' ', t)       # a string written by innerHTML: its words, not its tags
+                    if (PROSE.search(t) and not CODEY.search(t)) or LONG_DASH.search(words) or DEV_RX.search(words) or PHONE_RX.search(words):
+                        self.segs.append((line0 + data.count('\n', 0, at), '[script] ' + re.sub(r'\s+', ' ', words).strip(), 'script'))
             return
         if self.buf_line is None and data.strip():
             self.buf_line = self.getpos()[0] + data[:len(data) - len(data.lstrip())].count('\n')
@@ -236,16 +256,20 @@ def _words(segs):
 def r1_name(ctx, segs):
     out = []
     for l, t in _words(segs):
-        for m in re.finditer(r'(?<![\w@/.-])(VenuePlay|Venueplay|VENUEPLAY|Venue Play)(?![\w.-]*\.(?:com|au)\b)', t):
-            out.append((l, snip(t, m.start()), None, 'the name is lowercase "venueplay"'))
+        # every spelling but the lowercase one, in words AND inside an address a person reads ("VenuePlay.com.au",
+        # "support@VenuePlay.com.au"); a link's own address (href) is not read. Lowercase "venue play" is two words.
+        for m in re.finditer(r'(?i)(?<![a-z])venue ?play(?![a-z])', t):
+            if m.group(0) not in ('venueplay', 'venue play'):
+                out.append((l, snip(t, m.start()), None, 'the name is lowercase "venueplay"'))
     return out
 
 
-DASHES = re.compile('[\u2014\u2013]')
+# A dash used as punctuation, between words (the gate's own rule): a lone dash in a table cell means "no value yet".
+LONG_DASH = re.compile('\\w\\s*[\u2014\u2013]\\s*\\w')
 
 
 def r2_dash(ctx, segs):
-    return [(l, snip(t, m.start()), None, 'a long dash') for l, t in _words(segs) for m in [DASHES.search(t)] if m]
+    return [(l, snip(t, m.start()), None, 'a long dash') for l, t in _words(segs) for m in [LONG_DASH.search(t)] if m]
 
 
 SAMPLE_NUMBERS = {'0400000000', '0412345678'}    # the form placeholders ("e.g. 0412 345 678"): nobody's number
@@ -260,7 +284,7 @@ def r3_phone(ctx, segs):
         for m in PHONE_RX.finditer(t.replace('tel:+61', 'tel:0').replace('tel:', ' ')):
             d = re.sub(r'\D', '', m.group(0))
             if d.startswith('61'):
-                d = '0' + d[2:]
+                d = '0' + d[2:].lstrip('0')         # +61 4..., +61 (0) 4...
             if d in SAMPLE_NUMBERS:
                 continue
             if d == '0752283667':
@@ -345,13 +369,62 @@ def _price(s):
 
 
 def is_home(ctx):
-    p = ctx.get('path') or ''
-    return p in ('', '/', '/index.html', 'index.html')
+    return (ctx.get('path') or '') == '/index.html'
 
 
 def is_offer_page(ctx):
-    p = (ctx.get('path') or '').lower()
-    return bool(re.match(r'^/?(?:nsw(?:\.html)?|offer(?:-[a-z]+)?(?:\.html)?)/?$', p))
+    """The offer link's page: the file every offer address is served from (venueplay/_redirects: /offer-*, /nsw/<code>,
+    /gflam, /coaster ... all 200 to /nsw)."""
+    return (ctx.get('path') or '') in offer_files()
+
+
+_REWRITES = None
+
+
+def rewrites():
+    """[(source, target)] of the 200 rules (rewrites: the address stays, another file is served) in this tree's
+    venueplay/_redirects, in file order. Cloudflare's first match wins."""
+    global _REWRITES
+    if _REWRITES is None:
+        _REWRITES = []
+        try:
+            for line in open(os.path.join(TREE, 'venueplay', '_redirects'), encoding='utf-8'):
+                f = line.split('#', 1)[0].split()
+                if len(f) >= 3 and f[2] == '200':
+                    _REWRITES.append((f[0], f[1]))
+        except OSError:
+            pass
+    return _REWRITES
+
+
+def _rule_matches(src, path):
+    a, b = [x for x in src.split('/') if x], [x for x in path.split('/') if x]
+    for i, x in enumerate(a):
+        if x == '*':
+            return True
+        if i >= len(b) or (not x.startswith(':') and x != b[i]):
+            return False
+    return len(a) == len(b) or (src.endswith('/') and len(b) == len(a))
+
+
+def page_file(path, site='venueplay'):
+    """The FILE a path is served from: '/' -> '/index.html', '/terms' -> '/terms.html', '/x/' -> '/x/index.html', and on
+    venueplay the 200 rewrites of _redirects first ('/offer-jan' and '/gflam/ABC' -> '/nsw.html', '/look/ABC' -> '/look.html')."""
+    p = '/' + re.sub(r'/+', '/', urllib.parse.unquote((path or '/').split('?')[0].split('#')[0])).lstrip('/')
+    if site == 'venueplay' and not p.endswith('.html'):
+        for src, dst in rewrites():
+            if _rule_matches(src, p):
+                p = dst
+                break
+    if p.endswith('/') and p != '/' and os.path.isfile(os.path.join(TREE, site, p.strip('/') + '.html')):
+        return p.rstrip('/') + '.html'       # '/help/' is served help.html when there is no help/ folder
+    if p.endswith('/'):
+        return p + 'index.html'
+    return p if p.endswith('.html') else p + '.html'
+
+
+def offer_files():
+    return {'/nsw.html'} | {page_file(dst) for src, dst in rewrites() if re.match(r'^/(?:offer|nsw|gflam|coaster)\b', src)}
 
 
 def r7_price(ctx, segs):
@@ -375,7 +448,9 @@ def r7_price(ctx, segs):
 
 STATE_RX = re.compile(r'(?i)\b(?:NSW|QLD|VIC|WA|SA|TAS|NT|New South Wales|Queensland|Victoria|Tasmania|South Australia|Western Australia|Northern Territory)\b'
                       r'(?:\s+(?:venues?|pubs?|clubs?))?\s+(?:offer|deal|special|founding|pricing)\b'
-                      r'|(?i:\b(?:offer|deal|special|pricing) (?:for|in) (?:NSW|QLD|VIC|WA|SA|TAS|NT|New South Wales|Queensland|Victoria|Tasmania)\b)')
+                      r'|(?i:\b(?:offer|deal|special|pricing) (?:for|in) (?:NSW|QLD|VIC|WA|SA|TAS|NT|New South Wales|Queensland|Victoria|Tasmania)\b)'
+                      r'|(?i:\b(?:NSW|QLD|VIC|WA|SA|TAS|NT|New South Wales|Queensland|Victoria|Tasmania|South Australia|Western Australia|Northern Territory)'
+                      r'\s+(?:venues?|pubs?|clubs?)\s+(?:get|can get|only get|keep|lock in)\s+(?:the |this |our |a )?(?:offer|deal|special|rate|price)\b)')
 CODE_RX = re.compile(r'\b(?:OFFER|NSW)-([A-Z]{3})-(20\d\d)\b')
 
 
@@ -413,7 +488,7 @@ def r8_offer(ctx, segs):
     return out
 
 
-GAMING = re.compile(r'(?i)\b(?:permit|licen[cs]e|gaming|gambling|18\+|paper(?: tickets?)? only|lottery|game of chance|OLGR|restricted|not allowed)\b')
+GAMING = re.compile(r'(?i)\b(?:permit|licen[cs]e|gaming|gambling|paper(?: tickets?)? only|lottery|game of chance|OLGR|restricted|not allowed)\b|\b18\+')
 MUSIC_ALONE = re.compile(r'(?i)\bmusic nights?\b|\btrivia,? music\b(?! bingo)|\bmusic and (?:draws|raffles|bingo)\b')
 
 
@@ -467,10 +542,11 @@ def r17_stale(ctx, segs):
         for word, why in (('coming soon', '"coming soon"'), ('new!', '"new!"')):
             if word in low:
                 out.append((l, snip(t, low.find(word)), None, why))
-        lx = low.replace('expires in 3 days', '')
+        # an error that says what happened ("this link has expired") is the only-show-errors rule working, not a stale promise
+        lx = re.sub(r'(?:has|have|had) (?:already )?expired', '', low.replace('expires in 3 days', ''))
         m = re.search(r'\bexpir', lx)
         if m:
-            out.append((l, snip(t, low.find('expir')), None, '"expires" wording'))
+            out.append((l, snip(t, max(0, low.find('expir'))), None, '"expires" wording'))
         m = re.search(r'\b90[ -]days?\b', low)
         if m:
             out.append((l, snip(t, m.start()), None, '"90 days"'))
@@ -546,7 +622,7 @@ def load_allow(path):
 
 
 def ctx_for(path, site, allow, offer, today, public=None):
-    p = '/' + path.lstrip('/')
+    p = page_file(path, site)          # live pretty paths and --dir file paths land on the same key: '/' and 'index.html'
     a = allow.get(p) or allow.get(p.lstrip('/')) or {}
     if public is None:
         public = not p.startswith('/app/')
@@ -593,16 +669,40 @@ class Refused(Exception):
     pass
 
 
+def path_parts(path, query=''):
+    """(segments, query keys) the way a server could read them: percent-decoded until it stops changing, slashes
+    collapsed, ';params' split off each segment and read as query keys, a decoded '?' read as the query's start, '&' and ';'
+    both separators, '.html' dropped from a segment. Lower case."""
+    p, q = path or '/', query or ''
+    for _ in range(5):
+        p2, q2 = urllib.parse.unquote(p), urllib.parse.unquote(q)
+        if (p2, q2) == (p, q):
+            break
+        p, q = p2, q2
+    if '?' in p:
+        p, extra = p.split('?', 1)
+        q = extra + '&' + q
+    segs, keys = [], []
+    for seg in re.split(r'[/\\]+', p.lower()):
+        bits = seg.split(';')
+        if bits[0]:
+            segs.append(bits[0][:-5] if bits[0].endswith('.html') else bits[0])
+        keys += [b.split('=')[0] for b in bits[1:]]
+    keys += [kv.split('=')[0] for kv in re.split(r'[&;]', q.lower()) if kv]
+    return segs, [k.strip() for k in keys]
+
+
 def check_url(url):
-    """The URL, or Refused: an allowed host, https, no port / user, no token route."""
+    """The URL, or Refused: an allowed host, https, no port / user, no token route (checked AFTER the path is normalised)."""
     u = urllib.parse.urlsplit(url)
     if u.scheme != 'https':
         raise Refused('%s: https only' % url)
-    if u.username or u.password or u.port:
+    if '@' in u.netloc or ':' in u.netloc:
         raise Refused('%s: no user, password or port' % url)
     if (u.hostname or '').lower() not in ALLOWED_HOSTS:
         raise Refused('%s: host %s is not one of ours (%s)' % (url, u.hostname, ', '.join(ALLOWED_HOSTS)))
-    if TOKEN_PATHS.search(u.path or '/') or TOKEN_QUERY.search(u.query or ''):
+    segs, keys = path_parts(u.path, u.query)
+    if (segs and segs[0] in TOKEN_FIRST) or TOKEN_ANY.intersection(segs) or TOKEN_KEYS.intersection(keys):
         raise Refused('%s: a token route (a venue\'s own link), never opened by the audit' % url)
     return url
 
@@ -744,13 +844,15 @@ def report(findings, pages, errors, offer, json_out, label):
     print('severity | rule | name | where:line | snippet | why')
     for f in findings:
         print('%s | %s | %s | %s:%s | %s | %s' % (f['severity'], f['rule'], f['name'], f['url'], f['line'], f['snippet'].replace('|', '/'), f['why']))
-    for e in errors:
-        print('NOT READ %s' % e)
+    if errors:
+        print('\nNOT READ (%d page(s): never a pass; their rules were not run)' % len(errors))
+        for e in errors:
+            print('NOT READ %s' % e)
     n = {s: sum(1 for f in findings if f['severity'] == s) for s in SEV_ORDER}
     print('\n%d finding(s): %d MUST, %d SHOULD, %d EYES; %d page(s) not read' % (len(findings), n['MUST'], n['SHOULD'], n['EYES'], len(errors)))
     if json_out:
         json.dump({'offer': offer, 'pages': pages, 'findings': findings, 'not_read': errors}, open(json_out, 'w'), indent=1)
-    return 1 if n['MUST'] else (3 if errors else 0)
+    return (4 if errors else 1) if n['MUST'] else (3 if errors else 0)
 
 
 def parse_args(argv):

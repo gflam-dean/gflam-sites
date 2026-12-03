@@ -133,6 +133,41 @@ check('R17: a month that has passed is a SHOULD; an effective date is a record a
       rules(page('<p>New in October 2026 for venues.</p>'), 'SHOULD') == ['R17'] and page('<p>Effective date: 1 October 2026</p>') == [])
 check('R22: a test venue name on a public page is a MUST', rules(page('<p>Played at Test Alpha.</p>'), 'MUST') == ['R22'])
 check('R22: a real-looking venue passes', page('<p>Played at the Royal Hotel.</p>') == [])
+# review S5 (4 Dec): the misses the reviewer found, each now caught, and their keeps
+check('R1: "VenuePlay.com.au" and "support@VenuePlay.com.au" in text are found',
+      len([f for f in page('<p>Visit VenuePlay.com.au or write to support@VenuePlay.com.au</p>') if f['rule'] == 'R1']) == 2)
+check('R1: "VENUE PLAY" is found; lowercase venueplay.com.au and "venue play" pass',
+      rules(page('<p>VENUE PLAY nights</p>')) == ['R1'] and page('<p>Visit venueplay.com.au. Every venue play list.</p>') == [])
+check('R2: an em dash written as a \\u2014 escape in a script string is found', rules(page('<script>x.textContent = "Trivia \\u2014 tonight";</script>')) == ['R2'])
+check('R2: &mdash; inside an innerHTML string is found', rules(page('<script>x.innerHTML = "<b>Trivia</b> &mdash; tonight";</script>')) == ['R2'])
+check('R2: a short script string "Bingo %s 7pm" is found (no two-word prose needed)' % DASH, rules(page('<script>t = "Bingo %s 7pm";</script>' % DASH)) == ['R2'])
+check('R2: a lone dash in a table cell means "no value yet" and passes', page('<table><tr><td>%s</td></tr></table>' % DASH) == [])
+for num in ('(07) 5555 1234', '(02) 9999 1234', '0413.345.678', '+61 (0) 413 345 678'):
+    check('R3: "%s" is read as a phone number (MUST)' % num, rules(page('<p>Call %s today.</p>' % num), 'MUST') == ['R3'], page('<p>Call %s today.</p>' % num))
+check('R3: "+61 7 5228 3667" is the support number (on a public page: the public-page MUST, not "another number")',
+      [f['why'][:30] for f in page('<p>Call +61 7 5228 3667.</p>') if f['rule'] == 'R3'] == ['the support number on a public'])
+check('R5: a <script src> on workers.dev is found', rules(page('<script src="https://x.dean.workers.dev/a.js"></script>')) == ['R5'])
+check('R5: a workers.dev URL in an inline script string is found', rules(page('<script>var API = "https://vp-api.dean.workers.dev";</script>')) == ['R5'])
+check('R8: "Queensland venues get the deal" is state wording (MUST)', rules(page('<p>Queensland venues get the deal.</p>'), 'MUST') == ['R8'])
+check('R9: "musical bingo, 18+ only" is EYES', rules(page('<p>Musical bingo, 18+ only.</p>'), 'EYES') == ['R9'])
+check('R17: an error that says a link "has expired" passes (it says what happened)', page('<p>This link has already been used or has expired.</p>') == [])
+
+print('1b. LIVE PATHS land on the page FILE (review S1, S2)')
+REAL_ALLOW = a2.load_allow(os.path.join(ROOT, 'tools', 'audit-a2-allow.json'))
+for path, want in (('/', '/index.html'), ('/terms', '/terms.html'), ('/nsw', '/nsw.html'), ('/offer-jan', '/nsw.html'), ('/offer-dec-countdown', '/nsw.html'),
+                   ('/gflam', '/nsw.html'), ('/coaster/', '/nsw.html'), ('/nsw/ABC123', '/nsw.html'), ('/offer-jan/ABC123', '/nsw.html'), ('/look/ABC', '/look.html'),
+                   ('/home/ABC', '/index.html'), ('/help/', '/help.html'), ('index.html', '/index.html'), ('prospect/cancel/index.html', '/prospect/cancel/index.html')):
+    check('%s is served from %s' % (path, want), a2.page_file(path) == want, a2.page_file(path))
+for path in ('/offer-dec-countdown', '/gflam', '/coaster', '/nsw/ABC123', '/offer-jan/ABC123', '/offer-feb'):
+    check('%s is the offer link: the offer price there passes' % path,
+          a2.lint_page('<p>Lock in $2.50 a player.</p>', a2.ctx_for(path, 'venueplay', {}, JAN, TODAY), path) == [])
+check('/look is not the offer link (the offer price there is a MUST without its allow entry)', rules(page('<p>$2.50 a player</p>', path='/look'), 'MUST') == ['R7'])
+check('live "/" with the $5,000 SA prize limit: the allow list (keyed index.html) applies, no finding',
+      a2.lint_page('<p>Up to $5,000 in prizes.</p>', a2.ctx_for('/', 'venueplay', REAL_ALLOW, JAN, TODAY), '/') == [])
+check('live "/" still judges any other price as the home page (MUST)', rules(a2.lint_page('<p>$4 a player</p>', a2.ctx_for('/', 'venueplay', REAL_ALLOW, JAN, TODAY), '/'), 'MUST') == ['R7'])
+check('live "/terms" with $2.50: the allow list (keyed terms.html) applies, no finding',
+      a2.lint_page('<p>Offer pricing is $2.50 a player.</p>', a2.ctx_for('/terms', 'venueplay', REAL_ALLOW, JAN, TODAY), '/terms') == [])
+check('every allow list entry has a why (the look.html offer card among them)', all(v.get('why') for v in REAL_ALLOW.values()) and '/look.html' in REAL_ALLOW)
 
 print('2. THE FIXTURE PAGES')
 out = io.StringIO()
@@ -180,7 +215,13 @@ for url, why in [('https://example.com/', 'another host'), ('http://venueplay.co
                  ('https://me:pw@venueplay.com.au/', 'a user'), ('https://venueplay.com.au.evil.example/', 'a look-alike host'),
                  ('https://venueplay.com.au/s/ABCDEFGHJKMN', 'a /s/ sign-in link'), ('https://api.venueplay.com.au/stop/abc', 'a /stop/ link'),
                  ('https://api.venueplay.com.au/cancel?f=x&t=y', 'a cancel link'), ('https://venueplay.com.au/unsubscribe?e=a', '/unsubscribe'),
-                 ('https://venueplay.com.au/look?t=abc', 'a t= token')]:
+                 ('https://venueplay.com.au/look?t=abc', 'a t= token'),
+                 ('https://evilvenueplay.com.au/', 'a host that only ENDS in our name'), ('https://staging.venueplay.com.au/', 'a subdomain not on the list'),
+                 ('https://venueplay.com.au.evil.com/', 'our name as a subdomain'), ('https://venueplay.com.au:0/', 'port 0'), ('https://venueplay.com.au:443/', 'an explicit port'),
+                 ('https://venueplay.com.au//s/abc', 'a doubled slash before /s/'), ('https://venueplay.com.au/%2fs/abc', 'an encoded slash before s/'),
+                 ('https://venueplay.com.au/%2573/abc', 'a twice-encoded s'), ('https://api.venueplay.com.au/prospect/cancel', 'the api cancel route with no token'),
+                 ('https://api.venueplay.com.au/x/stop/abc', '/stop/ further down a path'), ('https://venueplay.com.au/look?a=1;t=2', 'a ;t= in the query'),
+                 ('https://venueplay.com.au/look;t=abc', 'a ;t= path parameter'), ('https://venueplay.com.au/look%3Ft=abc', 'an encoded ? before t=')]:
     try:
         a2.check_url(url)
         check('refused: %s (%s)' % (url, why), False, 'allowed')
@@ -257,8 +298,27 @@ class FakeConn:
         SENT['closed'] = True
 
 
+class BigConn(FakeConn):
+    def getresponse(self):
+        class R:
+            status = 200
+
+            def getheaders(self):
+                return []
+
+            def read(self, n=None):
+                return b'a' * (6 * 1024 * 1024 if n is None else min(n, 6 * 1024 * 1024))
+        return R()
+
+
 import http.client
 real_conn = http.client.HTTPSConnection
+http.client.HTTPSConnection = BigConn
+try:
+    st, hd, big = a2.http_get('https://venueplay.com.au/huge')
+finally:
+    http.client.HTTPSConnection = real_conn
+check('a 6 MB page comes back cut at the 5 MB cap', len(big) == a2.MAX_BYTES, len(big))
 http.client.HTTPSConnection = FakeConn
 try:
     st, hd, body = a2.http_get('https://venueplay.com.au/help?x=1')
@@ -288,6 +348,20 @@ with a2.NoNetwork():
         inside = str(x)
 check('--dir refuses every socket while it reads (its own guard, not only this test\'s)', 'no network' in inside and 'A2' in inside, inside)
 check('and puts the socket functions back after', socket.create_connection is saved)
+
+def mixed_get(url):
+    CALLS.append(url)
+    if url.endswith('/down'):
+        return 500, {}, ''
+    return 200, {}, '<html><body><p>Welcome to VenuePlay.</p></body></html>'
+
+
+o = io.StringIO()
+with contextlib.redirect_stdout(o):
+    rc4 = a2.main(['a2', 'https://venueplay.com.au/a', 'https://venueplay.com.au/down', '--offer', 'OFFER-JAN-2027'], getter=mixed_get, limiter=a2.RateLimit(0))
+    rc3 = a2.main(['a2', 'https://venueplay.com.au/down', '--offer', 'OFFER-JAN-2027'], getter=mixed_get, limiter=a2.RateLimit(0))
+check('a MUST AND a page not read: exit 4 (the unread page is not hidden behind exit 1), NOT READ section printed', rc4 == 4 and '\nNOT READ (1 page' in o.getvalue(), (rc4, o.getvalue()[-300:]))
+check('only a page not read: exit 3', rc3 == 3, rc3)
 
 print('4. THE COMMAND LINE')
 for args in (['-h'], ['--help'], ['--dir'], ['--bogus'], ['--bogus', '--dir', FIX], ['--dir', FIX, '-h'], ['--dir', FIX, 'https://venueplay.com.au/'], [], ['--site', 'other', '--dir', FIX]):

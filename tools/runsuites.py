@@ -89,6 +89,7 @@ PY_SKIP = [
 RIG_IMPORT = re.compile(r'^\s*import rig\b|browser-rig', re.M)
 # python suites that carry a flagged token but were READ in full for the flagged line and are safe
 READ_OK = {
+    'tools/audit-a2-live-lint.test.py': 'the socket functions are REPLACED at the top with ones that record and raise (the suite proves --dir makes no network call); http.client.HTTPSConnection is replaced by a fake that records headers; the only child process is jsc reading vp-offer.js (4 Dec audit tools; reviewed READY-with-SHOULDs review-audit-tools-4dec.md)',
     'tools/passwording.test.py': 'subprocess only runs jsc on test-try-demo-billing.js; release-check.py is only read as text',
     'tools/pinned-cdn.test.py': 'names prove-checks.py only to exclude it from a file scan; reads files only',
     'tools/never-again.test.py': 'reads tools/prove-checks.py as text; no process',
@@ -102,8 +103,7 @@ READ_OK = {
     'tools/stripe-fields-detector.test.py': 'docstring says no subprocess; the word is the only hit',
     'tools/touring-lock.test.py': 'project refs are strings compared to files; no connection',
     'tools/standing-message-check.test.py': 'runs jsc on tools/standing-message-render.js (no network in jsc) and python3 on its own --mac-child with every socket refused; the socket words are a fake Mac file checking that refusal (INBOX 1051)',
-    'tools/audit-a2-live-lint.test.py': 'the socket functions are REPLACED at the top with ones that record and raise (the suite proves --dir makes no network call); http.client.HTTPSConnection is replaced by a fake that records headers; the only child process is jsc reading vp-offer.js (4 Dec audit tools)',
-    'tools/trivia-library-813.test.py':'subprocess runs venueplay-backend/tools/check-trivia.py (stdlib only) on a library file',
+    'tools/trivia-library-813.test.py': 'subprocess runs venueplay-backend/tools/check-trivia.py (stdlib only) on a library file',
 }
 
 # --- judging ---------------------------------------------------------------------------------------------------
