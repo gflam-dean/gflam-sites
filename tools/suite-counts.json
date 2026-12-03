@@ -2956,7 +2956,7 @@
   "counted_by": "lines"
  },
  "tools/host-signup-in-chrome.test.py": {
-  "checks": 32,
+  "checks": 33,
   "counted_by": "lines"
  }
 }
