@@ -12,6 +12,7 @@ Worker in jsc), plays a two-question quiz (both six-line questions since 27 Nov 
   - the page is not scrolled and has no sideways scroll
   - the question card (#runBody .qwrap) is wholly inside the screen
   - the main action button (First question / Reveal answer / Next question) is wholly inside the screen
+  - the last thing on the stage (the Next up card when there is one) ends above the bar (review 3 Dec 2026, M3)
   - the settings are behind one closed "Settings" control (#hostSettings) IN THE MENU during a game (Jobs row 233,
     3 Dec 2026: one screen per moment), and the main button sits in the bar at the bottom right of the window
 
@@ -65,7 +66,9 @@ MEASURE = r'''(function(){
     settings:R(hs), summary:R(sum), summaryText: sum ? sum.textContent.replace(/\s+/g," ").trim() : null, open: hs ? !!hs.open : null,
     buzzer:V(document.getElementById("buzzerRow")), auto:V(document.getElementById("autoRevealRow")), sounds:V(document.getElementById("soundsRow")),
     inMenu: !!(hs && hs.closest && hs.closest("#hostMenu")), menuHidden: !!(document.getElementById("hostMenu")||{classList:{contains:function(){return false;}}}).classList.contains("hidden"),
-    inBar: !!(main && main.closest && main.closest("#runBar")), bar:R(document.getElementById("runBar")) });
+    inBar: !!(main && main.closest && main.closest("#runBar")), bar:R(document.getElementById("runBar")),
+    last:(function(){ var k=body ? [].filter.call(body.children, function(c){ return c.id!=="runBar" && !!R(c); }) : []; var e=k[k.length-1]; return e ? {r:R(e), what:(e.id||e.className)} : null; })(),
+    nextup:R(body && body.querySelector(".nextup")) });
 })()'''
 
 ERRT = 'JSON.stringify([(document.getElementById("hostErrText")||{}).textContent, [].map.call(document.querySelectorAll("button"),function(x){return x.textContent.trim();}).join("|")])'
@@ -167,6 +170,11 @@ def fits(r, sid, state, want):
            bool(b) and m['inBar'] is True and m['w'] - b['right'] <= 24 and m['h'] - b['bottom'] <= 40 and b['top'] >= (c or {}).get('top', 0), m)
         ok(tag + ': the question card ends above the bar (nothing of the moment hides under it)',
            bool(c) and bool(m.get('bar')) and c['bottom'] <= m['bar']['top'] + 1, m)
+        # Review 3 Dec 2026 (M3): the LAST thing on the stage (the Next up card on a question with one behind it) ends above
+        # the bar too, with the page not scrolled: at 320x568 it sat partly under the bar and the page scrolled to it.
+        la = (m.get('last') or {}).get('r')
+        ok(tag + ': the last thing on the stage (%s) ends above the bar, no scrolling' % ((m.get('last') or {}).get('what')),
+           bool(la) and bool(m.get('bar')) and la['bottom'] <= m['bar']['top'] + 1 and m['sy'] == 0, m)
 
 
 def play():

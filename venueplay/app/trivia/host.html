@@ -372,6 +372,19 @@
     body.vp-live .peekstrip{min-height:44px;margin-top:2px}
     .vp-runbar>.btn,#startBar.vp-actionbar>.btn{min-height:56px}
   }
+  /* 320x568 and other phones under 600 high (review 3 Dec 2026, M3): the Next up card is one line, "Next up: <question>"
+     with an ellipsis (a tap opens it in full), so it ends above the bar with no scrolling. */
+  @media (max-width:767px) and (max-height:600px){
+    body.vp-live .nextup{padding:6px 10px;margin-top:6px}
+    body.vp-live .nextup .nuh{display:none}
+    body.vp-live .nextup .nut{margin-top:0;font-size:14.5px;line-height:1.3}
+    body.vp-live .nextup .nut::before{content:"Next up: ";color:var(--gold);font-weight:700}
+    body.vp-live .peekstrip{margin-top:0}
+  }
+  body.vp-live .nextup.open .nut{white-space:normal}
+  body.vp-live .nextup.open .nuopts{display:flex}
+  /* Close lobby (one tap, closes the night) sits 24 px from Start round, not 10 (review 3 Dec 2026, S3) */
+  #startBar.vp-actionbar{column-gap:24px}
 
   /* the menu */
   .vp-menu{position:fixed;inset:0;z-index:55;display:flex;align-items:flex-end;justify-content:flex-end;background:rgba(0,0,0,.6)}
@@ -1171,12 +1184,19 @@
       '<div class="nut">'+esc(G.nextUp.text)+'</div>'+
       (opts?'<div class="nuopts">'+opts+'</div>':'')+
       (G.nextUp.image_url?'<div class="nuh" style="margin-top:6px">Picture question</div><img class="qimg-h thumb" alt="" src="'+esc(G.nextUp.image_url)+'" onerror="this.style.display=\'none\'">':'');
+    d.addEventListener("click", function(){ d.classList.toggle("open"); });   // on a short phone it is one line: a tap opens it
     return d;
   }
   /* ONE SCREEN PER MOMENT (Jobs row 233): the moment is drawn as it always was, then its buttons go to the one bar at the
      bottom of the window (dockBar), the main one at the bottom right. */
   function renderRun(){ renderRunMoment(); dockBar(); }
+  /* A HOLD IS NEVER SWAPPED UNDER THE FINGER (review 3 Dec 2026, M1): the moment repaints often during a game (Punters
+     Reckon every 400 ms while the room types, the board after a reveal, each finale stage). While a finger holds End round
+     the repaint waits and runs once the hold is let go or done (VPPressHold.whenIdle), so the button being held stays the
+     one on the page. */
+  function holdBusy(){ return typeof VPPressHold!=="undefined" && !!VPPressHold && !!VPPressHold.busy && VPPressHold.busy(); }
   function renderRunMoment(){
+    if(holdBusy()){ VPPressHold.whenIdle(renderRun); return; }
     var body=$("runBody"); body.innerHTML=""; body.classList.remove("peeking");
     previewShow(!!G.finale && (G.status==="reveal" || G.status==="ended"));
     if(G.roundType==="pr" && G.pr) return renderPRRun(body);
@@ -1289,7 +1309,11 @@
       if(window.VPLoved && G.sessionId) VPLoved.show(VP_GAME_API, G.sessionId, lv);
       var late=(stg==="board" || stg==="ads");
       var again=el("button","btn "+(late?"pink":"ghost")+" big","Start a new round"); again.id="finAgain"; again.style.marginTop="14px";
-      again.addEventListener("click", function(){ endRound(); }); body.appendChild(again);
+      again.addEventListener("click", function(){ endRound(); });
+      /* Review 3 Dec 2026 (M2): one tap on it ends the night (endRound stops the finale), so while the TV waits or reveals
+         the winners it stays at the end of the stage, as before row 233, never in the bar's thumb spot (a wrapper keeps
+         dockBar from taking it). Once the whole leaderboard is up (board / ads) it is the main button, bottom right. */
+      if(late) body.appendChild(again); else { var aw=el("div","finagain-stage"); aw.appendChild(again); body.appendChild(aw); }
     }
   }
   /* Confirm on EVERY End round. Two of the three sat directly under Reveal answer with no
@@ -1310,6 +1334,7 @@
   /* The bar: every button of the moment, in the order drawn, the main one last so it sits at the bottom right; a quiet one
      (ghost) and the hold to end at its left. Nothing else moves. Rebuilt with the moment. */
   function dockBar(){
+    if(holdBusy()) return;   // the moment was not repainted (above): its bar stays as it is
     var body=$("runBody"); if(!body) return;
     var bar=el("div","vp-runbar"); bar.id="runBar";
     var kids=[].slice.call(body.children);
@@ -3068,8 +3093,10 @@
   })();
   /* THE MENU AND THE LEADERBOARD PANEL (Jobs row 233). The panel's place is kept on this device (vpTriviaBoardPanel:
      "shown" or "hidden", shown unless the host hid it; a browser that will not store it just shows it). */
-  function panelShown(){ try{ return localStorage.getItem("vpTriviaBoardPanel")!=="hidden"; }catch(e){ return true; } }
-  function savePanel(shown){ try{ localStorage.setItem("vpTriviaBoardPanel", shown ? "shown" : "hidden"); }catch(e){} }
+  /* A browser that blocks storage (review 3 Dec 2026, S4): Hide scores still hides, for this visit (_panelMem). */
+  var _panelMem=null;
+  function panelShown(){ try{ return localStorage.getItem("vpTriviaBoardPanel")!=="hidden"; }catch(e){ return _panelMem!==false; } }
+  function savePanel(shown){ _panelMem=!!shown; try{ localStorage.setItem("vpTriviaBoardPanel", shown ? "shown" : "hidden"); }catch(e){} }
   function wideScreen(){ try{ return window.matchMedia("(min-width:768px)").matches; }catch(e){ return true; } }
   function paintPanel(){
     var cv=$("consoleView"), t=$("boardToggle"); if(!cv || !t) return;

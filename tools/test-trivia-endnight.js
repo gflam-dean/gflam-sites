@@ -353,7 +353,7 @@ function hostRig(opts) {
     /* Jobs row 233: the moment is drawn by renderRunMoment and its buttons docked in the bar by dockBar (tools/test-trivia-console-233.js
        runs those); here the buttons stay where they are drawn, so this suite reads the end of the night as before. */
     'function dockBar(){} function paintEndPin(){} function endTop(){ return null; } function holdToEnd(b){ return b; } function peekStrip(){ return el("div","peekstrip"); }\n' +
-    liftAll(HOST, ['send', 'triviaKey', 'saveTrivia', 'renderRun', 'renderRunMoment', 'finish', 'finishOutcome', 'finishNow', 'replayState', 'applyTriviaPrefs',
+    liftAll(HOST, ['send', 'triviaKey', 'saveTrivia', 'renderRun', 'holdBusy', 'renderRunMoment', 'finish', 'finishOutcome', 'finishNow', 'replayState', 'applyTriviaPrefs',
                    'finSuspense', 'finSteps', 'finStage', 'finPastAds', 'finMsg', 'withFin', 'sendFinale', 'armFinale', 'restoreFinale', 'startFinale',
                    'finTap', 'autoFinish', 'finSkip', 'finTicker', 'stopFinale', 'finTick', 'finLineText', 'paintFinLine', 'previewFeed', 'previewShow', 'endRoundBtn'], 'trivia/host.html') +
     '; return { tap: finTap, render: renderRun, arm: armFinale, withFin: withFin, replay: replayState, prefs: applyTriviaPrefs, restore: restoreFinale, tick: finTick, save: saveTrivia, ends: function(){ return endRoundCalls; } };';

@@ -8,10 +8,27 @@
 
    VPPressHold.attach(button, { ms, holding, done, ask, label, keep, hint })   -> { cancel(), state() }
    VPPressHold.HOLD_MS, VPPressHold.TAP_MS. Pure DOM and timers, no network.
+   VPPressHold.busy() is true while a finger is holding one; VPPressHold.whenIdle(fn) runs fn once when no hold is running
+   (the console holds its repaint until then, so the button under the finger is never swapped mid-hold).
+   Review 3 Dec 2026 (M1): a hold whose button has left the page never fires; the page going to the background
+   (visibilitychange hidden, pagehide) cancels every hold; a keyboard click is never swallowed by an earlier hold.
    Not /app/vp-hold.js: that one is the draw and number hold (VP_HOLD) on the bingo, musical and raffle consoles. */
 (function (root) {
   var HOLD_MS = 1500, TAP_MS = 400, HINT_MS = 3000;
   function now() { return Date.now(); }
+  var live = [], idle = [];                         // the holds running now; what waits for them
+  function busy() { return live.length > 0; }
+  function whenIdle(fn) { if (!busy()) { fn(); return; } if (idle.indexOf(fn) < 0) idle.push(fn); }
+  function flush() {
+    if (busy() || !idle.length) return;
+    var q = idle; idle = [];
+    for (var i = 0; i < q.length; i++) { try { q[i](); } catch (e) {} }
+  }
+  function abortAll() {
+    var l = live.slice();
+    for (var i = 0; i < l.length; i++) l[i]();
+  }
+  function gone(b) { return b.isConnected === false; }   // left the page (a fake button with no isConnected is on it)
   function attach(btn, opts) {
     opts = opts || {};
     var ms = opts.ms || HOLD_MS;
@@ -35,25 +52,33 @@
       var h = typeof opts.hint === "function" ? opts.hint() : null;
       if (h && h.classList) { h.classList.add("on"); clearTimeout(h._vpHoldT); h._vpHoldT = setTimeout(function () { h.classList.remove("on"); }, HINT_MS); }
     }
-    function stop() { if (timer) { clearTimeout(timer); timer = null; } if (raf) { clearInterval(raf); raf = null; } }
+    function stop() {
+      if (timer) { clearTimeout(timer); timer = null; } if (raf) { clearInterval(raf); raf = null; }
+      var i = live.indexOf(quiet); if (i >= 0) live.splice(i, 1);
+    }
+    function quiet() { if (!t0) return; t0 = 0; stop(); paint(0); say(label); flush(); }   // cancelled with no hint
     function fire() {
+      if (gone(btn)) { quiet(); return; }                // its button left the page mid-hold: never end anything from there
       stop(); fired = true; t0 = 0; paint(1); say(label);
       try { if (root.navigator && root.navigator.vibrate) root.navigator.vibrate(30); } catch (e) {}
       setTimeout(function () { paint(0); }, 250);
-      opts.done && opts.done();
+      try { opts.done && opts.done(); } finally { flush(); }
     }
     function start(ev) {
       if (!holding()) return;
       if (t0) { cancel(); return; }                       // a second finger cancels
       if (ev && ev.preventDefault) ev.preventDefault();
-      fired = false; t0 = now();
+      if (gone(btn)) return;
+      fired = false; t0 = now(); live.push(quiet);
       timer = setTimeout(fire, ms);
-      raf = setInterval(function () { var p = (now() - t0) / ms; paint(p); if (p > TAP_MS / ms) say(keep); }, 50);
+      raf = setInterval(function () { if (gone(btn)) { quiet(); return; } var p = (now() - t0) / ms; paint(p); if (p > TAP_MS / ms) say(keep); }, 50);
     }
+    /* Let go before the hold is done: nothing ends, and the one line under the bar says how ("Hold the button to end
+       the round"), for a quick tap and for a press let go at 1 s alike (review 3 Dec 2026, S5). */
     function cancel() {
       if (!t0) return;
-      var held = now() - t0; t0 = 0; stop(); paint(0); say(label);
-      if (held < TAP_MS) hint();
+      t0 = 0; stop(); paint(0); say(label);
+      hint(); flush();
     }
     /* A touch keeps its pointer on the button it started on (implicit capture), so pointerleave never comes while the
        finger slides away: sliding off is measured against the button's box. */
@@ -63,7 +88,10 @@
       if (x < b.left || x > b.right || y < b.top || y > b.bottom) cancel();
     }
     function onClick(ev) {
-      if (fired) { fired = false; return; }               // the click that ends a completed hold
+      if (fired) {                                        // the click that ends a completed hold: a pointer's click only.
+        fired = false;                                    // A keyboard click (detail 0) after a hold that ended with no
+        if (!(ev && ev.detail === 0)) return;             // click (slid off, page hidden) still asks (review 3 Dec, S2)
+      }
       if (!holding()) { opts.done && opts.done(); return; }
       if (ev && ev.detail === 0) { opts.ask && opts.ask(); return; }   // keyboard, switch, screen reader, script
       /* a real pointer tap that was not a hold: nothing ends (the hint already showed on the release) */
@@ -80,5 +108,8 @@
     }
     return { start: start, cancel: cancel, move: move, click: onClick, state: function () { return { holding: !!t0, fired: fired }; } };
   }
-  root.VPPressHold = { attach: attach, HOLD_MS: HOLD_MS, TAP_MS: TAP_MS };
+  var doc = root.document;
+  if (doc && doc.addEventListener) doc.addEventListener("visibilitychange", function () { if (doc.hidden) abortAll(); });
+  if (root.addEventListener) root.addEventListener("pagehide", abortAll);
+  root.VPPressHold = { attach: attach, HOLD_MS: HOLD_MS, TAP_MS: TAP_MS, HINT_MS: HINT_MS, busy: busy, whenIdle: whenIdle };
 })(typeof window !== "undefined" ? window : this);

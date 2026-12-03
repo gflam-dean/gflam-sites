@@ -610,6 +610,7 @@
   "trial-cancel-page-in-chrome.test.py",
   "trivia, musical bingo and bingo each keep a Game sounds switch through the Worker (junk dropped, default Off), a slot plays nothing until its game is told ON, a phone needs a tap and the mute button, a demo page is silent",
   "trivia-catchup.test.js",
+  "trivia-console-233-in-chrome.test.py",
   "trivia-console-fits-phone-in-chrome.test.py",
   "trivia-demo-phone-in-chrome.test.py",
   "trivia-empty-room-in-chrome.test.py",
