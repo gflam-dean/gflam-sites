@@ -12,8 +12,8 @@ Worker in jsc), plays a two-question quiz (both six-line questions since 27 Nov 
   - the page is not scrolled and has no sideways scroll
   - the question card (#runBody .qwrap) is wholly inside the screen
   - the main action button (First question / Reveal answer / Next question) is wholly inside the screen
-  - the settings are behind one closed "Settings" control (#hostSettings), and that control sits BELOW the
-    action button, never above the question card (put the rows back on top and this goes red)
+  - the settings are behind one closed "Settings" control (#hostSettings) IN THE MENU during a game (Jobs row 233,
+    3 Dec 2026: one screen per moment), and the main button sits in the bar at the bottom right of the window
 
 and that the settings still work from there: opened, the buzzer's On switch is on screen, a tap turns it on
 and saves it for the venue (vpTriviaBuzzer:<venue>), and the auto reveal seconds box is still there. Before the
@@ -63,7 +63,9 @@ MEASURE = r'''(function(){
   return JSON.stringify({ h:window.innerHeight, w:window.innerWidth, sy:Math.round(window.scrollY||0), sw:document.documentElement.scrollWidth,
     card:R(card), main:R(main), mainText: main ? main.textContent.trim() : null,
     settings:R(hs), summary:R(sum), summaryText: sum ? sum.textContent.replace(/\s+/g," ").trim() : null, open: hs ? !!hs.open : null,
-    buzzer:V(document.getElementById("buzzerRow")), auto:V(document.getElementById("autoRevealRow")), sounds:V(document.getElementById("soundsRow")) });
+    buzzer:V(document.getElementById("buzzerRow")), auto:V(document.getElementById("autoRevealRow")), sounds:V(document.getElementById("soundsRow")),
+    inMenu: !!(hs && hs.closest && hs.closest("#hostMenu")), menuHidden: !!(document.getElementById("hostMenu")||{classList:{contains:function(){return false;}}}).classList.contains("hidden"),
+    inBar: !!(main && main.closest && main.closest("#runBar")), bar:R(document.getElementById("runBar")) });
 })()'''
 
 ERRT = 'JSON.stringify([(document.getElementById("hostErrText")||{}).textContent, [].map.call(document.querySelectorAll("button"),function(x){return x.textContent.trim();}).join("|")])'
@@ -157,10 +159,14 @@ def fits(r, sid, state, want):
         ok(tag + ': the page is not scrolled and nothing runs off the side', m['sy'] == 0 and m['sw'] <= m['w'], m)
         ok(tag + ': the question card is wholly on screen', bool(c) and c['top'] >= 0 and c['bottom'] <= m['h'], m)
         ok(tag + ': the main button "%s" is wholly on screen' % want, bool(b) and m['mainText'] == want and b['top'] >= 0 and b['bottom'] <= m['h'], m)
-        ok(tag + ': the settings are closed, behind one "Settings" control', m['open'] is False and bool(m['summary']) and (m['summaryText'] or '').startswith('Settings')
-           and m['buzzer'] is None and m['auto'] is None and m['sounds'] is None, m)
-        ok(tag + ': and that control sits below the main button, never above the question card',
-           bool(b) and bool(c) and bool(m['settings']) and m['settings']['top'] >= b['bottom'] and m['settings']['top'] > c['bottom'], m)
+        # ONE SCREEN PER MOMENT (Jobs row 233, 3 Dec 2026): during a game the Settings box lives in the menu (closed), and the
+        # main button sits in the bar at the bottom RIGHT of the window, within reach of the right thumb.
+        ok(tag + ': the settings are in the menu, closed, and nothing of them is on the stage', m['inMenu'] is True and m['menuHidden'] is True
+           and m['open'] is False and m['buzzer'] is None and m['auto'] is None and m['sounds'] is None, m)
+        ok(tag + ': the main button is in the bar at the bottom right (its right edge within 24 px of the window, its bottom within 40 px)',
+           bool(b) and m['inBar'] is True and m['w'] - b['right'] <= 24 and m['h'] - b['bottom'] <= 40 and b['top'] >= (c or {}).get('top', 0), m)
+        ok(tag + ': the question card ends above the bar (nothing of the moment hides under it)',
+           bool(c) and bool(m.get('bar')) and c['bottom'] <= m['bar']['top'] + 1, m)
 
 
 def play():
@@ -206,6 +212,7 @@ def play():
 
         # THE SETTINGS STILL WORK FROM THERE
         size(r, host, 390, 844)
+        r.ask(host, 'document.getElementById("menuBtn").click(); true'); time.sleep(0.4)   # row 233: Settings are in the menu during a game
         r.ask(host, '(function(){ var s=document.querySelector("#hostSettings summary"); if(s) s.click(); return true; })()'); time.sleep(0.5)
         r.ask(host, '(function(){ var h=document.getElementById("hostSettings"); if(h) h.scrollIntoView({block:"start"}); return true; })()'); time.sleep(0.4)
         s = r.json(host, '(function(){ var b=document.querySelector(\'#cfgBuzzer [data-v="on"]\'), r=b.getBoundingClientRect(), a=document.getElementById("cfgAutoSecs"), h=document.getElementById("hostSettings");'
@@ -216,7 +223,7 @@ def play():
         r.ask(host, 'document.querySelector(\'#cfgBuzzer [data-v="on"]\').click(); true'); time.sleep(0.4)
         b = r.json(host, 'JSON.stringify({on:(document.querySelector("#cfgBuzzer button.on")||{}).textContent, saved:localStorage.getItem("vpTriviaBuzzer:%s")})' % V)
         ok('a tap on On turns the buzzer on and saves it for the venue, as before', b.get('on') == 'On' and b.get('saved') == '1', b)
-        r.ask(host, 'document.querySelector(\'#cfgBuzzer [data-v="off"]\').click(); var h=document.getElementById("hostSettings"); if(h) h.open=false; window.scrollTo(0,0); true'); time.sleep(0.4)
+        r.ask(host, 'document.querySelector(\'#cfgBuzzer [data-v="off"]\').click(); var h=document.getElementById("hostSettings"); if(h) h.open=false; document.getElementById("menuClose").click(); window.scrollTo(0,0); true'); time.sleep(0.4)
 
         click_btn(r, host, 'Reveal answer')
         if wait_btn(r, host, 'Next question', 8) is not True:

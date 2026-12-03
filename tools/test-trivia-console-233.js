@@ -1,0 +1,264 @@
+/* THE TRIVIA CONSOLE, ONE SCREEN PER MOMENT (Jobs row 233, Dean 3 Dec 2026: look A, with the press and hold to end from
+   look C; main buttons at the bottom right on a phone and a tablet; on a tablet a leaderboard panel the host can hide,
+   remembered on the device). Spec: venue-enrich/builds/row-233-console-3dec.md.
+
+   This RUNS the real /app/vp-presshold.js with fake timers and a fake button, and the real dockBar, panelShown, savePanel,
+   holdToEnd and placeSettings lifted out of venueplay/app/trivia/host.html over a small fake DOM, and reads the page for
+   what cannot run here (the CSS of the bar, the answer hidden on the question, the control map: every control the
+   console had is still on the page, once).
+
+   Run from the repo root:  jsc tools/test-trivia-console-233.js
+*/
+var HOST = readFile('venueplay/app/trivia/host.html');
+var HOLD = ''; try { HOLD = readFile('venueplay/app/vp-presshold.js') || ''; } catch (e) { HOLD = ''; }
+function lift(name) {
+  var i = HOST.indexOf('function ' + name + '(');
+  if (i < 0) throw new Error('cannot find ' + name + ' in host.html - a test that cannot find its subject cannot fail');
+  var d = 0, k = HOST.indexOf('{', i);
+  do { if (HOST[k] === '{') d++; else if (HOST[k] === '}') d--; k++; } while (d > 0 && k < HOST.length);
+  return HOST.slice(i, k) + '\n';
+}
+var ran = 0, bad = 0;
+function show(n, c, extra) { ran++; print((c ? '  ok   ' : '  FAIL ') + n + (extra !== undefined && !c ? '   -> ' + extra : '')); if (!c) bad++; }
+
+/* ---- a small fake DOM ---- */
+function ClassList(el) { this.el = el; this.s = {}; }
+ClassList.prototype.add = function (c) { this.s[c] = 1; };
+ClassList.prototype.remove = function (c) { delete this.s[c]; };
+ClassList.prototype.contains = function (c) { return !!this.s[c]; };
+ClassList.prototype.toggle = function (c, on) { if (on === undefined) on = !this.s[c]; if (on) this.s[c] = 1; else delete this.s[c]; return on; };
+function El(tag, cls) {
+  this.tagName = String(tag).toUpperCase(); this.children = []; this.parentNode = null; this.attrs = {}; this.style = {};
+  this.classList = new ClassList(this); this._text = ''; this.listeners = {}; this.ownerDocument = DOC;
+  if (cls) String(cls).split(/\s+/).forEach(function (c) { if (c) this.classList.add(c); }, this);
+}
+Object.defineProperty(El.prototype, 'firstChild', { get: function () { return this.children[0] || null; } });
+Object.defineProperty(El.prototype, 'className', { get: function () { return Object.keys(this.classList.s).join(' '); },
+  set: function (v) { this.classList.s = {}; String(v).split(/\s+/).forEach(function (c) { if (c) this.classList.s[c] = 1; }, this); } });
+Object.defineProperty(El.prototype, 'textContent', { get: function () { return this.children.length ? this.children.map(function (c) { return c.textContent; }).join('') : this._text; },
+  set: function (v) { this.children.forEach(function (c) { c.parentNode = null; }); this.children = []; this._text = String(v); } });
+El.prototype.appendChild = function (c) { if (c.parentNode) c.parentNode.removeChild(c); c.parentNode = this; this.children.push(c); return c; };
+El.prototype.insertBefore = function (c, ref) { if (c.parentNode) c.parentNode.removeChild(c); c.parentNode = this; var i = ref ? this.children.indexOf(ref) : -1; if (i < 0) this.children.push(c); else this.children.splice(i, 0, c); return c; };
+El.prototype.removeChild = function (c) { var i = this.children.indexOf(c); if (i >= 0) this.children.splice(i, 1); c.parentNode = null; return c; };
+El.prototype.setAttribute = function (k, v) { this.attrs[k] = String(v); };
+El.prototype.getAttribute = function (k) { return this.attrs.hasOwnProperty(k) ? this.attrs[k] : null; };
+El.prototype.addEventListener = function (t, f) { (this.listeners[t] = this.listeners[t] || []).push(f); };
+El.prototype.fire = function (t, ev) { ev = ev || {}; ev.preventDefault = ev.preventDefault || function () {}; (this.listeners[t] || []).slice().forEach(function (f) { f(ev); }); };
+El.prototype.querySelector = function (sel) {
+  var cls = sel.charAt(0) === '.' ? sel.slice(1) : null, out = null;
+  (function walk(n) { n.children.forEach(function (c) { if (out) return; if (cls && c.classList.contains(cls)) out = c; else walk(c); }); })(this);
+  return out;
+};
+El.prototype.getBoundingClientRect = function () { return this.rect || { left: 0, right: 200, top: 0, bottom: 60 }; };
+var DOC = { createElement: function (t) { return new El(t); } };
+El.prototype.ownerDocument = DOC;
+
+/* ---- fake clock ---- */
+var NOW = 1000, TIMERS = [], TID = 0;
+function fakeSetTimeout(f, ms) { TID++; TIMERS.push({ id: TID, at: NOW + (ms || 0), f: f, every: 0 }); return TID; }
+function fakeSetInterval(f, ms) { TID++; TIMERS.push({ id: TID, at: NOW + ms, f: f, every: ms }); return TID; }
+function fakeClear(id) { TIMERS = TIMERS.filter(function (t) { return t.id !== id; }); }
+function advance(ms) {
+  var end = NOW + ms;
+  for (;;) {
+    var due = TIMERS.filter(function (t) { return t.at <= end; }).sort(function (a, b) { return a.at - b.at; })[0];
+    if (!due) break;
+    NOW = due.at;
+    if (due.every) due.at += due.every; else fakeClear(due.id);
+    due.f();
+  }
+  NOW = end;
+}
+var VIBES = 0;
+var WIN = { navigator: { vibrate: function () { VIBES++; } } };
+(new Function('window', 'setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'Date', HOLD))(
+  WIN, fakeSetTimeout, fakeSetInterval, fakeClear, fakeClear, { now: function () { return NOW; } });
+var VPPressHold = WIN.VPPressHold;
+
+print('\n1. /app/vp-presshold.js: a hold of 1.5 s ends it, nothing else does');
+try { (function () {
+show('VPPressHold is defined, hold 1500 ms, a tap is under 400 ms', !!VPPressHold && VPPressHold.HOLD_MS === 1500 && VPPressHold.TAP_MS === 400, VPPressHold && VPPressHold.HOLD_MS);
+function mk(opts) {
+  var b = new El('button', 'btn ghost'); b.textContent = 'End round';
+  var hint = new El('div', 'vp-presshint');
+  var log = { done: 0, ask: 0 };
+  var h = VPPressHold.attach(b, { label: 'End round', holding: opts && opts.holding, done: function () { log.done++; }, ask: function () { log.ask++; }, hint: function () { return hint; } });
+  return { b: b, h: h, log: log, hint: hint, fill: b.querySelector('.vp-press-fill'), txt: b.querySelector('.vp-press-txt') };
+}
+var A = mk();
+show('the button still reads "End round" (suites and people find it by its words); a fill and a label span inside', A.b.textContent === 'End round' && !!A.fill && !!A.txt && A.b.classList.contains('vp-press'), A.b.textContent);
+A.b.fire('pointerdown', { clientX: 10, clientY: 10 }); advance(1400);
+show('held 1.4 s: not ended yet, the label says "Keep holding..."', A.log.done === 0 && A.txt.textContent === 'Keep holding...', [A.log.done, A.txt.textContent]);
+show('held 1.4 s: the fill is most of the way across', parseInt(A.fill.style.width, 10) >= 85, A.fill.style.width);
+advance(150);
+show('held 1.5 s: it ends, once, and the phone buzzes once', A.log.done === 1 && VIBES === 1, [A.log.done, VIBES]);
+A.b.fire('pointerup'); A.b.fire('click', { detail: 1 });
+show('the release and the click after a finished hold do not end it a second time or ask', A.log.done === 1 && A.log.ask === 0, A.log);
+advance(400);
+show('after it fired the fill goes back to empty and the words back to "End round"', A.fill.style.width === '0%' && A.txt.textContent === 'End round', [A.fill.style.width, A.txt.textContent]);
+
+var B = mk();
+B.b.fire('pointerdown', { clientX: 10, clientY: 10 }); advance(1000); B.b.fire('pointerup'); B.b.fire('click', { detail: 1 }); advance(2000);
+show('let go at 1 s: nothing ends, nothing asks, the fill runs back', B.log.done === 0 && B.log.ask === 0 && B.fill.style.width === '0%', [B.log, B.fill.style.width]);
+show('let go at 1 s: no hint (it was a hold, not a tap)', !B.hint.classList.contains('on'));
+
+var C = mk();
+C.b.fire('pointerdown', { clientX: 10, clientY: 10 }); advance(150); C.b.fire('pointerup'); C.b.fire('click', { detail: 1 });
+show('a quick tap: nothing ends, the hint "Hold the button" shows', C.log.done === 0 && C.log.ask === 0 && C.hint.classList.contains('on'), [C.log, C.hint.className]);
+advance(3100);
+show('the hint goes after 3 s', !C.hint.classList.contains('on'));
+
+var D = mk();
+D.b.fire('click', { detail: 0 });
+show('a click with no pointer (Enter, a switch, a screen reader, a script) asks "Are you sure?" and does not end by itself', D.log.ask === 1 && D.log.done === 0, D.log);
+
+var E = mk();
+E.b.fire('pointerdown', { clientX: 10, clientY: 10 }); advance(500); E.b.fire('pointerdown', { clientX: 20, clientY: 10 }); advance(1500);
+show('a second finger cancels the hold', E.log.done === 0, E.log);
+
+var F = mk();
+F.b.fire('pointerdown', { clientX: 10, clientY: 10 }); advance(500); F.b.fire('pointermove', { clientX: 260, clientY: 30 }); advance(1500);
+show('sliding the finger off the button cancels (a touch keeps its pointer, so it is measured)', F.log.done === 0, F.log);
+var F2 = mk();
+F2.b.fire('pointerdown', { clientX: 10, clientY: 10 }); advance(500); F2.b.fire('pointermove', { clientX: 150, clientY: 40 }); advance(1100);
+show('moving inside the button does not cancel', F2.log.done === 1, F2.log);
+var F3 = mk();
+F3.b.fire('pointerdown', { clientX: 10, clientY: 10 }); advance(700); F3.b.fire('pointercancel'); advance(1500);
+show('the browser taking the touch (pointercancel) cancels', F3.log.done === 0, F3.log);
+
+var running = false;
+var G1 = mk({ holding: function () { return running; } });
+G1.b.fire('pointerdown', { clientX: 10, clientY: 10 }); advance(2000); G1.b.fire('pointerup'); G1.b.fire('click', { detail: 1 });
+show('End game with nothing running: a plain tap ends it at once, no hold, no question', G1.log.done === 1 && G1.log.ask === 0, G1.log);
+G1.b.fire('click', { detail: 0 });
+show('... and a keyboard click too', G1.log.done === 2 && G1.log.ask === 0, G1.log);
+running = true; G1.b.fire('click', { detail: 0 });
+show('End game with a quiz running: a keyboard click asks', G1.log.ask === 1 && G1.log.done === 2, G1.log);
+G1.b.fire('click', { detail: 1 });
+show('End game with a quiz running: a pointer tap does nothing', G1.log.ask === 1 && G1.log.done === 2, G1.log);
+
+})(); } catch (e) { show('section 1 ran to the end (the hold script is there and works)', false, e); }
+print('\n2. The console: the bar, the hold to end, the leaderboard panel, the menu');
+try {
+var els = {};
+function $(id) { return els[id] || null; }
+function el(tag, cls, html) { var e = new El(tag, cls); if (html != null) e.textContent = html; return e; }
+var asked = 0, ended = 0;
+function vpAsk() { asked++; return { then: function (f) { f(false); } }; }
+function endEarly() { ended++; }
+var window = { VPPressHold: VPPressHold };
+var src = ['dockBar', 'holdToEnd', 'endBtn', 'endRoundBtn', 'panelShown', 'savePanel', 'placeSettings'].map(lift).join('\n') + '\n var _setLive=null;';
+var LS = {}, LSBROKEN = false;
+var localStorage = { getItem: function (k) { if (LSBROKEN) throw new Error('blocked'); return LS.hasOwnProperty(k) ? LS[k] : null; },
+                     setItem: function (k, v) { if (LSBROKEN) throw new Error('blocked'); LS[k] = String(v); } };
+var document = { body: new El('body') };
+var paints = 0; function paintPanel() { paints++; }
+eval(src);
+
+// the reveal moment as renderRunMoment draws it: card, the button row (Next question + End round), the next up card
+var body = new El('div'); body.id = 'runBody'; els.runBody = body;
+var card = el('div', 'qwrap'); body.appendChild(card);
+var row = el('div', 'btnrow'); var next = el('button', 'btn pink big', 'Next question'); row.appendChild(next); var endb = endRoundBtn(); row.appendChild(endb); body.appendChild(row);
+var nu = el('div', 'nextup'); body.appendChild(nu);
+dockBar();
+var bar = body.children[body.children.length - 1];
+show('dockBar: one bar (#runBar) at the end of the run, the stage keeps the card and the next up card in order',
+  bar.id === 'runBar' && bar.classList.contains('vp-runbar') && body.children[0] === card && body.children[1] === nu, body.children.map(function (c) { return c.className; }));
+show('dockBar: both buttons are in the bar, the button row is gone (nothing left behind)', next.parentNode === bar && endb.parentNode === bar && row.parentNode === null);
+show('dockBar: the bar carries the hold hint', !!bar.children.filter(function (c) { return c.id === 'holdHint'; })[0]);
+var body2 = new El('div'); els.runBody = body2; body2.appendChild(el('div', 'qwrap')); dockBar();
+show('dockBar: a moment with no button draws no bar', body2.children.length === 1);
+var body3 = new El('div'); els.runBody = body3; var fb = el('button', 'btn pink big', 'First question'); body3.appendChild(el('div', 'qwrap')); body3.appendChild(fb); var eb = endBtn('End round'); body3.appendChild(eb); dockBar();
+show('dockBar: the Round armed moment: First question and End round in the bar', fb.parentNode && fb.parentNode.id === 'runBar' && eb.parentNode === fb.parentNode);
+
+show('End round (endRoundBtn) is a press and hold that keeps its words', endb.classList.contains('vp-press') && endb.textContent === 'End round' && /press and hold/.test(endb.getAttribute('aria-label')), endb.getAttribute('aria-label'));
+endb.fire('click', { detail: 0 });
+show('End round, keyboard click: the same "End the whole quiz now?" box, nothing ended without its OK', asked === 1 && ended === 0, [asked, ended]);
+endb.fire('pointerdown', { clientX: 5, clientY: 5 }); advance(1600);
+show('End round, held 1.5 s: endEarly runs (the same end as before: winners crowned when there are scores)', ended === 1, ended);
+eb.fire('pointerdown', { clientX: 5, clientY: 5 }); advance(300); eb.fire('pointerup'); eb.fire('click', { detail: 1 });
+show('End round (endBtn), a tap: nothing ends', ended === 1, ended);
+show('endBtn("Finish Punters Reckon") keeps its words and holds too', (function () { var p = endBtn('Finish Punters Reckon'); return p.textContent === 'Finish Punters Reckon' && p.classList.contains('vp-press'); })());
+window.VPPressHold = null; asked = 0;
+var plain = endBtn('End round'); plain.fire('click', { detail: 1 });
+show('without /app/vp-presshold.js the button falls back to the "Are you sure?" box on any click', asked === 1 && !plain.classList.contains('vp-press'), asked);
+window.VPPressHold = VPPressHold;
+
+show('panel: shown on a device that never chose', panelShown() === true);
+savePanel(false);
+show('panel: hidden is remembered on this device (vpTriviaBoardPanel=hidden)', LS.vpTriviaBoardPanel === 'hidden' && panelShown() === false, LS.vpTriviaBoardPanel);
+savePanel(true);
+show('panel: shown again is remembered', LS.vpTriviaBoardPanel === 'shown' && panelShown() === true);
+LS.vpTriviaBoardPanel = 'banana';
+show('panel: a value it does not know means shown', panelShown() === true);
+LSBROKEN = true;
+var threw = false; try { savePanel(false); } catch (e) { threw = true; }
+show('panel: a browser that blocks storage shows the panel and nothing throws', panelShown() === true && !threw);
+LSBROKEN = false;
+
+var rp = new El('div'); rp.id = 'runPanel'; var hs = new El('details'); hs.id = 'hostSettings'; rp.appendChild(hs); rp.appendChild(new El('div'));
+var slot = new El('div'); slot.id = 'menuSettingsSlot';
+els.runPanel = rp; els.hostSettings = hs; els.menuSettingsSlot = slot;
+document.body.classList.add('sheet-open');
+placeSettings(true);
+show('placeSettings(live): the same Settings box moves into the menu, closed', hs.parentNode === slot && hs.open === false && document.body.classList.contains('vp-live'));
+placeSettings(false);
+show('placeSettings(setup): it comes back to the top of the setup panel, open, and the phone sheet closes',
+  hs.parentNode === rp && rp.children[0] === hs && hs.open === true && !document.body.classList.contains('sheet-open') && !document.body.classList.contains('vp-live'));
+show('placeSettings repaints the panel switch', paints >= 2, paints);
+
+} catch (e) { show('section 2 ran to the end (the console functions are there and work)', false, e); }
+print('\n3. The page: the bar at the bottom right, the answer hidden, nothing lost');
+function liftOr(name) { try { return lift(name); } catch (e) { return ''; } }
+function cssHas(re) { return re.test(HOST); }
+show('the bar is fixed to the bottom of the window, with the safe-area insets',
+  cssHas(/\.vp-runbar,#startBar\.vp-actionbar\{position:fixed;left:0;right:0;bottom:0;/) && cssHas(/calc\(12px \+ env\(safe-area-inset-bottom,0px\)\)/) && cssHas(/env\(safe-area-inset-right,0px\)/));
+show('the bar lines up at the right; the main button is last (order 2), a quiet one and the hold at its left',
+  cssHas(/justify-content:flex-end;align-items:stretch;gap:10px;/) && cssHas(/\.vp-runbar>\.btn:not\(\.ghost\),#startBar\.vp-actionbar>#startBtn\{order:2;flex:0 1 58%\}/) && cssHas(/\.vp-runbar>\.btn\.ghost,#startBar\.vp-actionbar>#cancelLobbyBtn\{order:1;/));
+show('bar buttons are 60 px tall on a phone, 64 on a tablet (never under 56 on a short phone)',
+  cssHas(/min-height:60px;padding:10px 14px/) && cssHas(/\.vp-runbar>\.btn,#startBar\.vp-actionbar>\.btn\{min-height:64px/) && cssHas(/#startBar\.vp-actionbar>\.btn\{min-height:56px\}/));
+show('the page leaves room at its end for the bar', cssHas(/\.wrap\{padding-bottom:calc\(120px \+ env\(safe-area-inset-bottom,0px\)\)\}/));
+show('renderRun draws the moment and then docks its buttons', /function renderRun\(\)\{ renderRunMoment\(\); dockBar\(\); \}/.test(HOST));
+show('Close lobby goes into the start bar, at its left', /sb\.insertBefore\(cl, sb\.firstChild\)/.test(HOST));
+var qb = HOST.slice(HOST.indexOf('if(G.status==="question"){'), HOST.indexOf('if(G.status==="reveal"){'));
+show('the question moment no longer marks the right answer "correct" on screen; it is "ans", hidden until peek',
+  /el\("div","opt"\+\(correct\?" ans":""\)\)/.test(qb) && !/opt"\+\(correct\?" correct"/.test(qb) && /w\.appendChild\(peekStrip\(\)\)/.test(qb));
+show('the CSS keeps the tick hidden unless the host is holding to peek', cssHas(/#runBody \.opt\.ans \.ck\{display:none\}/) && cssHas(/#runBody\.peeking \.opt\.ans \.ck\{display:inline\}/));
+show('the next question\'s right answer is not marked either until peek', cssHas(/#runBody:not\(\.peeking\) \.nuo\.ok\{color:var\(--muted\)/));
+var rb = HOST.slice(HOST.indexOf('if(G.status==="reveal"){'), HOST.indexOf('if(G.status==="ended"){'));
+show('after Reveal the right answer shows as before', /el\("div","opt split"\+\(isC\?" correct":""\)\)/.test(rb));
+show('renderRunMoment starts with the answer hidden again', /body\.innerHTML=""; body\.classList\.remove\("peeking"\);/.test(HOST));
+show('the peek strip: role button, keyboard Enter shows it for 4 s', /function peekStrip\(\)/.test(HOST) && /d\.setAttribute\("role","button"\); d\.setAttribute\("tabindex","0"\);/.test(HOST) && /d\._t=setTimeout\(off, 4000\)/.test(HOST));
+var eb2 = HOST.slice(HOST.indexOf('if(G.status==="ended"){'), HOST.indexOf('function endBtn('));
+show('the end of the game shows the winner check PIN big (endPin) and the top three', /pb\.id="endPin"/.test(eb2) && /endTop\(\)/.test(eb2));
+show('showRoundPin paints the big PIN too', /if\(typeof paintEndPin==="function"\) paintEndPin\(\);/.test(liftOr('showRoundPin')));
+show('the PIN is never put in a message: paintEndPin only writes the page', (function () { var f = liftOr('paintEndPin'); return !!f && !/send\(|bcast\(|gsend\(/.test(f); })());
+show('the press-and-hold script is loaded before the console script', HOST.indexOf('<script src="/app/vp-presshold.js"></script>') > 0 && HOST.indexOf('<script src="/app/vp-presshold.js"></script>') < HOST.indexOf('<script>\n(function(){'));
+show('the panel switch and the menu button are in the header with their aria wiring',
+  /id="boardToggle" aria-controls="sidePanel" aria-expanded="true">Hide scores</.test(HOST) && /id="menuBtn" aria-controls="hostMenu" aria-expanded="false" aria-label="Menu: settings, end game, back to Play"/.test(HOST));
+var menu = HOST.slice(HOST.indexOf('<div class="vp-menu hidden" id="hostMenu"'), HOST.indexOf('<div class="wrap">'));
+show('the menu holds End game (same id, same words) and Back to Play (same link) and the Settings slot',
+  /id="toAdsBtn"[^>]*>End game</.test(menu) && /<a class="vp-navlink" href="\/app" title="Back to Play">&#8592; Play<\/a>/.test(menu) && /id="menuSettingsSlot"/.test(menu));
+show('End game holds only while a quiz is running, and asks the old question from a keyboard',
+  /VPPressHold\.attach\(b, \{ label:"End game", holding:liveNow, done:toAds, ask:ask \}\)/.test(HOST) && /function liveNow\(\)\{ return G\.status==="question" \|\| G\.status==="reveal" \|\| G\.status==="ready"; \}/.test(HOST));
+show('a tablet panel hides by a class on the console, a phone gets a sheet during a game',
+  cssHas(/#consoleView\.board-hidden #sidePanel\{display:none\}/) && cssHas(/body\.vp-live\.sheet-open #sidePanel\{display:block;position:fixed;/));
+
+// THE CONTROL MAP: every control the console had before row 233 is still on the page, once.
+var IDS = ['toAdsBtn', 'statusText', 'hostErrBar', 'hostErrText', 'hostErrX', 'signinView', 'connectView', 'codeIn', 'connectBtn', 'consoleView', 'overBanner', 'runPanel',
+  'hostSettings', 'buzzerRow', 'cfgBuzzer', 'cfgBuzzWhere', 'soundsRow', 'cfgSounds', 'autoRevealRow', 'cfgAutoReveal', 'cfgAutoSecs', 'tvHint', 'tvSoundNote', 'setupBlock',
+  'setSel', 'triviaPrize', 'cfgCount', 'setupQs', 'lobbyWait', 'prField', 'cfgRoundType', 'paperField', 'paperPrintBtn', 'paperRound', 'triviaAdv', 'cfgTime', 'cfgBase',
+  'cfgSpeed', 'cfgDouble', 'cfgDoubleLast', 'weekBanner', 'startBar', 'startBtn', 'planHold', 'cancelLobbyBtn', 'liveBlock', 'tvPreview', 'tvPreviewFrame', 'runBody',
+  'playerCount', 'playerList', 'roundPin', 'hostBoard', 'ovgModal', 'paperModal'];
+var missing = IDS.filter(function (id) { return (HOST.match(new RegExp('id="' + id + '"', 'g')) || []).length !== 1; });
+show('control map: all ' + IDS.length + ' controls and areas of the old console are on the page, each once', missing.length === 0, missing.join(','));
+var IDS_JS = ['firstQBtn', 'revealBtn', 'nobodyAgain', 'finGo', 'finSkip', 'finAgain', 'autoRevealNote', 'finLine', 'triviaLoved'];
+var missingJs = IDS_JS.filter(function (id) { return HOST.indexOf('id="' + id + '"') < 0 && HOST.indexOf('.id="' + id + '"') < 0; });
+show('control map: the moment buttons keep their ids (First question, Reveal, Start a new round, Reveal leaderboard, skip)', missingJs.length === 0, missingJs.join(','));
+var words = ['"Open lobby"', '"Start round"', '>Close lobby<', '"First question"', '"Reveal answer"', '"Close the question"', '"Next question"', '"Reveal leaderboard"', '"Start a new round"', '"End round"', 'End game', '"Show the whole leaderboard now"'];
+var lostW = words.filter(function (w) { return HOST.indexOf(w) < 0; });
+show('the buttons keep their words (suites and hosts find them by them)', lostW.length === 0, lostW.join(','));
+var added = HOST.slice(HOST.indexOf('/* ---- ONE SCREEN PER MOMENT'), HOST.indexOf('</style>'));
+show('no em dash in the new rules', added.indexOf('\u2014') < 0 && HOLD.indexOf('\u2014') < 0);
+
+print(bad ? ('\n' + bad + ' of ' + ran + ' checks failed') : ('\nALL ' + ran + ' CHECKS PASSED'));

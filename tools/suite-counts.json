@@ -1763,6 +1763,10 @@
   "checks": 115,
   "counted_by": "lines"
  },
+ "tools/test-trivia-console-233.js": {
+  "checks": 63,
+  "counted_by": "lines"
+ },
  "tools/test-trivia-endnight.js": {
   "checks": 143,
   "counted_by": "lines"

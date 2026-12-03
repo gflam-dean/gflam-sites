@@ -79,7 +79,7 @@ WIDE = r'''(function(){ var bar=document.getElementById("startBar"), col=bar && 
     if(!bb || bar.contains(e) || e.offsetParent===null || (e.checkVisibility && !e.checkVisibility())) return; var r=B(e); if(!r || r.b<=0 || r.t>=innerHeight) return;
     if(r.l<bb.r-1 && r.r>bb.l+1 && r.t<bb.b-1 && r.b>bb.t+1) out.push((e.id||e.textContent.trim().slice(0,24)||e.tagName)+":"+r.t+"-"+r.b); });
   return JSON.stringify({ pos:bar?getComputedStyle(bar).position:null, bar:bb, col:B(col), side:B(side), covered:out.slice(0,8),
-    disabled: !!(b && b.disabled), words: p ? p.textContent : null }); })()'''
+    disabled: !!(b && b.disabled), words: p ? p.textContent : null, btn:B(b) }); })()'''
 
 
 def boxes_overlap(a, b):
@@ -142,31 +142,43 @@ def scene(game, name, games, login, flag, held, plan_on=True):
               return JSON.stringify({fixed:getComputedStyle(bar).position, room:room, under:out.slice(0,8)}); })()''')
             ok(tag + ': at 320x568 the bar is pinned while held, and every control and note of the set-up can still be scrolled clear of it',
                reach['fixed'] == 'fixed' and reach['under'] == [], reach)
-            # review-host-followups A S-A1: on a 1024x768 iPad or laptop the console has two columns; the held bar is
-            # pinned only on a small screen, so here it stays in the set-up column's own flow (sticky, as before) and
-            # never floats across the window over the set-up column or the panels beside it.
-            look(host, 1024, 768, mobile=False)
-            if os.environ.get('VP_SHOTS'): shot(host, os.path.join(os.environ['VP_SHOTS'], '%s-%s-1024x768.png' % (game, name.split(' ')[0])))
-            wide = R.json(host, WIDE)
-            ok(tag + ': at 1024x768 the held bar stays in the set-up column (not pinned to the window: %s)' % wide['pos'],
-               wide['pos'] != 'fixed' and wide['bar'] is not None and wide['col'] is not None
-               and wide['bar']['l'] >= wide['col']['l'] - 1 and wide['bar']['r'] <= wide['col']['r'] + 1 and wide['side'] is not None
-               and not boxes_overlap(wide['bar'], wide['side']), wide)
-            # Sticky (as every console's bar since 12 Nov) it rides the column's foot while the set-up scrolls under it; at
-            # the column's end it comes home, so every set-up control (Paper teams and the rest) can be seen clear of it.
-            js(host, 'window.scrollTo(0,(document.scrollingElement||document.documentElement).scrollHeight); true'); time.sleep(0.4)
-            end = R.json(host, WIDE)
-            ok(tag + ': at 1024x768 every set-up control (Paper teams and the rest) scrolls clear of the held bar, the button greyed and the words in it',
-               end['pos'] != 'fixed' and end['covered'] == [] and end['disabled'] is True and end['words'] == WORDS
-               and end['side'] is not None and not boxes_overlap(end['bar'], end['side']), end)
-            # review-host-planon-css S1: the edge itself. The bar is pinned below 768 wide only (one @media (max-width:767px)
-            # block in vp-actionbar.css), so a breakpoint moved anywhere from 391 to 1023 is red here, not green.
-            look(host, 767, 1024, mobile=False)
-            e767 = R.json(host, WIDE)
-            ok(tag + ': at 767x1024 (one below the edge) the held bar is pinned to the window (position %s)' % e767['pos'], e767['pos'] == 'fixed', e767)
-            look(host, 768, 1024, mobile=False)
-            e768 = R.json(host, WIDE)
-            ok(tag + ': at 768x1024 (the edge, iPad portrait) the held bar is sticky in its column, not pinned (position %s)' % e768['pos'], e768['pos'] == 'sticky', e768)
+            if game == 'trivia':
+                # ONE SCREEN PER MOMENT (Jobs row 233, Dean 3 Dec 2026: main buttons at the bottom RIGHT on a phone AND a tablet):
+                # the trivia start bar is fixed to the window's foot at every width, its button at the bottom right; the page
+                # leaves room at its end so every set-up control still scrolls clear of it.
+                for (bw, bh) in ((1024, 768), (768, 1024), (767, 1024)):
+                    look(host, bw, bh, mobile=False)
+                    js(host, 'window.scrollTo(0,(document.scrollingElement||document.documentElement).scrollHeight); true'); time.sleep(0.4)
+                    tw = R.json(host, WIDE)
+                    ok(tag + ': at %dx%d the trivia start bar is fixed at the foot of the window, the button at its bottom right, the words in it, and every set-up control scrolls clear of it' % (bw, bh),
+                       tw['pos'] == 'fixed' and tw['bar'] is not None and tw['bar']['b'] >= bh - 1 and tw['covered'] == [] and tw['disabled'] is True
+                       and tw['words'] == WORDS and tw.get('btn') is not None and bw - tw['btn']['r'] <= 30, tw)
+            else:
+                # review-host-followups A S-A1: on a 1024x768 iPad or laptop the console has two columns; the held bar is
+                # pinned only on a small screen, so here it stays in the set-up column's own flow (sticky, as before) and
+                # never floats across the window over the set-up column or the panels beside it.
+                look(host, 1024, 768, mobile=False)
+                if os.environ.get('VP_SHOTS'): shot(host, os.path.join(os.environ['VP_SHOTS'], '%s-%s-1024x768.png' % (game, name.split(' ')[0])))
+                wide = R.json(host, WIDE)
+                ok(tag + ': at 1024x768 the held bar stays in the set-up column (not pinned to the window: %s)' % wide['pos'],
+                   wide['pos'] != 'fixed' and wide['bar'] is not None and wide['col'] is not None
+                   and wide['bar']['l'] >= wide['col']['l'] - 1 and wide['bar']['r'] <= wide['col']['r'] + 1 and wide['side'] is not None
+                   and not boxes_overlap(wide['bar'], wide['side']), wide)
+                # Sticky (as every console's bar since 12 Nov) it rides the column's foot while the set-up scrolls under it; at
+                # the column's end it comes home, so every set-up control (Paper teams and the rest) can be seen clear of it.
+                js(host, 'window.scrollTo(0,(document.scrollingElement||document.documentElement).scrollHeight); true'); time.sleep(0.4)
+                end = R.json(host, WIDE)
+                ok(tag + ': at 1024x768 every set-up control (Paper teams and the rest) scrolls clear of the held bar, the button greyed and the words in it',
+                   end['pos'] != 'fixed' and end['covered'] == [] and end['disabled'] is True and end['words'] == WORDS
+                   and end['side'] is not None and not boxes_overlap(end['bar'], end['side']), end)
+                # review-host-planon-css S1: the edge itself. The bar is pinned below 768 wide only (one @media (max-width:767px)
+                # block in vp-actionbar.css), so a breakpoint moved anywhere from 391 to 1023 is red here, not green.
+                look(host, 767, 1024, mobile=False)
+                e767 = R.json(host, WIDE)
+                ok(tag + ': at 767x1024 (one below the edge) the held bar is pinned to the window (position %s)' % e767['pos'], e767['pos'] == 'fixed', e767)
+                look(host, 768, 1024, mobile=False)
+                e768 = R.json(host, WIDE)
+                ok(tag + ': at 768x1024 (the edge, iPad portrait) the held bar is sticky in its column, not pinned (position %s)' % e768['pos'], e768['pos'] == 'sticky', e768)
             # review-host-followups A S-A2: the 220px room is for the set-up screen only; once the game is live
             # (#setupBlock hidden, line 909 of the trivia console) a held login watching it gets no blank end.
             look(host, 320, 568)

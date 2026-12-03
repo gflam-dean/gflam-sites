@@ -491,9 +491,12 @@ def host():
         S.until(sid, '!!document.getElementById("statusText").getAttribute("data-conn")', 25)
         time.sleep(1)
         P = S.js(sid, '(function(){function R(s){var e=document.querySelector(s);if(!e)return null;var b=e.getBoundingClientRect();return [b.left,b.top,b.right,b.bottom];}'
-                      'return {brand:R(".bar>.brand"), who:R(".bar>.who"), nav:R(".bar>.vp-navlink"), end:R("#toAdsBtn"), W:innerWidth};})()')
-        ok('phone width: the venueplay logo, TRIVIA and the TV status on the first row, "Play" and End game under them',
-           bool(P and P['brand'] and P['nav'] and P['end']) and P['nav'][1] >= P['brand'][3] - 1 and P['end'][1] >= P['brand'][3] - 1 and P['brand'][0] <= 30 and P['end'][2] <= P['W'], P)
+                      'return {brand:R(".bar>.brand"), who:R(".bar>.who"), menu:R(".bar>#menuBtn"), nav:!!document.querySelector("#hostMenu .vp-navlink"), end:!!document.querySelector("#hostMenu #toAdsBtn"), W:innerWidth};})()')
+        # ONE SCREEN PER MOMENT (Jobs row 233, 3 Dec 2026): the header is one row (logo, TRIVIA, the TV status, the menu button);
+        # "Play" and End game moved into the menu, which wins the phone back a row on every screen.
+        ok('phone width: one header row: the venueplay logo, TRIVIA, the TV status and the menu button; "Play" and End game are in the menu',
+           bool(P and P['brand'] and P['who'] and P['menu']) and P['nav'] is True and P['end'] is True and P['brand'][0] <= 30
+           and abs(P['menu'][1] - P['brand'][1]) <= 16 and P['menu'][2] <= P['W'], P)
         S.close_tab(tid)
     finally:
         S.close()

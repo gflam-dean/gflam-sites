@@ -116,7 +116,12 @@ def fits(sid, game, state, btn_id, want_re, cancel_id=None, want_cancel=False):
            bool(b) and b['top'] >= 0 and b['bottom'] <= m['h'] and m['sy'] == 0, m)
         if want_cancel:
             c = m.get('cancel')
-            ok(tag + ': Close lobby is still there to tap (below the button, one scroll away at most)', bool(c) and c['top'] >= b['bottom'] - 1, m)
+            # Jobs row 233 (3 Dec 2026): on the trivia console Close lobby sits at the LEFT of Start round in the bar at the foot of
+            # the window (the main button at the bottom right); the other consoles keep it below their button.
+            ok(tag + ': Close lobby is still there to tap (below the button, one scroll away at most; on trivia beside it, at its left)', bool(c) and (
+               c['top'] >= b['bottom'] - 1 or (game == 'trivia' and abs(c['top'] - b['top']) <= 2 and c['right'] <= b['left'] + 1)), m)
+        if game == 'trivia':
+            ok(tag + ': the trivia button sits at the bottom right of the window (Jobs row 233)', bool(b) and m['w'] - b['right'] <= 30 and m['h'] - b['bottom'] <= 40, m)
         # the bar hides nothing: scrolled to the end, the last line of the set-up is on screen and is not under the bar
         js(sid, 'window.scrollTo(0, 99999); true'); time.sleep(0.3)
         e = R.json(sid, LASTLEAF)

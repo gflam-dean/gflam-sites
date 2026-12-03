@@ -192,7 +192,9 @@ def open_quiz(host, tv, n):
 
 
 # The console shows the host the right answer (".opt.correct"); the questions come in the Worker's own order.
-RIGHT = '((document.querySelector("#runBody .opt.correct .otx")||{}).textContent||"")'
+# Jobs row 233 (3 Dec 2026): on the question the right answer is ".opt.ans" (hidden on screen until the host holds to peek);
+# after the reveal it is ".opt.correct" as before.
+RIGHT = '((document.querySelector("#runBody .opt.ans .otx")||document.querySelector("#runBody .opt.correct .otx")||{}).textContent||"")'
 def play_question(host, phones, label, mid=None, pre=None):
     """Phone A taps the right answer, phone B a wrong one. mid(): run while the question is up, before the reveal.
     pre(): run once the answers are in, just before Reveal answer."""

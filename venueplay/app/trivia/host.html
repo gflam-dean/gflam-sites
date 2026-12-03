@@ -264,6 +264,118 @@
   .vp-rate.vp-rate{flex:1;min-width:88px;font-size:13px}
   .vp-wbtn.vp-wbtn{width:100%;margin-top:8px;font-size:13px}
   .vp-check.vp-check{width:18px;height:18px;flex:none;accent-color:var(--pink)}
+
+  /* ---- ONE SCREEN PER MOMENT (Jobs row 233, Dean 3 Dec 2026: look A, with the press and hold to end from look C) ----
+     The stage shows only the moment the host is in. The main button sits in ONE bar fixed to the bottom of the window,
+     at the bottom RIGHT (the right thumb, phone held one-handed), on a phone and a tablet; End round is a press and hold
+     at the left of the same bar. On a tablet (768 wide and up) the leaderboard is a panel on the right the host can hide
+     (Hide scores / Show scores, remembered on the device); on a phone during a game it is a sheet behind "Scores".
+     Settings, End game and Back to Play live behind the menu button. Same ids, same handlers, same words. */
+  .bar>.brk{display:none!important}
+  .bar>.vp-c233{order:7;margin:0 0 0 8px}
+  .bar>#menuBtn{order:8;width:44px;min-width:44px;padding:0;font-size:18px;line-height:1;color:var(--text)}
+  .bar>#boardToggle{color:var(--text)}
+  @media (max-width:767px){
+    .bar>#boardToggle{display:none}
+    body.vp-live .bar>#boardToggle{display:inline-block}
+    .bar{flex-wrap:nowrap}
+    .bar>.who{white-space:nowrap}
+  }
+  @media (max-width:360px){ .bar>.brand svg{width:80px;height:16px} .bar>.vp-c233{margin-left:6px} .bar>#boardToggle{padding:10px 10px} }
+
+  /* the bar */
+  .vp-runbar,#startBar.vp-actionbar{position:fixed;left:0;right:0;bottom:0;z-index:30;margin:0;display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:stretch;gap:10px;
+    padding:12px max(16px,env(safe-area-inset-right,0px)) calc(12px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));
+    background:var(--ink-2);border-top:1px solid var(--line)}
+  .vp-runbar>.btn,#startBar.vp-actionbar>.btn{width:auto!important;margin:0!important;min-height:60px;padding:10px 14px;font-size:16px;line-height:1.2}
+  .vp-runbar>.btn:not(.ghost),#startBar.vp-actionbar>#startBtn{order:2;flex:0 1 58%}
+  .vp-runbar>.btn.ghost,#startBar.vp-actionbar>#cancelLobbyBtn{order:1;flex:1 1 0;min-width:0}
+  .vp-runbar>.btn.vp-press{order:0}
+  #startBar.vp-actionbar>#startBtn:only-of-type{flex-basis:58%}
+  #startBar.vp-actionbar>.vp-planhold{order:3;flex:0 0 100%;margin:0!important}
+  .wrap{padding-bottom:calc(120px + env(safe-area-inset-bottom,0px))}
+  @media (min-width:768px){
+    .vp-runbar,#startBar.vp-actionbar{padding-left:24px;padding-right:max(24px,env(safe-area-inset-right,0px))}
+    .vp-runbar>.btn,#startBar.vp-actionbar>.btn{min-height:64px;font-size:17px}
+    .vp-runbar>.btn:not(.ghost),#startBar.vp-actionbar>#startBtn{flex:0 0 400px}
+    .vp-runbar>.btn.ghost,#startBar.vp-actionbar>#cancelLobbyBtn{flex:0 0 240px}
+  }
+  .vp-presshint{position:absolute;left:16px;right:16px;bottom:calc(100% + 6px);text-align:center;font-size:13px;font-weight:700;color:var(--roll);
+    opacity:0;transition:opacity .2s;pointer-events:none}
+  .vp-presshint.on{opacity:1}
+
+  /* press and hold (/app/vp-presshold.js) */
+  .btn.vp-press{position:relative;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;
+    border-color:rgba(245,165,36,.45);color:var(--roll)}
+  .btn.vp-press:hover{border-color:rgba(245,165,36,.8);color:var(--roll)}
+  .vp-press-fill{position:absolute;left:0;top:0;bottom:0;width:0;background:rgba(245,165,36,.24);pointer-events:none}
+  .vp-press-txt{position:relative;display:block}
+  .vp-press-txt::after{content:"Press and hold";display:block;margin-top:2px;font:600 12px/1.2 'Manrope',system-ui,sans-serif;color:var(--muted)}
+
+  /* the answer, hidden until the host holds to peek or reveals it */
+  #runBody .opt.ans .ck{display:none}
+  #runBody.peeking .opt.ans{border-color:rgba(53,208,127,.5);background:rgba(53,208,127,.10)}
+  #runBody.peeking .opt.ans .otx,#runBody.peeking .opt.ans .ol{color:var(--win)}
+  #runBody.peeking .opt.ans .otx{font-weight:700}
+  #runBody.peeking .opt.ans .ck{display:inline}
+  #runBody:not(.peeking) .nuo.ok{color:var(--muted);border-color:var(--line-2)}
+  .peekstrip{display:flex;align-items:center;justify-content:center;min-height:44px;margin:4px 0 0;border:1px dashed var(--line);border-radius:11px;
+    font-size:14px;font-weight:600;color:var(--muted);cursor:pointer;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+  #runBody.peeking .peekstrip{color:var(--win);border-color:rgba(53,208,127,.45)}
+  .peekstrip:focus-visible{outline:2px solid var(--pink);outline-offset:2px}
+
+  /* the winner check, big on the end of the game */
+  .pinbig{margin:0 0 12px;padding:12px 14px;border-radius:12px;background:var(--ink-3);border:1px solid var(--line);text-align:center;
+    font:800 24px/1.2 'Hanken Grotesk',sans-serif;color:#fff;letter-spacing:.03em}
+  .pinbig small{display:block;font:600 13px/1.4 'Manrope',system-ui,sans-serif;color:var(--muted);letter-spacing:0;margin-top:2px}
+  .endtop{margin:0 0 12px}
+
+  /* the leaderboard panel: a tablet's right column, hidden on request; a phone's sheet during a game */
+  .sheet-head{display:none}
+  @media (min-width:768px){
+    .console{grid-template-columns:minmax(0,1fr) 300px}
+    #consoleView.board-hidden .console{grid-template-columns:minmax(0,1fr)}
+    #consoleView.board-hidden #sidePanel{display:none}
+    body.vp-live .qtext-h{font-size:24px}
+    body.vp-live .opt{font-size:16.5px;padding:13px 14px}
+  }
+  @media (min-width:1100px){ .console{grid-template-columns:minmax(0,1fr) 340px} }
+  @media (min-width:1000px){
+    body.vp-live #runBody .qwrap{display:grid;grid-template-columns:1fr 1fr;column-gap:10px}
+    body.vp-live #runBody .qwrap>*{grid-column:1/-1}
+    body.vp-live #runBody .qwrap>.opt{grid-column:auto}
+  }
+  @media (max-width:767px){
+    .console{grid-template-columns:1fr}
+    body.vp-live #sidePanel{display:none}
+    body.vp-live.sheet-open #sidePanel{display:block;position:fixed;left:0;right:0;bottom:0;z-index:50;max-height:82vh;overflow:auto;
+      padding:16px 16px calc(16px + env(safe-area-inset-bottom,0px));background:var(--ink);border-top:1px solid var(--line);border-radius:16px 16px 0 0}
+    body.vp-live.sheet-open .sheet-head{display:flex;align-items:center;justify-content:space-between;margin:0 0 12px}
+    body.vp-live.sheet-open #sidePanel .panel{margin-bottom:12px!important}
+  }
+  /* a short phone: the stage tightens so the moment fits above the bar */
+  @media (max-width:767px) and (max-height:700px){
+    body.vp-live #autoRevealNote{display:none}
+    body.vp-live .nextup{padding:8px 11px;margin-top:8px}
+    body.vp-live .nextup .nut{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    body.vp-live .nextup .nuopts,body.vp-live .nextup .qimg-h{display:none}
+    body.vp-live .peekstrip{min-height:44px;margin-top:2px}
+    .vp-runbar>.btn,#startBar.vp-actionbar>.btn{min-height:56px}
+  }
+
+  /* the menu */
+  .vp-menu{position:fixed;inset:0;z-index:55;display:flex;align-items:flex-end;justify-content:flex-end;background:rgba(0,0,0,.6)}
+  .vp-menu.hidden{display:none!important}
+  .vp-menu-box{width:min(440px,100%);max-height:90vh;overflow:auto;display:flex;flex-direction:column;gap:12px;background:var(--ink-2);border:1px solid var(--line);
+    border-radius:16px 16px 0 0;padding:16px max(16px,env(safe-area-inset-right,0px)) calc(16px + env(safe-area-inset-bottom,0px)) 16px}
+  .vp-menu-head{display:flex;align-items:center;justify-content:space-between}
+  #hostMenu #hostSettings{border:1px solid var(--line-2);border-radius:12px;background:var(--ink-3)}
+  #hostMenu #hostSettings>.hostset-body{padding:6px 14px 2px}
+  #hostMenu #hostSettings>summary{display:flex}
+  #hostMenu #toAdsBtn{width:100%;margin:0}
+  #hostMenu .vp-navlink.vp-navlink{display:flex;align-items:center;justify-content:center;min-height:52px;margin:0;border:1px solid var(--line);border-radius:10px;
+    background:var(--ink-3);font-size:15px;color:var(--text)}
+  #hostMenu .note{margin:-4px 0 0}
 </style>
 <!-- On-brand dropdowns: one shared rule set, linked last so it is the answer (19 Oct 2026). -->
 <link rel="stylesheet" href="/app/vp-select.css">
@@ -272,14 +384,16 @@
 <body>
 <header>
   <div class="bar">
-    <button class="vp-hdrbtn" type="button" id="toAdsBtn" title="Finish and put the venue ads back on the TV">End game</button>
-    <a class="vp-navlink" href="/app" title="Back to Play">&#8592; Play</a>
     <div class="brand">
       <span class="word"><svg class="vp-wm" height="19.6" width="97.9" viewBox="-1 -729 4676 936" fill="none" aria-hidden="true" style="vertical-align:middle;filter:none;overflow:visible" data-vp-mark="wordmark"><path fill="currentColor" d="M198 -0L-1 -489L185 -489L312 -77L241 -77L367 -489L551 -489L352 -0L198 -0ZM821 11Q739 11 676 -22Q613 -54 577 -112Q541 -170 541 -245Q541 -319 576 -376Q611 -434 672 -468Q732 -501 808 -501Q882 -501 940 -470Q997 -438 1030 -382Q1062 -327 1062 -256Q1062 -241 1060 -226Q1059 -210 1054 -190L623 -188L623 -300L985 -303L907 -254Q906 -295 895 -322Q884 -348 863 -362Q842 -376 810 -376Q777 -376 753 -360Q729 -344 716 -315Q703 -286 703 -245Q703 -203 717 -174Q731 -144 757 -129Q783 -114 821 -114Q857 -114 884 -126Q912 -138 934 -163L1025 -72Q989 -31 938 -10Q886 11 821 11ZM1429 -0L1429 -276Q1429 -310 1409 -330Q1389 -349 1358 -349Q1337 -349 1320 -340Q1304 -331 1295 -315Q1286 -299 1286 -276L1218 -308Q1218 -367 1244 -410Q1270 -452 1316 -476Q1361 -499 1419 -499Q1472 -499 1514 -474Q1555 -450 1579 -409Q1603 -368 1603 -316L1603 -0L1429 -0ZM1112 -0L1112 -489L1286 -489L1286 -0L1112 -0ZM1903 11Q1834 11 1780 -16Q1727 -44 1696 -94Q1666 -143 1666 -206L1666 -489L1840 -489L1840 -206Q1840 -186 1848 -171Q1856 -156 1870 -148Q1884 -140 1903 -140Q1931 -140 1948 -158Q1966 -176 1966 -206L1966 -489L2140 -489L2140 -206Q2140 -142 2110 -93Q2080 -44 2026 -16Q1973 11 1903 11ZM2460 11Q2378 11 2315 -22Q2252 -54 2216 -112Q2180 -170 2180 -245Q2180 -319 2215 -376Q2250 -434 2310 -468Q2371 -501 2447 -501Q2521 -501 2578 -470Q2636 -438 2668 -382Q2701 -327 2701 -256Q2701 -241 2700 -226Q2698 -210 2693 -190L2262 -188L2262 -300L2624 -303L2546 -254Q2545 -295 2534 -322Q2523 -348 2502 -362Q2481 -376 2449 -376Q2416 -376 2392 -360Q2368 -344 2355 -315Q2342 -286 2342 -245Q2342 -203 2356 -174Q2370 -144 2396 -129Q2422 -114 2460 -114Q2496 -114 2524 -126Q2551 -138 2573 -163L2664 -72Q2628 -31 2576 -10Q2525 11 2460 11ZM3042 10Q2995 10 2955 -7Q2915 -24 2889 -54Q2863 -83 2857 -122L2857 -360Q2863 -399 2890 -430Q2916 -462 2956 -480Q2995 -499 3042 -499Q3113 -499 3167 -466Q3221 -434 3252 -376Q3282 -318 3282 -244Q3282 -171 3252 -114Q3221 -56 3167 -23Q3113 10 3042 10ZM2751 207L2751 -489L2925 -489L2925 -366L2896 -248L2921 -129L2921 207L2751 207ZM3009 -145Q3038 -145 3060 -158Q3082 -171 3094 -194Q3106 -216 3106 -245Q3106 -274 3094 -296Q3082 -318 3060 -331Q3038 -344 3010 -344Q2983 -344 2961 -332Q2939 -319 2927 -296Q2915 -274 2915 -245Q2915 -216 2927 -194Q2939 -171 2960 -158Q2982 -145 3009 -145ZM3338 -0L3338 -729L3512 -729L3512 -0L3338 -0ZM4331 1L4135 -489L4321 -489L4441 -86L4368 -86L4489 -489L4675 -489L4474 1L4331 1ZM4215 207L4360 -112L4474 1L4390 207L4215 207ZM3802 10Q3734 10 3681 -23Q3628 -56 3598 -114Q3568 -171 3568 -244Q3568 -318 3598 -376Q3628 -434 3681 -466Q3734 -499 3802 -499Q3848 -499 3886 -482Q3924 -466 3948 -436Q3973 -406 3978 -368L3978 -122Q3973 -83 3948 -54Q3924 -24 3886 -7Q3848 10 3802 10ZM3721 -113C3721 -107 3724 -102 3729 -99C3734 -96 3740 -96 3745 -99L3966 -231C3971 -234 3974 -239 3974 -245C3974 -251 3971 -256 3966 -259L3745 -391C3740 -394 3734 -394 3729 -391C3724 -388 3721 -383 3721 -377L3721 -113ZM3928 -0L3928 -131L3978 -140L3978 -360L3928 -369L3928 -489L4099 -489L4099 -0L3928 -0Z"/><path fill="#FF1F8E" d="M3720 -113C3720 -107 3724 -101 3729 -98C3734 -95 3741 -95 3746 -98L3966 -231C3971 -234 3975 -239 3975 -245C3975 -251 3971 -256 3966 -259L3746 -392C3741 -395 3734 -395 3729 -392C3724 -389 3720 -383 3720 -377L3720 -113Z"/></svg></span>
     </div>
     <h1 class="tag">Trivia</h1>
     <span class="who"><span class="dot" id="statusDot"></span> <span id="statusText"></span></span>
     <span class="brk" aria-hidden="true"></span>
+    <!-- ONE SCREEN PER MOMENT (Jobs row 233, Dean 3 Dec 2026): the leaderboard panel's switch (Hide scores / Show scores on a
+         tablet, Scores on a phone) and the menu (Settings during a game, End game, Back to Play). -->
+    <button class="vp-hdrbtn vp-c233" type="button" id="boardToggle" aria-controls="sidePanel" aria-expanded="true">Hide scores</button>
+    <button class="vp-hdrbtn vp-c233 vp-menubtn" type="button" id="menuBtn" aria-controls="hostMenu" aria-expanded="false" aria-label="Menu: settings, end game, back to Play">&#9776;</button>
   </div>
   <div class="errbar" id="hostErrBar" role="alert" aria-live="assertive">
     <div class="einner">
@@ -288,6 +402,18 @@
     </div>
   </div>
 </header>
+<!-- THE MENU (Jobs row 233): what used to be the header's second row on a phone ("< Play" and End game), and, during a
+     game, the Settings box (placeSettings moves the same element, same ids and handlers, in here). End game is a press
+     and hold while a quiz is running (VPPressHold); with nothing running it is a plain tap, as before. -->
+<div class="vp-menu hidden" id="hostMenu" role="dialog" aria-modal="true" aria-label="Menu">
+  <div class="vp-menu-box">
+    <div class="vp-menu-head"><span class="vp-h" style="margin:0">Menu</span><button type="button" class="btn ghost" id="menuClose">Close</button></div>
+    <div id="menuSettingsSlot"></div>
+    <button class="btn ghost big" type="button" id="toAdsBtn" title="Finish and put the venue ads back on the TV">End game</button>
+    <p class="note vp-c" id="toAdsNote">Ends the quiz and puts your slides back on the TV. While a quiz is running, press and hold.</p>
+    <a class="vp-navlink" href="/app" title="Back to Play">&#8592; Play</a>
+  </div>
+</div>
 
 <div class="wrap">
 
@@ -437,8 +563,10 @@
         </div>
       </div>
 
-      <!-- right: players + leaderboard -->
-      <div>
+      <!-- right: players + leaderboard. On a tablet a panel the host can hide (boardToggle, remembered on the device); on a phone
+           during a game a sheet that the Scores button opens (Jobs row 233). -->
+      <div id="sidePanel" class="sidepanel">
+        <div class="sheet-head"><span class="vp-h" style="margin:0">Scores</span><button type="button" class="btn ghost" id="sheetClose">Close</button></div>
         <div class="panel" style="margin-bottom:20px">
           <div class="lbl" style="margin-bottom:0">Players <span class="mono vp-gold">(<span id="playerCount">0</span>)</span></div>
           <div class="players" id="playerList"></div>
@@ -480,6 +608,7 @@
 </div>
 <script src="/app/vendor/supabase-js-2.118.0.min.js"></script>
 <script src="/app/vp-ask.js"></script>
+<script src="/app/vp-presshold.js"></script>   <!-- press and hold to end (Jobs row 233, 3 Dec 2026) -->
 <script src="../vp-session.js"></script>
 <script src="../vp-setupuse.js"></script>
 <script src="../vp-setup-help.js"></script>
@@ -901,6 +1030,11 @@
     if(p) p.classList.toggle("is-live", live);
     if(document.body) document.body.classList.toggle("vp-live", live);
     if(hs) hs.open=!live;
+    /* ONE SCREEN PER MOMENT (Jobs row 233): during a game the same Settings box sits in the menu; back at setup it returns. */
+    var slot=$("menuSettingsSlot");
+    if(hs && slot && p){ if(live){ if(hs.parentNode!==slot) slot.appendChild(hs); } else if(hs.parentNode!==p){ p.insertBefore(hs, p.firstChild); } }
+    if(!live && document.body) document.body.classList.remove("sheet-open");
+    if(typeof paintPanel==="function") paintPanel();
   }
   function renderConsole(){
     try{ renderPaperSetup(); }catch(e){}
@@ -980,6 +1114,7 @@
       if(G.gameId!==gid || "final"!==st) return;
       el.textContent=VPWinPin.hostLine(pin); el.setAttribute("data-for", key);
       el.classList.toggle("hidden", !pin);
+      if(typeof paintEndPin==="function") paintEndPin();   // guarded: suites lift this function and run it alone
     });
   }
   function renderBoard(){
@@ -1028,8 +1163,11 @@
       (G.nextUp.image_url?'<div class="nuh" style="margin-top:6px">Picture question</div><img class="qimg-h thumb" alt="" src="'+esc(G.nextUp.image_url)+'" onerror="this.style.display=\'none\'">':'');
     return d;
   }
-  function renderRun(){
-    var body=$("runBody"); body.innerHTML="";
+  /* ONE SCREEN PER MOMENT (Jobs row 233): the moment is drawn as it always was, then its buttons go to the one bar at the
+     bottom of the window (dockBar), the main one at the bottom right. */
+  function renderRun(){ renderRunMoment(); dockBar(); }
+  function renderRunMoment(){
+    var body=$("runBody"); body.innerHTML=""; body.classList.remove("peeking");
     previewShow(!!G.finale && (G.status==="reveal" || G.status==="ended"));
     if(G.roundType==="pr" && G.pr) return renderPRRun(body);
     if(G.defer && renderPaperRun(body)) return;
@@ -1059,10 +1197,11 @@
         '<div class="qtext-h">'+esc(q.text)+'</div>';
       for(var i=0;i<q.options.length;i++){
         var correct=(i===q.correctIndex);
-        var o=el("div","opt"+(correct?" correct":""));
+        var o=el("div","opt"+(correct?" ans":""));   // hidden until the host holds to peek or reveals it (Jobs row 233)
         o.innerHTML='<span class="ol">'+LETTERS[i]+'</span><span class="otx">'+esc(q.options[i])+'</span>'+(correct?'<span class="ck">&#10003; correct</span>':'');
         w.appendChild(o);
       }
+      w.appendChild(peekStrip());
       body.appendChild(w);
       var rv=el("button","btn win big", G.defer ? "Close the question" : "Reveal answer"); rv.id="revealBtn"; rv.addEventListener("click", function(){ revealTap(rv); }); body.appendChild(rv);
       if(G.autoReveal && !G.defer){ var an=el("div","note",'The answer goes up by itself '+G.autoSecs+' seconds after the clock closes, or after every team is in. Tap Reveal twice to show it sooner.'); an.id="autoRevealNote"; an.style.margin="8px 0 0"; an.style.textAlign="center"; body.appendChild(an); }
@@ -1126,6 +1265,8 @@
         var sk=el("button","btn ghost finskip","Show the whole leaderboard now"); sk.id="finSkip";
         sk.addEventListener("click", finSkip); body.appendChild(sk);
       }
+      var pb=el("div","pinbig hidden"); pb.id="endPin"; body.appendChild(pb); paintEndPin();   // the winner check (Jobs row 233)
+      var top=endTop(); if(top) body.appendChild(top);
       if(!G.finale){
         var done=el("div","qwrap");
         done.innerHTML='<div class="qmeta"><span class="qn">Round finished</span></div>'+
@@ -1143,9 +1284,64 @@
   }
   /* Confirm on EVERY End round. Two of the three sat directly under Reveal answer with no
      confirm, so one fat finger in a dark pub ended the night for the room mid-question. */
-  function endBtn(label){ var b=el("button","btn ghost",label||"End round"); b.style.width="100%"; b.style.marginTop="10px"; b.addEventListener("click", function(){
+  /* PRESS AND HOLD TO END (Jobs row 233, Dean 3 Dec 2026): a hold of 1.5 s ends it (/app/vp-presshold.js); a tap never does.
+     A keyboard, switch or screen reader (a click with no pointer) gets the same "End the whole quiz now?" box as before. */
+  function endBtn(label){ var b=el("button","btn ghost",label||"End round"); b.style.width="100%"; b.style.marginTop="10px"; holdToEnd(b, function(){
     vpAsk("End the whole quiz now?\n\nThis finishes the round for the room. It cannot be undone.").then(function(ok){ if(ok) endEarly(); });
   }); return b; }
+  function holdToEnd(b, ask){
+    b.type="button";
+    if(!window.VPPressHold){ b.addEventListener("click", ask); return b; }
+    var words=(b.textContent||"").trim();
+    b.setAttribute("aria-label", words+": press and hold, or press Enter to confirm");
+    VPPressHold.attach(b, { label:words, done:function(){ endEarly(); }, ask:ask, hint:function(){ return $("holdHint"); } });
+    return b;
+  }
+  /* The bar: every button of the moment, in the order drawn, the main one last so it sits at the bottom right; a quiet one
+     (ghost) and the hold to end at its left. Nothing else moves. Rebuilt with the moment. */
+  function dockBar(){
+    var body=$("runBody"); if(!body) return;
+    var bar=el("div","vp-runbar"); bar.id="runBar";
+    var kids=[].slice.call(body.children);
+    for(var i=0;i<kids.length;i++){
+      var k=kids[i];
+      if(k.tagName==="BUTTON") bar.appendChild(k);
+      else if(k.classList && k.classList.contains("btnrow")){ while(k.firstChild) bar.appendChild(k.firstChild); body.removeChild(k); }
+    }
+    if(!bar.children.length) return;
+    var hint=el("div","vp-presshint","Hold the button to end the round"); hint.id="holdHint"; hint.setAttribute("aria-hidden","true");
+    bar.appendChild(hint);
+    body.appendChild(bar);
+  }
+  /* The answer stays hidden on the question until the host holds here (or presses Enter: shown for 4 s). */
+  function peekStrip(){
+    var d=el("div","peekstrip","Answer hidden. Hold here to peek."); d.id="peekBtn";
+    d.setAttribute("role","button"); d.setAttribute("tabindex","0");
+    function on(e){ if(e && e.preventDefault) e.preventDefault(); var b=$("runBody"); if(b) b.classList.add("peeking"); d.textContent="Let go to hide the answer."; }
+    function off(){ var b=$("runBody"); if(b) b.classList.remove("peeking"); d.textContent="Answer hidden. Hold here to peek."; }
+    d.addEventListener("pointerdown", on);
+    ["pointerup","pointercancel","pointerleave"].forEach(function(t){ d.addEventListener(t, off); });
+    d.addEventListener("contextmenu", function(e){ e.preventDefault(); });
+    d.addEventListener("keydown", function(e){ if(e.key==="Enter" || e.key===" "){ e.preventDefault(); on(); clearTimeout(d._t); d._t=setTimeout(off, 4000); } });
+    return d;
+  }
+  function paintEndPin(){
+    var pb=$("endPin"), rp=$("roundPin"); if(!pb) return;
+    var line=(rp && !rp.classList.contains("hidden")) ? (rp.textContent||"").trim() : "";
+    pb.innerHTML=line ? esc(line)+'<small>Winner check: the winner\'s phone shows the same PIN</small>' : "";
+    pb.classList.toggle("hidden", !line);
+  }
+  /* The top three, on the end of the game, so a phone sees who won without opening Scores. */
+  function endTop(){
+    var B=G.board||[]; if(!B.length) return null;
+    var box=el("div","endtop"), ranks=sharedRanks(B);
+    for(var i=0;i<Math.min(3,B.length);i++){
+      var row=el("div","brow-h"+(i===0?" top1":""));
+      row.innerHTML='<span class="rk">'+ranks[i]+'</span><span class="nm">'+esc(B[i].name)+'</span><span class="sc">'+B[i].points+'</span>';
+      box.appendChild(row);
+    }
+    return box;
+  }
 
   function updateLive(){
     var e=$("hAns"), c=$("hCd"), t=$("hTot"), w=$("hAnsWrap");
@@ -1653,7 +1849,7 @@
   function finTap(){ G.finAuto=false; finish(); }
   function endRoundBtn(){
     var endb=el("button","btn ghost big","End round");
-    endb.addEventListener("click", function(){
+    holdToEnd(endb, function(){
       vpAsk("End the whole quiz now?\n\nThis finishes the round for the room. It cannot be undone.").then(function(ok){ if(ok) endEarly(); });
     });
     return endb;
@@ -2846,17 +3042,49 @@
     try{ bcast({ t:"to_ads" }); }catch(e){}
     return live;
   }
+  /* END GAME, in the menu (Jobs row 233). While a quiz is running it is a press and hold (1.5 s); a keyboard, switch or
+     screen reader gets the "End the quiz and put the venue ads back on the TV?" box as before. Nothing running: one tap. */
   (function(){ var b=document.getElementById("toAdsBtn"); if(!b) return;
-    b.addEventListener("click", function(){
-      var live = G.status==="question" || G.status==="reveal" || G.status==="ready";
-      function toAds(){
-        endGameToAds();
-        b.textContent="Ads are back on";
-        setTimeout(function(){ b.textContent="End game"; }, 2500);
-      }
-      if(!live){ toAds(); return; }
-      vpAsk("End the quiz and put the venue ads back on the TV?\n\nThe round in progress will finish and every player will see \"thanks for playing\".").then(function(ok){ if(ok) toAds(); });
-    });
+    function liveNow(){ return G.status==="question" || G.status==="reveal" || G.status==="ready"; }
+    function say(t){ var x=b.querySelector(".vp-press-txt"); if(x) x.textContent=t; else b.textContent=t; }
+    function toAds(){
+      endGameToAds(); closeMenu();
+      say("Ads are back on");
+      setTimeout(function(){ say("End game"); }, 2500);
+    }
+    function ask(){ vpAsk("End the quiz and put the venue ads back on the TV?\n\nThe round in progress will finish and every player will see \"thanks for playing\".").then(function(ok){ if(ok) toAds(); }); }
+    if(window.VPPressHold){ VPPressHold.attach(b, { label:"End game", holding:liveNow, done:toAds, ask:ask }); b.setAttribute("aria-label","End game: press and hold while a quiz is running, or press Enter to confirm"); }
+    else b.addEventListener("click", function(){ if(!liveNow()){ toAds(); return; } ask(); });
+  })();
+  /* THE MENU AND THE LEADERBOARD PANEL (Jobs row 233). The panel's place is kept on this device (vpTriviaBoardPanel:
+     "shown" or "hidden", shown unless the host hid it; a browser that will not store it just shows it). */
+  function panelShown(){ try{ return localStorage.getItem("vpTriviaBoardPanel")!=="hidden"; }catch(e){ return true; } }
+  function savePanel(shown){ try{ localStorage.setItem("vpTriviaBoardPanel", shown ? "shown" : "hidden"); }catch(e){} }
+  function wideScreen(){ try{ return window.matchMedia("(min-width:768px)").matches; }catch(e){ return true; } }
+  function paintPanel(){
+    var cv=$("consoleView"), t=$("boardToggle"); if(!cv || !t) return;
+    var shown=panelShown();
+    cv.classList.toggle("board-hidden", wideScreen() && !shown);
+    if(wideScreen()){ t.textContent=shown ? "Hide scores" : "Show scores"; t.setAttribute("aria-expanded", shown ? "true" : "false"); }
+    else { t.textContent="Scores"; t.setAttribute("aria-expanded", document.body.classList.contains("sheet-open") ? "true" : "false"); }
+  }
+  function boardToggle(){
+    if(wideScreen()){ savePanel(!panelShown()); }
+    else document.body.classList.toggle("sheet-open");
+    paintPanel();
+  }
+  function openMenu(){ var m=$("hostMenu"), b=$("menuBtn"); if(!m) return; m.classList.remove("hidden"); if(b) b.setAttribute("aria-expanded","true"); var c=$("menuClose"); if(c) c.focus(); }
+  function closeMenu(){ var m=$("hostMenu"), b=$("menuBtn"); if(!m) return; m.classList.add("hidden"); if(b) b.setAttribute("aria-expanded","false"); }
+  (function(){
+    var t=$("boardToggle"); if(t) t.addEventListener("click", boardToggle);
+    var sc=$("sheetClose"); if(sc) sc.addEventListener("click", function(){ document.body.classList.remove("sheet-open"); paintPanel(); });
+    var mb=$("menuBtn"); if(mb) mb.addEventListener("click", openMenu);
+    var mc=$("menuClose"); if(mc) mc.addEventListener("click", closeMenu);
+    var m=$("hostMenu"); if(m) m.addEventListener("click", function(e){ if(e.target===m) closeMenu(); });
+    document.addEventListener("keydown", function(e){ if(e.key==="Escape"){ closeMenu(); document.body.classList.remove("sheet-open"); paintPanel(); } });
+    try{ window.matchMedia("(min-width:768px)").addEventListener("change", paintPanel); }catch(e){}
+    var sb=$("startBar"), cl=$("cancelLobbyBtn"); if(sb && cl) sb.insertBefore(cl, sb.firstChild);   // Close lobby at the bar's left, Start round at its right
+    paintPanel();
   })();
 })();
 </script>
