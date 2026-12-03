@@ -38,7 +38,7 @@ crypto = { subtle: { digest: function (a, b) { return Promise.resolve(fnv(new Ui
   importKey: function (f, raw) { return Promise.resolve({ k: fnv(new Uint8Array(raw), 2)[0] }); },
   sign: function (a, key, data) { return Promise.resolve(fnv(new Uint8Array(data), 3 + key.k).buffer); } },
   getRandomValues: function (a) { for (var i = 0; i < a.length; i++) a[i] = (i * 37 + 11) & 255; return a; }, randomUUID: function () { return '00000000-0000-4000-8000-000000000000'; } };
-(0, eval)(src + '\n;globalThis.__C = { FROM: VPA_PROSPECT_FROM, OFFER: VPA_OFFER_RATE, STANDARD: VPA_STANDARD_RATE };');
+(0, eval)(src + '\n;globalThis.__C = { FROM: typeof VPA_PROSPECT_FROM === \'undefined\' ? null : VPA_PROSPECT_FROM, OFFER: typeof VPA_OFFER_RATE === \'undefined\' ? 2.5 : VPA_OFFER_RATE, STANDARD: typeof VPA_STANDARD_RATE === \'undefined\' ? 3 : VPA_STANDARD_RATE };');
 var C = globalThis.__C;
 function drain() { if (typeof drainMicrotasks === 'function') for (var i = 0; i < 400; i++) drainMicrotasks(); }
 

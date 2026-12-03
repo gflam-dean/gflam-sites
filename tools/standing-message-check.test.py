@@ -183,6 +183,16 @@ au = [m for m in d['messages'] if m['id'] == 'autopilot_welcome']
 check('...and the HQ welcome, which does not name 28 February, is RED against it', au and all(m['reasons'] and '28 February' not in m['found']['offer_dates'] for m in [x for x in d['messages'] if x['id'] == 'hq_welcome']),
       [m['reasons'] for m in d['messages'] if m['id'] == 'hq_welcome'])
 
+# and WITHOUT one: vp-offer.js forDate(now) + SERVES decides (a bare Worker that defines nothing else, so only the offer is read)
+bare = os.path.join(TMP, 'bare')
+os.makedirs(os.path.join(bare, 'venueplay-backend', 'worker'))
+os.makedirs(os.path.join(bare, 'venueplay', 'app'))
+open(os.path.join(bare, 'venueplay', 'app', 'vp-offer.js'), 'w').write(open(os.path.join(ROOT, 'venueplay', 'app', 'vp-offer.js')).read())
+open(os.path.join(bare, 'venueplay-backend', 'worker', 'venueplay-api-FULL.js'), 'w').write('var nothing_here = 1;\n')
+code, d, text = run_on(smc.parse_when('2026-12-03'), tree=bare)
+check('a Worker with no offer in force of its own: vp-offer.js decides, and on 3 Dec 2026 its SERVES map makes December the JANUARY offer',
+      d['offer'].get('code') == 'OFFER-JAN-2027' and 'vp-offer.js' in d['offer'].get('source', '') and code == 3, (d['offer'], code))
+
 # extra messages (the day 30 / day 60 words): a list file
 xf = os.path.join(TMP, 'x.json')
 json.dump({'messages': [{'id': 'process_day30_text', 'channel': 'sms', 'with_email': True, 'text': "venueplay: Hi Nicole, just a reminder you haven't signed in yet. Your sign-in link: {link} We've emailed it too, check junk. Need help? Call 07 5228 3667. Opt out: {stop}"},
