@@ -102,7 +102,8 @@ READ_OK = {
     'tools/stripe-fields-detector.test.py': 'docstring says no subprocess; the word is the only hit',
     'tools/touring-lock.test.py': 'project refs are strings compared to files; no connection',
     'tools/standing-message-check.test.py': 'runs jsc on tools/standing-message-render.js (no network in jsc) and python3 on its own --mac-child with every socket refused; the socket words are a fake Mac file checking that refusal (INBOX 1051)',
-    'tools/trivia-library-813.test.py': 'subprocess runs venueplay-backend/tools/check-trivia.py (stdlib only) on a library file',
+    'tools/audit-a2-live-lint.test.py': 'the socket functions are REPLACED at the top with ones that record and raise (the suite proves --dir makes no network call); http.client.HTTPSConnection is replaced by a fake that records headers; the only child process is jsc reading vp-offer.js (4 Dec audit tools)',
+    'tools/trivia-library-813.test.py':'subprocess runs venueplay-backend/tools/check-trivia.py (stdlib only) on a library file',
 }
 
 # --- judging ---------------------------------------------------------------------------------------------------
