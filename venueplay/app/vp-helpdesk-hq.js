@@ -153,11 +153,30 @@
       body: "Hi {first_name},\n\nGreat to hear it's all sorted. I'll close this one off now. If anything else comes up, just reply to this email and it'll come straight back to us.\n\nCheers," }
   ];
 
-  /* Which saved replies a ticket is offered, and whether the support line may go to it: a venue, or
-     one that might be (a VenuePlay ticket about a venue, a bill or a sale). The same rule as the
-     Worker's helpPhoneAllowed and the email signature. */
+  /* Which saved replies a ticket is offered, and whether the support line may go to it. The same rule as the
+     Worker's helpPhoneAllowed and the email signature (helpSignatureHtml).
+     THE PHONE LINE IS ON BY DEFAULT (INBOX 1063, Dean 3 Dec 2026: Hotel Cecil's ticket 1069, a venue filed as
+     General, went without it: "venue emails should have the phone by default"). Every VenuePlay ticket carries
+     it: Venue support, Accounts, Sales AND General, whoever sent it, a sender we do not know included. Left out
+     only for Player support (a player: the phone menu sends players to voicemail) and PartyPlay (no line).
+     A Player support ticket stays without it even when it names a venue: a player's ticket carries the venue
+     they PLAYED at (t.venue_id), which says nothing about who wrote it. A venue filed as Player support by
+     mistake is moved with Kind, and the hint under the reply box says so. */
   function audienceFor(t) { return t.brand === "partyplay" ? "partyplay" : t.category === "patron_support" ? "player" : "venue"; }
-  function phoneOk(t) { return t.brand !== "partyplay" && ["venue_support", "accounts", "sales"].indexOf(t.category) !== -1; }
+  function phoneOk(t) { return t.brand !== "partyplay" && t.category !== "patron_support"; }
+  /* Why the line is left out, under the reply box: empty when it goes in. Never "a player ticket" for a venue. */
+  function phoneWhyNot(t) {
+    if (phoneOk(t)) return "";
+    if (t.brand === "partyplay") return "This is a PartyPlay ticket, so the support phone line cannot go in it.";
+    return "This is a Player support ticket, so the support phone line cannot go in it. If a venue sent it, change Kind to Venue support under Ticket details and save.";
+  }
+  /* Review 1063 (3 Dec 2026): a General ticket with no venue matched may be a player (hello@ is where privacy.html
+     sends a player to delete their profile, and hello@ is filed General). Its automatic acknowledgement already
+     went without the phone line; Dean's reply still carries it, so the reply box says how to keep it out. */
+  function kindHint(t) {
+    if (t.brand === "partyplay" || t.category !== "general" || t.venue_id) return "";
+    return "No venue is matched to this ticket. If a player sent it, change Kind to Player support under Ticket details and save, so the support phone line stays out of your reply.";
+  }
   function hasPhone(s) { return String(s || "").replace(/\D/g, "").indexOf("752283667") !== -1 || /\btel:/i.test(String(s || "")); }
   var FILLIN = /\{[a-z][a-z_]{1,24}\}/;
   function fillReply(text, t, ctx) {
@@ -174,7 +193,7 @@
   }
 
   /* For tools/test-help-saved-replies.js, which runs these against the migration's rows. Nothing secret. */
-  root.VPHelpdeskReplies = { SEED: SEED, fillReply: fillReply, audienceFor: audienceFor, phoneOk: phoneOk, hasPhone: hasPhone };
+  root.VPHelpdeskReplies = { SEED: SEED, fillReply: fillReply, audienceFor: audienceFor, phoneOk: phoneOk, hasPhone: hasPhone, phoneWhyNot: phoneWhyNot, kindHint: kindHint };
 
   /* ---- the Worker ---- */
   function token() {
@@ -392,7 +411,9 @@
         'Steps move themselves up when they fix more, once each has about 20 answers; a pinned step stays where it is.</div></div>' +
       '<div id="hwBox"></div></div>';
     host.appendChild(p);
-    $("hdSecs").addEventListener("click", function (e) { var b = e.target.closest("button[data-sec]"); if (b) section(b.getAttribute("data-sec")); });
+    /* "Tickets" while a ticket is open goes back to the list, the same as "Back to tickets" (INBOX 1064(2), Dean 3 Dec
+       2026: it did nothing). */
+    $("hdSecs").addEventListener("click", function (e) { var b = e.target.closest("button[data-sec]"); if (!b) return; var n = b.getAttribute("data-sec"); if (n === "tickets" && S.open) leaveTicket(); section(n); });
     $("hdViews").addEventListener("click", function (e) { var b = e.target.closest("button[data-view]"); if (!b) return; S.view = b.getAttribute("data-view"); draw(); });
     $("hdfQ").addEventListener("input", function () { S.q = this.value; draw(); });
     $("hdfMore").addEventListener("click", function () { var m = $("hdfMoreBox"); m.classList.toggle("hidden"); this.textContent = m.classList.contains("hidden") ? "More filters" : "Fewer filters"; });
@@ -474,6 +495,9 @@
     }).join("") : '<div class="hdempty">' + hdEsc(S.q ? "No tickets match that search." : none) + "</div>";
   }
   function done(msg) { var d = $("hdDone"); if (!d) return; d.textContent = msg; d.classList.toggle("hidden", !msg); }
+  /* Leave an open ticket for the list: Back in history when the ticket pushed an entry (so the phone's Back does not
+     land on it again), else straight to the list. "Back to tickets" and the Tickets tab both use this. */
+  function leaveTicket() { if (root.history && root.history.state && root.history.state.hd) { try { root.history.back(); return; } catch (e) {} } backToList(false); }
   function backToList(fromPop) {
     S.open = null;
     $("hdTicket").classList.add("hidden"); $("hdTicket").innerHTML = "";
@@ -534,7 +558,7 @@
                 mine.map(function (r, i) { return '<option value="' + i + '">' + hdEsc(r.title) + "</option>"; }).join("") + "</select></div>" +
               '<textarea id="hdtReply" placeholder="Type your reply, or pick a saved reply above"' + (t.contact_email ? "" : " disabled") + "></textarea>" +
               '<div class="hdhint">' + (t.contact_email ? "Goes to " + hdEsc(t.contact_email) + " from " + hdEsc(from) + ", signed with your name." : "") +
-                (phoneOk(t) ? "" : " This is a " + (t.brand === "partyplay" ? "PartyPlay" : "player") + " ticket, so the support phone line cannot go in it.") + "</div>" +
+                (phoneOk(t) ? "" : " " + hdEsc(phoneWhyNot(t))) + (kindHint(t) ? " " + hdEsc(kindHint(t)) : "") + "</div>" +
               '<div class="hdacts"><button class="btn pink" id="hdtReplyClose"' + (t.contact_email && t.status !== "closed" ? "" : " disabled") + ">Send and close</button>" +
                 '<button class="btn ghost" id="hdtReplyGo"' + (t.contact_email ? "" : " disabled") + ">Send</button></div>" +
             "</div>" +
@@ -576,7 +600,7 @@
         "</div>";
       $("hdtStatus").value = t.status; $("hdtCat").value = t.category; $("hdtPri").value = t.priority; $("hdtBrand").value = t.brand;
       tvFill(t, $("hdTv"));   // row 208: the venue's TV, filled when the read answers; nothing on an error
-      $("hdBack").addEventListener("click", function () { if (root.history.state && root.history.state.hd) { try { root.history.back(); return; } catch (e) {} } backToList(false); });
+      $("hdBack").addEventListener("click", leaveTicket);
       $("hdPast").addEventListener("click", function (e) { var b = e.target.closest("[data-no]"); if (b) openTicket(null, b.getAttribute("data-no"), true); });
       $("hdMode").addEventListener("click", function (e) {
         var b = e.target.closest("button[data-mode]"); if (!b) return; var m = b.getAttribute("data-mode");
