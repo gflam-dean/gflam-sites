@@ -430,8 +430,12 @@ function hrefs(html) { var out = [], re = /href="([^"]+)"/g, m; while ((m = re.e
   var OCT29 = Date.UTC(2026, 9, 29, 9, 0, 0), NOV1 = Date.UTC(2026, 9, 31, 14, 30, 0);   // 7pm 29 Oct; 12:30am 1 Nov, Brisbane
   var o1 = vpaProspectOffer(LIVE, 'OFFER-NOV-2026', OCT29);
   check('29 Oct, the reply came from the /offer-nov campaign: OFFER-NOV-2026, "while the November offer runs"', o1.code === 'OFFER-NOV-2026' && !o1.error && vpaOfferMonthPhrase(o1.code) === 'while the November offer runs', o1);
-  var o2 = vpaProspectOffer(LIVE, '', OCT29);
-  check('29 Oct, no code sent: this month\'s (OFFER-OCT-2026, the monthly code before the state one), never March', o2.code === 'OFFER-OCT-2026' && vpaOfferMonthPhrase(o2.code) === 'while the October offer runs', o2);
+  /* RE-PINNED, row 1050 (Dean 3 Dec 2026): no code sent = the offer IN FORCE (offer-lists/offer-calendar.json, copied as
+     VPA_OFFER_IN_FORCE): from 10 Oct the outreach carried /offer-nov, so 29 Oct is November (was October); before 10 Oct
+     it is the month's own code, the monthly OFFER- one before the state one. Never March. */
+  var o2 = vpaProspectOffer(LIVE, '', OCT29), o2b = vpaProspectOffer(LIVE, '', Date.UTC(2026, 9, 5, 0, 0, 0));
+  check('29 Oct, no code sent: the offer in force (OFFER-NOV-2026), never March; 5 Oct: this month\'s OFFER-OCT-2026, the monthly code before the state one',
+    o2.code === 'OFFER-NOV-2026' && vpaOfferMonthPhrase(o2.code) === 'while the November offer runs' && o2b.code === 'OFFER-OCT-2026', [o2, o2b]);
   var o3 = vpaProspectOffer(LIVE, 'OFFER-OCT-2026', NOV1);
   check('1 Nov, the campaign\'s October code has ended: November\'s instead, and HQ is told why', o3.code === 'OFFER-NOV-2026' && /has ended/.test(o3.warning || ''), o3);
   check('a code never listed is refused; a code-shaped word that is not a code is refused', /not one of our offers/.test(vpaProspectOffer(LIVE, 'OFFER-APR-2027', OCT29).error || '') && /not an offer code/.test(vpaProspectOffer(LIVE, 'MARCH', OCT29).error || ''));

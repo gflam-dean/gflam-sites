@@ -9145,8 +9145,10 @@ function vpaProspectBingo(state, entityType) {
    day it is listed to the end of its month), so a prospect set up on 29 October was told "while the
    March offer runs". The offer is the one THE CAMPAIGN THEY REPLIED TO carried: the autopilot sends
    that campaign's code as offer_code (OFFER-NOV-2026 for the /offer-nov link), and it must be a code
-   that is listed and live. Nothing sent (HQ's form): the code for THIS month in Brisbane, never a later
-   one. vpaProspectOffer is the one place that choice is made; the phrase only words it. */
+   that is listed and live. Nothing sent (HQ's form, a self sign-up, a resend): the offer IN FORCE today
+   (vpaOfferInForce, row 1050), never the calendar month's when a later offer is being sold, and never a
+   code a campaign named that ends before the one in force. vpaProspectOffer is the one place that choice
+   is made; the phrase only words it. */
 const VPA_MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 function vpaCodeMonth(code) {
   const m = /-([A-Z]{3})-(20\d\d)$/.exec(String(code || '').trim().toUpperCase());
@@ -9158,19 +9160,49 @@ function vpaCodeMonth(code) {
 function vpaProspectOffer(env, raw, nowMs) {
   const now = nowMs == null ? Date.now() : nowMs;
   const live = vpaLiveCodes(env, now);
+  const inForce = vpaOfferInForce(env, now);
   const want = String(raw == null ? '' : raw).trim().toUpperCase();
   let warning = null;
   if (want) {
     if (!/^[A-Z]{2,8}-[A-Z]{3}-20\d\d$/.test(want) || !vpaCodeMonth(want)) return { error: 'offer_code ' + want.slice(0, 40) + ' is not an offer code (like OFFER-NOV-2026).' };
-    if (live.indexOf(want) !== -1) return { code: want };
+    /* Never LESS than the offer in force (row 1050): the campaign's own code when it runs at least as long, else the one in force. */
+    if (live.indexOf(want) !== -1) return { code: (inForce && vpaOfferStartDeadlineMs(inForce) > vpaOfferStartDeadlineMs(want)) ? inForce : want };
     const listed = (env.FOUNDING_CODES || '').split(',').map(function (c) { return c.trim().toUpperCase(); }).indexOf(want) !== -1;
     if (!listed) return { error: 'offer_code ' + want + ' is not one of our offers. Leave it out to use this month\'s.' };
-    warning = 'Their campaign\'s offer (' + want + ') has ended, so their email names this month\'s offer instead.';
+    warning = 'Their campaign\'s offer (' + want + ') has ended, so their email names the offer running now instead.';
   }
+  return { code: inForce, warning: warning };
+}
+/* THE OFFER IN FORCE (row 1050, Dean 3 Dec 2026). HQ's "Set up a prospect" on 3 Dec gave OFFER-DEC-2026 ("Sign in by 31
+   December") while every campaign since 11 Nov, the /offer-dec page and Instantly email 4 offer OFFER-JAN-2027 ("before 31
+   January"): Dean, 10 Nov, "use a January code for what we're starting to send tomorrow". The calendar month is not the
+   offer. VPA_OFFER_IN_FORCE is the calendar: from that Brisbane day, that code is the offer being sold (the rows are the Mac's
+   ~/venue-enrich/offer-lists/offer-calendar.json, 'from' and code, which offer-rollover and ramp-new-leads read). It is a COPY of
+   VPOffer.IN_FORCE in venueplay/app/vp-offer.js (a Worker cannot load the site's file); tools/test-offer-start-deadline.js
+   section 11 holds the two equal and runs both functions over every day from October to April.
+   vpaOfferInForce: the latest calendar row whose day has come, while its code is live (listed and inside its month), or
+   this month's live code, whichever ends LATER (this month's OFFER- code before a state one); null when neither is live.
+   A new campaign month = a new row here AND in vp-offer.js, the same day WRITTEN_FOR moves. */
+const VPA_OFFER_IN_FORCE = [
+  { from: '2026-10-10', code: 'OFFER-NOV-2026' },
+  { from: '2026-11-10', code: 'OFFER-DEC-2026' },
+  { from: '2026-11-11', code: 'OFFER-JAN-2027' },
+  { from: '2027-01-07', code: 'OFFER-FEB-2027' },
+  { from: '2027-02-01', code: 'OFFER-MAR-2027' }
+];
+function vpaOfferInForce(env, nowMs) {
+  const now = nowMs == null ? Date.now() : nowMs;
+  const live = vpaLiveCodes(env, now);
   const b = new Date(now + 10 * 3600 * 1000);   // Brisbane, UTC+10 all year
+  const today = b.toISOString().slice(0, 10);
   const here = live.filter(function (c) { const cm = vpaCodeMonth(c); return cm && cm.y === b.getUTCFullYear() && cm.m === b.getUTCMonth(); });
   here.sort(function (a, c) { return (c.indexOf('OFFER-') === 0) - (a.indexOf('OFFER-') === 0); });   // the monthly OFFER- code before a state one
-  return { code: here[0] || null, warning: warning };
+  let cal = null;
+  VPA_OFFER_IN_FORCE.forEach(function (r) { if (r.from <= today && live.indexOf(r.code) !== -1) cal = r.code; });
+  const month = here[0] || null;
+  if (!cal) return month;
+  if (!month) return cal;
+  return vpaOfferStartDeadlineMs(cal) > vpaOfferStartDeadlineMs(month) ? cal : month;
 }
 function vpaOfferMonthPhrase(code) {
   const cm = vpaCodeMonth(code);
@@ -9394,7 +9426,7 @@ async function vpaRenderProspectWelcome(env, o) {
   /* THE OFFER IN THE WELCOME (Dean, 7 Nov 2026): their offer code's sign-in date decides it. While that day has not
      passed, the email offers $2.50 IF they sign in by it ("Your free month starts the first time you sign in. Sign in by
      30 November to keep $2.50 a player."); after it, the standard rate. A code with no date: whether an offer is open. */
-  const offerCode = o.offerCode !== undefined ? o.offerCode : vpaProspectOffer(env).code;   // a welcome booked before offer_code existed: this month's
+  const offerCode = o.offerCode !== undefined ? o.offerCode : vpaProspectOffer(env).code;   // a welcome booked before offer_code existed: the offer in force
   const signinBy = vpaOfferDayWords(offerCode);
   /* {{offer_deadline}} is the bare day in the new words ("Sign in by {{offer_deadline}} to keep"). The template on Pages
      before this release used the same token for a whole sentence; this Worker goes up first (CLAUDE.md), so until Pages
@@ -9914,7 +9946,7 @@ async function vpaResendProspectWelcome(env, actor, venue, f, which, b, json) {
   const scr = await vpbReadScreen(env, venue.id);
   const slides = scr.ok ? (scr.row && Array.isArray(scr.row.slides) ? scr.row.slides.length : 0) : (parseInt(setup.slides, 10) || parseInt(last.slides, 10) || 0);
 
-  // The offer they were set up on, or this month's once it has ended.
+  // The offer they were set up on, or the offer in force once it has ended (or when it runs longer: row 1050).
   const code0 = setup.offer_code !== undefined ? setup.offer_code : last.offerCode;
   let offer = vpaProspectOffer(env, code0);
   if (offer.error) offer = vpaProspectOffer(env);
