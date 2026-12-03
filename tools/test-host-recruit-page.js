@@ -1,4 +1,5 @@
-/* THE HOST RECRUIT PAGE, venueplay/hosts.html (Jobs row 269, rebuilt 26 Nov 2026 on origin/main).
+/* THE HOST RECRUIT PAGE, venueplay/hosts.html (Jobs row 269, rebuilt 26 Nov 2026 on origin/main; text matched to the
+   host emails v2 and the host sign-up, 30 Nov 2026: one host price, buttons to /host-signup).
    Reads the page and the files it leans on. No network, no Chrome. Run from the repo root:  jsc tools/test-host-recruit-page.js */
 var bad = 0, ran = 0;
 function check(n, c, saw) { ran++; if (c) print('  ok   ' + n); else { bad++; print('  FAIL ' + n + (saw !== undefined ? '   saw: ' + String(typeof saw === 'string' ? saw : JSON.stringify(saw)).slice(0, 200) : '')); } }
@@ -10,12 +11,18 @@ var SHOWN = H.replace(/<!--[\s\S]*?-->/g, '').replace(/<style[\s\S]*?<\/style>/g
 var TEXT = SHOWN.replace(/<[^>]+>/g, ' ');
 var NOCOMMENT = H.replace(/<!--[\s\S]*?-->/g, '');
 
-section('1. No price, no offer, no phone number, no internal notes on a public page');
-check('no dollar figure, percentage or cents on the page', !/\$\s?\d|\d\s?%|\bcents?\b|\d+c a team/i.test(TEXT + ' ' + NOCOMMENT.replace(/<style[\s\S]*?<\/style>/g, '').replace(/<script[\s\S]*?<\/script>/g, '').replace(/<svg[\s\S]*?<\/svg>/g, '')));
-check('no "free", "price", "per team", "per player" or "pay" wording on the page', !/\bfree\b|\bprices?\b|per team|per player|a team a|\bpays?\b|\bcosts?\b/i.test(TEXT.replace(/\bPricing\b/g, '').replace(/We pay our respects/, '')));
+section('1. One host price (as set: $2.50 a team a month), no offer, no phone number, no internal notes on a public page');
+var PRICED = TEXT + ' ' + NOCOMMENT.replace(/<style[\s\S]*?<\/style>/g, '').replace(/<script[\s\S]*?<\/script>/g, '').replace(/<svg[\s\S]*?<\/svg>/g, '');
+var PRICES = PRICED.match(/\$\s?[\d.,]+[^.<"]*/g) || [];
+check('every dollar figure on the page (text and meta) is "$2.50 a team a month"', PRICES.length >= 3 && PRICES.every(function (p) { return /^\$2\.50 a team a month/.test(p); }), PRICES);
+check('the weekly figure is only "under 60 cents a team a week", and there is no percentage', (PRICED.match(/\bcents?\b/gi) || []).length === (PRICED.match(/under 60 cents a team a week/g) || []).length && /under 60 cents a team a week/.test(TEXT) && !/\d\s?%|\d+c a team/i.test(PRICED));
+check('the cost section says both games are in, a team on one phone is one, and the venue pays nothing for the host\'s nights', /<p class="cost">\$2\.50 a team a month, with trivia and musical bingo both included\. That's under 60 cents a team a week\. A team on one phone counts as one\. The venue pays nothing for your nights\.<\/p>/.test(H));
+check('the meta description carries the same price line', /<meta name="description" content="[^"]*Trivia and musical bingo for hosts, \$2\.50 a team a month\.">/.test(H));
+check('no "free", "per team", "per player", "discount", "trial" or "offer" wording on the page', !/\bfree\b|per team|per player|discount|\btrial\b|\boffer\b|\bpays? (?!nothing)/i.test(TEXT.replace(/\bPricing\b/g, '').replace(/We pay our respects/, '')));
 check('no phone number (a landline or a mobile) anywhere on the page', !/\b0[2-478][\s-]?\d{4}[\s-]?\d{4}\b|\b04\d{2}[\s-]?\d{3}[\s-]?\d{3}\b|\+61/.test(H));
-check('the page source (comments too) carries no price, no name of the owner and no open question', !/\$2|\$3|2\.50|\bDean\b|open question/.test(H));
-check('no em dash anywhere', H.indexOf('—') < 0 && H.indexOf('&mdash;') < 0);
+var COMMENTS = (H.match(/<!--[\s\S]*?-->/g) || []).join(' ');
+check('the page comments carry no price, no name of the owner and no open question', !/\$\d|2\.50|\bcents\b|\bDean\b|open question/i.test(COMMENTS) && !/\bDean\b|open question/.test(H));
+check('no em dash or en dash anywhere', H.indexOf('\u2014') < 0 && H.indexOf('&mdash;') < 0 && H.indexOf('\u2013') < 0 && H.indexOf('&ndash;') < 0);
 check('no .dev or workers.dev address', !/\.dev\b/.test(H));
 check('the name is always lowercase venueplay in the words people read', !/VenuePlay|Venueplay|VENUEPLAY/.test(TEXT));
 check('the word "roster" is not used', !/roster/i.test(H));
@@ -24,7 +31,7 @@ section('2. Every link is our own, or a social page we already use');
 var hrefs = (NOCOMMENT.match(/href="[^"]*"/g) || []).map(function (h) { return h.slice(6, -1); });
 var abs = hrefs.filter(function (h) { return /^https?:/.test(h); });
 check('every absolute link is https on venueplay.com.au, our Facebook or our Instagram, or Google Fonts', abs.every(function (h) { return /^https:\/\/(venueplay\.com\.au\/|www\.facebook\.com\/people\/VenuePlay\/61589892656207\/|www\.instagram\.com\/venueplay\/|fonts\.googleapis\.com|fonts\.gstatic\.com)/.test(h); }), abs);
-check('the only mail address is hello@venueplay.com.au (the help desk intake)', (NOCOMMENT.match(/mailto:[^"]*/g) || []).every(function (m) { return /^mailto:hello@venueplay\.com\.au(\?subject=Tell%20us%20about%20your%20nights)?$/.test(m); }) && /mailto:hello@venueplay\.com\.au/.test(H));
+check('the only mail address is hello@venueplay.com.au (the help desk intake)', (NOCOMMENT.match(/mailto:[^"]*/g) || []).every(function (m) { return /^mailto:hello@venueplay\.com\.au$/.test(m); }) && /mailto:hello@venueplay\.com\.au/.test(H));
 check('support@ and sales@ are not on the page', !/support@|sales@|accounts@/.test(H));
 check('no link to /see-a-night (it is a 301 to /quick since 14 Nov)', !/see-a-night/.test(NOCOMMENT) && /^\/see-a-night\s+\/quick\s+301$/m.test(REDIR));
 var anchors = hrefs.filter(function (h) { return /^\/#/.test(h); });
@@ -33,26 +40,35 @@ var pages = ['/play', '/help', '/privacy', '/terms'];
 check('the site pages it links exist as files', pages.every(function (p) { try { rd('venueplay' + p + '.html'); return true; } catch (e) { return false; } }) && hrefs.indexOf('/privacy') >= 0 && hrefs.indexOf('/terms') >= 0);
 check('the venue log in button goes to the real sign-in page, which exists', hrefs.indexOf('/app/index.html') >= 0 && rd('venueplay/app/index.html').length > 1000);
 
-section('3. The call to action is a host route, never the venue sign-up');
+section('3. The call to action is the host sign-up, never the venue sign-up');
 var ctas = (NOCOMMENT.match(/<a [^>]*class="btn btn-primary"[^>]*>[^<]*<\/a>/g) || []);
-check('two primary buttons (top and bottom), both "Tell us about your nights"', ctas.length === 2 && ctas.every(function (a) { return />Tell us about your nights</.test(a); }), ctas.length);
-check('both are a mailto to hello@ with the subject "Tell us about your nights"', ctas.every(function (a) { return /href="mailto:hello@venueplay\.com\.au\?subject=Tell%20us%20about%20your%20nights"/.test(a); }));
+check('two primary buttons (top and bottom), both "Sign up as a host" to /host-signup', ctas.length === 2 && ctas.every(function (a) { return a === '<a class="btn btn-primary" href="/host-signup">Sign up as a host</a>'; }), ctas);
+check('no "Tell us about your nights" mailto is left from the page before host sign-up', !/Tell us about your nights|Tell%20us/.test(H));
+var SIGNUP = null; try { SIGNUP = rd('venueplay/host-signup.html'); } catch (e) {}
+if (SIGNUP === null) print('  NOTE venueplay/host-signup.html is not in this tree: this page must ship in the same release as the host sign-up (queue/host-signup-on-235), or its buttons are a dead link');
+check('if the host sign-up page is in this tree, it is the host sign-up and it is noindex like this page', SIGNUP === null || (/Sign up as a host/.test(SIGNUP) && /<meta name="robots" content="noindex/.test(SIGNUP)));
 check('no link to /quick (it is a venue sign-up: venue name, prospect account) and no quick-game label or config on this page', !/\/quick/.test(NOCOMMENT) && !/data-vpq|vp-quick/.test(NOCOMMENT));
 check('the header button says Log in (a host signs in at the same place as a venue)', /<a class="btn btn-ghost" href="\/app\/index\.html">Log in<\/a>/.test(H) && !/Venue log in/.test(H));
-check('step 1 does not point at a link that is not there', !/link below/.test(TEXT) && /Tap Send this to your venue above/.test(H));
+check('step 1 is the host signing up with a mobile, and no step points at a link that is not there', !/link below/.test(TEXT) && /<li><b>Sign up with your mobile\.<\/b> A text code and you're in\.<\/li>/.test(H) && /<li><b>Tell us your venues\.<\/b> We set each one up with you, then you pick the games and your team count\.<\/li>/.test(H));
+check('the venue-adds-the-host path stays, with its own Send this to your venue button beside it', /<div class="also">\s*<p>Hosting at a venue that wants its own venueplay account\? It can join and add you on its account, then switch your Hosted by card on\.<\/p>\s*<button class="btn btn-ghost" type="button" id="shareVenue2">Send this to your venue<\/button>/.test(H));
 
 section('4. The share button');
 check('the shared link is the home page on our own domain', /var LINK="https:\/\/venueplay\.com\.au\/\?utm_source=host&utm_medium=share&utm_campaign=hosts-page"/.test(H));
 check('the home page signup reads those utm tags', /utm_source/.test(SUB) && /utm_campaign/.test(SUB));
 check('the share text speaks as the host to the venue', /text:"Trivia and musical bingo on your TV, run from my phone\./.test(H));
-check('a failure says what to do, in a status line a screen reader announces', /id="shareNote" role="status" hidden/.test(H) && /Send your venue venueplay\.com\.au instead\./.test(H));
+check('a failure says what to do, in a status line a screen reader announces, for both buttons', /id="shareNote" role="status" hidden/.test(H) && /id="shareNote2" role="status" hidden/.test(H) && /Send your venue venueplay\.com\.au instead\./.test(H));
+check('both share buttons are wired, each to its own status line', /wire\(document\.getElementById\("shareVenue"\), document\.getElementById\("shareNote"\)\);/.test(H) && /wire\(document\.getElementById\("shareVenue2"\), document\.getElementById\("shareNote2"\)\);/.test(H));
 
 section('5. The words are true today');
 check('the builder says questions play in a random order', /Questions play in a random order on the night/.test(BUILDER) && /Questions play in a random order on the night/.test(H));
-check('the page promises nothing about a host plan, a price, an app, a payout or a list of players', !/host plan|payout|commission|earn|revenue|guarantee|app store|download the app/i.test(TEXT));
+check('the page promises nothing about a payout, an app or a list of players', !/payout|commission|earn|revenue|guarantee|app store|download the app/i.test(TEXT));
+check('the question count is 37,000+ (the site figure), on the hero and the questions card, and no other count', (TEXT.match(/37,000\+ questions/g) || []).length === 2 && !/\b(?!37,000)\d{1,3},\d{3}\+? questions/.test(TEXT));
+check('the one-login card says one login covers every venue you run (no venue-adds-you-once left beside the sign-up steps)', /<h3>One login, every venue<\/h3><p>One login covers every venue you run\./.test(H) && !/Each venue adds you once/.test(H));
+check('the new card: your games, your login, worded as built (start only from your login, never locked or greyed)', /<h3>Your games, your login<\/h3><p>At each venue you pick trivia, musical bingo or both, and set your team count\. Those games start only from your login\.<\/p>/.test(H) && !/\blocked\b|greyed/i.test(TEXT));
+check('the team count answer: up any time, down from the next bill', /<summary>Can I change my team count\?<\/summary><div class="a">Yes\. Raise it any time\. A lower count starts from your next bill\.<\/div>/.test(H));
 check('it never calls a host a cost, and the host is the hero', !/no host|replace.*host|host.*cost/i.test(TEXT) && /You're the reason people come back on trivia night/.test(H));
 check('trivia is named before musical bingo', TEXT.indexOf('Trivia and musical bingo') >= 0 && !/Musical bingo and trivia/.test(TEXT));
-check('"Hosted by" says the venue switches it on', /\(the venue switches it on\)/.test(H));
+check('"Hosted by" says the host adds it, and only a venue that adds a host switches it on', /on the TV during your games, so the room knows whose night it is\. You add them yourself\./.test(H) && !/\(the venue switches it on\)/.test(H) && /switch your Hosted by card on/.test(H));
 check('the page makes no claim about what player details are collected, held or handed over', !/collect|marketing list|held on the side|handed over|opt-in|postcode|last name|first name|belongs? to that venue|player data|player details are|only ever/i.test(TEXT.replace(/Where can I read how player details are handled\?/, '')));
 check('the one player-details FAQ only points at the privacy page, which exists', /<summary>Where can I read how player details are handled\?<\/summary><div class="a">Our <a href="\/privacy">privacy page<\/a> explains it\.<\/div>/.test(H) && !/Do I keep the players/.test(H) && (function () { try { return rd('venueplay/privacy.html').length > 1000; } catch (e) { return false; } })());
 check('the gear answer is the home page FAQ wording (a smart TV with a browser, a streaming stick, or an HDMI cable)', H.indexOf('A screen, an internet connection, and a way to get the display onto that screen: a smart TV with a browser, a streaming stick, or an HDMI cable from a laptop or tablet all work.') > 0 && INDEX.indexOf('A screen, an internet connection, and a way to get the display onto that screen: a smart TV with a browser, a streaming stick, or an HDMI cable from a laptop or tablet all work.') > 0 && !/Does the venue need new gear/.test(H) && !/runs on the TV the venue already has/.test(TEXT));

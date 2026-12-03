@@ -5,7 +5,7 @@
 <meta name="robots" content="noindex,nofollow">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Run trivia nights with venueplay | For trivia hosts</title>
-<meta name="description" content="For trivia hosts: you bring the questions and the room, venueplay puts it on the TV, teams answer on their phones and the scores are done for you.">
+<meta name="description" content="For trivia hosts: you bring the questions and the room, venueplay puts it on the TV, teams answer on their phones and the scores are done for you. Trivia and musical bingo for hosts, $2.50 a team a month.">
 <meta property="og:title" content="Your night. Your mic. We'll do the marking.">
 <meta property="og:description" content="Run trivia and musical bingo nights on venueplay: the TV, the phones and the scoring done for you.">
 <meta property="og:type" content="website">
@@ -26,10 +26,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Hanken+Grotesk:wght@400;500;700;800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
-<!-- THE HOST PAGE (Jobs row 269). For trivia hosts only, never mixed into the venue pages, no phone number.
-     EVERY CLAIM IS TRUE ON main TODAY: phone sign-in, one login across the venues that add you, Hosted by
-     (the venue switches it on), our nights or your own questions, trivia + musical bingo. No offer, no price:
-     add a price or plan section only once it is built and approved. -->
+<!-- THE HOST PAGE (Jobs row 269; text matched to the host emails v2, 30 Nov 2026). For trivia hosts only, never
+     mixed into the venue pages, no phone number. noindex and linked from nowhere until host sign-up is switched on.
+     It sells the HOST PLAN (one price, trivia + musical bingo, the venue pays nothing for the host's nights) and its
+     buttons go to /host-signup, which answers "not switched on" until the billing Worker's HOST_SIGNUP setting is on.
+     Every claim is a row in the claims table of host-emails-v2-30nov.md (venue-enrich reports): a claim that slips
+     there comes off this page too. The price here is the only one: change it only with the emails. -->
 <style>
   :root{--ink:#0A0A0B;--ink-2:#121214;--ink-3:#17171B;--pink:#FF1F8E;--white:#FFFFFF;--muted:#9A9AA4;--muted-2:#8E8E98;
     --line:rgba(255,255,255,0.08);--line-2:rgba(255,255,255,0.14);--glow:rgba(255,31,142,0.55);--maxw:1120px;
@@ -90,6 +92,9 @@
   .q[open] summary::after{content:"\2212"}
   .q .a{margin-top:10px;color:var(--muted);font-size:var(--fs-base);max-width:64ch}
   .q .a a{color:var(--pink);display:inline-block;min-height:44px;line-height:44px}
+  .also{margin-top:22px;max-width:760px;display:flex;flex-wrap:wrap;align-items:center;gap:14px 20px}
+  .also p{color:var(--muted);font-size:var(--fs-base);flex:1 1 300px}
+  .cost{font-size:var(--fs-md);color:#D8D8DD;font-weight:500;max-width:60ch}
   .closer{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:var(--fs-lg);line-height:1.35;text-align:center;max-width:36ch;margin:0 auto}
   footer{border-top:1px solid var(--line);padding:54px 0 64px;margin-top:40px}
   .foot{display:flex;justify-content:space-between;align-items:center;gap:28px;flex-wrap:wrap}
@@ -136,9 +141,9 @@
   <div class="wrap">
     <p class="label">For trivia hosts</p>
     <h1>Your night. Your mic. <span class="accent">We'll do the marking.</span></h1>
-    <p class="lede">You bring the questions, the jokes and the room. venueplay puts it all on the TV, teams answer on their phones and the scores are done for you.</p>
+    <p class="lede">You bring the questions, the jokes and the room. venueplay puts it all on the TV, teams answer on their phones and the scores are done for you. Trivia and musical bingo, 37,000+ questions ready.</p>
     <div class="hero-cta">
-      <a class="btn btn-primary" href="mailto:hello@venueplay.com.au?subject=Tell%20us%20about%20your%20nights">Tell us about your nights</a>
+      <a class="btn btn-primary" href="/host-signup">Sign up as a host</a>
       <button class="btn btn-ghost" type="button" id="shareVenue">Send this to your venue</button>
     </div>
     <p class="hero-note" id="shareNote" role="status" hidden></p>
@@ -154,9 +159,10 @@
     </div>
     <div class="grid">
       <div class="card"><h3>Sign in with your mobile</h3><p>A text code and you're in. No password to remember on a busy night.</p></div>
-      <div class="card"><h3>One login, every venue</h3><p>Each venue adds you once. Pick the venue on your phone when you walk in.</p></div>
-      <div class="card"><h3>Hosted by you, on the TV</h3><p>Your name, and your logo if you add one, on the screen during your nights (the venue switches it on), so the room knows whose night it is.</p></div>
-      <div class="card"><h3>Our questions or yours</h3><p>Run one of our ready-made nights, or add your own questions. Questions play in a random order on the night, and the ones you write are saved to the venue you write them at.</p></div>
+      <div class="card"><h3>One login, every venue</h3><p>One login covers every venue you run. Pick the venue on your phone when you walk in.</p></div>
+      <div class="card"><h3>Your games, your login</h3><p>At each venue you pick trivia, musical bingo or both, and set your team count. Those games start only from your login.</p></div>
+      <div class="card"><h3>Hosted by you, on the TV</h3><p>Your name, and your logo if you add one, on the TV during your games, so the room knows whose night it is. You add them yourself.</p></div>
+      <div class="card"><h3>Our questions or yours</h3><p>Run a ready-made night from 37,000+ questions, or add your own. Questions play in a random order on the night, and the ones you write are saved to the venue you write them at.</p></div>
       <div class="card"><h3>Trivia and musical bingo</h3><p>Both from the same phone, on the TV the venue already has.</p></div>
       <div class="card"><h3>Scores done for you</h3><p>Teams answer on their phones and the leaderboard updates itself. Phones are marked for you.</p></div>
     </div>
@@ -169,11 +175,24 @@
       <h2 class="sec-title">How it works</h2>
     </div>
     <ol class="steps">
-      <li><b>Your venue joins venueplay.</b> Tap Send this to your venue above, or just tell them about venueplay.</li>
-      <li><b>They add you on their account.</b> Your name and mobile. You get a text to sign in.</li>
+      <li><b>Sign up with your mobile.</b> A text code and you're in.</li>
+      <li><b>Tell us your venues.</b> We set each one up with you, then you pick the games and your team count.</li>
       <li><b>Run your night.</b> Open the host screen on your phone and the TV follows you.</li>
     </ol>
-    <!-- No price on this page until it is approved and built. -->
+    <div class="also">
+      <p>Hosting at a venue that wants its own venueplay account? It can join and add you on its account, then switch your Hosted by card on.</p>
+      <button class="btn btn-ghost" type="button" id="shareVenue2">Send this to your venue</button>
+    </div>
+    <p class="hero-note" id="shareNote2" role="status" hidden></p>
+  </div>
+</section>
+
+<section class="sec" id="cost">
+  <div class="wrap narrow">
+    <div class="sec-head">
+      <h2 class="sec-title">What it costs</h2>
+    </div>
+    <p class="cost">$2.50 a team a month, with trivia and musical bingo both included. That's under 60 cents a team a week. A team on one phone counts as one. The venue pays nothing for your nights.</p>
   </div>
 </section>
 
@@ -183,6 +202,7 @@
       <h2 class="sec-title">Questions</h2>
     </div>
     <details class="q"><summary>Where can I read how player details are handled?</summary><div class="a">Our <a href="/privacy">privacy page</a> explains it.</div></details>
+    <details class="q"><summary>Can I change my team count?</summary><div class="a">Yes. Raise it any time. A lower count starts from your next bill.</div></details>
     <details class="q"><summary>What does the venue need?</summary><div class="a">A screen, an internet connection, and a way to get the display onto that screen: a smart TV with a browser, a streaming stick, or an HDMI cable from a laptop or tablet all work. Teams play on their own phones, with no app to download.</div></details>
     <details class="q"><summary>I run nights at a few venues. Do I need a login at each?</summary><div class="a">No. One login covers every venue that adds you, and your Hosted by card follows you to each one.</div></details>
     <details class="q"><summary>Who do I ask if I'm stuck?</summary><div class="a">Email <a href="mailto:hello@venueplay.com.au">hello@venueplay.com.au</a> and we'll help.</div></details>
@@ -193,7 +213,7 @@
   <div class="wrap">
     <p class="closer">You're the reason people come back on trivia night. venueplay just makes the night easier to run.</p>
     <div class="hero-cta center">
-      <a class="btn btn-primary" href="mailto:hello@venueplay.com.au?subject=Tell%20us%20about%20your%20nights">Tell us about your nights</a>
+      <a class="btn btn-primary" href="/host-signup">Sign up as a host</a>
     </div>
   </div>
 </section>
@@ -223,7 +243,8 @@
      (utm, /app/vp-subscribe.js reads the three tags from the query). The phone's own share sheet where there
      is one, else the link is copied. A failure says what to do (only errors are shown). */
   var LINK="https://venueplay.com.au/?utm_source=host&utm_medium=share&utm_campaign=hosts-page";
-  var btn=document.getElementById("shareVenue"), note=document.getElementById("shareNote");
+  function wire(btn, note){
+  if(!btn || !note) return;
   function say(t){ note.textContent=t; note.hidden=false; }
   btn.addEventListener("click", function(){
     if(navigator.share){
@@ -237,6 +258,10 @@
     }
     say("Send your venue this link: venueplay.com.au");
   });
+  }
+  /* Two buttons, one under the hero and one beside "Already hosting at a venue on venueplay?", each with its own status line. */
+  wire(document.getElementById("shareVenue"), document.getElementById("shareNote"));
+  wire(document.getElementById("shareVenue2"), document.getElementById("shareNote2"));
 })();
 </script>
 </body>
