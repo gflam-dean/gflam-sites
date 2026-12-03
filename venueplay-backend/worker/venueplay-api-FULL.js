@@ -3542,6 +3542,7 @@ async function vpaAutopilotHelpReply(request, env, json) {
   if (facts.staff_replies) return json({ error: 'Someone has already replied on this ticket, so nothing was sent.', answered: true }, 409);
   if (t.status === 'closed') return json({ error: 'The ticket is closed, so nothing was sent.', closed: true }, 409);
   if (t.contact_typed) return json({ error: 'The address on this ticket was typed in by HQ, so the autopilot does not send to it.' }, 409);
+  if (helpReplyRefusal(t)) return json({ error: helpReplyRefusal(t), instantly_alert: true }, 409);   // INBOX 1059
   if (!t.contact_email || !HELP_EMAIL_RE.test(String(t.contact_email))) return json({ error: 'This ticket has no email address to reply to.' }, 400);
   const body = helpText(b.body);
   if (body.length < 80) return json({ error: 'The reply is missing or too short.' }, 400);
@@ -3549,7 +3550,7 @@ async function vpaAutopilotHelpReply(request, env, json) {
   if (/[\u2014\u2013]/.test(body)) return json({ error: 'The reply has a long dash in it.' }, 400);
   const leftIn = HELP_FILLIN_RE.exec(body);
   if (leftIn) return json({ error: 'Fill in ' + leftIn[0] + ' before sending.' }, 400);
-  const signer = helpSigner(env, b.signer);
+  const signer = helpSigner(env, b.signer, t.brand);
   const sentFrom = await helpSendTicketReply(env, t, body, signer, 'Prospect autopilot, signed ' + helpShownSigner(body, signer), '', null);   // the name the email SHOWS: the next reply's "wrote:" says the same
   if (!sentFrom) return json({ error: 'The email did not send, so nothing was recorded.' }, 502);
   if (t.status === 'new' || t.status === 'open') {
@@ -7480,6 +7481,11 @@ async function vpaProspectEmailsAttach(env, p, nowMs) {
   p.resend_draft = { reason: reason, label: 'DRAFT FOR DEAN', to: addr, address_ok: reason !== 'bounced' || !badAddr, text: vpaResendDraftText(reason, first),
     why: reason === 'bounced' ? 'The email to ' + addr + ' bounced.' + (badAddr ? ' Change their email in Edit details first.' : '') : 'Their welcome went ' + vpaBneDateWords(Date.parse(d.welcome_at)) + ' and the link was never opened.' };
 }
+/* True when a line of the words is a sign-off naming Dean: "Dean", "Dean Tindale", "- Dean", "Thanks, Dean", "Cheers Dean."
+   A sentence that mentions Dean ("edited by Dean") is not a sign-off. */
+function vpaSignsOffDean(text) {
+  return String(text || '').split('\n').some((l) => /^\s*(?:[-~]\s*)?(?:(?:cheers|thanks|thank you|regards|kind regards|best|best wishes|all the best|warm regards|talk soon|speak soon)[,!.]?\s+)?dean(?:\s+tindale)?\s*[.,!]?\s*$/i.test(l));
+}
 /* POST /admin/prospect/resend-draft (owner | accounts) { venue_id, decision: 'yes' | 'no', text? }: the Yes / No (and Edit, as
    changed words with Yes) on a resend draft. It sends only on a tap, and checks again that the draft still stands. */
 async function vpaProspectResendDraft(request, env, json) {
@@ -7505,6 +7511,12 @@ async function vpaProspectResendDraft(request, env, json) {
   if (/[\u2014\u2013]/.test(text) || /VenuePlay/.test(text)) return json({ error: 'The email must have no long dash, and venueplay in lowercase.' }, 400);
   let authUserId = null;
   try { const pr = await vpaSelect(env, 'vp_prospects', 'venue_id=eq.' + encodeURIComponent(venueId) + '&select=auth_user_id&limit=1'); authUserId = pr && pr[0] && pr[0].auth_user_id; } catch (_) {}
+  /* NEVER SIGNED DEAN BY SOMEONE ELSE (review of 1058, 3 Dec 2026): the words as they will GO (vpaNudgeSignoff replaces the
+     name after "Cheers,") must not sign off as Dean unless the HQ login pressing Yes is Dean's. An edit like "Thanks,\nDean"
+     or a P.S. after the name is refused, nothing sent. Dean's own Yes is unchanged. */
+  if (vpaSignsOffDean(vpaNudgeSignoff(text, 'X')) && helpFirstName(actor.label) !== 'Dean') {
+    return json({ error: 'These words are signed Dean, and you are not Dean. Sign with your own name, or end on "Cheers," and we add it. Nothing was sent.', signs_dean: true }, 400);
+  }
   const r = await vpaSendSigninLink(env, authUserId, venueId, { hqCap: true, nudge: text, subject: 'Your venueplay is ready when you are' });
   await vpaAudit(env, actor, r.ok ? 'prospect_resend_draft_sent' : 'prospect_resend_draft_refused', 'venue:' + venueId,
     { name: p.name, to: r.to || undefined, reason: r.ok ? p.resend_draft.reason : r.reason, edited: (b.text != null && String(b.text).trim() !== p.resend_draft.text) || undefined });
@@ -26949,6 +26961,63 @@ function helpIsInstantlyLead(mail) {
   if (!/^notifications@([a-z0-9-]+\.)*instantly\.ai$/.test(from)) return false;
   return /positive reply|sales opportunity|interested/i.test(String(mail.title || '') + '\n' + String(mail.text || '').slice(0, 2000));
 }
+/* AN INSTANTLY ALERT IS AN FYI, NEVER A CONVERSATION (INBOX 1059, 3 Dec 2026: ticket #1070, Tottenham Hotel). The ticket's
+   contact is Instantly's robot (notifications@nt1.instantly.ai), so HQ's Reply box would have emailed Instantly, not the
+   venue. The venue is answered in Instantly or through the autopilot's action email (the prospect autopilot owns every cold
+   reply). So: no reply from the help desk may go to ANY instantly.ai / instantly.com address (helpReplyRefusal, checked by
+   helpAdminReply, vpaAutopilotHelpReply and, last of all, helpSendTicketReply itself), the ticket carries an FYI note
+   naming the lead (helpInstantlyFyiNote), and HQ shows that note in place of the Reply box (vp-helpdesk-hq.js). The
+   ticket is still made and still buzzes as a sales lead (Dean, 3 Nov 2026), and the autopilot still closes it once the
+   lead is answered (vpaAutopilotHelpSolve reads its contact as Instantly's address). */
+const HELP_INSTANTLY_DOMAINS = ['instantly.ai', 'instantly.com'];
+/* The bare address, as the domain test needs it (review of 1059, 3 Dec 2026): 'Instantly <x@nt1.instantly.ai>' is the
+   address inside the brackets, and a trailing dot ('x@instantly.ai.', which HELP_EMAIL_RE lets through) is dropped. */
+function helpBareAddress(addr) {
+  let a = String(addr || '').trim().toLowerCase();
+  const br = /<([^<>]*)>\s*$/.exec(a);
+  if (br) a = br[1].trim();
+  return a.replace(/\.+$/, '');
+}
+function helpIsInstantlyAddress(addr) {
+  const a = helpBareAddress(addr);
+  const at = a.lastIndexOf('@');
+  if (at < 1) return false;
+  const dom = a.slice(at + 1);
+  return HELP_INSTANTLY_DOMAINS.some((d) => dom === d || dom.slice(-(d.length + 1)) === '.' + d);
+}
+/* The lead an Instantly alert is about: the address in "<lead> may have sent a positive reply", else the first address in
+   the subject, then the first lines, that is not Instantly's and not ours. '' when none. OURS includes the cold mailboxes
+   (review of 1059: an alert body that lists harry@venueplaytrivia.com.au first named our own cold box as "the lead"):
+   HELP_OWN_DOMAINS, VPA_OUR_MAIL_DOMAINS, and any domain named for our brands (venueplaytrivia, venueplaymusicalbingo,
+   getpartyplay and the next one bought). */
+function helpOurAddress(e) {
+  const dom = helpDomainOf(helpBareAddress(e));
+  if (!dom) return false;
+  return helpOnDomain(dom, HELP_OWN_DOMAINS) || helpOnDomain(dom, VPA_OUR_MAIL_DOMAINS)
+    || /(^|\.)(get)?(venueplay|partyplay)[a-z0-9-]*\.(com\.au|net\.au|com|net|online)$/.test(dom);
+}
+function helpInstantlyLeadEmail(subject, text) {
+  const ok = (e) => e && !helpIsInstantlyAddress(e) && !helpOurAddress(e);
+  const m = /([a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+)\s+may have sent a positive reply/i.exec(String(subject || ''));
+  if (m && ok(m[1].toLowerCase())) return m[1].toLowerCase();
+  const all = (String(subject || '') + '\n' + String(text || '').slice(0, 4000)).toLowerCase().match(/[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+/g) || [];
+  for (const e of all) if (ok(e.replace(/\.+$/, ''))) return e.replace(/\.+$/, '');
+  return '';
+}
+const HELP_INSTANTLY_FYI = 'Instantly alert, not the venue: ';
+function helpInstantlyFyiNote(lead) {
+  return HELP_INSTANTLY_FYI + (lead ? lead + ' replied to a cold email. ' : 'a lead replied to a cold email. ')
+    + 'Reply to them in Instantly or through the autopilot action email. The help desk cannot reply on this ticket: it would go to Instantly.';
+}
+/* Why a help desk reply on this ticket must not be sent, or '' when it may. */
+function helpReplyRefusal(t) {
+  if (t && helpIsInstantlyAddress(t.contact_email)) {
+    const lead = helpInstantlyLeadEmail(t.subject, t.message);
+    return 'This ticket is an Instantly alert: a reply here would go to Instantly, not the venue. Reply to '
+      + (lead || 'the lead') + ' in Instantly or through the autopilot action email. Nothing was sent.';
+  }
+  return '';
+}
 function helpBrandForAddress(addr) {
   return /@([a-z0-9-]+\.)*partyplay\.com\.au$/i.test(String(addr || '').trim()) ? 'partyplay' : 'venueplay';
 }
@@ -27037,7 +27106,14 @@ function helpBareSubject(s) {
 function helpNameCaps(s) {
   return String(s || '').replace(/(^|[\s'-])([a-z])/g, (m, pre, c) => pre + c.toUpperCase());
 }
+/* A ROLE IS NOT A NAME (review of 1058, 3 Dec 2026): an HQ login labelled 'admin' signed its replies "Admin". These words
+   are refused as a first name, so helpAdminReply answers need_name (as for an email address) and nothing is sent. */
+const HELP_ROLE_WORDS = ['admin', 'administrator', 'root', 'hq', 'owner', 'staff', 'superuser', 'sysadmin'];
 function helpFirstName(label) {
+  const n = helpFirstWord(label);
+  return HELP_ROLE_WORDS.indexOf(n.toLowerCase()) === -1 ? n : '';
+}
+function helpFirstWord(label) {
   const l = helpLine(label, 40);
   return /^\p{L}[\p{L}'\u2019 -]{1,39}$/u.test(l) ? helpNameCaps(l.split(/\s+/)[0]) : '';
 }
@@ -27056,8 +27132,14 @@ function helpDisplayName(label) {
   return (helpTeamName(label) || helpFirstName(label)).replace(/venueplay/gi, 'venueplay');
 }
 /* FIRST NAME ONLY (Dean, 5 Nov 2026: "Kind regards, Kayla"): the sign-off and the signature's name line never carry a surname. */
-function helpSigner(env, label) {
-  return helpDisplayName(label) || helpDisplayName((env && env.HELP_SIGNER) || 'Dean') || 'Dean';
+/* NEVER DEAN BY DEFAULT (Dean, 3 Dec 2026, INBOX 1058): when there is no name to sign with, the reply is signed by the
+   TEAM of the ticket's brand, "The venueplay team" (PartyPlay: "The PartyPlay team"), never a person. A person's first
+   name only when the sender is known: the HQ login's own label (helpAdminReply refuses a login with no name) or the
+   signer the autopilot names. So Dean's own HQ reply still signs "Dean"; nobody else's ever does by default. The old
+   HELP_SIGNER Worker setting is no longer read: a setting must not be able to put a person's name back as the default. */
+function helpTeamSigner(brand) { return brand === 'partyplay' ? 'The PartyPlay team' : 'The venueplay team'; }
+function helpSigner(env, label, brand) {
+  return helpDisplayName(label) || helpTeamSigner(brand);
 }
 /* THE EARLIER MESSAGES UNDER EVERY REPLY (Dean, 5 Nov 2026), newest first, like an email client: the customer's messages and
    our earlier replies, never an internal note or a status change. The ticket's own first message is the oldest. About the
@@ -27448,14 +27530,22 @@ async function helpVenueName(env, venueId) {
    From to VenuePlay hello@, and a reply on a PartyPlay accounts ticket must come from PartyPlay
    accounts. Returns true when Resend took it (accepted, not delivered: see vpaSendEmail). */
 async function helpSendEmail(env, m) {
-  if (!env.RESEND_API_KEY || !m.to) return false;
+  return (await helpSendEmailId(env, m)).ok;
+}
+/* The same send, with Resend's id for the email when Resend gave one (INBOX 1059: kept for each reply, so a reply that
+   "never arrived" can be looked up in Resend by its id). A missing or unreadable id is null; the send still counts. */
+async function helpSendEmailId(env, m) {
+  if (!env.RESEND_API_KEY || !m.to) return { ok: false, id: null };
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { 'Authorization': 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json' },
     body: JSON.stringify({ from: m.from, reply_to: m.reply_to, to: [m.to], subject: m.subject, html: m.html,
                            text: m.text || helpPlainFromHtml(m.html), headers: m.headers || undefined }),
   });
-  return !!(res && res.ok);
+  if (!(res && res.ok)) return { ok: false, id: null };
+  let id = null;
+  try { const j = await res.json(); id = (j && typeof j.id === 'string' && j.id.length <= 100) ? j.id : null; } catch (_) {}
+  return { ok: true, id: id };
 }
 
 /* THE STAFF ALERT, on every ticket that did not start in HQ. Subject: [venueplay] or [PartyPlay]
@@ -28121,11 +28211,13 @@ function helpEmailCard(pp, inner, foot, title, preheader) {
 /* The email the contact gets, in the ticket's own brand and card (helpEmailCard). Transactional, so
    it carries the ABN and a way to reach us (as venueplay/emails/*.html do); the reference is in the
    subject so their reply threads back. */
+/* No signer: helpSignatureHtml prints the TEAM of the ticket's brand ("The venueplay team" / "The PartyPlay team"), never a
+   person (INBOX 1058, 3 Dec 2026: the old fallback here was 'Dean'). */
 function helpReplyHtml(ticket, body, replyTo, signer, thread) {
   const pp = ticket.brand === 'partyplay';
   const ref = helpRef(ticket.reply_token);
   return helpEmailCard(pp,
-    '<div style="white-space:pre-wrap">' + helpLinkify(helpHtml(body)) + '</div>' + helpSignatureHtml(ticket, signer || 'Dean', replyTo, helpSignsOff(body), helpSignsOffNamed(body)) + helpThreadHtml(thread),
+    '<div style="white-space:pre-wrap">' + helpLinkify(helpHtml(body)) + '</div>' + helpSignatureHtml(ticket, signer || '', replyTo, helpSignsOff(body), helpSignsOffNamed(body)) + helpThreadHtml(thread),
     'Ticket ' + ticket.ticket_no + (ref ? ' (ref ' + ref + ')' : '') + '. To add anything, just reply to this email.<br>' + helpBrandFooter(pp) + '.',
     'Ticket ' + ticket.ticket_no);
 }
@@ -28339,16 +28431,22 @@ async function helpAcknowledge(env, t) {
    subject so their answer threads back onto the ticket, and the reply kept as a note so HQ sees it.
    Returns the Reply-To it went from, or '' when Resend did not take it (then nothing is recorded). */
 async function helpSendTicketReply(env, t, body, signer, authorLabel, authorExtra, authorId) {
+  if (helpReplyRefusal(t)) return '';   // INBOX 1059: never to Instantly, whoever calls (the routes say why first)
   const to = String(t.contact_email || '').toLowerCase();
   const f = helpFromFor(t.category, t.brand, env);
   const subj = (helpStaffWrote(t) ? '' : helpBareSubject(t.subject).replace(/^(re|fw|fwd):\s*/i, '')) || 'Your request';   // a staff title never goes out
   const thread = await helpThreadFor(env, t).catch(() => []);
-  const ok = await helpSendEmail(env, { to: to, from: f.from, reply_to: f.reply_to,
+  const sent = await helpSendEmailId(env, { to: to, from: f.from, reply_to: f.reply_to,
     subject: 'Re: ' + helpLine(subj, 150) + ' ' + helpReplyTag(t),
     html: helpReplyHtml(t, body, f.reply_to, signer, thread) });
-  if (!ok) return '';
-  await vpaInsert(env, 'vp_help_ticket_notes', { ticket_id: t.id, kind: 'reply', body: body,
-    author: authorLabel + ' (from ' + f.reply_to + ' to ' + to + (authorExtra || '') + ')', author_id: authorId || null }, false);
+  if (!sent.ok) return '';
+  const note = await vpaInsert(env, 'vp_help_ticket_notes', { ticket_id: t.id, kind: 'reply', body: body,
+    author: authorLabel + ' (from ' + f.reply_to + ' to ' + to + (authorExtra || '') + ')', author_id: authorId || null }, true);
+  /* THE RESEND ID OF EACH REPLY (INBOX 1059). vp_help_ticket_notes has no column for it (migration 106: no JSON detail), so
+     until a resend_id column is added (PROPOSED, builds/row-1058-1059-2dec.md) it is kept as one audit row per reply,
+     action help_reply_sent, target "help_note:<the reply note's id>": HQ > Audit finds it by the note. Never costs the reply. */
+  await vpaAudit(env, { actorId: authorId || null, label: helpLine(authorLabel, 120) || 'help desk' }, 'help_reply_sent',
+    'help_note:' + ((note && note.id) || 'unknown'), { ticket_no: t.ticket_no || null, resend_id: sent.id, to_domain: helpDomainOf(to).slice(0, 120) });
   return f.reply_to;
 }
 const HELP_REPLY_GAP_HOURS = 12;
@@ -28382,6 +28480,8 @@ async function helpAdminReply(request, env, json) {
   const t = await helpFindTicket(env, g.body.id);
   if (!t) return json({ error: 'That ticket is not there any more.' }, 404);
   if (!t.contact_email) return json({ error: 'This ticket has no email address to reply to. Add a note instead.' }, 400);
+  const refusal = helpReplyRefusal(t);   // INBOX 1059: an Instantly alert is never answered by email from here
+  if (refusal) return json({ error: refusal, instantly_alert: true, lead_email: helpInstantlyLeadEmail(t.subject, t.message) || null }, 409);
   /* SIGNED BY A PERSON, BY FIRST NAME (Dean, 5 Nov 2026): no name on the HQ login, no send, and no fallback to a team name. */
   if (!helpFirstName(g.admin.label)) return json({ error: 'Add your name to your profile first, so your reply can be signed with it. Nothing was sent.', need_name: true }, 400);
   const body = helpText(g.body.body);
@@ -28420,7 +28520,7 @@ async function helpAdminReply(request, env, json) {
         + ' One reply a day: add anything new to the next one. Send this one anyway?', already_replied: true, last_at: last > 0 ? new Date(last).toISOString() : null, address: to }, 409);
     }
   }
-  const sentFrom = await helpSendTicketReply(env, t, body, helpSigner(env, g.admin.label),
+  const sentFrom = await helpSendTicketReply(env, t, body, helpSigner(env, g.admin.label, t.brand),
     g.admin.label, (t.contact_typed && g.admin.role !== 'owner' ? ', typed address confirmed' : '') + (g.body.send_anyway === true ? ', sent anyway after a recent reply' : ''), g.admin.actorId);
   if (!sentFrom) return json({ error: 'The email did not send, so nothing was recorded. Try again in a minute.' }, 502);
   const f = { reply_to: sentFrom };
@@ -29568,6 +29668,11 @@ async function helpTicketFromEmail(env, to, mail) {
     return { action: 'junk', ticket_no: t.ticket_no, why: junk, alerted: loud };
   }
   await helpAnnounce(env, t, await helpVenueName(env, venueId));
+  /* INBOX 1059: an Instantly alert gets its FYI note (the lead, and where to answer them); HQ shows it in place of Reply. */
+  if (instantlyLead) {
+    await vpaInsert(env, 'vp_help_ticket_notes', { ticket_id: t.id, kind: 'change',
+      body: helpInstantlyFyiNote(helpInstantlyLeadEmail(mail.title, mail.text)), author: 'Help desk' }, false).catch(() => null);
+  }
   if (prospectUnknown) { await helpAckSkipped(env, t, contact.email, 'prospect_unknown'); return { action: 'ticket', ticket_no: t.ticket_no }; }
   // A new ticket by email is acknowledged too; a reply on one is not. Instantly's robot is not thanked:
   // helpAcknowledge refuses every instantly.ai address itself (helpRobotAddress, 9 Nov 2026), one place for it.
