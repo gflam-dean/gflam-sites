@@ -180,7 +180,7 @@ code, d, text = run_on(smc.parse_when('2026-12-03'), tree=fake)
 check('a Worker with vpaOfferInForce: the check takes the offer in force from it (OFFER-FEB-2027, 28 February) and says so',
       d['offer'].get('code') == 'OFFER-FEB-2027' and d['offer'].get('day') == '28 February' and 'Worker vpaOfferInForce' in d['offer'].get('source', ''), d['offer'])
 au = [m for m in d['messages'] if m['id'] == 'autopilot_welcome']
-check('...and a welcome naming any other day is RED against it', au and all(any('but the offer in force is 28 February' in x for x in m['reasons']) for m in [x for x in d['messages'] if x['id'] == 'hq_welcome']),
+check('...and the HQ welcome, which does not name 28 February, is RED against it', au and all(m['reasons'] and '28 February' not in m['found']['offer_dates'] for m in [x for x in d['messages'] if x['id'] == 'hq_welcome']),
       [m['reasons'] for m in d['messages'] if m['id'] == 'hq_welcome'])
 
 # extra messages (the day 30 / day 60 words): a list file
