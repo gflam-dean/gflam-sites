@@ -2104,6 +2104,25 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
     if (q.mode === "card") return { label: q.kind === "prospect" ? "Add your card and come back" : "Add a card and come back",
       note: pl + " at " + money(q.rate) + " a player" + (disc ? "" : (", " + q.monthly + " a month")) + (q.kind === "prospect" || disc ? "" : (", " + q.today + " today")) + "." + same + until };
     var c = q.card || {}, cw = (c.brand ? (c.brand.charAt(0).toUpperCase() + c.brand.slice(1)) : "Card") + (c.last4 ? " ending " + c.last4 : "");
+    /* A BILL STILL OWING FROM BEFORE (Dean, 2 Dec 2026, INBOX 1032): said, with each month and amount, BEFORE they tap.
+       Coming back pays it first. Plain and friendly: never a block, never "call us" (builds/row-failed-card-2dec.md). */
+    var ow = q.owing && q.owing.count ? q.owing : null;
+    /* "Paused, bill owing" words (INBOX 1033, review S4): never "left", "cancelled" or "ended". */
+    if (ow){
+      var owe = "There is " + ow.total + " still owing on your last " + (ow.count === 1 ? "bill" : (ow.count + " bills")) + " (" +
+        ow.bills.map(function(b){ return b.month + ": " + b.amount; }).join(", ") + "). ";
+      var safe = " If a payment does not go through, your plan does not start and nothing else is charged.";
+      if (q.mode === "pay_old") return { owing: true, label: "Pay the " + ow.total + " from before",
+        note: owe + "Pay it on Stripe\u2019s secure page with any card, then come back to this page to start again: " + pl + " at " + money(q.rate) + " a player" + (disc ? "" : (", " + q.monthly + " a month")) + "." + same + until };
+      /* TODAY'S TOTAL BEFORE THE TAP (review F2): the bill AND the first month are charged in this one tap, so the button
+         says the total and the note splits it. A kept discount the Worker could not put an exact figure on (an exact half
+         cent): no total is claimed, and the words say plainly that the first month is charged in the same tap. */
+      var first = disc ? q.first_month : q.today;
+      if (!q.today_total || !first) return { owing: true, label: "Pay the " + ow.total + " owing and come back on " + cw,
+        note: owe + "Coming back pays that first, then your first month in the same tap on " + cw + ", less your discount. " + pl + " at " + money(q.rate) + " a player." + safe + same + until };
+      return { owing: true, label: "Pay " + q.today_total + " today and come back on " + cw,
+        note: owe + "Coming back pays that first, then your first month: " + q.today_total + " today on " + cw + " (" + ow.total + (ow.count === 1 ? " for the bill owing" : " for the bills owing") + " and " + first + " for your first month" + (disc ? " with your discount)." : "), then " + q.monthly + " a month.") + " " + pl + " at " + money(q.rate) + " a player." + safe + same + until };
+    }
     if (disc) return { label: "Come back on " + cw,
       note: pl + " at " + money(q.rate) + " a player, less your discount, charged now for your first month." + same + until };
     return { label: "Come back: " + q.today + " today on " + cw,
@@ -2119,16 +2138,25 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
   /* One tap: the button does what the quote said. A card page (a first card, or a card that was refused) is Stripe's,
      opened in this tab; a card already held restarts here and the page reloads its account. Disabled while it runs,
      so a double tap sends one request (and the Worker would charge once anyway). */
+  var RESTART_UNCONFIRMED = "We could not confirm that just now. Please refresh this page in a minute to see where it is up to before trying again. A bill is never charged twice.";
   function restartTap(btn, note, vid, after){
     if (btn.disabled) return;
     btn.disabled = true; var was = btn.textContent; btn.textContent = "One moment\u2026"; note.classList.remove("err");
     api("/account/restart", { venue_id: vid }).then(function(r){
+      /* The bill from before (INBOX 1032): no card saved, so its own Stripe page; or the card was not accepted for it,
+         so the words say what happened (nothing else charged, the plan not started) and the button opens that page. */
+      if (r && r.pay_url && /^https:\/\/invoice\.stripe\.com\//.test(r.pay_url)){
+        if (r.mode === "pay_old" && !r.old_bill_failed){ window.location.href = r.pay_url; return; }
+        btn.disabled = false; btn.textContent = "Pay it with another card"; btn.onclick = function(){ window.location.href = r.pay_url; };
+        note.textContent = r.error || ""; note.classList.remove("err"); return;
+      }
       if (r && r.card_url && /^https:\/\//.test(r.card_url)){ window.location.href = r.card_url; return; }
-      if (r && (r.restarted || r.already)){ showMsg(r.kind === "prospect_fresh" && r.ends_words ? ("Welcome back. Your free month runs until " + r.ends_words + ".") : "Welcome back. Your games are on again.", true); if (after) after(); return; }
+      if (r && (r.restarted || r.already)){ showMsg(r.kind === "prospect_fresh" && r.ends_words ? ("Welcome back. Your free month runs until " + r.ends_words + ".") : (r.old_bill_paid ? "Welcome back. The bill from before is paid and your games are on again." : "Welcome back. Your games are on again."), true); if (after) after(); return; }
+      /* No answer we can read (review S1): the payment may have gone through, so the words never say it was not. */
       btn.disabled = false; btn.textContent = was;
-      note.textContent = (r && r.error) || "That did not work just now. Nothing has been charged. Please try again.";
+      note.textContent = (r && r.error) || RESTART_UNCONFIRMED;
       note.classList.add("err");
-    }).catch(function(){ btn.disabled = false; btn.textContent = was; note.textContent = "That did not work just now. Nothing has been charged. Please try again."; note.classList.add("err"); });
+    }).catch(function(){ btn.disabled = false; btn.textContent = was; note.textContent = RESTART_UNCONFIRMED; note.classList.add("err"); });
   }
   function leftRestart(d){
     var btn = $("leftRestartBtn"), note = $("leftRestartNote"); if (!btn || !note) return;
