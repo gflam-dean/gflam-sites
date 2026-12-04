@@ -62,6 +62,18 @@
     var boxes = doc.querySelectorAll("[data-vpam]");
     for (var j = 0; j < boxes.length; j++) if (boxes[j].getAttribute("data-loaded")) boxes[j].innerHTML = venueHtml(boxes[j].getAttribute("data-vpam"));
     teamBlock();
+    setupSelect();
+  }
+  /* HQ > Set up a prospect: the 'Account manager' choice (INBOX 1113 (4)). The same team list; its pick goes as manager_id, the
+     welcome is signed with that first name and it is saved as the new venue's account manager. Keeps what was picked. */
+  function setupSelect() {
+    var sel = doc && doc.getElementById("ppManager");
+    if (!sel) return;
+    var field = doc.getElementById("ppManagerField");
+    if (field) field.style.display = H.canSee() ? "" : "none";
+    if (!S.team) return;
+    var cur = sel.value || "";
+    sel.innerHTML = optionsHtml(cur).replace(">Not set (whoever has been emailing them)<", ">Not set (signed the venueplay team)<");
   }
   function venueHtml(venueId) {
     return '<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line-2)"><b>Account manager</b> ' +
@@ -141,6 +153,7 @@
     });
   }
   if (doc) {
+    doc.addEventListener("focusin", function (e) { var t = e.target; if (t && t.id === "ppManager" && !S.team) load(); });
     doc.addEventListener("change", function (e) { var t = e.target; if (t && t.matches && t.matches("select[data-am-venue]")) save(t); });
     doc.addEventListener("click", function (e) {
       var b = e.target && e.target.closest && e.target.closest("button"); if (!b) return;
@@ -150,7 +163,7 @@
   }
   root.VPAccountManager = {
     init: function (h) { H.get = h.get; H.post = h.post; if (h.canSee) H.canSee = h.canSee; if (h.canTeam) H.canTeam = h.canTeam; return root.VPAccountManager; },
-    load: load, slotHtml: slotHtml, venueBlock: venueBlock, teamBlock: teamBlock,
+    load: load, slotHtml: slotHtml, venueBlock: venueBlock, teamBlock: teamBlock, setupSelect: setupSelect,
     _t: { S: S, inner: inner, optionsHtml: optionsHtml, venueHtml: venueHtml, save: save }
   };
 })(typeof window !== "undefined" ? window : this);

@@ -4288,6 +4288,23 @@ async function vpaProspectSetUp(env, actor, b, json, opts) {
      Both or neither; a bad one refuses the setup, so a typo never reaches a venue. */
   let sender = vpaProspectSender(b.sender_name, b.sender_email);
   if (sender.error) return json({ error: sender.error + NONE }, 400);
+  /* THE ACCOUNT MANAGER FROM HQ'S FORM (job row: HQ setup account manager dropdown, Tue 15; split from INBOX 1113 (4) by main
+     1118). HQ > Set up a prospect may send manager_id (someone on the HQ team list, the same list as the Account manager
+     dropdown, vpaAmTeam). The welcome is then signed by that person through vpaAmSenderFor (the same signer as every prospect
+     email, never Dean), the choice is saved as the new venue's account manager, and the setup's audit row records the name.
+     HQ only; the autopilot keeps the mailbox they wrote to. */
+  let amWho = null;
+  const amRaw = b.manager_id == null ? '' : String(b.manager_id).trim().toLowerCase();
+  if (amRaw && !opts.via) {
+    if (sender.name) return json({ error: 'Give an account manager or a sender, not both.' + NONE }, 400);
+    if (!VPA_UUID_RE.test(amRaw)) return json({ error: 'Pick the account manager from the list.' + NONE }, 400);
+    const team = await vpaAmTeam(env);
+    if (team.error) return json({ error: team.error + NONE }, 503);
+    amWho = team.byId[amRaw];
+    if (!amWho || !amWho.active) return json({ error: 'That person is not on the HQ team list any more. Reload and pick again.' + NONE }, 409);
+    amWho.senders_ready = team.senders_ready;
+    sender = vpaAmSenderFor(amWho);
+  }
   /* THE OFFER THEY REPLIED TO (Dean, 29 Oct 2026): offer_code is the code of the campaign's /offer-<mon>
      link. It names the offer in their email; none given is this month's. See vpaProspectOffer. */
   const offer = vpaProspectOffer(env, b.offer_code);
@@ -4465,7 +4482,7 @@ async function vpaProspectSetUp(env, actor, b, json, opts) {
     /* HQ's form sends no sender: the venue's existing account manager signs it when one is set (INBOX 1113 (4), 1118), else
        "the venueplay team". A venue this setup has just made has none yet, so in practice that is the team here; the resend
        below is where a manager picked on the Prospects row signs. The autopilot keeps the mailbox they wrote to. */
-    if (!opts.via && !sender.name) { const am = await vpaAmSenderForVenue(env, venue.id); if (am.set) sender = am.sender; }
+    if (!opts.via && !sender.name && !amWho) { const am = await vpaAmSenderForVenue(env, venue.id); if (am.set) sender = am.sender; }
     const render = { foundingId: foundingId, email: email, firstName: firstName, venueName: name, slug: slug,
       seats: players, state: state, entityType: entityType, slides: slideCount, authUserId: login ? login.id : null,
       mobileLogin: !!(login && login.mobile), mobile: login && login.mobile ? vpaProspectPhone(mobileRaw) : null, sameLogin: !!(login && login.existing),
@@ -4494,12 +4511,19 @@ async function vpaProspectSetUp(env, actor, b, json, opts) {
     if (!threadLink.url) { warnings.push('No sign-in link could be made for the reply (' + threadLink.reason + '): the reply goes without one and the welcome email carries it.'); threadLink = null; }
   }
 
+  /* 5c. The account manager HQ picked is this venue's from now on (the same row the dropdown writes, vp_account_managers).
+     Best effort: the account and the welcome stand without it. */
+  if (amWho) {
+    const amSaved = await vpaAmSaveAtSetup(env, actor, venue.id, name, amWho);
+    if (amSaved) warnings.push(amSaved);
+  }
+
   // 6. Who set it up, and what was made.
   await vpaAudit(env, actor, 'prospect_set_up', 'venue:' + venue.id, {
     via: opts.via || 'hq', name: name, slug: slug, founding_id: foundingId, email: email, first_name: firstName || undefined,
     mobile_login: !!(login && login.mobile), login_made: !!login, login_reused: !!(login && login.existing), phone: callPhone || undefined, players: players, offer_code: offer.code || undefined, state: state, entity_type: entityType,
     website: website || undefined, slides: slideCount, compliance: 'pending', terms_required: true,
-    sender_name: sender.name || undefined, sender_email: sender.email || undefined,
+    sender_name: sender.name || undefined, sender_email: sender.email || undefined, account_manager: amWho ? amWho.display_name : undefined,
     welcome_sent: welcomeSent, welcome_send_at: welcome ? welcome.send_at : undefined, welcome_delay_min: welcome ? delayMin : undefined,
   });
 
@@ -12930,6 +12954,25 @@ function vpaAmSenderFor(who) {
   const s = vpaProspectSender(who.display_name, box);
   if (s.error || !s.name || vpaProspectFrom(s.name, s.email) === VPA_PROSPECT_FROM) return {};
   return s;
+}
+/* Save HQ's pick at setup as the venue's account manager (vp_account_managers, audited as account_manager_set at_setup, the same
+   row and audit as POST /admin/account-manager). Returns a warning for HQ, or '' when it saved. Never throws. */
+async function vpaAmSaveAtSetup(env, actor, venueId, venueName, who) {
+  const signs = vpaAmSenderFor(who).name ? 'signed by ' + who.first_name : 'signed by the venueplay team';
+  if (who.senders_ready === false) return 'Their welcome is ' + signs + ', but the account manager is not saved until migration ' + VPA_AM_MIG + ' is run. Set it on their row in HQ > Prospects after.';
+  try {
+    const at = new Date().toISOString();
+    const res = await fetch(env.SUPABASE_URL + '/rest/v1/vp_account_managers?on_conflict=venue_id', { method: 'POST',
+      headers: { ...vpaHeaders(env), 'Prefer': 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify({ venue_id: venueId, manager_kind: who.kind, manager_id: who.id, changed_by: actor.actorId || null,
+        changed_label: actor.label || null, changed_at: at }) });
+    if (!res || !res.ok) throw new Error('vp_account_managers write ' + (res ? res.status : 'failed'));
+    await vpaAudit(env, actor, 'account_manager_set', 'venue:' + venueId, { venue_name: venueName || null, from: null,
+      to: { id: who.id, name: who.display_name, kind: who.kind }, at_setup: true });
+    return '';
+  } catch (_) {
+    return 'Their welcome is ' + signs + ', but the account manager did not save. Set it on their row in HQ > Prospects.';
+  }
 }
 async function vpaAmSenderForVenue(env, venueId) {
   try {

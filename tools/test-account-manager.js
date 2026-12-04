@@ -369,9 +369,9 @@ var SQL248 = readFile('venueplay-backend/supabase/venueplay-248-account-managers
   var vid = function (n) { return (DB.vp_venues.filter(function (x) { return x.name === n; })[0] || {}).id; };
   var resend = function (n) { return call('/admin/resend-welcome', { venue_id: vid(n) }, AS(ADMIN)); };
   sent.length = 0;
-  r = await setUp({ name: 'HQ Fresh Hotel', manager_id: HID });
+  r = await setUp({ name: 'HQ Fresh Hotel' });
   var w0 = wel('HQ Fresh Hotel');
-  check('HQ sets up a prospect: a brand new venue has no account manager yet, so the welcome is plain "venueplay", signed "the venueplay team"; a manager_id in the body does nothing (no such field) and saves nothing',
+  check('HQ sets up a prospect with no account manager picked: a brand new venue has none yet, so the welcome is plain "venueplay", signed "the venueplay team"; nothing saved',
     r.status === 200 && w0.from === 'venueplay <hello@send.venueplay.com.au>' && signed(w0).indexOf('Cheers,<br>the venueplay team') === 0 && DB.vp_account_managers.length === 0, [r.body, w0.from, signed(w0)]);
   await setAm(ADMIN, vid('HQ Fresh Hotel'), HID);
   sent.length = 0;
@@ -405,8 +405,54 @@ var SQL248 = readFile('venueplay-backend/supabase/venueplay-248-account-managers
   check('the choice cannot be read: the resend still goes, signed by the original sender (Kayla), never a guess', r.status === 200 && r.body.sent === true && signed(wel('Kayla Thread Hotel')).indexOf('Cheers,<br>Kayla<br>the venueplay team') === 0, [r.body, signed(wel('Kayla Thread Hotel'))]);
   var WSRC = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
   var setupSrc = (/async function vpaProspectSetUp\(env, actor, b, json, opts\) \{[\s\S]*?\n\}/.exec(WSRC) || [''])[0];
-  check('no new field (INBOX 1118): Set up a prospect has no Account manager choice, and the setup reads no manager_id',
-    setupSrc.length > 1000 && setupSrc.indexOf('manager_id') === -1 && HQ_HTML.indexOf('ppManager') === -1 && /vpaAmSenderForVenue\(env, venue\.id\)/.test(setupSrc), setupSrc.length);
+  check('the setup asks for the venue\'s existing account manager when HQ picked none (INBOX 1118; the dropdown branch keeps it)',
+    setupSrc.length > 1000 && /vpaAmSenderForVenue\(env, venue\.id\)/.test(setupSrc), setupSrc.length);
+
+  section('12. HQ > Set up a prospect picks the account manager (the dropdown, Tue 15): the welcome is from and signed by them');
+  amWorld();
+  await addName(ADMIN, 'Harry Finch', 'harry@venueplayhq.com.au');
+  var HID2 = DB.vp_hq_team_names.filter(function (x) { return x.display_name === 'Harry Finch'; })[0].id;
+  var wel2 = function (venue) { return sent.filter(function (m) { return m.subject === 'Your venueplay account for ' + venue; })[0] || {}; };
+  var signed2 = function (m) { var h = String(m.html || ''); var i = h.lastIndexOf('Cheers,'); return i === -1 ? '' : h.slice(i, i + 80); };
+  sent.length = 0;
+  r = await setUp({ name: 'AM Setup Hotel', manager_id: HID2 });
+  var w1 = wel2('AM Setup Hotel'), v1 = DB.vp_venues.filter(function (x) { return x.name === 'AM Setup Hotel'; })[0] || {};
+  check('HQ picks Harry: the welcome is From "Harry at venueplay" (hello@) and signed "Cheers, Harry, the venueplay team"',
+    r.status === 200 && w1.from === 'Harry at venueplay <hello@send.venueplay.com.au>' && w1.reply_to === 'hello@venueplay.com.au' && signed2(w1).indexOf('Cheers,<br>Harry<br>the venueplay team') === 0, [r.body, w1.from, signed2(w1)]);
+  check('Harry is saved as the new venue\'s account manager (the dropdown\'s row) and audited at setup',
+    DB.vp_account_managers.length === 1 && DB.vp_account_managers[0].venue_id === v1.id && DB.vp_account_managers[0].manager_id === HID2 && DB.vp_account_managers[0].manager_kind === 'sender' &&
+    DB.vp_account_managers[0].changed_label === 'Dean' && DB.vp_admin_audit.some(function (a) { return a.action === 'account_manager_set' && a.target === 'venue:' + v1.id && a.detail.at_setup === true && a.detail.to.name === 'Harry Finch'; }),
+    [DB.vp_account_managers, DB.vp_admin_audit.slice(-3)]);
+  check('the setup audit row records Harry as the sender (so every later Worker email to them, vpaProspectVoice, signs Harry too)',
+    DB.vp_admin_audit.some(function (a) { return a.action === 'prospect_set_up' && a.target === 'venue:' + v1.id && a.detail.sender_name === 'Harry Finch' && a.detail.sender_email === 'harry@venueplayhq.com.au' && a.detail.account_manager === 'Harry Finch'; }));
+  sent.length = 0;
+  r = await setUp({ name: 'No AM Hotel' });
+  var w2 = wel2('No AM Hotel');
+  check('no account manager picked: plain "venueplay" and signed "the venueplay team" (no name), no account manager row',
+    r.status === 200 && w2.from === 'venueplay <hello@send.venueplay.com.au>' && signed2(w2).indexOf('Cheers,<br>the venueplay team') === 0 && DB.vp_account_managers.length === 1, [w2.from, signed2(w2)]);
+  sent.length = 0;
+  r = await setUp({ name: 'Dean AM Hotel', manager_id: ADMIN });
+  var w3 = wel2('Dean AM Hotel'), v3 = DB.vp_venues.filter(function (x) { return x.name === 'Dean AM Hotel'; })[0] || {};
+  check('Dean picked: saved as the account manager, but the welcome is NEVER from or signed by Dean (plain venueplay, the venueplay team)',
+    r.status === 200 && w3.from === 'venueplay <hello@send.venueplay.com.au>' && signed2(w3).indexOf('Cheers,<br>the venueplay team') === 0 && !/Dean/.test(signed2(w3)) &&
+    DB.vp_account_managers.some(function (x) { return x.venue_id === v3.id && x.manager_id === ADMIN; }), [w3.from, signed2(w3)]);
+  var nv = DB.vp_venues.length, ns = sent.length;
+  r = await setUp({ name: 'Gone AM Hotel', manager_id: U(998) }); r2 = await setUp({ name: 'Bad AM Hotel', manager_id: 'harry' });
+  r3 = await setUp({ name: 'Both AM Hotel', manager_id: HID2, sender_name: 'Kayla Prentice', sender_email: 'kayla@venueplay.com.au' });
+  check('not on the team 409, not an id 400, an account manager AND a sender 400: nothing created, nothing sent',
+    r.status === 409 && r2.status === 400 && r3.status === 400 && /Nothing was created/.test(r.body.error) && DB.vp_venues.length === nv && sent.length === ns, [r.body, r2.body, r3.body]);
+  r = await setUp({ name: 'Autopilot AM Hotel', manager_id: HID2, sender_name: 'Kayla Prentice', sender_email: 'kayla@venueplay.com.au' }, true);
+  check('the autopilot route ignores manager_id (its sender is the mailbox they wrote to): signed Kayla',
+    r.status === 200 && signed2(wel2('Autopilot AM Hotel')).indexOf('Cheers,<br>Kayla<br>the venueplay team') === 0, [r.body, signed2(wel2('Autopilot AM Hotel'))]);
+  MISSING_T.vp_hq_team_names = true; MISSING_T.vp_account_managers = true;
+  sent.length = 0;
+  r = await setUp({ name: 'Pre248 Hotel', manager_id: ACCTS });
+  delete MISSING_T.vp_hq_team_names; delete MISSING_T.vp_account_managers;
+  check('before migration 248 (HQ logins only): the welcome is still signed by the pick, and HQ is told the choice is not saved yet',
+    r.status === 200 && signed2(wel2('Pre248 Hotel')).indexOf('Cheers,<br>Accounts<br>the venueplay team') === 0 && (r.body.warnings || []).some(function (x) { return /migration 248/.test(x); }), [r.body, signed2(wel2('Pre248 Hotel'))]);
+  check('HQ file: Set up a prospect has the Account manager choice and sends manager_id; the module fills it from the same team list',
+    /<select id="ppManager"/.test(HQ_HTML) && /body\.manager_id=ppMgr\.value/.test(HQ_HTML) && /VPAccountManager\.setupSelect\(\)/.test(HQ_HTML) &&
+    /function setupSelect\(\)/.test(HQ_JS) && /getElementById\("ppManager"\)/.test(HQ_JS) && /Not set \(signed the venueplay team\)/.test(HQ_JS));
 
   print(''); print(ran + ' checks, ' + bad + ' failed');
 })().catch(function (e) { print('FAIL crashed: ' + e + '\n' + (e && e.stack)); });
