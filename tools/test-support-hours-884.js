@@ -225,7 +225,7 @@ async function main() {
   print('');
   print('The wording of the JSON messages the console shows (read from the shipped code, one hours reference each)');
   [
-    ['more than 200 players: call us', /call us on ' \+ VP_SUPPORT_PHONE\.replace\(\/ \/g, '\\u00a0'\) \+ '\. ' \+ VP_SUPPORT_HOURS_LINE \}/],
+    ['more than 200 players: call us (the number once, in the line, unbreakable)', /call us and we will set it up with you\. ' \+ VP_SUPPORT_HOURS_LINE\.replace\(VP_SUPPORT_PHONE, VP_SUPPORT_PHONE\.replace\(\/ \/g, '\\u00a0'\)\) \}/],
     ['could not send that just now (two places; INBOX 1104: no "press 2", the number once, in the line)', /We could not send that just now\. ' \+ VP_SUPPORT_HOURS_LINE \}/g],
     ['restart gate: more than 90 days (JSON refusal)', /and we will set you up again\. ' \+ VP_SUPPORT_HOURS_LINE, \{ held: true \}/],
     ['held: only the JSON caller adds the line (the add-card PAGE already has it under its number)', /if \(held\) return json\(\{ error: held \+ ' ' \+ VP_SUPPORT_HOURS_LINE, held: true \}, 410\)/],
@@ -378,6 +378,30 @@ async function main() {
     && count(BIL, 'To pay the bill and come back, call us or email support@venueplay.com.au and we will switch it back on. " + SUPPORT_HOURS_LINE') === 1
     && count(BIL, 'Nothing has been lost. Call us or email support@venueplay.com.au and we will sort it out. " + SUPPORT_HOURS_LINE') === 1
     && count(BIL, 'q.error || "Call us and we will sort it out. " + SUPPORT_HOURS_LINE') === 1);
+  /* Row tue15-number-once-rest-4dec (4 Dec 2026): the same sweep outside billing.html. Each message keeps its action words
+     ("call us" / "contact venueplay") and drops the number; the help line after it names the number once. One pin per message,
+     then a scan of the game Worker and the about-you screen: no message that ends with the line names a number of its own. */
+  var GS = GSRC.replace(/\/\*[\s\S]*?\*\//g, ' ');
+  check('game Worker, members list (no contact columns yet): "Please try again later or call us." + the line, the number once',
+    count(GS, "Nothing was added. Please try again later or call us. ' + VP_SUPPORT_HOURS_LINE }, 503);") === 1 && count(GS, 'try again later or call us on') === 0);
+  check('game Worker, purchase raffle started (terms locked): "To change them, contact venueplay." + the line, the number once',
+    count(GS, "To change them, contact venueplay. ' + VP_SUPPORT_HOURS_LINE }, 409);") === 1 && count(GS, 'To change them, contact venueplay on') === 0);
+  check('game Worker, purchase raffle close early (venue login): "To close early, contact venueplay." + the line, the number once',
+    count(GS, "To close early, contact venueplay. ' + VP_SUPPORT_HOURS_LINE }, 403);") === 1 && count(GS, 'To close early, contact venueplay on') === 0);
+  check('game Worker, purchase raffle early draw: "To close it early, contact venueplay." + the line, the number once',
+    count(GS, "To close it early, contact venueplay. ' + VP_SUPPORT_HOURS_LINE }, 409);") === 1 && count(GS, 'To close it early, contact venueplay on') === 0);
+  var G_LINES = GS.split('\n').filter(function (l) { return /\+ VP_SUPPORT_HOURS_LINE/.test(l); });
+  check('game Worker: every message ending with VP_SUPPORT_HOURS_LINE (' + G_LINES.length + ' lines) names no number of its own',
+    G_LINES.length >= 4 && G_LINES.every(function (l) { return l.indexOf('5228') === -1 && l.indexOf('VP_SUPPORT_PHONE') === -1; }),
+    G_LINES.filter(function (l) { return l.indexOf('5228') !== -1 || l.indexOf('VP_SUPPORT_PHONE') !== -1; }).map(function (l) { return l.trim().slice(0, 90); }));
+  var AY = readFile('venueplay/app/vp-about-you.js').replace(/\/\*[\s\S]*?\*\//g, ' ');
+  check('about-you screen, a mobile on another login: "call us or email support@" + the line, the number once (only the line\'s own definition names it)',
+    count(AY, 'so you can switch between them: call us or email support@venueplay.com.au. Or use a different mobile for ') === 1 && count(AY, '5228') === 1
+    && count(AY, 'var SUPPORT_HOURS_LINE = "' + CANON + '";') === 1, count(AY, '5228'));
+  var WS = WSRC.replace(/\/\*[\s\S]*?\*\//g, ' ');
+  check('billing Worker, add a venue over 200 players: "call us and we will set it up with you." + the line (the number in it unbreakable), the number once',
+    count(WS, "players, call us and we will set it up with you. ' + VP_SUPPORT_HOURS_LINE.replace(VP_SUPPORT_PHONE, VP_SUPPORT_PHONE.replace(/ /g, '\\u00a0')) }, 400);") === 1
+    && count(WS, "players, call us on ' + VP_SUPPORT_PHONE") === 0);
   var faq = readFile('venueplay/data/help-faq.json');
   check('the FAQ file is unchanged in spirit: the venue answer keeps its number and "press 2", and holds no hours line (the console adds it under the answer)', faq.indexOf('call 07 5228 3667 and press 2.') !== -1 && faq.indexOf(HOURS_WORDS) === -1);
   ['venueplay/index.html', 'venueplay/nsw.html', 'venueplay/terms.html', 'venueplay/privacy.html'].forEach(function (f) {

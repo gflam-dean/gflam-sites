@@ -9200,7 +9200,7 @@ async function handleMembersImport(request, env, json) {
   } catch (e) {
     /* Before migration 200 the database has no email or mobile column. Nothing is added rather than a half import that
        quietly drops what the venue chose to bring. */
-    if (contact) return json({ error: 'Your members list cannot take emails and mobiles just yet. Nothing was added. Please try again later or call us on 07 5228 3667. ' + VP_SUPPORT_HOURS_LINE }, 503);
+    if (contact) return json({ error: 'Your members list cannot take emails and mobiles just yet. Nothing was added. Please try again later or call us. ' + VP_SUPPORT_HOURS_LINE }, 503);
     throw e;
   }
   const have = {}; existing.forEach((m) => { have[String(m.member_number)] = m; });
@@ -14924,7 +14924,7 @@ async function handlePraffleSave(request, env, json) {
     const anyEntry = await sbCount(env, 'vp_purchase_raffle_entries', 'raffle_id=eq.' + enc(prior.id) + '&select=id');
     priorStarted = new Date(prior.starts_at).getTime() <= Date.now() || anyEntry > 0;
     if (priorStarted) {
-      if (!g.staff.is_admin) return json({ error: 'This raffle has started, so its dates, prizes and terms are locked. To change them, contact venueplay on 07 5228 3667. ' + VP_SUPPORT_HOURS_LINE }, 409);
+      if (!g.staff.is_admin) return json({ error: 'This raffle has started, so its dates, prizes and terms are locked. To change them, contact venueplay. ' + VP_SUPPORT_HOURS_LINE }, 409);
       lockReason = praffleCleanText(b.reason, 300);
       if (!preview && lockReason.length < 3) return json({ error: 'Give a reason (3 to 300 characters) for changing a raffle that has started.' }, 400);
     }
@@ -15274,7 +15274,7 @@ async function handlePraffleClose(request, env, json) {
   const b = await readJson(request);
   const g = await praffleGate(env, authUserId, String(b.venue_id || '').trim(), true);
   /* Dean 14 Nov: closing early is venueplay HQ only. A venue contacts us. */
-  if (!g.staff.is_admin) return json({ error: 'Entries close on the end date in your terms. To close early, contact venueplay on 07 5228 3667. ' + VP_SUPPORT_HOURS_LINE }, 403);
+  if (!g.staff.is_admin) return json({ error: 'Entries close on the end date in your terms. To close early, contact venueplay. ' + VP_SUPPORT_HOURS_LINE }, 403);
   const reason = praffleCleanText(b.reason, 300);
   if (reason.length < 3) return json({ error: 'Give a reason (3 to 300 characters) for closing early.' }, 400);
   const r = await praffleLoad(env, String(b.raffle_id || ''));
@@ -15305,7 +15305,7 @@ async function handlePraffleDraw(request, env, json) {
   const r = await praffleWithWeekly(env, await praffleLoad(env, String(b.raffle_id || '')));
   if (r.venue_id !== g.venue.id) throw httpError(404, 'That raffle was not found.');
   if (Date.now() < new Date(r.closes_at).getTime()) {
-    return json({ error: 'Entries are still open until ' + praffleLocalWords(r.closes_at, g.venue.timezone, true) + '. A started raffle runs to its end date, so the draw can be made after that. To close it early, contact venueplay on 07 5228 3667. ' + VP_SUPPORT_HOURS_LINE }, 409);
+    return json({ error: 'Entries are still open until ' + praffleLocalWords(r.closes_at, g.venue.timezone, true) + '. A started raffle runs to its end date, so the draw can be made after that. To close it early, contact venueplay. ' + VP_SUPPORT_HOURS_LINE }, 409);
   }
   const prizes = Array.isArray(r.prizes) && r.prizes.length ? r.prizes : [{ title: 'Prize' }];
   const isWeekly = r.shape === 'weekly_grand';

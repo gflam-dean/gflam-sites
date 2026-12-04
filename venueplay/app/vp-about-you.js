@@ -214,7 +214,7 @@
              and offers the two ways on: use a different mobile here, or carry on and sort it later. */
           var taken = /already|registered|exists/i.test(m);
           msg.textContent = taken
-            ? "That mobile already signs in to another venueplay venue. If it's yours, we can put " + (v.name || "this venue") + " on the same sign-in so you can switch between them: call us on 07 5228 3667 or email support@venueplay.com.au. Or use a different mobile for " + (v.name || "this venue") + ". " + SUPPORT_HOURS_LINE
+            ? "That mobile already signs in to another venueplay venue. If it's yours, we can put " + (v.name || "this venue") + " on the same sign-in so you can switch between them: call us or email support@venueplay.com.au. Or use a different mobile for " + (v.name || "this venue") + ". " + SUPPORT_HOURS_LINE
             : "We couldn't text that number just now. Check it and try again.";
           takenWrap.style.display = taken ? "flex" : "none";
           return false;

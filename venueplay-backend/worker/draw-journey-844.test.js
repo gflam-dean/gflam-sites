@@ -257,7 +257,7 @@ var realVerify = verifyHostJwt, realStaff = requireStaff;
   show('it says when entries close', /Entries are still open until/.test(em), em);
   show('it no longer tells the venue to close entries first', !/close entries first/i.test(em), em);
   show('it says a started raffle runs to its end date', /runs to its end date/.test(em), em);
-  show('and that closing early is a call to venueplay, on the support number', /contact venueplay on 07 5228 3667/.test(em), em);
+  show('and that closing early is a call to venueplay, the support number once (the help line carries it)', /To close it early, contact venueplay\. Need a hand\? Call us on 07 5228 3667, Monday to Friday/.test(em) && em.split('5228 3667').length === 2, em);
   show('plain words: no dash, no price', !/[–—]/.test(em) && !/\$/.test(em), em);
   show('the Worker keeps no other "Close entries first" line', WORKER.indexOf('Close entries first') < 0, 'venueplay-game.js');
 

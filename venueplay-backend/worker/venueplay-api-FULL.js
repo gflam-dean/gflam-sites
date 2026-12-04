@@ -7000,8 +7000,9 @@ async function vpaProcessInbound(env, rows, nowMs) {
      prospects. A chunk is read only while its worst case (1 + 1000/100 = 11 reads) still fits the budget; the prospects of a chunk
      that does not fit get { unknown: true } (inbound_unknown, the Mac holds them this run) and every chunk before it keeps its answer.
      So at least 120 signed-in first-month prospects are answered (600 in the normal 2-reads-a-chunk case), a bigger list holds only its
-     tail, and one request never makes more than 40 reads here (Workers Free allows 50 subrequests a request; Workers Paid, on since
-     9 Sep 2026 by ROOM-SERVER.md:203, allows 1,000). Which tail is held turns over every 5 minutes (vpaProcessInboundPlan, review 3). */
+     tail, and one request never makes more than 40 reads here. (This Worker is on Workers Paid, on since 9 Sep 2026 by
+     ROOM-SERVER.md:203: 10,000 subrequests per invocation, INBOX 696 and 702. The old 50 and 1,000 figures are the Free /
+     Bundled limits only. The 40-read budget is hygiene, not a limit we are near.) Which tail is held turns over every 5 minutes (vpaProcessInboundPlan, review 3). */
   let reads = 0;
   const worst = 1 + Math.ceil(VPA_PROCESS_INBOUND_LIMIT / VPA_PROCESS_INBOUND_NOTE_IDS);
   const hold = (chunk) => chunk.forEach((r) => { if (r.venue_id) res[r.venue_id] = { unknown: true }; });
@@ -11728,8 +11729,8 @@ async function vpaHandleQuietVenues(request, env, json) {
      the year?"), then newest first one count per session, at most VPA_QUIET_PER_VENUE. When it cannot finish, the venue
      is STILL listed (pass 1 proved it quiet) and its clock is the first session not checked: every newer one counted 0,
      so the last real night is on or before it (date_unchecked; days_quiet is then a lower bound, never an overstatement).
-     Worst case: 1 admin + paged venues, marks, sessions, reports + 300 counts (about 310 for today's sizes), under the
-     1,000 subrequest limit. */
+     Worst case: 1 admin + paged venues, marks, sessions, reports + 300 counts (about 310 for today's sizes), far under the
+     Workers Paid limit of 10,000 subrequests per invocation (INBOX 696, 702; 1,000 is the Free / Bundled figure only). */
   const house = new Set();
   let tests;
   try { tests = await vprTestVenueIds(env, venues, house); }
@@ -18647,7 +18648,7 @@ async function vpbAddVenue(request, env, json) {
      An existing group (is_group, or already two or more venues) adds any size, no flag: the group total is what counts. */
   const addByItself = !o.account.is_group && (o.venues || []).length < 2;
   if (addByItself && players > VPB_PLAYER_CALL) {
-    return json({ error: 'For more than ' + VPB_PLAYER_CALL + ' players, call us on ' + VP_SUPPORT_PHONE.replace(/ /g, '\u00a0') + '. ' + VP_SUPPORT_HOURS_LINE }, 400);   // the number never breaks over two lines
+    return json({ error: 'For more than ' + VPB_PLAYER_CALL + ' players, call us and we will set it up with you. ' + VP_SUPPORT_HOURS_LINE.replace(VP_SUPPORT_PHONE, VP_SUPPORT_PHONE.replace(/ /g, '\u00a0')) }, 400);   // the number once (the help line carries it), and it never breaks over two lines
   }
   // In-app venues are effectively unlimited for any real operator (larger than the biggest
   // Australian pub group). A high ceiling still guards against runaway/abuse.

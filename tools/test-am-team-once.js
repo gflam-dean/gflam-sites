@@ -2,7 +2,9 @@
 
    The voice (vpaProspectVoice -> vpaAmSenderForVenue -> vpaAmVenueChoice) used to read the whole HQ team (logins + sending
    names, 4 fetches with vpaSelectAll's closing empty page) and the venue's choice (2 fetches) on EVERY email it signed. In a
-   sweep that sends 30 emails that is the same team read 30 times, inside a Worker's 1000-subrequest budget. Now:
+   sweep that sends 30 emails that is the same team read 30 times. (This Worker is on Workers Paid: 10,000 subrequests per
+   invocation, INBOX 696 and 702; the 1,000 figure is the Free / Bundled limit only, so a sweep is nowhere near it and the
+   per-sweep memo below is hygiene: fewer reads of the same rows, not a fix for a limit.) Now:
      - the team is read ONCE per sweep (vpaAmSweepEnv / vpaAmTeamOnce), the choice still once per venue, in ONE fetch
        (vp_account_managers is keyed by venue_id, so one id = at most one row: vpaAmChoiceRowsOne);
      - the emails are IDENTICAL to reading the team every time (manager Harry / Kayla / Dean / none / left / a failed read);
