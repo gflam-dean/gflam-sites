@@ -240,14 +240,17 @@ def judge(m, offer):
             if not so or so[0] not in ok_first:
                 reasons.append('signed "%s" but the account manager is %s' % (' / '.join(so) or '(nothing)', mgr or '(not set: "the venueplay team")'))
             # INBOX 1119 (3): the From line is the same voice. "<first> at venueplay" must be the manager; no manager (or Dean) = plain
-            # "venueplay". Only judged where the renderer handed the From over (a Mac message has none).
+            # "venueplay". Only judged where the renderer handed the From over (a Mac message has none). A Worker email
+            # (from_rule) with no From is a FAIL of its own (row new-13, process-ready-5c N3), never a silent skip.
             fm = re.match(r'\s*([^<]*?)\s+at venueplay\s*<', m.get('from') or '')
             want_from = mgr.split(' ')[0] if mgr and mgr.split(' ')[0].lower() != 'dean' else ''   # Dean is never on a From line
             # Tue 15 new-01: on a FAILED manager read the Worker cannot know the manager, so the From is not judged against it; it
             # may still only name the person the words are signed by. Every message: one person on the From line and the sign-off
             # (a sign-off by the team names nobody, so any From goes with it).
             who = so[0].split(' ')[0] if so and so[0] != TEAM else ''
-            if m.get('from') and (fm.group(1) if fm else '') != want_from and m.get('manager_read') != 'failed':
+            if m.get('from_rule') and not (m.get('from') or '').strip():
+                reasons.append('no From line: a Worker email must hand its From over, or the From rule cannot be judged')
+            elif m.get('from') and (fm.group(1) if fm else '') != want_from and m.get('manager_read') != 'failed':
                 reasons.append('From "%s" but the account manager is %s' % (m.get('from'), mgr or '(not set: plain "venueplay")'))
             elif fm and who and fm.group(1) != who:
                 reasons.append('From "%s" over a sign-off by %s: two people on one email' % (m.get('from'), so[0]))
@@ -334,6 +337,9 @@ def render_worker(tree, now):
             # review MUST 1 (Dean 1039(3), the words page): every prospect email is signed by the account manager (the sample's
             # sender is its account manager); only the website self sign-up has none ("the venueplay team")
             m['signer_rule'], m['manager'] = 'account_manager', s.get('sender_name', '')
+            # row new-13 (review process-ready-5c N3): a Worker email always hands its From over, so the From rule is judged on
+            # every one of them; one that comes back with no From FAILS by name, never a quiet skip (only a Mac message has none)
+            m['from_rule'] = True
             if 'manager_is' in m:
                 # INBOX 1119 (3): a venue set up by one person (set_up_by) whose account manager is another (manager_is; '' = Dean,
                 # signed "the venueplay team"): judged against the MANAGER, never the setup's sender

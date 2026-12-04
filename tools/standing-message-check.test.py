@@ -98,6 +98,17 @@ r = reasons(dict(amf, manager='', text='Hi,' + SIG % 'the venueplay team', **{'f
 check('no manager (or Dean): plain "venueplay" From, signed the team: PASS', r == [], r)
 r = reasons(dict(amf, manager='', text='Hi,' + SIG % 'the venueplay team', **{'from': 'Kayla at venueplay <hello@send.venueplay.com.au>'}))
 check('no manager but From "Kayla at venueplay": FAIL', len(r) == 1 and r[0].startswith('From "Kayla at venueplay'), r)
+# row new-13 (process-ready-5c N3): the From rule never skips silently. A Worker email (from_rule) with no From FAILS by name;
+# a Mac message (no from_rule) has no From of its own and is still judged on its words only.
+r = reasons(dict(amf, from_rule=True, **{'from': None}))
+check('a Worker email with NO From: FAIL "no From line" (the From rule is never skipped silently)',
+      r == ['no From line: a Worker email must hand its From over, or the From rule cannot be judged'], r)
+r = reasons(dict(amf, from_rule=True, **{'from': '  '}))
+check('a Worker email with a blank From: FAIL "no From line"', r == ['no From line: a Worker email must hand its From over, or the From rule cannot be judged'], r)
+r = reasons(dict(amf, from_rule=True))
+check('a Worker email with its From: PASS (the new rule adds nothing when the From is there)', r == [], r)
+r = reasons(dict((k, v) for k, v in amf.items() if k != 'from'))
+check('a Mac message (no from_rule) with no From: judged on its words only, PASS', r == [], r)
 # Tue 15 new-01: a FAILED manager read (the Worker cannot know the manager): one person on the From line and the sign-off, or plain
 fr = dict(amf, manager_read='failed', text='Hi,' + SIG % 'Harry Finch\nvenueplay')
 r = reasons(dict(fr, **{'from': 'Kayla at venueplay <hello@send.venueplay.com.au>'}))
@@ -198,6 +209,10 @@ for label, when in (('Thu 3 Dec 2026 (the day Dean found the 31 December welcome
     src = [m for m in d['messages'] if m['id'] == 'offer_in_force_sources']
     check('%s: the offer in force agrees everywhere this tree holds it (%s)' % (label, src and src[0]['found']['offer_dates']), len(src) == 1 and src[0]['reasons'] == [], src)
     if label.startswith('Thu'):
+        amw = [m for m in wm if m.get('signer_rule') == 'account_manager']
+        check('3 Dec 2026: every Worker email signed by the account manager is judged on its From (from_rule set, a From handed over: row new-13)',
+              len(amw) >= 20 and all(m.get('from_rule') is True and (m.get('from') or '').strip() for m in amw),
+              [(m['id'], m.get('from_rule'), m.get('from')) for m in amw if not (m.get('from_rule') is True and (m.get('from') or '').strip())] or len(amw))
         check('3 Dec 2026: the offer in force is OFFER-JAN-2027, "31 January"', d['offer'].get('code') == 'OFFER-JAN-2027' and d['offer'].get('day') == '31 January', d['offer'])
         hq = [m for m in d['messages'] if m['id'] == 'hq_welcome']
         check('3 Dec 2026: the HQ set-up welcome names exactly the offer in force (31 January) and its price', all(m['found']['offer_dates'] == ['31 January'] and '$2.50' in m['found']['prices'] for m in hq),

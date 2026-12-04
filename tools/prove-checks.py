@@ -4181,7 +4181,7 @@ MUTATIONS = [
      '.vphd .hdpast .subj{flex:1 1 140px;min-width:0;',
      '.vphd .hdpast .subj{flex:1 1 140px;',
      'a Details ticket subject cannot shrink (no min-width:0)'),
-    # The Team tab never shows a raw login id (row-hq-team-tab-4dec, 4 Dec 2026): section 11, the no-browser mirror of
+    # The Team tab never shows a raw login id (row-hq-team-tab-4dec, 4 Dec 2026): section 16 (was a second 11, renumbered by row new-13), the no-browser mirror of
     # hq-tabs-in-chrome.test.py's "Team shows no raw login ids".
     ('test-account-manager.js', 'venueplay/app/hq.html',
      'esc(a.label||"(no label)")',
@@ -36573,6 +36573,16 @@ MUTATIONS = [
      "        if m['id'] == 'hq_welcome':\n",
      "        if m['id'] == 'hq_welcome_never':\n",
      'the standing check judges the brand new HQ setup venue against an account manager it cannot have yet (INBOX 1118)'),
+    # ---- row new-13 (review process-ready-5c N3, 4 Dec 2026): the From rule never skips silently. A Worker email with no From FAILS by
+    # name; the renderer's Worker emails are marked from_rule so the rule is judged on every one of them.
+    ('standing-message-check.test.py', 'tools/standing-message-check.py',
+     "            if m.get('from_rule') and not (m.get('from') or '').strip():\n",
+     "            if False:\n",
+     'a Worker email that comes back with no From line passes the From rule silently (process-ready-5c N3)'),
+    ('standing-message-check.test.py', 'tools/standing-message-check.py',
+     "            m['from_rule'] = True\n",
+     '',
+     'the Worker emails are no longer marked, so a lost From line would never be judged (process-ready-5c N3)'),
     # ---- INBOX 1119 (3) (review S2 of process-ready-5b): ONE voice. vpaProspectVoice (sign-in link email, day-3 / expiry emails, card
     # reminders, cancelled-month note) reads the venue's account manager first, by the same rule as Resend welcome. The standing check
     # renders those emails through the REAL vpaProspectVoice (no stub). Each row undoes one piece; the named suite goes red.
@@ -36660,8 +36670,8 @@ MUTATIONS = [
      '                pass\n',
      'the standing check judges a venue whose manager is Dean against the setup\'s sender, not "the venueplay team" (INBOX 1119)'),
     ('standing-message-check.test.py', 'tools/standing-message-check.py',
-     "            if m.get('from') and (fm.group(1) if fm else '') != want_from and m.get('manager_read') != 'failed':",
-     "            if False and (fm.group(1) if fm else '') != want_from and m.get('manager_read') != 'failed':",
+     "            elif m.get('from') and (fm.group(1) if fm else '') != want_from and m.get('manager_read') != 'failed':",
+     "            elif False and (fm.group(1) if fm else '') != want_from and m.get('manager_read') != 'failed':",
      'the standing check never judges the From line against the account manager (INBOX 1119)'),
     # ---- Tue 15 new-01 (review S1 of process-ready-5c): the day-3 / expiry / day30 / day60 words carry the Mac's own sign-off. When
     # that person is not the Worker's voice (a failed manager read falls back to the setup's sender), the From is plain "venueplay".

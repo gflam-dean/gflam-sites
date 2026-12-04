@@ -513,7 +513,7 @@ var SQL248 = readFile('venueplay-backend/supabase/venueplay-248-account-managers
     amNote.indexOf('If you pick Dean, the welcome comes from the venueplay team.') !== -1 && !/[\u2014\u2013]/.test(amNote) && !/VenuePlay|Venueplay/.test(amNote), amNote);
   globalThis.document = suDoc0; globalThis.VPAccountManager = suAM0;
 
-  section('12. One voice: the sign-in link email, the day-3 email, the card reminders and the cancelled-month note are signed by the account manager too (INBOX 1119 (3))');
+  section('14. One voice: the sign-in link email, the day-3 email, the card reminders and the cancelled-month note are signed by the account manager too (INBOX 1119 (3))');
   amWorld();
   await addName(ADMIN, 'Harry Finch', 'harry@venueplayhq.com.au');
   await addName(ADMIN, 'Kayla Prentice', 'kayla@venueplayhq.com.au');
@@ -583,7 +583,7 @@ var SQL248 = readFile('venueplay-backend/supabase/venueplay-248-account-managers
   check('vpaProspectVoice reads the account manager (vpaAmSenderForVenue) before the setup\'s sender, after the signed-up switch-over',
     VSRC.indexOf('vpaAmSenderForVenue(env, venueId)') > VSRC.indexOf('vpaProspectSignedUp(') && VSRC.indexOf('vpaAmSenderForVenue(env, venueId)') < VSRC.indexOf("action=eq.prospect_set_up"), VSRC.length);
 
-  section('13. The day-3 email the Mac signs itself: one person on the From line and the sign-off, never Dean (Tue 15 new-01, review S1 of process-ready-5c)');
+  section('15. The day-3 email the Mac signs itself: one person on the From line and the sign-off, never Dean (Tue 15 new-01, review S1 of process-ready-5c)');
   // The Mac's words end "Cheers," / "<Full Name>" / "venueplay" / "venueplay.com.au" (prospect_process.py words()), from the manager IT
   // synced. The Worker picks the From. A failed manager read falls back to the setup's sender: never that name over someone else's sign-off.
   var MACW = function (who) { return 'Hi Sam,\n\nWe noticed you haven\'t signed in yet, so here is your link again.\n\nCheers,\n' + (who === 'team' ? 'the venueplay team' : who + '\nvenueplay') + '\nvenueplay.com.au\n'; };
@@ -625,7 +625,7 @@ var SQL248 = readFile('venueplay-backend/supabase/venueplay-248-account-managers
     typeof vpaNudgeSigner === 'function' && vpaNudgeSigner(MACW('Harry Finch')) === 'Harry' && vpaNudgeSigner(MACW('team')) === '' && vpaNudgeSigner('Hi,\n\nCheers,\nKayla') === '' && vpaNudgeSigner('Hi Sam, no sign-off') === '' && vpaNudgeSigner('') === '',
     typeof vpaNudgeSigner);
 
-  section('11. The Team tab never shows a raw login id: its two tables, exactly, on the real code (hq-tabs-in-chrome.test.py checks the same in Chrome)');
+  section('16. The Team tab never shows a raw login id: its two tables, exactly, on the real code (hq-tabs-in-chrome.test.py checks the same in Chrome)');
   /* What a person sees: tags and their attributes dropped (an id in a data-* attribute is never on screen), entities read back. */
   function seenText(html) { return String(html).replace(/<[^>]*>/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&'); }
   function headsOf(html) { var out = [], re = /<thead>([\s\S]*?)<\/thead>/g, m; while ((m = re.exec(html))) out.push((m[1].match(/<th[^>]*>[\s\S]*?<\/th>/g) || []).map(function (t) { return seenText(t).trim(); })); return out; }
