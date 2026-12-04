@@ -241,6 +241,11 @@
     .vtable tr:not(.detail) td{padding:9px 8px}
     .vtable .actcell{flex-direction:column;align-items:stretch}
     .vtable .badge{display:inline-block;margin:2px 0}
+    /* Row hq-details-390 (4 Dec 2026): a dropdown never sets a venue's Details wider than the phone. The Account manager
+       dropdown (width:auto, the width of "Not set (whoever has been emailing them)") made the table's one column wider than
+       390, so the help desk buttons ran to x=407. Its max-width:100% does not cap a table cell's width; a screen width does.
+       100vw - 96px: the page gutters (2 x 22), the panel border (2 x 1) and the Details padding (2 x 16) are 78, plus room. */
+    .vtable tr.detail select{max-width:calc(100vw - 96px) !important;min-width:0}
   }
   @media (max-width:520px){
     .vtable th:nth-child(3),.vtable tr:not(.detail) td:nth-child(3){display:none}
