@@ -786,6 +786,13 @@ var COLUMN_MISSING = { code: '42703', message: 'column vp_purchase_raffles.shape
   show('removing a prize refreshes the terms preview straight away', /if\(x && \$\("prizes"\)\.children\.length>1\)\{ x\.parentNode\.remove\(\); previewSoon\(\); \}/.test(PAGE));
   show('Copy the terms copies the terms on screen (the preview), and is switched off when there are none', /var t=_termsShown; if\(!t\) return;/.test(PAGE) && /\$\("copyTerms"\)\.disabled=!_termsShown;/.test(PAGE) && PAGE.indexOf('G.raffle&&G.raffle.terms_text)||""; if(!t) return;') < 0);
   show('dates and times on the page use the same venue zone as the set-up fields (Brisbane if blank, like the Worker), never Sydney', /var tz=venueTz\(\), o=/.test(PAGE) && /function venueTz\(\)\{ return \(G\.venue&&G\.venue\.timezone\)\|\|"Australia\/Brisbane"; \}/.test(PAGE) && PAGE.indexOf('||"Australia/Sydney"') < 0);
+  /* THE NUMBER ONCE (4 Dec, INBOX 1123 (1)): a message that ends with the help line does not also name the number itself. */
+  var prLines = PAGE.split('\n'), prTwice = [], prWith = 0;
+  prLines.forEach(function (l, i) { if (/\+\s*SUPPORT_HOURS_LINE/.test(l)) { prWith++; if (l.indexOf('5228 3667') !== -1) prTwice.push(i + 1); } });
+  show('the number once: no message on the page names 07 5228 3667 and then adds the help line (which names it again)', prWith === 2 && prTwice.length === 0 && (PAGE.match(/5228 3667/g) || []).length === 1, JSON.stringify({ withLine: prWith, twice: prTwice }));
+  show('the started raffle says, with the number once: "...To change them, contact venueplay. Need a hand? Call us on 07 5228 3667, ..."', PAGE.indexOf('(started ? "Started. The dates, prizes and terms are locked. To change them, contact venueplay. "+SUPPORT_HOURS_LINE : "")') !== -1);
+  show('entries still open says, with the number once: "...To draw early, contact venueplay. Need a hand? Call us on 07 5228 3667, ..."', PAGE.indexOf('The draw unlocks when they close. To draw early, contact venueplay. "+SUPPORT_HOURS_LINE;') !== -1);
+  show('the raffle page never says "press 2" (it is not a game-night line)', PAGE.indexOf('press 2') === -1 && PAGE.indexOf('press two') === -1);
 
   print('the weekly draw dates in Perth, Brisbane and Adelaide (2 Dec, INBOX 1043): the venue\'s day and time, daylight saving included');
   var tzW = function (tz, from, to, dow, hhmm) {
