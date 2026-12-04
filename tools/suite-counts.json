@@ -1344,7 +1344,7 @@
   "counted_by": "lines"
  },
  "tools/test-offer-start-deadline.js": {
-  "checks": 72,
+  "checks": 81,
   "counted_by": "lines"
  },
  "tools/test-old-tv-css.js": {

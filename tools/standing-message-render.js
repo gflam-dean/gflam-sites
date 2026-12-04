@@ -57,7 +57,8 @@ vpaPatch = function () { return Promise.resolve({}); };
 vpaAudit = function () { return Promise.resolve(true); };
 var DBX = {};
 vpaSelect = function (env, table) { return Promise.resolve(DBX[table] || []); };
-if (typeof vpaSelectAll === 'function') vpaSelectAll = function () { return Promise.resolve([]); };
+var AUDITX = [];   // the prospect_set_up audit rows the sign-in link email's offer is read from (INBOX 1113 (4)); empty elsewhere
+if (typeof vpaSelectAll === 'function') vpaSelectAll = function (env, table) { return Promise.resolve(table === 'vp_admin_audit' ? AUDITX : []); };
 vpaFindAuthUser = function () { return Promise.resolve(null); };
 vpaUniqueSlug = function () { return Promise.resolve('sample-venue'); };
 vpaProspectLogin = function () { return Promise.resolve({ id: id('bbbbbbbb'), mobile: false }); };
@@ -180,6 +181,10 @@ async function main() {
     // 7. The sign-in link EMAIL (vpaSendSigninLink): HQ's "Send them a new sign-in link" (it adds the offer's sign-in sentence for a
     //    prospect not signed in yet, from THEIR recorded code: rendered with the code in force AND with an older one, OFFER-DEC-2026),
     //    and the day-3 hello@ email as the Worker sends it (opts.nudge: the Mac's words, the Worker's button, junk line and foot).
+    //    The offer is read the Worker's own way (vpaProspectOfferCode over their prospect_set_up audit row, recorded 3 days ago):
+    //    signin_link_email_older_code is a prospect HQ set up with OFFER-DEC-2026 while OFFER-JAN-2027 was in force (row 1050,
+    //    INBOX 1113 (4)): the Worker reads it as the offer in force when it was recorded, so their email names 31 January.
+    var REAL_OFFER_CODE = typeof vpaProspectOfferCode === 'function' ? vpaProspectOfferCode : null;   // a bare test Worker has none
     var SIGN = [['signin_link_email', OF.code || 'OFFER-JAN-2027', null], ['signin_link_email_older_code', 'OFFER-DEC-2026', null],
                 ['day3_hello_as_sent', OF.code || 'OFFER-JAN-2027', 'Hi ' + s.first + ',\n\nWe noticed you haven\'t signed in yet, so we thought we\'d send you the link again.\n\nSing out if you need a hand: call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).\n\nDon\'t want these reminders? {stop}\n\nCheers,\n' + s.sender_name + '\nvenueplay\nvenueplay.com.au']];
     for (var q = 0; q < SIGN.length; q++) {
@@ -193,14 +198,15 @@ async function main() {
         vpaProspectVoice = function () { var f = String(s.sender_name || '').split(' ')[0]; return Promise.resolve({ from: f + ' at venueplay <hello@send.venueplay.com.au>', name: f }); };
         vpaOnbRefusal = function () { return Promise.resolve('ok'); };
         vpaProspectRowFor = function () { return Promise.resolve({ venue_id: vid, first_signin_at: null, paused_at: null, cancelled_at: null }); };
-        vpaProspectOfferCode = function () { return Promise.resolve(codeQ); };
+        vpaProspectOfferCode = REAL_OFFER_CODE;
+        AUDITX = [{ target: 'venue:' + vid, detail: { offer_code: codeQ }, created_at: new RealDate(NOW - 3 * 86400000).toISOString() }];
         var rq = await vpaSendSigninLink(ENV, uid, vid, SIGN[q][2] ? { hqCap: true, nudge: SIGN[q][2], subject: 'Your venueplay sign-in link', junkLine: true } : { hq: true });
-        DBX = {};
+        DBX = {}; AUDITX = [];
         var hq = caughtTo(to);
         if (hq.length !== 1) { ERR[SIGN[q][0] + '|' + s.key] = 'vpaSendSigninLink handed Resend ' + hq.length + ' email(s) (' + JSON.stringify(rq).slice(0, 160) + ')'; continue; }
         keep({ id: SIGN[q][0], sample: s.key, channel: 'email', from: hq[0].from, subject: hq[0].subject, text: hq[0].text || helpPlainFromHtml(hq[0].html || ''), html: hq[0].html || '',
                signer_rule: SIGN[q][2] ? 'account_manager' : 'met_or_team', manager: s.sender_name, met: String(s.sender_name || '').split(' ')[0], price_rule: 'offer', code: codeQ });
-      } catch (e) { DBX = {}; ERR[SIGN[q][0] + '|' + s.key] = String(e) + ' ' + String(e && e.stack).slice(0, 200); }
+      } catch (e) { DBX = {}; AUDITX = []; ERR[SIGN[q][0] + '|' + s.key] = String(e) + ' ' + String(e && e.stack).slice(0, 200); }
     }
     // 8. The "your first month ends" note to a venue that cancelled with a month left (vpaRenderTrialEndNote; TRIAL_END_NOTE switch)
     try {

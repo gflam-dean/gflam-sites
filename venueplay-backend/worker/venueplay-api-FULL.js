@@ -10497,8 +10497,8 @@ function vpaOfferSigninWords(code) {
    never reached them and does not count. { venue_id: code }; a venue with nothing recorded is left out. */
 async function vpaProspectOfferCodes(env, venueIds) {
   const out = {};
-  const take = function (vid, code) {
-    const c = String(code || '').trim().toUpperCase();
+  const take = function (vid, code, atIso) {
+    const c = vpaOfferAtRecord(env, code, Date.parse(atIso || ''));
     if (!vid || !c) return;
     const have = out[vid];
     if (!have) { out[vid] = c; return; }
@@ -10510,15 +10510,31 @@ async function vpaProspectOfferCodes(env, venueIds) {
     const part = ids.slice(i, i + 100);
     try {
       const targets = part.map(function (id) { return '"venue:' + id + '"'; }).join(',');
-      (await vpaSelectAll(env, 'vp_admin_audit', 'action=eq.prospect_set_up&target=in.(' + encodeURIComponent(targets) + ')&select=target,detail&order=created_at.asc'))
-        .forEach(function (a) { if (a && a.detail && typeof a.detail === 'object') take(String(a.target || '').replace(/^venue:/, ''), a.detail.offer_code); });
+      (await vpaSelectAll(env, 'vp_admin_audit', 'action=eq.prospect_set_up&target=in.(' + encodeURIComponent(targets) + ')&select=target,detail,created_at&order=created_at.asc'))
+        .forEach(function (a) { if (a && a.detail && typeof a.detail === 'object') take(String(a.target || '').replace(/^venue:/, ''), a.detail.offer_code, a.created_at); });
     } catch (_) {}
     try {
-      (await vpaSelectAll(env, 'vp_prospect_welcomes', 'venue_id=in.(' + part.map(encodeURIComponent).join(',') + ')&select=venue_id,status,detail&order=send_at.asc'))
-        .forEach(function (w) { if (w && w.status !== 'cancelled' && w.status !== 'failed' && w.detail && typeof w.detail === 'object') take(w.venue_id, w.detail.offerCode); });
+      (await vpaSelectAll(env, 'vp_prospect_welcomes', 'venue_id=in.(' + part.map(encodeURIComponent).join(',') + ')&select=venue_id,status,detail,created_at&order=send_at.asc'))
+        .forEach(function (w) { if (w && w.status !== 'cancelled' && w.status !== 'failed' && w.detail && typeof w.detail === 'object') take(w.venue_id, w.detail.offerCode, w.created_at); });
     } catch (_) {}
   }
   return out;
+}
+/* AN OFFER RECORDED WHILE A LATER ONE WAS IN FORCE (INBOX 1113 (4); row 1050; Dean, 3 Dec 2026: "Sign in by 31 December" is
+   WRONG for the prospects HQ set up from 11 Nov, while OFFER-JAN-2027 was the offer being sold). HQ's form wrote OFFER-DEC-2026
+   (the calendar month) on their audit row and welcome until the 1050 fix, so the resent sign-in link email, HQ's rate and the
+   rate written at their first sign-in all still read 31 December. The code is read as the offer IN FORCE AT THE MOMENT IT WAS
+   RECORDED when that one ends later: the same rule vpaProspectOffer applies at setup ("never less than the offer in force"),
+   applied to the record's own time, so it never moves with today's date (a JAN prospect set up on 3 Dec stays JAN after the
+   February offer starts). Only ever LATER, never earlier; a code with no date, or a record with no time, is left as it is. The
+   1050 data fix rewrites the same rows; this makes the Worker right whether or not it has run, for every row it reads. */
+function vpaOfferAtRecord(env, code, atMs) {
+  const c = String(code || '').trim().toUpperCase();
+  if (!c || !isFinite(atMs)) return c;
+  const then = vpaOfferInForce(env, atMs);
+  if (!then) return c;
+  const mine = vpaOfferStartDeadlineMs(c), theirs = vpaOfferStartDeadlineMs(then);
+  return (isFinite(mine) && isFinite(theirs) && theirs > mine) ? then : c;
 }
 /* The sign-in sentence for a prospect's venue, or '' (signed in already, no dated offer, or its day has passed). */
 async function vpaProspectSigninOfferWords(env, venueId, nowMs) {
