@@ -107,6 +107,26 @@ function smcVpOffer() {
   return row ? { code: row.code, day: row.day, source: 'venueplay/app/vp-offer.js forDate(now) + SERVES (' + key + ')' } : { code: null, day: '', source: 'vp-offer.js: no offer this month' };
 }
 
+/* THE ACCOUNT MANAGER'S VOICE (INBOX 1119 (3), review S2 of process-ready-5b): the sign-in link email, the day-3 email, the card
+   reminders and the "first month ends" note are signed by the REAL vpaProspectVoice (no stub), over a stub database: the venue,
+   its prospect row, its prospect_set_up audit row (who set it up) and its account manager (vpaAmVenueChoice). A venue set up by one
+   person whose account manager is ANOTHER must be signed by the manager; a manager who is Dean is signed "the venueplay team". */
+var AM_CHOICE_REAL = (typeof vpaAmVenueChoice === 'function') ? vpaAmVenueChoice : null;
+var VOICE_OTHER = { Harry: ['Kayla Prentice', 'kayla@venueplay.com.au'], Kayla: ['Harry Finch', 'harry@venueplay.com.au'] };
+function smcOther(s) { return VOICE_OTHER[String(s.sender_name).split(' ')[0]] || ['Sarah James', 'sarah@venueplay.com.au']; }
+/* The world vpaProspectVoice reads for venue vid: mgr / setupBy = [name, mailbox] (mgr null = no account manager). */
+function smcVoiceWorld(vid, venueName, mgr, setupBy) {
+  DBX.vp_venues = [{ id: vid, name: venueName, group_id: null, founding_id: null }];
+  DBX.vp_prospects = DBX.vp_prospects || [{ venue_id: vid, created_at: new RealDate(NOW - 3 * 86400000).toISOString(), link_from: null }];
+  DBX.vp_admin_audit = [{ detail: { sender_name: setupBy[0], sender_email: setupBy[1] }, created_at: new RealDate(NOW - 3 * 86400000).toISOString() }];
+  vpaAmVenueChoice = function () { return Promise.resolve(mgr ? { team_id: 'ffffffff-0000-4000-8000-0000000000b1', kind: 'sender', display_name: mgr[0], first_name: mgr[0].split(' ')[0], mailboxes: [mgr[1]] } : null); };
+}
+function smcVoiceDone() { DBX = {}; if (AM_CHOICE_REAL) vpaAmVenueChoice = AM_CHOICE_REAL; }
+async function smcVoice(vid, s, mgr, setupBy) {
+  DBX = {}; smcVoiceWorld(vid, s.venue, mgr, setupBy);
+  try { return await vpaProspectVoice(ENV, vid); } finally { smcVoiceDone(); }
+}
+
 async function setup(kind, s, via, extra) {
   sent = [];
   var to = kind + '.' + s.email;
@@ -162,6 +182,10 @@ async function main() {
     catch (e) { ERR['signin_text|' + s.key] = String(e); }
     // 5. The card reminders (Worker sweep: day 3 'early', one week left 'last', last day 'final'), email and text, a deal venue and not
     var ends = NOW + 7 * 86400000;
+    var VME = { from: null, name: null }, VAM = { from: null, name: null };
+    try { VME = await smcVoice('eeeeeeee-0000-4000-8000-0000000000c' + k, s, [s.sender_name, s.sender_email], [s.sender_name, s.sender_email]);
+          VAM = await smcVoice('eeeeeeee-0000-4000-8000-0000000000d' + k, s, [s.sender_name, s.sender_email], smcOther(s)); }
+    catch (e) { ERR['voice|' + s.key] = String(e); }
     var kinds = [['early', 26], ['last', 8], ['final', 1]];
     for (var j = 0; j < kinds.length; j++) {
       for (var d = 0; d < 2; d++) {
@@ -169,11 +193,18 @@ async function main() {
           var rate = d ? C.OFFER : C.STANDARD;
           var rr = await vpaRenderProspectReminder(ENV, { kind: kinds[j][0], firstName: s.first, venueName: s.venue, endsWhen: 'on ' + vpaPlainDateWords(ends), endsWords: vpaPlainDateWords(ends),
             daysLeft: kinds[j][1], offerRate: rate, cardUrl: 'https://api.venueplay.com.au/add-card?f=x&t=y', cancelUrl: 'https://api.venueplay.com.au/cancel?f=x&t=y',
-            stopUrl: 'https://api.venueplay.com.au/stop/' + '0'.repeat(48), email: 'rem.' + s.email, senderFirst: String(s.sender_name || '').split(' ')[0], stats: null });
-          if (rr) keep({ id: 'card_reminder_' + kinds[j][0] + (d ? '_deal' : ''), sample: s.key, channel: 'email', subject: rr.subject, text: helpPlainFromHtml(rr.html), html: rr.html,
+            stopUrl: 'https://api.venueplay.com.au/stop/' + '0'.repeat(48), email: 'rem.' + s.email, senderFirst: VME.name, stats: null });
+          if (rr) keep({ id: 'card_reminder_' + kinds[j][0] + (d ? '_deal' : ''), sample: s.key, channel: 'email', from: VME.from, subject: rr.subject, text: helpPlainFromHtml(rr.html), html: rr.html,
                          signer_rule: 'met_or_team', met: String(s.sender_name || '').split(' ')[0], deal: d ? { rate: '$' + C.OFFER.toFixed(2), standard: '$' + C.STANDARD.toFixed(2) } : null });
         } catch (e) { ERR['card_reminder_' + kinds[j][0] + '|' + s.key] = String(e); }
       }
+      if (j === 0) try {   // INBOX 1119 (3): the same reminder for a venue set up by another person: signed by the account manager
+        var ra = await vpaRenderProspectReminder(ENV, { kind: 'early', firstName: s.first, venueName: s.venue, endsWhen: 'on ' + vpaPlainDateWords(ends), endsWords: vpaPlainDateWords(ends),
+          daysLeft: 26, offerRate: C.STANDARD, cardUrl: 'https://api.venueplay.com.au/add-card?f=x&t=y', cancelUrl: 'https://api.venueplay.com.au/cancel?f=x&t=y',
+          stopUrl: 'https://api.venueplay.com.au/stop/' + '0'.repeat(48), email: 'rem.' + s.email, senderFirst: VAM.name, stats: null });
+        if (ra) keep({ id: 'card_reminder_early_am', sample: s.key, channel: 'email', from: VAM.from, subject: ra.subject, text: helpPlainFromHtml(ra.html), html: ra.html,
+                       signer_rule: 'account_manager', manager_is: s.sender_name, set_up_by: smcOther(s)[0] });
+      } catch (e) { ERR['card_reminder_early_am|' + s.key] = String(e); }
       try { var t = vpaReminderSmsText({ kind: kinds[j][0], firstName: s.first, venueName: s.venue, endsWhen: 'on ' + vpaPlainDateWords(ends), stopUrl: 'https://api.venueplay.com.au/stop/' + '0'.repeat(48) });
             if (t) keep({ id: 'card_reminder_text_' + kinds[j][0], sample: s.key, channel: 'sms', text: t, with_email: false }); }
       catch (e) { ERR['card_reminder_text|' + s.key] = String(e); }
@@ -185,35 +216,47 @@ async function main() {
     //    signin_link_email_older_code is a prospect HQ set up with OFFER-DEC-2026 while OFFER-JAN-2027 was in force (row 1050,
     //    INBOX 1113 (4)): the Worker reads it as the offer in force when it was recorded, so their email names 31 January.
     var REAL_OFFER_CODE = typeof vpaProspectOfferCode === 'function' ? vpaProspectOfferCode : null;   // a bare test Worker has none
+    var DAY3 = 'Hi ' + s.first + ',\n\nWe noticed you haven\'t signed in yet, so we thought we\'d send you the link again.\n\nSing out if you need a hand: call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).\n\nDon\'t want these reminders? {stop}\n\nCheers,\n' + s.sender_name + '\nvenueplay\nvenueplay.com.au';
     var SIGN = [['signin_link_email', OF.code || 'OFFER-JAN-2027', null], ['signin_link_email_older_code', 'OFFER-DEC-2026', null],
-                ['day3_hello_as_sent', OF.code || 'OFFER-JAN-2027', 'Hi ' + s.first + ',\n\nWe noticed you haven\'t signed in yet, so we thought we\'d send you the link again.\n\nSing out if you need a hand: call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).\n\nDon\'t want these reminders? {stop}\n\nCheers,\n' + s.sender_name + '\nvenueplay\nvenueplay.com.au']];
+                ['day3_hello_as_sent', OF.code || 'OFFER-JAN-2027', DAY3]];
+    // INBOX 1119 (3): set up by one person (the setup's sender), account manager ANOTHER (the sample's sender): signed by the manager;
+    // and a manager who is Dean: "the venueplay team", never Dean, never the setup's sender. [id, code, nudge, manager, set up by]
+    var ME = [s.sender_name, s.sender_email], OTHER = smcOther(s), DEAN = ['Dean Tindale', 'dean@venueplay.com.au'];
+    SIGN.forEach(function (r) { r.push(ME, ME); });
+    SIGN.push(['signin_link_email_am', OF.code || 'OFFER-JAN-2027', null, ME, OTHER], ['day3_hello_am', OF.code || 'OFFER-JAN-2027', DAY3, ME, OTHER],
+              ['signin_link_email_am_dean', OF.code || 'OFFER-JAN-2027', null, DEAN, OTHER]);
     for (var q = 0; q < SIGN.length; q++) {
       try {
         sent = [];
         var to = SIGN[q][0] + '.' + s.email, uid = 'dddddddd-0000-4000-8000-00000000000' + q, vid = 'eeeeeeee-0000-4000-8000-00000000000' + q, codeQ = SIGN[q][1];
         DBX = { vp_venue_staff: [{ venue_id: vid, role: 'owner' }], vp_signin_links: [], vp_venues: [{ id: vid, name: s.venue }],
-                vp_prospects: [{ created_at: new RealDate(NOW - 3 * 86400000).toISOString(), link_from: null }] };
+                vp_prospects: [{ venue_id: vid, created_at: new RealDate(NOW - 3 * 86400000).toISOString(), link_from: null }] };
+        smcVoiceWorld(vid, s.venue, SIGN[q][3], SIGN[q][4]);   // the REAL vpaProspectVoice signs it (INBOX 1119 (3): no stub)
         vpaAuthGetUser = function () { return Promise.resolve({ id: uid, email: to, phone: '', user_metadata: { full_name: s.first } }); };
         vpaProspectLinkWindow = function () { return Promise.resolve({ from: NOW - 3 * 86400000, end: NOW + 87 * 86400000, ended: false }); };
-        vpaProspectVoice = function () { var f = String(s.sender_name || '').split(' ')[0]; return Promise.resolve({ from: f + ' at venueplay <hello@send.venueplay.com.au>', name: f }); };
         vpaOnbRefusal = function () { return Promise.resolve('ok'); };
         vpaProspectRowFor = function () { return Promise.resolve({ venue_id: vid, first_signin_at: null, paused_at: null, cancelled_at: null }); };
         vpaProspectOfferCode = REAL_OFFER_CODE;
         AUDITX = [{ target: 'venue:' + vid, detail: { offer_code: codeQ }, created_at: new RealDate(NOW - 3 * 86400000).toISOString() }];
         var rq = await vpaSendSigninLink(ENV, uid, vid, SIGN[q][2] ? { hqCap: true, nudge: SIGN[q][2], subject: 'Your venueplay sign-in link', junkLine: true } : { hq: true });
-        DBX = {}; AUDITX = [];
+        smcVoiceDone(); AUDITX = [];
         var hq = caughtTo(to);
         if (hq.length !== 1) { ERR[SIGN[q][0] + '|' + s.key] = 'vpaSendSigninLink handed Resend ' + hq.length + ' email(s) (' + JSON.stringify(rq).slice(0, 160) + ')'; continue; }
         keep({ id: SIGN[q][0], sample: s.key, channel: 'email', from: hq[0].from, subject: hq[0].subject, text: hq[0].text || helpPlainFromHtml(hq[0].html || ''), html: hq[0].html || '',
-               signer_rule: SIGN[q][2] ? 'account_manager' : 'met_or_team', manager: s.sender_name, met: String(s.sender_name || '').split(' ')[0], price_rule: 'offer', code: codeQ });
-      } catch (e) { DBX = {}; AUDITX = []; ERR[SIGN[q][0] + '|' + s.key] = String(e) + ' ' + String(e && e.stack).slice(0, 200); }
+               signer_rule: SIGN[q][2] ? 'account_manager' : 'met_or_team', manager: s.sender_name, met: String(s.sender_name || '').split(' ')[0], price_rule: 'offer', code: codeQ,
+               manager_is: SIGN[q][3][0] === 'Dean Tindale' ? '' : SIGN[q][3][0], set_up_by: SIGN[q][4][0] });
+      } catch (e) { smcVoiceDone(); AUDITX = []; ERR[SIGN[q][0] + '|' + s.key] = String(e) + ' ' + String(e && e.stack).slice(0, 200); }
     }
     // 8. The "your first month ends" note to a venue that cancelled with a month left (vpaRenderTrialEndNote; TRIAL_END_NOTE switch)
     try {
       if (typeof vpaRenderTrialEndNote === 'function') {
         var te = vpaRenderTrialEndNote(ENV, { venueName: s.venue, firstName: s.first, endsLong: vpaPlainDateWords(NOW + 6 * 86400000), endsShort: vpaPlainDateWords(NOW + 6 * 86400000),
-          cardUrl: 'https://api.venueplay.com.au/add-card?f=x&t=y', senderFirst: String(s.sender_name || '').split(' ')[0], email: 'te.' + s.email });
-        keep({ id: 'cancel_month_ends_note', sample: s.key, channel: 'email', subject: te.subject, text: helpPlainFromHtml(te.html), html: te.html, signer_rule: 'met_or_team', met: String(s.sender_name || '').split(' ')[0] });
+          cardUrl: 'https://api.venueplay.com.au/add-card?f=x&t=y', senderFirst: VME.name, email: 'te.' + s.email });
+        keep({ id: 'cancel_month_ends_note', sample: s.key, channel: 'email', from: VME.from, subject: te.subject, text: helpPlainFromHtml(te.html), html: te.html, signer_rule: 'met_or_team', met: String(s.sender_name || '').split(' ')[0] });
+        var ta = vpaRenderTrialEndNote(ENV, { venueName: s.venue, firstName: s.first, endsLong: vpaPlainDateWords(NOW + 6 * 86400000), endsShort: vpaPlainDateWords(NOW + 6 * 86400000),
+          cardUrl: 'https://api.venueplay.com.au/add-card?f=x&t=y', senderFirst: VAM.name, email: 'te.' + s.email });
+        keep({ id: 'cancel_month_ends_note_am', sample: s.key, channel: 'email', from: VAM.from, subject: ta.subject, text: helpPlainFromHtml(ta.html), html: ta.html, signer_rule: 'account_manager',
+               manager_is: s.sender_name, set_up_by: smcOther(s)[0] });
       }
     } catch (e) { ERR['cancel_month_ends_note|' + s.key] = String(e); }
     // 6. Cancel (the cancel link's page words: before, and done with and without a month to keep)
