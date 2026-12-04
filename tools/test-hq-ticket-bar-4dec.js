@@ -130,6 +130,7 @@ function start(opts) {
       else if (path === '/admin/help/block') j = { ok: true, blocked: b.scope === 'domain' ? '@x' : 'them' };
       else j = { ok: true };
       if (opts.hang && path === '/admin/help/reply') return new Promise(function () {});
+      if (opts.acts && (path === '/admin/help/update' || path === '/admin/help/not-junk')) { var aa = opts.acts(b, path); if (aa === 'hang') return new Promise(function () {}); if (aa === 'throw') return Promise.reject(new Error('offline')); if (aa) j = aa; }
       return Promise.resolve({ status: 200, ok: true, json: function () { return Promise.resolve(j); } });
     } };
   (new Function('window', 'setTimeout', 'setInterval', SRC))(W, function () {}, function () {});
@@ -283,6 +284,55 @@ async function openNo(H, no) { H.W.location.hash = '#help-' + no; (H.on.hashchan
   await openNo(H5, 2004);
   q0 = H5.posts.length; barTap(H5, 'hdNotJunk'); await settle();
   check('a junk ticket: Not junk in the bar asks /admin/help/not-junk once', H5.posts.slice(q0).filter(function (p) { return p[0] === '/admin/help/not-junk'; }).length === 1);
+
+  print('ONE TAP, ONE ANSWER: CLOSE / WAITING / REOPEN / NOT JUNK (review-hq-ticket-bar-4dec S1)');
+  function nUp(Hx, from, path) { return Hx.posts.slice(from).filter(function (p) { return p[0] === (path || '/admin/help/update'); }).length; }
+  var H7 = start({ tickets: TICKETS });
+  H7.W.history.pushState({ hd: 2001 }, '', '#help-2001');
+  await openNo(H7, 2001);
+  q0 = H7.posts.length; var bk7 = H7.backs();
+  H7.$('hdCloseT').click(); H7.$('hdCloseT').click(); await settle();
+  check('a double tap on Close ticket without replying (both taps before the answer): ONE update, ONE Back (never out of HQ\'s help desk)', nUp(H7, q0) === 1 && H7.backs() === bk7 + 1 && H7.$('hdDone').textContent === 'Ticket 2001 closed.', [nUp(H7, q0), H7.backs() - bk7]);
+  H7.W.history.pushState({ hd: 2001 }, '', '#help-2001'); await openNo(H7, 2001);
+  q0 = H7.posts.length; bk7 = H7.backs();
+  barTap(H7, 'hdCloseT'); H7.$('hdCloseT').click(); barTap(H7, 'hdCloseT'); await settle();
+  check('the bar and the bottom Close together, three taps: ONE update, ONE Back', nUp(H7, q0) === 1 && H7.backs() === bk7 + 1, [nUp(H7, q0), H7.backs() - bk7]);
+  H7.W.history.pushState({ hd: 2001 }, '', '#help-2001'); await openNo(H7, 2001);
+  q0 = H7.posts.length; bk7 = H7.backs();
+  barTap(H7, 'hdWaitT'); barTap(H7, 'hdWaitT'); await settle();
+  check('a double tap on Waiting on them in the bar: ONE update to waiting, ONE Back', nUp(H7, q0) === 1 && H7.backs() === bk7 + 1 && H7.$('hdDone').textContent === 'Ticket 2001 is waiting on them.', [nUp(H7, q0), H7.backs() - bk7]);
+  await openNo(H7, 2003);
+  q0 = H7.posts.length; barTap(H7, 'hdReopen'); H7.$('hdReopen').click(); await settle();
+  check('a double tap on Reopen: ONE update to open', nUp(H7, q0) === 1, nUp(H7, q0));
+  await openNo(H7, 2004);
+  q0 = H7.posts.length; barTap(H7, 'hdNotJunk'); H7.$('hdNotJunk').click(); await settle();
+  check('a double tap on Not junk, move to Needs reply: ONE /admin/help/not-junk', nUp(H7, q0, '/admin/help/not-junk') === 1, nUp(H7, q0, '/admin/help/not-junk'));
+
+  var H8 = start({ tickets: TICKETS, acts: function () { return 'hang'; } });
+  H8.W.history.pushState({ hd: 2001 }, '', '#help-2001');
+  await openNo(H8, 2001);
+  q0 = H8.posts.length; var bk8 = H8.backs();
+  barTap(H8, 'hdCloseT'); await settle();
+  check('while Close waits for the Worker, the bottom Close is disabled (so its bar twin does nothing: the bar skips a disabled button)', H8.$('hdCloseT').disabled === true && nUp(H8, q0) === 1, H8.$('hdCloseT').disabled);
+  barTap(H8, 'hdCloseT'); H8.$('hdCloseT').click(); barTap(H8, 'hdWaitT'); H8.$('hdWaitT').click(); await settle();
+  check('...and a second Close, or Waiting on them, asks nothing more and goes nowhere', nUp(H8, q0) === 1 && H8.backs() === bk8 && H8.$('hdListWrap').classList.contains('hidden'), [nUp(H8, q0), H8.backs() - bk8]);
+  check('...Waiting on them is not disabled by it (only the tapped button greys out)', H8.$('hdWaitT').disabled === false);
+
+  var errs = 0, H9 = start({ tickets: TICKETS, acts: function () { errs++; return errs === 1 ? { error: 'That did not go through (503). Try again.' } : null; } });
+  H9.W.history.pushState({ hd: 2001 }, '', '#help-2001');
+  await openNo(H9, 2001);
+  q0 = H9.posts.length; var bk9 = H9.backs();
+  barTap(H9, 'hdCloseT'); await settle();
+  check('a Worker error on Close: the error is shown, nothing goes Back, and Close is usable again', nUp(H9, q0) === 1 && H9.$('hdtMsg').textContent === 'That did not go through (503). Try again.' && H9.$('hdCloseT').disabled === false && H9.backs() === bk9, [H9.$('hdtMsg').textContent, H9.$('hdCloseT').disabled]);
+  barTap(H9, 'hdCloseT'); await settle();
+  check('...a second tap after the error asks again and closes it (one more update, one Back)', nUp(H9, q0) === 2 && H9.backs() === bk9 + 1 && H9.$('hdDone').textContent === 'Ticket 2001 closed.', [nUp(H9, q0), H9.backs() - bk9]);
+
+  var H10 = start({ tickets: TICKETS, acts: function () { return 'throw'; } });
+  await openNo(H10, 2004);
+  q0 = H10.posts.length; H10.$('hdNotJunk').click(); await settle();
+  check('no answer at all (the request failed): the page\'s own words, and Not junk is freed so a tap asks again', H10.$('hdtMsg').textContent === 'Could not reach the server. Try again in a minute.' && H10.$('hdNotJunk').disabled === false && (H10.$('hdNotJunk').click(), true), H10.$('hdtMsg').textContent);
+  await settle();
+  check('...(two asks in all, one per tap)', nUp(H10, q0, '/admin/help/not-junk') === 2, nUp(H10, q0, '/admin/help/not-junk'));
 
   print('THE FYI GUARD (1059 / 1070) AND OTHER TICKETS');
   await openNo(H5, 2006);

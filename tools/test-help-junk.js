@@ -401,7 +401,8 @@ function T(no) { return DB.vp_help_tickets.filter(function (t) { return t.ticket
   check('the chip counts still use inView (a search never changes the counts)', /var n = S\.all\.filter\(function \(t\) \{ return inView\(t, v\[0\]\); \}\)\.length/.test(hq));
   check('the HQ notice says the team was alerted for bulk and spam-flagged junk only', /t\.junk === "bulk" \|\| t\.junk === "spam_flag" \? "\. The team was alerted; no automatic reply went\." : "\. No alert and no automatic reply went\."/.test(hq));
   check('a junk ticket offers Not junk in place of Reopen', /t\.junk \? '<button class="mini" id="hdNotJunk">Not junk, move to Needs reply<\/button>'/.test(hq));
-  check('the button posts to /admin/help/not-junk', /\$\("hdNotJunk"\)\.addEventListener\("click", function \(\) \{\s*post\("\/admin\/help\/not-junk", \{ id: t\.id \}\)/.test(hq));
+  /* 4 Dec 2026 (review-hq-ticket-bar-4dec S1): the tap now goes through act() (one tap, one answer); act() posts { id: t.id } + the body. */
+  check('the button posts to /admin/help/not-junk', /\$\("hdNotJunk"\)\.addEventListener\("click", function \(\) \{\s*act\(this, "\/admin\/help\/not-junk", \{\}, /.test(hq) && /function act\(btn, path, body, then\) \{[\s\S]{0,300}post\(path, Object\.assign\(\{ id: t\.id \}, body\)\)/.test(hq));
   check('the ticket says it was sorted into Junk and why', /Sorted into Junk: ' \+ hdEsc\(JUNK_WORDS\[t\.junk\]/.test(hq));
   check('the empty Junk view has its own words', /junk: "No junk\. Automatic replies and bounces land here\."/.test(hq));
   check('no em dash in the new words', !/\u2014/.test(hq) && !/\u2014/.test(JSON.stringify(JW)) && !/\u2014/.test(MIG));

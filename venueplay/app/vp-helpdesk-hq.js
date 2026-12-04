@@ -761,6 +761,16 @@
       function update(patch, then) {
         post("/admin/help/update", Object.assign({ id: t.id }, patch)).then(function (r) { if (r.error) say(r.error); else then(); });
       }
+      /* One tap, one answer (review-hq-ticket-bar-4dec S1): Close, Waiting on them, Reopen and Not junk hold the tapped button
+         disabled, and refuse the other three, until the Worker answers. A double tap (at the bottom or in the bar, which clicks
+         the same button) asks once and goes Back once. An error (post() turns no answer at all into one) frees them to try again. */
+      var acting = false;
+      function act(btn, path, body, then) {
+        if (acting || btn.disabled) return;
+        acting = true; btn.disabled = true;
+        var free = function () { acting = false; btn.disabled = false; };
+        post(path, Object.assign({ id: t.id }, body)).then(function (r) { if (r.error) { free(); say(r.error); } else then(); });
+      }
       $("hdtSave").addEventListener("click", function () {
         update({ status: $("hdtStatus").value, category: $("hdtCat").value, priority: $("hdtPri").value, brand: $("hdtBrand").value, assigned_to: $("hdtWho").value },
           function () { openTicket(t.id); load(); });
@@ -768,7 +778,7 @@
       /* The 1005 "This is a venue" tap is gone (review-1063, 3 Dec 2026): with the 1063 phone rule a General ticket
          already carries the support line, so Kind (above) is the one way to change who a ticket is for. */
       function after(msg) { done(msg); load(); if (root.history.state && root.history.state.hd) { try { root.history.back(); return; } catch (e) {} } backToList(false); }
-      if ($("hdCloseT")) $("hdCloseT").addEventListener("click", function () { update({ status: "closed" }, function () { after("Ticket " + t.ticket_no + " closed."); }); });
+      if ($("hdCloseT")) $("hdCloseT").addEventListener("click", function () { act(this, "/admin/help/update", { status: "closed" }, function () { after("Ticket " + t.ticket_no + " closed."); }); });
       if ($("hdBlockT")) {
         $("hdBlockT").addEventListener("click", function () { $("hdBlockBox").classList.remove("hidden"); });
         $("hdBlockNo").addEventListener("click", function () { $("hdBlockBox").classList.add("hidden"); });
@@ -781,11 +791,11 @@
         $("hdBlockEmail").addEventListener("click", function () { blockGo("email"); });
         if ($("hdBlockDom")) $("hdBlockDom").addEventListener("click", function () { blockGo("domain"); });
       }
-      if ($("hdReopen")) $("hdReopen").addEventListener("click", function () { update({ status: "open" }, function () { openTicket(t.id); load(); }); });
+      if ($("hdReopen")) $("hdReopen").addEventListener("click", function () { act(this, "/admin/help/update", { status: "open" }, function () { openTicket(t.id); load(); }); });
       if ($("hdNotJunk")) $("hdNotJunk").addEventListener("click", function () {
-        post("/admin/help/not-junk", { id: t.id }).then(function (r) { if (r.error) { say(r.error); return; } done("Ticket " + t.ticket_no + " moved to Needs reply."); openTicket(t.id); load(); });
+        act(this, "/admin/help/not-junk", {}, function () { done("Ticket " + t.ticket_no + " moved to Needs reply."); openTicket(t.id); load(); });
       });
-      if ($("hdWaitT")) $("hdWaitT").addEventListener("click", function () { update({ status: "waiting" }, function () { after("Ticket " + t.ticket_no + " is waiting on them."); }); });
+      if ($("hdWaitT")) $("hdWaitT").addEventListener("click", function () { act(this, "/admin/help/update", { status: "waiting" }, function () { after("Ticket " + t.ticket_no + " is waiting on them."); }); });
       $("hdtNoteGo").addEventListener("click", function () {
         post("/admin/help/note", { id: t.id, body: $("hdtNote").value }).then(function (r) { if (r.error) say(r.error); else openTicket(t.id); });
       });
