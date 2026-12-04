@@ -2904,7 +2904,7 @@
   "counted_by": "lines"
  },
  "tools/test-hq-ticket-bar-4dec.js": {
-  "checks": 67,
+  "checks": 79,
   "counted_by": "lines"
  },
  "tools/test-hq-venue-contacts.js": {
