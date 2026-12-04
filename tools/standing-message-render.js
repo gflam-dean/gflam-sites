@@ -124,8 +124,28 @@ async function main() {
   OF.vp_offer = smcVpOffer().code;   // the second source, compared by the check (INBOX 1051 review MUST 3)
   for (var k = 0; k < I.samples.length; k++) {
     var s = I.samples[k];
-    // 1. HQ > Set up a prospect (by hand: no sender, no offer code: the Worker picks the offer)
+    // 1. HQ > Set up a prospect (by hand: no sender, no offer code: the Worker picks the offer). A venue it has just made has no
+    //    account manager yet, so it is signed "the venueplay team" (judged that way in standing-message-check.py, INBOX 1118).
     try { var m = await setup('hq_welcome', s, null, {}); if (m) email('hq_welcome', s, m, { signer_rule: 'account_manager', manager: s.sender_name }); } catch (e) { ERR['hq_welcome|' + s.key] = String(e) + ' ' + String(e && e.stack).slice(0, 200); }
+    // 1b. HQ > Prospects > Resend welcome for a venue whose account manager IS set (the Prospects row's dropdown): the same email,
+    //     signed by that manager (INBOX 1113 (4), 1118). The setup's own welcome above is a brand new venue: no manager yet, the team.
+    try {
+      sent = [];
+      var rto = 'hq_welcome_resend.' + s.email, ruid = 'dddddddd-0000-4000-8000-0000000000a' + k, rvid = 'eeeeeeee-0000-4000-8000-0000000000a' + k;
+      var was = { c: vpaAmVenueChoice, u: vpaAuthGetUser, r: vpbReadScreen, m: (typeof vpaMintSigninLink === 'function') ? vpaMintSigninLink : null };
+      vpaAmVenueChoice = function () { return Promise.resolve({ team_id: 'ffffffff-0000-4000-8000-00000000000' + k, kind: 'sender', display_name: s.sender_name, first_name: String(s.sender_name).split(' ')[0], mailboxes: [s.sender_email] }); };
+      vpaAuthGetUser = function () { return Promise.resolve({ id: ruid, email: rto, phone: '' }); };
+      vpbReadScreen = function () { return Promise.resolve({ ok: true, row: { slides: [] } }); };
+      vpaMintSigninLink = function () { return Promise.resolve('ABCDEFGHJKMN'); };
+      DBX = { vp_venue_staff: [{ auth_user_id: ruid, role: 'owner' }] };
+      var rr = null;
+      try { await vpaResendProspectWelcome(ENV, { actorId: null, label: 'HQ' }, { id: rvid, name: s.venue, slug: 'sample-venue', au_state: 'QLD', entity_type: 'for_profit' },
+              { id: 'f-' + k, contact_email: rto, max_seats: 10 }, { setup: {}, last: {}, prow: { contact_name: s.first } }, {}, function (o, st) { rr = { body: o, status: st || 200 }; return rr; }); }
+      finally { vpaAmVenueChoice = was.c; vpaAuthGetUser = was.u; vpbReadScreen = was.r; if (was.m) vpaMintSigninLink = was.m; DBX = {}; }
+      var rh = caughtTo(rto);
+      if (rh.length !== 1) ERR['hq_welcome_resend|' + s.key] = 'the resend handed Resend ' + rh.length + ' email(s) (' + JSON.stringify(rr).slice(0, 200) + ')';
+      else email('hq_welcome_resend', s, rh[0], { signer_rule: 'account_manager', manager: s.sender_name });
+    } catch (e) { ERR['hq_welcome_resend|' + s.key] = String(e) + ' ' + String(e && e.stack).slice(0, 200); }
     // 2. The Instantly reply's account (the autopilot: sender = the mailbox they wrote to, offer = their campaign's code)
     try { var m2 = await setup('autopilot_welcome', s, 'autopilot_prospect', { sender_name: s.sender_name, sender_email: s.sender_email, offer_code: OF.code || '' });
           if (m2) email('autopilot_welcome', s, m2, { signer_rule: 'account_manager', manager: s.sender_name }); } catch (e) { ERR['autopilot_welcome|' + s.key] = String(e) + ' ' + String(e && e.stack).slice(0, 200); }

@@ -293,7 +293,7 @@ def judge(m, offer):
 
 # ------------------------------------------------------------------------------------------------ the Worker half
 WORKER_RULES = {   # id -> extra fields (price rule; signer rule is set by the renderer)
-    'hq_welcome': {'price_rule': 'offer'}, 'autopilot_welcome': {'price_rule': 'offer'}, 'website_welcome': {'price_rule': 'offer'},
+    'hq_welcome': {'price_rule': 'offer'}, 'hq_welcome_resend': {'price_rule': 'offer'}, 'autopilot_welcome': {'price_rule': 'offer'}, 'website_welcome': {'price_rule': 'offer'},
 }
 
 
@@ -322,6 +322,11 @@ def render_worker(tree, now):
             # review MUST 1 (Dean 1039(3), the words page): every prospect email is signed by the account manager (the sample's
             # sender is its account manager); only the website self sign-up has none ("the venueplay team")
             m['signer_rule'], m['manager'] = 'account_manager', s.get('sender_name', '')
+        if m['id'] == 'hq_welcome':
+            # INBOX 1113 (4) / 1118: the HQ setup's own welcome is for a venue the setup has just made: no account manager can be
+            # set yet, so it is judged against "the venueplay team". The account manager case is hq_welcome_resend (a venue
+            # whose manager is set on its Prospects row), judged against that manager.
+            m['manager'] = ''
         if m['id'] == 'website_ready_email':
             m['own_mobile'] = s.get('mobile')
         m['where'] = 'Worker'

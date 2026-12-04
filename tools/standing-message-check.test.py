@@ -145,7 +145,7 @@ check('--date YYYY-MM-DD is 10:00 that day in Brisbane', smc.parse_when('2026-12
 
 
 print('2. THIS TREE\'S WORKER, RENDERED')
-WANT_IDS = {'hq_welcome', 'autopilot_welcome', 'website_welcome', 'website_ready_email', 'website_ready_text', 'signin_text', 'card_reminder_early',
+WANT_IDS = {'hq_welcome', 'hq_welcome_resend', 'autopilot_welcome', 'website_welcome', 'website_ready_email', 'website_ready_text', 'signin_text', 'card_reminder_early',
             'card_reminder_early_deal', 'card_reminder_last', 'card_reminder_last_deal', 'card_reminder_final', 'card_reminder_final_deal',
             'card_reminder_text_early', 'card_reminder_text_last', 'card_reminder_text_final', 'cancel_page', 'cancel_done',
             'signin_link_email', 'signin_link_email_older_code', 'day3_hello_as_sent', 'cancel_month_ends_note'}
@@ -177,10 +177,13 @@ for label, when in (('Thu 3 Dec 2026 (the day Dean found the 31 December welcome
         hq = [m for m in d['messages'] if m['id'] == 'hq_welcome']
         check('3 Dec 2026: the HQ set-up welcome names exactly the offer in force (31 January) and its price', all(m['found']['offer_dates'] == ['31 January'] and '$2.50' in m['found']['prices'] for m in hq),
               [(m['found'], m['reasons']) for m in hq])
-        hq_ = [m for m in d['messages'] if m['id'] in ('hq_welcome', 'autopilot_welcome', 'signin_link_email', 'card_reminder_last', 'cancel_month_ends_note')]
-        check('3 Dec 2026: every prospect email is judged against the ACCOUNT MANAGER (review MUST 1), the website self sign-up against the team',
+        hq_ = [m for m in d['messages'] if m['id'] in ('hq_welcome_resend', 'autopilot_welcome', 'signin_link_email', 'card_reminder_last', 'cancel_month_ends_note')]
+        # INBOX 1118: the HQ setup's own welcome is for a venue it has just made (no account manager can be set yet): judged
+        # against the account manager rule with NO manager ("the venueplay team"); hq_welcome_resend is the account manager case.
+        check('3 Dec 2026: every prospect email is judged against the ACCOUNT MANAGER (review MUST 1; the HQ setup\'s brand new venue has none: the team), the website self sign-up against the team',
               all(m['signer_rule'] == 'account_manager' and m['manager'] in ('Harry Finch', 'Kayla Prentice') for m in hq_)
-              and all(m['signer_rule'] == 'met_or_team' for m in d['messages'] if m['id'] in ('website_welcome', 'website_ready_email')), [(m['id'], m['signer_rule']) for m in hq_])
+              and all(m['signer_rule'] == 'account_manager' and m['manager'] == '' for m in d['messages'] if m['id'] == 'hq_welcome')
+              and all(m['signer_rule'] == 'met_or_team' for m in d['messages'] if m['id'] in ('website_welcome', 'website_ready_email')), [(m['id'], m['signer_rule'], m.get('manager')) for m in hq_])
         old_ = [m for m in d['messages'] if m['id'] == 'signin_link_email_older_code']
         check('3 Dec 2026: HQ\'s new sign-in link email for a prospect recorded on OFFER-DEC-2026 says "Sign in by 31 December" and is RED (review MUST 2)',
               old_ and all(m['found']['offer_dates'] == ['31 December'] and any('offer date 31 December' in r for r in m['reasons']) for m in old_), [(m['found'], m['reasons']) for m in old_])

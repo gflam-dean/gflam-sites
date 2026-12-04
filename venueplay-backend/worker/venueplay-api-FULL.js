@@ -4286,7 +4286,7 @@ async function vpaProspectSetUp(env, actor, b, json, opts) {
      autopilot sends sender_name and sender_email. The email is still FROM and replied to at hello@ ("it all
      should come from hello, not Dean"): the name is only the sign-off, the address only HQ's record.
      Both or neither; a bad one refuses the setup, so a typo never reaches a venue. */
-  const sender = vpaProspectSender(b.sender_name, b.sender_email);
+  let sender = vpaProspectSender(b.sender_name, b.sender_email);
   if (sender.error) return json({ error: sender.error + NONE }, 400);
   /* THE OFFER THEY REPLIED TO (Dean, 29 Oct 2026): offer_code is the code of the campaign's /offer-<mon>
      link. It names the offer in their email; none given is this month's. See vpaProspectOffer. */
@@ -4462,6 +4462,10 @@ async function vpaProspectSetUp(env, actor, b, json, opts) {
       }
       catch (e) { warnings.push('The one-click sign-in button was not made (run migration 123), so their email button opens the email-code sign-in instead.'); }
     }
+    /* HQ's form sends no sender: the venue's existing account manager signs it when one is set (INBOX 1113 (4), 1118), else
+       "the venueplay team". A venue this setup has just made has none yet, so in practice that is the team here; the resend
+       below is where a manager picked on the Prospects row signs. The autopilot keeps the mailbox they wrote to. */
+    if (!opts.via && !sender.name) { const am = await vpaAmSenderForVenue(env, venue.id); if (am.set) sender = am.sender; }
     const render = { foundingId: foundingId, email: email, firstName: firstName, venueName: name, slug: slug,
       seats: players, state: state, entityType: entityType, slides: slideCount, authUserId: login ? login.id : null,
       mobileLogin: !!(login && login.mobile), mobile: login && login.mobile ? vpaProspectPhone(mobileRaw) : null, sameLogin: !!(login && login.existing),
@@ -11185,10 +11189,14 @@ async function vpaResendProspectWelcome(env, actor, venue, f, which, b, json) {
   const signin = sms ? 'sms' : login ? 'one_click' : 'link_request';
   if (!login) warnings.push('No login on ' + (venue.name || 'this venue') + ' uses ' + email + ', so their button asks for a sign-in link instead of signing them straight in. Check their Hosts.');
 
-  // Who signed the original, else the team.
-  let sender = vpaProspectSender(setup.sender_name, setup.sender_email);
-  if (sender.error || !sender.name) sender = vpaProspectSender(last.senderName, last.senderEmail);
-  if (sender.error || !sender.name) sender = {};
+  // The venue's account manager when one is set (INBOX 1113 (4), 1118; never Dean), else who signed the original, else the team.
+  const am = await vpaAmSenderForVenue(env, venue.id);
+  let sender = am.sender;
+  if (!am.set) {
+    sender = vpaProspectSender(setup.sender_name, setup.sender_email);
+    if (sender.error || !sender.name) sender = vpaProspectSender(last.senderName, last.senderEmail);
+    if (sender.error || !sender.name) sender = {};
+  }
 
   // Their slides as they are now; the setup's count if the screen cannot be read.
   const scr = await vpbReadScreen(env, venue.id);
@@ -12891,6 +12899,28 @@ async function vpaHandleVenueDetail(request, env, json) {
     stats: stats,
     account_manager: (typeof vpaAmVenueChoice === 'function') ? await vpaAmVenueChoice(env, v.id) : null,   // INBOX 1016: null = not set (a suite that lifts this handler alone has no helper)
   });
+}
+/* THE VENUE'S OWN ACCOUNT MANAGER SIGNS ITS HQ WELCOME (INBOX 1113 (4) and 1118; Dean 3 Dec 2026: the HQ welcome was signed "the
+   venueplay team" even when the venue has an account manager). The choice is the one HQ's Account manager dropdown saved
+   (vp_account_managers via vpaAmVenueChoice). -> { set, sender }: set false = no choice (or it could not be read: the caller
+   keeps its own fallback); set true = sign with sender, the same { name, email } an autopilot sender is, so the welcome goes
+   through vpaProspectFrom / vpaProspectSignoff ("Harry at venueplay", "Cheers, Harry, the venueplay team"). A manager whose
+   name or mailbox is Dean's, or whose name is not a plain name, gives sender {} = plain "venueplay", "the venueplay team":
+   never Dean, and never somebody else's name instead. A sending name signs for its first mailbox; an HQ login has none on the
+   list, so hello@ (the welcome comes from hello@ anyway: the address is only the record). Never throws. */
+function vpaAmSenderFor(who) {
+  if (!who) return {};
+  const box = (Array.isArray(who.mailboxes) && who.mailboxes[0]) || VPA_PROSPECT_REPLY_TO;
+  const s = vpaProspectSender(who.display_name, box);
+  if (s.error || !s.name || vpaProspectFrom(s.name, s.email) === VPA_PROSPECT_FROM) return {};
+  return s;
+}
+async function vpaAmSenderForVenue(env, venueId) {
+  try {
+    const c = (typeof vpaAmVenueChoice === 'function') ? await vpaAmVenueChoice(env, venueId) : null;
+    if (!c || !c.team_id || !c.display_name) return { set: false, sender: {} };
+    return { set: true, sender: vpaAmSenderFor(c) };
+  } catch (_) { return { set: false, sender: {} }; }
 }
 async function vpaAmVenueChoice(env, venueId) {
   /* A failed read returns undefined (the key is then left out of the answer); null only ever means "really not set". */

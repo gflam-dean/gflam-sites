@@ -360,5 +360,53 @@ var SQL248 = readFile('venueplay-backend/supabase/venueplay-248-account-managers
   var nq = await qrow();
   check('really not set (the choice removed, reads fine): the key is there and null', nq && ('account_manager' in nq) && nq.account_manager === null, nq && nq.account_manager);
 
+  section('11. The HQ welcome is signed by the venue\'s EXISTING account manager, else the team, never Dean (INBOX 1113 (4), 1118)');
+  amWorld();
+  await addName(ADMIN, 'Harry Finch', 'harry@venueplayhq.com.au');
+  var HID = DB.vp_hq_team_names.filter(function (x) { return x.display_name === 'Harry Finch'; })[0].id;
+  var wel = function (venue) { var w = sent.filter(function (m) { return m.subject === 'Your venueplay account for ' + venue; }); return w[w.length - 1] || {}; };
+  var signed = function (m) { var h = String(m.html || ''); var i = h.lastIndexOf('Cheers,'); return i === -1 ? '' : h.slice(i, i + 80); };
+  var vid = function (n) { return (DB.vp_venues.filter(function (x) { return x.name === n; })[0] || {}).id; };
+  var resend = function (n) { return call('/admin/resend-welcome', { venue_id: vid(n) }, AS(ADMIN)); };
+  sent.length = 0;
+  r = await setUp({ name: 'HQ Fresh Hotel', manager_id: HID });
+  var w0 = wel('HQ Fresh Hotel');
+  check('HQ sets up a prospect: a brand new venue has no account manager yet, so the welcome is plain "venueplay", signed "the venueplay team"; a manager_id in the body does nothing (no such field) and saves nothing',
+    r.status === 200 && w0.from === 'venueplay <hello@send.venueplay.com.au>' && signed(w0).indexOf('Cheers,<br>the venueplay team') === 0 && DB.vp_account_managers.length === 0, [r.body, w0.from, signed(w0)]);
+  await setAm(ADMIN, vid('HQ Fresh Hotel'), HID);
+  sent.length = 0;
+  r = await resend('HQ Fresh Hotel');
+  var w1 = wel('HQ Fresh Hotel');
+  check('Harry is then set as its account manager (Prospects row) and HQ resends the welcome: From "Harry at venueplay" (hello@), signed "Cheers, Harry, the venueplay team"; HQ is told Harry',
+    r.status === 200 && r.body.sent === true && w1.from === 'Harry at venueplay <hello@send.venueplay.com.au>' && w1.reply_to === 'hello@venueplay.com.au' && signed(w1).indexOf('Cheers,<br>Harry<br>the venueplay team') === 0 && /^Harry/.test(r.body.sender || ''),
+    [r.body, w1.from, signed(w1)]);
+  r = await setUp({ name: 'Kayla Thread Hotel', sender_name: 'Kayla Prentice', sender_email: 'kayla@venueplay.com.au' }, true);
+  sent.length = 0;
+  r = await resend('Kayla Thread Hotel');
+  check('no account manager set: the resend keeps who signed the original (the autopilot\'s Kayla), as before',
+    r.status === 200 && signed(wel('Kayla Thread Hotel')).indexOf('Cheers,<br>Kayla<br>the venueplay team') === 0, [r.body, signed(wel('Kayla Thread Hotel'))]);
+  await setAm(ADMIN, vid('Kayla Thread Hotel'), HID);
+  sent.length = 0; r = await resend('Kayla Thread Hotel');
+  check('the account manager set (Harry) wins over the original sender (Kayla)', r.status === 200 && signed(wel('Kayla Thread Hotel')).indexOf('Cheers,<br>Harry<br>the venueplay team') === 0, signed(wel('Kayla Thread Hotel')));
+  await setAm(ADMIN, vid('Kayla Thread Hotel'), ADMIN);
+  sent.length = 0; r = await resend('Kayla Thread Hotel');
+  var wd = wel('Kayla Thread Hotel');
+  check('Dean set as the account manager: plain "venueplay", signed "the venueplay team" (never Dean, and not Kayla instead); HQ says the venueplay team',
+    r.status === 200 && wd.from === 'venueplay <hello@send.venueplay.com.au>' && signed(wd).indexOf('Cheers,<br>the venueplay team') === 0 && !/Dean|Kayla/.test(signed(wd)) && r.body.sender === 'The venueplay team',
+    [r.body.sender, wd.from, signed(wd)]);
+  await setAm(ADMIN, vid('Kayla Thread Hotel'), HID);
+  await call('/admin/team-name', { id: HID, active: false }, AS(ADMIN));
+  sent.length = 0; r = await resend('Kayla Thread Hotel');
+  check('the manager has left the team (switched off): not set, so back to the original sender (Kayla)', r.status === 200 && signed(wel('Kayla Thread Hotel')).indexOf('Cheers,<br>Kayla<br>the venueplay team') === 0, signed(wel('Kayla Thread Hotel')));
+  await call('/admin/team-name', { id: HID, active: true }, AS(ADMIN));
+  FAIL = { 'vp_account_managers:GET': 50 };
+  sent.length = 0; r = await resend('Kayla Thread Hotel');
+  FAIL = {};
+  check('the choice cannot be read: the resend still goes, signed by the original sender (Kayla), never a guess', r.status === 200 && r.body.sent === true && signed(wel('Kayla Thread Hotel')).indexOf('Cheers,<br>Kayla<br>the venueplay team') === 0, [r.body, signed(wel('Kayla Thread Hotel'))]);
+  var WSRC = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
+  var setupSrc = (/async function vpaProspectSetUp\(env, actor, b, json, opts\) \{[\s\S]*?\n\}/.exec(WSRC) || [''])[0];
+  check('no new field (INBOX 1118): Set up a prospect has no Account manager choice, and the setup reads no manager_id',
+    setupSrc.length > 1000 && setupSrc.indexOf('manager_id') === -1 && HQ_HTML.indexOf('ppManager') === -1 && /vpaAmSenderForVenue\(env, venue\.id\)/.test(setupSrc), setupSrc.length);
+
   print(''); print(ran + ' checks, ' + bad + ' failed');
 })().catch(function (e) { print('FAIL crashed: ' + e + '\n' + (e && e.stack)); });
