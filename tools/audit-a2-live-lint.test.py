@@ -74,6 +74,11 @@ r = page('<p>Trivia %s every Thursday.</p>' % DASH)
 check('R2: an em dash in text is a MUST', rules(r, 'MUST') == ['R2'], r)
 check('R2: an en dash in an inline script string is found (JS-written text)', rules(page('<script>x.textContent = "Open from nine %s five today";</script>' % chr(0x2013))) == ['R2'])
 check('R2: a dash in a script COMMENT or a style block is not text', page('<style>/* a %s b */</style><script>// note %s here\nvar a = 1;</script><p>ok</p>' % (DASH, DASH)) == [])
+# 5 Dec 2026: the comment above has no quote in it, so a reader that stepped INTO a // comment still found no string there and
+# the check stayed green. An apostrophe in a // comment must not start a string (the dash after it is a comment, not text).
+check('R2: an apostrophe then a dash in a // script comment is not text', page("<script>// don't %s change\nvar a = 1;</script><p>ok</p>" % DASH) == [])
+check('script strings: a // comment with an apostrophe yields no string, the real literal after it is read whole',
+      a2.js_strings("// it's a note\nvar a = 'Real words here';") == [(23, 'Real words here')], a2.js_strings("// it's a note\nvar a = 'Real words here';"))
 r = page('<p>Call Dean on 0497 000 111.</p>')
 check('R3: any number but 07 5228 3667 is a MUST', rules(r, 'MUST') == ['R3'] and '0497 000 111' in r[0]['why'], r)
 r = page('<p>Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).</p>')
@@ -369,13 +374,27 @@ finally:
     a2.http_get = real_get
 check('--dir: no network call at all (no socket function called, no GET)', NET == [] and CALLS == [] and rc == 0, (NET, CALLS, rc))
 saved = socket.create_connection
-with a2.NoNetwork():
+def _try_all_ways():
+    # each of the three ways out, inside the guard; the guard's OWN words, never this test's (5 Dec 2026: 'no network' and 'A2'
+    # are in this suite's own refusal too, so the old check stayed green with the guard's create_connection line deleted)
+    out = {}
+    s_ = socket.socket()
     try:
-        socket.create_connection(('venueplay.com.au', 443))
-        inside = 'connected'
-    except OSError as x:
-        inside = str(x)
-check('--dir refuses every socket while it reads (its own guard, not only this test\'s)', 'no network' in inside and 'A2' in inside, inside)
+        for name, go in (('create_connection', lambda: socket.create_connection(('venueplay.com.au', 443))),
+                         ('getaddrinfo', lambda: socket.getaddrinfo('venueplay.com.au', 443)),
+                         ('connect', lambda: s_.connect(('203.0.113.1', 443)))):
+            try:
+                go()
+                out[name] = 'connected'
+            except OSError as x:
+                out[name] = str(x)
+    finally:
+        s_.close()
+    return out
+with a2.NoNetwork():
+    inside = _try_all_ways()
+check('--dir refuses every socket while it reads (its own guard, not only this test\'s: create_connection, getaddrinfo, connect)',
+      inside == {k: 'audit A2 --dir: no network' for k in ('create_connection', 'getaddrinfo', 'connect')}, inside)
 check('and puts the socket functions back after', socket.create_connection is saved)
 
 def mixed_get(url):
