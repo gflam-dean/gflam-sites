@@ -366,6 +366,18 @@ async function main() {
   var BIL = readFile('venueplay/app/billing.html').replace(/\/\*[\s\S]*?\*\//g, ' ');
   check('INBOX 1104: billing.html: no "press 2", and the keep / transfer fallbacks show the number once (the help line only)',
     !/press\s*2/i.test(BIL) && count(BIL, 'showMsg((r && r.error) || "That did not go through. Please try again. " + SUPPORT_HOURS_LINE, false);') === 2, count(BIL, 'press 2'));
+  /* Review of Tue 8 trial merge (4 Dec 2026): a billing.html message that ends with SUPPORT_HOURS_LINE shows the number ONCE (the line
+     carries it); the sentence before it keeps "call us" and drops the number. Static scan: every line using the line names no number
+     of its own, and the whole page names the number only in the line's own definition. */
+  var BIL_LINES = BIL.split('\n').filter(function (l) { return l.indexOf('+ SUPPORT_HOURS_LINE') !== -1; });
+  check('billing.html: every message ending with SUPPORT_HOURS_LINE (' + BIL_LINES.length + ' lines) names no number of its own, and the page names the number only inside the line itself',
+    BIL_LINES.length >= 8 && BIL_LINES.every(function (l) { return l.indexOf('5228') === -1; }) && count(BIL, '5228') === 1 && count(BIL, 'var SUPPORT_HOURS_LINE = "Need a hand? Call us on ' + NUMBER + ', Monday to Friday') === 1,
+    BIL_LINES.filter(function (l) { return l.indexOf('5228') !== -1; }).length + ' doubled, ' + count(BIL, '5228') + ' hits');
+  check('billing.html: the six fixed messages keep their action words (call us / email support)',
+    count(BIL, 'Call us to bring it back. " + SUPPORT_HOURS_LINE') === 1 && count(BIL, 'Want to come back? Call us or email support@venueplay.com.au and we will switch it back on. " + SUPPORT_HOURS_LINE') === 2
+    && count(BIL, 'To pay the bill and come back, call us or email support@venueplay.com.au and we will switch it back on. " + SUPPORT_HOURS_LINE') === 1
+    && count(BIL, 'Nothing has been lost. Call us or email support@venueplay.com.au and we will sort it out. " + SUPPORT_HOURS_LINE') === 1
+    && count(BIL, 'q.error || "Call us and we will sort it out. " + SUPPORT_HOURS_LINE') === 1);
   var faq = readFile('venueplay/data/help-faq.json');
   check('the FAQ file is unchanged in spirit: the venue answer keeps its number and "press 2", and holds no hours line (the console adds it under the answer)', faq.indexOf('call 07 5228 3667 and press 2.') !== -1 && faq.indexOf(HOURS_WORDS) === -1);
   ['venueplay/index.html', 'venueplay/nsw.html', 'venueplay/terms.html', 'venueplay/privacy.html'].forEach(function (f) {
