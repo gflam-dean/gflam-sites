@@ -36,7 +36,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '4 Dec 2026, 16:36 · aaa9e155';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '4 Dec 2026, 19:33 · bd5d3b5e';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -20788,7 +20788,7 @@ async function vpbProspectHeld(env, prow, nowMs) {
   if (!v || v.status !== 'suspended') return null;
   const clock = vpbRestartClockMs(v, prow);
   if (!v.player_data_purged_at && !(isFinite(clock) && nowMs >= vpbRestartDeadlineMs(clock))) return null;
-  return 'It has been more than 90 days since ' + (v.name || 'your venue') + ' left, so the account is on hold and cannot be restarted from here. Call us on ' + VP_SUPPORT_PHONE + ' or email support@venueplay.com.au and we will set you up again.';
+  return 'It has been more than 90 days since ' + (v.name || 'your venue') + ' left, so the account is on hold and cannot be restarted from here. Call us or email support@venueplay.com.au and we will set you up again.';
 }
 /* The first moment a restart is refused: closed_at + 90 days, the instant the retention sweep may purge. */
 function vpbRestartDeadlineMs(clockMs) { return isFinite(clockMs) ? clockMs + VPB_RETENTION_DAYS * 86400000 : NaN; }
@@ -20864,7 +20864,7 @@ function vpbCardOf(pm) {
   if (!pm || typeof pm !== 'object' || !pm.id) return null;
   return { id: pm.id, brand: (pm.card && pm.card.brand) || null, last4: (pm.card && pm.card.last4) || null };
 }
-const VPB_RESTART_CALL = 'Call us on ' + VP_SUPPORT_PHONE + ' or email support@venueplay.com.au and we will sort it out with you. ' + VP_SUPPORT_HOURS_LINE;
+const VPB_RESTART_CALL = 'Call us or email support@venueplay.com.au and we will sort it out with you. ' + VP_SUPPORT_HOURS_LINE;   // the number once: the help line carries it
 /* A BILL STILL OWING FROM BEFORE THE VENUE LEFT (Dean, 2 Dec 2026, INBOX 1032 + 1033; this replaces open question 20's
    "call us" and its 90-day line: "A venue's bill is technically gonna be 150 anyway so let them rejoin as long as they
    are paying it"). A card that failed until Stripe gave up leaves its invoice open (or marked uncollectible) when the
@@ -20957,7 +20957,7 @@ async function vpbRestartPlan(env, o, venueId, nowMs) {
   if (!isFinite(clockMs)) return refuse(409, 'We could not tell when ' + (venue.name || 'this venue') + ' left. ' + VPB_RESTART_CALL);
   const deadlineMs = vpbRestartDeadlineMs(clockMs);
   if (venue.player_data_purged_at || (!billOwing && !(nowMs < deadlineMs))) {
-    return refuse(410, 'It has been more than 90 days since ' + (venue.name || 'your venue') + ' left, so the account is on hold and cannot be restarted from here. Call us on ' + VP_SUPPORT_PHONE + ' or email support@venueplay.com.au and we will set you up again. ' + VP_SUPPORT_HOURS_LINE, { held: true });
+    return refuse(410, 'It has been more than 90 days since ' + (venue.name || 'your venue') + ' left, so the account is on hold and cannot be restarted from here. Call us or email support@venueplay.com.au and we will set you up again. ' + VP_SUPPORT_HOURS_LINE, { held: true });   // the number once, in the line
   }
   /* A chargeback is recorded against the account (vpaRecordDispute). Read with a query that THROWS, so a failed
      read refuses rather than lets a disputed account restart itself. */
@@ -23800,7 +23800,7 @@ async function vpaHandleOnboardingStop(request, env, path) {
   const tok = String(path.slice('/stop/'.length)).trim().toLowerCase();
   const isPost = request.method === 'POST';
   const plain = (text, status) => new Response(text, { status: status, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
-  const BY_HAND = 'Call us on ' + VP_SUPPORT_PHONE + ' or email hello@venueplay.com.au, and we will take you off by hand. ' + VP_SUPPORT_HOURS_LINE;
+  const BY_HAND = 'Call us or email hello@venueplay.com.au, and we will take you off by hand. ' + VP_SUPPORT_HOURS_LINE;   // the number once, in the line
   if (!env.VP_UNSUB_SECRET || !env.SUPABASE_URL || !env.SUPABASE_SERVICE_KEY) {
     return isPost ? plain('not configured', 503) : vpaOnbPage('Something went wrong', '<p>This is having a moment. ' + BY_HAND + '</p>', 503);
   }
