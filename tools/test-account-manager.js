@@ -369,9 +369,9 @@ var SQL248 = readFile('venueplay-backend/supabase/venueplay-248-account-managers
   var vid = function (n) { return (DB.vp_venues.filter(function (x) { return x.name === n; })[0] || {}).id; };
   var resend = function (n) { return call('/admin/resend-welcome', { venue_id: vid(n) }, AS(ADMIN)); };
   sent.length = 0;
-  r = await setUp({ name: 'HQ Fresh Hotel', manager_id: HID });
+  r = await setUp({ name: 'HQ Fresh Hotel' });
   var w0 = wel('HQ Fresh Hotel');
-  check('HQ sets up a prospect: a brand new venue has no account manager yet, so the welcome is plain "venueplay", signed "the venueplay team"; a manager_id in the body does nothing (no such field) and saves nothing',
+  check('HQ sets up a prospect with no account manager picked: a brand new venue has none yet, so the welcome is plain "venueplay", signed "the venueplay team"; nothing saved',
     r.status === 200 && w0.from === 'venueplay <hello@send.venueplay.com.au>' && signed(w0).indexOf('Cheers,<br>the venueplay team') === 0 && DB.vp_account_managers.length === 0, [r.body, w0.from, signed(w0)]);
   await setAm(ADMIN, vid('HQ Fresh Hotel'), HID);
   sent.length = 0;
@@ -405,8 +405,113 @@ var SQL248 = readFile('venueplay-backend/supabase/venueplay-248-account-managers
   check('the choice cannot be read: the resend still goes, signed by the original sender (Kayla), never a guess', r.status === 200 && r.body.sent === true && signed(wel('Kayla Thread Hotel')).indexOf('Cheers,<br>Kayla<br>the venueplay team') === 0, [r.body, signed(wel('Kayla Thread Hotel'))]);
   var WSRC = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
   var setupSrc = (/async function vpaProspectSetUp\(env, actor, b, json, opts\) \{[\s\S]*?\n\}/.exec(WSRC) || [''])[0];
-  check('no new field (INBOX 1118): Set up a prospect has no Account manager choice, and the setup reads no manager_id',
-    setupSrc.length > 1000 && setupSrc.indexOf('manager_id') === -1 && HQ_HTML.indexOf('ppManager') === -1 && /vpaAmSenderForVenue\(env, venue\.id\)/.test(setupSrc), setupSrc.length);
+  check('the setup asks for the venue\'s existing account manager when HQ picked none (INBOX 1118; the dropdown branch keeps it)',
+    setupSrc.length > 1000 && /vpaAmSenderForVenue\(env, venue\.id\)/.test(setupSrc), setupSrc.length);
+
+  section('12. HQ > Set up a prospect picks the account manager (the dropdown, Tue 15): the welcome is from and signed by them');
+  amWorld();
+  await addName(ADMIN, 'Harry Finch', 'harry@venueplayhq.com.au');
+  var HID2 = DB.vp_hq_team_names.filter(function (x) { return x.display_name === 'Harry Finch'; })[0].id;
+  var wel2 = function (venue) { return sent.filter(function (m) { return m.subject === 'Your venueplay account for ' + venue; })[0] || {}; };
+  var signed2 = function (m) { var h = String(m.html || ''); var i = h.lastIndexOf('Cheers,'); return i === -1 ? '' : h.slice(i, i + 80); };
+  sent.length = 0;
+  r = await setUp({ name: 'AM Setup Hotel', manager_id: HID2 });
+  var w1 = wel2('AM Setup Hotel'), v1 = DB.vp_venues.filter(function (x) { return x.name === 'AM Setup Hotel'; })[0] || {};
+  check('HQ picks Harry: the welcome is From "Harry at venueplay" (hello@) and signed "Cheers, Harry, the venueplay team"',
+    r.status === 200 && w1.from === 'Harry at venueplay <hello@send.venueplay.com.au>' && w1.reply_to === 'hello@venueplay.com.au' && signed2(w1).indexOf('Cheers,<br>Harry<br>the venueplay team') === 0, [r.body, w1.from, signed2(w1)]);
+  check('Harry is saved as the new venue\'s account manager (the dropdown\'s row) and audited at setup',
+    DB.vp_account_managers.length === 1 && DB.vp_account_managers[0].venue_id === v1.id && DB.vp_account_managers[0].manager_id === HID2 && DB.vp_account_managers[0].manager_kind === 'sender' &&
+    DB.vp_account_managers[0].changed_label === 'Dean' && DB.vp_admin_audit.some(function (a) { return a.action === 'account_manager_set' && a.target === 'venue:' + v1.id && a.detail.at_setup === true && a.detail.to.name === 'Harry Finch'; }),
+    [DB.vp_account_managers, DB.vp_admin_audit.slice(-3)]);
+  check('the setup audit row records Harry as the sender (so every later Worker email to them, vpaProspectVoice, signs Harry too)',
+    DB.vp_admin_audit.some(function (a) { return a.action === 'prospect_set_up' && a.target === 'venue:' + v1.id && a.detail.sender_name === 'Harry Finch' && a.detail.sender_email === 'harry@venueplayhq.com.au' && a.detail.account_manager === 'Harry Finch'; }));
+  sent.length = 0;
+  r = await setUp({ name: 'No AM Hotel' });
+  var w2 = wel2('No AM Hotel');
+  check('no account manager picked: plain "venueplay" and signed "the venueplay team" (no name), no account manager row',
+    r.status === 200 && w2.from === 'venueplay <hello@send.venueplay.com.au>' && signed2(w2).indexOf('Cheers,<br>the venueplay team') === 0 && DB.vp_account_managers.length === 1, [w2.from, signed2(w2)]);
+  sent.length = 0;
+  r = await setUp({ name: 'Dean AM Hotel', manager_id: ADMIN });
+  var w3 = wel2('Dean AM Hotel'), v3 = DB.vp_venues.filter(function (x) { return x.name === 'Dean AM Hotel'; })[0] || {};
+  check('Dean picked: saved as the account manager, but the welcome is NEVER from or signed by Dean (plain venueplay, the venueplay team)',
+    r.status === 200 && w3.from === 'venueplay <hello@send.venueplay.com.au>' && signed2(w3).indexOf('Cheers,<br>the venueplay team') === 0 && !/Dean/.test(signed2(w3)) &&
+    DB.vp_account_managers.some(function (x) { return x.venue_id === v3.id && x.manager_id === ADMIN; }), [w3.from, signed2(w3)]);
+  var nv = DB.vp_venues.length, ns = sent.length;
+  r = await setUp({ name: 'Gone AM Hotel', manager_id: U(998) }); r2 = await setUp({ name: 'Bad AM Hotel', manager_id: 'harry' });
+  r3 = await setUp({ name: 'Both AM Hotel', manager_id: HID2, sender_name: 'Kayla Prentice', sender_email: 'kayla@venueplay.com.au' });
+  check('not on the team 409, not an id 400, an account manager AND a sender 400: nothing created, nothing sent',
+    r.status === 409 && r2.status === 400 && r3.status === 400 && /Nothing was created/.test(r.body.error) && DB.vp_venues.length === nv && sent.length === ns, [r.body, r2.body, r3.body]);
+  r = await setUp({ name: 'Autopilot AM Hotel', manager_id: HID2, sender_name: 'Kayla Prentice', sender_email: 'kayla@venueplay.com.au' }, true);
+  check('the autopilot route ignores manager_id (its sender is the mailbox they wrote to): signed Kayla',
+    r.status === 200 && signed2(wel2('Autopilot AM Hotel')).indexOf('Cheers,<br>Kayla<br>the venueplay team') === 0, [r.body, signed2(wel2('Autopilot AM Hotel'))]);
+  MISSING_T.vp_hq_team_names = true; MISSING_T.vp_account_managers = true;
+  sent.length = 0;
+  r = await setUp({ name: 'Pre248 Hotel', manager_id: ACCTS });
+  delete MISSING_T.vp_hq_team_names; delete MISSING_T.vp_account_managers;
+  check('before migration 248 (HQ logins only): the welcome is still signed by the pick, and HQ is told the choice is not saved yet',
+    r.status === 200 && signed2(wel2('Pre248 Hotel')).indexOf('Cheers,<br>Accounts<br>the venueplay team') === 0 && (r.body.warnings || []).some(function (x) { return /migration 248/.test(x); }), [r.body, signed2(wel2('Pre248 Hotel'))]);
+  check('HQ file: Set up a prospect has the Account manager choice and sends manager_id; the module fills it from the same team list',
+    /<select id="ppManager"/.test(HQ_HTML) && /body\.manager_id=ppMgr\.value/.test(HQ_HTML) && /VPAccountManager\.setupSelect\(\)/.test(HQ_HTML) &&
+    /function setupSelect\(\)/.test(HQ_JS) && /getElementById\("ppManager"\)/.test(HQ_JS) && /Not set \(signed the venueplay team\)/.test(HQ_JS));
+
+  section('13. The Set up field BEHAVES (review S1, S2): hidden for others, keeps a pick on a failed submit, back to Not set after a setup');
+  /* Runs the REAL module (setupSelect, load) and the REAL hq.html submit callback against a small fake DOM. A select's value
+     after its innerHTML is set is the option marked selected (else the first one), as in a browser. */
+  var suDoc0 = globalThis.document, suAM0 = globalThis.VPAccountManager, M13 = U(613), K13 = U(614);
+  function fakeSelect(v) {
+    var o = { value: v || '', _html: '' };
+    Object.defineProperty(o, 'innerHTML', { get: function () { return o._html; }, set: function (h) {
+      o._html = h; var m = /<option value="([^"]*)" selected>/.exec(h) || /<option value="([^"]*)"/.exec(h); o.value = m ? m[1] : ''; } });
+    return o;
+  }
+  function suWorld(canSee, team) {
+    var els = { ppManager: fakeSelect(''), ppManagerField: { style: { display: '' } } };
+    globalThis.document = { addEventListener: function () {}, getElementById: function (id) { return els[id] || null; }, querySelectorAll: function () { return []; }, querySelector: function () { return null; } };
+    (0, eval)(HQ_JS.replace(/\}\)\(typeof window !== "undefined" \? window : this\);\s*$/, '})(globalThis);'));
+    var am = globalThis.VPAccountManager;
+    am.init({ get: function () { return Promise.resolve({ team: team, venues: {}, senders_ready: true }); }, post: function () { return Promise.resolve({}); },
+      canSee: function () { return canSee; } });
+    return { am: am, els: els };
+  }
+  var TEAM13 = [{ id: M13, kind: 'admin', display_name: 'Accounts', active: true, mailboxes: [] }, { id: K13, kind: 'sender', display_name: 'Kayla Prentice', active: true, mailboxes: [] }];
+  var w13 = suWorld(true, TEAM13);
+  await w13.am.load(true);
+  check('owner/accounts: the Set up field shows and fills from the team list, Not set (signed the venueplay team) first and selected',
+    w13.els.ppManagerField.style.display === '' && /^<option value="" selected>Not set \(signed the venueplay team\)<\/option>/.test(w13.els.ppManager.innerHTML) &&
+    w13.els.ppManager.innerHTML.indexOf('value="' + K13 + '"') !== -1 && w13.els.ppManager.value === '', [w13.els.ppManagerField.style.display, w13.els.ppManager.innerHTML]);
+  var w13b = suWorld(false, TEAM13);
+  w13b.els.ppManagerField.style.display = '';
+  w13b.am.setupSelect(); await w13b.am.load(true);
+  check('anyone else (support, staff): the Set up field is hidden, and no team list is read for it', w13b.els.ppManagerField.style.display === 'none' && w13b.els.ppManager.innerHTML === '',
+    [w13b.els.ppManagerField.style.display, w13b.els.ppManager.innerHTML]);
+  /* The REAL submit callback of hq.html (Set up and send), run with stubs for the page's helpers. */
+  var cbAt = HQ_HTML.indexOf('workerPost("/admin/prospect", body).then(function(res){'), cbSrc = '';
+  if (cbAt !== -1) { var i0 = HQ_HTML.indexOf('function(res){', cbAt), depth = 0, i1 = i0;
+    for (; i1 < HQ_HTML.length; i1++) { var ch = HQ_HTML[i1]; if (ch === '{') depth++; else if (ch === '}') { depth--; if (depth === 0) break; } }
+    cbSrc = HQ_HTML.slice(i0, i1 + 1); }
+  var PG = {}, FLASH = [];
+  ['ppName', 'ppFirst', 'ppEmail', 'ppMobile', 'ppPhone', 'ppPostcode', 'ppWebsite', 'ppKind', 'ppPlayers', 'ppDelay', 'ppCallReq', 'ppResult', 'ppGo'].forEach(function (id) { PG[id] = { value: 'x-' + id, checked: true, innerHTML: '', textContent: '', disabled: true }; });
+  PG.ppManager = w13.els.ppManager;
+  function onDone() {
+    return (new Function('btn', 'errFlash', '$', 'esc', 'ppWhen', 'email', 'show', 'ppCoasterClear', 'window', 'PP', 'ppThumbs', 'ppStateNote', 'ppPriceNote', 'ppLoadWaiting', 'loadAll', 'return ' + cbSrc))(
+      PG.ppGo, function (id, m) { FLASH.push(m); }, function (id) { return PG[id] || null; }, function (x) { return String(x); }, function (x) { return String(x); }, 'sam@testcharlie.example',
+      function () {}, function () {}, {}, { slides: [1] }, function () {}, function () {}, function () {}, function () {}, function () {});
+  }
+  w13.els.ppManager.value = K13;
+  try { onDone()({ error: 'Kayla Prentice is not on the team any more. Nothing was created.' }); } catch (e) { FLASH.push('threw ' + e); }
+  await w13.am.load(true);
+  check('a FAILED submit: the error shows, the pick (Kayla) stays, also after the team list is read again (the select re-renders)',
+    cbSrc !== '' && FLASH[0] === 'Kayla Prentice is not on the team any more. Nothing was created.' && w13.els.ppManager.value === K13 &&
+    w13.els.ppManager.innerHTML.indexOf('value="' + K13 + '" selected') !== -1 && PG.ppName.value === 'x-ppName', [FLASH, w13.els.ppManager.value, PG.ppName.value]);
+  try { onDone()({ ok: true, venue: { name: 'Next Up Hotel' }, welcome_sent: true, tv_url: 'https://venueplay.com.au/tv', login: null, slides: 0, warnings: [] }); } catch (e) { FLASH.push('threw ' + e); }
+  await w13.am.load(true);
+  check('a SUCCESSFUL setup: every field is cleared AND the Account manager goes back to Not set, so the next prospect is not quietly signed by the last pick',
+    PG.ppName.value === '' && PG.ppEmail.value === '' && PG.ppKind.value === '' && w13.els.ppManager.value === '' &&
+    /<option value="" selected>Not set \(signed the venueplay team\)/.test(w13.els.ppManager.innerHTML) && FLASH.length === 1, [PG.ppName.value, w13.els.ppManager.value, FLASH]);
+  var amNote = (/<div class="field" id="ppManagerField">[\s\S]*?<\/div><\/div>/.exec(HQ_HTML) || [''])[0];
+  check('the field\'s help says what a Dean pick does, in plain words: "If you pick Dean, the welcome comes from the venueplay team."',
+    amNote.indexOf('If you pick Dean, the welcome comes from the venueplay team.') !== -1 && !/[\u2014\u2013]/.test(amNote) && !/VenuePlay|Venueplay/.test(amNote), amNote);
+  globalThis.document = suDoc0; globalThis.VPAccountManager = suAM0;
 
   section('12. One voice: the sign-in link email, the day-3 email, the card reminders and the cancelled-month note are signed by the account manager too (INBOX 1119 (3))');
   amWorld();
