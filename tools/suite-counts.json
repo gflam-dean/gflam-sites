@@ -792,7 +792,7 @@
   "counted_by": "lines"
  },
  "tools/test-account-manager.js": {
-  "checks": 69,
+  "checks": 74,
   "counted_by": "lines"
  },
  "tools/test-account-owner-marker.js": {

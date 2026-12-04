@@ -454,5 +454,64 @@ var SQL248 = readFile('venueplay-backend/supabase/venueplay-248-account-managers
     /<select id="ppManager"/.test(HQ_HTML) && /body\.manager_id=ppMgr\.value/.test(HQ_HTML) && /VPAccountManager\.setupSelect\(\)/.test(HQ_HTML) &&
     /function setupSelect\(\)/.test(HQ_JS) && /getElementById\("ppManager"\)/.test(HQ_JS) && /Not set \(signed the venueplay team\)/.test(HQ_JS));
 
+  section('13. The Set up field BEHAVES (review S1, S2): hidden for others, keeps a pick on a failed submit, back to Not set after a setup');
+  /* Runs the REAL module (setupSelect, load) and the REAL hq.html submit callback against a small fake DOM. A select's value
+     after its innerHTML is set is the option marked selected (else the first one), as in a browser. */
+  var suDoc0 = globalThis.document, suAM0 = globalThis.VPAccountManager, M13 = U(613), K13 = U(614);
+  function fakeSelect(v) {
+    var o = { value: v || '', _html: '' };
+    Object.defineProperty(o, 'innerHTML', { get: function () { return o._html; }, set: function (h) {
+      o._html = h; var m = /<option value="([^"]*)" selected>/.exec(h) || /<option value="([^"]*)"/.exec(h); o.value = m ? m[1] : ''; } });
+    return o;
+  }
+  function suWorld(canSee, team) {
+    var els = { ppManager: fakeSelect(''), ppManagerField: { style: { display: '' } } };
+    globalThis.document = { addEventListener: function () {}, getElementById: function (id) { return els[id] || null; }, querySelectorAll: function () { return []; }, querySelector: function () { return null; } };
+    (0, eval)(HQ_JS.replace(/\}\)\(typeof window !== "undefined" \? window : this\);\s*$/, '})(globalThis);'));
+    var am = globalThis.VPAccountManager;
+    am.init({ get: function () { return Promise.resolve({ team: team, venues: {}, senders_ready: true }); }, post: function () { return Promise.resolve({}); },
+      canSee: function () { return canSee; } });
+    return { am: am, els: els };
+  }
+  var TEAM13 = [{ id: M13, kind: 'admin', display_name: 'Accounts', active: true, mailboxes: [] }, { id: K13, kind: 'sender', display_name: 'Kayla Prentice', active: true, mailboxes: [] }];
+  var w13 = suWorld(true, TEAM13);
+  await w13.am.load(true);
+  check('owner/accounts: the Set up field shows and fills from the team list, Not set (signed the venueplay team) first and selected',
+    w13.els.ppManagerField.style.display === '' && /^<option value="" selected>Not set \(signed the venueplay team\)<\/option>/.test(w13.els.ppManager.innerHTML) &&
+    w13.els.ppManager.innerHTML.indexOf('value="' + K13 + '"') !== -1 && w13.els.ppManager.value === '', [w13.els.ppManagerField.style.display, w13.els.ppManager.innerHTML]);
+  var w13b = suWorld(false, TEAM13);
+  w13b.els.ppManagerField.style.display = '';
+  w13b.am.setupSelect(); await w13b.am.load(true);
+  check('anyone else (support, staff): the Set up field is hidden, and no team list is read for it', w13b.els.ppManagerField.style.display === 'none' && w13b.els.ppManager.innerHTML === '',
+    [w13b.els.ppManagerField.style.display, w13b.els.ppManager.innerHTML]);
+  /* The REAL submit callback of hq.html (Set up and send), run with stubs for the page's helpers. */
+  var cbAt = HQ_HTML.indexOf('workerPost("/admin/prospect", body).then(function(res){'), cbSrc = '';
+  if (cbAt !== -1) { var i0 = HQ_HTML.indexOf('function(res){', cbAt), depth = 0, i1 = i0;
+    for (; i1 < HQ_HTML.length; i1++) { var ch = HQ_HTML[i1]; if (ch === '{') depth++; else if (ch === '}') { depth--; if (depth === 0) break; } }
+    cbSrc = HQ_HTML.slice(i0, i1 + 1); }
+  var PG = {}, FLASH = [];
+  ['ppName', 'ppFirst', 'ppEmail', 'ppMobile', 'ppPhone', 'ppPostcode', 'ppWebsite', 'ppKind', 'ppPlayers', 'ppDelay', 'ppCallReq', 'ppResult', 'ppGo'].forEach(function (id) { PG[id] = { value: 'x-' + id, checked: true, innerHTML: '', textContent: '', disabled: true }; });
+  PG.ppManager = w13.els.ppManager;
+  function onDone() {
+    return (new Function('btn', 'errFlash', '$', 'esc', 'ppWhen', 'email', 'show', 'ppCoasterClear', 'window', 'PP', 'ppThumbs', 'ppStateNote', 'ppPriceNote', 'ppLoadWaiting', 'loadAll', 'return ' + cbSrc))(
+      PG.ppGo, function (id, m) { FLASH.push(m); }, function (id) { return PG[id] || null; }, function (x) { return String(x); }, function (x) { return String(x); }, 'sam@testcharlie.example',
+      function () {}, function () {}, {}, { slides: [1] }, function () {}, function () {}, function () {}, function () {}, function () {});
+  }
+  w13.els.ppManager.value = K13;
+  try { onDone()({ error: 'Kayla Prentice is not on the team any more. Nothing was created.' }); } catch (e) { FLASH.push('threw ' + e); }
+  await w13.am.load(true);
+  check('a FAILED submit: the error shows, the pick (Kayla) stays, also after the team list is read again (the select re-renders)',
+    cbSrc !== '' && FLASH[0] === 'Kayla Prentice is not on the team any more. Nothing was created.' && w13.els.ppManager.value === K13 &&
+    w13.els.ppManager.innerHTML.indexOf('value="' + K13 + '" selected') !== -1 && PG.ppName.value === 'x-ppName', [FLASH, w13.els.ppManager.value, PG.ppName.value]);
+  try { onDone()({ ok: true, venue: { name: 'Next Up Hotel' }, welcome_sent: true, tv_url: 'https://venueplay.com.au/tv', login: null, slides: 0, warnings: [] }); } catch (e) { FLASH.push('threw ' + e); }
+  await w13.am.load(true);
+  check('a SUCCESSFUL setup: every field is cleared AND the Account manager goes back to Not set, so the next prospect is not quietly signed by the last pick',
+    PG.ppName.value === '' && PG.ppEmail.value === '' && PG.ppKind.value === '' && w13.els.ppManager.value === '' &&
+    /<option value="" selected>Not set \(signed the venueplay team\)/.test(w13.els.ppManager.innerHTML) && FLASH.length === 1, [PG.ppName.value, w13.els.ppManager.value, FLASH]);
+  var amNote = (/<div class="field" id="ppManagerField">[\s\S]*?<\/div><\/div>/.exec(HQ_HTML) || [''])[0];
+  check('the field\'s help says what a Dean pick does, in plain words: "If you pick Dean, the welcome comes from the venueplay team."',
+    amNote.indexOf('If you pick Dean, the welcome comes from the venueplay team.') !== -1 && !/[\u2014\u2013]/.test(amNote) && !/VenuePlay|Venueplay/.test(amNote), amNote);
+  globalThis.document = suDoc0; globalThis.VPAccountManager = suAM0;
+
   print(''); print(ran + ' checks, ' + bad + ' failed');
 })().catch(function (e) { print('FAIL crashed: ' + e + '\n' + (e && e.stack)); });
