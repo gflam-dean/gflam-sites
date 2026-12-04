@@ -36,7 +36,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '4 Dec 2026, 16:36 · aaa9e155';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '4 Dec 2026, 18:42 · ff6796c5';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -32503,6 +32503,7 @@ async function vphRoute(request, env, json, path) {
     if (path === '/admin/host-plan/manual-billing') return await vphAdminManualBilling(request, env, json);
     if (path === '/admin/host-plan/venue-link') return await vphAdminVenueLink(request, env, json);
     if (path === '/admin/host-plan/venue-end')  return await vphAdminVenueEnd(request, env, json);
+    if (path === '/admin/host-plan/venue-takeover') return await vphAdminVenueTakeover(request, env, json);
     if (path === '/admin/host-plan/venue-access') return await vphAdminVenueAccess(request, env, json);
     if (path === '/admin/host-plan/venue-shell')  return await vphAdminVenueShell(request, env, json);
     if (path === '/admin/host-plan/host-add')     return await vphAdminHostAdd(request, env, json);
@@ -32902,6 +32903,83 @@ async function vphAdminVenueEnd(request, env, json) {
   const alone = await vphLeftAlone(env, row.venue_id);
   return json({ ok: true, access: access.state, warning: access.warning || undefined,
     left_alone: alone ? true : undefined, venue_name: alone ? alone.name : undefined });
+}
+
+/* A HOST PUB TAKEN OVER BY ITS OWNER (new-05, Fri 4 Dec 2026; builds/row-host-q1-3dec/TAKEOVER-RULE-SPEC.md,
+   builds/row-tue15-takeover-4dec.md). POST /admin/host-plan/venue-takeover { venue_id, host_id, founding_id, reason,
+   running_ok? }, HQ owner or accounts only. A pub billed by host_id's plan (host_account_id set, no founding_id, no
+   group_id) moves onto its owner's own venueplay account (a venueplay_founding id). Under option (b) the pub was made
+   with terms_required = false. The owner is not the host, so the owner's first game waits until the owner or a manager
+   accepts section 6: terms_required = true whenever compliance_accepted_at is null (a pub that already has its own
+   acceptance keeps its flag as it is).
+   WHY NOT ONE WRITE. PostgREST cannot write two tables in one transaction, and migration 247's guard refuses a change of
+   payer while the host's link is active. So the order is chosen so that ANY failure leaves the pub held:
+     1. HOLD FIRST: terms_required = true where compliance_accepted_at is null (122's guard lets the service role write it);
+     2. end the host's active link (the host stops being billed for it; their staff access is KEPT, the owner removes it
+        on Account > People, as venue-end already does for a venue with its own account);
+     3. THE MOVE: one conditional PATCH with founding_id, host_account_id null and terms_required together (the spec's two
+        variants: no acceptance -> terms_required true in the same write; acceptance on record -> flag untouched);
+        then read back, and refuse unless the row is exactly what was asked;
+     4. the record: a vp_host_events host_venue_taken_over row and a vp_admin_audit row (who, from host, to account, when,
+        reason, held or not).
+   A retry after a failure is safe: 1 and 2 repeat as no-ops, 3 still finds the row as the host's. Never touches billing:
+   no Stripe, no bill row, no card, no plan, no team count; the owner's own bill for the pub is set up by hand. */
+const VPH_TAKEOVER_ACTION = 'host_venue_taken_over';
+const VPH_TAKEOVER_HALF = 'Not finished: the pub is held (its games wait for the owner to accept the Terms) but is still on the host. Tap Take over again.';
+async function vphAdminVenueTakeover(request, env, json) {
+  const a = await vphAdmin(request, env); if (a.error) return json({ error: a.error }, a.status);
+  const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
+  const b = _b.body, venueId = String(b.venue_id || ''), hostId = String(b.host_id || ''), fid = String(b.founding_id || '');
+  if (!VPH_UUID.test(venueId) || !VPH_UUID.test(hostId) || !VPH_UUID.test(fid)) return json({ error: 'Which pub, which host and which owner account?' }, 400);
+  const reason = vphText(b.reason, 200);
+  if (!reason) return json({ error: 'Say why, in one line, for the record. Nothing was changed.' }, 400);
+  const got = await vphVenueForLink(env, venueId); if (got.error) return json({ error: got.error }, got.status);
+  const v = got.venue;
+  if (!v) return json({ error: 'No such pub. Nothing was changed.' }, 404);
+  if (v.founding_id || v.group_id || !v.host_account_id) return json({ error: v.name + ' is not a host pub (it has its own account or group, or no host). Nothing was changed.', code: 'not_host_venue' }, 409);
+  if (v.host_account_id !== hostId) return json({ error: v.name + ' is billed by a different host. Refresh and try again. Nothing was changed.', code: 'other_host' }, 409);
+  const host = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(hostId) + '&select=id,trading_name&limit=1'))[0];
+  if (!host) return json({ error: 'No such host. Nothing was changed.', code: 'unknown_host' }, 404);
+  const acct = (await vphRead(env, 'venueplay_founding', 'id=eq.' + encodeURIComponent(fid) + '&select=id&limit=1'))[0];
+  if (!acct) return json({ error: 'No such owner account. Nothing was changed.', code: 'unknown_account' }, 404);
+  if (b.running_ok !== true) {
+    let on;
+    try { on = await vphGameOn(env, venueId); } catch (e) { on = undefined; }
+    if (on === undefined) return json({ error: VPH_GAME_ON_UNKNOWN }, 503);
+    if (on) return json({ error: 'A game is running at ' + (on.name || v.name) + '. Moving it now would hold the next game step until the owner accepts the Terms. Wait until it finishes.', running: true }, 409);
+  }
+  const shell = 'id=eq.' + encodeURIComponent(venueId) + '&host_account_id=eq.' + encodeURIComponent(hostId) + '&founding_id=is.null&group_id=is.null';
+  // 1. HOLD FIRST (a pub with its own acceptance on record matches nothing here and keeps its flag).
+  try { await vphWrite(env, 'PATCH', 'vp_venues', shell + '&compliance_accepted_at=is.null', { terms_required: true }, 'return=minimal'); }
+  catch (e) { return json({ error: 'Could not hold the pub just now. Nothing was moved. Try again.' }, 503); }
+  // 2. The host's link ends (none active = already ended by an earlier try).
+  const now = new Date(Date.now()).toISOString();
+  let ended = [];
+  try {
+    ended = (await vphWrite(env, 'PATCH', 'vp_host_venues', 'venue_id=eq.' + encodeURIComponent(venueId) + '&host_id=eq.' + encodeURIComponent(hostId) + '&status=eq.active',
+      { status: 'ended', ended_at: now, ended_reason: 'taken over by its owner: ' + reason, pending_team_count: null, updated_at: now })) || [];
+  } catch (e) { return json({ error: VPH_TAKEOVER_HALF, held: true }, 503); }
+  // 3. THE MOVE: founding_id, host_account_id null and terms_required in ONE write.
+  let moved;
+  try {
+    moved = (await vphWrite(env, 'PATCH', 'vp_venues', shell + '&compliance_accepted_at=is.null', { founding_id: fid, host_account_id: null, terms_required: true })) || [];
+    if (!moved.length) moved = (await vphWrite(env, 'PATCH', 'vp_venues', shell + '&compliance_accepted_at=not.is.null', { founding_id: fid, host_account_id: null })) || [];
+  } catch (e) { return json({ error: VPH_TAKEOVER_HALF, held: true, link_ended: ended.length > 0 }, e && e.parent ? 409 : 503); }
+  if (!moved.length) return json({ error: v.name + ' changed while you were looking. Refresh and try again.', held: true, link_ended: ended.length > 0 }, 409);
+  const back = (await vphRead(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venueId) + '&select=founding_id,group_id,host_account_id,terms_required,compliance_accepted_at&limit=1'))[0];
+  if (!back || back.founding_id !== fid || back.host_account_id || back.group_id || !(back.compliance_accepted_at || back.terms_required === true))
+    return json({ error: v.name + ' did not read back as moved and held. Check it on the HQ venue page.', back: back || null }, 409);
+  // 4. The record (the move is done: a failed record is logged and said, never undone).
+  const detail = { venue_name: v.name, from_host: hostId, from_host_name: host.trading_name || null, to_founding_id: fid, reason: reason,
+    held: !back.compliance_accepted_at, links_ended: ended.map((l) => l.id), at: now };
+  let recorded = true;
+  try { await vphEventWrite(env, hostId, venueId, VPH_TAKEOVER_ACTION, detail, a.actorId, a.label); }
+  catch (e) { recorded = false; console.error('[host-takeover] EVENT NOT RECORDED', venueId, String((e && e.message) || e).slice(0, 120)); }
+  if (!(await vpaAudit(env, { actorId: a.actorId, label: a.label }, VPH_TAKEOVER_ACTION, 'venue:' + venueId, detail))) {
+    recorded = false; console.error('[host-takeover] AUDIT NOT RECORDED', venueId);
+  }
+  return json({ ok: true, venue_id: venueId, founding_id: fid, held: detail.held, link_ended: ended.length > 0,
+    recorded: recorded, warning: recorded ? undefined : 'Moved, but the record did not save. Note it by hand.' });
 }
 
 /* Is a game open at this venue now? The same three statuses every "game on now" read uses (lobby, running or paused:

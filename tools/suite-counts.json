@@ -2483,6 +2483,10 @@
   "checks": 132,
   "counted_by": "lines"
  },
+ "venueplay-backend/worker/host-takeover.test.js": {
+  "checks": 34,
+  "counted_by": "lines"
+ },
  "venueplay-backend/worker/host-plan-lock.test.js": {
   "checks": 65,
   "counted_by": "lines"

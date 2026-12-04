@@ -245,6 +245,7 @@
   "host-quiet-in-chrome.test.py",
   "host-signup-fits-phone-in-chrome.test.py",
   "host-signup-in-chrome.test.py",
+  "host-takeover.test.js",
   "host-two-venues-in-chrome.test.py",
   "host-venue-shell.test.js",
   "host.html loads the shared names",
