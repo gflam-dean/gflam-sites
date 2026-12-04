@@ -1009,6 +1009,10 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
     ['save3, a second date inside the venue slot', 'save3', GW.save3.replace('Lunatic Hotel & Motel ends on', 'Lunatic Hotel & Motel (or Thu 10 December) ends on'), /approved save3 words exactly/],
     ['save3, a wrong date, the same in both places ("Thu 10 December")', 'save3', GW.save3.split('Wed 9 December').join('Thu 10 December'), /approved save3 words exactly/],
     ['save3, an impossible date, the same in both places ("Fri 31 February")', 'save3', GW.save3.split('Wed 9 December').join('Fri 31 February'), /approved save3 words exactly/],
+    /* the same three with NO deal line (one date only), so the first-line date is judged on its own */
+    ['save3 (no deal), the short month "Wed 9 Dec"', 'save3', GW.save3.replace(/You started your first month[^\n]*\n\n/, '').replace('Wed 9 December', 'Wed 9 Dec'), /approved save3 words exactly/],
+    ['save3 (no deal), a wrong date ("Thu 10 December")', 'save3', GW.save3.replace(/You started your first month[^\n]*\n\n/, '').replace('Wed 9 December', 'Thu 10 December'), /approved save3 words exactly/],
+    ['save3 (no deal), an impossible date ("Fri 31 February")', 'save3', GW.save3.replace(/You started your first month[^\n]*\n\n/, '').replace('Wed 9 December', 'Fri 31 February'), /approved save3 words exactly/],
     ['save3, another venue\'s name in the words ("The Royal")', 'save3', GW.save3.replace('Lunatic Hotel & Motel ends on', 'The Royal ends on'), /approved save3 words exactly/]
   ];
   at(GNOW);
@@ -1031,7 +1035,7 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
     ['a deal at $2.30, signed by Dean (signer dean)', GW.save3.replace('$2.50', '$2.30').replace('Harry Finch', 'Dean Tindale'), 2.3, { signer: 'dean' }],
     ['a venue name with a line break in it ("Lunatic Hotel" / "& Motel"; the Mac sends that same name as venue)', NODEAL.replace('at Lunatic Hotel & Motel ends', 'at Lunatic Hotel\n& Motel ends'), null, { venue: 'Lunatic Hotel\n& Motel' }],
     ['no name at all: "your venue" in the words, the Mac sends venue ""', NODEAL.replace('at Lunatic Hotel & Motel ends', 'at your venue ends'), null, { venue: '' }],
-    ['the name the Mac sends with a tab and a CR LF in it (cleaned the same way as the words)', NODEAL.replace('at Lunatic Hotel & Motel ends', 'at Lunatic\tHotel\r\n& Motel ends'), null, { venue: 'Lunatic\tHotel\r\n& Motel ' }]
+    ['the name the Mac sends with a tab, a CR LF and a control character in it (cleaned the same way as the words)', NODEAL.replace('at Lunatic Hotel & Motel ends', 'at Lunatic\tHotel\u0007\r\n& Motel ends'), null, { venue: 'Lunatic\tHotel\u0007\r\n& Motel ' }]
   ];
   for (var oi = 0; oi < ok3.length; oi++) {
     var OV = await prospect({ name: 'Lunatic Hotel & Motel', first_name: 'Nicole', postcode: String(4350 + oi) }, bne(2026, 11, 9, 10, 0), ok3[oi][2]);
