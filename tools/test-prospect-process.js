@@ -1035,7 +1035,13 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
     ['a deal at $2.30, signed by Dean (signer dean)', GW.save3.replace('$2.50', '$2.30').replace('Harry Finch', 'Dean Tindale'), 2.3, { signer: 'dean' }],
     ['a venue name with a line break in it ("Lunatic Hotel" / "& Motel"; the Mac sends that same name as venue)', NODEAL.replace('at Lunatic Hotel & Motel ends', 'at Lunatic Hotel\n& Motel ends'), null, { venue: 'Lunatic Hotel\n& Motel' }],
     ['no name at all: "your venue" in the words, the Mac sends venue ""', NODEAL.replace('at Lunatic Hotel & Motel ends', 'at your venue ends'), null, { venue: '' }],
-    ['the name the Mac sends with a tab, a CR LF and a control character in it (cleaned the same way as the words)', NODEAL.replace('at Lunatic Hotel & Motel ends', 'at Lunatic\tHotel\u0007\r\n& Motel ends'), null, { venue: 'Lunatic\tHotel\u0007\r\n& Motel ' }]
+    ['the name the Mac sends with a tab, a CR LF and a control character in it (cleaned the same way as the words)', NODEAL.replace('at Lunatic Hotel & Motel ends', 'at Lunatic\tHotel\u0007\r\n& Motel ends'), null, { venue: 'Lunatic\tHotel\u0007\r\n& Motel' }],
+    /* review Part 2 MUST: the Mac strips the name (Python strip()) for the words AND for venue; the Worker must not trim it again. */
+    ['a name that starts with a BOM (U+FEFF, kept by the Mac\'s strip(), dropped by a JS trim())', NODEAL.replace('at Lunatic Hotel & Motel ends', 'at \ufeffBell Hotel ends'), null, { venue: '\ufeffBell Hotel' }],
+    ['a control character then a space ("\\u0007 Bell Hotel": the route strips the control character, the space stays in both)', NODEAL.replace('at Lunatic Hotel & Motel ends', 'at \u0007 Bell Hotel ends'), null, { venue: '\u0007 Bell Hotel' }],
+    ['HQ\'s name "  Bell\\tHotel  " (spaces round it, a tab in it): the Mac strips the spaces in both, the tab stays', NODEAL.replace('at Lunatic Hotel & Motel ends', 'at Bell\tHotel ends'), null, { venue: 'Bell\tHotel' }],
+    ['a name ending in a zero-width space (kept by strip())', NODEAL.replace('at Lunatic Hotel & Motel ends', 'at Bell Hotel\u200b ends'), null, { venue: 'Bell Hotel\u200b' }],
+    ['a name that is only a control character (the route strips it from both: "at  ends", never "your venue")', NODEAL.replace('at Lunatic Hotel & Motel ends', 'at \u0007 ends'), null, { venue: '\u0007' }]
   ];
   for (var oi = 0; oi < ok3.length; oi++) {
     var OV = await prospect({ name: 'Lunatic Hotel & Motel', first_name: 'Nicole', postcode: String(4350 + oi) }, bne(2026, 11, 9, 10, 0), ok3[oi][2]);

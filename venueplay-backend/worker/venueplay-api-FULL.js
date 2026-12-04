@@ -36,7 +36,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '4 Dec 2026, 22:11 · 2f419e38';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '4 Dec 2026, 23:40 · 675a5fc5';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -6862,7 +6862,7 @@ function vpaProcessDay6Ok(text) {
    hello_words for save3 (builds/prospect-process-merged-4dec/prospect_process.py 337a015c, EMAIL['save3'] + DEAL_EMAIL + HELP_EMAIL less
    "just reply here, or "). Only these vary: the first name, the deal line (only for a venue on a deal; its two prices as $0.00 patterns,
    their truth is vpaProcessPriceProblem's job) and the sign-off. The venue's name is EXACTLY the name the Mac sent with it (b.venue,
-   cleaned as the text is; "your venue" when it sent none), and the end date is EXACTLY their own month end in Brisbane
+   cleaned as the text is, never trimmed; "your venue" when it sent ''), and the end date is EXACTLY their own month end in Brisbane
    (free_month_ends_at, the date the Mac reads from the quiet list) in the one date form "Wed 9 December", the same both times
    (review-tue15-followup-exact-words-4dec S1, S2). Any other drift is refused, so it never goes out. */
 function vpaProcessSave3EndWords(endIso) {
@@ -6871,7 +6871,11 @@ function vpaProcessSave3EndWords(endIso) {
 }
 function vpaProcessSave3Ok(text, venue, endIso) {
   const tel = vpaDeanEsc(vpaNeverTel()), money = '\\$\\d+\\.\\d{2}', end = vpaProcessSave3EndWords(endIso);
-  const name = String(venue == null ? '' : venue).replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').trim() || 'your venue';
+  /* The Mac strips the name (Python strip()) before it goes into the words AND into b.venue, and sends '' exactly when the words say
+     "your venue". So: '' -> "your venue"; anything else cleaned the way the route cleans the text and NEVER trimmed again here (JS
+     trim() also drops a BOM, or a space a stripped control character uncovered, which the words keep: review Part 2 MUST). */
+  const raw = String(venue == null ? '' : venue);
+  const name = raw === '' ? 'your venue' : raw.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '');
   if (!end) return false;   // no month end on their record: the Mac has no date to send either
   return new RegExp("^Hi [^,{}\\n]{1,60},\\n\\nJust a heads up: your first month of venueplay at " + vpaDeanEsc(name) + " ends on " + vpaDeanEsc(end) + "\\.\\n\\n"
     + "To keep your games running, sign in at venueplay\\.com\\.au/app \\(we text you a code\\) and add your card in Account\\. "
