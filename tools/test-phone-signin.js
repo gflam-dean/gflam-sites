@@ -139,7 +139,7 @@ check('nothing on the screen was ever written as HTML', !anyHtml(A.doc.body));
 var B = screen();
 B.$('vpAyName').value = 'Amit'; B.$('vpAyMobile').value = '0400 000 009'; B.$('vpAySend').click(); settle();
 check('a mobile already on another login: says so kindly, naming this venue, with the 07 support line (never a personal mobile), and stays on the form', /already signs in to another venueplay venue\. If it's yours, we can put Caz Reitop's Dirty Secrets on the same sign-in/.test(B.$('vpAyMsg').textContent) &&
-  /07 5228 3667/.test(B.$('vpAyMsg').textContent) && shown(B.$('vpAyMobile')) && B.done.length === 0, B.$('vpAyMsg').textContent);
+  /07 5228 3667/.test(B.$('vpAyMsg').textContent) && B.$('vpAyMsg').textContent.split('5228 3667').length === 2 && shown(B.$('vpAyMobile')) && B.done.length === 0, B.$('vpAyMsg').textContent);
 check('and offers the two ways on: "Use a different mobile" and "Carry on for now"', shown(B.$('vpAyOther')) && shown(B.$('vpAyTakenLater')) && B.$('vpAyOther').textContent === 'Use a different mobile');
 B.$('vpAyOther').click(); settle();
 check('"Use a different mobile" clears the number and the message, ready for another', B.$('vpAyMobile').value === '' && B.$('vpAyMsg').textContent === '' && !shown(B.$('vpAyOther')) && B.done.length === 0);

@@ -772,7 +772,7 @@
   "counted_by": "lines"
  },
  "tools/standing-message-check.test.py": {
-  "checks": 98,
+  "checks": 103,
   "counted_by": "lines"
  },
  "tools/stripe-fields-detector.test.py": {
@@ -808,7 +808,7 @@
   "counted_by": "lines"
  },
  "tools/test-account-manager.js": {
-  "checks": 91,
+  "checks": 101,
   "counted_by": "lines"
  },
  "tools/test-account-owner-marker.js": {
@@ -841,6 +841,10 @@
  },
  "tools/test-admin-accounts.js": {
   "checks": 37,
+  "counted_by": "lines"
+ },
+ "tools/test-am-team-once.js": {
+  "checks": 39,
   "counted_by": "lines"
  },
  "tools/test-analytics-ignores-robots.js": {
@@ -1784,7 +1788,7 @@
   "counted_by": "lines"
  },
  "tools/test-support-hours-884.js": {
-  "checks": 117,
+  "checks": 126,
   "counted_by": "lines"
  },
  "tools/test-ta-match.js": {

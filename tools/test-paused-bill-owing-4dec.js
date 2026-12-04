@@ -144,14 +144,14 @@ check('come-back on: the title, pay the bill below to come back, the restart car
   eOn.text === 'Nothing has been lost. Pay the bill below to come back, and your games, members list, slides and draws are all just as you left them.' &&
   /^Nothing has been deleted\./.test(eOn.keep), eOn);
 check('come-back off (as live until Dean switches it on): the same title, and how to pay and come back by phone or email',
-  eOff.title === 'Your games are paused, with a bill owing' && !eOff.restart && /To pay the bill and come back, call us on 07 5228 3667 or email support@venueplay\.com\.au/.test(eOff.text), eOff);
+  eOff.title === 'Your games are paused, with a bill owing' && !eOff.restart && /To pay the bill and come back, call us or email support@venueplay\.com\.au/.test(eOff.text), eOff);
 /* REVIEW S2 (4 Dec 2026): the console card and the bar cannot see the come-back switch, so what they promise about the
    account page must be true with it OFF (live until Dean says yes: no amount, call or email) AND with it ON (the pay button). */
 var VPS_WORDS = [hwO.text, hwH.text, hwM.text, bO, bH, bM].join(' | ');
-check('switch OFF: the card and bar promise only that the account page shows HOW to pay the bill and come back, and the OFF page does: call 07 5228 3667 or email support@, no amount shown',
+check('switch OFF: the card and bar promise only that the account page shows HOW to pay the bill and come back, and the OFF page does: call us (the number is in the help line) or email support@, no amount shown',
   /Your account page shows how to pay the bill and come back,/.test(hwO.text) && /to see how to pay the bill and come back\.$/.test(bO) &&
   !/what is owing|settle it/.test(VPS_WORDS) &&
-  /To pay the bill and come back, call us on 07 5228 3667 or email support@venueplay\.com\.au/.test(eOff.text) && !/\$\d/.test(eOff.text + ' ' + eOff.keep), [VPS_WORDS, eOff]);
+  /To pay the bill and come back, call us or email support@venueplay\.com\.au/.test(eOff.text) && !/\$\d/.test(eOff.text + ' ' + eOff.keep), [VPS_WORDS, eOff]);
 check('switch ON: the same promise is true: the ON page says "Pay the bill below to come back" and carries the pay card',
   /Your account page shows how to pay the bill and come back,/.test(hwO.text) && /^Nothing has been lost\. Pay the bill below to come back,/.test(eOn.text) && eOn.restart === true, [hwO.text, eOn]);
 /* REVIEW S3 (4 Dec 2026): the old bill paid on Stripe's own page, the venue still paused (it comes back from here). Once the

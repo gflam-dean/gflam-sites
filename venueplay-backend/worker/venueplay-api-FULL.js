@@ -7000,8 +7000,9 @@ async function vpaProcessInbound(env, rows, nowMs) {
      prospects. A chunk is read only while its worst case (1 + 1000/100 = 11 reads) still fits the budget; the prospects of a chunk
      that does not fit get { unknown: true } (inbound_unknown, the Mac holds them this run) and every chunk before it keeps its answer.
      So at least 120 signed-in first-month prospects are answered (600 in the normal 2-reads-a-chunk case), a bigger list holds only its
-     tail, and one request never makes more than 40 reads here (Workers Free allows 50 subrequests a request; Workers Paid, on since
-     9 Sep 2026 by ROOM-SERVER.md:203, allows 1,000). Which tail is held turns over every 5 minutes (vpaProcessInboundPlan, review 3). */
+     tail, and one request never makes more than 40 reads here. (This Worker is on Workers Paid, on since 9 Sep 2026 by
+     ROOM-SERVER.md:203: 10,000 subrequests per invocation, INBOX 696 and 702. The old 50 and 1,000 figures are the Free /
+     Bundled limits only. The 40-read budget is hygiene, not a limit we are near.) Which tail is held turns over every 5 minutes (vpaProcessInboundPlan, review 3). */
   let reads = 0;
   const worst = 1 + Math.ceil(VPA_PROCESS_INBOUND_LIMIT / VPA_PROCESS_INBOUND_NOTE_IDS);
   const hold = (chunk) => chunk.forEach((r) => { if (r.venue_id) res[r.venue_id] = { unknown: true }; });
@@ -8232,6 +8233,7 @@ async function vpaTrialEndNoteSweep(env, nowMs) {
       '&and=' + encodeURIComponent('(free_month_ends_at.gte."' + now + '",free_month_ends_at.lt."' + ceil + '")') + '&select=*&order=venue_id.asc');
   } catch (e) { return Object.assign(out, { why: 'prospects not readable' }); }
   let unsub;
+  const amEnv = (typeof vpaAmSweepEnv === 'function') ? vpaAmSweepEnv(env) : env;   // the team read once for this sweep's notes, never kept past it (Tue 15 new-02)
   for (const p of rows || []) {
     const end = vpaProspectMonthEndMs(p);
     if (!(nowMs <= end)) continue;
@@ -8261,7 +8263,7 @@ async function vpaTrialEndNoteSweep(env, nowMs) {
       { venue_id: v.id, name: v.name || null, cancelled_at: p.cancelled_at, free_month_ends_at: p.free_month_ends_at });
     if (!claimed) { out.skipped += 1; continue; }
     const first = String(p.contact_name || (f && f.contact_name) || '').trim().split(/\s+/)[0] || '';
-    const voice = await vpaProspectVoice(env, v.id);
+    const voice = await vpaProspectVoice(amEnv, v.id);
     const msg = vpaRenderTrialEndNote(env, { venueName: v.name, firstName: first, senderFirst: voice.name, email: email, endsLong: vpaBneLongDate(end), endsShort: vpaBneDayMonth(end),
       cardUrl: await vpaCardLink(env, v.founding_id) });
     let res = null;
@@ -8944,6 +8946,7 @@ async function vpaProspectReminderSweep(env, nowMs) {
   const procOn = vpaProcessOn(env);
   const procLive = procOn ? await vpaProcessMacLive(env, nowMs) : false;
   if (procOn) out.process_live = procLive;
+  const amEnv = (typeof vpaAmSweepEnv === 'function') ? vpaAmSweepEnv(env) : env;   // the team read once for this sweep's reminders, never kept past it (Tue 15 new-02)
   let rows;
   try { rows = await vpaSelectAll(env, 'vp_prospects', 'cancelled_at=is.null&paused_at=is.null&select=*&order=venue_id.asc'); }
   catch (e) { return Object.assign(out, { why: 'migration 127 not run' }); }
@@ -9068,7 +9071,7 @@ async function vpaProspectReminderSweep(env, nowMs) {
        reminder still went. Read once a sweep; a list that cannot be read holds every reminder this hour
        (it stays due, so it goes on a later sweep), never sends blind. */
     /* (23 Nov 2026: the whole of vp_unsubscribes is no longer read here; the gate above reads the onboarding list and a person's own click.) */
-    const voice = await vpaProspectVoice(env, v.id);
+    const voice = await vpaProspectVoice(amEnv, v.id);
     const msg = await vpaRenderProspectReminder(env, { kind: kind, email: email, firstName: p.contact_name || '', venueName: v.name, senderFirst: voice.name,
       endsWords: vpaBneDateWords(endMs), endsWhen: vpaEndsWhen(endMs, today), daysLeft: Math.max(1, Math.round((vpaBneDayStartMs(vpaBneDay(endMs)) - vpaBneDayStartMs(today)) / 86400000) + 1),
       offerRate: vpaReminderDealRate(p, endMs, nowMs),   // 0 = no deal, no price line (Dean 2 Dec 2026)
@@ -9827,8 +9830,13 @@ async function vpaSendSigninLink(env, authUserId, venueId, opts) {
       + vpaWordsEmailFoot(words, String(words).indexOf(stopUrl) >= 0 ? '' : 'Not for you? <a href="' + vpaEsc(stopUrl)
         + '" style="color:#8a8a95;text-decoration:underline">Stop these reminders</a>. Your account still works.');   // one opt-out only: the words already carry it
     const subj = vpaFillDays(opts.subject || 'Your venueplay sign-in link', daysLeft, expiresAt);
+    /* ONE PERSON ON THE FROM LINE AND THE SIGN-OFF (Tue 15 new-01): when the Mac's words are signed by someone other than the voice
+       (a failed manager read at send time falls back to the setup's sender), the From is plain "venueplay", never "Kayla at venueplay"
+       over "Cheers, Harry Finch". Dean's sign-off is never the voice, so it is plain too (D1). Same person, or no person: unchanged. */
+    const macSigner = vpaNudgeSigner(words);
+    const split = !!macSigner && macSigner.toLowerCase() !== String(voice.name || '').toLowerCase();
     let sentN = false;
-    try { sentN = await vpaSendEmail(env, email, subj, vpaVenueEmailCard(subj, nudgeInner, subj), VPA_PROSPECT_REPLY_TO, await vpaOnbHeaders(env, pick.venue_id), null, { from: opts.plainFrom ? VPA_PROSPECT_FROM : voice.from }); } catch (_) { sentN = false; }
+    try { sentN = await vpaSendEmail(env, email, subj, vpaVenueEmailCard(subj, nudgeInner, subj), VPA_PROSPECT_REPLY_TO, await vpaOnbHeaders(env, pick.venue_id), null, { from: (opts.plainFrom || split) ? VPA_PROSPECT_FROM : voice.from }); } catch (_) { sentN = false; }
     if (!sentN) { if (!oneLink) await vpaProspectRetireLink(env, await vpaSigninTokenHash(token)); return { ok: false, reason: 'email_failed', to: email }; }
     return Object.assign(done, { words: words });
   }
@@ -10725,6 +10733,14 @@ function vpaNudgeSignoff(text, first) {
   else if (i >= 0 && /^\s*cheers,?\s*$/i.test(lines[i])) { /* "Cheers," with no name */ }
   else return lines.join('\n');
   return lines.join('\n') + '\n' + (first ? first + '\n' : '') + 'the venueplay team';
+}
+/* WHO THE MAC'S OWN SIGN-OFF NAMES (Tue 15 new-01, review S1 of process-ready-5c). The Mac's day-3 / expiry / day30 / day60 words
+   end "Cheers," / "<Full Name>" / "venueplay" / "venueplay.com.au" (prospect_process.py words()); vpaNudgeSignoff leaves that alone.
+   -> that person's first name, or '' when the words end any other way (the team's "Cheers," / "the venueplay team" /
+   "venueplay.com.au" names no person). */
+function vpaNudgeSigner(text) {
+  const m = /\n[ \t]*Cheers,?[ \t]*\n[ \t]*([^\n]+?)[ \t]*\nvenueplay[ \t]*\nvenueplay\.com\.au\s*$/i.exec(String(text || ''));
+  return m ? m[1].trim().split(/\s+/)[0] : '';
 }
 /* The first name that goes on the From line AND the sign-off, or '' when the From line is plain. One rule for both. */
 function vpaProspectNameOn(senderName, senderEmail) {
@@ -11713,8 +11729,8 @@ async function vpaHandleQuietVenues(request, env, json) {
      the year?"), then newest first one count per session, at most VPA_QUIET_PER_VENUE. When it cannot finish, the venue
      is STILL listed (pass 1 proved it quiet) and its clock is the first session not checked: every newer one counted 0,
      so the last real night is on or before it (date_unchecked; days_quiet is then a lower bound, never an overstatement).
-     Worst case: 1 admin + paged venues, marks, sessions, reports + 300 counts (about 310 for today's sizes), under the
-     1,000 subrequest limit. */
+     Worst case: 1 admin + paged venues, marks, sessions, reports + 300 counts (about 310 for today's sizes), far under the
+     Workers Paid limit of 10,000 subrequests per invocation (INBOX 696, 702; 1,000 is the Free / Bundled figure only). */
   const house = new Set();
   let tests;
   try { tests = await vprTestVenueIds(env, venues, house); }
@@ -12991,7 +13007,7 @@ async function vpaAmSenderForVenue(env, venueId) {
 }
 async function vpaAmVenueChoice(env, venueId) {
   /* A failed read returns undefined (the key is then left out of the answer); null only ever means "really not set". */
-  try { const t = await vpaAmTeam(env); if (t.error) return undefined; const c = await vpaAmChoices(env, t, [String(venueId).toLowerCase()]); if (c.error) return undefined; return c.venues[String(venueId).toLowerCase()] || null; }
+  try { const t = await vpaAmTeamOnce(env); if (t.error) return undefined; const c = await vpaAmChoices(env, t, [String(venueId).toLowerCase()]); if (c.error) return undefined; return c.venues[String(venueId).toLowerCase()] || null; }
   catch (_) { return undefined; }
 }
 
@@ -13491,7 +13507,8 @@ async function vpaAmChoices(env, t, venueIds) {
   let rows;
   try {
     const q = (venueIds && venueIds.length) ? 'venue_id=in.(' + venueIds.map(encodeURIComponent).join(',') + ')&' : '';
-    rows = await vpaSelectAll(env, 'vp_account_managers', q + 'select=venue_id,manager_kind,manager_id,changed_label,changed_at&order=venue_id.asc');
+    rows = (venueIds && venueIds.length === 1) ? await vpaAmChoiceRowsOne(env, q + 'select=venue_id,manager_kind,manager_id,changed_label,changed_at&order=venue_id.asc')
+      : await vpaSelectAll(env, 'vp_account_managers', q + 'select=venue_id,manager_kind,manager_id,changed_label,changed_at&order=venue_id.asc');
   } catch (e) {
     if (!vpaAmMissing(e)) return { ok: true, ready: true, venues: {}, error: VPA_AM_TRY_AGAIN };
     return { ok: true, ready: false, venues: {} };
@@ -13502,6 +13519,49 @@ async function vpaAmChoices(env, t, venueIds) {
     if (c && r.venue_id) venues[String(r.venue_id).toLowerCase()] = c;
   });
   return { ok: true, ready: true, venues: venues };
+}
+/* ONE VENUE'S CHOICE IN ONE FETCH (Tue 15 row new-02, review S2 of process-ready-5c). vp_account_managers is keyed by venue_id
+   (migration 248: venue_id uuid PRIMARY KEY), so a read for ONE venue id holds at most one row: the first page is the whole
+   answer and vpaSelectAll's closing empty-page fetch proves nothing here. Only for exactly one id (vpaAmChoices checks); a list
+   of venues still pages through vpaSelectAll. Fails CLOSED the same way, with the same message shape, so vpaAmMissing still
+   tells a missing migration (404 PGRST205) from a blip. */
+async function vpaAmChoiceRowsOne(env, query) {
+  const res = await fetch(env.SUPABASE_URL + '/rest/v1/vp_account_managers?' + query + '&limit=1&offset=0', { headers: vpaHeaders(env) });
+  if (!res.ok) {
+    const body = await res.text().catch(() => '');
+    throw new Error('read vp_account_managers page 0 at offset 0: ' + res.status + ' ' + body.slice(0, 200));
+  }
+  const rows = await res.json();
+  if (!Array.isArray(rows)) throw new Error('read vp_account_managers page 0: the database answered with something that is not a list');
+  return rows;
+}
+/* THE TEAM ONCE PER SWEEP, NEVER ACROSS SWEEPS (Tue 15 row new-02, review S2 of process-ready-5c). The voice (vpaProspectVoice ->
+   vpaAmSenderForVenue -> vpaAmVenueChoice) read the whole team (HQ logins + sending names: 4 fetches) on EVERY email it signed, so
+   a reminder sweep with 30 sends re-read the same team 30 times. A sweep now wraps its env once (vpaAmSweepEnv) and every voice
+   call in it reads the team through vpaAmTeamOnce: the first good read is kept for the rest of THAT sweep only.
+   SCOPE: the memo lives on a fresh object made per sweep (Object.create(env): every env value still reads through), never on
+   env itself and never in a module variable. A Worker isolate is reused between invocations, so anything kept there would
+   sign next hour's email with a manager who has since left. Each sweep starts empty; HQ routes never carry it (unchanged).
+   A FAILED READ IS NOT KEPT: the next send in the sweep tries again, as every send did before, but at most
+   VPA_AM_SWEEP_TRIES reads per sweep (the first + 2 retries); after that the rest of that sweep's sends read as "could not
+   read", which is what each of them would most likely have got anyway: the setup's sender (5c's designed fallback). */
+const VPA_AM_SWEEP_KEY = '__vpaAmSweep';
+const VPA_AM_SWEEP_TRIES = 3;
+function vpaAmSweepEnv(env) {
+  if (env && env[VPA_AM_SWEEP_KEY]) return env;   // already inside a sweep: share its memo
+  const e = Object.create(env || null);
+  Object.defineProperty(e, VPA_AM_SWEEP_KEY, { value: { team: null, tries: 0 }, enumerable: false });
+  return e;
+}
+async function vpaAmTeamOnce(env) {
+  const memo = env && env[VPA_AM_SWEEP_KEY];
+  if (!memo) return vpaAmTeam(env);   // not in a sweep (HQ, a single send): read now, as before
+  if (memo.team) return memo.team;
+  if (memo.tries >= VPA_AM_SWEEP_TRIES) return { error: 'Could not read the HQ team just now. Try again in a minute.' };
+  memo.tries++;
+  const t = await vpaAmTeam(env);
+  if (t && t.ok && !t.error) memo.team = t;
+  return t;
 }
 /* For the Prospects list and the quiet list: account_manager on every row (null = not set). Never stops the list. */
 async function vpaAmAttach(env, rows) {
@@ -18588,7 +18648,7 @@ async function vpbAddVenue(request, env, json) {
      An existing group (is_group, or already two or more venues) adds any size, no flag: the group total is what counts. */
   const addByItself = !o.account.is_group && (o.venues || []).length < 2;
   if (addByItself && players > VPB_PLAYER_CALL) {
-    return json({ error: 'For more than ' + VPB_PLAYER_CALL + ' players, call us on ' + VP_SUPPORT_PHONE.replace(/ /g, '\u00a0') + '. ' + VP_SUPPORT_HOURS_LINE }, 400);   // the number never breaks over two lines
+    return json({ error: 'For more than ' + VPB_PLAYER_CALL + ' players, call us and we will set it up with you. ' + VP_SUPPORT_HOURS_LINE.replace(VP_SUPPORT_PHONE, VP_SUPPORT_PHONE.replace(/ /g, '\u00a0')) }, 400);   // the number once (the help line carries it), and it never breaks over two lines
   }
   // In-app venues are effectively unlimited for any real operator (larger than the biggest
   // Australian pub group). A high ceiling still guards against runaway/abuse.
