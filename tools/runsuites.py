@@ -89,6 +89,7 @@ PY_SKIP = [
 RIG_IMPORT = re.compile(r'^\s*import rig\b|browser-rig', re.M)
 # python suites that carry a flagged token but were READ in full for the flagged line and are safe
 READ_OK = {
+    'tools/audit-a2-live-lint.test.py': 'the socket functions are REPLACED at the top with ones that record and raise (the suite proves --dir makes no network call); http.client.HTTPSConnection is replaced by a fake that records headers; the only child process is jsc reading vp-offer.js (4 Dec audit tools; reviewed READY-with-SHOULDs review-audit-tools-4dec.md)',
     'tools/passwording.test.py': 'subprocess only runs jsc on test-try-demo-billing.js; release-check.py is only read as text',
     'tools/pinned-cdn.test.py': 'names prove-checks.py only to exclude it from a file scan; reads files only',
     'tools/never-again.test.py': 'reads tools/prove-checks.py as text; no process',
