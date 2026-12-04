@@ -478,6 +478,48 @@ var SQL248 = readFile('venueplay-backend/supabase/venueplay-248-account-managers
   check('vpaProspectVoice reads the account manager (vpaAmSenderForVenue) before the setup\'s sender, after the signed-up switch-over',
     VSRC.indexOf('vpaAmSenderForVenue(env, venueId)') > VSRC.indexOf('vpaProspectSignedUp(') && VSRC.indexOf('vpaAmSenderForVenue(env, venueId)') < VSRC.indexOf("action=eq.prospect_set_up"), VSRC.length);
 
+  section('13. The day-3 email the Mac signs itself: one person on the From line and the sign-off, never Dean (Tue 15 new-01, review S1 of process-ready-5c)');
+  // The Mac's words end "Cheers," / "<Full Name>" / "venueplay" / "venueplay.com.au" (prospect_process.py words()), from the manager IT
+  // synced. The Worker picks the From. A failed manager read falls back to the setup's sender: never that name over someone else's sign-off.
+  var MACW = function (who) { return 'Hi Sam,\n\nWe noticed you haven\'t signed in yet, so here is your link again.\n\nCheers,\n' + (who === 'team' ? 'the venueplay team' : who + '\nvenueplay') + '\nvenueplay.com.au\n'; };
+  var vh = vid2('Voice Harry Hotel'), sth = DB.vp_venue_staff.filter(function (x) { return x.venue_id === vh; })[0];
+  var nudge13 = async function (v, stf, words, failRead, extra) {
+    DB.vp_signin_links = []; sent.length = 0;
+    if (failRead) FAIL = { 'vp_account_managers:GET': 50 };
+    var o = { hqCap: true, nudge: words, subject: 'Your venueplay sign-in link' }; for (var k in (extra || {})) o[k] = extra[k];
+    var res; try { res = await vpaSendSigninLink(ENV, stf && stf.auth_user_id, v, o); } finally { FAIL = {}; }
+    var m = sent[sent.length - 1] || {};
+    return { ok: !!(res && res.ok), from: m.from, html: String(m.html || ''), res: res };
+  };
+  await setAm(ADMIN, vk, H2);
+  var n1 = await nudge13(vk, st, MACW('Harry Finch'), false);
+  check('manager Harry (set up by Kayla), the Mac signs "Harry Finch": From "Harry at venueplay" (they agree: unchanged)',
+    n1.ok && n1.from === at('Harry') && /Cheers,[\s\S]{0,20}Harry Finch/.test(n1.html), [n1.res, n1.from]);
+  var n2 = await nudge13(vk, st, MACW('Harry Finch'), true);
+  check('THE BUG: the manager read FAILS at send time (voice = the setup\'s Kayla), the Mac signs "Harry Finch": From plain "venueplay", never "Kayla at venueplay"',
+    n2.ok && n2.from === PLAIN && /Cheers,[\s\S]{0,20}Harry Finch/.test(n2.html) && !/Kayla/.test(n2.from), [n2.res, n2.from]);
+  var n3 = await nudge13(vk, st, MACW('Kayla Prentice'), true);
+  check('failed read, the Mac signs "Kayla Prentice" (the setup\'s sender): From "Kayla at venueplay" (they agree: unchanged)', n3.ok && n3.from === at('Kayla'), [n3.res, n3.from]);
+  var n4 = await nudge13(vk, st, MACW('team'), true);
+  check('failed read, the Mac signs "the venueplay team" (no person): From "Kayla at venueplay" as before (no second person on the email: unchanged, pinned)',
+    n4.ok && n4.from === at('Kayla') && /Cheers,[\s\S]{0,20}the venueplay team/.test(n4.html), [n4.res, n4.from]);
+  var n5 = await nudge13(vk, st, MACW('Dean Tindale'), false);
+  check('manager Harry, words signed "Dean Tindale" with no D1 plainFrom: From plain "venueplay" (Dean is never the voice, never on a From line)',
+    n5.ok && n5.from === PLAIN && !/Dean|Harry/.test(n5.from), [n5.res, n5.from]);
+  var n6 = await nudge13(vk, st, MACW('Dean Tindale'), false, { plainFrom: true });
+  check('...and with D1\'s plainFrom (the route\'s Dean-signs case): plain "venueplay" as before', n6.ok && n6.from === PLAIN, [n6.res, n6.from]);
+  var n7 = await nudge13(vk, st, 'Hi Sam,\n\nHere is your link again.\n\nCheers,\nHarry', true);
+  check('the old two-line "Cheers," / "Harry" (the Worker rewrites the name to the voice): failed read, From "Kayla at venueplay" over "Cheers, Kayla" (unchanged)',
+    n7.ok && n7.from === at('Kayla') && /Cheers,[\s\S]{0,20}Kayla/.test(n7.html) && !/Cheers,[\s\S]{0,40}Harry/.test(n7.html), [n7.res, n7.from]);
+  var n8 = await nudge13(vk, st, MACW('harry finch').replace(/\n$/, '  \n\n'), false);
+  check('the Mac\'s name in another case and trailing spaces ("harry finch"): the same person, From "Harry at venueplay"', n8.ok && n8.from === at('Harry'), [n8.res, n8.from]);
+  DB.vp_account_managers = DB.vp_account_managers.filter(function (x) { return x.venue_id !== vh; });
+  var n9 = await nudge13(vh, sth, MACW('Kayla Prentice'), false);
+  check('no manager (set up by Harry: voice Harry), the Mac signs "Kayla Prentice": From plain "venueplay", not "Harry at venueplay"', n9.ok && n9.from === PLAIN, [n9.res, n9.from]);
+  check('vpaNudgeSigner reads only the Mac\'s 4-line sign-off: "Harry Finch" -> Harry; the team, a two-line "Cheers, Kayla", none -> \'\'',
+    typeof vpaNudgeSigner === 'function' && vpaNudgeSigner(MACW('Harry Finch')) === 'Harry' && vpaNudgeSigner(MACW('team')) === '' && vpaNudgeSigner('Hi,\n\nCheers,\nKayla') === '' && vpaNudgeSigner('Hi Sam, no sign-off') === '' && vpaNudgeSigner('') === '',
+    typeof vpaNudgeSigner);
+
   section('11. The Team tab never shows a raw login id: its two tables, exactly, on the real code (hq-tabs-in-chrome.test.py checks the same in Chrome)');
   /* What a person sees: tags and their attributes dropped (an id in a data-* attribute is never on screen), entities read back. */
   function seenText(html) { return String(html).replace(/<[^>]*>/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&'); }
