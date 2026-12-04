@@ -145,7 +145,7 @@
  * crypto.getRandomValues / crypto.subtle. Australian English throughout.
  * ----------------------------------------------------------------------------
  */
-const BUILD = '3 Dec 2026, 17:31 · f7b48671';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '4 Dec 2026, 13:41 · 75c09ee4';   // tools/stamp-workers.py, do not edit by hand
 /* The regulated bingo code (VP-DRAW, venueplay-backend/worker/vp-draw.js) and the hash of its manifest
    (tools/regulated-manifest.json). Both on /health. tools/regulated.py writes this line; never by hand. */
 const VP_DRAW_MANIFEST = '5a38cc075ab78ca7f8454df47914fc862b204b86c0bdd44471bd7a7f1001f244';
@@ -15479,10 +15479,10 @@ async function praffleRecordRows(env, venueId) {
   /* A failed read fails the whole download (503 "Try again"): a record that silently leaves out purchase raffle draws
      would be a partial export of the very record that proves a draw was fair (review 2 Dec, SHOULD). */
   const cols = 'id,raffle_id,prize_index,prize_text,winner_name,phone_last3,winner_entries,entries_total,entrants_total,pick_index,outcome,redraw_reason,redrawn_at,drawn_at,drawn_by_name';
-  const q = 'venue_id=eq.' + enc(venueId) + '&order=drawn_at.asc,id.asc&select=';
+  const q = 'venue_id=eq.' + enc(venueId) + '&select=';
   const probe = await praffleGet251(env, 'vp_purchase_raffle_draws', 'venue_id=eq.' + enc(venueId) + '&select=round&limit=1');
   let draws;
-  try { draws = await sbGetAll(env, 'vp_purchase_raffle_draws', q + cols + (probe ? ',round' : '')); }   // no round before migration 251
+  try { draws = await sbGetAll(env, 'vp_purchase_raffle_draws', q + cols + (probe ? ',round' : '') + '&order=drawn_at.asc,id.asc'); }   // no round before migration 251
   catch (e) { dbError('read', 'vp_purchase_raffle_draws', String((e && e.message) || e)); throw praffleTryAgain(); }
   if (!draws.length) return [];
   const names = {};
