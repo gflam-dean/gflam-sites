@@ -183,6 +183,12 @@ def grade_rows(runs):
                 out.append({'grade': 'TIDY', 'tab': r['tab'], 'width': w, 'why': '%.1f screens long (over %d)' % (screens, MAX_SCREENS)})
             out.append({'grade': 'INFO', 'tab': r['tab'], 'width': w, 'why': 'height %d (%.1f screens), first action y %s, %d of %d button(s) below the first screen' % (
                 r.get('scroll_h') or 0, screens, fa if fa is not None else 'none', r.get('buttons_below') or 0, r.get('buttons') or 0)})
+        if len(d['rows']) < (d.get('tabs_all') or 0):
+            # every #hqNav tab of every section has a row (measured or not); fewer rows than tabs is a cut-off paste or an
+            # old snippet that saw one section only: never a silent pass
+            out.append({'grade': 'NOT MEASURED', 'tab': '(missing)', 'width': d['rows'][0].get('width') if d['rows'] else '-',
+                        'why': '%d of %d #hqNav tab(s) have no row in this run (a cut-off paste, or a snippet that saw one section only)' % (
+                            d['tabs_all'] - len(d['rows']), d['tabs_all'])})
         if (d.get('tabs_in_nav') or 0) > MAX_TABS_IN_ROW:
             out.append({'grade': 'TIDY', 'tab': '(all)', 'width': '-', 'why': '%d tabs showing in the nav (over %d in one row)' % (d['tabs_in_nav'], MAX_TABS_IN_ROW)})
     return out

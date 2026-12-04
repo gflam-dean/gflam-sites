@@ -75,6 +75,24 @@ with tempfile.TemporaryDirectory() as td:
           rc == 1 and 'NOT MEASURED | Prospects | 1280 | hidden for this login' in out, (rc, out))
     rc, out = run(['--grade', os.path.join(td, 'missing.txt')])
     check('a missing file: exit 3', rc == 3, (rc, out))
+    # Tue 15 audit tools 2: every section's tabs must be in the run; fewer rows than #hqNav tabs is never a silent pass
+    def all_line(rows, tabs_all):
+        return 'A9JSON ' + json.dumps({'a9': 1, 'url': 'https://test.example/app/hq.html', 'tabs_in_nav': 6, 'tabs_all': tabs_all, 'rows': rows})
+    cut = os.path.join(td, 'cut.txt')
+    open(cut, 'w').write(all_line([GOOD], 19) + '\n')
+    rc, out = run(['--grade', cut])
+    check('a run with 1 row for 19 #hqNav tabs (one section only, or a cut-off paste): NOT MEASURED (missing), exit 1',
+          rc == 1 and 'NOT MEASURED | (missing) | 1280 | 18 of 19 #hqNav tab(s) have no row in this run' in out, (rc, out))
+    OTHER = dict(GOOD, tab='Help desk', pane='helpdesk')
+    full = os.path.join(td, 'full.txt')
+    open(full, 'w').write(all_line([GOOD, OTHER], 2) + '\n')
+    rc, out = run(['--grade', full])
+    check('a row for every #hqNav tab (hidden sections included): no (missing) row, exit 0', rc == 0 and '(missing)' not in out, (rc, out))
+    hid = os.path.join(td, 'hid.txt')
+    open(hid, 'w').write(all_line([GOOD, {'tab': 'Prospects', 'pane': 'prospects', 'width': 1280, 'measured': False, 'why': 'hidden for this login'}], 2) + '\n')
+    rc, out = run(['--grade', hid])
+    check('a hidden-for-this-login row counts as a row (its own NOT MEASURED, not also "missing")',
+          rc == 1 and 'NOT MEASURED | Prospects' in out and '(missing)' not in out, (rc, out))
 
 print('2. THE STATIC READ')
 HQ = '''<html><body>
