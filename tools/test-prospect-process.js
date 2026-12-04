@@ -975,33 +975,35 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   var OLD6 = "Hi Nicole,\n\nSix days into your free trial, we hope you've had a chance to have a look around. Do you need any other support, like a phone call or a Zoom?\n\n"
     + "Sing out if you need a hand: call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).\n\nDon't want these emails? {stop}\n\nCheers,\nHarry Finch\nvenueplay\nvenueplay.com.au";
   var refused1107 = [
-    ['day6, the OLD 3 Dec words ("Sing out if you need a hand" line), new foot', 'day6', OLD6],
-    ['day6, the new words but the OLD foot "Don\'t want these reminders? {stop}"', 'day6', GW.day6.replace("Don't want these emails? {stop}", "Don't want these reminders? {stop}")],
-    ['day6, a word changed ("Zoom call")', 'day6', GW.day6.replace('a Zoom?', 'a Zoom call?')],
-    ['day6, "Just reply here" dropped', 'day6', GW.day6.replace('Just reply here, or call us', 'call us')],
-    ['save3, the OLD foot "Don\'t want these reminders? {stop}"', 'save3', GW.save3.replace("Don't want these emails? {stop}", "Don't want these reminders? {stop}")],
-    ['save3, the foot with "or reply STOP"', 'save3', GW.save3.replace("Don't want these emails? {stop}", "Don't want these emails? {stop} or reply STOP.")],
-    ['save3, {stop} twice', 'save3', GW.save3.replace('Sing out if you need a hand:', 'Stop: {stop}. Sing out if you need a hand:')],
-    ['save3, the foot line not just before the sign-off', 'save3', GW.save3.replace("\n\nDon't want these emails? {stop}", '').replace('Sing out if you need a hand:', "Don't want these emails? {stop}\n\nSing out if you need a hand:")],
+    ['day6, the OLD 3 Dec words ("Sing out if you need a hand" line), new foot', 'day6', OLD6, /approved day-6 words exactly/],
+    ['day6, the new words but the OLD foot "Don\'t want these reminders? {stop}"', 'day6', GW.day6.replace("Don't want these emails? {stop}", "Don't want these reminders? {stop}"), /one approved opt-out line/],
+    ['day6, a word changed ("Zoom call")', 'day6', GW.day6.replace('a Zoom?', 'a Zoom call?'), /approved day-6 words exactly/],
+    ['day6, "Just reply here" dropped', 'day6', GW.day6.replace('Just reply here, or call us', 'call us'), /approved day-6 words exactly/],
+    ['save3, the OLD foot "Don\'t want these reminders? {stop}"', 'save3', GW.save3.replace("Don't want these emails? {stop}", "Don't want these reminders? {stop}"), /one approved opt-out line/],
+    ['save3, the foot with "or reply STOP"', 'save3', GW.save3.replace("Don't want these emails? {stop}", "Don't want these emails? {stop} or reply STOP."), /one approved opt-out line/],
+    ['save3, {stop} twice', 'save3', GW.save3.replace('Sing out if you need a hand:', 'Stop: {stop}. Sing out if you need a hand:'), /one approved opt-out line/],
+    ['save3, the foot line not just before the sign-off', 'save3', GW.save3.replace("\n\nDon't want these emails? {stop}", '').replace('Sing out if you need a hand:', "Don't want these emails? {stop}\n\nSing out if you need a hand:"), /one approved opt-out line/],
     /* Tue 15 new-12 (review-process-ready-4-4dec N1): save3 is now Dean's words exactly too (vpaProcessSave3Ok), like day 6. */
-    ['save3, a word changed ("Just a quick heads up")', 'save3', GW.save3.replace('Just a heads up:', 'Just a quick heads up:')],
-    ['save3, an extra sentence before the foot', 'save3', GW.save3.replace("9am to 5pm (Brisbane time).\n\n", "9am to 5pm (Brisbane time). We would love to keep you.\n\n")],
-    ['save3, an extra paragraph after the greeting', 'save3', GW.save3.replace('Hi Nicole,\n\n', 'Hi Nicole,\n\nHope the week is going well.\n\n')],
-    ['save3, the deal line names a different date from the first line', 'save3', GW.save3.replace('card on your account by Wed 9 December', 'card on your account by Thu 10 December')],
-    ['save3, the deal line reworded ("you keep that discount")', 'save3', GW.save3.replace('you lose that discount', 'you keep that discount')],
-    ['save3, the "add your card" paragraph dropped', 'save3', GW.save3.replace(/To keep your games running[^\n]*\n\n/, '')],
-    ['save3, the help line in its thread form ("just reply here, or call us")', 'save3', GW.save3.replace('Sing out if you need a hand: call us', 'Sing out if you need a hand: just reply here, or call us')],
-    ['save3, the help line dropped "Monday to Friday"', 'save3', GW.save3.replace(', Monday to Friday, 9am to 5pm', ', 9am to 5pm')],
-    ['save3, the date written another way ("9 Dec")', 'save3', GW.save3.split('Wed 9 December').join('9 Dec')],
-    ['save3, a {link} button slipped in', 'save3', GW.save3.replace('(we text you a code)', '(we text you a code) {link}')]
+    ['save3, a word changed ("Just a quick heads up")', 'save3', GW.save3.replace('Just a heads up:', 'Just a quick heads up:'), /approved save3 words exactly/],
+    ['save3, an extra sentence before the foot', 'save3', GW.save3.replace("9am to 5pm (Brisbane time).\n\n", "9am to 5pm (Brisbane time). We would love to keep you.\n\n"), /approved save3 words exactly/],
+    ['save3, an extra paragraph after the greeting', 'save3', GW.save3.replace('Hi Nicole,\n\n', 'Hi Nicole,\n\nHope the week is going well.\n\n'), /approved save3 words exactly/],
+    ['save3, the deal line names a different date from the first line', 'save3', GW.save3.replace('card on your account by Wed 9 December', 'card on your account by Thu 10 December'), /approved save3 words exactly/],
+    ['save3, the deal line reworded ("you keep that discount")', 'save3', GW.save3.replace('you lose that discount', 'you keep that discount'), /approved save3 words exactly/],
+    ['save3, the "add your card" paragraph dropped', 'save3', GW.save3.replace(/To keep your games running[^\n]*\n\n/, ''), /approved save3 words exactly/],
+    ['save3, the help line in its thread form ("just reply here, or call us")', 'save3', GW.save3.replace('Sing out if you need a hand: call us', 'Sing out if you need a hand: just reply here, or call us'), /approved save3 words exactly/],
+    ['save3, the help line dropped "Monday to Friday"', 'save3', GW.save3.replace(', Monday to Friday, 9am to 5pm', ', 9am to 5pm'), /approved save3 words exactly/],
+    ['save3, the date written another way ("9 Dec")', 'save3', GW.save3.split('Wed 9 December').join('9 Dec'), /approved save3 words exactly/],
+    ['save3, a {link} button slipped in', 'save3', GW.save3.replace('(we text you a code)', '(we text you a code) {link}'), /approved save3 words exactly/]
   ];
   at(GNOW);
   for (var ri = 0; ri < refused1107.length; ri++) {
     var RV = await prospect({ name: 'Lunatic Hotel & Motel', first_name: 'Nicole', postcode: String(4300 + ri) }, bne(2026, 11, 9, 10, 0), 2.5);
     var s0 = sent.length;
     var rr7 = await call('/autopilot/prospect/process-email', { venue_id: RV.v.id, step: refused1107[ri][1], subject: GSUBJ[refused1107[ri][1]], text: refused1107[ri][2], venue: 'Lunatic Hotel & Motel' }, AP);
+    /* Tue 15 new-12: each refusal must come from ITS guard (the foot, the day-6 words, the save3 words): save3's exact check would
+       otherwise hide a broken foot guard. */
     check('1107 process-email REFUSED (400, nothing sent, nothing claimed): ' + refused1107[ri][0],
-      rr7.status === 400 && /INBOX 1107/.test(rr7.body.error || '') && sent.length === s0 && !DB.vp_admin_audit.some(function (a) { return a.action === 'prospect_process_email_claimed' && a.target.indexOf(RV.v.id) !== -1; }), rr7);
+      rr7.status === 400 && /INBOX 1107/.test(rr7.body.error || '') && refused1107[ri][3].test(rr7.body.error || '') && sent.length === s0 && !DB.vp_admin_audit.some(function (a) { return a.action === 'prospect_process_email_claimed' && a.target.indexOf(RV.v.id) !== -1; }), rr7);
   }
   /* Tue 15 new-12: what the Mac really writes for save3 still goes: no deal (no price line), "Hi there," and the team sign-off, Dean's own
      sign-off (signer dean), and a venue name that came with a line break in it (Tue 15 row: the Mac does not clean it yet). */
