@@ -144,25 +144,40 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   check('OFF: the day-3 card reminder goes to a prospect we set up, as before', REM().length === 1, sent.map(function (m) { return m.subject; }));
   check('OFF: a cancelling venue is told 2 days before its last day (Fri 11 Dec: Wed 9 Dec), as since 16 Sep', vpaLastDayLead(ENV) === 2 && vpaLastDayDue('2026-12-11', vpaLastDayLead(ENV)) === '2026-12-09' && vpaLastDayDue('2026-12-11') === '2026-12-09');
 
-  section('2. ON: no card reminder to a prospect we set up; a self sign-up keeps its own');
+  section('2. ON: no card reminder to a prospect we set up, and (INBOX 1107, Dean 4 Dec) none to a self sign-up either: the Mac sends both day6 + save3');
   world(); ENV.VPA_PROSPECT_PROCESS = '1';
   var H = await prospect({}, SIGNIN, 2.5);
   var S = await prospect({}, SIGNIN, 2.5, 'self');
   var o = await liveSweep(bne(2026, 11, 5, 10, 0));
   check('ON: no day-3 card reminder to the venue we set up (the Mac sends day 6 instead)', REM().filter(function (m) { return m.to[0] === H.row().email; }).length === 0 && o.process_skipped >= 1, o);
   check('ON (INBOX 1034 item 7): the self sign-up gets NO day-3 card email any more', REM().filter(function (m) { return m.to[0] === S.row().email; }).length === 0, REM().map(function (m) { return m.to[0]; }));
+  check('ON (INBOX 1107): the self sign-up is counted as skipped for the Mac too (process_skipped 2, process_skipped_self 1)', o.process_skipped === 2 && o.process_skipped_self === 1, o);
   await liveSweep(bne(2026, 11, 17, 10, 0));
-  check('ON (1034 item 7): the self sign-up gets ONE reminder on day 15 (Tue 17 Nov)', REM().filter(function (m) { return m.to[0] === S.row().email; }).length === 1 && S.row().reminders_sent.indexOf(15) !== -1, S.row().reminders_sent);
-  await liveSweep(bne(2026, 11, 18, 10, 0));
-  check('...and nothing the next day', REM().filter(function (m) { return m.to[0] === S.row().email; }).length === 1);
+  check('ON (INBOX 1107): NO day-15 card reminder to the self sign-up while the Mac is live (it gets the Mac\'s day6 + save3 instead), nothing claimed',
+    REM().filter(function (m) { return m.to[0] === S.row().email; }).length === 0 && S.row().reminders_sent.length === 0, S.row().reminders_sent);
+  r = await call('/autopilot/prospects/quiet', undefined, AP, 'GET');
+  var sProc = (r.body.process || []).filter(function (x) { return x.venue_id === S.v.id; })[0];
+  check('ON (INBOX 1107, nobody gets neither): the self sign-up IS on the Mac\'s process list (source self, signed in, free month), so the Mac can send it day6 + save3',
+    r.status === 200 && !!sProc && sProc.source === 'self' && !!sProc.first_signin_at, [r.status, sProc]);
   check('the self sign-up plan is day 15, 23 and 30 (weekends moved as before)', vpaReminderPlan(SIGNIN, VPA_PROCESS_SELF_DAYS_T()).map(function (r) { return r.day + '@' + r.date; }).join(' ') === '15@2026-11-17 23@2026-11-25 30@2026-12-02',
     vpaReminderPlan(SIGNIN, VPA_PROCESS_SELF_DAYS_T()).map(function (r) { return r.day + '@' + r.date; }).join(' '));
   await liveSweep(bne(2026, 11, 25, 10, 0)); await liveSweep(bne(2026, 12, 2, 10, 0));
   check('ON: no one-week-left and no last-day reminder to it either, and nothing claimed in its reminders_sent', REM().filter(function (m) { return m.to[0] === H.row().email; }).length === 0 && H.row().reminders_sent.length === 0, H.row().reminders_sent);
-  check('ON (1034 item 7): the self sign-up got day 15, one week left and the last day: three in all', REM().filter(function (m) { return m.to[0] === S.row().email; }).length === 3, REM().filter(function (m) { return m.to[0] === S.row().email; }).map(function (m) { return m.subject; }));
+  check('ON (INBOX 1107): the self sign-up got NO card reminder in the whole month (not day 15, not one week left, not the last day)', REM().filter(function (m) { return m.to[0] === S.row().email; }).length === 0 && S.row().reminders_sent.length === 0,
+    REM().filter(function (m) { return m.to[0] === S.row().email; }).map(function (m) { return m.subject; }));
   await liveSweep(bne(2026, 12, 3, 10, 0));
   check('ON: its month ends with no save3 on record: NOT paused, held for HQ (a ticket), as for any venue never warned', H.v.status === 'active' && !H.row().paused_at &&
     DB.vp_admin_audit.some(function (a) { return a.action === 'prospect_pause_held' && a.target === 'venue:' + H.v.id; }), H.row());
+  check('ON (INBOX 1107): the self sign-up with no save3 on record is held for HQ the same way (never paused unwarned)', S.v.status === 'active' && !S.row().paused_at &&
+    DB.vp_admin_audit.some(function (a) { return a.action === 'prospect_pause_held' && a.target === 'venue:' + S.v.id; }), S.row());
+  world(); ENV.VPA_PROSPECT_PROCESS = '1';
+  var S2 = await prospect({}, SIGNIN, null, 'self');
+  at(bne(2026, 11, 30, 10, 0));
+  r = await call('/autopilot/prospect/process-mark', { venue_id: S2.v.id, step: 'save3' }, AP);
+  unpin();
+  await liveSweep(bne(2026, 12, 3, 10, 0));
+  check('ON (INBOX 1107): a self sign-up whose save3 went (the Mac\'s, recorded) counts as warned and pauses on time at its month end, with no card reminder from here',
+    r.status === 200 && S2.row().reminders_sent.indexOf(27) !== -1 && !!S2.row().paused_at && S2.v.status === 'suspended' && REM().length === 0, [r, S2.row().reminders_sent, S2.v.status]);
 
   section('2b. ON (Mac fix round W3): the old card reminders stop ONLY while the Mac heartbeat is fresh and says day6 + save3 on');
   var W3 = async function (setup) {
@@ -512,7 +527,8 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
 
   section('4b. ON (INBOX 1034 item 8): the hello@ email for a prospect HQ set up by hand (no thread)');
   ENV.PROSPECT_SMS_ON = 'on';
-  var E6 = "Hi Sam,\n\nSix days into your free trial, we hope you've had a chance to have a look around. Do you need any other support, like a phone call or a Zoom?\n\nSing out if you need a hand: just reply here, or call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).\n\nDon't want these reminders? {stop}\n\nCheers,\nHarry Finch\nvenueplay\nvenueplay.com.au";
+  /* INBOX 1107 (Dean's yes 4 Dec): Dean's new day-6 words (no "Sing out" line; "Just reply here" kept) and the one-line foot. */
+  var E6 = "Hi Sam,\n\nSix days into your free trial, we hope you've had a chance to have a look around. Do you need any other support, like a phone call or a Zoom? Just reply here, or call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).\n\nDon't want these emails? {stop}\n\nCheers,\nHarry Finch\nvenueplay\nvenueplay.com.au";
   var HM = await prospect({ name: 'Hand Made Hotel' }, SIGNIN, 2.0);
   var before = sent.length;
   r = await call('/autopilot/prospect/process-email', { venue_id: HM.v.id, step: 'day6', subject: 'How is venueplay going at Hand Made Hotel?', text: E6 }, AP);
@@ -522,8 +538,8 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
     /\/stop\/[0-9a-f]{48}/.test(em.html) && em.html.indexOf('{stop}') === -1 && em.html.indexOf('Harry Finch') !== -1, [r, em.from, em.to]);
   r = await call('/autopilot/prospect/process-email', { venue_id: HM.v.id, step: 'day6', subject: 'How is venueplay going at Hand Made Hotel?', text: E6 }, AP);
   check('twice: refused, never twice', r.status === 409 && sent.length === before + 1, r);
-  var E3 = E6.replace("Six days into your free trial, we hope you've had a chance to have a look around. Do you need any other support, like a phone call or a Zoom?",
-    'Your first month ends on Wed 9 December. You started your first month in time for $2.00 a player. If there is no card on your account by Wed 9 December, you lose that discount and it is $3.00 a player after that.');
+  var E3 = E6.replace("Six days into your free trial, we hope you've had a chance to have a look around. Do you need any other support, like a phone call or a Zoom? Just reply here, or",
+    'Your first month ends on Wed 9 December. You started your first month in time for $2.00 a player. If there is no card on your account by Wed 9 December, you lose that discount and it is $3.00 a player after that.\n\nSing out if you need a hand:');
   r = await call('/autopilot/prospect/process-email', { venue_id: HM.v.id, step: 'save3', subject: 'Your first month at Hand Made Hotel ends Wed 9 December', text: E3.replace('$2.00', '$2.50') }, AP);
   check('save3 email with a price that is not their own deal: refused', r.status === 400, r);
   r = await call('/autopilot/prospect/process-email', { venue_id: HM.v.id, step: 'save3', subject: 'Your first month at Hand Made Hotel ends Wed 9 December', text: E3 }, AP);
@@ -595,7 +611,7 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
     vpaDeanSigns(E6D, 's', 'dean', 'day6', ['day3'], {}) === false && vpaDeanSigns(E6D.replace('Dean Tindale', 'Dean'), 's', 'dean', 'day3', ['day3'], {}) === true);
 
   section('4b3. (D1) the day-3 hello@ email through the nudge route: Dean signs ONLY for the process day3 with signer dean');
-  var D3W = "Hi Sam,\n\nWe noticed you haven't signed in yet, so we thought we'd send you the link again.\n\nSing out if you need a hand: call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).\n\nDon't want these reminders? {stop}" + DSIG;
+  var D3W = "Hi Sam,\n\nWe noticed you haven't signed in yet, so we thought we'd send you the link again.\n\nSing out if you need a hand: call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).\n\nDon't want these emails? {stop}" + DSIG;
   var NG = function (o, extra) { var b = { venue_id: o.v.id, step: 'day3', subject: 'Your venueplay sign-in link', text: D3W };
     for (var k in (extra || {})) b[k] = extra[k]; return call('/autopilot/prospect/nudge', b, AP); };
   var Q1 = await prospect({ name: 'Signer Four Hotel' }, null, null);
@@ -632,9 +648,10 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   var DST = await prospect({ name: 'Dean Street Tavern' }, SIGNIN, null);
   var E6V = E6.replace('Do you need any other support', 'How is Dean Street Tavern going? Do you need any other support');
   var staffOk = [
-    ['day6 Harry-signed, "Dean Street Tavern" in the subject and the words, no signer', function () { return DP(DST, 'day6', E6V) }],
-    ['day6 Dean-signed (signer dean), "Dean Street Tavern" in the subject and the words', function () { return DP(DST, 'day6', E6V.replace(/\n\nCheers,\nHarry Finch\nvenueplay\nvenueplay\.com\.au$/, DSIG), { signer: 'dean' }) }],
-    ['day6 Harry-signed, the short name the Mac sent ("Dean Street", every word in HQ\'s name) in the words', function () { return DP(DST, 'day6', E6.replace('Do you need', 'How is Dean Street going? Do you need'), { venue: 'Dean Street', subject: 'How is venueplay going at Dean Street?' }) }]
+    /* 4 Dec (INBOX 1107): day6 is now Dean's words EXACTLY (vpaProcessDay6Ok), so words with the venue's name added ride on save3 here */
+    ['save3 Harry-signed, "Dean Street Tavern" in the subject and the words, no signer', function () { return DP(DST, 'save3', E6V) }],
+    ['save3 Dean-signed (signer dean), "Dean Street Tavern" in the subject and the words', function () { return DP(DST, 'save3', E6V.replace(/\n\nCheers,\nHarry Finch\nvenueplay\nvenueplay\.com\.au$/, DSIG), { signer: 'dean' }) }],
+    ['save3 Harry-signed, the short name the Mac sent ("Dean Street", every word in HQ\'s name) in the words', function () { return DP(DST, 'save3', E6.replace('Do you need', 'How is Dean Street going? Do you need'), { venue: 'Dean Street', subject: 'How is venueplay going at Dean Street?' }) }]
   ];
   for (var si = 0; si < staffOk.length; si++) {
     DB.vp_admin_audit = DB.vp_admin_audit.filter(function (a) { return !(a.action === 'prospect_process_email_claimed' || a.action === 'prospect_process_email_sent') || a.target.indexOf(DST.v.id) === -1; });
@@ -674,8 +691,8 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
     check('review D1 process-email REFUSED (400, nothing sent): ' + staffNo[ti][0], tr.status === 400 && /Dean/.test(tr.body.error || '') && sent.length === before, tr);
   }
   var DOnly = await prospect({ name: 'Dean' }, SIGNIN, null);
-  r = await DP(DOnly, 'day6', E6.replace('Do you need', 'Dean says hello. Do you need'));
-  check('review D1 process-email REFUSED: a venue named only "Dean" never hides "Dean says"', r.status === 400 && sent.length === before, r);
+  r = await DP(DOnly, 'save3', E6.replace('Do you need', 'Dean says hello. Do you need'));   // 4 Dec: save3 (the day-6 exact-words rule would refuse it anyway)
+  check('review D1 process-email REFUSED: a venue named only "Dean" never hides "Dean says"', r.status === 400 && /must not name Dean/.test(r.body.error || '') && sent.length === before, r);
   check('review D1 vpaDeanInStaffVoice: case-blind on whole words only ("Deans Hotel", "Deane" are not Dean; "DEAN" is)',
     vpaDeanInStaffVoice('Hi Sam,\n\nAt Deans Hotel and Deane', 's', {}, '') === false && vpaDeanInStaffVoice('Hi Sam,\n\nDEAN here', 's', {}, '') === true);
 
@@ -720,11 +737,11 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   var GP = async function (venue, contact, text, extra) {
     var o = await prospect({ name: venue + ' ' + (++GN), first_name: contact }, SIGNIN, null);
     o.v.name = venue; (DB.vp_prospects.filter(function (x) { return x.venue_id === o.v.id; })[0] || {}).name = venue;
-    var b = { venue_id: o.v.id, step: 'day6', subject: 'How is venueplay going?', text: text };
+    var b = { venue_id: o.v.id, step: 'save3', subject: 'How is venueplay going?', text: text };   // 4 Dec: save3 (day6 is Dean's words exactly now)
     for (var k in (extra || {})) b[k] = extra[k];
     return call('/autopilot/prospect/process-email', b, AP);
   };
-  var HS = '\n\nCall us on 07 5228 3667.\n\nDon\'t want these reminders? {stop}\n\nCheers,\nHarry Finch\nvenueplay\nvenueplay.com.au';
+  var HS = '\n\nCall us on 07 5228 3667.\n\nDon\'t want these emails? {stop}\n\nCheers,\nHarry Finch\nvenueplay\nvenueplay.com.au';
   var greetOk = [
     ['"Hi Dean Smith," (contact Dean Smith)', 'Kings Arms', 'Dean Smith', 'Hi Dean Smith,\n\nHow is it going?' + HS],
     ['"Hi Dean," (contact Dean Smith: the first word)', 'Kings Arms', 'Dean Smith', 'Hi Dean,\n\nHow is it going?' + HS],
@@ -774,7 +791,7 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   NV3.row().created_at = new Date(NOW30 - 3 * 86400000 - 3600000).toISOString();
   var W30 = function (first, venue, sig) { return 'Hi ' + first + ",\n\nJust a quick reminder that you haven't signed in to venueplay yet. Here's your link for " + venue
     + " again, it signs you straight in, no password needed:\n{link}\n\nSing out if you need a hand: just reply here, or call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).\n\n"
-    + "Don't want these reminders? {stop}\n\nCheers,\n" + (sig || 'Harry Finch\nvenueplay') + '\nvenueplay.com.au'; };
+    + "Don't want these emails? {stop}\n\nCheers,\n" + (sig || 'Harry Finch\nvenueplay') + '\nvenueplay.com.au'; };
   var S30 = "venueplay: Hi Sam, just a reminder you haven't signed in yet. Your sign-in link: {link} We've emailed it too, check junk. Need help? Call 07 5228 3667. Opt out: {stop}";
   var NE = function (o, step, text, extra) { var b = { venue_id: o.v.id, step: step, subject: 'Your venueplay sign-in link', text: text, venue: o.v.name };
     for (var k in (extra || {})) b[k] = extra[k]; return call('/autopilot/prospect/nudge', b, AP); };
@@ -879,22 +896,17 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
     /return dt\.day6 === true && dt\.save3 === true;/.test(readFile('venueplay-backend/worker/venueplay-api-FULL.js')));
   unpin();
 
-  section('4e. (INBOX 1057, seed test 3 Dec) the hello@ process emails render EXACTLY the approved words page: one help line, a labelled opt-out');
-  /* The golden renders (tools/fixtures/process-email-1057/<step>.txt = the text/plain part, .html = the HTML) were cut from
-     reports/prospect-process-words-2dec.html ("A prospect HQ set up by hand", Harry Finch / Nicole / Lunatic Hotel & Motel) by
-     builds/row-1057-2dec/make_golden.py. Their sign-in link reads {link}, their opt-out link {stop}. Byte for byte. */
+  section('4e. (INBOX 1057 + 1107) the hello@ process emails render EXACTLY the approved words: one help line, ONE opt-out line "Don\'t want these emails? Unsubscribe"');
+  /* INBOX 1107 (Dean's yes 4 Dec 2026). The Mac's words for each step (tools/fixtures/process-email-1107/<step>.words.txt) are the Mac's
+     OWN output (builds/row-process-ready-4-4dec/make_words_fixture.py runs hello_words() of the merged prospect_process.py f6bf41fc for
+     Nicole / Lunatic Hotel & Motel / Harry Finch / Wed 9 December), never retyped. The golden renders (<step>.txt = the text/plain part,
+     .html = the HTML) are what this Worker sends for them with the switch ON: their sign-in link reads {link}, their opt-out link
+     {stop}. Byte for byte. (The 1057 goldens of 3 Dec: only day3 is kept, for the older "Don't want these reminders?" words.) */
   unpin(); world(); ENV.VPA_PROSPECT_PROCESS = '1'; ENV.PROSPECT_SMS_ON = 'on';
-  var G = 'tools/fixtures/process-email-1057/';
+  var G = 'tools/fixtures/process-email-1107/';
   var GNOW = bne(2026, 12, 8, 10, 0);
-  var HARRY = '\n\nCheers,\nHarry Finch\nvenueplay\nvenueplay.com.au';
-  var GHELP = 'Sing out if you need a hand: call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).';
-  var GW = {
-    day3: "Hi Nicole,\n\nWe noticed you haven't signed in yet, so we thought we'd send you the link again.\n\n" + GHELP + "\n\nDon't want these reminders? {stop}" + HARRY,
-    day6: "Hi Nicole,\n\nSix days into your free trial, we hope you've had a chance to have a look around. Do you need any other support, like a phone call or a Zoom?\n\n" + GHELP + "\n\nDon't want these reminders? {stop}" + HARRY,
-    save3: "Hi Nicole,\n\nJust a heads up: your first month of venueplay at Lunatic Hotel & Motel ends on Wed 9 December.\n\nTo keep your games running, sign in at venueplay.com.au/app (we text you a code) and add your card in Account. If you'd rather not carry on, there's nothing to do: with no card on it, your account simply pauses.\n\nYou started your first month in time for $2.50 a player. If there is no card on your account by Wed 9 December, you lose that discount and it is $3.00 a player after that.\n\n" + GHELP + "\n\nDon't want these reminders? {stop}" + HARRY,
-    day30: "Hi Nicole,\n\nJust a quick reminder that you haven't signed in to venueplay yet. Here's your link for Lunatic Hotel & Motel again, it signs you straight in, no password needed:\n{link}\n\nSing out if you need a hand: just reply here, or call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).\n\nDon't want these reminders? {stop}" + HARRY
-  };
-  GW.day60 = GW.day30;
+  var GW = {};
+  ['day3', 'day6', 'save3', 'day30', 'day60'].forEach(function (k) { GW[k] = readFile(G + k + '.words.txt'); });
   var GSUBJ = { day3: 'Your venueplay sign-in link', day6: 'How is venueplay going at Lunatic Hotel & Motel?', save3: 'Your first month at Lunatic Hotel & Motel ends Wed 9 December',
     day30: 'Your venueplay sign-in link', day60: 'Your venueplay sign-in link' };
   var GAGE = { day3: 3, day30: 30, day60: 60 };
@@ -902,20 +914,24 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   var gnorm = function (s) { return String(s || '').replace(/https:\/\/(www\.)?venueplay\.com\.au\/(s\/[A-Z0-9]{12}|app\/go#t=)[^"\s)<&]*(&amp;[^"\s)<]*)*/g, '{link}')
     .replace(/https:\/\/api\.venueplay\.com\.au\/stop\/[0-9a-f]{48}/g, '{stop}'); };
   var GSTEPS = ['day3', 'day6', 'save3', 'day30', 'day60'];
-  for (var gi = 0; gi < GSTEPS.length; gi++) {
-    var gs = GSTEPS[gi], gv, gr;
+  var gsend = async function (gs, words, n) {
+    var gv, gr;
     if (GAGE[gs]) {
       at(GNOW - GAGE[gs] * 86400000);
-      gv = await prospect({ name: 'Lunatic Hotel & Motel', first_name: 'Nicole', postcode: String(4101 + gi) }, null, null);
+      gv = await prospect({ name: 'Lunatic Hotel & Motel', first_name: 'Nicole', postcode: String(4101 + n) }, null, null);
       at(GNOW); gv.row().created_at = new Date(GNOW - GAGE[gs] * 86400000 - 3600000).toISOString();
-      gr = await call('/autopilot/prospect/nudge', { venue_id: gv.v.id, step: gs, subject: GSUBJ[gs], text: GW[gs], venue: 'Lunatic Hotel & Motel' }, AP);
+      gr = await call('/autopilot/prospect/nudge', { venue_id: gv.v.id, step: gs, subject: GSUBJ[gs], text: words, venue: 'Lunatic Hotel & Motel' }, AP);
     } else {
       at(GNOW);
-      gv = await prospect({ name: 'Lunatic Hotel & Motel', first_name: 'Nicole', postcode: String(4101 + gi) }, bne(2026, 11, 9, 10, 0), gs === 'save3' ? 2.5 : null);
-      gr = await call('/autopilot/prospect/process-email', { venue_id: gv.v.id, step: gs, subject: GSUBJ[gs], text: GW[gs], venue: 'Lunatic Hotel & Motel' }, AP);
+      gv = await prospect({ name: 'Lunatic Hotel & Motel', first_name: 'Nicole', postcode: String(4101 + n) }, bne(2026, 11, 9, 10, 0), gs === 'save3' ? 2.5 : null);
+      gr = await call('/autopilot/prospect/process-email', { venue_id: gv.v.id, step: gs, subject: GSUBJ[gs], text: words, venue: 'Lunatic Hotel & Motel' }, AP);
     }
     var gm = sent[sent.length - 1] || {};
-    GOT[gs] = { status: gr.status, subject: gm.subject, text: gnorm(gm.text), html: gnorm(gm.html), raw: gm };
+    return { status: gr.status, body: gr.body, subject: gm.subject, text: gnorm(gm.text), html: gnorm(gm.html), raw: gm };
+  };
+  for (var gi = 0; gi < GSTEPS.length; gi++) {
+    var gs = GSTEPS[gi];
+    GOT[gs] = await gsend(gs, GW[gs], gi);
     if (typeof GDUMP !== 'undefined') { print('=====' + gs + '.txt'); print(GOT[gs].text); print('=====' + gs + '.html'); print(GOT[gs].html); print('=====end'); }
   }
   unpin();
@@ -924,19 +940,76 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   for (gi = 0; gi < GSTEPS.length; gi++) {
     gs = GSTEPS[gi];
     var gt = readFile(G + gs + '.txt'), gh = readFile(G + gs + '.html').replace(/\n$/, ''), go = GOT[gs];
-    check('1057 ' + gs + ' hello@: sent (200), the subject as the page, and the text/plain part is the approved page words BYTE FOR BYTE (golden ' + gs + '.txt)',
+    check('1107 ' + gs + ' hello@: sent (200), the subject as the Mac\'s, and the text/plain part is the golden BYTE FOR BYTE (golden ' + gs + '.txt)',
       go.status === 200 && go.subject === GSUBJ[gs] && go.text === gt, [go.status, go.subject, go.text]);
-    check('1057 ' + gs + ' hello@: the HTML is the golden render byte for byte (golden ' + gs + '.html: words, button, the two lines, the logo foot, nothing else)',
+    check('1107 ' + gs + ' hello@: the HTML is the golden render byte for byte (golden ' + gs + '.html: words, button, the two lines, the logo foot, nothing else)',
       go.html === gh, go.html.slice(-1500));
     var glines = gt.split('\n').filter(function (l) { return l.trim(); }), gtl = go.text.split('\n'), gmiss = glines.filter(function (l) { return gtl.filter(function (x) { return x === l; }).length !== 1; });
-    check('1057 ' + gs + ' hello@: every line of the approved words is in the email EXACTLY once (' + glines.length + ' lines; none missing, none repeated)', gmiss.length === 0, gmiss);
-    check('1057 ' + gs + ' hello@: ONE help line: the number once in the text and once in the HTML (tappable), no "Need a hand?", no "press 2" anywhere',
+    check('1107 ' + gs + ' hello@: every line of the approved words is in the email EXACTLY once (' + glines.length + ' lines; none missing, none repeated)', gmiss.length === 0, gmiss);
+    check('1107 ' + gs + ' hello@: ONE help line: the number once in the text and once in the HTML (tappable), no "Need a hand?", no "press 2" anywhere',
       gcount(go.text, '07 5228 3667') === 1 && gcount(gvis(go.html), '07 5228 3667') === 1 && gcount(go.html, 'href="tel:+61752283667"') === 1
       && !/Need a hand\?/.test(go.text + gvis(go.html)) && !/press 2/i.test(go.text + go.html), [gcount(go.text, '07 5228 3667'), go.text.slice(-500)]);
-    check('1057 ' + gs + ' hello@: the opt-out is a SHORT labelled link "Stop these reminders" (once, their own /stop/ address behind it), never the address typed out where they read',
-      gcount(go.html, '<a href="{stop}" style="color:#3a3a44;text-decoration:underline">Stop these reminders</a>') === 1 && gcount(go.html, '{stop}') === 1
-      && gvis(go.html).indexOf('{stop}') === -1 && /\/stop\/[0-9a-f]{48}/.test(go.raw.html) && gcount(go.text, '\nStop these reminders: {stop}\n') === 1, go.html.match(/Don&#39;t want[\s\S]{0,160}/));
+    check('1107 ' + gs + ' hello@: the opt-out is ONE line "Don\'t want these emails? Unsubscribe", the word Unsubscribe their own /stop/ link (once), never "reply STOP", "Stop these reminders" or the address typed out where they read',
+      gcount(go.html, 'Don&#39;t want these emails? <a href="{stop}" style="color:#3a3a44;text-decoration:underline">Unsubscribe</a></p>') === 1 && gcount(go.html, '{stop}') === 1
+      && gvis(go.html).indexOf('{stop}') === -1 && /\/stop\/[0-9a-f]{48}/.test(go.raw.html) && !/reply STOP|Stop these reminders/i.test(go.text + go.html), go.html.match(/Don&#39;t want[\s\S]{0,160}/));
+    check('1107 ' + gs + ' hello@: the List-Unsubscribe headers stay (their own stop link, one-click), as before (the coordinator\'s W2)',
+      !!go.raw.headers && go.raw.headers['List-Unsubscribe'] === '<' + (go.raw.html.match(/https:\/\/api\.venueplay\.com\.au\/stop\/[0-9a-f]{48}/) || [''])[0] + '>' && go.raw.headers['List-Unsubscribe-Post'] === 'List-Unsubscribe=One-Click', go.raw.headers);
+    check('1107 ' + gs + ' hello@: the text/plain part has the foot on ONE line, "Don\'t want these emails? Unsubscribe: <their stop link>"',
+      gcount(go.text, "\nDon't want these emails? Unsubscribe: {stop}\n") === 1 && gcount(go.text, '{stop}') === 1 && /Unsubscribe: https:\/\/api\.venueplay\.com\.au\/stop\/[0-9a-f]{48}\n/.test(go.raw.text), go.text.slice(-400));
   }
+  check('1107 day6 hello@: Dean\'s new day-6 words, no "Sing out if you need a hand" (INBOX 1107 (2))',
+    GOT.day6.text.indexOf("Do you need any other support, like a phone call or a Zoom? Just reply here, or call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).") !== -1 && !/Sing out/.test(GOT.day6.text + GOT.day6.html), GOT.day6.text);
+  /* INBOX 1107: the Worker's guards accept ONLY the approved shape. The Mac no longer sends the 3 Dec words (old day-6 "Sing out" line,
+     "Don't want these reminders?"), so they are refused (400, nothing sent, nothing claimed); the day-3 nudge route also serves the old
+     OFF nudges, so it stays unguarded and renders their older foot as before ("Stop these reminders", 1057 golden). */
+  var OLD6 = "Hi Nicole,\n\nSix days into your free trial, we hope you've had a chance to have a look around. Do you need any other support, like a phone call or a Zoom?\n\n"
+    + "Sing out if you need a hand: call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).\n\nDon't want these emails? {stop}\n\nCheers,\nHarry Finch\nvenueplay\nvenueplay.com.au";
+  var refused1107 = [
+    ['day6, the OLD 3 Dec words ("Sing out if you need a hand" line), new foot', 'day6', OLD6],
+    ['day6, the new words but the OLD foot "Don\'t want these reminders? {stop}"', 'day6', GW.day6.replace("Don't want these emails? {stop}", "Don't want these reminders? {stop}")],
+    ['day6, a word changed ("Zoom call")', 'day6', GW.day6.replace('a Zoom?', 'a Zoom call?')],
+    ['day6, "Just reply here" dropped', 'day6', GW.day6.replace('Just reply here, or call us', 'call us')],
+    ['save3, the OLD foot "Don\'t want these reminders? {stop}"', 'save3', GW.save3.replace("Don't want these emails? {stop}", "Don't want these reminders? {stop}")],
+    ['save3, the foot with "or reply STOP"', 'save3', GW.save3.replace("Don't want these emails? {stop}", "Don't want these emails? {stop} or reply STOP.")],
+    ['save3, {stop} twice', 'save3', GW.save3.replace('Sing out if you need a hand:', 'Stop: {stop}. Sing out if you need a hand:')],
+    ['save3, the foot line not just before the sign-off', 'save3', GW.save3.replace("\n\nDon't want these emails? {stop}", '').replace('Sing out if you need a hand:', "Don't want these emails? {stop}\n\nSing out if you need a hand:")]
+  ];
+  at(GNOW);
+  for (var ri = 0; ri < refused1107.length; ri++) {
+    var RV = await prospect({ name: 'Lunatic Hotel & Motel', first_name: 'Nicole', postcode: String(4300 + ri) }, bne(2026, 11, 9, 10, 0), 2.5);
+    var s0 = sent.length;
+    var rr7 = await call('/autopilot/prospect/process-email', { venue_id: RV.v.id, step: refused1107[ri][1], subject: GSUBJ[refused1107[ri][1]], text: refused1107[ri][2], venue: 'Lunatic Hotel & Motel' }, AP);
+    check('1107 process-email REFUSED (400, nothing sent, nothing claimed): ' + refused1107[ri][0],
+      rr7.status === 400 && /INBOX 1107/.test(rr7.body.error || '') && sent.length === s0 && !DB.vp_admin_audit.some(function (a) { return a.action === 'prospect_process_email_claimed' && a.target.indexOf(RV.v.id) !== -1; }), rr7);
+  }
+  at(GNOW - 30 * 86400000);
+  var RV30 = await prospect({ name: 'Lunatic Hotel & Motel', first_name: 'Nicole', postcode: '4390' }, null, null);
+  at(GNOW); RV30.row().created_at = new Date(GNOW - 30 * 86400000 - 3600000).toISOString();
+  var s30 = sent.length;
+  r = await call('/autopilot/prospect/nudge', { venue_id: RV30.v.id, step: 'day30', subject: GSUBJ.day30, text: GW.day30.replace("Don't want these emails? {stop}", "Don't want these reminders? {stop}"), venue: 'Lunatic Hotel & Motel' }, AP);
+  check('1107 day30 hello@ with the OLD foot "Don\'t want these reminders? {stop}": REFUSED 400 (Dean\'s day 30 / 60 words now carry the one-line foot), nothing sent', r.status === 400 && sent.length === s30, r);
+  var OLD3 = "Hi Nicole,\n\nWe noticed you haven't signed in yet, so we thought we'd send you the link again.\n\nSing out if you need a hand: call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).\n\nDon't want these reminders? {stop}\n\nCheers,\nHarry Finch\nvenueplay\nvenueplay.com.au";   // the 3 Dec day-3 words (1057 golden's source)
+  var g3 = await gsend('day3', OLD3, 7);
+  check('1107 the day-3 nudge route (it also serves the old OFF nudges) still takes the 3 Dec words with the switch ON and renders them EXACTLY as before: the 1057 goldens, byte for byte ("Stop these reminders")',
+    g3.status === 200 && g3.text === readFile('tools/fixtures/process-email-1057/day3.txt') && g3.html === readFile('tools/fixtures/process-email-1057/day3.html').replace(/\n$/, ''), [g3.status, g3.text]);
+  /* vpaWordsStopLink itself: ON renders ONLY the "Don't want these emails? " spot as Unsubscribe and never re-links its own href; OFF is
+     the old rendering for the same words. */
+  var SU = 'https://api.venueplay.com.au/stop/' + new Array(49).join('a');
+  var two = vpaNudgeHtml("Hi Sam,\n\nStop here: " + SU + "\n\nDon't want these emails? " + SU);
+  var onH = vpaWordsStopLink(two, SU, true), offH = vpaWordsStopLink(two, SU, false), oldH = vpaWordsStopLink(two, SU);
+  check('1107 vpaWordsStopLink ON: the foot spot is "Unsubscribe" (one link to their stop URL), the other {stop} spot stays "Stop these reminders", and the Unsubscribe href is not re-linked',
+    gcount(onH, 'Don&#39;t want these emails? <a href="' + SU + '" style="color:#3a3a44;text-decoration:underline">Unsubscribe</a>') === 1 && gcount(onH, '>Stop these reminders</a>') === 1 && gcount(onH, 'href="' + SU + '"') === 2 && gcount(onH, SU) === 2 && onH.indexOf('\u0000') === -1, onH);
+  check('1107 vpaWordsStopLink OFF (unsub false or not passed): exactly the old rendering, both spots "Stop these reminders"', offH === oldH && gcount(offH, '>Stop these reminders</a>') === 2 && offH.indexOf('Unsubscribe') === -1, offH);
+  ENV.VPA_PROSPECT_PROCESS = '';
+  at(GNOW - 3 * 86400000);
+  var OFF3 = await prospect({ name: 'Lunatic Hotel & Motel', first_name: 'Nicole', postcode: '4391' }, null, null);
+  at(GNOW); OFF3.row().created_at = new Date(GNOW - 3 * 86400000 - 3600000).toISOString();
+  r = await call('/autopilot/prospect/nudge', { venue_id: OFF3.v.id, step: 'day3', subject: GSUBJ.day3, text: GW.day3, venue: 'Lunatic Hotel & Motel' }, AP);
+  em = sent[sent.length - 1] || {};
+  check('1107 switch OFF: the same new day-3 words through the nudge route render as TODAY ("Stop these reminders" link, its own text line), never "Unsubscribe"',
+    r.status === 200 && /Don&#39;t want these emails\? <a href="https:\/\/api\.venueplay\.com\.au\/stop\/[0-9a-f]{48}" style="color:#3a3a44;text-decoration:underline">Stop these reminders<\/a>/.test(em.html || '')
+    && /\nStop these reminders: https:\/\/api\.venueplay\.com\.au\/stop\/[0-9a-f]{48}\n/.test(em.text || '') && !/Unsubscribe/.test((em.html || '') + (em.text || '')), [r.status, (em.text || '').slice(0, 400)]);
+  ENV.VPA_PROSPECT_PROCESS = '1';
   at(GNOW - 3 * 86400000);
   var GO = await prospect({ name: 'Old Words Hotel', first_name: 'Nicole', postcode: '4199' }, null, null);
   at(GNOW); GO.row().created_at = new Date(GNOW - 3 * 86400000 - 3600000).toISOString();
@@ -1037,7 +1110,7 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   rs = await sms(L3.v.id, 'day6', GT['day6']);
   check('4f ...and the right shape for that venue then goes (the refusals claimed nothing)', rs.status === 200 && TEXTS.length === t1 + 2, rs);
   /* hello@ emails: "Hi <name>," first, the sign-off last. */
-  var EM = "Hi Nicole,\n\nSix days into your free trial, we hope you've had a chance to have a look around. Do you need any other support, like a phone call or a Zoom?\n\nSing out if you need a hand: call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).\n\nDon't want these reminders? {stop}\n\nCheers,\nHarry Finch\nvenueplay\nvenueplay.com.au";
+  var EM = readFile('tools/fixtures/process-email-1107/day6.words.txt');   // the Mac's own day-6 hello@ words (INBOX 1107), Nicole / Harry Finch
   var L4 = await prospect({ name: 'Fourth Hotel', first_name: 'Nicole' }, SIGN9, null);
   var PE = function (o, text) { return call('/autopilot/prospect/process-email', { venue_id: o.v.id, step: 'day6', subject: 'How is venueplay going at Fourth Hotel?', text: text }, AP); };
   var e0 = sent.length;
@@ -1088,12 +1161,15 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   check('4f account manager, switch ON: the never-signed-in quiet row carries it too (day3 / day30 / day60); a venue with no choice carries null (the Mac\'s default, never Dean)',
     qrow.account_manager && qrow.account_manager.display_name === 'Harry Finch' && ('account_manager' in prow(AMx)) && prow(AMx).account_manager === null, [qrow.account_manager, prow(AMx)]);
   /* SELF SIGN-UP CARD REMINDERS (INBOX 1034 item 7 + 1014): day 15, one week left, the last day; a deal venue is told its price, the
-     day to keep it by and the standard price after; no deal: no price; never "free"; the cancel path is there. */
+     day to keep it by and the standard price after; no deal: no price; never "free"; the cancel path is there.
+     INBOX 1107 (Dean 4 Dec): these go ONLY while the switch is ON and the Mac is NOT live (no fresh heartbeat with day6 + save3 on:
+     never a gap). With a live Mac a self sign-up gets none of them (checked after this block). */
   unpin(); world(); ENV.VPA_PROSPECT_PROCESS = '1';
   var SD = await prospect({ name: 'Deal Self Hotel', first_name: 'Nicole' }, SIGN9, 2.5, 'self');
   var SN = await prospect({ name: 'Plain Self Hotel', first_name: 'Nicole' }, SIGN9, null, 'self');
-  var got15 = [];
-  for (var dd = 3; dd <= 30; dd++) { var e1 = sent.length; await liveSweep(SIGN9 + dd * 86400000); for (var ej = e1; ej < sent.length; ej++) got15.push({ day: dd, to: sent[ej].to[0], subject: sent[ej].subject, text: helpPlainFromHtml(sent[ej].html) }); }
+  var got15 = [], notLive = true;
+  for (var dd = 3; dd <= 30; dd++) { var e1 = sent.length; var o15 = await vpaProspectReminderSweep(ENV, SIGN9 + dd * 86400000); notLive = notLive && o15.process_live === false; for (var ej = e1; ej < sent.length; ej++) got15.push({ day: dd, to: sent[ej].to[0], subject: sent[ej].subject, text: helpPlainFromHtml(sent[ej].html) }); }
+  check('4f (INBOX 1107) these self sign-up reminders run with the switch ON but NO Mac heartbeat (process_live false every day): the never-a-gap fallback', notLive);
   var mine = function (o) { return got15.filter(function (m) { return m.to === o.row().email; }); };
   var DEALLINE = 'You started your first month in time for $2.50 a player. Add your card by Wed 9 December to keep it. A card added after that is at $3.00 a player.';
   check('4f self sign-up (deal): exactly three card reminders, on day 15, day 23 (one week left) and day 30 (the last day): no day 3',
@@ -1105,6 +1181,17 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   check('4f self sign-up: never the word "free"; the cancel path is there ("Cancel, it\'s not for us" to their own /prospect/cancel/ page, "Nothing has been charged.")',
     got15.length === 6 && got15.every(function (m) { return !/\bfree\b/i.test(m.text + ' ' + m.subject) && /Cancel, it's not for us \(https:\/\/www\.venueplay\.com\.au\/prospect\/cancel\/\?f=/.test(m.text) && m.text.indexOf('Nothing has been charged.') !== -1; }),
     got15.map(function (m) { return m.day + ': ' + m.text.slice(0, 300); }));
+  /* INBOX 1107 (Dean's yes 4 Dec): with the Mac LIVE (fresh heartbeat, day6 + save3 on) a self sign-up gets NONE of the Worker's card
+     reminders: not the email, not the text (no email on file), on any day of the month. The Mac sends its day6 + save3 instead. */
+  unpin(); world(); ENV.VPA_PROSPECT_PROCESS = '1'; ENV.PROSPECT_SMS_ON = 'on'; ENV.MOBILEMESSAGE_USERNAME = 'u'; ENV.MOBILEMESSAGE_PASSWORD = 'p';
+  var LSD = await prospect({ name: 'Live Deal Self Hotel', first_name: 'Nicole' }, SIGN9, 2.5, 'self');
+  var LSN = await prospect({ name: 'Live Plain Self Hotel', first_name: 'Nicole' }, SIGN9, null, 'self');
+  var LST = await prospect({ name: 'Live Text Self Hotel', first_name: 'Nicole' }, SIGN9, null, 'self'); LST.row().email = '';
+  var liveSelf = 0, e0L = sent.length, t0L = TEXTS.length;
+  for (var ld = 3; ld <= 30; ld++) { var oL = await liveSweep(SIGN9 + ld * 86400000); liveSelf = Math.max(liveSelf, oL.process_skipped_self || 0); }
+  check('4f (INBOX 1107) Mac live: three self sign-ups (deal, no deal, text only) get NO card reminder email and NO card reminder text on days 3 to 30 (every reminder day, the last day included)',
+    sent.length === e0L && TEXTS.length === t0L && [LSD, LSN, LST].every(function (o) { return o.row().reminders_sent.length === 0; }) && liveSelf === 3,
+    [sent.slice(e0L).map(function (m) { return m.subject; }), TEXTS.slice(t0L).map(function (t) { return t.message; }), liveSelf]);
   unpin(); delete ENV.VPA_PROSPECT_PROCESS;
 
   if (badCount()) throw new Error('prospect process: ' + badCount() + ' of ' + ran + ' failed');

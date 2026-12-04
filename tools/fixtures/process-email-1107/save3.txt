@@ -8,8 +8,7 @@ You started your first month in time for $2.50 a player. If there is no card on 
 
 Sing out if you need a hand: call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).
 
-Don't want these reminders?
-Stop these reminders: {stop}
+Don't want these emails? Unsubscribe: {stop}
 
 Cheers,
 Harry Finch

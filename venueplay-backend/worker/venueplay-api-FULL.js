@@ -6754,15 +6754,17 @@ async function vpaAutopilotProspectNudgeSms(request, env, json) {
  * VPH_HOST_PLAN). Off (unset, which is today) every line below is unreachable and everything is exactly as before.
  * On, the Mac's prospect_process.py sends the only first-month messages (in the prospect's own Instantly thread, signed by the
  * account manager), so this Worker:
- *   - stops its own card reminders (day 3, one week left, last day: email and text) for every prospect it did not get from a
- *     self sign-up (vp_prospects.source 'self' keeps them: those venues have no thread and no account manager);
+ *   - stops its own card reminders (day 3, one week left, last day: email and text) for every prospect, SELF SIGN-UPS INCLUDED
+ *     since Dean's yes of 4 Dec (INBOX 1107 (1): a self sign-up gets the Mac's day6 + save3 from hello@ instead), only while the
+ *     Mac's heartbeat is fresh with day6 + save3 on (never a gap);
  *   - lists the signed-in first-month rows on GET /autopilot/prospects/quiet ('process', with process_flag and standard_rate);
  *   - sends the day6 / save3 TEXT (POST /autopilot/prospect/process-sms), once ever per step per venue, in the send window;
  *   - records that save3 went (POST /autopilot/prospect/process-mark, or the text itself): reminders_sent gets 27, which is
  *     "warned" for the pause (vpaProspectWarned: 23 or more). Not warned = the pause is held for HQ, as before;
  *   - tells a CANCELLING venue its last day 3 days before it (vpaLastDayLead), not 2.
  * Dean's edits of 2 Dec (INBOX 1034), behind the same switch:
- *   - a self sign-up's card reminders are day 15, one week left and the last day (VPA_PROCESS_SELF_DAYS), only while no card;
+ *   - a self sign-up's card reminders are day 15, one week left and the last day (VPA_PROCESS_SELF_DAYS), only while no card
+ *     (INBOX 1107: only while the Mac is not live; with a live Mac a self sign-up gets none from here);
  *   - a prospect HQ set up by hand (no thread) gets the day6 / save3 email from hello@ (POST /autopilot/prospect/process-email);
  *   - a first-month cancel with no card gets the "your first month ends" note 3 days before its end (vpaTrialEndNoteSweep).
  * ======================================================================== */
@@ -6781,12 +6783,14 @@ function vpaNeverStep(step) { return VPA_NEVER_STEPS.indexOf(String(step || ''))
 /* The help line as the words print it (07 5228 3667), from VP_SUPPORT_TEL: never a second copy of the number. */
 function vpaNeverTel() { const d = '0' + String(VP_SUPPORT_TEL).replace(/\D/g, '').slice(2); return d.slice(0, 2) + ' ' + d.slice(2, 6) + ' ' + d.slice(6); }
 /* Dean's email words, from hello@ (the Mac's hello_words): "Hi <first>," ... "your link for <venue> again" ... {link} on its own line ...
-   the help line ... the hello@ opt-out line ({stop}) ... "Cheers," and the account manager's signature. Nothing else, nothing more. */
+   the help line ... the hello@ opt-out line ({stop}) ... "Cheers," and the account manager's signature. Nothing else, nothing more.
+   INBOX 1107 (3), 4 Dec 2026: the opt-out line is now "Don't want these emails? {stop}" (the Mac's merged copy f6bf41fc); the older
+   "Don't want these reminders? {stop}" is refused (route reachable only with the switch ON, so nothing changes OFF). */
 function vpaNeverEmailOk(text) {
   const tel = vpaDeanEsc(vpaNeverTel());
   return new RegExp("^Hi [^\\n{}]{1,60},\\n\\nJust a quick reminder that you haven't signed in to venueplay yet\\. Here's your link for [^\\n{}]{1,120} again, "
     + "it signs you straight in, no password needed:\\n\\{link\\}\\n\\nSing out if you need a hand: just reply here, or call us on " + tel
-    + ", Monday to Friday, 9am to 5pm \\(Brisbane time\\)\\.\\n\\nDon't want these reminders\\? \\{stop\\}\\n\\nCheers,\\n[^\\n{}]{1,60}(\\nvenueplay)?\\nvenueplay\\.com\\.au$").test(String(text));
+    + ", Monday to Friday, 9am to 5pm \\(Brisbane time\\)\\.\\n\\nDon't want these emails\\? \\{stop\\}\\n\\nCheers,\\n[^\\n{}]{1,60}(\\nvenueplay)?\\nvenueplay\\.com\\.au$").test(String(text));
 }
 /* Dean's text words (spaces already collapsed by the route): {link} for their sign-in link, {stop} for their opt-out link. */
 function vpaNeverSmsOk(text) {
@@ -6831,6 +6835,21 @@ function vpaProcessSmsShapeOk(text) { return /^venueplay: Hi [^,{}\n]{1,40}, (?!
 function vpaProcessEmailShapeOk(text) {
   const t = String(text);
   return /^Hi [^,{}\n]{1,60},\n\n/.test(t) && /\n\nCheers,\n[^\n{}]{1,60}(\nvenueplay)?\nvenueplay\.com\.au$/.test(t);
+}
+/* THE OPT-OUT FOOT DEAN APPROVED (INBOX 1107 (3), 4 Dec 2026): ONE line, "Don't want these emails? {stop}", on its own just before the
+   sign-off; {stop} once (so no "or reply STOP" after it, no older "Don't want these reminders?"). The Worker renders {stop} there as the word
+   Unsubscribe linked to their stop page (vpaWordsStopLink). Process routes only (switch ON). */
+function vpaProcessFootOk(text) {
+  const t = String(text);
+  return /\n\nDon't want these emails\? \{stop\}\n\nCheers,\n/.test(t) && t.split('{stop}').length === 2;
+}
+/* THE DAY-6 EMAIL, DEAN'S WORDS EXACTLY (INBOX 1107 (2), 4 Dec 2026; the Mac's hello_words for day6). "Sing out if you need a hand" is
+   gone from it; "Just reply here" stays (a reply to hello@ reaches the help desk). Only the first name and the sign-off vary. */
+function vpaProcessDay6Ok(text) {
+  const tel = vpaDeanEsc(vpaNeverTel());
+  return new RegExp("^Hi [^,{}\\n]{1,60},\\n\\nSix days into your free trial, we hope you've had a chance to have a look around\\. Do you need any other "
+    + "support, like a phone call or a Zoom\\? Just reply here, or call us on " + tel + ", Monday to Friday, 9am to 5pm \\(Brisbane time\\)\\."
+    + "\\n\\nDon't want these emails\\? \\{stop\\}\\n\\nCheers,\\n[^\\n{}]{1,60}(\\nvenueplay)?\\nvenueplay\\.com\\.au$").test(String(text));
 }
 /* WHO SIGNS THE PROCESS EMAILS FROM hello@ (D1; main's ruling INBOX 1039(3), Dean 2 Dec 2026: "sign them off as the person that's
    been emailing them"). The three process emails from hello@ (day3 through the nudge route, day6 and save3 through process-email)
@@ -7185,6 +7204,7 @@ async function vpaAutopilotProcessEmail(request, env, json) {
     return json({ error: 'The email needs a subject, the help line and {stop}, no long dash or curly quote, venueplay in lowercase, no "free", and 20 to ' + VPA_NUDGE_TEXT_MAX + ' characters.' }, 400);
   }
   if (!vpaProcessEmailShapeOk(text)) return json({ error: 'The email must start "Hi <their first name>," and end with the sign-off (Cheers, the account manager, venueplay.com.au) as Dean approved. Nothing was sent.' }, 400);
+  if (!vpaProcessFootOk(text)) return json({ error: 'The email must end its words with the one approved opt-out line "Don\'t want these emails? {stop}" just before the sign-off (INBOX 1107). Nothing was sent.' }, 400);
   if (!env.RESEND_API_KEY) return json({ error: 'No email key on this Worker. Nothing was sent; it stays queued.', held: true }, 503);
   const actor = VPA_AUTOPILOT_ACTOR;
   const lock = 'process-email:' + step + ':' + venueId;
@@ -7200,6 +7220,8 @@ async function vpaAutopilotProcessEmail(request, env, json) {
   if (!vpaDeanSigns(text, subject, b.signer, step, VPA_PROCESS_STEPS, p, b.venue) && vpaDeanInStaffVoice(text, subject, p, b.venue)) {
     return json({ error: 'The email must not name Dean, except as the account manager\'s own sign-off (signer dean).' }, 400);
   }
+  /* After the Dean rule (so a Dean refusal still says so): the day-6 email is Dean's words exactly (INBOX 1107 (2)). */
+  if (step === 'day6' && !vpaProcessDay6Ok(text)) return json({ error: 'The day6 email must be the approved day-6 words exactly (INBOX 1107), with {stop} once. Nothing was sent.' }, 400);   // no "Dean" in this message: a Dean refusal must never be mistaken for it
   if (vpaInSendWindow(Date.now(), p.state) !== true) return json({ error: 'Outside the send window at the venue. Nothing was sent; it stays queued.', held: true }, 503);
   const email = vpqRealEmail(p.email);
   if (!email) return await refuse('There is no email on their account, so nothing was sent.', 400);
@@ -7214,7 +7236,7 @@ async function vpaAutopilotProcessEmail(request, env, json) {
   if (!(await vpaAudit(env, actor, 'prospect_process_email_claimed', lock, { venue_id: venueId, step: step }))) return json({ error: 'Could not record the email before sending, so nothing was sent.', held: true }, 503);
   const words = vpaOnbFill(text, stopUrl, false);
   let sent = false;
-  try { sent = await vpaSendEmail(env, email, subject, vpaVenueEmailCard(subject, vpaWordsEmailHtml(words, stopUrl) + vpaWordsEmailFoot(words, ''), subject), VPA_PROSPECT_REPLY_TO, await vpaOnbHeaders(env, venueId), null, { from: VPA_PROSPECT_FROM }); } catch (_) { sent = false; }
+  try { sent = await vpaSendEmail(env, email, subject, vpaVenueEmailCard(subject, vpaWordsEmailHtml(words, stopUrl, vpaProcessOn(env)) + vpaWordsEmailFoot(words, ''), subject), VPA_PROSPECT_REPLY_TO, await vpaOnbHeaders(env, venueId), null, { from: VPA_PROSPECT_FROM }); } catch (_) { sent = false; }
   if (!sent) {
     await vpaAudit(env, actor, 'prospect_process_email_refused', 'venue:' + venueId, { step: step, reason: 'email did not send' });
     return json({ error: 'The email did not send. It is not tried again.', refused: true }, 409);
@@ -7251,15 +7273,24 @@ function vpaNudgeHtml(text) {
      - the number in their help line is tappable (only where the hours go with it, as everywhere: INBOX 884);
      - the foot under them is the logo only when their words already carry the help line: never a second or third
        "Need a hand?" ("and press 2" is the venue game-night key, never a prospect's) and never a second venueplay.com.au. */
-function vpaWordsStopLink(html, stopUrl) {
+/* INBOX 1107 (3), Dean's yes 4 Dec 2026, BEHIND VPA_PROSPECT_PROCESS (unsub = vpaProcessOn(env); OFF = exactly as before): the
+   process emails' opt-out is ONE line, "Don't want these emails? Unsubscribe", with the word Unsubscribe as their own stop link (no
+   "or reply STOP", no address typed out). The Mac's hello@ words carry "Don't want these emails? {stop}"; that one spot is rendered
+   as the word Unsubscribe linked to the stop URL (HTML), and as "Don't want these emails? Unsubscribe: <url>" in the text/plain
+   part (vpaSendEmail). Any other {stop} in the words is rendered as before ("Stop these reminders"). */
+const VPA_UNSUB_LEAD = "Don't want these emails? ";
+function vpaWordsStopLink(html, stopUrl, unsub) {
   if (!stopUrl) return html;
-  return String(html).split(vpaEsc(stopUrl)).join('<a href="' + vpaEsc(stopUrl) + '" style="color:#3a3a44;text-decoration:underline">Stop these reminders</a>');
+  const UNSUB = '\u0000vp-unsub\u0000';   // held aside while the other {stop} spots are linked, so its own href is never re-linked
+  if (unsub) html = String(html).split(vpaEsc(VPA_UNSUB_LEAD + stopUrl)).join(vpaEsc(VPA_UNSUB_LEAD) + UNSUB);
+  const out = String(html).split(vpaEsc(stopUrl)).join('<a href="' + vpaEsc(stopUrl) + '" style="color:#3a3a44;text-decoration:underline">Stop these reminders</a>');
+  return unsub ? out.split(UNSUB).join('<a href="' + vpaEsc(stopUrl) + '" style="color:#3a3a44;text-decoration:underline">Unsubscribe</a>') : out;
 }
 function vpaWordsCarryHelp(words) {
   return String(words).indexOf(VP_SUPPORT_PHONE + ', ' + VP_SUPPORT_HOURS) !== -1;
 }
-function vpaWordsEmailHtml(words, stopUrl) {
-  const h = vpaWordsStopLink(vpaNudgeHtml(words), stopUrl);
+function vpaWordsEmailHtml(words, stopUrl, unsub) {
+  const h = vpaWordsStopLink(vpaNudgeHtml(words), stopUrl, unsub);
   return vpaWordsCarryHelp(words) ? h.split(vpaEsc(VP_SUPPORT_PHONE + ', ' + VP_SUPPORT_HOURS)).join('<a href="tel:' + VP_SUPPORT_TEL
     + '" style="color:#3a3a44;text-decoration:none;white-space:nowrap">' + VP_SUPPORT_PHONE + '</a>, ' + vpaEsc(VP_SUPPORT_HOURS)) : h;
 }
@@ -8952,15 +8983,24 @@ async function vpaProspectReminderSweep(env, nowMs) {
        (nothing is marked sent), so the first sweep inside a window sends it, once. */
     /* DEAN'S PROSPECT PROCESS (INBOX 1015, behind VPA_PROSPECT_PROCESS): the Mac sends the day6 / save3 messages instead, so no card
        reminder (email or text) goes to a prospect we set up. The pause above still happens on time; a venue whose save3 never went
-       is not warned, so its pause is held for HQ (vpaPauseHeldForHq). Self sign-ups keep these reminders. Only while the Mac's
-       heartbeat is fresh with day6 and save3 on (procLive); otherwise the old reminders (days 3, 23, 30) go as before. */
-    if (procLive && p.source !== 'self') { out.process_skipped = (out.process_skipped || 0) + 1; continue; }
+       is not warned, so its pause is held for HQ (vpaPauseHeldForHq). Only while the Mac's heartbeat is fresh with day6 and save3
+       on (procLive); otherwise the old reminders (days 3, 23, 30) go as before.
+       SELF SIGN-UPS TOO (Dean's yes 4 Dec 2026, INBOX 1107 (1)): a self sign-up is treated like a prospect we set up for the signed-in
+       steps: the Mac sends it day6 + save3 (hello@, its process row carries source 'self'), so its own card reminders (day 15, one
+       week left, the last day; email or text) stop here as well. Nobody gets both; nobody gets neither: the same procLive rule
+       (switch ON and a fresh Mac heartbeat with day6 + save3 on), so a stale heartbeat brings day 15 / 23 / 30 back below. */
+    if (procLive) {
+      out.process_skipped = (out.process_skipped || 0) + 1;
+      if (p.source === 'self') out.process_skipped_self = (out.process_skipped_self || 0) + 1;
+      continue;
+    }
     if (!vpaInSendWindow(nowMs, vpaSendState(v))) continue;
     const sent =Array.isArray(p.reminders_sent) ? p.reminders_sent.slice() : [];
     const today = vpaBneDay(nowMs);
     /* A day is taken when it went (23) or is claimed and unconfirmed (-23): either way it is never sent again. */
     const taken = (day) => sent.some((x) => Math.abs(Number(x)) === day);
-    /* INBOX 1034 item 7 (behind VPA_PROSPECT_PROCESS): a self sign-up gets ONE at day 15, then one week left and the last day. */
+    /* INBOX 1034 item 7 (behind VPA_PROSPECT_PROCESS): a self sign-up gets ONE at day 15, then one week left and the last day.
+       Since INBOX 1107 only reached with the switch ON while the Mac is NOT live (procLive false above: never a gap). */
     const due = vpaReminderPlan(firstMs, (procOn && p.source === 'self') ? VPA_PROCESS_SELF_DAYS : null).filter((r) => r.date <= today && !taken(r.day));
     if (!due.length) continue;
     const r = due[due.length - 1];
@@ -9772,7 +9812,8 @@ async function vpaSendSigninLink(env, authUserId, venueId, opts) {
     const stopUrl = await vpaOnbStopUrl(env, pick.venue_id);
     const words = vpaNudgeSignoff(vpaFillDays(vpaOnbFill(opts.nudge, stopUrl, false), daysLeft, expiresAt), voice.name);
     /* INBOX 1053 (opts.linkInWords, day30 / day60): Dean's words carry {link} on its own line: the same link as the button. */
-    const wordsHtml = opts.linkInWords ? vpaWordsEmailHtml(words, stopUrl).split('{link}').join('<a href="' + vpaEsc(url) + '" style="color:#3a3a44;text-decoration:underline">' + vpaEsc(url) + '</a>') : vpaWordsEmailHtml(words, stopUrl);
+    const unsub = vpaProcessOn(env);   // INBOX 1107 (3): the one-line "Don't want these emails? Unsubscribe" foot, switch ON only
+    const wordsHtml = opts.linkInWords ? vpaWordsEmailHtml(words, stopUrl, unsub).split('{link}').join('<a href="' + vpaEsc(url) + '" style="color:#3a3a44;text-decoration:underline">' + vpaEsc(url) + '</a>') : vpaWordsEmailHtml(words, stopUrl, unsub);
     const nudgeInner = wordsHtml + BUTTON
       + '<p style="margin:0;font-size:14px;line-height:1.6;color:#6a6a74">The button opens your own account and nothing else.</p>'   // 23 Nov 2026: no "available for N days" line (the link life is never told)
       + (opts.junkLine ? '<p style="margin:10px 0 0;font-size:14px;line-height:1.6;color:#6a6a74" data-junk-line="1">' + VPA_JUNK_LINE_HTML + '</p>' : '')   // INBOX 857 (26 Nov 2026): the day-3 email only; same words as the account email and the sign-in screen
@@ -15003,7 +15044,10 @@ async function vpaSendEmail(env, to, subject, html, replyTo, headers, attachment
     html: html,
     /* A text/plain part made from the same HTML (helpPlainFromHtml, 28 Oct 2026): an HTML-only
        email is one of the things Outlook's filter scores towards junk. */
-    text: helpPlainFromHtml(html).replace(/ Stop these reminders \((https:\/\/[^\s()]+\/stop\/[0-9a-f]+)\)$/gm, '\nStop these reminders: $1'),   // INBOX 1057: the opt-out on its own line
+    text: helpPlainFromHtml(html).replace(/ Stop these reminders \((https:\/\/[^\s()]+\/stop\/[0-9a-f]+)\)$/gm, '\nStop these reminders: $1')   // INBOX 1057: the opt-out on its own line
+      /* INBOX 1107 (3): the process emails' one-line foot (only rendered with VPA_PROSPECT_PROCESS on, vpaWordsStopLink) keeps ONE line
+         in the text part: "Don't want these emails? Unsubscribe: <their stop link>". */
+      .replace(/^Don't want these emails\? Unsubscribe \((https:\/\/[^\s()]+\/stop\/[0-9a-f]+)\)$/gm, "Don't want these emails? Unsubscribe: $1"),
   };
   if (headers && typeof headers === 'object' && Object.keys(headers).length) msg.headers = headers;
   if (Array.isArray(attachments) && attachments.length) msg.attachments = attachments.map((a) => ({ filename: String(a.filename), content: String(a.content) }));
