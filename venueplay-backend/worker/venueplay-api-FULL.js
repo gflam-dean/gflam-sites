@@ -32741,7 +32741,8 @@ async function vphAdminList(request, env, json) {
   try {
     termsBy = {};
     (await vpaSelectAll(env, 'vp_host_events', 'action=eq.' + VPH_TERMS_ACTION + '&select=host_id,at,detail&order=at.asc,id.asc'))
-      .forEach((e) => { if (e && e.host_id && !termsBy[e.host_id]) termsBy[e.host_id] = { at: (e.detail && e.detail.accepted_at) || e.at || null, source: (e.detail && e.detail.source) || null }; });
+      .forEach((e) => { if (e && e.host_id && !termsBy[e.host_id]) termsBy[e.host_id] = { at: (e.detail && e.detail.accepted_at) || e.at || null, source: (e.detail && e.detail.source) || null,
+        where: (e.detail && e.detail.where) || null }; });
   } catch (e) { termsBy = null; }
   return json({ ok: true, rate_cents: VPH_TEAM_RATE_CENTS, bill_timing: VPH_BILL_TIMING, hosts: hosts.map((x) => {
     const mine = links.filter((l) => l.host_id === x.id);
