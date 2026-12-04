@@ -1720,7 +1720,7 @@
   "counted_by": "lines"
  },
  "tools/test-self-serve-restart.js": {
-  "checks": 218,
+  "checks": 222,
   "counted_by": "lines"
  },
  "tools/test-session-lifecycle-client.js": {
@@ -1788,7 +1788,7 @@
   "counted_by": "lines"
  },
  "tools/test-support-hours-884.js": {
-  "checks": 126,
+  "checks": 136,
   "counted_by": "lines"
  },
  "tools/test-ta-match.js": {
@@ -2532,7 +2532,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/onboarding-stop.test.js": {
-  "checks": 137,
+  "checks": 138,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/one-game.test.js": {

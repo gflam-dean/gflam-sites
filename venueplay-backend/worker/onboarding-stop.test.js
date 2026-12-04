@@ -232,7 +232,8 @@ step(function () {
     ok('a failed write is a 502, not "done"', r.status === 502, String(r.status));
     return worker.fetch(req('GET', '/stop/' + 'z'), env());
   }).then(function (r) {
-    ok('the by-hand words never tell a text recipient to reply: call or email hello@', /Call us on 07 5228 3667 or email hello@venueplay\.com\.au/.test(r.body) && !/Reply to the reminder/.test(r.body), r.body.slice(0, 300));
+    ok('the by-hand words never tell a text recipient to reply: call or email hello@', r.body.indexOf('Use the link in the reminder itself. Call us or email hello@venueplay.com.au, and we will take you off by hand. Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).</p>') !== -1 && !/Reply to the reminder/.test(r.body), r.body.slice(0, 300));
+    ok('the by-hand words name the number once on the page (the help line carries it; row tue15-restart-number-once-4dec)', r.body.split('07 5228 3667').length === 2 && r.body.split('Call us on').length === 2, r.body.slice(0, 300));
   });
 });
 
