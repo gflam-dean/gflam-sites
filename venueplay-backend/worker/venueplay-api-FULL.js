@@ -36,7 +36,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '4 Dec 2026, 16:36 · aaa9e155';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '4 Dec 2026, 18:33 · bc65b69c';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -32681,7 +32681,8 @@ async function vphAdminList(request, env, json) {
   try {
     termsBy = {};
     (await vpaSelectAll(env, 'vp_host_events', 'action=eq.' + VPH_TERMS_ACTION + '&select=host_id,at,detail&order=at.asc,id.asc'))
-      .forEach((e) => { if (e && e.host_id && !termsBy[e.host_id]) termsBy[e.host_id] = { at: (e.detail && e.detail.accepted_at) || e.at || null, source: (e.detail && e.detail.source) || null }; });
+      .forEach((e) => { if (e && e.host_id && !termsBy[e.host_id]) termsBy[e.host_id] = { at: (e.detail && e.detail.accepted_at) || e.at || null, source: (e.detail && e.detail.source) || null,
+        where: (e.detail && e.detail.where) || null }; });
   } catch (e) { termsBy = null; }
   return json({ ok: true, rate_cents: VPH_TEAM_RATE_CENTS, bill_timing: VPH_BILL_TIMING, hosts: hosts.map((x) => {
     const mine = links.filter((l) => l.host_id === x.id);

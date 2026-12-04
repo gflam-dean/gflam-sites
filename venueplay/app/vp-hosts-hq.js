@@ -312,13 +312,21 @@
       : "Shown on the TV as: nothing (no usable name)") + "</div>";
   }
   /* THE HOST'S OWN TERMS RECORD (row 656 slice, 3 Dec 2026): the list's terms_accepted, earliest row. Absent = the read
-     failed (never shown as "not on record"); null = no record yet. HQ only: the host's page is not told. */
+     failed (never shown as "not on record"); null = no record yet. HQ only: the host's page is not told.
+     The day is the BRISBANE day (brisToday, the same clock as the bills; new-04 S1, 4 Dec): the record is a UTC time, so a
+     sign-up at 09:30 Brisbane is 23:30 UTC the day before and the UTC day would be wrong. The words in brackets say WHERE
+     the Terms line was shown (new-04 S2): detail.where, not detail.source, because a self sign-up can be recorded on the
+     host page. An unknown place gets plain neutral words, never a code. */
+  var TERMS_WHERE = { signup_page: " (at sign-up)", host_page: " (on their host page)" };
   function termsLine(h) {
     if (!h || !("terms_accepted" in h)) return '<div class="note" data-vph-terms="unknown" style="margin:2px 0 0">Terms: could not check just now</div>';
-    var t = h.terms_accepted, d = t && String(t.at || "").slice(0, 10);
+    var t = h.terms_accepted;
     if (!t) return '<div class="note" data-vph-terms="none" style="margin:2px 0 0">Terms: not on record yet (recorded when they sign up, or first open their host page)</div>';
+    var ms = Date.parse(String(t.at || "").replace(" ", "T").replace(/(\.\d{3})\d+/, "$1").replace(/([+-]\d\d)$/, "$1:00")), d = isNaN(ms) ? "" : brisToday(ms);
+    var where = t.source === "hq_added" && (t.where === "host_page" || !t.where) ? " (added by HQ, on their host page)"
+      : TERMS_WHERE.hasOwnProperty(t.where) ? TERMS_WHERE[t.where] : " (where not recorded)";
     return '<div class="note" data-vph-terms="yes" style="margin:2px 0 0">Terms accepted ' + esc(/^\d{4}-\d\d-\d\d$/.test(d) ? (+d.slice(8, 10)) + " " + MONTHS[+d.slice(5, 7) - 1] + " " + d.slice(0, 4) : "(no date)")
-      + (t.source === "hq_added" ? " (added by HQ, on their host page)" : t.source === "self_signup" ? " (their own sign-up)" : "") + "</div>";
+      + where + "</div>";
   }
   function hostHtml(h, timing) {
     var id = esc(h.id), m = S.msg[h.id];

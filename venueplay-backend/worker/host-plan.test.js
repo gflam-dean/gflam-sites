@@ -384,10 +384,16 @@ var ROUTES = ['/host-plan/me', '/host-plan/venue-save', '/host-plan/brand-save',
     world(); ENV.VPH_HOST_PLAN = '1';
     DB.vp_host_events.push({ id: 'e-2', host_id: HA, action: 'host_terms_accepted', detail: { accepted_at: '2026-11-05T01:00:00Z', source: 'hq_added' }, at: '2026-11-05T01:00:00Z' });
     DB.vp_host_events.push({ id: 'e-1', host_id: HA, action: 'host_terms_accepted', detail: { accepted_at: '2026-11-03T01:00:00Z', source: 'self_signup' }, at: '2026-11-03T01:00:00Z' });
+    DB.vp_host_events.push({ id: 'e-3', host_id: HB, action: 'host_terms_accepted', detail: { accepted_at: '2026-11-04T01:00:00Z', source: 'self_signup', where: 'host_page' }, at: '2026-11-04T01:00:00Z' });
+    var hq7w = await call('/admin/host-plan/list', {}, ADMIN);
+    var hb7w = (hq7w.body.hosts || []).filter(function (h) { return h.id === HB; })[0];
+    check('HQ\'s host list passes WHERE the Terms were recorded (new-04 S2): host_page here, null for an older row without it',
+      hq7w.status === 200 && hb7w && hb7w.terms_accepted && hb7w.terms_accepted.where === 'host_page' && hb7w.terms_accepted.source === 'self_signup', hb7w);
+    DB.vp_host_events = DB.vp_host_events.filter(function (e) { return e.id !== 'e-3'; });
     var hq7 = await call('/admin/host-plan/list', {}, ADMIN);
     var ha7 = (hq7.body.hosts || []).filter(function (h) { return h.id === HA; })[0], hb7 = (hq7.body.hosts || []).filter(function (h) { return h.id === HB; })[0];
     check('HQ\'s host list: the EARLIEST record per host (two racing rows never change it), null for a host with none',
-      hq7.status === 200 && ha7 && ha7.terms_accepted && ha7.terms_accepted.at === '2026-11-03T01:00:00Z' && ha7.terms_accepted.source === 'self_signup' && hb7 && hb7.terms_accepted === null, [ha7, hb7]);
+      hq7.status === 200 && ha7 && ha7.terms_accepted && ha7.terms_accepted.at === '2026-11-03T01:00:00Z' && ha7.terms_accepted.source === 'self_signup' && ha7.terms_accepted.where === null && hb7 && hb7.terms_accepted === null, [ha7, hb7]);
     FAIL['vp_host_events:GET'] = 1;
     var hq7d = await call('/admin/host-plan/list', {}, ADMIN);
     check('the record cannot be read for HQ: the list still loads, with terms_accepted LEFT OUT (never shown as "not on record")',
@@ -411,14 +417,36 @@ var ROUTES = ['/host-plan/me', '/host-plan/venue-save', '/host-plan/brand-save',
   /* HQ's card line, the function itself run on the three states (cut from vp-hosts-hq.js). */
   var HQJS7 = readFile('venueplay/app/vp-hosts-hq.js');
   var TL7 = /\n  function termsLine\(h\) \{[\s\S]*?\n  \}\n/.exec(HQJS7);
+  /* new-04 (4 Dec): the card also uses the file's own Brisbane-day helper and the where-words table; cut both too. */
+  var BT7 = /\n  function brisToday\(now\) \{[^\n]*\n/.exec(HQJS7), TW7 = /\n  var TERMS_WHERE = \{[^\n]*\n/.exec(HQJS7);
   var termsLine7 = null;
-  try { termsLine7 = TL7 ? (new Function('esc', 'MONTHS', TL7[0] + ' return termsLine;'))(
+  try { termsLine7 = TL7 && BT7 && TW7 ? (new Function('esc', 'MONTHS', BT7[0] + TW7[0] + TL7[0] + ' return termsLine;'))(
     function (x) { return String(x == null ? '' : x).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); },
     ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']) : null; } catch (e) { termsLine7 = null; }
   var l7a = termsLine7 && termsLine7({ terms_accepted: { at: '2026-11-03T01:00:00Z', source: 'hq_added' } }), l7b = termsLine7 && termsLine7({ terms_accepted: null }), l7c = termsLine7 && termsLine7({});
   check('HQ\'s host card: "Terms accepted 3 November 2026", "not on record yet", or "could not check" (a failed read is never "not on record")',
     !!termsLine7 && /data-vph-terms="yes"[^>]*>Terms accepted 3 November 2026 \(added by HQ, on their host page\)/.test(l7a) && /data-vph-terms="none"[^>]*>Terms: not on record yet/.test(l7b) &&
     /data-vph-terms="unknown"[^>]*>Terms: could not check just now/.test(l7c) && /\+ termsLine\(h\) \+/.test(HQJS7), [l7a, l7b, l7c]);
+  /* new-04 S1: the BRISBANE day. A sign-up at 09:30 Brisbane on 3 Nov is 23:30 UTC on 2 Nov; 23:59 Brisbane is 13:59 UTC. */
+  function tl7(t) { return termsLine7 ? termsLine7({ terms_accepted: t }) : ''; }
+  var d7a = tl7({ at: '2026-11-02T23:30:00.000Z', source: 'self_signup', where: 'signup_page' }), d7b = tl7({ at: '2026-11-03T13:59:00Z', source: 'self_signup', where: 'signup_page' }),
+    d7c = tl7({ at: '2026-11-03T14:00:00Z', source: 'self_signup', where: 'signup_page' }), d7d = tl7({ at: '2026-11-02 23:30:00.123456+00', source: 'hq_added', where: 'host_page' }),
+    d7e = tl7({ at: 'soon', source: 'hq_added', where: 'host_page' }), d7f = tl7({ at: '2026-12-31T22:15:00Z', source: 'self_signup', where: 'host_page' });
+  check('HQ\'s host card shows the BRISBANE day: 09:30 Brisbane (23:30 UTC the day before) reads 3 November, 23:59 Brisbane still 3 November, 00:00 Brisbane reads 4 November',
+    /Terms accepted 3 November 2026 \(/.test(d7a) && /Terms accepted 3 November 2026 \(/.test(d7b) && /Terms accepted 4 November 2026 \(/.test(d7c), [d7a, d7b, d7c]);
+  check('the database\'s own time shape (space, microseconds, +00) reads the Brisbane day too; a time that is not a time says "(no date)"; a New Year\'s Eve UTC time is New Year\'s Day',
+    /Terms accepted 3 November 2026 \(added by HQ/.test(d7d) && /Terms accepted \(no date\) \(added by HQ/.test(d7e) && /Terms accepted 1 January 2027 \(/.test(d7f), [d7d, d7e, d7f]);
+  /* new-04 S2: the words in brackets say WHERE, from detail.where; an unknown place gets neutral words, never the code. */
+  var w7a = tl7({ at: '2026-11-03T01:00:00Z', source: 'self_signup', where: 'signup_page' }), w7b = tl7({ at: '2026-11-03T01:00:00Z', source: 'self_signup', where: 'host_page' }),
+    w7c = tl7({ at: '2026-11-03T01:00:00Z', source: 'hq_added', where: 'host_page' }), w7d = tl7({ at: '2026-11-03T01:00:00Z', source: 'self_signup' }),
+    w7e = tl7({ at: '2026-11-03T01:00:00Z', source: 'self_signup', where: 'kiosk' }), w7f = tl7({ at: '2026-11-03T01:00:00Z', source: 'robot', where: null }),
+    w7g = tl7({ at: '2026-11-03T01:00:00Z', source: 'hq_added', where: 'signup_page' }), w7h = tl7({ at: '2026-11-03T01:00:00Z', source: 'self_signup', where: 'hasOwnProperty' });
+  check('the place words: "at sign-up", "on their host page" (a self sign-up recorded on the host page is NOT "their own sign-up"), "added by HQ, on their host page"',
+    /3 November 2026 \(at sign-up\)<\/div>$/.test(w7a) && /3 November 2026 \(on their host page\)<\/div>$/.test(w7b) && /3 November 2026 \(added by HQ, on their host page\)<\/div>$/.test(w7c) &&
+    !/their own sign-up/.test(w7a + w7b + w7c), [w7a, w7b, w7c]);
+  check('an unknown or missing place reads "(where not recorded)", never a code (kiosk, robot, signup_page, host_page, hasOwnProperty) and never a guess',
+    [w7d, w7e, w7f, w7h].every(function (l) { return /3 November 2026 \(where not recorded\)<\/div>$/.test(l) && !/kiosk|robot|_page|hasOwnProperty|undefined|null/.test(l); }) &&
+    /3 November 2026 \(at sign-up\)<\/div>$/.test(w7g), [w7d, w7e, w7f, w7g, w7h]);
   print('');
   if (bad) { print(bad + ' of ' + ran + ' CHECKS FAILED'); throw new Error(bad + ' failed'); }
   print('ALL ' + ran + ' CHECKS PASSED');
