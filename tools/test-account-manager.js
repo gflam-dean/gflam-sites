@@ -126,6 +126,13 @@ var SQL248 = readFile('venueplay-backend/supabase/venueplay-248-account-managers
   check('setting an account manager before 248: 503 "Run migration 248 first. Nothing was changed."', r.status === 503 && r.body.error === 'Run migration 248 first. Nothing was changed.', r.body);
   r = await addName(ADMIN, 'Harry Finch', 'harry@venueplayhq.com.au');
   check('adding a sending name before 248: the same 503, and no row', r.status === 503 && /Run migration 248 first/.test(r.body.error) && DB.vp_hq_team_names.length === 0, r.body);
+  /* 5 Dec 2026: with BOTH tables missing, the later read of vp_account_managers also answers "Run migration 248 first", so the
+     route's own senders_ready guard could be deleted and every check above stayed green (prove row BLIND under the real judge).
+     A half-run 248 (the names table missing, vp_account_managers there) is the case only that guard stops. */
+  MISSING_T = { vp_hq_team_names: true };
+  r = await setAm(ADMIN, U(500), ADMIN);
+  check('a half-run 248 (vp_hq_team_names missing, vp_account_managers there): still the 503 "Run migration 248 first", nothing written',
+    r.status === 503 && r.body.error === 'Run migration 248 first. Nothing was changed.' && DB.vp_account_managers.length === 0, [r.status, r.body, DB.vp_account_managers]);
   MISSING_T = {};
 
   section('1b. A blip is not a missing migration: a failed read says "try again", never "Run migration 248 first"');
@@ -441,6 +448,14 @@ var SQL248 = readFile('venueplay-backend/supabase/venueplay-248-account-managers
   r3 = await setUp({ name: 'Both AM Hotel', manager_id: HID2, sender_name: 'Kayla Prentice', sender_email: 'kayla@venueplay.com.au' });
   check('not on the team 409, not an id 400, an account manager AND a sender 400: nothing created, nothing sent',
     r.status === 409 && r2.status === 400 && r3.status === 400 && /Nothing was created/.test(r.body.error) && DB.vp_venues.length === nv && sent.length === ns, [r.body, r2.body, r3.body]);
+  /* 5 Dec 2026: "not on the team" above is an id nobody ever had, so the route's `!amWho.active` test could be deleted and every
+     check stayed green (prove row BLIND under the real judge). Harry switched OFF (left the team) is the case only it stops. */
+  var off = await call('/admin/team-name', { id: HID2, active: false }, AS(ADMIN));
+  nv = DB.vp_venues.length; ns = sent.length;
+  r = await setUp({ name: 'Left AM Hotel', manager_id: HID2 });
+  check('Harry has LEFT the team (switched off) and is picked at setup: 409 "not on the HQ team list any more", nothing created, nothing sent',
+    off.status === 200 && r.status === 409 && /not on the HQ team list any more/.test(r.body.error) && /Nothing was created/.test(r.body.error) && DB.vp_venues.length === nv && sent.length === ns, [off.status, r.status, r.body]);
+  await call('/admin/team-name', { id: HID2, active: true }, AS(ADMIN));
   r = await setUp({ name: 'Autopilot AM Hotel', manager_id: HID2, sender_name: 'Kayla Prentice', sender_email: 'kayla@venueplay.com.au' }, true);
   check('the autopilot route ignores manager_id (its sender is the mailbox they wrote to): signed Kayla',
     r.status === 200 && signed2(wel2('Autopilot AM Hotel')).indexOf('Cheers,<br>Kayla<br>the venueplay team') === 0, [r.body, signed2(wel2('Autopilot AM Hotel'))]);
