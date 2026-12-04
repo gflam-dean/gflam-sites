@@ -58,7 +58,7 @@ read), R19 to R21 and R25 (eyes), R23 links (A1 / check-links.py), R26 (release-
 WHAT A STATIC READ CANNOT SEE: text that JavaScript writes after the page loads (counts, prices from vp-offer.js, the help
 desk, anything behind sign-in). Those need eyes: builds/row-audit-tools-4dec.md says which rules.
 """
-import datetime, html, html.parser, importlib.util, json, os, re, socket, subprocess, sys, tempfile, time, urllib.parse
+import datetime, html, html.parser, importlib.util, json, os, re, socket, subprocess, sys, tempfile, time, unicodedata, urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TREE = os.path.dirname(HERE)
@@ -883,6 +883,16 @@ MAIN_LIST = 'audit-urls-4dec.txt'          # main's own saved list: this tool ne
 SITES = (('venueplay', 'https://venueplay.com.au'), ('partyplay', 'https://partyplay.com.au'))
 
 
+def is_main_list(dest):
+    """True when dest names main's list however it is spelled. This Mac's disk ignores case, so 'AUDIT-URLS-4DEC.TXT' IS
+    that file; also another Unicode form, a zero-width character, trailing dots or spaces, a '..' or a symlinked folder
+    (or a symlink) on the way. The name is compared folded; the real path's name too."""
+    def norm(n):
+        n = ''.join(c for c in unicodedata.normalize('NFKC', n) if unicodedata.category(c) != 'Cf')
+        return n.casefold().rstrip(' .\t')
+    return any(norm(os.path.basename(x)) == MAIN_LIST for x in (dest, os.path.normpath(dest), os.path.realpath(dest)))
+
+
 def pretty_path(rel):
     """The address a page FILE is served at: 'index.html' -> '/', 'help/index.html' -> '/help/', 'terms.html' -> '/terms'."""
     rel = rel.replace(os.sep, '/')
@@ -978,9 +988,9 @@ def main(argv, getter=None, limiter=None):
         return 2
     if o['propose-urls']:
         dest = os.path.abspath(os.path.expanduser(o['propose-urls']))
-        if os.path.basename(dest) == MAIN_LIST or os.path.lexists(dest):
+        if is_main_list(dest) or os.path.lexists(dest):
             print('REFUSED, nothing written: %s %s (this tool never writes over a file, nor main\'s %s)' % (
-                dest, 'is main\'s list' if os.path.basename(dest) == MAIN_LIST else 'already exists', MAIN_LIST))
+                dest, 'is main\'s list' if is_main_list(dest) else 'already exists', MAIN_LIST))
             return 2
         if not os.path.isdir(os.path.dirname(dest)):
             print('REFUSED, nothing written: no folder %s' % os.path.dirname(dest))

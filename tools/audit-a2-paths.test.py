@@ -179,6 +179,30 @@ with tempfile.TemporaryDirectory(prefix='a2p-') as td:
     open(main_list, 'w').write('# main\n')
     rc, said = run(['--propose-urls', main_list])
     check('main\'s existing audit-urls-4dec.txt is never touched', rc == 2 and open(main_list).read() == '# main\n')
+    # review of 3d7ea1375: this Mac's disk ignores case, so another spelling of the name IS main's file
+    fresh = os.path.join(td, 'fresh')
+    os.mkdir(fresh)
+    os.mkdir(os.path.join(fresh, 'sub'))
+    os.symlink(fresh, os.path.join(td, 'lsub'))
+    for name in ('Audit-Urls-4dec.txt', 'AUDIT-URLS-4DEC.TXT', os.path.join('sub', '..', 'audit-urls-4dec.txt'), 'audit-urls-4dec.txt.',
+                 'audit-urls-4dec.txt ', 'audit-urls-4dec.txt. .', 'audit-urls-4dec.txt​', 'audit-urls-4dec.ｔxt', 'ＡUDIT-urls-4dec.txt'):
+        dest = os.path.join(fresh, name)
+        rc, said = run(['--propose-urls', dest])
+        check('--propose-urls %r (main\'s list spelled another way, main\'s file absent): refused, exit 2, nothing written' % name,
+              rc == 2 and 'is main\'s list' in said and os.listdir(fresh) == ['sub'], (rc, said[:160], os.listdir(fresh)))
+    rc, said = run(['--propose-urls', os.path.join(td, 'lsub', 'AUDIT-URLS-4DEC.TXT')])
+    check('through a symlinked folder, an upper-case name: refused, nothing written', rc == 2 and os.listdir(fresh) == ['sub'], (rc, said[:160], os.listdir(fresh)))
+    os.symlink(os.path.join(fresh, 'audit-urls-4dec.txt'), os.path.join(td, 'innocent.txt'))
+    rc, said = run(['--propose-urls', os.path.join(td, 'innocent.txt')])
+    check('a symlink pointing at main\'s (absent) list: refused, nothing written', rc == 2 and os.listdir(fresh) == ['sub'], (rc, said[:160], os.listdir(fresh)))
+    for name in ('audit-urls-4dec-PROPOSED.txt', 'AUDIT-URLS-4DEC-PROPOSED.TXT', 'audit-urls-4dec.txt.bak'):
+        dest = os.path.join(fresh, 'sub', name)
+        rc, said = run(['--propose-urls', dest])
+        check('--propose-urls %r (not main\'s name): written, exit 0' % name, rc == 0 and os.path.isfile(dest), (rc, said[:160]))
+        if os.path.isfile(dest):
+            os.remove(dest)
+    check('is_main_list: the plain name, and only it among look-alike files', a2.is_main_list('/x/audit-urls-4dec.txt') and not a2.is_main_list('/x/audit-urls-4dec.txt2')
+          and not a2.is_main_list('/x/my-audit-urls-4dec.txt') and not a2.is_main_list('/x/audit-urls-4dec-PROPOSED.txt'))
     rc, said = run(['--propose-urls', os.path.join(td, 'no-such-folder', 'x.txt')])
     check('a folder that does not exist: exit 2, nothing written', rc == 2 and not os.path.exists(os.path.join(td, 'no-such-folder')))
     for args in (['--propose-urls'], ['--propose-urls', '-x'], ['--propose-urls', out + '2', '--dir', 'venueplay'], ['--dir', 'venueplay', '--propose-urls', out + '3']):
