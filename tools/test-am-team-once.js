@@ -1,0 +1,235 @@
+/* THE TEAM IS READ ONCE PER SWEEP, NEVER ACROSS SWEEPS (Tue 15 row new-02; review S2 of process-ready-5c, 4 Dec 2026).
+
+   The voice (vpaProspectVoice -> vpaAmSenderForVenue -> vpaAmVenueChoice) used to read the whole HQ team (logins + sending
+   names, 4 fetches with vpaSelectAll's closing empty page) and the venue's choice (2 fetches) on EVERY email it signed. In a
+   sweep that sends 30 emails that is the same team read 30 times, inside a Worker's 1000-subrequest budget. Now:
+     - the team is read ONCE per sweep (vpaAmSweepEnv / vpaAmTeamOnce), the choice still once per venue, in ONE fetch
+       (vp_account_managers is keyed by venue_id, so one id = at most one row: vpaAmChoiceRowsOne);
+     - the emails are IDENTICAL to reading the team every time (manager Harry / Kayla / Dean / none / left / a failed read);
+     - a failed team read is NOT kept: the next send tries again, at most 3 reads a sweep;
+     - nothing survives the sweep: a manager who leaves between two sweeps is honoured by the second.
+
+   Runs the REAL billing Worker (tools/rig-billing-worker.js) and its REAL sweeps (vpaTrialEndNoteSweep, vpaProspectReminderSweep)
+   on a fake clock and a fake database. "Before" is the same Worker with vpaAmSweepEnv made a pass-through (no memo): exactly what
+   every send did before this row. Nothing is sent anywhere.
+
+   Run from the repo root:  jsc tools/test-am-team-once.js */
+var ran = 0, bad = 0;
+function check(n, c, saw) { ran++; if (c) print('  ok   ' + n); else { bad++; print('  FAIL ' + n + (saw !== undefined ? '   saw: ' + String(typeof saw === 'string' ? saw : JSON.stringify(saw)).slice(0, 400) : '')); } }
+function section(t) { print(''); print(t); }
+var __rnd = 7;
+
+URL = function (u) { u = String(u); var q = u.indexOf('?'), sp = {}; var base = q >= 0 ? u.slice(0, q) : u;
+  this.pathname = base.replace(/^https?:\/\/[^/]+/, '') || '/';
+  if (q >= 0) u.slice(q + 1).split('&').forEach(function (p) { var i = p.indexOf('='); sp[decodeURIComponent(p.slice(0, i))] = decodeURIComponent(p.slice(i + 1)); });
+  this.searchParams = { get: function (k) { return k in sp ? sp[k] : null; } }; };
+Response = function (body, init) { this.body = body; this.status = (init && init.status) || 200; this.headers = (init && init.headers) || {}; };
+Response.redirect = function (u, s) { return { redirect: u, status: s }; };
+
+load('tools/rig-billing-worker.js');
+MIG175 = false;
+vpaVerifyJWT = async function (tk) { return tk ? { sub: tk } : null; };
+if (typeof TextEncoder === 'undefined') { TextEncoder = function () {}; TextEncoder.prototype.encode = function (s) { s = unescape(encodeURIComponent(String(s))); var a = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; }; }
+function fnv(bytes, seed) { var out = new Uint8Array(32), h = (2166136261 ^ seed) >>> 0; for (var r = 0; r < 32; r++) { for (var i = 0; i < bytes.length; i++) { h ^= bytes[i] + r; h = Math.imul(h, 16777619) >>> 0; } out[r] = h & 255; } return out; }
+crypto = { subtle: {
+  digest: function (alg, b) { return Promise.resolve(fnv(new Uint8Array(b), 1).buffer); },
+  importKey: function (fmt, raw) { return Promise.resolve({ k: fnv(new Uint8Array(raw), 2)[0] }); },
+  sign: function (alg, key, data) { return Promise.resolve(fnv(new Uint8Array(data), 3 + key.k).buffer); } },
+  getRandomValues: function (a) { for (var i = 0; i < a.length; i++) { __rnd = (Math.imul(__rnd, 1103515245) + 12345) >>> 0; a[i] = (__rnd >>> 16) & 255; } return a; } };
+if (typeof atob === 'undefined') { var B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'; atob = function (s) { s = s.replace(/=+$/, ''); var o = '', bits = 0, acc = 0; for (var i = 0; i < s.length; i++) { var v = B64.indexOf(s[i]); if (v < 0) throw new Error('bad base64'); acc = ((acc << 6) | v) & 0xffffff; bits += 6; if (bits >= 8) { bits -= 8; o += String.fromCharCode((acc >> bits) & 255); } } return o; }; }
+if (typeof AbortController === 'undefined') { AbortController = function () { this.signal = {}; this.abort = function () {}; }; }
+if (typeof setTimeout === 'undefined') { setTimeout = function () { return 0; }; clearTimeout = function () {}; }
+
+var AUTH = [];
+function RS(status, body) { return Promise.resolve({ ok: status >= 200 && status < 300, status: status, json: function () { return Promise.resolve(body); }, text: function () { return Promise.resolve(typeof body === 'string' ? body : JSON.stringify(body)); } }); }
+/* THE SUBREQUEST COUNTER: every fetch the Worker makes, by table for the database. */
+var READS = {}, FETCHES = 0;
+var rigFetch = globalThis.fetch;
+globalThis.fetch = function (url, opts) {
+  var u = String(url), method = (opts && opts.method) || 'GET';
+  FETCHES++;
+  var mt = /\/rest\/v1\/([a-zA-Z_]+)/.exec(u); if (mt && method === 'GET') READS[mt[1]] = (READS[mt[1]] || 0) + 1;
+  if (/api\.resend\.com\/emails\/[^/]+\/cancel$/.test(u)) return RS(200, { object: 'email', id: 'x' });
+  if (u.indexOf('api.resend.com/emails') !== -1 && method === 'POST') { sent.push(JSON.parse(opts.body)); return RS(200, { id: 're_' + sent.length }); }
+  if (u.indexOf('/auth/v1/admin/users') !== -1) {
+    var one = /\/auth\/v1\/admin\/users\/([0-9a-fA-F-]{36})/.exec(u);
+    if (method === 'POST') { var b = JSON.parse(opts.body); var nu = { id: newId(), email: b.email || '', phone: b.phone ? b.phone.replace('+', '') : '' }; AUTH.push(nu); return RS(200, nu); }
+    if (one) { var hit = AUTH.filter(function (x) { return x.id === one[1]; })[0]; return hit ? RS(200, hit) : RS(404, {}); }
+    return RS(200, { users: AUTH });
+  }
+  return rigFetch(url, opts);
+};
+function resetCount() { READS = {}; FETCHES = 0; }
+function U(nn) { return '53000000-0000-4000-8000-' + ('000000000000' + nn).slice(-12); }
+var ADMIN = U(9), HARRY = U(701), KAYLA = U(702);
+ENV.CARD_LINK_SECRET = 'card-link-secret-for-tests-only-0123456789';
+var DAY = 86400000;
+function bne(y, mo, d, h, mi) { return Date.UTC(y, mo - 1, d, h - 10, mi || 0); }
+function withClock(ms, fn) { var real = Date.now; Date.now = function () { return ms; }; return Promise.resolve().then(fn).then(function (r) { Date.now = real; return r; }, function (e) { Date.now = real; throw e; }); }
+
+/* The world: the HQ logins (Dean is the owner), two sending names (Harry, Kayla), and n prospects set up by Kayla's mailbox. */
+var REAL_SWEEP_ENV = vpaAmSweepEnv, REAL_ONE = vpaAmChoiceRowsOne;
+var MEMO_KEY = '__vpaAmSweep';   // the Worker's VPA_AM_SWEEP_KEY (a const there; pinned in section 5)
+/* BEFORE, exactly: no memo (every send reads the team) and the one venue's choice read through vpaSelectAll (2 fetches with a row). */
+function beforeMode(on) {
+  vpaAmSweepEnv = on ? function (e) { return e; } : REAL_SWEEP_ENV;
+  vpaAmChoiceRowsOne = on ? function (env, query) { return vpaSelectAll(env, 'vp_account_managers', query); } : REAL_ONE;
+}
+function world() {
+  DB = {}; sent.length = 0; stripeCalls.length = 0; FAIL = {}; AUTH = []; uid = 0; __rnd = 7;
+  ENV.FOUNDING_CODES = 'OFFER-NOV-2026'; ENV.VPB_SELF_RESTART = '1'; ENV.TRIAL_END_NOTE = 'on';
+  DB.vp_platform_admins = [{ auth_user_id: ADMIN, label: 'Dean', role: 'owner' }, { auth_user_id: U(8), label: 'Accounts', role: 'accounts' }];
+  DB.vp_hq_team_names = [
+    { id: HARRY, kind: 'sender', display_name: 'Harry Finch', mailboxes: ['harry@venueplayhq.com.au'], active: true, created_at: '2026-12-01T00:00:00Z', created_label: 'Dean' },
+    { id: KAYLA, kind: 'sender', display_name: 'Kayla Prentice', mailboxes: ['kayla@venueplayhq.com.au'], active: true, created_at: '2026-12-01T00:00:01Z', created_label: 'Dean' }];
+  DB.vp_account_managers = []; DB.vp_onboarding_stops = []; DB.vp_unsubscribes = [];
+  DB.vp_venues = []; DB.venueplay_founding = []; DB.vp_venue_staff = []; DB.vp_admin_audit = []; DB.vp_venue_settings = [];
+  DB.vp_signin_links = []; DB.vp_prospect_welcomes = []; DB.vp_prospects = [];
+}
+/* One prospect, as the database holds it: venue, founding row (no card), prospect row, and the prospect_set_up audit row
+   that says Kayla set it up (the voice's fallback when no manager counts). kind 'note' = cancelled part way, month ends 10 Dec
+   (the trial-end note is due Fri 4 Dec 9am Sydney); kind 'rem' = signed in Fri 6 Nov, day 3 reminder due Mon 9 Nov. */
+var N = 0;
+function prospect(kind) {
+  N++;
+  var vid = newId(), fid = newId();
+  DB.vp_venues.push({ id: vid, name: 'Team Once Hotel ' + N, status: 'active', suspended_reason: null, closed_at: null, group_id: null, founding_id: fid, au_state: 'NSW', postcode: '2065' });
+  DB.venueplay_founding.push({ id: fid, status: 'pending', stripe_subscription_id: null, bill_by_invoice: false, contact_email: 'sam' + N + '@teamonce.example', contact_name: 'Sam' });
+  var p = { venue_id: vid, founding_id: fid, email: 'sam' + N + '@teamonce.example', contact_name: 'Sam', phone: null, source: 'hq', no_contact: false,
+    first_signin_at: null, free_month_ends_at: null, card_choice: null, card_choice_at: null, paused_at: null, cancelled_at: null, offer_rate: null, reminders_sent: [],
+    created_at: new Date(bne(2026, 11, 2, 9, 0)).toISOString() };
+  if (kind === 'note') { p.first_signin_at = new Date(bne(2026, 11, 9, 23, 25)).toISOString(); p.free_month_ends_at = '2026-12-10T13:59:59Z'; p.cancelled_at = '2026-11-11T01:42:00Z'; }
+  else { p.first_signin_at = new Date(bne(2026, 11, 6, 10, 0)).toISOString(); p.free_month_ends_at = new Date(vpaFreeMonthEnd(bne(2026, 11, 6, 10, 0))).toISOString(); }
+  DB.vp_prospects.push(p);
+  DB.vp_admin_audit.push({ id: newId(), actor_admin: null, actor_label: 'autopilot', action: 'prospect_set_up', target: 'venue:' + vid,
+    detail: { sender_name: 'Kayla Prentice', sender_email: 'kayla@venueplay.com.au' }, created_at: '2026-11-02T00:00:00Z' });
+  return vid;
+}
+function manage(vid, who) {
+  DB.vp_account_managers = DB.vp_account_managers.filter(function (x) { return x.venue_id !== vid; });
+  if (!who) return;
+  DB.vp_account_managers.push({ venue_id: vid, manager_kind: who === ADMIN ? 'admin' : 'sender', manager_id: who, changed_label: 'Dean', changed_at: '2026-12-02T00:00:00Z' });
+}
+var SYD_FRI_9AM = Date.parse('2026-12-03T22:00:00Z');   // Fri 4 Dec 9am Sydney: the note is due
+var DAY3 = bne(2026, 11, 9, 10, 0);                     // Mon 9 Nov 10am Brisbane (11am Sydney): day 3 reminder due
+var mail = function () { return sent.filter(function (m) { return !/^venueplay · /.test(m.subject || ''); }); };
+var PLAIN = 'venueplay <hello@send.venueplay.com.au>';
+var at = function (f) { return f ? f + ' at venueplay <hello@send.venueplay.com.au>' : PLAIN; };
+var signoff = function (m) { var h = String(m.html || ''); var i = h.lastIndexOf('Cheers,'); return i === -1 ? '' : h.slice(i, i + 60); };
+
+/* One sweep over a fresh world of n venues, each managed by `who` (or set up by `setup` per case). mode 'before' = no memo. */
+async function run(sweep, n, who, mode, failTeam, between) {
+  world(); N = 0;
+  var kind = sweep === 'note' ? 'note' : 'rem', ids = [];
+  for (var i = 0; i < n; i++) { var v = prospect(kind); manage(v, who === 'left' ? HARRY : who); ids.push(v); }
+  if (who === 'left') DB.vp_hq_team_names[0].active = false;
+  if (failTeam) FAIL['vp_platform_admins:GET'] = failTeam;
+  beforeMode(mode === 'before');
+  resetCount();
+  var t = sweep === 'note' ? SYD_FRI_9AM : DAY3;
+  var out = await withClock(t, function () { return sweep === 'note' ? vpaTrialEndNoteSweep(ENV, t) : vpaProspectReminderSweep(ENV, t); });
+  beforeMode(false);
+  return { out: out, mail: mail().map(function (m) { return JSON.stringify({ to: m.to, from: m.from, subject: m.subject, html: m.html, text: m.text, reply_to: m.reply_to }); }),
+    froms: mail().map(function (m) { return m.from; }), signs: mail().map(signoff), reads: JSON.parse(JSON.stringify(READS)), fetches: FETCHES, ids: ids };
+}
+
+(async function () {
+  section('1. The subrequest counter: 3 sends in one sweep read the team ONCE; the choice once per venue, in one fetch');
+  var nb = await run('note', 3, HARRY, 'before'), na = await run('note', 3, HARRY, 'after');
+  check('the cancelled-month note sweep sends 3 notes both ways (the counter counts a real sweep)', nb.mail.length === 3 && na.mail.length === 3, [nb.mail.length, na.mail.length]);
+  check('BEFORE (the team per send): 3 sends read the HQ logins 6 times and the sending names 6 times (2 pages each, every send)',
+    nb.reads.vp_platform_admins === 6 && nb.reads.vp_hq_team_names === 6, nb.reads);
+  check('AFTER: the HQ logins read twice and the sending names twice for the WHOLE sweep (one read, its 2 pages)',
+    na.reads.vp_platform_admins === 2 && na.reads.vp_hq_team_names === 2, na.reads);
+  check('the venue\'s choice is still read once per send (it is per venue): 3 reads, one fetch each (before: 6, a closing empty page each)',
+    na.reads.vp_account_managers === 3 && nb.reads.vp_account_managers === 6, [na.reads.vp_account_managers, nb.reads.vp_account_managers]);
+  check('every other read is unchanged, table by table (only the three manager tables move)',
+    Object.keys(nb.reads).every(function (k) { return /^vp_(platform_admins|hq_team_names|account_managers)$/.test(k) || nb.reads[k] === na.reads[k]; }) &&
+    Object.keys(na.reads).every(function (k) { return k in nb.reads; }), [nb.reads, na.reads]);
+  check('3 sends: ' + (nb.fetches - na.fetches) + ' fewer subrequests in all (before ' + nb.fetches + ', after ' + na.fetches + '; 3 x 6 - (4 + 3) = 11)', nb.fetches - na.fetches === 11, [nb.fetches, na.fetches]);
+  var rb = await run('rem', 3, KAYLA, 'before'), ra = await run('rem', 3, KAYLA, 'after');
+  check('the card reminder sweep (day 3): 3 reminders both ways', rb.mail.length === 3 && ra.mail.length === 3, [rb.mail.length, ra.mail.length, ra.out]);
+  check('...and the team is read once for the sweep there too (before 6 + 6, after 2 + 2), the choice 3 times in one fetch each',
+    rb.reads.vp_platform_admins === 6 && rb.reads.vp_hq_team_names === 6 && ra.reads.vp_platform_admins === 2 && ra.reads.vp_hq_team_names === 2 && ra.reads.vp_account_managers === 3,
+    [rb.reads, ra.reads]);
+  var n5 = await run('rem', 5, null, 'after');
+  check('no manager on any venue: 5 sends, the team still read once (2 + 2), the choice 5 times (an empty answer is one fetch, as before)',
+    n5.mail.length === 5 && n5.reads.vp_platform_admins === 2 && n5.reads.vp_hq_team_names === 2 && n5.reads.vp_account_managers === 5, n5.reads);
+  var z = await run('rem', 0, null, 'after');
+  check('a sweep that sends nothing reads no team at all (the read happens only on a send)', !z.reads.vp_platform_admins && !z.reads.vp_hq_team_names && !z.reads.vp_account_managers, z.reads);
+
+  section('2. The SAME emails, byte for byte (From, subject, words, sign-off), before and after, across 3 sends per case');
+  var CASES = [['Harry', HARRY, 'Harry'], ['Kayla', KAYLA, 'Kayla'], ['Dean', ADMIN, null], ['none (not set)', null, 'Kayla'], ['left the team (Harry switched off)', 'left', 'Kayla']];
+  for (var ci = 0; ci < CASES.length; ci++) {
+    for (var sw = 0; sw < 2; sw++) {
+      var sweep = sw ? 'rem' : 'note', b = await run(sweep, 3, CASES[ci][1], 'before'), a = await run(sweep, 3, CASES[ci][1], 'after'), want = CASES[ci][2];
+      check('manager ' + CASES[ci][0] + ', ' + (sw ? 'card reminders' : 'cancelled-month notes') + ': 3 emails, identical to before, all From "' + at(want) + '"' + (want === null ? ' (never Dean)' : ''),
+        a.mail.length === 3 && JSON.stringify(a.mail) === JSON.stringify(b.mail) && a.froms.every(function (f) { return f === at(want) && !/Dean/.test(f); }), [a.froms, b.froms]);
+    }
+  }
+  var dn = await run('note', 3, ADMIN, 'after');
+  check('Dean as manager: signed "the venueplay team", no Dean and no Kayla in the sign-off', dn.signs.length === 3 && dn.signs.every(function (s) { return s.indexOf('the venueplay team') !== -1 && !/Dean|Kayla/.test(s); }), dn.signs);
+
+  section('3. A failed team read is NOT kept: the next send tries again (at most 3 reads a sweep), the emails as before');
+  var f1b = await run('note', 3, HARRY, 'before', 1), f1a = await run('note', 3, HARRY, 'after', 1);
+  check('the team cannot be read for the FIRST send only: that note goes from the setup\'s sender (Kayla), the next two from Harry, exactly as before',
+    JSON.stringify(f1a.mail) === JSON.stringify(f1b.mail) && f1a.froms.join('|') === [at('Kayla'), at('Harry'), at('Harry')].join('|'), [f1a.froms, f1b.froms]);
+  check('...one failed fetch, then ONE good team read (2 pages) kept for the third send: 3 HQ-login fetches in all (before: 5)',
+    f1a.reads.vp_platform_admins === 3 && f1b.reads.vp_platform_admins === 5, [f1a.reads.vp_platform_admins, f1b.reads.vp_platform_admins]);
+  var f2b = await run('rem', 3, HARRY, 'before', 2), f2a = await run('rem', 3, HARRY, 'after', 2);
+  check('two failed reads in a row, then good: Kayla, Kayla, Harry: identical to before', JSON.stringify(f2a.mail) === JSON.stringify(f2b.mail) && f2a.froms.join('|') === [at('Kayla'), at('Kayla'), at('Harry')].join('|'), [f2a.froms, f2b.froms]);
+  var fxb = await run('note', 5, HARRY, 'before', 99), fxa = await run('note', 5, HARRY, 'after', 99);
+  check('the team cannot be read at all: all 5 notes from the setup\'s sender (Kayla), identical to before (5c\'s designed fallback, never Dean, never blank)',
+    fxa.mail.length === 5 && JSON.stringify(fxa.mail) === JSON.stringify(fxb.mail) && fxa.froms.every(function (f) { return f === at('Kayla'); }), [fxa.froms, fxb.froms]);
+  check('...and the reads are bounded: 3 tries for the sweep (before: one per send, 5)', fxa.reads.vp_platform_admins === 3 && fxb.reads.vp_platform_admins === 5, [fxa.reads.vp_platform_admins, fxb.reads.vp_platform_admins]);
+  FAIL = {}; world(); N = 0; var fv = []; for (var q = 0; q < 3; q++) { fv.push(prospect('note')); manage(fv[q], HARRY); }
+  FAIL['vp_hq_team_names:GET'] = 1; resetCount();
+  await withClock(SYD_FRI_9AM, function () { return vpaTrialEndNoteSweep(ENV, SYD_FRI_9AM); });
+  check('a blip on the SENDING NAMES (not the logins) is not kept either: Kayla for the first, then Harry, Harry',
+    mail().map(function (m) { return m.from; }).join('|') === [at('Kayla'), at('Harry'), at('Harry')].join('|'), mail().map(function (m) { return m.from; }));
+
+  section('4. Nothing survives a sweep: a manager who leaves between two sweeps is honoured by the second');
+  world(); N = 0;
+  var s1 = [prospect('note'), prospect('note')], s2 = [prospect('note'), prospect('note')];
+  s1.concat(s2).forEach(function (v) { manage(v, HARRY); });
+  var lateRow = function (v) { var p = DB.vp_prospects.filter(function (x) { return x.venue_id === v; })[0]; p.free_month_ends_at = '2026-12-17T13:59:59Z'; };   // the second pair's note is due a week later
+  s2.forEach(lateRow);
+  await withClock(SYD_FRI_9AM, function () { return vpaTrialEndNoteSweep(ENV, SYD_FRI_9AM); });
+  var first = mail().map(function (m) { return m.from; });
+  DB.vp_hq_team_names[0].active = false;   // Harry leaves the team between the sweeps
+  sent.length = 0; resetCount();
+  var NEXT = SYD_FRI_9AM + 7 * DAY;
+  await withClock(NEXT, function () { return vpaTrialEndNoteSweep(ENV, NEXT); });
+  var second = mail().map(function (m) { return m.from; });
+  check('sweep 1 (Harry on the team): 2 notes from Harry', first.length === 2 && first.every(function (f) { return f === at('Harry'); }), first);
+  check('sweep 2, after Harry left: 2 notes from the setup\'s sender (Kayla), NOT Harry: the second sweep read the team afresh',
+    second.length === 2 && second.every(function (f) { return f === at('Kayla'); }), second);
+  check('...and it did read it (2 + 2 fetches), it did not reuse the first sweep\'s', READS.vp_platform_admins === 2 && READS.vp_hq_team_names === 2, READS);
+  check('the Worker\'s own env never carries the memo (a reused isolate cannot sign with yesterday\'s team)', !Object.prototype.hasOwnProperty.call(ENV, MEMO_KEY) && !ENV[MEMO_KEY], Object.keys(ENV));
+  var e1 = vpaAmSweepEnv(ENV), e2 = vpaAmSweepEnv(ENV);
+  check('two sweeps get two different memos; one sweep wrapped again shares its own', e1 !== e2 && e1[MEMO_KEY] !== e2[MEMO_KEY] && vpaAmSweepEnv(e1) === e1, null);
+  check('a wrapped env still reads every Worker setting (SUPABASE_URL, RESEND_API_KEY) and lists no extra key', e1.SUPABASE_URL === ENV.SUPABASE_URL && e1.RESEND_API_KEY === ENV.RESEND_API_KEY && Object.keys(e1).indexOf(MEMO_KEY) === -1, null);
+
+  section('5. Outside a sweep (HQ, a single send) the team is read every time, as before; the choice for one venue is one fetch');
+  world(); N = 0; var hv = prospect('rem'); manage(hv, HARRY); resetCount();
+  var v1 = await vpaProspectVoice(ENV, hv), v2 = await vpaProspectVoice(ENV, hv);
+  check('two single sends outside a sweep: Harry both times, the team read for each (4 + 4 fetches), not memoised', v1.from === at('Harry') && v2.from === at('Harry') &&
+    READS.vp_platform_admins === 4 && READS.vp_hq_team_names === 4, [v1, READS]);
+  check('...and the one venue\'s choice is one fetch each (2, was 4)', READS.vp_account_managers === 2, READS.vp_account_managers);
+  FAIL['vp_account_managers:GET'] = 1;
+  var vb = await vpaProspectVoice(ENV, hv);
+  check('a failed choice read (one fetch now) still falls back to the setup\'s sender, never a guess', vb.from === at('Kayla'), vb);
+  var WSRC = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
+  var ONE = /async function vpaAmChoiceRowsOne\(env, query\) \{[\s\S]*?\n\}/.exec(WSRC)[0];
+  check('the one-fetch read fails CLOSED with vpaSelectAll\'s message shape (vpaAmMissing still tells a missing table from a blip)',
+    /if \(!res\.ok\)[\s\S]*throw new Error\('read vp_account_managers page 0 at offset 0: ' \+ res\.status/.test(ONE) && /!Array\.isArray\(rows\)\) throw/.test(ONE) &&
+    vpaAmMissing(new Error('read vp_account_managers page 0 at offset 0: 404 {"code":"PGRST205"}')) && !vpaAmMissing(new Error('read vp_account_managers page 0 at offset 0: 503 upstream blip')), ONE.length);
+  check('it is used ONLY for exactly one venue id (vp_account_managers is keyed by venue_id: migration 248 says so)',
+    /venueIds && venueIds\.length === 1\) \? await vpaAmChoiceRowsOne/.test(WSRC) && /const VPA_AM_SWEEP_KEY = '__vpaAmSweep';/.test(WSRC) && /venue_id\s+uuid primary key/.test(readFile('venueplay-backend/supabase/venueplay-248-account-managers.sql')), null);
+  var big = []; for (var bi = 0; bi < 3; bi++) { var bv = prospect('rem'); manage(bv, KAYLA); big.push({ venue_id: bv }); }
+  resetCount(); await vpaAmAttach(ENV, big);
+  check('a LIST of venues (the Prospects page) still pages through vpaSelectAll (closing empty page), every row filled', READS.vp_account_managers === 2 &&
+    big.every(function (r) { return r.account_manager && r.account_manager.first_name === 'Kayla'; }), [READS, big]);
+
+  print(''); print(ran + ' checks, ' + bad + ' failed');
+})().catch(function (e) { print('FAIL crashed: ' + e + '\n' + (e && e.stack)); });
