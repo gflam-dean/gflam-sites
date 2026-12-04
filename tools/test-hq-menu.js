@@ -367,6 +367,34 @@ check('a Worker without the route (older deploy) leaves no numbers and no error 
 
 check('no em dash in what the phone line says', !/[\u2014\u2013]/.test(lift(HQ, 'cxContactHtml')));
 
+section('8. HQ long notes tidy: the staff notes on Cancelled, Flagged sign-ups and Players & privacy are short and say it all');
+/* Tue 15 row (AUDIT-DRYRUN-5dec A9-1..A9-3): 71, 52, 84 and 50 words above the first action. Each is pinned whole, in its own
+   pane, so a later edit that drops a fact staff need (the "bar" rule, the email to a venue that downloaded its list) is red. */
+function noteIn(pane, startsWith) {
+  var at = HQ.indexOf('<div id="' + pane + '"'), end = HQ.indexOf('<div id="pane', at + 10); if (end < 0) end = HQ.length;
+  var body = HQ.slice(at, end), k = body.indexOf(startsWith); if (at < 0 || k < 0) return null;
+  var close = body.indexOf('</div>', k); return body.slice(body.lastIndexOf('<div class="note"', k), close + 6);
+}
+var NOTES = [
+  ['paneCancelled', '<div class="note" style="margin:0">Every venue that has cancelled',
+   '<div class="note" style="margin:0">Every venue that has cancelled, still paid up or archived. The reason and words are\n' +
+   '        their own, from cancelling. Mark <b>Contacted</b> once rung and leave a note; both are kept.</div>'],
+  ['panePrivacy', 'Type their <b>whole</b>',
+   '<div class="note" style="margin:0 0 10px">Type their <b>whole</b> email or mobile: every venue holding it shows before anything is removed. Venues that downloaded their list since they joined are emailed to delete them from it.</div>'],
+  ['paneFlagged', 'Sign-ups with a non-venue',
+   '<div class="note">Sign-ups with a non-venue <b>email</b> (a host, a Gmail) run games on team names only, <b>no</b> player data, until you Approve. "No opt-ins" keeps them that way.</div>'],
+  ['paneFlagged', '<b>Automatic</b> (undecided)',
+   '<div class="note"><b>Automatic</b> (undecided): a venue-looking email domain approves itself; others stay blocked. <b>Approve opt-ins</b> means yes, <b>Never</b> no. <b>"bar" does not count</b>, so bars stay blocked until you Approve.</div>']
+];
+NOTES.forEach(function (n) {
+  var got = noteIn(n[0], n[1]), tag = n[0] + ' "' + n[1].replace(/<[^>]+>/g, '') + '"';
+  check(tag + ': the note is exactly the tidied words, in that pane', got === n[2], got);
+  var words = (String(got).replace(/<[^>]+>/g, '').match(/[A-Za-z0-9$'\u2019]+/g) || []).length;
+  check(tag + ': ...30 words or fewer (A9 counts words the same way), no em dash, venueplay never capitalised', got !== null && words <= 30 && !/[\u2014\u2013]/.test(got) && !/VenuePlay|Venueplay/.test(got), words);
+});
+check('the old long notes are gone from the page (not kept anywhere as a second copy)',
+  !/One screen for every venue that has cancelled|Signups whose <b>email<\/b> does not look like a venue|is not one of the words that auto-approves|You will see every venue that holds it/.test(HQ));
+
 print(''); print(ran + ' checks, ' + bad + ' failed');
 if (bad) throw new Error(bad + ' failed');
 print('ALL ' + ran + ' CHECKS PASSED');

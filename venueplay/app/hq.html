@@ -636,10 +636,8 @@
   <div id="paneCancelled" class="hidden">
     <div class="lblk" style="margin-top:0">Everyone who has asked to leave</div>
     <div class="panel pad" style="margin-bottom:14px">
-      <div class="note" style="margin:0">One screen for every venue that has cancelled, whether it is still inside its paid
-        period or long since archived. The reason and the words they typed come from the cancellation itself, so this is what
-        they actually said, not a summary. Mark one <b>Contacted</b> once you have rung them, and leave a note for whoever
-        picks it up next. Both are stored against the venue and show here for good.</div>
+      <div class="note" style="margin:0">Every venue that has cancelled, still paid up or archived. The reason and words are
+        their own, from cancelling. Mark <b>Contacted</b> once rung and leave a note; both are kept.</div>
     </div>
     <div class="filterbar" style="margin-bottom:12px">
       <select id="cxFilter" aria-label="Filter cancelled venues" style="width:auto">
@@ -867,7 +865,7 @@
          the person from their copy; if it has not, just remove them. -->
     <div class="lblk" style="margin-top:0">Remove a player who has asked</div>
     <div class="panel pad" style="margin-bottom:14px">
-      <div class="note" style="margin:0 0 10px">Type the <b>whole</b> email address or mobile number they gave the venue. You will see every venue that holds it before anything is removed. Where a venue has downloaded its list since they joined, we email that venue asking them to delete the person from their own copy as well.</div>
+      <div class="note" style="margin:0 0 10px">Type their <b>whole</b> email or mobile: every venue holding it shows before anything is removed. Venues that downloaded their list since they joined are emailed to delete them from it.</div>
       <input id="rpQuery" aria-label="Email or mobile of the login" type="text" autocomplete="off" placeholder="name@example.com or 0412 345 678" style="max-width:340px">
       <button class="btn ghost sp" id="rpFind" style="margin-left:8px">Find them</button>
       <span class="note" id="rpMsg" style="margin-left:10px"></span>
@@ -892,7 +890,7 @@
       <thead><tr><th>When</th><th>Venue</th><th>Email</th><th>Decision</th></tr></thead>
       <tbody id="flaggedRows"></tbody>
     </table></div></div>
-    <div class="note">Signups whose <b>email</b> does not look like a venue land here (a trivia host, a personal Gmail). They can run games on team names only and collect <b>no</b> player data until you Approve. "No opt-ins" records your decision and leaves them running games on team names, just without collecting player data.</div>
+    <div class="note">Sign-ups with a non-venue <b>email</b> (a host, a Gmail) run games on team names only, <b>no</b> player data, until you Approve. "No opt-ins" keeps them that way.</div>
 
     <!-- EVERY ACCOUNT, not only the flagged ones. The list above is built from signup_flagged
          audit rows, so an account that was never flagged has no row and therefore no button,
@@ -904,7 +902,7 @@
       <thead><tr><th>Account</th><th>Email</th><th>Venues</th><th>Collecting</th><th>Decision</th></tr></thead>
       <tbody id="optinRows"></tbody>
     </table></div></div>
-    <div class="note">An account on its own venue-looking domain approves itself. Everyone else waits here. <b>Automatic</b> means nobody has decided: the database works it out from their email domain on each save, and lets them through on their own venue-looking domain. <b>Approve opt-ins</b> overrides that as a yes, <b>Never</b> as a no. Note that <b>"bar" is not one of the words that auto-approves</b>, so The Mini Bar and a Sports Bar sit on Automatic and stay blocked even on their own domain.</div>
+    <div class="note"><b>Automatic</b> (undecided): a venue-looking email domain approves itself; others stay blocked. <b>Approve opt-ins</b> means yes, <b>Never</b> no. <b>"bar" does not count</b>, so bars stay blocked until you Approve.</div>
   </div>
 </div>
 
