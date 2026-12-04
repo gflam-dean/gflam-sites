@@ -36,7 +36,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '5 Dec 2026, 01:14 · 12df5594';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '5 Dec 2026, 02:18 · 3910169d';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -16930,7 +16930,13 @@ async function vpaReactivateOnPayment(env, customerId, paidInvoice) {
    - past_due and unpaid do NOT change this label on purpose: the card is still on file, the subscription still exists,
      the venue's own suspension (vpaSuspendForNonpayment) already stops the games, and 'cancelled' would drop the account
      from venueplay_spots_taken. Only the end of the subscription is a different fact.
-   A failed read or write THROWS: the webhook answers 5xx and Stripe sends the event again. */
+   A failed read or write THROWS: the webhook answers 5xx and Stripe sends the event again.
+   A FAILED CARD IS NOT A CANCELLATION (row new-10, 4 Dec 2026, review-failed-card-selfrestart-4dec point 8): when Stripe
+   ended the plan because the payments failed (cancellation_details.reason 'payment_failed') and the owner had NOT asked to
+   cancel (cancel_at_period_end), the label is 'ended_unpaid', the same test vpaEndAfterLastNight uses for its failed-card
+   stamp. Every reader treats it exactly as it treated 'cancelled' (nothing compares founding.status to 'cancelled'; the
+   spot counter, the takeover list and the card tests only look for card_on_file/active/comp), and a restart writes
+   card_on_file again either way. Only the record changes: it now says what really happened. */
 async function vpaMarkAccountCancelled(env, sub, eventId) {
   const subId = sub && typeof sub.id === 'string' ? sub.id : '';
   if (!subId) return;
@@ -16941,7 +16947,9 @@ async function vpaMarkAccountCancelled(env, sub, eventId) {
   if (!Array.isArray(rows)) throw new Error('account read for subscription ' + subId + ' was not a list');
   if (!rows.length) return;
   const before = rows.map((r) => ({ id: r.id, status: r.status }));   // copied: what the account said BEFORE the write
-  await vpaPatch(env, 'venueplay_founding', where, { status: 'cancelled' });
+  const failedCard = !!(sub && !sub.cancel_at_period_end && sub.cancellation_details && sub.cancellation_details.reason === 'payment_failed');
+  const label = failedCard ? 'ended_unpaid' : 'cancelled';
+  await vpaPatch(env, 'venueplay_founding', where, { status: label });
   const cd = sub && sub.cancellation_details && sub.cancellation_details.reason;
   const why = cd ? String(cd) : (sub && sub.cancel_at_period_end ? 'cancellation_requested' : 'unknown');
   for (const r of before) {
@@ -16949,7 +16957,7 @@ async function vpaMarkAccountCancelled(env, sub, eventId) {
       actor_admin: null, actor_label: 'stripe',
       action: 'account_status_cancelled',
       target: 'account:' + r.id,
-      detail: { from: r.status, subscription: subId, reason: why, event: eventId || null },
+      detail: { from: r.status, to: label, subscription: subId, reason: why, event: eventId || null },
     }, false).catch(() => {});
   }
 }

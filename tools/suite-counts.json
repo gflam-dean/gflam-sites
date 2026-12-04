@@ -808,7 +808,7 @@
   "counted_by": "lines"
  },
  "tools/test-account-cancelled-label.js": {
-  "checks": 30,
+  "checks": 42,
   "counted_by": "lines"
  },
  "tools/test-account-manager.js": {

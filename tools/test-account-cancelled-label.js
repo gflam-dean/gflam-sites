@@ -42,16 +42,17 @@ function A(id) { return DB.venueplay_founding.filter(function (a) { return a.id 
 function V(id) { return DB.vp_venues.filter(function (v) { return v.id === id; })[0]; }
 function audits() { return (DB.vp_admin_audit || []).filter(function (r) { return r.action === 'account_status_cancelled'; }); }
 
-section('a) Stripe cancels for non-payment (Jolly Jess, Lizard Lounge): the account says cancelled, the venue is unchanged by the label');
+section('a) Stripe ends the plan for non-payment (Jolly Jess, Lizard Lounge): the account says ended_unpaid (a failed card, never "cancelled", row new-10), the venue is unchanged by the label');
 world([acct('J')], [venue('vj', 'J', { status: 'suspended', suspended_reason: 'nonpayment' })]);
 var w = webhook(deleted('sub_J', 'cus_J', { cancellation_details: { reason: 'payment_failed' } }));
 check('the webhook finishes (Stripe is answered)', w.ok === true, w);
-check('the account now says cancelled', A('J').status === 'cancelled', A('J'));
+check('the account now says ended_unpaid, not cancelled', A('J').status === 'ended_unpaid', A('J'));
 check('its subscription and customer ids are KEPT (the billing page, the restart quote and the prospect test read them)', A('J').stripe_subscription_id === 'sub_J' && A('J').stripe_customer_id === 'cus_J', A('J'));
 check('the venue is still off, and now ended after a failed card (existing behaviour, unchanged)', V('vj').status === 'suspended' && V('vj').suspended_reason === 'ended', V('vj'));
 var au = audits();
 check('one audit row, naming the account, the old label, the subscription and why Stripe ended it', au.length === 1 && au[0].target === 'account:J' && au[0].detail.from === 'card_on_file' && au[0].detail.subscription === 'sub_J' && au[0].detail.reason === 'payment_failed', au);
-check('a cancelled account is still a customer, not a prospect (vpaProspectSignedUp)', vpaProspectSignedUp(V('vj'), A('J')) === true);
+check('the audit row says what was written (to: ended_unpaid)', au.length === 1 && au[0].detail.to === 'ended_unpaid', au);
+check('an ended_unpaid account is still a customer, not a prospect (vpaProspectSignedUp)', vpaProspectSignedUp(V('vj'), A('J')) === true);
 
 section('b) asked to cancel (Wellshot, Praze, Average Joe): label flips when the subscription ends; the last night still plays');
 world([acct('W')], [venue('vw', 'W', { cancel_at_period_end: true })]);
@@ -59,6 +60,7 @@ w = webhook(deleted('sub_W', 'cus_W', { cancel_at_period_end: true }));
 check('the account says cancelled', w.ok === true && A('W').status === 'cancelled', A('W'));
 check('the venue keeps its last night (status active, marked ending): the label does not switch anything off', V('vw').status === 'active' && V('vw').suspended_reason === 'ending', V('vw'));
 check('the reason recorded is the owner asking', audits().length === 1 && audits()[0].detail.reason === 'cancellation_requested', audits());
+check('the audit row says what was written (to: cancelled)', audits().length === 1 && audits()[0].detail.to === 'cancelled', audits());
 
 section('c) the same event twice (Stripe retries): one change, one audit row, no error');
 world([acct('J')], [venue('vj', 'J')]);
@@ -119,6 +121,34 @@ check('the first delivery does not claim success', !!w.threw, w);
 w = webhook(ev);
 check('the retry finishes and the account says cancelled', w.ok === true && A('D').status === 'cancelled', [w, A('D')]);
 globalThis.fetch = _f0;
+
+section('k) row new-10: only a FAILED CARD with no request to cancel is ended_unpaid; every other ending still says cancelled');
+world([acct('S')], [venue('vs', 'S')]);
+w = webhook(deleted('sub_S', 'cus_S', { cancellation_details: { reason: 'payment_failed' } }));
+check('k1: a venue still on when Stripe gave up: the account says ended_unpaid', w.ok === true && A('S').status === 'ended_unpaid', A('S'));
+check('k1: and the venue gets the failed-card stamp as before (paused, bill owing)', V('vs').status === 'suspended' && V('vs').suspended_reason === 'ended' && !!V('vs').nonpayment_since, V('vs'));
+check('k1: its subscription and customer ids are KEPT (the restart quote reads them)', A('S').stripe_subscription_id === 'sub_S' && A('S').stripe_customer_id === 'cus_S', A('S'));
+var ev1 = deleted('sub_S', 'cus_S', { cancellation_details: { reason: 'payment_failed' } });
+w = webhook(ev1);
+check('k2: Stripe sends it again: still ended_unpaid, one audit row only (never flipped to cancelled)', w.ok === true && A('S').status === 'ended_unpaid' && audits().length === 1, audits());
+world([acct('Q')], [venue('vq', 'Q', { cancel_at_period_end: true })]);
+webhook(deleted('sub_Q', 'cus_Q', { cancel_at_period_end: true, cancellation_details: { reason: 'payment_failed' } }));
+check('k3: the owner had asked to cancel (cancel_at_period_end), even with payment_failed: cancelled', A('Q').status === 'cancelled' && audits()[0].detail.to === 'cancelled', A('Q'));
+world([acct('X')], [venue('vx', 'X')]);
+webhook(deleted('sub_X', 'cus_X', { cancellation_details: { reason: 'payment_disputed' } }));
+check('k4: a chargeback (payment_disputed) is not a failed card: cancelled', A('X').status === 'cancelled', A('X'));
+world([acct('Y')], [venue('vy', 'Y')]);
+webhook(deleted('sub_Y', 'cus_Y', { cancellation_details: { reason: 'cancellation_requested' } }));
+check('k5: cancelled straight away on request: cancelled', A('Y').status === 'cancelled', A('Y'));
+world([acct('Z')], [venue('vz', 'Z')]);
+webhook({ id: 'evt_' + (++EV), type: 'customer.subscription.updated', data: { object: { id: 'sub_Z', customer: 'cus_Z', status: 'canceled', cancellation_details: { reason: 'payment_failed' } } } });
+check('k6: an UPDATED canceled event for a failed card: ended_unpaid too', A('Z').status === 'ended_unpaid', A('Z'));
+webhook(deleted('sub_Z', 'cus_Z', { cancellation_details: { reason: 'payment_failed' } }));
+check('k6: the deleted event that follows changes nothing (one audit row)', A('Z').status === 'ended_unpaid' && audits().length === 1, audits());
+world([acct('N')], [venue('vn', 'N')]);
+webhook(deleted('sub_N', 'cus_N', { cancellation_details: { reason: 'payment_failed' } }));
+check('k7: an ended_unpaid account reads exactly as cancelled did: still a customer, still "Card added" (the kept subscription id)',
+  vpaProspectSignedUp(V('vn'), A('N')) === true && vpaProspectCardOn(A('N')) === true, A('N'));
 
 section('j) the invoice line name (INBOX 804b): Stripe\'s product now reads "VenuePlan Membership"; receipts say it in plain words');
 var d1 = '1 Player x VenuePlan Membership (Monthly) (at $2.50 / month)';
