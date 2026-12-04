@@ -163,7 +163,7 @@ async function settle() { for (var i = 0; i < 60; i++) await null; }
     var VAR_RE = (/\n  var VP_TEST_SLUG_RE = [^\n]*\n/.exec(HQ) || [''])[0];
     var HQ2 = new Function('S', '$', 'workerGet', 'window',
       VAR_RE + 'var LEFT_REASONS = ["ended", "cancelled", "archived", "archived_cancelling"];\n' +
-      ['cxVenueId', 'isArchived', 'isTest', 'isTestAny', 'hideAsTest', 'venueById', 'hideAsTestId', 'loadTestFlags', 'testByName', 'isHouse', 'notCustomer', 'hasLeft', 'isCancelling',
+      ['cxVenueId', 'isArchived', 'isTest', 'isTestAny', 'hideAsTest', 'venueById', 'hideAsTestId', 'loadTestFlags', 'testByName', 'isHouse', 'notCustomer', 'isFailedCardEnding', 'hasLeft', 'isCancelling',
        'canBilling', 'billStateOf', 'billStateFromStripe', 'payWords', 'billLoadFor', 'renderStats'].map(function (n) { return lift(HQ, n); }).join('\n') + '\n' +
       'function isProspect(){ return false; } function renderBilling(){} function renderUsage(){}\n' +
       'return { payWords: payWords, billStateOf: billStateOf, loadTestFlags: loadTestFlags, renderStats: renderStats, testByName: testByName, notCustomer: notCustomer, isHouse: isHouse, isTest: isTest };');

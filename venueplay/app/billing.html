@@ -1911,7 +1911,7 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
     return (!st || st.state === "active" || st.games !== false) ? null : LEFT_TABS.slice();
   }
   var leftState = null;
-  function leftWords(st, d){
+  function leftWords(st, d, q){
     var kept = st.kept_until ? fmtDay(st.kept_until) : null;
     /* What the 90 days do (Dean, 5 Nov 2026, INBOX item 54): players' details and members' names go; the venue's own
        details and its draw history (amounts, dates, counts) are kept. */
@@ -1928,6 +1928,27 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
       return { title: "You cancelled your free month, so your games are off",
         text: "Nothing has been lost, and nothing was ever charged. Start again below and your games, members list, slides and draws are all just as you left them.",
         keep: keep, restart: true };
+    }
+    /* PAUSED, BILL OWING (Dean, 2 Dec 2026, INBOX 1032 + 1033): a card that failed until Stripe gave up. Never "cancelled"
+       or "ended": paused, with a bill owing. With the come-back on, the restart card below shows the bill and pays it
+       first (at any age: no last day); with it off, the way back is to call or email us, as for every venue today.
+       PAID ALREADY (review S3, 4 Dec 2026): an owner who pays the old bill on Stripe's own page is still paused (the venue
+       comes back from here at any age), so the state stays paused_bill_owing. Once the restart quote (q) is in and says
+       nothing is owing, the card stops saying "with a bill owing" and "Pay the bill below": just paused, come back below.
+       Never "nothing is owing": the quote decides that, and its own note says what it costs. Until the quote is in (or
+       if it fails), the words below stand. */
+    if (st.state === "paused_bill_owing"){
+      if (d && d.restart && q && q.can_restart && !q.already && !(q.owing && q.owing.count))
+        return { title: "Your games are paused",
+          text: "Nothing has been lost. Come back below, and your games, members list, slides and draws are all just as you left them.",
+          keep: keep, restart: true };
+      return d && d.restart
+        ? { title: "Your games are paused, with a bill owing",
+            text: "Nothing has been lost. Pay the bill below to come back, and your games, members list, slides and draws are all just as you left them.",
+            keep: keep, restart: true }
+        : { title: "Your games are paused, with a bill owing",
+            text: "Nothing has been lost. Your invoices, opt-ins, members list and draw history are still here. To pay the bill and come back, call us on 07 5228 3667 or email support@venueplay.com.au and we will switch it back on. " + SUPPORT_HOURS_LINE,
+            keep: keep };
     }
     if (d && d.restart && (st.state === "paused_prospect" || st.state === "cancelled")){
       return { title: st.state === "paused_prospect" ? "Your free month has ended, so your games are paused" : "Your games are off",
@@ -2002,7 +2023,7 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
       if (!left){ lc.hidden = true; lc.innerHTML = ""; }
       else {
         var w = leftWords(st, d);
-        lc.innerHTML = '<h2>' + esc(w.title) + '</h2><p>' + esc(w.text) + '</p>' +
+        lc.innerHTML = '<h2 id="leftCardTitle">' + esc(w.title) + '</h2><p id="leftCardText">' + esc(w.text) + '</p>' +
           (w.card ? '<div class="lcact"><a class="go" id="leftCardBtn" href="#" aria-disabled="true">Add your card</a></div>' : '') +
           /* THE COME-BACK SLOT (Dean, 5 Nov 2026, INBOX item 54 answer 3): the self-serve restart's one button and its words.
              Shown only when the restart is switched on (w.restart); otherwise hidden and the words above say how. */
@@ -2012,7 +2033,7 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
           '<p class="lckeep">' + esc(w.keep) + '</p>';
         lc.hidden = false;
         if (w.card) leftCardLink();
-        if (w.restart) leftRestart(d);
+        if (w.restart) leftRestart(d, st);
       }
     }
     // Open on Billing, once, whatever tab was open last time (Dean: "fine with Billing first").
@@ -2161,10 +2182,15 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
       note.classList.add("err");
     }).catch(function(){ btn.disabled = false; btn.textContent = was; note.textContent = RESTART_UNCONFIRMED; note.classList.add("err"); });
   }
-  function leftRestart(d){
+  function leftRestart(d, st){
     var btn = $("leftRestartBtn"), note = $("leftRestartNote"); if (!btn || !note) return;
     var vid = restartVenueId(d);
     api("/account/restart-quote", { venue_id: vid }).then(function(q){
+      /* Paused with a bill owing, but the quote says nothing is owing now (paid on Stripe's page): the words follow the quote (review S3). */
+      if (st && st.state === "paused_bill_owing"){
+        var w2 = leftWords(st, d, q), h2 = $("leftCardTitle"), p2 = $("leftCardText");
+        if (h2) h2.textContent = w2.title; if (p2) p2.textContent = w2.text;
+      }
       var v = restartView(q);
       if (!v){ btn.parentNode.style.display = "none"; note.textContent = "Want to come back? Call us on 07 5228 3667 or email support@venueplay.com.au and we will switch it back on. " + SUPPORT_HOURS_LINE; return; }
       if (v.label){ btn.textContent = v.label; btn.disabled = false; btn.onclick = function(){ restartTap(btn, note, vid, load); }; }

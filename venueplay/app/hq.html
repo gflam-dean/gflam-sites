@@ -1980,7 +1980,7 @@
                     raffle:"Raffle", bingo:"Bingo", bingo90:"Bingo", members:"Members draw" };
   function formatLabel(f){ return FORMAT_NAME[f] || (f ? (f.charAt(0).toUpperCase()+f.slice(1)) : "Game"); }
 
-  function subLine(sub){
+  function subLine(sub, v){
     if(!sub) return '<span class="empty">No billing information.</span>';
     if(!sub.known) return '<span class="empty">'+esc(sub.why||"Subscription state is not available.")+'</span>';
     var s=sub.state||"unknown";
@@ -1988,12 +1988,12 @@
     // 11pm is not a useful sentence to anybody.
     var say = s==="active" ? "Paying, subscription active"
             : s==="trialing" ? "On trial"
-            : s==="past_due" ? "PAYMENT FAILED, subscription past due"
-            : s==="unpaid" ? "UNPAID, Stripe has given up retrying"
-            : s==="canceled" ? "Cancelled"
+            : s==="past_due" ? "Card payment failed, Stripe is trying again"
+            : s==="unpaid" ? "Paused, bill owing (Stripe has stopped trying the card)"
+            : s==="canceled" ? (isFailedCardEnding(v) ? "Paused, bill owing (the card failed, so Stripe ended the plan)" : "Cancelled")
             : s==="incomplete"||s==="incomplete_expired" ? "Never completed sign-up"
             : s;
-    var bad = (s==="past_due"||s==="unpaid"||s==="canceled"||s==="incomplete_expired");
+    var bad = (s==="past_due"||s==="unpaid"||s==="canceled"||s==="incomplete_expired") && !(s==="canceled" && isFailedCardEnding(v));
     var out='<b style="color:'+(bad?"var(--roll)":"inherit")+'">'+esc(say)+'</b>';
     if(sub.cancel_at_period_end) out+=' <span class="badge suspend">Cancelling</span>';
     if(sub.period_end) out+=' <span class="mono">'+(sub.cancel_at_period_end||s==="canceled"?"ends ":"renews ")+esc(sub.period_end)+'</span>';
@@ -2013,7 +2013,7 @@
       var n=res.nights||[];
       var html='<div style="padding:10px 4px 4px"><div class="lblk" style="margin:0 0 6px">'
              + esc((res.venue&&res.venue.name)||"Venue")+' &middot; billing</div>'
-             + '<div style="margin-bottom:12px">'+subLine(res.subscription)+'</div>'
+             + '<div style="margin-bottom:12px">'+subLine(res.subscription, venueById(id))+'</div>'
              + '<div class="lblk" style="margin:0 0 6px">What they have run</div>';
       if(!n.length){
         html+='<div class="empty">Nothing recorded. This venue has never run a night.</div>';
@@ -2563,13 +2563,24 @@
      still playing out its paid period (that is "Cancelling", still a customer), and NOT an unpaid
      one: Dean, 19 Oct 2026, "keep unpaid visible, those need chasing". */
   var LEFT_REASONS = ["ended", "cancelled", "archived", "archived_cancelling"];
+  /* PAUSED, BILL OWING (Dean, 2 Dec 2026, INBOX 1033): a card that failed until Stripe gave up has NOT left. It is "paused,
+     bill owing": never in Cancelled, never "Left" or "Ended", still on the Quiet list to chase. The same rule as the
+     billing Worker (vpaFailedCardEnding) and the Mac lists: ended, with the failed-card clock (nonpayment_since,
+     migration 233), and the owner had not asked to cancel. The venue list asks for the clock (vp-session COLS_233); a
+     database without it reads every venue as before. */
+  function isFailedCardEnding(v){
+    return !!(v && v.status==="suspended" && v.suspended_reason==="ended" && v.nonpayment_since && v.cancel_at_period_end!==true);
+  }
+  function isBillOwing(v){ return !!(v && v.status==="suspended" && (v.suspended_reason==="nonpayment" || isFailedCardEnding(v))); }
+  var BILL_OWING_WORDS = "Paused, bill owing";
   function hasLeft(v){
     if(!v) return false;
     if(isArchived(v)) return true;
+    if(isFailedCardEnding(v)) return false;
     if(v.status==="cancelled" || v.status==="ended" || v.status==="closed") return true;
     return v.status==="suspended" && LEFT_REASONS.indexOf(v.suspended_reason)>=0;
   }
-  // Reads the side-loaded map, never v.cancel_at_period_end: that column is not in listVenues.
+  // Reads the side-loaded map, never v.cancel_at_period_end: listVenues only asks for it since 4 Dec 2026 (COLS_233, best effort).
   function isCancelling(v){ return !!(S.cancelling && S.cancelling[v.id]); }
 
   /* WHAT STATE IS THIS VENUE IN, answered once for every screen that asks.
@@ -2590,7 +2601,7 @@
     if(isArchived(v)) return '<span class="badge suspend">Archived</span>';
     if(isCancelling(v)) return '<span class="badge suspend" title="They have cancelled. They keep playing until the end of their paid period or free trial, then it stops.">Cancelled</span>';
     if(v.status==="suspended") return '<span class="badge suspend">'
-      + (v.suspended_reason==="nonpayment"?"Unpaid":v.suspended_reason==="ended"?"Ended":"Paused")+'</span>';
+      + (isBillOwing(v)?BILL_OWING_WORDS:v.suspended_reason==="ended"?"Ended":"Paused")+'</span>';
     if(S.live && S.live[v.id]) return '<span class="badge live">Live now</span>';
     return '<span class="badge idle">Active</span>';
   }
@@ -4390,7 +4401,7 @@
      is in. Every action that was here before is inside the opened row. */
   function acctStatusOf(fid){
     var a=(S.acctStatus||{})[fid]; var bad=(S.healthBad||{})["account:"+fid];
-    if(bad) return { cls:"suspend", txt:"Payment failing" };
+    if(bad) return { cls:"suspend", txt:"Bill owing" };   // INBOX 1033: plain words, never a mark against them
     if(!a){
       // The list was never read: a staff login (not asked) shows no badge, a failed read says so.
       // Never "Card account" then, which would be a guess shown as a fact (18 Nov 2026 review).
@@ -4420,7 +4431,7 @@
     });
     return h+'</tbody></table></div>';
   }
-  function stateWordFor(v){ return v.suspended_reason==="nonpayment" ? "Unpaid" : (isArchived(v) ? "Archived" : (hasLeft(v) ? "Left" : "Paused")); }
+  function stateWordFor(v){ return isBillOwing(v) ? BILL_OWING_WORDS : (isArchived(v) ? "Archived" : (hasLeft(v) ? "Left" : "Paused")); }
   function grpRowHead(key, title, sub, badges, open, extra){
     return '<div class="grouphead grow" data-gtoggle="'+esc(key)+'" role="button" tabindex="0" aria-expanded="'+(open?'true':'false')+'">'+
       '<span class="gchev">'+(open?"&#9662;":"&#9656;")+'</span>'+
