@@ -43,7 +43,7 @@ Takes the heavy lock first (VP_WAIT_LOCK seconds to wait): one Chrome suite at a
 
     python3 tools/hq-tabs-in-chrome.test.py [--shots DIR]
 """
-import argparse, json, os, sys, time, urllib.parse
+import argparse, json, os, re, sys, time, urllib.parse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
@@ -146,6 +146,11 @@ def spread(rs, key):
 
 
 # Set up a prospect moved to Sales > Prospects (HQ menu, 18 Nov 2026): the Venues toolbar is the search, the filter and two buttons.
+# The Team tab's two tables, exactly (tools/test-account-manager.js section 11 holds the page to the same two lists), and what a
+# raw login id looks like: an Auth uuid, an email, an Australian mobile.
+TEAM_TABLES = [['Login', 'Role', ''], ['Name', 'Mailboxes it signs for', '']]
+UUID_OR_MOBILE = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|(?:\+?61\s?|0)4\d{2}\s?\d{3}\s?\d{3}', re.I)
+LOGIN_ID = re.compile(UUID_OR_MOBILE.pattern + r'|[^\s@<>]+@[^\s@<>]+\.[a-z]{2,}', re.I)
 TOOLS = ['#venueSearch', '#venueFilter', '#addVenueToggle', '.vtools a.btn.pink']
 # The four cards BY WHAT THEY ARE (data-stat, 4 Nov 2026), not by nth-child: a card added or reordered at the top of HQ
 # (the menu restructure is queued) must not turn a layout check red or point it at the wrong card.
@@ -442,7 +447,21 @@ try:
     ok('each row\'s buttons sit in one row', max(tops) <= 2, tops)
     shot(sid, 'quiet-desktop')
     pane(sid, 'team')
-    ok('Team shows no raw login ids', '…' not in (js(sid, 'document.getElementById("teamRows").innerText') or '') and js(sid, 'document.querySelectorAll("#paneTeam th").length') == 3)
+    # Since the account manager work (0888573eb, 2 Dec 2026) the Team tab holds TWO tables: the staff logins (#teamRows) and,
+    # under them, "Sending names (no login)" (#amTeam, vp-account-manager-hq.js, 3 headers of its own). The old pin, "#paneTeam th"
+    # == 3, counted both (6) and went red with nothing wrong. The rule stays the same: each table keeps exactly its own headers
+    # (a 4th column, such as a login id, is red), and no visible cell reads as a login id: a uuid, an email or a mobile, or a
+    # cut-off "…". The sending names table lists the mailboxes each name signs for (sending addresses, never logins), so an
+    # email is allowed there and nowhere else. Header text by textContent (innerText follows CSS). Mirrored without a browser,
+    # on the same code, in tools/test-account-manager.js section 11.
+    S.until(sid, '!!document.querySelector("#amTeam thead")', 10)
+    tm = js(sid, '(function(){var p=document.getElementById("paneTeam"), r=document.getElementById("teamRows"), a=document.getElementById("amTeam");'
+                 'return {heads:[].map.call(p.querySelectorAll("table"), function(t){return [].map.call(t.querySelectorAll("th"), function(h){return h.textContent.trim();});}),'
+                 'first:p.querySelector("table")===r.closest("table"), logins:r.innerText, names:a&&a.querySelector("tbody")?a.querySelector("tbody").innerText:""};})()') or {}
+    th = tm.get('heads') or []
+    ok('Team shows no raw login ids',
+       th == TEAM_TABLES and tm.get('first') is True and not LOGIN_ID.search(tm.get('logins') or '') and '…' not in (tm.get('logins') or '')
+       and not UUID_OR_MOBILE.search(tm.get('names') or ''), tm)
     # Edit name (Dean, 2 Nov 2026: "a capital D everywhere"): on your own row, asked on the page (never prompt()), saved by the Worker.
     ok('your own row has an Edit name button', js(sid, '!!document.querySelector("#teamRows button[data-nameadmin]")') is True)
     # An earlier step's on-page notice may still be up: vp-ask shows one dialog at a time and queues the next.
