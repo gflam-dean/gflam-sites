@@ -94,6 +94,32 @@ function termsFirst(r) { return r && r.status === 403 && r.body && r.body.code =
   show('the same venue once it has ticked: /session, /host/game, /host/bingo/draw and the members draw all go past the gate',
        !termsFirst(t1) && !termsFirst(t2) && !termsFirst(t3) && !termsFirst(t4) && DB.vp_sessions.length === 1, JSON.stringify([t1.body, t2.body, t3 && t3.body]).slice(0, 300));
 
+  print(''); print('A host\'s pub made by HQ (Add a pub for this host, Dean Q1 (b), builds/row-host-q1-3dec): its games start');
+  /* The row exactly as vphAdminVenueShell makes a REAL shell: terms_required is VPH_SHELL_TERMS_REQUIRED, read from the
+     billing Worker's own source, so this goes red the moment that line holds host pubs again. No owner, no tick. */
+  var API = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
+  var shellLine = /\n\s*terms_required: b\.real \? VPH_SHELL_TERMS_REQUIRED : false, compliance_accepted_at: null, compliance_accepted_by: null \};/.test(API);
+  var cm = /\nconst VPH_SHELL_TERMS_REQUIRED = (true|false);\n/.exec(API);
+  show('the billing Worker makes a real shell with terms_required = VPH_SHELL_TERMS_REQUIRED and no tick (the line this reads)', shellLine && !!cm, cm && cm[0]);
+  var SHELL = '99999999-9999-4999-8999-999999999999', SESS_SHELL = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  var hostShell = function () {
+    world(false);
+    DB.vp_venues.push({ id: SHELL, name: 'The Shell Tavern', slug: 'the-shell-tavern', status: 'active', au_state: 'QLD', entity_type: 'for_profit',
+      host_account_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', founding_id: null, group_id: null, paid_entry_enabled: false,
+      terms_required: !!cm && cm[1] === 'true', compliance_accepted_at: null, compliance_accepted_by: null, max_players: 10, timezone: 'Australia/Brisbane' });
+    DB.vp_sessions.push({ id: SESS_SHELL, venue_id: SHELL, status: 'lobby', join_code: 'SHELLX', plan_cap_at_start: 10 });
+  };
+  var hs = [];
+  for (var hi = 0; hi < 2; hi++) { hostShell(); hs.push(await call(handleHostGame, { session_id: SESS_SHELL, format: ['trivia', 'musical'][hi] })); hs[hi].read = ORDER.join(',').indexOf('staff,terms') === 0; }
+  show('a REAL host shell with nobody to tick: /host/game trivia and musical bingo go past the gate (no terms_first)',
+       !!cm && hs[0].read && hs[1].read && !termsFirst(hs[0]) && hs[0].status !== 403 && !termsFirst(hs[1]) && hs[1].status !== 403, JSON.stringify([hs[0].body, hs[1].body]).slice(0, 300));
+  hostShell(); DB.vp_sessions = DB.vp_sessions.filter(function (x) { return x.venue_id !== SHELL; });
+  var hcs = await call(handleCreateSession, { venue_id: SHELL, format: 'trivia' });
+  show('...and /session (Open lobby) opens there', !!cm && !termsFirst(hcs) && DB.vp_sessions.some(function (x) { return x.venue_id === SHELL; }), JSON.stringify(hcs.body).slice(0, 200));
+  world(false);
+  var still = await call(handleHostGame, { session_id: SESS_HELD, format: 'trivia' });
+  show('...while a venue HQ set up as a prospect (terms_required true, no tick) is still refused: the gate itself is unchanged', termsFirst(still), JSON.stringify(still.body));
+
   print(''); print('The column, before and around migration 122');
   world(false); MIG = 'missing';
   var g1 = await call(handleHostGame, { session_id: SESS_HELD, format: 'trivia' });
