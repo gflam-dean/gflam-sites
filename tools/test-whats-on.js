@@ -342,5 +342,21 @@ var CSS = window.VPWhatsOnCSS || '';
 ok('the TV never clamps or ellipsises a word: no line clamp and no text-overflow in the What\'s on look', CSS.length > 2000 && !/line-clamp/.test(CSS) && !/text-overflow/.test(CSS), CSS.length);
 ok('the look is ONE copy: tv.html no longer carries the .wo- rules, loads vp-whatson-css.js in the head before vp-oldtv.js, and billing.html loads it for the preview', !/\.wo-tiles|\.wb-side|\.wo-row\{/.test(TVS) && TVS.indexOf('/app/vp-whatson-css.js') > 0 && TVS.indexOf('/app/vp-whatson-css.js') < TVS.indexOf('/app/vp-oldtv.js') && /vp-whatson-css\.js/.test(readFile('venueplay/app/billing.html')));
 
+/* INBOX 1135 (Dean, 5 Dec 2026): a card that starts with a time ('Sundays / 2pm / Barefoot bowls') drew '2pm' in the big
+   condensed headline font, far bigger than the other cards' titles. A start time is the title's own font, weight and size,
+   in every layout, read from the one copy of the look (and the shrink floor is the title's too). */
+var woRule = function (sel) {
+  var m = CSS.split('\n').filter(function (l) { return l.indexOf(sel + '{') === 0 || l.indexOf(',' + sel + '{') !== -1 || l.indexOf(sel + ',') === 0; });
+  var o = {}; m.forEach(function (l) { l.replace(/^[^{]*\{|\}$/g, '').split(';').forEach(function (d) { var k = d.split(':')[0]; if (k) o[k.trim()] = d.slice(d.indexOf(':') + 1).trim(); }); });
+  return o;
+};
+var woT = woRule('.wo-time'), woB = woRule('.wo-what b'), woI = woRule('.wo-itt'), woIB = woRule('.wo-itw b');
+ok('a start time is set in the title\'s font and weight, never the condensed headline font (single cards and the times down a night\'s column)', woT['font-family'] === woB['font-family'] && woT['font-weight'] === woB['font-weight'] && woI['font-family'] === woIB['font-family'] && woI['font-weight'] === woIB['font-weight'] && !/Anton/.test(woT['font-family'] + woI['font-family']), JSON.stringify([woT, woB, woI['font-family'], woIB['font-family']]));
+var woSizes = ['', '.wo-tiles.wo-n1 ', '.wo-tiles.wo-n2 ', '.wo-tiles.wo-n3 ', '.wo-tiles.wo-n4 ', '.wo-tiles.wo-n5 ', '.wb-side ', '.wo-bl .wb-side ', '.wo-bxl .wb-side '].map(function (pre) {
+  return pre + (woRule(pre + '.wo-time')['font-size'] || '?') + ' / ' + (woRule(pre + '.wo-what b')['font-size'] || '?');
+});
+ok('in every layout (1 to 5 tiles, the poster lists) a start time is no bigger and no smaller than the titles on the other cards', woSizes.every(function (x) { var p = x.split(' / '); var t = p[0].split(' ').pop(); return t !== '?' && t === p[1]; }), woSizes.join(' | '));
+ok('when the wall shrinks to fit, a start time stops at the same floor as a title', /\[".wo-time", 1\.8\]/.test(readFile('venueplay/app/vp-whatson.js')) && /\[".wo-what b", 1\.8\]/.test(readFile('venueplay/app/vp-whatson.js')));
+
 print('\n' + (bad ? bad + ' FAILED, ' + ran + ' run' : 'ALL ' + ran + ' CHECKS PASSED'));
 if (bad) throw new Error(bad + ' failed');

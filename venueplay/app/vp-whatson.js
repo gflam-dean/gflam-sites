@@ -393,7 +393,7 @@
      fit at the floors is marked data-wo-over="1" and fit() counts it: the editor says so in words before it can ever
      reach a TV ("This is too long for the TV, try under N characters"). Sizes are written as plain pixels on the words,
      so an older TV that cannot do container units reads them too. Skips a wall not laid out yet. */
-  var FLOORS = [[".wo-what b", 1.8], [".wo-what i", 1.3], [".wo-time", 2], [".wo-day", 1.2], [".wo-itw b", 1.5], [".wo-itw i", 1.15], [".wo-itt", 1.5], [".wb-title", 1.7], [".wb-when", 1.5]];
+  var FLOORS = [[".wo-what b", 1.8], [".wo-what i", 1.3], [".wo-time", 1.8], [".wo-day", 1.2], [".wo-itw b", 1.5], [".wo-itw i", 1.15], [".wo-itt", 1.5], [".wb-title", 1.7], [".wb-when", 1.5]];
   var WORDS = ".wo-what b, .wo-what i, .wo-time, .wo-day, .wo-itw b, .wo-itw i, .wo-itt, .wb-title, .wb-when";
   function spill(wall) {
     var i, els, r;
