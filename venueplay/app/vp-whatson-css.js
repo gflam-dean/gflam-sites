@@ -11,8 +11,11 @@
    A tile is never an empty grey box: a soft lift in the colour and a thin pink to gold line along its top, so a night with
    no poster still looks finished. No day is ghosted behind the words (Dean disliked it, 14 Nov 2026, INBOX 420 and 431). A start time is set in the
    title's own font at the title's own size in every layout, never the big condensed headline font (Dean, 5 Dec 2026,
-   INBOX 1135: '2pm' stood far bigger than the other cards' titles). Sizes are plain cqw (a share of the
-   wall's width) so an older TV can work them out.
+   INBOX 1135: '2pm' stood far bigger than the other cards' titles). The title's font is wider than the old condensed one, so
+   the time column beside the titles (the poster side lists, 14 / 18.5 / 19cqw) is wide enough for '11am to 3pm' on one
+   line, taken from the title column beside it (the row is no wider), and a longer time ('10:30am to 12:30pm') wraps at
+   its spaces to a second line at the same size instead of shrinking the whole wall (5 Dec 2026). Sizes are plain cqw
+   (a share of the wall's width) so an older TV can work them out.
    The first rule is the editor's preview stage: the TV's safe box at its real size, scaled to fit the page.
    ES5. tools/test-whats-on.js and tools/whats-on-in-chrome.test.py check it. */
 (function (root) {
@@ -30,12 +33,12 @@
     '.wo-head{font-family:"Anton",sans-serif;text-transform:uppercase;font-size:clamp(28px,4.2cqw,80px);line-height:1;color:#fff}',
     '.wo-kick,.wo-head{white-space:nowrap}',
     '.wo-list{display:flex;flex-direction:column;gap:1cqw;margin-top:1.8cqw;width:91cqw;flex:1;min-height:0}',
-    '.wo-row{position:relative;flex:1 1 auto;display:grid;grid-template-columns:19cqw minmax(0,1fr);align-items:center;gap:2.4cqw;padding:.8cqw 2.6cqw;border-radius:1.1cqw;background:#1A1A1F;text-align:left;overflow:hidden}',
+    '.wo-row{position:relative;flex:1 1 auto;display:grid;grid-template-columns:22cqw minmax(0,1fr);align-items:center;gap:2.4cqw;padding:.8cqw 2.6cqw;border-radius:1.1cqw;background:#1A1A1F;text-align:left;overflow:hidden}',
     '.wo-row.tonight::before{content:"";position:absolute;left:0;top:0;bottom:0;width:6px;background:#FF1F8E}',
     '.wo-when2{display:flex;flex-direction:column;gap:.3cqw;min-width:0;position:relative;z-index:1}',
     '.wo-day{font-family:"Hanken Grotesk",sans-serif;font-weight:700;font-size:1.7cqw;color:#C9C9D2;white-space:nowrap}',
     '.wo-row.tonight .wo-day{color:#fff}',
-    '.wo-time{font-family:"Hanken Grotesk",sans-serif;font-weight:800;font-size:3.6cqw;color:#fff;line-height:1.08;white-space:nowrap}',
+    '.wo-time{font-family:"Hanken Grotesk",sans-serif;font-weight:800;font-size:3.6cqw;color:#fff;line-height:1.08;white-space:normal}',
     '.wo-what{min-width:0;position:relative;z-index:1}',
     '.wo-what b{display:block;font-family:"Hanken Grotesk",sans-serif;font-weight:800;font-size:3.6cqw;line-height:1.08;color:#fff;overflow-wrap:break-word}',
     '.wo-what i{display:block;font-style:normal;font-family:"Manrope",sans-serif;font-weight:600;font-size:1.9cqw;line-height:1.25;color:#C9C9D2;margin-top:.3cqw;overflow-wrap:break-word}',
@@ -101,21 +104,21 @@
     '.wb-side .wo-top{width:auto;padding-right:0;margin-right:12cqw}',
     '.wb-side .wo-top.k .wo-kick{font-size:clamp(11px,1.5cqw,28px)}',
     '.wb-side .wo-list{width:100%;gap:.8cqw;margin-top:1.6cqw}',
-    '.wb-side .wo-row{grid-template-columns:13cqw minmax(0,1fr);gap:1.6cqw;padding:.6cqw 1.8cqw;min-height:0}',
+    '.wb-side .wo-row{grid-template-columns:14cqw minmax(0,1fr);gap:1.6cqw;padding:.6cqw 1.8cqw;min-height:0}',
     '.wb-side .wo-day{font-size:1.4cqw}',
     '.wb-side .wo-time{font-size:2.3cqw}',
     '.wb-side .wo-what b{font-size:2.3cqw}',
     '.wb-side .wo-what i{font-size:1.35cqw}',
     '.wb-side .wo-row.multi .wo-itt{font-size:1.8cqw}.wb-side .wo-row.multi .wo-itw b{font-size:1.8cqw}.wb-side .wo-row.multi .wo-itw i{font-size:1.2cqw}',
     '.wb-side .wo-row.multi .wo-its{row-gap:.3cqw;column-gap:1.2cqw}',
-    '.wo-bl .wb-side .wo-row{grid-template-columns:16cqw minmax(0,1fr)}',
+    '.wo-bl .wb-side .wo-row{grid-template-columns:18.5cqw minmax(0,1fr)}',
     '.wo-bl .wb-side .wo-day{font-size:1.9cqw}',
     '.wo-bl .wb-side .wo-time{font-size:3cqw}',
     '.wo-bl .wb-side .wo-what b{font-size:3cqw}',
     '.wo-bl .wb-side .wo-what i{font-size:2cqw}',
     '.wo-bl .wb-side .wo-row.multi .wo-itt{font-size:2.6cqw}.wo-bl .wb-side .wo-row.multi .wo-itw b{font-size:2.6cqw}.wo-bl .wb-side .wo-row.multi .wo-itw i{font-size:1.6cqw}',
     '.wo-bxl .wb-side .wo-list{margin-top:4.4cqw;display:grid;grid-auto-rows:1fr;gap:1.4cqw;flex:none;align-content:start}',
-    '.wo-bxl .wb-side .wo-row{min-height:13.5cqw;grid-template-columns:15cqw minmax(0,1fr);padding:1.2cqw 1.8cqw}',
+    '.wo-bxl .wb-side .wo-row{min-height:13.5cqw;grid-template-columns:19cqw minmax(0,1fr);padding:1.2cqw 1.8cqw}',
     '.wo-bxl .wb-side .wo-day{font-size:1.8cqw}',
     '.wo-bxl .wb-side .wo-time{font-size:3.1cqw}',
     '.wo-bxl .wb-side .wo-what b{font-size:3.1cqw}',

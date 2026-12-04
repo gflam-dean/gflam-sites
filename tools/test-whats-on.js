@@ -367,5 +367,26 @@ var woCol = ['.wo-tiles.wo-n1 ', '.wo-tiles.wo-n2 ', '.wo-tiles.wo-n3 ', '.wo-ti
 ok('on a night with several things, each time down the column is the same size as the title beside it, in every layout', woCol.every(function (x) { var p = x.split(' / '); var t = p[0].split(' ').pop(); return t !== '?' && t === p[1]; }), woCol.join(' | '));
 ok('when the wall shrinks to fit, a start time stops at the same floor as a title', /\[".wo-time", 1\.8\]/.test(readFile('venueplay/app/vp-whatson.js')) && /\[".wo-what b", 1\.8\]/.test(readFile('venueplay/app/vp-whatson.js')));
 
+/* THE TIME COLUMN IS WIDE ENOUGH FOR THE TITLE'S FONT (5 Dec 2026, review of INBOX 1135). Hanken Grotesk 800 is wider than
+   Anton, so the columns sized for Anton made fit() shrink a whole wall for '11am to 3pm'. A WIDTH MODEL, stated so it can
+   be argued with: Hanken Grotesk 800 advances about 0.58em for a digit or lowercase letter and about 0.26em for a space or
+   a colon (Anton was about 0.42em / 0.20em). The times are the real formatter's (whenParts): the longest it can make is
+   'h:mmam to h:mmpm' (18 characters); free text never reaches the time. The space each time has: the poster side lists'
+   grid column; a tile's own inner width (91cqw wall less gaps and padding: 1 tile 85.4, 2 39.2, 3 23.8, 4 40.4, 5 25.0
+   on top). A time wraps only at its spaces, at the same size. */
+var woCols = ['', '.wb-side ', '.wo-bl .wb-side ', '.wo-bxl .wb-side '].map(function (pre) { return (woRule(pre + '.wo-row')['grid-template-columns'] || '?').split(' ')[0]; });
+ok('the time column beside the titles is 22 / 14 / 18.5 / 19cqw (default, poster side lists m / l / xl), each taken from the title column beside it (minmax(0,1fr)), so a row is no wider', woCols.join() === '22cqw,14cqw,18.5cqw,19cqw' && ['', '.wb-side ', '.wo-bl .wb-side ', '.wo-bxl .wb-side '].every(function (pre) { return / minmax\(0,1fr\)$/.test(woRule(pre + '.wo-row')['grid-template-columns'] || ''); }), woCols.join());
+ok('a long time wraps at its spaces at the same size instead of shrinking the wall (no nowrap on .wo-time, and no break inside "12:30pm")', woT['white-space'] === 'normal' && !woT['word-break'] && !woT['overflow-wrap'], JSON.stringify(woT));
+var woEm = function (s) { var e = 0; for (var i = 0; i < s.length; i++) e += /[ :]/.test(s.charAt(i)) ? 0.26 : 0.58; return e; };
+var woTimes = [['14:00', ''], ['18:30', ''], ['14:00', '2pm to 6pm'], ['11:00', '11am to 3pm'], ['19:30', '7:30pm till late'], ['11:30', '11:30am to close'], ['10:30', '10:30am - 12:30pm']].map(function (x) { return W.whenParts({ start: x[0], line: x[1] }).time; });
+var woLay = ['', '.wb-side ', '.wo-bl .wb-side ', '.wo-bxl .wb-side '].map(function (pre, i) { return [pre, parseFloat(woCols[i]), parseFloat(woRule(pre + '.wo-what b')['font-size'])]; });   // the columns as the CSS has them
+var woOne = woLay.map(function (l) { return l[0] + ['2pm to 6pm', '11am to 3pm'].map(function (s) { return (woEm(s) * l[2] * 1.04).toFixed(1); }).join('/') + ' in ' + l[1]; });
+ok('by the width model, "2pm to 6pm" and "11am to 3pm" sit on ONE line at the title\'s size in each time column, with 4% to spare', woTimes.join('|') === '2pm|6:30pm|2pm to 6pm|11am to 3pm|7:30pm to late|11:30am to close|10:30am to 12:30pm' && woLay.every(function (l) { return woEm('11am to 3pm') * l[2] * 1.04 <= l[1] && woEm('2pm to 6pm') * l[2] * 1.04 <= l[1]; }), woTimes.join('|') + ' :: ' + woOne.join(' | '));
+var woAll = woLay.concat([['.wo-tiles.wo-n1 ', 85.4], ['.wo-tiles.wo-n2 ', 39.2], ['.wo-tiles.wo-n3 ', 23.8], ['.wo-tiles.wo-n4 ', 40.4], ['.wo-tiles.wo-n5 ', 25.0]].map(function (l) { return [l[0], l[1], parseFloat(woRule(l[0] + '.wo-what b')['font-size'])]; }));
+var woWrap = function (s, size, col) { var w = s.split(' '), out = [], cur = ''; w.forEach(function (x) { var t = cur ? cur + ' ' + x : x; if (cur && woEm(t) * size > col) { out.push(cur); cur = x; } else cur = t; }); out.push(cur); return out; };
+var woMiss = [];
+woAll.forEach(function (l) { woTimes.forEach(function (s) { var ln = woWrap(s, l[2], l[1]); ln.forEach(function (x) { if (!(woEm(x) * l[2] <= l[1])) woMiss.push(l[0] + s + ' (' + x + ' ' + (woEm(x) * l[2]).toFixed(1) + ' > ' + l[1] + ')'); }); if (ln.length > 3) woMiss.push(l[0] + s + ' ' + ln.length + ' lines'); }); });
+ok('by the width model, every time the formatter can make (2pm, 6:30pm, 2pm to 6pm, 11am to 3pm, 7:30pm to late, 11:30am to close, 10:30am to 12:30pm) fits its column or tile in all 9 layouts at the title\'s size, wrapping at spaces (3 lines at most), so the time never makes fit() shrink the wall', woAll.length === 9 && woAll.every(function (l) { return l[2] > 0; }) && !woMiss.length, woMiss.join(' | ') || woAll.map(function (l) { return l[0] + l[2]; }).join(' '));
+
 print('\n' + (bad ? bad + ' FAILED, ' + ran + ' run' : 'ALL ' + ran + ' CHECKS PASSED'));
 if (bad) throw new Error(bad + ' failed');

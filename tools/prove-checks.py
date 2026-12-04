@@ -28266,6 +28266,20 @@ MUTATIONS = [
     ('test-whats-on.js', 'venueplay/app/vp-whatson-css.js',
      ".wo-tiles.wo-n3 .wo-itt{font-size:3.2cqw}", ".wo-tiles.wo-n3 .wo-itt{font-size:4.4cqw}",
      'on a three-card slide a night\'s times are bigger than the titles beside them again'),
+    # 5 Dec 2026 (review of INBOX 1135): the time column is wide enough for the title's font, and a long time wraps instead
+    # of shrinking the wall. Each hand-broken red on the desk (jsc); UNPROVEN by prove-checks: owed until main posts LIVE.
+    ('test-whats-on.js', 'venueplay/app/vp-whatson-css.js',
+     "'.wb-side .wo-row{grid-template-columns:14cqw", "'.wb-side .wo-row{grid-template-columns:13cqw",
+     'the poster side list\'s time column is back to its Anton width, so "11am to 3pm" shrinks the whole wall'),
+    ('test-whats-on.js', 'venueplay/app/vp-whatson-css.js',
+     "line-height:1.08;white-space:normal}", "line-height:1.08;white-space:nowrap}",
+     'a long time on a What\'s on card can no longer wrap, so "10:30am to 12:30pm" shrinks the whole wall'),
+    ('test-whats-on.js', 'venueplay/app/vp-whatson-css.js',
+     "grid-template-columns:19cqw minmax(0,1fr);padding:1.2cqw", "grid-template-columns:18cqw minmax(0,1fr);padding:1.2cqw",
+     'the big poster side list\'s time column is too narrow for "11am to 3pm" on one line'),
+    ('test-whats-on.js', 'venueplay/app/vp-whatson-css.js',
+     "'.wo-tiles.wo-n3 .wo-what b{font-size:5.2cqw}'", "'.wo-tiles.wo-n3 .wo-what b{font-size:8.6cqw}'",
+     'on a three-card slide the title (and so the time) size no longer lets every time fit its tile'),
     # INBOX 431 (17 Nov 2026): no day ghosted behind the What's on words (Dean disliked it, 14 Nov).
     ('test-whats-on.js', 'venueplay/app/vp-whatson-css.js',
      "    '.wo-tiles.wo-n3 .wo-day{font-size:2.6cqw}',",
