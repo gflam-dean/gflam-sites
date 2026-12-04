@@ -239,6 +239,12 @@ def judge(m, offer):
             ok_first = {mgr, mgr.split(' ')[0]} if mgr else {TEAM}
             if not so or so[0] not in ok_first:
                 reasons.append('signed "%s" but the account manager is %s' % (' / '.join(so) or '(nothing)', mgr or '(not set: "the venueplay team")'))
+            # INBOX 1119 (3): the From line is the same voice. "<first> at venueplay" must be the manager; no manager (or Dean) = plain
+            # "venueplay". Only judged where the renderer handed the From over (a Mac message has none).
+            fm = re.match(r'\s*([^<]*?)\s+at venueplay\s*<', m.get('from') or '')
+            want_from = mgr.split(' ')[0] if mgr and mgr.split(' ')[0].lower() != 'dean' else ''   # Dean is never on a From line
+            if m.get('from') and (fm.group(1) if fm else '') != want_from:
+                reasons.append('From "%s" but the account manager is %s' % (m.get('from'), mgr or '(not set: plain "venueplay")'))
     elif srule == 'none':
         names = [n for n in MANAGERS if re.search(r'\b%s\b' % n, text) and n not in (m.get('venue') or '')]
         found['signer'] = '(names nobody)' if not names else ', '.join(names)
@@ -322,6 +328,10 @@ def render_worker(tree, now):
             # review MUST 1 (Dean 1039(3), the words page): every prospect email is signed by the account manager (the sample's
             # sender is its account manager); only the website self sign-up has none ("the venueplay team")
             m['signer_rule'], m['manager'] = 'account_manager', s.get('sender_name', '')
+            if 'manager_is' in m:
+                # INBOX 1119 (3): a venue set up by one person (set_up_by) whose account manager is another (manager_is; '' = Dean,
+                # signed "the venueplay team"): judged against the MANAGER, never the setup's sender
+                m['manager'] = m['manager_is']
         if m['id'] == 'hq_welcome':
             # INBOX 1113 (4) / 1118: the HQ setup's own welcome is for a venue the setup has just made: no account manager can be
             # set yet, so it is judged against "the venueplay team". The account manager case is hq_welcome_resend (a venue

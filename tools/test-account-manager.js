@@ -408,5 +408,75 @@ var SQL248 = readFile('venueplay-backend/supabase/venueplay-248-account-managers
   check('no new field (INBOX 1118): Set up a prospect has no Account manager choice, and the setup reads no manager_id',
     setupSrc.length > 1000 && setupSrc.indexOf('manager_id') === -1 && HQ_HTML.indexOf('ppManager') === -1 && /vpaAmSenderForVenue\(env, venue\.id\)/.test(setupSrc), setupSrc.length);
 
+  section('12. One voice: the sign-in link email, the day-3 email, the card reminders and the cancelled-month note are signed by the account manager too (INBOX 1119 (3))');
+  amWorld();
+  await addName(ADMIN, 'Harry Finch', 'harry@venueplayhq.com.au');
+  await addName(ADMIN, 'Kayla Prentice', 'kayla@venueplayhq.com.au');
+  var H2 = DB.vp_hq_team_names.filter(function (x) { return x.display_name === 'Harry Finch'; })[0].id;
+  var K2 = DB.vp_hq_team_names.filter(function (x) { return x.display_name === 'Kayla Prentice'; })[0].id;
+  var SETUPS = { Kayla: ['Kayla Prentice', 'kayla@venueplay.com.au'], Harry: ['Harry Finch', 'harry@venueplay.com.au'], Dean: ['Dean Tindale', 'dean@venueplay.com.au'] };
+  var vid2 = function (n) { return (DB.vp_venues.filter(function (x) { return x.name === n; })[0] || {}).id; };
+  var PLAIN = 'venueplay <hello@send.venueplay.com.au>';
+  var at = function (f) { return f ? f + ' at venueplay <hello@send.venueplay.com.au>' : PLAIN; };
+  for (var sk in SETUPS) {
+    r = await setUp({ name: 'Voice ' + sk + ' Hotel', sender_name: SETUPS[sk][0], sender_email: SETUPS[sk][1] }, true);
+    check('set-up by the autopilot from ' + sk + '\'s mailbox', r.status === 200, r.body);
+  }
+  var own = { Kayla: 'Kayla', Harry: 'Harry', Dean: null };   // who signs when no manager counts: the setup's sender, Dean = plain
+  var CASES = [['Harry set', H2, function () { return 'Harry'; }], ['Kayla set', K2, function () { return 'Kayla'; }], ['Dean set', ADMIN, function () { return null; }],
+               ['not set', null, function (sk) { return own[sk]; }]];
+  for (var ci = 0; ci < CASES.length; ci++) {
+    for (var sk2 in SETUPS) {
+      var v2 = vid2('Voice ' + sk2 + ' Hotel');
+      if (CASES[ci][1]) await setAm(ADMIN, v2, CASES[ci][1]); else DB.vp_account_managers = DB.vp_account_managers.filter(function (x) { return x.venue_id !== v2; });
+      var vo = await vpaProspectVoice(ENV, v2), want = CASES[ci][2](sk2);
+      check('manager ' + CASES[ci][0] + ', set up by ' + sk2 + ': From "' + at(want) + '", signed ' + (want || 'the venueplay team') + (want === null ? ' (never Dean)' : ''),
+        vo.from === at(want) && vo.name === want && !/Dean/.test(vo.from), vo);
+    }
+  }
+  // the manager LEFT the team (switched off) / the choice cannot be read: the setup's sender, as before; never a guess, never Dean
+  for (var sk3 in SETUPS) {
+    var v3 = vid2('Voice ' + sk3 + ' Hotel');
+    await setAm(ADMIN, v3, H2);
+    await call('/admin/team-name', { id: H2, active: false }, AS(ADMIN));
+    var vl = await vpaProspectVoice(ENV, v3);
+    await call('/admin/team-name', { id: H2, active: true }, AS(ADMIN));
+    check('manager Harry has LEFT the team, set up by ' + sk3 + ': the setup\'s sender (' + (own[sk3] || 'plain venueplay') + ')', vl.from === at(own[sk3]) && vl.name === own[sk3], vl);
+    FAIL = { 'vp_account_managers:GET': 50 };
+    var vf = await vpaProspectVoice(ENV, v3);
+    FAIL = {};
+    check('the choice cannot be read, set up by ' + sk3 + ': the setup\'s sender (' + (own[sk3] || 'plain venueplay') + ')', vf.from === at(own[sk3]) && vf.name === own[sk3], vf);
+  }
+  // signed up (a card on file): plain venueplay for good, whoever the manager is
+  var vk = vid2('Voice Kayla Hotel'), vrow = DB.vp_venues.filter(function (x) { return x.id === vk; })[0];
+  await setAm(ADMIN, vk, H2);
+  var fdg = DB.venueplay_founding.filter(function (f) { return f.id === vrow.founding_id; })[0];
+  var was = fdg && fdg.status; if (fdg) fdg.status = 'card_on_file';
+  var vc = await vpaProspectVoice(ENV, vk);
+  if (fdg) fdg.status = was;
+  check('a venue with a card on file: plain "venueplay" even with Harry as its manager (the switch-over is unchanged)', !!fdg && vc.from === PLAIN && vc.name === null, [vc, !!fdg]);
+  // THROUGH THE REAL EMAILS: HQ's "Send them a new sign-in link" and the day-3 email, venue set up by Kayla, manager Harry
+  await setAm(ADMIN, vk, H2);
+  var st = DB.vp_venue_staff.filter(function (x) { return x.venue_id === vk; })[0];
+  sent.length = 0;
+  var sl = await vpaSendSigninLink(ENV, st && st.auth_user_id, vk, { hq: true });
+  var se = sent[sent.length - 1] || {};
+  check('HQ\'s sign-in link email to a venue set up by Kayla whose manager is Harry: From "Harry at venueplay", signed "Cheers, Harry, the venueplay team"',
+    sl && sl.ok && se.from === at('Harry') && signed(se).indexOf('Cheers,<br>Harry<br>the venueplay team') === 0 && signed(se).indexOf('Kayla') === -1, [sl, se.from]);
+  sent.length = 0;
+  var sn = await vpaSendSigninLink(ENV, st && st.auth_user_id, vk, { hqCap: true, nudge: 'Hi Sam,\n\nHere is your link again.\n\nCheers,\nKayla', subject: 'Your venueplay sign-in link' });
+  var sd = sent[sent.length - 1] || {};
+  check('...and the day-3 email: From "Harry at venueplay", its "Cheers," line rewritten to Harry (never the setup\'s Kayla)',
+    sn && sn.ok && sd.from === at('Harry') && /Cheers,[\s\S]{0,40}Harry/.test(String(sd.html)) && !/Cheers,[\s\S]{0,60}Kayla/.test(String(sd.html)), [sn, sd.from]);
+  await setAm(ADMIN, vk, ADMIN);
+  sent.length = 0;
+  await vpaSendSigninLink(ENV, st && st.auth_user_id, vk, { hq: true });
+  var sdn = sent[sent.length - 1] || {};
+  check('...and with Dean as the manager: plain "venueplay", signed "the venueplay team", no Dean and no Kayla in the sign-off (the venue is called Voice Kayla Hotel)',
+    sdn.from === PLAIN && signed(sdn).indexOf('Cheers,<br>the venueplay team') === 0 && !/Dean|Kayla/.test(signed(sdn)), sdn.from);
+  var VSRC = lift(WSRC, 'vpaProspectVoice');
+  check('vpaProspectVoice reads the account manager (vpaAmSenderForVenue) before the setup\'s sender, after the signed-up switch-over',
+    VSRC.indexOf('vpaAmSenderForVenue(env, venueId)') > VSRC.indexOf('vpaProspectSignedUp(') && VSRC.indexOf('vpaAmSenderForVenue(env, venueId)') < VSRC.indexOf("action=eq.prospect_set_up"), VSRC.length);
+
   print(''); print(ran + ' checks, ' + bad + ' failed');
 })().catch(function (e) { print('FAIL crashed: ' + e + '\n' + (e && e.stack)); });

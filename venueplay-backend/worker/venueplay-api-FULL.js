@@ -10652,8 +10652,12 @@ async function vpaProspectVoice(env, venueId) {
     if (vpaProspectSignedUp(v, fr && fr[0])) return plain;
     const pr = await vpaSelect(env, 'vp_prospects', 'venue_id=eq.' + id + '&select=venue_id&limit=1');
     if (!pr || !pr[0]) return plain;
-    let s = {};
-    const au = await vpaSelect(env, 'vp_admin_audit', 'target=eq.' + encodeURIComponent('venue:' + venueId) + '&action=eq.prospect_set_up&select=detail,created_at&order=created_at.desc&limit=1');
+    /* THE ACCOUNT MANAGER FIRST (INBOX 1119 (3), review S2 of process-ready-5b): the same rule as Resend welcome. Set = that
+       person (Dean's name or mailbox = plain "venueplay", never Dean); not set, left the team or a failed read = the setup's sender. */
+    const am = (typeof vpaAmSenderForVenue === 'function') ? await vpaAmSenderForVenue(env, venueId) : { set: false, sender: {} };   // a suite that lifts this alone has no helper
+    let s = am.set ? am.sender : {};
+    if (am.set && !s.name) return plain;
+    const au = am.set ? null : await vpaSelect(env, 'vp_admin_audit', 'target=eq.' + encodeURIComponent('venue:' + venueId) + '&action=eq.prospect_set_up&select=detail,created_at&order=created_at.desc&limit=1');
     const d = (au && au[0] && au[0].detail && typeof au[0].detail === 'object') ? au[0].detail : null;
     if (d) s = vpaProspectSender(d.sender_name, d.sender_email);
     if (s.error || !s.name) {

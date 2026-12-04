@@ -88,6 +88,16 @@ check('the account manager signing by first name ("Harry / the venueplay team") 
 check('Dean signing when DEAN is the account manager: PASS ("Dean / the venueplay team" on a welcome)', reasons(dict(am, id='hq_welcome', text='Hi,' + SIG % 'Dean\nthe venueplay team')) == [], '')
 check('a welcome signed "the venueplay team" when Harry is the account manager: FAIL (review MUST 1)',
       reasons(dict(am, id='hq_welcome', manager='Harry Finch')) == ['signed "the venueplay team" but the account manager is Harry Finch'], reasons(dict(am, id='hq_welcome', manager='Harry Finch')))
+# INBOX 1119 (3): the From line is the same voice as the sign-off
+amf = dict(am, manager='Harry Finch', text='Hi,' + SIG % 'Harry\nthe venueplay team', **{'from': 'Harry at venueplay <hello@send.venueplay.com.au>'})
+check('From "Harry at venueplay" and signed Harry, Harry the manager: PASS', reasons(amf) == [], reasons(amf))
+r = reasons(dict(amf, **{'from': 'Kayla at venueplay <hello@send.venueplay.com.au>'}))
+check('From "Kayla at venueplay" (who set it up) though Harry is the manager: FAIL "From ... but the account manager is Harry Finch"',
+      r == ['From "Kayla at venueplay <hello@send.venueplay.com.au>" but the account manager is Harry Finch'], r)
+r = reasons(dict(amf, manager='', text='Hi,' + SIG % 'the venueplay team', **{'from': 'venueplay <hello@send.venueplay.com.au>'}))
+check('no manager (or Dean): plain "venueplay" From, signed the team: PASS', r == [], r)
+r = reasons(dict(amf, manager='', text='Hi,' + SIG % 'the venueplay team', **{'from': 'Kayla at venueplay <hello@send.venueplay.com.au>'}))
+check('no manager but From "Kayla at venueplay": FAIL', len(r) == 1 and r[0].startswith('From "Kayla at venueplay'), r)
 met = {'id': 'autopilot_welcome', 'channel': 'email', 'signer_rule': 'met_or_team', 'met': 'Harry', 'text': 'Hi,' + SIG % 'Harry\nthe venueplay team'}
 check('a welcome signed by the person they met ("Harry / the venueplay team"): PASS', reasons(met) == [], reasons(met))
 check('the same welcome signed only "the venueplay team" when they met Harry: FAIL', reasons(dict(met, text='Hi,' + SIG % 'the venueplay team')) != [], '')
@@ -148,7 +158,9 @@ print('2. THIS TREE\'S WORKER, RENDERED')
 WANT_IDS = {'hq_welcome', 'hq_welcome_resend', 'autopilot_welcome', 'website_welcome', 'website_ready_email', 'website_ready_text', 'signin_text', 'card_reminder_early',
             'card_reminder_early_deal', 'card_reminder_last', 'card_reminder_last_deal', 'card_reminder_final', 'card_reminder_final_deal',
             'card_reminder_text_early', 'card_reminder_text_last', 'card_reminder_text_final', 'cancel_page', 'cancel_done',
-            'signin_link_email', 'signin_link_email_older_code', 'day3_hello_as_sent', 'cancel_month_ends_note'}
+            'signin_link_email', 'signin_link_email_older_code', 'day3_hello_as_sent', 'cancel_month_ends_note',
+            # INBOX 1119 (3): set up by one person, account manager another (or Dean): the REAL vpaProspectVoice signs them
+            'signin_link_email_am', 'day3_hello_am', 'signin_link_email_am_dean', 'card_reminder_early_am', 'cancel_month_ends_note_am'}
 
 
 def run_on(when, tree=ROOT, extra=(), mac=None, known=None):
@@ -192,6 +204,17 @@ for label, when in (('Thu 3 Dec 2026 (the day Dean found the 31 December welcome
         new_ = [m for m in d['messages'] if m['id'] == 'signin_link_email']
         check('3 Dec 2026: the same email for a prospect on the offer in force says "Sign in by 31 January to keep $2.50"', new_ and all(m['found']['offer_dates'] == ['31 January'] and m['reasons'] == [] for m in new_),
               [(m['found'], m['reasons']) for m in new_])
+        am_ = [m for m in d['messages'] if m['id'] in ('signin_link_email_am', 'day3_hello_am', 'card_reminder_early_am', 'cancel_month_ends_note_am')]
+        # INBOX 1119 (3): the voice is no longer stubbed: a venue SET UP by Kayla (or Harry) whose ACCOUNT MANAGER is the other one is
+        # signed, From line and sign-off, by the manager; on the base Worker these 8 were signed by whoever set it up
+        check('3 Dec 2026: set up by one person, account manager another: the sign-in link email, the day-3 email, a card reminder and the cancelled-month note come From the MANAGER at venueplay and PASS (INBOX 1119 (3))',
+              len(am_) == 8 and all(m.get('set_up_by') and m['manager'] and m['set_up_by'] != m['manager'] and m['reasons'] == []
+                                    and m.get('from', '').startswith(m['manager'].split(' ')[0] + ' at venueplay <') for m in am_),
+              [(m['id'], m['sample'], m.get('from'), m.get('set_up_by'), m['manager'], m['reasons']) for m in am_])
+        dn_ = [m for m in d['messages'] if m['id'] == 'signin_link_email_am_dean']
+        check('3 Dec 2026: Dean as the account manager (set up by Harry or Kayla): plain "venueplay", signed "the venueplay team", never Dean and never the setup\'s sender',
+              len(dn_) == 2 and all(m['manager'] == '' and m.get('from', '').startswith('venueplay <') and m['found'].get('signer') == 'the venueplay team' and m['reasons'] == [] for m in dn_),
+              [(m.get('from'), m['found'].get('signer'), m['reasons']) for m in dn_])
         check('3 Dec 2026: the table says where the offer in force came from', 'offer in force: OFFER-JAN-2027, sign in by 31 January' in text, text[:300])
 
 # the offer in force comes from the Worker once it has one (INBOX 1050): a copy of this Worker with a fake vpaOfferInForce
