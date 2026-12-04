@@ -36,7 +36,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '5 Dec 2026, 03:19 · b65916b5';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '5 Dec 2026, 06:19 · 8e39a9dd';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -6944,7 +6944,10 @@ function vpaDeanVenueNames(p, sent) {
   const more = (x) => /[a-z0-9]/i.test(x.replace(/\bdean\b/ig, ''));
   const out = [];
   if (full && more(full)) out.push(full);
-  if (short && more(short) && full && new RegExp('(^|[^a-z0-9])' + vpaDeanEsc(short.toLowerCase()) + '(?![a-z0-9])').test(full.toLowerCase())) out.push(short);
+  /* review-tue15-dean-fold-4dec MUST: a whole phrase in the folded name OR in HQ's raw name, so a full-width letter or digit glued to
+     the short name ("Dean Street Hotel２") never makes the guard stricter than before the fold. */
+  const phrase = (sh, fu) => new RegExp('(^|[^a-z0-9])' + vpaDeanEsc(sh.toLowerCase()) + '(?![a-z0-9])').test(fu.toLowerCase());
+  if (short && more(short) && full && (phrase(short, full) || phrase(vpaDeanNorm(sent), vpaDeanNorm(p && p.name)))) out.push(short);
   return out.sort((a, b) => b.length - a.length);
 }
 function vpaDeanGreetingNames(p) {

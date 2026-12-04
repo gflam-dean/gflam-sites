@@ -848,6 +848,16 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
       wp.status === want && ww.status === want && w1 - w0 === sends && w2 - w1 === sends &&
       (want === 200 || (/Dean/.test(wp.body.error || '') && /Dean/.test(ww.body.error || ''))), [wp, ww]);
   }
+  /* review-tue15-dean-fold-4dec MUST: a full-width digit or letter GLUED to the Mac's short name inside HQ's name. The short name is a whole
+     phrase in HQ's RAW name (the base accepted it), so folding must not make it refused: the venue's own name is not Dean speaking. */
+  var glued = [['HQ "Dean Street Hotel\uff12" (a trailing full-width digit)', 'Dean Street Hotel' + WF('2')],
+    ['HQ "\uff21Dean Street Hotel" (a leading full-width letter)', WF('A') + 'Dean Street Hotel']];
+  for (var gw = 0; gw < glued.length; gw++) {
+    var g0 = sent.length, gr2 = await GP(glued[gw][1], 'Sam', S3W('Dean Street Hotel'), { venue: 'Dean Street Hotel', subject: DSUBJ('Dean Street Hotel') });
+    var gr3 = await GP(glued[gw][1], 'Sam', S3W('Dean Street Hotel'), { venue: 'Dean Street Hotel' });
+    check('4b7 ACCEPTED (as on the base): ' + glued[gw][0] + ', the Mac sends its short name "Dean Street Hotel" in the words (with it in the subject, and without)',
+      gr2.status === 200 && gr3.status === 200 && sent.length === g0 + 2, [gr2, gr3]);
+  }
   before = sent.length;
   var wSent = await GP(WF('Dean') + ' Street Hotel', 'Sam', S3W(WF('Dean') + ' Street Hotel'));
   var wEm = sent[sent.length - 1] || {};
