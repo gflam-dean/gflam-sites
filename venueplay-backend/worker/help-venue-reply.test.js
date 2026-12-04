@@ -639,3 +639,6 @@ vpaInsert = REAL_INSERT_ND; helpNotifyStaff = REAL_NOTIFY_ND; noteFault = null;
 print('');
 print(ran + ' checks, ' + fails + ' failed');
 if (fails) print('FAILED');
+/* 5 Dec 2026: "N checks, 0 failed" is not a line the ONE pass judge reads (tools/passwording.py), so prove-checks called this
+   suite red even unbroken and every row on it was "proven" whatever it broke. The house line, last, only on a clean run. */
+if (!fails) print('ALL ' + ran + ' CHECKS PASSED');

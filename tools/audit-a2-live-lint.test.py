@@ -385,4 +385,8 @@ for args in (['-h'], ['--help'], ['--dir'], ['--bogus'], ['--bogus', '--dir', FI
     check('%s: usage, exit 2, nothing read or fetched' % (' '.join(args) or '(nothing)'), rc == 2 and 'AUDIT A2' in o.getvalue() and CALLS == [], (rc, o.getvalue()[:80]))
 
 print('\n%d checks: %d passed, %d failed' % (ran, ran - bad, bad))
+# 5 Dec 2026: the line above is not one the ONE pass judge reads (tools/passwording.py), so prove-checks called this suite red
+# even unbroken and every A2 row was "proven" whatever it broke. The house line, last, only on a clean run.
+if not bad:
+    print('ALL %d CHECKS PASSED' % ran)
 sys.exit(1 if bad else 0)

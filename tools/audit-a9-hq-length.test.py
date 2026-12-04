@@ -136,4 +136,8 @@ for args in (['-h'], ['--help'], ['--bogus'], [], ['--grade'], ['--static', 'x']
     check('%s: usage, exit 2' % (' '.join(args) or '(nothing)'), rc == 2 and 'AUDIT A9: HQ LENGTH' in out, (rc, out[:80]))
 
 print('\n%d checks: %d passed, %d failed' % (ran, ran - bad, bad))
+# 5 Dec 2026: the line above is not one the ONE pass judge reads (tools/passwording.py), so prove-checks called this suite red
+# even unbroken and every A9 row was "proven" whatever it broke. The house line, last, only on a clean run.
+if not bad:
+    print('ALL %d CHECKS PASSED' % ran)
 sys.exit(1 if bad else 0)
