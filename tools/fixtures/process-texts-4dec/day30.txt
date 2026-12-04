@@ -1,0 +1,1 @@
+venueplay: Hi Nicole, just a reminder you haven't signed in yet. Your sign-in link: {link} We've emailed it too, check junk. Need help? Call 07 5228 3667. Opt out: {stop}

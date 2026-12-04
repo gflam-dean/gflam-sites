@@ -88,7 +88,7 @@ class BillingWorker(object):
         return self._send({'ask': 'env', 'set': kv})['body']
 
     def stripe(self):
-        """Every call the Worker made to the fake Stripe: {url, body}."""
+        """Every call the Worker made to the fake Stripe: {url, body, method} (method since 1 Dec 2026)."""
         return self._send({'ask': 'stripe'})['body']
 
     def close(self):

@@ -101,6 +101,7 @@ READ_OK = {
     'tools/staging/tv-test-build.test.py': 'stubs socket connect to raise; builds a zip in a temp dir',
     'tools/stripe-fields-detector.test.py': 'docstring says no subprocess; the word is the only hit',
     'tools/touring-lock.test.py': 'project refs are strings compared to files; no connection',
+    'tools/standing-message-check.test.py': 'runs jsc on tools/standing-message-render.js (no network in jsc) and python3 on its own --mac-child with every socket refused; the socket words are a fake Mac file checking that refusal (INBOX 1051)',
     'tools/trivia-library-813.test.py': 'subprocess runs venueplay-backend/tools/check-trivia.py (stdlib only) on a library file',
 }
 

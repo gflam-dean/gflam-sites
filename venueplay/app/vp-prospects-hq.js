@@ -268,6 +268,8 @@
         p.days_left + " days left in their free month, and no card yet.") + "</div>" : "") +
       chipsHtml(p) + draftHtml(p) +
       '<div class="prgrid">' +
+        /* Account manager (INBOX 1016): who the automatic emails and texts sign with; one tap saves it (vp-account-manager-hq.js). */
+        (root.VPAccountManager ? root.VPAccountManager.slotHtml(p) : "") +
         '<div><span class="k">Contact</span>' + prEsc(p.contact_name || "No name given") + "</div>" +
         '<div><span class="k">Phone</span>' + phoneHtml(p) + "</div>" +
         '<div><span class="k">Mobile</span>' + mobileHtml(p) + "</div>" +

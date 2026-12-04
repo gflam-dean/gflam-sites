@@ -67,6 +67,58 @@
   }
   function ymd(d) { return new Date(d.getTime() + 10 * 3600000).toISOString().slice(0, 10); }   // Brisbane date
 
+  /* ---- AN INSTANTLY ALERT IS AN FYI (INBOX 1059, 3 Dec 2026: ticket #1070, Tottenham Hotel) ----
+     Its contact is Instantly's robot (notifications@nt1.instantly.ai), so a Reply here would have emailed Instantly, not the
+     venue. The reply box shows an FYI in its place: the lead, and where to answer them. The Worker refuses such a reply too
+     (helpReplyRefusal, 409), so an older page cannot send one either. */
+  function instantlyAlert(t) {
+    /* The bare address: 'Name <x@y>' is the part in brackets, and a trailing dot is dropped (review of 1059, as the Worker). */
+    var a = String((t && t.contact_email) || "").trim().toLowerCase(), br = /<([^<>]*)>\s*$/.exec(a);
+    var d = (br ? br[1].trim() : a).replace(/\.+$/, "").split("@");
+    return d.length === 2 && !!d[0] && /(^|\.)instantly\.(ai|com)$/.test(d[1]);
+  }
+  function leadOf(t) {
+    var m = /([a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+)\s+may have sent a positive reply/i.exec(String((t && t.subject) || ""));
+    return m ? m[1].toLowerCase() : "";
+  }
+  /* A VENDOR'S STATUS EMAIL IS AN FYI TOO (INBOX 1070: Mobile Message's "Delayed delivery reports for Telstra numbers" became six
+     tickets and was thanked six times). The Worker decides (helpVendorNotice, one list) and says so on the ticket it hands HQ
+     (vendor_notice: "Mobile Message (our SMS provider)"); HQ only shows it: the badge, and this FYI in place of the Reply box. */
+  function vendorFyiHtml(t) {
+    return '<div class="restrict" id="hdFyi" role="note" style="margin:0;font-size:13.5px;line-height:1.55">' +
+      "<b>Vendor notice from " + hdEsc(t.vendor_notice) + ".</b> Information only: there is nobody to reply to, and a reply would go to their system. " +
+      "No automatic reply was sent. Add a note if it matters (a delay to sign-in texts, say), then close it.</div>";
+  }
+  function fyiHtml(t) {
+    if (t && t.vendor_notice) return vendorFyiHtml(t);
+    var lead = leadOf(t);
+    return '<div class="restrict" id="hdFyi" role="note" style="margin:0;font-size:13.5px;line-height:1.55;overflow-wrap:anywhere">' +
+      "<b>Instantly alert, not the venue.</b> " + (lead ? hdEsc(lead) + " replied to a cold email. " : "A lead replied to a cold email. ") +
+      "Answer them in Instantly, or through the autopilot action email. There is no Reply here: it would go to Instantly. " +
+      "Add a note, or close it once they are answered (the autopilot closes it by itself when it replies).</div>";
+  }
+  /* ---- ONE REPLY A DAY: THE HOLD CANNOT BE MISSED (INBOX 1059, from the 1058 report) ----
+     A second reply to the same person within 12 hours is held by the Worker (already_replied). It used to be a small grey
+     box under the Send buttons, easy to miss; now it is a full-width banner at the TOP of the reply box, the reason in
+     words, and a big Send anyway button. nowMs is for the test; the page passes nothing. The button is HQ's --pink-deep
+     (#C70F69: white on it 5.67:1, AA at 15px bold; the house #FF1F8E is 3.60:1), and a long address wraps, never clips. */
+  function holdAgo(iso, nowMs) {
+    var t = Date.parse(iso); if (isNaN(t)) return "";
+    var m = Math.max(0, Math.round(((nowMs == null ? Date.now() : nowMs) - t) / 60000));
+    if (m < 1) return "just now"; if (m < 60) return m + " min ago";
+    return Math.round(m / 60) + " h ago";
+  }
+  function holdHtml(r, nowMs) {
+    var addr = String((r && r.address) || "them"), ago2 = r && r.last_at ? holdAgo(r.last_at, nowMs) : "";
+    var why = ago2 ? "One reply a day: " + addr + " had a reply from us " + ago2 + (r.last_at ? " (" + when(r.last_at) + ")" : "") + "."
+      : "One reply a day. Could not check when " + addr + " last heard from us.";
+    return '<div class="restrict" id="hdAgain" role="alert" style="display:block;width:100%;box-sizing:border-box;margin:0 0 12px;padding:14px 16px;' +
+        'font-size:14px;line-height:1.5;color:#fff;background:rgba(245,165,36,.16);border:2px solid var(--roll);overflow-wrap:anywhere">' +
+      '<div style="font-weight:800;font-size:15px;margin:0 0 4px;color:var(--roll)">Not sent yet</div>' +
+      hdEsc(why) + " Add anything new to the next one, or send this one now." +
+      '<button class="btn pink" id="hdAgainGo" style="display:block;width:100%;min-height:48px;margin-top:12px;font-size:15px;background:var(--pink-deep)">Send anyway</button></div>';
+  }
+
   /* ---- THE VENUE'S TV, BESIDE A TICKET (Jobs row 208, 30 Nov 2026; fixed after review the same night) ----
      "Their TV" under Who: when a screen at this venue last talked to us, how long ago, and what kind of TV.
      THE TIME IS THE HEARTBEAT: vp_venues.screen_seen_at (migration 64), written every 25 s while any screen
@@ -508,7 +560,7 @@
   }
 
   /* ---- one ticket ---- */
-  function openTicket(id, no, fromList) {
+  function openTicket(id, no, fromList, draft) {
     section("tickets"); done("");
     var box = $("hdTicket"); box.classList.remove("hidden"); $("hdListWrap").classList.add("hidden");
     box.innerHTML = '<div class="panel pad"><div class="note" style="margin:0">Opening...</div></div>';
@@ -534,13 +586,14 @@
       var email = String(t.contact_email || "").toLowerCase();
       var past = S.all.filter(function (x) { return x.id !== t.id && ((email && String(x.contact_email || "").toLowerCase() === email) || (t.venue_id && x.venue_id === t.venue_id)); })
         .sort(function (a, b) { return String(b.created_at).localeCompare(String(a.created_at)); }).slice(0, 6);
-      var aud = audienceFor(t), mine = repliesFor(t);
+      var aud = audienceFor(t), mine = repliesFor(t), inst = instantlyAlert(t) || !!t.vendor_notice;   // 1070: a vendor notice is an FYI too
       box.innerHTML =
         '<div class="hdhead"><button class="mini" id="hdBack">Back to tickets</button></div>' +
         '<div class="cxhead"><span class="badge hdbrand ' + (t.brand === "partyplay" ? "pp" : "grouped") + '">' + hdEsc(BR[t.brand]) + "</span>" +
           '<span class="cxname">#' + t.ticket_no + " " + hdEsc(t.subject) + "</span>" +
           '<span class="badge ' + st + '">' + hdEsc(ST[t.status] || t.status) + "</span>" +
           (t.lead ? '<span class="badge lead">Interested lead</span>' : "") +
+          (inst ? '<span class="badge lead">' + (t.vendor_notice ? "Vendor notice" : "Instantly alert") + "</span>" : "") +
           (t.priority === "urgent" ? '<span class="badge urgent">Urgent</span>' : "") + "</div>" +
         '<div class="hdtk"><div>' +
           (t.junk ? '<div class="restrict" id="hdJunkNote" style="margin:0 0 12px">Sorted into Junk: ' + hdEsc(JUNK_WORDS[t.junk] || "automatic mail") + (t.junk === "bulk" || t.junk === "spam_flag" ? ". The team was alerted; no automatic reply went." : ". No alert and no automatic reply went.") + " If a person wrote this, tap Not junk below.</div>" : "") +
@@ -553,14 +606,16 @@
           '<div class="panel pad hdcomp" style="margin-top:12px">' +
             '<div class="hdsegs" id="hdMode"><button data-mode="reply" class="on">Reply to them</button><button data-mode="note">Internal note</button></div>' +
             '<div id="hdReplyBox">' +
+              (inst ? fyiHtml(t) + '<div class="hidden">' : "") +
               (t.contact_email ? "" : '<div class="restrict" style="margin:0 0 10px">No email address on this ticket, so there is nobody to reply to. Add a note, or close it.</div>') +
               '<div class="hdpick"><select id="hdtPick"' + (t.contact_email ? "" : " disabled") + '><option value="">Use a saved reply...</option>' +
                 mine.map(function (r, i) { return '<option value="' + i + '">' + hdEsc(r.title) + "</option>"; }).join("") + "</select></div>" +
               '<textarea id="hdtReply" placeholder="Type your reply, or pick a saved reply above"' + (t.contact_email ? "" : " disabled") + "></textarea>" +
               '<div class="hdhint">' + (t.contact_email ? "Goes to " + hdEsc(t.contact_email) + " from " + hdEsc(from) + ", signed with your name." : "") +
                 (phoneOk(t) ? "" : " " + hdEsc(phoneWhyNot(t))) + (kindHint(t) ? " " + hdEsc(kindHint(t)) : "") + "</div>" +
-              '<div class="hdacts"><button class="btn pink" id="hdtReplyClose"' + (t.contact_email && t.status !== "closed" ? "" : " disabled") + ">Send and close</button>" +
-                '<button class="btn ghost" id="hdtReplyGo"' + (t.contact_email ? "" : " disabled") + ">Send</button></div>" +
+              '<div class="hdacts"><button class="btn pink" id="hdtReplyClose"' + (t.contact_email && !inst && t.status !== "closed" ? "" : " disabled") + ">Send and close</button>" +
+                '<button class="btn ghost" id="hdtReplyGo"' + (t.contact_email && !inst ? "" : " disabled") + ">Send</button></div>" +
+              (inst ? "</div>" : "") +
             "</div>" +
             '<div id="hdNoteBox" class="hidden"><textarea id="hdtNote" placeholder="Only HQ sees this"></textarea>' +
               '<div class="hdacts"><button class="btn ghost" id="hdtNoteGo">Add note</button></div></div>' +
@@ -598,6 +653,7 @@
           }).join("") : '<div class="note" style="margin:0">None.</div>') + "</div>" +
         "</div></div>" +
         "</div>";
+      if (draft) $("hdtReply").value = draft;   // a caller re-opening the ticket keeps the reply being typed
       $("hdtStatus").value = t.status; $("hdtCat").value = t.category; $("hdtPri").value = t.priority; $("hdtBrand").value = t.brand;
       tvFill(t, $("hdTv"));   // row 208: the venue's TV, filled when the read answers; nothing on an error
       $("hdBack").addEventListener("click", leaveTicket);
@@ -628,6 +684,8 @@
         update({ status: $("hdtStatus").value, category: $("hdtCat").value, priority: $("hdtPri").value, brand: $("hdtBrand").value, assigned_to: $("hdtWho").value },
           function () { openTicket(t.id); load(); });
       });
+      /* The 1005 "This is a venue" tap is gone (review-1063, 3 Dec 2026): with the 1063 phone rule a General ticket
+         already carries the support line, so Kind (above) is the one way to change who a ticket is for. */
       function after(msg) { done(msg); load(); if (root.history.state && root.history.state.hd) { try { root.history.back(); return; } catch (e) {} } backToList(false); }
       if ($("hdCloseT")) $("hdCloseT").addEventListener("click", function () { update({ status: "closed" }, function () { after("Ticket " + t.ticket_no + " closed."); }); });
       if ($("hdBlockT")) {
@@ -665,9 +723,11 @@
           b.disabled = false; b.textContent = label;
           /* ONE REPLY A DAY (Dean, 9 Nov 2026): a second reply to the same person within 12 hours is held. */
           if (r.already_replied) {
-            var box3 = $("hdAgain") || doc.createElement("div"); box3.id = "hdAgain"; box3.className = "restrict";
-            box3.innerHTML = hdEsc(r.error) + ' <button class="btn" id="hdAgainGo" style="padding:7px 12px;margin-left:8px">Send anyway</button>';
-            $("hdtReplyGo").parentNode.appendChild(box3);
+            /* INBOX 1059: a full-width banner at the TOP of the reply box, the reason in words, a big Send anyway (holdHtml). */
+            var old3 = $("hdAgain"); if (old3) old3.parentNode.removeChild(old3);
+            var tmp3 = doc.createElement("div"); tmp3.innerHTML = holdHtml(r); var box3 = tmp3.firstChild;
+            $("hdReplyBox").insertBefore(box3, $("hdReplyBox").firstChild);
+            try { box3.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) {}
             $("hdAgainGo").addEventListener("click", function () { box3.parentNode.removeChild(box3); sendReply(confirmTo, close, true); });
             return;
           }
@@ -1129,7 +1189,8 @@
     return true;
   }
   root.VPHelpdesk = { venueTickets: venueTickets, openHash: openHash, _alerts: { handledNos: handledNos, clearAlerts: clearAlerts },
-    _tv: { wanted: tvWanted, line: tvSeenLine, html: tvSeenHtml, fill: tvFill } };   // _alerts, _tv: run by tools/test-help-desk.js
+    _tv: { wanted: tvWanted, line: tvSeenLine, html: tvSeenHtml, fill: tvFill },
+    _reply: { instantlyAlert: instantlyAlert, fyiHtml: fyiHtml, holdHtml: holdHtml } };   // _alerts, _tv, _reply: run by tools/test-help-desk.js
 
   /* ---- start ---- */
   function start() {

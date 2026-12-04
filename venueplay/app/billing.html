@@ -628,6 +628,9 @@
   <p class="lede billonly" id="lede" hidden></p>
   <!-- Only for a login with venues on more than one account. Everyone else never sees it. -->
   <p class="lede" id="otherAccounts" hidden></p>
+  <!-- A HOST'S WAY IN (30 Nov 2026, vp-hostway.js): an owner or manager whose login is also a host account gets one line
+       to the host page. Hidden in the markup; shown only when the Worker says this login is a host (VPH_HOST_PLAN on). -->
+  <p class="lede" id="hostPlanLine" hidden>You also have a venueplay host plan. <a href="host-plan.html" id="hostPlanLineLink" style="color:#FF1F8E;font-weight:700">See your host plan</a></p>
 
   <div id="loading" class="card">Loading your account…</div>
   <div id="content" style="display:none">
@@ -1218,6 +1221,7 @@
 <!-- The sign-in page's mobile rules (VPAboutYou.mobileE164, one copy) and Change my mobile (INBOX 138). -->
 <script src="/app/vp-about-you.js"></script>
 <script src="/app/vp-change-mobile.js"></script>
+<script src="/app/vp-hostway.js"></script>
 <script>if(window.VP && VP.guardShift) VP.guardShift();   /* the 4h forced sign-out reaches every page with player data */</script>
 <script>/* The support hours, beside the number wherever this page shows it (Dean, 1 Nov 2026; INBOX 884): one copy for the page, the same line as the cancel page foot (tools/test-support-hours-884.js). */
 var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).";</script>
@@ -1273,7 +1277,7 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
         '<h3 id="whyH">Cancel ' + esc(v.name) + '?</h3>' +
         '<p class="dtext">' +
           /* A FREE MONTH (Dean, 11 Nov 2026, INBOX 191): the Worker's own words, with the date it stays on to. */
-          (v.trial && v.trial.cancel_text ? esc(v.trial.cancel_text) : lastOne
+          (v.trial && v.trial.cancel_text ? esc(v.trial.cancel_text) : v.card_trial && v.card_trial.cancel_text ? esc(v.card_trial.cancel_text) : lastOne
             ? "It stays live until the end of your current paid period, then your subscription ends. You can undo this any time before then."
             : "It stays live until the end of your current paid period, then it is removed and you stop paying for it. Your other venues are unaffected. You can undo this any time before then.") +
         '</p>' +
@@ -1370,7 +1374,7 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
         api("/account/keep-request", { venue_id:v.id, reason:pick.value || null, reason_detail:(more.value || "").trim() || null }).then(function(r){
           mainBtn.disabled = false;
           if (r && r.ok) { close(); showMsg("Thanks. We have your request to move " + v.name + " to Keep the basics, and we\u2019ll be in touch. Nothing has been cancelled.", true); return; }
-          showMsg((r && r.error) || "That did not go through. Please try again, or call us on 07 5228 3667, press 2. " + SUPPORT_HOURS_LINE, false);
+          showMsg((r && r.error) || "That did not go through. Please try again. " + SUPPORT_HOURS_LINE, false);
         });
         return;
       }
@@ -1379,7 +1383,7 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
       api("/account/transfer-request", { venue_id:v.id, new_name:val("nwName"), new_email:val("nwEmail"), new_mobile:val("nwMobile") }).then(function(r){
         mainBtn.disabled = false;
         if (r && r.ok) { close(); showMsg("Thanks. We have your request to hand " + v.name + " to its new owner, and we\u2019ll be in touch. Nothing has been cancelled.", true); return; }
-        showMsg((r && r.error) || "That did not go through. Please try again, or call us on 07 5228 3667, press 2. " + SUPPORT_HOURS_LINE, false);
+        showMsg((r && r.error) || "That did not go through. Please try again. " + SUPPORT_HOURS_LINE, false);
       });
     });
     function close(){ w.remove(); }
@@ -1567,16 +1571,19 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
       }
       if (v.cancelling){
         // Cancelled venues keep access until the period ends; offer a one-click "keep it".
-        var until = d.next_charge ? (" until " + d.next_charge) : " until the end of your paid period";
+        /* The venue's last NIGHT on its own clock (last_night_words, re-check of INBOX 1077), the same date the cancel
+           answer and the emails name; Brisbane's date of the period end only from a Worker that does not send it yet. */
+        var lastNight = v.last_night_words || d.next_charge;
+        var until = lastNight ? (" until " + esc(lastNight)) : " until the end of your paid period";
         row.innerHTML =
           '<div class="nm"><b>' + esc(v.name) + '</b><small>Cancelling</small></div>' +
-          '<div class="cxbanner"><span>This venue is set to cancel. It stays live' + until + '.</span>' +
+          '<div class="cxbanner"><span>' + (v.card_trial && v.card_trial.banner_text ? esc(v.card_trial.banner_text) : 'This venue is set to cancel. It stays live' + until + '.') + '</span>' +
           '<button class="keep" type="button">Keep this venue</button></div>';
         row.querySelector(".keep").addEventListener("click", function(){
-          vpAsk("Keep " + v.name + " on your account? Billing continues as normal.").then(function(ok){ if (!ok) return;
+          vpAsk(v.card_trial && v.card_trial.keep_ask ? v.card_trial.keep_ask : "Keep " + v.name + " on your account? Billing continues as normal.").then(function(ok){ if (!ok) return;
           api("/account/cancel-venue", { venue_id:v.id, undo:true }).then(function(r){
             if (r.error){ showMsg(r.error); return; }
-            showMsg(v.name + " will stay on your account.", true); load();
+            showMsg(r.trial && r.text ? r.text : v.name + " will stay on your account.", true); load();
           });
           });
         });
@@ -2100,6 +2107,25 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
     if (q.mode === "card") return { label: q.kind === "prospect" ? "Add your card and come back" : "Add a card and come back",
       note: pl + " at " + money(q.rate) + " a player" + (disc ? "" : (", " + q.monthly + " a month")) + (q.kind === "prospect" || disc ? "" : (", " + q.today + " today")) + "." + same + until };
     var c = q.card || {}, cw = (c.brand ? (c.brand.charAt(0).toUpperCase() + c.brand.slice(1)) : "Card") + (c.last4 ? " ending " + c.last4 : "");
+    /* A BILL STILL OWING FROM BEFORE (Dean, 2 Dec 2026, INBOX 1032): said, with each month and amount, BEFORE they tap.
+       Coming back pays it first. Plain and friendly: never a block, never "call us" (builds/row-failed-card-2dec.md). */
+    var ow = q.owing && q.owing.count ? q.owing : null;
+    /* "Paused, bill owing" words (INBOX 1033, review S4): never "left", "cancelled" or "ended". */
+    if (ow){
+      var owe = "There is " + ow.total + " still owing on your last " + (ow.count === 1 ? "bill" : (ow.count + " bills")) + " (" +
+        ow.bills.map(function(b){ return b.month + ": " + b.amount; }).join(", ") + "). ";
+      var safe = " If a payment does not go through, your plan does not start and nothing else is charged.";
+      if (q.mode === "pay_old") return { owing: true, label: "Pay the " + ow.total + " from before",
+        note: owe + "Pay it on Stripe\u2019s secure page with any card, then come back to this page to start again: " + pl + " at " + money(q.rate) + " a player" + (disc ? "" : (", " + q.monthly + " a month")) + "." + same + until };
+      /* TODAY'S TOTAL BEFORE THE TAP (review F2): the bill AND the first month are charged in this one tap, so the button
+         says the total and the note splits it. A kept discount the Worker could not put an exact figure on (an exact half
+         cent): no total is claimed, and the words say plainly that the first month is charged in the same tap. */
+      var first = disc ? q.first_month : q.today;
+      if (!q.today_total || !first) return { owing: true, label: "Pay the " + ow.total + " owing and come back on " + cw,
+        note: owe + "Coming back pays that first, then your first month in the same tap on " + cw + ", less your discount. " + pl + " at " + money(q.rate) + " a player." + safe + same + until };
+      return { owing: true, label: "Pay " + q.today_total + " today and come back on " + cw,
+        note: owe + "Coming back pays that first, then your first month: " + q.today_total + " today on " + cw + " (" + ow.total + (ow.count === 1 ? " for the bill owing" : " for the bills owing") + " and " + first + " for your first month" + (disc ? " with your discount)." : "), then " + q.monthly + " a month.") + " " + pl + " at " + money(q.rate) + " a player." + safe + same + until };
+    }
     if (disc) return { label: "Come back on " + cw,
       note: pl + " at " + money(q.rate) + " a player, less your discount, charged now for your first month." + same + until };
     return { label: "Come back: " + q.today + " today on " + cw,
@@ -2115,16 +2141,25 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
   /* One tap: the button does what the quote said. A card page (a first card, or a card that was refused) is Stripe's,
      opened in this tab; a card already held restarts here and the page reloads its account. Disabled while it runs,
      so a double tap sends one request (and the Worker would charge once anyway). */
+  var RESTART_UNCONFIRMED = "We could not confirm that just now. Please refresh this page in a minute to see where it is up to before trying again. A bill is never charged twice.";
   function restartTap(btn, note, vid, after){
     if (btn.disabled) return;
     btn.disabled = true; var was = btn.textContent; btn.textContent = "One moment\u2026"; note.classList.remove("err");
     api("/account/restart", { venue_id: vid }).then(function(r){
+      /* The bill from before (INBOX 1032): no card saved, so its own Stripe page; or the card was not accepted for it,
+         so the words say what happened (nothing else charged, the plan not started) and the button opens that page. */
+      if (r && r.pay_url && /^https:\/\/invoice\.stripe\.com\//.test(r.pay_url)){
+        if (r.mode === "pay_old" && !r.old_bill_failed){ window.location.href = r.pay_url; return; }
+        btn.disabled = false; btn.textContent = "Pay it with another card"; btn.onclick = function(){ window.location.href = r.pay_url; };
+        note.textContent = r.error || ""; note.classList.remove("err"); return;
+      }
       if (r && r.card_url && /^https:\/\//.test(r.card_url)){ window.location.href = r.card_url; return; }
-      if (r && (r.restarted || r.already)){ showMsg(r.kind === "prospect_fresh" && r.ends_words ? ("Welcome back. Your free month runs until " + r.ends_words + ".") : "Welcome back. Your games are on again.", true); if (after) after(); return; }
+      if (r && (r.restarted || r.already)){ showMsg(r.kind === "prospect_fresh" && r.ends_words ? ("Welcome back. Your free month runs until " + r.ends_words + ".") : (r.old_bill_paid ? "Welcome back. The bill from before is paid and your games are on again." : "Welcome back. Your games are on again."), true); if (after) after(); return; }
+      /* No answer we can read (review S1): the payment may have gone through, so the words never say it was not. */
       btn.disabled = false; btn.textContent = was;
-      note.textContent = (r && r.error) || "That did not work just now. Nothing has been charged. Please try again.";
+      note.textContent = (r && r.error) || RESTART_UNCONFIRMED;
       note.classList.add("err");
-    }).catch(function(){ btn.disabled = false; btn.textContent = was; note.textContent = "That did not work just now. Nothing has been charged. Please try again."; note.classList.add("err"); });
+    }).catch(function(){ btn.disabled = false; btn.textContent = was; note.textContent = RESTART_UNCONFIRMED; note.classList.add("err"); });
   }
   function leftRestart(d){
     var btn = $("leftRestartBtn"), note = $("leftRestartNote"); if (!btn || !note) return;
@@ -2205,8 +2240,13 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
       if (d.error){
         // On first load show it in the loading panel; after that the panel is hidden, so
         // surface refresh errors visibly instead of writing to a hidden element.
-        if ($("content").style.display === "none") $("loading").textContent = d.error;
-        else showMsg(d.error);
+        /* A venue on a trivia host's host plan has no bill here: the Worker sends one plain line saying who runs its
+           games (host_plan_line, only with the host plan switched on; queue/host-locks S2), shown in place of the error. */
+        var _line = (typeof d.host_plan_line === "string" && d.host_plan_line) ? d.host_plan_line : "";
+        var _why = _line || d.error;
+        if ($("content").style.display === "none") $("loading").textContent = _why;
+        else if (_line) { var _m = $("msg"); _m.textContent = _line; _m.className = "msg"; }   // on a refresh: a plain line, never the red error (review-host-locks S3)
+        else showMsg(_why);
         return;
       }
       $("loading").style.display = "none";
@@ -5037,6 +5077,7 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
     load();
     loadHosts();   // populate the hosts list AND the "venues they can run" picker on page load
     mountMyMobile(ctx);
+    if (window.VPHostWay && !ctx.isAdmin) { try { VPHostWay.reveal($("hostPlanLine"), VP.getClient()); } catch (e) {} }   // a host's way in (30 Nov 2026)
     initScreen();
     initRaffles();
     initMembersDraws();

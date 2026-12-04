@@ -36,7 +36,7 @@
                 'September', 'October', 'November', 'December'];
 
   /* "2026-09-19" -> "Saturday 19 September". Built in UTC on purpose: the string handed in is
-     already a Brisbane calendar day, so reading it in local time would slide it by one. */
+     already the venue's calendar day (INBOX 1077), so reading it in local time would slide it by one. */
   function friendlyDay(iso) {
     var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
     if (!m) return iso;
@@ -50,6 +50,19 @@
     return String(msg == null ? '' : msg).replace(/\b(\d{4}-\d{2}-\d{2})\b/g, function (_, iso) {
       return friendlyDay(iso);
     });
+  }
+
+  /* THE VENUE'S OWN DAY (INBOX 1077, 3 Dec 2026), "YYYY-MM-DD", the Worker's venueLocalYmd: the "available from" day
+     was Brisbane's, a day out for a Perth night started after 10pm or a Sydney one after midnight in daylight saving.
+     No zone, or one this device cannot read: Brisbane's day, as before. */
+  function localDay(ms, tz) {
+    try {
+      var o = {};
+      new Intl.DateTimeFormat('en-CA', { timeZone: tz || 'Australia/Brisbane', year: 'numeric', month: '2-digit', day: '2-digit' })
+        .formatToParts(new Date(ms)).forEach(function (p) { o[p.type] = p.value; });
+      if (/^\d{4}$/.test(o.year || '') && /^\d{2}$/.test(o.month || '') && /^\d{2}$/.test(o.day || '')) return o.year + '-' + o.month + '-' + o.day;
+    } catch (e) { /* below */ }
+    return new Date(ms + BNE_OFFSET).toISOString().slice(0, 10);
   }
 
   /* venue: the vp_venues row the console holds. format: "trivia" or "musical".
@@ -79,7 +92,7 @@
 
     // HQ gave one more night and it is still waiting: the Worker will let this one start.
     if (passWaiting(venue, format, t)) return null;
-    var nextIso = new Date(last + WEEK + BNE_OFFSET).toISOString().slice(0, 10);
+    var nextIso = localDay(last + WEEK, venue.timezone);
     return {
       nextIso: nextIso,
       nextDay: friendlyDay(nextIso),
@@ -121,5 +134,5 @@
   }
 
   root.VPWeekly = { firstNote: firstNote, check: check, friendlyDay: friendlyDay, friendlyMsg: friendlyMsg,
-                    passWaiting: passWaiting, WEEK: WEEK, RESUME_GRACE: RESUME_GRACE };
+                    passWaiting: passWaiting, localDay: localDay, WEEK: WEEK, RESUME_GRACE: RESUME_GRACE };
 }(typeof globalThis === 'object' ? globalThis : this));

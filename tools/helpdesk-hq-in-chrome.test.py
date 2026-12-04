@@ -443,6 +443,85 @@ try:
     errs = js(sid, 'window.__errs') or []
     ok('no script errors on the phone either', errs == [], errs)
     S.close_tab(tid)
+
+    # REVIEW OF 1058 + 1059 (3 Dec 2026, condition C1): an Instantly alert ticket (the FYI in place of Reply, the Worker
+    # refuses a forced Send) and a second reply within 12 hours (the hold banner at the top, Send anyway big and whole),
+    # at 1280 and at 360, with a 70-character address. Two tickets added here, after every count above was checked.
+    # WRITTEN 3 Dec 2026, NOT YET RUN (no Chrome on that job): main or build runs it once and fixes what it finds.
+    print('\nAn Instantly alert, and the one-reply-a-day hold, at 1280 and 360 (review of 1058 + 1059)')
+    LONG = 'a.really.long.address.with.no.spaces.anywhere.at.all.x@deepwater.example'
+    now_s = time.time()
+
+    def iso(sec):
+        return time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(sec))
+    T7 = tk(1007, category='sales', channel='email', status='new', subject='rob@tottenhamhotel.example may have sent a positive reply',
+            contact_name='Instantly', contact_email='notifications@nt1.instantly.ai', created_at=iso(now_s - 600),
+            message='It looks like you have a sales opportunity in the Unibox, go check it out! From: rob@tottenhamhotel.example')
+    T8 = tk(1008, status='open', venue_id=V1, subject='A second question', contact_name='Kim', contact_email=LONG, created_at=iso(now_s - 4 * 3600))
+    S.W.seed('vp_help_tickets', S.W.table('vp_help_tickets') + [T7, T8])
+    S.W.seed('vp_help_ticket_notes', S.W.table('vp_help_ticket_notes') + [
+        {'id': 'n7', 'ticket_id': T7['id'], 'kind': 'change', 'author': 'Help desk', 'created_at': iso(now_s - 590),
+         'body': 'Instantly alert, not the venue: rob@tottenhamhotel.example replied to a cold email. Reply to them in Instantly or through the autopilot action email. The help desk cannot reply on this ticket: it would go to Instantly.'},
+        {'id': 'n8', 'ticket_id': T8['id'], 'kind': 'reply', 'body': 'Here is the first answer.', 'author': 'Dean (from support@venueplay.com.au to %s)' % LONG,
+         'created_at': iso(now_s - 3 * 3600)}])
+    PAINT = '(function(e){return !!e && e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().height > 0;})(document.getElementById("%s"))'
+    for WIDTH, HEIGHT in ((1280, 1000), (360, 780)):
+        tid, sid = S.open('/app/hq.html?as=admin', WIDTH, HEIGHT, mobile=(WIDTH < 400))
+        S.until(sid, '!!document.getElementById("hdTab")', 25)
+        click(sid, '#hdTab')
+        wait_list(sid)
+        time.sleep(0.4)
+        view(sid, 'all')
+        ok('[%d] the Instantly alert ticket opens' % WIDTH, open_no(sid, 1007))
+        time.sleep(0.4)
+        fy = js(sid, '({fyi:%s, text:(document.getElementById("hdFyi")||{}).innerText||"", badge:/instantly alert/i.test(document.querySelector(".cxhead").innerText),'
+                     ' reply:%s, go:%s, close:%s, dis:document.getElementById("hdtReplyGo").disabled && document.getElementById("hdtReplyClose").disabled})'
+                % (PAINT % 'hdFyi', PAINT % 'hdtReply', PAINT % 'hdtReplyGo', PAINT % 'hdtReplyClose'))
+        ok('[%d] it shows the "Instantly alert" badge and the FYI naming the lead, and NO painted reply box or Send buttons (both disabled)' % WIDTH,
+           bool(fy) and fy['fyi'] and 'rob@tottenhamhotel.example' in fy['text'] and fy['badge'] and not fy['reply'] and not fy['go'] and not fy['close'] and fy['dis'], fy)
+        ok('[%d] the alert page has no sideways scroll' % WIDTH, js(sid, 'document.documentElement.scrollWidth<=window.innerWidth+1') is True,
+           js(sid, '[document.documentElement.scrollWidth,window.innerWidth]'))
+        shot(sid, '10-instantly-alert-%d' % WIDTH, full=True)
+        sent0, calls0 = len(S.W.sent()), len(S.W.calls)
+        js(sid, 'var g=document.getElementById("hdtReplyGo");g.disabled=false;document.getElementById("hdtReply").value="Hi Rob, thanks for getting back to us.";g.click();true')
+        time.sleep(0.8)
+        posted = [b for p, b in S.W.calls[calls0:] if p == '/admin/help/reply']
+        ok('[%d] a FORCED Send (button re-enabled by script) reaches the Worker and is refused: no email in the fake Resend, the page says why' % WIDTH,
+           len(posted) == 1 and len(S.W.sent()) == sent0 and 'Instantly' in text(sid, 'document.getElementById("hdtMsg").textContent'),
+           [len(posted), len(S.W.sent()) - sent0, text(sid, 'document.getElementById("hdtMsg").textContent')])
+        click(sid, '#hdMode [data-mode="note"]')
+        js(sid, 'document.getElementById("hdtNote").value="Rob answered in Instantly.";document.getElementById("hdtNoteGo").click();true')
+        S.until(sid, '/Rob answered in Instantly/.test(document.getElementById("hdNotes").textContent)', 8)
+        ok('[%d] an Internal note still adds on the alert, and sends nothing' % WIDTH,
+           any(n['ticket_id'] == T7['id'] and n['kind'] == 'note' and 'Rob answered' in n['body'] for n in S.W.table('vp_help_ticket_notes')) and len(S.W.sent()) == sent0)
+        back_to_list(sid)
+        view(sid, 'all')
+        ok('[%d] the ticket with a reply 3 hours ago opens' % WIDTH, open_no(sid, 1008))
+        time.sleep(0.4)
+        sent0 = len(S.W.sent())
+        js(sid, 'document.getElementById("hdtReply").value="Hi Kim, one more thing about the TV.";document.getElementById("hdtReplyGo").click();true')
+        held = S.until(sid, '!!document.getElementById("hdAgain")', 8)
+        time.sleep(0.8)   # the banner scrolls itself into view, smoothly
+        hb = js(sid, '(function(){var a=document.getElementById("hdAgain"),g=document.getElementById("hdAgainGo"),box=document.getElementById("hdReplyBox");if(!a||!g)return null;'
+                     'var r=a.getBoundingClientRect(),q=g.getBoundingClientRect(),cs=getComputedStyle(g);'
+                     'return {first:box.firstElementChild===a,top:r.top,bottom:r.bottom,left:r.left,right:r.right,clipped:a.scrollWidth>a.clientWidth+1,'
+                     'gh:q.height,gl:q.left,gr:q.right,w:window.innerWidth,h:window.innerHeight,bg:cs.backgroundColor,text:a.innerText};})()')
+        ok('[%d] the hold is a banner at the TOP of the reply box, in the viewport, nothing clipped, the long address inside it' % WIDTH,
+           bool(held) and bool(hb) and hb['first'] and hb['top'] >= 0 and hb['top'] < hb['h'] and hb['left'] >= 0 and hb['right'] <= hb['w'] + 1 and not hb['clipped']
+           and LONG in hb['text'].replace('\n', ''), hb)
+        ok('[%d] Send anyway is 44 px or taller, inside the screen, and painted HQ\'s deep pink (#C70F69, white text 5.67:1)' % WIDTH,
+           bool(hb) and hb['gh'] >= 44 and hb['gl'] >= 0 and hb['gr'] <= hb['w'] + 1 and hb['bg'] == 'rgb(199, 15, 105)', hb)
+        ok('[%d] no sideways scroll with the hold showing' % WIDTH, js(sid, 'document.documentElement.scrollWidth<=window.innerWidth+1') is True,
+           js(sid, '[document.documentElement.scrollWidth,window.innerWidth]'))
+        ok('[%d] the held Send sent nothing' % WIDTH, len(S.W.sent()) == sent0, len(S.W.sent()) - sent0)
+        shot(sid, '11-hold-%d' % WIDTH, full=False)
+        click(sid, '#hdAgainGo')
+        time.sleep(1.0)
+        m = S.W.sent()[sent0:]
+        ok('[%d] Send anyway sends exactly ONE email, to the long address' % WIDTH, len(m) == 1 and m[0]['to'] == [LONG], [x.get('to') for x in m])
+        errs = js(sid, 'window.__errs') or []
+        ok('[%d] no script errors' % WIDTH, errs == [], errs)
+        S.close_tab(tid)
 finally:
     S.close()
 

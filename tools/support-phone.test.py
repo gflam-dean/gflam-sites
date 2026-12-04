@@ -211,10 +211,20 @@ contact = [it for it in faq['venue']['items'] if it['q'] == 'Contacting us']
 check('the venue FAQ "Contacting us" says: if a game is on right now, call %s and press 2' % SHOW,
       len(contact) == 1 and ('call %s and press 2' % SHOW) in contact[0]['a'], contact)
 
-for t in ('welcome', 'welcome-group', 'welcome-hq', 'venue-onboarding', 'welcome-prospect'):
+# INBOX 1113 (4 Dec 2026): the paying-venue welcomes show the number ONCE, in the help line; the game-night sentence above it
+# keeps "press 2" but points at that line ("call the number below and press 2.").
+for t in ('welcome', 'welcome-group', 'welcome-hq', 'venue-onboarding'):
     s = no_comments(read('venueplay/emails/%s.html' % t), 'html')
-    check('email template %s: its footer has the call line, as the tags the Worker fills (one place)' % t,
-          re.search(r'<a href="tel:\{\{support_tel\}\}"[^>]*>\{\{support_phone\}\}</a> and press 2', s) is not None and SHOW not in s)
+    check('email template %s: the number once, as the tags the Worker fills, in the help line; the game-night sentence names no number (INBOX 1113)' % t,
+          re.search(r'Need a hand\? Call us on <span style="white-space:nowrap"><a href="tel:\{\{support_tel\}\}"[^>]*>\{\{support_phone\}\}</a>,</span>', s) is not None
+          and 'If a game is on and you need us right now, call the number below and press 2.' in s and s.count('press 2') == 1
+          and s.count('{{support_phone}}') == 1 and s.count('tel:{{support_tel}}') == 1 and SHOW not in s)
+# INBOX 1104 (4 Dec 2026): the prospect and self sign-up welcomes have ONE help line, no "press 2" (the game-night key).
+for t in ('welcome-prospect', 'welcome-self'):
+    s = no_comments(read('venueplay/emails/%s.html' % t), 'html')
+    check('email template %s: its footer has ONE help line, "Just reply here, or call us on ...", as the tags the Worker fills, and no "press 2" (INBOX 1104, 1113)' % t,
+          re.search(r'Just reply here, or call us on <span style="white-space:nowrap"><a href="tel:\{\{support_tel\}\}"[^>]*>\{\{support_phone\}\}</a>,</span>', s) is not None
+          and 'Need a hand?' not in s and 'press 2' not in s and s.count('{{support_phone}}') == 1 and SHOW not in s)
 
 # ---------------------------------------------------------------- where a player looks
 PLAYER = ['venueplay/play.html', 'venueplay/app/musical/play.html', 'venueplay/app/trivia/play.html', 'venueplay/tv.html']

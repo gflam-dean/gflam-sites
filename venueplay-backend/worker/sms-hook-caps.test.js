@@ -436,6 +436,17 @@ function noNumbersOrCode(text) {
        TICKETS.length === 3 && /tryit/.test(TICKETS[0].subject) && /quick/.test(TICKETS[1].subject) && /start/.test(TICKETS[2].subject), TICKETS.map(function (t) { return t.subject; }).join(" / "));
   x = await run(capsEnv("on"), fresh("61460000008"), { id: "msg_vptry_x" });
   pass("only a webhook-id that STARTS with a prefix picks the source", /source=auth/.test(x.logs), x.logs);
+  /* host sign-up (30 Nov 2026, review SHOULD 7): its own source, so it never spends venue sign-up's allowance */
+  TABLE = {}; TICKETS = [];
+  x = await run(capsEnv("on"), fresh("61460000009"), { id: "vphost_1" });
+  pass("host: a vphost_ code counts as source host, and is sent", x.status === 200 && /source=host/.test(x.logs), x.logs);
+  x = await run(capsEnv("on"), fresh("61460000012"), { id: "msg_vphost_x" });
+  pass("host: only a webhook-id that STARTS with vphost_ is host (msg_vphost_x stays auth)", /source=auth/.test(x.logs) && !/source=host/.test(x.logs), x.logs);
+  seed("sms:src:host:d", 86400, 100);
+  x = await run(capsEnv("on"), fresh("61460000010"), { id: "vphost_2" });
+  pass("host over its DAILY cap (100) refuses a new number", x.status === 429 && /source=host/.test(x.logs) && /rule=sourceDay/.test(x.logs), x.logs);
+  x = await run(capsEnv("on"), fresh("61460000011"), { id: "vpstart_4" });
+  pass("while start (venue sign-up) is still open: host never spends its allowance", x.status === 200 && /source=start/.test(x.logs), x.logs);
 
   /* ---- 8. WATCH: counts and alerts, refuses nothing on a count ---- */
   TABLE = {}; TICKETS = [];

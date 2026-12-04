@@ -1,0 +1,340 @@
+/* THE HOST PLAN, RUN AND NOT WORD-SEARCHED (INBOX 854, migration 235; host-launch-readiness-30nov.md jobs 1, 2, 5).
+
+   A trivia host pays $2.50 a team a month for the venues it runs that are NOT on venueplay; HQ bills hosts BY HAND to
+   start with (Dean, 27 Nov 2026, A233). Runs the REAL billing Worker (tools/rig-billing-worker.js: a fake PostgREST that
+   honours offset then limit) through its REAL router, plus migration 235 as text:
+
+     1. SWITCH OFF (VPH_HOST_PLAN not set, which is live today): every host plan route answers exactly what an unknown
+        route answers, and reads or writes NOTHING, for a host, an HQ owner and nobody at all
+     2. the migration: four new tables, service role only (RLS on, no policy, revoked from browser roles), manual billing
+        only, the TEST guard identical to guard.sql, no existing table altered, no Stripe
+     3. switch ON, the host side: a host sees only their OWN account; another host's link id matches nothing; games,
+        nights and team counts are checked; a team count UP applies now and DOWN waits for the next bill; a venue login
+        (staff, no host account) is refused; a failed read is a 503, never "no host account"
+     4. switch ON, HQ: owner/accounts only (a 'staff' admin is refused); a venue with its own venueplay account or group is
+        never linked (never charge twice for one venue night); one active host per venue; a bill needs the host's plan_on;
+        the bill is for the month AHEAD (Dean, 30 Nov 2026): active venues at the count asked for (a waiting decrease is
+        the month ahead's), the amount must be the server's own, cannot be recorded twice for a period, applies the
+        waiting decreases it billed at; nothing anywhere in the host plan calls Stripe
+     5. scoped: every read or write of the four tables in the Worker is inside a vph function
+
+   Run from the repo root:  jsc venueplay-backend/worker/host-plan.test.js */
+var ran = 0, bad = 0;
+function check(n, c, saw) { ran++; if (c) print('  ok   ' + n); else { bad++; print('  FAIL ' + n + (saw !== undefined ? '   saw: ' + String(typeof saw === 'string' ? saw : JSON.stringify(saw)).slice(0, 400) : '')); } }
+function section(t) { print(''); print(t); }
+
+URL = function (u) { u = String(u); var q = u.indexOf('?'), sp = {}; var base = q >= 0 ? u.slice(0, q) : u;
+  this.pathname = base.replace(/^https?:\/\/[^/]+/, '') || '/';
+  if (q >= 0) u.slice(q + 1).split('&').forEach(function (p) { var i = p.indexOf('='); sp[decodeURIComponent(p.slice(0, i))] = decodeURIComponent(p.slice(i + 1)); });
+  this.searchParams = { get: function (k) { return k in sp ? sp[k] : null; } }; };
+Response = function (body, init) { this.body = body; this.status = (init && init.status) || 200; this.headers = (init && init.headers) || {}; };
+
+load('tools/rig-billing-worker.js');
+vpaVerifyJWT = async function (tk) { return tk ? { sub: tk } : null; };
+
+var SRC = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
+var SQL = readFile('venueplay-backend/supabase/venueplay-235-host-plan.sql');
+var GUARD = readFile('tools/staging/guard.sql');
+var HOST_TABLES = ['vp_host_accounts', 'vp_host_venues', 'vp_host_bills', 'vp_host_events'];
+
+/* THE DATABASE'S OWN RULES that the rig does not model: return=representation on PATCH, and the unique keys of 235
+   (one host account per login, one ACTIVE host per venue, one live bill per host per period start). Only for the four
+   new tables, so every other suite's rig answers are untouched. */
+var LOG = [], DOWN = {}, BEFORE_PATCH = null, FK409 = null;
+var rigFetch = globalThis.fetch;
+function RS(status, body) { return Promise.resolve({ ok: status >= 200 && status < 300, status: status, json: function () { return Promise.resolve(body); }, text: function () { return Promise.resolve(typeof body === 'string' ? body : JSON.stringify(body)); } }); }
+globalThis.fetch = function (url, opts) {
+  var u = String(url), method = (opts && opts.method) || 'GET';
+  LOG.push({ url: u, method: method });
+  var m = /\/rest\/v1\/([a-z_]+)\??(.*)$/.exec(u);
+  var t = m && m[1];
+  if (t && DOWN[t]) return RS(503, 'down');
+  if (t && FK409 === t && method === 'POST') return RS(409, { code: '23503', message: 'insert or update violates foreign key constraint' });
+  if (t === 'vp_host_venues' && method === 'PATCH' && BEFORE_PATCH) { var bp = BEFORE_PATCH; BEFORE_PATCH = null; bp(); }
+  if (t && HOST_TABLES.indexOf(t) >= 0 && method === 'POST') {
+    var o = JSON.parse(opts.body), dup = false;
+    if (t === 'vp_host_accounts') dup = tbl(t).some(function (r) { return r.auth_user_id === o.auth_user_id; });
+    if (t === 'vp_host_venues') dup = tbl(t).some(function (r) { return r.venue_id === o.venue_id && r.status === 'active'; });
+    if (t === 'vp_host_bills') dup = tbl(t).some(function (r) { return r.host_id === o.host_id && r.period_start === o.period_start && r.status !== 'void'; });
+    if (dup) return RS(409, { code: '23505', message: 'duplicate key' });
+    if (t === 'vp_host_venues') { o.status = o.status || 'active'; o.started_at = o.started_at || new Date().toISOString(); o.pending_team_count = o.pending_team_count == null ? null : o.pending_team_count; }
+    if (t === 'vp_host_bills') o.status = o.status || 'recorded';
+    if (t === 'vp_host_accounts') { o.status = o.status || 'pending'; o.plan_on = o.plan_on === true; o.billing_mode = 'manual'; }
+    opts = Object.assign({}, opts, { body: JSON.stringify(o) });
+  }
+  if (t && HOST_TABLES.indexOf(t) >= 0 && method === 'PATCH' && /return=representation/.test(((opts && opts.headers) || {}).Prefer || '')) {
+    var q = parseQ(m[2]), o2 = JSON.parse(opts.body), hit = tbl(t).filter(function (r) { return match(r, q); });
+    hit.forEach(function (r) { for (var k in o2) r[k] = o2[k]; });
+    return RS(200, hit);
+  }
+  /* The real database answers with a COPY: a row the Worker holds must not change under it when the table does. */
+  if (t && HOST_TABLES.indexOf(t) >= 0 && method === 'GET') return rigFetch(url, opts).then(function (r) { return r.json().then(function (b) { return RS(r.status, JSON.parse(JSON.stringify(b))); }); });
+  return rigFetch(url, opts);
+};
+
+function U(n) { return '35000000-0000-4000-8000-' + ('000000000000' + n).slice(-12); }
+var ADMIN = U(1), ACCTS = U(2), STAFFADM = U(3), HOSTA = U(10), HOSTB = U(11), VENUELOGIN = U(12), NOBODY = U(13);
+var V1 = U(101), V2 = U(102), V3 = U(103), VPAY = U(104), VGRP = U(105);
+var HA = U(201), HB = U(202), LA1 = U(301), LB1 = U(302);
+/* A FIXED CLOCK (review 30 Nov, M4: only next month can be billed). Never the real clock: onDay('YYYY-MM-DD') is noon
+   Brisbane that day. world() starts on 20 Nov 2026, so December is the month that can be billed. */
+function onDay(d) { var t = Date.parse(d + 'T02:00:00Z'); Date.now = function () { return t; }; }
+function world() {
+  onDay('2026-11-20');
+  DB = {}; sent.length = 0; stripeCalls.length = 0; FAIL = {}; LOG = []; DOWN = {};
+  delete ENV.VPH_HOST_PLAN; BEFORE_PATCH = null; FK409 = null;
+  DB.vp_platform_admins = [{ auth_user_id: ADMIN, label: 'Dean', role: 'owner' }, { auth_user_id: ACCTS, label: 'Accounts', role: 'accounts' }, { auth_user_id: STAFFADM, label: 'Helper', role: 'staff' }];
+  DB.auth = [{ id: HOSTA, phone: '61491570001' }, { id: HOSTB, phone: '61491570002' }, { id: VENUELOGIN, phone: '61491570003' }, { id: NOBODY, phone: '61491570004' }];
+  DB.vp_venues = [
+    { id: V1, name: 'Shell Tavern One', founding_id: null, group_id: null, status: 'active' },
+    { id: V2, name: 'Shell Hotel Two', founding_id: null, group_id: null, status: 'active' },
+    { id: V3, name: 'Shell Arms Three', founding_id: null, group_id: null, status: 'active' },
+    { id: VPAY, name: 'Paying Pub', founding_id: 'f-1', group_id: null, status: 'active' },
+    { id: VGRP, name: 'Group Pub', founding_id: null, group_id: 'g-1', status: 'active' }];
+  DB.vp_venue_staff = [{ id: 's1', venue_id: VPAY, auth_user_id: VENUELOGIN, role: 'owner', is_account_owner: true }];
+  DB.vp_host_accounts = [
+    { id: HA, auth_user_id: HOSTA, trading_name: 'Quiz Co A', contact_name: 'Ann', status: 'active', plan_on: true, billing_mode: 'manual' },
+    { id: HB, auth_user_id: HOSTB, trading_name: 'Quiz Co B', contact_name: 'Bob', status: 'active', plan_on: false, billing_mode: 'manual' }];
+  DB.vp_host_venues = [
+    { id: LA1, host_id: HA, venue_id: V1, games: ['trivia'], nights: [{ day: 'wed', time: '19:00', game: 'trivia' }], team_count: 12, pending_team_count: null, status: 'active', started_at: '2026-11-01T00:00:00Z' },
+    { id: LB1, host_id: HB, venue_id: V2, games: ['musical'], nights: [], team_count: 8, pending_team_count: null, status: 'active', started_at: '2026-11-02T00:00:00Z' }];
+  DB.vp_host_bills = []; DB.vp_host_events = []; DB.vp_host_brands = []; DB.vp_admin_audit = [];
+}
+function req(path, body, headers, method) {
+  var h = {}; for (var k in (headers || {})) h[k.toLowerCase()] = headers[k];
+  var txt = body === undefined ? '' : JSON.stringify(body);
+  return { method: method || 'POST', url: 'https://venueplay-api.example' + path,
+    headers: { get: function (k) { return h[String(k).toLowerCase()] || null; } },
+    text: function () { return Promise.resolve(txt); }, json: function () { return Promise.resolve(JSON.parse(txt)); } };
+}
+async function call(path, body, who, method) {
+  var res = await _d.fetch(req(path, body, who ? { Authorization: 'Bearer ' + who } : {}, method), ENV);
+  var parsed = null; try { parsed = res.body ? JSON.parse(res.body) : null; } catch (e) { parsed = res.body; }
+  return { status: res.status, body: parsed || {}, raw: res.body };
+}
+function hostTableCalls() { return LOG.filter(function (l) { return HOST_TABLES.some(function (t) { return l.url.indexOf('/rest/v1/' + t) >= 0; }); }); }
+function ev(action) { return DB.vp_host_events.filter(function (e) { return e.action === action; }); }
+
+var ROUTES = ['/host-plan/me', '/host-plan/venue-save', '/host-plan/brand-save', '/admin/host-plan/list', '/admin/host-plan/host-save',
+  '/admin/host-plan/venue-link', '/admin/host-plan/venue-end', '/admin/host-plan/bill-preview', '/admin/host-plan/bill-record', '/admin/host-plan/bill-status'];
+
+(async function () {
+  section('1. SWITCH OFF: nothing changes for anyone');
+  world();
+  var unknown = await call('/no-such-route-at-all', {}, ADMIN);
+  check('an unknown route answers 404 not found (the baseline)', unknown.status === 404 && unknown.body.error === 'not found', unknown);
+  for (var i = 0; i < ROUTES.length; i++) {
+    var who = [HOSTA, ADMIN, null];
+    for (var w = 0; w < who.length; w++) {
+      LOG = [];
+      var r = await call(ROUTES[i], { link_id: LA1, host_id: HA, venue_id: V3, games: ['trivia'], team_count: 3, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 1 }, who[w]);
+      check('OFF ' + ROUTES[i] + ' as ' + (who[w] === HOSTA ? 'a host' : who[w] === ADMIN ? 'HQ owner' : 'nobody') + ': the unknown-route answer, and no request at all',
+        r.status === 404 && r.raw === unknown.raw && LOG.length === 0, [r, LOG.length]);
+    }
+  }
+  check('OFF: the host plan tables were never touched', DB.vp_host_venues[0].team_count === 12 && DB.vp_host_events.length === 0 && DB.vp_host_bills.length === 0);
+  ENV.VPH_HOST_PLAN = 'yes';
+  LOG = [];
+  var almost = await call('/host-plan/me', {}, HOSTA);
+  check('only the exact value 1 switches it on ("yes" is still off)', almost.status === 404 && LOG.length === 0, almost);
+  delete ENV.VPH_HOST_PLAN;
+  LOG = [];
+  var acct = await call('/account/my-venues', {}, VENUELOGIN);
+  check('OFF: an existing venue route reads no host plan table', acct.status === 200 && hostTableCalls().length === 0, [acct.status, hostTableCalls()]);
+
+  section('2. MIGRATION 235: four new tables, service role only, manual billing only');
+  var body = SQL.replace(/--[^\n]*/g, '');
+  HOST_TABLES.forEach(function (t) {
+    check('235 creates ' + t, new RegExp('create table if not exists public\\.' + t + ' \\(').test(body));
+  });
+  check('235 enables row level security on all four, in one loop', /foreach t in array array\['vp_host_accounts', 'vp_host_venues', 'vp_host_bills', 'vp_host_events'\] loop/.test(body)
+    && /execute format\('alter table public\.%I enable row level security', t\);/.test(body));
+  check('235 revokes all four from public, anon and authenticated', /execute format\('revoke all on public\.%I from public, anon, authenticated', t\);/.test(body));
+  check('235 grants the four to service_role and nobody else', /execute format\('grant select, insert, update, delete on public\.%I to service_role', t\);/.test(body)
+    && !/grant[^;]*\bto\s+(anon|authenticated|public)\b/i.test(body));
+  check('235 refuses if a browser role can still reach a table', /has_table_privilege\('anon', \('public\.' \|\| t\)::regclass/.test(body) && /REFUSED: a browser role can still reach %/.test(body));
+  check('235 creates no row level security policy', !/create\s+policy/i.test(body) && /REFUSED: % has a row level security policy/.test(body));
+  check('235 alters no existing table (only its own four)', (body.match(/alter table public\.([a-z_]+)/g) || []).every(function (a) { return /vp_host_(accounts|venues|bills|events)$/.test(a); }), body.match(/alter table public\.([a-z_]+)/g));
+  check('235 adds no column to an existing table', !/add\s+column/i.test(body));
+  check('235 allows ONLY manual billing (the database refuses any other mode)', /and billing_mode = 'manual'/.test(body) && /and method = 'manual'/.test(body));
+  check('235: the host plan is OFF per host by default', /plan_on\s+boolean not null default false/.test(body));
+  check('235: one active host per venue', /create unique index if not exists vp_host_venues_one_active_per_venue on public\.vp_host_venues \(venue_id\) where status = 'active';/.test(body));
+  check('235: one live bill per host per period', /create unique index if not exists vp_host_bills_one_per_period on public\.vp_host_bills \(host_id, period_start\) where status <> 'void';/.test(body));
+  check('235: games are trivia and musical only', /games <@ array\['trivia', 'musical'\]::text\[\]/.test(body));
+  check('235: the audit trail is append only', /create trigger vp_host_events_append_only before update or delete on public\.vp_host_events/.test(body) && /raise exception 'vp_host_events is append only'/.test(body));
+  check('235: the trigger function is not callable by a browser role', /revoke all on function public\.vp_host_events_append_only\(\) from public, anon, authenticated;/.test(body));
+  check('235 names no player table and no Stripe', !/vp_players|vp_captures|vp_members|stripe/i.test(body));
+  var gb = function (t) { var mm = /-- VP-STAGING-GUARD-BEGIN\n[\s\S]*?-- VP-STAGING-GUARD-END/.exec(t); return mm ? mm[0] : ''; };
+  check('235 carries the TEST guard, identical to tools/staging/guard.sql', gb(SQL) !== '' && gb(SQL) === gb(GUARD));
+  // NO row probe (review 3 Dec, M1): release step 0 (tools/check-migrations-live.py) passes a live-probe only on HTTP 200
+  // with at least one row, and vp_host_accounts is empty until the host night, which is after the push. A probe here would
+  // hold step 0 red after a correct paste. The four tables are asked for by name, which proves 235 ran.
+  // M2 rides on the same check (so the suite count stays): the 3 s lock limit is the first statement of the one block,
+  // because the foreign keys lock auth.users and vp_venues and a queued 235 would queue every sign-in behind it.
+  check('235 has a read-back and a rollback, no row probe (an empty table would hold release step 0 red), and a 3 s lock limit first', !/^\s*--\s*live-probe:/mi.test(SQL) && /-- Read back/.test(SQL) && /-- ROLLBACK/.test(SQL) && /do \$m235\$\ndeclare t text;\nbegin\n  perform set_config\('lock_timeout', '3s', true\);/.test(SQL));
+
+  section('3. SWITCH ON: the host side');
+  world(); ENV.VPH_HOST_PLAN = '1';
+  var me = await call('/host-plan/me', {}, HOSTA);
+  check('a host sees their own account and venue', me.status === 200 && me.body.host.trading_name === 'Quiz Co A' && me.body.venues.length === 1 && me.body.venues[0].venue_id === V1 && me.body.total_teams === 12, me);
+  check('...and nothing of the other host', JSON.stringify(me.body).indexOf('Quiz Co B') < 0 && JSON.stringify(me.body).indexOf(V2) < 0);
+  check('...and no other account\'s billing fields', JSON.stringify(me.body).indexOf('founding') < 0 && JSON.stringify(me.body).indexOf('billing_mode') < 0);
+  var vl = await call('/host-plan/me', {}, VENUELOGIN);
+  check('a venue owner login (no host account) is refused', vl.status === 403 && /no host account/.test(vl.body.error), vl);
+  var nob = await call('/host-plan/me', {}, null);
+  check('no sign-in is refused', nob.status === 401, nob);
+  DOWN.vp_host_accounts = true;
+  var dn = await call('/host-plan/me', {}, HOSTA);
+  check('a failed read of the host account is a 503 (fails closed), never "no host account"', dn.status === 503, dn);
+  DOWN = {};
+  var cross = await call('/host-plan/venue-save', { link_id: LB1, team_count: 50 }, HOSTA);
+  check('host A cannot change host B\'s venue by its id', cross.status === 404 && DB.vp_host_venues[1].team_count === 8, cross);
+  var up = await call('/host-plan/venue-save', { link_id: LA1, team_count: 15 }, HOSTA);
+  check('team count UP applies now', up.status === 200 && DB.vp_host_venues[0].team_count === 15 && DB.vp_host_venues[0].pending_team_count === null, [up, DB.vp_host_venues[0]]);
+  var down = await call('/host-plan/venue-save', { link_id: LA1, team_count: 10 }, HOSTA);
+  check('team count DOWN waits for the next bill', down.status === 200 && DB.vp_host_venues[0].team_count === 15 && DB.vp_host_venues[0].pending_team_count === 10, [down, DB.vp_host_venues[0]]);
+  var same = await call('/host-plan/venue-save', { link_id: LA1, team_count: 15 }, HOSTA);
+  check('setting it back to the current count clears the waiting decrease', same.status === 200 && DB.vp_host_venues[0].pending_team_count === null, DB.vp_host_venues[0]);
+  var zero = await call('/host-plan/venue-save', { link_id: LA1, team_count: 0 }, HOSTA);
+  var big = await call('/host-plan/venue-save', { link_id: LA1, team_count: 501 }, HOSTA);
+  var frac = await call('/host-plan/venue-save', { link_id: LA1, team_count: 2.5 }, HOSTA);
+  check('team counts of 0, 501 and 2.5 are refused and change nothing', zero.status === 400 && big.status === 400 && frac.status === 400 && DB.vp_host_venues[0].team_count === 15);
+  var bingo = await call('/host-plan/venue-save', { link_id: LA1, games: ['bingo'], nights: [] }, HOSTA);
+  check('a host cannot pick bingo (trivia and musical only)', bingo.status === 400 && DB.vp_host_venues[0].games.join() === 'trivia', bingo);
+  var g2 = await call('/host-plan/venue-save', { link_id: LA1, games: ['trivia', 'musical'], nights: [{ day: 'wed', time: '19:00', game: 'trivia' }, { day: 'fri', time: '20:30', game: 'musical' }] }, HOSTA);
+  check('games and nights save together', g2.status === 200 && DB.vp_host_venues[0].games.join() === 'trivia,musical' && DB.vp_host_venues[0].nights.length === 2, g2);
+  var badn = await call('/host-plan/venue-save', { link_id: LA1, nights: [{ day: 'wed', time: '25:00', game: 'trivia' }] }, HOSTA);
+  check('a night at 25:00 is refused', badn.status === 400, badn);
+  var drop = await call('/host-plan/venue-save', { link_id: LA1, games: ['trivia'] }, HOSTA);
+  check('dropping a game that still has a night is refused (no orphan nights)', drop.status === 400 && DB.vp_host_venues[0].games.length === 2, drop);
+  check('each host save is audited with the before', ev('host_venue_saved').length === 4 && ev('host_venue_saved')[0].detail.before.team_count === 12, ev('host_venue_saved'));
+  var br = await call('/host-plan/brand-save', { name: '  Quiz <b>Co</b> A  ' }, HOSTA);
+  check('a host saves their OWN Hosted by name (cleaned)', br.status === 200 && DB.vp_host_brands.length === 1 && DB.vp_host_brands[0].auth_user_id === HOSTA && DB.vp_host_brands[0].name === 'Quiz bCo/b A', [br, DB.vp_host_brands]);
+  var brv = await call('/host-plan/brand-save', { name: 'Hijack' }, VENUELOGIN);
+  check('a venue login cannot write a Hosted by card here', brv.status === 403 && DB.vp_host_brands.length === 1);
+  DB.vp_host_accounts[0].status = 'paused';
+  var pz = await call('/host-plan/venue-save', { link_id: LA1, team_count: 40 }, HOSTA);
+  var pzb = await call('/host-plan/brand-save', { name: 'Paused Name' }, HOSTA);
+  var pzm = await call('/host-plan/me', {}, HOSTA);
+  check('a paused host can look but not change team counts or the TV name', pz.status === 403 && pzb.status === 403 && pzm.status === 200 && DB.vp_host_venues[0].team_count === 15 && DB.vp_host_brands[0].name === 'Quiz bCo/b A', [pz, pzb]);
+  DB.vp_host_accounts[0].status = 'active';
+  DB.vp_host_accounts[1].status = 'ended';
+  var ended = await call('/host-plan/me', {}, HOSTB);
+  check('an ended host account is refused', ended.status === 403, ended);
+
+  section('4. SWITCH ON: HQ');
+  world(); ENV.VPH_HOST_PLAN = '1';
+  var st = await call('/admin/host-plan/list', {}, STAFFADM);
+  check('a Gflam staff admin (not owner or accounts) is refused', st.status === 403, st);
+  var hostCall = await call('/admin/host-plan/list', {}, HOSTA);
+  check('a host is refused on HQ routes', hostCall.status === 403, hostCall);
+  var lst = await call('/admin/host-plan/list', {}, ACCTS);
+  check('accounts sees every host with venues and teams', lst.status === 200 && lst.body.hosts.length === 2 && lst.body.hosts[0].total_teams === 12 && lst.body.rate_cents === 250, lst);
+  var lp = await call('/admin/host-plan/venue-link', { host_id: HA, venue_id: VPAY, games: ['trivia'], team_count: 5 }, ADMIN);
+  check('a venue with its own venueplay account is NEVER linked (never charge twice)', lp.status === 409 && DB.vp_host_venues.length === 2, lp);
+  var lg = await call('/admin/host-plan/venue-link', { host_id: HA, venue_id: VGRP, games: ['trivia'], team_count: 5 }, ADMIN);
+  check('a venue in a group is never linked', lg.status === 409 && DB.vp_host_venues.length === 2, lg);
+  var l2 = await call('/admin/host-plan/venue-link', { host_id: HA, venue_id: V2, games: ['trivia'], team_count: 5 }, ADMIN);
+  check('a venue that already has an active host is not linked twice', l2.status === 409 && DB.vp_host_venues.length === 2, l2);
+  var l3 = await call('/admin/host-plan/venue-link', { host_id: HA, venue_id: V3, games: ['trivia'], team_count: 6, nights: [{ day: 'thu', time: '19:30', game: 'trivia' }] }, ADMIN);
+  check('a shell venue is linked', l3.status === 200 && DB.vp_host_venues.length === 3 && DB.vp_host_venues[2].team_count === 6 && ev('host_venue_linked').length === 1, l3);
+  var nb = await call('/admin/host-plan/bill-record', { host_id: HB, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 2000 }, ADMIN);
+  check('a bill needs the host\'s plan_on (host B is off)', nb.status === 409 && DB.vp_host_bills.length === 0, nb);
+  DB.vp_host_venues[0].pending_team_count = 9;
+  var pv = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01' }, ADMIN);
+  check('the ADVANCE preview bills each active venue at the count asked for: the waiting decrease (9) is the month ahead\'s ($2.50 x 15 teams = $37.50), and writes nothing',
+    pv.status === 200 && pv.body.bill_timing === 'advance' && pv.body.teams === 15 && pv.body.total_cents === 3750 && pv.body.venues.length === 2 && pv.body.part_month.length === 0 && DB.vp_host_bills.length === 0, pv);
+  var bdate = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-31', period_end: '2026-12-01', amount_cents: 4500 }, ADMIN);
+  check('a period that ends before it starts is refused', bdate.status === 400 && DB.vp_host_bills.length === 0, bdate);
+  var bamt = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: '4500' }, ADMIN);
+  check('an amount that is not whole cents is refused', bamt.status === 400 && DB.vp_host_bills.length === 0, bamt);
+  stripeCalls.length = 0; LOG = [];
+  var rec = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 3750, reference: 'INV-0001' }, ACCTS);
+  check('HQ records the hand bill for the month ahead: teams and venues snapshot from the server, method manual',
+    rec.status === 200 && DB.vp_host_bills.length === 1 && DB.vp_host_bills[0].teams === 15 && DB.vp_host_bills[0].method === 'manual' && DB.vp_host_bills[0].venues.length === 2 && DB.vp_host_bills[0].amount_cents === 3750, rec);
+  check('...and the waiting decrease it billed at is applied with it', DB.vp_host_venues[0].team_count === 9 && DB.vp_host_venues[0].pending_team_count === null, DB.vp_host_venues[0]);
+  check('...and nothing went to Stripe', stripeCalls.length === 0 && !LOG.some(function (l) { return /stripe/.test(l.url); }), stripeCalls);
+  var twice = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 3750 }, ADMIN);
+  check('the same period cannot be billed twice', twice.status === 409 && DB.vp_host_bills.length === 1, twice);
+  var bid = DB.vp_host_bills[0].id;
+  var paid = await call('/admin/host-plan/bill-status', { bill_id: bid, status: 'paid' }, ADMIN);
+  var back = await call('/admin/host-plan/bill-status', { bill_id: bid, status: 'invoiced' }, ADMIN);
+  check('a bill moves to paid, and never back from paid to invoiced', paid.status === 200 && DB.vp_host_bills[0].status === 'paid' && back.status === 409 && DB.vp_host_bills[0].status === 'paid', [paid, back]);
+  var vd = await call('/admin/host-plan/bill-status', { bill_id: bid, status: 'void', reason: 'invoice sent to the wrong host' }, ADMIN);
+  var again = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 3750 }, ADMIN);
+  check('a void bill can be re-recorded', vd.status === 200 && again.status === 200 && DB.vp_host_bills.length === 2, [vd, again]);
+  var odd = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-15', period_end: '2027-01-15', amount_cents: 3750 }, ADMIN);
+  check('a period that is not one calendar month (15 Dec to 15 Jan) is refused, nothing recorded (review 30 Nov, M3)', odd.status === 400 && /one calendar month/.test(odd.body.error) && DB.vp_host_bills.length === 2, odd);
+  // An older live bill of another shape (made by hand before the 1st-to-the-1st rule) still blocks any month it touches.
+  DB.vp_host_bills.push({ id: 'b-old-shape', host_id: HA, period_start: '2026-12-15', period_end: '2027-01-15', status: 'recorded', amount_cents: 1, teams: 1, venues: [] });
+  onDay('2026-12-20');
+  var ovp = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-01-01', period_end: '2027-02-01' }, ADMIN);
+  var ov = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2027-01-01', period_end: '2027-02-01', amount_cents: ovp.body.total_cents }, ADMIN);
+  check('a period that overlaps a live bill is refused (no day billed twice)', ov.status === 409 && /already covers/.test(ov.body.error) && DB.vp_host_bills.length === 3, ov);
+  DB.vp_host_bills.pop();
+  var adj = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2027-01-01', period_end: '2027-02-01', amount_cents: 3750 }, ADMIN);
+  check('the next period, starting the day the last one ends, is fine', adj.status === 200 && DB.vp_host_bills.length === 3, adj);
+  DB.vp_host_venues[0].pending_team_count = 5;
+  BEFORE_PATCH = function () { DB.vp_host_venues[0].team_count = 20; DB.vp_host_venues[0].pending_team_count = null; };
+  onDay('2027-01-20');
+  var race = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2027-02-01', period_end: '2027-03-01', amount_cents: 2750 }, ADMIN);
+  check('a host who raised the count while the bill was recorded keeps the raise (the decrease is not forced over it)',
+    race.status === 200 && DB.vp_host_venues[0].team_count === 20 && race.body.decreases_not_applied.length === 1 && race.body.decreases_applied.length === 0, [race, DB.vp_host_venues[0]]);
+  DB.vp_venues[0].founding_id = 'f-new';
+  onDay('2027-02-20');
+  var gone = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2027-03-01', period_end: '2027-04-01', amount_cents: 4000 }, ADMIN);
+  var gonep = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-03-01', period_end: '2027-04-01' }, ADMIN);
+  check('a linked venue that took its own venueplay account since is never billed to the host too', gone.status === 409 && gonep.status === 409 && DB.vp_host_bills.length === 4 && /Shell Tavern One/.test(gone.body.error), gone);
+  DB.vp_venues[0].founding_id = null;
+  var endh = await call('/admin/host-plan/host-save', { id: HA, status: 'ended' }, ADMIN);
+  check('a host with active venues cannot be ended', endh.status === 409 && DB.vp_host_accounts[0].status === 'active', endh);
+  var ve = await call('/admin/host-plan/venue-end', { link_id: LA1, reason: 'left' }, ADMIN);
+  check('HQ ends a venue link: the venue is free of the host the same day', ve.status === 200 && DB.vp_host_venues[0].status === 'ended' && !!DB.vp_host_venues[0].ended_at, ve);
+  var nh = await call('/admin/host-plan/host-save', { auth_user_id: NOBODY, trading_name: 'New Quiz' }, ADMIN);
+  check('HQ makes a host account for an existing login: pending, plan OFF', nh.status === 200 && DB.vp_host_accounts.length === 3 && DB.vp_host_accounts[2].plan_on === false && DB.vp_host_accounts[2].status === 'pending', nh);
+  var nh2 = await call('/admin/host-plan/host-save', { auth_user_id: NOBODY, trading_name: 'New Quiz again' }, ADMIN);
+  check('one host account per login', nh2.status === 409 && DB.vp_host_accounts.length === 3, nh2);
+  var longn = new Array(1990).join('x');
+  var ln = await call('/admin/host-plan/host-save', { id: DB.vp_host_accounts[2].id, notes: longn }, ADMIN);
+  var ln2 = await call('/admin/host-plan/host-save', { id: DB.vp_host_accounts[2].id, notes: longn + 'y' }, ADMIN);
+  var lev = ev('host_saved');
+  check('long HQ notes go in the audit by length only, so the row stays under the 4,000 character check',
+    ln.status === 200 && ln2.status === 200 && lev.length === 2 && JSON.stringify(lev[1].detail).length < 4000 && lev[1].detail.change.notes_chars === 1990 && lev[1].detail.before.notes_chars === 1989, lev[1] && JSON.stringify(lev[1].detail).length);
+  DB.vp_venues[2].closed_at = '2026-11-20T00:00:00Z';
+  DB.vp_host_venues = DB.vp_host_venues.filter(function (l) { return l.venue_id !== V3; });
+  var cl = await call('/admin/host-plan/venue-link', { host_id: HA, venue_id: V3, games: ['trivia'], team_count: 4 }, ADMIN);
+  check('a closed venue is not linked', cl.status === 409 && /closed/.test(cl.body.error), cl);
+  DB.vp_venues[2].closed_at = null;
+  FK409 = 'vp_host_venues';
+  var fk = await call('/admin/host-plan/venue-link', { host_id: HA, venue_id: V3, games: ['trivia'], team_count: 4 }, ADMIN);
+  check('a missing linked row (409 foreign key) is not reported as "already has a host"', fk.status !== 200 && !/already has a host/.test(String(fk.body.error)), fk);
+  FK409 = null;
+  var ghost = await call('/admin/host-plan/host-save', { auth_user_id: U(999), trading_name: 'Ghost' }, ADMIN);
+  check('a login that does not exist gets no host account', ghost.status === 404 && DB.vp_host_accounts.length === 3, ghost);
+  check('every HQ change is audited, with who did it', ev('host_venue_linked')[0].actor === ADMIN && ev('host_bill_recorded').length === 4 && ev('host_venue_ended').length === 1 && ev('host_created').length === 1);
+
+  section('5. SCOPED: the host plan tables are read and written only inside the host plan code');
+  var fnRx = /\n(?:async )?function ([A-Za-z0-9_]+)\s*\(/g, starts = [], mm;
+  while ((mm = fnRx.exec(SRC))) starts.push({ name: mm[1], at: mm.index });
+  function owner(at) { var o = null; for (var k = 0; k < starts.length; k++) { if (starts[k].at < at) o = starts[k].name; else break; } return o; }
+  var outside = [];
+  HOST_TABLES.forEach(function (t) { var rx = new RegExp("'" + t + "'", 'g'), x; while ((x = rx.exec(SRC))) { var f = owner(x.index); if (!f || f.indexOf('vph') !== 0) outside.push(t + ' in ' + f); } });
+  check('the four tables are named only inside vph* functions', outside.length === 0, outside);
+  var vphSrc = starts.filter(function (s) { return s.name.indexOf('vph') === 0; }).map(function (s) { var nx = starts.filter(function (z) { return z.at > s.at; })[0]; return SRC.slice(s.at, nx ? nx.at : SRC.length); }).join('\n');
+  check('no host plan function calls Stripe', vphSrc.length > 5000 && !/stripe/i.test(vphSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '')), vphSrc.length);
+  check('the switch is the exact value 1 of VPH_HOST_PLAN', /function vphOn\(env\) \{ return !!\(env && String\(env\.VPH_HOST_PLAN \|\| ''\) === '1'\); \}/.test(SRC));
+  check('the route answers the unknown-route 404 first when off, before anything is read', /async function vphRoute\(request, env, json, path\) \{\n  \/\/ OFF: exactly the unknown-route answer, before anything is read\.\n  if \(!vphOn\(env\) \|\| request\.method !== 'POST'\) return json\(\{ error: 'not found' \}, 404\);/.test(SRC));
+
+  section('6. THE HOST PAGE (venueplay/app/host-plan.html): the host\'s own routes only, nothing the venue pages send');
+  var PAGE = readFile('venueplay/app/host-plan.html');
+  var posts = (PAGE.match(/api\("([^"]+)"/g) || []).map(function (x) { return x.slice(5, -1); });
+  check('the page calls only /host-plan/ routes', posts.length === 5 && posts.every(function (x) { return x.indexOf('/host-plan/') === 0; }), posts);
+  check('the page never names an HQ route or a venue header', PAGE.indexOf('/admin/') < 0 && PAGE.indexOf('X-VP-Venue') < 0 && PAGE.indexOf('vpImpersonate') < 0);
+  check('the page writes no HTML from data (textContent only)', !/innerHTML|insertAdjacentHTML|document\.write/.test(PAGE));
+  check('the page is kept out of search', /<meta name="robots" content="noindex, nofollow">/.test(PAGE));
+  check('a 404 (switch off) reads "not available yet", never an error', /\(j\._status === 404\) \? "The host plan is not available yet\."/.test(PAGE));
+  print('');
+  if (bad) { print(bad + ' of ' + ran + ' CHECKS FAILED'); throw new Error(bad + ' failed'); }
+  print('ALL ' + ran + ' CHECKS PASSED');
+})().catch(function (e) { print('  FAIL ' + (e && e.message) + ' ' + (e && e.stack || e)); throw e; });
+drainMicrotasks();

@@ -13,6 +13,9 @@
   (a card added after that is at our price on that day). "Cancel, it's not for us" switches it off and stops
   these emails; the link opens a page that asks first, so a mail scanner never cancels anybody.
   Friendly, no pressure, never "about" on a price. Same frame as every VenuePlay email.
+  DEAL PRICES (Dean, 2 Dec 2026): the offer section is for a venue ON A DEAL only (the Worker's vpaReminderDealRate: their own
+  offer_rate, under the standard rate, month not over): its deal price, the day to add a card by to keep it ({{ends_on}}, their
+  first month's last day) and the standard price after ({{standard_rate}}). No deal, or a figure missing: nooffer, no price.
   Sections kept or stripped by vpaTplSections: early / last / final (which reminder), offer / nooffer (did their first
   sign-in come by their offer's date, Dean 7 Nov 2026: offer_rate is decided then). Anything a paused prospect keeps
   after the pause is never written here (Dean: never mentioned publicly). keepdays ("We keep your paused account
@@ -73,7 +76,7 @@
           <tr><td align="center" style="padding:20px 22px;text-align:center">
             <p style="margin:0;font-size:16px;font-weight:700;color:#0A0A0B">If there's no card by {{nocard_when}}</p>
 <!--IF:offer-->
-            <p style="margin:8px 0 0;font-size:15.5px;line-height:1.6;color:#3a3a44">Your account {{pauses}}: your games switch off and your TV keeps showing your ads. Nothing is lost, and adding a card switches it all back on. You started your first month in time for {{offer_rate}} a player. That price ends with the pause, so a card added after that is at our price on the day.</p>
+            <p style="margin:8px 0 0;font-size:15.5px;line-height:1.6;color:#3a3a44">Your account {{pauses}}: your games switch off and your TV keeps showing your ads. Nothing is lost, and adding a card switches it all back on. You started your first month in time for {{offer_rate}} a player. Add your card by {{ends_on}} to keep it. A card added after that is at {{standard_rate}} a player.</p>
 <!--ENDIF:offer-->
 <!--IF:nooffer-->
             <p style="margin:8px 0 0;font-size:15.5px;line-height:1.6;color:#3a3a44">Your account {{pauses}}. Nothing is lost, and adding a card switches it all back on.</p>
@@ -103,9 +106,7 @@
         <p data-vp-foot="why" style="margin:0;padding-top:16px;border-top:1px solid #eeeeee;font-size:13px;line-height:1.6;color:#8a8a95">You are getting this because we set up venueplay for {{venue_name}} at your request.</p>
         <table role="presentation" data-vp-foot="block" width="100%" cellpadding="0" cellspacing="0" style="margin:30px 0 0"><tr><td style="padding:0">
           <img src="https://venueplay.com.au/logos/venueplay-email-header-solid.png" width="104" alt="venueplay" style="display:block;border:0;height:auto;border-radius:4px">
-          <p data-vp-foot="line" style="margin:3px 0 0;font-size:12px;line-height:1.5;color:#8a8a95;margin-top:12px">Need a hand? Just reply to this email,</p>
-          <p data-vp-foot="line" style="margin:3px 0 0;font-size:12px;line-height:1.5;color:#8a8a95">or call <span style="white-space:nowrap"><a href="tel:{{support_tel}}" style="color:#8a8a95;font-weight:700;text-decoration:none">{{support_phone}}</a> and press 2.</span></p>
-          <p data-vp-foot="line" style="margin:3px 0 0;font-size:12px;line-height:1.5;color:#8a8a95">Need a hand? Call us on <span style="white-space:nowrap"><a href="tel:{{support_tel}}" style="color:#8a8a95;font-weight:700;text-decoration:none">{{support_phone}}</a>,</span></p>
+          <p data-vp-foot="line" style="margin:3px 0 0;font-size:12px;line-height:1.5;color:#8a8a95;margin-top:12px">Need a hand? Call us on <span style="white-space:nowrap"><a href="tel:{{support_tel}}" style="color:#8a8a95;font-weight:700;text-decoration:none">{{support_phone}}</a>,</span></p>
           <p data-vp-foot="line" style="margin:3px 0 0;font-size:12px;line-height:1.5;color:#8a8a95">Monday to Friday, 9am to 5pm (Brisbane time).</p>
           <p data-vp-foot="line" style="margin:3px 0 0;font-size:12px;line-height:1.5;color:#8a8a95">venueplay &middot; <a href="{{terms_url}}" style="color:#8a8a95">Terms</a> &middot; <a href="{{privacy_url}}" style="color:#8a8a95">Privacy</a></p>
           <p data-vp-foot="line" style="margin:3px 0 0;font-size:12px;line-height:1.5;color:#8a8a95"><a href="{{unsubscribe_url}}" style="color:#8a8a95">Unsubscribe from product emails</a></p>

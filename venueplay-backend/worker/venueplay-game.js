@@ -1225,6 +1225,19 @@ function venueLocalHour(tz) {
   }
 }
 
+/* The venue's own calendar day, "YYYY-MM-DD", for an instant (INBOX 1077, 3 Dec 2026: every date a venue sees is on
+   its own clock, daylight saving included). Same fallback as venueLocalHour: no zone is Brisbane's; a zone that
+   cannot be read is Brisbane's day too, which is what the callers showed before. */
+function venueLocalYmd(ms, tz) {
+  try {
+    const o = {};
+    new Intl.DateTimeFormat('en-CA', { timeZone: tz || 'Australia/Brisbane', year: 'numeric', month: '2-digit', day: '2-digit' })
+      .formatToParts(new Date(ms)).forEach(function (p) { o[p.type] = p.value; });
+    if (/^\d{4}$/.test(o.year || '') && /^\d{2}$/.test(o.month || '') && /^\d{2}$/.test(o.day || '')) return o.year + '-' + o.month + '-' + o.day;
+  } catch (e) { /* below */ }
+  return new Date(ms + 10 * 3600 * 1000).toISOString().slice(0, 10);
+}
+
 /* atLocal3am: the nightly run. It closes EVERY unended session at a venue whose own
    clock has just passed 3am, however young that session is, because Dean asked for
    exactly that: "just close everything at 3am". The old twelve hour rule meant a lobby
@@ -6386,14 +6399,15 @@ async function handleScreen(request, env, json) {
      The extra lookup happens ONLY when there is no screen row. This endpoint is the
      single most-called thing in the product, every TV every thirty seconds, and the
      ordinary path must not pay for a case that is rare by definition. */
-  let name = '', joinCode = '', venueIsReal = !!cfg;
+  let name = '', joinCode = '', venueTz = '', venueIsReal = !!cfg;
   if (!cfg) {
     const v0 = await sbGet(env, 'vp_venues',
-      'slug=eq.' + enc(slug) + '&select=name,join_code&limit=1').catch(() => null);
+      'slug=eq.' + enc(slug) + '&select=name,join_code,timezone&limit=1').catch(() => null);
     if (v0 && v0[0]) {
       venueIsReal = true;
       name = v0[0].name || '';
       joinCode = v0[0].join_code || '';
+      venueTz = v0[0].timezone || '';
     }
   }
   /* The venue's game nights for the What's on slide (Dean, 6 Nov 2026: "list our game nights too"), from its setup
@@ -6405,8 +6419,9 @@ async function handleScreen(request, env, json) {
     : Promise.resolve(null);
   if (cfg && cfg.venue_id) {
     const v = await sbGet(env, 'vp_venues',
-      'id=eq.' + enc(cfg.venue_id) + '&select=name,join_code&limit=1').catch(() => null);
+      'id=eq.' + enc(cfg.venue_id) + '&select=name,join_code,timezone&limit=1').catch(() => null);
     name = (v && v[0] && v[0].name) || '';
+    venueTz = (v && v[0] && v[0].timezone) || '';   // the TV's clock for "today" (INBOX 1077)
     /* The venue's own code, so the screen shows what the console shows and what a
        player types. Absent until migration 68 runs, and the TV falls back to the
        legacy derived code in that case rather than showing nothing. */
@@ -6435,6 +6450,10 @@ async function handleScreen(request, env, json) {
     exists: venueIsReal,
     name: name,
     join_code: joinCode,
+    /* THE VENUE'S TIME ZONE (INBOX 1077, 3 Dec 2026). The TV took its clock only from a members draw row, so a venue
+       with no draw kept Brisbane's: What's on and tonight's raffle turned to tomorrow at 10pm in Perth. '' = not
+       known, and the TV keeps its Brisbane default as before. */
+    timezone: venueTz,
     logo_url: (cfg && cfg.logo_url) || '',
     slides: (cfg && Array.isArray(cfg.slides)) ? cfg.slides : [],
     raffle: (cfg && cfg.raffle) || null,
@@ -7018,6 +7037,11 @@ async function handleHostGame(request, env, json) {
   if (session.status === 'finished' || session.status === 'cancelled') return json({ error: 'This session is closed' }, 409);
   const staff = await requireStaff(env, authUserId, session.venue_id, 'host');   // ENFORCED: staff at the session's venue (also kill-switch, in the host's words)
   if (!isDemoSession(session) && await venueTermsPending(env, session.venue_id)) return termsFirstReply(json);   // a prospect venue ticks section 6 first (migration 122); the demo comes before it
+  /* A host-plan venue's trivia or musical bingo starts from its host's own login (venueHostPlanHold, OFF unless VPH_HOST_PLAN). */
+  if (!isDemoSession(session) && (isTrivia || isMusical)) {
+    const held = await venueHostPlanHold(env, session.venue_id, isTrivia ? 'trivia' : 'musical', authUserId, staff);
+    if (held) return json({ error: held, code: 'host_plan_game' }, 403);
+  }
 
   // Once-a-week limit for trivia + musical bingo, checked BEFORE the rollover below so a
   // blocked start can never finish the game already running. Extra rounds within THIS
@@ -7548,6 +7572,9 @@ async function handleGamePrefs(request, env, json) {
    as (no staff row of their own), and on any read error. A Hosted by line is a nicety and must never
    stop a game. The logo is handed on only if it is in our own public venue-logos bucket under hosts/,
    the place the billing Worker writes it (vpbHostedLogoOk there). */
+function withHostPlanHeld(json, held) {
+  return function (body, status) { return json((body && typeof body === 'object' && !body.error) ? Object.assign({}, body, { held: held }) : body, status); };
+}
 function hostedLogoOk(env, url) {
   const pre = String(env.SUPABASE_URL || '') + '/storage/v1/object/public/venue-logos/hosts/';
   return typeof url === 'string' && url.length <= 500 && url.indexOf(pre) === 0 && /^[A-Za-z0-9\/._-]+$/.test(url.slice(pre.length));
@@ -7557,6 +7584,15 @@ async function handleHostedBy(request, env, json) {
   const venueId = String(new URL(request.url).searchParams.get('venue_id') || '').trim();
   if (!venueId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   const staff = await requireStaff(env, authUserId, venueId, 'host');   // staff at THIS venue, and the kill-switch
+  /* THE CONSOLE GREYS THE HOST PLAN'S HELD GAMES (host plan Job 4 UI, queue/host-locks). The console already asks this
+     route once it knows its venue, so the venue lock's answer rides on it: no new request on any page load. It is the
+     SAME function /host/game refuses with (venueHostPlanHeld, under venueHostPlanHold), so the greyed button and the
+     403 can never disagree.
+     OFF (VPH_HOST_PLAN not '1'), or nothing held for this login: no `held` key at all, the answer byte for byte as before. */
+  const heldG = await venueHostPlanHeld(env, venueId, ['trivia', 'musical'], authUserId, staff);   // one read of the link for both games
+  const heldT = (heldG && heldG.indexOf('trivia') >= 0) ? HOST_PLAN_HOLD_MSG : null;
+  const heldM = (heldG && heldG.indexOf('musical') >= 0) ? HOST_PLAN_HOLD_MSG : null;
+  if (heldT || heldM) json = withHostPlanHeld(json, { trivia: heldT || null, musical: heldM || null });
   const none = { trivia: null, musical: null };
   if (!staff || staff.is_admin) return json(none);
   let sw = null, card = null;
@@ -14362,7 +14398,7 @@ async function checkWeeklyFormatLimit(env, session, isTrivia) {
   if (isDemoSession(session)) return null;   // a try-it demo never uses the week (INBOX 168/170), whatever calls this
   const col = isTrivia ? 'last_trivia' : 'last_musical';
   const label = isTrivia ? 'Trivia' : 'Musical bingo';
-  const base = 'id=eq.' + enc(session.venue_id) + '&select=id,' + col + '_at,' + col + '_session_id';
+  const base = 'id=eq.' + enc(session.venue_id) + '&select=id,' + col + '_at,' + col + '_session_id,timezone';   // timezone: the "available from" day (INBOX 1077)
   /* UNLIMITED NIGHTS, A VENUE AT A TIME (migration 107, Dean 19 Oct 2026, for Deepwater Hotel).
      vp_venues.weekly_limit_off is set ONLY from HQ by a platform admin (billing Worker
      /admin/venue-gaming, audited; a trigger keeps a venue's own login off it). When it is true
@@ -14423,8 +14459,9 @@ async function checkWeeklyFormatLimit(env, session, isTrivia) {
          stampWeeklyFormat, which uses it up only after the game row exists, so a start that fails
          validation never spends it. */
       if (nightPassWaiting(v, fmt, Date.now())) { session.__nightPass = fmt; return null; }
-      // Display the "available from" day in Brisbane (UTC+10, no DST in QLD).
-      const nextDay = new Date(new Date(lastAt).getTime() + WEEK + 10 * 3600 * 1000).toISOString().slice(0, 10);
+      /* The "available from" day on the VENUE's calendar (INBOX 1077, 3 Dec 2026). It was Brisbane's, so a Perth night
+         started after 10pm, or a Sydney one after midnight in daylight saving, was told the wrong day. */
+      const nextDay = venueLocalYmd(new Date(lastAt).getTime() + WEEK, v.timezone);
       return label + ' runs once a week per venue. Your next ' + label.toLowerCase() +
              ' night is available from ' + nextDay + '.';
     }
@@ -15652,6 +15689,87 @@ async function venueTermsPending(env, venueId) {
 }
 function termsFirstReply(json) {
   return json({ error: TERMS_FIRST_MSG, code: 'terms_first' }, 403);
+}
+
+/* THE HOST PLAN'S VENUE LOCK (host-build-30nov.md Job 4; migration 235). A trivia host on the host plan pays for the
+   venues it runs that are not on venueplay (vp_host_venues, one ACTIVE host per venue, games trivia and/or musical).
+   At such a venue THOSE games start only from the host's own login: another login there (the venue's own) is refused at
+   /host/game with words that say why. Bingo, raffles and the members draw are the venue's and are never touched, and
+   an HQ admin (View as) is never held.
+   OFF UNLESS VPH_HOST_PLAN is exactly '1' on THIS Worker: then nothing is read and every venue starts exactly as before.
+   FAILS OPEN: the lock is about who the host plan is for, not safety, so a read that fails (or migration 235 not run)
+   never stops a night; it starts as it would have, and the fault is logged without any id. Two rows by key, limited,
+   and a third (the venue) only when it would hold.
+   LETS GO (review 30 Nov, M2 + M3): a venue with its own venueplay account or group (founding_id or group_id set, the
+   same rule billing's vphBillInputs and venue-link use) is the venue's own, link or no link: its owner never gets 403 on
+   their own trivia. A host account that is not ACTIVE (paused, pending, ended) holds nothing, and neither does an active
+   host whose plan HQ has switched off (plan_on not true, hand billing off): a host never holds a venue nobody is billing
+   for (review 30 Nov, M-a). plan_on is on the same row already read, so no extra read. The lock decides only whether a
+   NEW game may start: it never ends or touches a room that is already running.
+   VPH_LOCK_WITHOUT_LOGIN (Dean's open question 3, default false): a host account with no login yet does NOT hold, so a
+   pub's night never stops because of our setup. Set it true (one line) to hold the host's games even then. */
+const VPH_LOCK_WITHOUT_LOGIN = false;
+const HOST_PLAN_HOLD_MSG = 'This game is run here by your trivia host on their venueplay host plan, so it starts from their login. Call us if that is not right.';
+/* ONE decision for several games in one go (review-host-locks S2): the console asks for trivia AND musical bingo on one
+   load, and the rule is the same for both, so the venue's link is read once, not once per game. Returns null (nothing
+   held) or the asked games that are held. /host/game asks for its one game through venueHostPlanHold below. */
+async function venueHostPlanHeld(env, venueId, games, authUserId, staff) {
+  if (!(env && String(env.VPH_HOST_PLAN || '') === '1')) return null;
+  if (staff && staff.is_admin) return null;
+  try {
+    assertUuid(venueId, 'venue_id');
+    const links = await vphHoldGet(env, 'vp_host_venues', 'venue_id=eq.' + enc(venueId) + '&status=eq.active&select=host_id,games&limit=1');
+    const link = Array.isArray(links) ? links[0] : null;
+    const on = (link && Array.isArray(link.games)) ? games.filter(function (g) { return link.games.indexOf(g) >= 0; }) : [];
+    if (!on.length) return null;
+    const hosts = await vphHoldGet(env, 'vp_host_accounts', 'id=eq.' + enc(link.host_id) + '&select=auth_user_id,status,plan_on&limit=1');
+    const host = Array.isArray(hosts) ? hosts[0] : null;
+    if (host && host.auth_user_id && String(host.auth_user_id) === String(authUserId)) return null;
+    if (!host || host.status !== 'active' || host.plan_on !== true) return null;
+    if (!host.auth_user_id && !VPH_LOCK_WITHOUT_LOGIN) return null;
+    const venues = await vphHoldGet(env, 'vp_venues', 'id=eq.' + enc(venueId) + '&select=founding_id,group_id&limit=1');
+    const venue = Array.isArray(venues) ? venues[0] : null;
+    if (venue && (venue.founding_id || venue.group_id)) return null;
+    return on;
+  } catch (e) {
+    console.error('host plan lock read failed (' + vphHoldFailKind(e) + '); the game starts as before');
+    return null;
+  }
+}
+/* WHAT KIND of lock failure (review F1, builds/review-host-lookup-failsafe-1dec.md): the 8 Dec live log read must tell a
+   time limit hit (the hold flapping at about VPH_HOLD_READ_MS) from a database that said no. One word, never an id, a
+   name or the database's own words: timeout (vphHoldGet's limit), non-ok (the database answered with an error status,
+   sbGet's dbError), garbage (the answer was not JSON), error (anything else: the network, a bad venue id). */
+function vphHoldFailKind(e) {
+  if (e && e.vphTimeout === true) return 'timeout';
+  if (e && e.status === 502) return 'non-ok';
+  if (e && e.name === 'SyntaxError') return 'garbage';
+  return 'error';
+}
+async function venueHostPlanHold(env, venueId, game, authUserId, staff) {
+  const held = await venueHostPlanHeld(env, venueId, [game], authUserId, staff);
+  return (held && held.indexOf(game) >= 0) ? HOST_PLAN_HOLD_MSG : null;
+}
+/* THE LOCK NEVER HOLDS UP A NIGHT (INBOX 1006 item 1, builds/HOST-LOOKUP-PROOF-1dec.md). With VPH_HOST_PLAN on, every
+   trivia and musical bingo start at EVERY venue waits on the lock's first read (the venue's link), and the console's
+   /host/hosted-by (the Hosted by card) waits on it too. sbGet has no time limit, so a database that hangs used to hang
+   the start with it. Each of the lock's reads now gets VPH_HOLD_READ_MS: a read that has not answered by then throws,
+   the lock's catch answers "nothing held", and the game starts as it would have (fail-open for the game, like every
+   other lock failure). A normal venue makes one read, so at most VPH_HOLD_READ_MS is ever added to its start; a linked
+   venue at most three. The late read is left to finish on its own and nothing waits for it. Only the lock uses this:
+   hand billing's reads (vphRead in the billing Worker) still fail closed. */
+const VPH_HOLD_READ_MS = 750;
+function vphHoldGet(env, table, query) {
+  let timer = null;
+  const late = new Promise(function (resolve, reject) {
+    timer = setTimeout(function () {
+      const e = /** @type {any} */ (new Error('host plan lock read slower than ' + VPH_HOLD_READ_MS + ' ms'));
+      e.vphTimeout = true;   // the catch logs this as 'timeout' (vphHoldFailKind)
+      reject(e);
+    }, VPH_HOLD_READ_MS);
+  });
+  return Promise.race([sbGet(env, table, query), late]).then(function (v) { clearTimeout(timer); return v; },
+                                                             function (e) { clearTimeout(timer); throw e; });
 }
 
 // Verify the player: read X-Player-Token, sha256 it, match vp_players.token_hash.
