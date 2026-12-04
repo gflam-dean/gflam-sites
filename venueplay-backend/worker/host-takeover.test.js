@@ -13,7 +13,11 @@
         finishes the job
      5. the record: one vp_host_events host_venue_taken_over row and one vp_admin_audit row (who, from host, to
         account, reason, held, when)
-     6. billing untouched: no Stripe call, no bill, no host account, no owner account, no staff row, no other link
+     6. billing untouched: no Stripe call, no bill, no host account, no owner account, no other link
+     7. review fixes (builds/review-tue15-takeover-4dec.md): M1 the owner's login gets the pub and can accept the Terms;
+        M2/S1 a read back that fails or does not match is recorded and answered as moved, with a warning; M3 the reason
+        fits 235's ended_reason rule (modelled here); S2 the answer says nobody bills the pub and the host login stays;
+        S6 an account that is not open is refused
 
    Run from the repo root:  jsc venueplay-backend/worker/host-takeover.test.js */
 var ran = 0, bad = 0;
@@ -42,6 +46,9 @@ globalThis.fetch = function (url, opts) {
   if (bk && bk.n > 0 && (!bk.when || bk.when(JSON.parse(opts.body || 'null')))) { bk.n--; return RS(503, 'down'); }
   if (t && (t === 'vp_venues' || t === 'vp_host_venues') && method === 'PATCH') {
     var q = parseQ(m[2]), o = JSON.parse(opts.body), hit = tbl(t).filter(function (r) { return match(r, q); });
+    // 235's vp_host_venues_shape: ended_reason at most 200 letters (review M3).
+    if (t === 'vp_host_venues' && o.ended_reason != null && String(o.ended_reason).length > 200)
+      return RS(400, { code: '23514', message: 'new row for relation "vp_host_venues" violates check constraint "vp_host_venues_shape"' });
     if (t === 'vp_venues') {
       for (var i = 0; i < hit.length; i++) {
         var after = Object.assign({}, hit[i], o);
@@ -63,14 +70,17 @@ function U(n) { return '36000000-0000-4000-8000-' + ('000000000000' + n).slice(-
 var ADMIN = U(1), ACCTS = U(2), STAFFADM = U(3), HOSTA = U(10), VENUELOGIN = U(12);
 var V1 = U(101), V2 = U(102), VPAY = U(104), VGRP = U(105), VACC = U(106), VNOHOST = U(107), VGHOST = U(108);
 var HA = U(201), HB = U(202), HGONE = U(299), LA1 = U(301), LB2 = U(302), LA3 = U(303);
-var F1 = U(401), F2 = U(402), FNONE = U(499);
+var F1 = U(401), F2 = U(402), F3 = U(403), F4 = U(404), F5 = U(405), FNONE = U(499);
+var OWNER1 = U(20), OWNER5A = U(21), OWNER5B = U(22), VOWN1 = U(111), VOWN3 = U(113), VOWN4 = U(114), VOWN5 = U(115);
 var REASON = 'The owner signed up and asked for the pub on their own account';
 function world() {
   Date.now = function () { return Date.parse('2026-12-15T02:00:00Z'); };
   DB = {}; sent.length = 0; stripeCalls.length = 0; FAIL = {}; LOG = []; BREAK = {}; ERRS = [];
   ENV.VPH_HOST_PLAN = '1';
   DB.vp_platform_admins = [{ auth_user_id: ADMIN, label: 'Dean', role: 'owner' }, { auth_user_id: ACCTS, label: 'Accounts', role: 'accounts' }, { auth_user_id: STAFFADM, label: 'Helper', role: 'staff' }];
-  DB.venueplay_founding = [{ id: F1, contact_email: 'owner1@example.invalid', status: 'active' }, { id: F2, contact_email: 'owner2@example.invalid', status: 'active' }];
+  DB.venueplay_founding = [{ id: F1, contact_email: 'owner1@example.invalid', status: 'active' }, { id: F2, contact_email: 'owner2@example.invalid', status: 'card_on_file' },
+    { id: F3, contact_email: 'owner3@example.invalid', status: 'comp' }, { id: F4, contact_email: 'owner4@example.invalid', status: 'cancelled' },
+    { id: F5, contact_email: 'owner5@example.invalid', status: 'active' }];
   DB.vp_venues = [
     { id: V1, name: 'Shell Tavern One', founding_id: null, group_id: null, host_account_id: HA, terms_required: false, compliance_accepted_at: null, status: 'active' },
     { id: V2, name: 'Shell Hotel Two', founding_id: null, group_id: null, host_account_id: HB, terms_required: false, compliance_accepted_at: null, status: 'active' },
@@ -78,9 +88,17 @@ function world() {
     { id: VPAY, name: 'Paying Pub', founding_id: F2, group_id: null, host_account_id: null, terms_required: false, compliance_accepted_at: null, status: 'active' },
     { id: VGRP, name: 'Group Pub', founding_id: null, group_id: 'g-1', host_account_id: null, terms_required: false, compliance_accepted_at: null, status: 'active' },
     { id: VNOHOST, name: 'Nobody Arms', founding_id: null, group_id: null, host_account_id: null, terms_required: false, compliance_accepted_at: null, status: 'active' },
-    { id: VGHOST, name: 'Ghost Hotel', founding_id: null, group_id: null, host_account_id: HGONE, terms_required: false, compliance_accepted_at: null, status: 'active' }];
+    { id: VGHOST, name: 'Ghost Hotel', founding_id: null, group_id: null, host_account_id: HGONE, terms_required: false, compliance_accepted_at: null, status: 'active' },
+    { id: VOWN1, name: 'Owner One Bowls', founding_id: F1, group_id: null, host_account_id: null, terms_required: false, compliance_accepted_at: '2026-10-01T00:00:00Z', status: 'active' },
+    { id: VOWN3, name: 'Comp Club', founding_id: F3, group_id: null, host_account_id: null, terms_required: false, compliance_accepted_at: null, status: 'active' },
+    { id: VOWN4, name: 'Closed Club', founding_id: F4, group_id: null, host_account_id: null, terms_required: false, compliance_accepted_at: null, status: 'active' },
+    { id: VOWN5, name: 'Two Owners Club', founding_id: F5, group_id: null, host_account_id: null, terms_required: false, compliance_accepted_at: null, status: 'active' }];
   DB.vp_venue_staff = [{ id: 's1', venue_id: VPAY, auth_user_id: VENUELOGIN, role: 'owner', is_account_owner: true },
-    { id: 's2', venue_id: V1, auth_user_id: HOSTA, role: 'host' }];
+    { id: 's2', venue_id: V1, auth_user_id: HOSTA, role: 'host' },
+    { id: 's3', venue_id: VOWN1, auth_user_id: OWNER1, role: 'manager', is_account_owner: true },
+    { id: 's4', venue_id: VOWN3, auth_user_id: U(23), role: 'manager', is_account_owner: false },
+    { id: 's5', venue_id: VOWN5, auth_user_id: OWNER5A, role: 'owner', is_account_owner: true },
+    { id: 's6', venue_id: VOWN5, auth_user_id: OWNER5B, role: 'manager', is_account_owner: true }];
   DB.vp_host_accounts = [
     { id: HA, auth_user_id: HOSTA, trading_name: 'Quiz Co A', contact_name: 'Ann', status: 'active', plan_on: true, billing_mode: 'manual' },
     { id: HB, auth_user_id: U(11), trading_name: 'Quiz Co B', contact_name: 'Bob', status: 'active', plan_on: true, billing_mode: 'manual' }];
@@ -229,17 +247,83 @@ function ask(over) { return Object.assign({ venue_id: V1, host_id: HA, founding_
     ERRS.some(function (l) { return /\[host-takeover\] EVENT NOT RECORDED/.test(l); }) && DB.vp_admin_audit.length === 1, [nr, ERRS]);
 
   section('6. BILLING UNTOUCHED');
-  world(); before = JSON.stringify([DB.vp_host_bills, DB.vp_host_accounts, DB.venueplay_founding, DB.vp_venue_staff, L(LB2)]); LOG = [];
+  world(); before = JSON.stringify([DB.vp_host_bills, DB.vp_host_accounts, DB.venueplay_founding, DB.vp_venue_staff.slice(), L(LB2)]); LOG = [];
   await call(ask(), ADMIN); await call(ask({ venue_id: VACC }), ADMIN);
   var tables = writes().map(function (l) { return l.table; }).filter(function (x, i, a) { return a.indexOf(x) === i; }).sort();
-  check('no Stripe call, no email; writes only vp_venues, vp_host_venues, vp_host_events, vp_admin_audit',
-    stripeCalls.length === 0 && sent.length === 0 && tables.join() === 'vp_admin_audit,vp_host_events,vp_host_venues,vp_venues', [stripeCalls.length, sent.length, tables]);
+  var staffWrites = writes().filter(function (l) { return l.table === 'vp_venue_staff'; });
+  check('no Stripe call, no email; writes only vp_venues, vp_host_venues, vp_host_events, vp_admin_audit, and vp_venue_staff only to ADD the owner\'s row (one per pub, never a change or a delete)',
+    stripeCalls.length === 0 && sent.length === 0 && tables.join() === 'vp_admin_audit,vp_host_events,vp_host_venues,vp_venue_staff,vp_venues' &&
+    staffWrites.length === 2 && staffWrites.every(function (l) { return l.method === 'POST' && l.body.auth_user_id === OWNER1 && l.body.role === 'manager'; }), [stripeCalls.length, sent.length, tables, staffWrites]);
   check('bills, host accounts, owner accounts, staff rows and the other host\'s link are byte for byte the same; the ended links keep their team counts',
-    JSON.stringify([DB.vp_host_bills, DB.vp_host_accounts, DB.venueplay_founding, DB.vp_venue_staff, L(LB2)]) === before && L(LA1).team_count === 12 && L(LA3).team_count === 5,
+    JSON.stringify([DB.vp_host_bills, DB.vp_host_accounts, DB.venueplay_founding, DB.vp_venue_staff.filter(function (x) { return x.auth_user_id !== OWNER1 || x.venue_id === VOWN1; }), L(LB2)]) === before && L(LA1).team_count === 12 && L(LA3).team_count === 5,
     [DB.vp_host_bills, L(LA1), L(LA3)]);
   var src = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
   var fn = /\nasync function vphAdminVenueTakeover\([\s\S]*?\n\}\n/.exec(src);
   check('the route\'s own code names no Stripe, bill, plan or card (read from the Worker)', !!fn && !/stripe|vp_host_bills|vpb[A-Z]|plan_on|card|\bteam_count/i.test(fn[0].replace(/\/\*[\s\S]*?\*\//g, '')), fn && fn[0].length);
+
+  section('7. REVIEW FIXES: the owner can reach the pub (M1), the record is never lost (M2, S1), the reason fits (M3), the answer is honest (S2), a closed account is refused (S6)');
+  function acceptAs(who, venueId) { return _d.fetch(req('/account/compliance-accept', { venue_id: venueId, accepted: true, by: 'Owner One' }, { Authorization: 'Bearer ' + who }), ENV); }
+  world(); LOG = [];
+  var o1 = await call(ask(), ADMIN);
+  var orow = DB.vp_venue_staff.filter(function (x) { return x.venue_id === V1 && x.auth_user_id === OWNER1; });
+  check('M1: the account\'s owner login (its is_account_owner row) gets the pub, as an owner adding a venue does (role manager, "<pub> manager"), and the answer says owner_access made',
+    o1.status === 200 && o1.body.owner_access === 'made' && orow.length === 1 && orow[0].role === 'manager' && orow[0].display_name === 'Shell Tavern One manager' && !orow[0].permissions, [o1.body, orow]);
+  var acc1 = await acceptAs(OWNER1, V1);
+  check('M1: that owner can now accept section 6 for the pub (/account/compliance-accept), and the hold clears', acc1.status === 200 && !!V(V1).compliance_accepted_at, acc1.body);
+  var accH = await acceptAs(HOSTA, V1);
+  check('M1: the former host\'s kept login still cannot accept for the owner', accH.status >= 400, accH.body);
+  world(); DB.vp_venue_staff.push({ id: 's9', venue_id: V1, auth_user_id: OWNER1, role: 'manager' }); LOG = [];
+  var o2 = await call(ask(), ADMIN);
+  check('M1: an owner who already has a manager row there keeps it (owner_access had, no staff write)', o2.status === 200 && o2.body.owner_access === 'had' &&
+    !writes().some(function (l) { return l.table === 'vp_venue_staff'; }) && DB.vp_venue_staff.filter(function (x) { return x.venue_id === V1 && x.auth_user_id === OWNER1; }).length === 1, o2.body);
+  var refuse7 = [
+    ['an account with no owner login (only a non-owner manager)', ask({ founding_id: F3 }), 409, 'no_owner_login'],
+    ['an account with two owner logins', ask({ founding_id: F5 }), 409, 'owner_login_unclear'],
+    ['S6: a cancelled owner account', ask({ founding_id: F4 }), 409, 'account_not_open']];
+  for (var r7 = 0; r7 < refuse7.length; r7++) {
+    world(); before = snap(); LOG = [];
+    var rr = await call(refuse7[r7][1], ADMIN);
+    check('refused before anything is written: ' + refuse7[r7][0], rr.status === refuse7[r7][2] && rr.body.code === refuse7[r7][3] && /Nothing was changed/.test(rr.body.error) && writes().length === 0 && snap() === before, rr);
+  }
+  world(); DB.vp_venue_staff.push({ id: 's9', venue_id: V1, auth_user_id: OWNER1, role: 'host' }); before = snap(); LOG = [];
+  var oh = await call(ask(), ADMIN);
+  check('refused before anything is written: the owner\'s login has host access at the pub (changed by hand first)', oh.status === 409 && oh.body.code === 'owner_other_role' && writes().length === 0 && snap() === before, oh);
+  world(); BREAK['vp_venue_staff:POST'] = { n: 1 }; LOG = [];
+  var sf = await call(ask(), ADMIN);
+  check('M1: the owner\'s row cannot be written: moved and held, owner_access failed, a warning naming what to do, and it is on the record',
+    sf.status === 200 && sf.body.owner_access === 'failed' && /owner's access/.test(sf.body.warning) && V(V1).founding_id === F1 && V(V1).terms_required === true &&
+    DB.vp_host_events.length === 1 && DB.vp_host_events[0].detail.owner_access === 'failed', [sf.body, DB.vp_host_events]);
+  world(); LOG = [];
+  var fRb = globalThis.fetch, sawMove = false;
+  globalThis.fetch = function (url, opts) { var u = String(url), mm = (opts && opts.method) || 'GET';
+    if (mm === 'PATCH' && /vp_venues/.test(u) && opts.body && /founding_id/.test(opts.body)) sawMove = true;
+    if (sawMove && mm === 'GET' && /vp_venues\?id=eq\./.test(u) && /compliance_accepted_at/.test(u)) return RS(503, 'down');
+    return fRb(url, opts); };
+  var rbf = await call(ask(), ADMIN); globalThis.fetch = fRb;
+  check('M2: the read back fails after the move: answered as MOVED (never "Nothing was changed") with a warning, and BOTH record rows are written (readback failed)',
+    rbf.status === 200 && rbf.body.moved === true && rbf.body.readback === 'failed' && /could not be read back/.test(rbf.body.warning) && !/Nothing was changed/.test(JSON.stringify(rbf.body)) &&
+    V(V1).founding_id === F1 && DB.vp_host_events.length === 1 && DB.vp_host_events[0].detail.readback === 'failed' && DB.vp_admin_audit.length === 1, [rbf.body, DB.vp_host_events.length, DB.vp_admin_audit.length]);
+  world(); LOG = []; sawMove = false;
+  globalThis.fetch = function (url, opts) { var u = String(url), mm = (opts && opts.method) || 'GET';
+    if (mm === 'PATCH' && /vp_venues/.test(u) && opts.body && /founding_id/.test(opts.body)) sawMove = true;
+    if (sawMove && mm === 'GET' && /vp_venues\?id=eq\./.test(u) && /compliance_accepted_at/.test(u)) return RS(200, [{ founding_id: F2, group_id: null, host_account_id: null, terms_required: true, compliance_accepted_at: null }]);
+    return fRb(url, opts); };
+  var rbm = await call(ask(), ADMIN); globalThis.fetch = fRb;
+  check('S1: the read back does not match: answered as moved with a warning, and recorded (readback mismatch)',
+    rbm.status === 200 && rbm.body.readback === 'mismatch' && /did not read back/.test(rbm.body.warning) && DB.vp_host_events.length === 1 && DB.vp_host_events[0].detail.readback === 'mismatch' && DB.vp_admin_audit.length === 1, [rbm.body, DB.vp_host_events]);
+  world(); before = snap(); LOG = [];
+  var long7 = await call(ask({ reason: new Array(152).join('x') }), ADMIN);
+  check('M3: a reason over 150 letters is refused with a 400 BEFORE anything is written (the pub is never held on its host by it)',
+    long7.status === 400 && /150 letters/.test(long7.body.error) && writes().length === 0 && snap() === before, long7);
+  world(); LOG = [];
+  var max7 = await call(ask({ reason: new Array(151).join('y') }), ADMIN);
+  check('M3: a 150-letter reason passes 235\'s ended_reason rule (modelled in this fake): moved, the ended reason is at most 200 letters',
+    max7.status === 200 && V(V1).founding_id === F1 && L(LA1).status === 'ended' && L(LA1).ended_reason.length <= 200, [max7.status, L(LA1).ended_reason && L(LA1).ended_reason.length]);
+  world(); LOG = [];
+  var hon = await call(ask(), ADMIN);
+  check('S2: the answer says nobody bills the pub now (owner_billing not set) and the former host\'s login stays and can run the console, in plain words',
+    hon.body.owner_billing === 'not set' && hon.body.host_login_kept === true && Array.isArray(hon.body.next) &&
+    /Nobody bills this pub now/.test(hon.body.next.join(' ')) && /former host's login stays/.test(hon.body.next.join(' ')) && !/\u2014/.test(hon.body.next.join(' ')), hon.body);
 
   print('');
   if (bad) { print(bad + ' of ' + ran + ' CHECKS FAILED'); throw new Error(bad + ' failed'); }
