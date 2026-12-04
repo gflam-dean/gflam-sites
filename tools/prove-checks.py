@@ -38720,13 +38720,13 @@ MUTATIONS = [
      'the offer page no-bingo note lists musical bingo before trivia again'),
     # ---- 5 Dec 2026 (Dean's yes, main order 1133): the no-bingo note's last sentence, members draws under state lottery rules. OWED: not proven yet (stop signal)
     ('test-sant-bingo.js', 'venueplay/index.html',
-     "Members draws are there too, run under your state\\'s lottery rules.",
+     "Members draws are there too, run under your local lottery rules.",
      "Members draws are there too.",
      'the home page no-bingo note loses the lottery rules clause'),
     ('test-sant-bingo.js', 'venueplay/nsw.html',
-     "Trivia and musical bingo are all yours, and the price is the same.",
-     "Trivia, musical bingo and members draws are all yours, and the price is the same.",
-     'the offer page no-bingo note has the previous sentence back'),
+     "Members draws are there too, run under your local lottery rules.",
+     "Members draws are there too, run under your state\\'s lottery rules.",
+     'the offer page no-bingo note has the previous state wording back'),
     # ---- 30 Nov 2026 (queue/host-signup, INBOX 854/973, slice S1): the host sign-up page, tools/test-host-signup-page.js
     ('test-host-signup-page.js', 'venueplay/app/vp-host-signup.js',
      '    return /^04\\d{8}$/.test(d) ? "/app/?signin=sms#m=" + d : "/app/?signin=sms";',
