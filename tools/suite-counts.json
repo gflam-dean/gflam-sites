@@ -151,12 +151,16 @@
   "checks": 166,
   "counted_by": "lines"
  },
+ "tools/audit-a2-paths.test.py": {
+  "checks": 209,
+  "counted_by": "lines"
+ },
  "tools/audit-a8-message-variants.test.py": {
   "checks": 39,
   "counted_by": "lines"
  },
  "tools/audit-a9-hq-length.test.py": {
-  "checks": 41,
+  "checks": 44,
   "counted_by": "lines"
  },
  "tools/billing-words-in-chrome.test.py": {
