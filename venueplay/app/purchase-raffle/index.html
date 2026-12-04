@@ -800,7 +800,7 @@
     /* Once it has started (or has an entry) the way the prizes are drawn is fixed for everyone, venueplay included. */
     var startedAny = !!(r && (new Date(r.starts_at).getTime()<=Date.now() || (G.totals&&(G.totals.entrants>0||G.totals.entries>0))));
     if(startedAny){ $("sShapeOne").disabled=true; $("sShapeWeekly").disabled=true; }
-    $("setupMsg").textContent = locked ? "This raffle has been drawn, so its settings are part of the record." : (started ? "Started. The dates, prizes and terms are locked. To change them, contact venueplay on 07 5228 3667. "+SUPPORT_HOURS_LINE : "");
+    $("setupMsg").textContent = locked ? "This raffle has been drawn, so its settings are part of the record." : (started ? "Started. The dates, prizes and terms are locked. To change them, contact venueplay. "+SUPPORT_HOURS_LINE : "");
     show("saveBtn", !started);
     show("reasonWrap", !!(G.isAdmin && r && r.status==="open"));
     $("sReason").disabled=false;
@@ -898,7 +898,7 @@
     var owed=wk ? (G.weekly||[]).filter(function(w){ return w.status==="due"; }) : [];
     var weeksFirst=!open && next>=0 && owed.length>0;
     var warn="";
-    if(open) warn="Entries are still open until "+when(r.closes_at,true)+". The draw unlocks when they close. To draw early, contact venueplay on 07 5228 3667. "+SUPPORT_HOURS_LINE;
+    if(open) warn="Entries are still open until "+when(r.closes_at,true)+". The draw unlocks when they close. To draw early, contact venueplay. "+SUPPORT_HOURS_LINE;
     else if(next<0) warn="Every prize has been drawn.";
     else if(weeksFirst) warn="Draw the weekly prizes first. Still to be drawn: "+owed.map(function(w){ return "the week of "+when(w.at,false); }).join("; ")+". The grand prize can be drawn once every weekly prize has been drawn.";
     show("drawWarn", !!warn); $("drawWarn").textContent=warn;
