@@ -131,6 +131,14 @@ def fill_templates(tree):
 
 
 # ------------------------------------------------------------------------------------------------ the three message rules
+# A8-HI ALLOW, ONE text only (main 1131 on A8-5, 5 Dec 2026): website_ready_text opens "Welcome to venueplay! Your account
+# for <venue> is ready." That opening is DEAN'S OWN wording from 6 Nov 2026 (builds/row-915-plan-27nov.md:15, item 9),
+# pinned as DEAN_TEXT in tools/test-account-ready.js:152, so A8-HI does not ask it to open "Hi <first name>,". Narrow on
+# purpose: the message id AND the text channel AND Dean's exact opening must all hold. The same words under any other id,
+# or this text with any other opening, are judged as before; no other rule is touched.
+A8_HI_ALLOW = {'website_ready_text': re.compile(r"^Welcome to venueplay! Your account for \S.*? is ready\. ")}
+
+
 def a8_rules(m):
     out = []
     text = (m.get('text') or '').strip()
@@ -139,7 +147,8 @@ def a8_rules(m):
         # the greeting: a text's first words; an email's first line that greets (a heading may sit above it)
         lines = [l.strip() for l in text.split('\n') if l.strip()]
         greet = lines[0] if m['channel'] == 'sms' else next((l for l in lines if re.match(r"(?i)^(?:hi|hello|hey|dear|g'day|good (?:morning|afternoon))\b", l)), '')
-        if not re.match(r'^Hi %s,' % re.escape(first), greet):
+        allow = A8_HI_ALLOW.get(m['id']) if m['channel'] == 'sms' else None
+        if not re.match(r'^Hi %s,' % re.escape(first), greet) and not (allow and allow.match(text)):
             out.append({'rule': 'A8-HI', 'severity': 'SHOULD', 'snippet': (greet or text)[:60].replace('\n', ' '),
                         'why': 'does not greet "Hi %s,"' % first})
     so = SMC.signoff(m.get('text') or '') if m.get('channel') == 'email' else None
