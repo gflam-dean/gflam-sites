@@ -126,6 +126,13 @@ var SQL248 = readFile('venueplay-backend/supabase/venueplay-248-account-managers
   check('setting an account manager before 248: 503 "Run migration 248 first. Nothing was changed."', r.status === 503 && r.body.error === 'Run migration 248 first. Nothing was changed.', r.body);
   r = await addName(ADMIN, 'Harry Finch', 'harry@venueplayhq.com.au');
   check('adding a sending name before 248: the same 503, and no row', r.status === 503 && /Run migration 248 first/.test(r.body.error) && DB.vp_hq_team_names.length === 0, r.body);
+  /* 5 Dec 2026: with BOTH tables missing, the later read of vp_account_managers also answers "Run migration 248 first", so the
+     route's own senders_ready guard could be deleted and every check above stayed green (prove row BLIND under the real judge).
+     A half-run 248 (the names table missing, vp_account_managers there) is the case only that guard stops. */
+  MISSING_T = { vp_hq_team_names: true };
+  r = await setAm(ADMIN, U(500), ADMIN);
+  check('a half-run 248 (vp_hq_team_names missing, vp_account_managers there): still the 503 "Run migration 248 first", nothing written',
+    r.status === 503 && r.body.error === 'Run migration 248 first. Nothing was changed.' && DB.vp_account_managers.length === 0, [r.status, r.body, DB.vp_account_managers]);
   MISSING_T = {};
 
   section('1b. A blip is not a missing migration: a failed read says "try again", never "Run migration 248 first"');

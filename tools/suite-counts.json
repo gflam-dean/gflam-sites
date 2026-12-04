@@ -808,7 +808,7 @@
   "counted_by": "lines"
  },
  "tools/test-account-manager.js": {
-  "checks": 91,
+  "checks": 92,
   "counted_by": "lines"
  },
  "tools/test-account-owner-marker.js": {
