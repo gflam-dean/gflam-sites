@@ -1574,7 +1574,7 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
         /* The venue's last NIGHT on its own clock (last_night_words, re-check of INBOX 1077), the same date the cancel
            answer and the emails name; Brisbane's date of the period end only from a Worker that does not send it yet. */
         var lastNight = v.last_night_words || d.next_charge;
-        var until = lastNight ? (" until " + esc(lastNight)) : " until the end of your paid period";
+        var until = lastNight ? (" until midnight on " + esc(lastNight)) : " until the end of your paid period";
         row.innerHTML =
           '<div class="nm"><b>' + esc(v.name) + '</b><small>Cancelling</small></div>' +
           '<div class="cxbanner"><span>' + (v.card_trial && v.card_trial.banner_text ? esc(v.card_trial.banner_text) : 'This venue is set to cancel. It stays live' + until + '.') + '</span>' +
@@ -1718,7 +1718,7 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
             api("/account/cancel-venue", { venue_id:v.id, reason:reason, reason_detail:detail }).then(function(r){
               if (r.error){ showMsg(r.error); canx.disabled=false; canx.textContent="Cancel this venue"; return; }
               if (r.trial && r.text){ showMsg(r.text, true); load(); return; }   // a free month (INBOX 191): the Worker's words
-              var when = r.ends ? (" It stays live until " + r.ends + ".") : "";
+              var when = r.ends ? (" It stays live until midnight on " + r.ends + ".") : "";
               showMsg(v.name + " is set to cancel." + when, true); load();
             });
           });

@@ -7996,22 +7996,22 @@ function vpaTrialCancelledText(name, keepMs) {
 /* NO "free" IN THESE WORDS (Dean 3 Dec 2026, INBOX 1076.6, as his 12 Nov rule INBOX 331): "first month". */
 const VPA_CARD_TRIAL = {
   /* the cancel dialog (billing.html askWhy) */
-  dialog: (ends) => 'Your first month runs until ' + ends + '. If you cancel now you keep using venueplay until then, we will not charge your card, and then it switches off. You can change your mind any time before then.',
+  dialog: (ends) => 'Your first month runs until midnight on ' + ends + '. If you cancel now you keep using venueplay until then, we will not charge your card, and then it switches off. You can change your mind any time on ' + ends + '.',
   /* the cancel reply, shown by showMsg */
-  done: (name, ends) => 'Cancelled. Your first month at ' + name + ' runs until ' + ends + ', so you can keep playing until then. Your card will not be charged. Changed your mind? Press Keep this venue any time before then.',
+  done: (name, ends) => 'Cancelled. Your first month at ' + name + ' runs until midnight on ' + ends + ', so you can keep playing until then. Your card will not be charged. Changed your mind? Press Keep this venue any time on ' + ends + '.',
   /* the cancelled venue's row on the billing page, and the Keep this venue question and reply */
-  banner: (ends) => 'This venue is set to cancel. Your first month runs until ' + ends + ' and your card will not be charged.',
+  banner: (ends) => 'This venue is set to cancel. Your first month runs until midnight on ' + ends + ' and your card will not be charged.',
   keepAsk: (name) => 'Keep ' + name + ' on your account? Your first month carries on and your first payment stays on its original date.',
   keepDone: (name) => name + ' will stay on your account. Your first month carries on and your first payment stays on its original date.',
   /* the confirmation email to the account (the goodbye email for two days or fewer is not this one) */
   confirmSubject: (ends) => 'Your venueplay cancellation is confirmed - first month runs to ' + ends,
   confirmHeading: 'Your cancellation is confirmed.',
   confirmPreheader: (ends) => 'First month runs to ' + ends + '. Nothing to pay.',
-  confirmLead: (name, ends) => 'You have cancelled ' + name + '. Your first month runs through <b>' + vpaEsc(ends) + '</b>, so every game and your TV advertising keep running until close that day. We will not charge your card, and there is nothing to pay.',
+  confirmLead: (name, ends) => 'You have cancelled ' + name + '. Your first month runs through <b>' + vpaEsc(ends) + '</b>, so every game and your TV advertising keep running until midnight that day. We will not charge your card, and there is nothing to pay.',
   confirmLastDay: 'Last day',
-  confirmUntilClose: 'Until close that day',
+  confirmUntilClose: 'Until midnight that day',
   confirmUntilCloseText: 'Every game runs as normal, and the TVs keep showing your advertising.',
-  confirmExtra: (ends) => 'Changed your mind? You can undo this yourself on your billing page any time up to close on ' + ends + ', and your first month carries on as before.',
+  confirmExtra: (ends) => 'Changed your mind? You can undo this yourself on your billing page any time on ' + ends + ', and your first month carries on as before.',
   confirmCta: 'Undo this cancellation',   /* the normal cancel email's own button: nothing special (Dean 3 Dec, INBOX 1076.6) */
   /* the alert to dean@ and hello@ (Dean reads it, so it is plain) */
   alertSubjectTail: (name) => name + ' (first month, card on file)',
@@ -19978,7 +19978,7 @@ async function vpaFireDeliveryFailure(env, opts) {
    THAT LINE WAS A FILL: the price box printed whatever o.rate held, and anything that was not a price (true from a
    preview, '' or undefined from a row with no rate) went straight into the sentence. The box is gone, and nothing in
    this email prints a value that is not a string we made here. Short, warm and plain, with true facts only: sorry and
-   thanks (with how long, when we know), the account stays on until the last day, undo any time until close that day
+   thanks (with how long, when we know), the account stays on until midnight on the last day, undo any time on that day
    (one button), nothing deleted on the day and no day count (INBOX 1012: as venueplay.com.au/privacy says it), the sign-off.
    It never asks why they are leaving: they were asked when they cancelled. */
 /* "YOUR TIME WITH VENUEPLAY" (Dean, 5 Nov 2026 round 7: "I thought we were doing some game data on that"). Their real
@@ -20029,14 +20029,17 @@ function vpaGoodbyeHtml(env, o) {
   const tenure = typeof o.tenure === 'string' && /^(few weeks|month|year|\d+ months|\d+ years|(year|\d+ years) and (a month|\d+ months))$/.test(o.tenure) ? vpaEsc(o.tenure) : '';
   const P = '<p style="font-size:15px;line-height:1.6;color:#3a3a44;margin:0 0 16px">';
   const heading = day ? day + ' is your last day on venueplay' : 'Your last day on venueplay';
-  return vpaVenueEmailCard('Your account stays on until ' + (day && dated ? day + ' ' + dated : (dated || 'your last day')) + ', and you can undo this any time until then.',
+  /* MIDNIGHT ON THE NAMED DAY (Dean 4 Dec 2026, INBOX 1106/1113, option A). Access: the sweep switches the venue off at the
+     first 3 to 5am on its own clock after the Stripe end, so 'until midnight on <its last night>' is true on every clock.
+     Undo: only until the Stripe end instant (an /add-card end is 9:59:59pm in Perth), so it says 'any time on', never 'until'. */
+  return vpaVenueEmailCard('Your account stays on until midnight on ' + when + ', and you can undo this any time on ' + when + '.',
       '<div style="font-family:Manrope,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:520px;margin:0 auto;padding:8px 0;color:#0A0A0B">'
     + '<p style="font-size:19px;font-weight:800;margin:0 0 14px">' + vpaEsc(heading) + '</p>'
     + P + hello + 'We&#39;re sorry to see you go, and thank you.'
     +   (tenure ? ' It&#39;s been a pleasure having ' + name + ' with us for the last ' + tenure + '.' : '') + '</p>'
     + vpaTimeWithUsHtml(o.stats, 'Your time with venueplay')
-    + P + 'Your account stays on until <b>' + vpaEsc(when) + '</b>. Keep running games, and your screens keep showing your ads until then.</p>'
-    + P + '<b>Changed your mind?</b> You can undo this any time until close on ' + vpaEsc(when) + '.</p>'
+    + P + 'Your account stays on until midnight on <b>' + vpaEsc(when) + '</b>. Keep running games, and your screens keep showing your ads until then.</p>'
+    + P + '<b>Changed your mind?</b> You can undo this any time on ' + vpaEsc(when) + '.</p>'
     + vpaEmailButton(site + '/app/billing.html#billing', 'Keep my account')
     /* WHAT THEY STILL HAVE, IN THE PINK BOX (Dean, 5 Nov 2026 round 8: "important in the cancellation email"). No day
        count (INBOX 1012, 2 Dec 2026): the same words as the leaving email and the locked privacy page. */
@@ -20127,7 +20130,7 @@ async function vpaFireCancelConfirm(env, opts) {
       rows.push([VPA_CARD_TRIAL.confirmUntilClose, VPA_CARD_TRIAL.confirmUntilCloseText]);
     } else {
     if (whenPhrase) rows.push(['Last day', whenPhrase]);
-    rows.push(['Until close that day', 'Every game runs as normal, and the TVs keep showing your advertising.']);
+    rows.push(['Until midnight that day', 'Every game runs as normal, and the TVs keep showing your advertising.']);
     }
     const html = ct ? vpaLeavingHtml(env, {
       heading: VPA_CARD_TRIAL.confirmHeading,
@@ -20138,10 +20141,10 @@ async function vpaFireCancelConfirm(env, opts) {
       cta: VPA_CARD_TRIAL.confirmCta,
     }) : vpaLeavingHtml(env, {
       heading: 'Your cancellation is confirmed.',
-      preheader: (whenPhrase ? 'Last day ' + whenPhrase + '. ' : '') + 'Undo it any time up to close on your last day.',
+      preheader: (whenPhrase ? 'Last day ' + whenPhrase + '. ' : '') + 'Undo it any time on your last day.',
       lead: whenPhrase
-        ? 'You have cancelled ' + vpaEsc(opts.name || 'your venue') + '. You keep playing right '
-          + 'through <b>' + vpaEsc(whenPhrase) + '</b>, to close, which is the end of the period '
+        ? 'You have cancelled ' + vpaEsc(opts.name || 'your venue') + '. Your account stays on until midnight on '
+          + '<b>' + vpaEsc(whenPhrase) + '</b>, the end of the period '
           + 'you have already paid for. There is no further charge after that.'
         : 'You have cancelled ' + vpaEsc(opts.name || 'your venue') + '. It stays live until the end of '
           + 'the period you have already paid for, and there is no further charge after that.',
@@ -20151,13 +20154,13 @@ async function vpaFireCancelConfirm(env, opts) {
          the bottle shop still runs on Friday night. It does. And the undo window closes at
          the same moment the games do, which was never stated: "any time before the last day"
          reads as though it shuts the night before. */
-      /* The "Until close that day" row above already says the games run and the screens keep
+      /* The "Until midnight that day" row above already says the games run and the screens keep
          playing their advertising. A paragraph repeating it an inch below, in nearly the same
          words, read as though nobody had looked at the email whole. Seen by rendering it,
          17 Sep 2026. The undo is the only thing left to say here. */
       extra: '<p style="font-size:13.5px;color:#3a3a44;margin:0 0 18px">'
-           + 'Changed your mind? You can undo this yourself on your billing page any time up to '
-           + 'close on ' + (whenPhrase ? vpaEsc(whenPhrase) : 'your last day')
+           + 'Changed your mind? You can undo this yourself on your billing page any time on '
+           + (whenPhrase ? vpaEsc(whenPhrase) : 'your last day')
            + ', and nothing will have been interrupted.</p>',
       cta: 'Undo this cancellation',
     });

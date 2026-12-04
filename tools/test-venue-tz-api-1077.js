@@ -328,17 +328,20 @@ check('Perth, an end at 4:00am Thu 24 Dec Perth: the Worker sends "23 December 2
       sv[0] && sv[0].last_night_words === '23 December 2026' && s1.next_charge === '24 December 2026', s1 && (s1.error || [sv[0], s1.next_charge]));
 check('...from the postcode when no zone is saved', sv[1] && sv[1].last_night_words === '23 December 2026', sv[1]);
 check('...and nothing for a venue that is not cancelling', sv[2] && sv[2].last_night_words === null, sv[2]);
-check('the page\'s banner says "It stays live until 23 December 2026", the emails\' date, not Brisbane\'s 24th',
-      bannerUntil(sv[0] || {}, s1 || {}, escH) === ' until 23 December 2026', bannerUntil(sv[0] || {}, s1 || {}, escH));
+check('the page\'s banner says "It stays live until midnight on 23 December 2026", the emails\' date, not Brisbane\'s 24th',
+      bannerUntil(sv[0] || {}, s1 || {}, escH) === ' until midnight on 23 December 2026', bannerUntil(sv[0] || {}, s1 || {}, escH));
 // A Sydney checkout end at 1:30am Fri 25 Dec Sydney (12:30am Fri 25 Brisbane): Brisbane says 25th; the night is Thursday 24.
 var s2 = summary(S('2026-12-24T14:30:00Z'), [venue('n1', 'Australia/Sydney', '2000', true)]);
-check('Sydney, a checkout end at 1:30am Fri 25 Dec Sydney: banner "until 24 December 2026" (Brisbane\'s 25th before)',
-      s2 && s2.next_charge === '25 December 2026' && bannerUntil(s2.venues[0], s2, escH) === ' until 24 December 2026', s2 && (s2.error || [s2.next_charge, s2.venues[0]]));
+check('Sydney, a checkout end at 1:30am Fri 25 Dec Sydney: banner "until midnight on 24 December 2026" (Brisbane\'s 25th before)',
+      s2 && s2.next_charge === '25 December 2026' && bannerUntil(s2.venues[0], s2, escH) === ' until midnight on 24 December 2026', s2 && (s2.error || [s2.next_charge, s2.venues[0]]));
 // The /add-card end at 11:59:59pm Brisbane Thu 24 Dec: the same date as before, everywhere.
 var s3 = summary(S('2026-12-24T13:59:59Z'), [venue('a1', 'Australia/Sydney', '2000', true), venue('a2', 'Australia/Perth', '6000', true), venue('a3', 'Australia/Brisbane', '4000', true)]);
 check('an /add-card end (11:59:59pm Brisbane): every zone\'s banner names 24 December, as it did',
-      s3 && s3.venues.every(function (v) { return bannerUntil(v, s3, escH) === ' until 24 December 2026'; }), s3 && (s3.error || s3.venues));
-check('an older Worker with no last_night_words: the banner still names next_charge', bannerUntil({}, { next_charge: '24 December 2026' }, escH) === ' until 24 December 2026');
+      s3 && s3.venues.every(function (v) { return bannerUntil(v, s3, escH) === ' until midnight on 24 December 2026'; }), s3 && (s3.error || s3.venues));
+check('an older Worker with no last_night_words: the banner still names next_charge', bannerUntil({}, { next_charge: '24 December 2026' }, escH) === ' until midnight on 24 December 2026');
+/* MIDNIGHT ON THE NAMED DAY (Dean 4 Dec 2026, INBOX 1106/1113): the reply after Cancel says the same as the banner. */
+check('MIDNIGHT: the page\'s reply after Cancel says "It stays live until midnight on <the night>."',
+      BILLSRC.indexOf('var when = r.ends ? (" It stays live until midnight on " + r.ends + ".") : "";') !== -1, null);
 
 print('');
 print(fails ? (fails + ' of ' + ran + ' checks FAILED') : ('ALL ' + ran + ' CHECKS PASSED'));

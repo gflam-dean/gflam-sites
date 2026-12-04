@@ -130,9 +130,15 @@ check('subject says the first month runs to the date', cm && cm.subject === 'You
 check('the email never says free (subject, preheader, body)', cm && !/free/i.test(cm.subject) && !/free/i.test(visible(cm.html)), cm && cm.subject + ' | ' + visible(cm.html).match(/.{0,60}free.{0,60}/i));
 check('it says the card will not be charged and there is nothing to pay', /We will not charge your card, and there is nothing to pay/.test(cv), cv);
 check('it never says paid, already paid for or period', !/already paid|paid for|period|further charge/i.test(cv), cv);
-check('it has the last day, the until-close row, the undo line and the button', cv.indexOf('Last day') !== -1 && cv.indexOf(ENDS) !== -1 && cv.indexOf('Until close that day') !== -1
-  && /You can undo this yourself on your billing page any time up to close on Tuesday 28 December, and your first month carries on as before/.test(cv) && cv.indexOf('Undo this cancellation') !== -1 && cv.indexOf('Keep my free month going') === -1, cv.slice(300, 700));
+check('it has the last day, the until-midnight row, the undo line and the button', cv.indexOf('Last day') !== -1 && cv.indexOf(ENDS) !== -1 && cv.indexOf('Until midnight that day') !== -1
+  && /You can undo this yourself on your billing page any time on Tuesday 28 December, and your first month carries on as before/.test(cv) && cv.indexOf('Undo this cancellation') !== -1 && cv.indexOf('Keep my free month going') === -1, cv.slice(300, 700));
 check('the support line is not twice', count(cv, 'Monday to Friday, 9am to 5pm') <= 1, count(cv, 'Monday to Friday, 9am to 5pm'));
+/* MIDNIGHT ON THE NAMED DAY (Dean 4 Dec 2026, INBOX 1106/1113 option A): access 'until midnight on', undo 'any time on', no 'close'. */
+check('MIDNIGHT: the email keeps games running "until midnight that day", the undo has no "until", and no "close" is left for the last day',
+  /keep running until midnight that day/.test(cv) && !/until close|up to close|Until close/i.test(cm && cm.html || '')
+  && !/until/.test((cv.match(/Changed your mind\?[^.]*/) || [''])[0]), (cv.match(/Changed your mind\?[^.]*/) || [''])[0]);
+check('MIDNIGHT: the reply on the page says "runs until midnight on Tuesday 28 December" and "Press Keep this venue any time on Tuesday 28 December."',
+  b && /runs until midnight on Tuesday 28 December, so you can keep playing until then/.test(b.text) && /Press Keep this venue any time on Tuesday 28 December\.$/.test(b.text), b && b.text);
 
 print('');
 print('Everything else keeps the paid words, byte for byte');
@@ -262,6 +268,9 @@ var s1 = summary({ status: 'trialing', trial_end: TRIAL_END });
 var ct = s1 && s1.venues && s1.venues[0] && s1.venues[0].card_trial;
 check('trialing: the venue carries card_trial with its date, dialog, banner and Keep words', ct && ct.ends_words === ENDS && ct.cancel_text.indexOf('we will not charge your card') !== -1
   && ct.banner_text.indexOf(ENDS) !== -1 && /first payment stays on its original date/.test(ct.keep_ask), s1 && s1.error || ct);
+check('MIDNIGHT: the banner and dialog say "until midnight on" the day, and the dialog\'s change-your-mind line is "any time on" it',
+  ct && ct.banner_text === 'This venue is set to cancel. Your first month runs until midnight on ' + ENDS + ' and your card will not be charged.'
+  && ct.cancel_text.indexOf('Your first month runs until midnight on ' + ENDS + '.') === 0 && /You can change your mind any time on /.test(ct.cancel_text) && !/before then/.test(ct.cancel_text), ct);
 check('and it is NOT v.trial (that would hide the steppers)', s1 && s1.venues && !s1.venues[0].trial, s1 && s1.venues);
 var s2 = summary({ status: 'active' });
 check('active: no card_trial', s2 && s2.venues && !s2.venues[0].card_trial, s2 && s2.venues);
