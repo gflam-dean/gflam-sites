@@ -118,6 +118,11 @@ check('a store with no address is never linked from any page (no dead Get it but
 check('every Google Play link on the site is the one in STORES', LINKS.filter(function (l) { return l.store === 'play'; }).length >= 2 && LINKS.filter(function (l) { return l.store === 'play' && l.url !== T.STORES.play.url; }).length === 0, LINKS.filter(function (l) { return l.store === 'play'; }).map(function (l) { return l.f + ' ' + l.url; }));
 var today = soonLines(FILES, T.STORES);
 check('no page says a LIVE store\'s app is coming soon (when Samsung or LG gets its address, change these lines too)', today.length === 0, today);
+// 5 Dec 2026 (audit dry run W1): the NSW page's two "Samsung and LG TV apps are coming soon." lines are gone too (the same
+// decision as the TV card, Dean 1 Dec 2026, item T4). So no page may say Samsung or LG is coming soon even BEFORE a store
+// has its address: the guard is run as if both stores were live.
+var anyDay = soonLines(FILES, { samsung: { name: T.STORES.samsung.name, url: 'https://x' }, lg: { name: T.STORES.lg.name, url: 'https://y' } });
+check('no page says the Samsung or LG app is coming soon, address or not (nsw.html tick list and "What do I need" answer included)', anyDay.length === 0, anyDay);
 
 ['samsung', 'lg'].forEach(function (k) {
   print('\nApproval day, simulated: ' + T.STORES[k].name + ' gets its address');

@@ -106,6 +106,13 @@ var PC = { SA: '5000', NT: '0800', QLD: '4000', NSW: '2000', VIC: '3000', WA: '6
     offerSrc === liftFrom(PAGE, 'vpNoBingoAt', 'index.html') && liftFrom(OFFER, 'renderNoBingo', 'nsw.html') === liftFrom(PAGE, 'renderNoBingo', 'index.html') &&
     /id="vp-nobingo-ask"/.test(OFFER) && /bingo_review: !!\(askEl && askEl\.checked && vpNoBingoAt\(vpc, entityType\)\)/.test(OFFER) &&
     /We are a pub in South Australia or the Northern Territory\. Can we run bingo\?/.test(OFFER));
+  // 5 Dec 2026 (audit dry run W3, venueplay game order: trivia first, then musical bingo): the note's last sentence,
+  // on the home page AND the offer page (nsw.html, behind /nsw and every /offer-* address). Musical bingo is not bingo,
+  // so it stays among the games that ARE theirs: only the order changed, not the meaning.
+  var NOTE_OK = "number bingo in venueplay. Trivia, musical bingo and members draws are all yours, and the price is the same.'";
+  check('the no-bingo note on the home page and the offer page leads with trivia: "Trivia, musical bingo and members draws are all yours, and the price is the same."',
+    [PAGE, OFFER].every(function (s) { var f = liftFrom(s, 'renderNoBingo', 'page'); return f.split(NOTE_OK).length === 2 && !/Musical bingo, trivia/.test(f); }) &&
+    [PAGE, OFFER].every(function (s) { return !/Musical bingo, trivia/.test(s); }));
   check('SA 58xx and 59xx are South Australia now (the PO box ranges)', vpaStateFromPostcode('5800') === 'SA' && vpaStateFromPostcode('5999') === 'SA');
 
   print('2. the HQ switch (vpaHandleVenueGaming)');

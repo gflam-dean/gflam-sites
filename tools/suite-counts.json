@@ -512,7 +512,7 @@
   "counted_by": "lines"
  },
  "tools/offer-page-start-first.test.py": {
-  "checks": 124,
+  "checks": 125,
   "counted_by": "lines"
  },
  "tools/old-tv-in-chrome.test.py": {
@@ -1672,7 +1672,7 @@
   "counted_by": "lines"
  },
  "tools/test-sant-bingo.js": {
-  "checks": 48,
+  "checks": 49,
   "counted_by": "lines"
  },
  "tools/test-score-pull-is-shared.js": {
@@ -1916,7 +1916,7 @@
   "counted_by": "lines"
  },
  "tools/test-tv-store-approval-day.js": {
-  "checks": 21,
+  "checks": 22,
   "counted_by": "lines"
  },
  "tools/test-tv-type.js": {
