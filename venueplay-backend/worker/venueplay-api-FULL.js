@@ -8232,6 +8232,7 @@ async function vpaTrialEndNoteSweep(env, nowMs) {
       '&and=' + encodeURIComponent('(free_month_ends_at.gte."' + now + '",free_month_ends_at.lt."' + ceil + '")') + '&select=*&order=venue_id.asc');
   } catch (e) { return Object.assign(out, { why: 'prospects not readable' }); }
   let unsub;
+  const amEnv = (typeof vpaAmSweepEnv === 'function') ? vpaAmSweepEnv(env) : env;   // the team read once for this sweep's notes, never kept past it (Tue 15 new-02)
   for (const p of rows || []) {
     const end = vpaProspectMonthEndMs(p);
     if (!(nowMs <= end)) continue;
@@ -8261,7 +8262,7 @@ async function vpaTrialEndNoteSweep(env, nowMs) {
       { venue_id: v.id, name: v.name || null, cancelled_at: p.cancelled_at, free_month_ends_at: p.free_month_ends_at });
     if (!claimed) { out.skipped += 1; continue; }
     const first = String(p.contact_name || (f && f.contact_name) || '').trim().split(/\s+/)[0] || '';
-    const voice = await vpaProspectVoice(env, v.id);
+    const voice = await vpaProspectVoice(amEnv, v.id);
     const msg = vpaRenderTrialEndNote(env, { venueName: v.name, firstName: first, senderFirst: voice.name, email: email, endsLong: vpaBneLongDate(end), endsShort: vpaBneDayMonth(end),
       cardUrl: await vpaCardLink(env, v.founding_id) });
     let res = null;
@@ -8944,6 +8945,7 @@ async function vpaProspectReminderSweep(env, nowMs) {
   const procOn = vpaProcessOn(env);
   const procLive = procOn ? await vpaProcessMacLive(env, nowMs) : false;
   if (procOn) out.process_live = procLive;
+  const amEnv = (typeof vpaAmSweepEnv === 'function') ? vpaAmSweepEnv(env) : env;   // the team read once for this sweep's reminders, never kept past it (Tue 15 new-02)
   let rows;
   try { rows = await vpaSelectAll(env, 'vp_prospects', 'cancelled_at=is.null&paused_at=is.null&select=*&order=venue_id.asc'); }
   catch (e) { return Object.assign(out, { why: 'migration 127 not run' }); }
@@ -9068,7 +9070,7 @@ async function vpaProspectReminderSweep(env, nowMs) {
        reminder still went. Read once a sweep; a list that cannot be read holds every reminder this hour
        (it stays due, so it goes on a later sweep), never sends blind. */
     /* (23 Nov 2026: the whole of vp_unsubscribes is no longer read here; the gate above reads the onboarding list and a person's own click.) */
-    const voice = await vpaProspectVoice(env, v.id);
+    const voice = await vpaProspectVoice(amEnv, v.id);
     const msg = await vpaRenderProspectReminder(env, { kind: kind, email: email, firstName: p.contact_name || '', venueName: v.name, senderFirst: voice.name,
       endsWords: vpaBneDateWords(endMs), endsWhen: vpaEndsWhen(endMs, today), daysLeft: Math.max(1, Math.round((vpaBneDayStartMs(vpaBneDay(endMs)) - vpaBneDayStartMs(today)) / 86400000) + 1),
       offerRate: vpaReminderDealRate(p, endMs, nowMs),   // 0 = no deal, no price line (Dean 2 Dec 2026)
@@ -13004,7 +13006,7 @@ async function vpaAmSenderForVenue(env, venueId) {
 }
 async function vpaAmVenueChoice(env, venueId) {
   /* A failed read returns undefined (the key is then left out of the answer); null only ever means "really not set". */
-  try { const t = await vpaAmTeam(env); if (t.error) return undefined; const c = await vpaAmChoices(env, t, [String(venueId).toLowerCase()]); if (c.error) return undefined; return c.venues[String(venueId).toLowerCase()] || null; }
+  try { const t = await vpaAmTeamOnce(env); if (t.error) return undefined; const c = await vpaAmChoices(env, t, [String(venueId).toLowerCase()]); if (c.error) return undefined; return c.venues[String(venueId).toLowerCase()] || null; }
   catch (_) { return undefined; }
 }
 
@@ -13504,7 +13506,8 @@ async function vpaAmChoices(env, t, venueIds) {
   let rows;
   try {
     const q = (venueIds && venueIds.length) ? 'venue_id=in.(' + venueIds.map(encodeURIComponent).join(',') + ')&' : '';
-    rows = await vpaSelectAll(env, 'vp_account_managers', q + 'select=venue_id,manager_kind,manager_id,changed_label,changed_at&order=venue_id.asc');
+    rows = (venueIds && venueIds.length === 1) ? await vpaAmChoiceRowsOne(env, q + 'select=venue_id,manager_kind,manager_id,changed_label,changed_at&order=venue_id.asc')
+      : await vpaSelectAll(env, 'vp_account_managers', q + 'select=venue_id,manager_kind,manager_id,changed_label,changed_at&order=venue_id.asc');
   } catch (e) {
     if (!vpaAmMissing(e)) return { ok: true, ready: true, venues: {}, error: VPA_AM_TRY_AGAIN };
     return { ok: true, ready: false, venues: {} };
@@ -13515,6 +13518,49 @@ async function vpaAmChoices(env, t, venueIds) {
     if (c && r.venue_id) venues[String(r.venue_id).toLowerCase()] = c;
   });
   return { ok: true, ready: true, venues: venues };
+}
+/* ONE VENUE'S CHOICE IN ONE FETCH (Tue 15 row new-02, review S2 of process-ready-5c). vp_account_managers is keyed by venue_id
+   (migration 248: venue_id uuid PRIMARY KEY), so a read for ONE venue id holds at most one row: the first page is the whole
+   answer and vpaSelectAll's closing empty-page fetch proves nothing here. Only for exactly one id (vpaAmChoices checks); a list
+   of venues still pages through vpaSelectAll. Fails CLOSED the same way, with the same message shape, so vpaAmMissing still
+   tells a missing migration (404 PGRST205) from a blip. */
+async function vpaAmChoiceRowsOne(env, query) {
+  const res = await fetch(env.SUPABASE_URL + '/rest/v1/vp_account_managers?' + query + '&limit=1&offset=0', { headers: vpaHeaders(env) });
+  if (!res.ok) {
+    const body = await res.text().catch(() => '');
+    throw new Error('read vp_account_managers page 0 at offset 0: ' + res.status + ' ' + body.slice(0, 200));
+  }
+  const rows = await res.json();
+  if (!Array.isArray(rows)) throw new Error('read vp_account_managers page 0: the database answered with something that is not a list');
+  return rows;
+}
+/* THE TEAM ONCE PER SWEEP, NEVER ACROSS SWEEPS (Tue 15 row new-02, review S2 of process-ready-5c). The voice (vpaProspectVoice ->
+   vpaAmSenderForVenue -> vpaAmVenueChoice) read the whole team (HQ logins + sending names: 4 fetches) on EVERY email it signed, so
+   a reminder sweep with 30 sends re-read the same team 30 times. A sweep now wraps its env once (vpaAmSweepEnv) and every voice
+   call in it reads the team through vpaAmTeamOnce: the first good read is kept for the rest of THAT sweep only.
+   SCOPE: the memo lives on a fresh object made per sweep (Object.create(env): every env value still reads through), never on
+   env itself and never in a module variable. A Worker isolate is reused between invocations, so anything kept there would
+   sign next hour's email with a manager who has since left. Each sweep starts empty; HQ routes never carry it (unchanged).
+   A FAILED READ IS NOT KEPT: the next send in the sweep tries again, as every send did before, but at most
+   VPA_AM_SWEEP_TRIES reads per sweep (the first + 2 retries); after that the rest of that sweep's sends read as "could not
+   read", which is what each of them would most likely have got anyway: the setup's sender (5c's designed fallback). */
+const VPA_AM_SWEEP_KEY = '__vpaAmSweep';
+const VPA_AM_SWEEP_TRIES = 3;
+function vpaAmSweepEnv(env) {
+  if (env && env[VPA_AM_SWEEP_KEY]) return env;   // already inside a sweep: share its memo
+  const e = Object.create(env || null);
+  Object.defineProperty(e, VPA_AM_SWEEP_KEY, { value: { team: null, tries: 0 }, enumerable: false });
+  return e;
+}
+async function vpaAmTeamOnce(env) {
+  const memo = env && env[VPA_AM_SWEEP_KEY];
+  if (!memo) return vpaAmTeam(env);   // not in a sweep (HQ, a single send): read now, as before
+  if (memo.team) return memo.team;
+  if (memo.tries >= VPA_AM_SWEEP_TRIES) return { error: 'Could not read the HQ team just now. Try again in a minute.' };
+  memo.tries++;
+  const t = await vpaAmTeam(env);
+  if (t && t.ok && !t.error) memo.team = t;
+  return t;
 }
 /* For the Prospects list and the quiet list: account_manager on every row (null = not set). Never stops the list. */
 async function vpaAmAttach(env, rows) {
