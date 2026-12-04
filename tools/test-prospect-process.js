@@ -1041,6 +1041,7 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
     ['a control character then a space ("\\u0007 Bell Hotel": the route strips the control character, the space stays in both)', NODEAL.replace('at Lunatic Hotel & Motel ends', 'at \u0007 Bell Hotel ends'), null, { venue: '\u0007 Bell Hotel' }],
     ['HQ\'s name "  Bell\\tHotel  " (spaces round it, a tab in it): the Mac strips the spaces in both, the tab stays', NODEAL.replace('at Lunatic Hotel & Motel ends', 'at Bell\tHotel ends'), null, { venue: 'Bell\tHotel' }],
     ['a name ending in a zero-width space (kept by strip())', NODEAL.replace('at Lunatic Hotel & Motel ends', 'at Bell Hotel\u200b ends'), null, { venue: 'Bell Hotel\u200b' }],
+    ['a LONE carriage return in the name ("Bell\\rHotel": the route turns it into a line break in the words, the Worker in the name)', NODEAL.replace('at Lunatic Hotel & Motel ends', 'at Bell\rHotel ends'), null, { venue: 'Bell\rHotel' }],
     ['a space then a control character at the END ("Bell Hotel \\u0007": strip() keeps both, the route strips the control character, the space stays in both)', NODEAL.replace('at Lunatic Hotel & Motel ends', 'at Bell Hotel \u0007 ends'), null, { venue: 'Bell Hotel \u0007' }],
     ['a name that is only a control character (the route strips it from both: "at  ends", never "your venue")', NODEAL.replace('at Lunatic Hotel & Motel ends', 'at \u0007 ends'), null, { venue: '\u0007' }]
   ];
