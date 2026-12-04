@@ -540,16 +540,22 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   check('twice: refused, never twice', r.status === 409 && sent.length === before + 1, r);
   /* Tue 15 new-12: save3 is Dean's words exactly now (vpaProcessSave3Ok), like day 6, so every save3 below is built from them (S3W): the
      venue's name, an optional deal price and the greeting are the only parts that vary, as in the Mac's hello_words. */
-  var S3W = function (venue, deal, hi) {
-    return (hi || 'Hi Sam,') + '\n\nJust a heads up: your first month of venueplay at ' + venue + ' ends on Wed 9 December.\n\n'
+  /* review-tue15-followup-exact-words-4dec S1 / S2: the date is THEIR month end in Brisbane (this suite's own formatter, not the Worker's),
+     and the venue's name is the one the Mac sends with the words (b.venue), so each call below passes it. */
+  var END_OF = function (iso) { var d = new Date(Date.parse(iso) + 10 * 3600000);
+    return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getUTCDay()] + ' ' + d.getUTCDate() + ' ' + ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][d.getUTCMonth()]; };
+  var SEND = END_OF(new Date(vpaFreeMonthEnd(SIGNIN)).toISOString());   // every SIGNIN prospect's month end, e.g. "Wed 2 December"
+  var S3W = function (venue, deal, hi, end) {
+    end = end || SEND;
+    return (hi || 'Hi Sam,') + '\n\nJust a heads up: your first month of venueplay at ' + venue + ' ends on ' + end + '.\n\n'
       + "To keep your games running, sign in at venueplay.com.au/app (we text you a code) and add your card in Account. If you'd rather not carry on, there's nothing to do: with no card on it, your account simply pauses.\n\n"
-      + (deal ? 'You started your first month in time for ' + deal + ' a player. If there is no card on your account by Wed 9 December, you lose that discount and it is $3.00 a player after that.\n\n' : '')
+      + (deal ? 'You started your first month in time for ' + deal + ' a player. If there is no card on your account by ' + end + ', you lose that discount and it is $3.00 a player after that.\n\n' : '')
       + "Sing out if you need a hand: call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).\n\nDon't want these emails? {stop}\n\nCheers,\nHarry Finch\nvenueplay\nvenueplay.com.au";
   };
   var E3 = S3W('Hand Made Hotel', '$2.00');
-  r = await call('/autopilot/prospect/process-email', { venue_id: HM.v.id, step: 'save3', subject: 'Your first month at Hand Made Hotel ends Wed 9 December', text: E3.replace('$2.00', '$2.50') }, AP);
+  r = await call('/autopilot/prospect/process-email', { venue_id: HM.v.id, step: 'save3', subject: 'Your first month at Hand Made Hotel ends Wed 9 December', text: E3.replace('$2.00', '$2.50'), venue: 'Hand Made Hotel' }, AP);
   check('save3 email with a price that is not their own deal: refused', r.status === 400, r);
-  r = await call('/autopilot/prospect/process-email', { venue_id: HM.v.id, step: 'save3', subject: 'Your first month at Hand Made Hotel ends Wed 9 December', text: E3 }, AP);
+  r = await call('/autopilot/prospect/process-email', { venue_id: HM.v.id, step: 'save3', subject: 'Your first month at Hand Made Hotel ends Wed 9 December', text: E3, venue: 'Hand Made Hotel' }, AP);
   check('save3 email with THEIR OWN $2.00: sent, and the venue counts as warned', r.status === 200 && HM.row().reminders_sent.indexOf(27) !== -1, [r, HM.row().reminders_sent]);
   r = await call('/autopilot/prospect/process-email', { venue_id: HM.v.id, step: 'day6', subject: 'x', text: E6.replace(' {stop}', '') }, AP);
   check('no {stop}: refused', r.status === 400, r);
@@ -572,7 +578,7 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   section('4b2. ON (D1, INBOX 1039(3)): the hello@ process emails may be SIGNED Dean as the account manager, never sent AS Dean');
   var DSIG = '\n\nCheers,\nDean Tindale\nvenueplay\nvenueplay.com.au';
   var E6D = E6.replace(/\n\nCheers,\nHarry Finch\nvenueplay\nvenueplay\.com\.au$/, DSIG);
-  var E3D = E3.replace(/\n\nCheers,\nHarry Finch\nvenueplay\nvenueplay\.com\.au$/, DSIG);
+  var E3D = S3W('Signer Two Hotel', '$2.00').replace(/\n\nCheers,\nHarry Finch\nvenueplay\nvenueplay\.com\.au$/, DSIG);
   var DP = function (o, step, text, extra) { var b = { venue_id: o.v.id, step: step, subject: step === 'day6' ? 'How is venueplay going at ' + o.v.name + '?' : 'Your first month at ' + o.v.name + ' ends Wed 9 December', text: text };
     for (var k in (extra || {})) b[k] = extra[k]; return call('/autopilot/prospect/process-email', b, AP); };
   var PD = await prospect({ name: 'Signer One Hotel' }, SIGNIN, null);
@@ -584,7 +590,7 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
     JSON.stringify(em.reply_to || em.replyTo || '').indexOf('hello@venueplay.com.au') !== -1 && /Dean Tindale/.test(em.html) && !/04[0-9]{2} ?[0-9]{3} ?[0-9]{3}|\+614/.test(em.html + (em.text || '')), [r, em.from, em.reply_to]);
   var PD3 = await prospect({ name: 'Signer Two Hotel' }, SIGNIN, 2.0);
   before = sent.length;
-  r = await DP(PD3, 'save3', E3D, { signer: 'dean' });
+  r = await DP(PD3, 'save3', E3D, { signer: 'dean', venue: 'Signer Two Hotel' });
   check('D1 process-email ACCEPTED: save3 signed "Dean Tindale" with signer dean: sent', r.status === 200 && sent.length === before + 1 && /Dean Tindale/.test((sent[sent.length - 1] || {}).html), r);
   var PDn = await prospect({ name: 'Signer Three Hotel' }, SIGNIN, null);
   var refusedDean = [
@@ -657,8 +663,8 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   var staffOk = [
     /* 4 Dec (INBOX 1107): day6 is now Dean's words EXACTLY (vpaProcessDay6Ok), so words with the venue's name added ride on save3 here.
        Tue 15 new-12: save3 is exact too, so the venue's name rides in save3's own "your first month of venueplay at <venue> ends" (S3W). */
-    ['save3 Harry-signed, "Dean Street Tavern" in the subject and the words, no signer', function () { return DP(DST, 'save3', S3W('Dean Street Tavern')) }],
-    ['save3 Dean-signed (signer dean), "Dean Street Tavern" in the subject and the words', function () { return DP(DST, 'save3', S3W('Dean Street Tavern').replace(/\n\nCheers,\nHarry Finch\nvenueplay\nvenueplay\.com\.au$/, DSIG), { signer: 'dean' }) }],
+    ['save3 Harry-signed, "Dean Street Tavern" in the subject and the words, no signer', function () { return DP(DST, 'save3', S3W('Dean Street Tavern'), { venue: 'Dean Street Tavern' }) }],
+    ['save3 Dean-signed (signer dean), "Dean Street Tavern" in the subject and the words', function () { return DP(DST, 'save3', S3W('Dean Street Tavern').replace(/\n\nCheers,\nHarry Finch\nvenueplay\nvenueplay\.com\.au$/, DSIG), { signer: 'dean', venue: 'Dean Street Tavern' }) }],
     ['save3 Harry-signed, the short name the Mac sent ("Dean Street", every word in HQ\'s name) in the words', function () { return DP(DST, 'save3', S3W('Dean Street'), { venue: 'Dean Street', subject: 'How is venueplay going at Dean Street?' }) }]
   ];
   for (var si = 0; si < staffOk.length; si++) {
@@ -669,7 +675,7 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   }
   var DSH = await prospect({ name: 'DEAN ST HOTEL' }, SIGNIN, null);
   before = sent.length;
-  r = await DP(DSH, 'save3', S3W('DEAN ST HOTEL'));   // Tue 15 new-12: the exact save3 words, the venue's name in them
+  r = await DP(DSH, 'save3', S3W('DEAN ST HOTEL'), { venue: 'DEAN ST HOTEL' });   // Tue 15 new-12: the exact save3 words, the venue's name in them
   check('review D1 process-email ACCEPTED: save3 for "DEAN ST HOTEL" (caps, in the subject and the words), Harry signs', r.status === 200 && sent.length === before + 1, r);
   var DFN = await prospect({ name: 'First Name Hotel', first_name: 'dean' }, SIGNIN, null);
   before = sent.length;
@@ -745,7 +751,7 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   var GP = async function (venue, contact, text, extra) {
     var o = await prospect({ name: venue + ' ' + (++GN), first_name: contact }, SIGNIN, null);
     o.v.name = venue; (DB.vp_prospects.filter(function (x) { return x.venue_id === o.v.id; })[0] || {}).name = venue;
-    var b = { venue_id: o.v.id, step: 'save3', subject: 'How is venueplay going?', text: text };   // 4 Dec: save3 (day6 is Dean's words exactly now)
+    var b = { venue_id: o.v.id, step: 'save3', subject: 'How is venueplay going?', text: text, venue: venue };   // the name the Mac sends (new-12)   // 4 Dec: save3 (day6 is Dean's words exactly now)
     for (var k in (extra || {})) b[k] = extra[k];
     return call('/autopilot/prospect/process-email', b, AP);
   };
@@ -993,7 +999,17 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
     ['save3, the help line in its thread form ("just reply here, or call us")', 'save3', GW.save3.replace('Sing out if you need a hand: call us', 'Sing out if you need a hand: just reply here, or call us'), /approved save3 words exactly/],
     ['save3, the help line dropped "Monday to Friday"', 'save3', GW.save3.replace(', Monday to Friday, 9am to 5pm', ', 9am to 5pm'), /approved save3 words exactly/],
     ['save3, the date written another way ("9 Dec")', 'save3', GW.save3.split('Wed 9 December').join('9 Dec'), /approved save3 words exactly/],
-    ['save3, a {link} button slipped in', 'save3', GW.save3.replace('(we text you a code)', '(we text you a code) {link}'), /approved save3 words exactly/]
+    ['save3, a {link} button slipped in', 'save3', GW.save3.replace('(we text you a code)', '(we text you a code) {link}'), /approved save3 words exactly/],
+    /* review-tue15-followup-exact-words-4dec S1 / S2: the venue slot is the name the Mac sent, the date is their own month end. */
+    ['save3, the short month "Wed 9 Dec" in BOTH places', 'save3', GW.save3.split('Wed 9 December').join('Wed 9 Dec'), /approved save3 words exactly/],
+    ['save3, a link added after the venue\'s name', 'save3', GW.save3.replace('Lunatic Hotel & Motel ends on', 'Lunatic Hotel & Motel https://venueplay-offer.example/x ends on'), /approved save3 words exactly/],
+    ['save3, a mobile number added after the venue\'s name', 'save3', GW.save3.replace('Lunatic Hotel & Motel ends on', 'Lunatic Hotel & Motel (0412 345 678) ends on'), /approved save3 words exactly/],
+    ['save3, HTML in the venue slot', 'save3', GW.save3.replace('Lunatic Hotel & Motel ends on', '<b>Lunatic Hotel & Motel</b> ends on'), /approved save3 words exactly/],
+    ['save3, a whole extra paragraph inside the venue slot', 'save3', GW.save3.replace('Lunatic Hotel & Motel ends on', 'Lunatic Hotel & Motel.\n\nWe have a new offer for you at Lunatic Hotel & Motel ends on'), /approved save3 words exactly/],
+    ['save3, a second date inside the venue slot', 'save3', GW.save3.replace('Lunatic Hotel & Motel ends on', 'Lunatic Hotel & Motel (or Thu 10 December) ends on'), /approved save3 words exactly/],
+    ['save3, a wrong date, the same in both places ("Thu 10 December")', 'save3', GW.save3.split('Wed 9 December').join('Thu 10 December'), /approved save3 words exactly/],
+    ['save3, an impossible date, the same in both places ("Fri 31 February")', 'save3', GW.save3.split('Wed 9 December').join('Fri 31 February'), /approved save3 words exactly/],
+    ['save3, another venue\'s name in the words ("The Royal")', 'save3', GW.save3.replace('Lunatic Hotel & Motel ends on', 'The Royal ends on'), /approved save3 words exactly/]
   ];
   at(GNOW);
   for (var ri = 0; ri < refused1107.length; ri++) {
@@ -1008,11 +1024,14 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   /* Tue 15 new-12: what the Mac really writes for save3 still goes: no deal (no price line), "Hi there," and the team sign-off, Dean's own
      sign-off (signer dean), and a venue name that came with a line break in it (Tue 15 row: the Mac does not clean it yet). */
   var NODEAL = GW.save3.replace(/You started your first month[^\n]*\n\n/, '');
+  var GL = 'Lunatic Hotel & Motel', GEND = new Date(vpaFreeMonthEnd(bne(2026, 11, 9, 10, 0))).toISOString();   // the golden's venue and month end
   var ok3 = [
     ['no deal (no price line)', NODEAL, null, {}],
     ['"Hi there," (no first name) and signed "the venueplay team"', NODEAL.replace('Hi Nicole,', 'Hi there,').replace('Cheers,\nHarry Finch\nvenueplay\n', 'Cheers,\nthe venueplay team\n'), null, {}],
     ['a deal at $2.30, signed by Dean (signer dean)', GW.save3.replace('$2.50', '$2.30').replace('Harry Finch', 'Dean Tindale'), 2.3, { signer: 'dean' }],
-    ['a venue name with a line break in it ("Lunatic Hotel" / "& Motel")', NODEAL.replace('at Lunatic Hotel & Motel ends', 'at Lunatic Hotel\n& Motel ends'), null, {}]
+    ['a venue name with a line break in it ("Lunatic Hotel" / "& Motel"; the Mac sends that same name as venue)', NODEAL.replace('at Lunatic Hotel & Motel ends', 'at Lunatic Hotel\n& Motel ends'), null, { venue: 'Lunatic Hotel\n& Motel' }],
+    ['no name at all: "your venue" in the words, the Mac sends venue ""', NODEAL.replace('at Lunatic Hotel & Motel ends', 'at your venue ends'), null, { venue: '' }],
+    ['the name the Mac sends with a tab and a CR LF in it (cleaned the same way as the words)', NODEAL.replace('at Lunatic Hotel & Motel ends', 'at Lunatic\tHotel\r\n& Motel ends'), null, { venue: 'Lunatic\tHotel\r\n& Motel ' }]
   ];
   for (var oi = 0; oi < ok3.length; oi++) {
     var OV = await prospect({ name: 'Lunatic Hotel & Motel', first_name: 'Nicole', postcode: String(4350 + oi) }, bne(2026, 11, 9, 10, 0), ok3[oi][2]);
@@ -1021,8 +1040,8 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
     check('new-12 save3 the Mac\'s own words still go (200, one email): ' + ok3[oi][0], ro.status === 200 && sent.length === so + 1, ro);
   }
   check('new-12 vpaProcessSave3Ok: the golden save3 words (deal) and the same without the deal line pass; the day-6 words, an empty text and the golden with "\\n" at the end trimmed off the sign-off do not',
-    vpaProcessSave3Ok(GW.save3.trim()) === true && vpaProcessSave3Ok(NODEAL.trim()) === true && vpaProcessSave3Ok(GW.day6.trim()) === false && vpaProcessSave3Ok('') === false
-    && vpaProcessSave3Ok(GW.save3.trim().replace(/\nvenueplay\.com\.au$/, '')) === false);
+    vpaProcessSave3Ok(GW.save3.trim(), GL, GEND) === true && vpaProcessSave3Ok(NODEAL.trim(), GL, GEND) === true && vpaProcessSave3Ok(GW.day6.trim(), GL, GEND) === false && vpaProcessSave3Ok('', GL, GEND) === false
+    && vpaProcessSave3Ok(GW.save3.trim().replace(/\nvenueplay\.com\.au$/, ''), GL, GEND) === false);
   at(GNOW - 30 * 86400000);
   var RV30 = await prospect({ name: 'Lunatic Hotel & Motel', first_name: 'Nicole', postcode: '4390' }, null, null);
   at(GNOW); RV30.row().created_at = new Date(GNOW - 30 * 86400000 - 3600000).toISOString();
