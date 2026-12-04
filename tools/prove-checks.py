@@ -28263,6 +28263,9 @@ MUTATIONS = [
     ('test-whats-on.js', 'venueplay/app/vp-whatson.js',
      '[".wo-time", 1.8]', '[".wo-time", 2]',
      'a start time stops shrinking above the title\'s floor, so a squeezed wall shows it bigger again'),
+    ('test-whats-on.js', 'venueplay/app/vp-whatson-css.js',
+     ".wo-tiles.wo-n3 .wo-itt{font-size:3.2cqw}", ".wo-tiles.wo-n3 .wo-itt{font-size:4.4cqw}",
+     'on a three-card slide a night\'s times are bigger than the titles beside them again'),
     # INBOX 431 (17 Nov 2026): no day ghosted behind the What's on words (Dean disliked it, 14 Nov).
     ('test-whats-on.js', 'venueplay/app/vp-whatson-css.js',
      "    '.wo-tiles.wo-n3 .wo-day{font-size:2.6cqw}',",

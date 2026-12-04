@@ -2040,7 +2040,7 @@
   "counted_by": "lines"
  },
  "tools/test-whats-on.js": {
-  "checks": 128,
+  "checks": 129,
   "counted_by": "lines"
  },
  "tools/test-winner-screen-survives.js": {

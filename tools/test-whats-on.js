@@ -345,9 +345,14 @@ ok('the look is ONE copy: tv.html no longer carries the .wo- rules, loads vp-wha
 /* INBOX 1135 (Dean, 5 Dec 2026): a card that starts with a time ('Sundays / 2pm / Barefoot bowls') drew '2pm' in the big
    condensed headline font, far bigger than the other cards' titles. A start time is the title's own font, weight and size,
    in every layout, read from the one copy of the look (and the shrink floor is the title's too). */
-var woRule = function (sel) {
-  var m = CSS.split('\n').filter(function (l) { return l.indexOf(sel + '{') === 0 || l.indexOf(',' + sel + '{') !== -1 || l.indexOf(sel + ',') === 0; });
-  var o = {}; m.forEach(function (l) { l.replace(/^[^{]*\{|\}$/g, '').split(';').forEach(function (d) { var k = d.split(':')[0]; if (k) o[k.trim()] = d.slice(d.indexOf(':') + 1).trim(); }); });
+var woRule = function (sel) {   // every rule whose selector list names sel exactly (one rule a chunk, split at '}')
+  var o = {};
+  CSS.replace(/'/g, '').split('}').forEach(function (ch) {
+    var at = ch.indexOf('{'); if (at === -1) return;
+    var sels = ch.slice(0, at).split(',').map(function (x) { return x.replace(/\s+/g, ' ').trim(); });
+    if (sels.indexOf(sel.trim()) === -1) return;
+    ch.slice(at + 1).split(';').forEach(function (d) { var k = d.split(':')[0]; if (k.trim()) o[k.trim()] = d.slice(d.indexOf(':') + 1).trim(); });
+  });
   return o;
 };
 var woT = woRule('.wo-time'), woB = woRule('.wo-what b'), woI = woRule('.wo-itt'), woIB = woRule('.wo-itw b');
@@ -356,6 +361,10 @@ var woSizes = ['', '.wo-tiles.wo-n1 ', '.wo-tiles.wo-n2 ', '.wo-tiles.wo-n3 ', '
   return pre + (woRule(pre + '.wo-time')['font-size'] || '?') + ' / ' + (woRule(pre + '.wo-what b')['font-size'] || '?');
 });
 ok('in every layout (1 to 5 tiles, the poster lists) a start time is no bigger and no smaller than the titles on the other cards', woSizes.every(function (x) { var p = x.split(' / '); var t = p[0].split(' ').pop(); return t !== '?' && t === p[1]; }), woSizes.join(' | '));
+var woCol = ['.wo-tiles.wo-n1 ', '.wo-tiles.wo-n2 ', '.wo-tiles.wo-n3 ', '.wo-tiles.wo-n4 ', '.wo-tiles.wo-n5 ', '.wb-side .wo-row.multi ', '.wo-bl .wb-side .wo-row.multi ', '.wo-bxl .wb-side .wo-row.multi '].map(function (pre) {
+  return pre + (woRule(pre + '.wo-itt')['font-size'] || '?') + ' / ' + (woRule(pre + '.wo-itw b')['font-size'] || '?');
+});
+ok('on a night with several things, each time down the column is the same size as the title beside it, in every layout', woCol.every(function (x) { var p = x.split(' / '); var t = p[0].split(' ').pop(); return t !== '?' && t === p[1]; }), woCol.join(' | '));
 ok('when the wall shrinks to fit, a start time stops at the same floor as a title', /\[".wo-time", 1\.8\]/.test(readFile('venueplay/app/vp-whatson.js')) && /\[".wo-what b", 1\.8\]/.test(readFile('venueplay/app/vp-whatson.js')));
 
 print('\n' + (bad ? bad + ' FAILED, ' + ran + ' run' : 'ALL ' + ran + ' CHECKS PASSED'));
