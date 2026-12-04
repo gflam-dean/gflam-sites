@@ -675,4 +675,7 @@ var SQL248 = readFile('venueplay-backend/supabase/venueplay-248-account-managers
     CHROME_T.indexOf("TEAM_TABLES = [['Login', 'Role', ''], ['Name', 'Mailboxes it signs for', '']]") !== -1 && /th == TEAM_TABLES/.test(CHROME_T), 'TEAM_TABLES');
 
   print(''); print(ran + ' checks, ' + bad + ' failed');
+  /* 5 Dec 2026: "N checks, 0 failed" is not a line the ONE pass judge reads (tools/passwording.py), so prove-checks called this
+     suite red even unbroken and every row on it was "proven" whatever it broke. The house line, last, only on a clean run. */
+  if (!bad) print('ALL ' + ran + ' CHECKS PASSED');
 })().catch(function (e) { print('FAIL crashed: ' + e + '\n' + (e && e.stack)); });

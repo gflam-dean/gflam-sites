@@ -153,4 +153,8 @@ with contextlib.redirect_stdout(o):
 check('--date 4 Dec: exit 2 with the date form, nothing rendered', rc == 2 and 'YYYY-MM-DD' in o.getvalue() and 'AUDIT A8 MESSAGE VARIANTS\n' not in o.getvalue(), o.getvalue())
 
 print('\n%d checks: %d passed, %d failed' % (ran, ran - bad, bad))
+# 5 Dec 2026: the line above is not one the ONE pass judge reads (tools/passwording.py), so prove-checks called this suite red
+# even unbroken and every A8 row was "proven" whatever it broke. The house line, last, only on a clean run.
+if not bad:
+    print('ALL %d CHECKS PASSED' % ran)
 sys.exit(1 if bad else 0)
