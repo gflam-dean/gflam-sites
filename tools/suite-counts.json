@@ -1012,7 +1012,7 @@
   "counted_by": "lines"
  },
  "tools/test-delete-guard-other-subscription.js": {
-  "checks": 51,
+  "checks": 52,
   "counted_by": "lines"
  },
  "tools/test-demo-pairs.js": {
