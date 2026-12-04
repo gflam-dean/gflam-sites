@@ -1041,6 +1041,7 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
     ['a control character then a space ("\\u0007 Bell Hotel": the route strips the control character, the space stays in both)', NODEAL.replace('at Lunatic Hotel & Motel ends', 'at \u0007 Bell Hotel ends'), null, { venue: '\u0007 Bell Hotel' }],
     ['HQ\'s name "  Bell\\tHotel  " (spaces round it, a tab in it): the Mac strips the spaces in both, the tab stays', NODEAL.replace('at Lunatic Hotel & Motel ends', 'at Bell\tHotel ends'), null, { venue: 'Bell\tHotel' }],
     ['a name ending in a zero-width space (kept by strip())', NODEAL.replace('at Lunatic Hotel & Motel ends', 'at Bell Hotel\u200b ends'), null, { venue: 'Bell Hotel\u200b' }],
+    ['a space then a control character at the END ("Bell Hotel \\u0007": strip() keeps both, the route strips the control character, the space stays in both)', NODEAL.replace('at Lunatic Hotel & Motel ends', 'at Bell Hotel \u0007 ends'), null, { venue: 'Bell Hotel \u0007' }],
     ['a name that is only a control character (the route strips it from both: "at  ends", never "your venue")', NODEAL.replace('at Lunatic Hotel & Motel ends', 'at \u0007 ends'), null, { venue: '\u0007' }]
   ];
   for (var oi = 0; oi < ok3.length; oi++) {
@@ -1052,6 +1053,11 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   check('new-12 vpaProcessSave3Ok: the golden save3 words (deal) and the same without the deal line pass; the day-6 words, an empty text and the golden with "\\n" at the end trimmed off the sign-off do not',
     vpaProcessSave3Ok(GW.save3.trim(), GL, GEND) === true && vpaProcessSave3Ok(NODEAL.trim(), GL, GEND) === true && vpaProcessSave3Ok(GW.day6.trim(), GL, GEND) === false && vpaProcessSave3Ok('', GL, GEND) === false
     && vpaProcessSave3Ok(GW.save3.trim().replace(/\nvenueplay\.com\.au$/, ''), GL, GEND) === false);
+  /* review Part 2b NICE: no month end on their record = refused, even for words written with no date at all ("ends on .") */
+  var NODATE = NODEAL.trim().replace('ends on Wed 9 December.', 'ends on .');
+  check('new-12 vpaProcessSave3Ok: a MISSING or unreadable month end is refused (null, "", "not a date"), even for words with no date in them',
+    vpaProcessSave3Ok(NODATE, GL, null) === false && vpaProcessSave3Ok(NODATE, GL, '') === false && vpaProcessSave3Ok(NODATE, GL, 'not a date') === false
+    && vpaProcessSave3Ok(NODEAL.trim(), GL, null) === false && vpaProcessSave3Ok(NODEAL.trim(), GL, GEND) === true);
   at(GNOW - 30 * 86400000);
   var RV30 = await prospect({ name: 'Lunatic Hotel & Motel', first_name: 'Nicole', postcode: '4390' }, null, null);
   at(GNOW); RV30.row().created_at = new Date(GNOW - 30 * 86400000 - 3600000).toISOString();
