@@ -98,6 +98,17 @@ r = reasons(dict(amf, manager='', text='Hi,' + SIG % 'the venueplay team', **{'f
 check('no manager (or Dean): plain "venueplay" From, signed the team: PASS', r == [], r)
 r = reasons(dict(amf, manager='', text='Hi,' + SIG % 'the venueplay team', **{'from': 'Kayla at venueplay <hello@send.venueplay.com.au>'}))
 check('no manager but From "Kayla at venueplay": FAIL', len(r) == 1 and r[0].startswith('From "Kayla at venueplay'), r)
+# Tue 15 new-01: a FAILED manager read (the Worker cannot know the manager): one person on the From line and the sign-off, or plain
+fr = dict(amf, manager_read='failed', text='Hi,' + SIG % 'Harry Finch\nvenueplay')
+r = reasons(dict(fr, **{'from': 'Kayla at venueplay <hello@send.venueplay.com.au>'}))
+check('failed read: From "Kayla at venueplay" over "Cheers, Harry Finch": FAIL "two people on one email"',
+      r == ['From "Kayla at venueplay <hello@send.venueplay.com.au>" over a sign-off by Harry Finch: two people on one email'], r)
+r = reasons(dict(fr, **{'from': 'venueplay <hello@send.venueplay.com.au>'}))
+check('failed read: plain "venueplay" over "Cheers, Harry Finch": PASS', r == [], r)
+r = reasons(dict(fr, **{'from': 'Harry at venueplay <hello@send.venueplay.com.au>'}))
+check('failed read: "Harry at venueplay" over "Cheers, Harry Finch" (setup\'s sender is the manager): PASS', r == [], r)
+r = reasons(dict(fr, manager='', text='Hi,' + SIG % 'the venueplay team', **{'from': 'Kayla at venueplay <hello@send.venueplay.com.au>'}))
+check('failed read: a sign-off by the team names nobody, so "Kayla at venueplay" over it is not two people: PASS', r == [], r)
 met = {'id': 'autopilot_welcome', 'channel': 'email', 'signer_rule': 'met_or_team', 'met': 'Harry', 'text': 'Hi,' + SIG % 'Harry\nthe venueplay team'}
 check('a welcome signed by the person they met ("Harry / the venueplay team"): PASS', reasons(met) == [], reasons(met))
 check('the same welcome signed only "the venueplay team" when they met Harry: FAIL', reasons(dict(met, text='Hi,' + SIG % 'the venueplay team')) != [], '')
@@ -160,7 +171,9 @@ WANT_IDS = {'hq_welcome', 'hq_welcome_resend', 'autopilot_welcome', 'website_wel
             'card_reminder_text_early', 'card_reminder_text_last', 'card_reminder_text_final', 'cancel_page', 'cancel_done',
             'signin_link_email', 'signin_link_email_older_code', 'day3_hello_as_sent', 'cancel_month_ends_note',
             # INBOX 1119 (3): set up by one person, account manager another (or Dean): the REAL vpaProspectVoice signs them
-            'signin_link_email_am', 'day3_hello_am', 'signin_link_email_am_dean', 'card_reminder_early_am', 'cancel_month_ends_note_am'}
+            'signin_link_email_am', 'day3_hello_am', 'signin_link_email_am_dean', 'card_reminder_early_am', 'cancel_month_ends_note_am',
+            # Tue 15 new-01: the manager read FAILS at send time (the real vpaAmVenueChoice over a 503): From plain, never the setup's sender
+            'day3_hello_am_failed_read'}
 
 
 def run_on(when, tree=ROOT, extra=(), mac=None, known=None):
@@ -215,6 +228,12 @@ for label, when in (('Thu 3 Dec 2026 (the day Dean found the 31 December welcome
         check('3 Dec 2026: Dean as the account manager (set up by Harry or Kayla): plain "venueplay", signed "the venueplay team", never Dean and never the setup\'s sender',
               len(dn_) == 2 and all(m['manager'] == '' and m.get('from', '').startswith('venueplay <') and m['found'].get('signer') == 'the venueplay team' and m['reasons'] == [] for m in dn_),
               [(m.get('from'), m['found'].get('signer'), m['reasons']) for m in dn_])
+        fr_ = [m for m in d['messages'] if m['id'] == 'day3_hello_am_failed_read']
+        # Tue 15 new-01 (review S1 of process-ready-5c): on the base Worker these 2 came "<setup's sender> at venueplay" over the manager's sign-off
+        check('3 Dec 2026: the day-3 email when the manager CANNOT be read at send time (set up by the other person, the Mac\'s words signed by the manager): From plain "venueplay", the sign-off the manager\'s, PASS (Tue 15 new-01)',
+              len(fr_) == 2 and all(m.get('manager_read') == 'failed' and m.get('from', '').startswith('venueplay <') and m['found'].get('signer', '').startswith(m['manager'])
+                                    and m['set_up_by'] != m['manager'] and m['reasons'] == [] for m in fr_),
+              [(m['sample'], m.get('from'), m['found'].get('signer'), m.get('set_up_by'), m['manager'], m['reasons']) for m in fr_])
         check('3 Dec 2026: the table says where the offer in force came from', 'offer in force: OFFER-JAN-2027, sign in by 31 January' in text, text[:300])
 
 # the offer in force comes from the Worker once it has one (INBOX 1050): a copy of this Worker with a fake vpaOfferInForce

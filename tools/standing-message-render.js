@@ -115,13 +115,22 @@ var AM_CHOICE_REAL = (typeof vpaAmVenueChoice === 'function') ? vpaAmVenueChoice
 var VOICE_OTHER = { Harry: ['Kayla Prentice', 'kayla@venueplay.com.au'], Kayla: ['Harry Finch', 'harry@venueplay.com.au'] };
 function smcOther(s) { return VOICE_OTHER[String(s.sender_name).split(' ')[0]] || ['Sarah James', 'sarah@venueplay.com.au']; }
 /* The world vpaProspectVoice reads for venue vid: mgr / setupBy = [name, mailbox] (mgr null = no account manager). */
-function smcVoiceWorld(vid, venueName, mgr, setupBy) {
+/* failRead (Tue 15 new-01): the manager read FAILS at send time. The REAL vpaAmVenueChoice over a database whose team tables cannot be
+   read (a 503), so the voice falls back to the setup's sender while the Mac's words are signed by the manager it synced. */
+var SELECT_ALL_STUB = (typeof vpaSelectAll === 'function') ? vpaSelectAll : null;
+function smcVoiceWorld(vid, venueName, mgr, setupBy, failRead) {
   DBX.vp_venues = [{ id: vid, name: venueName, group_id: null, founding_id: null }];
   DBX.vp_prospects = DBX.vp_prospects || [{ venue_id: vid, created_at: new RealDate(NOW - 3 * 86400000).toISOString(), link_from: null }];
   DBX.vp_admin_audit = [{ detail: { sender_name: setupBy[0], sender_email: setupBy[1] }, created_at: new RealDate(NOW - 3 * 86400000).toISOString() }];
   vpaAmVenueChoice = function () { return Promise.resolve(mgr ? { team_id: 'ffffffff-0000-4000-8000-0000000000b1', kind: 'sender', display_name: mgr[0], first_name: mgr[0].split(' ')[0], mailboxes: [mgr[1]] } : null); };
+  if (failRead) {
+    vpaAmVenueChoice = AM_CHOICE_REAL || function () { return Promise.resolve(undefined); };
+    if (SELECT_ALL_STUB) vpaSelectAll = function (env, table) {
+      if (/^(vp_platform_admins|vp_hq_team_names|vp_account_managers)$/.test(table)) return Promise.reject(new Error('read ' + table + ' page 0 at offset 0: 503 unavailable'));
+      return SELECT_ALL_STUB.apply(this, arguments); };
+  }
 }
-function smcVoiceDone() { DBX = {}; if (AM_CHOICE_REAL) vpaAmVenueChoice = AM_CHOICE_REAL; }
+function smcVoiceDone() { DBX = {}; if (AM_CHOICE_REAL) vpaAmVenueChoice = AM_CHOICE_REAL; if (SELECT_ALL_STUB) vpaSelectAll = SELECT_ALL_STUB; }
 async function smcVoice(vid, s, mgr, setupBy) {
   DBX = {}; smcVoiceWorld(vid, s.venue, mgr, setupBy);
   try { return await vpaProspectVoice(ENV, vid); } finally { smcVoiceDone(); }
@@ -225,13 +234,16 @@ async function main() {
     SIGN.forEach(function (r) { r.push(ME, ME); });
     SIGN.push(['signin_link_email_am', OF.code || 'OFFER-JAN-2027', null, ME, OTHER], ['day3_hello_am', OF.code || 'OFFER-JAN-2027', DAY3, ME, OTHER],
               ['signin_link_email_am_dean', OF.code || 'OFFER-JAN-2027', null, DEAN, OTHER]);
+    // Tue 15 new-01: the Worker cannot read the manager at send time (set up by the OTHER person; the Mac's words signed by the manager
+    // it synced): never "<setup's sender> at venueplay" over the manager's sign-off. [.., failRead]
+    SIGN.push(['day3_hello_am_failed_read', OF.code || 'OFFER-JAN-2027', DAY3, ME, OTHER, true]);
     for (var q = 0; q < SIGN.length; q++) {
       try {
         sent = [];
         var to = SIGN[q][0] + '.' + s.email, uid = 'dddddddd-0000-4000-8000-00000000000' + q, vid = 'eeeeeeee-0000-4000-8000-00000000000' + q, codeQ = SIGN[q][1];
         DBX = { vp_venue_staff: [{ venue_id: vid, role: 'owner' }], vp_signin_links: [], vp_venues: [{ id: vid, name: s.venue }],
                 vp_prospects: [{ venue_id: vid, created_at: new RealDate(NOW - 3 * 86400000).toISOString(), link_from: null }] };
-        smcVoiceWorld(vid, s.venue, SIGN[q][3], SIGN[q][4]);   // the REAL vpaProspectVoice signs it (INBOX 1119 (3): no stub)
+        smcVoiceWorld(vid, s.venue, SIGN[q][3], SIGN[q][4], SIGN[q][5]);   // the REAL vpaProspectVoice signs it (INBOX 1119 (3): no stub)
         vpaAuthGetUser = function () { return Promise.resolve({ id: uid, email: to, phone: '', user_metadata: { full_name: s.first } }); };
         vpaProspectLinkWindow = function () { return Promise.resolve({ from: NOW - 3 * 86400000, end: NOW + 87 * 86400000, ended: false }); };
         vpaOnbRefusal = function () { return Promise.resolve('ok'); };
@@ -244,7 +256,7 @@ async function main() {
         if (hq.length !== 1) { ERR[SIGN[q][0] + '|' + s.key] = 'vpaSendSigninLink handed Resend ' + hq.length + ' email(s) (' + JSON.stringify(rq).slice(0, 160) + ')'; continue; }
         keep({ id: SIGN[q][0], sample: s.key, channel: 'email', from: hq[0].from, subject: hq[0].subject, text: hq[0].text || helpPlainFromHtml(hq[0].html || ''), html: hq[0].html || '',
                signer_rule: SIGN[q][2] ? 'account_manager' : 'met_or_team', manager: s.sender_name, met: String(s.sender_name || '').split(' ')[0], price_rule: 'offer', code: codeQ,
-               manager_is: SIGN[q][3][0] === 'Dean Tindale' ? '' : SIGN[q][3][0], set_up_by: SIGN[q][4][0] });
+               manager_is: SIGN[q][3][0] === 'Dean Tindale' ? '' : SIGN[q][3][0], set_up_by: SIGN[q][4][0], manager_read: SIGN[q][5] ? 'failed' : undefined });
       } catch (e) { smcVoiceDone(); AUDITX = []; ERR[SIGN[q][0] + '|' + s.key] = String(e) + ' ' + String(e && e.stack).slice(0, 200); }
     }
     // 8. The "your first month ends" note to a venue that cancelled with a month left (vpaRenderTrialEndNote; TRIAL_END_NOTE switch)

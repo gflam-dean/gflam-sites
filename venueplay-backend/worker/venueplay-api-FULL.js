@@ -9827,8 +9827,13 @@ async function vpaSendSigninLink(env, authUserId, venueId, opts) {
       + vpaWordsEmailFoot(words, String(words).indexOf(stopUrl) >= 0 ? '' : 'Not for you? <a href="' + vpaEsc(stopUrl)
         + '" style="color:#8a8a95;text-decoration:underline">Stop these reminders</a>. Your account still works.');   // one opt-out only: the words already carry it
     const subj = vpaFillDays(opts.subject || 'Your venueplay sign-in link', daysLeft, expiresAt);
+    /* ONE PERSON ON THE FROM LINE AND THE SIGN-OFF (Tue 15 new-01): when the Mac's words are signed by someone other than the voice
+       (a failed manager read at send time falls back to the setup's sender), the From is plain "venueplay", never "Kayla at venueplay"
+       over "Cheers, Harry Finch". Dean's sign-off is never the voice, so it is plain too (D1). Same person, or no person: unchanged. */
+    const macSigner = vpaNudgeSigner(words);
+    const split = !!macSigner && macSigner.toLowerCase() !== String(voice.name || '').toLowerCase();
     let sentN = false;
-    try { sentN = await vpaSendEmail(env, email, subj, vpaVenueEmailCard(subj, nudgeInner, subj), VPA_PROSPECT_REPLY_TO, await vpaOnbHeaders(env, pick.venue_id), null, { from: opts.plainFrom ? VPA_PROSPECT_FROM : voice.from }); } catch (_) { sentN = false; }
+    try { sentN = await vpaSendEmail(env, email, subj, vpaVenueEmailCard(subj, nudgeInner, subj), VPA_PROSPECT_REPLY_TO, await vpaOnbHeaders(env, pick.venue_id), null, { from: (opts.plainFrom || split) ? VPA_PROSPECT_FROM : voice.from }); } catch (_) { sentN = false; }
     if (!sentN) { if (!oneLink) await vpaProspectRetireLink(env, await vpaSigninTokenHash(token)); return { ok: false, reason: 'email_failed', to: email }; }
     return Object.assign(done, { words: words });
   }
@@ -10725,6 +10730,14 @@ function vpaNudgeSignoff(text, first) {
   else if (i >= 0 && /^\s*cheers,?\s*$/i.test(lines[i])) { /* "Cheers," with no name */ }
   else return lines.join('\n');
   return lines.join('\n') + '\n' + (first ? first + '\n' : '') + 'the venueplay team';
+}
+/* WHO THE MAC'S OWN SIGN-OFF NAMES (Tue 15 new-01, review S1 of process-ready-5c). The Mac's day-3 / expiry / day30 / day60 words
+   end "Cheers," / "<Full Name>" / "venueplay" / "venueplay.com.au" (prospect_process.py words()); vpaNudgeSignoff leaves that alone.
+   -> that person's first name, or '' when the words end any other way (the team's "Cheers," / "the venueplay team" /
+   "venueplay.com.au" names no person). */
+function vpaNudgeSigner(text) {
+  const m = /\n[ \t]*Cheers,?[ \t]*\n[ \t]*([^\n]+?)[ \t]*\nvenueplay[ \t]*\nvenueplay\.com\.au\s*$/i.exec(String(text || ''));
+  return m ? m[1].trim().split(/\s+/)[0] : '';
 }
 /* The first name that goes on the From line AND the sign-off, or '' when the From line is plain. One rule for both. */
 function vpaProspectNameOn(senderName, senderEmail) {

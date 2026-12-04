@@ -243,8 +243,14 @@ def judge(m, offer):
             # "venueplay". Only judged where the renderer handed the From over (a Mac message has none).
             fm = re.match(r'\s*([^<]*?)\s+at venueplay\s*<', m.get('from') or '')
             want_from = mgr.split(' ')[0] if mgr and mgr.split(' ')[0].lower() != 'dean' else ''   # Dean is never on a From line
-            if m.get('from') and (fm.group(1) if fm else '') != want_from:
+            # Tue 15 new-01: on a FAILED manager read the Worker cannot know the manager, so the From is not judged against it; it
+            # may still only name the person the words are signed by. Every message: one person on the From line and the sign-off
+            # (a sign-off by the team names nobody, so any From goes with it).
+            who = so[0].split(' ')[0] if so and so[0] != TEAM else ''
+            if m.get('from') and (fm.group(1) if fm else '') != want_from and m.get('manager_read') != 'failed':
                 reasons.append('From "%s" but the account manager is %s' % (m.get('from'), mgr or '(not set: plain "venueplay")'))
+            elif fm and who and fm.group(1) != who:
+                reasons.append('From "%s" over a sign-off by %s: two people on one email' % (m.get('from'), so[0]))
     elif srule == 'none':
         names = [n for n in MANAGERS if re.search(r'\b%s\b' % n, text) and n not in (m.get('venue') or '')]
         found['signer'] = '(names nobody)' if not names else ', '.join(names)
