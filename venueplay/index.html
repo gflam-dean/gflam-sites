@@ -1329,7 +1329,7 @@
     hit.sort().reverse();   // South Australia first
     var places = hit.map(function(s){ return NO_PUB_BINGO[s]; }).join(' and ');
     document.getElementById('vp-nobingo-title').textContent = 'Number bingo is not available for pubs in ' + places;
-    document.getElementById('vp-nobingo-body').textContent = 'In ' + places + ', only a not-for-profit organisation may run bingo, so pubs and hotels there will not see number bingo in venueplay. Trivia, musical bingo and members draws are all yours, and the price is the same.';
+    document.getElementById('vp-nobingo-body').textContent = 'In ' + places + ', only a not-for-profit organisation may run bingo, so pubs and hotels there will not see number bingo in venueplay. Trivia and musical bingo are all yours, and the price is the same. Members draws are there too, run under your state\'s lottery rules.';
     box.hidden = false;
   }
   function addVenueRow(name, seats, postcode){
