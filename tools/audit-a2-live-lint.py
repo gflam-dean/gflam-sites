@@ -34,7 +34,9 @@ THE RULES (memory files named in the old plan's 2b table; each finding says whic
               07 5228 3667 on a public page (before sign-in)
               (EYES on /app/ pages: the number must show only after a venue signs in)
   R4  SHOULD  a support line that is not the one wording "Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm
-              (Brisbane time)."; MUST when a message carries the number more than once (A8)
+              (Brisbane time)."; MUST when a message carries the number more than once (A8). In an EMAIL the welcome foot's
+              "Just reply here, or call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time)." passes too
+              (INBOX 1113 (3); Tue 15 new-16): a reply to an email reaches the help desk. Never on a page or in a text.
   R5  MUST    a .dev / workers.dev / pages.dev link or address
   R6  SHOULD  games named out of order in one sentence (trivia, musical bingo, bingo, raffles)
   R7  MUST    an offer price ($2.50, $2.30, $75) off the offer link; any price on the home page that is not a standard price;
@@ -71,6 +73,7 @@ TOKEN_KEYS = {'t', 'token', 'f', 'k', 'code', 'key', 'sig'}
 MAX_BYTES = 5 * 1024 * 1024
 SUPPORT = '07 5228 3667'
 HELP_LINE = 'Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).'
+REPLY_LINE = 'Just reply here, or call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).'   # emails only (R4)
 MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 MON3 = [m[:3].lower() for m in MONTHS]
 
@@ -305,7 +308,8 @@ def r4_help_line(ctx, segs):
         if '5228 3667' not in t and '52283667' not in t:
             continue
         n += t.count('5228 3667') + t.count('52283667')
-        part_of_line = HELP_LINE in t or (t.replace('[script] ', '') in HELP_LINE and HELP_LINE in whole)
+        lines = (HELP_LINE, REPLY_LINE) if ctx['kind'] == 'email' else (HELP_LINE,)
+        part_of_line = any(L in t or (t.replace('[script] ', '') in L and L in whole) for L in lines)
         if not part_of_line:
             out.append((l, snip(t, t.find('5228')), None, 'a support line that is not the one wording: "%s"' % HELP_LINE))
     if ctx['kind'] in ('email', 'sms') and n > 1:

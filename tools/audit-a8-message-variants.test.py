@@ -76,6 +76,16 @@ v = a8.help_variants([{'id': 'a', 'text': 'Hi,\n\nNeed a hand? Call us on 07 522
 check('help line wordings: the wrapped one line counts as THE ONE, the other as its own wording',
       v.get(HELP) == {'a'} and v.get('Or call 07 5228 3667 and press 2.') == {'b'} and len(v) == 2, v)
 
+RL = 'Just reply here, or call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).'
+r, f = judge({'id': 'x', 'channel': 'email', 'text': 'Hi Nicole,\n\nIt is ready.\n\nJust reply here, or call us on 07 5228 3667,\n\nMonday to Friday, 9am to 5pm (Brisbane time).' + SIG % 'Harry'})
+check('A8-HELP (Tue 15 new-16): the welcome foot\'s reply line in an email, wrapped, once: no R4', 'R4' not in rules(f) and r == [], (r, f))
+r, f = judge({'id': 'x', 'channel': 'sms', 'text': 'Hi Nicole, it is ready. ' + RL})
+check('A8-HELP (Tue 15 new-16): the reply line in a text is still an R4 SHOULD', 'R4' in rules(f, 'SHOULD'), f)
+v = a8.help_variants([{'id': 'a', 'text': 'Hi,\n\nJust reply here, or call us on 07 5228 3667,\n\nMonday to Friday, 9am to 5pm (Brisbane time).'},
+                      {'id': 'b', 'text': 'Hi,\n\n' + HELP}])
+check('help line wordings: the wrapped reply line counts as ONE wording (the whole line), beside THE ONE',
+      v.get(RL) == {'a'} and v.get(HELP) == {'b'} and len(v) == 2, v)
+
 print('2. THE MATRIX on this tree (4 Dec 2026)')
 cl = a8.clocks(DAY)
 check('three clocks: Brisbane 10:00, Sydney\'s and Perth\'s month-end moments', [c[0].split()[0] for c in cl] == ['Brisbane', 'Sydney', 'Perth']

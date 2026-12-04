@@ -233,13 +233,14 @@ def help_variants(msgs):
     """{wording carrying the support number: set of message ids}. The one help line is counted first (wrapped over two
     paragraphs or not), then every other sentence (or paragraph) that carries the number is a wording of its own."""
     out, PB = {}, '\u2029'
-    one = re.compile(r'[\s%s]+'.replace('%s', PB).join(re.escape(w) for w in A2.HELP_LINE.split(' ')))
+    ones = [(L, re.compile(r'[\s%s]+'.replace('%s', PB).join(re.escape(w) for w in L.split(' ')))) for L in (A2.HELP_LINE, A2.REPLY_LINE)]
     for m in msgs:
         text = re.sub(r'[ \t]*\n\s*\n\s*', ' %s ' % PB, (m.get('text') or '').strip())
         text = re.sub(r'[ \t\n]+', ' ', text)
-        if one.search(text):
-            out.setdefault(A2.HELP_LINE, set()).add(m['id'])
-            text = one.sub(' %s ' % PB, text)
+        for L, one in ones:    # the reply line (emails, R4) is counted as one wording too, wrapped or not
+            if one.search(text):
+                out.setdefault(L, set()).add(m['id'])
+                text = one.sub(' %s ' % PB, text)
         for sent in re.findall(r'[^.!?%s]*5228 ?3667[^.!?%s]*[.!?]?' % (PB, PB), text):
             out.setdefault(sent.strip(), set()).add(m['id'])
     return out
@@ -269,7 +270,7 @@ def report(rows, errs, offers, not_rendered, templated, sw, json_out, mac):
     variants = help_variants([m for m, _, _ in rows])
     print('\nHELP LINE WORDINGS (the old plan T3: one wording, once a message): %d wording(s)' % len(variants))
     for w, ids in sorted(variants.items(), key=lambda x: -len(x[1])):
-        print('  %4d message(s)  %s%s' % (len(ids), w, '   <- THE ONE' if w == A2.HELP_LINE else ''))
+        print('  %4d message(s)  %s%s' % (len(ids), w, '   <- THE ONE' if w == A2.HELP_LINE else '   <- emails only (R4)' if w == A2.REPLY_LINE else ''))
     print('\nNOT RENDERED, Worker senders this run does not render (%d): %s' % (len(not_rendered), ', '.join(not_rendered) or 'none'))
     print('TEMPLATE ONLY (sample words, not the Worker\'s fill): %s' % ', '.join(templated))
     reads = sorted(set(x for v in sw.values() if v for x in v))
