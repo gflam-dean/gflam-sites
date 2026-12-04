@@ -36,7 +36,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '4 Dec 2026, 20:47 · 4dc8291f';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '5 Dec 2026, 00:45 · 9478c2a5';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -7295,8 +7295,11 @@ async function vpaAutopilotProcessEmail(request, env, json) {
   if (done.rows.length > 0) return await refuse('This ' + step + ' email already went to them (or was started), so it was not sent again.');
   if (!(await vpaAudit(env, actor, 'prospect_process_email_claimed', lock, { venue_id: venueId, step: step }))) return json({ error: 'Could not record the email before sending, so nothing was sent.', held: true }, 503);
   const words = vpaOnbFill(text, stopUrl, false);
+  /* ONE VOICE (Tue 15 new-14, review-process-ready-5c "also seen"): day6 / save3 come From the same name as the day-3 email, by the one
+     rule vpaProcessFrom (the account manager the Mac signed, else plain "venueplay"; Dean, a failed read or a different signer = plain). */
+  const from = vpaProcessFrom(await vpaProspectVoice(env, venueId), text, vpaDeanSigns(text, subject, b.signer, step, VPA_PROCESS_STEPS, p, b.venue));
   let sent = false;
-  try { sent = await vpaSendEmail(env, email, subject, vpaVenueEmailCard(subject, vpaWordsEmailHtml(words, stopUrl, vpaProcessOn(env)) + vpaWordsEmailFoot(words, ''), subject), VPA_PROSPECT_REPLY_TO, await vpaOnbHeaders(env, venueId), null, { from: VPA_PROSPECT_FROM }); } catch (_) { sent = false; }
+  try { sent = await vpaSendEmail(env, email, subject, vpaVenueEmailCard(subject, vpaWordsEmailHtml(words, stopUrl, vpaProcessOn(env)) + vpaWordsEmailFoot(words, ''), subject), VPA_PROSPECT_REPLY_TO, await vpaOnbHeaders(env, venueId), null, { from: from }); } catch (_) { sent = false; }
   if (!sent) {
     await vpaAudit(env, actor, 'prospect_process_email_refused', 'venue:' + venueId, { step: step, reason: 'email did not send' });
     return json({ error: 'The email did not send. It is not tried again.', refused: true }, 409);
@@ -7424,6 +7427,7 @@ async function vpaAutopilotProspectNudge(request, env, json) {
   /* Review D1 S3 (2 Dec): an email Dean signs comes From plain "venueplay <hello@send.venueplay.com.au>", never "Harry at
      venueplay" over Dean's sign-off (and never a Dean From: vpaProspectFrom refuses that on purpose). */
   const r = await vpaSendSigninLink(env, authUserId, venueId, { hqCap: true, linkInWords: never, nudge: text, subject: subjectRaw || 'Your venueplay is ready when you are', plainFrom: deanSigns,
+    oneVoice: vpaProcessOn(env) && ['day3'].concat(VPA_NEVER_STEPS).indexOf(String(b.step || '')) !== -1,   // Tue 15 new-14 (+ review SHOULD): the process day 3, day30 and day60 by the same From rule as day6 / save3 (switch ON only)
     tag: vpaLinkTag('account_email', vpaLinkStep(b.step, 'day3')), junkLine: vpaLinkStep(b.step, 'day3') === 'day3' });
   await vpaAudit(env, actor, r.ok ? 'prospect_nudge_sent' : 'prospect_nudge_refused', 'venue:' + venueId,
     { name: p.name, to: r.to || undefined, reason: r.ok ? undefined : r.reason, expires_at: r.ok ? r.expires_at : undefined, days_left: r.ok ? r.days_left : undefined });
@@ -9887,6 +9891,8 @@ async function vpaSendSigninLink(env, authUserId, venueId, opts) {
        over "Cheers, Harry Finch". Dean's sign-off is never the voice, so it is plain too (D1). Same person, or no person: unchanged. */
     const macSigner = vpaNudgeSigner(words);
     const split = !!macSigner && macSigner.toLowerCase() !== String(voice.name || '').toLowerCase();
+    /* ONE VOICE (Tue 15 new-14): the process day 3 / day30 / day60 (switch ON) go by vpaProcessFrom, the one rule day6 / save3 use: plain whenever it says plain. */
+    if (opts.oneVoice && vpaProcessFrom(voice, words, opts.plainFrom) === VPA_PROSPECT_FROM) opts = Object.assign({}, opts, { plainFrom: true });
     let sentN = false;
     try { sentN = await vpaSendEmail(env, email, subj, vpaVenueEmailCard(subj, nudgeInner, subj), VPA_PROSPECT_REPLY_TO, await vpaOnbHeaders(env, pick.venue_id), null, { from: (opts.plainFrom || split) ? VPA_PROSPECT_FROM : voice.from }); } catch (_) { sentN = false; }
     if (!sentN) { if (!oneLink) await vpaProspectRetireLink(env, await vpaSigninTokenHash(token)); return { ok: false, reason: 'email_failed', to: email }; }
@@ -10728,6 +10734,9 @@ function vpaProspectFrom(senderName, senderEmail) {
   const s = vpaProspectSender(senderName, senderEmail);
   const first = String((s && s.name) || '').trim().split(/\s+/)[0];
   if (!first || !/^[A-Za-z][A-Za-z'-]{0,19}$/.test(first) || first.toLowerCase() === 'dean') return VPA_PROSPECT_FROM;
+  /* Review N1 of process-ready-5c (Tue 15 new-14): an HQ login labelled "Tindale" (or "Harry Dean") is Dean too: any word of the name
+     that is Dean or Tindale = plain "venueplay", never "Tindale at venueplay". */
+  if (/(^|[^a-z])(dean|tindale)($|[^a-z])/i.test(String((s && s.name) || ''))) return VPA_PROSPECT_FROM;
   /* Dean's own mailbox under ANY display name ("Sales Desk" on dean@) is Dean's: plain venueplay, signed "Cheers" with no name (INBOX 458, 18 Nov 2026). */
   if (/^dean([._+-]|@)/i.test(String((s && s.email) || ''))) return VPA_PROSPECT_FROM;
   return first.charAt(0).toUpperCase() + first.slice(1) + ' at venueplay <hello@send.venueplay.com.au>';
@@ -10759,6 +10768,8 @@ async function vpaProspectVoice(env, venueId) {
     /* THE ACCOUNT MANAGER FIRST (INBOX 1119 (3), review S2 of process-ready-5b): the same rule as Resend welcome. Set = that
        person (Dean's name or mailbox = plain "venueplay", never Dean); not set, left the team or a failed read = the setup's sender. */
     const am = (typeof vpaAmSenderForVenue === 'function') ? await vpaAmSenderForVenue(env, venueId) : { set: false, sender: {} };   // a suite that lifts this alone has no helper
+    if (am.unread) plain.amUnread = true;   // Tue 15 new-14: the manager could not be read now (vpaProcessFrom sends the process emails plain)
+    const named = (o) => (am.unread ? Object.assign(o, { amUnread: true }) : o);
     let s = am.set ? am.sender : {};
     if (am.set && !s.name) return plain;
     const au = am.set ? null : await vpaSelect(env, 'vp_admin_audit', 'target=eq.' + encodeURIComponent('venue:' + venueId) + '&action=eq.prospect_set_up&select=detail,created_at&order=created_at.desc&limit=1');
@@ -10772,7 +10783,7 @@ async function vpaProspectVoice(env, venueId) {
     if (s.error || !s.name) return plain;
     const from = vpaProspectFrom(s.name, s.email);
     if (from === VPA_PROSPECT_FROM) return plain;
-    return { from: from, name: from.split(' at venueplay')[0] };
+    return named({ from: from, name: from.split(' at venueplay')[0] });
   } catch (_) { return plain; }
 }
 /* The nudge words come from the Mac with their own sign-off ("Cheers,\nDean" until 17 Nov 2026). The Worker is the
@@ -10793,6 +10804,19 @@ function vpaNudgeSignoff(text, first) {
 function vpaNudgeSigner(text) {
   const m = /\n[ \t]*Cheers,?[ \t]*\n[ \t]*([^\n]+?)[ \t]*\nvenueplay[ \t]*\nvenueplay\.com\.au\s*$/i.exec(String(text || ''));
   return m ? m[1].trim().split(/\s+/)[0] : '';
+}
+/* ONE VOICE FOR THE THREE PROCESS EMAILS (Tue 15 new-14; review-process-ready-5c "also seen" + N1, 5b S2). Day 3, day30 and day60 (the nudge
+   route, switch ON), day 6 and save3 (process-email) come From ONE name by ONE rule, so a prospect never gets day 3 from "Harry at venueplay" and
+   day 6 from plain "venueplay": "<First> at venueplay" ONLY when the Mac's own sign-off names that same person as the Worker's voice
+   (vpaProspectVoice: the account manager, else the setup's sender). Everything else is plain "venueplay" (hello@ either way):
+     - Dean signs (D1, signer dean: deanSigns) or Dean is the manager (the voice is plain for him): never Dean on a From line;
+     - the manager could not be read just now (voice.amUnread): never a fallback name that may not be the manager the Mac signed;
+     - the Mac signs someone else, or "the venueplay team" (no person): the From never names a person the sign-off does not. */
+function vpaProcessFrom(voice, text, deanSigns) {
+  const v = voice || {};
+  if (deanSigns || v.amUnread || !v.name || !v.from) return VPA_PROSPECT_FROM;
+  const signer = vpaNudgeSigner(text);
+  return signer && signer.toLowerCase() === String(v.name).toLowerCase() ? v.from : VPA_PROSPECT_FROM;
 }
 /* The first name that goes on the From line AND the sign-off, or '' when the From line is plain. One rule for both. */
 function vpaProspectNameOn(senderName, senderEmail) {
@@ -13072,9 +13096,10 @@ async function vpaAmSaveAtSetup(env, actor, venueId, venueName, who) {
 async function vpaAmSenderForVenue(env, venueId) {
   try {
     const c = (typeof vpaAmVenueChoice === 'function') ? await vpaAmVenueChoice(env, venueId) : null;
+    if (c === undefined) return { set: false, sender: {}, unread: true };   // a FAILED read (vpaAmVenueChoice: undefined), not "not set" (Tue 15 new-14)
     if (!c || !c.team_id || !c.display_name) return { set: false, sender: {} };
     return { set: true, sender: vpaAmSenderFor(c) };
-  } catch (_) { return { set: false, sender: {} }; }
+  } catch (_) { return { set: false, sender: {}, unread: true }; }
 }
 async function vpaAmVenueChoice(env, venueId) {
   /* A failed read returns undefined (the key is then left out of the answer); null only ever means "really not set". */

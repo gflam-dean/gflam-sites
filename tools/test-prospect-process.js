@@ -1269,6 +1269,115 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   check('4f (INBOX 1107) Mac live: three self sign-ups (deal, no deal, text only) get NO card reminder email and NO card reminder text on days 3 to 30 (every reminder day, the last day included)',
     sent.length === e0L && TEXTS.length === t0L && [LSD, LSN, LST].every(function (o) { return o.row().reminders_sent.length === 0; }) && liveSelf === 3,
     [sent.slice(e0L).map(function (m) { return m.subject; }), TEXTS.slice(t0L).map(function (t) { return t.message; }), liveSelf]);
+
+  section('4h. ONE VOICE (Tue 15 new-14, review-process-ready-5c "also seen" + N1): day 3, day 6, save3, day 30 and day 60 come From the SAME name, never Dean');
+  /* Review SHOULD (review-tue15-one-voice-4dec): day30 / day60 go through the same nudge route as day 3, so they take the same rule. */
+  /* The Mac signs all five with the same account manager (prospect_process.py manager() -> words()); the Worker picks the From. Before
+     new-14, day 3 came "Harry at venueplay" and day 6 / save3 always plain "venueplay". Now one rule (vpaProcessFrom) for all five:
+     "<First> at venueplay" only when the Mac's sign-off names the Worker's voice (the manager, else the setup's sender); else plain.
+     The words are the Mac's own (tools/fixtures/process-email-1107/<step>.words.txt), only the sign-off swapped for each case. */
+  unpin(); world(); ENV.VPA_PROSPECT_PROCESS = '1'; ENV.PROSPECT_SMS_ON = 'on';
+  var OV_H = U(611), OV_K = U(612), OV_T = U(613), OV_NOW = bne(2026, 12, 8, 10, 0), OV_PLAIN = 'venueplay <hello@send.venueplay.com.au>';
+  DB.vp_platform_admins.push({ auth_user_id: OV_T, label: 'Tindale', role: 'owner' });   // review N1: an HQ login labelled "Tindale" (not "Dean ...")
+  DB.vp_hq_team_names = [{ id: OV_H, kind: 'sender', display_name: 'Harry Finch', mailboxes: ['harry@venueplayhq.com.au'], active: true, created_at: '2026-12-02T00:00:00Z' },
+    { id: OV_K, kind: 'sender', display_name: 'Kayla Prentice', mailboxes: ['kayla@venueplayhq.com.au'], active: true, created_at: '2026-12-02T00:00:01Z' }];
+  DB.vp_account_managers = [];
+  var OV_W = {}; ['day3', 'day6', 'save3', 'day30', 'day60'].forEach(function (k) { OV_W[k] = readFile('tools/fixtures/process-email-1107/' + k + '.words.txt'); });
+  var OV_SUBJ = { day3: 'Your venueplay sign-in link', day6: 'How is venueplay going at Lunatic Hotel & Motel?', save3: 'Your first month at Lunatic Hotel & Motel ends Wed 9 December',
+    day30: 'Your venueplay sign-in link', day60: 'Your venueplay sign-in link' };
+  var OV_AGE = { day3: 3, day30: 30, day60: 60 }, OV_STEPS = ['day3', 'day6', 'save3', 'day30', 'day60'];
+  var ovSig = function (words, who) { return words.replace('Cheers,\nHarry Finch\nvenueplay\n', 'Cheers,\n' + (who === 'team' ? 'the venueplay team\n' : who + '\nvenueplay\n')); };
+  var OV_N = 0;
+  /* One case = five venues (day 3 / day 30 / day 60 not signed in; day 6 + save3 signed in), the same manager row and setup sender on each, the same Mac sign-off. */
+  var ovCase = async function (o) {
+    var out = {};
+    var steps = OV_STEPS;
+    for (var si = 0; si < steps.length; si++) {
+      var st = steps[si], ov;
+      if (OV_AGE[st]) { at(OV_NOW - OV_AGE[st] * 86400000); ov = await prospect({ name: 'Lunatic Hotel & Motel', first_name: 'Nicole', postcode: String(4300 + (++OV_N)) }, null, null); at(OV_NOW); ov.row().created_at = new Date(OV_NOW - OV_AGE[st] * 86400000 - 3600000).toISOString(); }
+      else { at(OV_NOW); ov = await prospect({ name: 'Lunatic Hotel & Motel', first_name: 'Nicole', postcode: String(4300 + (++OV_N)) }, bne(2026, 11, 9, 10, 0), st === 'save3' ? 2.5 : null); }
+      if (o.manager) DB.vp_account_managers.push({ venue_id: ov.v.id, manager_kind: o.manager === OV_H || o.manager === OV_K ? 'sender' : 'admin', manager_id: o.manager, changed_label: 'Dean', changed_at: '2026-12-03T00:00:00Z' });
+      if (o.setupBy) DB.vp_admin_audit.push({ id: 'ov' + OV_N, action: 'prospect_set_up', target: 'venue:' + ov.v.id, detail: { sender_name: o.setupBy[0], sender_email: o.setupBy[1] }, created_at: new Date(OV_NOW + 3600000).toISOString() });   // newer than HQ's own setup row (no sender), so the voice reads Kayla
+      var body = { venue_id: ov.v.id, step: st, subject: OV_SUBJ[st], text: ovSig(OV_W[st], o.signs), venue: 'Lunatic Hotel & Motel' };
+      if (o.signer) body.signer = o.signer;
+      var n0 = sent.length;
+      if (o.failRead) FAIL = { 'vp_account_managers:GET': 50 };
+      var rr;
+      try { rr = await call(OV_AGE[st] ? '/autopilot/prospect/nudge' : '/autopilot/prospect/process-email', body, AP); } finally { FAIL = {}; }
+      var m = sent.length === n0 + 1 ? sent[sent.length - 1] : {};
+      out[st] = { status: rr.status, body: rr.body, from: m.from, html: String(m.html || ''), venue: ov.v.id };
+    }
+    out.froms = OV_STEPS.map(function (k) { return out[k].from; });   // review: was out.day5 (a typo); the five real steps
+    out.allSent = OV_STEPS.every(function (k) { return out[k].status === 200; });
+    out.same = out.froms.every(function (f) { return f === out.froms[0]; });
+    out.signedBy = function (who) { return OV_STEPS.every(function (k) { return out[k].html.indexOf('Cheers,<br>' + who) !== -1; }); };
+    return out;
+  };
+  var ovSaw = function (c) { return [c.froms].concat(OV_STEPS.map(function (k) { return c[k].status + ' ' + JSON.stringify(c[k].body).slice(0, 120); })); };
+  var OA = await ovCase({ manager: OV_H, signs: 'Harry Finch', setupBy: ['Kayla Prentice', 'kayla@venueplay.com.au'] });
+  check('4h manager Harry (set up by Kayla), the Mac signs "Harry Finch": day 3, day 6, save3, day 30 AND day 60 all From "Harry at venueplay", all signed Harry Finch (before: day 6 / save3 plain)',
+    OA.allSent && OA.same && OA.froms[0] === 'Harry at venueplay <hello@send.venueplay.com.au>' && OA.signedBy('Harry Finch'), ovSaw(OA));
+  var OF = await ovCase({ signs: 'Kayla Prentice', setupBy: ['Kayla Prentice', 'kayla@venueplay.com.au'] });
+  check('4h no manager set, set up by Kayla, the Mac signs its default "Kayla Prentice": all five From "Kayla at venueplay", all signed Kayla Prentice',
+    OF.allSent && OF.same && OF.froms[0] === 'Kayla at venueplay <hello@send.venueplay.com.au>' && OF.signedBy('Kayla Prentice'), ovSaw(OF));
+  var OB = await ovCase({ signs: 'team' });
+  check('4h none (no manager, no setup sender), the Mac signs "the venueplay team": all five From plain "venueplay", all signed the venueplay team',
+    OB.allSent && OB.same && OB.froms[0] === OV_PLAIN && OB.signedBy('the venueplay team'), ovSaw(OB));
+  var OB2 = await ovCase({ signs: 'team', setupBy: ['Kayla Prentice', 'kayla@venueplay.com.au'] });
+  check('4h no manager, set up by Kayla, but the Mac signs "the venueplay team" (it knows no person): all five plain, never "Kayla at venueplay" over the team sign-off',
+    OB2.allSent && OB2.same && OB2.froms[0] === OV_PLAIN && OB2.signedBy('the venueplay team'), ovSaw(OB2));
+  var OB3 = await ovCase({ signs: 'Harry Finch' });
+  check('4h no manager, no setup sender (voice plain), the Mac signs "Harry Finch" from its own file: all five plain (the Worker never names someone it cannot vouch for)',
+    OB3.allSent && OB3.same && OB3.froms[0] === OV_PLAIN, ovSaw(OB3));
+  var OC = await ovCase({ manager: ADMIN, signs: 'Dean Tindale', signer: 'dean', setupBy: ['Harry Finch', 'harry@venueplay.com.au'] });
+  check('4h manager Dean (set up by Harry), the Mac signs "Dean Tindale" with signer dean (D1): all five From plain "venueplay", never Dean, never Harry',
+    OC.allSent && OC.same && OC.froms[0] === OV_PLAIN && OC.froms.every(function (f) { return !/dean|tindale|harry/i.test(f || 'x'); }) && OC.signedBy('Dean Tindale'), ovSaw(OC));
+  var OT = await ovCase({ manager: OV_T, signs: 'Tindale', setupBy: ['Kayla Prentice', 'kayla@venueplay.com.au'] });
+  check('4h review N1: manager = the HQ login labelled "Tindale": all five From plain "venueplay", never "Tindale at venueplay" (and never the setup\'s Kayla)',
+    OT.allSent && OT.same && OT.froms[0] === OV_PLAIN && OT.froms.every(function (f) { return !/tindale|dean|kayla/i.test(f || 'x'); }), ovSaw(OT));
+  var OTv = await vpaProspectVoice(ENV, OT.day3.venue);
+  check('4h review N1: that venue\'s voice (the sign-in link email, card reminders, the cancelled-month note) is plain too: { from: plain, name: null }',
+    OTv.from === OV_PLAIN && OTv.name === null, OTv);
+  check('4h review N1: vpaProspectFrom: "Tindale", "Dean Tindale", "Harry Dean", "tindale" (any word Dean or Tindale) = plain; "Deanna Smith", "Harry Finch" keep their name',
+    vpaProspectFrom('Tindale', 'hello@venueplay.com.au') === OV_PLAIN && vpaProspectFrom('Dean Tindale', 'hello@venueplay.com.au') === OV_PLAIN && vpaProspectFrom('Harry Dean', 'harry@venueplay.com.au') === OV_PLAIN &&
+    vpaProspectFrom('tindale', 'hello@venueplay.com.au') === OV_PLAIN && vpaProspectFrom('Deanna Smith', 'deanna@venueplay.com.au') === 'Deanna at venueplay <hello@send.venueplay.com.au>' &&
+    vpaProspectFrom('Harry Finch', 'harry@venueplay.com.au') === 'Harry at venueplay <hello@send.venueplay.com.au>',
+    [vpaProspectFrom('Tindale', 'hello@venueplay.com.au'), vpaProspectFrom('Harry Dean', 'harry@venueplay.com.au'), vpaProspectFrom('Deanna Smith', 'deanna@venueplay.com.au')]);
+  var OE = await ovCase({ manager: OV_H, signs: 'Harry Finch', setupBy: ['Kayla Prentice', 'kayla@venueplay.com.au'], failRead: true });
+  check('4h the Worker CANNOT read the manager (rare failure), the Mac signs "Harry Finch" from its synced file: all five plain, never the setup\'s "Kayla at venueplay"',
+    OE.allSent && OE.same && OE.froms[0] === OV_PLAIN, ovSaw(OE));
+  var OE2 = await ovCase({ manager: OV_H, signs: 'Kayla Prentice', setupBy: ['Kayla Prentice', 'kayla@venueplay.com.au'], failRead: true });
+  check('4h failed read, the Mac signs "Kayla Prentice" (its file had no manager): all five plain too (a fallback name may not be the real manager)',
+    OE2.allSent && OE2.same && OE2.froms[0] === OV_PLAIN, ovSaw(OE2));
+  check('4h vpaProspectVoice flags a failed manager read (amUnread) and keeps its fallback From for the other emails (unchanged for them)',
+    await (async function () { FAIL = { 'vp_account_managers:GET': 50 }; try { var vv = await vpaProspectVoice(ENV, OE2.day3.venue); return vv.amUnread === true && vv.from === 'Kayla at venueplay <hello@send.venueplay.com.au>'; } finally { FAIL = {}; } })());
+  check('4h vpaProcessFrom: Dean signs / failed read / no voice / the team / someone else = plain; the same person (any case) = the voice',
+    vpaProcessFrom({ from: 'Harry at venueplay <hello@send.venueplay.com.au>', name: 'Harry' }, ovSig(OV_W.day6, 'harry finch'), false) === 'Harry at venueplay <hello@send.venueplay.com.au>' &&
+    vpaProcessFrom({ from: 'Harry at venueplay <hello@send.venueplay.com.au>', name: 'Harry' }, ovSig(OV_W.day6, 'Harry Finch'), true) === OV_PLAIN &&
+    vpaProcessFrom({ from: 'Harry at venueplay <hello@send.venueplay.com.au>', name: 'Harry', amUnread: true }, ovSig(OV_W.day6, 'Harry Finch'), false) === OV_PLAIN &&
+    vpaProcessFrom({ from: OV_PLAIN, name: null }, ovSig(OV_W.day6, 'Harry Finch'), false) === OV_PLAIN &&
+    vpaProcessFrom({ from: 'Harry at venueplay <hello@send.venueplay.com.au>', name: 'Harry' }, ovSig(OV_W.day6, 'team'), false) === OV_PLAIN &&
+    vpaProcessFrom({ from: 'Harry at venueplay <hello@send.venueplay.com.au>', name: 'Harry' }, ovSig(OV_W.day6, 'Kayla Prentice'), false) === OV_PLAIN &&
+    vpaProcessFrom(null, '', false) === OV_PLAIN);
+  /* Switch OFF: the nudge route's day 3 is exactly as before new-14 (a failed read with the Mac signing the setup's sender keeps that sender). */
+  delete ENV.VPA_PROSPECT_PROCESS;
+  at(OV_NOW - 3 * 86400000); var OO = await prospect({ name: 'Lunatic Hotel & Motel', first_name: 'Nicole', postcode: '4399' }, null, null); at(OV_NOW); OO.row().created_at = new Date(OV_NOW - 3 * 86400000 - 3600000).toISOString();
+  DB.vp_account_managers.push({ venue_id: OO.v.id, manager_kind: 'sender', manager_id: OV_H, changed_label: 'Dean', changed_at: '2026-12-03T00:00:00Z' });
+  DB.vp_admin_audit.push({ id: 'ovoff', action: 'prospect_set_up', target: 'venue:' + OO.v.id, detail: { sender_name: 'Kayla Prentice', sender_email: 'kayla@venueplay.com.au' }, created_at: new Date(OV_NOW + 3600000).toISOString() });   // newer than HQ's own setup row (no sender), so the voice reads Kayla
+  var oo0 = sent.length; FAIL = { 'vp_account_managers:GET': 50 };
+  var oor; try { oor = await call('/autopilot/prospect/nudge', { venue_id: OO.v.id, step: 'day3', subject: OV_SUBJ.day3, text: ovSig(OV_W.day3, 'Kayla Prentice').replace("Don't want these emails? {stop}", "Don't want these reminders? {stop}"), venue: 'Lunatic Hotel & Motel' }, AP); } finally { FAIL = {}; }
+  check('4h switch OFF: the day-3 nudge is unchanged (failed read, the Mac signs the setup\'s Kayla: From "Kayla at venueplay" as before new-14)',
+    oor.status === 200 && sent.length === oo0 + 1 && sent[sent.length - 1].from === 'Kayla at venueplay <hello@send.venueplay.com.au>', [oor, (sent[sent.length - 1] || {}).from]);
+  var offNever = [];
+  for (var onv = 0; onv < 2; onv++) {
+    var onSt = ['day30', 'day60'][onv];
+    at(OV_NOW - OV_AGE[onSt] * 86400000); var ON = await prospect({ name: 'Lunatic Hotel & Motel', first_name: 'Nicole', postcode: String(4390 + onv) }, null, null); at(OV_NOW); ON.row().created_at = new Date(OV_NOW - OV_AGE[onSt] * 86400000 - 3600000).toISOString();
+    DB.vp_account_managers.push({ venue_id: ON.v.id, manager_kind: 'sender', manager_id: OV_H, changed_label: 'Dean', changed_at: '2026-12-03T00:00:00Z' });
+    var on0 = sent.length, onr = await call('/autopilot/prospect/nudge', { venue_id: ON.v.id, step: onSt, subject: OV_SUBJ[onSt], text: ovSig(OV_W[onSt], 'team'), venue: 'Lunatic Hotel & Motel' }, AP);
+    offNever.push({ step: onSt, status: onr.status, sent: sent.length - on0, body: onr.body });
+  }
+  check('4h switch OFF: day 30 and day 60 through the nudge route are exactly as on the base (the process steps are not offered: 404, nothing sent)',
+    offNever.length === 2 && offNever.every(function (x) { return x.status === 404 && x.sent === 0; }), offNever);
   unpin(); delete ENV.VPA_PROSPECT_PROCESS;
 
   if (badCount()) throw new Error('prospect process: ' + badCount() + ' of ' + ran + ' failed');
