@@ -188,7 +188,7 @@ for label, when in (('Thu 3 Dec 2026 (the day Dean found the 31 December welcome
         # INBOX 1113 (4): it said "Sign in by 31 December" and was RED (review MUST 2). The Worker now reads a code recorded while a
         # later offer was in force as that offer (vpaOfferAtRecord), so the prospect HQ set up 3 days before on OFFER-DEC-2026 is told 31 January.
         check('3 Dec 2026: HQ\'s new sign-in link email for a prospect HQ set up (3 days before) on OFFER-DEC-2026 says "Sign in by 31 January", never 31 December, and PASSES (INBOX 1113)',
-              old_ and all(m['found']['offer_dates'] == ['31 January'] and m['reasons'] == [] for m in old_), [(m['found'], m['reasons']) for m in old_])
+              old_ and all(m.get('code') == 'OFFER-DEC-2026' and m['found']['offer_dates'] == ['31 January'] and m['reasons'] == [] for m in old_), [(m.get('code'), m['found'], m['reasons']) for m in old_])
         new_ = [m for m in d['messages'] if m['id'] == 'signin_link_email']
         check('3 Dec 2026: the same email for a prospect on the offer in force says "Sign in by 31 January to keep $2.50"', new_ and all(m['found']['offer_dates'] == ['31 January'] and m['reasons'] == [] for m in new_),
               [(m['found'], m['reasons']) for m in new_])
