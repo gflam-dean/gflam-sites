@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+"""Tests for tools/date-scan.py (row 660, Sat 5 Dec 2026). Builds a throwaway tree of tiny fixture suites and runs the
+scanner on it. Nothing touches the network, a database, git, Chrome or the real tree's files.
+Run: python3 tools/date-scan.test.py   (stdlib only; needs macOS sandbox-exec like tools/runsuites.test.py)
+
+THE RUNNER DOES NOT RUN THIS TEST (by design): the scanner starts child processes (the word subprocess is here on purpose,
+so tools/runsuites.py skips this file on its child-process signal, as it does runsuites.test.py), and a sandbox-exec inside
+a sandbox fails. Run it directly. The release gate runs it plain.
+
+The fixtures are suites that go red ONLY when the clock reads the year 2031: the scan is given a 2031 clock. The proof the
+harness catches a moved clock is in three engines: jsc (new Date(), Date.now()), python (date.today(), time.time()),
+and node (only if node is installed; skipped, and said so, if not). The hand-break: the same scan with --no-shim must
+catch NOTHING (so the shim is what catches it). Output ends 'ALL N CHECKS PASSED' (the house line)."""
+import os, sys, tempfile, shutil, importlib.util, subprocess, io, contextlib
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+spec = importlib.util.spec_from_file_location('date_scan_under_test', os.path.join(HERE, 'date-scan.py'))
+ds = importlib.util.module_from_spec(spec); spec.loader.exec_module(ds)
+
+N = 0
+FAILS = []
+
+
+def ok(cond, name):
+    global N
+    if cond:
+        N += 1; print('  ok   ' + name)
+    else:
+        FAILS.append(name); print('  FAIL ' + name)
+
+
+def build(root):
+    def w(rel, txt):
+        p = os.path.join(root, rel); os.makedirs(os.path.dirname(p), exist_ok=True); open(p, 'w').write(txt)
+    w('tools/bomb-jsc.test.js',
+      "var a = new Date().getFullYear(), b = new Date(Date.now()).getFullYear(), c = new Date(Date()).getFullYear();\n"
+      "print(a === 2031 ? '  FAIL new Date year is 2031' : '  ok   new Date year');\n"
+      "print(b === 2031 ? '  FAIL Date.now year is 2031' : '  ok   Date.now year');\n"
+      "print(c === 2031 ? '  FAIL Date() year is 2031' : '  ok   Date() year');\n"
+      "print('ALL 3 CHECKS PASSED');\n")
+    w('tools/bomb-py.test.py',
+      "import datetime, time\n"
+      "a = datetime.date.today().year; b = datetime.datetime.now().year; c = time.localtime().tm_year; d = int(time.strftime('%Y'))\n"
+      "e = datetime.datetime.fromtimestamp(time.time()).year\n"
+      "for n, y in (('date.today', a), ('datetime.now', b), ('time.localtime', c), ('time.strftime', d), ('time.time', e)):\n"
+      "    print('  FAIL %s year is 2031' % n if y == 2031 else '  ok   %s year' % n)\n"
+      "print('ALL 5 CHECKS PASSED')\n")
+    w('tools/stable.test.js', "print('  ok   steady');\nprint('ALL 1 CHECKS PASSED');\n")
+    w('tools/red-today.test.js', "print('  FAIL always red');\nprint('0 of 1 checks passed');\n")
+    w('tools/writer.test.py', "open('written-by-fixture.txt', 'w').write('x')\nprint('  ok   wrote')\nprint('ALL 1 CHECKS PASSED')\n")
+    w('node-bomb.js',
+      "var y = new Date().getFullYear();\nconsole.log(y === 2031 ? '  FAIL year is 2031' : '  ok   year');\nconsole.log('ALL 1 CHECKS PASSED');\n")
+
+
+root = tempfile.mkdtemp(prefix='ds-test-')
+try:
+    build(root)
+    C2031 = [('Sat 1 Mar 2031 12:00', '2031-03-01 12:00')]
+    has_node = bool(shutil.which('node'))
+    nodes = ['node-bomb.js']
+    r = ds.scan(root, clocks=C2031, jobs=2, node_suites=nodes)
+    bombs, stuck = ds.judge_scan(r)
+    b = {x[0]: x for x in bombs}
+    ok('tools/bomb-jsc.test.js' in b, 'jsc: a suite that goes red when the clock reads 2031 is caught at a 2031 clock')
+    ok(len(b['tools/bomb-jsc.test.js'][2]) > 0 and 'year' in b['tools/bomb-jsc.test.js'][2], 'jsc: the table carries the failing line')
+    ok('tools/bomb-py.test.py' in b, 'python: the same, through date.today, datetime.now, time.localtime, time.strftime and time.time')
+    if has_node:
+        ok('node-bomb.js' in b, 'node: the same, through node -r the Date shim')
+    else:
+        print('  note node is not installed here: the node leg is skipped (the repo has no node suites today)')
+    ok('tools/stable.test.js' not in b, 'a steady suite is not flagged')
+    ok('tools/red-today.test.js' not in b and 'tools/red-today.test.js' in dict(stuck), 'a suite already red at today\'s clock is listed apart, not as a date bomb')
+    ok(not os.path.exists(os.path.join(root, 'written-by-fixture.txt')), 'non-destructive: a suite that writes into the tree wrote nothing')
+    ok('tools/writer.test.py' in dict(stuck), 'a suite the sandbox stops from writing is red at the control, so listed apart')
+    ok(all(res['status'] not in ('FAIL', 'CRASH') for res in (r['results']['control'][k] for k in ('tools/bomb-jsc.test.js', 'tools/bomb-py.test.py'))),
+       'the control runs on the real clock: the fixtures are green there')
+    tb = ds.table(bombs, stuck, len(r['plan']), 1)
+    ok(tb.startswith('DATE BOMBS: green today') and 'bomb-jsc.test.js' in tb and 'bomb-py.test.py' in tb, 'the table names the bombs')
+    # HAND-BREAK: no shim -> the moved clocks run on the real clock -> nothing may be caught
+    r2 = ds.scan(root, clocks=C2031, jobs=2, no_shim=True, node_suites=nodes)
+    bombs2, _ = ds.judge_scan(r2)
+    ok(bombs2 == [], 'hand-break: with the clock shim off the same scan catches nothing (the shim is what catches it)')
+    # clocks
+    ok(len(ds.CLOCKS) == 7 and len(ds.EXTRA) == 4, 'the default list is the 7 moved clocks of the 1 Dec scan; --extra adds 4')
+    ok(ds.brisbane_to_epoch('2027-01-01 01:00') == 1798729200, '1 Jan 2027 01:00 Brisbane is 31 Dec 2026 15:00 UTC (the 1 Dec scan\'s own shim value)')
+    ok(ds.brisbane_to_epoch('2026-12-04 23:30') == 1796391000, 'Fri 4 Dec 23:30 Brisbane is 13:30 UTC (shim-1796391000000 of the 1 Dec scan)')
+    # CLI
+    here_py = os.path.join(HERE, 'date-scan.py')
+    def cli(*a):
+        p = subprocess.run([sys.executable, here_py] + list(a), capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
+        return p.returncode, p.stdout + p.stderr
+    rc, out = cli('--tree', root, '--only', 'tools/bomb-jsc.test.js,tools/stable.test.js', '--clock', '2031-03-01 12:00')
+    ok(rc == 1 and 'bomb-jsc' in out and 'stable.test.js' not in out.split('DATE BOMBS')[1].split('Already')[0], 'CLI: exit 1 and the table when a bomb is found')
+    rc, out = cli('--tree', root, '--only', 'tools/stable.test.js', '--clock', '2031-03-01 12:00')
+    ok(rc == 0 and 'DATE BOMBS: none' in out, 'CLI: exit 0 and "none" when clean')
+    rc, out = cli('--tree', root)
+    ok(rc == 2 and 'needs --full' in out, 'CLI: no --only and no --full refuses and runs nothing')
+    rc, out = cli('--tree', root, '--wat')
+    ok(rc == 2 and 'unknown option' in out, 'CLI: an unknown option is refused, nothing runs')
+    rc, out = cli('--tree', root, '--only', 'x', '--clock', 'not a date')
+    ok(rc == 2, 'CLI: a bad clock is refused')
+    rc, out = cli('--tree', root, '--list')
+    ok(rc == 0 and 'bomb-jsc.test.js' in out and 'writer.test.py' in out and 'node-bomb' not in out, 'CLI: --list shows the plan and runs nothing')
+    # heavy lock respected (the module's lock path is pointed at a temp file; the real lock is never touched)
+    lock = os.path.join(root, 'fake.lock'); open(lock, 'w').write('x')
+    old = ds.HEAVY_LOCK; ds.HEAVY_LOCK = lock
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc = ds.main(['date-scan.py', '--tree', root, '--only', 'tools/stable.test.js'])
+    ds.HEAVY_LOCK = old
+    ok(rc == 2 and 'heavy run' in buf.getvalue(), 'a heavy-run lock stops the scan before anything runs')
+    # the tool never names a release tool to run
+    src = open(here_py).read()
+    code = src.split('"""', 2)[2]
+    ok('release.py' not in code and 'prove-checks' not in code and 'curl' not in code and 'urlopen' not in code, 'the tool code starts no release tool and has no network call')
+finally:
+    shutil.rmtree(root, ignore_errors=True)
+
+print()
+if FAILS:
+    print('%d FAILED: %s' % (len(FAILS), '; '.join(FAILS)))
+    sys.exit(1)
+print('ALL %d CHECKS PASSED' % N)
