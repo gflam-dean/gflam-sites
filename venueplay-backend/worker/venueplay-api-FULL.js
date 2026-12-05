@@ -36,7 +36,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '5 Dec 2026, 10:50 · d331afba';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '5 Dec 2026, 19:13 · 351e24ad';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -28949,11 +28949,8 @@ async function helpAdminTicketContext(request, env, json, nowMs) {
           if (vphOn(env)) {
             ctx.venue.host = null;
             try {
-              const hv = await helpCtxRead(env, 'vp_host_venues', 'venue_id=eq.' + encodeURIComponent(v.id) + '&status=eq.active&select=host_id&order=started_at.desc&limit=1');
-              if (hv[0] && HELP_UUID.test(String(hv[0].host_id))) {
-                const ha = await helpCtxRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(hv[0].host_id) + '&select=trading_name&limit=1');
-                ctx.venue.host = (ha[0] && ha[0].trading_name) ? helpCtxClean(ha[0].trading_name, 'a host') : null;
-              }
+              const hostName = await vphVenueHostForTicket(env, v.id);   // the host tables are read only in vph* code
+              ctx.venue.host = hostName ? helpCtxClean(hostName, 'a host') : null;
             } catch (e) { ctx.venue.host = null; }
           }
         }
@@ -32596,6 +32593,17 @@ async function vphAccountLine(env, venueId) {
   } catch (_) {
     return null;
   }
+}
+
+/* THE HELP DESK TICKET BOX'S HOST NAME (row 208, help desk ticket context). The four host tables are named only inside
+   vph* functions (host-plan.test.js section 5), so helpAdminTicketContext asks here. The newest ACTIVE link of the venue,
+   then that host's trading name, RAW (the caller cleans it with helpCtxClean); no link, a bad host id or no name: null.
+   Read with helpCtxRead, so a refusal or a throw throws and the caller answers host null, as before. Switch: the caller's. */
+async function vphVenueHostForTicket(env, venueId) {
+  const hv = await helpCtxRead(env, 'vp_host_venues', 'venue_id=eq.' + encodeURIComponent(venueId) + '&status=eq.active&select=host_id&order=started_at.desc&limit=1');
+  if (!(hv[0] && HELP_UUID.test(String(hv[0].host_id)))) return null;
+  const ha = await helpCtxRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(hv[0].host_id) + '&select=trading_name&limit=1');
+  return (ha[0] && ha[0].trading_name) ? ha[0].trading_name : null;
 }
 
 /* A read that FAILS CLOSED: a failed read (or migration 235 not run) throws, and the route answers 503. vpaSelect
