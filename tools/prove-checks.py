@@ -1815,7 +1815,8 @@ MUTATIONS = [
      'part of the page is hidden until a script runs'),
     # ---- 5 Dec 2026 (job list row 215, INBOX 1140 (9)): /kids, the free kids activity sheet and its QR code
     #      (tools/kids-page.test.py). Every row below was run by hand on 5 Dec and turned the suite red. The QR "decodes to"
-    #      check was also proven by hand with a QR made by tools/make-kids-qr.py for .../kidz under the kids file name (RED: decoded kidz).
+    #      check was also proven by hand with a QR made by tools/make-kids-qr.py for .../kidz under the kids file name (RED: decoded kidz,
+    #      and RED again with OpenCV hidden). Review 5 Dec (builds/review-row215-5dec.md): the rude-word, no-bingo and two-page rows.
     ('kids-page.test.py', 'venueplay/downloads/venueplay-kids-qr.svg',
      'M4 4h1v1h-1zM5 4h1v1h-1zM6 4h1v1h-1zM7 4h1v1h-1zM8 4h1v1h-1zM9 4h1v1h-1zM10 4h1v1h-1z', '',
      'the top edge of the QR finder square is gone, so a phone camera cannot find or read the code'),
@@ -1865,8 +1866,20 @@ MUTATIONS = [
      '<p class="grown">Grown-ups: this page', '<p class="grown">Grown-ups: we love seeing families in at the local, and this page',
      'the grown-up note grows over 30 words'),
     ('kids-page.test.py', 'venueplay/kids.html',
-     'venueplay runs trivia, musical bingo and bingo nights', 'venueplay runs bingo, trivia and musical bingo nights',
-     'bingo before trivia on the kids page'),
+     'venueplay runs trivia nights at pubs and clubs.', 'venueplay runs trivia and bingo nights at pubs and clubs.',
+     'the kids page names bingo'),
+    ('kids-page.test.py', 'venueplay/kids.html',
+     '<tr><td>S</td><td>Z</td><td>J</td><td>C</td>', '<tr><td>B</td><td>U</td><td>M</td><td>C</td>',
+     'a rude word (BUM) across a row of the kids word search'),
+    ('kids-page.test.py', 'venueplay/kids.html',
+     '<tr><td>O</td><td>U</td><td>K</td><td>M</td><td>Z</td>', '<tr><td>O</td><td>U</td><td>K</td><td>M</td><td>S</td>',
+     "the review's SMUT back on a diagonal of the kids word search"),
+    ('kids-page.test.py', 'venueplay/kids.html',
+     '    #search{break-before:page;margin-top:0}\n', '',
+     'the printed sheet runs to three pages (no page break before the word search)'),
+    ('kids-page.test.py', 'venueplay/kids.html',
+     '<span class="jumble">LAHAG</span>', '<span class="jumble">LAHAGS</span>',
+     'a second jumble with a letter its answer does not have'),
     ('kids-page.test.py', 'venueplay/kids.html',
      '&copy; Gflam Group Pty Ltd', '&copy; 2026 Gflam Group Pty Ltd',
      'a hard-coded year in the kids page footer that goes stale in January'),

@@ -2956,7 +2956,7 @@
   "counted_by": "lines"
  },
  "tools/kids-page.test.py": {
-  "checks": 44,
+  "checks": 47,
   "counted_by": "lines"
  },
  "tools/test-hq-insights.js": {
