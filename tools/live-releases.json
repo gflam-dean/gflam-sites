@@ -35,6 +35,11 @@
    "sha": "332f2fe33d25d2aeb5cec92b9a3fa0f1947893a1",
    "when": "2026-11-23 10:47:31 +1000",
    "lane": "release"
+  },
+  {
+   "sha": "dbaf0baca663475257439bc2008ad92e0094c21c",
+   "when": "2026-12-05 11:02:04 +1000",
+   "lane": "release"
   }
  ]
 }
