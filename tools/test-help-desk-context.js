@@ -19,11 +19,11 @@ function el() { var e = { innerHTML: '', hidden: true, classList: { remove: func
 function settle() { for (var i = 0; i < 8; i++) drainMicrotasks(); }
 function text(h) { return String(h).replace(/<[^>]*>/g, ' ').replace(/&middot;/g, '·').replace(/\s+/g, ' ').trim(); }
 
-var FULL = { match: 'email', possible: [],
+var FULL = { match: 'email', how: 'Matched by the email address they typed. Not checked.', possible: [],
   venue: { name: 'The <b>Local</b>', state: 'QLD', status: 'Active', prospect: false, billing: 'Group: Pubs & Co', plan_cap: 80, since: '2026-10-03T02:00:00Z', account_manager: 'Harry Smith', host: 'Quiz <Kings>' },
   tv: { never: false, at: '9:29 pm Sat 5 Dec 2026', ago: 'just now', old: false },
   history: { tickets: [{ ticket_no: 1042, subject: 'TV <script>alert(1)</script>', status: 'waiting', created_at: '2026-11-30T23:30:00Z' }],
-    sent: [{ what: 'text', ticket_no: null, by: 'Sarah', at: '2026-11-20T00:00:00Z' }, { what: 'email', ticket_no: 1042, by: 'Kayla "K"', at: '2026-11-07T03:00:00Z' }] } };
+    sent: [{ what: 'text', ticket_no: null, by: 'Sarah', at: '2026-11-20T00:00:00Z' }, { what: 'text', ticket_no: null, by: 'automatic', at: '2026-11-19T00:00:00Z', queued: true }, { what: 'email', ticket_no: 1042, by: 'Kayla "K"', at: '2026-11-07T03:00:00Z' }] } };
 
 (function () {
   print('THE BOX, DRAWN');
@@ -33,9 +33,13 @@ var FULL = { match: 'email', possible: [],
   check('three parts for a matched venue: Venue, History, TV last online', /<div class="lblk">Venue<\/div>[\s\S]*<div class="lblk">History<\/div>[\s\S]*<div class="lblk">TV last online<\/div>/.test(h), h);
   check('the venue lines: name, state and status, billing and plan cap, since, manager, host, how it matched',
     t.indexOf('QLD · Active') > 0 && t.indexOf('plan cap 80 players') > 0 && t.indexOf('With us since 3 Oct 2026') > 0 && t.indexOf('Account manager: Harry Smith') > 0 &&
-    t.indexOf('Matched by their email address.') > 0, t);
+    t.indexOf('Matched by the email address they typed. Not checked.') > 0, t);
   check('history: the earlier ticket with its status and Brisbane day, what we sent', t.indexOf('#1042') > 0 && t.indexOf('Waiting on them · 1 Dec 2026') > 0 &&
     t.indexOf('Sign-in link texted · Sarah · 20 Nov 2026') > 0 && t.indexOf('You emailed them on #1042') > 0, t);
+  check('a text held for the morning says so', t.indexOf('Sign-in link texted, held for the morning · automatic · 19 Nov 2026') > 0 && t.indexOf('Sign-in link texted · Sarah') > 0, t);
+  var hb = JSON.parse(JSON.stringify(FULL)); hb.how = 'Set by <HQ>';
+  check('the how words come from the Worker, escaped; none given, none drawn', C.html(hb, true).indexOf('Set by &lt;HQ&gt;') > 0 &&
+    (function () { var x = JSON.parse(JSON.stringify(FULL)); x.how = ''; return !/Matched|Not checked/.test(C.html(x, true)); })());
   check('TV: last heard from, Brisbane time and how long ago', t.indexOf('Last heard from 9:29 pm Sat 5 Dec 2026 (just now)') > 0, t);
   check('every word from the Worker is escaped (name, group, host, subject, who sent)', h.indexOf('<script>') < 0 && h.indexOf('<b>Local') < 0 && h.indexOf('Quiz <Kings>') < 0 &&
     h.indexOf('The &lt;b&gt;Local&lt;/b&gt;') > 0 && h.indexOf('Pubs &amp; Co') > 0 && h.indexOf('Kayla &quot;K&quot;') > 0, h);
@@ -93,6 +97,10 @@ var FULL = { match: 'email', possible: [],
   check('the layout: under the side panel on a wide screen, under the reply on a phone',
     SRC.indexOf("'.hdtk>div:first-child{grid-row:1 / span 2}.hdtk>.hdvbox{grid-column:2;margin:0}'") > 0 &&
     SRC.indexOf("'@media (max-width:900px){.hdtk>div:first-child{grid-row:auto}.hdtk>.hdvbox{grid-column:auto}}'") > 0);
+  check('long words wrap inside the box, and the summary shows a tap cue that turns when open',
+    SRC.indexOf("'.hdvbox{min-width:0}.hdvbox .hdpast,.hdvbox .hdvl{overflow-wrap:anywhere}") > 0 &&
+    SRC.indexOf('.hdvbox .hdcue::before{content:"\\\\25B8"') > 0 && SRC.indexOf('.hdvbox[open] .hdcue::before{content:"\\\\25BE"}') > 0 &&
+    /<summary><span class="hdcue" aria-hidden="true"><\/span>Venue and history<\/summary>/.test(C.html(FULL, true)));
   check('ctxFill never looks #hdCtx up again (the race rule)', (function () { var f = SRC.slice(SRC.indexOf('function ctxFill('), SRC.indexOf('function ctxWide(')); return f.length > 100 && f.indexOf('$("hdCtx")') < 0 && f.indexOf('getElementById') < 0; })());
 
   print('');

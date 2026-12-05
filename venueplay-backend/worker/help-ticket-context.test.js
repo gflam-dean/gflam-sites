@@ -154,18 +154,27 @@ function writes() { return CALLS.filter(function (c) { return c.method !== 'GET'
   for (var i = 1; i <= 7; i++) older.push(ticket({ contact_email: i === 4 ? 'other@pub20.com.au' : 'PAT@pub20.com.au', venue_id: i === 4 ? hv.id : null, subject: 'Old ' + i,
     status: i % 2 ? 'closed' : 'waiting', created_at: '2026-11-0' + i + 'T01:00:00Z' }));
   ticket({ contact_email: 'pat@elsewhere.com.au', subject: 'Not theirs', created_at: '2026-11-30T01:00:00Z' });
-  tbl('vp_help_ticket_notes').push({ ticket_id: older[6].id, kind: 'reply', author: 'Kayla', created_at: '2026-11-07T03:00:00Z', body: 'Sorted' },
+  /* The author as the real reply writer stores it: "Name (from <our address> to <their address>)". */
+  tbl('vp_help_ticket_notes').push({ ticket_id: older[6].id, kind: 'reply', author: 'Kayla (from support@venueplay.com.au to pat@pub20.com.au)', created_at: '2026-11-07T03:00:00Z', body: 'Sorted' },
     { ticket_id: older[5].id, kind: 'note', author: 'Kayla', created_at: '2026-11-06T03:00:00Z', body: 'internal' },
     { ticket_id: older[5].id, kind: 'reply', author: 'Dean', created_at: '2026-11-06T04:00:00Z', body: 'Hi' });
-  tbl('vp_signin_texts').push({ venue_id: hv.id, status: 'sent', sent_at: '2026-11-20T00:00:00Z', created_label: 'Sarah', to_e164: '+61400000000' },
-    { venue_id: hv.id, status: 'failed', sent_at: null, created_label: 'Sarah', to_e164: '+61400000000' });
+  /* Sign-in texts as the audit holds them (every one actually sent, now or held for later): a failed one and another venue's do not count. */
+  tbl('vp_admin_audit').push({ action: 'signin_text_sent', target: 'venue:' + hv.id, actor_label: 'Sarah', created_at: '2026-11-20T00:00:00Z', detail: { name: 'Venue 20', to_last3: '987' } },
+    { action: 'signin_text_failed', target: 'venue:' + hv.id, actor_label: 'Sarah', created_at: '2026-11-21T00:00:00Z', detail: { to_last3: '987' } },
+    { action: 'signin_text_sent', target: 'venue:' + U(999), actor_label: 'Other', created_at: '2026-11-22T00:00:00Z', detail: {} });
   r = await ask(STAFF, { id: mine.id }); var h = r.body.context.history;
   check('five earlier tickets at most, newest first, never this one', h.tickets.length === 5 && h.tickets.map(function (x) { return x.subject; }).join() === 'Old 7,Old 6,Old 5,Old 4,Old 3', h.tickets);
   check('the venue\'s ticket from another address counts; another venue\'s look-alike does not', h.tickets.some(function (x) { return x.subject === 'Old 4'; }) && !h.tickets.some(function (x) { return x.subject === 'Not theirs'; }), h.tickets);
   check('each earlier ticket is number, subject, status and date only', h.tickets.every(function (x) { return Object.keys(x).sort().join() === 'created_at,status,subject,ticket_no'; }), h.tickets[0]);
   check('what we sent: the sign-in text and the two replies, newest first, no internal note, no failed text',
     h.sent.map(function (s) { return s.what + ':' + s.by; }).join() === 'text:Sarah,email:Kayla,email:Dean' && h.sent[1].ticket_no === older[6].ticket_no, h.sent);
-  check('what we sent never carries the words or the number', !/Sorted|"Hi"|\+614/.test(JSON.stringify(h.sent)), h.sent);
+  check('what we sent never carries the words or the number', !/Sorted|"Hi"|\+614|987/.test(JSON.stringify(h.sent)), h.sent);
+  check('a reply\'s author is the name only, never the "(from ... to ...)" addresses', h.sent[1].by === 'Kayla' && !/@|from/.test(JSON.stringify(h.sent)), h.sent);
+  tbl('vp_admin_audit').push({ action: 'signin_text_sent', target: 'venue:' + hv.id, actor_label: 'automatic (queued sign-in text)', created_at: '2026-11-22T00:00:00Z', detail: { queued: true, to_last3: '987' } },
+    { action: 'signin_text_sent', target: 'venue:' + hv.id, actor_label: 'Boss.Lady@VenuePlay.com.au', created_at: '2026-11-23T00:00:00Z', detail: { to_last3: '987' } });
+  r = await ask(STAFF, { id: mine.id }); h = r.body.context.history;
+  check('a text sent by an HQ login named only by its email: the address is hidden', h.sent[0].what === 'text' && h.sent[0].by === '(address hidden)' && h.sent[0].queued === false, h.sent);
+  check('a text held for the morning and sent by the sweep says queued', h.sent[1].what === 'text' && h.sent[1].queued === true && h.sent[1].by === 'automatic (queued sign-in text)', h.sent);
   check('and none of it wrote anything', writes().length === 0, writes());
   var noAddr = ticket({ contact_email: '', venue_id: null });
   r = await ask(STAFF, { id: noAddr.id });
@@ -175,6 +184,46 @@ function writes() { return CALLS.filter(function (c) { return c.method !== 'GET'
   r = await ask(STAFF, { id: mine.id });
   check('a history read that fails gives no history (null), the venue still shows', r.body.context.history === null && r.body.context.venue && r.body.context.venue.name === 'Venue 20', r.body.context);
   FAIL = {};
+
+  print('');
+  print('NO ADDRESS ANYWHERE IN THE ANSWER');
+  reset();
+  tbl('vp_venue_groups').push({ id: U(910), name: 'Pubs Co (accounts@pubsco.com.au)' });
+  var lv = venue(60, { name: 'The Local, bookings@thelocal.com.au', group_id: U(910), screen_seen_at: '2026-12-05T11:00:00Z' });
+  tbl('vp_hq_team_names').push({ id: U(710), kind: 'sender', display_name: 'harry@venueplay.com.au', mailboxes: ['harry@venueplay.com.au'], active: true, created_at: '2026-12-01T00:00:00Z' });
+  tbl('vp_account_managers').push({ venue_id: lv.id, manager_kind: 'sender', manager_id: U(710), changed_label: 'Dean', changed_at: '2026-12-02T00:00:00Z' });
+  tbl('vp_host_accounts').push({ id: U(810), trading_name: 'Quiz Kings quiz.kings@gmail.com', status: 'active' });
+  tbl('vp_host_venues').push({ id: U(811), host_id: U(810), venue_id: lv.id, status: 'active', started_at: '2026-11-01T00:00:00Z', team_count: 1 });
+  var lt = ticket({ venue_id: lv.id, contact_email: 'pat@thelocal.com.au', channel: 'email', created_at: '2026-12-05T09:00:00Z' });
+  ['Re: PAT+promo@TheLocal.COM.AU wants a call', 'Write to pat\uFF20thelocal.com.au', 'Try pat [at] thelocal [dot] com [dot] au', 'or pat at thelocal dot com dot au please']
+    .forEach(function (sj, i) { ticket({ contact_email: 'pat@thelocal.com.au', subject: sj, created_at: '2026-11-1' + i + 'T01:00:00Z' }); });
+  var lold = DB.vp_help_tickets[DB.vp_help_tickets.length - 1];
+  tbl('vp_help_ticket_notes').push({ ticket_id: lold.id, kind: 'reply', author: 'Kayla (from support@venueplay.com.au to pat@thelocal.com.au)', created_at: '2026-11-14T03:00:00Z' });
+  tbl('vp_admin_audit').push({ action: 'signin_text_sent', target: 'venue:' + lv.id, actor_label: 'sarah@venueplay.com.au', created_at: '2026-11-20T00:00:00Z', detail: {} });
+  r = await ask(OWNER, { id: lt.id }, Object.assign({}, ENV, { VPH_HOST_PLAN: '1' })); body = JSON.stringify(r.body); c = r.body.context;
+  check('addresses in a venue, group and host name, a manager label, four subjects, a reply author and a text label: no @ in the whole answer',
+    c.venue && c.history && c.history.tickets.length === 4 && c.history.sent.length === 2 && !/[@\uFF20]|\[at\]|\bat thelocal\b|dot com/i.test(body), body);
+  check('the words around an address are kept', c.venue.name === 'The Local, (address hidden)' && c.venue.billing === 'Group: Pubs Co ((address hidden))' &&
+    c.venue.host === 'Quiz Kings (address hidden)' && c.venue.account_manager === '(address hidden)' && c.history.tickets.map(function (x) { return x.subject; }).join('|') === 'or (address hidden) please|Try (address hidden)|Write to (address hidden)|Re: (address hidden) wants a call', [c.venue, c.history.tickets]);
+  var a8 = account(8, { contact_email: 'two@pubs8.com.au' }); venue(81, { founding_id: a8.id, name: 'North info@north.com' }); venue(82, { founding_id: a8.id, name: 'South' });
+  r = await ask(STAFF, { id: ticket({ contact_email: 'two@pubs8.com.au' }).id });
+  check('two venues: an address in a listed name is hidden too', r.body.context.match === 'several' && !/@/.test(JSON.stringify(r.body.context.possible)), r.body.context.possible);
+  check('ordinary words are left alone (at 7.30, at the pub, an empty one gets its stand-in)', helpCtxClean('Trivia at 7.30 at the pub') === 'Trivia at 7.30 at the pub' &&
+    helpCtxClean('', 'staff') === 'staff' && helpCtxWho('x@y.com') === '(address hidden)' && helpCtxWho(' (from a@b.com to c@d.com)') === 'staff');
+
+  print('');
+  print('HOW THE VENUE WAS FOUND, HONESTLY');
+  var hw = venue(70, { founding_id: U(570) }); account(70, { id: U(570), contact_email: 'me@pub70.com.au', mobile: '0433 222 111' });
+  function how(o) { return ask(STAFF, { id: ticket(o).id }).then(function (x) { return x.body.context.how; }); }
+  var hows = [await how({ contact_email: 'me@pub70.com.au', channel: 'web_form' }), await how({ contact_email: 'me@pub70.com.au', channel: 'email' }),
+    await how({ contact_phone: '0433222111', channel: 'web_form' }), await how({ venue_id: hw.id, venue_matched_by: 'room', channel: 'patron_form' }),
+    await how({ venue_id: hw.id, venue_matched_by: 'name', channel: 'web_form' }), await how({ venue_id: hw.id, channel: 'venue_form' }),
+    await how({ venue_id: hw.id, channel: 'manual' }), await how({ venue_id: hw.id, channel: 'email' }), await how({ venue_id: hw.id, channel: 'web_form' }),
+    await how({ contact_email: 'nobody@nowhere.com.au' })];
+  check('what they typed is said to be not checked; the venue\'s own sign-in and HQ are said plainly', JSON.stringify(hows) === JSON.stringify([
+    'Matched by the email address they typed. Not checked.', 'Matched by the address they emailed from.', 'Matched by the mobile they gave. Not checked.',
+    'They typed this game\'s code. Not checked.', 'They typed this venue\'s name. Not checked.', 'Sent from the venue\'s own sign-in.', 'Set by HQ on this ticket.',
+    'Linked to a prospect by their email address or domain. Not checked.', 'From their form. Not checked.', '']), hows);
 
   print('');
   print('REFUSALS');

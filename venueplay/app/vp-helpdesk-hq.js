@@ -233,7 +233,6 @@
     var ms = Date.parse(iso); if (iso == null || isNaN(ms)) return "";
     var d = new Date(ms + 10 * 3600000); return d.getUTCDate() + " " + TV_MON[d.getUTCMonth()] + " " + d.getUTCFullYear();
   }
-  var CTX_HOW = { ticket: "The venue on this ticket.", email: "Matched by their email address.", mobile: "Matched by their mobile." };
   function ctxVenueHtml(c) {
     if (c.match === "failed") return '<div class="hdwhy">Could not check for a venue just now.</div>';
     if (c.match === "several") return '<div class="hdwhy">Two or more venues use this email or mobile, so none is picked:</div>' +
@@ -245,7 +244,7 @@
     if (ctxDay(v.since)) l.push('<div class="hdvl">With us since ' + hdEsc(ctxDay(v.since)) + "</div>");
     if ("account_manager" in v) l.push('<div class="hdvl">Account manager: ' + (v.account_manager ? hdEsc(v.account_manager) : "not set") + "</div>");
     if ("host" in v) l.push('<div class="hdvl">Hosted by: ' + (v.host ? hdEsc(v.host) : "nobody") + "</div>");
-    if (CTX_HOW[c.match]) l.push('<div class="hdwhy">' + CTX_HOW[c.match] + "</div>");
+    if (c.how) l.push('<div class="hdwhy">' + hdEsc(c.how) + "</div>");   // the Worker's honest words: what they typed is "Not checked"
     return l.join("");
   }
   function ctxHistHtml(h) {
@@ -258,7 +257,7 @@
         " &middot; " + hdEsc(ST[x.status] || x.status) + (ctxDay(x.created_at) ? " &middot; " + hdEsc(ctxDay(x.created_at)) : "") + "</button>";
     }).join("");
     out += sent.map(function (s) {
-      var what = s.what === "text" ? "Sign-in link texted" : "You emailed them" + (s.ticket_no != null ? " on #" + hdEsc(s.ticket_no) : "");
+      var what = s.what === "text" ? "Sign-in link texted" + (s.queued ? ", held for the morning" : "") : "You emailed them" + (s.ticket_no != null ? " on #" + hdEsc(s.ticket_no) : "");
       return '<div class="hdvl">' + what + (s.by ? " &middot; " + hdEsc(s.by) : "") + (ctxDay(s.at) ? " &middot; " + hdEsc(ctxDay(s.at)) : "") + "</div>";
     }).join("");
     return out;
@@ -269,7 +268,7 @@
   }
   function ctxHtml(c, showTv) {
     if (!c) return "";
-    return '<summary>Venue and history</summary><div class="lblk">Venue</div>' + ctxVenueHtml(c) + ctxHistHtml(c.history) + (showTv ? ctxTvHtml(c.tv) : "");
+    return '<summary><span class="hdcue" aria-hidden="true"></span>Venue and history</summary><div class="lblk">Venue</div>' + ctxVenueHtml(c) + ctxHistHtml(c.history) + (showTv ? ctxTvHtml(c.tv) : "");
   }
   /* Fills the box it was HANDED (as tvFill): a late answer for ticket A lands on A's detached box, never on B's. */
   function ctxFill(t, el, postFn) {
@@ -477,6 +476,8 @@
       '@media (max-width:900px){.hdtk>div:first-child{grid-row:auto}.hdtk>.hdvbox{grid-column:auto}}' +
       '.hdvbox summary{cursor:pointer;font-family:"Hanken Grotesk",sans-serif;font-weight:700;font-size:12.5px;color:var(--muted);padding:4px 0 10px;list-style:none}' +
       '.hdvbox .lblk{margin:0 0 6px}.hdvbox .lblk~.lblk{margin-top:16px}.hdvbox .hdvl{font-size:13px;line-height:1.55;color:var(--text);word-break:break-word}' +
+      '.hdvbox{min-width:0}.hdvbox .hdpast,.hdvbox .hdvl{overflow-wrap:anywhere}.hdvbox summary::-webkit-details-marker{display:none}' +
+      '.hdvbox .hdcue::before{content:"\\25B8";display:inline-block;width:1.1em}.hdvbox[open] .hdcue::before{content:"\\25BE"}' +
       '.hdvbox .hdvl b{color:#fff}.hdvbox .hdwhy{font-size:12px;color:var(--faint);line-height:1.45;margin-top:2px}' +
       '.hdtk .panel.pad{padding:16px}' +
       '.hdmsg{white-space:pre-wrap;word-wrap:break-word;background:var(--ink-3);border:1px solid var(--line-2);border-left:3px solid var(--win);border-radius:12px;padding:12px 14px;margin:0 0 10px;font-size:13.5px;line-height:1.55}' +

@@ -36,7 +36,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '5 Dec 2026, 10:26 · d66a5989';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '5 Dec 2026, 10:50 · d331afba';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -28851,6 +28851,34 @@ async function helpCtxRead(env, table, query) {
   return rows;
 }
 function helpCtxNine(s) { const d = String(s || '').replace(/\D/g, ''); return d.length >= 9 ? d.slice(-9) : ''; }
+/* NO ADDRESS LEAVES THIS ROUTE (review of row 208, 5 Dec). Every free-text word it returns (a venue, group or host name, an
+   account manager, a ticket subject, who sent something) goes through helpCtxClean: any word holding an @ (or a full-width
+   one), and the spelt-out "x [at] y [dot] z" / "x at y dot z" forms, become "(address hidden)". helpCtxWho also keeps only
+   the name before " (from " (the reply writer stores "Name (from <our address> to <their address>)"); empty = "staff". */
+const HELP_CTX_ADDR = [
+  /[^\s<>()\[\]{},;:"']*[@\uFF20\uFE6B][^\s<>()\[\]{},;:"']*/g,
+  /[\w.+-]+\s*[\[({<]\s*at\s*[\])}>]\s*[\w-]+(?:\s*(?:[\[({<]\s*dot\s*[\])}>]|\s+dot\s+|\.)\s*[\w-]+)*/gi,
+  /[\w.+-]+\s+at\s+[\w-]+(?:\s*(?:[\[({<]\s*dot\s*[\])}>]|\s+dot\s+)\s*[\w-]+|\.[a-z]{2,}\b)+/gi,
+];
+function helpCtxClean(s, empty) {
+  let out = String(s == null ? '' : s);
+  HELP_CTX_ADDR.forEach((re) => { out = out.replace(re, '(address hidden)'); });
+  out = out.replace(/\s+/g, ' ').trim();
+  return out || (empty || '');
+}
+function helpCtxWho(s) { const r = String(s == null ? '' : s), i = r.indexOf(' (from '); return helpCtxClean(i >= 0 ? r.slice(0, i) : r, 'staff'); }
+/* HOW THE VENUE WAS FOUND, in honest words (review of row 208): what they typed is said to be unchecked. */
+function helpCtxHow(t, match) {
+  if (match === 'email') return t.channel === 'email' ? 'Matched by the address they emailed from.' : 'Matched by the email address they typed. Not checked.';
+  if (match === 'mobile') return 'Matched by the mobile they gave. Not checked.';
+  if (match !== 'ticket') return '';
+  const by = { room: 'They typed this game\'s code. Not checked.', code: 'They typed this venue\'s code. Not checked.', name: 'They typed this venue\'s name. Not checked.' }[t.venue_matched_by];
+  if (by) return by;
+  if (t.channel === 'venue_form') return 'Sent from the venue\'s own sign-in.';
+  if (t.channel === 'phone' || t.channel === 'manual') return 'Set by HQ on this ticket.';
+  if (t.channel === 'email') return 'Linked to a prospect by their email address or domain. Not checked.';
+  return 'From their form. Not checked.';
+}
 /* -> { match, ids } with ids the distinct venue ids the sender's address or mobile names. Throws if a source cannot be read. */
 async function helpCtxMatch(env, t) {
   if (t.venue_id && HELP_UUID.test(String(t.venue_id))) return { match: 'ticket', ids: [String(t.venue_id).toLowerCase()] };
@@ -28887,14 +28915,14 @@ async function helpAdminTicketContext(request, env, json, nowMs) {
   const t = await helpFindTicket(env, g.body.id);
   if (!t) return json({ error: 'That ticket is not there any more.' }, 404);
   const seeMore = g.admin.role === 'owner' || g.admin.role === 'accounts';
-  const ctx = { match: 'none', venue: null, possible: [], tv: null, history: null };
+  const ctx = { match: 'none', how: '', venue: null, possible: [], tv: null, history: null };
   let m;
   try { m = await helpCtxMatch(env, t); } catch (e) { m = { match: 'failed', ids: [] }; }
   ctx.match = m.match;
   try {
     if (m.match === 'several') {
       const vs = await helpCtxRead(env, 'vp_venues', 'id=in.(' + m.ids.slice(0, 5).map(encodeURIComponent).join(',') + ')&select=id,name,au_state&order=name.asc,id.asc&limit=5');
-      ctx.possible = vs.map((v) => ({ name: String(v.name || ''), state: v.au_state || null }));
+      ctx.possible = vs.map((v) => ({ name: helpCtxClean(v.name, 'a venue'), state: v.au_state || null }));
     } else if (m.ids.length === 1) {
       const v = (await helpCtxRead(env, 'vp_venues', 'id=eq.' + encodeURIComponent(m.ids[0]) +
         '&select=id,name,au_state,status,suspended_reason,created_at,founding_id,group_id,max_players,included_players,screen_seen_at&limit=1'))[0];
@@ -28903,20 +28931,20 @@ async function helpAdminTicketContext(request, env, json, nowMs) {
         let billing = 'Independent';
         if (v.group_id && HELP_UUID.test(String(v.group_id))) {
           const gr = await helpCtxRead(env, 'vp_venue_groups', 'id=eq.' + encodeURIComponent(v.group_id) + '&select=name&limit=1');
-          billing = 'Group: ' + String((gr[0] && gr[0].name) || 'a group');
+          billing = 'Group: ' + helpCtxClean(gr[0] && gr[0].name, 'a group');
         } else if (v.founding_id && HELP_UUID.test(String(v.founding_id))) {
           const sib = await helpCtxRead(env, 'vp_venues', 'founding_id=eq.' + encodeURIComponent(v.founding_id) + '&select=id&limit=51');
           if (sib.length > 1) billing = 'One account, ' + (sib.length > 50 ? 'over 50' : sib.length) + ' venues';
         }
         const pros = await helpCtxRead(env, 'vp_prospects', 'venue_id=eq.' + encodeURIComponent(v.id) + '&select=venue_id&limit=1');
         const cap = v.max_players != null ? v.max_players : (v.included_players != null ? v.included_players : null);
-        ctx.venue = { name: String(v.name || ''), state: v.au_state || null, status: helpCtxStatus(v), prospect: pros.length > 0,
+        ctx.venue = { name: helpCtxClean(v.name, 'a venue'), state: v.au_state || null, status: helpCtxStatus(v), prospect: pros.length > 0,
           billing: billing, plan_cap: cap, since: v.created_at || null };
         if (seeMore) {
           ctx.venue.account_manager = null;
           try {
             const tm = await vpaAmTeam(env);
-            if (tm.ok) { const ch = await vpaAmChoices(env, tm, [v.id]); const c = ch.venues[String(v.id).toLowerCase()]; ctx.venue.account_manager = c && c.display_name ? c.display_name : null; }
+            if (tm.ok) { const ch = await vpaAmChoices(env, tm, [v.id]); const c = ch.venues[String(v.id).toLowerCase()]; ctx.venue.account_manager = c && c.display_name ? helpCtxWho(c.display_name) : null; }
           } catch (e) { ctx.venue.account_manager = null; }
           if (vphOn(env)) {
             ctx.venue.host = null;
@@ -28924,7 +28952,7 @@ async function helpAdminTicketContext(request, env, json, nowMs) {
               const hv = await helpCtxRead(env, 'vp_host_venues', 'venue_id=eq.' + encodeURIComponent(v.id) + '&status=eq.active&select=host_id&order=started_at.desc&limit=1');
               if (hv[0] && HELP_UUID.test(String(hv[0].host_id))) {
                 const ha = await helpCtxRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(hv[0].host_id) + '&select=trading_name&limit=1');
-                ctx.venue.host = (ha[0] && ha[0].trading_name) || null;
+                ctx.venue.host = (ha[0] && ha[0].trading_name) ? helpCtxClean(ha[0].trading_name, 'a host') : null;
               }
             } catch (e) { ctx.venue.host = null; }
           }
@@ -28933,6 +28961,7 @@ async function helpAdminTicketContext(request, env, json, nowMs) {
       }
     }
   } catch (e) { ctx.match = 'failed'; ctx.venue = null; ctx.possible = []; ctx.tv = null; }
+  ctx.how = ctx.venue ? helpCtxHow(t, ctx.match) : '';
   /* HISTORY: never written to; a failed read leaves it null and the page says nothing. */
   try {
     const addr = String(t.contact_email || '').trim().toLowerCase();
@@ -28950,15 +28979,17 @@ async function helpAdminTicketContext(request, env, json, nowMs) {
     const sent = [];
     if (tickets.length) {
       (await helpCtxRead(env, 'vp_help_ticket_notes', 'ticket_id=in.(' + tickets.map((x) => encodeURIComponent(x.id)).join(',') + ')&kind=eq.reply&select=ticket_id,author,created_at&order=created_at.desc&limit=5'))
-        .forEach((n) => { const tk = tickets.filter((x) => x.id === n.ticket_id)[0]; sent.push({ what: 'email', ticket_no: tk ? tk.ticket_no : null, by: String(n.author || ''), at: n.created_at || null }); });
+        .forEach((n) => { const tk = tickets.filter((x) => x.id === n.ticket_id)[0]; sent.push({ what: 'email', ticket_no: tk ? tk.ticket_no : null, by: helpCtxWho(n.author), at: n.created_at || null }); });
     }
     if (vid) {
-      (await helpCtxRead(env, 'vp_signin_texts', 'venue_id=eq.' + encodeURIComponent(vid) + '&status=eq.sent&select=sent_at,created_label&order=sent_at.desc&limit=3'))
-        .forEach((s) => sent.push({ what: 'text', ticket_no: null, by: String(s.created_label || ''), at: s.sent_at || null }));
+      /* Every sign-in text actually sent (now, or held and sent later by the hourly sweep) is audited signin_text_sent with
+         target venue:<id>; vp_signin_texts holds only the held ones. Who and when, and "held" for a queued one: never the digits. */
+      (await helpCtxRead(env, 'vp_admin_audit', 'action=eq.signin_text_sent&target=eq.' + encodeURIComponent('venue:' + vid) + '&select=actor_label,created_at,detail&order=created_at.desc&limit=3'))
+        .forEach((s) => sent.push({ what: 'text', ticket_no: null, by: helpCtxWho(s.actor_label), at: s.created_at || null, queued: !!(s.detail && s.detail.queued) }));
     }
     sent.sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
     ctx.history = {
-      tickets: tickets.map((x) => ({ ticket_no: x.ticket_no, subject: String(x.subject || ''), status: x.status, created_at: x.created_at || null })),
+      tickets: tickets.map((x) => ({ ticket_no: x.ticket_no, subject: helpCtxClean(x.subject), status: x.status, created_at: x.created_at || null })),
       sent: sent.slice(0, 5),
     };
   } catch (e) { ctx.history = null; }
