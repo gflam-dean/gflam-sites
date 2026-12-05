@@ -57,6 +57,22 @@ r, f = judge({'id': 'x', 'channel': 'email', 'text': 'Your venueplay is ready\n\
 check('A8-HI: an email whose greeting is not "Hi Nicole," is found (a heading above it is fine)', 'A8-HI' in rules(f), f)
 r, f = judge({'id': 'x', 'channel': 'email', 'text': 'Your venueplay is ready\n\nHi Nicole,\n\nIt is ready.' + SIG % 'Harry'})
 check('A8-HI: a heading then "Hi Nicole," passes', 'A8-HI' not in rules(f) and r == [], (r, f))
+# A8-HI ALLOW (5 Dec 2026): the ONE text whose opening is Dean's own 6 Nov words (builds/row-915-plan-27nov.md:15)
+DEAN_OPEN = "Welcome to venueplay! Your account for Lunatic Hotel & Motel is ready. Sign in any time at venueplay.com.au/app, we'll text a code to this mobile."
+r, f = judge({'id': 'website_ready_text', 'channel': 'sms', 'text': DEAN_OPEN})
+check('A8-HI allow: website_ready_text with Dean\'s own opening is not flagged', 'A8-HI' not in rules(f), f)
+r, f = judge({'id': 'website_ready_text_lookalike', 'channel': 'sms', 'text': DEAN_OPEN})
+check('A8-HI allow: the same opening under another name (a hand-made look-alike) IS still flagged', 'A8-HI' in rules(f, 'SHOULD'), f)
+r, f = judge({'id': 'signin_text', 'channel': 'sms', 'text': DEAN_OPEN})
+check('A8-HI allow: signin_text with that opening IS still flagged (the allow is one message, not one wording)', 'A8-HI' in rules(f, 'SHOULD'), f)
+r, f = judge({'id': 'website_ready_text', 'channel': 'sms', 'text': "Your account for Lunatic Hotel & Motel is ready. Sign in any time at venueplay.com.au/app."})
+check('A8-HI allow: website_ready_text with any other opening IS still flagged', 'A8-HI' in rules(f, 'SHOULD'), f)
+r, f = judge({'id': 'website_ready_text', 'channel': 'sms', 'text': "Welcome to venueplay! Your account for  is ready. Sign in any time."})
+check('A8-HI allow: Dean\'s opening with no venue name in it IS still flagged', 'A8-HI' in rules(f, 'SHOULD'), f)
+r, f = judge({'id': 'website_ready_text', 'channel': 'email', 'text': DEAN_OPEN + SIG % 'Harry'})
+check('A8-HI allow: an EMAIL under that id with that opening IS still flagged (the allow is for the text only)', 'A8-HI' in rules(f, 'SHOULD'), f)
+r, f = judge({'id': 'website_ready_text', 'channel': 'sms', 'text': DEAN_OPEN + ' Or call 07 5228 3667 and press 2.'})
+check('A8-HI allow: every other rule still runs on website_ready_text (another help wording is still R4)', 'R4' in rules(f, 'SHOULD') and 'A8-HI' not in rules(f), f)
 r, f = judge({'id': 'x', 'channel': 'email', 'text': 'Hi Nicole,\n\nIt is ready.' + SIG % 'Dean'})
 check('A8-SIGN: Dean signing for Harry\'s venue is a MUST', 'A8-SIGN' in rules(f, 'MUST'), f)
 r, f = judge({'id': 'x', 'channel': 'email', 'manager': 'Dean Tindale', 'text': 'Hi Nicole,\n\nIt is ready.' + SIG % 'Dean'})
@@ -109,6 +125,11 @@ nm = [m for m in msgs if m['id'] == 'autopilot_welcome' and m['manager'] == 'abs
 check('a no-manager autopilot welcome is judged against "the venueplay team"', nm and all(not any('account manager is Harry' in r for r in m['standing_check']) for m in nm), nm[:1])
 check('the help line wordings list is printed, with THE ONE marked', 'HELP LINE WORDINGS' in o.getvalue() and '<- THE ONE' in o.getvalue())
 check('the table names each message\'s verdict', all(m['verdict'] in ('MUST', 'SHOULD', 'PASS') for m in msgs))
+wr = [m for m in msgs if m['id'] == 'website_ready_text']
+check('A8-HI allow on the real render: all 12 website_ready_text rows (4 samples x 3 clocks) open with Dean\'s words and none has A8-HI',
+      len(wr) == 12 and all(m['text'].startswith('Welcome to venueplay! Your account for ') and not any(f['rule'] == 'A8-HI' for f in m['findings']) for m in wr),
+      [(m['sample'], [f['rule'] for f in m['findings']]) for m in wr])
+check('...and the other rules still judge it (each row still carries its R4 help-line finding)', wr and all(any(f['rule'] == 'R4' for f in m['findings']) for m in wr))
 
 print('3. WHAT IS NOT RENDERED')
 nr, tpl = a8.senders_not_rendered(ROOT)
