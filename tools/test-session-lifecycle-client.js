@@ -113,7 +113,8 @@ print('\n== 2. the bingo console says "bingo" again on a session it remembers (f
   var VP = { gameApiPost: function (p, b) { posted.push(p + ':' + b.format); return Promise.resolve({ session_id: 'S-NEW', join_code: 'ACDEFG' }); }, noteOpenSession: function (id) { adopted = id; } };
   var window = { VP: VP };
   function sendState() {} function seatSoon() {} function saveGame() { saved++; } function renderJoinCounts() {} function bingoRoad() { return 'supabase'; }
-  eval(lift(BINGO_CONSOLE, 'openServerSession', 'index.html'));
+  var overageRate = null;   // the console keeps the Worker's rate from the /session answer (main 1157 (2), 5 Dec 2026): lifted beside it
+  eval(lift(BINGO_CONSOLE, 'noteOverageRate', 'index.html') + '\n' + lift(BINGO_CONSOLE, 'openServerSession', 'index.html'));
   openServerSession(); settle();
   ok('a remembered session is told "bingo" to the server again', posted.join() === '/session:bingo', posted.join());
   ok('and a different session coming back is adopted, noted and saved', G.sessionId === 'S-NEW' && adopted === 'S-NEW' && saved >= 1, JSON.stringify(G));

@@ -145,7 +145,7 @@
  * crypto.getRandomValues / crypto.subtle. Australian English throughout.
  * ----------------------------------------------------------------------------
  */
-const BUILD = '5 Dec 2026, 10:35 · f034f2e6';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '5 Dec 2026, 18:37 · 787e1cc6';   // tools/stamp-workers.py, do not edit by hand
 /* The regulated bingo code (VP-DRAW, venueplay-backend/worker/vp-draw.js) and the hash of its manifest
    (tools/regulated-manifest.json). Both on /health. tools/regulated.py writes this line; never by hand. */
 const VP_DRAW_MANIFEST = '5a38cc075ab78ca7f8454df47914fc862b204b86c0bdd44471bd7a7f1001f244';
@@ -1814,6 +1814,7 @@ async function handleCreateSession(request, env, json) {
     if (b.format) await noteLobbyFormat(env, liveNow[0].id, b.format);
     if (callerAsked !== null) await noteCallerBingo(env, liveNow[0], callerAsked);
     return json({ session_id: liveNow[0].id, join_code: liveNow[0].join_code, tv_pairing_code: liveNow[0].tv_pairing_code, plan_cap: (liveNow[0].plan_cap_at_start != null ? liveNow[0].plan_cap_at_start : null), reused: true,
+                  extra_rate_dollars: OVERAGE_RATE_DOLLARS,   // the bingo console's confirm screen prints this ($2 each), never its own
                   demo: isDemoSession(liveNow[0]), demo_max: isDemoSession(liveNow[0]) ? DEMO_MAX_PLAYERS : undefined });
   }
 
@@ -1876,9 +1877,12 @@ async function handleCreateSession(request, env, json) {
   if (b.format) await noteLobbyFormat(env, session.id, b.format);
   if (callerAsked !== null) await noteCallerBingo(env, session, callerAsked);
 
-  if (wantDemo) return json({ session_id: session.id, join_code: session.join_code, tv_pairing_code: session.tv_pairing_code, plan_cap: (planCap != null ? planCap : null),
+  if (wantDemo) return json({ session_id: session.id, join_code: session.join_code, tv_pairing_code: session.tv_pairing_code, plan_cap: (planCap != null ? planCap : null), extra_rate_dollars: OVERAGE_RATE_DOLLARS,
                               demo: true, demo_max: DEMO_MAX_PLAYERS, demo_questions: DEMO_QUESTIONS, demo_seconds: DEMO_SECONDS });
-  return json({ session_id: session.id, join_code: session.join_code, tv_pairing_code: session.tv_pairing_code, plan_cap: (planCap != null ? planCap : null) });
+  /* extra_rate_dollars: the per-player price the bingo console's confirm screen prints ("$2 each, charged tonight"), the
+     one figure the charge uses (OVERAGE_RATE_DOLLARS), as the 402 hands trivia and musical bingo (main 1157 (2), 5 Dec 2026). */
+  return json({ session_id: session.id, join_code: session.join_code, tv_pairing_code: session.tv_pairing_code, plan_cap: (planCap != null ? planCap : null),
+               extra_rate_dollars: OVERAGE_RATE_DOLLARS });
 }
 
 /* ------------------------------ POST /join ------------------------------
