@@ -57,6 +57,7 @@ function fakeStripe(env, path) {
 var json = function (b, st) { return { status: st || 200, body: b }; };
 var DETAIL = new Function('vpaRequireAdmin', 'vpaSelect', 'vpbStripeGet', 'vpaTimezoneFromPostcode', 'vpaSelectAll', 'vpaPatch', 'vpaInsert', 'VPA_NOT_DEMO', 'VPA_NOT_PLAYED', 'VPA_OVERAGE_CENTS',
   lift(WSRC, 'vpaFmtDate') + '\n' + lift(WSRC, 'vpaLocalWeekday') + '\n' +
+  lift(WSRC, 'vpaLocalDate') + '\n' + lift(WSRC, 'vpaLocalDateWords') + '\n' + lift(WSRC, 'vpaLastNightTs') + '\n' +
   lift(WSRC, 'vpaTenureWords') + '\n' + lift(WSRC, 'vpaTenureMonths') + '\n' + lift(WSRC, 'vpaTenureExact') + '\n' + lift(WSRC, 'vpaCardBilling') + '\n' +
   'async ' + lift(WSRC, 'vpaVenueStats') + '\nasync ' + lift(WSRC, 'vpaHandleVenueDetail') + '\nreturn vpaHandleVenueDetail;');
 function noWrite(name) { return function () { writes.push(name); return Promise.resolve(null); }; }
@@ -88,6 +89,18 @@ check('a subscription Stripe cannot find: ends is null', e && e.ends === null, e
 check('the route wrote nothing in any of these', writes.length === 0, writes);
 var full = (function () { seed(true, { id: 'sub_1', status: 'trialing', cancel_at_period_end: true, cancel_at: NORTHCOTT_END, items: { data: [{ price: { unit_amount: 300, id: 'p' } }] } }); return call(''); })();
 check('the full card still says the same last day (last_day), so the card and the badge agree', full && full.last_day && full.last_day.date === '26 December 2026', full && full.last_day);
+/* Sun 6 v3 (5 Dec 2026): the time-zone work (INBOX 1077) names every last day from the venue's last NIGHT on its own clock.
+   An end at 00:00 Brisbane (Sat 12 Dec, 1am Sydney) is switched off at 3am that morning, so the last night is Friday 11 December:
+   the last-day email and the card say so, and the badge must not say 12 December. */
+var MIDNIGHT_END = 1796997600;             // 2026-12-11T14:00:00Z = Sat 12 Dec 00:00 Brisbane
+seed(true, { id: 'sub_1', status: 'active', cancel_at_period_end: true, cancel_at: MIDNIGHT_END, items: { data: [{ current_period_end: MIDNIGHT_END, price: { unit_amount: 300, id: 'p' } }] } });
+var mid = call('&billing_only=1');
+check('an end at 00:00 Brisbane: ends names the last NIGHT, Friday 11 December 2026 (the venue\'s clock), not the 12th',
+  mid && mid.ends && mid.ends.date === '11 December 2026' && mid.ends.day === 'Friday' && mid.ends.at === MIDNIGHT_END, mid && mid.ends);
+var midFull = call('');
+check('...and the badge date and day equal the full card\'s last_day (one rule for HQ, the card and the last-day email)',
+  mid && mid.ends && midFull && midFull.last_day && mid.ends.date === midFull.last_day.date && mid.ends.day === midFull.last_day.day,
+  [mid && mid.ends, midFull && midFull.last_day]);
 
 /* ---- 2. HQ: the badge, the asker, the account table ---- */
 print('');

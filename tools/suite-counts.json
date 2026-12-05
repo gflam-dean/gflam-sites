@@ -1188,7 +1188,7 @@
   "counted_by": "lines"
  },
  "tools/test-hq-cancelled-ends-2dec.js": {
-  "checks": 28,
+  "checks": 30,
   "counted_by": "lines"
  },
  "tools/test-hq-details-390.js": {

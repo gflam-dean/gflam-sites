@@ -36,7 +36,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '5 Dec 2026, 18:54 · 08a2efc5';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '5 Dec 2026, 21:50 · e92ffc75';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -13075,8 +13075,11 @@ async function vpaHandleVenueDetail(request, env, json) {
   /* INBOX 1009 (2 Dec 2026): HQ's list says "Cancelled, ends <date>". A venue that has cancelled keeps status 'active' until its
      last day (Northcott: cancelled 26 Nov in its free month, Stripe cancel_at 26 Dec), so the date is the only honest thing to
      add. ends is set ONLY when the venue has cancel_at_period_end: for anyone else endTs is the date Stripe RENEWS, never an end.
-     The same subscription read as above: no new Stripe call, no write. */
-  const ends = (v.cancel_at_period_end && endTs) ? { at: endTs, date: vpaFmtDate(endTs), day: vpaLocalWeekday(endTs, tz) } : null;
+     The same subscription read as above: no new Stripe call, no write.
+     Sun 6 v3 (5 Dec 2026): the date and day are the venue's last NIGHT on its own clock (vpaLastNightTs + vpaLocalDateWords,
+     review of INBOX 1077), the same rule as last_day below and the last-day email, so the badge never names a later day. */
+  const endsNight = endTs ? vpaLastNightTs(endTs) : 0;
+  const ends = (v.cancel_at_period_end && endTs) ? { at: endTs, date: vpaLocalDateWords(endsNight, tz), day: vpaLocalWeekday(endsNight, tz) } : null;
   if (url.searchParams.get('billing_only') === '1') return json({ ok: true, venue: { id: v.id }, billing: billing, ends: ends });
   const stats = await vpaVenueStats(env, venueId, tz).catch(() => null);
   const months = vpaTenureMonths(v.created_at, endTs ? endTs * 1000 : null);

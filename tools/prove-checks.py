@@ -44136,6 +44136,11 @@ MUTATIONS = [
      "(va?(isCancelling(v)?stateBadgeFor(v):'<span class=\"badge live\">Active</span>')",
      "(va?('<span class=\"badge live\">Active</span>')",
      'a cancelled venue inside an account reads Active in the account table'),
+    # ---- Sun 6 v3 (5 Dec 2026): the badge date follows the last-night rule (INBOX 1077), same as last_day and the email ----
+    ('test-hq-cancelled-ends-2dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "date: vpaLocalDateWords(endsNight, tz), day: vpaLocalWeekday(endsNight, tz) } : null;",
+     "date: vpaFmtDate(endTs), day: vpaLocalWeekday(endTs, tz) } : null;",
+     "HQ's badge names the day Stripe ends (Brisbane date) instead of the venue's last night, so it says a later day than the last-day email"),
 ]
 
 
