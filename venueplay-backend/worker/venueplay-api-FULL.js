@@ -670,6 +670,7 @@ export default {
       if (request.method === 'GET'  && path === '/admin/venue-compliance' && typeof vpaHandleVenueCompliance === 'function') return await vpaHandleVenueCompliance(request, env, json);
       if (request.method === 'POST' && path === '/admin/player-find'     && typeof vpaHandlePlayerFind === 'function')   return await vpaHandlePlayerFind(request, env, json);
       if (request.method === 'POST' && path === '/admin/player-remove'   && typeof vpaHandlePlayerRemove === 'function') return await vpaHandlePlayerRemove(request, env, json);
+      if (request.method === 'POST' && path === '/admin/player-delete'   && typeof vpaHandlePlayerDelete === 'function') return await vpaHandlePlayerDelete(request, env, json);
       if (request.method === 'GET'  && path === '/admin/optin-export'    && typeof vpaHandleAdminOptinExport === 'function') return await vpaHandleAdminOptinExport(request, env, json);
       if (request.method === 'GET'  && path === '/admin/venue-marketing-export' && typeof vpaHandleVenueMarketingExport === 'function') return await vpaHandleVenueMarketingExport(request, env, json);
       if (request.method === 'POST' && path === '/admin/optin-approve'   && typeof vpaHandleOptinApprove === 'function')   return await vpaHandleOptinApprove(request, env, json);
@@ -13303,6 +13304,21 @@ async function vpaHandlePlayerRemove(request, env, json) {
     for (let i = 0; i < v.capture_ids.length; i += 80) {
       await vpaPatch(env, 'vp_captures', 'id=in.(' + v.capture_ids.slice(i, i + 80).map(encodeURIComponent).join(',') + ')', BLANK);
     }
+    const emailed = await vpaTellVenuePersonRemoved(env, v, pq);
+    await vpaAudit(env, actor, 'player_removed', 'venue:' + v.venue_id, {
+      who: pq.masked, records: v.player_ids.length + v.capture_ids.length,
+      venue_had_downloaded: !!v.downloaded_at, venue_emailed: emailed }).catch(() => {});
+    done.push({ venue_id: v.venue_id, venue_name: v.venue_name, records: v.player_ids.length + v.capture_ids.length,
+                venue_had_downloaded: !!v.downloaded_at, venue_emailed: emailed });
+  }
+  return json({ ok: true, removed: done.reduce((n, d) => n + d.records, 0), venues: done, date_of_birth_blanked: dobRows });
+}
+
+/* A VENUE THAT DOWNLOADED ITS LIST SINCE THE PERSON OPTED IN IS TOLD (privacy page: "where the venue has already
+   downloaded a copy, we tell the venue"). One copy, used by Remove a player (above) and Delete a player
+   (/admin/player-delete, row 624). v is one vpaFindPerson venue; answers null (no download since the opt-in),
+   'sent', 'failed' or 'no address'. */
+async function vpaTellVenuePersonRemoved(env, v, pq) {
     let emailed = null;
     if (v.downloaded_at && v.founding_id) {
       const acct = await vpaSelect(env, 'venueplay_founding', 'id=eq.' + encodeURIComponent(v.founding_id) + '&select=contact_email,contact_name&limit=1');
@@ -13335,13 +13351,166 @@ async function vpaHandlePlayerRemove(request, env, json) {
         }
       } else { emailed = 'no address'; }
     }
-    await vpaAudit(env, actor, 'player_removed', 'venue:' + v.venue_id, {
-      who: pq.masked, records: v.player_ids.length + v.capture_ids.length,
-      venue_had_downloaded: !!v.downloaded_at, venue_emailed: emailed }).catch(() => {});
-    done.push({ venue_id: v.venue_id, venue_name: v.venue_name, records: v.player_ids.length + v.capture_ids.length,
-                venue_had_downloaded: !!v.downloaded_at, venue_emailed: emailed });
+    return emailed;
+}
+
+/* ------------------------------------------------------------------------------------------
+   DELETE A PLAYER ON REQUEST: THEIR PROFILE AND THEIR NAME ON EVERY VENUE LIST.   POST /admin/player-delete
+   (Jobs sheet row 624; Dean YES 27 Nov 2026, INBOX 923: "player-profile delete tool + blank from venue lists").
+   { phone, reason, step: 'preview' }            READ ONLY. What would change, per venue, what is kept and why, and a
+                                                 token (the database's fingerprint of every row id it would change).
+   { phone, reason, step: 'confirm', token }     THE DELETE: migration 253's vp_player_delete, ONE transaction that
+                                                 refuses when anything changed since the preview (the token no longer
+                                                 matches), or when the player is in a game that is on now; it deletes
+                                                 the venueplay profile, consents, number changes and Coaster contact,
+                                                 blanks every venue player and sign-up row (rows kept, name 'Player',
+                                                 so scores and the billed head count stay), deletes entrants of drawn
+                                                 or archived purchase raffles, reads back inside the transaction and
+                                                 writes a vp_profile_deletions line (counts only).
+   Then each venue that downloaded its list since the player opted in is emailed (vpaTellVenuePersonRemoved, the same
+   email as Remove a player), and one HQ audit line is written: counts only, never the number, its last digits, a hash,
+   a name or a venue.
+   - HQ OWNER ONLY: it cannot be undone (migration 216's rule; accounts, support, staff and venue logins are refused).
+   - Every refusal before the database says "Nothing was changed" and IS before any write. Once the delete call has
+     gone (a dropped connection, a gateway error, an answer that does not read) the answer is "could not confirm",
+     never "Nothing was changed": a second preview shows what is left.
+   - The number is read the way the join screen reads it (vpaPlayerNormMobile = game.js praffleNormPhone) and is never
+     sent back, logged, or put in an error or the audit.
+   - 20 an hour per HQ login (helpLimit): a preview and a delete are two.
+   Before migration 253 runs the functions are not there: "not set up yet", nothing changed. */
+const VPA_PLAYER_DELETE_REASONS = ['player_request', 'carer_request', 'legal_request', 'test'];
+const VPA_PLAYER_DELETE_PER_HOUR = 20;
+const VPA_PLAYER_DELETE_UNCONFIRMED = 'We could not confirm the delete. It may already be done. Look them up again: whatever it still finds is what is left, and a second delete is safe.';
+function vpaPlayerNormMobile(raw) {
+  let d = String(raw == null ? '' : raw).replace(/[\s\-().]/g, '');
+  if (/^\+614\d{8}$/.test(d)) return d;
+  d = d.replace(/^\+/, '');
+  if (!/^\d+$/.test(d)) return null;
+  if (/^614\d{8}$/.test(d)) return '+' + d;
+  if (/^04\d{8}$/.test(d)) return '+61' + d.slice(1);
+  if (/^4\d{8}$/.test(d)) return '+61' + d;
+  return null;
+}
+function vpaPdWhole(n) { n = Math.floor(Number(n) || 0); return n > 0 ? n : 0; }
+/* ONLY these fields of the database's answer ever leave the Worker, whatever else a row carries. */
+function vpaPlayerDeleteCounts(out) {
+  out = out || {};
+  const c = {};
+  ['profiles', 'consents', 'number_changes', 'coaster_contacts', 'coaster_plays', 'players', 'signups', 'raffle_entrants',
+   'in_play', 'raffles_open', 'members', 'winner_names', 'old_optins'].forEach((k) => { c[k] = vpaPdWhole(out[k]); });
+  c.venues = (Array.isArray(out.venues) ? out.venues : []).slice(0, 500).map((r) => {
+    r = r || {};
+    return { venue_id: VPA_UUID_RE.test(String(r.venue_id || '')) ? String(r.venue_id).toLowerCase() : null,
+             venue: String(r.venue == null ? '' : r.venue).slice(0, 120),
+             players: vpaPdWhole(r.players), signups: vpaPdWhole(r.signups), raffles: vpaPdWhole(r.raffles),
+             raffles_open: vpaPdWhole(r.raffles_open), members: vpaPdWhole(r.members) };
+  }).filter((r) => r.players + r.signups + r.raffles + r.raffles_open + r.members > 0);
+  c.found = ['profiles', 'consents', 'number_changes', 'coaster_contacts', 'coaster_plays', 'players', 'signups', 'raffle_entrants']
+    .some((k) => c[k] > 0);
+  return c;
+}
+/* What stays, and why, in plain words (privacy page: "apart from anything we must keep by law"). */
+function vpaPlayerDeleteKept(c) {
+  const k = [];
+  const n = (x, one, many) => x + ' ' + (x === 1 ? one : many);
+  if (c.raffles_open) k.push(n(c.raffles_open, 'entry', 'entries') + ' in a purchase raffle that is still open: kept until that raffle is drawn, because the venue cannot change who is in it now. Delete again after the draw.');
+  if (c.members) k.push(n(c.members, 'row', 'rows') + ' on a club\'s own members list: kept, it is the club\'s list. The player asks the club.');
+  if (c.winner_names) k.push(n(c.winner_names, 'winner name', 'winner names') + ' on a past raffle or members draw: kept as the record of the prize.');
+  if (c.old_optins) k.push(n(c.old_optins, 'row', 'rows') + ' on the old opt-in list: kept, this does not clear that list yet.');
+  k.push('The help desk ticket that asked: kept as our record of the request.');
+  return k;
+}
+async function vpaPlayerDeleteRpc(env, fn, args) {
+  return fetch(env.SUPABASE_URL + '/rest/v1/rpc/' + fn, { method: 'POST', headers: vpaHeaders(env), body: JSON.stringify(args) });
+}
+async function vpaHandlePlayerDelete(request, env, json) {
+  const actor = await vpaRequireAdmin(request, env, ['owner']);
+  if (actor.error) return json({ error: actor.error }, actor.status);
+  const _b = await vpaBody(request, json);
+  if (!_b.ok) return _b.res;
+  const b = _b.body || {};
+  const step = b.step === 'preview' || b.step === 'confirm' ? b.step : null;
+  if (!step) return json({ error: 'Look them up first (step preview), then confirm. Nothing was changed.' }, 400);
+  const reason = String(b.reason == null ? '' : b.reason).trim();
+  if (VPA_PLAYER_DELETE_REASONS.indexOf(reason) === -1) return json({ error: 'Pick a reason from the list. Nothing was changed.' }, 400);
+  const mobile = vpaPlayerNormMobile(b.phone);
+  if (!mobile) return json({ error: 'That is not an Australian mobile number. Nothing was changed.' }, 400);
+  const token = String(b.token == null ? '' : b.token);
+  if (step === 'confirm' && !/^[0-9a-f]{32}$/.test(token)) return json({ error: 'Look them up first, then delete from what it shows. Nothing was changed.' }, 400);
+  if (!(await helpLimit(env, 'player-delete:' + actor.actorId, VPA_PLAYER_DELETE_PER_HOUR, 3600))) {
+    return json({ error: 'That is a lot of player deletes in an hour. Nothing was changed. Try again later.' }, 429);
   }
-  return json({ ok: true, removed: done.reduce((n, d) => n + d.records, 0), venues: done, date_of_birth_blanked: dobRows });
+  const pq = vpaPersonQuery(mobile);   // the last nine digits: the same match as Remove a player, for the venue emails
+
+  if (step === 'preview') {
+    let res, out;
+    try { res = await vpaPlayerDeleteRpc(env, 'vp_player_delete_preview', { p_mobile: mobile }); }
+    catch (e) { return json({ error: 'Could not look just now. Nothing was changed. Try again in a moment.' }, 503); }
+    if (res.status === 404) return json({ error: 'Deleting a player is not set up yet (database change 253). Nothing was changed.' }, 503);
+    if (!res.ok) return json({ error: 'Could not look just now. Nothing was changed. Try again in a moment.' }, 503);
+    try { out = await res.json(); } catch (e) { out = null; }
+    if (!out || typeof out !== 'object' || out.ok !== true || !/^[0-9a-f]{32}$/.test(String(out.fingerprint || ''))) {
+      return json({ error: 'Could not look just now. Nothing was changed. Try again in a moment.' }, 503);
+    }
+    const c = vpaPlayerDeleteCounts(out);
+    /* Which venues downloaded their list since the player opted in (they get the email after the delete). A failed
+       read is said, not guessed: the delete re-checks before anything is written. */
+    let dl = null;
+    try { dl = {}; (await vpaFindPerson(env, pq)).forEach((v) => { dl[String(v.venue_id).toLowerCase()] = !!(v.downloaded_at && v.founding_id); }); }
+    catch (e) { dl = null; }
+    c.venues.forEach((v) => { v.downloaded = dl ? dl[v.venue_id] === true : null; });
+    return json(Object.assign({ ok: true, step: 'preview', token: String(out.fingerprint), can_delete: c.in_play === 0 }, c,
+                              { kept: vpaPlayerDeleteKept(c) }));
+  }
+
+  /* CONFIRM. The venues to email are read BEFORE the delete (the opt-in dates are blanked by it). A failed read stops
+     here, before any write: the privacy page promises we tell a venue that downloaded the list. */
+  let found;
+  try { found = await vpaFindPerson(env, pq); }
+  catch (e) { return json({ error: 'Could not check which venues downloaded their list. Nothing was changed. Try again in a moment.' }, 503); }
+  let res, out;
+  try {
+    res = await vpaPlayerDeleteRpc(env, 'vp_player_delete', { p_mobile: mobile, p_reason: reason, p_fingerprint: token,
+      p_actor_admin: actor.actorId || null, p_actor_label: actor.label || 'admin' });
+  } catch (e) {
+    return json({ error: VPA_PLAYER_DELETE_UNCONFIRMED, unconfirmed: true }, 502);
+  }
+  if (res.status === 404) return json({ error: 'Deleting a player is not set up yet (database change 253). Nothing was changed.' }, 503);
+  /* A gateway error in front of the database can arrive after the transaction committed (review S3 of 216). */
+  if (res.status >= 502) return json({ error: VPA_PLAYER_DELETE_UNCONFIRMED, unconfirmed: true }, 502);
+  /* Any other refusal is the database's own: the one transaction rolled back (a read back that found something left
+     raises inside it, which undoes every step). */
+  if (!res.ok) return json({ error: 'The delete could not be done. Nothing was changed. Try again.' }, 500);
+  try { out = await res.json(); } catch (e) { out = null; }
+  if (out && typeof out === 'object' && out.ok === false) {
+    const why = String(out.why || '');
+    if (why === 'in_play') return json({ error: 'They are in a game that is on now. Try again after it ends. Nothing was changed.', code: 'in_play' }, 409);
+    if (why === 'changed') return json({ error: 'Something changed since you looked (a new game, sign-up or entry). Look them up again. Nothing was changed.', code: 'changed' }, 409);
+    return json({ error: 'The delete was refused. Nothing was changed.', code: why || 'refused' }, 400);
+  }
+  if (!out || typeof out !== 'object' || out.ok !== true) return json({ error: VPA_PLAYER_DELETE_UNCONFIRMED, unconfirmed: true }, 502);
+  const c = vpaPlayerDeleteCounts(out);
+  /* The venues that downloaded since the opt-in are told, as Remove a player tells them. */
+  const emailed = {};
+  let told = 0, notTold = 0;
+  for (const v of (found || [])) {
+    if (!(v.downloaded_at && v.founding_id)) continue;
+    let e;
+    try { e = await vpaTellVenuePersonRemoved(env, v, pq); } catch (err) { e = 'failed'; }
+    emailed[String(v.venue_id).toLowerCase()] = e;
+    if (e === 'sent') told++; else notTold++;
+  }
+  c.venues.forEach((v) => { v.emailed = emailed[v.venue_id] || null; });
+  const recorded = await vpaAudit(env, actor, 'player_deleted', 'player-delete', {
+    deletion_id: /^[0-9a-f-]{36}$/i.test(String(out.id || '')) ? String(out.id) : null, reason: reason,
+    profiles: c.profiles, consents: c.consents, number_changes: c.number_changes, coaster_contacts: c.coaster_contacts,
+    coaster_plays: c.coaster_plays, players: c.players, signups: c.signups, raffle_entrants: c.raffle_entrants,
+    raffles_open_kept: c.raffles_open, members_kept: c.members, winner_names_kept: c.winner_names,
+    venues: c.venues.length, venues_told: told, venues_not_told: notTold });
+  const warnings = [];
+  if (notTold) warnings.push(notTold + (notTold === 1 ? ' venue that downloaded its list was' : ' venues that downloaded their list were') + ' not emailed. Email them by hand.');
+  if (!recorded) warnings.push('Deleted, but the HQ record did not save. The database line was written.');
+  return json(Object.assign({ ok: true, step: 'done' }, c, { kept: vpaPlayerDeleteKept(c), warning: warnings.length ? warnings.join(' ') : undefined }));
 }
 
 async function vpaHandleOptinApprove(request, env, json) {
