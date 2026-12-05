@@ -253,6 +253,18 @@ ops, say = Fake(clone, rcs={'verify-live.py': 1}, stale_rounds=0), Say()
 rc = L.rollback(ops, say, go=True, root=clone, workers=WORKERS)
 ok('live checks red after the rollback: exit 1 and the INBOX is told', rc == 1 and 'ROLLED BACK but the live checks are red' in io.open(os.environ['VP_LANES_FAULTS']).read())
 
+# 8. (5 Dec 2026, round 2) the rollback lane's Worker step stopping with deploy-worker's exit 4 (bindings LOST) or 5 (not
+# confirmed): the Stop sends the person to the Cloudflare dashboard FIRST, because R5 redeploys the old FILE, which keeps only
+# the bindings still there; never to run the rollback lane again
+for _code in (4, 5):
+    bare, clone, s = fresh()
+    ops, say = Fake(clone, rcs={'deploy-worker.py': _code}, stale_rounds=0), Say()
+    rc = L.rollback(ops, say, go=True, root=clone, workers=WORKERS)
+    t = say.text()
+    ok('R5 stopped by deploy-worker exit %d: exit 1, names the code, the dashboard Deployments FIRST, no "--rollback --go"' % _code,
+       rc == 1 and 'did not go back up (exit %d' % _code in t and 'Deployments > the previous version' in t and 'FIRST' in t
+       and '--rollback --go' not in t.split('did not go back up')[1], t[-400:])
+
 print('\nMIGRATIONS')
 cm = L.classify_migration
 ok('additive: create table, add a nullable column, an index', cm('create table x (a int);\nalter table x add column b text;\ncreate index i on x(a);')[0] == [])
@@ -611,6 +623,31 @@ commit(clone, {'venueplay/tv.html': '<p>urgent 2</p>\n'}, 'u2')
 before = remote(bare)
 rc = L.urgent(ops, say, 'tv frozen', go=True, root=clone, **KW)
 ok('a red server suite stops the urgent lane before the push', rc == 1 and remote(bare) == before)
+
+# (5 Dec 2026, round 2) U6: what the Stop tells a person depends on deploy-worker's exit code
+for _code, _want, _not in ((4, ('LOST bindings', 'FIRST', 'Deployments > the previous version', 'a redeploy of the old file cannot',
+                                 'Then roll back the release: python3 tools/release.py --rollback --go'), ()),
+                           (5, ('bindings in the Cloudflare dashboard FIRST', 'if any are missing, roll it back there',
+                                'Then roll back the release: python3 tools/release.py --rollback --go'), ('LOST bindings',)),
+                           (1, ('Roll back: python3 tools/release.py --rollback --go',), ('dashboard',))):
+    bare, clone, s = fresh()
+    commit(clone, {GAME: worker('e%de%de%de%d' % (_code, _code, _code, _code), 'play(); fixFreeze()')}, 'game fix %d' % _code)
+    ops, say = Fake(clone, rcs={'deploy-worker.py': _code}, stale_rounds=0), Say()
+    rc = L.urgent(ops, say, 'trivia frozen at question 3', go=True, root=clone, **KW)
+    t = say.text()
+    tail = t.split('did not deploy cleanly')[1] if 'did not deploy cleanly' in t else ''
+    ok('U6 stopped by deploy-worker exit %d: exit 1, names the code, and says %s' % (_code, ' / '.join(_want)),
+       rc == 1 and ('(exit %d' % _code) in tail and all(w in tail for w in _want) and not any(n in tail for n in _not), t[-500:])
+
+# the advice itself, every code (release.py step 2 prints the same function)
+A = L.dw_stop_advice
+ok('advice, exit 4: dashboard Deployments FIRST, then the lane; in the rollback lane, no lane line',
+   'Deployments > the previous version' in A(4, 'venueplay-game') and 'FIRST' in A(4, 'venueplay-game')
+   and A(4, 'venueplay-game').endswith('--rollback --go') and '--rollback' not in A(4, 'venueplay-game', in_rollback=True))
+ok('advice, exit 5 and a code the tool does not use (9, None): check the bindings in the dashboard FIRST (fail closed)',
+   all('dashboard FIRST' in A(c, 'w') and 'if any are missing' in A(c, 'w') for c in (5, 9, None)))
+ok('advice, exit 1, 2, 3: the lane rollback only, no dashboard; nothing extra inside the rollback lane',
+   all(A(c, 'w') == 'Roll back: python3 tools/release.py --rollback --go' and A(c, 'w', in_rollback=True) == '' for c in (1, 2, 3)))
 
 print('\nAFTER-GATE')
 bare, clone, s = fresh()

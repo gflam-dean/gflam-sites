@@ -550,7 +550,8 @@ def main():
     if readback != 'ok':
         print(f"WARNING: upload done ({'the Worker now runs the new build, /health shows ' + stamp if ok else '/health has NOT yet shown the new build ' + stamp}) "
               f'but the binding read-back FAILED ({why}): cannot confirm bindings: check the dashboard '
-              f'(Workers > {name} > Settings > Variables and Secrets) before anything else.')
+              f'(Workers > {name} > Settings > Variables and Secrets) before anything else; if any are missing, roll back '
+              f'in Workers > {name} > Deployments > the previous version (a redeploy of the old file cannot bring them back).')
         print(f'EXIT {EXIT_UNCONFIRMED} (UPLOADED, bindings not confirmed)')
         sys.exit(EXIT_UNCONFIRMED)
     print('DEPLOYED and proved by /health' if ok else 'UPLOADED but /health has not confirmed the build; do not trust it yet')

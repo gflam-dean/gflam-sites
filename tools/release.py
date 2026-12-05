@@ -106,6 +106,17 @@ def dw_exit_meaning(rc):
         return 'exit %r: treat it as UPLOADED and not confirmed' % (rc,)
 
 
+def dw_stop_advice(rc, worker):
+    """The next step after deploy-worker.py stopped (release-lanes.dw_stop_advice, the one copy). If the lanes file
+    cannot be read, the worst case: the dashboard first."""
+    try:
+        return lanes().dw_stop_advice(rc, worker)
+    except Exception:
+        return ('check %s in the Cloudflare dashboard FIRST (Workers > %s > Settings > Variables and Secrets); if any binding '
+                'is missing, roll it back there (Deployments > the previous version). Then: python3 tools/release.py --rollback --go'
+                % (worker, worker))
+
+
 def remote_main():
     """What origin's main points at RIGHT NOW, asked of the remote, not of the local origin/main copy."""
     r = sh(['git', 'ls-remote', 'origin', 'refs/heads/main'])
@@ -293,8 +304,8 @@ def main():
     for w in workers:
         r = subprocess.run([PY, 'tools/deploy-worker.py', '--live', LIVE_WORKERS[w], w], cwd=ROOT)
         if r.returncode != 0:
-            stop('%s did not deploy cleanly (exit %s: %s). Nothing after this is safe to assume.'
-                 % (w, r.returncode, dw_exit_meaning(r.returncode)))
+            stop('%s did not deploy cleanly (exit %s: %s). Nothing after this is safe to assume. %s'
+                 % (w, r.returncode, dw_exit_meaning(r.returncode), dw_stop_advice(r.returncode, LIVE_WORKERS[w])))
 
     step(3, 'wait until Cloudflare Pages serves every changed file')
     if served:

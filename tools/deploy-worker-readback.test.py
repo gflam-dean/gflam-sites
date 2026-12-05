@@ -215,6 +215,8 @@ try:
     f = Fake(['500'], health_stamp=STAMP)
     code, out, sleeps = run(f)
     ok('500 x3: /health shows the new build and the WARNING says so', code == 5 and 'the Worker now runs the new build, /health shows ' + STAMP in out)
+    ok('500 x3: the WARNING says if any are missing, roll back in Deployments (an old-file redeploy cannot bring them back)',
+       'if any are missing, roll back' in out and 'Deployments > the previous version' in out and 'cannot bring them back' in out)
     f = Fake(['500'], health_stamp=None)
     code, out, sleeps = run(f, health_wait=0.05)
     ok('500 x3 and /health not on the new build: still EXIT 5, and says /health has NOT yet shown it', code == 5 and '/health has NOT yet shown the new build' in out, last(out))
@@ -263,6 +265,25 @@ try:
     ok('the PUT carries keep_bindings for every kept type and the file as it is on disk',
        b'"keep_bindings"' in PUT_OK and b'kv_namespace' in PUT_OK and WFILE.read_bytes() in PUT_OK)
     ok('the tool never re-uploads on a retry (at most one PUT in every run above)', len(PUTS) > 10 and max(PUTS) == 1, PUTS)
+    # Round 2 (review NIT 3): the PUT against a FIXED expected shape, not only the same across outcomes, so a change to
+    # what is uploaded (a compatibility flag, a binding, a migration) turns this red.
+    parts = [x for x in PUT_OK.split(b'--vpB') if x.strip() not in (b'', b'--', b'--\r\n')]
+    heads = [x.split(b'\r\n\r\n', 1)[0].strip() for x in parts]
+    ok('the PUT is exactly two parts: metadata.json (application/json) then worker.js (javascript+module)',
+       heads == [b'Content-Disposition: form-data; name="metadata"; filename="metadata.json"\r\nContent-Type: application/json',
+                 b'Content-Disposition: form-data; name="worker.js"; filename="worker.js"\r\nContent-Type: application/javascript+module'], heads)
+    meta_raw = parts[0].split(b'\r\n\r\n', 1)[1][:-2] if parts else b''
+    try:
+        meta = json.loads(meta_raw)
+    except Exception:
+        meta = None
+    WANT_META = {'main_module': 'worker.js', 'compatibility_date': '2026-01-01', 'compatibility_flags': [],
+                 'keep_bindings': ['kv_namespace', 'plain_text', 'secret_text']}
+    ok('the metadata is exactly main_module, compatibility_date (kept from the Worker), compatibility_flags [] and '
+       'keep_bindings [kv_namespace, plain_text, secret_text]; no bindings, no migrations', meta == WANT_META, meta)
+    ok('the metadata is byte for byte json.dumps of that (%d bytes)' % len(json.dumps(WANT_META)), meta_raw == json.dumps(WANT_META).encode(), meta_raw)
+    ok('the worker part is the file on disk, whole, and nothing after it but the closing boundary',
+       len(parts) == 2 and parts[1].split(b'\r\n\r\n', 1)[1] == WFILE.read_bytes() + b'\r\n')
 
     print('\n7. callers read the exit code fail closed')
     ok('exit_meaning: 4 and 5 say UPLOADED, 1 says nothing was uploaded',
@@ -276,6 +297,10 @@ try:
        lsrc.count('if rc != 0:\n                raise Stop(') >= 2 and 'dw_exit_meaning(rc, wt)' in lsrc and 'dw_exit_meaning(rc, root)' in lsrc)
     rel = load('release_for_readback', os.path.join(TOOLS, 'release.py'))
     ok('release.py reads 5 as UPLOADED through deploy-worker\'s own table', 'UPLOADED' in rel.dw_exit_meaning(5) and 'UPLOADED' in rel.dw_exit_meaning(42))
+    ok('release.py step 2 prints the next step for the code (the lanes\' one function): 4 = the dashboard Deployments FIRST',
+       'dw_stop_advice(r.returncode, LIVE_WORKERS[w])' in rsrc and 'Deployments > the previous version' in rel.dw_stop_advice(4, 'venueplay-api')
+       and 'FIRST' in rel.dw_stop_advice(4, 'venueplay-api') and 'dashboard FIRST' in rel.dw_stop_advice(5, 'venueplay-api')
+       and rel.dw_stop_advice(1, 'venueplay-api') == 'Roll back: python3 tools/release.py --rollback --go')
 
     print('\n8. this suite stays out of the Worker fast gate')
     ok('deploy-worker\'s fast gate does not pick this suite for the SMS Worker',
