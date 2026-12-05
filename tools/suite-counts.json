@@ -288,7 +288,7 @@
   "counted_by": "lines"
  },
  "tools/gate-labels-early.test.py": {
-  "checks": 13,
+  "checks": 15,
   "counted_by": "lines"
  },
  "tools/gate-record.test.py": {

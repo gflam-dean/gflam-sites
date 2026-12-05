@@ -756,10 +756,19 @@ def local_checks(which):
     with the load at the time, and the summary prints a one-line FLAKES tally. A suite that fails
     twice is red, exactly as before. Nothing under jsc is ever retried."""
     # tools/staging/*.test.py too (13 Nov 2026, INBOX 357B): the test-database scripts' offline suites live in their own folder.
+    # venueplay-backend/tools/*.test.py too (5 Dec 2026, A5 full check R2/R3): check-data-payers.test.py (1 Dec, the
+    # data gate's third payer) sat there, offline and pinned in suite-counts and gate-labels, and nothing here ran it,
+    # so the gate said "left unrun" and "label missing". A suite there named in RUN_BY_HAND (the live purge test beside
+    # it) is still never run: the excuse is the decision. tools/ keeps its rule (every suite there runs, excuse or not).
+    _vbt = os.path.join(ROOT, 'venueplay-backend', 'tools')
     for _rel in ([os.path.join('tools', f) for f in sorted(os.listdir(os.path.join(ROOT, 'tools')))]
-                 + [os.path.join('tools', 'staging', f) for f in sorted(os.listdir(os.path.join(ROOT, 'tools', 'staging')))]):
+                 + [os.path.join('tools', 'staging', f) for f in sorted(os.listdir(os.path.join(ROOT, 'tools', 'staging')))]
+                 + [os.path.join('venueplay-backend', 'tools', f)
+                    for f in (sorted(os.listdir(_vbt)) if os.path.isdir(_vbt) else [])]):
         f = os.path.basename(_rel)
         if not f.endswith('.test.py'):
+            continue
+        if _rel.startswith('venueplay-backend') and f in RUN_BY_HAND:
             continue
         p = os.path.join(ROOT, _rel)
         chrome = gatelib.uses_chrome(p)

@@ -53,6 +53,15 @@ ok('a tools/staging suite that is not pinned is red', E.unpinned_suites(t) == ['
 t = tree('hand', ['a.test.py', 'purge.test.py'], ['a.test.py'], hand=['purge.test.py'])
 ok('a RUN_BY_HAND suite inside tools/ IS asked for (the gate runs and labels it, as it does every tools/*.test.py)', E.unpinned_suites(t) == ['purge.test.py'], E.unpinned_suites(t))
 
+# venueplay-backend/tools/*.test.py (5 Dec 2026, A5 R2/R3): the gate runs and labels them, less a RUN_BY_HAND name there.
+t = tree('backend', ['a.test.py'], ['a.test.py'], hand=['purge.test.py'])
+os.makedirs(os.path.join(t, 'venueplay-backend', 'tools'))
+for s in ('payers.test.py', 'purge.test.py', 'helper.py'):
+    io.open(os.path.join(t, 'venueplay-backend', 'tools', s), 'w').write('# suite\n')
+ok('a venueplay-backend/tools suite that is not pinned is red, named alone', E.unpinned_suites(t) == ['payers.test.py'], E.unpinned_suites(t))
+io.open(os.path.join(t, 'tools', 'gate-labels.json'), 'w').write(json.dumps({'labels': ['a.test.py', 'payers.test.py']}))
+ok('pinned, it is green; the RUN_BY_HAND suite beside it is never asked for (the gate does not run it there)', E.unpinned_suites(t) == [], E.unpinned_suites(t))
+
 t = tree('noledger', S, None)
 good, lines = E.report(t)
 ok('no ledger refuses (never "nothing pinned" read as green)', not good and lines[0].startswith('REFUSED'), lines)

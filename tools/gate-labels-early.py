@@ -5,7 +5,7 @@
 Until now a suite added without its label in tools/gate-labels.json was found by the LAST local check of the gate
 (release-check.py labels_ledger, "no gate check was added unseen"), after hours of Chrome, and a release that was
 signed and pushed on the hook's gate had already spent them. A suite's label is its file name: release-check.py runs
-every tools/*.test.py and tools/staging/*.test.py and judges each under ok(<file name>). This lists, by name, every such
+every tools/*.test.py, tools/staging/*.test.py and venueplay-backend/tools/*.test.py (less RUN_BY_HAND there) and judges each under ok(<file name>). This lists, by name, every such
 suite whose file name is not pinned, with the exact fix line. It keeps the existing refusals: labels_ledger still runs
 in the gate and still refuses on a label that disappeared or appeared; this only moves the commonest case first.
 
@@ -44,6 +44,13 @@ def suites_the_gate_runs(root):
             out.update(f for f in os.listdir(d) if f.endswith('.test.py') and os.path.isfile(os.path.join(d, f)))
     # RUN_BY_HAND is NOT subtracted: release-check.py's own loop (suites) runs and labels every tools/*.test.py, as this
     # does (review 23 Nov, SHOULD 3). A hand-run suite is kept outside tools/ (purge-closed-player-data.test.py is).
+    # venueplay-backend/tools/*.test.py too (5 Dec 2026, A5 R2/R3), as the gate's loop now runs them: there, and only
+    # there, a RUN_BY_HAND name is left out, because the gate skips it and so gives it no label.
+    d = os.path.join(root, 'venueplay-backend', 'tools')
+    if os.path.isdir(d):
+        hand = run_by_hand(root)
+        out.update(f for f in os.listdir(d) if f.endswith('.test.py') and os.path.isfile(os.path.join(d, f))
+                   and f not in hand)
     return out
 
 

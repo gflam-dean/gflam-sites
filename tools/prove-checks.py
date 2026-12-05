@@ -5247,6 +5247,15 @@ MUTATIONS = [
      "        raise ValueError('tools/gate-labels.json cannot be read (%s)' % e)",
      "        return set(os.listdir(os.path.join(root, 'tools')))",
      'a missing or broken tools/gate-labels.json reads as every suite pinned'),
+    # 5 Dec 2026 (A5 R2/R3): venueplay-backend/tools/*.test.py, as the gate's loop now runs them, less RUN_BY_HAND there.
+    ('gate-labels-early.test.py', 'tools/gate-labels-early.py',
+     "        out.update(f for f in os.listdir(d) if f.endswith('.test.py') and os.path.isfile(os.path.join(d, f))\n                   and f not in hand)",
+     "        pass",
+     'step 0 forgets venueplay-backend/tools: check-data-payers.test.py could be added unpinned and only the end of the gate would say so'),
+    ('gate-labels-early.test.py', 'tools/gate-labels-early.py',
+     "                   and f not in hand)",
+     "                   )",
+     'step 0 asks for a label for the hand-run purge suite, which the gate never runs, so a correct ledger refuses every release'),
     ('gate-labels-early.test.py', 'tools/release.py',
      "    if not good_labels:\n        stop('\\n'.join(label_lines))",
      "    if False:\n        stop('\\n'.join(label_lines))",
@@ -7139,6 +7148,14 @@ MUTATIONS = [
      '<<COPYTO:tools/orphan.test.js>>', '',
      'a suite is added where nothing sweeps it, so it sits in the repo proving nothing, '
      'which is how ten PartyPlay suites reported 699 passing checks for weeks'),
+
+    # 5 Dec 2026 (queue/tue8-a5-gate-fixes-5dec, A5 full check R2/R3): venueplay-backend/tools/*.test.py is swept.
+    # Without it check-data-payers.test.py (offline, pinned in suite-counts and gate-labels) runs nowhere.
+    ('no suite in this repo is left unrun', 'tools/release-check.py',
+     "                    for f in (sorted(os.listdir(_vbt)) if os.path.isdir(_vbt) else [])]):",
+     "                    for f in []]):",
+     'the suites beside the data tools in venueplay-backend/tools/ are swept by nothing again, so '
+     'check-data-payers.test.py sits in the repo proving nothing and the data gate can forget the third payer'),
 
     # The excuse list is half the check. A name left behind after a rename excuses a suite
     # that no longer exists and hides the one that replaced it.
