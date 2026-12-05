@@ -234,6 +234,32 @@ def load(name, rel, root=ROOT):
     return m
 
 
+def dw_exit_meaning(rc, root=ROOT):
+    """deploy-worker.py's own words for its exit code (5 Dec 2026: 4 and 5 mean UPLOADED). Every non-zero
+    code still stops the lane; this only says which kind of stop. Unreadable tool: the worst case."""
+    try:
+        return load('deploy_worker_exit', 'tools/deploy-worker.py', root).exit_meaning(rc)
+    except Exception:
+        return 'exit %r: treat it as UPLOADED and not confirmed' % (rc,)
+
+
+def dw_stop_advice(rc, worker, in_rollback=False):
+    """What a person does next after deploy-worker.py stopped with exit code rc (round 2, 5 Dec 2026). ONE place:
+    release.py step 2, the rollback lane R5 and the urgent lane U6 all print it. Exit 4 (bindings LOST) and 5 (bindings
+    not confirmed), and any code the tool does not use (fail closed), are rolled back in the Cloudflare dashboard FIRST:
+    the rollback lane redeploys the old FILE with keep_bindings, which keeps only the bindings still there, so it
+    cannot bring a lost binding back, and its own read-back would then say confirmed."""
+    lane = '' if in_rollback else ' Then roll back the release: python3 tools/release.py --rollback --go'
+    if rc == 4:
+        return ('%s LOST bindings in the upload: roll it back in the Cloudflare dashboard FIRST (Workers > %s > Deployments > '
+                'the previous version, which brings its bindings back); a redeploy of the old file cannot.%s' % (worker, worker, lane))
+    if rc in (1, 2, 3):
+        return '' if in_rollback else 'Roll back: python3 tools/release.py --rollback --go'
+    return ('check %s\'s bindings in the Cloudflare dashboard FIRST (Workers > %s > Settings > Variables and Secrets); if any '
+            'are missing, roll it back there (Deployments > the previous version); a redeploy of the old file cannot bring '
+            'them back.%s' % (worker, worker, lane))
+
+
 class Stop(Exception):
     """A lane step that is not true. The lane stops there; nothing after it runs."""
 
@@ -895,7 +921,8 @@ def rollback(ops, say, go=False, to=None, reason='', allow=(), root=ROOT, worker
         for f in wk:
             rc = ops.run([PY, 'tools/deploy-worker.py', '--live', '--emergency=rollback to %s' % target[:8], workers[f], f], wt, say)
             if rc != 0:
-                raise Stop('%s did not go back up (exit %s). Pages are rolling back; the Worker is not. Tell Dean now.' % (f, rc))
+                raise Stop(('%s did not go back up (exit %s: %s). Pages are rolling back; the Worker is not. Tell Dean now. %s'
+                            % (f, rc, dw_exit_meaning(rc, wt), dw_stop_advice(rc, workers[f], in_rollback=True))).strip())
 
         say('\nR6. wait until Pages serves the target\'s files')
         wait_pages(ops, wt, [f for f in served if os.path.isfile(os.path.join(wt, f))], say)
@@ -1054,9 +1081,10 @@ def urgent(ops, say, reason, go=False, root=ROOT, workers=None, chrome=None, mac
         if not wk:
             say('  none')
         for f in wk:
-            if ops.run([PY, 'tools/deploy-worker.py', '--live', workers[f], f], root, say) != 0:
-                raise Stop('%s did not deploy. The push is out; nothing after this is safe to assume. Roll back: '
-                           'python3 tools/release.py --rollback --go' % f)
+            rc = ops.run([PY, 'tools/deploy-worker.py', '--live', workers[f], f], root, say)
+            if rc != 0:
+                raise Stop('%s did not deploy cleanly (exit %s: %s). The push is out; nothing after this is safe to assume. %s'
+                           % (f, rc, dw_exit_meaning(rc, root), dw_stop_advice(rc, workers[f])))
 
         say('\nU7. wait until Pages serves every changed file')
         wait_pages(ops, root, served, say)
