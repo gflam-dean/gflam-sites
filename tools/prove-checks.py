@@ -41527,10 +41527,16 @@ MUTATIONS = [
      '") and put it on the plan."',
      '") and linked it."',
      'the Add a pub words no longer say the pub was put on the plan'),
+    # Q1 (b) (4 Dec, 0fd71cd86): a real host pub is no longer held, so step 7 now pins NO badge and NO section 6 words;
+    # the old (false ? ...) flip could no longer go red. These two flips put the hold back and must go red.
     ('hq-hosts-in-chrome.test.py', 'venueplay/app/vp-hosts-hq.js',
      "(v.held ? ' <span",
-     "(false ? ' <span",
-     'a real host pub waiting for Terms section 6 shows no "Games wait for Terms section 6" badge in HQ'),
+     "(true ? ' <span",
+     'HQ shows "Games wait for Terms section 6" on every host pub, even one that is not held'),
+    ('hq-hosts-in-chrome.test.py', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     'const VPH_SHELL_TERMS_REQUIRED = false;',
+     'const VPH_SHELL_TERMS_REQUIRED = true;',
+     'a real host pub HQ makes is held for Terms section 6 again (Dean Q1 (b) undone)'),
     # fix 1 (review-host-proof-b-1dec F1 to F3): the text capture, the payer words, the unsure ask, the closed hard stop
     ('hq-hosts-in-chrome.test.py', 'venueplay-backend/worker/venueplay-api-FULL.js',
      "  await vphEvent(env, made && made.id, null, 'host_created', { row: vphAuditHost(row), via: 'host-add'",

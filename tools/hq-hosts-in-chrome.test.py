@@ -19,7 +19,9 @@ pipe, the hq_scenario business), signed in as an owner admin, and does what HQ d
   look-alike a pub typed one letter off a PAYING venue at its postcode (Deepwater Hotl / Deepwater Hotel, 4224): the
             look-alike ask is on the page and names Deepwater Hotel; Cancel makes nothing and the red words carry the
             venue id
-  real      a REAL pub: made, and the card shows Real + "Games wait for Terms section 6"
+  real      a REAL pub: made, NOT held (Dean's Q1 (b), 4 Dec, 0fd71cd86: a host pub HQ makes is not held for Terms
+            section 6): the words are exactly the made line + the Hosted by card line, no section 6 words, and the
+            card shows Real with NO "Games wait for Terms section 6" badge
   unsure    the same name as an old row with NO postcode (Old Mill Tavern): the "may be the same pub" ask with its own
             "Yes, make a new one" button; No makes nothing, Yes makes it (confirm_different, exactly true)
   closed    the same name at the same postcode as a CLOSED venue: a hard stop in red, never a second ask
@@ -290,19 +292,24 @@ try:
     ok('...and the red words say it looks like Deepwater Hotel, with its own account and its venue id',
        m and m['red'] and 'Deepwater Hotel' in m['t'] and 'own venueplay account' in m['t'] and hq_scenario.DEEP in m['t'], m)
 
-    print('\n7. A REAL PUB: Real, and its games wait for Terms section 6')
+    print('\n7. A REAL PUB: Real, and NOT held for Terms section 6 (Dean Q1 (b), 4 Dec)')
     shell_form(sid, hid, 'Real Pub C', 'Palm Beach', '4221', 'real')
     click(sid, '[data-vph-act="shell"][data-host="%s"]' % hid)
     asked(sid)
     answer(sid, True)
     S.until(sid, '/Made|Already|exists|Looks/.test((document.querySelector(\'[data-vph-msg="%s"]\')||{}).textContent||"")' % hid, 10)
     m = msg(sid, hid)
-    ok('made, and the words say its games wait for section 6', m and m['t'].startswith('Made Real Pub C') and 'section 6' in m['t'], m)
+    # vp-hosts-hq.js shellDone: "Made " + name + " (" + suburb + ", TV address " + slug + ") and put it on the plan." + brandWords(j.brand)
+    # (+ j.held_words, which the Worker no longer sends for a real shell: VPH_SHELL_TERMS_REQUIRED false, Q1 (b)); the host's
+    # Hosted by card was made with an earlier pub, so brand is "had" (BRAND_WORDS.had).
+    ok('made, not red, and the words are exactly the made line + "they already had one" (no section 6 words: Q1 (b))',
+       m and not m['red'] and m['t'] == 'Made Real Pub C (Palm Beach, TV address real-pub-c) and put it on the plan. Hosted by card: they already had one, left as it is.'
+       and 'section 6' not in m['t'], m)
     defaults()
     refresh(sid)
-    ok('the card shows Real Pub C with Real + "Games wait for Terms section 6"',
-       js(sid, '(function(){var c=document.querySelector(\'[data-vph-host="%s"]\'); if(!c) return false; var h=c.querySelector("[data-vph-vheld]"); '
-               'return !!c.querySelector(\'[data-vph-vtest="real"]\') && !!h && h.textContent === "Games wait for Terms section 6" && /Real Pub C/.test(c.innerText);})()' % hid) is True,
+    ok('the card shows Real Pub C with Real and NO "Games wait for Terms section 6" badge (Q1 (b))',
+       js(sid, '(function(){var c=document.querySelector(\'[data-vph-host="%s"]\'); if(!c) return false; '
+               'return !!c.querySelector(\'[data-vph-vtest="real"]\') && !c.querySelector("[data-vph-vheld]") && !/Games wait for Terms/.test(c.innerText) && /Real Pub C/.test(c.innerText);})()' % hid) is True,
        js(sid, '(document.querySelector(\'[data-vph-host="%s"]\')||{}).innerText||""' % hid))
 
     print('\n7b. THE SAME NAME AS AN OLD ROW WITH NO POSTCODE: the "may be the same pub" ask; No makes nothing, Yes makes it')
