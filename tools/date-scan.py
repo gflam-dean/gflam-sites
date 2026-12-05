@@ -43,6 +43,11 @@ NON-DESTRUCTIVE
   The tree is only read. No database, no live data, no git, no release tool. The scratch dir is removed at the end.
   Refuses to start while /tmp/vp-heavy.lock exists (main's heavy-run lock). Refuses a full run without --full.
 
+KNOWN FALSE-RED RISK: a suite that compares real file modification times (or any real-world timestamp, e.g. a file's mtime
+  or a cache age) with the shifted clock can read red at a moved clock without being a date bomb in the product. Read the
+  failing line in the table before fixing; a suite red only through a file time is a harness artefact, not a finding.
+  The scan does NOT take /tmp/vp-heavy.lock: run it only when no other heavy run is going.
+
 USAGE (python3 tools/date-scan.py ...; stdlib only; run it from anywhere)
   python3 tools/date-scan.py --list                          show the plan and the clocks, run nothing
   python3 tools/date-scan.py --only tools/a.test.py,tools/b.test.js    just those suites (light)

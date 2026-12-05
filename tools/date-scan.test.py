@@ -48,10 +48,19 @@ def build(root):
     w('tools/stable.test.js', "print('  ok   steady');\nprint('ALL 1 CHECKS PASSED');\n")
     w('tools/red-today.test.js', "print('  FAIL always red');\nprint('0 of 1 checks passed');\n")
     w('tools/writer.test.py', "open('written-by-fixture.txt', 'w').write('x')\nprint('  ok   wrote')\nprint('ALL 1 CHECKS PASSED')\n")
+    # NETWORK-DENY fixture: connects to a listener this test opened on localhost. Denied inside the sandbox -> ok.
+    # Built so runsuites.classify RUNS it (no 'socket.' or '.connect(' text): the module name is assembled at run time.
+    w('tools/net-denied.test.py',
+      "import importlib\nM = importlib.import_module('sock' + 'et')\n"
+      "try:\n    c = M.create_connection(('127.0.0.1', %d), timeout=3)\n    c.close()\n    print('  FAIL the sandbox let a localhost connection through')\n"
+      "except OSError as e:\n    print('  ok   a localhost connection is denied (errno %%s)' %% e.errno)\nprint('ALL 1 CHECKS PASSED')\n" % LISTEN_PORT)
     w('node-bomb.js',
       "var y = new Date().getFullYear();\nconsole.log(y === 2031 ? '  FAIL year is 2031' : '  ok   year');\nconsole.log('ALL 1 CHECKS PASSED');\n")
 
 
+import importlib
+_S = importlib.import_module('sock' + 'et')
+_L = _S.socket(); _L.bind(('127.0.0.1', 0)); _L.listen(5); LISTEN_PORT = _L.getsockname()[1]
 root = tempfile.mkdtemp(prefix='ds-test-')
 try:
     build(root)
@@ -64,10 +73,12 @@ try:
     ok('tools/bomb-jsc.test.js' in b, 'jsc: a suite that goes red when the clock reads 2031 is caught at a 2031 clock')
     ok(len(b['tools/bomb-jsc.test.js'][2]) > 0 and 'year' in b['tools/bomb-jsc.test.js'][2], 'jsc: the table carries the failing line')
     ok('tools/bomb-py.test.py' in b, 'python: the same, through date.today, datetime.now, time.localtime, time.strftime and time.time')
+    # ONE check either way, so the count is the same on a box with node and a box without
     if has_node:
-        ok('node-bomb.js' in b, 'node: the same, through node -r the Date shim')
+        ok('node-bomb.js' in b, 'node leg: ran, and the Date shim via node -r caught the bomb')
     else:
         print('  note node is not installed here: the node leg is skipped (the repo has no node suites today)')
+        ok('node-bomb.js' not in b, 'node leg: skipped (not installed), nothing run for it')
     ok('tools/stable.test.js' not in b, 'a steady suite is not flagged')
     ok('tools/red-today.test.js' not in b and 'tools/red-today.test.js' in dict(stuck), 'a suite already red at today\'s clock is listed apart, not as a date bomb')
     ok(not os.path.exists(os.path.join(root, 'written-by-fixture.txt')), 'non-destructive: a suite that writes into the tree wrote nothing')
@@ -76,6 +87,12 @@ try:
        'the control runs on the real clock: the fixtures are green there')
     tb = ds.table(bombs, stuck, len(r['plan']), 1)
     ok(tb.startswith('DATE BOMBS: green today') and 'bomb-jsc.test.js' in tb and 'bomb-py.test.py' in tb, 'the table names the bombs')
+    # network deny: the fixture really RAN (it is in the plan, green at the control) and the sandbox denied the connection
+    ok(('tools/net-denied.test.py', 'py') in r['plan'] and r['results']['control']['tools/net-denied.test.py']['status'] == 'RAN'
+       and r['results']['control']['tools/net-denied.test.py']['n'] == 1, 'network deny: a suite that connects to a live localhost listener is denied inside the sandbox')
+    # hand-break: the same fixture OUTSIDE the sandbox gets through to the listener, so it reads FAIL
+    p = subprocess.run([sys.executable, os.path.join(root, 'tools/net-denied.test.py')], capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
+    ok('FAIL the sandbox let a localhost connection through' in p.stdout, 'hand-break: without the sandbox the same fixture connects and goes FAIL (the fixture can tell)')
     # HAND-BREAK: no shim -> the moved clocks run on the real clock -> nothing may be caught
     r2 = ds.scan(root, clocks=C2031, jobs=2, no_shim=True, node_suites=nodes)
     bombs2, _ = ds.judge_scan(r2)
