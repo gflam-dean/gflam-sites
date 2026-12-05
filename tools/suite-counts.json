@@ -160,7 +160,7 @@
   "counted_by": "lines"
  },
  "tools/audit-a9-hq-length.test.py": {
-  "checks": 44,
+  "checks": 46,
   "counted_by": "lines"
  },
  "tools/billing-words-in-chrome.test.py": {
@@ -2904,7 +2904,7 @@
   "counted_by": "lines"
  },
  "tools/test-hq-menu.js": {
-  "checks": 109,
+  "checks": 118,
   "counted_by": "lines"
  },
  "tools/test-hq-ticket-bar-4dec.js": {

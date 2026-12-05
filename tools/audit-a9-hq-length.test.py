@@ -131,6 +131,16 @@ nav = re.search(r'id="hqNav"[^>]*>(.*?)\n  </div>', src, re.S).group(1)
 want = re.findall(r'<button data-pane="([^"]+)"', nav)
 check('this tree\'s hq.html: every #hqNav tab is read (%d)' % len(want), [t[0] for t in tabs] == want and len(want) >= 10, ([t[0] for t in tabs], want))
 check('this tree\'s hq.html: the All venues pane is found with its actions', any(r['pane'] == 'venues' and r.get('buttons') for r in rows), rows[:1])
+# HQ long notes tidy (Tue 15 row, AUDIT-DRYRUN-5dec A9-1..A9-3): Cancelled, Flagged sign-ups (x2) and Players & privacy were
+# 71, 52, 84 and 50 words above their first action. They now fit; a new long note above an action is red here, by the real grader.
+graded = a9.grade_static(tabs, rows)
+check('this tree\'s hq.html: no note over %d words above any pane\'s first action (no static SHOULD)' % a9.NOTE_WORDS,
+      not [g for g in graded if g['grade'] == 'SHOULD'], [g['why'] for g in graded if g['grade'] == 'SHOULD'])
+TIDIED = (('cancelled', 'Every venue that has cancelled,'), ('privacy', 'Type their whole email or mobile:'),
+          ('flagged', 'Sign-ups with a non-venue email'), ('flagged', 'Automatic (undecided):'))
+seen = [[n for r in rows if r['pane'] == p for n in (r.get('notes') or []) if n['text'].startswith(t)] for p, t in TIDIED]
+check('...and the four tidied notes are each read as a note, in their own pane, at 30 words or fewer (so the pass is not an empty read)',
+      all(len(x) == 1 and x[0]['words'] <= a9.NOTE_WORDS for x in seen), seen)
 
 print('3. THE SNIPPET IS READ ONLY')
 sn = a9.SNIPPET
