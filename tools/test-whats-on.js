@@ -388,5 +388,47 @@ var woMiss = [];
 woAll.forEach(function (l) { woTimes.forEach(function (s) { var ln = woWrap(s, l[2], l[1]); ln.forEach(function (x) { if (!(woEm(x) * l[2] <= l[1])) woMiss.push(l[0] + s + ' (' + x + ' ' + (woEm(x) * l[2]).toFixed(1) + ' > ' + l[1] + ')'); }); if (ln.length > 3) woMiss.push(l[0] + s + ' ' + ln.length + ' lines'); }); });
 ok('by the width model, every time the formatter can make (2pm, 6:30pm, 2pm to 6pm, 11am to 3pm, 7:30pm to late, 11:30am to close, 10:30am to 12:30pm) fits its column or tile in all 9 layouts at the title\'s size, wrapping at spaces (3 lines at most), so the time never makes fit() shrink the wall', woAll.length === 9 && woAll.every(function (l) { return l[2] > 0; }) && !woMiss.length, woMiss.join(' | ') || woAll.map(function (l) { return l[0] + l[2]; }).join(' '));
 
+/* TILES READ AS ONE (5 Dec 2026; the Chrome gate's 'lunatic' scene went red on c1f969df6: at the full three-tile size
+   "Meat raffles and members draw" took 4 lines, "Jag the Joker" 2, and "2pm to 6pm" wrapped so the third title started
+   a line lower). This RUNS the real VPWhatsOn.fit() on a stand-in wall whose words are laid out by a width model: Hanken
+   Grotesk 800 advances per word MEASURED from the real font file (Pillow, 5 Dec 2026; '11am to 3pm' 5.96em matches the
+   5.95em Chrome measured that day), a space 0.26em, greedy wrapping at spaces like Chrome. Tile inner width 23.8cqw (91cqw
+   wall less 2 gaps of 1.4, a third each, less 2.8cqw padding each side); sizes read from the CSS. */
+var woW = { Meat: 2.326, raffles: 2.983, and: 1.688, members: 4.255, draw: 2.308, Pool: 1.988, comp: 2.513, Jag: 1.63, the: 1.486, Joker: 2.672, '2pm': 1.978, to: 0.945, '6pm': 1.978, '7pm': 1.978, '7:30pm': 3.338, '10:30am': 3.876, '12:30pm': 3.898, x: 0.55 };
+var woEmR = function (s) { return s.split(' ').reduce(function (a, w) { return a + (woW[w] !== undefined ? woW[w] : 0.6 * w.length); }, 0) + 0.26 * (s.split(' ').length - 1); };
+var woLines = function (s, px, col) { var out = [], cur = ''; s.split(' ').forEach(function (w) { var t = cur ? cur + ' ' + w : w; if (cur && woEmR(t) * px > col) { out.push(cur); cur = w; } else cur = t; }); out.push(cur); return out; };
+function woFake(n, nights, wallPx) {   // nights: [title, time, line]; a wall of n tiles in one row (n3) or a single tile (n1)
+  var cq = wallPx / 100, inner = (n === 1 ? 85.4 : 23.8) * cq, pre = '.wo-tiles.wo-n' + n + ' ', attrs = {};
+  var size = function (sel) { return parseFloat(woRule(pre + sel)['font-size']) * cq; };
+  var el = function (kind, text, base, lh) { return { kind: kind, text: text, base: base, lh: lh, style: {}, clientWidth: inner, closest: function () { return null; },
+    get px() { return parseFloat(this.style.fontSize) || this.base; },
+    get scrollWidth() { var me = this; return Math.max.apply(null, this.text.split(' ').map(function (w) { return woEmR(w) * me.px; })); },
+    get nLines() { return this.kind === 'day' ? 1 : woLines(this.text, this.px, inner).length; },
+    get offsetHeight() { return this.nLines * this.px * this.lh; } }; };
+  var rows = [], words = [], bs = [], ws = [], ts = [], is = [], ds = [];
+  nights.forEach(function (x) {
+    var row = { offsetTop: 40 }, day = el('day', 'Thursdays', size('.wo-day'), 1.2), tm = el('time', x[1], size('.wo-time'), 1.08), b = el('b', x[0], size('.wo-what b'), 1.1);
+    var w2 = { parentNode: row, style: {}, get offsetHeight() { return day.offsetHeight + 1 * cq + (tm.text ? tm.offsetHeight : 0); } };
+    rows.push(row); ws.push(w2); bs.push(b); ds.push(day); if (x[1]) ts.push(tm);
+    words.push(b); if (x[2]) { var i = el('i', x[2], size('.wo-what i'), 1.25); words.push(i); is.push(i); } if (x[1]) words.push(tm); words.push(day);
+  });
+  var by = { '.wo-what b': bs, '.wo-what i': is, '.wo-time': ts, '.wo-day': ds, '.wo-row > .wo-when2': ws, '.wo-list': [{ offsetHeight: 0 }], '.wo-in': [{ clientHeight: 1e6 }] };
+  var wall = { className: 'wo-wall wo-tiles wo-n' + n, clientWidth: wallPx, clientHeight: wallPx * 0.5625,
+    ownerDocument: { defaultView: { getComputedStyle: function (e) { return { fontSize: e.px + 'px', lineHeight: (e.px * e.lh) + 'px' }; } } },
+    querySelectorAll: function (sel) { return sel.indexOf(',') !== -1 ? words : (by[sel] || []); }, querySelector: function (sel) { return (by[sel] || [])[0] || null; },
+    setAttribute: function (k, v) { attrs[k] = v; }, removeAttribute: function (k) { delete attrs[k]; }, getAttribute: function (k) { return attrs[k]; } };
+  var over = W.fit(wall);
+  return { over: over, s: +attrs['data-wo-s'], tl: bs.map(function (b) { return b.nLines; }), time: ts.map(function (t) { return t.nLines; }), mh: ws.map(function (w) { return w.style.minHeight || ''; }), px: bs[0].px / cq, ws: ws };
+}
+var LUN = [['Pool comp', '7pm', '$10 entry'], ['Meat raffles and members draw', '7:30pm', ''], ['Jag the Joker', '2pm to 6pm', '']];
+var woLun = [1728, 1152].map(function (px) { return woFake(3, LUN, px); });
+ok('THE LUNATIC WALL (the real fit(), 1920x1080 and 1280x720 TVs): "Meat raffles and members draw" on two lines, "Pool comp" and "Jag the Joker" on one, "2pm to 6pm" on one line, the wall shrunk to about 60% and NOT marked too long', woLun.every(function (m) { return !m.over && m.tl.join() === '1,2,1' && m.time.join() === '1,1,1' && m.s <= 0.6 && m.s >= 0.5; }), JSON.stringify(woLun.map(function (m) { return [m.s, m.tl, m.time, m.over]; })));
+var woAl = [1728, 1152].map(function (px) { return woFake(3, [['Pool comp', '7pm', ''], ['Roast', '10:30am to 12:30pm', ''], ['Jag the Joker', '2pm', '']], px); });
+ok('THE TITLES START AT THE SAME HEIGHT: a time that wraps ("10:30am to 12:30pm" on 2 lines) gives every tile on the row the same day-and-time block, so the three titles move down together', woAl.every(function (m) { return m.time[1] >= 2 && m.mh[0] && m.mh[0] === m.mh[1] && m.mh[1] === m.mh[2] && parseFloat(m.mh[0]) === m.ws[1].offsetHeight; }), JSON.stringify(woAl.map(function (m) { return [m.s, m.time, m.mh]; })));
+var woSoft = woFake(3, [[new Array(31).join('xx '), '7pm', ''], ['Pool comp', '7pm', ''], ['Jag the Joker', '7pm', '']], 1728);
+ok('the two-line cap is SOFT: a 60-letter title still on 3+ lines at the floors is NOT marked too long (it cuts nothing; the editor\'s character counts are unchanged)', !woSoft.over && woSoft.tl[0] > 2 && woSoft.s < 0.5, JSON.stringify([woSoft.s, woSoft.tl, woSoft.over]));
+var woOne = woFake(1, [['Meat raffles and members draw with the Lunatic Hotel crew', '7:30pm', '']], 1728);
+ok('one big tile is left as it was: its title takes the lines it needs at the full size (no cap, no block evened)', !woOne.over && woOne.s === 1 && woOne.mh[0] === '', JSON.stringify([woOne.s, woOne.tl, woOne.mh]));
+
 print('\n' + (bad ? bad + ' FAILED, ' + ran + ' run' : 'ALL ' + ran + ' CHECKS PASSED'));
 if (bad) throw new Error(bad + ' failed');

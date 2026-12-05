@@ -392,7 +392,14 @@
      floors below, as a share of the wall's width, so they hold at 1920x1080 and 1280x720). A wall that still does not
      fit at the floors is marked data-wo-over="1" and fit() counts it: the editor says so in words before it can ever
      reach a TV ("This is too long for the TV, try under N characters"). Sizes are written as plain pixels on the words,
-     so an older TV that cannot do container units reads them too. Skips a wall not laid out yet. */
+     so an older TV that cannot do container units reads them too. Skips a wall not laid out yet.
+     TILES READ AS ONE (5 Dec 2026; whats-on-in-chrome 'lunatic', the design review of Lunatic Hotel's real nights, 9 Nov):
+     on a wall of two to five tiles a title takes TWO lines at most, and the titles on a row of tiles start at the same
+     height. tall() asks the same step-down for a title on a third line (so "Meat raffles and members draw" shrinks the
+     wall to two lines, as the big start time used to do by accident before the time took the title's size); it is SOFT:
+     a third line cuts nothing, so at the floors the wall keeps it and is NOT marked too long (the editor's character
+     counts do not change). even() gives every tile on a row the tallest day-and-time block of that row, so a time that
+     wraps ('10:30am to 12:30pm') moves every title on the row down together. One tile (wo-n1) is left as it was. */
   var FLOORS = [[".wo-what b", 1.8], [".wo-what i", 1.3], [".wo-time", 1.8], [".wo-day", 1.2], [".wo-itw b", 1.5], [".wo-itw i", 1.15], [".wo-itt", 1.5], [".wb-title", 1.7], [".wb-when", 1.5]];
   var WORDS = ".wo-what b, .wo-what i, .wo-time, .wo-day, .wo-itw b, .wo-itw i, .wo-itt, .wb-title, .wb-when";
   function spill(wall) {
@@ -417,6 +424,23 @@
     var side = wall.querySelector(".wb-side");
     return list.scrollHeight > list.clientHeight + 1 || (side ? side.scrollHeight > side.clientHeight + 1 : false);
   }
+  function rowTiles(wall) { return / wo-tiles /.test(" " + wall.className + " ") && !/ wo-n1 /.test(" " + wall.className + " "); }
+  function tall(wall) {   // soft: a tile's title on a third line (rowTiles walls only)
+    if (!rowTiles(wall)) return false;
+    var view = (wall.ownerDocument || document).defaultView, bs = wall.querySelectorAll(".wo-what b"), i;
+    for (i = 0; i < bs.length; i++) {
+      var lh = parseFloat(view.getComputedStyle(bs[i]).lineHeight);
+      if (lh > 0 && bs[i].offsetHeight > lh * 2.5) return true;
+    }
+    return false;
+  }
+  function even(wall) {   // every tile on a row: the tallest day-and-time block of that row, so the titles line up
+    if (!rowTiles(wall)) return;
+    var ws = wall.querySelectorAll(".wo-row > .wo-when2"), i, top = {}, t;
+    for (i = 0; i < ws.length; i++) ws[i].style.minHeight = "";
+    for (i = 0; i < ws.length; i++) { t = "r" + ws[i].parentNode.offsetTop; top[t] = Math.max(top[t] || 0, ws[i].offsetHeight); }
+    for (i = 0; i < ws.length; i++) ws[i].style.minHeight = top["r" + ws[i].parentNode.offsetTop] + "px";
+  }
   function fitWall(wall) {
     var els = wall.querySelectorAll(WORDS), i, k, base = [], lo = 0.3;
     if (!wall.clientWidth || !wall.clientHeight || !els.length) return 0;
@@ -429,10 +453,10 @@
       for (i = 0; i < of.length; i++) { var at = Array.prototype.indexOf.call(els, of[i]); if (at !== -1 && base[at] > 0) lo = Math.max(lo, (FLOORS[k][1] * wall.clientWidth / 100) / base[at]); }
     }
     if (lo > 1) lo = 1;
-    function set(sc) { for (var j = 0; j < els.length; j++) if (base[j]) els[j].style.fontSize = (Math.floor(base[j] * sc * 100) / 100) + "px"; }
+    function set(sc) { for (var j = 0; j < els.length; j++) if (base[j]) els[j].style.fontSize = (Math.floor(base[j] * sc * 100) / 100) + "px"; even(wall); }
     var sc = 1;
     set(1);
-    while (spill(wall) && sc > lo + 0.001) { sc = Math.max(lo, sc - 0.025); set(sc); }
+    while ((spill(wall) || tall(wall)) && sc > lo + 0.001) { sc = Math.max(lo, sc - 0.025); set(sc); }
     wall.setAttribute("data-wo-s", String(Math.round(sc * 1000) / 1000));
     if (spill(wall)) { wall.setAttribute("data-wo-over", "1"); return 1; }
     return 0;

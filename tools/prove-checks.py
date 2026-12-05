@@ -28280,6 +28280,21 @@ MUTATIONS = [
     ('test-whats-on.js', 'venueplay/app/vp-whatson-css.js',
      "'.wo-tiles.wo-n3 .wo-what b{font-size:5.2cqw}'", "'.wo-tiles.wo-n3 .wo-what b{font-size:8.6cqw}'",
      'on a three-card slide the title (and so the time) size no longer lets every time fit its tile'),
+    # 5 Dec 2026 (Chrome gate 'lunatic' red on c1f969df6, main 1162): on a wall of 2 to 5 tiles a title takes two lines at
+    # most (soft) and the titles on a row start at the same height. Each hand-broken red on the desk (jsc); UNPROVEN by
+    # prove-checks: owed.
+    ('test-whats-on.js', 'venueplay/app/vp-whatson.js',
+     "while ((spill(wall) || tall(wall)) &&", "while ((spill(wall)) &&",
+     'on a three-tile wall "Meat raffles and members draw" takes four lines again and "Jag the Joker" two'),
+    ('test-whats-on.js', 'venueplay/app/vp-whatson.js',
+     "    if (!rowTiles(wall)) return;\n", "    return;\n",
+     'a time that wraps on one tile pushes only that tile\'s title down: the titles on a row no longer line up'),
+    ('test-whats-on.js', 'venueplay/app/vp-whatson.js',
+     'if (spill(wall)) { wall.setAttribute("data-wo-over"', 'if (spill(wall) || tall(wall)) { wall.setAttribute("data-wo-over"',
+     'a long tile title that only takes a third line is marked too long, so the editor refuses words the TV can show'),
+    ('test-whats-on.js', 'venueplay/app/vp-whatson.js',
+     '&& !/ wo-n1 /.test(" " + wall.className + " ")', '',
+     'one big tile is shrunk for a third title line too, though it has the width'),
     # INBOX 431 (17 Nov 2026): no day ghosted behind the What's on words (Dean disliked it, 14 Nov).
     ('test-whats-on.js', 'venueplay/app/vp-whatson-css.js',
      "    '.wo-tiles.wo-n3 .wo-day{font-size:2.6cqw}',",
