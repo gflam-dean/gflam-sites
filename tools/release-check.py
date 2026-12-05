@@ -549,6 +549,30 @@ def offer_table_source():
     return io.open(p, encoding='utf-8').read() if os.path.isfile(p) else ''
 
 
+def offer_rows_marked_early(src, today):
+    """Every vp-offer.js row marked `ended: true` while its code's month is still running (review of row 659, 5 Dec 2026).
+    A row has no end-date field, so the end is the last day of the month in its code (OFFER-DEC-2026 runs to 31 Dec 2026),
+    read the same way as 'no founding page has outlived its own deadline'. `today` is the gate's date.today(), which on the
+    Mac is the Brisbane date; a timezone-aware datetime is read as Brisbane (UTC+10 all year, no daylight saving), so a
+    test can stand at 31 Dec 23:59 or 1 Jan 00:00 Brisbane. The month's last day is still the month: marked then is early."""
+    import datetime as _dt
+    import calendar as _cal
+    if isinstance(today, _dt.datetime):
+        if today.tzinfo is not None:
+            today = today.astimezone(_dt.timezone(_dt.timedelta(hours=10)))
+        today = today.date()
+    _MON = {m.upper()[:3]: i for i, m in enumerate(_cal.month_name) if m}
+    early = []
+    for m in re.finditer(r"\bcode:\s*'([A-Z]+-([A-Z]{3})-(20\d\d))'[^}\n]*\bended:\s*true\b", src or ''):
+        full, mon, yr = m.groups()
+        if mon not in _MON:
+            continue
+        end = _dt.date(int(yr), _MON[mon], _cal.monthrange(int(yr), _MON[mon])[1])
+        if today <= end:
+            early.append('%s marked ended, its month runs to %s' % (full, end.isoformat()))
+    return early
+
+
 def local_checks(which):
     head('A. Every script parses')
     files = []
@@ -2881,6 +2905,15 @@ def local_checks(which):
        detail=('; '.join(soon[:3]) if soon else 'none close') +
               (('; ended and marked, the page quotes standard: ' + ', '.join(sorted(set(kept)))) if kept else ''),
        why='; '.join(gone[:4]) + '. Update the page AND env.FOUNDING_CODES together')
+
+    # A ROW MARKED ENDED BEFORE ITS MONTH IS OUT (review of row 659, 5 Dec 2026). The gate above only goes red for a month
+    # that is over and NOT marked; a row marked while its month still runs passed in silence. `dec` marked in December sends
+    # /gflam and /coaster to "This offer ended on 31 October" for the rest of the month. The mark is a duty for the 1st of
+    # the next month (Brisbane), never earlier. Same `today` as the gate above. If Dean ever ends an offer early on purpose,
+    # that is his decision: add an explicit opt-out word on the row then, not now.
+    early = offer_rows_marked_early(offer_table_source(), today)
+    ok('no offer row is marked ended before its month is out', not early,
+       why='; '.join(early[:4]) + '. Mark a row ended on or after the 1st of the next month, Brisbane')
 
     # THE PRIVACY PAGE PROMISES PLAYER DATA IS DELETED WITHIN 90 DAYS OF AN ACCOUNT
     # CLOSING, and nothing implements it. The only tables either Worker deletes from are
