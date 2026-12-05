@@ -47,6 +47,7 @@ function venueById(id) { for (var i = 0; i < S.venues.length; i++) if (S.venues[
 eval(lift(HQ, "isArchived"));
 eval(lift(HQ, "isCancelling"));
 eval(HQ.match(/var LEFT_REASONS = [^\n]*/)[0]);   // hasLeft reads it
+eval(lift(HQ, "isFailedCardEnding")); eval(lift(HQ, "isBillOwing")); eval(HQ.match(/var BILL_OWING_WORDS = [^\n]*/)[0]);   // INBOX 1033: hasLeft and the badge read them
 eval(lift(HQ, "hasLeft"));
 eval(lift(HQ, "stateBadgeFor"));
 eval(lift(HQ, "contactActions"));
@@ -112,8 +113,8 @@ pass("an archived venue reads Archived, not Cancelled",
      /Archived/.test(stateBadgeFor(venueById("gone"))));
 pass("archived beats cancelling when a venue is both",
      /Archived/.test(stateBadgeFor({ id: "gone", status: "suspended", suspended_reason: "archived_cancelling" })));
-pass("an unpaid venue still reads Unpaid and not Cancelled",
-     /Unpaid/.test(stateBadgeFor(venueById("suspended"))));
+pass("an unpaid venue reads Paused, bill owing (INBOX 1033; it said Unpaid) and not Cancelled",
+     /Paused, bill owing/.test(stateBadgeFor(venueById("suspended"))) && !/Cancelled/.test(stateBadgeFor(venueById("suspended"))));
 pass("an ordinary venue reads Active", /Active/.test(stateBadgeFor(venueById("quiet"))));
 S.live["quiet"] = true;
 pass("a venue mid-game reads Live now", /Live now/.test(stateBadgeFor(venueById("quiet"))));

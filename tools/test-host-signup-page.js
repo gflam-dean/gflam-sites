@@ -1,0 +1,194 @@
+/* THE HOST SIGN-UP PAGE, RUN AGAINST A FAKE WORKER (INBOX 854/973, 30 Nov 2026; builds/host-signup-design-30nov.md, slice S1).
+   Runs venueplay/app/vp-host-signup.js for real in a small fake browser built from the ids in venueplay/host-signup.html, against
+   a fake billing Worker that answers the contract in the design file (/host-signup/begin, /verify, /resend), and reads the page
+   for the house rules. Run from the repo root:  jsc tools/test-host-signup-page.js */
+var bad = 0, ran = 0;
+function check(n, c, saw) { ran++; if (c) print('  ok   ' + n); else { bad++; print('  FAIL ' + n + (saw !== undefined ? '   saw: ' + String(typeof saw === 'string' ? saw : JSON.stringify(saw)).slice(0, 300) : '')); } }
+function section(t) { print(''); print(t); }
+function rd(p) { try { return readFile(p); } catch (e) { return readFile('../' + p); } }
+var HTML = rd('venueplay/host-signup.html'), JS = rd('venueplay/app/vp-host-signup.js'), HOSTS = rd('venueplay/hosts.html');
+var SITEMAP = rd('venueplay/sitemap.xml'), INDEX = rd('venueplay/index.html'), LLMS = rd('venueplay/llms.txt');
+
+/* ---- a fake browser: one element per id in the page, its hidden attribute as written ---- */
+var EL, POSTS, ANSWER;
+function el(id, tag, hidden) {
+  var e = { id: id, tag: tag, value: '', hidden: hidden, textContent: '', disabled: false, attrs: {}, on: {}, focused: false,
+    classList: { set: {}, add: function (c) { this.set[c] = true; }, remove: function (c) { delete this.set[c]; }, contains: function (c) { return !!this.set[c]; } },
+    addEventListener: function (t, f) { (this.on[t] = this.on[t] || []).push(f); },
+    setAttribute: function (k, v) { this.attrs[k] = String(v); }, getAttribute: function (k) { return k in this.attrs ? this.attrs[k] : null; },
+    focus: function () { for (var k in EL) EL[k].focused = false; this.focused = true; } };
+  return e;
+}
+function fire(id, type) { (EL[id].on[type] || []).forEach(function (f) { f({ preventDefault: function () {}, key: '' }); }); }
+function boot() {
+  EL = {}; POSTS = [];
+  var rx = /<(\w+)\b([^>]*)\bid="([^"]+)"([^>]*)>/g, m;
+  while ((m = rx.exec(HTML))) EL[m[3]] = el(m[3], m[1], /\shidden(\s|>|$)/.test(' ' + m[2] + ' ' + m[4] + ' '));
+  var secHead = el('secHead', 'div', false);
+  var win = { VP_START_API: 'https://api.example', location: { search: '' },
+    document: { readyState: 'complete', head: { appendChild: function () {} }, createElement: function () { return {}; },
+      getElementById: function (id) { return EL[id] || null; }, querySelector: function (s) { return s === '.sec-head' ? secHead : null; },
+      addEventListener: function () {} },
+    fetch: function (u, o) {
+      var path = String(u).replace('https://api.example', ''), body = o && o.body ? JSON.parse(o.body) : null;
+      POSTS.push({ path: path, body: body });
+      var a = (ANSWER ? ANSWER(path, body) : null) || { status: 200, body: {} };
+      if (a.network) return Promise.reject(new Error('offline'));
+      return Promise.resolve({ status: a.status, json: function () { return Promise.resolve(a.body); } });
+    } };
+  win.secHead = secHead;
+  (new Function('root', 'with (root) { (function () {' + JS + '\n}).call(root); }'))(win);
+  return win;
+}
+/* The contract in builds/host-signup-design-30nov.md section 3b, as a fake Worker. */
+function contract(opts) {
+  opts = opts || {};
+  return function (path, b) {
+    if (path === '/help/config?brand=venueplay') return { status: 200, body: {} };
+    if (opts.off) return { status: 503, body: { error: 'Host sign-up is not switched on just yet. Email hello@venueplay.com.au and we\'ll set you up.', off: true } };
+    if (path === '/host-signup/begin') {
+      if (opts.mobileRefused) return { status: 400, body: { error: 'Enter your mobile (04...). We text your code to it.', field: 'mobile' } };
+      return { status: 200, body: { ok: true, start_id: 'aaaaaaaa-0000-4000-8000-000000000001' } };
+    }
+    if (path === '/host-signup/resend') return opts.resendQuiet ? { status: 200, body: { ok: true } } : { status: 200, body: { ok: true, start_id: 'aaaaaaaa-0000-4000-8000-000000000002' } };
+    if (path === '/host-signup/verify') {
+      if (b.code !== '123456') return { status: 400, body: { error: 'That code is not right. Check the text and try again.' } };
+      if (opts.held) return { status: 200, body: { ok: true, outcome: 'held', message: 'Thanks, we\'ll get you set up, usually within a business day.' } };
+      if (opts.already) return { status: 200, body: { ok: true, outcome: 'already', signin_url: '/app/?signin=sms#m=0412345678' } };
+      return { status: 200, body: { ok: true, outcome: 'made', business: 'Rock Trivia', mobile_end: '678', signin_url: opts.evilUrl || '/app/?signin=sms#m=0412345678', ready: { texted: true, emailed: true } } };
+    }
+    return { status: 404, body: {} };
+  };
+}
+function fill(o) { EL.hName.value = o.name; EL.hMobile.value = o.mobile; EL.hBusiness.value = o.business; EL.hEmail.value = o.email; }
+var GOOD = { name: 'Sam Host', mobile: '0412 345 678', business: 'Rock Trivia', email: 'sam@rocktrivia.example' };
+function visible() { return ['hForm', 'hCode', 'hMade', 'hHeld'].filter(function (k) { return !EL[k].hidden; }); }
+async function typeCode(c) { for (var i = 0; i < 6; i++) EL['hc' + (i + 1)].value = c[i] || ''; return await W.VPHostSignup.check(); }
+var W;
+
+async function main() {
+  section('1. The page: the four boxes, the code, the done and held screens, and nothing else to type');
+  W = boot();
+  check('only the form shows at first', JSON.stringify(visible()) === '["hForm"]', visible());
+  check('four boxes: name, mobile, business name, email (no ABN, no postcode, no pub or club, no password)',
+    ['hName', 'hMobile', 'hBusiness', 'hEmail'].every(function (k) { return EL[k] && EL[k].tag === 'input'; }) && !/abn|postcode|password|pub or club/i.test(HTML.replace(/<!--[\s\S]*?-->/g, '')), Object.keys(EL));
+  check('the mobile box is a phone box with autofill', /id="hMobile"[^>]*type="tel"[^>]*autocomplete="tel"/.test(HTML));
+  check('a honeypot box the person never sees, and the bot check slot', /class="st-hp" aria-hidden="true"><label for="hWeb">/.test(HTML) && EL.hTs);
+  check('six code boxes, the first takes the one-time code autofill', [1, 2, 3, 4, 5, 6].every(function (i) { return EL['hc' + i]; }) && /id="hc1"[^>]*autocomplete="one-time-code"/.test(HTML));
+  check('the email box says what it is for and only what is true: the welcome email (nothing in code sends a host a receipt; claims audit S-3, INBOX 1006 item 2)',
+    /<label for="hEmail">Email <span class="st-help">For your welcome email<\/span><\/label>/.test(HTML) && !/receipt/i.test(HTML.replace(/<!--[\s\S]*?-->/g, '') + JS.replace(/\/\*[\s\S]*?\*\//g, '')),
+    (HTML.match(/<label for="hEmail">[^\n]*/) || [''])[0]);
+  check('the Terms and Privacy line is on the form', /By starting you agree to the <a href="\/terms">Terms and Conditions<\/a> and <a href="\/privacy">Privacy Policy<\/a>/.test(HTML));
+
+  section('2. The happy path against the contract: begin, the code, the host account, the sign-in by mobile');
+  W = boot(); ANSWER = contract();
+  fill(GOOD); await W.VPHostSignup.begin();
+  var b = POSTS.filter(function (p) { return p.path === '/host-signup/begin'; })[0];
+  check('begin posts name, mobile, business, email, src=hosts, the honeypot and the bot token, and nothing else',
+    b && JSON.stringify(Object.keys(b.body).sort()) === JSON.stringify(['business', 'email', 'mobile', 'name', 'src', 'turnstile', 'website']) && b.body.src === 'hosts' && b.body.business === 'Rock Trivia', b);
+  check('the code screen shows with the last 3 digits of the mobile', JSON.stringify(visible()) === '["hCode"]' && EL.hEnd.textContent === '678' && W.secHead.hidden === true, [visible(), EL.hEnd.textContent]);
+  await typeCode('111111');
+  check('a wrong code says so and empties the boxes', /not right/.test(EL.hCerr.textContent) && EL.hc1.value === '' && JSON.stringify(visible()) === '["hCode"]', EL.hCerr.textContent);
+  await typeCode('123456');
+  var v = POSTS.filter(function (p) { return p.path === '/host-signup/verify'; }).pop();
+  check('verify posts the start id and the code only', v && JSON.stringify(Object.keys(v.body).sort()) === '["code","start_id"]' && v.body.start_id === 'aaaaaaaa-0000-4000-8000-000000000001', v);
+  check('made: the done screen with "Open venueplay" to the text-code sign-in, mobile filled in', JSON.stringify(visible()) === '["hMade"]' && EL.hOpen.getAttribute('href') === '/app/?signin=sms#m=0412345678', [visible(), EL.hOpen.attrs]);
+  check('the done screen words say sign in with your mobile', /sign in at venueplay\.com\.au\/app with your mobile/.test(HTML));
+  check('the done screen never says the host account is ready or that we set up their first venue (it is made setting up, with no venue: claims audit S-6, review M2)', !/account is ready/i.test(HTML) && /<h3 id="hMadeHead">You&rsquo;re signed up<\/h3>/.test(HTML) && /<p id="hMadeWords">We&rsquo;ll be in touch about your venues and nights\. To see your host plan, sign in at venueplay\.com\.au\/app with your mobile\.<\/p>/.test(HTML) && !/set up your first venue/.test(HTML), (HTML.match(/<h3 id="hMadeHead">[\s\S]*?<\/p>/) || [''])[0]);
+
+  section('3. Every other answer');
+  W = boot(); ANSWER = contract(); fill({ name: '', mobile: '0412345678', business: 'X', email: 'a@b.co' }); await W.VPHostSignup.begin();
+  check('a blank name is caught on the page and nothing is posted', /Enter your name/.test(EL.hErr.textContent) && EL.hErr.classList.contains('show') && EL.hName.focused && POSTS.filter(function (p) { return /begin/.test(p.path); }).length === 0, EL.hErr.textContent);
+  fill({ name: 'Sam', mobile: '12', business: 'X', email: 'a@b.co' }); await W.VPHostSignup.begin();
+  check('a mobile that is not a phone number is caught', /Enter your mobile/.test(EL.hErr.textContent) && EL.hMobile.focused);
+  fill({ name: 'Sam', mobile: '0412345678', business: '', email: 'a@b.co' }); await W.VPHostSignup.begin();
+  check('a blank business name is caught (and says your own name is fine)', /Your own name is fine/.test(EL.hErr.textContent) && EL.hBusiness.focused);
+  fill({ name: 'Sam', mobile: '0412345678', business: 'X', email: 'nope' }); await W.VPHostSignup.begin();
+  check('an email that is not one is caught', /Enter your email/.test(EL.hErr.textContent) && EL.hEmail.focused);
+  W = boot(); ANSWER = contract({ mobileRefused: true }); fill(GOOD); await W.VPHostSignup.begin();
+  check('the Worker refusing a field: its words shown and that box focused', /Enter your mobile/.test(EL.hErr.textContent) && EL.hMobile.focused && JSON.stringify(visible()) === '["hForm"]');
+  W = boot(); ANSWER = contract({ off: true }); fill(GOOD); await W.VPHostSignup.begin();
+  check('switched off: the Worker\'s "not switched on" words with the hello@ address, still on the form', /not switched on just yet\. Email hello@venueplay\.com\.au/.test(EL.hErr.textContent) && JSON.stringify(visible()) === '["hForm"]', EL.hErr.textContent);
+  W = boot(); ANSWER = function (p) { return p.indexOf('/host-signup/') === 0 ? { network: true } : { status: 200, body: {} }; }; fill(GOOD); await W.VPHostSignup.begin();
+  check('no network: a plain try-again line and the button back', /couldn.t reach venueplay/.test(EL.hErr.textContent) && EL.hGo.disabled === false && EL.hGo.textContent === 'Text me my code');
+  W = boot(); ANSWER = contract({ already: true }); fill(GOOD); await W.VPHostSignup.begin(); await typeCode('123456');
+  check('already a host: the done screen says sign in with your mobile', JSON.stringify(visible()) === '["hMade"]' && /already have a host account/.test(EL.hMadeWords.textContent));
+  W = boot(); ANSWER = contract({ held: true }); fill(GOOD); await W.VPHostSignup.begin(); await typeCode('123456');
+  check('held for HQ: the thanks screen with the Worker\'s words', JSON.stringify(visible()) === '["hHeld"]' && /usually within a business day/.test(EL.hHeldWords.textContent));
+  W = boot(); ANSWER = contract({ evilUrl: 'https://evil.example/app/?signin=sms' }); fill(GOOD); await W.VPHostSignup.begin(); await typeCode('123456');
+  check('a sign-in link from the reply that is not our own page is never used (built from the mobile instead)', EL.hOpen.getAttribute('href') === '/app/?signin=sms#m=0412345678', EL.hOpen.attrs);
+  check('the sign-in link is built from digits only, +61 or 04, and is the plain sign-in for anything else',
+    W.VPHostSignup.signinUrl('+61 412 345 678') === '/app/?signin=sms#m=0412345678' && W.VPHostSignup.signinUrl('0412345678') === '/app/?signin=sms#m=0412345678' && W.VPHostSignup.signinUrl('07 5228 3667') === '/app/?signin=sms');
+  W = boot(); ANSWER = contract(); fill(GOOD); await W.VPHostSignup.begin(); await W.VPHostSignup.resend(); await W.VPHostSignup.resend();
+  check('Send it again posts ONE resend for two quick taps and says a new code is on its way', POSTS.filter(function (p) { return p.path === '/host-signup/resend'; }).length === 1 && /new code/.test(EL.hCerr.textContent));
+  await typeCode('123456');
+  check('after Send it again the code is checked against the NEW start the reply handed back', POSTS.filter(function (p) { return p.path === '/host-signup/verify'; }).pop().body.start_id === 'aaaaaaaa-0000-4000-8000-000000000002');
+  W = boot(); ANSWER = contract({ resendQuiet: true }); fill(GOOD); await W.VPHostSignup.begin(); EL.hc1.value = '4'; await W.VPHostSignup.resend();
+  var qWords = EL.hCerr.textContent, qBox = EL.hc1.value; await typeCode('123456');
+  var qStart = POSTS.filter(function (p) { return p.path === '/host-signup/verify'; }).pop().body.start_id;
+  check('Send it again when NOTHING went (the quiet ok, no new start): never "We\'ve sent a new code"; the try-later-or-change-your-details words (the start may have run out, when only change your details works; fix round 3), the typed box kept, the same start kept (review fix round 2 SHOULD)',
+    !/sent a new code/.test(qWords) && qWords === 'No new code just now. Try later, or change your details to start again.' && qBox === '4' && qStart === 'aaaaaaaa-0000-4000-8000-000000000001', [qWords, qBox, qStart]);
+  W = boot(); ANSWER = contract(); fill(GOOD); await W.VPHostSignup.begin();
+  EL.hc1.value = '1'; await W.VPHostSignup.check();
+  check('fewer than 6 numbers: asked for all 6, nothing posted', /6 numbers/.test(EL.hCerr.textContent) && POSTS.filter(function (p) { return p.path === '/host-signup/verify'; }).length === 0);
+  W = boot(); W.location.search = '?src=cold_email'; ANSWER = contract(); fill(GOOD); await W.VPHostSignup.begin();
+  check('a ?src= on the link is passed on when it is one we know, else hosts', POSTS.filter(function (p) { return /begin/.test(p.path); })[0].body.src === 'cold_email');
+  W = boot(); W.location.search = '?src=evil'; ANSWER = contract(); fill(GOOD); await W.VPHostSignup.begin();
+  check('an unknown src is sent as hosts', POSTS.filter(function (p) { return /begin/.test(p.path); })[0].body.src === 'hosts');
+
+  section('3b. The bot check token is used ONCE: a fresh one after every begin and on change your details (review 30 Nov, fix round 3 MUST)');
+  /* A fake Turnstile widget (interaction-only, so no box shows): a token works once at the Worker (Cloudflare answers a second
+     use as a duplicate, the 403 bot words); reset() empties it until the widget solves again (solve(), as it does unseen). */
+  function fakeTs() { return { n: 1, cur: 'tok1', resets: 0, failNext: false,
+    getResponse: function () { return this.cur; },
+    reset: function () { if (this.failNext) { this.failNext = false; throw new Error('widget gone'); } this.resets++; this.cur = ''; },
+    solve: function () { if (!this.cur) this.cur = 'tok' + (++this.n); } }; }
+  function botContract() {
+    var used = {}, base = contract();
+    return function (path, b) {
+      if (path === '/host-signup/begin') {
+        if (!b.turnstile || used[b.turnstile]) return { status: 403, body: { bot: true, error: 'Please let the check finish (the box above the button), then press the button again.' } };
+        used[b.turnstile] = true;
+      }
+      return base(path, b);
+    };
+  }
+  function bootTs() { W = boot(); ANSWER = botContract(); var T = fakeTs(); W.VPHostSignup._state.ts = T; W.VPHostSignup._state.tsId = 0; return T; }
+  function begins() { return POSTS.filter(function (p) { return p.path === '/host-signup/begin'; }); }
+  var T1 = bootTs(); fill(GOOD); await W.VPHostSignup.begin(); T1.solve();
+  fire('hChange', 'click'); var formBack = JSON.stringify(visible()) === '["hForm"]';
+  EL.hMobile.value = '0412 345 679'; T1.solve(); await W.VPHostSignup.begin();
+  var bs1 = begins();
+  check('begin ok, then change your details, then begin again: the FIRST press sends a FRESH token and reaches the code screen (never the 403 "let the check finish" with no box to see)',
+    formBack && bs1.length === 2 && bs1[0].body.turnstile === 'tok1' && bs1[1].body.turnstile && bs1[1].body.turnstile !== 'tok1' && JSON.stringify(visible()) === '["hCode"]' && !/let the check finish/.test(EL.hErr.textContent),
+    [formBack, bs1.map(function (p) { return p.body.turnstile; }), visible(), EL.hErr.textContent]);
+  var T2 = bootTs(); fill(GOOD); await W.VPHostSignup.begin();
+  check('a SUCCESSFUL begin resets the widget at once (its token is spent), so a fresh one is solving while they type the code', T2.resets === 1 && T2.cur === '', [T2.resets, T2.cur]);
+  var T3 = bootTs(); T3.failNext = true; fill(GOOD); await W.VPHostSignup.begin();
+  var r3a = T3.resets; fire('hChange', 'click'); var r3b = T3.resets; T3.solve(); await W.VPHostSignup.begin();
+  var bs3 = begins();
+  check('change your details resets a token that is STILL the spent one (here the reset after begin did not happen), and the next press works',
+    r3a === 0 && r3b === 1 && bs3.length === 2 && bs3[1].body.turnstile !== bs3[0].body.turnstile && JSON.stringify(visible()) === '["hCode"]', [r3a, r3b, bs3.map(function (p) { return p.body.turnstile; }), visible()]);
+  var T4 = bootTs(); fill(GOOD); await W.VPHostSignup.begin(); T4.solve(); var fresh4 = T4.cur;
+  fire('hChange', 'click');
+  check('change your details keeps a token that is already fresh (no needless reset that would make them wait for the check again)', T4.resets === 1 && T4.cur === fresh4 && fresh4 !== 'tok1', [T4.resets, T4.cur, fresh4]);
+
+  section('4. House rules and switched off for everyone else');
+  var text = (HTML + JS).replace(/<!--[\s\S]*?-->/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
+  check('no em or en dashes in the page or its script', !/[—–]|&mdash;|&ndash;/.test(HTML + JS));
+  check('lowercase venueplay in every word a person reads (no VenuePlay, no Gflam)', !/VenuePlay|Venueplay|VENUEPLAY|Gflam/.test(text));
+  check('the game is musical bingo everywhere, the meta description included (never "music bingo"; review 30 Nov, SHOULD 8)', !/\bmusic bingo\b/i.test(HTML + JS) && /<meta name="description" content="[^"]*musical bingo[^"]*">/.test(HTML), (/<meta name="description"[^>]*>/.exec(HTML) || [''])[0]);
+  check('no .dev link and no phone number on the page', !/\.dev\b|workers\.dev/.test(HTML + JS) && !/\b0[2378][ -]?\d{4}[ -]?\d{4}\b|\b1[38]00\b/.test(text));
+  check('noindex, and its own canonical', /<meta name="robots" content="noindex">/.test(HTML) && /<link rel="canonical" href="https:\/\/venueplay\.com\.au\/host-signup">/.test(HTML));
+  /* Tue 8 Dec 2026: /hosts is public and its two Sign up as a host buttons are the way in. The sign-up form itself stays noindex
+     and is linked from /hosts only: never the home page, the sitemap or llms.txt. */
+  check('reached from /hosts only: its two Sign up as a host buttons, and not the home page, the sitemap or llms.txt', (HOSTS.replace(/<!--[\s\S]*?-->/g, '').match(/href="\/host-signup"/g) || []).length === 2 && [INDEX, SITEMAP, LLMS].every(function (t) { return t.indexOf('host-signup') === -1; }));
+  check('no word that knocks a host (cost, cheaper than a host, replace your host)', !/replace your host|cheaper than a host|instead of a host|host costs/i.test(text));
+  check('the page keeps nothing in the browser (no localStorage, no cookie)', !/localStorage|sessionStorage|document\.cookie/.test(JS));
+  check('the page talks only to the billing Worker\'s /host-signup routes and the bot check config', (JS.match(/post\("([^"]+)"/g) || []).every(function (m) { return /\/host-signup\/(begin|verify|resend)/.test(m); }) && (JS.match(/post\("/g) || []).length === 3);
+  check('the website look only: vp-site.css, no tracking or ad pixel', /\/app\/vp-site\.css/.test(HTML) && !/vp-pixel|vp-analytics|gtag|fbq/.test(HTML));
+
+  print('');
+  if (bad) print(bad + ' of ' + ran + ' checks FAILED'); else print('ALL ' + ran + ' CHECKS PASSED');
+}
+main().catch(function (e) { print('CRASH ' + (e && e.stack || e)); });

@@ -70,6 +70,8 @@ eval(lift(BILL,"vpaFireCancelConfirm"));
 eval(lift(BILL,"vpaLocalHour"));
 eval(lift(BILL,"vpaLocalDate"));
 eval(lift(BILL,"vpaLocalWeekday"));
+eval(lift(BILL,"vpaLocalDateWords"));   // the last day's date on the venue's clock (INBOX 1077)
+eval(lift(BILL,"vpaLastNightTs"));      // the venue's last NIGHT, 5 hours and a second before the end (review of INBOX 1077)
 eval(lift(BILL,"vpaDaysBetween"));
 eval(lift(BILL,"vpaLastDaySweep"));
 /* DEAN'S SEND WINDOW (INBOX 720 and 722, 19 Nov 2026): the due day and the window, lifted from the Worker. */
@@ -168,7 +170,9 @@ var END_TS=1789084740, FAKE_HOUR=8, TODAY="2026-09-16", LASTDAY="2026-09-18";
 var PERTH_HOUR=6, TODAY_PERTH="2026-09-15";
 vpaLocalHour=function(tz){ return tz==="Australia/Perth" ? PERTH_HOUR : FAKE_HOUR; };
 vpaLocalDate=function(ts,tz){
-  if(ts===END_TS) return LASTDAY;
+  /* The last day is the venue's last NIGHT (vpaLastNightTs, review of INBOX 1077): only that time stamp is "the last
+     day" here, so a caller that names the day from the raw end again reads "today" and goes red. */
+  if(ts===vpaLastNightTs(END_TS)) return LASTDAY;
   return tz==="Australia/Perth" ? TODAY_PERTH : TODAY;
 };
 vpaLocalWeekday=function(ts,tz){ return "Friday"; };
@@ -221,14 +225,29 @@ var c=SENT[0]||{subject:"",html:""};
 pass("the subject says what it is", c.subject.indexOf("cancellation is confirmed")!==-1, c.subject);
 pass("the last day is in the subject, not just buried in the body", c.subject.indexOf("18 September 2026")!==-1);
 pass("the body names the venue", c.html.indexOf("The Pub")!==-1);
-pass("it says the service runs until the last day", c.html.indexOf("keep playing right through")!==-1);
+pass("it says the service runs until the last day", c.html.indexOf("Your account stays on until midnight on <b>18 September 2026</b>")!==-1,
+     (c.html.match(/You have cancelled[^.]*\.[^.]*\./)||[""])[0]);
+/* MIDNIGHT ON THE NAMED DAY (Dean 4 Dec 2026, INBOX 1106/1113 option A): the access line says "until midnight on <day>",
+   the undo line says "any time on <day>" (the undo ends at the Stripe end, 9:59:59pm in Perth), and "close" is gone. */
+pass("MIDNIGHT: the confirmation says no \"close\" for the last day any more (no \"until close\", \"up to close\", \"to close\")",
+     !/until close|up to close|to close|Until close/i.test(c.html), (c.html.match(/[^.>]*(until close|up to close|to close)[^.<]*/i)||[""])[0]);
+pass("MIDNIGHT: the confirmation's row is \"Until midnight that day\"", c.html.indexOf("Until midnight that day")!==-1);
+pass("MIDNIGHT: the confirmation's undo line is \"any time on 18 September 2026\", with no \"until\"",
+     /Changed your mind\? You can undo this yourself on your billing page any time on 18 September 2026, and nothing will have been interrupted\./.test(c.html)
+     && !/until/.test((c.html.match(/Changed your mind\?[^<]*/)||[""])[0]), (c.html.match(/Changed your mind\?[^<]*/)||[""])[0]);
+pass("MIDNIGHT: the confirmation's preheader says \"Undo it any time on your last day.\"",
+     c.html.indexOf("Undo it any time on your last day.")!==-1 && c.html.indexOf("up to close")===-1);
 pass("and that the screens keep earning until close",
      c.html.indexOf("TVs keep showing your advertising")!==-1);
 pass("it says there is no further charge", c.html.indexOf("no further charge")!==-1);
-/* 90 DAYS, not "three months": the number the code waits (RETENTION_DAYS in venueplay-game.js).
-   Since the 21 Nov privacy trim the privacy page gives players no day count (Dean: "the player
-   doesn't really need to know that"); the venue is still told the number here. */
-pass("it promises 90 days, the number the code waits", c.html.indexOf("90 days")!==-1);
+/* NO DAY COUNT (INBOX 1012, 2 Dec 2026). The 90 days is a hidden buffer, never told to a venue (Dean, 23 Nov:
+   memory no-90-day-link-email), and the locked privacy page (21 Nov) gives no day count either. The email says what
+   is true in the privacy page's own words and links to it. */
+var cTxt=c.html.replace(/<[^>]+>/g," ").replace(/&#39;/g,"'").replace(/\s+/g," ");
+pass("NO DAY COUNT: the confirmation names no number of days, months or weeks for what is kept (never \"90 days\")",
+     !/\b\d+\s*(days?|months?|weeks?)\b|\bninety\b|three months/i.test(cTxt), (cTxt.match(/[^.]*\b\d+\s*(days?|months?|weeks?)\b[^.]*/i)||[""])[0]);
+pass("it says what stays, and what the privacy page says happens after, in its words",
+     cTxt.indexOf("Your members list, your advertising slides, your raffle and members draw history all stay on the account after your last day, so if you come back soon everything is where you left it. Some time after an account closes, the names and contact details on its player list and members list are deleted, as our privacy policy explains.")!==-1, cTxt.slice(cTxt.indexOf("Nothing is thrown"), cTxt.indexOf("Nothing is thrown")+420));
 pass("and links to the privacy page it is quoting", c.html.indexOf("/privacy")!==-1);
 pass("it tells them how to undo it", c.html.indexOf("Undo this cancellation")!==-1);
 pass("the confirmation has no Gflam Group or ABN either",
@@ -358,12 +377,24 @@ var d=SENT[0]||{subject:"",html:""};
 pass("the subject NAMES THE DAY, which is what a publican plans around",
      d.subject==="Friday is your last day on venueplay", d.subject);
 pass("the body names the day too", d.html.indexOf("Friday is your last day")!==-1);
-pass("it says the account stays on until the last day, games and ads included",
-     /Your account stays on until <b>Friday \d{1,2} September 2026<\/b>\. Keep running games, and your screens keep showing your ads until then\./.test(d.html),
-     (d.html.match(/Your account stays on[^.]*\./)||[""])[0]);
-pass("and that they can undo it, with ONE button, any time until close that day",
-     /<b>Changed your mind\?<\/b> You can undo this any time until close on Friday \d{1,2} September 2026\./.test(d.html)
+pass("it says the account stays on until MIDNIGHT on the last day, games and ads included",
+     /Your account stays on until midnight on <b>Friday \d{1,2} September 2026<\/b>\. Keep running games, and your screens keep showing your ads until then\./.test(d.html),
+     (d.html.match(/Your account stays on until midnight on <b>[^.]*\./)||[""])[0]);
+pass("and that they can undo it, with ONE button, any time ON that day (no \"until close\")",
+     /<b>Changed your mind\?<\/b> You can undo this any time on Friday \d{1,2} September 2026\./.test(d.html)
      && (d.html.match(/<a href="[^"]*" style="display:inline-block;background:#FF1F8E/g)||[]).length===1);
+var dBody=d.html.replace(/<div[^>]*display:none[^>]*>[\s\S]*?<\/div>/g,"");
+pass("MIDNIGHT: the goodbye has no \"until close on\" (or any \"close\" for the last day) left",
+     !/until close|up to close|to close|Until close/i.test(d.html), (d.html.match(/[^.>]*(until close|up to close|to close)[^.<]*/i)||[""])[0]);
+pass("MIDNIGHT: \"until midnight on\" is in the body ONCE, in the access line",
+     (dBody.match(/until midnight on/g)||[]).length===1 && /<p[^>]*>Your account stays on until midnight on <b>/.test(dBody),
+     (dBody.match(/until midnight on/g)||[]).length+" in the body");
+pass("MIDNIGHT: the undo line has no \"until\" (the undo really ends at the Stripe end, 9:59:59pm in Perth)",
+     /<b>Changed your mind\?<\/b> You can undo this any time on /.test(d.html) && !/until/.test((d.html.match(/<b>Changed your mind\?<\/b>[^<]*/)||[""])[0]),
+     (d.html.match(/<b>Changed your mind\?<\/b>[^<]*/)||[""])[0]);
+pass("MIDNIGHT: the preheader reads \"Your account stays on until midnight on Friday 18 September 2026, and you can undo this any time on Friday 18 September 2026.\"",
+     d.html.indexOf("Your account stays on until midnight on Friday 18 September 2026, and you can undo this any time on Friday 18 September 2026.")!==-1
+     && d.html.indexOf("any time until then")===-1);
 /* The "two days seemed fairer" line was cut on Dean's instruction, 17 Sep 2026. What
    replaced it as the opening is the thing worth protecting: this email exists to be warm
    before it is administrative, so it must still open by being sorry they are going and
@@ -406,12 +437,21 @@ pass("with their numbers, right after the thank you: tiles for games, players an
 var noSubs = vpaGoodbyeHtml(env, { day: "Friday", dated: "18 September 2026", name: "The Pub", tenure: "7 months", stats: { ok: true, nights: 2, totalGames: 3, totalPlayers: 40, subscribers: null } });
 pass("subscribers that could not be read get no tile (never a 0)", noSubs.indexOf("subscriber") === -1 && noSubs.indexOf(">3</div>") !== -1);
 var keep = vpaGoodbyeHtml(env, { day: "Friday", dated: "18 September 2026", name: "The Pub" }).replace(/<[^>]+>/g," ").replace(/&#9656;/g,"▸").replace(/&#39;/g,"'").replace(/\s+/g," ");
-pass("the pink box says what they still have for 90 days: members list, ad slides, draw history, billing page",
-     keep.indexOf("Here's what you still have for 90 days ▸ Your members list ▸ Your ad slides ▸ Your raffle and members draw history ▸ Your billing page Come back in that time and everything is where you left it.") !== -1, keep.slice(0, 900));
+pass("the pink box says what stays on the account (members list, ad slides, draw history, billing page) and what the privacy page says comes after, with no day count",
+     keep.indexOf("Here's what stays on your account ▸ Your members list ▸ Your ad slides ▸ Your raffle and members draw history ▸ Your billing page Come back soon and everything is where you left it. Some time after an account closes, the names and contact details on its player list and members list are deleted, as our privacy policy explains.") !== -1, keep.slice(0, 900));
+pass("NO DAY COUNT in the goodbye (INBOX 1012): no number of days, months or weeks anywhere in it (never \"90 days\")",
+     !/\b\d+\s*(days?|months?|weeks?)\b|\bninety\b|three months/i.test(keep), (keep.match(/[^.]*\b\d+\s*(days?|months?|weeks?)\b[^.]*/i)||[""])[0]);
+/* THE PRIVACY PAGE IS THE SOURCE (locked 21 Nov 2026): the sentence both emails echo must still be on it, word for word.
+   If the page ever changes, this goes red and the emails are re-worded to match, never the other way round. */
+var PRIV=find("venueplay/privacy.html").replace(/<[^>]+>/g," ").replace(/&#39;|&rsquo;/g,"'").replace(/\s+/g," ");
+pass("the privacy page still says it: \"Some time after a venue closes its account, we delete the names and contact details on its player list and members list.\" (and gives no day count there)",
+     PRIV.indexOf("Some time after a venue closes its account, we delete the names and contact details on its player list and members list.")!==-1);
 /* Dean: "remove gflam group from the bottom of it." */
 pass("the holding company and the ABN are NOT on a leaving email",
      d.html.indexOf("Gflam Group")===-1 && d.html.indexOf("ABN")===-1);
-pass("it promises 90 days", d.html.indexOf("90 days")!==-1);
+var dTxt=d.html.replace(/<[^>]+>/g," ").replace(/&#39;/g,"'").replace(/\s+/g," ").replace(/with us for the last [^.]*\./,"with us for the last TENURE.");   // their time with us is not a retention promise
+pass("NO DAY COUNT in the goodbye the cancel sends (INBOX 1012): no \"90 days\" and no other number of days, months or weeks",
+     !/\b\d+\s*(days?|months?|weeks?)\b|\bninety\b|three months/i.test(dTxt), (dTxt.match(/[^.]*\b\d+\s*(days?|months?|weeks?)\b[^.]*/i)||[""])[0]);
 /* The wrap is the last appeal, so it has to actually be in there. Counted rather than
    matched on wording, because the copy inside it will keep changing. */
 pass("it carries their time with venueplay, from the same numbers the wrap read", d.html.indexOf("Your time with venueplay")!==-1);
@@ -480,6 +520,14 @@ var SAVE_TODAY=TODAY;
 TODAY="2026-09-18";
 pass("a Monday last day: told on the Friday at 10am",
      (await sweepWith("2026-09-21",10,false)).sent===1);
+/* ONE CLOCK FOR THE DAY AND THE DATE (INBOX 1077, 3 Dec 2026). The sweep decides the last day with vpaLocalDate on the
+   venue's clock; the date in the email came from vpaFmtDate (Brisbane's), so the two could differ. Here the stubbed
+   venue clock says the last day is Monday 21 September while END_TS on Brisbane's calendar is 11 September: the email
+   must carry the venue's date. */
+var monSent=SENT.filter(function(m){ return /last day/i.test(m.subject); });
+pass("the email's date is the venue's last day (21 September), the same clock the sweep decided it on, not Brisbane's",
+     monSent.length>=1 && monSent.every(function(m){ return m.html.indexOf("21 September 2026")!==-1 && m.html.indexOf("11 September 2026")===-1; }),
+     monSent.length ? (monSent[0].html.match(/\d{1,2} [A-Z][a-z]+ 2026/g)||[]).join("|") : "no email");
 var tue = await sweepWith("2026-09-22",10,false);
 pass("a Tuesday last day: told on the Friday too, not left to a Sunday", tue.sent===1, JSON.stringify(tue.why));
 TODAY="2026-09-19";
@@ -629,7 +677,7 @@ await cancelNear({sendState:"WA"});
 pass("three days out with no window left: the goodbye goes at once, locked",
      SENT.length===2 && SENT.every(function(m){ return /last day on venueplay/.test(m.subject); })
      && AUDIT.some(function(a){ return a.action==="venue_last_day_emailed" && /no send window left/.test(a.detail.why||""); }), SENT.map(function(m){ return m.subject; }).join(" | "));
-pass("and the window is asked on the venue's own state clock", NW_ARGS && NW_ARGS[0]==="WA" && NW_ARGS[1]==="Australia/Brisbane" && NW_ARGS[2]===END_TS, JSON.stringify(NW_ARGS));
+pass("and the window is asked on the venue's own state clock", NW_ARGS && NW_ARGS[0]==="WA" && NW_ARGS[1]==="Australia/Brisbane" && NW_ARGS[2]===vpaLastNightTs(END_TS), JSON.stringify(NW_ARGS));
 vpaNoWindowBeforeLastDay=function(){ return false; };
 await cancelNear();
 pass("three days out with a window still to come: the plain confirmation, as before",
@@ -657,6 +705,83 @@ pass("the last open hour counts from the sweep's next tick: 4:30pm Friday Brisba
 var ownerSel=(BILL.match(/'&select=id,name,founding_id,group_id,max_players,pending_players,status,slug,cancel_at_period_end,suspended_reason,timezone,created_at,postcode[^']*'/g)||[]);
 pass("both owner-session venue reads carry au_state, so the cancel and the sweep use the same state clock",
      ownerSel.length===2 && ownerSel.every(function(x){ return /,au_state,/.test(x); }), ownerSel.join(" | "));
+
+/* --- THE LAST-DAY EMAIL ON THE REAL CLOCK (review of INBOX 1077, 3 Dec 2026) ---------------------------------------
+   Every sweep check above stubs vpaLocalDate, so the zone it is handed was never looked at: the email's date put back on
+   Brisbane's clock (vpaLocalDateWords(nightTs, null)) passed all of them. Here the sweep runs with the REAL vpaLocalDate
+   and vpaLocalWeekday, a pinned Date.now and a real subscription end, so the venue's zone and its last NIGHT
+   (vpaLastNightTs) decide the words.
+     Sydney in summer, an /add-card end at 11:59:59pm Brisbane Thursday 24 December (12:59:59am Friday in Sydney): the
+       last night is Thursday 24 December, never Friday 25 (it is switched off at 3am that Friday).
+     Perth, a checkout end at 4:00am Thursday 24 December Perth (6:00am Brisbane, off at Perth's 4am sweep): the last night is Wednesday 23
+       December where the pub is; on Brisbane's clock that same night is already the 24th. */
+async function realClockSweep(tz, endTs, nowIso){
+  SENT=[]; AUDIT=[];
+  TABLES={
+    vp_venues:[{id:"v9",name:"The Corner",founding_id:"f9",timezone:tz,created_at:"2026-01-05T00:00:00Z",max_players:20}],
+    venueplay_founding:[{id:"f9",contact_email:"accounts@thecorner.com.au",stripe_subscription_id:"sub_9"}],
+    vp_venue_staff:[], vp_admin_audit:[],
+  };
+  STRIPE={ sub_9:{ cancel_at: endTs, items:{data:[{price:{id:"price_standard_m",unit_amount:300}}]} } };
+  var sLD=vpaLocalDate, sWD=vpaLocalWeekday;
+  vpaLocalDate=REAL_date; vpaLocalWeekday=REAL_weekday; AT(nowIso);
+  try { return await vpaLastDaySweep(env); }
+  finally { vpaLocalDate=sLD; vpaLocalWeekday=sWD; Date.now=REAL_NOW_FN; }
+}
+var SV_H=FAKE_HOUR, SV_PH=PERTH_HOUR, SV_T=TODAY, SV_TP=TODAY_PERTH;
+FAKE_HOUR=10; TODAY="2026-12-22";                              // the window stub: Tuesday 22 December, 10am
+var sydR=await realClockSweep("Australia/Sydney", Date.UTC(2026,11,24,13,59,59)/1000, "2026-12-21T23:00:00Z");   // now 10am Tue 22 Dec Sydney
+var sydM=SENT[0]||{subject:"",html:""};
+pass("REAL clock, Sydney in summer, an end at 11:59:59pm Brisbane Thu 24 Dec: told on the Tuesday, \"Thursday is your last day\", dated 24 December, never Friday the 25th",
+     sydR.sent===1 && sydM.subject==="Thursday is your last day on venueplay" && sydM.html.indexOf("24 December 2026")!==-1 && sydM.html.indexOf("25 December 2026")===-1,
+     sydM.subject+" | "+(sydM.html.match(/\d{1,2} [A-Z][a-z]+ 2026/g)||[]).join("|")+" | "+JSON.stringify(sydR.why));
+PERTH_HOUR=10; TODAY_PERTH="2026-12-21";                       // the window stub: Monday 21 December, 10am Perth
+var perR=await realClockSweep("Australia/Perth", Date.UTC(2026,11,23,20,0,0)/1000, "2026-12-21T02:00:00Z");      // now 10am Mon 21 Dec Perth
+var perM=SENT[0]||{subject:"",html:""};
+pass("REAL clock, Perth, an end at 4:00am Thu 24 Dec Perth: \"Wednesday is your last day\", dated 23 December (Perth's night), not Brisbane's 24 December",
+     perR.sent===1 && perM.subject==="Wednesday is your last day on venueplay" && perM.html.indexOf("23 December 2026")!==-1 && perM.html.indexOf("24 December 2026")===-1,
+     perM.subject+" | "+(perM.html.match(/\d{1,2} [A-Z][a-z]+ 2026/g)||[]).join("|")+" | "+JSON.stringify(perR.why));
+/* The cancel button's email on the REAL clock: vpaFireCancelConfirm names the weekday, counts the days left and asks
+   whether a send window is left, all from the last NIGHT (vpaLastNightTs). Sydney in summer, ends 11:59:59pm Brisbane. */
+async function realClockCancel(endTs, nowIso, ends){
+  var sLD=vpaLocalDate, sWD=vpaLocalWeekday;
+  vpaLocalDate=REAL_date; vpaLocalWeekday=REAL_weekday; AT(nowIso);
+  try { await cancelNear({ endTs:endTs, timezone:"Australia/Sydney", sendState:"NSW", ends:ends }); }
+  finally { vpaLocalDate=sLD; vpaLocalWeekday=sWD; Date.now=REAL_NOW_FN; }
+  return SENT[0]||{subject:"",html:""};
+}
+var cc1=await realClockCancel(Date.UTC(2026,11,24,13,59,59)/1000, "2026-12-21T23:00:00Z", "24 December 2026");   // cancelled 10am Tue 22 Dec Sydney
+pass("REAL clock, cancel on Tue 22 Dec, Sydney ending 11:59:59pm Brisbane Thu 24 Dec: two days left, so the goodbye goes, \"Thursday is your last day\" (never Friday)",
+     cc1.subject==="Thursday is your last day on venueplay", cc1.subject);
+var cc2=await realClockCancel(Date.UTC(2026,11,28,13,59,59)/1000, "2026-12-25T07:00:00Z", "28 December 2026");   // cancelled 6pm Fri 25 Dec Sydney
+pass("REAL clock, cancel at 6pm Fri 25 Dec, Sydney's last night Monday 28 Dec: no send window left before it (Monday 9am IS the last day), so the goodbye goes at once",
+     cc2.subject==="Monday is your last day on venueplay", cc2.subject);
+/* THE DAY IN THE ACCESS LINE IS THE DAY IN THE SUBJECT (INBOX 1113): the words changed, the named day did not. */
+function accessDay(h){ var m=/Your account stays on until midnight on <b>([A-Z][a-z]+day),? (\d{1,2} [A-Z][a-z]+ 2026)<\/b>/.exec(h||""); return m ? m[1]+" "+m[2] : null; }
+function undoDay(h){ var m=/(?:<b>Changed your mind\?<\/b> You can undo this|on your billing page) any time on ([A-Z][a-z]+day),? (\d{1,2} [A-Z][a-z]+ 2026)/.exec(h||""); return m ? m[1]+" "+m[2] : null; }
+function subjDay(s){ var m=/^([A-Z][a-z]+day) is your last day on venueplay$/.exec(s||""); return m ? m[1] : null; }
+pass("MIDNIGHT, Sydney summer (end 11:59:59pm Brisbane Thu 24 Dec): the access and undo lines name \"Thursday 24 December 2026\", the subject's Thursday",
+     accessDay(sydM.html)==="Thursday 24 December 2026" && undoDay(sydM.html)==="Thursday 24 December 2026" && subjDay(sydM.subject)==="Thursday", accessDay(sydM.html)+" | "+undoDay(sydM.html)+" | "+sydM.subject);
+pass("MIDNIGHT, Perth (end 4:00am Thu 24 Dec Perth): the access and undo lines name \"Wednesday 23 December 2026\", the subject's Wednesday",
+     accessDay(perM.html)==="Wednesday 23 December 2026" && undoDay(perM.html)==="Wednesday 23 December 2026" && subjDay(perM.subject)==="Wednesday", accessDay(perM.html)+" | "+undoDay(perM.html)+" | "+perM.subject);
+pass("MIDNIGHT, cancel two days out, Sydney: the goodbye's access line names the subject's day (Thursday 24 December 2026)",
+     accessDay(cc1.html)==="Thursday 24 December 2026" && subjDay(cc1.subject)==="Thursday", accessDay(cc1.html)+" | "+cc1.subject);
+pass("MIDNIGHT, cancel at 6pm Fri 25 Dec, Sydney: the goodbye's access line names the subject's day (Monday 28 December 2026)",
+     accessDay(cc2.html)==="Monday 28 December 2026" && subjDay(cc2.subject)==="Monday", accessDay(cc2.html)+" | "+cc2.subject);
+FAKE_HOUR=10; TODAY="2026-12-22";
+var adlR=await realClockSweep("Australia/Adelaide", Date.UTC(2026,11,24,13,59,59)/1000, "2026-12-21T23:30:00Z");   // now 10am Tue 22 Dec Adelaide
+var adlM=SENT[0]||{subject:"",html:""};
+pass("MIDNIGHT, Adelaide summer (end 11:59:59pm Brisbane Thu 24 Dec = 12:29:59am Fri Adelaide): \"Thursday is your last day\", access and undo lines name Thursday 24 December 2026",
+     adlR.sent===1 && subjDay(adlM.subject)==="Thursday" && accessDay(adlM.html)==="Thursday 24 December 2026" && undoDay(adlM.html)==="Thursday 24 December 2026",
+     adlM.subject+" | "+accessDay(adlM.html)+" | "+JSON.stringify(adlR.why));
+var cc3=await realClockCancel(Date.UTC(2026,11,24,13,59,59)/1000, "2026-12-13T23:00:00Z", "24 December 2026");   // cancelled 10am Mon 14 Dec Sydney
+pass("REAL clock, cancel ten days out: the plain confirmation, naming \"Thursday, 24 December 2026\"",
+     /cancellation is confirmed/.test(cc3.subject) && cc3.html.indexOf("Thursday, 24 December 2026")!==-1 && !/Friday, \d{1,2} [A-Z][a-z]+ 2026/.test(cc3.html),
+     cc3.subject+" | "+(cc3.html.match(/[A-Z][a-z]+day, \d{1,2} [A-Z][a-z]+ 2026/g)||[]).join("|"));
+pass("MIDNIGHT, the plain confirmation (Sydney): access and undo lines name \"Thursday, 24 December 2026\", the subject's date",
+     accessDay(cc3.html)==="Thursday 24 December 2026" && undoDay(cc3.html)==="Thursday 24 December 2026" && /last day 24 December 2026$/.test(cc3.subject),
+     accessDay(cc3.html)+" | "+undoDay(cc3.html)+" | "+cc3.subject);
+FAKE_HOUR=SV_H; PERTH_HOUR=SV_PH; TODAY=SV_T; TODAY_PERTH=SV_TP;
 
 /* --- the last night is kept, and only for a real cancellation ------------- */
 SENT=[]; AUDIT=[];

@@ -283,6 +283,12 @@ function liveLinks(user) { var now = Date.now(); return DB.vp_signin_links.filte
   check('the email is a short "Your sign-in link" with one button, a fresh one-off link for their venue, and no email-code sign-in anywhere',
     mail.subject === 'Your venueplay sign-in link' && /Open your venueplay<\/a>/.test(html) && /^[A-Za-z0-9_-]{43}$/.test(fresh) && fresh !== spent &&
     hrefs(html).every(function (h) { return h.indexOf('signin=email') === -1; }) && /Hi Amit,/.test(html) && /for Caz Reitop/.test(html) && /pop in your mobile/i.test(html) && !/[\u2014\u2013]/.test(html), html.slice(0, 300));
+  /* INBOX 1103 (4 Dec 2026): the sign-in link email's foot had "or call 07 5228 3667 and press 2." (the game-night key) and
+     "Need a hand?" twice. Now no "press 2" and ONE help line, the number once. */
+  var vis = html.replace(/<!--[\s\S]*?-->/g, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;|\u00a0/g, ' ').replace(/\s+/g, ' ').replace(/ ,/g, ',');
+  check('the sign-in link email: no "press 2" anywhere, ONE help line ("Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).") and the number once (INBOX 1103)',
+    !/press\s*2/i.test(html) && (vis.match(/Need a hand\?/g) || []).length === 1 && vis.indexOf('Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).') !== -1 &&
+    (vis.match(/07 5228 3667/g) || []).length === 1, vis.slice(-400));
   var row = DB.vp_signin_links[DB.vp_signin_links.length - 1];
   check('only its hash is kept, for this login and the venue the old link was for, 90 days (VPA_LINK_DAYS, Dean 10 Nov 2026), unused', row.token_hash === await vpaSigninTokenHash(fresh) && row.auth_user_id === AMIT && row.venue_id === V1 &&
     row.used_at === null && Math.abs(Date.parse(row.expires_at) - Date.now() - 90 * 86400000) < 60000 && JSON.stringify(DB).indexOf(fresh) === -1, row);

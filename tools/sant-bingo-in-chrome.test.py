@@ -144,7 +144,7 @@ try:
 
     fill(sid, 'for_profit', [['Glenelg Tavern', '5045', '80']])
     n = note(sid)
-    ok('a pub with an SA postcode is told, in the page, before paying', 'Number bingo is not available for pubs in South Australia' in n and 'only a not-for-profit organisation may run bingo' in n and 'Musical bingo, trivia and members draws are all yours' in n, n)
+    ok('a pub with an SA postcode is told, in the page, before paying', 'Number bingo is not available for pubs in South Australia' in n and 'only a not-for-profit organisation may run bingo' in n and 'Trivia and musical bingo are all yours, and the price is the same. Members draws are there too, run under your local lottery rules.' in n, n)
     ok('...with the "our bingo is run by a not-for-profit" tick, unticked', r.ask(sid, '(function(c){return !!c && c.checked===false && c.offsetParent!==null;})(document.getElementById("vp-nobingo-ask"))') is True)
     r.ask(sid, 'document.getElementById("vp-nobingo").scrollIntoView({block:"center",behavior:"instant"}); true')
     time.sleep(0.4)

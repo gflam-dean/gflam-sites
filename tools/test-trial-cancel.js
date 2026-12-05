@@ -62,6 +62,12 @@ globalThis.fetch = function (url, opts) {
     return RS(200, { users: AUTH });
   }
   if (/\/rest\/v1\/vp_venue_screen(\?|$)/.test(u) && method === 'POST') { var hh = (opts && opts.headers) || {}; SCREEN_ACTORS.push(JSON.parse(hh['X-VP-Actor'] || '{}')); }
+  /* INBOX 1113 (4): rows written on this suite's fake clock get created_at = that moment, as the database's now() would (the rig
+     stamps the real clock): the Worker reads a recorded offer code by the moment it was recorded (vpaOfferAtRecord). */
+  if (((opts && opts.method) || 'GET') === 'POST' && /\/rest\/v1\/(vp_admin_audit|vp_prospect_welcomes)(\?|$)/.test(String(url)) && opts && typeof opts.body === 'string') {
+    try { var pb = JSON.parse(opts.body); var stamp = function (o) { if (o && typeof o === 'object' && !o.created_at) o.created_at = new Date(Date.now()).toISOString(); };
+      if (Array.isArray(pb)) pb.forEach(stamp); else stamp(pb); opts = Object.assign({}, opts, { body: JSON.stringify(pb) }); } catch (_) {}
+  }
   return rigFetch(url, opts);
 };
 function U(nn) { return '53000000-0000-4000-8000-' + ('000000000000' + nn).slice(-12); }

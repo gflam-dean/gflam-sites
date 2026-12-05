@@ -63,6 +63,12 @@ globalThis.fetch = function (url, opts) {
     return RS(200, { users: AUTH });
   }
   if (/\/rest\/v1\/vp_venue_screen(\?|$)/.test(u) && method === 'POST') { var hh = (opts && opts.headers) || {}; SCREEN_ACTORS.push(JSON.parse(hh['X-VP-Actor'] || '{}')); }
+  /* INBOX 1113 (4): a row written on this suite's FIXED clock is stamped created_at = that moment, as the database's now() would
+     (the rig stamps the real clock): the Worker reads a recorded offer code by the moment it was recorded (vpaOfferAtRecord). */
+  if (method === 'POST' && /\/rest\/v1\/(vp_admin_audit|vp_prospect_welcomes)(\?|$)/.test(u) && opts && typeof opts.body === 'string') {
+    try { var pb = JSON.parse(opts.body); var stamp = function (o) { if (o && typeof o === 'object' && !o.created_at) o.created_at = new Date(Date.now()).toISOString(); };
+      if (Array.isArray(pb)) pb.forEach(stamp); else stamp(pb); opts = Object.assign({}, opts, { body: JSON.stringify(pb) }); } catch (_) {}
+  }
   return rigFetch(url, opts);
 };
 function U(nn) { return '53000000-0000-4000-8000-' + ('000000000000' + nn).slice(-12); }
@@ -290,6 +296,7 @@ var NOV5 = bms(2026, 11, 5, 10, 0), NOV9 = bms(2026, 11, 9, 10, 0), NOV11 = bms(
   var qr2 = await withClock(DEC_FIRST, function () { return call('/autopilot/prospects/quiet', undefined, AP, 'GET'); });
   var qp2 = ((qr2.body && qr2.body.prospects) || []).filter(function (p) { return p.venue_id === Q.v.id; })[0] || {};
   check('once the day has passed: offer_open false and no sentence', qp2.offer_open === false && qp2.offer_words === '', qp2);
+  check('the quiet list also carries the standard rate at its top, for the Mac\'s deal line (INBOX 1014), equal to the rate every row carries', qr2.body && qr2.body.standard_rate === 3 && qp2.standard_rate === 3, qr2.body && qr2.body.standard_rate);
   var Q1 = await setupAt(NOV5, { name: 'Got It Hotel', offer_code: 'OFFER-NOV-2026' }), Q2 = await setupAt(NOV5, { name: 'Missed It Hotel', offer_code: 'OFFER-NOV-2026' });
   await signInAt(Q1, bms(2026, 11, 29, 10, 0)); await signInAt(Q2, bms(2026, 12, 2, 10, 0));
   check('signed in: the rate they got, "$2.50 a player, first sign-in by 30 November" / "$3.00 a player, first sign-in after 30 November"',
@@ -422,6 +429,47 @@ var NOV5 = bms(2026, 11, 5, 10, 0), NOV9 = bms(2026, 11, 9, 10, 0), NOV11 = bms(
   check('HQ resends that December holder\'s welcome on 3 Dec: it names the offer in force, 31 January (never less than they were told), and HQ then reads 31 January',
     rs.status === 200 && rsw.indexOf('Sign in by 31 January to keep $2.50') !== -1 && rsw.indexOf('31 December') === -1 && (await hq(DEC3, LR)).offer_signin_by === '31 January',
     [rs.status, rs.body && (rs.body.error || rs.body.template), rsw.slice(0, 300)]);
+
+  /* 12. THE SIGN-IN LINK EMAIL'S "31 December" (INBOX 1113 (4); Dean 3 Dec: wrong for the prospects HQ set up from 11 Nov). Until
+     the 1050 fix, HQ's form wrote OFFER-DEC-2026 on the setup record while OFFER-JAN-2027 was being sold. The Worker now reads a
+     recorded code as the offer in force WHEN IT WAS RECORDED, if that ends later (vpaOfferAtRecord): the email, HQ and the rate agree.
+     Here the old Worker's record is made by writing OFFER-DEC-2026 back on a 3 Dec setup's audit row (and its welcome row). */
+  var signinMail = async function (P, ms) {
+    var su0 = AUTH.filter(function (u) { return u.id === P.login; })[0]; if (su0 && !su0.email) su0.email = P.row().email;
+    var m0 = sent.length; await withClock(ms, function () { return vpaSendSigninLink(ENV, P.login, P.v.id, { hq: true }); });
+    return sent.slice(m0).map(function (m) { return vis(m.html); }).join(' ');
+  };
+  var asOld = function (P, code) {
+    DB.vp_admin_audit.filter(function (x) { return x.action === 'prospect_set_up' && x.target === 'venue:' + P.v.id; }).forEach(function (a) { if (code) a.detail.offer_code = code; else delete a.detail.offer_code; });
+    (DB.vp_prospect_welcomes || []).filter(function (w) { return w.venue_id === P.v.id; }).forEach(function (w) { if (w.detail) { if (code) w.detail.offerCode = code; else delete w.detail.offerCode; } });
+  };
+  var OD = await setupAt(DEC3, { name: 'Old Worker December Hotel', send_welcome: false }); asOld(OD, 'OFFER-DEC-2026');
+  var od9 = await signinMail(OD, DEC9);
+  check('1113 (a) HQ set them up on 3 Dec and the old Worker recorded OFFER-DEC-2026 (offer end 31 December): the sign-in link email on 9 Dec says "Sign in by 31 January", never 31 December',
+    auditCode(OD) === 'OFFER-DEC-2026' && od9.indexOf('Sign in by 31 January to keep $2.50 a player.') !== -1 && od9.indexOf('31 December') === -1, od9.slice(0, 500));
+  check('1113 (a) ... and HQ on 9 Dec says 31 January, and a first sign-in on 15 Jan is $2.50 (the email, HQ and the rate agree)',
+    (await hq(DEC9, OD)).offer_signin_by === '31 January', (await hq(DEC9, OD)).offer_signin_by);
+  await signInAt(OD, bms(2027, 1, 15, 10, 0));
+  check('1113 (a) ... the sign-in on 15 Jan: $2.50', OD.row().offer_rate === 2.5, OD.row().offer_rate);
+  var OJ = await setupAt(DEC3, { name: 'January Code Hotel', send_welcome: false });
+  var oj9 = await signinMail(OJ, DEC9);
+  check('1113 (b) a prospect on OFFER-JAN-2027 (offer end in January): the email says "Sign in by 31 January"', auditCode(OJ) === 'OFFER-JAN-2027' && oj9.indexOf('Sign in by 31 January to keep $2.50 a player.') !== -1 && oj9.indexOf('31 December') === -1, oj9.slice(0, 400));
+  var ON = await setupAt(DEC3, { name: 'No Code Hotel', send_welcome: false }); asOld(ON, null);
+  var on9 = await signinMail(ON, DEC9);
+  check('1113 (c) no offer recorded at all: the email has NO sign-in-by sentence and no date', on9.length > 0 && !/Sign in by/.test(on9) && on9.indexOf('31 December') === -1 && on9.indexOf('31 January') === -1, on9.slice(0, 400));
+  var OV = await setupAt(NOV12, { name: 'November Code Twelfth Hotel', send_welcome: false }); asOld(OV, 'OFFER-NOV-2026');
+  check('1113: a NOVEMBER code recorded on 12 Nov (January was in force) reads as January too: HQ on 3 Dec says 31 January', (await hq(DEC3, OV)).offer_signin_by === '31 January', (await hq(DEC3, OV)).offer_signin_by);
+  var ENVA = { FOUNDING_CODES: CODES + ',OFFER-FEB-2027' };
+  check('1113 vpaOfferAtRecord: only ever LATER (a FEB code recorded 3 Dec stays FEB), a code recorded 9 Nov keeps its own (DEC), no time or no date = as recorded',
+    vpaOfferAtRecord(ENVA, 'OFFER-FEB-2027', DEC3) === 'OFFER-FEB-2027' && vpaOfferAtRecord(ENVA, 'OFFER-DEC-2026', NOV9) === 'OFFER-DEC-2026' &&
+    vpaOfferAtRecord(ENVA, 'OFFER-DEC-2026', DEC3) === 'OFFER-JAN-2027' && vpaOfferAtRecord(ENVA, 'OFFER-DEC-2026', NaN) === 'OFFER-DEC-2026' &&
+    vpaOfferAtRecord(ENVA, 'FOUNDING', DEC3) === 'FOUNDING' && vpaOfferAtRecord(ENVA, '', DEC3) === '',
+    [vpaOfferAtRecord(ENVA, 'OFFER-FEB-2027', DEC3), vpaOfferAtRecord(ENVA, 'OFFER-DEC-2026', NOV9), vpaOfferAtRecord(ENVA, 'OFFER-DEC-2026', DEC3)]);
+  var poc = (/async function vpaProspectOfferCodes\(env, venueIds\) \{[\s\S]*?\n\}/.exec(readFile('venueplay-backend/worker/venueplay-api-FULL.js')) || [''])[0];
+  check('1113: both reads ASK for created_at (the setup audit row and the welcome row), and hand it on: the real database returns only the columns asked for (this fake returns them all, so it is read from the code)',
+    /select=target,detail,created_at&/.test(poc) && /select=venue_id,status,detail,created_at&/.test(poc) && /a\.detail\.offer_code, a\.created_at\)/.test(poc) && /w\.detail\.offerCode, w\.created_at\)/.test(poc), poc.slice(0, 300));
+  check('1113: it never moves with TODAY\'s date: a JAN code recorded 3 Dec read on 8 Jan (February in force) is still JAN',
+    vpaOfferAtRecord(ENVA, 'OFFER-JAN-2027', DEC3) === 'OFFER-JAN-2027' && (await hq(bms(2027, 1, 8, 10, 0), OJ)).offer_signin_by === '31 January', (await hq(bms(2027, 1, 8, 10, 0), OJ)).offer_signin_by);
 
   /* THE SITE AND THE WORKER AGREE. vp-offer.js is the site's calendar; the Worker cannot load it, so it holds a copy. */
   load('venueplay/app/vp-offer.js');

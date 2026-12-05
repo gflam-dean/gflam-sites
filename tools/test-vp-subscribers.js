@@ -258,9 +258,17 @@ var VPS_CONSENT_TEXT = K('VPS_CONSENT_TEXT'), VPS_CONSENT_VERSION = K('VPS_CONSE
   check('the venue name they typed is escaped, never markup', /for &lt;b&gt;Jo&#39;s&lt;\/b&gt; &amp; Bowlo/.test(e.html || '') && (e.html || '').indexOf('<b>Jo') < 0, (e.html || '').slice(0, 900));
   check('it has a plain-text part and a subject under 45 characters', !!e.text && e.text.length > 100 && (e.subject || '').length <= 45 && !!e.subject, [e.subject, (e.text || '').length]);
   check('the row says when the email went', !!(rows()[0] || {}).confirm_sent_at);
-  check('it names next month (Brisbane), the one the first email lands in', /lands early (January|February|March|April|May|June|July|August|September|October|November|December)\./.test(e.html || '')
-    && vpsNextMonthName(Date.parse('2026-10-31T13:59:00Z')) === 'November' && vpsNextMonthName(Date.parse('2026-10-31T14:00:00Z')) === 'December'
-    && vpsNextMonthName(Date.parse('2026-12-15T00:00:00Z')) === 'January');
+  /* INBOX 1012 item 5 (2 Dec 2026): it promised "Once a month" and "Your first one lands early <month>", and nothing sends
+     subscribers an email. It now says what happens. THE LINT: while no code calls vpsMonthlyRecipients (the list a
+     subscriber sender would read), the confirmation may not promise a monthly email, a month, or a first-email date. */
+  var SRCW = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
+  var SRCNC = SRCW.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/^\s*\/\/.*$/mg, ' ');   // comments out: a note that shows the join is not a sender
+  var senderBuilt = (SRCNC.match(/vpsMonthlyRecipients\(/g) || []).length - (SRCNC.match(/function\s+vpsMonthlyRecipients\(/g) || []).length > 0;
+  var eBody = (e.subject || '') + ' ' + (e.html || '').replace(/You are getting this because[\s\S]*$/, '').replace(/<[^>]+>/g, ' ');
+  check('nothing sends subscribers an email (no live call of vpsMonthlyRecipients), so the confirmation promises no monthly email, no month and no date: not "once a month", "a month", "lands early" or a month name',
+    !senderBuilt && !/once a month|a month\b|monthly email|lands early|first one|(January|February|March|April|May|June|July|August|September|October|November|December)\b/i.test(eBody), [senderBuilt, eBody.replace(/\s+/g, ' ').slice(0, 500)]);
+  check('it says what does happen, in these words: "When we have news worth sharing, we will send you a short email", subject "You\'re on the venueplay mailing list"',
+    /When we have news worth sharing, we will send you a short email: new games and features, tips for a fuller room, and what other venues are doing with venueplay\./.test(e.html || '') && e.subject === "You're on the venueplay mailing list", [e.subject]);
   world(); ENV.SUBSCRIBE_EMAILS = 'on'; delete ENV.VP_UNSUB_SECRET;
   await sub({ email: 'nosecret@pub.com.au' });
   check('on, but no VP_UNSUB_SECRET to sign the unsubscribe with: kept, and nothing sent', rows().length === 1 && sent.length === 0, sent.length);

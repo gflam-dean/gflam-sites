@@ -23,6 +23,10 @@
 var CANON = 'Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).';
 var HOURS_WORDS = 'Monday to Friday, 9am to 5pm (Brisbane time)';
 var NUMBER = '07 5228 3667';
+/* INBOX 1113 (3): the day-0 welcomes (a reply reaches the help desk: hello@) say it the way every approved process email does. */
+var REPLY_LINE = 'Just reply here, or call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).';
+/* INBOX 1113 (4): the one game-night sentence the paying-venue welcomes keep (no number in it: the line under it has it). */
+var GAME_NIGHT_EMAIL = 'If a game is on and you need us right now, call the number below and press 2.';
 
 var WSRC = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
 var src = WSRC
@@ -81,7 +85,46 @@ print('The site templates the Worker fills');
 var TEMPLATES = ['welcome', 'welcome-group', 'welcome-hq', 'venue-onboarding', 'welcome-self', 'welcome-prospect', 'prospect-reminder'];
 TEMPLATES.forEach(function (n) {
   var h = VP_FILL(readFile('venueplay/emails/' + n + '.html'));
-  check('emails/' + n + '.html: filled, the line once, after "press 2", the number tappable', once(h) && !/\{\{support_(phone|tel)\}\}/.test(h.replace(/<!--[\s\S]*?-->/g, ' ')) && count(h, 'href="tel:+61752283667"') >= 2, visible(h).slice(-300));
+  /* INBOX 1103 (4 Dec 2026): the card reminder's foot is ONE help line now (no "or call ... and press 2."), so its number shows once.
+     INBOX 1104 (4 Dec 2026): the two welcome emails (welcome-prospect, welcome-self) too. */
+  /* INBOX 1113 (4 Dec 2026): EVERY one of these now shows the number ONCE (one tel: link). The two day-0 welcomes say it in the
+     reply line (REPLY_LINE, below), not the "Need a hand?" line; the paying-venue four keep their game-night sentence, without
+     the number ("call the number below and press 2."), above the one line. */
+  var DAY0 = { 'welcome-prospect': 1, 'welcome-self': 1 };
+  check('emails/' + n + '.html: filled, the line once, after "press 2", the number tappable ONCE (INBOX 1113: never twice)',
+    (DAY0[n] ? (count(visible(h), REPLY_LINE) === 1 && count(visible(h), CANON) === 0) : once(h)) && !/\{\{support_(phone|tel)\}\}/.test(h.replace(/<!--[\s\S]*?-->/g, ' ')) && count(h, 'href="tel:+61752283667"') === 1 && count(visible(h), NUMBER) === 1, visible(h).slice(-300));
+});
+/* INBOX 1113 (2): the paying-venue welcomes (welcome, welcome-group, welcome-hq, venue-onboarding) had "If a game is on and you need
+   us right now, call 07 5228 3667 and press 2." beside "Need a hand? Call us on 07 5228 3667, ...": the number twice. The game-night
+   sentence stays (it IS about a game on right now) but points at the one line under it. "press 2" only in that sentence. */
+['welcome', 'welcome-group', 'welcome-hq', 'venue-onboarding'].forEach(function (n) {
+  var raw = readFile('venueplay/emails/' + n + '.html').replace(/<!--[\s\S]*?-->/g, ' ');
+  var ft = visible(VP_FILL(raw));
+  check('INBOX 1113: emails/' + n + '.html: the game-night sentence once, with no number in it, then the one help line under it; the number once',
+    count(ft, GAME_NIGHT_EMAIL) === 1 && count(ft, 'press 2') === 1 && ft.indexOf(GAME_NIGHT_EMAIL) < ft.indexOf(CANON) && count(ft, CANON) === 1 && count(ft, NUMBER) === 1
+    && count(raw, '{{support_phone}}') === 1 && count(raw, 'tel:{{support_tel}}') === 1, ft.slice(-400));
+});
+/* INBOX 1113: no "press 2" anywhere in the email templates outside the game-night allow list (one sentence, word for word). */
+['welcome', 'welcome-group', 'welcome-hq', 'venue-onboarding', 'welcome-self', 'welcome-prospect', 'prospect-reminder', 'welcome-host',
+ 'upcoming-payment', 'upcoming-payment-group'].forEach(function (n) {
+  var t = visible(readFile('venueplay/emails/' + n + '.html'));
+  check('INBOX 1113: emails/' + n + '.html: every "press 2" is the game-night sentence (allow list), never a help or setup line',
+    count(t, 'press 2') === count(t, GAME_NIGHT_EMAIL), t.slice(-300));
+});
+/* INBOX 1104 (4 Dec 2026, main's order): the first email every prospect gets (welcome-prospect) and the self sign-up welcome
+   (welcome-self) had "Need a hand? Just reply to this email, or call 07 5228 3667 and press 2." AND "Need a hand? Call us on ...":
+   the game-night key in a welcome, the number twice. Now the foot is ONE help line, the same as the card reminder's (INBOX 1103):
+   "Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).", the number a tel: link once. */
+['welcome-prospect', 'welcome-self'].forEach(function (n) {
+  var raw = readFile('venueplay/emails/' + n + '.html').replace(/<!--[\s\S]*?-->/g, ' ');
+  /* INBOX 1113 (3): the help line is "Just reply here, or call us on ..." (a reply to hello@ reaches the help desk), as every approved process email. */
+  check('INBOX 1104/1113: emails/' + n + '.html (the file itself): no "press 2", no "Just reply to this email", no "Need a hand?", "Just reply here, or call us on" once, the number placeholder once',
+    !/press\s*2/i.test(raw) && raw.indexOf('Just reply to this email') === -1 && count(raw, 'Need a hand?') === 0 && count(raw, 'Just reply here, or call us on <span') === 1 && count(raw, '{{support_phone}}') === 1 && count(raw, 'tel:{{support_tel}}') === 1, visible(raw).slice(-300));
+  var fh = VP_FILL(readFile('venueplay/emails/' + n + '.html')), ft = visible(fh);
+  check('INBOX 1104/1113: emails/' + n + '.html, filled: ONE help line, "' + REPLY_LINE + '" word for word, the number once and tappable once, no "press 2"',
+    !/press\s*2/i.test(fh) && count(ft, REPLY_LINE) === 1 && count(ft, CANON) === 0 && count(ft, 'Need a hand?') === 0 && count(ft, NUMBER) === 1 && count(fh, 'href="tel:+61752283667"') === 1, ft.slice(-300));
+  check('INBOX 1104: emails/' + n + '.html keeps its other foot lines (Terms, Privacy, Unsubscribe, the ABN)',
+    /\{\{terms_url\}\}/.test(raw) && /\{\{privacy_url\}\}/.test(raw) && /Unsubscribe from product emails/.test(raw) && /ABN 35 679 383 049/.test(raw), visible(raw).slice(-300));
 });
 /* The senders, run (the same harness as support-phone-emails.test.js). */
 var sent = [];
@@ -140,6 +183,34 @@ async function main() {
   check('the first-month-ends note: the line once, after "press 2"', once(te.html), visible(te.html).slice(-300));
   var mr = vpaRenderMembersReminder(ENV, { firstName: 'Sam', venueName: 'The Royal Hotel', link: 'https://venueplay.com.au/app/members', email: 'owner@pub.com' });
   check('the members list reminder: the line once, after "press 2"', once(mr.html), visible(mr.html).slice(-300));
+
+  /* INBOX 1103 (4 Dec 2026, review-process-ready-4dec): the card reminders and the sign-in link email had "or call 07 5228 3667
+     and press 2." (2 is the GAME-NIGHT key, wrong for a card or sign-in question) and "Need a hand?" twice. Now: no "press 2"
+     anywhere in them, and ONE help line, the line above, the number once. The sign-in link email's own render is held in
+     test-phone-signin.js; its foot is vpaReplyEmailFoot, held here. */
+  print('');
+  print('INBOX 1103: the card reminders and the sign-in link email: no "press 2", ONE help line');
+  function oneHelp(html) {
+    var t = visible(html);
+    return !!html && !/press\s*2/i.test(html) && count(t, 'Need a hand?') === 1 && count(t, CANON) === 1 && count(t, NUMBER) === 1
+      && count(String(html), 'href="tel:+61752283667"') === 1;
+  }
+  var tplRaw = readFile('venueplay/emails/prospect-reminder.html').replace(/<!--[\s\S]*?-->/g, ' ');   // its notes list the placeholders
+  check('emails/prospect-reminder.html (the file itself): no "press 2", "Need a hand?" once, the number placeholder once',
+    !/press\s*2/i.test(tplRaw) && count(tplRaw, 'Need a hand?') === 1 && count(tplRaw, '{{support_phone}}') === 1, visible(tplRaw).slice(-300));
+  var KINDS = [['early', 0], ['early', 2.5], ['last', 0], ['last', 2.5], ['final', 0], ['final', 2.5]];
+  for (var ki = 0; ki < KINDS.length; ki++) {
+    var rk = await vpaRenderProspectReminder(ENV, { kind: KINDS[ki][0], offerRate: KINDS[ki][1], email: 'owner@pub.com', firstName: 'Sam',
+      venueName: 'The Royal Hotel', endsWords: 'Wednesday 30 December', daysLeft: KINDS[ki][0] === 'final' ? 1 : 8,
+      cardUrl: 'https://api.venueplay.com.au/add-card?f=1&t=2', cancelUrl: 'https://api.venueplay.com.au/prospect/cancel/x', senderFirst: '' });
+    check('the card reminder (' + KINDS[ki][0] + (KINDS[ki][1] ? ', on a deal' : '') + '), as rendered: no "press 2", ONE help line, the number once',
+      oneHelp(rk && rk.html), rk ? visible(rk.html).slice(-320) : 'not rendered');
+  }
+  check('the first-month-ends note (a card reminder): no "press 2", ONE help line, the number once', oneHelp(te.html), visible(te.html).slice(-320));
+  check('vpaReplyEmailFoot (the sign-in link email\'s foot): no "press 2", ONE help line, the number once', oneHelp(vpaReplyEmailFoot('')), visible(vpaReplyEmailFoot('')));
+  check('vpaReplyEmailFoot with a why line: the same', oneHelp(vpaReplyEmailFoot('You are getting this because you asked.')), visible(vpaReplyEmailFoot('You are getting this because you asked.')));
+  check('the hello@ process email foot, when the words carry no help line: no "press 2", ONE help line', oneHelp(vpaWordsEmailFoot('Hi Sam,\n\nHere is your link.', '')), visible(vpaWordsEmailFoot('Hi Sam,\n\nHere is your link.', '')));
+  check('the venue game-night foot still says "If a game is on right now, press 2." (out of scope, unchanged)', /If a game is on right now, press 2\./.test(visible(vpaVenueEmailFoot(true))));
   var un = await vpUnsubFooterHtml(ENV, 'owner@pub.com', 'winback');
   check('the venue win-back footer: the line once', once(un), visible(un).slice(-300));
   var sub = vpsFooterHtml(ENV, 'fan@example.com');
@@ -155,12 +226,12 @@ async function main() {
   print('The wording of the JSON messages the console shows (read from the shipped code, one hours reference each)');
   [
     ['more than 200 players: call us', /call us on ' \+ VP_SUPPORT_PHONE\.replace\(\/ \/g, '\\u00a0'\) \+ '\. ' \+ VP_SUPPORT_HOURS_LINE \}/],
-    ['could not send that just now (two places)', /We could not send that just now\. Call us on 07 5228 3667, press 2\. ' \+ VP_SUPPORT_HOURS_LINE \}/g],
+    ['could not send that just now (two places; INBOX 1104: no "press 2", the number once, in the line)', /We could not send that just now\. ' \+ VP_SUPPORT_HOURS_LINE \}/g],
     ['restart gate: more than 90 days (JSON refusal)', /and we will set you up again\. ' \+ VP_SUPPORT_HOURS_LINE, \{ held: true \}/],
     ['held: only the JSON caller adds the line (the add-card PAGE already has it under its number)', /if \(held\) return json\(\{ error: held \+ ' ' \+ VP_SUPPORT_HOURS_LINE, held: true \}, 410\)/],
     ['held: vpbProspectHeld itself carries no line', /and we will set you up again\.';\n\}\n\/\* The first moment/],
     ['restart: the shared call-us sentence', /const VPB_RESTART_CALL = [^\n]*and we will sort it out with you\. ' \+ VP_SUPPORT_HOURS_LINE;/],
-    ['too many tries', /or call us on ' \+ VP_SUPPORT_PHONE \+ '\. ' \+ VP_SUPPORT_HOURS_LINE \}, 429/],
+    ['too many tries', /'Too many tries\. Please try again in an hour\. ' \+ VP_SUPPORT_HOURS_LINE \}, 429/],   // review S4 (2 Dec 2026): no "or call us", the help line only
     ['the stop page, by hand', /and we will take you off by hand\. ' \+ VP_SUPPORT_HOURS_LINE;/]
   ].forEach(function (c) {
     check('Worker message: ' + c[0], c[1].test(WSRC), c[0]);
@@ -174,12 +245,8 @@ async function main() {
   print('THE SCAN: no customer-facing place shows the number without the line (the listed places are on purpose)');
   /* [file, a snippet of the line, why it is on purpose] */
   var EXCEPTIONS = [
-    ['venueplay-backend/worker/venueplay-api-FULL.js', "page('That link has not worked', 'Call us on 07 5228 3667 and we will sort it out for you.'", 'cancel page: its FOOT (the same line) ends the page'],
-    ['venueplay-backend/worker/venueplay-api-FULL.js', "page('We could not check just now', 'Nothing has been cancelled. Please try this link again in a few minutes, or call us on 07 5228 3667 and we will sort it out for you.'", 'cancel page (843 card check unavailable): its FOOT (the same line) ends the page'],
-    ['venueplay-backend/worker/venueplay-api-FULL.js', "page('That has not gone through', 'Call us on 07 5228 3667, press 2, and we will sort it out for you.'", 'cancel page: its FOOT (the same line) ends the page'],
     ['venueplay-backend/worker/venueplay-api-FULL.js', 'function vpaFootPhone(after, color) {', 'the tappable number helper\'s declaration; its callers add the line'],
     ['venueplay-backend/worker/venueplay-api-FULL.js', "left, so the account is on hold and cannot be restarted from here. Call us on ' + VP_SUPPORT_PHONE + ' or email support@venueplay.com.au and we will set you up again.';", 'vpbProspectHeld: its two callers add the line once (the add-card page has it under its number; the JSON caller adds it)'],
-    ['venueplay/prospect/cancel/index.html', 'That did not go through. Please try again, or call us on 07 5228 3667, press 2.', 'cancel page error fallbacks: the page foot (the Worker\'s FOOT) already shows the line, so adding it here showed it twice'],
     ['venueplay-backend/worker/venueplay-api-FULL.js', "const VP_SUPPORT_PHONE = '07 5228 3667';", 'the number\'s own definition'],
     ['venueplay-backend/worker/venueplay-api-FULL.js', "+ VP_SUPPORT_PHONE + '</a>' + (after || '') + '</span>';", 'the tappable number helper; the callers add the line'],
     ['venueplay-backend/worker/venueplay-api-FULL.js', "html).replace(/\\{\\{support_phone\\}\\}/g, VP_SUPPORT_PHONE)", 'the template filler'],
@@ -189,7 +256,14 @@ async function main() {
     ['venueplay/app/vp-help.js', 'var SUPPORT_PHONE = BRAND === "venueplay"', 'the number\'s own definition; callLine and the FAQ add the line under it (checked below)'],
     ['partyplay/lib/vp-help.js', 'var SUPPORT_PHONE = BRAND === "venueplay"', 'the same file, the twin; checked below'],
     ['venueplay/app/vp-helpdesk-hq.js', "Hi {first_name},\\n\\nThanks for letting us know. Here's how to get the TV", 'HQ saved reply (a staff draft); sent through the help desk signature'],
-    ['venueplay/app/vp-helpdesk-hq.js', "Hi {first_name},\\n\\nThanks for getting in touch. This one is easier to sort over the phone", 'HQ saved reply (a staff draft); sent through the help desk signature']
+    ['venueplay/app/vp-helpdesk-hq.js', "Hi {first_name},\\n\\nThanks for getting in touch. This one is easier to sort over the phone", 'HQ saved reply (a staff draft); sent through the help desk signature'],
+    /* INBOX 1012 item 4 (2 Dec 2026): the TEXTS carry the number in the Mac texts' short form, "Need help? Call 07 5228 3667.",
+       with no hours: an SMS has no room for them (the sign-in text must stay one part). tools/test-sms-help-line.js holds these. */
+    ['venueplay-backend/worker/venueplay-api-FULL.js', "check junk.' : '') + ' Need help? Call 07 5228 3667.';", 'SMS: account-ready / card sign-up ready text (no room for the hours)'],
+    ['venueplay-backend/worker/venueplay-api-FULL.js', "check your junk folder.' : '') + ' Need help? Call 07 5228 3667.';", 'SMS: host sign-up ready text (no room for the hours)'],
+    ['venueplay-backend/worker/venueplay-api-FULL.js', "  const help = 'Need help? Call 07 5228 3667.';", 'SMS: card reminder texts (no room for the hours)'],
+    ['venueplay-backend/worker/venueplay-api-FULL.js', "' Need help? 07 5228 3667. Reply STOP to opt out';", 'SMS: sign-in link text, one part (no room for the hours)'],
+    ['venueplay-backend/worker/venueplay-api-FULL.js', "'/app.' + tv + ' Need help? Call 07 5228 3667.';", 'SMS: host / manager welcome text (no room for the hours)']
   ];
   var FILES = ['venueplay-backend/worker/venueplay-api-FULL.js', 'venueplay-backend/worker/venueplay-game.js', 'venueplay-backend/worker/venueplay-room.js',
     'venueplay/app/index.html', 'venueplay/app/billing.html', 'venueplay/app/purchase-raffle/index.html', 'venueplay/app/vp-about-you.js', 'venueplay/app/vp-help.js',
@@ -229,7 +303,7 @@ async function main() {
   URL = function (u) { var q = String(u).split('?')[1] || '', m = {}; q.split('&').forEach(function (kv) { var i = kv.indexOf('='); if (i > 0) m[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1)); }); this.searchParams = { get: function (k) { return k in m ? m[k] : null; } }; this.pathname = String(u).split('?')[0].replace(/^https?:\/\/[^\/]+/, ''); this.origin = 'https://api.venueplay.com.au'; };
   var cReq = function (q, m) { return { url: 'https://api.venueplay.com.au/prospect/cancel' + q, method: m || 'GET', text: function () { return Promise.resolve(''); }, headers: { get: function () { return ''; } } }; };
   var cHtml = (await vpaProspectCancel(cReq(''), ENV, null)).b;
-  check('the cancel page (a link that did not work), as HTML: the line once on the screen', count(visible(cHtml), CANON) === 1 && visible(cHtml).indexOf('Call us on 07 5228 3667 and we will sort it out') !== -1, visible(cHtml).slice(-260));
+  check('the cancel page (a link that did not work), as HTML: the line once on the screen', count(visible(cHtml), CANON) === 1 && visible(cHtml).indexOf('Call us and we will sort it out') !== -1 && count(visible(cHtml), NUMBER) === 1, visible(cHtml).slice(-260));
   var cJson = await vpaProspectCancel(cReq('?reply=json'), ENV, function (o) { return o; });
   check('the cancel page as JSON: the foot is the line, and the message text does not carry it (the page shows both)', cJson.foot === CANON && String(cJson.text).indexOf(HOURS_WORDS) === -1, cJson);
   var cPage = readFile('venueplay/prospect/cancel/index.html');
@@ -271,6 +345,27 @@ async function main() {
   check('the PartyPlay copy of vp-help.js is the same file (the twin)', VH === PH);
   var pub = readFile('venueplay/help.html');
   check('the public /help page: no number, no tel: link, no hours line', pub.indexOf('5228') === -1 && pub.indexOf('tel:') === -1 && pub.indexOf('Need a hand? Call us on') === -1 && pub.indexOf(HOURS_WORDS) === -1, 'has it');
+  /* INBOX 1104 (4 Dec 2026): the cancel page errors (the Worker's page and the venueplay.com.au page) and the keep / transfer
+     JSON errors: no "press 2" (the game-night key, wrong in a cancel or card question) and the number ONCE per message. */
+  var WNC = WSRC.replace(/\/\*[\s\S]*?\*\//g, ' ');
+  check('INBOX 1104: the Worker\'s cancel page "That has not gone through" (keep, transfer): no "press 2", the number once',
+    count(WNC, "page('That has not gone through', 'Call us and we will sort it out for you.')") === 2 && WNC.indexOf('press 2, and we will') === -1);
+  /* Review of 3-4dec (S2): every message of the Worker's cancel page keeps its action words and drops the number; the page's
+     foot (FOOT, the help line) carries it, so the screen shows it ONCE. */
+  var CXL = (function () { var i = WNC.indexOf('async function vpaProspectCancel('), j = WNC.indexOf('\nasync function ', i + 10); return i < 0 ? '' : WNC.slice(i, j < 0 ? undefined : j); })();
+  check('INBOX 1104: the Worker\'s cancel page: no message body names the number (the foot carries it once): link not worked x2, could not check, not gone through x2',
+    !!CXL && CXL.indexOf(NUMBER) === -1 && count(CXL, "'Call us and we will sort it out for you.')") === 4 && count(CXL, 'or call us and we will sort it out for you.') === 1, CXL ? CXL.indexOf(NUMBER) : 'no function');
+  check('INBOX 1104: the keep / transfer JSON errors: no "press 2", the number once (in the help line)',
+    count(WNC, "json({ error: 'We could not send that just now. ' + VP_SUPPORT_HOURS_LINE }, 503)") === 2 && WNC.indexOf("press 2. ' + VP_SUPPORT_HOURS_LINE") === -1
+    && count('We could not send that just now. ' + __HOURS_LINE, NUMBER) === 1);
+  var cPg = cPage.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/<!--[\s\S]*?-->/g, ' ');
+  check('INBOX 1104: the cancel page file: no "press 2", and its three error lines name no number (the page foot shows it once)',
+    !/press\s*2/i.test(cPg) && count(cPg, '"That did not go through. Please try again."') === 3 && count(cPg, NUMBER) === 0, count(cPg, NUMBER));
+  /* INBOX 1104 (4 Dec 2026): the billing cancel screen's keep / transfer fallbacks (the Worker did not answer): no "press 2",
+     the number once (in the help line). */
+  var BIL = readFile('venueplay/app/billing.html').replace(/\/\*[\s\S]*?\*\//g, ' ');
+  check('INBOX 1104: billing.html: no "press 2", and the keep / transfer fallbacks show the number once (the help line only)',
+    !/press\s*2/i.test(BIL) && count(BIL, 'showMsg((r && r.error) || "That did not go through. Please try again. " + SUPPORT_HOURS_LINE, false);') === 2, count(BIL, 'press 2'));
   var faq = readFile('venueplay/data/help-faq.json');
   check('the FAQ file is unchanged in spirit: the venue answer keeps its number and "press 2", and holds no hours line (the console adds it under the answer)', faq.indexOf('call 07 5228 3667 and press 2.') !== -1 && faq.indexOf(HOURS_WORDS) === -1);
   ['venueplay/index.html', 'venueplay/nsw.html', 'venueplay/terms.html', 'venueplay/privacy.html'].forEach(function (f) {

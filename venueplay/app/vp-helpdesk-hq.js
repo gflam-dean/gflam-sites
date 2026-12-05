@@ -67,6 +67,104 @@
   }
   function ymd(d) { return new Date(d.getTime() + 10 * 3600000).toISOString().slice(0, 10); }   // Brisbane date
 
+  /* ---- AN INSTANTLY ALERT IS AN FYI (INBOX 1059, 3 Dec 2026: ticket #1070, Tottenham Hotel) ----
+     Its contact is Instantly's robot (notifications@nt1.instantly.ai), so a Reply here would have emailed Instantly, not the
+     venue. The reply box shows an FYI in its place: the lead, and where to answer them. The Worker refuses such a reply too
+     (helpReplyRefusal, 409), so an older page cannot send one either. */
+  function instantlyAlert(t) {
+    /* The bare address: 'Name <x@y>' is the part in brackets, and a trailing dot is dropped (review of 1059, as the Worker). */
+    var a = String((t && t.contact_email) || "").trim().toLowerCase(), br = /<([^<>]*)>\s*$/.exec(a);
+    var d = (br ? br[1].trim() : a).replace(/\.+$/, "").split("@");
+    return d.length === 2 && !!d[0] && /(^|\.)instantly\.(ai|com)$/.test(d[1]);
+  }
+  function leadOf(t) {
+    var m = /([a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+)\s+may have sent a positive reply/i.exec(String((t && t.subject) || ""));
+    return m ? m[1].toLowerCase() : "";
+  }
+  /* A VENDOR'S STATUS EMAIL IS AN FYI TOO (INBOX 1070: Mobile Message's "Delayed delivery reports for Telstra numbers" became six
+     tickets and was thanked six times). The Worker decides (helpVendorNotice, one list) and says so on the ticket it hands HQ
+     (vendor_notice: "Mobile Message (our SMS provider)"); HQ only shows it: the badge, and this FYI in place of the Reply box. */
+  function vendorFyiHtml(t) {
+    return '<div class="restrict" id="hdFyi" role="note" style="margin:0;font-size:13.5px;line-height:1.55">' +
+      "<b>Vendor notice from " + hdEsc(t.vendor_notice) + ".</b> Information only: there is nobody to reply to, and a reply would go to their system. " +
+      "No automatic reply was sent. Add a note if it matters (a delay to sign-in texts, say), then close it.</div>";
+  }
+  function fyiHtml(t) {
+    if (t && t.vendor_notice) return vendorFyiHtml(t);
+    var lead = leadOf(t);
+    return '<div class="restrict" id="hdFyi" role="note" style="margin:0;font-size:13.5px;line-height:1.55;overflow-wrap:anywhere">' +
+      "<b>Instantly alert, not the venue.</b> " + (lead ? hdEsc(lead) + " replied to a cold email. " : "A lead replied to a cold email. ") +
+      "Answer them in Instantly, or through the autopilot action email. There is no Reply here: it would go to Instantly. " +
+      "Add a note, or close it once they are answered (the autopilot closes it by itself when it replies).</div>";
+  }
+  /* ---- ONE REPLY A DAY: THE HOLD CANNOT BE MISSED (INBOX 1059, from the 1058 report) ----
+     A second reply to the same person within 12 hours is held by the Worker (already_replied). It used to be a small grey
+     box under the Send buttons, easy to miss; now it is a full-width banner at the TOP of the reply box, the reason in
+     words, and a big Send anyway button. nowMs is for the test; the page passes nothing. The button is HQ's --pink-deep
+     (#C70F69: white on it 5.67:1, AA at 15px bold; the house #FF1F8E is 3.60:1), and a long address wraps, never clips. */
+  function holdAgo(iso, nowMs) {
+    var t = Date.parse(iso); if (isNaN(t)) return "";
+    var m = Math.max(0, Math.round(((nowMs == null ? Date.now() : nowMs) - t) / 60000));
+    if (m < 1) return "just now"; if (m < 60) return m + " min ago";
+    return Math.round(m / 60) + " h ago";
+  }
+  function holdHtml(r, nowMs) {
+    var addr = String((r && r.address) || "them"), ago2 = r && r.last_at ? holdAgo(r.last_at, nowMs) : "";
+    var why = ago2 ? "One reply a day: " + addr + " had a reply from us " + ago2 + (r.last_at ? " (" + when(r.last_at) + ")" : "") + "."
+      : "One reply a day. Could not check when " + addr + " last heard from us.";
+    return '<div class="restrict" id="hdAgain" role="alert" style="display:block;width:100%;box-sizing:border-box;margin:0 0 12px;padding:14px 16px;' +
+        'font-size:14px;line-height:1.5;color:#fff;background:rgba(245,165,36,.16);border:2px solid var(--roll);overflow-wrap:anywhere">' +
+      '<div style="font-weight:800;font-size:15px;margin:0 0 4px;color:var(--roll)">Not sent yet</div>' +
+      hdEsc(why) + " Add anything new to the next one, or send this one now." +
+      '<button class="btn pink" id="hdAgainGo" style="display:block;width:100%;min-height:48px;margin-top:12px;font-size:15px;background:var(--pink-deep)">Send anyway</button></div>';
+  }
+
+  /* ---- THE TICKET'S ACTIONS AT THE TOP (INBOX 1064(1), Dean 3 Dec 2026: "Close ticket without replying, Waiting on them,
+     Send and close" must be at the TOP of a ticket, not only under a long thread) ----
+     One bar (#hdBar) at the top of the open ticket, sticky just under HQ's own sticky top bar (hq.html .topbar, z-index 20;
+     this one is 15, so it never slides over it), so it stays on screen down the whole thread, on a phone and at a desk.
+     It holds Back to tickets and a copy of each action the ticket already has, in the same words, under the same rules:
+       Send and close (only when the Send and close under the reply box is live: an email, not an FYI, not closed),
+       Close ticket without replying / Reopen / Not junk, move to Needs reply (whichever the bottom row shows),
+       Waiting on them (not when waiting or closed), Block sender (only when the bottom row has it).
+     A bar button is a REMOTE for the button already on the page (data-hdbar = that button's id): a tap clicks that button,
+     so every guard and confirm stays where it was, written once: the Block sender confirm, the FYI (1059 / 1070, no Send
+     on an Instantly alert or a vendor notice), the fill-in and phone-line refusals, the typed-address confirm, and the
+     one-reply-a-day hold, whose banner and big Send anyway stay at the top of the reply box exactly as they were (the bar
+     never sends "anyway"). Send and close with nothing typed, or with the Internal note tab showing, sends nothing: it
+     opens the reply box and puts the cursor in it. After a tap the place the answer shows (the Send buttons, the Block
+     confirm) is scrolled into view, below the bar (scroll-margin-top), never under it.
+     The bar is in the page's flow, so at rest it covers nothing; once stuck, only what has scrolled past sits under it.
+     The bottom row (.hdquick) stays where it was. barTop: the bar's top, in px: under HQ's top bar, or, with a phone's
+     keyboard open (the visual viewport scrolled down by vvTop px), at the top of what can still be seen. */
+  function barTop(topbarH, vvTop) { return Math.max(Math.max(0, Math.round(+topbarH || 0)), Math.max(0, Math.round(+vvTop || 0))); }
+  function barActs(t, inst, blockDomain) {
+    var a = [];
+    if (t.contact_email && !inst && t.status !== "closed") a.push(["hdtReplyClose", "Send and close"]);
+    a.push(t.junk ? ["hdNotJunk", "Not junk, move to Needs reply"] : t.status === "closed" ? ["hdReopen", "Reopen"] : ["hdCloseT", "Close ticket without replying"]);
+    if (t.status !== "waiting" && t.status !== "closed") a.push(["hdWaitT", "Waiting on them"]);
+    if (blockDomain) a.push(["hdBlockT", "Block sender"]);
+    return a;
+  }
+  function barHtml(t, inst, blockDomain) {
+    return '<div class="hdbar" id="hdBar" role="toolbar" aria-label="Ticket actions"><button class="mini" id="hdBack">Back to tickets</button>' +
+      barActs(t, inst, blockDomain).map(function (x) {
+        return '<button class="mini' + (x[0] === "hdtReplyClose" ? " go" : "") + '" data-hdbar="' + x[0] + '">' + hdEsc(x[1]) + "</button>";
+      }).join("") + "</div>";
+  }
+  /* Where the bar sticks, set on the pane as CSS variables: --hdbar-top (barTop) and --hdbar-h (its own height, for the
+     scroll-margin that keeps a revealed box below it). Called on open, on resize, and as a phone's keyboard opens or the
+     visual viewport scrolls. Never throws: the ticket must never break over it. */
+  function barPlace() {
+    try {
+      var pane = $("paneHelpdesk"), bar = $("hdBar"); if (!pane || !pane.style || !pane.style.setProperty) return;
+      var tb = doc.querySelector(".topbar"), vv = root.visualViewport;
+      var h = tb && tb.getBoundingClientRect ? tb.getBoundingClientRect().height : 0;
+      pane.style.setProperty("--hdbar-top", barTop(h, vv ? vv.offsetTop : 0) + "px");
+      if (bar && bar.offsetHeight) pane.style.setProperty("--hdbar-h", bar.offsetHeight + "px");
+    } catch (e) {}
+  }
+
   /* ---- THE VENUE'S TV, BESIDE A TICKET (Jobs row 208, 30 Nov 2026; fixed after review the same night) ----
      "Their TV" under Who: when a screen at this venue last talked to us, how long ago, and what kind of TV.
      THE TIME IS THE HEARTBEAT: vp_venues.screen_seen_at (migration 64), written every 25 s while any screen
@@ -194,6 +292,8 @@
 
   /* For tools/test-help-saved-replies.js, which runs these against the migration's rows. Nothing secret. */
   root.VPHelpdeskReplies = { SEED: SEED, fillReply: fillReply, audienceFor: audienceFor, phoneOk: phoneOk, hasPhone: hasPhone, phoneWhyNot: phoneWhyNot, kindHint: kindHint };
+  /* For tools/test-hq-ticket-bar-4dec.js (INBOX 1064(1)): what the ticket's top bar holds, and where it sticks. */
+  root.VPHelpdeskBar = { barActs: barActs, barHtml: barHtml, barTop: barTop };
 
   /* ---- the Worker ---- */
   function token() {
@@ -282,6 +382,18 @@
       '.hdsegs .n{display:inline-block;margin-left:6px;padding:0 7px;border-radius:999px;background:rgba(255,255,255,.08);font-size:11px;line-height:18px}' +
       '.hdsegs button.on .n{background:rgba(10,10,11,.1)}.hdsegs .n.hot,.hdsegs button.on .n.hot{background:#E5484D;color:#fff}' +
       '.hdhead{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:14px}.hdhead .sp{margin-left:auto}' +
+      /* INBOX 1064(1): the open ticket's actions, sticky under HQ's top bar (barTop, barPlace). Opaque ink, so the thread
+         never shows through; the two side shadows fill the page gutters (.wrap, 22 px) so nothing peeks past its ends.
+         A landscape notch wider than the gutter pads it inward. Anything scrolled to in the ticket stops below it. */
+      '.hdbar{position:-webkit-sticky;position:sticky;top:max(var(--hdbar-top,0px),env(safe-area-inset-top,0px));z-index:15;' +
+        'display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 14px;padding:10px 0;' +
+        'padding-left:max(0px,calc(env(safe-area-inset-left,0px) - 22px));padding-right:max(0px,calc(env(safe-area-inset-right,0px) - 22px));' +
+        'background:var(--ink);border-bottom:1px solid var(--line-2);box-shadow:-22px 0 0 var(--ink),22px 0 0 var(--ink)}' +
+      '.hdbar .mini{min-height:36px;line-height:1.2}.hdbar #hdBack+[data-hdbar]{margin-left:auto}' +
+      '.hdbar .mini.go{background:var(--pink-deep);color:#fff;border-color:transparent}' +
+      '#hdTicket .hdcomp,#hdTicket textarea,#hdTicket .hdacts,#hdAgain,#hdConfirm,#hdBlockBox,#hdtMsg{scroll-margin-top:calc(var(--hdbar-top,0px) + var(--hdbar-h,0px) + 12px)}' +
+      '@media (max-width:700px){.hdbar{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding-top:8px;padding-bottom:8px}' +
+        '.hdbar .mini{min-height:44px;padding:6px 8px;white-space:normal;text-align:center;overflow-wrap:anywhere}.hdbar #hdBack+[data-hdbar]{margin-left:0}}' +
       '.hdsearch{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.hdsearch input[type=search]{flex:1 1 220px;min-width:0;max-width:none}' +
       '.hdsearch select{width:auto;min-width:0;padding-right:34px}' +
       '.hdmore{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px;margin-top:10px}.hdmore select,.hdmore input{width:100%}' +
@@ -426,6 +538,9 @@
     $("hwGo").addEventListener("click", editorLoad);
     /* The phone's Back button leaves a ticket for the list, not HQ for the last page. */
     root.addEventListener("popstate", function () { if (S.open && !/^#help-\d+$/.test(root.location.hash || "")) backToList(true); });
+    /* The ticket's top bar follows HQ's top bar as it wraps, and a phone's keyboard (INBOX 1064(1), barPlace). */
+    root.addEventListener("resize", barPlace);
+    try { if (root.visualViewport) { root.visualViewport.addEventListener("resize", barPlace); root.visualViewport.addEventListener("scroll", barPlace); } } catch (e) {}
   }
   function section(name) {
     Array.prototype.forEach.call($("hdSecs").querySelectorAll("button"), function (b) { b.classList.toggle("on", b.getAttribute("data-sec") === name); });
@@ -508,7 +623,7 @@
   }
 
   /* ---- one ticket ---- */
-  function openTicket(id, no, fromList) {
+  function openTicket(id, no, fromList, draft) {
     section("tickets"); done("");
     var box = $("hdTicket"); box.classList.remove("hidden"); $("hdListWrap").classList.add("hidden");
     box.innerHTML = '<div class="panel pad"><div class="note" style="margin:0">Opening...</div></div>';
@@ -534,13 +649,14 @@
       var email = String(t.contact_email || "").toLowerCase();
       var past = S.all.filter(function (x) { return x.id !== t.id && ((email && String(x.contact_email || "").toLowerCase() === email) || (t.venue_id && x.venue_id === t.venue_id)); })
         .sort(function (a, b) { return String(b.created_at).localeCompare(String(a.created_at)); }).slice(0, 6);
-      var aud = audienceFor(t), mine = repliesFor(t);
+      var aud = audienceFor(t), mine = repliesFor(t), inst = instantlyAlert(t) || !!t.vendor_notice;   // 1070: a vendor notice is an FYI too
       box.innerHTML =
-        '<div class="hdhead"><button class="mini" id="hdBack">Back to tickets</button></div>' +
+        barHtml(t, inst, blockDomain) +   // INBOX 1064(1): Back to tickets and the ticket's actions, sticky at the top
         '<div class="cxhead"><span class="badge hdbrand ' + (t.brand === "partyplay" ? "pp" : "grouped") + '">' + hdEsc(BR[t.brand]) + "</span>" +
           '<span class="cxname">#' + t.ticket_no + " " + hdEsc(t.subject) + "</span>" +
           '<span class="badge ' + st + '">' + hdEsc(ST[t.status] || t.status) + "</span>" +
           (t.lead ? '<span class="badge lead">Interested lead</span>' : "") +
+          (inst ? '<span class="badge lead">' + (t.vendor_notice ? "Vendor notice" : "Instantly alert") + "</span>" : "") +
           (t.priority === "urgent" ? '<span class="badge urgent">Urgent</span>' : "") + "</div>" +
         '<div class="hdtk"><div>' +
           (t.junk ? '<div class="restrict" id="hdJunkNote" style="margin:0 0 12px">Sorted into Junk: ' + hdEsc(JUNK_WORDS[t.junk] || "automatic mail") + (t.junk === "bulk" || t.junk === "spam_flag" ? ". The team was alerted; no automatic reply went." : ". No alert and no automatic reply went.") + " If a person wrote this, tap Not junk below.</div>" : "") +
@@ -553,14 +669,16 @@
           '<div class="panel pad hdcomp" style="margin-top:12px">' +
             '<div class="hdsegs" id="hdMode"><button data-mode="reply" class="on">Reply to them</button><button data-mode="note">Internal note</button></div>' +
             '<div id="hdReplyBox">' +
+              (inst ? fyiHtml(t) + '<div class="hidden">' : "") +
               (t.contact_email ? "" : '<div class="restrict" style="margin:0 0 10px">No email address on this ticket, so there is nobody to reply to. Add a note, or close it.</div>') +
               '<div class="hdpick"><select id="hdtPick"' + (t.contact_email ? "" : " disabled") + '><option value="">Use a saved reply...</option>' +
                 mine.map(function (r, i) { return '<option value="' + i + '">' + hdEsc(r.title) + "</option>"; }).join("") + "</select></div>" +
               '<textarea id="hdtReply" placeholder="Type your reply, or pick a saved reply above"' + (t.contact_email ? "" : " disabled") + "></textarea>" +
               '<div class="hdhint">' + (t.contact_email ? "Goes to " + hdEsc(t.contact_email) + " from " + hdEsc(from) + ", signed with your name." : "") +
                 (phoneOk(t) ? "" : " " + hdEsc(phoneWhyNot(t))) + (kindHint(t) ? " " + hdEsc(kindHint(t)) : "") + "</div>" +
-              '<div class="hdacts"><button class="btn pink" id="hdtReplyClose"' + (t.contact_email && t.status !== "closed" ? "" : " disabled") + ">Send and close</button>" +
-                '<button class="btn ghost" id="hdtReplyGo"' + (t.contact_email ? "" : " disabled") + ">Send</button></div>" +
+              '<div class="hdacts"><button class="btn pink" id="hdtReplyClose"' + (t.contact_email && !inst && t.status !== "closed" ? "" : " disabled") + ">Send and close</button>" +
+                '<button class="btn ghost" id="hdtReplyGo"' + (t.contact_email && !inst ? "" : " disabled") + ">Send</button></div>" +
+              (inst ? "</div>" : "") +
             "</div>" +
             '<div id="hdNoteBox" class="hidden"><textarea id="hdtNote" placeholder="Only HQ sees this"></textarea>' +
               '<div class="hdacts"><button class="btn ghost" id="hdtNoteGo">Add note</button></div></div>' +
@@ -598,9 +716,28 @@
           }).join("") : '<div class="note" style="margin:0">None.</div>') + "</div>" +
         "</div></div>" +
         "</div>";
+      if (draft) $("hdtReply").value = draft;   // a caller re-opening the ticket keeps the reply being typed
       $("hdtStatus").value = t.status; $("hdtCat").value = t.category; $("hdtPri").value = t.priority; $("hdtBrand").value = t.brand;
       tvFill(t, $("hdTv"));   // row 208: the venue's TV, filled when the read answers; nothing on an error
       $("hdBack").addEventListener("click", leaveTicket);
+      /* The top bar (INBOX 1064(1), barActs): each button clicks the one already on the page, so its guard runs, once. */
+      function reveal(el) { if (!el) return; try { el.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) {} }
+      $("hdBar").addEventListener("click", function (e) {
+        var b = e.target.closest && e.target.closest("[data-hdbar]"); if (!b) return;
+        var id = b.getAttribute("data-hdbar"), src = $(id);
+        if (id === "hdtReplyClose") {
+          var ta = $("hdtReply"), rb = $("hdReplyBox");
+          if (rb.classList.contains("hidden") || !String(ta.value || "").trim()) {   // nothing typed, or the note tab: to the reply box, nothing sent
+            var rm = $("hdMode").querySelector('[data-mode="reply"]'); if (rm && rb.classList.contains("hidden")) rm.click();
+            try { ta.focus({ preventScroll: true }); } catch (e2) {}
+            reveal(ta); return;
+          }
+        }
+        if (!src || src.disabled) return;
+        src.click();
+        reveal(id === "hdBlockT" ? $("hdBlockBox") : id === "hdtReplyClose" ? src : null);
+      });
+      barPlace();
       $("hdPast").addEventListener("click", function (e) { var b = e.target.closest("[data-no]"); if (b) openTicket(null, b.getAttribute("data-no"), true); });
       $("hdMode").addEventListener("click", function (e) {
         var b = e.target.closest("button[data-mode]"); if (!b) return; var m = b.getAttribute("data-mode");
@@ -628,6 +765,8 @@
         update({ status: $("hdtStatus").value, category: $("hdtCat").value, priority: $("hdtPri").value, brand: $("hdtBrand").value, assigned_to: $("hdtWho").value },
           function () { openTicket(t.id); load(); });
       });
+      /* The 1005 "This is a venue" tap is gone (review-1063, 3 Dec 2026): with the 1063 phone rule a General ticket
+         already carries the support line, so Kind (above) is the one way to change who a ticket is for. */
       function after(msg) { done(msg); load(); if (root.history.state && root.history.state.hd) { try { root.history.back(); return; } catch (e) {} } backToList(false); }
       if ($("hdCloseT")) $("hdCloseT").addEventListener("click", function () { update({ status: "closed" }, function () { after("Ticket " + t.ticket_no + " closed."); }); });
       if ($("hdBlockT")) {
@@ -665,9 +804,11 @@
           b.disabled = false; b.textContent = label;
           /* ONE REPLY A DAY (Dean, 9 Nov 2026): a second reply to the same person within 12 hours is held. */
           if (r.already_replied) {
-            var box3 = $("hdAgain") || doc.createElement("div"); box3.id = "hdAgain"; box3.className = "restrict";
-            box3.innerHTML = hdEsc(r.error) + ' <button class="btn" id="hdAgainGo" style="padding:7px 12px;margin-left:8px">Send anyway</button>';
-            $("hdtReplyGo").parentNode.appendChild(box3);
+            /* INBOX 1059: a full-width banner at the TOP of the reply box, the reason in words, a big Send anyway (holdHtml). */
+            var old3 = $("hdAgain"); if (old3) old3.parentNode.removeChild(old3);
+            var tmp3 = doc.createElement("div"); tmp3.innerHTML = holdHtml(r); var box3 = tmp3.firstChild;
+            $("hdReplyBox").insertBefore(box3, $("hdReplyBox").firstChild);
+            try { box3.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) {}
             $("hdAgainGo").addEventListener("click", function () { box3.parentNode.removeChild(box3); sendReply(confirmTo, close, true); });
             return;
           }
@@ -1129,7 +1270,8 @@
     return true;
   }
   root.VPHelpdesk = { venueTickets: venueTickets, openHash: openHash, _alerts: { handledNos: handledNos, clearAlerts: clearAlerts },
-    _tv: { wanted: tvWanted, line: tvSeenLine, html: tvSeenHtml, fill: tvFill } };   // _alerts, _tv: run by tools/test-help-desk.js
+    _tv: { wanted: tvWanted, line: tvSeenLine, html: tvSeenHtml, fill: tvFill },
+    _reply: { instantlyAlert: instantlyAlert, fyiHtml: fyiHtml, holdHtml: holdHtml } };   // _alerts, _tv, _reply: run by tools/test-help-desk.js
 
   /* ---- start ---- */
   function start() {

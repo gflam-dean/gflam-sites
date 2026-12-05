@@ -202,7 +202,7 @@ obt = text(ob)
 check('the venue onboarding email says "Your new venue is set up" and tells the owner to add hosts in Account > People, ticked per venue, texted where to sign in, signing in with their own mobile',
       'Your new venue is set up' in obt and "Add your hosts. In Account > People, add each host's name and mobile and tick the venues they run, {{venue_name}} included. We text them where to sign in, and they sign in with their own mobile." in obt
       and 'own sign-in link' not in obt and 'sign up for' not in obt, obt[:700])
-sms = re.search(r"const message =\s*venue \+ ' has set you up on venueplay\. To sign in visit ' \+ site \+ '/app\.' \+ tv;", read('venueplay-backend/worker/venueplay-api-FULL.js'))
+sms = re.search(r"const message =\s*venue \+ ' has set you up on venueplay\. To sign in visit ' \+ site \+ '/app\.' \+ tv \+ ' Need help\? Call 07 5228 3667\.';", read('venueplay-backend/worker/venueplay-api-FULL.js'))
 check('...which is what the host\'s text really says: "<venue> has set you up on venueplay. To sign in visit venueplay.com.au/app."', sms is not None)
 check('the venue onboarding email has no "Ready to forward" banner and no "send it straight on" words',
       not re.search(r'Ready to forward|straight on to whoever|forward this on', obt, re.I) and 'forwardable' not in ob.lower(), obt[:300])

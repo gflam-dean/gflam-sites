@@ -3781,6 +3781,7 @@
           var draws = Array.isArray(d.draws) ? d.draws : [];
           ADS.drawsRaw = draws;   // as the Worker sent them: What's on reads a ticked members draw's day, time and jackpot from these
           if(draws[0] && draws[0].timezone) VENUE_TZ=draws[0].timezone;   // "Tonight" in the VENUE's time
+          if(d.timezone && typeof d.timezone==="string") VENUE_TZ=d.timezone;   // the venue's own zone, with or without a members draw (INBOX 1077)
           // "Tonight" is decided at render time (entryInner), so the board stays right past midnight.
           ADS.draws = draws.map(function(x){
             return { day:x.draw_day,

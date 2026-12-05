@@ -189,7 +189,10 @@ async function settle() { await LAST; for (var q = 0; q < 4; q++) await null; }
     section('5b. every read names exactly its columns (review S4: a column added to any select turns this red)');
     ASKS = [];
     await route({ week: '2026-11-16', venue_id: A });
-    var PIN = { vp_venues: 'id,name,slug,au_state,timezone,created_at,closed_at', vp_admin_audit: 'action,target,created_at', vp_sessions: 'id,venue_id,opened_at,created_at',
+    /* status + suspended_reason (4 Dec 2026, INBOX 1033): a failed card is paused with a bill owing, not a closure. Its clock
+       is a second, separate read (vpaWithNonpaymentClock) of exactly id,nonpayment_since,cancel_at_period_end, only when an
+       ended venue exists: still no player or contact column. */
+    var PIN = { vp_venues: 'id,name,slug,au_state,timezone,created_at,closed_at,status,suspended_reason', vp_admin_audit: 'action,target,created_at', vp_sessions: 'id,venue_id,opened_at,created_at',
       vp_games: 'id,session_id,format', vp_game_feedback: 'id,venue_id,rating,created_at', vp_players: 'id', vp_platform_admins: null };
     var seenT = {}, badSel = [];
     ASKS.forEach(function (a) {
@@ -198,7 +201,7 @@ async function settle() { await LAST; for (var q = 0; q < 4; q++) await null; }
       if (!(m[2] in PIN)) { badSel.push('unexpected table ' + a); return; }
       if (PIN[m[2]] === null) return;   // the sign-in check (vpaRequireAdmin), shared with every HQ route
       var sel = (/(?:^|&)select=([^&]*)/.exec(decodeURIComponent(m[3])) || [])[1];
-      if (sel !== PIN[m[2]]) badSel.push(m[2] + ' select=' + sel);
+      if (sel !== PIN[m[2]] && !(m[2] === 'vp_venues' && sel === 'id,nonpayment_since,cancel_at_period_end')) badSel.push(m[2] + ' select=' + sel);
     });
     check('vp_venues, vp_admin_audit, vp_sessions, vp_games, vp_game_feedback and vp_players were each read', ['vp_venues', 'vp_admin_audit', 'vp_sessions', 'vp_games', 'vp_game_feedback', 'vp_players'].every(function (k) { return seenT[k]; }), Object.keys(seenT));
     check('each select is exactly its listed columns, and no other table is read', badSel.length === 0, badSel);

@@ -322,7 +322,16 @@ ok('note 9 on the home page: no line treats a trivia host as a cost, and the str
    re.findall(r'.{30}(?:' + HOST_COST + r').{20}', IVIS, re.I)[:2])
 # note 11, 12, 13
 ok('note 11: "your usual crowd", not "your usual max"', 'on your usual crowd' in VIS and 'usual max' not in VIS)
-ok('note 12: "Samsung and LG TV apps are coming soon" in what you get and in the "What do I need" answer', VIS.count('Samsung and LG TV apps are coming soon.') == 2)
+# note 12 (changed 5 Dec 2026, audit dry run W1, the same decision as tv.html item T4, Dean 1 Dec 2026): the
+# "Samsung and LG TV apps are coming soon." sentence is gone from what you get AND from the "What do I need" answer.
+# nsw.html is the one file behind /nsw, /offer-*, /gflam, /coaster and the state 301s, so this covers every one of them.
+ok('note 12: "coming soon" is nowhere in nsw.html (markup, script or comments), and neither line names Samsung or LG',
+   'coming soon' not in NSW.lower() and 'Samsung' not in VIS and 'LG TV' not in VIS, re.findall(r'.{40}coming soon.{10}', NSW, re.I)[:2])
+ok('note 12: what you get ends "Get the venueplay TV app, then put in your screen code." and the "What do I need" answer goes straight on to "Players bring their own phones."',
+   VIS.count('Got a TV with Google Play? Get the venueplay TV app , then put in your screen code.') == 2
+   and 'then put in your screen code.</span></div></li>' in NSW
+   and 'Got a TV with Google Play? Get the venueplay TV app , then put in your screen code. Players bring their own phones. For a steady night' in VIS,
+   re.findall(r'Got a TV with Google Play.{0,120}', VIS))
 ok('note 13: the hero says paper still works', 'paper still works for the regulars who want it' in lede)
 # note 14: Gflam Touring named once, as the sign-off
 ok('note 14: Gflam Touring is named once on the page, in the sign-off: "and the team behind Gflam Touring"',

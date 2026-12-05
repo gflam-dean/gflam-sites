@@ -92,6 +92,8 @@ globalThis.fetch = function (url, opts) {
     ROWS.push(o); return RS(201, ''); }
   if (method === 'PATCH' && NO_148 && JSON.parse(opts.body).decision === 'photos') return RS(400, { code: '23514', message: 'new row for relation "vp_autopilot_reviews" violates check constraint "vp_autopilot_reviews_decision_check"' });
   if (method === 'PATCH' && NO_149 && /^(stop|draft|ignore)$/.test(JSON.parse(opts.body).decision || '')) return RS(400, { code: '23514', message: 'new row for relation "vp_autopilot_reviews" violates check constraint "vp_autopilot_reviews_decision_check"' });
+  // Migration 128's check on applied_result, as live has it (2 Dec 2026, INBOX 1026b): only these five words are kept.
+  if (method === 'PATCH' && JSON.parse(opts.body).applied_result != null && ['queued', 'held', 'rejected', 'already', 'failed'].indexOf(JSON.parse(opts.body).applied_result) === -1) return RS(400, { code: '23514', message: 'new row for relation "vp_autopilot_reviews" violates check constraint "vp_autopilot_reviews_applied_result_check"' });
   if (method === 'PATCH') { var p = JSON.parse(opts.body), hit = ROWS.filter(function (r) { return match(r, q); });
     hit.forEach(function (r) { for (var k in p) r[k] = p[k]; });
     return RS(200, JSON.parse(JSON.stringify(hit))); }
@@ -723,6 +725,62 @@ function form(o) { return Object.keys(o).map(function (k) { return encodeURIComp
   var fz = await macRun();
   check('GET /autopilot/decisions says features one_tap and waiting, so the Mac says "one tap" only to a Worker that records on the tap', ['one_tap', 'waiting'].every(function (x) { return (fz.body.features || []).indexOf(x) !== -1; }), fz.body.features);
   check('no one-tap page has an em or en dash', [g.html, gn.html, o1.html, o4.html, un.html, sg.html, sp.html].every(function (h) { return !/[\u2014\u2013]/.test(h); }));
+
+  section('20. THE MAC SAYS "approved" (2 Dec 2026, INBOX 1026b): a seed tap is marked done, so it never blocks newer taps');
+  world();
+  var SEEDF = 'instantly-seed-20261130-yahoo-dean-getvenueplay';
+  r = await call('/autopilot/review/register', { folder: SEEDF, company: 'Mon 30 Nov subject', class: 'switch', reply: 'Seed test 30 Nov, yahoo inbox. A tap only records the reading; nothing is sent.' }, AP);
+  var YL = r.body.links; ROWS[0].created_at = new Date(NOW - 3600000).toISOString();
+  var yj = await call(pathOf(YL.no), undefined, IPH, 'POST', oneTap());
+  check('the Junk tap records and the page says "Done: Junk"', yj.status === 200 && ROWS[0].decision === 'no' && /Done: Junk/.test(yj.html), { s: yj.status, h: yj.html.slice(-400) });
+  var ym = await macRun();
+  check('the Mac sees the seed tap', ym.status === 200 && ym.body.decisions.length === 1 && ym.body.decisions[0].folder === SEEDF, ym.body);
+  var ya = await call('/autopilot/decisions/done', { folder: SEEDF, round: 1, result: 'approved', note: 'yahoo from dean@getvenueplay.com recorded as JUNK' }, AP);
+  check('"approved" is taken: 200, marked once', ya.status === 200 && ya.body.ok === true && ya.body.marked === true && !!ROWS[0].applied_at, ya);
+  check('...kept as "queued" (a word the table allows), with the Mac\'s note', ROWS[0].applied_result === 'queued' && ROWS[0].applied_note === 'yahoo from dean@getvenueplay.com recorded as JUNK', ROWS[0]);
+  ym = await macRun();
+  check('...and the Mac no longer sees it', ym.status === 200 && ym.body.decisions.length === 0, ym.body);
+  var yfirst = ROWS[0].applied_at; NOW += 60000;
+  ya = await call('/autopilot/decisions/done', { folder: SEEDF, round: 1, result: 'approved', note: 'again' }, AP);
+  check('"approved" twice is safe: 200, already, nothing changed', ya.status === 200 && ya.body.already === true && ya.body.marked === false && ROWS[0].applied_at === yfirst && ROWS[0].applied_note === 'yahoo from dean@getvenueplay.com recorded as JUNK', ya.body);
+  ya = await call('/autopilot/decisions/done', { folder: SEEDF, round: 1, result: 'failed', note: 'late' }, AP);
+  check('another word after it changes nothing either', ya.status === 200 && ya.body.already === true && ROWS[0].applied_result === 'queued', ya.body);
+  var yt = await call(pathOf(YL.no), undefined, IPH, 'POST', oneTap());
+  check('a second tap on Junk: "Already recorded: Junk", still recorded once', yt.status === 200 && /Already recorded: Junk/.test(yt.html) && ROWS[0].decision === 'no' && ROWS[0].applied_at === yfirst, yt.html.slice(-500));
+  check('...the page says the Mac has dealt with it, with its note', /Your Mac has dealt with it: <b>queued<\/b>\. yahoo from dean@getvenueplay\.com recorded as JUNK/.test(yt.html), yt.html.slice(-500));
+  check('...a short page: no form, no box, no button, no em or en dash', !/<form|<textarea|<button/.test(yt.html) && !/[—–]/.test(yt.html), yt.html.slice(-500));
+
+  // THE ACCEPTED WORDS, exactly: each on its own decided row, each marked, each kept as a word the table allows.
+  var ACCEPT = [['queued', 'queued'], ['held', 'held'], ['rejected', 'rejected'], ['already', 'already'], ['failed', 'failed'], ['approved', 'queued'],
+    ['Approved', 'queued'], ['APPROVED', 'queued'], ['  approved  ', 'queued'], ['approved\n', 'queued'], [' Held', 'held'], ['QUEUED', 'queued']];
+  function decidedRow(f) { ROWS.push({ folder: f, round: 1, company: f, class: 'switch', decision: 'no', decided_at: new Date(NOW - 3600000).toISOString(), applied_at: null, applied_result: null, applied_note: null }); return ROWS[ROWS.length - 1]; }
+  var okAll = [], i;
+  for (i = 0; i < ACCEPT.length; i++) {
+    var ar = decidedRow('instantly-seed-acc-' + i);
+    var ad = await call('/autopilot/decisions/done', { folder: ar.folder, round: 1, result: ACCEPT[i][0] }, AP);
+    if (!(ad.status === 200 && ad.body.marked === true && ar.applied_result === ACCEPT[i][1])) okAll.push(JSON.stringify(ACCEPT[i][0]) + ' -> ' + ad.status + ' ' + ar.applied_result);
+  }
+  check('accepted, exactly: queued, held, rejected, already, failed, approved (any case, spaces trimmed); approved kept as queued', okAll.length === 0, okAll);
+
+  // THE REFUSED WORDS: 400 with a clear message naming the accepted ones, nothing written.
+  var REFUSE = ['', '   ', 'bogus', 'yes', 'no', 'done', 'approve', 'approved!', 'appro ved', 'switched_on', 'left_off', 'sent', 'queued,held', null, 123, true, { a: 1 }];
+  var refBad = [];
+  for (i = 0; i < REFUSE.length; i++) {
+    var rr = decidedRow('instantly-seed-ref-' + i);
+    WRITES = [];
+    var rd = await call('/autopilot/decisions/done', { folder: rr.folder, round: 1, result: REFUSE[i] }, AP);
+    if (!(rd.status === 400 && /result must be queued, held, rejected, already, failed or approved\./.test(rd.body.error || '') && !rr.applied_at && WRITES.length === 0)) refBad.push(JSON.stringify(REFUSE[i]) + ' -> ' + rd.status + ' ' + (rd.body.error || ''));
+  }
+  check('refused, exactly: anything else (yes, done, approve, switched_on, left_off, a number...): 400, clear message, nothing written', refBad.length === 0, refBad);
+
+  // THE FAULT AS SEEN (30 Nov seed test): 60 taps, the Mac sees 50; once those are marked "approved", it sees the other 10.
+  world();
+  for (i = 0; i < 60; i++) { var sr = decidedRow('instantly-seed-q-' + (i < 10 ? '0' : '') + i); sr.decided_at = new Date(NOW - 3600000 + i * 1000).toISOString(); }
+  var q1 = await macRun();
+  check('60 taps waiting: the Mac is handed the oldest 50', q1.status === 200 && q1.body.decisions.length === 50, q1.body.decisions && q1.body.decisions.length);
+  for (i = 0; i < q1.body.decisions.length; i++) await call('/autopilot/decisions/done', { folder: q1.body.decisions[i].folder, round: 1, result: 'approved', note: 'recorded' }, AP);
+  var q2 = await macRun();
+  check('marked "approved", they leave the queue and the 10 newer taps come through', q2.status === 200 && q2.body.decisions.length === 10 && q2.body.decisions[0].folder === 'instantly-seed-q-50', q2.body.decisions && q2.body.decisions.map(function (x) { return x.folder; }));
 
   print('');
   print(bad ? 'FAILED: ' + bad + ' of ' + ran + ' checks failed' : 'ALL ' + ran + ' CHECKS PASSED');

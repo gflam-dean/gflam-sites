@@ -241,6 +241,11 @@
     .vtable tr:not(.detail) td{padding:9px 8px}
     .vtable .actcell{flex-direction:column;align-items:stretch}
     .vtable .badge{display:inline-block;margin:2px 0}
+    /* Row hq-details-390 (4 Dec 2026): a dropdown never sets a venue's Details wider than the phone. The Account manager
+       dropdown (width:auto, the width of "Not set (whoever has been emailing them)") made the table's one column wider than
+       390, so the help desk buttons ran to x=407. Its max-width:100% does not cap a table cell's width; a screen width does.
+       100vw - 96px: the page gutters (2 x 22), the panel border (2 x 1) and the Details padding (2 x 16) are 78, plus room. */
+    .vtable tr.detail select{max-width:calc(100vw - 96px) !important;min-width:0}
   }
   @media (max-width:520px){
     .vtable th:nth-child(3),.vtable tr:not(.detail) td:nth-child(3){display:none}
@@ -455,6 +460,8 @@
           <option value="Australia/Perth">Australia/Perth (WA)</option>
           <option value="Australia/Hobart">Australia/Hobart (TAS)</option>
           <option value="Australia/Darwin">Australia/Darwin (NT)</option>
+          <option value="Australia/Broken_Hill">Australia/Broken_Hill (Broken Hill NSW, SA time)</option>
+          <option value="Australia/Lord_Howe">Australia/Lord_Howe (Lord Howe Island NSW)</option>
         </select></div>
         <div class="field"><label for="nvBill">Billing parent</label><select id="nvBill"><option value="founding">Independent (card)</option><option value="group">Grouped operator</option></select></div>
         <div class="field nvGroupF hidden"><label for="nvGroup">Operator group</label><select id="nvGroup"></select></div>
@@ -922,6 +929,8 @@
 <script src="vp-reports-hq.js"></script>
 <!-- HQ > Journey (vp-journey-hq.js, INBOX 413): HQ only; started by hq.html below. -->
 <script src="vp-journey-hq.js"></script>
+<!-- HQ Account manager dropdown + Team > Sending names (vp-account-manager-hq.js, INBOX 1016-1019): HQ only; started by hq.html below. -->
+<script src="vp-account-manager-hq.js"></script>
 <!-- HQ > Support > Feedback (vp-feedback-hq.js, INBOX 936): HQ only; started by hq.html below. -->
 <script src="vp-feedback-hq.js"></script>
 <!-- HQ > Reporting > Insights (vp-insights-hq.js, Jobs row 457): HQ only; started by hq.html below. -->
@@ -1091,6 +1100,8 @@
   /* HQ > Reporting > Insights: this page's own sign-in (vp-insights-hq.js). Every HQ role, as the Worker allows. */
   if(window.VPInsightsHQ) window.VPInsightsHQ.init({ post:workerPost });
   if(window.VPJourney) window.VPJourney.init({ post:workerPost, canSee:function(){ return S.adminRole==="owner"||S.adminRole==="accounts"; } });
+  /* Account manager per prospect / venue and the Team tab's sending names (INBOX 1016-1019): owner and accounts see it, an Owner adds names. */
+  if(window.VPAccountManager) window.VPAccountManager.init({ get:workerGet, post:workerPost, canSee:function(){ return S.adminRole==="owner"||S.adminRole==="accounts"; }, canTeam:function(){ return canTeam(); } });
   if(window.VPReports) window.VPReports.init({ post:workerPost, isOwner:function(){ return S.adminRole==="owner"||S.adminRole==="accounts"; }, showTest:function(){ return !!S.showTest; } });
 
   /* ---- state ---- */
@@ -1594,6 +1605,7 @@
     if(pane==="audit") runAuditSearch(!AU.loaded);
     if(pane==="reports" && window.VPReports) window.VPReports.open();
     if(pane==="journey" && window.VPJourney) window.VPJourney.open();
+    if(pane==="team" && window.VPAccountManager) window.VPAccountManager.load(true);
     if(pane==="feedback" && window.VPFeedbackHQ) window.VPFeedbackHQ.open();
     if(pane==="insights" && window.VPInsightsHQ) window.VPInsightsHQ.open();
     /* THE METER IS ASKED FOR HERE, not inside renderBilling. It used to be kicked off by the
@@ -1973,7 +1985,7 @@
                     raffle:"Raffle", bingo:"Bingo", bingo90:"Bingo", members:"Members draw" };
   function formatLabel(f){ return FORMAT_NAME[f] || (f ? (f.charAt(0).toUpperCase()+f.slice(1)) : "Game"); }
 
-  function subLine(sub){
+  function subLine(sub, v){
     if(!sub) return '<span class="empty">No billing information.</span>';
     if(!sub.known) return '<span class="empty">'+esc(sub.why||"Subscription state is not available.")+'</span>';
     var s=sub.state||"unknown";
@@ -1981,12 +1993,12 @@
     // 11pm is not a useful sentence to anybody.
     var say = s==="active" ? "Paying, subscription active"
             : s==="trialing" ? "On trial"
-            : s==="past_due" ? "PAYMENT FAILED, subscription past due"
-            : s==="unpaid" ? "UNPAID, Stripe has given up retrying"
-            : s==="canceled" ? "Cancelled"
+            : s==="past_due" ? "Card payment failed, Stripe is trying again"
+            : s==="unpaid" ? "Paused, bill owing (Stripe has stopped trying the card)"
+            : s==="canceled" ? (isFailedCardEnding(v) ? "Paused, bill owing (the card failed, so Stripe ended the plan)" : "Cancelled")
             : s==="incomplete"||s==="incomplete_expired" ? "Never completed sign-up"
             : s;
-    var bad = (s==="past_due"||s==="unpaid"||s==="canceled"||s==="incomplete_expired");
+    var bad = (s==="past_due"||s==="unpaid"||s==="canceled"||s==="incomplete_expired") && !(s==="canceled" && isFailedCardEnding(v));
     var out='<b style="color:'+(bad?"var(--roll)":"inherit")+'">'+esc(say)+'</b>';
     if(sub.cancel_at_period_end) out+=' <span class="badge suspend">Cancelling</span>';
     if(sub.period_end) out+=' <span class="mono">'+(sub.cancel_at_period_end||s==="canceled"?"ends ":"renews ")+esc(sub.period_end)+'</span>';
@@ -2006,7 +2018,7 @@
       var n=res.nights||[];
       var html='<div style="padding:10px 4px 4px"><div class="lblk" style="margin:0 0 6px">'
              + esc((res.venue&&res.venue.name)||"Venue")+' &middot; billing</div>'
-             + '<div style="margin-bottom:12px">'+subLine(res.subscription)+'</div>'
+             + '<div style="margin-bottom:12px">'+subLine(res.subscription, venueById(id))+'</div>'
              + '<div class="lblk" style="margin:0 0 6px">What they have run</div>';
       if(!n.length){
         html+='<div class="empty">Nothing recorded. This venue has never run a night.</div>';
@@ -2556,13 +2568,24 @@
      still playing out its paid period (that is "Cancelling", still a customer), and NOT an unpaid
      one: Dean, 19 Oct 2026, "keep unpaid visible, those need chasing". */
   var LEFT_REASONS = ["ended", "cancelled", "archived", "archived_cancelling"];
+  /* PAUSED, BILL OWING (Dean, 2 Dec 2026, INBOX 1033): a card that failed until Stripe gave up has NOT left. It is "paused,
+     bill owing": never in Cancelled, never "Left" or "Ended", still on the Quiet list to chase. The same rule as the
+     billing Worker (vpaFailedCardEnding) and the Mac lists: ended, with the failed-card clock (nonpayment_since,
+     migration 233), and the owner had not asked to cancel. The venue list asks for the clock (vp-session COLS_233); a
+     database without it reads every venue as before. */
+  function isFailedCardEnding(v){
+    return !!(v && v.status==="suspended" && v.suspended_reason==="ended" && v.nonpayment_since && v.cancel_at_period_end!==true);
+  }
+  function isBillOwing(v){ return !!(v && v.status==="suspended" && (v.suspended_reason==="nonpayment" || isFailedCardEnding(v))); }
+  var BILL_OWING_WORDS = "Paused, bill owing";
   function hasLeft(v){
     if(!v) return false;
     if(isArchived(v)) return true;
+    if(isFailedCardEnding(v)) return false;
     if(v.status==="cancelled" || v.status==="ended" || v.status==="closed") return true;
     return v.status==="suspended" && LEFT_REASONS.indexOf(v.suspended_reason)>=0;
   }
-  // Reads the side-loaded map, never v.cancel_at_period_end: that column is not in listVenues.
+  // Reads the side-loaded map, never v.cancel_at_period_end: listVenues only asks for it since 4 Dec 2026 (COLS_233, best effort).
   function isCancelling(v){ return !!(S.cancelling && S.cancelling[v.id]); }
 
   /* WHAT STATE IS THIS VENUE IN, answered once for every screen that asks.
@@ -2583,7 +2606,7 @@
     if(isArchived(v)) return '<span class="badge suspend">Archived</span>';
     if(isCancelling(v)) return '<span class="badge suspend" title="They have cancelled. They keep playing until the end of their paid period or free trial, then it stops.">Cancelled</span>';
     if(v.status==="suspended") return '<span class="badge suspend">'
-      + (v.suspended_reason==="nonpayment"?"Unpaid":v.suspended_reason==="ended"?"Ended":"Paused")+'</span>';
+      + (isBillOwing(v)?BILL_OWING_WORDS:v.suspended_reason==="ended"?"Ended":"Paused")+'</span>';
     if(S.live && S.live[v.id]) return '<span class="badge live">Live now</span>';
     return '<span class="badge idle">Active</span>';
   }
@@ -2889,6 +2912,8 @@
         /* Its logins, with Remove login for one that belongs to no other venue (Dean, 30 Oct 2026; vp-logins-hq.js). */
         (canBilling() ? '<div class="vplogins" data-vplogins="'+esc(v.id)+'"></div>' : '')+
         '<div data-vpjourney="'+esc(v.id)+'"></div>'+
+        /* Account manager: who the automatic messages sign with (INBOX 1016; vp-account-manager-hq.js fills it). */
+        '<div data-vpam="'+esc(v.id)+'"></div>'+
         gaming+
         /* The seven controls that used to sit in the row. Here, where somebody is
            already looking at this one venue, rather than repeated 400 times down a
@@ -2904,6 +2929,7 @@
     if(S.openVenue && window.VPRename) window.VPRename.fillAddresses(S.openVenue);
     if(S.openVenue && window.VPLogins && canBilling()) window.VPLogins.venueBlock(S.openVenue, venueName(S.openVenue));
     if(S.openVenue && window.VPJourney) window.VPJourney.venueBlock(S.openVenue);
+    if(S.openVenue && window.VPAccountManager) window.VPAccountManager.venueBlock(S.openVenue);
   }
   (function(){ var b=$("reloadScreens"); if(b) b.addEventListener("click", reloadAllScreens); })();
 
@@ -4380,7 +4406,7 @@
      is in. Every action that was here before is inside the opened row. */
   function acctStatusOf(fid){
     var a=(S.acctStatus||{})[fid]; var bad=(S.healthBad||{})["account:"+fid];
-    if(bad) return { cls:"suspend", txt:"Payment failing" };
+    if(bad) return { cls:"suspend", txt:"Bill owing" };   // INBOX 1033: plain words, never a mark against them
     if(!a){
       // The list was never read: a staff login (not asked) shows no badge, a failed read says so.
       // Never "Card account" then, which would be a guess shown as a fact (18 Nov 2026 review).
@@ -4410,7 +4436,7 @@
     });
     return h+'</tbody></table></div>';
   }
-  function stateWordFor(v){ return v.suspended_reason==="nonpayment" ? "Unpaid" : (isArchived(v) ? "Archived" : (hasLeft(v) ? "Left" : "Paused")); }
+  function stateWordFor(v){ return isBillOwing(v) ? BILL_OWING_WORDS : (isArchived(v) ? "Archived" : (hasLeft(v) ? "Left" : "Paused")); }
   function grpRowHead(key, title, sub, badges, open, extra){
     return '<div class="grouphead grow" data-gtoggle="'+esc(key)+'" role="button" tabindex="0" aria-expanded="'+(open?'true':'false')+'">'+
       '<span class="gchev">'+(open?"&#9662;":"&#9656;")+'</span>'+
@@ -5365,5 +5391,8 @@
 </script>
 <!-- The help desk tab (vp-helpdesk-hq.js, 19 Oct 2026): tickets for both brands, HQ only. -->
 <script src="vp-helpdesk-hq.js"></script>
+<!-- HQ > Hosts (vp-hosts-hq.js, host-build-30nov.md Job 2): the host plan. Its own tab and pane, hidden unless the Worker's
+     /admin/host-plan/list answers (VPH_HOST_PLAN on, owner or accounts). -->
+<script src="vp-hosts-hq.js"></script>
 </body>
 </html>

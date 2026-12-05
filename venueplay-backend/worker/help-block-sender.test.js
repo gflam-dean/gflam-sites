@@ -23,7 +23,7 @@ var fails = 0, ran = 0;
 function check(name, ok, saw) { ran++; if (ok) print('  ok   ' + name); else { fails++; print('  FAIL ' + name + (saw === undefined ? '' : '   saw: ' + JSON.stringify(saw).slice(0, 300))); } }
 
 // ---- a fake database and a record of everything the help desk does -------------------
-var db, inserted, patched, sentMail, tableThere;
+var db, inserted, patched, sentMail, tableThere, blockErr = null;
 function reset() { db = { blocklist: [], tickets: [], founding: [] }; inserted = []; patched = []; sentMail = []; tableThere = true; logs = []; }
 vpaSelect = async function (env, table, q) {
   if (table === 'vp_help_blocklist') { if (!tableThere) throw new Error('relation does not exist'); return db.blocklist.slice(); }
@@ -37,6 +37,7 @@ vpaSelect = async function (env, table, q) {
 };
 vpaInsert = async function (env, table, row) {
   if (table === 'vp_help_blocklist' && !tableThere) throw new Error('relation does not exist');
+  if (table === 'vp_help_blocklist' && blockErr) throw blockErr(row);
   inserted.push({ table: table, row: row }); return Object.assign({ id: 'id' + inserted.length, ticket_no: 2000 + inserted.length }, row);
 };
 vpaPatch = async function (env, table, filter, patch) { patched.push({ table: table, filter: filter, patch: patch }); return []; };
@@ -164,6 +165,23 @@ reset(); db.tickets.push({ id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', ticket_no
 tableThere = false; vpaBody = async function () { return { ok: true, body: { id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', scope: 'email' } }; };
 run(helpAdminBlock({}, ENV, json));
 check('before migration 184 it says so plainly and closes nothing', jsonOut.status === 503 && /migration 184/.test(jsonOut.body.error) && patched.length === 0, jsonOut);
+
+/* Fix 1 (2 Dec 2026): "already on the list" is read from PostgREST's CODE, never from words in its answer (a check failure
+   echoes the row, here the ticket's subject). vpaInsert throws the table then the whole JSON. */
+function blockTry(subject, code) {
+  reset(); db.tickets.push({ id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', ticket_no: 1027, brand: 'venueplay', status: 'new', subject: subject, contact_email: 'a@evil.io' });
+  blockErr = function (row) {
+    var body = code === '23505' ? { code: '23505', details: 'Key (kind, value)=(email, a@evil.io) already exists.', hint: null, message: 'duplicate key value violates unique constraint "vp_help_blocklist_kind_value_key"' }
+      : { code: '23514', details: 'Failing row contains (email, a@evil.io, ' + String(row.reason).slice(0, 64) + ').', hint: null, message: 'new row for relation "vp_help_blocklist" violates check constraint "vp_help_blocklist_value_check"' };
+    return new Error('vp_help_blocklist insert failed: ' + JSON.stringify(body));
+  };
+  vpaBody = async function () { return { ok: true, body: { id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', scope: 'email' } }; };
+  run(helpAdminBlock({}, ENV, json)); blockErr = null; return jsonOut;
+}
+var b1 = blockTry('Unique offer on duplicate invoices', '23505');
+check('Block sender: the address already on the list (a real 23505) is fine: blocked, ticket closed', b1.status === 200 && b1.body.blocked === 'a@evil.io' && patched.length === 1, b1);
+var b2 = blockTry('Unique offer on duplicate invoices', '23514');
+check('Block sender: any other refusal whose row text says "duplicate" is NOT "already blocked": nothing closed, HQ is told', b2.status === 503 && patched.length === 0, b2);
 
 print('');
 if (fails) { print(fails + ' of ' + ran + ' checks FAILED'); throw new Error(fails + ' failed'); }

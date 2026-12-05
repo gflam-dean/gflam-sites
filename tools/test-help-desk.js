@@ -499,7 +499,7 @@ var PATRON = { brand: 'venueplay', kind: 'patron', name: 'Jo', email: 'Jo@Exampl
   var SO_HEAD = 'Hi Josh,\n\nThanks for getting in touch about the Friday night trivia.\n\n';
   check('helpSigner: a team name stays whole ("the venueplay team" no longer shows as "the"), however it was typed', helpSigner(ENV, 'the venueplay team') === 'the venueplay team' && helpSigner(ENV, 'The venueplay team') === 'The venueplay team' && helpSigner(ENV, '  the   venueplay  team ') === 'the venueplay team' && helpSigner(ENV, 'venueplay support team') === 'venueplay support team', [helpSigner(ENV, 'the venueplay team'), helpSigner(ENV, 'The venueplay team')]);
   check('helpSigner: a person is still first name only (Harry Finch, a hyphenated "Anne-Marie Lee", an accented "jose garcia"), and the word team alone is not a team name', helpSigner(ENV, 'Harry Finch') === 'Harry' && helpSigner(ENV, 'Anne-Marie Lee') === 'Anne-Marie' && helpSigner(ENV, '\u00c9lise Martin') === '\u00c9lise' && helpSigner(ENV, 'team') === 'Team', [helpSigner(ENV, 'Harry Finch'), helpSigner(ENV, 'Anne-Marie Lee'), helpSigner(ENV, '\u00c9lise Martin'), helpSigner(ENV, 'team')]);
-  check('helpSigner: "Mr Smith" signs "Mr" as it always did (only our own staff sign, none is a Mr); an empty or unusable label falls back to Dean; a long team-looking line is not a name', helpSigner(ENV, 'Mr Smith') === 'Mr' && helpSigner(ENV, '') === 'Dean' && helpSigner(ENV, 'a b c d e f team') === 'A', [helpSigner(ENV, 'Mr Smith'), helpSigner(ENV, 'a b c d e f team')]);
+  check('helpSigner: "Mr Smith" signs "Mr" as it always did (only our own staff sign, none is a Mr); an empty or unusable label falls back to the TEAM, never Dean (INBOX 1058); a long team-looking line is not a name', helpSigner(ENV, 'Mr Smith') === 'Mr' && helpSigner(ENV, '') === 'The venueplay team' && helpSigner(ENV, 'a b c d e f team') === 'A', [helpSigner(ENV, 'Mr Smith'), helpSigner(ENV, 'a b c d e f team')]);
   var j1 = ONE(SO_HEAD + 'Cheers,\nthe venueplay team\n', 'Harry Finch');
   check('JOSH SHAPE ("Cheers," then "the venueplay team", signer Harry Finch): one name, the body\'s: no Harry, no second "Kind regards,", the team name once', CNT(j1.text, 'the venueplay team') === 1 && CNT(j1.text, 'Harry') === 0 && CNT(j1.text, 'Kind regards,') === 0 && j1.html.indexOf('<strong class="hd-ink"') === -1, j1.text.slice(-700));
   check('the same on one line "Cheers, the venueplay team", and under "Thanks," and "Regards,"', [SO_HEAD + 'Cheers, the venueplay team', SO_HEAD + 'Thanks,\nthe venueplay team', SO_HEAD + 'Regards,\n\nthe venueplay team', SO_HEAD + 'Kind regards, The venueplay team'].every(function (b) { var r = ONE(b, 'Harry Finch'); return CNT(r.text, 'Harry') === 0 && CNT(r.text, 'Kind regards,') === (/^Kind regards/m.test(b.split('\n').pop()) ? 1 : 0) && /enueplay team/.test(r.text); }));
@@ -520,7 +520,7 @@ var PATRON = { brand: 'venueplay', kind: 'patron', name: 'Jo', email: 'Jo@Exampl
   var f1 = ONE(SO_HEAD + 'Thanks,\nSee you Friday', 'Harry Finch'), f2 = ONE(SO_HEAD + 'Thanks, we will see you on Friday night', 'Harry Finch'), f3 = ONE(SO_HEAD + 'Thanks,\nsee you soon.', 'Harry Finch');
   check('a sentence after "Thanks," is NOT taken for a name: those replies still get the signer line', [f1, f2, f3].every(function (r) { return CNT(r.text, 'Harry') === 1; }), [f1.text.slice(-250), f2.text.slice(-250)]);
   var e1 = ONE(SO_HEAD + 'Cheers,\nthe venueplay team', ''), e2 = ONE(SO_HEAD + 'Done.', '');
-  check('an empty signer: a signed-off body adds nothing, an unsigned one falls back to Dean (as before)', CNT(e1.text, 'Dean') === 0 && CNT(e2.text, 'Dean') === 1, [e1.text.slice(-200), e2.text.slice(-200)]);
+  check('an empty signer: a signed-off body adds nothing, an unsigned one is signed "The venueplay team", never Dean (INBOX 1058, 3 Dec 2026)', CNT(e1.text, 'Dean') === 0 && CNT(e2.text, 'Dean') === 0 && CNT(e1.text, 'The venueplay team') === 0 && CNT(e2.text, 'The venueplay team') === 1, [e1.text.slice(-200), e2.text.slice(-200)]);
   check('the signed-off reply keeps the logo block, the brand, E and W, the small print and the ticket line; only the name line is gone', j1.html.indexOf('email-signature-venueplay.gif') !== -1 && /\nvenueplay\n\nP 07 5228 3667, Monday to Friday, 9am to 5pm \(Brisbane time\)\nE hello@venueplay\.com\.au\nW venueplay\.com\.au\n/.test(j1.text.replace(/\n\n/g, '\n\n')) && j1.html.indexOf('CONFIDENTIAL EMAIL') !== -1 && j1.text.indexOf('Ticket 1002') !== -1, j1.text.slice(-900));
   var ackT = helpPlainFromHtml(helpAckHtml({ brand: 'venueplay', category: 'general', contact_name: 'Sam', ticket_no: 7 }));
   /* REVIEW FIXES (26 Nov 2026): wider sign-offs, a name then a title line, a P.S., two sign-offs, a real name test, the name SHOWN. */
@@ -1554,7 +1554,7 @@ var PATRON = { brand: 'venueplay', kind: 'patron', name: 'Jo', email: 'Jo@Exampl
   check('helpSigner("dean") signs "Dean"', helpSigner(ENV, 'dean') === 'Dean', helpSigner(ENV, 'dean'));
   check('a first name after a hyphen gets its capital too: "mary-jane o\'neil" signs "Mary-Jane" (first name only, 5 Nov rule)', helpSigner(ENV, "mary-jane o'neil") === 'Mary-Jane', helpSigner(ENV, "mary-jane o'neil"));
   check('the rest of a name is left as typed ("McKenzie" stays McKenzie) and a surname is still dropped', helpSigner(ENV, 'McKenzie smith') === 'McKenzie', helpSigner(ENV, 'McKenzie smith'));
-  check('a label that is not a name still falls back to Dean, and HELP_SIGNER gets its capital too', helpSigner(ENV, 'dean@venueplay.com.au') === 'Dean' && helpSigner(ENV, '<b>x</b>') === 'Dean' && helpSigner({ HELP_SIGNER: 'sue' }, '') === 'Sue');
+  check('a label that is not a name falls back to the team of the ticket\'s brand, never Dean, and the old HELP_SIGNER setting is not read (INBOX 1058)', helpSigner(ENV, 'dean@venueplay.com.au') === 'The venueplay team' && helpSigner(ENV, '<b>x</b>', 'partyplay') === 'The PartyPlay team' && helpSigner({ HELP_SIGNER: 'Dean' }, '') === 'The venueplay team' && helpSigner({ HELP_SIGNER: 'sue' }, '', 'venueplay') === 'The venueplay team', [helpSigner(ENV, 'dean@venueplay.com.au'), helpSigner(ENV, '<b>x</b>', 'partyplay'), helpSigner({ HELP_SIGNER: 'Dean' }, '')]);
   DB.vp_platform_admins[0].label = 'dean';
   DB.vp_help_tickets.push({ id: U(700), ticket_no: 1700, brand: 'venueplay', category: 'sales', channel: 'web_form', status: 'open', priority: 'normal', subject: 'Pricing', contact_email: 'sam@pub.com.au', contact_name: 'Sam', reply_token: 'tok12345678abcd', created_at: NOW() });
   sent.length = 0;
@@ -1577,6 +1577,254 @@ var PATRON = { brand: 'venueplay', kind: 'patron', name: 'Jo', email: 'Jo@Exampl
   check('nobody signed in, and a login that is not HQ, are refused', (await call(vpaHandleStaffName, null, { auth_user_id: ADMIN, name: 'X' })).status === 401 && (await call(vpaHandleStaffName, OWNER_A, { auth_user_id: OWNER_A, name: 'X' })).status === 403);
   check('an empty, over-long or tag-shaped name is refused', (await call(vpaHandleStaffName, ADMIN, { auth_user_id: ADMIN, name: ' ' })).status === 400 && (await call(vpaHandleStaffName, ADMIN, { auth_user_id: ADMIN, name: new Array(42).join('a') })).status === 400 && (await call(vpaHandleStaffName, ADMIN, { auth_user_id: ADMIN, name: '<b>Dean</b>' })).status === 400 && DB.vp_platform_admins[0].label === 'Dean');
   check('a login that is not there any more is a 404, and nothing is written', (await call(vpaHandleStaffName, ADMIN, { auth_user_id: U(999), name: 'Ghost' })).status === 404 && DB.vp_platform_admins.length === 2);
+
+  print('NEVER SIGNED "DEAN" BY DEFAULT (INBOX 1058, Dean 3 Dec 2026): no name = the team of the ticket\'s brand');
+  world();
+  var ppT = { brand: 'partyplay', category: 'general', ticket_no: 1500, reply_token: 'tok12345678abcd' }, vpT = { brand: 'venueplay', category: 'sales', ticket_no: 1501, reply_token: 'tok12345678abcd' };
+  var ppH = helpPlainFromHtml(helpReplyHtml(ppT, 'Hi Kim,\n\nAll booked in.', 'hello@partyplay.com.au', '', [])), vpH = helpPlainFromHtml(helpReplyHtml(vpT, 'Hi Sam,\n\nDone.', 'hello@venueplay.com.au', null, []));
+  check('a PartyPlay reply with no signer is signed "The PartyPlay team", never Dean', /\nThe PartyPlay team\nPartyPlay\n/.test(ppH) && !/\bDean\b/.test(ppH), ppH.slice(0, 400));
+  check('a venueplay reply with no signer is signed "The venueplay team", never Dean', /\nThe venueplay team\nvenueplay\n/.test(vpH) && !/\bDean\b/.test(vpH), vpH.slice(0, 400));
+  check('helpSigner with no usable name: the brand\'s team (venueplay by default, PartyPlay for a PartyPlay ticket)', helpSigner(ENV, '') === 'The venueplay team' && helpSigner(ENV, undefined, 'partyplay') === 'The PartyPlay team' && helpSigner(ENV, '   ', 'venueplay') === 'The venueplay team', [helpSigner(ENV, ''), helpSigner(ENV, undefined, 'partyplay')]);
+  check('a KNOWN sender still signs with their own first name: Dean replying from HQ signs "Dean", Kayla signs "Kayla"', helpSigner(ENV, 'Dean', 'venueplay') === 'Dean' && helpSigner(ENV, 'kayla smith', 'partyplay') === 'Kayla', [helpSigner(ENV, 'Dean', 'venueplay'), helpSigner(ENV, 'kayla smith', 'partyplay')]);
+  ENV.PROSPECT_AUTOPILOT_KEY = APKEY;
+  r = await call(handleContact, null, { name: 'Lou Reed', email: 'lou@riverinn.com.au', message: 'Can we try trivia?' });
+  var nsT = T(r.body.ticket_no); sent.length = 0;
+  var nsR = await ap(vpaAutopilotHelpReply, '/autopilot/help/reply', { id: nsT.id, body: 'Hi Lou,\n\nThanks for filling in the form on our website. venueplay turns the TV you already have into a games night.\n\nKind regards,' });
+  var nsM = sent.filter(function (x) { return x.to && x.to.join() === 'lou@riverinn.com.au'; })[0], nsN = notesOf(nsT).filter(function (n) { return n.kind === 'reply'; })[0];
+  check('the autopilot\'s reply with NO signer named is signed "The venueplay team", never Dean, and the note says the same', nsR.status === 200 && nsM && /The venueplay team<\/strong>/.test(nsM.html) && !/\bDean\b/.test(nsM.text) && nsN && /^Prospect autopilot, signed The venueplay team \(/.test(nsN.author), [nsR.status, nsM && nsM.text.slice(0, 300), nsN && nsN.author]);
+  var srcNoComments = readFile('venueplay-backend/worker/venueplay-api-FULL.js').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"\\])\/\/[^\n]*/g, '$1');
+  var deanDefaults = srcNoComments.split('\n').filter(function (l) { return /(\|\||\?\?|\?)\s*['"`]Dean['"`]|HELP_SIGNER/.test(l); });
+  check('LINT: no "|| \'Dean\'" (or ?? / ? \'Dean\') default and no HELP_SIGNER read anywhere in the billing Worker\'s code', deanDefaults.length === 0, deanDefaults);
+
+  print('AN INSTANTLY ALERT IS AN FYI, NEVER A REPLY BOX (INBOX 1059, ticket #1070 Tottenham Hotel, 3 Dec 2026)');
+  world();
+  var iBefore = DB.vp_help_tickets.length;
+  await inbound('hello@help.partyplay.com.au', mail({ to: 'hello@partyplay.com.au', mid: '<tott1@x>', from: 'Instantly <notifications@nt1.instantly.ai>',
+    subject: 'rob@tottenhamhotel.com.au may have sent a positive reply', body: 'Hi Dean,\r\n\r\nIt looks like you have a sales opportunity in the Unibox, go check it out!\r\n\r\nFrom: rob@tottenhamhotel.com.au' }));
+  var tott = DB.vp_help_tickets[iBefore];
+  var fyi = tott ? notesOf(tott).filter(function (n) { return n.kind === 'change' && n.body.indexOf('Instantly alert, not the venue: ') === 0; }) : [];
+  check('it is still a venueplay SALES ticket (the phone still buzzes), and it gets ONE FYI note naming the lead and where to answer them', tott && tott.brand === 'venueplay' && tott.category === 'sales' && fyi.length === 1 && fyi[0].body.indexOf('rob@tottenhamhotel.com.au replied to a cold email') !== -1 && /in Instantly or through the autopilot action email/.test(fyi[0].body) && !/[\u2014\u2013]/.test(fyi[0].body), [tott && tott.category, fyi.map(function (n) { return n.body; })]);
+  var ordT = DB.vp_help_tickets.length;
+  await inbound('support@help.venueplay.com.au', mail({ mid: '<ordinary-fyi@x>', from: 'Jo <jo@pub.example>' }));
+  check('an ordinary email gets no Instantly note', DB.vp_help_tickets[ordT] && notesOf(DB.vp_help_tickets[ordT]).every(function (n) { return n.body.indexOf('Instantly alert') === -1; }), DB.vp_help_tickets[ordT] && notesOf(DB.vp_help_tickets[ordT]));
+  sent.length = 0;
+  var iR = await call(helpAdminReply, ADMIN, { id: tott.id, body: 'Hi Rob, thanks for getting back to us.' });
+  var iR2 = await call(helpAdminReply, ADMIN, { id: tott.id, body: 'Hi Rob, thanks.', send_anyway: true, close: true });
+  check('HQ Reply on it is REFUSED server side (409, a plain message naming the lead and Instantly), even with send anyway and close: nothing sent, no reply note, the ticket not closed',
+    iR.status === 409 && iR.body.instantly_alert === true && iR.body.lead_email === 'rob@tottenhamhotel.com.au' && /a reply here would go to Instantly, not the venue\. Reply to rob@tottenhamhotel\.com\.au in Instantly or through the autopilot action email\. Nothing was sent\./.test(iR.body.error)
+    && iR2.status === 409 && sent.length === 0 && notesOf(tott).every(function (n) { return n.kind !== 'reply'; }) && tott.status !== 'closed', [iR, iR2.status, sent.length, tott.status]);
+  var direct = await helpSendTicketReply(ENV, tott, 'Hello', 'Dean', 'Dean', '', null);
+  check('and the one send function refuses it too, whoever calls: nothing goes to notifications@nt1.instantly.ai', direct === '' && sent.length === 0 && !ALLMAIL.some(function (m2) { return /instantly\.(ai|com)/i.test((m2.to || []).join()); }), [direct, sent.length]);
+  var iTyped = { id: U(901), ticket_no: 1901, brand: 'venueplay', category: 'sales', contact_email: 'joseph@support.instantly.com', subject: 'Re: chat' };
+  check('any instantly.ai / instantly.com address is refused (a real subdomain too); a look-alike is not', helpReplyRefusal(iTyped) !== '' && helpIsInstantlyAddress('notifications@nt1.instantly.ai') && helpIsInstantlyAddress('a@instantly.ai')
+    && !helpIsInstantlyAddress('a@notinstantly.ai') && !helpIsInstantlyAddress('a@instantly.ai.evil.example') && !helpIsInstantlyAddress('instantly.ai') && helpReplyRefusal({ contact_email: 'rob@tottenhamhotel.com.au' }) === '', helpReplyRefusal(iTyped));
+  check('the lead is read from "<lead> may have sent a positive reply", else the first address that is not Instantly\'s or ours', helpInstantlyLeadEmail('rob@tottenhamhotel.com.au may have sent a positive reply', '') === 'rob@tottenhamhotel.com.au'
+    && helpInstantlyLeadEmail('New lead interested', 'From notifications@nt1.instantly.ai to hello@partyplay.com.au: lead is Kim@Pub.example.') === 'kim@pub.example' && helpInstantlyLeadEmail('Lead!', 'nothing here') === '',
+    [helpInstantlyLeadEmail('New lead interested', 'From notifications@nt1.instantly.ai to hello@partyplay.com.au: lead is Kim@Pub.example.')]);
+  check('with no lead to name, the FYI note still says where to answer', helpInstantlyFyiNote('') === 'Instantly alert, not the venue: a lead replied to a cold email. Reply to them in Instantly or through the autopilot action email. The help desk cannot reply on this ticket: it would go to Instantly.', helpInstantlyFyiNote(''));
+
+  print('A VENDOR\'S STATUS EMAIL IS ONE FYI, NEVER THANKED (INBOX 1070: Mobile Message, 30 Nov, tickets #1063-1068, six acknowledgements)');
+  world();
+  var vB = DB.vp_help_tickets.length, MM = 'Mobile Message <hello@mobilemessage.com.au>';
+  var MM_NEW = '[Mobile Message Status] New Incident: Delayed delivery reports for Telstra numbers', MM_UPD = '[Mobile Message Status] Update: Delayed delivery reports for Telstra numbers';
+  var vAct = [];
+  /* As it really came: two notices, each mailed by their status page to three of our addresses SEPARATELY (one message per address,
+     each its own Message-ID), all reaching the hello@ feed with the true To. */
+  var mmTo = ['sales@venueplay.com.au', 'support@venueplay.com.au', 'hello@venueplay.com.au'];
+  for (var vi = 0; vi < 3; vi++) vAct.push((await inbound('hello@help.venueplay.com.au', mail({ to: mmTo[vi], mid: '<mm-new-' + vi + '@mobilemessage.com.au>', from: MM, subject: MM_NEW, body: 'We are investigating delayed delivery reports for Telstra numbers.' }))).action);
+  for (vi = 0; vi < 3; vi++) vAct.push((await inbound('hello@help.venueplay.com.au', mail({ to: mmTo[vi], mid: '<mm-upd-' + vi + '@mobilemessage.com.au>', from: MM, subject: MM_UPD, body: 'Delivery reports are now arriving; we are monitoring.' }))).action);
+  var mmT = DB.vp_help_tickets.slice(vB), mmAll = ALLMAIL.filter(function (m2) { return /mobilemessage/i.test((m2.to || []).join()); });
+  check('the 30 Nov scenario (2 notices x 3 addresses) is ONE ticket, venueplay Support, and NO email of any kind goes back to Mobile Message (was 6 tickets, 6 acknowledgements)',
+    mmT.length === 1 && mmT[0].brand === 'venueplay' && mmT[0].category === 'venue_support' && mmT[0].status === 'new' && mmAll.length === 0 && vAct.join() === 'ticket,duplicate,duplicate,note,duplicate,duplicate',
+    [mmT.length, mmT.map(function (x) { return x.category; }), mmAll.length, vAct]);
+  var mmAlerts = sent.filter(function (m2) { return m2.headers && m2.headers['X-VP-Help'] === 'alert'; }), mmAcks = sent.filter(function (m2) { return m2.headers && m2.headers['X-VP-Help'] === 'ack'; });
+  check('it buzzes ONCE (one staff alert for the first copy; the copies and the update raise none) and 0 acknowledgements are sent', mmAlerts.length === 1 && mmAcks.length === 0, [mmAlerts.length, mmAcks.length]);
+  var mmN = mmT[0] ? notesOf(mmT[0]) : [], mmFyi = mmN.filter(function (n) { return n.kind === 'change' && n.body.indexOf('Vendor notice from Mobile Message (our SMS provider)') === 0; }), mmIn = mmN.filter(function (n) { return n.kind === 'email_in'; });
+  check('it carries ONE FYI note (information only, no automatic reply) and the update is ONE note on it with the update\'s subject, no second ticket', mmFyi.length === 1 && /nobody to reply to/.test(mmFyi[0].body) && /No automatic reply was sent/.test(mmFyi[0].body) && !/[\u2014\u2013]/.test(mmFyi[0].body)
+    && mmIn.length === 1 && mmIn[0].body.indexOf(MM_UPD) === 0 && /now arriving/.test(mmIn[0].body) && mmN.every(function (n) { return !/^Acknowledgement sent/.test(n.body); }), mmN.map(function (n) { return [n.kind, n.body.slice(0, 60)]; }));
+  check('the same copy delivered again is a duplicate too (nothing new)', (await inbound('hello@help.venueplay.com.au', mail({ to: mmTo[0], mid: '<mm-new-0@mobilemessage.com.au>', from: MM, subject: MM_NEW }))).action === 'duplicate'
+    && DB.vp_help_tickets.length === vB + 1 && notesOf(mmT[0]).length === mmN.length, [DB.vp_help_tickets.length - vB, notesOf(mmT[0]).length]);
+  sent.length = 0;
+  var vR = await call(helpAdminReply, ADMIN, { id: mmT[0].id, body: 'Thanks for letting us know.', send_anyway: true, close: true });
+  check('HQ Reply on it is REFUSED (409 vendor_notice, plain words), even with send anyway and close: nothing sent, no reply note, not closed', vR.status === 409 && vR.body.vendor_notice === true && !vR.body.instantly_alert
+    && vR.body.error === 'This ticket is a notice from Mobile Message (our SMS provider), not a person: a reply would go to their system. Nothing was sent.' && sent.length === 0 && notesOf(mmT[0]).every(function (n) { return n.kind !== 'reply'; }) && mmT[0].status !== 'closed', [vR.status, vR.body, sent.length]);
+  check('and the one send function refuses it too, whoever calls', (await helpSendTicketReply(ENV, mmT[0], 'Hello', 'Dean', 'Dean', '', null)) === '' && sent.length === 0);
+  var vG = await call(helpAdminGet, ADMIN, { id: mmT[0].id });
+  check('HQ is told by the Worker: ticket.vendor_notice = "Mobile Message (our SMS provider)" (an ordinary ticket: empty)', vG.status === 200 && vG.body.ticket.vendor_notice === 'Mobile Message (our SMS provider)', vG.body && vG.body.ticket && vG.body.ticket.vendor_notice);
+  /* UNCHANGED: a real venue writing ONE email to three of our addresses (one Message-ID, delivered three times) is one ticket and
+     one acknowledgement, as before; three SEPARATE emails from a person with the same subject are three tickets (only vendors fold). */
+  sent.length = 0; vB = DB.vp_help_tickets.length;
+  var vVen = [];
+  for (vi = 0; vi < 3; vi++) vVen.push((await inbound('hello@help.venueplay.com.au', mail({ to: 'sales@venueplay.com.au, support@venueplay.com.au, hello@venueplay.com.au', mid: '<kim-3addr@thepub.example>', from: 'Kim <kim@thepub.example>', subject: 'Status of our delayed sign-in texts' }))).action);
+  check('UNCHANGED: a venue\'s one email to 3 of our addresses = 1 ticket (Sales, as its first team address), 1 acknowledgement to the venue, no vendor note', vVen.join() === 'ticket,duplicate,duplicate' && DB.vp_help_tickets.length === vB + 1
+    && DB.vp_help_tickets[vB].category === 'sales' && sent.filter(function (m2) { return m2.to.join() === 'kim@thepub.example' && m2.headers['X-VP-Help'] === 'ack'; }).length === 1 && notesOf(DB.vp_help_tickets[vB]).every(function (n) { return n.body.indexOf('Vendor notice') === -1; }), [vVen, DB.vp_help_tickets.length - vB]);
+  vB = DB.vp_help_tickets.length;
+  for (vi = 0; vi < 3; vi++) await inbound('hello@help.venueplay.com.au', mail({ to: mmTo[vi], mid: '<kim-sep-' + vi + '@thepub.example>', from: 'Kim <kim@thepub.example>', subject: 'Status update: our trivia night' }));
+  check('UNCHANGED: three separate emails from a person, same status-like subject, stay three tickets (only a listed vendor is folded)', DB.vp_help_tickets.length === vB + 3, DB.vp_help_tickets.length - vB);
+  /* The generic robot signals were already handled before 1070 (helpIgnoreEmail): pinned here so a vendor change cannot loosen them. */
+  sent.length = 0; vB = DB.vp_help_tickets.length;
+  var vNo = await inbound('hello@help.venueplay.com.au', mail({ to: 'support@venueplay.com.au', mid: '<nr1@x>', from: 'Status <noreply@statuspage.example>', subject: 'Incident: API degraded' }));
+  var vAs = await inbound('hello@help.venueplay.com.au', mail({ to: 'support@venueplay.com.au', mid: '<as1@x>', from: 'Ops <ops@vendor.example>', subject: 'Incident: API degraded', headers: ['Auto-Submitted: auto-generated'] }));
+  check('a no-reply sender and an Auto-Submitted message make no ticket and get no acknowledgement', vNo.action === 'ignored' && vAs.action === 'ignored' && DB.vp_help_tickets.length === vB && sent.length === 0, [vNo, vAs, sent.length]);
+  /* FALSE-POSITIVE GUARDS: a venue address that merely CONTAINS "notifications", a domain that contains it, and the vendor's NAME on
+     a stranger's address are ordinary tickets, thanked, Reply open. */
+  sent.length = 0; vB = DB.vp_help_tickets.length;
+  await inbound('hello@help.venueplay.com.au', mail({ to: 'support@venueplay.com.au', mid: '<fp1@x>', from: 'Events <events-notifications@thepub.example>', subject: 'Status of our booking' }));
+  await inbound('hello@help.venueplay.com.au', mail({ to: 'support@venueplay.com.au', mid: '<fp2@x>', from: 'Bookings <bookings@notificationsbar.example>', subject: 'Incident at trivia last night' }));
+  await inbound('hello@help.venueplay.com.au', mail({ to: 'support@venueplay.com.au', mid: '<fp3@x>', from: 'Mobile Message <hello@mobilemessage-status.example>', subject: MM_NEW }));
+  await inbound('hello@help.venueplay.com.au', mail({ to: 'support@venueplay.com.au', mid: '<fp4@x>', from: 'Mobile Message <hello@mobilemessage.com.au.evil.example>', subject: MM_NEW }));
+  var fpT = DB.vp_help_tickets.slice(vB), fpAck = sent.filter(function (m2) { return m2.headers && m2.headers['X-VP-Help'] === 'ack'; }).map(function (m2) { return m2.to.join(); }).sort();
+  check('NOT silenced: events-notifications@thepub, bookings@notificationsbar, a spoofed "Mobile Message" display name and a look-alike domain: 4 ordinary tickets, 4 acknowledgements, no vendor note, Reply allowed',
+    fpT.length === 4 && fpAck.join() === 'bookings@notificationsbar.example,events-notifications@thepub.example,hello@mobilemessage-status.example,hello@mobilemessage.com.au.evil.example'
+    && fpT.every(function (x) { return helpReplyRefusal(x) === '' && notesOf(x).every(function (n) { return n.body.indexOf('Vendor notice') === -1; }); }), [fpT.length, fpAck]);
+  /* A PERSON at the vendor (not a notice: a reply, or no status words) is an ordinary ticket, Reply open, but never auto-thanked. */
+  sent.length = 0; vB = DB.vp_help_tickets.length;
+  await inbound('hello@help.venueplay.com.au', mail({ to: 'support@venueplay.com.au', mid: '<mmp1@x>', from: 'Sarah <sarah@mobilemessage.com.au>', subject: 'Re: your sender ID question' }));
+  var mmP = DB.vp_help_tickets[vB];
+  check('a person at Mobile Message answering us: an ordinary ticket (Reply allowed, no FYI), and no acknowledgement (helpAckAllowed vendor_domain)', mmP && DB.vp_help_tickets.length === vB + 1 && helpReplyRefusal(mmP) === ''
+    && notesOf(mmP).every(function (n) { return n.body.indexOf('Vendor notice') === -1; }) && sent.filter(function (m2) { return m2.headers && m2.headers['X-VP-Help'] === 'ack'; }).length === 0
+    && helpAckAllowed('sarah@mobilemessage.com.au', {}).reason === 'vendor_domain' && helpAckAllowed('kim@thepub.example', {}).ok === true, [mmP && mmP.category, sent.length]);
+  vG = await call(helpAdminGet, ADMIN, { id: mmP.id });
+  check('and HQ is told it is NOT a vendor notice (vendor_notice empty)', vG.status === 200 && vG.body.ticket.vendor_notice === '', vG.body && vG.body.ticket && vG.body.ticket.vendor_notice);
+  /* Review of 1070 (S1, 3 Dec 2026): a PERSON at Mobile Message whose subject merely contains status / resolved / delayed / maintenance
+     is NOT a notice: only a subject that STARTS with the status page's tag "[... Status]" is. Before, "Your sender ID application
+     status" from jess@ was folded into a vendor FYI, Reply refused 409 even with send anyway. */
+  sent.length = 0; vB = DB.vp_help_tickets.length;
+  await inbound('hello@help.venueplay.com.au', mail({ to: 'support@venueplay.com.au', mid: '<mmj1@x>', from: 'Jess <jess@mobilemessage.com.au>', subject: 'Your sender ID application status', body: 'Hi Dean, your sender ID is approved.' }));
+  await inbound('hello@help.venueplay.com.au', mail({ to: 'support@venueplay.com.au', mid: '<mmj2@x>', from: 'Jess <jess@mobilemessage.com.au>', subject: 'Your sender ID application status', body: 'One more thing on the sender ID.' }));
+  var mmJ = DB.vp_help_tickets.slice(vB), vJG = mmJ[0] ? await call(helpAdminGet, ADMIN, { id: mmJ[0].id }) : null;
+  check('review of 1070 (S1): "Your sender ID application status" from jess@mobilemessage.com.au is an ORDINARY ticket (two emails = two tickets, not folded), Reply open, no FYI, HQ told vendor_notice empty, and not acknowledged',
+    mmJ.length === 2 && mmJ.every(function (x) { return helpReplyRefusal(x) === '' && notesOf(x).every(function (n) { return n.body.indexOf('Vendor notice') === -1; }); })
+    && !!vJG && vJG.status === 200 && vJG.body.ticket.vendor_notice === '' && sent.filter(function (m2) { return m2.headers && m2.headers['X-VP-Help'] === 'ack'; }).length === 0,
+    [mmJ.length, mmJ[0] && helpReplyRefusal(mmJ[0]), vJG && vJG.body && vJG.body.ticket && vJG.body.ticket.vendor_notice, sent.length]);
+  var vJR = mmJ[0] ? await call(helpAdminReply, ADMIN, { id: mmJ[0].id, body: 'Thanks Jess, all good.' }) : null;
+  check('review of 1070 (S1): HQ Reply to Jess is SENT (200), to jess@mobilemessage.com.au', !!vJR && vJR.status === 200 && sent.some(function (m2) { return m2.to.join() === 'jess@mobilemessage.com.au'; }), vJR && [vJR.status, vJR.body]);
+  check('review of 1070 (S1): a person\'s subjects with status words are not notices; only "[... Status] ..." at the start is (the 30 Nov Telstra notice still is)',
+    ['Your sender ID application status', 'Account status: action needed', 'Scheduled maintenance this Sunday', 'Your support request has been resolved', 'Quick question about delayed messages', 'Status update', 'About the [Mobile Message Status] emails']
+      .every(function (x) { return !helpVendorNotice('jess@mobilemessage.com.au', x); })
+    && !!helpVendorNotice('hello@mobilemessage.com.au', MM_NEW) && !!helpVendorNotice('hello@mobilemessage.com.au', MM_UPD) && !!helpVendorNotice('hello@mobilemessage.com.au', '  [Mobile Message Status] Resolved: Delayed delivery reports for Telstra numbers')
+    && !!helpVendorNotice('hello@mobilemessage.com.au', '[mobile message status] Scheduled maintenance: API') && !helpVendorNotice('hello@mobilemessage.com.au', 'Re: [Mobile Message Status] Update: x'),
+    ['Your sender ID application status', 'Account status: action needed'].map(function (x) { return !!helpVendorNotice('jess@mobilemessage.com.au', x); }));
+  /* Review of 1058/1059 (rebase note): helpVendorOf reads the BARE address (helpBareAddress), like the Instantly test, so a display name
+     or a trailing dot is handled the same way; the look-alikes and a vendor name on a stranger's address stay unmatched. */
+  check('the vendor test reads the bare address: "Mobile Message <hello@mobilemessage.com.au>", a trailing dot and upper case match; look-alikes and a quoted vendor address before a stranger\'s do not',
+    !!helpVendorOf('Mobile Message <hello@mobilemessage.com.au>') && !!helpVendorOf('x@mobilemessage.com.au.') && !!helpVendorOf('  Jess <X@MobileMessage.COM.AU.>  ') && !!helpVendorOf('a@status.mobilemessage.com.au.')
+    && !helpVendorOf('"hello@mobilemessage.com.au" <x@evil.example>') && !helpVendorOf('x@mobilemessage.com.au.evil.com') && !helpVendorOf('x@evilmobilemessage.com.au') && !helpVendorOf('mobilemessage.com.au@evil.com')
+    && !helpVendorOf('x@mobilemessage.com') && !helpVendorOf('Mobile Message <x@mobilemessage.com.au.evil.example>')
+    && !!helpVendorNotice('Mobile Message <hello@mobilemessage.com.au>', MM_NEW) && helpReplyRefusal({ contact_email: 'Mobile Message <hello@mobilemessage.com.au.>', subject: MM_NEW }).indexOf('notice from Mobile Message') !== -1,
+    [!!helpVendorOf('Mobile Message <hello@mobilemessage.com.au>'), !!helpVendorOf('x@mobilemessage.com.au.')]);
+  check('the vendor list is the From address only, exact domain or a real subdomain; the incident is the subject without the status tag and words',
+    !!helpVendorOf('hello@mobilemessage.com.au') && !!helpVendorOf('a@status.mobilemessage.com.au') && !helpVendorOf('a@notmobilemessage.com.au') && !helpVendorOf('a@mobilemessage.com.au.evil.example') && !helpVendorOf('mobilemessage.com.au')
+    && helpVendorIncident(MM_NEW) === 'Delayed delivery reports for Telstra numbers' && helpVendorIncident(MM_UPD) === 'Delayed delivery reports for Telstra numbers' && helpVendorIncident('Status Update: Delayed delivery reports') === 'Delayed delivery reports'
+    && helpVendorIncident('Delayed delivery reports') === 'Delayed delivery reports' && !helpVendorNotice('hello@mobilemessage.com.au', 'Re: [Mobile Message Status] Update: x') && !helpVendorNotice('hello@mobilemessage.com.au', 'Your invoice for November'),
+    [helpVendorIncident(MM_NEW), helpVendorIncident('Status Update: Delayed delivery reports')]);
+  sent.length = 0; vB = DB.vp_help_tickets.length;
+  await inbound('hello@help.partyplay.com.au', mail({ to: 'hello@partyplay.com.au', mid: '<mm-pp@mobilemessage.com.au>', from: MM, subject: '[Mobile Message Status] New Incident: API outage' }));
+  check('a Mobile Message notice that reached hello@partyplay is filed VENUEPLAY Support (the SMS account is venueplay\'s), not thanked', DB.vp_help_tickets.length === vB + 1 && DB.vp_help_tickets[vB].brand === 'venueplay' && DB.vp_help_tickets[vB].category === 'venue_support'
+    && sent.filter(function (m2) { return m2.headers && m2.headers['X-VP-Help'] === 'ack'; }).length === 0, DB.vp_help_tickets[vB] && [DB.vp_help_tickets[vB].brand, DB.vp_help_tickets[vB].category]);
+  world(); vB = DB.vp_help_tickets.length;   // a fresh desk: no earlier Mobile Message ticket, so the junk sorter would treat it as a stranger
+  await inbound('hello@help.venueplay.com.au', mail({ to: 'support@venueplay.com.au', mid: '<mm-bulk@mobilemessage.com.au>', from: MM, subject: '[Mobile Message Status] New Incident: Portal login errors', headers: ['Feedback-ID: 1:status:mm'] }));
+  check('a vendor notice that carries bulk-mail headers (Feedback-ID) is still the one FYI in Support, open, never sorted into Junk', DB.vp_help_tickets.length === vB + 1 && !DB.vp_help_tickets[vB].junk && DB.vp_help_tickets[vB].status === 'new'
+    && notesOf(DB.vp_help_tickets[vB]).some(function (n) { return n.body.indexOf('Vendor notice from Mobile Message') === 0; }), DB.vp_help_tickets[vB] && [DB.vp_help_tickets[vB].junk, DB.vp_help_tickets[vB].status]);
+  /* Two copies arriving at the same moment both see no ticket; the vendor key in email_message_id (unique) lets one in and the other's
+     insert is refused 23505: that copy is a DUPLICATE (no ticket, no alert, no ack), even when the copy carries no Message-ID. */
+  sent.length = 0; vB = DB.vp_help_tickets.length;
+  var preRace = globalThis.fetch;
+  globalThis.fetch = function (url, opts) {
+    if (/\/rest\/v1\/vp_help_tickets(\?|$)/.test(String(url)) && opts && opts.method === 'POST') { globalThis.fetch = preRace;
+      return Promise.resolve({ ok: false, status: 409, text: function () { return Promise.resolve('{"code":"23505","message":"duplicate key value violates unique constraint"}'); }, json: function () { return Promise.resolve({ code: '23505' }); } }); }
+    return preRace(url, opts);
+  };
+  var raceRaw = ['From: ' + MM, 'To: support@venueplay.com.au', 'Subject: [Mobile Message Status] New Incident: Sender ID delays', 'Content-Type: text/plain; charset=utf-8', '', 'Investigating.'].join('\r\n');
+  var vRace = await inbound('hello@help.venueplay.com.au', raceRaw);
+  globalThis.fetch = preRace;
+  check('a copy that loses the race (its insert refused 23505 on the vendor key, and it has no Message-ID) is a duplicate: no ticket, no alert, no ack', vRace.action === 'duplicate' && DB.vp_help_tickets.length === vB && sent.length === 0, [vRace, sent.length]);
+  check('Stripe and Link are NOT on the vendor-notice list (a dispute or a failed payment may need a person)', !helpVendorOf('notifications@stripe.com') && !helpVendorOf('notifications@link.com') && !helpVendorOf('notifications@nt1.instantly.ai'));
+
+  print('THE RESEND ID OF EACH REPLY (INBOX 1059): one audit row per reply, keyed by the reply note');
+  world();
+  DB.vp_help_tickets.push({ id: U(950), ticket_no: 1950, brand: 'venueplay', category: 'venue_support', channel: 'email', status: 'open', priority: 'normal', subject: 'TV', contact_email: 'kim@pub.example', contact_name: 'Kim', reply_token: 'tok12345678abcd', created_at: NOW() });
+  r = await call(helpAdminReply, ADMIN, { id: U(950), body: 'Sorted, Kim.' });
+  var rnote = DB.vp_help_ticket_notes.filter(function (n) { return n.ticket_id === U(950) && n.kind === 'reply'; })[0];
+  var raud = (DB.vp_admin_audit || []).filter(function (a) { return a.action === 'help_reply_sent'; });
+  check('a sent reply: its note, and ONE audit row help_reply_sent for that note with Resend\'s id, the ticket number and the address\'s domain only', r.status === 200 && rnote && rnote.id && raud.length === 1 && raud[0].target === 'help_note:' + rnote.id
+    && raud[0].detail.resend_id === 'em' && raud[0].detail.ticket_no === 1950 && raud[0].detail.to_domain === 'pub.example' && JSON.stringify(raud[0].detail).indexOf('kim@') === -1 && raud[0].actor_label === 'Dean', [r.status, rnote, raud]);
+  FAIL['vp_admin_audit:POST'] = 5;
+  r = await call(helpAdminReply, ADMIN, { id: U(950), body: 'And one more.', send_anyway: true });
+  check('an audit write that fails never costs the reply: sent and noted all the same', r.status === 200 && DB.vp_help_ticket_notes.filter(function (n) { return n.ticket_id === U(950) && n.kind === 'reply'; }).length === 2, r);
+  FAIL = {};
+  var rrid = await helpSendEmailId(ENV, { to: 'a@b.example', from: 'x', subject: 's', html: '<p>x</p>' });
+  check('helpSendEmailId hands back Resend\'s id; helpSendEmail is still a plain yes/no', rrid.ok === true && rrid.id === 'em' && (await helpSendEmail(ENV, { to: 'a@b.example', from: 'x', subject: 's', html: '<p>x</p>' })) === true, rrid);
+
+  print('HQ: THE INSTANTLY FYI AND THE ONE-REPLY-A-DAY HOLD (vp-helpdesk-hq.js, run)');
+  var RW = { document: HW.document, location: { hash: '' }, addEventListener: function () {}, navigator: {} };
+  (new Function('window', 'setTimeout', readFile('venueplay/app/vp-helpdesk-hq.js')))(RW, function () {});
+  var RP = RW.VPHelpdesk && RW.VPHelpdesk._reply;
+  check('the help desk hands its reply helpers to the test', !!(RP && RP.instantlyAlert && RP.holdHtml && RP.fyiHtml));
+  if (RP) {
+    check('HQ knows an Instantly alert by its contact (any instantly.ai / instantly.com address), and an ordinary ticket is not one', RP.instantlyAlert({ contact_email: 'notifications@nt1.instantly.ai' }) && RP.instantlyAlert({ contact_email: 'A@Instantly.com' }) && !RP.instantlyAlert({ contact_email: 'rob@tottenhamhotel.com.au' }) && !RP.instantlyAlert({ contact_email: 'a@notinstantly.ai' }) && !RP.instantlyAlert({}));
+    var fy = RP.fyiHtml({ contact_email: 'notifications@nt1.instantly.ai', subject: 'rob@tottenhamhotel.com.au may have sent a positive reply' });
+    check('the FYI in place of the Reply box names the lead, says where to answer, and has no Send button or textarea', /id="hdFyi"/.test(fy) && fy.indexOf('rob@tottenhamhotel.com.au') !== -1 && /in Instantly/.test(fy) && /autopilot action email/.test(fy) && !/<textarea|<button/.test(fy), fy);
+    var vfy = RP.fyiHtml({ contact_email: 'hello@mobilemessage.com.au', subject: 'x', vendor_notice: 'Mobile Message <b>(our SMS provider)</b>' });
+    check('INBOX 1070: a vendor notice (the Worker\'s vendor_notice) gets its own FYI: who it is from, information only, nobody to reply to; escaped; no Send button or textarea', /id="hdFyi"/.test(vfy) && vfy.indexOf('Vendor notice from Mobile Message &lt;b&gt;') !== -1
+      && /nobody to reply to/.test(vfy) && /No automatic reply was sent/.test(vfy) && !/<textarea|<button|Instantly/.test(vfy) && !/[\u2014\u2013]/.test(vfy), vfy);
+    var HNOW = Date.UTC(2026, 11, 3, 5, 0);
+    var hh = RP.holdHtml({ already_replied: true, last_at: new Date(HNOW - 3 * 3600000).toISOString(), address: 'kim@pub.example', error: 'x' }, HNOW);
+    check('the hold is a full-width banner with the reason in words ("One reply a day: kim@pub.example had a reply from us 3 h ago") and a BIG Send anyway button', /id="hdAgain"/.test(hh) && /width:100%/.test(hh) && hh.indexOf('One reply a day') !== -1 && hh.indexOf('kim@pub.example had a reply from us 3 h ago') !== -1
+      && /<button class="btn pink" id="hdAgainGo"[^>]*>Send anyway<\/button>/.test(hh) && /min-height:48px/.test(hh) && /role="alert"/.test(hh), hh);
+    var hq = RP.holdHtml({ already_replied: true, last_at: new Date(HNOW - 40 * 60000).toISOString(), address: 'kim@pub.example' }, HNOW), hu = RP.holdHtml({ already_replied: true, last_at: null, address: 'kim@pub.example' }, HNOW);
+    check('40 minutes ago says minutes; a check that could not be made says so, and still offers Send anyway', hq.indexOf('40 min ago') !== -1 && hu.indexOf('Could not check when kim@pub.example last heard from us') !== -1 && /id="hdAgainGo"/.test(hu), [hq, hu]);
+    var hx = RP.holdHtml({ already_replied: true, last_at: new Date(HNOW - 3600000).toISOString(), address: '<b>x</b>@y' }, HNOW);
+    check('the address is escaped, never HTML', hx.indexOf('<b>x</b>') === -1 && hx.indexOf('&lt;b&gt;') !== -1, hx);
+  }
+  var hqSrc = readFile('venueplay/app/vp-helpdesk-hq.js');
+  check('the hold banner goes at the TOP of the reply box, scrolled into view, and the Instantly FYI replaces the reply box\'s controls', /\$\("hdReplyBox"\)\.insertBefore\(box3, \$\("hdReplyBox"\)\.firstChild\)/.test(hqSrc) && /scrollIntoView/.test(hqSrc) && /inst \? fyiHtml\(t\)/.test(hqSrc));
+  check('INBOX 1070: HQ treats the Worker\'s vendor_notice as an FYI (the reply box hidden) and badges it "Vendor notice"', /inst = instantlyAlert\(t\) \|\| !!t\.vendor_notice;/.test(hqSrc) && /\(t\.vendor_notice \? "Vendor notice" : "Instantly alert"\)/.test(hqSrc));
+
+  print('REVIEW FIXES FOR 1058 + 1059 (3 Dec 2026): bracketed and dotted Instantly addresses, our cold boxes, role names, the blind rows');
+  world();
+  check('an Instantly address written "Name <x@instantly.ai>", or with a trailing dot, is still Instantly (Worker): refused', helpIsInstantlyAddress('Instantly <notifications@nt1.instantly.ai>') && helpIsInstantlyAddress('x@instantly.ai.') && helpIsInstantlyAddress('  X@INSTANTLY.AI.. ') && helpIsInstantlyAddress('"Instantly" <a@instantly.com>')
+    && helpReplyRefusal({ contact_email: 'Instantly <notifications@nt1.instantly.ai>' }) !== '' && helpReplyRefusal({ contact_email: 'x@instantly.ai.' }) !== '',
+    [helpIsInstantlyAddress('Instantly <notifications@nt1.instantly.ai>'), helpIsInstantlyAddress('x@instantly.ai.')]);
+  check('look-alikes stay allowed (instantly.ai.evil.com, instantly.com.au, a bracketed venue), and a venue forwarding an alert is answered as the venue', !helpIsInstantlyAddress('a@instantly.ai.evil.com') && !helpIsInstantlyAddress('a@instantly.com.au') && !helpIsInstantlyAddress('Rob <rob@tottenhamhotel.com.au>') && !helpIsInstantlyAddress('a@notinstantly.ai.')
+    && helpReplyRefusal({ contact_email: 'rob@tottenhamhotel.com.au', subject: 'Fwd: rob@tottenhamhotel.com.au may have sent a positive reply', message: 'From: notifications@nt1.instantly.ai' }) === '');
+  if (RP) {
+    check('HQ knows the same bracketed and dotted Instantly addresses, and the same look-alikes are not alerts', RP.instantlyAlert({ contact_email: 'Instantly <notifications@nt1.instantly.ai>' }) && RP.instantlyAlert({ contact_email: 'x@instantly.ai.' })
+      && !RP.instantlyAlert({ contact_email: 'a@instantly.ai.evil.com' }) && !RP.instantlyAlert({ contact_email: 'a@instantly.com.au' }) && !RP.instantlyAlert({ contact_email: 'Rob <rob@tottenhamhotel.com.au>' }));
+  }
+  var coldBody = 'Mailbox: harry@venueplaytrivia.com.au\nAlso: kayla@venueplaymusicalbingo.com.au, dean.t@venueplaygames.com.au, sue@getpartyplay.com.au, rhys@getvenueplay.com.au, hello@help.venueplay.com.au\nLead: Kim@Pub.example';
+  check('the lead read from an alert never names one of OUR cold mailboxes (venueplaytrivia, venueplaymusicalbingo, venueplaygames, getpartyplay, getvenueplay, help.venueplay)', helpInstantlyLeadEmail('New lead interested', coldBody) === 'kim@pub.example'
+    && helpInstantlyLeadEmail('Lead', 'harry@venueplaytrivia.com.au only') === '' && helpOurAddress('Harry <harry@venueplayhq.com>') && !helpOurAddress('rob@tottenhamhotel.com.au') && !helpOurAddress('jo@playvenue.com.au'),
+    [helpInstantlyLeadEmail('New lead interested', coldBody), helpInstantlyLeadEmail('Lead', 'harry@venueplaytrivia.com.au only')]);
+  check('a role is not a name: admin, administrator, root, hq, owner, staff never sign a reply (the team signs a no-name reply instead)', ['admin', 'Administrator', 'ROOT', 'hq', 'Admin User', 'owner', 'staff'].every(function (w) { return helpFirstName(w) === '' && helpSigner(ENV, w) === 'The venueplay team'; })
+    && helpFirstName('Adam') === 'Adam' && helpFirstName('Hayley') === 'Hayley', ['admin', 'hq', 'Admin User'].map(function (w) { return helpSigner(ENV, w); }));
+  DB.vp_help_tickets.push({ id: U(955), ticket_no: 1955, brand: 'venueplay', category: 'venue_support', channel: 'email', status: 'open', priority: 'normal', subject: 'TV', contact_email: 'kim@pub.example', contact_name: 'Kim', reply_token: 'tok12345678abcd', created_at: NOW() });
+  DB.vp_platform_admins[0].label = 'admin'; sent.length = 0;
+  r = await call(helpAdminReply, ADMIN, { id: U(955), body: 'Sorted, Kim.' });
+  check('an HQ login labelled "admin" is asked for its name (need_name), like an email label: nothing sent, never signed "Admin"', r.status === 400 && r.body.need_name === true && sent.length === 0 && notesOf(T(1955)).every(function (n) { return n.kind !== 'reply'; }), [r.status, r.body, sent.length]);
+  DB.vp_platform_admins[0].label = 'Dean';
+  ENV.PROSPECT_AUTOPILOT_KEY = APKEY;
+  DB.vp_help_tickets.push({ id: U(956), ticket_no: 1956, brand: 'venueplay', category: 'sales', channel: 'web_form', status: 'new', priority: 'normal', subject: 'Website enquiry', message: 'Trivia please', contact_email: 'notifications@nt1.instantly.ai', contact_name: 'Instantly', reply_token: 'tok12345678abcd', created_at: NOW() });
+  sent.length = 0;
+  var apI = await ap(vpaAutopilotHelpReply, '/autopilot/help/reply', { id: U(956), signer: 'Harry Finch', body: 'Hi there,\n\nThanks for filling in the form on our website. venueplay turns the TV you already have into a games night.\n\nKind regards,' });
+  check('the autopilot\'s reply route refuses an Instantly contact with a plain 409 (instantly_alert), not a 502 "did not send": nothing sent', apI.status === 409 && apI.body.instantly_alert === true && /would go to Instantly/.test(apI.body.error || '') && sent.length === 0, [apI.status, apI.body, sent.length]);
+  /* Review of 1070 (S2): the same route refuses a VENDOR NOTICE with its own 409 (vendor_notice), sending nothing. In real use a notice is
+     Support/email and vpaWebTicketIsSale stops it first, so this ticket is forced to a website sales one to reach the 409. */
+  DB.vp_help_tickets.push({ id: U(957), ticket_no: 1957, brand: 'venueplay', category: 'sales', channel: 'web_form', status: 'new', priority: 'normal', subject: '[Mobile Message Status] New Incident: Delayed delivery reports for Telstra numbers', message: 'Investigating.', contact_email: 'hello@mobilemessage.com.au', contact_name: 'Mobile Message', reply_token: 'tok12345678abcd', created_at: NOW() });
+  sent.length = 0;
+  var apV = await ap(vpaAutopilotHelpReply, '/autopilot/help/reply', { id: U(957), signer: 'Harry Finch', body: 'Hi there,\n\nThanks for filling in the form on our website. venueplay turns the TV you already have into a games night.\n\nKind regards,' });
+  check('review of 1070 (S2): the autopilot\'s reply route refuses a vendor notice with a plain 409 (vendor_notice, not instantly_alert): nothing sent, no reply note, not closed',
+    apV.status === 409 && apV.body.vendor_notice === true && !apV.body.instantly_alert && /notice from Mobile Message \(our SMS provider\)/.test(apV.body.error || '') && sent.length === 0
+    && notesOf(T(1957)).every(function (n) { return n.kind !== 'reply'; }) && T(1957).status !== 'closed', [apV.status, apV.body, sent.length]);
+  var actA = hqSrc.indexOf('\'<div class="hdacts"><button class="btn pink" id="hdtReplyClose"'), actEnd = hqSrc.indexOf('(inst ? "</div>" : "")', actA);
+  var actsFn = null; try { actsFn = (actA > 0 && actEnd > actA) ? new Function('t', 'inst', 'return ' + hqSrc.slice(actA, actEnd + '(inst ? "</div>" : "")'.length) + ';') : null; } catch (e) { actsFn = null; }
+  var actAlert = actsFn ? actsFn({ contact_email: 'notifications@nt1.instantly.ai', status: 'new' }, true) : '', actOrd = actsFn ? actsFn({ contact_email: 'kim@pub.example', status: 'open' }, false) : '';
+  check('HQ RENDERS both Send buttons disabled on an Instantly alert (and closes the hidden div), and enabled on an ordinary ticket', !!actsFn && /id="hdtReplyClose" disabled>/.test(actAlert) && /id="hdtReplyGo" disabled>/.test(actAlert) && /<\/div><\/div>$/.test(actAlert)
+    && /id="hdtReplyClose">/.test(actOrd) && /id="hdtReplyGo">/.test(actOrd) && !/<\/div><\/div>$/.test(actOrd), [actAlert, actOrd]);
+  if (RP) {
+    var hz = RP.holdHtml({ already_replied: true, last_at: null, address: 'a-very-long-address-with-no-spaces-at-all-0123456789@pub.example' }), fz = RP.fyiHtml({ contact_email: 'notifications@nt1.instantly.ai', subject: 'x' });
+    check('the hold\'s Send anyway is HQ\'s deep pink (white on it 5.67:1, AA), 48px tall, and a long address wraps in the hold and the FYI', /id="hdAgainGo" style="[^"]*background:var\(--pink-deep\)/.test(hz) && /min-height:48px/.test(hz) && /id="hdAgain"[^>]*overflow-wrap:anywhere/.test(hz) && /id="hdFyi"[^>]*overflow-wrap:anywhere/.test(fz), [hz, fz]);
+  }
 
   print('EVERY HELP DESK EMAIL HAS A TEXT PART (28 Oct 2026: HTML-only mail scores towards junk)');
   var kinds = {};

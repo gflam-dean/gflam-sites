@@ -15,6 +15,10 @@ var TPL = {};
   try { TPL[n] = readFile('venueplay/emails/' + n); } catch (e) {}
 });
 // Minimal PostgREST-like fake: eq/neq filters, or=(), order ignored, offset then limit, max-rows 1000.
+/* Migration 235's columns for its four tables, read from the migration itself (see SELECT IS HONOURED below). */
+var RIG_235=(function(){var out={};try{var sql=readFile('venueplay-backend/supabase/venueplay-235-host-plan.sql'),re=/create table if not exists public\.(vp_host_(?:accounts|venues|bills|events)) \(([\s\S]*?)\n  \);/g,m;
+  while((m=re.exec(sql))){out[m[1]]=m[2].split('\n').map(function(l){var w=/^\s*([a-z_]+)\s+[a-z]/.exec(l);return w?w[1]:null;}).filter(function(c){return c&&['primary','unique','constraint','check','foreign'].indexOf(c)===-1;});}}catch(e){}
+  return out;})();
 var DB={}, sent=[], stripeCalls=[], FAIL={};  // FAIL[table+':'+method] = n times to fail
 function tbl(n){return DB[n]||(DB[n]=[]);}
 var uid=0; function newId(){uid++;return '00000000-0000-0000-0000-'+('000000000000'+uid).slice(-12);}
@@ -89,7 +93,9 @@ globalThis.fetch=function(url,opts){
   url=String(url); opts=opts||{}; var method=opts.method||'GET';
   if(url.indexOf('/emails/')!==-1){var n=url.split('/emails/')[1];return Promise.resolve(resp(200,TPL[n]));}
   if(url.indexOf('api.resend.com')!==-1){sent.push(JSON.parse(opts.body));return Promise.resolve(resp(200,{id:'em'}));}
-  if(url.indexOf('api.stripe.com')!==-1){stripeCalls.push({url:url,body:String(opts.body||'')});return Promise.resolve(resp(200,{id:'cs_x',url:'https://stripe/checkout',client_secret:'sec'}));}
+  /* THE METHOD IS RECORDED (1 Dec 2026, review-host-proof-a-1dec F2): a DELETE (a subscription cancel) and a POST with no
+     params have no body, so {url, body} alone could not tell them from a read. Additive: url and body are as before. */
+  if(url.indexOf('api.stripe.com')!==-1){stripeCalls.push({url:url,body:String(opts.body||''),method:String(method).toUpperCase()});return Promise.resolve(resp(200,{id:'cs_x',url:'https://stripe/checkout',client_secret:'sec'}));}
   if(url.indexOf('/auth/v1/admin/users')!==-1){
     if(method==='POST'){var b=JSON.parse(opts.body);var ex=tbl('auth').filter(function(u){return u.phone===b.phone.replace('+','')})[0];
       if(ex) return Promise.resolve(resp(422,{msg:'Phone number already registered by another user',error_code:'phone_exists'}));
@@ -106,6 +112,19 @@ globalThis.fetch=function(url,opts){
      total in Content-Range, as PostgREST does. Until then a HEAD fell through to an empty 200 with no headers at all. */
   if(method==='HEAD'&&/count=exact/.test(((opts&&opts.headers)||{}).Prefer||'')){var hn=tbl(t).filter(function(r){return match(r,q)}).length;
     var hr=resp(200,''); hr.headers={get:function(h){return /^content-range$/i.test(h)?(hn?'0-0/':'*/')+hn:null;}}; return Promise.resolve(hr);}
+  /* SELECT IS HONOURED for migration 235's four host plan tables (30 Nov 2026, review builds/review-host-bill-ahead-30nov.md
+     M1): a read gets back ONLY the columns it named, and a column 235 does not make is a 400 (42703), as PostgREST answers.
+     Until then the rig handed back the whole row, so a bill that never selected vp_host_venues.started_at still "saw" it
+     and the part-month line passed every test while it could never fire on the real database. */
+  if(method==='GET'&&RIG_235[t]&&q.select&&q.select!=='*'){var want=q.select.split(',').filter(Boolean);
+    var nope=want.filter(function(c){return RIG_235[t].indexOf(c)===-1;});
+    if(nope.length) return Promise.resolve(resp(400,{code:'42703',message:'column '+t+'.'+nope[0]+' does not exist'}));
+    var prow=tbl(t).filter(function(r){return match(r,q)});
+    if(q.order){ var pk=q.order.split(',').map(function(k){var p=k.split('.');return {c:p[0],d:p[1]==='desc'?-1:1};});
+      prow=prow.map(function(r,i){return {r:r,i:i};}).sort(function(x,y){ for(var n=0;n<pk.length;n++){ var a=x.r[pk[n].c], b2=y.r[pk[n].c];
+        if(a==null&&b2==null) continue; if(a==null) return 1; if(b2==null) return -1; if(a<b2) return -pk[n].d; if(a>b2) return pk[n].d; } return x.i-y.i; }).map(function(o){return o.r;}); }
+    var poff=parseInt(q.offset||'0',10), plim=Math.min(parseInt(q.limit||'1000',10),1000);
+    return Promise.resolve(resp(200,prow.slice(poff,poff+plim).map(function(r){var o={};want.forEach(function(c){o[c]=r[c]===undefined?null:r[c];});return o;})));}
   if(method==='GET'){var rows=tbl(t).filter(function(r){return match(r,q)});
     /* ORDER, the way PostgREST does it (added 19 Oct 2026 for the help desk, whose whole point is an order HQ
        sets): order=col.asc,col2.desc. Stable, nulls last. Without it an ordering test can neither pass nor fail. */

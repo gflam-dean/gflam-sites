@@ -150,6 +150,9 @@ for (;;) {
   /* The test's own hands on the fake database (tools/pickup-in-chrome.test.py, 20 Oct 2026): put rows
      in before a scene, read a table back after one. Never a Worker route: the pages cannot reach it. */
   if (rq.seed) { DB[rq.seed] = (rq.replace ? [] : (DB[rq.seed] || [])).concat(rq.rows || []); print(JSON.stringify({ status: 200, body: { ok: true } })); continue; }
+  /* A Worker setting for one scene (queue/host-locks, 30 Nov 2026: VPH_HOST_PLAN for the host plan's held console). Only
+     the test sends it; a suite that never does sees the ENV it always had. */
+  if (rq.env) { for (var ek in rq.env) { if (rq.env[ek] === null) delete ENV[ek]; else ENV[ek] = String(rq.env[ek]); } print(JSON.stringify({ status: 200, body: { ok: true } })); continue; }
   if (rq.rigIndex !== undefined) { globalThis.RIG_PLAYER_INDEX = !!rq.rigIndex; print(JSON.stringify({ status: 200, body: { ok: true } })); continue; }
   if (rq.rigAdmin !== undefined) { globalThis.RIG_ADMIN = !!rq.rigAdmin; print(JSON.stringify({ status: 200, body: { ok: true } })); continue; }
   if (rq.rigFault !== undefined) { globalThis.RIG_FAULT = rq.rigFault || null; print(JSON.stringify({ status: 200, body: { ok: true } })); continue; }

@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#0A0A0B">
+<title>venueplay: Sign up as a host</title>
+<meta name="robots" content="noindex">
+<meta name="description" content="Sign up as a trivia or musical bingo host on venueplay.">
+<link rel="canonical" href="https://venueplay.com.au/host-signup">
+<link rel="icon" href="/favicon.ico?v=f4" sizes="any">
+<link rel="icon" href="/favicon.svg?v=f4" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png?v=f4" type="image/png" sizes="32x32">
+<link rel="icon" href="/favicon-48.png?v=f4" type="image/png" sizes="48x48">
+<link rel="icon" href="/icon-192.png?v=f4" type="image/png" sizes="192x192">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=f4">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Hanken+Grotesk:wght@400;500;700;800&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+<!-- HOST SIGN-UP (INBOX 854/973, 30 Nov 2026; builds/host-signup-design-30nov.md). The website look (app/vp-site.css, the same form-shell
+     and code boxes as /quick), nothing of its own. Name, mobile, business name, email, the text code, then the host account is made by
+     the billing Worker (/host-signup/begin, /host-signup/verify). noindex and linked from nowhere until Dean says yes; the Worker
+     answers "not switched on" until its HOST_SIGNUP setting is on. -->
+<link rel="stylesheet" href="/app/vp-site.css">
+<link rel="stylesheet" href="/app/vp-skip.css">
+<style>
+  /* LAYOUT ONLY (no colour, type or shape of its own): one screen, no scroll, the form centred under the header. */
+  body{ min-height:100dvh; display:flex; flex-direction:column; }
+  main{ flex:1; display:flex; align-items:center; }
+  main .sec{ padding:0; width:100%; }
+  h1.sec-title{ font-size:var(--fs-xl); line-height:1; max-width:none; letter-spacing:.01em; }   /* the section-title size on the page's one h1 */
+  .sec-head{ margin-bottom:16px; }
+  .st-legal{ margin-top:10px; }
+  .sec-sub{ margin-top:8px; }
+  #hGo,#hCheck{ width:100%; margin-top:18px; padding:16px; font-size:var(--fs-base); }   /* #st-go and #st-check's own rule, for this page's ids */
+  #hGo:disabled,#hCheck:disabled{ opacity:.6; cursor:default; transform:none; }
+  /* after the #hGo rules above, so the short-screen margin and padding win the tie (same specificity) */
+  /* ONE SCREEN ON A PHONE (phone-fit check 19 Nov 2026, INBOX 729/752): vp-site.css gives #start 56px above and, on a phone,
+     120px below for the floating button on the website's own start page. This page has no floating button, so the form
+     takes neither: the page stopped 27px over a 375x667 screen and 126px over a 320x568 one because of it. */
+  @media (max-width:560px){ #start{ padding-top:16px; padding-bottom:16px; } }
+  /* FOUR BOXES ON ONE SCREEN (review 30 Nov 2026, MUST 2: the form was 683px tall, "Text me my code" 115px under a 320x568
+     screen and the card 17px over a 390x844 one; tools/host-signup-fits-phone-in-chrome.test.py holds all three sizes). A
+     tighter grid everywhere; on a short screen the two help lines that only repeat the button and the box (Mobile, Email)
+     go, the business one (what the TV shows) stays, and the boxes keep 44px or more. */
+  .form-grid{ gap:12px; }
+  @media (max-height:700px){ #start{ padding-top:8px; padding-bottom:8px; } }
+  @media (max-height:700px){ .nav{ height:48px; } .sec-sub{ display:none; } .sec-head{ margin-bottom:8px; } .form-grid{ gap:8px; } .form-shell{ padding:16px; } #hGo,#hCheck{ margin-top:10px; padding:13px; } .st-legal{ margin-top:8px; line-height:1.35; } .field{ gap:4px; } .field label{ line-height:1.2; } .field input{ padding-top:11px; padding-bottom:11px; } label[for="hMobile"] .st-help,label[for="hEmail"] .st-help{ display:none; } }
+  /* the smallest phones (320x568): a little more off the heading, the card and the gaps, so the card ends with room to spare */
+  @media (max-height:600px){ h1.sec-title{ font-size:27px; } .sec-head{ margin-bottom:6px; } .form-shell{ padding:14px 16px; } .form-grid{ gap:6px; } #hGo,#hCheck{ margin-top:8px; padding:12px; } .st-legal{ margin-top:6px; } }
+</style>
+</head>
+<body>
+<a class="vp-skip" href="#main">Skip to content</a>
+<header>
+  <div class="wrap nav">
+        <a class="logo" href="/" aria-label="venueplay home">
+      <span class="word"><svg class="vp-wm" height="25.5" width="127.4" viewBox="-1 -729 4676 936" fill="none" aria-hidden="true" style="vertical-align:middle;filter:none;overflow:visible" data-vp-mark="wordmark"><path fill="currentColor" d="M198 -0L-1 -489L185 -489L312 -77L241 -77L367 -489L551 -489L352 -0L198 -0ZM821 11Q739 11 676 -22Q613 -54 577 -112Q541 -170 541 -245Q541 -319 576 -376Q611 -434 672 -468Q732 -501 808 -501Q882 -501 940 -470Q997 -438 1030 -382Q1062 -327 1062 -256Q1062 -241 1060 -226Q1059 -210 1054 -190L623 -188L623 -300L985 -303L907 -254Q906 -295 895 -322Q884 -348 863 -362Q842 -376 810 -376Q777 -376 753 -360Q729 -344 716 -315Q703 -286 703 -245Q703 -203 717 -174Q731 -144 757 -129Q783 -114 821 -114Q857 -114 884 -126Q912 -138 934 -163L1025 -72Q989 -31 938 -10Q886 11 821 11ZM1429 -0L1429 -276Q1429 -310 1409 -330Q1389 -349 1358 -349Q1337 -349 1320 -340Q1304 -331 1295 -315Q1286 -299 1286 -276L1218 -308Q1218 -367 1244 -410Q1270 -452 1316 -476Q1361 -499 1419 -499Q1472 -499 1514 -474Q1555 -450 1579 -409Q1603 -368 1603 -316L1603 -0L1429 -0ZM1112 -0L1112 -489L1286 -489L1286 -0L1112 -0ZM1903 11Q1834 11 1780 -16Q1727 -44 1696 -94Q1666 -143 1666 -206L1666 -489L1840 -489L1840 -206Q1840 -186 1848 -171Q1856 -156 1870 -148Q1884 -140 1903 -140Q1931 -140 1948 -158Q1966 -176 1966 -206L1966 -489L2140 -489L2140 -206Q2140 -142 2110 -93Q2080 -44 2026 -16Q1973 11 1903 11ZM2460 11Q2378 11 2315 -22Q2252 -54 2216 -112Q2180 -170 2180 -245Q2180 -319 2215 -376Q2250 -434 2310 -468Q2371 -501 2447 -501Q2521 -501 2578 -470Q2636 -438 2668 -382Q2701 -327 2701 -256Q2701 -241 2700 -226Q2698 -210 2693 -190L2262 -188L2262 -300L2624 -303L2546 -254Q2545 -295 2534 -322Q2523 -348 2502 -362Q2481 -376 2449 -376Q2416 -376 2392 -360Q2368 -344 2355 -315Q2342 -286 2342 -245Q2342 -203 2356 -174Q2370 -144 2396 -129Q2422 -114 2460 -114Q2496 -114 2524 -126Q2551 -138 2573 -163L2664 -72Q2628 -31 2576 -10Q2525 11 2460 11ZM3042 10Q2995 10 2955 -7Q2915 -24 2889 -54Q2863 -83 2857 -122L2857 -360Q2863 -399 2890 -430Q2916 -462 2956 -480Q2995 -499 3042 -499Q3113 -499 3167 -466Q3221 -434 3252 -376Q3282 -318 3282 -244Q3282 -171 3252 -114Q3221 -56 3167 -23Q3113 10 3042 10ZM2751 207L2751 -489L2925 -489L2925 -366L2896 -248L2921 -129L2921 207L2751 207ZM3009 -145Q3038 -145 3060 -158Q3082 -171 3094 -194Q3106 -216 3106 -245Q3106 -274 3094 -296Q3082 -318 3060 -331Q3038 -344 3010 -344Q2983 -344 2961 -332Q2939 -319 2927 -296Q2915 -274 2915 -245Q2915 -216 2927 -194Q2939 -171 2960 -158Q2982 -145 3009 -145ZM3338 -0L3338 -729L3512 -729L3512 -0L3338 -0ZM4331 1L4135 -489L4321 -489L4441 -86L4368 -86L4489 -489L4675 -489L4474 1L4331 1ZM4215 207L4360 -112L4474 1L4390 207L4215 207ZM3802 10Q3734 10 3681 -23Q3628 -56 3598 -114Q3568 -171 3568 -244Q3568 -318 3598 -376Q3628 -434 3681 -466Q3734 -499 3802 -499Q3848 -499 3886 -482Q3924 -466 3948 -436Q3973 -406 3978 -368L3978 -122Q3973 -83 3948 -54Q3924 -24 3886 -7Q3848 10 3802 10ZM3721 -113C3721 -107 3724 -102 3729 -99C3734 -96 3740 -96 3745 -99L3966 -231C3971 -234 3974 -239 3974 -245C3974 -251 3971 -256 3966 -259L3745 -391C3740 -394 3734 -394 3729 -391C3724 -388 3721 -383 3721 -377L3721 -113ZM3928 -0L3928 -131L3978 -140L3978 -360L3928 -369L3928 -489L4099 -489L4099 -0L3928 -0Z"/><path fill="#FF1F8E" d="M3720 -113C3720 -107 3724 -101 3729 -98C3734 -95 3741 -95 3746 -98L3966 -231C3971 -234 3975 -239 3975 -245C3975 -251 3971 -256 3966 -259L3746 -392C3741 -395 3734 -395 3729 -392C3724 -389 3720 -383 3720 -377L3720 -113Z"/></svg></span>
+    </a>
+  </div>
+</header>
+<main id="main">
+<section class="sec" id="start">
+  <div class="wrap">
+    <div class="sec-head" style="text-align:center;max-width:600px;margin-left:auto;margin-right:auto">
+      <h1 class="sec-title">Sign up as a host</h1>
+      <p class="sec-sub" id="hSub" style="margin-left:auto;margin-right:auto">Run trivia and musical bingo at your venues, with your name on the TV.</p>
+    </div>
+    <div class="form-shell">
+      <div class="inner">
+        <form id="hForm" class="st-step" autocomplete="on" novalidate onsubmit="return false">
+          <div class="form-grid">
+            <div class="field full">
+              <label for="hName">Your name</label>
+              <input id="hName" name="name" type="text" placeholder="Your name" autocomplete="name" maxlength="120" required>
+            </div>
+            <div class="field full">
+              <label for="hMobile">Mobile <span class="st-help">We text your code to it</span></label>
+              <input id="hMobile" name="tel" type="tel" placeholder="0400 000 000" autocomplete="tel" inputmode="tel" maxlength="20" required>
+            </div>
+            <div class="field full">
+              <label for="hBusiness">Your trivia business name <span class="st-help">Shown on the TV. Your own name is fine</span></label>
+              <input id="hBusiness" name="organization" type="text" placeholder="Rock Trivia" autocomplete="organization" maxlength="120" required>
+            </div>
+            <div class="field full">
+              <label for="hEmail">Email <span class="st-help">For your welcome email</span></label>
+              <input id="hEmail" name="email" type="email" placeholder="you@example.com" autocomplete="email" inputmode="email" maxlength="200" required>
+            </div>
+          </div>
+          <div class="st-hp" aria-hidden="true"><label for="hWeb">Leave this empty</label><input id="hWeb" name="website" type="text" tabindex="-1" autocomplete="off"></div>
+          <div id="hTs"></div>
+          <p class="st-legal">By starting you agree to the <a href="/terms">Terms and Conditions</a> and <a href="/privacy">Privacy Policy</a>.</p>
+          <button class="btn btn-primary" id="hGo" type="submit">Text me my code</button>
+          <p class="form-err" id="hErr" role="alert"></p>
+        </form>
+
+        <form id="hCode" class="st-step" autocomplete="on" novalidate onsubmit="return false" hidden>
+          <h3 class="st-h">Check your phone</h3>
+          <p class="st-p">We&rsquo;ve texted a 6-digit code to the mobile ending <b id="hEnd"></b>. Type it in below.</p>
+          <div class="st-boxes" role="group" aria-label="Your 6-digit code">
+            <input id="hc1" name="one-time-code" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code" maxlength="6" aria-label="Code, number 1 of 6">
+            <input id="hc2" name="code-2" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="1" aria-label="Number 2 of 6">
+            <input id="hc3" name="code-3" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="1" aria-label="Number 3 of 6">
+            <input id="hc4" name="code-4" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="1" aria-label="Number 4 of 6">
+            <input id="hc5" name="code-5" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="1" aria-label="Number 5 of 6">
+            <input id="hc6" name="code-6" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="1" aria-label="Number 6 of 6">
+          </div>
+          <button class="btn btn-primary" id="hCheck" type="submit">Check my code</button>
+          <p class="form-err" id="hCerr" role="alert"></p>
+          <p class="st-small">Nothing yet? <button type="button" class="st-link" id="hResend">Send it again</button> or <button type="button" class="st-link" id="hChange">change your details</button>.</p>
+        </form>
+
+        <div id="hMade" class="st-step" hidden>
+          <div class="success show" style="padding-top:0">
+            <div class="ring"><svg width="28" height="28" viewBox="0 0 28 28" fill="none"><path d="M6 14.5 11.5 20 22 8" stroke="#FF1F8E" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+            <h3 id="hMadeHead">You&rsquo;re signed up</h3>
+            <p id="hMadeWords">We&rsquo;ll be in touch about your venues and nights. To see your host plan, sign in at venueplay.com.au/app with your mobile.</p>
+          </div>
+          <a class="btn btn-primary" id="hOpen" href="/app/" style="width:100%;margin-top:18px;padding:16px">Open venueplay</a>
+        </div>
+        <div id="hHeld" class="st-step" hidden>
+          <div class="success show" style="padding-top:0">
+            <div class="ring"><svg width="28" height="28" viewBox="0 0 28 28" fill="none"><path d="M6 14.5 11.5 20 22 8" stroke="#FF1F8E" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+            <h3>Thanks</h3>
+            <p id="hHeldWords">Thanks, we&rsquo;ll get you set up, usually within a business day.</p>
+          </div>
+          <a class="btn btn-ghost" id="hHeldOpen" href="/hosts" style="width:100%;margin-top:18px;padding:16px">Back to venueplay.com.au</a>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+</main>
+<script src="/app/vp-host-signup.js"></script>
+</body>
+</html>
