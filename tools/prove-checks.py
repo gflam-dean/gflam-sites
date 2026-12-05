@@ -4133,8 +4133,8 @@ MUTATIONS = [
      "const first = String(o.firstName || '').replace(/[^A-Za-z' -]/g, ' ')",
      'the free-month reminder first name is not folded: O\u2019Brien is greeted Hi O, and Zo\u00eb Hi Zo,'),
     ('test-account-ready.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
-     ".replace(/[^A-Za-z0-9 &'()-]/g, ' ').replace(/\\s+/g, ' ')",
-     ".replace(/[^A-Za-z0-9 '()-]/g, ' ').replace(/\\s+/g, ' ')",
+     ".replace(/[^A-Za-z0-9 &'()-]/g, ' ').replace(/\\s+/g, ' ').trim().slice(0, 50)",
+     ".replace(/[^A-Za-z0-9 '()-]/g, ' ').replace(/\\s+/g, ' ').trim().slice(0, 50)",
      'the cleaner changes what a plain ASCII venue name looks like in the LIVE venue welcome text'),
     ('test-host-signup-worker.js', 'tools/sms-parts-lib.js',
      "c = s.charAt(i); if (SMS_GSM7_BASIC.indexOf(c) === -1 && SMS_GSM7_EXT.indexOf(c) === -1) return false; }",
@@ -4716,8 +4716,8 @@ MUTATIONS = [
      "        if r.returncode not in (0, 5):\n            stop('%s did not deploy cleanly",
      'release.py goes on after an unconfirmed read-back'),
     ('deploy-worker-readback.test.py', 'tools/release-lanes.py',
-     "            rc = ops.run([PY, 'tools/deploy-worker.py', '--live', workers[f], f], root, say)\n            if rc != 0:",
-     "            rc = ops.run([PY, 'tools/deploy-worker.py', '--live', workers[f], f], root, say)\n            if rc not in (0, 4, 5):",
+     "            rc = ops.run([PY, 'tools/deploy-worker.py', '--live', workers[f], f], root, say, env=NO_USER_SITE)\n            if rc != 0:",
+     "            rc = ops.run([PY, 'tools/deploy-worker.py', '--live', workers[f], f], root, say, env=NO_USER_SITE)\n            if rc not in (0, 4, 5):",
      'the urgent lane goes on after an upload whose bindings are lost or unconfirmed'),
     # Round 2 (review of 887f4b29b): exit 4/5 roll back in the dashboard FIRST, the PUT against a fixed shape, R5.
     ('deploy-worker-readback.test.py', 'tools/deploy-worker.py',
@@ -17563,8 +17563,8 @@ MUTATIONS = [
 
     # Same as a suite losing one check: the ledger is one ahead of what the suite runs.
     ('every suite still runs at least the checks the ledger recorded', 'tools/suite-counts.json',
-     ' "venueplay-backend/worker/money.test.js": {\n  "checks": 44,',
-     ' "venueplay-backend/worker/money.test.js": {\n  "checks": 45,',
+     ' "venueplay-backend/worker/money.test.js": {\n  "checks": 46,',
+     ' "venueplay-backend/worker/money.test.js": {\n  "checks": 47,',
      'a check is deleted from the only suite on the rates and nothing notices'),
 
     # THE MARKETING LOGIN, 22 Sep 2026.
@@ -21242,7 +21242,7 @@ MUTATIONS = [
      'a template foot line too long for one line on a phone'),
     # fix/cancel-followups-sun: tools/test-trial-end-note.js.
     ('test-trial-end-note.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
-     '  out.end_note = await vpaTrialEndNoteSweep(env, nowMs).catch(() => null);',
+     '  out.end_note = await vpaTrialEndNoteSweep(env, nowMs, amEnv).catch(() => null);',
      '  out.end_note = null;',
      'the hourly sweep never sends the one friendly email before a cancelled free month ends'),
     ('test-trial-end-note.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
@@ -32692,8 +32692,8 @@ MUTATIONS = [
      'try { proposed = stem; }',
      'the preview proposes an address another venue already holds'),
     ('test-venue-address.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
-     'p_actor_admin: actor.actorId || null,',
-     'p_actor_admin: null,',
+     'p_new_slug: want, p_actor_admin: actor.actorId || null,',
+     'p_new_slug: want, p_actor_admin: null,',
      'the move is recorded without who did it'),
     ('test-venue-address.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      'if (res.status === 404) return { missing: true };',
