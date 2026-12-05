@@ -34,6 +34,12 @@ console = { log: function () { LOGGED.push([].join.call(arguments, ' ')); }, war
 
 /* ---------- MIGRATION 253, MODELLED ON THE RIG'S TABLES ---------- */
 var MIG = true, RPCS = [], BREAK = {}, HITS = {};
+/* THE BLANK, ONE LIST PER TABLE (review M1): the model below blanks with these, section 5 reads every column back, and
+   section 10 requires migration 253's two column lists to be exactly these names with these values. */
+var PLAYER_BLANK = { first_name: null, last_name: null, email: null, mobile: null, postcode: null, marketing_optin: false, marketing_optin_at: null,
+  display_name: 'Player', ip_hash: null, device_id: null, device_hint: null, date_of_birth: null, member_id: null, known_id: null };
+var CAPTURE_BLANK = { first_name: null, last_name: null, email: null, mobile: null, postcode: null, marketing_optin: false, marketing_optin_at: null,
+  source_ip_hash: null, date_of_birth: null, member_id: null, known_id: null };
 function T(n) { return tbl(n); }
 function digits(s) { return String(s == null ? '' : s).replace(/\D/g, ''); }
 function fp(list) {   // the model's fingerprint: 32 hex from the sorted ids (the real one is md5)
@@ -44,7 +50,7 @@ function fp(list) {   // the model's fingerprint: 32 hex from the sorted ids (th
 function ids(rows) { return rows.map(function (r) { return r.id; }); }
 function scan(mobile) {
   var tail = mobile.slice(3);
-  var holds = function (m) { var d = digits(m); return d.length >= 9 && d.length <= 13 && d.slice(-9) === tail; };
+  var holds = function (m) { var d = digits(m); return [tail, '0' + tail, '61' + tail, '610' + tail].indexOf(d) >= 0; };   // 253's au_rule
   var k = ids(T('vp_known_players').filter(function (r) { return r.mobile === mobile; }));
   var inK = function (x) { return x != null && k.indexOf(x) >= 0; };
   var con = ids(T('vp_player_consents').filter(function (r) { return inK(r.known_id); }));
@@ -95,10 +101,8 @@ function rpcDelete(a) {
   if (sc.fingerprint !== a.p_fingerprint) return { ok: false, why: 'changed' };
   var c = counts(sc), before = JSON.stringify(DB);
   try {
-    patch('vp_players', sc.players, { first_name: null, last_name: null, email: null, mobile: null, postcode: null, marketing_optin: false,
-      marketing_optin_at: null, display_name: 'Player', ip_hash: null, device_id: null, device_hint: null, date_of_birth: null, member_id: null, known_id: null });
-    patch('vp_captures', sc.captures, { first_name: null, last_name: null, email: null, mobile: null, postcode: null,
-      marketing_optin: BREAK.captureNull ? null : false, marketing_optin_at: null, source_ip_hash: null, date_of_birth: null, member_id: null, known_id: null });
+    patch('vp_players', sc.players, PLAYER_BLANK);
+    patch('vp_captures', sc.captures, Object.assign({}, CAPTURE_BLANK, BREAK.captureNull ? { marketing_optin: null } : {}));
     drop('vp_purchase_raffle_entrants', sc.raffle_closed);
     T('vp_purchase_raffle_draws').forEach(function (d) { if (sc.raffle_closed.indexOf(d.entrant_id) >= 0) d.entrant_id = null; });
     patch('vp_coaster_plays', sc.plays, { first_name: 'Player' });
@@ -281,6 +285,9 @@ function personalWrites() { return RPCS.filter(function (r) { return r.fn === 'v
   check('her scores stay (the leaderboard shows Player with the same points); the night\'s head count is unchanged',
     T('vp_trivia_answers').length === 2 && row('vp_trivia_answers', 'ta1').player_id === 'p1' && row('vp_players', 'p1').display_name === 'Player');
   check('the venue sign-up row is blanked (row kept, opt-in false: the column is NOT NULL)', row('vp_captures', 'c1') && !named(row('vp_captures', 'c1')) && row('vp_captures', 'c1').marketing_optin === false, row('vp_captures', 'c1'));
+  check('read back, every column of the blank on every row of hers: null, display_name Player, opt-in false (review M1)',
+    ['p1', 'p2', 'p3'].every(function (id) { var r = row('vp_players', id); return Object.keys(PLAYER_BLANK).every(function (k) { return r[k] === PLAYER_BLANK[k]; }); }) &&
+    Object.keys(CAPTURE_BLANK).every(function (k) { return row('vp_captures', 'c1')[k] === CAPTURE_BLANK[k]; }), [row('vp_players', 'p1'), row('vp_captures', 'c1')]);
   check('the drawn raffle entry is deleted; the OPEN raffle entry, the members list row and the draw\'s winner name are kept',
     !row('vp_purchase_raffle_entrants', 'e1') && row('vp_purchase_raffle_entrants', 'e2') && row('vp_members', 'm1').first_name === 'Margaret' && row('vp_purchase_raffle_draws', 'd1').winner_name === 'Margaret J');
   check('Coaster Trivia: her contact is deleted and her score renamed Player with its points; Meg\'s untouched',
@@ -288,7 +295,19 @@ function personalWrites() { return RPCS.filter(function (r) { return r.fn === 'v
   check('MEG, one digit away, is untouched everywhere', row('vp_players', 'p9').mobile === '0412 345 679' && row('vp_captures', 'c9').email === 'meg@example.com.au' && row('vp_purchase_raffle_entrants', 'e9'));
   check('exactly ONE venue is emailed: The Royal, which downloaded its list after she opted in; the answer says so',
     sent.length === 1 && sent[0].to[0] === 'owner@royal.com.au' && db.venues.filter(function (v) { return v.venue === 'The Royal'; })[0].emailed === 'sent' && !db.warning, [sent.map(function (m) { return m.to; }), db.venues]);
+  var vmail = sent[0] ? String(sent[0].html) : '';
+  check('the venue email says it word for word (privacy: "we tell the venue"): who asked, the venue, and to delete them from their copy',
+    vmail.indexOf('has asked to be removed from your players list: <strong>the mobile number ending 678</strong>.') > 0 &&
+    vmail.indexOf('<p>We have removed them from venueplay, so they will not be in any list you download from now on.</p>') > 0 &&
+    vmail.indexOf('<strong>Please delete them from that file and from anything you loaded it into</strong> (your email or SMS tool, a spreadsheet, a CRM), and do not contact them again. ') > 0 &&
+    /played at <strong>The Royal<\/strong>/.test(vmail), vmail.slice(0, 400));
   check('the answer has the counts and what was kept, never the number, her name or email', db.players === 3 && db.signups === 1 && db.profiles === 1 && Array.isArray(db.kept) && !leaks(db), db);
+
+  world(); T('vp_players').push({ id: 'p8', session_id: 's1', display_name: 'Ann', first_name: 'Ann', mobile: '+1 541 234 5678', marketing_optin: false });
+  T('vp_captures').push({ id: 'c8', venue_id: VC, first_name: 'Ann', mobile: '15412345678', marketing_optin: true });
+  var t5b = (await look()).body.token; await call(OWNER, { step: 'confirm', phone: NUM, reason: 'player_request', token: t5b });
+  check('an overseas number that ends the same (+1 541 234 5678) is another person: her rows are untouched (review S3)',
+    row('vp_players', 'p8').first_name === 'Ann' && row('vp_players', 'p8').mobile === '+1 541 234 5678' && row('vp_captures', 'c8').first_name === 'Ann' && !named(row('vp_players', 'p1')), [row('vp_players', 'p8'), row('vp_captures', 'c8')]);
 
   section('6. ALL OR NOTHING, AND HONEST WHEN UNSURE');
   world(); var t6 = (await look()).body.token; BREAK.readback = true; var b6 = snap();
@@ -360,9 +379,19 @@ function personalWrites() { return RPCS.filter(function (r) { return r.fn === 'v
   check('the delete compares the scan\'s fingerprint with the look\'s token, and a game on now refuses',
     /if sc ->> 'fingerprint' <> p_fingerprint then\s+return jsonb_build_object\('ok', false, 'why', 'changed'\);/.test(del) &&
     /if coalesce\(\(sc ->> 'in_play'\)::int, 0\) > 0 then\s+return jsonb_build_object\('ok', false, 'why', 'in_play'\);/.test(del));
-  check('the venue player blank: display_name becomes Player, opt-in false, the rest null; the sign-up blank keeps opt-in false',
-    /when 'display_name' then '''Player'''/.test(del) && (del.match(/when 'marketing_optin' then 'false'/g) || []).length === 2 && /'device_id'/.test(del) && /'date_of_birth', 'member_id', 'known_id'/.test(del));
-  check('venue rows are found by the same rule as HQ\'s Find: the last nine digits, 9 to 13 digits long', ['p', 'c'].every(function (x) { return new RegExp("match_" + x + " := format\\('\\(right\\(%1\\$s, 9\\) = \\$1 and length\\(%1\\$s\\) between 9 and 13\\)', format\\(digits, '" + x + "'\\)\\);").test(scn); }) && /vpaPersonQuery|last nine digits/.test(sql));
+  function inList(table) { var m = new RegExp("c\\.table_name = '" + table + "'\\s+and c\\.column_name in \\(([^)]*)\\)").exec(del);
+    return m ? m[1].split(',').map(function (x) { return x.trim().replace(/^'|'$/g, ''); }).sort() : []; }
+  var wantP = Object.keys(PLAYER_BLANK).sort(), wantC = Object.keys(CAPTURE_BLANK).sort();
+  check('the vp_players blank list in 253 is EXACTLY the ' + wantP.length + ' columns the suite reads back (review M1)', JSON.stringify(inList('vp_players')) === JSON.stringify(wantP), inList('vp_players'));
+  check('the vp_captures blank list in 253 is EXACTLY the ' + wantC.length + ' columns the suite reads back (review M1)', JSON.stringify(inList('vp_captures')) === JSON.stringify(wantC), inList('vp_captures'));
+  check('the values: vp_players display_name Player, opt-in false, every other column null; vp_captures opt-in false, the rest null',
+    /case c\.column_name when 'display_name' then '''Player'''\s+when 'marketing_optin' then 'false' else 'null' end\), ', '\)\s+into setp/.test(del) &&
+    /case c\.column_name when 'marketing_optin' then 'false' else 'null' end\), ', '\)\s+into setc/.test(del) &&
+    PLAYER_BLANK.display_name === 'Player' && PLAYER_BLANK.marketing_optin === false && CAPTURE_BLANK.marketing_optin === false &&
+    Object.keys(PLAYER_BLANK).filter(function (k) { return PLAYER_BLANK[k] !== null; }).length === 2 && Object.keys(CAPTURE_BLANK).filter(function (k) { return CAPTURE_BLANK[k] !== null; }).length === 1);
+  check('venue rows match only an Australian shape of the mobile (412.., 0412.., 61412.., 610412..), for players, sign-ups and the old list (review S3)',
+    scn.indexOf("au_rule   constant text := $q$(%1$s in ($1, '0' || $1, '61' || $1, '610' || $1))$q$;") > 0 &&
+    ['p', 'c', 'o'].every(function (x) { return scn.indexOf("format(au_rule, format(digits, '" + x + "'))") > 0; }) && scn.indexOf('right(') < 0);
   check('only drawn or archived raffle entrants are deleted', /r\.status in \('drawn', 'archived'\)/.test(scn));
   check('the file says rollback-safe and parses as one migration with no VP-STAGING guard (the TEST copy carries it)',
     /^-- rollback-safe: \S/m.test(sql) && sql.indexOf('VP-STAGING-GUARD-BEGIN') < 0);

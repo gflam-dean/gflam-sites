@@ -2496,7 +2496,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/player-delete.test.js": {
-  "checks": 82,
+  "checks": 87,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/host-plan-lock.test.js": {

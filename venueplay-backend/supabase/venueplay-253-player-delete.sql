@@ -12,8 +12,9 @@
 -- not carried): the same audit table, now also blanking the venue copies. Run order: builds/row-624-5dec.md.
 -- The TEST copy (with the VP-STAGING-GUARD block) and the LIVE copy are in builds/row-624-5dec/.
 --
--- ONE MOBILE (+614xxxxxxxx), FOUND THE WAY HQ'S "Remove a player who has asked" FINDS IT (vpaPersonQuery: the last nine
--- digits, the row's own digits 9 to 13 long), plus every venue row the profile itself made (known_id, migration 215).
+-- ONE MOBILE (+614xxxxxxxx). A venue row matches when its digits are that mobile in an Australian shape (412345678,
+-- 0412345678, 61412345678, 610412345678: spaces and + ignored), stricter than HQ's Find (the last nine digits, which also
+-- matches an overseas number ending the same, review S3), plus every venue row the profile itself made (known_id, 215).
 --   DELETED   vp_known_players (202)        the profile: names, email, mobile, postcode, notice, shared, key hash
 --             vp_player_consents (202)      its consent rows (known_id)
 --             vp_number_changes (215)       its "Not my number" rows, and any request TO this number
@@ -124,6 +125,9 @@ declare
   venues    jsonb := '[]'::jsonb;
   fp        text;
   digits    constant text := $q$regexp_replace(coalesce(%1$s.mobile, ''), '\D', '', 'g')$q$;
+  -- An Australian mobile only, in the shapes it is stored in: 412345678, 0412345678, 61412345678, 610412345678 (review S3:
+  -- "the last nine digits" also matched +1 541 234 5678, another person).
+  au_rule   constant text := $q$(%1$s in ($1, '0' || $1, '61' || $1, '610' || $1))$q$;
   match_p   text;
   match_c   text;
 begin
@@ -143,9 +147,9 @@ begin
                 and p.first_name <> ''Player''' into cp_ids using cc_ids;
   end if;
 
-  -- The venue lists: the same match as HQ's Remove a player (last nine digits, 9 to 13 digits), or made by the profile.
-  match_p := format('(right(%1$s, 9) = $1 and length(%1$s) between 9 and 13)', format(digits, 'p'));
-  match_c := format('(right(%1$s, 9) = $1 and length(%1$s) between 9 and 13)', format(digits, 'c'));
+  -- The venue lists: the mobile in an Australian shape (au_rule), or made by the profile.
+  match_p := format(au_rule, format(digits, 'p'));
+  match_c := format(au_rule, format(digits, 'c'));
   execute 'select coalesce(array_agg(p.id order by p.id), ''{}'') from public.vp_players p where ' || match_p
           || case when pl_known then ' or p.known_id = any($2)' else '' end
     into pl_ids using tail, k_ids;
@@ -175,7 +179,7 @@ begin
 
   -- The old opt-in list (no repo migration): counted only.
   if to_regclass('public.vp_marketing_optins') is not null then
-    execute format('select count(*) from public.vp_marketing_optins o where %s', format('(right(%1$s, 9) = $1 and length(%1$s) between 9 and 13)', format(digits, 'o')))
+    execute format('select count(*) from public.vp_marketing_optins o where %s', format(au_rule, format(digits, 'o')))
       into n_old using tail;
   end if;
 
