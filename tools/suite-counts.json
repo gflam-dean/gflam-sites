@@ -620,7 +620,7 @@
   "counted_by": "lines"
  },
  "tools/prove-unbroken.test.py": {
-  "checks": 32,
+  "checks": 39,
   "counted_by": "lines"
  },
  "tools/purchase-raffle-in-chrome.test.py": {

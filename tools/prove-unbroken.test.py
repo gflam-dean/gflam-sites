@@ -80,13 +80,15 @@ open(%r, 'a').write(' '.join(sorted(os.listdir('gatecheck'))) + '\\n')   # one l
 for name in sorted(os.listdir('gatecheck')):
     t = open(os.path.join('gatecheck', name)).read()
     print(('  FAIL ' if 'BAD' in t else '  ok   ') + 'gate check ' + name)
+if os.path.exists('gatecheck-crash-once') and not os.path.exists(%r):
+    open(%r, 'w').write('crashed once'); print('Traceback: the gate fell over once'); sys.exit(1)
 if os.path.exists('gatecheck-crash'):
     print('Traceback: the gate fell over'); sys.exit(1)
 print('12 checks in total')
 '''
 
 
-def repo(suites, gatechecks=None, crash=False, pins=None):
+def repo(suites, gatechecks=None, crash=False, pins=None, crash_once=False):
     """A throwaway repo: tools/<name> for each suite body, tools/target.txt, a fake gate, a pin file."""
     d = tempfile.mkdtemp(dir=TMP)
     os.makedirs(os.path.join(d, 'tools'))
@@ -94,11 +96,13 @@ def repo(suites, gatechecks=None, crash=False, pins=None):
     io.open(os.path.join(d, 'tools', 'target.txt'), 'w').write('GOOD one\nGOOD two\nGOOD three\n')
     for name, body in suites.items():
         io.open(os.path.join(d, 'tools', name), 'w').write(textwrap.dedent(body))
-    io.open(os.path.join(d, 'tools', 'release-check.py'), 'w').write(FAKE_GATE % os.path.join(d, 'gate-runs.log'))
+    io.open(os.path.join(d, 'tools', 'release-check.py'), 'w').write(FAKE_GATE % (os.path.join(d, 'gate-runs.log'), os.path.join(d, 'crashed-once'), os.path.join(d, 'crashed-once')))
     for name, body in (gatechecks or {}).items():
         io.open(os.path.join(d, 'gatecheck', name), 'w').write(body)
     if crash:
         io.open(os.path.join(d, 'gatecheck-crash'), 'w').write('x')
+    if crash_once:
+        io.open(os.path.join(d, 'gatecheck-crash-once'), 'w').write('x')
     ledger = os.path.join(d, 'pins.json')
     json.dump(pins or {}, io.open(ledger, 'w'))
     return d, ledger
@@ -110,6 +114,8 @@ def run(root, ledger, rows, label=''):
     pc.ROOT, pc.LEDGER, pc.MUTATIONS = root, ledger, rows
     pc.UNBROKEN.clear()
     del pc.UNBROKEN_RUNS[:]
+    del pc.UNBROKEN_RETRIES[:]
+    del pc.FLAKY[:]
     pc._SUITE_INDEX.clear()
     saved = sys.argv
     sys.argv = ['prove-checks.py'] + ([label] if label else [])
@@ -142,7 +148,8 @@ try:
        out.count('UNPROVEN-SUITE-RED red.test.py') == 2
        and '0 proven, 0 BLIND, 0 mutation(s) that no longer apply, 2 UNPROVEN-SUITE-RED' in out, out)
     ok('the full refusal is printed once for the suite, not once per row', out.count('REFUSED suite red.test.py is red unbroken') == 1, out)
-    ok('the red suite ran ONCE (unbroken) and never under a break', runs.get('red.test.py') == 1, runs)
+    ok('the red suite ran TWICE unbroken (one retry) and never under a break', runs.get('red.test.py') == 2, runs)
+    ok('the refusal says it was red twice', 'red twice: once more on the retry' in out, out)
 
     print('\n2. the pass judge\'s last-line rule is the rule: an unaccepted last line is red even at exit 0')
     d, led = repo({'words.test.py': "print('  ok   the target says GOOD')\nprint('done, all good')\n"})
@@ -194,7 +201,7 @@ try:
     rows = [row('green.test.py', 'GOOD one'), row('red.test.py', 'GOOD one'), row('green.test.py', 'GOOD two'), row('red.test.py', 'GOOD two')]
     code, out, runs, unb = run(d, led, rows, '.test.py')
     ok('2 proven, 2 UNPROVEN-SUITE-RED, exit 4', code == 4 and '2 proven, 0 BLIND, 0 mutation(s) that no longer apply, 2 UNPROVEN-SUITE-RED' in out, out)
-    ok('one unbroken run per suite, two in all', len(unb) == 2 and runs == {'green.test.py': 3, 'red.test.py': 1}, (unb, runs))
+    ok('one unbroken decision per suite, two in all (the red one retried once)', len(unb) == 2 and runs == {'green.test.py': 3, 'red.test.py': 2}, (unb, runs))
 
     print('\n6. a gate-check label: the gate runs once unbroken; a label it already fails, or a crashed gate, is refused')
     d, led = repo({}, gatechecks={'alpha': 'fine', 'beta': 'BAD already'})
@@ -205,16 +212,43 @@ try:
        code == 4 and '2 proven, 0 BLIND, 0 mutation(s) that no longer apply, 1 UNPROVEN-SUITE-RED' in out, out)
     ok('the refusal quotes the gate\'s own FAIL line', 'it already says FAIL for this label unbroken: FAIL gate check beta' in out, out)
     ok('the gate ran unbroken ONCE for the three rows', len(unb) == 1 and unb[0] == ('gate', ('--skip-chrome',), False), unb)
-    ok('the gate ran 3 times in all: once unbroken, once per alpha break, never for the refused beta row', len(gate_runs(d)) == 3, gate_runs(d))
+    ok('the gate ran 4 times in all: unbroken, once per alpha break, the retry for beta; never broken for beta', len(gate_runs(d)) == 4, gate_runs(d))
     d, led = repo({}, gatechecks={'alpha': 'fine'}, crash=True)
     code, out, runs, unb = run(d, led, [row('gate check alpha', 'fine', rel='gatecheck/alpha')], 'gate check')
     ok('a gate that crashes unbroken refuses its labels, exit 4', code == 4 and 'it crashed unbroken' in out, out)
     d, led = repo({}, gatechecks={'beta': 'BAD already'})
     code, out, runs, unb = run(d, led, [('gate check beta', 'gatecheck/beta', '<<COPYTO:gatecheck/gamma>>', None, 'a second file')], 'gate check')
     ok('a <<COPYTO:>> row is held to the same rule: refused, and the second file never written',
-       code == 4 and '1 UNPROVEN-SUITE-RED' in out and gate_runs(d) == ['beta'], (gate_runs(d), out))
+       code == 4 and '1 UNPROVEN-SUITE-RED' in out and gate_runs(d) == ['beta', 'beta'], (gate_runs(d), out))
 
-    print('\n7. --list and the command line are unchanged; there is no way to skip the unbroken run')
+    print('\n7. one retry: red twice is refused; red once then green is FLAKY, proven on the green run, and said')
+    flag = os.path.join(TMP, 'flaky-once')
+    once = ("import os, sys\nif not os.path.exists(%r):\n    open(%r, 'w').write('x'); print('  FAIL a loaded Mac'); print('0 of 1 checks passed'); sys.exit(1)\n" % (flag, flag)
+            + GREEN % 'ALL 1 CHECKS PASSED')
+    d, led = repo({'flaky.test.py': once})
+    code, out, runs, unb = run(d, led, [row('flaky.test.py', 'GOOD one'), row('flaky.test.py', 'GOOD two')], 'flaky.test.py')
+    ok('a suite red once then green proceeds: 2 proven, 0 refused, exit 0',
+       code == 0 and '2 proven, 0 BLIND, 0 mutation(s) that no longer apply, 0 UNPROVEN-SUITE-RED' in out, out)
+    ok('it is named FLAKY once as it happens and counted in the summary',
+       out.count('FLAKY suite flaky.test.py was red unbroken once') == 1 and '1 FLAKY unbroken (red once, green on the retry' in out, out)
+    ok('red, retry, then one run per break: 4 runs, one decision, one retry',
+       runs.get('flaky.test.py') == 4 and len(unb) == 1 and len(pc.UNBROKEN_RETRIES) == 1, (runs, unb, pc.UNBROKEN_RETRIES))
+    d, led = repo({'green.test.py': GREEN % 'ALL 1 CHECKS PASSED'})
+    code, out, runs, unb = run(d, led, [row('green.test.py', 'GOOD one')], 'green.test.py')
+    ok('a green suite is never retried and says nothing of FLAKY', runs.get('green.test.py') == 2 and not pc.UNBROKEN_RETRIES and 'FLAKY' not in out, (runs, out))
+    d, led = repo({}, gatechecks={'alpha': 'fine'}, crash_once=True)
+    code, out, runs, unb = run(d, led, [row('gate check alpha', 'fine', 'BAD', rel='gatecheck/alpha')], 'gate check')
+    ok('a gate that crashes once unbroken and runs on the retry: FLAKY, the label proven, exit 0',
+       code == 0 and '1 proven' in out and 'FLAKY the gate --local --skip-chrome, label gate check alpha' in out and len(gate_runs(d)) == 3, (gate_runs(d), out))
+
+    print('\n8. a suite the ledger counts 0 checks in is red, pinned or not (check-suite-ledger "ran no checks at all")')
+    d, led = repo({'bare.test.py': "print('PASS 3 checks')\n"})
+    code, out, runs, unb = run(d, led, [row('bare.test.py', 'GOOD one')], 'bare.test.py')
+    ok('no pin, "PASS 3 checks" alone (the judge accepts it, the ledger counts 0): refused, exit 4',
+       code == 4 and 'it ran no checks at all' in out, out)
+
+    print('\n9. --list and the command line are unchanged; there is no way to skip the unbroken run')
+    d, led = repo({}, gatechecks={'beta': 'BAD already'})
     RUNS.clear()
     pc.ROOT = d
     pc.MUTATIONS, pc.MUTATIONS_LIVE = [row('gate check beta', 'BAD already', 'BAD x', rel='gatecheck/beta')], []
