@@ -1189,9 +1189,59 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   var LST = await prospect({ name: 'Live Text Self Hotel', first_name: 'Nicole' }, SIGN9, null, 'self'); LST.row().email = '';
   var liveSelf = 0, e0L = sent.length, t0L = TEXTS.length;
   for (var ld = 3; ld <= 30; ld++) { var oL = await liveSweep(SIGN9 + ld * 86400000); liveSelf = Math.max(liveSelf, oL.process_skipped_self || 0); }
-  check('4f (INBOX 1107) Mac live: three self sign-ups (deal, no deal, text only) get NO card reminder email and NO card reminder text on days 3 to 30 (every reminder day, the last day included)',
-    sent.length === e0L && TEXTS.length === t0L && [LSD, LSN, LST].every(function (o) { return o.row().reminders_sent.length === 0; }) && liveSelf === 3,
+  /* STOPGAP Tue 8 to Tue 15 (main 1148): the text-only one (LST, no real email) now KEEPS the Worker's texts while the Mac is live
+     (checked below); the two with an email still get nothing from here. When the stopgap line is removed, revert this check too. */
+  check('4f (INBOX 1107) Mac live: two self sign-ups WITH an email (deal, no deal) get NO card reminder email and NO card reminder text on days 3 to 30 (every reminder day, the last day included)',
+    sent.length === e0L && [LSD, LSN].every(function (o) { return o.row().reminders_sent.length === 0; }) && liveSelf === 2 &&
+    TEXTS.slice(t0L).every(function (t) { return /Live Text Self Hotel/.test(t.message); }),
     [sent.slice(e0L).map(function (m) { return m.subject; }), TEXTS.slice(t0L).map(function (t) { return t.message; }), liveSelf]);
+  /* STOPGAP (main 1148, builds/row-quick-signup-stopgap-5dec.md): a self sign-up with NO real email (a quick sign-up) keeps the
+     Worker's day 15 / one week left / last day TEXTS while the Mac is live (the Mac cannot reach them before merged-7). */
+  var lstT = TEXTS.slice(t0L), lstStop = vpaOnbSmsForm(await vpaOnbStopUrl(ENV, LST.v.id));
+  check('STOPGAP Mac live: the quick sign-up (self, no email) gets the Worker texts on day 15, 23 and 30, recorded as sent (15, 23, 30: warned for the pause), no email',
+    lstT.length === 3 && LST.row().reminders_sent.join(',') === '15,23,30' && sent.length === e0L && vpaProspectWarned(LST.row()), [lstT.map(function (t) { return t.message; }), LST.row().reminders_sent]);
+  check('STOPGAP the three texts are the Worker\'s own card-reminder words (early, one week left, last day), to their code-checked mobile, help line once, their opt-out link, no name signed',
+    lstT.length === 3 && /^Hi Nicole, how is venueplay going at Live Text Self Hotel\? Your first month ends /.test(lstT[0].message) &&
+    /^Hi Nicole, your first month of venueplay at Live Text Self Hotel ends .* With no card your games pause then\. /.test(lstT[1].message) &&
+    /^Hi Nicole, today is the last day of your first month of venueplay at Live Text Self Hotel\. /.test(lstT[2].message) &&
+    lstT.every(function (t) { return t.to === '+61412345678' && t.message.split('07 5228 3667').length === 2 && t.message.indexOf('Opt out: ' + lstStop) !== -1 && !/Dean|Harry|Cheers/.test(t.message); }),
+    lstT.map(function (t) { return [t.to, t.message]; }));
+  check('STOPGAP the sweep counts it as kept (process_quick_kept), never as skipped', (await liveSweep(SIGN9 + 15 * 86400000)).process_quick_kept === 1);
+  /* STOPGAP: the cases that must NOT change. */
+  var stopWorld = async function (src, email, live) {
+    unpin(); world(); ENV.VPA_PROSPECT_PROCESS = '1'; ENV.PROSPECT_SMS_ON = 'on'; ENV.MOBILEMESSAGE_USERNAME = 'u'; ENV.MOBILEMESSAGE_PASSWORD = 'p';
+    var o = await prospect({ name: 'Stopgap Hotel', first_name: 'Nicole' }, SIGN9, null, src); if (email !== undefined) o.row().email = email;
+    var e0 = sent.length, t0 = TEXTS.length, last = null;
+    for (var d = 3; d <= 30; d++) last = live ? await liveSweep(SIGN9 + d * 86400000) : await vpaProspectReminderSweep(ENV, SIGN9 + d * 86400000);
+    return { emails: sent.length - e0, texts: TEXTS.length - t0, days: o.row().reminders_sent.join(','), out: last };
+  };
+  var sg = await stopWorld('self', 'm412345678.abcdef@PHONE.venueplay.com.au', true);
+  check('STOPGAP the placeholder login address (phone.venueplay.com.au, any case) counts as NO real email: texts kept while live', sg.texts === 3 && sg.emails === 0 && sg.days === '15,23,30', sg);
+  sg = await stopWorld('self', 'Nicole <m412345678.abcdef@phone.venueplay.com.au>', true);
+  check('STOPGAP the placeholder as "Name <addr>": still no real email, texts kept', sg.texts === 3 && sg.days === '15,23,30', sg);
+  sg = await stopWorld('self', null, true);
+  check('STOPGAP email null (the database value for a quick sign-up): texts kept', sg.texts === 3 && sg.days === '15,23,30', sg);
+  sg = await stopWorld('self', 'nicole@pub.example', true);
+  check('STOPGAP self WITH a real email, Mac live: skipped as before (nothing from the Worker)', sg.texts === 0 && sg.emails === 0 && sg.days === '' && sg.out.process_skipped_self === 1 && !sg.out.process_quick_kept, sg);
+  sg = await stopWorld('self', 'x@sub.phone.venueplay.com.au', true);
+  check('STOPGAP a subdomain of the placeholder domain is a REAL email: skipped as before', sg.texts === 0 && sg.emails === 0 && sg.days === '', sg);
+  sg = await stopWorld('hq', '', true);
+  check('STOPGAP source hq with no email, Mac live: skipped as before', sg.texts === 0 && sg.emails === 0 && sg.days === '' && sg.out.process_skipped === 1 && !sg.out.process_quick_kept, sg);
+  sg = await stopWorld('autopilot', '', true);
+  check('STOPGAP source autopilot with no email, Mac live: skipped as before', sg.texts === 0 && sg.days === '' && !sg.out.process_quick_kept, sg);
+  sg = await stopWorld('Self', '', true);
+  check('STOPGAP source "Self" (not exactly self) with no email, Mac live: skipped as before', sg.texts === 0 && sg.days === '' && !sg.out.process_quick_kept, sg);
+  sg = await stopWorld(undefined, undefined, true);
+  check('STOPGAP the default prospect HQ set up (with an email), Mac live: skipped as before', sg.texts === 0 && sg.emails === 0 && sg.days === '', sg);
+  sg = await stopWorld('self', '', false);
+  check('STOPGAP Mac NOT live: a quick sign-up gets the same three texts as before (unchanged), no kept count', sg.texts === 3 && sg.days === '15,23,30' && !sg.out.process_quick_kept && sg.out.process_live === false, sg);
+  sg = await stopWorld('self', 'nicole@pub.example', false);
+  check('STOPGAP Mac NOT live: a self sign-up WITH an email gets its three emails as before', sg.emails === 3 && sg.texts === 0 && sg.days === '15,23,30', sg);
+  unpin(); world(); ENV.VPA_PROSPECT_PROCESS = '1'; ENV.PROSPECT_SMS_ON = 'on'; ENV.MOBILEMESSAGE_USERNAME = 'u'; ENV.MOBILEMESSAGE_PASSWORD = 'p';
+  var LSO = await prospect({ name: 'Stopped Text Hotel', first_name: 'Nicole' }, SIGN9, null, 'self'); LSO.row().email = '';
+  DB.vp_onboarding_stops.push({ venue_id: LSO.v.id, created_at: new Date(SIGN9).toISOString() });
+  var tS = TEXTS.length; for (var sd = 3; sd < 30; sd++) await liveSweep(SIGN9 + sd * 86400000);
+  check('STOPGAP the onboarding stop list still holds while live: a stopped quick sign-up gets no day 15 / one week left text', TEXTS.length === tS, TEXTS.slice(tS).map(function (t) { return t.message; }));
   unpin(); delete ENV.VPA_PROSPECT_PROCESS;
 
   if (badCount()) throw new Error('prospect process: ' + badCount() + ' of ' + ran + ' failed');

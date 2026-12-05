@@ -36,7 +36,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '5 Dec 2026, 13:00 · 85b29ad5';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '5 Dec 2026, 13:46 · 755f6bdc';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -8996,7 +8996,11 @@ async function vpaProspectReminderSweep(env, nowMs) {
        SELF SIGN-UPS TOO (Dean's yes 4 Dec 2026, INBOX 1107 (1)): a self sign-up is treated like a prospect we set up for the signed-in
        steps: the Mac sends it day6 + save3 (hello@, its process row carries source 'self'), so its own card reminders (day 15, one
        week left, the last day; email or text) stop here as well. Nobody gets both; nobody gets neither: the same procLive rule
-       (switch ON and a fresh Mac heartbeat with day6 + save3 on), so a stale heartbeat brings day 15 / 23 / 30 back below. */
+       (switch ON and a fresh Mac heartbeat with day6 + save3 on), so a stale heartbeat brings day 15 / 23 / 30 back below.
+       STOPGAP Tue 8 to Tue 15 Dec 2026 (main 1148, builds/row-quick-signup-stopgap-5dec.md): the next line keeps the Worker's day 15 /
+       one week left / last day TEXTS for a self sign-up with NO real email (a quick sign-up) while the Mac is live, because the Mac
+       cannot reach them until merged-7. REMOVE THAT ONE LINE (and this note) in the same window merged-7 is installed. */
+    if (procLive && p.source === 'self' && !vpqRealEmail(p.email)) { out.process_quick_kept = (out.process_quick_kept || 0) + 1; } else
     if (procLive) {
       out.process_skipped = (out.process_skipped || 0) + 1;
       if (p.source === 'self') out.process_skipped_self = (out.process_skipped_self || 0) + 1;
