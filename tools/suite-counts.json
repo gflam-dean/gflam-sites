@@ -188,7 +188,7 @@
   "counted_by": "lines"
  },
  "tools/check-defs-adversarial.test.py": {
-  "checks": 11,
+  "checks": 13,
   "counted_by": "lines"
  },
  "tools/clip-fade-in-chrome.test.py": {

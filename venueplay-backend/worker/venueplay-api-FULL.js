@@ -36,7 +36,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '5 Dec 2026, 10:27 · 4c805e06';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '5 Dec 2026, 13:00 · 85b29ad5';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -29994,7 +29994,9 @@ async function helpKnownVenueSender(env, email) {
     ['vp_venue_staff', 'notify_email=' + ei + '&select=notify_email&limit=5', ['notify_email']],
     ['vp_prospects', 'email=' + ei + '&select=email&limit=5', ['email']],
   ];
-  return await new Promise((resolve) => {
+  // function (resolve), not (resolve) =>: partyplay-backend/check-defs.py counts the parameters of a function as
+  // definitions and not those of an arrow, so an arrow here read as a call to an undefined resolve (A5 check R1).
+  return await new Promise(function (resolve) {
     let left = reads.length, done = false, timer = null;
     const finish = (v) => { if (done) return; done = true; if (timer && typeof clearTimeout === 'function') clearTimeout(timer); resolve(v); };
     if (typeof setTimeout === 'function') timer = setTimeout(() => finish(false), HELP_KNOWN_VENUE_MS);   // a hung read: General, never a lost ticket

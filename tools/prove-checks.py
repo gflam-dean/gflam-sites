@@ -13498,6 +13498,12 @@ MUTATIONS = [
      '                    prev = prev\n',
      'a regex after return reads as a division again, so the word inside it (checkout() is reported as an undefined call and the definition check is red on the real checkout and contact guards'),
 
+    # 5 Dec 2026 (queue/tue8-a5-gate-fixes-2-5dec, A5 full check R1): helpKnownVenueSender's Promise is a function, not an arrow.
+    ('check-defs-adversarial.test.py', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     '  return await new Promise(function (resolve) {\n',
+     '  return await new Promise((resolve) => {\n',
+     'the api Worker writes its Promise as an arrow again, the definition check reads resolve as a call to nothing, and the gate and deploy-worker refuse the api Worker (A5 R1)'),
+
     # 30 Nov 2026 (queue/tue-hardening-30nov): D6's helper path, hardened from the final4 review's 16 fixtures.
     # One row per rule in paged_query_helper_ordered; tools/paged-helper-order.test.py holds the fixtures.
     ('paged-helper-order.test.py', 'tools/release-check.py',

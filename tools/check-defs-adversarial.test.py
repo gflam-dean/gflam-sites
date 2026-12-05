@@ -79,6 +79,27 @@ try:
     r2 = subprocess.run([sys.executable, '-B', CHECKER, clean], capture_output=True, text=True, cwd=tmp, timeout=60)
     check('a clean file with a regex after return and a property division passes (exit 0)',
           r2.returncode == 0 and 'FAIL' not in r2.stdout, (r2.stdout + r2.stderr).strip()[-120:])
+    # A5 CHECK R1 (5 Dec 2026). helpKnownVenueSender in the api Worker wrote `new Promise((resolve) => ...)`, and this
+    # checker counts a FUNCTION's parameters as definitions but not an arrow's, so the gate said "calls but never
+    # defines: resolve". Teaching the checker arrows was tried and dropped: three reviews found shapes where a new
+    # reader hid a real missing call the old checker caught. The checker is unchanged; the Worker writes
+    # `function (resolve)`. These two lines hold both halves: the shipped Worker is clean, and the arrow form is red.
+    api = os.path.join(ROOT, 'venueplay-backend', 'worker', 'venueplay-api-FULL.js')
+    r5 = subprocess.run([sys.executable, '-B', CHECKER, api], capture_output=True, text=True, cwd=ROOT, timeout=120)
+    check('R1: the shipped api Worker calls nothing it never defines (exit 0)', r5.returncode == 0,
+          (r5.stdout + r5.stderr).strip()[-160:])
+    with open(api, encoding='utf-8') as fh:
+        api_src = fh.read()
+    FORM = '  return await new Promise(function (resolve) {\n    let left = reads.length, done = false, timer = null;'
+    arrow_copy = os.path.join(tmp, 'venueplay-api-FULL.js')
+    with open(arrow_copy, 'w', encoding='utf-8') as fh:
+        fh.write(api_src.replace(FORM, FORM.replace('function (resolve) {', '(resolve) => {'), 1))
+    r6 = subprocess.run([sys.executable, '-B', CHECKER, arrow_copy], capture_output=True, text=True, cwd=tmp, timeout=120)
+    m6 = re.search(r'calls but never defines: (.*)$', r6.stdout, re.M)
+    check('R1: helpKnownVenueSender holds the function (resolve) form once, and written as (resolve) => the checker '
+          'reports exactly resolve (still red: nothing in the checker excuses it)',
+          api_src.count(FORM) == 1 and r6.returncode == 1 and m6 is not None and m6.group(1).strip() == 'resolve',
+          'form found %d time(s); %s' % (api_src.count(FORM), (r6.stdout + r6.stderr).strip()[-160:]))
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 
