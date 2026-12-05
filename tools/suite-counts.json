@@ -223,6 +223,10 @@
   "checks": 151,
   "counted_by": "lines"
  },
+ "tools/date-scan.test.py": {
+  "checks": 24,
+  "counted_by": "lines"
+ },
  "tools/demo-ads-in-chrome.test.py": {
   "checks": 46,
   "counted_by": "lines"
