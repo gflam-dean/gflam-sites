@@ -20481,8 +20481,9 @@ MUTATIONS = [
      '<a href="{{unsubscribe_url}}" style="color:#8a8a95">Unsubscribe from product emails and from every other email we might send you</a></p>',
      'a template foot line too long for one line on a phone'),
     # fix/cancel-followups-sun: tools/test-trial-end-note.js.
+    # Row 733 (5 Dec): the sweep call now hands in the run's team memo (amEnv); the row follows the line, same break.
     ('test-trial-end-note.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
-     '  out.end_note = await vpaTrialEndNoteSweep(env, nowMs).catch(() => null);',
+     '  out.end_note = await vpaTrialEndNoteSweep(env, nowMs, amEnv).catch(() => null);',
      '  out.end_note = null;',
      'the hourly sweep never sends the one friendly email before a cancelled free month ends'),
     ('test-trial-end-note.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
