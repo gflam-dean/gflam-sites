@@ -96,6 +96,16 @@ def stop(why):
     sys.exit(1)
 
 
+def dw_exit_meaning(rc):
+    """deploy-worker.py's own words for its exit code (5 Dec 2026: 4 and 5 mean UPLOADED, not "nothing
+    uploaded"). Any non-zero code still stops the release; this only says which kind of stop it is. If the
+    tool cannot be read, the worst case is assumed."""
+    try:
+        return _load('deploy_worker_exit', 'tools/deploy-worker.py').exit_meaning(rc)
+    except Exception:
+        return 'exit %r: treat it as UPLOADED and not confirmed' % (rc,)
+
+
 def remote_main():
     """What origin's main points at RIGHT NOW, asked of the remote, not of the local origin/main copy."""
     r = sh(['git', 'ls-remote', 'origin', 'refs/heads/main'])
@@ -283,7 +293,8 @@ def main():
     for w in workers:
         r = subprocess.run([PY, 'tools/deploy-worker.py', '--live', LIVE_WORKERS[w], w], cwd=ROOT)
         if r.returncode != 0:
-            stop('%s did not deploy. Nothing after this is safe to assume.' % w)
+            stop('%s did not deploy cleanly (exit %s: %s). Nothing after this is safe to assume.'
+                 % (w, r.returncode, dw_exit_meaning(r.returncode)))
 
     step(3, 'wait until Cloudflare Pages serves every changed file')
     if served:

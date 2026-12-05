@@ -149,6 +149,7 @@
   "demo-hermetic.test.js",
   "demo-pairs-in-chrome.test.py",
   "deploy build parses",
+  "deploy-worker-readback.test.py",
   "design-audit-open-13nov-in-chrome.test.py",
   "design-audit-small-13nov-in-chrome.test.py",
   "details-autofill-in-chrome.test.py",
