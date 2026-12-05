@@ -74,7 +74,8 @@ function grabBranch(marker){
 
 var NEED = ["adsSignature","buildAds","stopAds","startAds","adSlotAt","loopEntries","entryClass","entryInner",
             "slideVisible","todayStr","hasRaffle","rafflesOnWall","accentClass","accentHex","esc","escBr",
-            "landBall","revealBall","bingoCall","restBall","renderRun","calledSet","updateBoard","hideBingoLayers",
+            "landBall","revealBall","bingoCall","restBall","renderRun","shownPrize",   // shownPrize: renderRun paints the prize through it (Jobs row 1141, 5 Dec 2026)
+            "calledSet","updateBoard","hideBingoLayers",
             "showBingoLayer","applyBingo","hideGameFrame","applyVenueLogo","alignCorner","stopCelebrate",
             "cancelHolding","cancelEmbedWatch","gameLabel","forgetLastGame","enterAds","enterBingo","enterEmbed",
             "enterHolding","notePats","patName",   // patName: the board names a venue's own pattern (24 Oct 2026)

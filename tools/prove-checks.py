@@ -7408,6 +7408,20 @@ MUTATIONS = [
     ('bingo-after-the-win.test.js', 'venueplay/app/index.html',
      'b.disabled=true; b.classList.add("notice"); b.textContent="Winner confirmed', 'b.disabled=true; b.textContent="Winner confirmed',
      'Winner confirmed is a greyed-out big button again, and hosts tap it'),
+    # 5 Dec 2026 (Jobs row 1141 follow-up): the suite now lifts the real wallPrize beside sendState/winnerMsg/announce.
+    ('bingo-after-the-win.test.js', 'venueplay/app/index.html',
+     '    return (!t || t==="the prize" || t==="no prize" || t==="no prize this round") ? "" : s;',
+     '    return "";',
+     'the console sends every typed prize to the screens as no prize'),
+    # Same follow-up: bingo-win lifts the bingo phone's real noPrize beside renderStageWin; tv-screen lifts tv.html's shownPrize.
+    ('bingo-win.test.js', 'venueplay/play.html',
+     '    return (!t || t==="the prize" || t==="no prize" || t==="no prize this round") ? "" : s;',
+     '    return "";',
+     'the winner\'s phone drops the line\'s prize from See the host to collect'),
+    ('tv-screen.test.js', 'venueplay/tv.html',
+     '  function shownPrize(p){',
+     '  function shownPrizeGone(p){',
+     'the TV\'s prize helper is renamed and the suite still runs the bingo screen without it'),
     # 19 Oct 2026: every other native confirm()/alert()/prompt() went the same way, to /app/vp-ask.js.
     ('no page calls a native confirm(), alert() or prompt()', 'partyplay/album.html',
      '        vpTellOnce("album-prints", PRINTS_NOTE, { near:$("print"), infoLabel:"About prints" }).then(printsSeen);',
