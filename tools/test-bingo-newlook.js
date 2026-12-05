@@ -104,7 +104,7 @@ print('\n== 5. the wall ==');
   function $(id) { return stub[id] || (stub[id] = { style: {}, textContent: '', innerHTML: '' }); }
   var state = { called: [4, 23, 41], claimOn: 23, pattern: 'one', prize: 'Meat tray', winner: null };
   var PATTERN_NAMES = { one: 'One line' }, PATS = {};
-  var src = lift(TV, 'patName', 'tv.html') + lift(TV, 'joinNames', 'tv.html') + lift(TV, 'lastCalledNo', 'tv.html') + lift(TV, 'renderWin', 'tv.html') + 'return renderWin;';
+  var src = lift(TV, 'patName', 'tv.html') + lift(TV, 'shownPrize', 'tv.html') + lift(TV, 'joinNames', 'tv.html') + lift(TV, 'lastCalledNo', 'tv.html') + lift(TV, 'renderWin', 'tv.html') + 'return renderWin;';
   var rw = new Function('$', 'state', 'PATTERN_NAMES', 'PATS', src)($, state, PATTERN_NAMES, PATS);
   state.winner = { name: 'Ann', cardNo: 332, prize: 'Meat tray', pattern: 'one' };
   rw();
@@ -131,6 +131,101 @@ print('\n== 7. presentation only: the logic the look sits on is untouched ==');
   ['buildBoard', 'updateBoard', 'revealBall', 'landBall', 'renderRun', 'renderClaim', 'calledSet'].forEach(function (f) {
     show('tv.html still has ' + f + '()', TV.indexOf('function ' + f + '(') >= 0);
   });
+})();
+
+/* 8. NO "the prize" ON THE WALL (Jobs row 1141, 5 Dec 2026: the 30 Nov wall read "One line · the prize"). The console's stand-in
+   "the prize" (any case, any spaces), an empty prize and no prize at all show NOTHING: the top line is the pattern alone (no
+   dangling dot), the win screen drops its whole "Wins" / "Prize" line, the end-of-game list has no prize. A prize a host typed
+   shows exactly as it did before, "the prize fund" included. Each TV state x each kind of prize, on the real functions. */
+print('\n== 8. no "the prize" on the wall: no prize shows nothing, a typed prize shows exactly as typed ==');
+(function () {
+  var dm = /var state=\{ phase:"lobby", pattern:"one", prize:"([^"]*)", called:\[\]/.exec(TV);
+  var LONG = 'Two nights for two at the Hotel on the hill with breakfast, dinner on the Saturday and a late checkout on the Sunday morning';
+  var KINDS = [
+    { k: 'no prize sent yet (the TV\'s own start)', p: dm ? dm[1] : 'NO STATE LINE', none: true },
+    { k: 'the console default "the prize"', p: 'the prize', none: true },
+    { k: '"The Prize " (another case, spaces)', p: ' The Prize ', none: true },
+    { k: 'empty (a host message set it to "")', p: '', none: true },
+    { k: 'a real prize "$50 bar tab"', p: '$50 bar tab' },
+    { k: '"the prize fund" (has the words, is not the default)', p: 'the prize fund' },
+    { k: 'accents "Café voucher, crème brûlée"', p: 'Café voucher, crème brûlée' },
+    { k: 'a long prize', p: LONG }
+  ];
+  show('the TV starts with no prize at all, not the words "the prize" (state, top line markup, win markup)', !!dm && dm[1] === '' &&
+       /<span class="tl-dot" id="tvPrizeDot" style="display:none"> &middot; <\/span><span id="tvPrize"><\/span>/.test(TV) &&
+       /<div class="winline" id="winLine"><span class="winslabel" id="winsLabel">Wins<\/span><span class="winprize" id="winPrizeVal"><\/span><\/div>/.test(TV),
+       dm && dm[1]);
+  var stub = {};
+  function $(id) { return stub[id] || (stub[id] = { style: {}, textContent: '', innerHTML: '', appendChild: function () {} }); }
+  var doc = { createElement: function () { return { className: '', textContent: '' }; } };
+  var state = { called: [], claimOn: 0, pattern: 'one', prize: '', winner: null }, endWins = [];
+  var PATTERN_NAMES = { one: 'One line', two: 'Two lines' }, PATS = {};
+  var src = lift(TV, 'patName', 'tv.html') + lift(TV, 'shownPrize', 'tv.html') + lift(TV, 'joinNames', 'tv.html') + lift(TV, 'lastCalledNo', 'tv.html') +
+            lift(TV, 'renderRun', 'tv.html') + lift(TV, 'renderWin', 'tv.html') + lift(TV, 'noteEndWin', 'tv.html') + 'return { run: renderRun, win: renderWin, end: noteEndWin, shown: shownPrize };';
+  var f = new Function('$', 'document', 'state', 'endWins', 'PATTERN_NAMES', 'PATS', 'restBall', 'updateBoard', 'ballInFlight', src)($, doc, state, endWins, PATTERN_NAMES, PATS, function () {}, function () {}, false);
+  function before(m) { return (typeof m.prize === 'string' && m.prize) ? m.prize : state.prize; }   // the win line as it was painted before row 1141
+  KINDS.forEach(function (c) {
+    // the lobby (a real-balls lobby paints the title line; a phone night's join screen has no prize on it at all)
+    stub = {}; state.called = []; state.prize = c.p; f.run();
+    var lob = [$('tvPattern').textContent, $('tvPrize').textContent, $('tvPrizeDot').style.display];
+    show('lobby, ' + c.k + ': ' + (c.none ? '"One line" alone, no dot' : 'One line · the prize exactly as typed'),
+         c.none ? (lob[0] === 'One line' && lob[1] === '' && lob[2] === 'none') : (lob[1] === c.p && lob[2] === ''), JSON.stringify(lob));
+    // running: balls on the board, the stage prize as the started message set it
+    stub = {}; state.called = [4, 23, 41]; state.prize = c.p; f.run();
+    var run = [$('tvPrize').textContent, $('tvPrizeDot').style.display];
+    show('running, ' + c.k + ': ' + (c.none ? 'no prize and no dot' : 'the prize exactly as typed, with its dot'),
+         c.none ? (run[0] === '' && run[1] === 'none') : (run[0] === c.p && run[1] === ''), JSON.stringify(run));
+    // a phone-claim win: the winner message carries the stage prize (an older console sends none: the game prize stands in)
+    stub = {}; state.claimOn = 23; state.prize = c.p; state.winner = { name: 'Ann', cardNo: 332, prize: c.p, pattern: 'one' }; f.win();
+    var w1 = [$('winName').textContent, $('winLine').style.display, $('winPrizeVal').textContent];
+    stub = {}; state.winner = { name: 'Ann', cardNo: 332, pattern: 'one' }; f.win();
+    var w1b = [$('winLine').style.display, $('winPrizeVal').textContent];
+    show('phone-claim win, ' + c.k + ': ' + (c.none ? 'the name, and no "Wins" line at all' : 'Wins and the prize exactly as before (with and without the prize on the message)'),
+         w1[0] === 'Ann' && (c.none ? (w1[1] === 'none' && w1[2] === '' && w1b[0] === 'none' && w1b[1] === '')
+                                    : (w1[1] === '' && w1[2] === c.p && w1[2] === before({ prize: c.p }) && w1b[0] === '' && w1b[1] === c.p)), JSON.stringify([w1, w1b]));
+    // a paper-book win (real balls): a console from before row 1141 falls back to "the prize"; this one sends "" when none
+    stub = {}; state.prize = c.p; state.winner = { caller: true, pattern: 'one', prize: c.none ? 'the prize' : c.p }; f.win();
+    var w2 = [$('winName').textContent, $('winsLabel').textContent, $('winLine').style.display, $('winPrizeVal').textContent];
+    stub = {}; state.winner = { caller: true, pattern: 'one', prize: c.none ? '' : c.p }; f.win();
+    var w2b = [$('winLine').style.display, $('winPrizeVal').textContent];
+    show('paper-book win, ' + c.k + ': ' + (c.none ? 'One line, and no "Prize" line (old console or new)' : '"Prize" and the prize exactly as typed'),
+         w2[0] === 'One line' && (c.none ? (w2[2] === 'none' && w2[3] === '' && w2b[0] === 'none' && w2b[1] === '')
+                                         : (w2[1] === 'Prize' && w2[2] === '' && w2[3] === c.p && w2b[1] === c.p)), JSON.stringify([w2, w2b]));
+    // the end-of-game list
+    endWins.length = 0; state.prize = c.p; f.end({ name: 'Ann', prize: c.p, pattern: 'one' }); f.end({ caller: true, pattern: 'one' });
+    show('end-of-game list, ' + c.k + ': ' + (c.none ? 'no prize on either row' : 'the prize exactly as typed on both rows'),
+         endWins.length === 2 && endWins[0].prize === (c.none ? '' : c.p) && endWins[1].prize === (c.none ? '' : c.p), JSON.stringify(endWins));
+  });
+  // a real stage prize on the winner message still beats the game's prize; the stand-in on the message never hides a real game prize
+  stub = {}; state.prize = 'Meat tray'; state.winner = { name: 'Ann', cardNo: 1, prize: 'the prize', pattern: 'one' }; f.win();
+  show('a winner message carrying "the prize" while the game has a real prize shows the real one; a typed prize is never trimmed or changed (" Meat tray ")', $('winPrizeVal').textContent === 'Meat tray' && $('winLine').style.display === '' && f.shown(' Meat tray ') === ' Meat tray ', $('winPrizeVal').textContent);
+
+  /* THE CONSOLE (app/index.html): the screens are sent "" for its stand-in; the box and its Start check are untouched. */
+  var wp = new Function(lift(CON, 'wallPrize', 'app/index.html') + 'return wallPrize;')();
+  show('the console tells the screens "" for "the prize", "The Prize ", "", blanks and no value, and any typed prize exactly as typed',
+       wp('the prize') === '' && wp(' The Prize ') === '' && wp('') === '' && wp('   ') === '' && wp(undefined) === '' &&
+       wp('$50 bar tab') === '$50 bar tab' && wp(' Meat tray ') === ' Meat tray ' && wp('the prize fund') === 'the prize fund' && wp('Café voucher, crème brûlée') === 'Café voucher, crème brûlée' && wp(LONG) === LONG,
+       [wp('the prize'), wp('the prize fund')]);
+  var G = { prize: 'the prize', callerWin: { wid: 'w1', pattern: 'one', prize: 'the prize' } };
+  var msgs = new Function('G', lift(CON, 'wallPrize', 'app/index.html') + lift(CON, 'winnerMsg', 'app/index.html') + lift(CON, 'callerWinMsg', 'app/index.html') + 'return { w: winnerMsg, c: callerWinMsg };')(G);
+  var ann = [{ pid: 'p1', name: 'Ann', cardNo: 3, pattern: 'one' }];
+  var a = [msgs.w(ann, false).prize, msgs.c().prize];
+  G.prize = 'the prize fund'; G.callerWin.prize = 'the prize fund';
+  var b = [msgs.w(ann, false).prize, msgs.c().prize];
+  show('the winner messages (phone claim and paper book) carry "" for the stand-in and a typed prize as typed', a[0] === '' && a[1] === '' && b[0] === 'the prize fund' && b[1] === 'the prize fund', JSON.stringify([a, b]));
+  var sent = [];
+  var ss = new Function('G', 'send', 'calledArray', 'playerCount', 'claimHolders', lift(CON, 'wallPrize', 'app/index.html') + lift(CON, 'sendState', 'app/index.html') + 'return sendState;')(
+    { prize: 'the prize', pattern: 'one', status: 'setup' }, function (o) { sent.push(o); }, function () { return []; }, function () { return 0; }, function () { return []; });
+  ss();
+  show('the setup/lobby state the console sends carries "" for the stand-in, not the words', sent.length === 1 && sent[0].t === 'state' && sent[0].prize === '', JSON.stringify(sent[0] && sent[0].prize));
+  show('both "started" sends (Start, New game) carry wallPrize(G.prize), and no screen message carries the raw G.prize',
+       CON.split('send({ t:"started", pattern:G.pattern, prize:wallPrize(G.prize), defaultCards:G.defaultCards').length === 3 && !/send\(\{ t:"(started|state)"[^}]*prize:G\.prize\b/.test(CON));
+  var box = { value: '', style: {}, focus: function () {}, select: function () {} }, toasts = [];
+  var rp = new Function('$', 'showToast', 'setTimeout', lift(CON, 'requirePrize', 'app/index.html') + 'return requirePrize;')(function () { return box; }, function (t) { toasts.push(t); }, function () {});
+  var r1 = rp(); box.value = '   '; var r2 = rp(); box.value = 'Meat tray'; var r3 = rp();
+  show('the prize box still starts empty and Open lobby and Start still refuse an empty one (requirePrize)',
+       /id="prizeInput" placeholder="e\.g\. \$50 bar tab">/.test(CON) && r1 === null && r2 === null && r3 === 'Meat tray' && toasts.length === 2 &&
+       (CON.match(/requirePrize\(\)===null\) return;|_p=requirePrize\(\); if\(_p===null\) return;/g) || []).length === 3, JSON.stringify([r1, r2, r3, toasts.length]));
 })();
 
 print('\n' + (ran - bad) + ' of ' + ran + ' checks passed');

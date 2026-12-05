@@ -214,6 +214,61 @@ print('\n== 7. the player\'s card never says "bingo" (only the game\'s name "mus
        /one:"I've got a line"/.test(PLAY) && /two:"I've got two lines"/.test(PLAY) && /full:"Full house"/.test(PLAY) && /id="bingoBtn">I've got a line</.test(PLAY));
 })();
 
+/* ======================================================================================= 8 */
+/* NO "the prize" ON THE WALL (Jobs row 1141, 5 Dec 2026). The musical bingo wall: the console's stand-in "the prize" (any
+   case, any spaces), an empty prize and no prize at all show nothing; a prize a host typed shows exactly as typed, "the prize
+   fund" included. Each wall state x each kind of prize, on the real functions; then the console's side. */
+print('\n== 8. no "the prize" on the musical bingo wall ==');
+(function () {
+  var HOST = readFile('venueplay/app/musical/host.html');
+  var dm = /var state=\{ phase:"lobby", pattern:"one", prize:"([^"]*)", played:\[\]/.exec(SCREEN);
+  var LONG = 'Two nights for two at the Hotel on the hill with breakfast, dinner on the Saturday and a late checkout on the Sunday morning';
+  var KINDS = [
+    { k: 'no prize sent yet (the wall\'s own start)', p: dm ? dm[1] : 'NO STATE LINE', none: true },
+    { k: 'the console default "the prize"', p: 'the prize', none: true },
+    { k: '"The Prize " (another case, spaces)', p: ' The Prize ', none: true },
+    { k: 'empty (a host message set it to "")', p: '', none: true },
+    { k: 'a real prize "Meat tray"', p: 'Meat tray', line: 'One line wins a Meat tray' },
+    { k: '"the prize fund" (has the words, is not the default)', p: 'the prize fund', line: 'One line wins the prize fund' },
+    { k: 'accents "Café voucher, crème brûlée"', p: 'Café voucher, crème brûlée', line: 'One line wins a Café voucher, crème brûlée' },
+    { k: 'a long prize', p: LONG, line: 'One line wins ' + LONG }
+  ];
+  var winBox = SCREEN.slice(SCREEN.indexOf('id="tvWin"'), SCREEN.indexOf('id="tvWin"') + 600);
+  show('the wall starts with no prize at all, and no element on it holds the words "the prize" (lobby, playing, winner)', !!dm && dm[1] === '' &&
+       !/>\s*the prize\s*</i.test(SCREEN) && /<b id="tvPrize"><\/b>/.test(SCREEN) && /<div class="winslabel" id="winsLabelM">Wins<\/div>\n    <div class="winprize" id="winPrizeVal"><\/div>/.test(winBox), dm && dm[1]);
+  show('the lobby (join screen) carries no prize at all, as approved (v5 join): nothing to leak', !/tvPrize|winPrizeVal/.test(SCREEN.slice(SCREEN.indexOf('id="tvLobby"'), SCREEN.indexOf('id="tvRun"'))));
+  var els = {};
+  function $(id) { return els[id] || (els[id] = { style: {}, textContent: '' }); }
+  var state = { pattern: 'one', prize: '' };
+  var PATTERN_NAMES = { one: 'One line across', two: 'Two lines across' };
+  var shortLine = SCREEN.slice(SCREEN.indexOf('var PATTERN_SHORT='), SCREEN.indexOf('var PATTERN_SHORT=') + 200).split('\n')[0];
+  var f = new Function('$', 'state', 'PATTERN_NAMES', shortLine + '\n' + lift(SCREEN, 'winsLine', 'musical/screen.html') + lift(SCREEN, 'shownPrize', 'musical/screen.html') +
+            lift(SCREEN, 'paintWinPrize', 'musical/screen.html') + lift(SCREEN, 'renderMeta', 'musical/screen.html') + 'return { meta: renderMeta, win: paintWinPrize, shown: shownPrize };')($, state, PATTERN_NAMES);
+  var endLine = /_endWins\.push\(\{ who:m\.name\|\|"Player", prize:shownPrize\(state\.prize\) \}\);[^\n]*\n\s*\$\("winName"\)\.textContent=m\.name\|\|"Player";\n\s*paintWinPrize\(\);/.test(SCREEN);
+  KINDS.forEach(function (c) {
+    els = {}; state.prize = c.p; f.meta();
+    show('playing, ' + c.k + ': ' + (c.none ? '"One line wins", no prize' : '"' + c.line.slice(0, 40) + '" exactly as typed'),
+         c.none ? ($('tvWins').textContent === 'One line wins' && $('tvPrize').textContent === '') : ($('tvWins').textContent === c.line && $('tvPrize').textContent === c.p),
+         JSON.stringify([$('tvWins').textContent, $('tvPrize').textContent]));
+    els = {}; f.win();
+    show('winner, ' + c.k + ': ' + (c.none ? 'no "Wins" and no prize, the name carries it' : '"Wins" and the prize exactly as before'),
+         c.none ? ($('winPrizeVal').textContent === '' && $('winPrizeVal').style.display === 'none' && $('winsLabelM').style.display === 'none')
+                : ($('winPrizeVal').textContent === c.p && $('winPrizeVal').style.display === '' && $('winsLabelM').style.display === ''),
+         JSON.stringify([$('winPrizeVal').textContent, $('winPrizeVal').style.display, $('winsLabelM').style.display]));
+    show('end-of-game list, ' + c.k + ': ' + (c.none ? 'no prize' : 'the prize exactly as typed'), endLine && f.shown(c.p) === (c.none ? '' : c.p), f.shown(c.p));
+  });
+  var wp = new Function(lift(HOST, 'wallPrize', 'musical/host.html') + 'return wallPrize;')();
+  show('the musical console tells the screens "" for "the prize", "The Prize ", "", blanks and no value, and any typed prize exactly as typed',
+       wp('the prize') === '' && wp(' The Prize ') === '' && wp('') === '' && wp('  ') === '' && wp(undefined) === '' &&
+       wp('Meat tray') === 'Meat tray' && wp(' Meat tray ') === ' Meat tray ' && f.shown(' Meat tray ') === ' Meat tray ' && wp('the prize fund') === 'the prize fund' && wp('Café voucher, crème brûlée') === 'Café voucher, crème brûlée' && wp(LONG) === LONG);
+  show('its state, started and carry-on messages all carry wallPrize(G.prize), none the raw G.prize',
+       /bcast\(\{ t:"state", pattern:G\.pattern, prize:wallPrize\(G\.prize\),/.test(HOST) && /bcast\(\{ t:"started", pattern:G\.pattern, prize:wallPrize\(G\.prize\),/.test(HOST) &&
+       /bcast\(\{ t:"carryon", pattern:G\.pattern, prize:wallPrize\(G\.prize\),/.test(HOST) && !/bcast\(\{[^}]*prize:G\.prize\b/.test(HOST));
+  show('the prize box still starts empty and Open lobby still refuses an empty one',
+       /<input type="text" id="prizeInput" placeholder="e\.g\. \$50 bar tab">/.test(HOST) &&
+       /var pz=\(\$\("prizeInput"\)\.value\|\|""\)\.trim\(\);\n    if\(!pz\)\{\n      hostError\("Put in what they are playing for first\."\);[\s\S]{0,200}?return;\n    \}\n    G\.prize=pz;/.test(HOST));
+})();
+
 print('');
 print(bad ? (bad + ' FAILED, ' + ran + ' run') : ('ALL ' + ran + ' CHECKS PASSED'));
 if (bad) throw new Error(bad + ' failed');

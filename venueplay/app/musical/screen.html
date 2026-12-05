@@ -297,7 +297,7 @@
         <div class="nowartist" id="tvNowArtist">First song coming up</div>
       </div>
       <div class="mwins" id="tvWins"></div>
-      <div class="mprize"><span>Playing for</span><b id="tvPrize">the prize</b></div>
+      <div class="mprize"><span>Playing for</span><b id="tvPrize"></b></div>
       <div class="mpat">Pattern &middot; <b id="tvPattern">One line across</b></div>
     </div>
     <div class="msongno" id="tvSongNo"></div>
@@ -323,8 +323,8 @@
     <div class="eyebrow">&#127881; We have a winner</div>
     <div class="winbingo">BINGO!</div>
     <div class="wname" id="winName">Player</div>
-    <div class="winslabel">Wins</div>
-    <div class="winprize" id="winPrizeVal">the prize</div>
+    <div class="winslabel" id="winsLabelM">Wins</div>
+    <div class="winprize" id="winPrizeVal"></div>
     <div class="jsub" id="winSub">Card <b id="winCard">#000</b> &middot; show your card to the host</div>
   </div>
 
@@ -431,7 +431,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
   // The address on every printed sign and table talker.
   function ORIGIN_PLAY(){ try{ return window.location.origin + "/play"; }catch(e){ return "https://venueplay.com.au/play"; } }
 
-  var state={ phase:"lobby", pattern:"one", prize:"the prize", played:[], playerCount:0, hostSeen:false, winner:null };
+  var state={ phase:"lobby", pattern:"one", prize:"", played:[], playerCount:0, hostSeen:false, winner:null };
   var revealTimer=null;
 
   // ---- layers ----
@@ -514,12 +514,25 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
     if(/^(a|an|the|one|two|three|four|five|six|ten|our|your)\b/i.test(pz) || /^[\d$]/.test(pz)) return pat+" wins "+pz;
     return pat+" wins "+(/^[aeiou]/i.test(pz) ? "an " : "a ")+pz;
   }
+  /* NO PRIZE IS NO PRIZE (Jobs row 1141, 5 Dec 2026): "the prize" is the console's stand-in for a prize nobody typed. The
+     wall treats it (any case, any spaces) and an empty prize the same: nothing, never a made-up word; winsLine says the
+     pattern alone and the winner screen drops its "Wins" line. A typed prize comes back exactly as typed. */
+  function shownPrize(p){
+    var s=(typeof p==="string") ? p : "", t=s.trim();
+    return (!t || t.toLowerCase()==="the prize") ? "" : s;
+  }
+  function paintWinPrize(){
+    var pv=shownPrize(state.prize);
+    $("winPrizeVal").textContent=pv;
+    $("winPrizeVal").style.display = pv ? "" : "none";
+    $("winsLabelM").style.display = pv ? "" : "none";
+  }
   /* NOT "bingo": musical bingo is not bingo. The line says what the player has, by the game\'s pattern. */
   var CLAIM_EYE={any:"Someone has a line",one:"Someone has a line",two:"Someone has two lines",corners:"Someone has four corners",full:"Someone has a full house"};
   function claimEyeText(p){ return CLAIM_EYE[p]||CLAIM_EYE.one; }
   function renderMeta(){
     $("tvPattern").textContent=PATTERN_NAMES[state.pattern]||state.pattern;
-    $("tvPrize").textContent=state.prize;
+    $("tvPrize").textContent=shownPrize(state.prize);
     $("tvWins").textContent=winsLine(state.pattern, state.prize);
   }
   var TV_BOARD_MAX=5;   // the last five, with their artwork, as approved (3 Nov 2026)
@@ -1370,9 +1383,9 @@ var _backToAdsT=null, _adsKeep={ idle:1, tv_here:1, host_here:1, session:1, play
     else if(m.t==="winner"){
       stopClip();
       state.winner=m; state.phase="win"; show("tvWin");
-      _endWins.push({ who:m.name||"Player", prize:(state.prize && state.prize!=="the prize") ? state.prize : "" });   // for the end-of-game show
+      _endWins.push({ who:m.name||"Player", prize:shownPrize(state.prize) });   // for the end-of-game show
       $("winName").textContent=m.name||"Player";
-      $("winPrizeVal").textContent=state.prize;
+      paintWinPrize();
       /* A SPLIT: two people got there on the same song, so the wall names both cards and says
          they share it. Written as text, not markup, because these values come off the wire. */
       var cards=(m.cardNos && m.cardNos.length) ? m.cardNos : [m.cardNo||"000"];

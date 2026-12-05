@@ -3037,7 +3037,15 @@
     for(k in (G._checking||{})) if(out.indexOf(k)<0) out.push(k);
     return out.slice(0, 40);
   }
-  function sendState(){ send({ t:"state", pattern:G.pattern, prize:G.prize, defaultCards:G.defaultCards, paidMode:G.paidMode, allowEarly:G.allowEarly, called:calledArray(), active:(G.status==="running"), playerCount:playerCount(), join_code:(G.joinCode||null), session_id:(G.sessionId||null), caller:!!G.caller, claims:claimHolders() }); }
+  /* WHAT THE SCREENS ARE TOLD THE PRIZE IS (Jobs row 1141, 5 Dec 2026). G.prize starts as the words "the prize" (a stand-in
+     the console's own lines read), and that went up on the wall ("One line · the prize", 30 Nov). The screens are sent
+     "" for it instead: no prize, never a made-up word. A typed prize goes exactly as typed. The prize box itself is
+     untouched: it still starts empty and requirePrize() still holds Open lobby and Start until something is in it. */
+  function wallPrize(p){
+    var s=(typeof p==="string") ? p : "", t=s.trim();
+    return (!t || t.toLowerCase()==="the prize") ? "" : s;
+  }
+  function sendState(){ send({ t:"state", pattern:G.pattern, prize:wallPrize(G.prize), defaultCards:G.defaultCards, paidMode:G.paidMode, allowEarly:G.allowEarly, called:calledArray(), active:(G.status==="running"), playerCount:playerCount(), join_code:(G.joinCode||null), session_id:(G.sessionId||null), caller:!!G.caller, claims:claimHolders() }); }
 
   /* ASKING THE SERVER WHO IS SEATED. Batched, and each unseated phone is asked about on a backoff
      (three seconds, five times, then doubling to a minute), so a stranger on the channel costs a
@@ -3861,7 +3869,7 @@
     dealCards();
     $("nextBtn").disabled=false; $("nextBtn").textContent="Start calling";
     send({ t:"mode", mode:"bingo", caller:!!G.caller });   // TV switches from ads to bingo first
-    send({ t:"started", pattern:G.pattern, prize:G.prize, defaultCards:G.defaultCards, caller:!!G.caller, dealing:!G.caller });
+    send({ t:"started", pattern:G.pattern, prize:wallPrize(G.prize), defaultCards:G.defaultCards, caller:!!G.caller, dealing:!G.caller });
     sendState();
     saveGame();
     renderConsole();
@@ -3950,7 +3958,7 @@
     dealCards();
     $("nextBtn").disabled=false; $("nextBtn").textContent="Start calling";
     send({ t:"mode", mode:"bingo", caller:!!G.caller });
-    send({ t:"started", pattern:G.pattern, prize:G.prize, defaultCards:G.defaultCards, caller:!!G.caller, dealing:!G.caller });
+    send({ t:"started", pattern:G.pattern, prize:wallPrize(G.prize), defaultCards:G.defaultCards, caller:!!G.caller, dealing:!G.caller });
     sendState();
     saveGame();
     renderConsole();
@@ -4405,7 +4413,7 @@
   function callerWinText(w){ return patName(w.pattern)||"Bingo"; }
   function callerWinMsg(){
     var w=G.callerWin||{};
-    return { t:"winner", caller:true, wid:w.wid, pattern:w.pattern, prize:w.prize, name:"", winners:[], shared:false, cont:false };
+    return { t:"winner", caller:true, wid:w.wid, pattern:w.pattern, prize:wallPrize(w.prize), name:"", winners:[], shared:false, cont:false };
   }
   // Step 1 on the TV: the claim card, named by the pattern. caller:true tells it to say "book", not "card".
   function callerCheckMsg(){
@@ -4589,7 +4597,7 @@
      sends it again with both names. The prizes are still recorded once, at the choice. */
   function winnerMsg(ws, cont){
     var first=ws[0];
-    return { t:"winner", pid:first.pid, name:first.name, cardNo:first.cardNo, pattern:first.pattern, prize:G.prize,
+    return { t:"winner", pid:first.pid, name:first.name, cardNo:first.cardNo, pattern:first.pattern, prize:wallPrize(G.prize),
              winners:ws.map(function(w){ return { pid:w.pid, name:w.name, cardNo:w.cardNo }; }),
               shared:ws.length>1, cont:!!cont };
   }

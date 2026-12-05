@@ -213,7 +213,7 @@ print("7. A REFUSED START STAYS ON SCREEN (live play test, 24 Oct 2026)");
      apiPost cleared the bar on every reply that worked, and the /session re-say that openSession
      fires (not awaited) answered 200 just after. The real beginRound, openSession, apiPost,
      hostError, clearHostError and clearErrForAction run here against a fake Worker. */
-  var fns = ["hostError", "clearHostError", "clearErrForAction", "apiPost", "openSession", "beginRound"].map(function(n){ return grab(n, host); });
+  var fns = ["hostError", "clearHostError", "clearErrForAction", "apiPost", "openSession", "beginRound", "wallPrize"].map(function(n){ return grab(n, host); });
   pass("the start path is where this test lifts it from", !!fns[0] && !!fns[1] && !!fns[3] && !!fns[4] && !!fns[5]);
   var bar = { cls: {}, style: {}, parentNode: null, classList: { add: function(c){ bar.cls[c] = 1; }, remove: function(c){ delete bar.cls[c]; } } };
   var txt = { textContent: "" }, btn = { disabled: false, textContent: "" };
@@ -412,6 +412,7 @@ print("8. ONE PHONE IS ONE PLAYER, WHICHEVER PAGE IT IS ON (live play test, 24 O
 (function(){
   var need = ["nextPat", "nextPatOptions", "syncCarry", "afterWin", "carryOn", "endGameAsked", "endGameNow", "endBtnHold"], src = "";
   for (var i = 0; i < need.length; i++) { var f = grab(need[i], host); pass(need[i] + " is where the carry-on test lifts it from", !!f); if (!f) return; src += f + "\n"; }
+  src += grab("wallPrize", host) + "\n";   // the prize the screens are told (row 1141)
   src += 'var CARRY_LABELS={two:"Two lines",full:"Full house"};\n';
   var posts = [], said = [], timers = [];
   var syncP = { then: function(f){ if (f) f({}); return syncP; }, catch: function(){ return syncP; } };   // settles at once, so the checks read straight on
