@@ -3784,9 +3784,11 @@ MUTATIONS = [
      "const first = vpsSmsFold(o.firstName).replace(/[^A-Za-z' -]/g, ' ')",
      "const first = String(o.firstName || '').replace(/[^A-Za-z' -]/g, ' ')",
      'the free-month reminder first name is not folded: O\u2019Brien is greeted Hi O, and Zo\u00eb Hi Zo,'),
+    # Row 675 (5 Dec): vpaSigninTextBody now has the same cleaner after its own vpsSmsFold, so this row is anchored on the
+    # welcome text's own line (vpsReadyVenueWords: the line starts with the dot, 4 spaces in), not on whichever comes first.
     ('test-account-ready.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
-     ".replace(/[^A-Za-z0-9 &'()-]/g, ' ').replace(/\\s+/g, ' ')",
-     ".replace(/[^A-Za-z0-9 '()-]/g, ' ').replace(/\\s+/g, ' ')",
+     "    .replace(/[^A-Za-z0-9 &'()-]/g, ' ').replace(/\\s+/g, ' ')",
+     "    .replace(/[^A-Za-z0-9 '()-]/g, ' ').replace(/\\s+/g, ' ')",
      'the cleaner changes what a plain ASCII venue name looks like in the LIVE venue welcome text'),
     ('test-host-signup-worker.js', 'tools/sms-parts-lib.js',
      "c = s.charAt(i); if (SMS_GSM7_BASIC.indexOf(c) === -1 && SMS_GSM7_EXT.indexOf(c) === -1) return false; }",
