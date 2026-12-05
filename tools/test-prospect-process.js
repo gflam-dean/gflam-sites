@@ -793,6 +793,80 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   check('review D1 2 the OLD nudge route (day27, no signer) refuses "Hi Dean here,", "Hi it\'s Dean,", "Hi Dean from venueplay," (as 1856d51ad did)',
     on1.status === 400 && on2.status === 400 && on3.status === 400, [on1, on2, on3]);
 
+  section('4b7. (Tue 15, review-process-merged-6-4dec S1) a FULL-WIDTH name is judged exactly like the plain one: the Worker folds full-width letters and digits as the Mac\'s wide_fold does');
+  /* WF: the plain letters and digits of a string, made full-width (U+FF21-FF3A, U+FF41-FF5A, U+FF10-FF19), as HQ could hold them. */
+  var WF = function (x) { return String(x).replace(/[A-Za-z0-9]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) + 0xFEE0); }); };
+  check('4b7 the fixture really is full-width (WF("Dean 1") is not "Dean 1" and folds back by the Worker\'s own vpaDeanWide)',
+    WF('Dean 1') !== 'Dean 1' && WF('Dean 1') === 'Ｄｅａｎ １' && vpaDeanWide(WF('Dean 1')) === 'Dean 1' && vpaDeanWide('Dé ＿ ～') === 'Dé ＿ ～');
+  var DSUBJ = function (v) { return 'Your first month at ' + v + ' ends ' + SEND; };
+  /* Each case: [what, expected status, plain call, full-width call]. Every call is a NEW prospect (once ever per step), save3, Dean's exact words. */
+  var wideCases = [
+    ['HQ venue "Dean Street Hotel", the Mac sends the plain words (the first merged-6: folded text)', 200,
+      function () { return GP('Dean Street Hotel', 'Sam', S3W('Dean Street Hotel'), { subject: DSUBJ('Dean Street Hotel') }); },
+      function () { return GP(WF('Dean') + ' Street Hotel', 'Sam', S3W('Dean Street Hotel'), { venue: 'Dean Street Hotel', subject: DSUBJ('Dean Street Hotel') }); }],
+    ['HQ venue "Dean Street Hotel", the Mac sends HQ\'s own string (merged-5: the words as typed)', 200,
+      function () { return GP('Dean Street Hotel', 'Sam', S3W('Dean Street Hotel'), { subject: DSUBJ('Dean Street Hotel') }); },
+      function () { return GP(WF('Dean') + ' Street Hotel', 'Sam', S3W(WF('Dean') + ' Street Hotel'), { subject: DSUBJ(WF('Dean') + ' Street Hotel') }); }],
+    ['HQ venue "The Dean Street Hotel", the Mac sends its short name "Dean Street Hotel" (full-width in both)', 200,
+      function () { return GP('The Dean Street Hotel', 'Sam', S3W('Dean Street Hotel'), { venue: 'Dean Street Hotel' }); },
+      function () { return GP(WF('The Dean') + ' Street Hotel', 'Sam', S3W(WF('Dean') + ' Street Hotel'), { venue: WF('Dean') + ' Street Hotel' }); }],
+    ['HQ venue "The Dean Street Hotel" (full-width in HQ only), the Mac sends the plain short name "Dean Street Hotel"', 200,
+      function () { return GP('The Dean Street Hotel', 'Sam', S3W('Dean Street Hotel'), { venue: 'Dean Street Hotel' }); },
+      function () { return GP(WF('The Dean') + ' Street Hotel', 'Sam', S3W('Dean Street Hotel'), { venue: 'Dean Street Hotel' }); }],
+    ['HQ venue plain, a full-width venue name in the SUBJECT only', 200,
+      function () { return GP('Dean Street Hotel', 'Sam', S3W('Dean Street Hotel'), { subject: DSUBJ('Dean Street Hotel') }); },
+      function () { return GP('Dean Street Hotel', 'Sam', S3W('Dean Street Hotel'), { subject: DSUBJ(WF('Dean') + ' Street Hotel') }); }],
+    ['HQ contact "Dean Smith", greeted "Hi Dean," (plain words)', 200,
+      function () { return GP('Kings Arms', 'Dean Smith', S3W('Kings Arms', null, 'Hi Dean,')); },
+      function () { return GP('Kings Arms', WF('Dean') + ' Smith', S3W('Kings Arms', null, 'Hi Dean,')); }],
+    ['HQ contact "Dean Smith", greeted with HQ\'s own string "Hi Dean Smith,"', 200,
+      function () { return GP('Kings Arms', 'Dean Smith', S3W('Kings Arms', null, 'Hi Dean Smith,')); },
+      function () { return GP('Kings Arms', WF('Dean Smith'), S3W('Kings Arms', null, 'Hi ' + WF('Dean Smith') + ',')); }],
+    ['a venue named ONLY "Dean" never hides "Dean says"', 400,
+      function () { return GP('Dean', 'Sam', S3W('Dean').replace('Just a heads up', 'Dean says hello. Just a heads up')); },
+      function () { return GP(WF('Dean'), 'Sam', S3W(WF('Dean')).replace('Just a heads up', 'Dean says hello. Just a heads up')); }],
+    ['HQ contact "Dean", but the greeting is "Hi Dean here,"', 400,
+      function () { return GP('Kings Arms', 'Dean', 'Hi Dean here, just checking in on Kings Arms.' + HS); },
+      function () { return GP('Kings Arms', WF('Dean'), 'Hi ' + WF('Dean') + ' here, just checking in on Kings Arms.' + HS); }],
+    ['staff voice "Dean will call you" at a full-width non-Dean venue "Bell Hotel 2"', 400,
+      function () { return GP('Bell Hotel 2', 'Sam', S3W('Bell Hotel 2').replace('Just a heads up', 'Dean will call you. Just a heads up')); },
+      function () { return GP(WF('Bell Hotel 2'), 'Sam', S3W(WF('Bell Hotel 2')).replace('Just a heads up', 'Dean will call you. Just a heads up')); }],
+    ['a full-width NON-Dean venue and contact ("Bell Hotel 2", "Kayla Smith")', 200,
+      function () { return GP('Bell Hotel 2', 'Kayla Smith', S3W('Bell Hotel 2', null, 'Hi Kayla,')); },
+      function () { return GP(WF('Bell Hotel 2'), WF('Kayla Smith'), S3W(WF('Bell Hotel 2'), null, 'Hi ' + WF('Kayla') + ',')); }],
+    ['contact "Deanna" (not Dean)', 200,
+      function () { return GP('Kings Arms', 'Deanna', S3W('Kings Arms', null, 'Hi Deanna,')); },
+      function () { return GP('Kings Arms', WF('Deanna'), S3W('Kings Arms', null, 'Hi ' + WF('Deanna') + ',')); }],
+    ['contact "Harry McTindale" (not Dean)', 200,
+      function () { return GP('Kings Arms', 'Harry McTindale', S3W('Kings Arms', null, 'Hi Harry,')); },
+      function () { return GP('Kings Arms', WF('Harry McTindale'), S3W('Kings Arms', null, 'Hi ' + WF('Harry') + ',')); }],
+    ['venue "Deane Hotel" (not Dean)', 200,
+      function () { return GP('Deane Hotel', 'Sam', S3W('Deane Hotel')); },
+      function () { return GP(WF('Deane Hotel'), 'Sam', S3W(WF('Deane Hotel'))); }]
+  ];
+  for (var wc = 0; wc < wideCases.length; wc++) {
+    var w0 = sent.length, wp = await wideCases[wc][2](), w1 = sent.length, ww = await wideCases[wc][3](), w2 = sent.length;
+    var want = wideCases[wc][1], sends = want === 200 ? 1 : 0;
+    check('4b7 ' + (want === 200 ? 'ACCEPTED' : 'REFUSED') + ' plain AND full-width alike: ' + wideCases[wc][0],
+      wp.status === want && ww.status === want && w1 - w0 === sends && w2 - w1 === sends &&
+      (want === 200 || (/Dean/.test(wp.body.error || '') && /Dean/.test(ww.body.error || ''))), [wp, ww]);
+  }
+  /* review-tue15-dean-fold-4dec MUST: a full-width digit or letter GLUED to the Mac's short name inside HQ's name. The short name is a whole
+     phrase in HQ's RAW name (the base accepted it), so folding must not make it refused: the venue's own name is not Dean speaking. */
+  var glued = [['HQ "Dean Street Hotel\uff12" (a trailing full-width digit)', 'Dean Street Hotel' + WF('2')],
+    ['HQ "\uff21Dean Street Hotel" (a leading full-width letter)', WF('A') + 'Dean Street Hotel']];
+  for (var gw = 0; gw < glued.length; gw++) {
+    var g0 = sent.length, gr2 = await GP(glued[gw][1], 'Sam', S3W('Dean Street Hotel'), { venue: 'Dean Street Hotel', subject: DSUBJ('Dean Street Hotel') });
+    var gr3 = await GP(glued[gw][1], 'Sam', S3W('Dean Street Hotel'), { venue: 'Dean Street Hotel' });
+    check('4b7 ACCEPTED (as on the base): ' + glued[gw][0] + ', the Mac sends its short name "Dean Street Hotel" in the words (with it in the subject, and without)',
+      gr2.status === 200 && gr3.status === 200 && sent.length === g0 + 2, [gr2, gr3]);
+  }
+  before = sent.length;
+  var wSent = await GP(WF('Dean') + ' Street Hotel', 'Sam', S3W(WF('Dean') + ' Street Hotel'));
+  var wEm = sent[sent.length - 1] || {};
+  check('4b7 judgement only: the words SENT keep HQ\'s full-width name as the Mac typed it (never folded by the Worker)',
+    wSent.status === 200 && sent.length === before + 1 && (wEm.html || '').indexOf(WF('Dean') + ' Street Hotel') !== -1 && (wEm.html || '').indexOf('at Dean Street Hotel') === -1, [wSent, (wEm.html || '').slice(0, 300)]);
+
   section('4d. ON (INBOX 1053, Dean yes 1054 3 Dec): day30 / day60 for a prospect who NEVER signed in, Dean\'s words exactly, once ever');
   unpin(); world(); ENV.VPA_PROSPECT_PROCESS = '1'; ENV.PROSPECT_SMS_ON = 'on'; ENV.MOBILEMESSAGE_USERNAME = 'u'; ENV.MOBILEMESSAGE_PASSWORD = 'p';
   var NOW30 = bne(2026, 12, 8, 10, 0);    // Tuesday 10am Brisbane (a Queensland venue: inside the window)
