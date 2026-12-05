@@ -185,5 +185,79 @@ ok('the trivia phone has the row in its menu, only where the venue collects the 
 ok('it sends through /join/list, and a ticked send puts the phone on the list', /send:function\(f\)\{ return listSend\(f\.email, f\.mobile, true\); \}/.test(PLAY) && /if\(optin===true && r && r\.stored\) setOnList\(\);/.test(PLAY));
 ok('a player who ticked the offers when joining is on the list (no row)', /if\(P\.capture && P\.capture\.marketing_optin===true\) setOnList\(\); else paintListItem\(\);/.test(PLAY));
 
+/* NO PRIZE IS NO PRIZE ON THE TRIVIA PHONE TOO (Jobs row 1141 follow-up, main 1157, 5 Dec 2026). The trivia phone reads the
+   prize the Worker stored (applySnap, join and reload) and shows it on the lobby's Tonight row ("Tonight, $50 bar tab"). The
+   Worker stores the box as the host typed it, so a host who typed "No prize" (or "the prize") put "Tonight, No prize" on every
+   phone. Now the page has noPrize(), the one rule word for word as the six other helpers, and the prize goes through it where
+   it comes in (applySnap) and where it is shown (the lobby). Each kind of prize is RUN through the real applySnap, the real
+   showWait and this real vp-tonight.js. A real prize shows exactly as before (the old expression, byte for byte). */
+print('\nNO PRIZE IS NO PRIZE ON THE TRIVIA PHONE (the Tonight row in the lobby)');
+function liftFn(text, name, label) {
+  var i = text.indexOf('function ' + name + '(');
+  if (i < 0) throw new Error('cannot find ' + name + ' in ' + label + ' - a test that cannot find its subject cannot fail');
+  var d = 0, k = text.indexOf('{', i);
+  do { if (text[k] === '{') d++; else if (text[k] === '}') d--; k++; } while (d > 0 && k < text.length);
+  return text.slice(i, k) + '\n';
+}
+(function () {
+  function body(t, n, label) { var x = liftFn(t, n, label); return x.slice(x.indexOf('{')) + '\n'; }
+  var rule = body(readFile('venueplay/tv.html'), 'shownPrize', 'tv.html');
+  var helpers = [['venueplay/app/index.html', 'wallPrize'], ['venueplay/app/musical/screen.html', 'shownPrize'],
+                 ['venueplay/app/musical/host.html', 'wallPrize'], ['venueplay/app/musical/play.html', 'noPrize'], ['venueplay/play.html', 'noPrize']];
+  ok('the trivia phone\'s noPrize is the same rule, word for word, as tv.html shownPrize, app/index.html wallPrize, musical/screen.html shownPrize, musical/host.html wallPrize, musical/play.html noPrize and play.html noPrize',
+     rule.length > 60 && body(PLAY, 'noPrize', 'trivia/play.html') === rule && /t==="no prize" \|\| t==="no prize this round"/.test(rule) &&
+     helpers.every(function (h) { return body(readFile(h[0]), h[1], h[0]) === rule; }), body(PLAY, 'noPrize', 'trivia/play.html'));
+  ok('the Worker\'s stored prize comes in through noPrize (applySnap: join and reload), and that is the only place the page sets a prize',
+     /if\(g\.prize\) P\.prize=noPrize\(String\(g\.prize\)\)\.slice\(0,80\);/.test(PLAY) && (PLAY.match(/P\.prize=/g) || []).length === 1, (PLAY.match(/P\.prize=[^;]*;/g) || []).join(' | '));
+  ok('the lobby shows it through noPrize, never raw',
+     /VPTonight\.lobby\(tn, \{ name:P\.name, me:"trivia", prize:noPrize\(P\.prize\), wait:/.test(PLAY) && !/prize:P\.prize/.test(PLAY));
+  ok('nothing else on trivia paints a stored prize: the trivia TV has no prize at all, the trivia console only the setup box',
+     !/prize/i.test(readFile('venueplay/app/trivia/screen.html')) && !/\.prize\b/.test(readFile('venueplay/app/trivia/host.html')));
+  var LONG = 'Two nights for two at the Hotel on the hill with breakfast, dinner on the Saturday and a late checkout on the Sunday morning';
+  var KINDS = [
+    { k: '"the prize"', p: 'the prize', none: true },
+    { k: '" The Prize " (another case, spaces)', p: ' The Prize ', none: true },
+    { k: 'only spaces', p: '   ', none: true },
+    { k: 'the wizard\'s ticked box "No prize"', p: 'No prize', none: true },
+    { k: '"No prize this round"', p: 'No prize this round', none: true },
+    { k: '" no  PRIZE   this ROUND " (another case, spaces)', p: ' no  PRIZE   this ROUND ', none: true },
+    { k: 'a real prize "$50 bar tab"', p: '$50 bar tab' },
+    { k: '"the prize fund" (has the words, is a prize)', p: 'the prize fund' },
+    { k: '"No prize needed bar tab" (starts with the words, is a prize)', p: 'No prize needed bar tab' },
+    { k: 'accents "Café voucher, crème brûlée"', p: 'Café voucher, crème brûlée' },
+    { k: 'a long prize (cut at 80 as before)', p: LONG }
+  ];
+  var fns = ['noPrize', 'applySnap', 'showWait'].map(function (n) { return liftFn(PLAY, n, 'trivia/play.html'); });
+  function phone(start) {
+    var els = {};
+    function $(id) {
+      if (!els[id]) { var n = new Node('div'); n.classList = { add: function () {}, remove: function () {}, toggle: function () {} }; els[id] = n; }
+      return els[id];
+    }
+    var P = { name: 'Sam', room: 'R1', total: 0, rank: 0, prize: start };
+    var api = (new Function('P', '$', 'VPTonight', 'show', 'saveSess', 'useGame', 'rankText',
+      fns.join('\n') + '; return { snap: applySnap, wait: showWait, np: noPrize };'))(P, $, T, function () {}, function () {}, function (id) { P.gameId = id; }, function () { return ''; });
+    return { P: P, $: $, api: api };
+  }
+  function tonightSub(ph) { var r = byClass(byClass(ph.$('vpTonight'), 'vpt-night')[0] || new Node('x'), 'row')[0]; var g = r && byClass(r, 'g')[0]; return g && g.children[1] ? g.children[1].textContent : '(none)'; }
+  KINDS.forEach(function (c) {
+    var ph = phone(undefined);
+    ph.api.snap({ session_id: 's1', game: { format: 'trivia', game_id: 'g1', prize: c.p, phase: 'idle' } });
+    ph.api.wait('');
+    var sub = tonightSub(ph), old = 'Tonight, ' + String(c.p).slice(0, 80);
+    ok('join/reload then the lobby, ' + c.k + ': ' + (c.none ? 'the Tonight row says just "Tonight", no prize' : 'the prize exactly as before ("' + old.slice(0, 40) + (old.length > 40 ? '...' : '') + '")'),
+       c.none ? (ph.P.prize === '' && sub === 'Tonight' && !/prize/i.test(sub)) : (ph.P.prize === String(c.p).slice(0, 80) && sub === old),
+       JSON.stringify([ph.P.prize, sub]));
+  });
+  var ph2 = phone('$50 bar tab'); ph2.api.snap({ game: { format: 'trivia', game_id: 'g1', prize: 'No prize', phase: 'idle' } });
+  ok('a phone that had a real prize, reloaded into a game stored as "No prize": no prize (the stored words win, as before)', ph2.P.prize === '', ph2.P.prize);
+  var ph3 = phone('$50 bar tab'); ph3.api.snap({ game: { format: 'trivia', game_id: 'g1', prize: '', phase: 'idle' } }); ph3.api.wait('');
+  ok('CONTROL: a game with no stored prize leaves the prize the phone already had (as before)', ph3.P.prize === '$50 bar tab' && tonightSub(ph3) === 'Tonight, $50 bar tab', JSON.stringify([ph3.P.prize, tonightSub(ph3)]));
+  var ph4 = phone('the prize'); ph4.api.wait('');
+  ok('a prize that reached P some other way is still shown through noPrize ("the prize" never on the lobby)', tonightSub(ph4) === 'Tonight', tonightSub(ph4));
+  var ph5 = phone(undefined); ph5.api.wait('');
+  ok('no prize ever heard: "Tonight" (as before)', tonightSub(ph5) === 'Tonight', tonightSub(ph5));
+})();
+
 print('');
 print(bad ? (bad + ' FAILED, ' + ran + ' run') : ('ALL ' + ran + ' CHECKS PASSED'));

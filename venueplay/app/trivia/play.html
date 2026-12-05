@@ -746,6 +746,15 @@
   /* "3rd", never "3rd of 16" (Dean, 4 Nov 2026: "no player counts anywhere"). P.playersCount is still read from the
      score reply for anything that needs it; it is never written on the phone. */
   function rankText(){ if(!(P.rank>0)) return ""; return ordinal(P.rank); }
+  /* NO PRIZE IS NO PRIZE (Jobs row 1141 follow-up, 5 Dec 2026): the Worker stores the prize as the host typed it, so the
+     lobby could read "Tonight, No prize". The one rule, word for word the walls' and the other phones' (tv.html shownPrize,
+     app/index.html wallPrize, musical/screen.html shownPrize, musical/host.html wallPrize, musical/play.html and play.html
+     noPrize): trim, squeeze spaces, lower case; empty, "the prize", "no prize" or "no prize this round" is no prize (""),
+     anything else comes back exactly as typed. */
+  function noPrize(p){
+    var s=(typeof p==="string") ? p : "", t=s.trim().replace(/\s+/g," ").toLowerCase();
+    return (!t || t==="the prize" || t==="no prize" || t==="no prize this round") ? "" : s;
+  }
   /* head: a heading for the moment instead of "You're in". Dean, 25 Sep 2026, on a paper round:
      take out the "You're in" above "Answer locked in"; mid-game it reads like a join screen. */
   function showWait(msg, head){
@@ -756,7 +765,7 @@
     if(tn && inb){
       var useT = !head && !(P.total>0) && typeof VPTonight==="object";
       tn.classList.toggle("hidden", !useT); inb.classList.toggle("hidden", useT);
-      if(useT){ VPTonight.lobby(tn, { name:P.name, me:"trivia", prize:P.prize||"", wait:msg||$("waitMsg").textContent, nights:P.nights, games:P.games, week:P.week, events:P.events }); }
+      if(useT){ VPTonight.lobby(tn, { name:P.name, me:"trivia", prize:noPrize(P.prize), wait:msg||$("waitMsg").textContent, nights:P.nights, games:P.games, week:P.week, events:P.events }); }
     }
     $("waitHead").textContent = head || "You\u2019re in";
     /* The tick and the "Up first" chip belong to the lobby's YOU'RE IN only; a heading for any other moment stands alone. */
@@ -1406,7 +1415,7 @@
     if(g && g.format==="trivia" && g.game_id){
       useGame(g.game_id);
       if(typeof g.colour==="boolean") P.colour=g.colour;
-      if(g.prize) P.prize=String(g.prize).slice(0,80);   // the Tonight card shows it
+      if(g.prize) P.prize=noPrize(String(g.prize)).slice(0,80);   // the Tonight card shows it ("" for no prize: noPrize)
       /* A phone that slept through a question comes back into whatever is on: the open question
          (asking), the same question with the buttons locked (locked), or its own score while the
          room is between questions. Before, only "asking" was handled and the rest saw "You're in". */

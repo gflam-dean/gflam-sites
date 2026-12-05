@@ -44037,6 +44037,37 @@ MUTATIONS = [
      'if(_w.prize) P.prize=noPrize(_w.prize);',
      'if(_w.prize) P.prize=_w.prize;',
      'row 1141 Keep playing: a reloaded bingo win takes the raw saved prize back'),
+    # ---- 5 Dec 2026 (Jobs row 1141 trivia phone follow-up, main 1157 (2), queue/tue15-trivia-phone-noprize-5dec): NO PRIZE IS
+    # NO PRIZE ON THE TRIVIA PHONE. The Worker stores the prize as typed; the trivia phone read it back (applySnap) and put
+    # "Tonight, No prize" on the lobby. trivia/play.html noPrize() now has the one rule word for word. Each row hand-broken RED.
+    ('test-vp-tonight.js', 'venueplay/app/trivia/play.html',
+     '    return (!t || t==="the prize" || t==="no prize" || t==="no prize this round") ? "" : s;\n  }\n  /* head: a heading',
+     '    return (!t || t==="the prize" || t==="no prize") ? "" : s;\n  }\n  /* head: a heading',
+     'trivia phone no-prize: the lobby shows "Tonight, No prize this round"'),
+    ('test-vp-tonight.js', 'venueplay/app/trivia/play.html',
+     '    return (!t || t==="the prize" || t==="no prize" || t==="no prize this round") ? "" : s;\n  }\n  /* head: a heading',
+     '    return (!t || t==="the prize" || t==="no prize this round") ? "" : s;\n  }\n  /* head: a heading',
+     'trivia phone no-prize: the lobby shows "Tonight, No prize" (the wizard\'s word)'),
+    ('test-vp-tonight.js', 'venueplay/app/trivia/play.html',
+     '    var s=(typeof p==="string") ? p : "", t=s.trim().replace(/\\s+/g," ").toLowerCase();\n    return (!t || t==="the prize" || t==="no prize" || t==="no prize this round") ? "" : s;\n  }\n  /* head: a heading',
+     '    var s=(typeof p==="string") ? p : "", t=s.trim().toLowerCase();\n    return (!t || t==="the prize" || t==="no prize" || t==="no prize this round") ? "" : s;\n  }\n  /* head: a heading',
+     'trivia phone no-prize: the lobby shows "no  PRIZE   this ROUND" (extra spaces) as a prize'),
+    ('test-vp-tonight.js', 'venueplay/app/trivia/play.html',
+     '    var s=(typeof p==="string") ? p : "", t=s.trim().replace(/\\s+/g," ").toLowerCase();\n    return (!t || t==="the prize" || t==="no prize" || t==="no prize this round") ? "" : s;\n  }\n  /* head: a heading',
+     '    var s=(typeof p==="string") ? p : "", t=s.trim().replace(/\\s+/g," ");\n    return (!t || t==="the prize" || t==="no prize" || t==="no prize this round") ? "" : s;\n  }\n  /* head: a heading',
+     'trivia phone no-prize: the lobby shows " The Prize " (another case) as a prize'),
+    ('test-vp-tonight.js', 'venueplay/app/trivia/play.html',
+     '    return (!t || t==="the prize" || t==="no prize" || t==="no prize this round") ? "" : s;\n  }\n  /* head: a heading',
+     '    return (!t || t==="the prize" || t.indexOf("no prize")===0) ? "" : s;\n  }\n  /* head: a heading',
+     'trivia phone no-prize: a real prize that starts with "No prize" ("No prize needed bar tab") is hidden'),
+    ('test-vp-tonight.js', 'venueplay/app/trivia/play.html',
+     'if(g.prize) P.prize=noPrize(String(g.prize)).slice(0,80);',
+     'if(g.prize) P.prize=String(g.prize).slice(0,80);',
+     'trivia phone no-prize: join/reload (applySnap) takes the stored "No prize" as the prize again'),
+    ('test-vp-tonight.js', 'venueplay/app/trivia/play.html',
+     'me:"trivia", prize:noPrize(P.prize), wait:',
+     'me:"trivia", prize:P.prize||"", wait:',
+     'trivia phone no-prize: the lobby shows the prize raw ("Tonight, the prize")'),
 ]
 
 

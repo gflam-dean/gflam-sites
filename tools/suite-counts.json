@@ -2024,7 +2024,7 @@
   "counted_by": "lines"
  },
  "tools/test-vp-tonight.js": {
-  "checks": 62,
+  "checks": 81,
   "counted_by": "lines"
  },
  "tools/test-webhook-retry-is-not-dropped.js": {
