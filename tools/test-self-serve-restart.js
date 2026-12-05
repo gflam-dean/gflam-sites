@@ -350,6 +350,13 @@ function newSubs() { return ST.created.length; }
   var AP2 = paidLeft({ name: 'Purged Hotel', purged: true });
   var rp = await restartAt(AP2, at2(2026, 12, 20, 10, 0));
   check('player details already purged (inside the 90 days by date): refused as held', rp.status === 410 && rp.body.held === true && newSubs() === 0, rp.body);
+  /* Row tue15-restart-number-once-4dec (4 Dec 2026): the held words name the support number ONCE (the help line carries it),
+     on the quote (what billing.html's restart box shows as q.error) and on the tap, by date and by purged player details. */
+  var HELD_WORDS = function (name) { return 'It has been more than 90 days since ' + name + ' left, so the account is on hold and cannot be restarted from here. Call us or email support@venueplay.com.au and we will set you up again. Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).'; };
+  var nOnce = function (t) { return String(t || '').split('07 5228 3667').length === 2 && String(t || '').split('Call us on').length === 2; };
+  check('day 91: the quote\'s held words exactly, the number once', q91.body.error === HELD_WORDS('Day Ninety One Hotel') && nOnce(q91.body.error), q91.body.error);
+  check('day 91: the tap\'s held words exactly, the number once', r91.body.error === HELD_WORDS('Day Ninety One Hotel') && nOnce(r91.body.error), r91.body.error);
+  check('purged player details: the held words exactly, the number once', rp.body.error === HELD_WORDS('Purged Hotel') && nOnce(rp.body.error), rp.body.error);
   var SH = paidLeft({ name: 'Short Stay Hotel', joined: '2026-08-01T00:00:00.000Z' });
   var sh = await restartAt(SH, at2(2026, 12, 3, 10, 0));
   check('with us only 4 months, on the offer, back the next day: its previous rate all the same (the 90-day promise has no tenure rule)', sh.status === 200 && ST.created[0].form['items[0][price]'] === 'price_F_M' && sh.body.kept_previous === true, ST.created[0] && ST.created[0].form);
@@ -552,6 +559,8 @@ function newSubs() { return ST.created.length; }
   var RC = paidLeft({ name: 'Closed By Us Hotel', reason: 'archived' });
   var rc = await restartAt(RC, at2(2026, 12, 4, 10, 0));
   check('closed by us (archived): refused, "switched back on by us"', rc.status === 409 && /switched off by us/.test(rc.body.error) && writes().length === 0, rc.body);
+  check('closed by us: the words exactly (VPB_RESTART_CALL), the number once', rc.body.error === 'This account was switched off by us, so it is switched back on by us too. Call us or email support@venueplay.com.au and we will sort it out with you. Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).'
+    && nOnce(rc.body.error), rc.body.error);
   var RN = paidLeft({ name: 'Failed Card Hotel', reason: 'nonpayment' });
   var rnp = await restartAt(RN, at2(2026, 12, 4, 10, 0));
   check('off for a failed card: refused with "update your card" (the existing failed-payment steps)', rnp.status === 409 && rnp.body.update_card === true, rnp.body);

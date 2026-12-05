@@ -6,6 +6,9 @@ say "lint A2"). Read only: GET, nothing else, ever.
     python3 tools/audit-a2-live-lint.py --dir SAVED --site partyplay       saved pages of the other site
     python3 tools/audit-a2-live-lint.py --urls FILE                        live pages, one URL a line (# comments)
     python3 tools/audit-a2-live-lint.py URL [URL ...]                      live pages named on the line
+    python3 tools/audit-a2-live-lint.py --propose-urls OUT                 write a PROPOSED --urls list from this tree's pages
+                                       and venueplay/_redirects (no network; refuses to write over any file, and never
+                                       writes a file named audit-urls-4dec.txt: that list is main's)
   options:
     --json OUT              also write every finding to OUT (rule, name, url, line, snippet, severity)
     --offer CODE            the offer in force (OFFER-JAN-2027); default: this tree's venueplay/app/vp-offer.js today
@@ -34,7 +37,9 @@ THE RULES (memory files named in the old plan's 2b table; each finding says whic
               07 5228 3667 on a public page (before sign-in)
               (EYES on /app/ pages: the number must show only after a venue signs in)
   R4  SHOULD  a support line that is not the one wording "Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm
-              (Brisbane time)."; MUST when a message carries the number more than once (A8)
+              (Brisbane time)."; MUST when a message carries the number more than once (A8). In an EMAIL the welcome foot's
+              "Just reply here, or call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time)." passes too
+              (INBOX 1113 (3); Tue 15 new-16): a reply to an email reaches the help desk. Never on a page or in a text.
   R5  MUST    a .dev / workers.dev / pages.dev link or address
   R6  SHOULD  games named out of order in one sentence (trivia, musical bingo, bingo, raffles)
   R7  MUST    an offer price ($2.50, $2.30, $75) off the offer link; any price on the home page that is not a standard price;
@@ -55,7 +60,7 @@ read), R19 to R21 and R25 (eyes), R23 links (A1 / check-links.py), R26 (release-
 WHAT A STATIC READ CANNOT SEE: text that JavaScript writes after the page loads (counts, prices from vp-offer.js, the help
 desk, anything behind sign-in). Those need eyes: builds/row-audit-tools-4dec.md says which rules.
 """
-import datetime, html, html.parser, importlib.util, json, os, re, socket, subprocess, sys, tempfile, time, urllib.parse
+import datetime, html, html.parser, importlib.util, json, os, re, socket, subprocess, sys, tempfile, time, unicodedata, urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TREE = os.path.dirname(HERE)
@@ -71,6 +76,7 @@ TOKEN_KEYS = {'t', 'token', 'f', 'k', 'code', 'key', 'sig'}
 MAX_BYTES = 5 * 1024 * 1024
 SUPPORT = '07 5228 3667'
 HELP_LINE = 'Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).'
+REPLY_LINE = 'Just reply here, or call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).'   # emails only (R4)
 MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 MON3 = [m[:3].lower() for m in MONTHS]
 
@@ -305,7 +311,8 @@ def r4_help_line(ctx, segs):
         if '5228 3667' not in t and '52283667' not in t:
             continue
         n += t.count('5228 3667') + t.count('52283667')
-        part_of_line = HELP_LINE in t or (t.replace('[script] ', '') in HELP_LINE and HELP_LINE in whole)
+        lines = (HELP_LINE, REPLY_LINE) if ctx['kind'] == 'email' else (HELP_LINE,)
+        part_of_line = any(L in t or (t.replace('[script] ', '') in L and L in whole) for L in lines)
         if not part_of_line:
             out.append((l, snip(t, t.find('5228')), None, 'a support line that is not the one wording: "%s"' % HELP_LINE))
     if ctx['kind'] in ('email', 'sms') and n > 1:
@@ -410,7 +417,14 @@ def _rule_matches(src, path):
 def page_file(path, site='venueplay'):
     """The FILE a path is served from: '/' -> '/index.html', '/terms' -> '/terms.html', '/x/' -> '/x/index.html', and on
     venueplay the 200 rewrites of _redirects first ('/offer-jan' and '/gflam/ABC' -> '/nsw.html', '/look/ABC' -> '/look.html')."""
-    p = '/' + re.sub(r'/+', '/', urllib.parse.unquote((path or '/').split('?')[0].split('#')[0])).lstrip('/')
+    p = '/' + re.sub(r'/+', '/', urllib.parse.unquote((path or '/').split('?')[0].split('#')[0]).replace('\\', '/')).lstrip('/')
+    segs = []
+    for s in p.split('/')[1:]:                 # dot segments resolved the way the server would ('/x/../terms' is '/terms')
+        if s == '..':
+            segs = segs[:-1]
+        elif s not in ('.', ''):
+            segs.append(s)
+    p = '/' + '/'.join(segs) + ('/' if segs and (p.endswith('/') or p.rsplit('/', 1)[-1] in ('.', '..')) else '')
     if site == 'venueplay' and not p.endswith('.html'):
         for src, dst in rewrites():
             if _rule_matches(src, p):
@@ -623,7 +637,9 @@ def load_allow(path):
 
 def ctx_for(path, site, allow, offer, today, public=None):
     p = page_file(path, site)          # live pretty paths and --dir file paths land on the same key: '/' and 'index.html'
-    a = allow.get(p) or allow.get(p.lstrip('/')) or {}
+    # an entry is keyed by its venueplay FILE ('/terms.html'); another site's by 'partyplay:/terms.html', so partyplay's
+    # /terms never takes venueplay's terms allowances. Exact key only: '/termsx' or '/TERMS' is not '/terms.html'.
+    a = (allow.get(p) or allow.get(p.lstrip('/')) if site == 'venueplay' else allow.get(site + ':' + p)) or {}
     if public is None:
         public = not p.startswith('/app/')
     return {'site': site, 'path': p, 'public': public, 'offer': offer, 'today': today,
@@ -701,6 +717,13 @@ def check_url(url):
         raise Refused('%s: no user, password or port' % url)
     if (u.hostname or '').lower() not in ALLOWED_HOSTS:
         raise Refused('%s: host %s is not one of ours (%s)' % (url, u.hostname, ', '.join(ALLOWED_HOSTS)))
+    dec = u.path + '?' + u.query
+    for _ in range(5):
+        dec = urllib.parse.unquote(dec)
+    if re.search(r'[^\x21-\x7e]', dec):
+        # a control character, a space or a non-ASCII letter ("%00", "‥" two-dot leader) after decoding: a server or
+        # CDN may strip or fold it into a path this check never saw; our pages need none of them
+        raise Refused('%s: a control, space or non-ASCII character in the path or query (never sent)' % url)
     segs, keys = path_parts(u.path, u.query)
     if '.' in segs or '..' in segs:
         # a dot segment ("/./s/x", "/x/../s/x", "/%2e%2e/s/x") would be resolved by the server into a path this check never
@@ -859,9 +882,94 @@ def report(findings, pages, errors, offer, json_out, label):
     return (4 if errors else 1) if n['MUST'] else (3 if errors else 0)
 
 
+# ------------------------------------------------------------------------------------------------ a PROPOSED live list
+MAIN_LIST = 'audit-urls-4dec.txt'          # main's own saved list: this tool never writes a file of that name
+SITES = (('venueplay', 'https://venueplay.com.au'), ('partyplay', 'https://partyplay.com.au'))
+
+
+def is_main_list(dest):
+    """True when dest names main's list however it is spelled. This Mac's disk ignores case, so 'AUDIT-URLS-4DEC.TXT' IS
+    that file; also another Unicode form, a zero-width character, trailing dots or spaces, a '..' or a symlinked folder
+    (or a symlink) on the way. The name is compared folded; the real path's name too."""
+    def norm(n):
+        n = ''.join(c for c in unicodedata.normalize('NFKC', n) if unicodedata.category(c) != 'Cf')
+        return n.casefold().rstrip(' .\t')
+    return any(norm(os.path.basename(x)) == MAIN_LIST for x in (dest, os.path.normpath(dest), os.path.realpath(dest)))
+
+
+def pretty_path(rel):
+    """The address a page FILE is served at: 'index.html' -> '/', 'help/index.html' -> '/help/', 'terms.html' -> '/terms'."""
+    rel = rel.replace(os.sep, '/')
+    if rel == 'index.html' or rel.endswith('/index.html'):
+        return '/' + rel[:-len('index.html')]
+    return '/' + (rel[:-5] if rel.endswith('.html') else rel)
+
+
+def propose_urls(tree):
+    """The lines of a PROPOSED --urls list: every page file of each site at its pretty address, then every fixed source in
+    venueplay/_redirects. Each one goes through check_url: a refused one is written as a comment, never as a URL. /app/
+    pages (behind sign-in) and routes that need a code (':code', '*') are comments for main to decide on. Reads files only."""
+    out = ['# PROPOSED A2 live list, written by tools/audit-a2-live-lint.py --propose-urls (no network). For MAIN to review:',
+           '# save the lines you keep as builds/%s; this tool never writes that file. One URL a line; # comments.' % MAIN_LIST,
+           '# Not in the tree (add by hand if wanted): the api answers a page reads (review-audit-tools-4dec.md list).']
+    seen = set()
+
+    def add(url, note=''):
+        if url in seen:
+            return
+        seen.add(url)
+        try:
+            check_url(url)
+            out.append(url + (('    # ' + note) if note else ''))
+        except Refused as x:
+            out.append('# refused, never fetched: %s' % x)
+    with NoNetwork():
+        for site, base in SITES:
+            root = os.path.join(tree, site)
+            if not os.path.isdir(root):
+                continue
+            out.append('')
+            out.append('# %s: every page file, at its address' % site)
+            later = []
+            for r, dirs, files in os.walk(root):
+                dirs[:] = sorted(x for x in dirs if not x.startswith('.') and x not in ('vendor', 'node_modules'))
+                for f in sorted(files):
+                    if f.endswith('.html'):
+                        rel = os.path.relpath(os.path.join(r, f), root).replace(os.sep, '/')
+                        if rel.startswith('app/'):
+                            later.append(rel)
+                        else:
+                            add(base + pretty_path(rel))
+            if later:
+                out.append('# %s: behind sign-in (/app/): a GET has no cookies, so only the page shell; main decides' % site)
+                out += ['#   %s%s' % (base, pretty_path(rel)) for rel in sorted(later)]
+            if site == 'venueplay':
+                out.append('')
+                out.append('# venueplay/_redirects: every fixed source (200 = served from another file, 30x = followed)')
+                try:
+                    lines = open(os.path.join(root, '_redirects'), encoding='utf-8').read().splitlines()
+                except OSError:
+                    lines = []
+                for line in lines:
+                    f = line.split('#', 1)[0].split()
+                    if len(f) < 3:
+                        continue
+                    if ':' in f[0] or '*' in f[0]:
+                        out.append('# needs a real code, not proposed: %s -> %s %s' % (f[0], f[1], f[2]))
+                    else:
+                        add(base + f[0], '%s %s' % (f[2], f[1]))
+    return out
+
+
 def parse_args(argv):
     a = list(argv[1:])
-    o = {'dir': None, 'urls': None, 'json': None, 'offer': None, 'date': None, 'allow': None, 'site': None, 'list': []}
+    o = {'dir': None, 'urls': None, 'json': None, 'offer': None, 'date': None, 'allow': None, 'site': None, 'list': [],
+         'propose-urls': None}
+    if a[:1] == ['--propose-urls']:
+        if len(a) != 2 or a[1].startswith('-'):
+            return None
+        o['propose-urls'] = a[1]
+        return o
     while a:
         k = a.pop(0)
         if k in ('--dir', '--urls', '--json', '--offer', '--date', '--allow', '--site') and a and not a[0].startswith('-'):
@@ -882,8 +990,24 @@ def main(argv, getter=None, limiter=None):
     if o is None:
         print(USAGE)
         return 2
+    if o['propose-urls']:
+        dest = os.path.abspath(os.path.expanduser(o['propose-urls']))
+        if is_main_list(dest) or os.path.lexists(dest):
+            print('REFUSED, nothing written: %s %s (this tool never writes over a file, nor main\'s %s)' % (
+                dest, 'is main\'s list' if is_main_list(dest) else 'already exists', MAIN_LIST))
+            return 2
+        if not os.path.isdir(os.path.dirname(dest)):
+            print('REFUSED, nothing written: no folder %s' % os.path.dirname(dest))
+            return 2
+        lines = propose_urls(TREE)
+        with open(dest, 'x', encoding='utf-8') as fh:          # 'x': fails rather than replace a file made meanwhile
+            fh.write('\n'.join(lines) + '\n')
+        n = sum(1 for l in lines if l.startswith('https://'))
+        print('PROPOSED list written: %s (%d URL(s), %d comment line(s)); main reviews it and saves its own %s' % (
+            dest, n, sum(1 for l in lines if l.startswith('#')), MAIN_LIST))
+        return 0
     try:
-        when = datetime.datetime.now(BNE) if not o['date'] else datetime.datetime.strptime(o['date'], '%Y-%m-%d').replace(hour=10, tzinfo=BNE)
+        when =datetime.datetime.now(BNE) if not o['date'] else datetime.datetime.strptime(o['date'], '%Y-%m-%d').replace(hour=10, tzinfo=BNE)
         offer = offer_from_code(o['offer']) if o['offer'] else offer_from_tree(TREE, when)
         allow = load_allow(o['allow'] or os.path.join(HERE, 'audit-a2-allow.json'))
     except ValueError as x:
@@ -898,7 +1022,8 @@ def main(argv, getter=None, limiter=None):
         return report(findings, pages, errors, offer, o['json'], d)
     urls = list(o['list'])
     if o['urls']:
-        urls += [l.strip() for l in open(o['urls']) if l.strip() and not l.strip().startswith('#')]
+        # one URL a line; a line starting '#' and a ' #' note after a URL are comments (a URL's own '#' has no space before it)
+        urls += [l.split(' #', 1)[0].strip() for l in open(o['urls']) if l.strip() and not l.strip().startswith('#')]
     try:
         findings, pages, errors = run_urls(urls, allow, offer, when.date(), limiter, getter, o['site'])
     except Refused as x:

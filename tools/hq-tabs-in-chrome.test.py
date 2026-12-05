@@ -146,7 +146,7 @@ def spread(rs, key):
 
 
 # Set up a prospect moved to Sales > Prospects (HQ menu, 18 Nov 2026): the Venues toolbar is the search, the filter and two buttons.
-# The Team tab's two tables, exactly (tools/test-account-manager.js section 11 holds the page to the same two lists), and what a
+# The Team tab's two tables, exactly (tools/test-account-manager.js section 16 holds the page to the same two lists), and what a
 # raw login id looks like: an Auth uuid, an email, an Australian mobile.
 TEAM_TABLES = [['Login', 'Role', ''], ['Name', 'Mailboxes it signs for', '']]
 UUID_OR_MOBILE = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|(?:\+?61\s?|0)4\d{2}\s?\d{3}\s?\d{3}', re.I)
@@ -453,7 +453,7 @@ try:
     # (a 4th column, such as a login id, is red), and no visible cell reads as a login id: a uuid, an email or a mobile, or a
     # cut-off "…". The sending names table lists the mailboxes each name signs for (sending addresses, never logins), so an
     # email is allowed there and nowhere else. Header text by textContent (innerText follows CSS). Mirrored without a browser,
-    # on the same code, in tools/test-account-manager.js section 11.
+    # on the same code, in tools/test-account-manager.js section 16.
     S.until(sid, '!!document.querySelector("#amTeam thead")', 10)
     tm = js(sid, '(function(){var p=document.getElementById("paneTeam"), r=document.getElementById("teamRows"), a=document.getElementById("amTeam");'
                  'return {heads:[].map.call(p.querySelectorAll("table"), function(t){return [].map.call(t.querySelectorAll("th"), function(h){return h.textContent.trim();});}),'

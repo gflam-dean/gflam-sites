@@ -539,6 +539,7 @@
         </select></div>
         <div class="field"><label for="ppPlayers">Usual crowd (players)</label><input type="number" id="ppPlayers" value="10" min="1" max="2000" class="mono"><div class="note" style="margin-top:4px" id="ppPrice">Sets their plan: the price is per player a month on this number. Starts at 10: only change it if they told you their crowd.</div></div>
         <div class="field"><label for="ppDelay">Send their email in</label><div style="display:flex;align-items:center;gap:8px"><input type="number" id="ppDelay" value="90" min="0" max="1440" step="1" class="mono" style="max-width:110px" inputmode="numeric"><span>minutes</span></div><div class="note" style="margin-top:4px" id="ppDelayNote">So it does not land the moment they replied. 0 sends it now; up to 1440 (a day).</div></div>
+        <div class="field" id="ppManagerField"><label for="ppManager">Account manager</label><select id="ppManager" data-am-setup="1" style="width:auto;max-width:100%"><option value="">Not set (signed the venueplay team)</option></select><div class="note" style="margin-top:4px">Their welcome email comes from and is signed with this person's first name, and they are saved as the venue's account manager. Not set: signed the venueplay team. If you pick Dean, the welcome comes from the venueplay team.</div></div>
         <div class="field"><label for="ppWebsite">Website (optional)</label><input type="text" id="ppWebsite" placeholder="e.g. theroyalhotel.com.au" autocomplete="off"><div class="note" style="margin-top:4px">Kept on the record, for making their slides from, and linked from Prospects.</div></div>
         <div class="field"><label style="display:flex;align-items:center;gap:8px;font-weight:400;text-transform:none;letter-spacing:0"><input type="checkbox" id="ppCallReq" style="width:auto;margin:0"> They asked us to call them</label><div class="note" style="margin-top:4px">Puts "Call requested" on them in Prospects, at the top, for sales.</div></div>
         <div class="field" style="grid-column:1 / -1"><label for="ppSlides">Screen slides (optional, up to 20)</label>
@@ -1606,6 +1607,7 @@
     if(pane==="reports" && window.VPReports) window.VPReports.open();
     if(pane==="journey" && window.VPJourney) window.VPJourney.open();
     if(pane==="team" && window.VPAccountManager) window.VPAccountManager.load(true);
+    if(pane==="prospects" && window.VPAccountManager){ window.VPAccountManager.setupSelect(); window.VPAccountManager.load(); }   // Set up a prospect: the Account manager list (INBOX 1113)
     if(pane==="feedback" && window.VPFeedbackHQ) window.VPFeedbackHQ.open();
     if(pane==="insights" && window.VPInsightsHQ) window.VPInsightsHQ.open();
     /* THE METER IS ASKED FOR HERE, not inside renderBilling. It used to be kicked off by the
@@ -5363,6 +5365,7 @@
     var body={ name:name, first_name:$("ppFirst").value.trim(), email:email, mobile:mob, phone:tel, call_requested:$("ppCallReq").checked, postcode:pc, entity_type:kind,
                players:players, website:$("ppWebsite").value.trim(), slides:PP.slides.slice(), send_in_minutes:delay };
     if(PP.coasterId) body.coaster_id=PP.coasterId;
+    var ppMgr=$("ppManager"); if(ppMgr && ppMgr.value) body.manager_id=ppMgr.value;   // INBOX 1113: the welcome signs with the account manager
     var btn=$("ppGo"); btn.disabled=true; btn.textContent="Setting up...";
     show("ppResult", false);
     workerPost("/admin/prospect", body).then(function(res){
@@ -5379,6 +5382,7 @@
       show("ppResult", true);
       ["ppName","ppFirst","ppEmail","ppMobile","ppPhone","ppPostcode","ppWebsite"].forEach(function(id){ $(id).value=""; });
       $("ppCallReq").checked=false;
+      if($("ppManager")) $("ppManager").value="";   // the next prospect starts at Not set, never the last pick (review S1)
       ppCoasterClear();
       if(window.VPCoaster) window.VPCoaster.load();
       $("ppKind").value=""; $("ppPlayers").value="10"; $("ppDelay").value="90"; PP.slides=[]; ppThumbs(); ppStateNote(); ppPriceNote();
