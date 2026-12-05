@@ -1032,12 +1032,15 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
   function inFirstMonth(){ var c=G.venue && G.venue.created_at; if(!c) return false; var e=new Date(c); if(isNaN(e.getTime())) return false; e.setMonth(e.getMonth()+1); return new Date()<e; }
   /* What the Terms promise: each extra player on a busy night is charged for that night, and the host
      confirms it on this screen before the game starts. The per-player amount is shown ONLY when the
-     Worker's 402 answer carries it (extra_rate_dollars); this page never types a price of its own. */
+     Worker's 402 answer carries it (extra_rate_dollars); this page never types a price of its own.
+     Dean, 5 Dec 2026 (INBOX 1143 (6)): all three game screens say "$2 each, charged tonight", so a
+     whole-dollar rate is written without cents ("$2", never "$2.00 each"). */
   function confirmOverage(cap, extra, rate){   // branded popup, resolves true=start / false=cancel
     return new Promise(function(resolve){
       var total=cap+extra, r=Number(rate), priced=(typeof rate==="number" && isFinite(r) && r>0);
+      var each=priced ? (r%1===0 ? String(r) : r.toFixed(2)) : "";
       $("ovgBody").innerHTML="You have <b>"+total+"</b> players and your plan includes <b>"+cap+"</b>. "+
-        "Extra players are charged to your nominated card for <b>tonight only</b>"+(priced ? ", <b>$"+r.toFixed(2)+" each</b>" : " at the extra-player rate in your Terms")+". "+
+        "Extra players are "+(priced ? "<b>$"+each+" each, charged tonight</b> to your nominated card" : "charged to your nominated card for <b>tonight only</b> at the extra-player rate in your Terms")+". "+
         "Right now that is <b>"+extra+" extra player"+(extra===1?"":"s")+"</b>"+(priced ? ", <b>$"+(extra*r).toFixed(2)+"</b>" : "")+". "+
         "You are confirming this before the game starts.";
       var m=$("ovgModal"); m.classList.remove("hidden");

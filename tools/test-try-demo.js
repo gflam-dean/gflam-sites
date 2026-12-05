@@ -167,6 +167,9 @@ function rowsOf(t) { return (DB[t] || []).length; }
   for (var y = 1; y <= 7; y++) await call(handleJoin, { code: OCODE, pid: 'real' + y + 'phoneab', name: 'X' + y });
   var gr = await call(handleHostGame, { session_id: R, format: 'trivia', question_set_id: SET, question_count: 20, time_limit_s: 60, double_points: true, double_last: 3 });
   show('CONTROL: a real night over its plan is asked about the extras (402)', gr.status === 402 && gr.body.needs_overage_ack === true, JSON.stringify(gr.body));
+  /* Dean, 5 Dec 2026 (INBOX 1143 (6)): the trivia and musical bingo screens say "$2 each, charged tonight",
+     and they print only the rate this 402 hands them (they never type a price of their own). */
+  show('the 402 carries the per-player rate the screens print: $2', gr.status === 402 && gr.body.extra_rate_dollars === 2, JSON.stringify(gr.body));
   sess(R).overage_approved = true; sess(R).overage_approved_count = 7;
   gr = await call(handleHostGame, { session_id: R, format: 'trivia', question_set_id: SET, question_count: 20, time_limit_s: 60, double_points: true, double_last: 3 });
   var rg = DB.vp_games.filter(function (x) { return x.session_id === R; })[0], rc = (rg && rg.config) || {};

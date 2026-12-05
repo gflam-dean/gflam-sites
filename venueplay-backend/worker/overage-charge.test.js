@@ -80,7 +80,7 @@ function sbGet(env, table, query) {
 function sbGetAll(env, table, query) { return sbGet(env, table, query); }
 function sbPatch(env, table, query, body) { patches.push({ table: table, query: query, body: body }); return Promise.resolve([]); }
 function sbInsert(env, table, obj) { inserts.push({ table: table, row: obj }); return Promise.resolve([]); }
-function upliftPlan(env, venue, acct, newMax) { world.uplifts = (world.uplifts || 0) + 1; return Promise.resolve(world.upliftResult === undefined ? newMax : world.upliftResult); }
+function upliftPlan(env, venue, acct, newMax) { world.uplifts = (world.uplifts || 0) + 1; world.upliftTo = newMax; return Promise.resolve(world.upliftResult === undefined ? newMax : world.upliftResult); }
 function fetch(url, opts) {
   var path = url.replace("https://api.stripe.com/v1/", "");
   var method = (opts && opts.method) || "GET";
@@ -120,7 +120,11 @@ function fetch(url, opts) {
 }, this);
 
 /* Bring the real code in. eval at top level so the functions land in this scope. */
-eval("var OVERAGE_ACK_MARGIN = " + consts[1] + "; var OVERAGE_ABSOLUTE_MAX = " + consts[2] + ";\n" +
+/* The one price (Dean, 5 Dec 2026: "$2 EVERY night"), lifted from the Worker like the margins,
+   never typed here: a suite that brought its own 2 could not see the Worker's change. */
+var RATE_CONST = /const OVERAGE_RATE_DOLLARS = (\d+(?:\.\d+)?);/.exec(GAME);
+pass("the per-player rate constant came out too", !!RATE_CONST);
+eval("var OVERAGE_ACK_MARGIN = " + consts[1] + "; var OVERAGE_ABSOLUTE_MAX = " + consts[2] + "; var OVERAGE_RATE_DOLLARS = " + (RATE_CONST ? RATE_CONST[1] : "undefined") + ";\n" +
      NAMES.map(function (n) { return lift(GAME, n); }).join("\n"));
 
 var ENV = { STRIPE_SECRET_KEY: "sk_test_fake", SUPABASE_URL: "https://x.supabase.co", SUPABASE_SERVICE_KEY: "k" };
@@ -286,13 +290,17 @@ scenario("a quiet night after two big ones", function () {
   });
 });
 
-/* 6. THIRD BIG NIGHT: $1 AND THE PLAN MOVES UP. */
+/* 6. THIRD BIG NIGHT: $2 LIKE EVERY NIGHT, AND THE PLAN MOVES UP.
+   Until 5 Dec 2026 this pinned "charged 2 x $1.00" (the half-price third night). Dean, 5 Dec 2026
+   (INBOX 1143 (6)): "$2 EVERY night, match the Terms." The pin is replaced, not dropped: it now
+   says $2.00 and, stricter, that no $1.00 unit is ever sent. */
 scenario("third consecutive big night", function () {
   reset(night({ players: 3, streak: 2, peaks: [3, 2], streakDay: "2026-09-09" }));
   return run(mkSession({ approvedCount: 3 }), "third").then(function () {
     var b = item()[0] && item()[0].body;
     pass("the plan was moved up", world.uplifts === 1, world.uplifts + " uplifts");
-    pass("charged 2 x $1.00", !!b && b.quantity === "2" && b.unit_amount_decimal === "100", JSON.stringify(b));
+    pass("charged 2 x $2.00, the same as every big night (no $1 third night)", !!b && b.quantity === "2" && b.unit_amount_decimal === "200", JSON.stringify(b));
+    pass("never a $1.00 unit", item().every(function (x) { return x.body.unit_amount_decimal !== "100"; }), JSON.stringify(b));
     pass("the line says so", !!b && /plan moved up/.test(b.description), b && b.description);
     var vp = venuePatch();
     pass("streak reset after the uplift", vp.length === 1 && vp[0].body.overage_streak === 0, vp.length ? JSON.stringify(vp[0].body) : "");
@@ -302,9 +310,138 @@ scenario("third big night but the uplift did not happen", function () {
   reset(night({ players: 3, streak: 2, peaks: [3, 2], streakDay: "2026-09-09", upliftResult: null }));
   return run(mkSession({ approvedCount: 3 }), "third, no uplift").then(function () {
     var b = item()[0] && item()[0].body;
-    pass("charged the full $2.00, not the discount", !!b && b.unit_amount_decimal === "200", JSON.stringify(b));
+    pass("charged the full $2.00", !!b && b.unit_amount_decimal === "200", JSON.stringify(b));
+    pass("and the line does not claim the plan moved up", !!b && !/plan moved up/.test(b.description), b && b.description);
     var vp = venuePatch();
     pass("streak kept, not reset", vp.length === 1 && vp[0].body.overage_streak === 3, vp.length ? JSON.stringify(vp[0].body) : "");
+  });
+});
+
+/* 6b. DEAN'S EIGHT WORKED EXAMPLES (reports/extra-players-2-rule-examples-5dec.md, section 3), RUN.
+   "$2 EVERY night, match the Terms" (Dean, 5 Dec 2026). Each example is the real charge path with
+   the example's numbers: plan, crowd, what the host approved, where the run stands. */
+function tierSub(tier, interval) {
+  return { id: "sub_1", status: "active", customer: "cus_JESS", metadata: { tier: tier },
+           items: { data: [{ id: "si_1", quantity: 20, price: { recurring: { interval: interval || "month" } } }] },
+           default_payment_method: "pm_JESS_CARD" };
+}
+function charged() {   // what this night put on the bill, in cents, from what Stripe was sent
+  return item().reduce(function (t, x) { return t + Number(x.body.quantity) * Number(x.body.unit_amount_decimal); }, 0);
+}
+var EX2 = [];   // example 2's three nights, added up at the end
+scenario("Example 1: one big night. Standard monthly, plan 20, Friday trivia gets 26, host taps OK", function () {
+  reset(night({ players: 26, sub: tierSub("standard") }));
+  return run(mkSession({ cap: 20, approvedCount: 26 }), "example 1").then(function () {
+    var b = item()[0] && item()[0].body;
+    pass("6 x $2.00 = $12.00", !!b && b.quantity === "6" && b.unit_amount_decimal === "200" && charged() === 1200, JSON.stringify(b));
+    pass("on its own invoice that night", invoice().length === 1 && !!b && b.invoice === "in_test");
+    pass("no plan move off one night", !world.uplifts);
+  });
+});
+scenario("Example 1, the next week: 18 come, the run is cleared", function () {
+  reset(night({ players: 18, streak: 1, peaks: [26], streakDay: "2026-09-04", sub: tierSub("standard") }));
+  return run(mkSession({ cap: 20, approvedCount: 18 }), "example 1, quiet").then(function () {
+    pass("$0 charged", posts.length === 0, posts.length + " posts");
+    var vp = venuePatch();
+    pass("run cleared", vp.length === 1 && vp[0].body.overage_streak === 0, vp.length ? JSON.stringify(vp[0].body) : "no patch");
+  });
+});
+scenario("Example 2, night 1 of 3: plan 20, 26 come", function () {
+  reset(night({ players: 26, sub: tierSub("standard") }));
+  return run(mkSession({ cap: 20, approvedCount: 26 }), "example 2, night 1").then(function () {
+    EX2.push(charged());
+    pass("6 x $2.00 = $12.00", charged() === 1200, String(charged()));
+  });
+});
+scenario("Example 2, night 2 of 3: 24 come", function () {
+  reset(night({ players: 24, streak: 1, peaks: [26], streakDay: "2026-09-04", sub: tierSub("standard") }));
+  return run(mkSession({ cap: 20, approvedCount: 24 }), "example 2, night 2").then(function () {
+    EX2.push(charged());
+    pass("4 x $2.00 = $8.00", charged() === 800 && item()[0].body.unit_amount_decimal === "200", String(charged()));
+    var vp = venuePatch();
+    pass("two in a row now", vp.length === 1 && vp[0].body.overage_streak === 2 && String(vp[0].body.overage_streak_peaks) === "26,24", vp.length ? JSON.stringify(vp[0].body) : "");
+  });
+});
+scenario("Example 2, night 3 of 3: 30 come, the third in a row", function () {
+  reset(night({ players: 30, streak: 2, peaks: [26, 24], streakDay: "2026-09-11", sub: tierSub("standard") }));
+  return run(mkSession({ cap: 20, approvedCount: 30 }), "example 2, night 3").then(function () {
+    EX2.push(charged());
+    var b = item()[0] && item()[0].body;
+    pass("10 x $2.00 = $20.00 (it was 10 x $1.00 = $10.00 before 5 Dec 2026)", !!b && b.quantity === "10" && b.unit_amount_decimal === "200" && charged() === 2000, JSON.stringify(b));
+    pass("the plan moves to 24, the smallest of the three crowds", world.uplifts === 1 && world.upliftTo === 24, "to " + world.upliftTo);
+    pass("the three nights come to $40.00 in extras, as the Terms say ($30.00 under the old rule)",
+         EX2.length === 3 && EX2[0] + EX2[1] + EX2[2] === 4000, JSON.stringify(EX2));
+  });
+});
+scenario("Example 2, the fourth Friday: 30 come on the new plan of 24, a new run", function () {
+  reset(night({ players: 30, sub: tierSub("standard") }));
+  return run(mkSession({ cap: 24, approvedCount: 30 }), "example 2, night 4").then(function () {
+    pass("6 x $2.00 = $12.00", charged() === 1200, String(charged()));
+    var vp = venuePatch();
+    pass("a new run starts at 1", vp.length === 1 && vp[0].body.overage_streak === 1, vp.length ? JSON.stringify(vp[0].body) : "");
+  });
+});
+scenario("Example 3: the offer-rate venue. Plan 40 at the offer rate, one night of 50", function () {
+  reset(night({ players: 50, sub: tierSub("founding") }));
+  return run(mkSession({ cap: 40, approvedCount: 50 }), "example 3").then(function () {
+    var b = item()[0] && item()[0].body;
+    pass("10 x $2.00 = $20.00: the offer rate does not change the extra-player price", !!b && b.quantity === "10" && b.unit_amount_decimal === "200" && charged() === 2000, JSON.stringify(b));
+  });
+});
+scenario("Example 4: big, quiet, big. Plan 20, 28 come the week after a quiet night", function () {
+  reset(night({ players: 28, streak: 0, peaks: [], streakDay: null, sub: tierSub("standard") }));
+  return run(mkSession({ cap: 20, approvedCount: 28 }), "example 4").then(function () {
+    pass("8 x $2.00 = $16.00", charged() === 1600 && item()[0].body.unit_amount_decimal === "200", String(charged()));
+    pass("no plan move: the quiet night cleared the run", !world.uplifts);
+    var vp = venuePatch();
+    pass("the run is at 1, not 3", vp.length === 1 && vp[0].body.overage_streak === 1, vp.length ? JSON.stringify(vp[0].body) : "");
+  });
+});
+scenario("Example 5: one huge night. Plan 30, host approves at 60, 80 actually play", function () {
+  reset(night({ players: 80, sub: tierSub("standard") }));
+  return run(mkSession({ cap: 30, approvedCount: 60 }), "example 5").then(function () {
+    var b = item()[0] && item()[0].body;
+    pass("billed up to what was approved plus the margin, 60 + 15 = 75: 45 x $2.00 = $90.00", !!b && b.quantity === "45" && b.unit_amount_decimal === "200" && charged() === 9000, JSON.stringify(b));
+    pass("no plan move off one night", !world.uplifts);
+  });
+});
+scenario("Example 6: annual venue, three in a row. Plan 20, nights 26, 25, then 27", function () {
+  reset(night({ players: 27, streak: 2, peaks: [26, 25], streakDay: "2026-09-11", sub: tierSub("standard", "year") }));
+  return run(mkSession({ cap: 20, approvedCount: 27 }), "example 6").then(function () {
+    var b = item()[0] && item()[0].body;
+    pass("the third night is 7 x $2.00 = $14.00 on an annual plan too ($7.00 before 5 Dec 2026)", !!b && b.quantity === "7" && b.unit_amount_decimal === "200" && charged() === 1400, JSON.stringify(b));
+    pass("the plan moves to 25, the smallest of the three", world.uplifts === 1 && world.upliftTo === 25, "to " + world.upliftTo);
+  });
+});
+scenario("Example 7: a host's venue. Venue B's own count is 15, 19 come one Wednesday", function () {
+  /* Hosts, the same rule per venue (Dean, 5 Dec 2026). Host billing is not built, so today the
+     night is metered at THAT venue, against that venue's own count and its own run, at $2 a head.
+     Routing it onto the host's bill is the host billing job (not built, not built here). */
+  reset(night({ players: 19, sub: tierSub("founding") }));
+  return run(mkSession({ cap: 15, approvedCount: 19 }), "example 7").then(function () {
+    var b = item()[0] && item()[0].body;
+    pass("4 x $2.00 = $8.00, the same rule as any venue", !!b && b.quantity === "4" && b.unit_amount_decimal === "200" && charged() === 800, JSON.stringify(b));
+    pass("counted against that venue's own run only", venuePatch().length === 1 && venuePatch()[0].query === "id=eq." + enc(VENUE) && venuePatch()[0].body.overage_streak === 1,
+         venuePatch().length ? JSON.stringify(venuePatch()[0]) : "");
+  });
+});
+scenario("Example 8: a venue in a group (no billing account of its own), 30 on a plan of 20", function () {
+  var w = night({ players: 30 }); w.tables.vp_venues[0].founding_id = null; w.tables.vp_venues[0].group_id = "g1"; reset(w);
+  return run(mkSession({ cap: 20, approvedCount: 30 }), "example 8, group").then(function () {
+    pass("$0 charged: nothing POSTed (HQ lists it at $2 a head for Dean to invoice by hand)", posts.length === 0, posts.length + " posts");
+    pass("no streak", venuePatch().length === 0);
+  });
+});
+scenario("Example 8: first free month, 30 come on a plan of 20", function () {
+  reset(night({ players: 30, createdAt: new Date(Date.now() - 10 * 86400000).toISOString() }));
+  return run(mkSession({ cap: 20, approvedCount: 30 }), "example 8, free month").then(function () {
+    pass("$0, and the night does not count towards three in a row", posts.length === 0 && venuePatch().length === 0);
+  });
+});
+scenario("Example 8: the host does not tap OK, 30 on a plan of 20", function () {
+  reset(night({ players: 30 }));
+  return run(mkSession({ cap: 20, approved: false, approvedCount: 0 }), "example 8, no OK").then(function () {
+    pass("$0, no streak", posts.length === 0 && venuePatch().length === 0);
   });
 });
 
