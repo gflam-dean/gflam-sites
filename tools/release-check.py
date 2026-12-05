@@ -215,7 +215,7 @@ def _load_scanner():
     finally:
         sys.argv, sys.stdout = argv, out
     return getattr(mod, 'strip_comments', None)
-JSC = '/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc'
+JSC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'jsc_sandbox.py')   # jsc under sandbox-exec: no file writes, no network (tools/jsc_sandbox.py, 5 Dec 2026)
 
 # THE PARTYPLAY FILES THAT DEPLOY ARE IN THIS REPO, and for a long time this
 # gate read a different copy of them. ~/partyplay is an older working copy: it
@@ -254,6 +254,7 @@ labels_seen = []        # every label ok() judged, for the label ledger (see lab
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import gatelib
 import passwording   # THE ONE PASS JUDGE: every reader of a suite's output asks it (12 Nov 2026)
+import jsc_sandbox   # every jsc above runs under sandbox-exec; the host watch (5 Dec 2026, row 533 MUST 1)
 
 # --skip-chrome: run the gate WITHOUT its Chrome suites. For prove-checks' targeted proofs only
 # (a proof of a non-browser check used to re-run ten minutes of Chrome to see one line go red).
@@ -6920,12 +6921,51 @@ def main():
                   'Fix live, or run --local on its own.%s' % (RED, OFF))
             sys.exit(summary(which, True))
     if not live_only:
+        _host_before = jsc_sandbox.host_snapshot()
+        jsc_is_sandboxed()
         local_checks(which)
 
     if local_only:
         mutations_still_apply()
+    if not live_only:
+        host_unchanged(_host_before)
+    if local_only:
         labels_ledger('--update-labels' in args)
     sys.exit(summary(which, not local_only))
+
+
+def jsc_is_sandboxed():
+    """GAME CODE THE GATE RUNS CANNOT WRITE A FILE (5 Dec 2026, row 533 recheck 6 MUST 1). Every jsc this gate starts is
+    tools/jsc_sandbox.py, which runs the real jsc under sandbox-exec with file writes and the network refused. A game line
+    calling writeFile at the top of venueplay-game.js was proven to plant a .pth that every later python3 ran, deploy
+    included. This asks the sandbox, on this Mac, this run: a probe that calls writeFile must RUN and must write NOTHING."""
+    head('A0. Game code under jsc cannot write a file or reach the network')
+    d = tempfile.mkdtemp(prefix='jsc-sandbox-probe-', dir=_SCRATCH)
+    target = os.path.join(d, 'planted.pth')
+    probe = os.path.join(d, 'probe.js')
+    io.open(probe, 'w', encoding='utf-8').write(
+        'var w = "REFUSED"; try { writeFile(%s, "import os\\n"); w = "WROTE"; } catch (e) {}\n'
+        'print("RAN " + w);\n' % json.dumps(target))
+    try:
+        r = subprocess.run([JSC, probe], capture_output=True, text=True, timeout=60)
+        out = ((r.stdout or '') + (r.stderr or '')).strip()
+    except Exception as e:
+        out = '%s: %s' % (type(e).__name__, e)
+    planted = os.path.exists(target)
+    ok('jsc runs sandboxed: a game line calling writeFile writes nothing', 'RAN REFUSED' in out and not planted,
+       'probe said "%s"' % out[-60:],
+       why=('the probe WROTE %s' % target) if planted else 'the sandboxed jsc did not run the probe (tools/jsc_sandbox.py)')
+
+
+def host_unchanged(before):
+    """NOTHING OUTSIDE THE TREE CHANGED WHILE THE GATE RAN (defence in depth behind jsc_is_sandboxed). The places a planted
+    file runs from later (the user site-packages, shell and git start-up files, ~/.ssh, LaunchAgents, this repo's git
+    config/hooks/info, every file under tools/) are fingerprinted before the checks and again now (tools/jsc_sandbox.py)."""
+    head('Z0. Nothing outside the tree changed while the gate ran')
+    changes = jsc_sandbox.host_changes(before, jsc_sandbox.host_snapshot())
+    ok('nothing a later python3, shell or git would run changed while the gate ran', not changes,
+       '%d places watched' % len(before),
+       why='%d changed: %s. Read each one before anything else runs on this Mac' % (len(changes), '; '.join(changes[:6])))
 
 
 def live_half(which, wait):

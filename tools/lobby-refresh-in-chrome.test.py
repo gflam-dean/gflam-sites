@@ -471,7 +471,7 @@ def run_unit():
     messages before its own /join has landed (the 13 Nov flake: under load that join was late, the watcher had no night id, never asked)."""
     import subprocess
     print('\n=== THE WATCHER, BY HAND ===')
-    p = subprocess.run(['jsc', os.path.join('tools', 'waitwatch-unit.js')], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+    p = subprocess.run([os.path.join(ROOT, 'tools', 'jsc_sandbox.py'), os.path.join('tools', 'waitwatch-unit.js')], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
     lines = [l for l in p.stdout.splitlines() if l.startswith('  ok   waitwatch:') or l.startswith('  FAIL waitwatch:')]
     for l in lines:
         ok(l[7:].strip(), l.startswith('  ok'), l)

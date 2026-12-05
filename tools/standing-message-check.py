@@ -62,7 +62,7 @@ THE RULES (each FAIL says which, in words):
 import datetime, importlib.util, json, os, re, socket, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-JSC = '/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc'
+JSC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'jsc_sandbox.py')   # jsc under sandbox-exec: no file writes, no network (tools/jsc_sandbox.py, 5 Dec 2026)
 BNE = datetime.timezone(datetime.timedelta(hours=10))
 SUPPORT = '07 5228 3667'
 JUNK_LINES = ("We've emailed it too, check junk.", "We've emailed your login too, check junk.")
