@@ -1820,7 +1820,7 @@
   "counted_by": "lines"
  },
  "tools/test-trial-cancel.js": {
-  "checks": 53,
+  "checks": 65,
   "counted_by": "lines"
  },
  "tools/test-trial-end-note.js": {

@@ -8460,13 +8460,14 @@ async function vpaProspectPatch(env, venueId, patch) {
    standard rate. The write only lands while first_signin_at is still empty, so a second sign-in, a second device or
    the sweep can never change it; an offer_rate the old setup left on a row that had not signed in is overwritten. The
    row is read back so a racing writer's values are the ones used. */
-async function vpaProspectStartMonth(env, prow, atMs) {
+async function vpaProspectStartMonth(env, prow, atMs, opts) {
   if (!prow || prow.first_signin_at) return prow;
   /* CANCELLED BEFORE ANY SIGN-IN (INBOX 191.6): the venue is off, so signing in to look starts nothing. Their free
      month is still unused, and starts when they come back (vpbRestartRun, kind prospect_fresh). */
   if (prow.cancelled_at) return prow;
   const first = new Date(atMs).toISOString(), ends = new Date(vpaFreeMonthEnd(atMs)).toISOString();
-  const code = await vpaProspectOfferCode(env, prow.venue_id);
+  /* opts.cancelled: the come-back (vpbRestartRun prospect_fresh) clears cancelled_at a moment before this, so it says so. */
+  const code = await vpaProspectOfferCode(env, prow.venue_id, { cancelled: !!(opts && opts.cancelled) });
   const rate = vpaOfferRateAt(env, code, atMs);
   const res = await fetch(env.SUPABASE_URL + '/rest/v1/vp_prospects?venue_id=eq.' + encodeURIComponent(prow.venue_id) + '&first_signin_at=is.null', {
     method: 'PATCH', headers: vpaHeaders(env), body: JSON.stringify({ first_signin_at: first, free_month_ends_at: ends, offer_rate: rate }) });
@@ -8484,9 +8485,9 @@ async function vpaProspectStartMonth(env, prow, atMs) {
 }
 /* The price of a card added now, for a prospect row: one not signed in yet is priced from their offer's date. */
 async function vpaProspectPriceNow(env, prow, nowMs) {
-  if (prow && !prow.first_signin_at && !prow.paused_at) return vpaProspectPrice(env, prow, nowMs, await vpaProspectOfferCode(env, prow.venue_id));
+  if (prow && !prow.first_signin_at && !prow.paused_at) return vpaProspectPrice(env, prow, nowMs, await vpaProspectOfferCode(env, prow.venue_id, { cancelled: !!prow.cancelled_at }));
   /* A cancelled free month: its offer's period decides the rate after the month (INBOX 191.4). */
-  if (prow && prow.cancelled_at) return vpaProspectPrice(env, prow, nowMs, undefined, vpaOfferStartDeadlineMs(await vpaProspectOfferCode(env, prow.venue_id)));
+  if (prow && prow.cancelled_at) return vpaProspectPrice(env, prow, nowMs, undefined, vpaOfferStartDeadlineMs(await vpaProspectOfferCode(env, prow.venue_id, { cancelled: true })));
   return vpaProspectPrice(env, prow, nowMs);
 }
 /* POST /account/prospect-start { venue_id }   (the venue's owner or a manager; never HQ View as) */
@@ -10539,10 +10540,11 @@ function vpaOfferSigninWords(code) {
    a resend after the setup's offer ended names this month's). Their offer is the one with the LATEST date among those:
    the newest promise made to them in writing, never less than an email they were sent. A cancelled or failed welcome
    never reached them and does not count. { venue_id: code }; a venue with nothing recorded is left out. */
-async function vpaProspectOfferCodes(env, venueIds) {
+async function vpaProspectOfferCodes(env, venueIds, opts) {
   const out = {};
+  const cx = await vpaProspectCancelledIds(env, venueIds, opts);
   const take = function (vid, code, atIso) {
-    const c = vpaOfferAtRecord(env, code, Date.parse(atIso || ''));
+    const c = cx[vid] ? String(code || '').trim().toUpperCase() : vpaOfferAtRecord(env, code, Date.parse(atIso || ''));
     if (!vid || !c) return;
     const have = out[vid];
     if (!have) { out[vid] = c; return; }
@@ -10572,6 +10574,33 @@ async function vpaProspectOfferCodes(env, venueIds) {
    applied to the record's own time, so it never moves with today's date (a JAN prospect set up on 3 Dec stays JAN after the
    February offer starts). Only ever LATER, never earlier; a code with no date, or a record with no time, is left as it is. The
    1050 data fix rewrites the same rows; this makes the Worker right whether or not it has run, for every row it reads. */
+/* CANCELLED PROSPECTS KEEP THEIR CODE AS RECORDED (side branch queue/process-ready-5b-nocancel-4dec, Dean's money call pending
+   after the Fri 4 Dec release; review 5b S1). The 1050 data fix (1050-FIX-LIVE-paste.sql) moves only prospects with
+   vp_prospects.cancelled_at null ("a cancelled one (the comeback price reads the code: Dean's call)"). This uses the SAME
+   rule: a venue whose prospect row has cancelled_at set is read as recorded (no vpaOfferAtRecord lift), so a December code
+   recorded after 11 Nov stays December and a January come-back pays $3.00, as before the 31 January fix. Plus the two places
+   the Worker itself clears cancelled_at as they come back before any sign-in (vpbRestartRun prospect_fresh): the caller says so
+   (opts.cancelled), and afterwards its venue_restarted audit row (kind prospect_fresh) keeps the reading, so HQ's words agree
+   with the rate that come-back wrote. Not cancelled: the 31 January reading. A read that fails counts as not cancelled (the
+   tip's reading). { venue_id: true }. */
+async function vpaProspectCancelledIds(env, venueIds, opts) {
+  const out = {};
+  ((opts && opts.cancelled) || []).forEach(function (id) { if (id) out[id] = true; });
+  const ids = (venueIds || []).filter(Boolean);
+  for (let i = 0; i < ids.length; i += 100) {
+    const part = ids.slice(i, i + 100);
+    try {
+      (await vpaSelectAll(env, 'vp_prospects', 'venue_id=in.(' + part.map(encodeURIComponent).join(',') + ')&cancelled_at=not.is.null&select=venue_id,cancelled_at&order=venue_id.asc'))
+        .forEach(function (r) { if (r && r.cancelled_at) out[r.venue_id] = true; });
+    } catch (_) {}
+    try {
+      const targets = part.map(function (id) { return '"venue:' + id + '"'; }).join(',');
+      (await vpaSelectAll(env, 'vp_admin_audit', 'action=eq.venue_restarted&target=in.(' + encodeURIComponent(targets) + ')&select=target,detail&order=created_at.asc'))
+        .forEach(function (a) { if (a && a.detail && a.detail.kind === 'prospect_fresh') out[String(a.target || '').replace(/^venue:/, '')] = true; });
+    } catch (_) {}
+  }
+  return out;
+}
 function vpaOfferAtRecord(env, code, atMs) {
   const c = String(code || '').trim().toUpperCase();
   if (!c || !isFinite(atMs)) return c;
@@ -10589,9 +10618,9 @@ async function vpaProspectSigninOfferWords(env, venueId, nowMs) {
     return nowMs <= vpaOfferStartDeadlineMs(code) ? vpaOfferSigninWords(code) : '';
   } catch (_) { return ''; }
 }
-async function vpaProspectOfferCode(env, venueId) {
+async function vpaProspectOfferCode(env, venueId, opts) {
   if (!venueId) return null;
-  return (await vpaProspectOfferCodes(env, [venueId]))[venueId] || null;
+  return (await vpaProspectOfferCodes(env, [venueId], opts && opts.cancelled ? { cancelled: [venueId] } : undefined))[venueId] || null;
 }
 /* WHAT RATE A PROSPECT HAS, OR WILL GET, in HQ's words, on the Worker's clock (Date.now, so the suite can fake it).
      signed in (first_signin_at): the rate written at that first sign-in, never worked out again
@@ -21158,7 +21187,7 @@ async function vpbRestartRun(env, o, venueId, nowMs, json) {
   if (p.kind === 'prospect_fresh') {
     await vpaPatch(env, 'vp_prospects', 'venue_id=eq.' + encodeURIComponent(p.venue.id) + '&first_signin_at=is.null', { cancelled_at: null });
     await vpbRestartSwitchOn(env, o.account.id, p.venue.id, 'prospect_fresh', null);
-    const pr = await vpaProspectStartMonth(env, Object.assign({}, p.prow, { cancelled_at: null }), nowMs);
+    const pr = await vpaProspectStartMonth(env, Object.assign({}, p.prow, { cancelled_at: null }), nowMs, { cancelled: true });
     await vpaInsert(env, 'vp_admin_audit', Object.assign({}, vpbActorFields(o), { action: 'venue_restarted', target: 'venue:' + p.venue.id,
       detail: { name: p.venue.name || null, kind: 'prospect_fresh', actor_user: o.authUserId, left_at: new Date(p.clockMs).toISOString(),
         free_month_ends_at: (pr && pr.free_month_ends_at) || null } }), false).catch(() => {});

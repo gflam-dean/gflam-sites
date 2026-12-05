@@ -465,7 +465,7 @@ var NOV5 = bms(2026, 11, 5, 10, 0), NOV9 = bms(2026, 11, 9, 10, 0), NOV11 = bms(
     vpaOfferAtRecord(ENVA, 'OFFER-DEC-2026', DEC3) === 'OFFER-JAN-2027' && vpaOfferAtRecord(ENVA, 'OFFER-DEC-2026', NaN) === 'OFFER-DEC-2026' &&
     vpaOfferAtRecord(ENVA, 'FOUNDING', DEC3) === 'FOUNDING' && vpaOfferAtRecord(ENVA, '', DEC3) === '',
     [vpaOfferAtRecord(ENVA, 'OFFER-FEB-2027', DEC3), vpaOfferAtRecord(ENVA, 'OFFER-DEC-2026', NOV9), vpaOfferAtRecord(ENVA, 'OFFER-DEC-2026', DEC3)]);
-  var poc = (/async function vpaProspectOfferCodes\(env, venueIds\) \{[\s\S]*?\n\}/.exec(readFile('venueplay-backend/worker/venueplay-api-FULL.js')) || [''])[0];
+  var poc = (/async function vpaProspectOfferCodes\(env, venueIds, opts\) \{[\s\S]*?\n\}/.exec(readFile('venueplay-backend/worker/venueplay-api-FULL.js')) || [''])[0];
   check('1113: both reads ASK for created_at (the setup audit row and the welcome row), and hand it on: the real database returns only the columns asked for (this fake returns them all, so it is read from the code)',
     /select=target,detail,created_at&/.test(poc) && /select=venue_id,status,detail,created_at&/.test(poc) && /a\.detail\.offer_code, a\.created_at\)/.test(poc) && /w\.detail\.offerCode, w\.created_at\)/.test(poc), poc.slice(0, 300));
   check('1113: it never moves with TODAY\'s date: a JAN code recorded 3 Dec read on 8 Jan (February in force) is still JAN',

@@ -327,6 +327,107 @@ async function hq(P, ms) { var r = await withClock(ms, function () { return call
     !E.row().cancelled_at && E.row().first_signin_at === new Date(bne(2026, 11, 20, 10, 0)).toISOString() && E.row().free_month_ends_at === new Date(E_END).toISOString() &&
     re8.body.ends_words === '20 December', [re8.body, E.row()]);
 
+  /* 9. NOCANCEL (side branch queue/process-ready-5b-nocancel-4dec; review 5b S1, Dean's money call pending). The 31 January fix
+     (vpaOfferAtRecord) reads a code recorded after 11 Nov as January. On this branch a CANCELLED prospect (vp_prospects.cancelled_at
+     set: the 1050 SQL's own rule, 1050-FIX-LIVE-paste.sql:58) keeps its code AS RECORDED, the base (c8d5005fa) reading; everyone
+     else gets the 31 January reading. The table: every code x when it was recorded x cancelled or not x the day they come back. */
+  section('9. NOCANCEL: a cancelled prospect keeps its recorded code (the base reading); the rest get the 31 January reading');
+  world(); ENV.VPB_SELF_RESTART = '1';
+  ENV.FOUNDING_CODES = 'OFFER-OCT-2026,OFFER-NOV-2026,OFFER-DEC-2026,OFFER-JAN-2027,OFFER-FEB-2027,OFFER-MAR-2027';
+  var recordAs = function (P, code) { DB.vp_admin_audit.filter(function (a) { return a.action === 'prospect_set_up' && a.target === 'venue:' + P.v.id; })
+    .forEach(function (a) { a.detail = a.detail || {}; a.detail.offer_code = code; }); };
+  var T9 = [['9 Dec', bne(2026, 12, 9, 21, 0)], ['31 Dec', bne(2026, 12, 31, 21, 0)], ['15 Jan', bne(2027, 1, 15, 21, 0)], ['31 Jan', bne(2027, 1, 31, 21, 0)],
+            ['1 Feb', bne(2027, 2, 1, 21, 0)], ['20 Feb', bne(2027, 2, 20, 21, 0)]];
+  /* [stored code, recorded, recorded at, read when NOT cancelled (the 31 January fix), read when CANCELLED (= as recorded, the base)] */
+  var C9 = [['OFFER-OCT-2026', '20 Oct', bne(2026, 10, 20, 10, 0), 'OFFER-NOV-2026', 'OFFER-OCT-2026'],
+            ['OFFER-NOV-2026', '5 Nov', bne(2026, 11, 5, 10, 0), 'OFFER-NOV-2026', 'OFFER-NOV-2026'],
+            ['OFFER-NOV-2026', '12 Nov', bne(2026, 11, 12, 10, 0), 'OFFER-JAN-2027', 'OFFER-NOV-2026'],
+            ['OFFER-DEC-2026', '9 Nov', bne(2026, 11, 9, 10, 0), 'OFFER-DEC-2026', 'OFFER-DEC-2026'],
+            ['OFFER-DEC-2026', '3 Dec', bne(2026, 12, 3, 12, 30), 'OFFER-JAN-2027', 'OFFER-DEC-2026'],
+            ['OFFER-JAN-2027', '3 Dec', bne(2026, 12, 3, 12, 30), 'OFFER-JAN-2027', 'OFFER-JAN-2027'],
+            ['OFFER-FEB-2027', '10 Jan', bne(2027, 1, 10, 10, 0), 'OFFER-FEB-2027', 'OFFER-FEB-2027'],
+            ['OFFER-FEB-2027', '5 Feb', bne(2027, 2, 5, 10, 0), 'OFFER-MAR-2027', 'OFFER-FEB-2027']];
+  var rateBy = function (code, t) { return t <= vpaOfferStartDeadlineMs(code) ? 2.5 : 3; };
+  var wrong9 = [], base9 = [], tbl = [], cells = 0;
+  for (var c9 = 0; c9 < C9.length; c9++) {
+    var K = C9[c9];
+    var P9 = await withClock(K[2], function () { return prospect({ name: 'Nocancel ' + K[0] + ' ' + K[1] + ' Hotel' }); });
+    recordAs(P9, K[0]);
+    var line = [K[0].replace('OFFER-', '') + ' rec ' + K[1]];
+    for (var cx = 0; cx < 2; cx++) {
+      P9.row().cancelled_at = cx ? new Date(K[2] + DAY).toISOString() : null;
+      var read = await vpaProspectOfferCode(ENV, P9.v.id), want = cx ? K[4] : K[3];
+      if (read !== want) wrong9.push([K[0], K[1], cx ? 'cancelled' : 'not', 'read', read, 'want', want]);
+      var rates = [];
+      for (var t9 = 0; t9 < T9.length; t9++) {
+        if (T9[t9][1] < K[2]) { rates.push('-'); continue; }
+        cells++;
+        var pr9 = await vpaProspectPriceNow(ENV, Object.assign({}, P9.row()), T9[t9][1]);
+        rates.push(pr9.rate.toFixed(2));
+        if (pr9.rate !== rateBy(want, T9[t9][1])) wrong9.push([K[0], K[1], cx ? 'cancelled' : 'not', T9[t9][0], pr9.rate]);
+        /* THE BASE PIN: cancelled = exactly what the base Worker gave, the RAW stored code, at every date. */
+        if (cx && (read !== K[0] || pr9.rate !== rateBy(K[0], T9[t9][1]))) base9.push([K[0], K[1], T9[t9][0], read, pr9.rate]);
+      }
+      line.push((cx ? 'CANCELLED ' : 'not cancelled ') + read.replace('OFFER-', '') + ' ' + rates.join(' '));
+    }
+    P9.row().cancelled_at = null;
+    tbl.push(line.join(' | '));
+  }
+  print('    table (dates: ' + T9.map(function (x) { return x[0]; }).join(', ') + '; card added / first sign-in that day, not signed in before):');
+  tbl.forEach(function (l) { print('      ' + l); });
+  check('the table: ' + C9.length + ' codes x recorded dates, cancelled and not, ' + cells + ' price cells: not cancelled reads the offer in force when recorded (the 31 January fix); cancelled reads the code as recorded',
+    wrong9.length === 0 && cells > 60, wrong9.slice(0, 6));
+  check('THE BASE PIN: a cancelled prospect reads its RAW stored code and pays what it did before the 31 January fix, in every cell (DEC recorded 3 Dec, back 15 Jan: $3.00, not $2.50)',
+    base9.length === 0 && wrong9.length === 0, base9.slice(0, 6));
+
+  /* End to end, the two ways a cancelled prospect comes back (review 5b (e) and (f)), each beside a prospect that did not cancel. */
+  var F1 = await withClock(bne(2026, 12, 3, 12, 30), function () { return prospect({ name: 'Nocancel Fresh Comeback Hotel' }); }); recordAs(F1, 'OFFER-DEC-2026');
+  var N1 = await withClock(bne(2026, 12, 3, 12, 30), function () { return prospect({ name: 'Nocancel Stayed Hotel' }); }); recordAs(N1, 'OFFER-DEC-2026');
+  var hqF = await hq(F1, bne(2026, 12, 4, 10, 0)), hqN = await hq(N1, bne(2026, 12, 4, 10, 0));
+  check('before anyone cancels, both read the 31 January fix: HQ says 31 January for both', hqF.offer_signin_by === '31 January' && hqN.offer_signin_by === '31 January', [hqF.offer_signin_by, hqN.offer_signin_by]);
+  await link(F1, bne(2026, 12, 5, 10, 0), 'POST');
+  var hqF2 = await hq(F1, bne(2026, 12, 6, 10, 0));
+  check('(f) cancelled before any sign-in on 5 Dec: off, and HQ now says "31 December" for them (their recorded code, as before the fix)',
+    !!F1.row().cancelled_at && F1.v.status === 'suspended' && hqF2.offer_signin_by === '31 December', [F1.row().cancelled_at, F1.v.status, hqF2.offer_signin_by]);
+  var qF = await withClock(bne(2027, 1, 15, 10, 0), function () { return call('/account/restart-quote', { venue_id: F1.v.id }, AS(F1.login, F1.v.id)); });
+  var rF = await withClock(bne(2027, 1, 15, 10, 0), function () { return call('/account/restart', { venue_id: F1.v.id }, AS(F1.login, F1.v.id)); });
+  check('(f) back on 15 Jan ("Start your free month"): the quote and the rate written are $3.00, as on the base (the plain tip gives $2.50)',
+    qF.body.kind === 'prospect_fresh' && rF.status === 200 && rF.body.kind === 'prospect_fresh' && !F1.row().cancelled_at && F1.row().offer_rate === 3 &&
+    (qF.body.rate === undefined || qF.body.rate === 3), [qF.body.kind, qF.body.rate, rF.status, rF.body.kind, F1.row().offer_rate]);
+  check('(f) after the come-back (cancelled_at cleared) its code still reads as recorded (its venue_restarted prospect_fresh row), so HQ\'s words match the $3.00 it was written',
+    (await vpaProspectOfferCode(ENV, F1.v.id)) === 'OFFER-DEC-2026' && /\$3\.00 a player, first sign-in after 31 December/.test((await hq(F1, bne(2027, 1, 16, 10, 0))).rate_words || ''),
+    [await vpaProspectOfferCode(ENV, F1.v.id), (await hq(F1, bne(2027, 1, 16, 10, 0))).rate_words]);
+  await withClock(bne(2027, 1, 15, 10, 0), function () { return call('/account/prospect-start', { venue_id: N1.v.id }, AS(N1.login, N1.v.id)); });
+  check('CONTROL (did not cancel): the same code recorded the same day, first sign-in 15 Jan: $2.50 (the 31 January fix)', N1.row().offer_rate === 2.5, N1.row().offer_rate);
+
+  var S1 = await withClock(bne(2026, 12, 3, 12, 30), function () { return prospect({ name: 'Nocancel Signed In Comeback Hotel' }); }); recordAs(S1, 'OFFER-DEC-2026');
+  await withClock(bne(2026, 12, 4, 10, 0), function () { return call('/account/prospect-start', { venue_id: S1.v.id }, AS(S1.login, S1.v.id)); });
+  await link(S1, bne(2026, 12, 10, 10, 0), 'POST');
+  await vpaProspectReminderSweep(ENV, vpaFreeMonthEnd(bne(2026, 12, 4, 10, 0)) + 3600000);
+  var coS = await checkoutAt(S1, bne(2027, 1, 15, 10, 0));
+  check('(e) signed in 4 Dec at $2.50, cancelled 10 Dec, off after the month, card added 15 Jan: the standard rate, as on the base (the plain tip: the offer, January\'s period)',
+    S1.row().offer_rate === 2.5 && S1.v.status === 'suspended' && coS.standard && !coS.offer, [S1.row().offer_rate, S1.v.status, coS]);
+  var coS2 = await checkoutAt(S1, bne(2026, 12, 20, 10, 0));
+  check('(e) ... back on 20 Dec, inside its December offer\'s period: still the offer (unchanged)', coS2.offer && !coS2.standard, coS2);
+
+  /* The row in hand decides even when the read of cancelled_at fails (a read that fails otherwise counts as not cancelled). */
+  var D9 = await withClock(bne(2026, 12, 3, 12, 30), function () { return prospect({ name: 'Nocancel Blip Hotel' }); }); recordAs(D9, 'OFFER-DEC-2026');
+  D9.row().cancelled_at = new Date(bne(2026, 12, 5, 10, 0)).toISOString();
+  FAIL['vp_prospects:GET'] = 1;
+  var pb9 = await vpaProspectPriceNow(ENV, Object.assign({}, D9.row()), bne(2027, 1, 15, 10, 0));
+  var sx = Object.assign({}, S1.row());
+  FAIL['vp_prospects:GET'] = 1;
+  var pb10 = await vpaProspectPriceNow(ENV, sx, bne(2027, 1, 15, 10, 0));
+  FAIL['vp_prospects:GET'] = 0;
+  check('the read of cancelled_at fails: a cancelled row in hand (not signed in, and signed in) is still priced on its recorded code: $3.00 on 15 Jan',
+    pb9.rate === 3 && pb10.rate === 3, [pb9, pb10]);
+  D9.row().cancelled_at = null;
+  check('... and the same row not cancelled (resumed, or never cancelled: the SQL\'s rule): the 31 January reading, $2.50 on 15 Jan',
+    (await vpaProspectPriceNow(ENV, Object.assign({}, D9.row()), bne(2027, 1, 15, 10, 0))).rate === 2.5);
+  var F9 = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
+  check('one helper: every read of a prospect\'s code goes through vpaProspectOfferCodes, which asks vpaProspectCancelledIds (the sign-in email, HQ\'s words, the first sign-in, a card)',
+    /const cx = await vpaProspectCancelledIds\(env, venueIds, opts\);/.test(F9) && (F9.match(/vpaOfferAtRecord\(env, code, Date/g) || []).length === 1 && /cx\[vid\] \? String\(code/.test(F9));
+
   print('');
   if (bad) throw new Error('trial cancel: ' + bad + ' of ' + ran + ' failed');
   print('ALL ' + ran + ' CHECKS PASSED');
