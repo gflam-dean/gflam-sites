@@ -1328,7 +1328,7 @@
   "counted_by": "lines"
  },
  "tools/test-musical-phone.js": {
-  "checks": 59,
+  "checks": 88,
   "counted_by": "lines"
  },
  "tools/test-musical-print.js": {

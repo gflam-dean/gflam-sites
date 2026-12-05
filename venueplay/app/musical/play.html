@@ -733,11 +733,21 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
   }
   var END_LEAVE_MS=20000, _endLeaveT=null;   // after End game, the won/lost screen stays this long, then the lobby
   function show(which){ for(var i=0;i<VIEWS.length;i++){ $(VIEWS[i]).classList.toggle("hidden", VIEWS[i]!==which); } frame(which); if(which==="vCard") sizeNowStart(); }
+  /* NO PRIZE IS NO PRIZE ON THE PHONE TOO (Jobs row 1141 follow-up, 5 Dec 2026): the console creates the game on the Worker
+     with the box as typed, so a round the setup wizard set for no prize is stored as "No prize this round", and a phone that
+     joins late or reloads read it back and showed "One line across for No prize this round". The same rule, word for word, as
+     the walls and consoles (musical/screen.html shownPrize, musical/host.html wallPrize, tv.html shownPrize, app/index.html
+     wallPrize): trim, squeeze the spaces, lower case; "", "the prize", "no prize" or "no prize this round" comes back "";
+     anything else comes back exactly as typed. Every place the phone takes in or shows a prize asks it. */
+  function noPrize(p){
+    var s=(typeof p==="string") ? p : "", t=s.trim().replace(/\s+/g," ").toLowerCase();
+    return (!t || t==="the prize" || t==="no prize" || t==="no prize this round") ? "" : s;
+  }
   /* ROW TWO OF THE HEADER: the pattern pill and the prize, on the lobby, the code-known join steps and the card;
      never on the code step (no venue yet) and never after the game (Dean, 3 Nov 2026). */
   function paintRow2(on){
     var r=$("hdr2"); if(!r) return;
-    var pz=String(P.prize||"").trim(); if(pz.toLowerCase()==="the prize") pz="";
+    var pz=noPrize(P.prize).trim();
     $("hdrPat").textContent=PATTERN_NAMES[P.pattern]||"One line across";
     $("hdrPrize").textContent=pz;
     r.hidden=!on;
@@ -755,7 +765,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
        is over and there is nothing to do until the host starts another. One tap,
        asked once per game, and it never blocks the screen if the Worker is away. */
     if(P.won){
-      $("wonPrize").textContent=P.prize; $("wonCard").textContent="#"+P.cardNo;   // the card number, so the host can check it (two games at once)
+      $("wonPrize").textContent=noPrize(P.prize); $("wonCard").textContent="#"+P.cardNo;   // the card number, so the host can check it (two games at once)
       // Two people got there on the same song: say so, so nobody is surprised at the host.
       $("wonSub").textContent = P.split ? "You share this one. Show your card to the host to claim." : "Show your card to the host to claim";
       /* THE WINNER CHECK PIN (Dean, 4 Nov 2026) beside the card number, from the Worker for THIS game.
@@ -766,8 +776,8 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
     }
     if(P.ended){
       /* "Not this time. Ann won the meat tray." (the prize as the host typed it); no prize set: "took this one." */
-      var pz=String(P.prize||"").trim(), lw=$("lostWhat");
-      if(lw) lw.textContent = (pz && pz.toLowerCase()!=="the prize") ? ("won the "+pz.charAt(0).toLowerCase()+pz.slice(1)+".") : "took this one.";
+      var pz=noPrize(P.prize).trim(), lw=$("lostWhat");
+      if(lw) lw.textContent = pz ? ("won the "+pz.charAt(0).toLowerCase()+pz.slice(1)+".") : "took this one.";
       if(P.noWinner){ $("lostName").textContent="That game is over."; if(lw) lw.textContent="Nobody called a winning card this time."; }
       show("vLost"); askHowItWent("vLost"); return;
     }
@@ -779,7 +789,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
     var tn=$("vpTonight"), inb=$("waitIn"), useT=!!(tn && inb && typeof VPTonight==="object");
     if(tn && inb){ tn.classList.toggle("hidden", !useT); inb.classList.toggle("hidden", useT); }
     if(useT && P.week===undefined && !P.weekAsked){ P.weekAsked=true; loadJoinInfo(); }   // a phone already in never asked: the week and the ad
-    if(useT) VPTonight.lobby(tn, { name:P.name, me:"musical", prize:(P.prize && P.prize!=="the prize") ? P.prize : "", week:P.week, nights:P.nights, games:P.games, events:P.events });
+    if(useT) VPTonight.lobby(tn, { name:P.name, me:"musical", prize:noPrize(P.prize), week:P.week, nights:P.nights, games:P.games, events:P.events });
     show("vWait");
   }
 
@@ -980,8 +990,8 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
      as well, so both live here and the strip flashes when the host carries the game on. */
   function prizeText(){
     var pat=PATTERN_NAMES[P.pattern]||P.pattern||"One line across";
-    var pz=(P.prize||"").trim();
-    if(!pz || pz.toLowerCase()==="the prize") return esc(pat)+" wins this round";
+    var pz=noPrize(P.prize).trim();
+    if(!pz) return esc(pat)+" wins this round";
     return esc(pat)+" for <b>"+esc(pz)+"</b>";
   }
   function renderPrizeStrip(){ var el=$("prizeStrip"); if(el) el.innerHTML=prizeText(); }
@@ -1266,7 +1276,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
     if(g && g.format==="musical_bingo"){
       if(g.game_id) P.gameId=g.game_id;
       if(g.pattern) P.pattern=PAT_FROM_WORKER[g.pattern]||P.pattern;
-      if(typeof g.prize==="string" && g.prize) P.prize=g.prize;
+      if(typeof g.prize==="string" && g.prize) P.prize=noPrize(g.prize);
       if(typeof g.auto_daub==="boolean") P.autoDaub=g.auto_daub;
       if(g.played_songs){
         P.played=g.played_songs.map(function(x){ return x.title; });
@@ -1491,7 +1501,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
     if(m.t==="mode"){ return; }
     if(m.t==="state"){
       if(m.pattern) P.pattern=m.pattern;
-      if(typeof m.prize==="string") P.prize=m.prize;
+      if(typeof m.prize==="string") P.prize=noPrize(m.prize);
       if(typeof m.autoDaub==="boolean") P.autoDaub=m.autoDaub;
       if(m.game_id) P.gameId=m.game_id;
       P.played=m.played||[]; P.playedIds=m.played_ids||[]; P.active=!!m.active;
@@ -1502,7 +1512,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
       if(_endLeaveT){ clearTimeout(_endLeaveT); _endLeaveT=null; }
       hideBingoNote();   // a new game: last game's answer goes
       if(m.pattern) P.pattern=m.pattern;
-      if(typeof m.prize==="string") P.prize=m.prize;
+      if(typeof m.prize==="string") P.prize=noPrize(m.prize);
       if(typeof m.autoDaub==="boolean") P.autoDaub=m.autoDaub;
       if(m.game_id) P.gameId=m.game_id;
       // a fresh round: clear the old card and pull the new one from the Worker
@@ -1544,7 +1554,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
     }
     else if(m.t==="carryon"){   // progressive round: same card, new pattern + prize, everyone plays on
       if(m.pattern) P.pattern=m.pattern;
-      if(typeof m.prize==="string") P.prize=m.prize;
+      if(typeof m.prize==="string") P.prize=noPrize(m.prize);
       if(m.played) P.played=m.played;
       if(m.played_ids) P.playedIds=m.played_ids;
       P.won=false; P.ended=false; P.claimPending=false; P.active=true; P.split=false;
