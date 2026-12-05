@@ -41,6 +41,9 @@ OUT = os.path.join(TMP, 'look-data')
 REG = os.path.join(TMP, 'look-codes.json')
 DEC15 = calendar.timegm((2026, 12, 15, 2, 0, 0))      # fixed clocks, never today's
 DEC3 = calendar.timegm((2026, 12, 3, 2, 0, 0))
+# 1 Jan 2027 duty (row 659): the December row is marked ended, so publishing moved to a January clock (before the 10th:
+# January's own row). Move it on again when 'jan' is marked ended (1 Feb 2027).
+JAN3 = calendar.timegm((2027, 1, 3, 2, 0, 0))
 
 
 def prospect(name, photos, n=6, social=True, prospect_extra=None, sizes=None, exif_at=None, missing_at=None):
@@ -76,7 +79,7 @@ def manifest(code):
     return json.load(io.open(os.path.join(OUT, code, 'look.json')))
 
 
-pub = lambda f, **k: lp.publish(f, out=OUT, register=REG, now=k.pop('now', DEC3), **k)
+pub = lambda f, **k: lp.publish(f, out=OUT, register=REG, now=k.pop('now', JAN3), **k)
 
 # ---- the code
 c1, c2 = lp.new_code(), lp.new_code()
@@ -92,7 +95,7 @@ ok('3 real photos of 6: their slides go up', r['mode'] == 'slides' and r['slides
 ok('the link is venueplay.com.au/look/<code>', r['url'] == 'https://venueplay.com.au/look/' + r['code'], r['url'])
 ok('the slides are renamed 01.jpg.. beside look.json, nothing else', files(r['code']) == ['01.jpg', '02.jpg', '03.jpg', '04.jpg', '05.jpg', '06.jpg', '07.jpg', 'look.json'], files(r['code']))
 m = manifest(r['code'])
-ok('look.json says the venue, the mode, the offer and the slides', m['v'] == 1 and m['venue'] == 'The Good Arms' and m['mode'] == 'slides' and m['offer'] == 'dec', m)
+ok('look.json says the venue, the mode, the offer and the slides', m['v'] == 1 and m['venue'] == 'The Good Arms' and m['mode'] == 'slides' and m['offer'] == 'jan', m)
 ok('each slide says whether it carries a real photo, and which is the social one',
    [s['photo'] for s in m['slides']] == [True, True, True, False, False, False, False] and m['slides'][-1]['social'] is True)
 blob = json.dumps(m)
@@ -140,7 +143,11 @@ except lp.Refused:
     ok('an unknown offer month is refused', True)
 ok('default offer: the month the campaigns link (December before the 10th)', lp.default_offer(DEC3) == 'dec', lp.default_offer(DEC3))
 ok('...and next month from the rollover\'s switch day (the 10th)', lp.default_offer(DEC15) == 'jan', lp.default_offer(DEC15))
-ok('an explicit --offer wins', pub(prospect('The Dec Arms', photos=3), offer='dec')['offer'] == 'dec')
+ok('an explicit --offer wins', pub(prospect('The Feb Arms', photos=3), offer='feb')['offer'] == 'feb')
+try:
+    pub(prospect('The Dec Arms', photos=3), offer='dec'); ok('December (marked ended, 1 Jan 2027) is refused like October', False)
+except lp.Refused:
+    ok('December (marked ended, 1 Jan 2027) is refused like October', True)
 
 # ---- dry run and remove
 dr = prospect('The Dry Arms', photos=3)

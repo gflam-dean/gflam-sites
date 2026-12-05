@@ -324,7 +324,9 @@ bare = os.path.join(TMP, 'bare')
 os.makedirs(os.path.join(bare, 'venueplay-backend', 'worker'))
 os.makedirs(os.path.join(bare, 'venueplay', 'app'))
 # (vp-offer.js without its inForce, as on a tree before row 1050, so the forDate + SERVES path is the one proven)
-open(os.path.join(bare, 'venueplay', 'app', 'vp-offer.js'), 'w').write(open(os.path.join(ROOT, 'venueplay', 'app', 'vp-offer.js')).read().replace('inForce: inForce, ', ''))
+# (and with December not yet marked ended, as on 3 Dec 2026: the 1 Jan 2027 mark, row 659, leaves SERVES only /offer-dec to
+# serve, so this copy un-marks it to keep the forDate + SERVES path proven at 3 Dec)
+open(os.path.join(bare, 'venueplay', 'app', 'vp-offer.js'), 'w').write(open(os.path.join(ROOT, 'venueplay', 'app', 'vp-offer.js')).read().replace('inForce: inForce, ', '').replace("month: 'December', ended: true }", "month: 'December' }"))
 open(os.path.join(bare, 'venueplay-backend', 'worker', 'venueplay-api-FULL.js'), 'w').write('var nothing_here = 1;\n')
 code, d, text = run_on(smc.parse_when('2026-12-03'), tree=bare)
 check('a Worker with no offer in force of its own: vp-offer.js decides, and on 3 Dec 2026 its SERVES map makes December the JANUARY offer',

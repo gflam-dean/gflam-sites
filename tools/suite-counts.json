@@ -472,7 +472,7 @@
   "counted_by": "lines"
  },
  "tools/look-publish.test.py": {
-  "checks": 33,
+  "checks": 34,
   "counted_by": "lines"
  },
  "tools/migrations-parse.test.py": {
@@ -2476,7 +2476,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/app/look-page.test.js": {
-  "checks": 58,
+  "checks": 59,
   "counted_by": "lines"
  },
  "venueplay-backend/app/members/draw-again.test.js": {
@@ -2832,7 +2832,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/signup-source.test.js": {
-  "checks": 49,
+  "checks": 51,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/slug-ladder.test.js": {
