@@ -6934,25 +6934,33 @@ const VPA_DEAN_SIGNOFF_RE = /\n\nCheers,\nDean(?: Tindale)?\nvenueplay\nvenuepla
 function vpaDeanNorm(s) { return String(s || '').replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, ' ').trim(); }
 function vpaDeanEsc(x) { return x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 function vpaDeanPlain(x) { return String(x).normalize('NFKC').replace(/[\u0430\u0410\u0391\u03b1]/g, 'a').replace(/[\u0435\u0415\u0395\u03b5]/g, 'e').replace(/[\u0501]/g, 'd').replace(/[\u039d]/g, 'N'); }
+/* Tue 15 (review-process-merged-6-4dec S1): full-width Latin letters and digits (U+FF21-FF3A, U+FF41-FF5A, U+FF10-FF19) read as the
+   plain ones in HQ's venue name, the contact name, the sent venue, the words and the subject, so a full-width "Ｄｅａｎ" is judged
+   exactly like the plain "Dean" (the Mac's wide_fold, prospect_process.py, the same 62 characters, 1:1). JUDGEMENT ONLY: the words
+   sent are never changed. */
+function vpaDeanWide(x) { return String(x || '').replace(/[\uff10-\uff19\uff21-\uff3a\uff41-\uff5a]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)); }
 function vpaDeanVenueNames(p, sent) {
-  const full = vpaDeanNorm(p && p.name), short = vpaDeanNorm(sent);
+  const full = vpaDeanNorm(vpaDeanWide(p && p.name)), short = vpaDeanNorm(vpaDeanWide(sent));
   const more = (x) => /[a-z0-9]/i.test(x.replace(/\bdean\b/ig, ''));
   const out = [];
   if (full && more(full)) out.push(full);
-  if (short && more(short) && full && new RegExp('(^|[^a-z0-9])' + vpaDeanEsc(short.toLowerCase()) + '(?![a-z0-9])').test(full.toLowerCase())) out.push(short);
+  /* review-tue15-dean-fold-4dec MUST: a whole phrase in the folded name OR in HQ's raw name, so a full-width letter or digit glued to
+     the short name ("Dean Street Hotel２") never makes the guard stricter than before the fold. */
+  const phrase = (sh, fu) => new RegExp('(^|[^a-z0-9])' + vpaDeanEsc(sh.toLowerCase()) + '(?![a-z0-9])').test(fu.toLowerCase());
+  if (short && more(short) && full && (phrase(short, full) || phrase(vpaDeanNorm(sent), vpaDeanNorm(p && p.name)))) out.push(short);
   return out.sort((a, b) => b.length - a.length);
 }
 function vpaDeanGreetingNames(p) {
-  const w = vpaDeanNorm(p && p.contact_name).toLowerCase().split(' ').filter(Boolean);
+  const w = vpaDeanNorm(vpaDeanWide(p && p.contact_name)).toLowerCase().split(' ').filter(Boolean);
   const out = [];
   for (let i = 1; i <= Math.min(3, w.length); i++) out.push(w.slice(0, i).join(' '));
   return out;
 }
 function vpaDeanInStaffVoice(text, subject, p, sentVenue) {
-  let t = String(text || '').replace(/[\u2018\u2019]/g, "'");
+  let t = vpaDeanWide(text).replace(/[\u2018\u2019]/g, "'");
   const g = /^Hi ([^\n,]{1,60}),/.exec(t);
   if (g && vpaDeanGreetingNames(p).indexOf(vpaDeanNorm(g[1]).toLowerCase()) !== -1) t = t.slice(g[0].length);
-  let s = vpaDeanNorm(subject);
+  let s = vpaDeanNorm(vpaDeanWide(subject));
   vpaDeanVenueNames(p, sentVenue).forEach((n) => {
     const re = new RegExp('(^|[^A-Za-z0-9])' + vpaDeanEsc(n).replace(/ /g, '[ \\t]+') + '(?![A-Za-z0-9])', 'gi');
     t = t.replace(re, '$1'); s = s.replace(re, '$1');
@@ -16950,7 +16958,7 @@ async function vpaReactivateOnPayment(env, customerId, paidInvoice) {
    accounts still said card_on_file (reports/billing-reconcile-26nov.md). The venues were handled correctly
    (vpaEndAfterLastNight); only this label was missing.
 
-   WHAT IT DOES: sets status 'cancelled' on the ONE account whose stripe_subscription_id IS the subscription in the event
+   WHAT IT DOES: sets status 'cancelled' (or 'ended_unpaid' after a failed card, below) on the ONE account whose stripe_subscription_id IS the subscription in the event
    and whose status is still 'card_on_file' or 'active'. It touches nothing else: stripe_subscription_id and
    stripe_customer_id stay (vpaProspectSignedUp, the billing page and the restart quote read them, so a cancelled account
    is still a customer and never turns into a prospect), no venue is changed (a venue's status is what stops a game),
@@ -16969,7 +16977,9 @@ async function vpaReactivateOnPayment(env, customerId, paidInvoice) {
    cancel (cancel_at_period_end), the label is 'ended_unpaid', the same test vpaEndAfterLastNight uses for its failed-card
    stamp. Every reader treats it exactly as it treated 'cancelled' (nothing compares founding.status to 'cancelled'; the
    spot counter, the takeover list and the card tests only look for card_on_file/active/comp), and a restart writes
-   card_on_file again either way. Only the record changes: it now says what really happened. */
+   card_on_file again either way. Only the record changes: it now says what really happened. The audit row keeps its action
+   name 'account_status_cancelled' for BOTH words (the rows already written, the HQ audit list and the tests read that name);
+   detail.to says which word was written. */
 async function vpaMarkAccountCancelled(env, sub, eventId) {
   const subId = sub && typeof sub.id === 'string' ? sub.id : '';
   if (!subId) return;
