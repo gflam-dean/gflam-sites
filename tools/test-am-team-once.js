@@ -302,6 +302,8 @@ async function run(sweep, n, who, mode, failTeam, between) {
   check('Dean is the manager but the team cannot be read: the fallback is the setup\'s sender (Kayla), signed Kayla, NEVER Dean',
     fd.n === 4 && fd.froms.every(function (f) { return f === at('Kayla'); }) && onePerson(fd), [fd.froms, fd.signs]);
 
-  print('');
-  if (bad === 0) print('ALL ' + ran + ' CHECKS PASSED'); else print(ran + ' checks, ' + bad + ' failed');
+  print(''); print(ran + ' checks, ' + bad + ' failed');
+  /* 5 Dec 2026: "N checks, 0 failed" is not a line the ONE pass judge reads (tools/passwording.py), so prove-checks called this
+     suite red even unbroken and every row on it was "proven" whatever it broke. The house line, last, only on a clean run. */
+  if (!bad) print('ALL ' + ran + ' CHECKS PASSED');
 })().catch(function (e) { print('FAIL crashed: ' + e + '\n' + (e && e.stack)); });
