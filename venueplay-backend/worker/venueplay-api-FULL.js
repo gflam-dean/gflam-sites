@@ -499,6 +499,8 @@ export default {
       if (request.method === 'POST' && path === '/admin/help/list')        return await helpAdminList(request, env, json);
       if (request.method === 'POST' && path === '/admin/help/count')       return await helpAdminCount(request, env, json);
       if (request.method === 'POST' && path === '/admin/help/get')         return await helpAdminGet(request, env, json);
+      // Row 208 (5 Dec 2026): the venue, history and TV beside a ticket. Read only.
+      if (request.method === 'POST' && path === '/admin/help/ticket-context') return await helpAdminTicketContext(request, env, json);
       if (request.method === 'POST' && path === '/admin/help/update')      return await helpAdminUpdate(request, env, json);
       if (request.method === 'POST' && path === '/admin/help/note')        return await helpAdminNote(request, env, json);
       if (request.method === 'POST' && path === '/admin/help/block')       return await helpAdminBlock(request, env, json);
@@ -29028,6 +29030,200 @@ async function helpAdminGet(request, env, json) {
   return json({ ticket: t, notes: notes, venue_name: (v && v[0] && v[0].name) || '', venue_slug: (v && v[0] && v[0].slug) || '' });
 }
 
+
+/* ---- THE TICKET'S CONTEXT, BESIDE IT IN HQ (Jobs row 208, 5 Dec 2026) ----
+   POST /admin/help/ticket-context {id} -> { ok, context: { match, venue, possible, tv, history } }. HQ help desk roles only
+   (helpAdmin, as every /admin/help/ route). READ ONLY: no write of any kind (not even the "Opened by" note /admin/help/get makes).
+   WHICH VENUE: the venue ON the ticket when it has one ('ticket'). Otherwise the sender's WHOLE email address (never a domain:
+   two people at one pub group are not one venue, helpKnownVenueSender's rule) as a venue account's contact, invoice or
+   unconfirmed address, a marketing login's notify address or a prospect's address; then their mobile (last nine digits, exact)
+   as a venue account's or a prospect's. Exactly ONE venue = a match. Two or more = 'several' with their names: NEVER picked for
+   HQ. None = 'none'. A lookup that fails = 'failed' (fail closed: a source we could not read might have named a second venue).
+   PartyPlay tickets and our own addresses are never matched to a venue.
+   WHAT IS SHOWN: only what HQ > Venues already shows staff (name, state, status, billing kind, plan cap, created) plus, for
+   owner and accounts only (the roles the Worker already gives them to), the account manager and, with the host plan on, the
+   host. Never a card, a Stripe id, an email or a mobile from the account. TV: vp_venues.screen_seen_at (the 25 s heartbeat,
+   as "Their TV" in the page). HISTORY: their last five other tickets (same address, or the matched venue) and the last five
+   things we sent them: help desk replies on those tickets and sign-in link texts to the matched venue. Every read is capped. */
+const HELP_CTX_TV_OLD_DAYS = 30;
+const HELP_CTX_DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const HELP_CTX_MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/* Brisbane, worked out by hand at UTC+10 (Queensland has no daylight saving). */
+function helpCtxBne(ms) {
+  const d = new Date(ms + 10 * 3600000), h = d.getUTCHours(), m = d.getUTCMinutes();
+  return (h % 12 || 12) + ':' + (m < 10 ? '0' : '') + m + ' ' + (h < 12 ? 'am' : 'pm') + ' ' + HELP_CTX_DOW[d.getUTCDay()] + ' ' + d.getUTCDate() + ' ' + HELP_CTX_MON[d.getUTCMonth()] + ' ' + d.getUTCFullYear();
+}
+/* The page's own "Their TV" steps: under 2 min "just now" (heartbeat 25 s; HQ's "Screen ok" is within 2 minutes). */
+function helpCtxAgo(ms, now) {
+  const m = Math.floor((now - ms) / 60000);
+  if (m < 2) return 'just now'; if (m < 60) return m + ' min ago';
+  const h = Math.floor(m / 60); if (h < 24) return h + ' h ago';
+  const d = Math.floor(h / 24); return d + (d === 1 ? ' day ago' : ' days ago');
+}
+function helpCtxTv(seen, now) {
+  const ms = Date.parse(seen);
+  if (seen == null || seen === '' || isNaN(ms)) return { never: true, at: '', ago: '', old: false };
+  return { never: false, at: helpCtxBne(ms), ago: helpCtxAgo(ms, now), old: now - ms > HELP_CTX_TV_OLD_DAYS * 86400000 };
+}
+function helpCtxStatus(v) {
+  if (v.status === 'active') return 'Active';
+  const r = String(v.suspended_reason || '');
+  if (r === 'archived' || r === 'archived_cancelling') return 'Archived';
+  if (r === 'nonpayment') return 'Paused, bill owing';
+  if (r === 'ended') return 'Ended';
+  return v.status === 'suspended' ? 'Paused' : 'Unknown';
+}
+/* A read that MUST answer: a refusal, a throw or a non-list throws (vpaSelect alone answers [] on a refusal). */
+async function helpCtxRead(env, table, query) {
+  const rows = await vpaSelect(env, table, query, true);
+  if (!Array.isArray(rows)) throw new Error('read ' + table + ': not a list');
+  return rows;
+}
+function helpCtxNine(s) { const d = String(s || '').replace(/\D/g, ''); return d.length >= 9 ? d.slice(-9) : ''; }
+/* NO ADDRESS LEAVES THIS ROUTE (review of row 208, 5 Dec). Every free-text word it returns (a venue, group or host name, an
+   account manager, a ticket subject, who sent something) goes through helpCtxClean: any word holding an @ (or a full-width
+   one), and the spelt-out "x [at] y [dot] z" / "x at y dot z" forms, become "(address hidden)". helpCtxWho also keeps only
+   the name before " (from " (the reply writer stores "Name (from <our address> to <their address>)"); empty = "staff". */
+const HELP_CTX_ADDR = [
+  /[^\s<>()\[\]{},;:"']*[@\uFF20\uFE6B][^\s<>()\[\]{},;:"']*/g,
+  /[\w.+-]+\s*[\[({<]\s*at\s*[\])}>]\s*[\w-]+(?:\s*(?:[\[({<]\s*dot\s*[\])}>]|\s+dot\s+|\.)\s*[\w-]+)*/gi,
+  /[\w.+-]+\s+at\s+[\w-]+(?:\s*(?:[\[({<]\s*dot\s*[\])}>]|\s+dot\s+)\s*[\w-]+|\.[a-z]{2,}\b)+/gi,
+];
+function helpCtxClean(s, empty) {
+  let out = String(s == null ? '' : s);
+  HELP_CTX_ADDR.forEach((re) => { out = out.replace(re, '(address hidden)'); });
+  out = out.replace(/\s+/g, ' ').trim();
+  return out || (empty || '');
+}
+function helpCtxWho(s) { const r = String(s == null ? '' : s), i = r.indexOf(' (from '); return helpCtxClean(i >= 0 ? r.slice(0, i) : r, 'staff'); }
+/* HOW THE VENUE WAS FOUND, in honest words (review of row 208): what they typed is said to be unchecked. */
+function helpCtxHow(t, match) {
+  if (match === 'email') return t.channel === 'email' ? 'Matched by the address they emailed from.' : 'Matched by the email address they typed. Not checked.';
+  if (match === 'mobile') return 'Matched by the mobile they gave. Not checked.';
+  if (match !== 'ticket') return '';
+  const by = { room: 'They typed this game\'s code. Not checked.', code: 'They typed this venue\'s code. Not checked.', name: 'They typed this venue\'s name. Not checked.' }[t.venue_matched_by];
+  if (by) return by;
+  if (t.channel === 'venue_form') return 'Sent from the venue\'s own sign-in.';
+  if (t.channel === 'phone' || t.channel === 'manual') return 'Set by HQ on this ticket.';
+  if (t.channel === 'email') return 'Linked to a prospect by their email address or domain. Not checked.';
+  return 'From their form. Not checked.';
+}
+/* -> { match, ids } with ids the distinct venue ids the sender's address or mobile names. Throws if a source cannot be read. */
+async function helpCtxMatch(env, t) {
+  if (t.venue_id && HELP_UUID.test(String(t.venue_id))) return { match: 'ticket', ids: [String(t.venue_id).toLowerCase()] };
+  if (t.brand === 'partyplay') return { match: 'none', ids: [] };
+  const ids = [], add = (id) => { id = String(id || '').toLowerCase(); if (HELP_UUID.test(id) && ids.indexOf(id) < 0) ids.push(id); };
+  const addr = String(t.contact_email || '').trim().toLowerCase();
+  let how = '';
+  if (HELP_EMAIL_RE.test(addr) && !helpOnDomain(helpDomainOf(addr), HELP_OWN_DOMAINS)) {
+    const ei = vpaEmailIs(addr), aq = 'ilike.' + vpaPgq(addr.replace(/[*%\\]/g, '_'));
+    const same = (v) => String(v || '').trim().toLowerCase() === addr;
+    const acc = (await helpCtxRead(env, 'venueplay_founding', 'or=' + encodeURIComponent('(contact_email.' + aq + ',invoice_email.' + aq + ',unverified_email.' + aq + ')') +
+      '&select=id,contact_email,invoice_email,unverified_email&order=id.asc&limit=6'))
+      .filter((r) => same(r.contact_email) || same(r.invoice_email) || same(r.unverified_email));
+    if (acc.length) (await helpCtxRead(env, 'vp_venues', 'founding_id=in.(' + acc.map((r) => encodeURIComponent(r.id)).join(',') + ')&select=id&order=id.asc&limit=6')).forEach((v) => add(v.id));
+    (await helpCtxRead(env, 'vp_venue_staff', 'notify_email=' + ei + '&select=venue_id,notify_email&order=venue_id.asc&limit=6')).filter((r) => same(r.notify_email)).forEach((r) => add(r.venue_id));
+    (await helpCtxRead(env, 'vp_prospects', 'email=' + ei + '&select=venue_id,email&order=venue_id.asc&limit=6')).filter((r) => same(r.email)).forEach((r) => add(r.venue_id));
+    if (ids.length) how = 'email';
+  }
+  const e164 = helpPhoneE164(t.contact_phone), nine = /^\+61\d{9}$/.test(String(e164 || '')) ? helpCtxNine(e164) : '';
+  if (nine) {
+    const n0 = ids.length, pat = encodeURIComponent('*' + nine.split('').join('*'));
+    const acc = (await helpCtxRead(env, 'venueplay_founding', 'mobile=ilike.' + pat + '&select=id,mobile&order=id.asc&limit=6')).filter((r) => helpCtxNine(r.mobile) === nine);
+    if (acc.length) (await helpCtxRead(env, 'vp_venues', 'founding_id=in.(' + acc.map((r) => encodeURIComponent(r.id)).join(',') + ')&select=id&order=id.asc&limit=6')).forEach((v) => add(v.id));
+    (await helpCtxRead(env, 'vp_prospects', 'phone=ilike.' + pat + '&select=venue_id,phone&order=venue_id.asc&limit=6')).filter((r) => helpCtxNine(r.phone) === nine).forEach((r) => add(r.venue_id));
+    if (ids.length > n0 && !how) how = 'mobile';
+  }
+  if (!ids.length) return { match: 'none', ids: [] };
+  return { match: ids.length === 1 ? how : 'several', ids: ids };
+}
+async function helpAdminTicketContext(request, env, json, nowMs) {
+  const g = await helpAdmin(request, env, json); if (g.res) return g.res;
+  if (!HELP_UUID.test(String(g.body.id || ''))) return json({ error: 'That is not a ticket.' }, 400);
+  const now = nowMs == null ? Date.now() : nowMs;
+  const t = await helpFindTicket(env, g.body.id);
+  if (!t) return json({ error: 'That ticket is not there any more.' }, 404);
+  const seeMore = g.admin.role === 'owner' || g.admin.role === 'accounts';
+  const ctx = { match: 'none', how: '', venue: null, possible: [], tv: null, history: null };
+  let m;
+  try { m = await helpCtxMatch(env, t); } catch (e) { m = { match: 'failed', ids: [] }; }
+  ctx.match = m.match;
+  try {
+    if (m.match === 'several') {
+      const vs = await helpCtxRead(env, 'vp_venues', 'id=in.(' + m.ids.slice(0, 5).map(encodeURIComponent).join(',') + ')&select=id,name,au_state&order=name.asc,id.asc&limit=5');
+      ctx.possible = vs.map((v) => ({ name: helpCtxClean(v.name, 'a venue'), state: v.au_state || null }));
+    } else if (m.ids.length === 1) {
+      const v = (await helpCtxRead(env, 'vp_venues', 'id=eq.' + encodeURIComponent(m.ids[0]) +
+        '&select=id,name,au_state,status,suspended_reason,created_at,founding_id,group_id,max_players,included_players,screen_seen_at&limit=1'))[0];
+      if (!v) ctx.match = 'none';
+      else {
+        let billing = 'Independent';
+        if (v.group_id && HELP_UUID.test(String(v.group_id))) {
+          const gr = await helpCtxRead(env, 'vp_venue_groups', 'id=eq.' + encodeURIComponent(v.group_id) + '&select=name&limit=1');
+          billing = 'Group: ' + helpCtxClean(gr[0] && gr[0].name, 'a group');
+        } else if (v.founding_id && HELP_UUID.test(String(v.founding_id))) {
+          const sib = await helpCtxRead(env, 'vp_venues', 'founding_id=eq.' + encodeURIComponent(v.founding_id) + '&select=id&limit=51');
+          if (sib.length > 1) billing = 'One account, ' + (sib.length > 50 ? 'over 50' : sib.length) + ' venues';
+        }
+        const pros = await helpCtxRead(env, 'vp_prospects', 'venue_id=eq.' + encodeURIComponent(v.id) + '&select=venue_id&limit=1');
+        const cap = v.max_players != null ? v.max_players : (v.included_players != null ? v.included_players : null);
+        ctx.venue = { name: helpCtxClean(v.name, 'a venue'), state: v.au_state || null, status: helpCtxStatus(v), prospect: pros.length > 0,
+          billing: billing, plan_cap: cap, since: v.created_at || null };
+        if (seeMore) {
+          ctx.venue.account_manager = null;
+          try {
+            const tm = await vpaAmTeam(env);
+            if (tm.ok) { const ch = await vpaAmChoices(env, tm, [v.id]); const c = ch.venues[String(v.id).toLowerCase()]; ctx.venue.account_manager = c && c.display_name ? helpCtxWho(c.display_name) : null; }
+          } catch (e) { ctx.venue.account_manager = null; }
+          if (vphOn(env)) {
+            ctx.venue.host = null;
+            try {
+              const hv = await helpCtxRead(env, 'vp_host_venues', 'venue_id=eq.' + encodeURIComponent(v.id) + '&status=eq.active&select=host_id&order=started_at.desc&limit=1');
+              if (hv[0] && HELP_UUID.test(String(hv[0].host_id))) {
+                const ha = await helpCtxRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(hv[0].host_id) + '&select=trading_name&limit=1');
+                ctx.venue.host = (ha[0] && ha[0].trading_name) ? helpCtxClean(ha[0].trading_name, 'a host') : null;
+              }
+            } catch (e) { ctx.venue.host = null; }
+          }
+        }
+        ctx.tv = helpCtxTv(v.screen_seen_at, now);
+      }
+    }
+  } catch (e) { ctx.match = 'failed'; ctx.venue = null; ctx.possible = []; ctx.tv = null; }
+  ctx.how = ctx.venue ? helpCtxHow(t, ctx.match) : '';
+  /* HISTORY: never written to; a failed read leaves it null and the page says nothing. */
+  try {
+    const addr = String(t.contact_email || '').trim().toLowerCase();
+    const vid = ctx.venue && m.ids.length === 1 ? m.ids[0] : '';
+    const ors = [];
+    if (HELP_EMAIL_RE.test(addr)) ors.push('contact_email.ilike.' + vpaPgq(addr.replace(/[*%\\]/g, '_')));
+    if (vid) ors.push('venue_id.eq.' + vid);
+    let tickets = [];
+    if (ors.length) {
+      tickets = (await helpCtxRead(env, 'vp_help_tickets', 'or=' + encodeURIComponent('(' + ors.join(',') + ')') + '&id=neq.' + encodeURIComponent(t.id) +
+        '&select=id,ticket_no,subject,status,created_at,contact_email,venue_id&order=created_at.desc,id.desc&limit=10'))
+        .filter((x) => (addr && String(x.contact_email || '').trim().toLowerCase() === addr) || (vid && String(x.venue_id || '').toLowerCase() === vid))
+        .slice(0, 5);
+    }
+    const sent = [];
+    if (tickets.length) {
+      (await helpCtxRead(env, 'vp_help_ticket_notes', 'ticket_id=in.(' + tickets.map((x) => encodeURIComponent(x.id)).join(',') + ')&kind=eq.reply&select=ticket_id,author,created_at&order=created_at.desc&limit=5'))
+        .forEach((n) => { const tk = tickets.filter((x) => x.id === n.ticket_id)[0]; sent.push({ what: 'email', ticket_no: tk ? tk.ticket_no : null, by: helpCtxWho(n.author), at: n.created_at || null }); });
+    }
+    if (vid) {
+      /* Every sign-in text actually sent (now, or held and sent later by the hourly sweep) is audited signin_text_sent with
+         target venue:<id>; vp_signin_texts holds only the held ones. Who and when, and "held" for a queued one: never the digits. */
+      (await helpCtxRead(env, 'vp_admin_audit', 'action=eq.signin_text_sent&target=eq.' + encodeURIComponent('venue:' + vid) + '&select=actor_label,created_at,detail&order=created_at.desc&limit=3'))
+        .forEach((s) => sent.push({ what: 'text', ticket_no: null, by: helpCtxWho(s.actor_label), at: s.created_at || null, queued: !!(s.detail && s.detail.queued) }));
+    }
+    sent.sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
+    ctx.history = {
+      tickets: tickets.map((x) => ({ ticket_no: x.ticket_no, subject: helpCtxClean(x.subject), status: x.status, created_at: x.created_at || null })),
+      sent: sent.slice(0, 5),
+    };
+  } catch (e) { ctx.history = null; }
+  return json({ ok: true, context: ctx });
+}
 async function helpAdminUpdate(request, env, json) {
   const g = await helpAdmin(request, env, json); if (g.res) return g.res;
   const b = g.body;

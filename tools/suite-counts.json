@@ -2475,6 +2475,10 @@
   "checks": 12,
   "counted_by": "lines"
  },
+ "venueplay-backend/worker/help-ticket-context.test.js": {
+  "checks": 55,
+  "counted_by": "lines"
+ },
  "venueplay-backend/worker/help-block-sender.test.js": {
   "checks": 43,
   "counted_by": "lines"
@@ -2913,6 +2917,10 @@
  },
  "tools/test-hq-menu.js": {
   "checks": 118,
+  "counted_by": "lines"
+ },
+ "tools/test-help-desk-context.js": {
+  "checks": 32,
   "counted_by": "lines"
  },
  "tools/test-hq-ticket-bar-4dec.js": {
