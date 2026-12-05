@@ -7626,6 +7626,25 @@ MUTATIONS = [
      'the lookalike-host rule stops firing, so a redirect to venueplay.com.au.somebody-else '
      'reads as our own site and every television follows it'),
 
+    # 5 Dec 2026 (review of row 659, builds/row-659-guard-5dec.md): a vp-offer.js row marked ended while its month still
+    # runs. The gate row marks `jan` early: red on any date up to 31 Jan 2027 (Brisbane). Once `jan` is really marked
+    # (the 1 Feb 2027 duty) this anchor is gone: re-aim it at the next unmarked row, as the outlived rows are each month.
+    ('no offer row is marked ended before its month is out', 'venueplay/app/vp-offer.js',
+     "month: 'January'  },", "month: 'January', ended: true },",
+     "January is marked ended in January, so /gflam and /coaster tell every venue the offer ended while it still runs"),
+    # tools/offer-marked-early.test.py drives offer_rows_marked_early with fixed clocks and reads the gate's wiring.
+    ('offer-marked-early.test.py', 'tools/release-check.py',
+     "        if today <= end:", "        if today < end:",
+     'a row marked ended on the last day of its own month passes, so 31 Dec 23:59 Brisbane already says December ended'),
+    ('offer-marked-early.test.py', 'tools/release-check.py',
+     "            today = today.astimezone(_dt.timezone(_dt.timedelta(hours=10)))",
+     "            today = today.astimezone(_dt.timezone.utc)",
+     'the guard reads a clock in UTC, not Brisbane, so from 00:00 to 10:00 on the 1st a correct mark is still judged by the old month'),
+    ('offer-marked-early.test.py', 'tools/release-check.py',
+     "    early = offer_rows_marked_early(offer_table_source(), today)",
+     "    early = offer_rows_marked_early(offer_table_source(), _dt.date(2099, 1, 1))",
+     'the gate asks the guard about a far-off day instead of today, so a December mark released in December is green'),
+
     ('cancel-emails.test.js', 'venueplay-backend/worker/venueplay-game.js',
      'status=eq.active&suspended_reason=eq.ending', 'status=eq.active&suspended_reason=eq.ended',
      'the nightly sweep finds nobody, so a venue that cancelled is never ended and never gets '

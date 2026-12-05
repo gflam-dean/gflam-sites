@@ -515,6 +515,10 @@
   "checks": 36,
   "counted_by": "lines"
  },
+ "tools/offer-marked-early.test.py": {
+  "checks": 26,
+  "counted_by": "lines"
+ },
  "tools/offer-page-start-first.test.py": {
   "checks": 124,
   "counted_by": "lines"
