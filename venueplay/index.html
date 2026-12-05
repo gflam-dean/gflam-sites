@@ -1470,6 +1470,7 @@
     // AND Stripe.js loaded. Otherwise ask for the classic redirect, exactly as before.
     var wantEmbedded = VP_STRIPE_PK.indexOf('pk_') === 0 && typeof window.Stripe === 'function';
 
+    try { if (typeof window.vpHomeFormStep === 'function') window.vpHomeFormStep('form_sent'); } catch (e) {}   // Jobs row 653: once, no data
     submitBtn.disabled = true;
     submitBtn.textContent = wantEmbedded ? 'Loading secure card form…' : 'Taking you to Stripe…';
 
@@ -1589,6 +1590,31 @@
       ctErr.textContent = 'Couldn\u2019t send that. Please try again, or email hello@venueplay.com.au.'; ctErr.classList.add('show');
     });
   });
+})();
+</script>
+<script>
+/* HOME FORM STEPS (Jobs row 653, monthly audit 1 Dec 2026 fix 3). The card-first form above, seen by the first-party journey
+   tracker the page already loads (app/vp-track.js): form_started on the first box typed in, field_first_name / field_contact /
+   field_venue the first time each box is touched, form_sent once when the boxes pass the checks and the card form is asked for,
+   and form_abandon (the last box touched) if the page is left before that. Only step names: never a name, email, mobile, venue
+   or postcode. Do Not Track, the team opt-out and our robots are refused by the tracker itself. Every call is wrapped, so a
+   blocked or broken tracker never stops the form. No words, no price, nothing on screen changes. */
+(function () {
+  var sent = {};
+  function step(name) {
+    if (sent[name]) return;
+    sent[name] = true;
+    try { if (typeof window.vpTrackStep === 'function') window.vpTrackStep(name); } catch (e) {}
+  }
+  window.vpHomeFormStep = step;
+  var form = document.getElementById('vp-form');
+  if (form) form.addEventListener('input', function () { step('form_started'); }, true);   // capture: before the box's own field_ step
+  var first = document.querySelector('#vp-venue-list .v-name');
+  if (first && !first.id) first.id = 'vp-venue-1';   // the first venue's name box, so the tracker can name it
+  try {
+    if (typeof window.vpTrackWatchForm === 'function')
+      window.vpTrackWatchForm({ 'vp-name': 'first_name', 'vp-email': 'contact', 'vp-mobile': 'contact', 'vp-venue-1': 'venue' });
+  } catch (e) {}
 })();
 </script>
 <script>

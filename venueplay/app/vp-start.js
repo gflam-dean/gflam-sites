@@ -38,6 +38,18 @@
    A tracked email link (/offer-jan/ABC123, vp-track.js) pre-fills the venue name from what the link already knows. The form
    posts exactly the fields it always did, to the same /start/begin.
 
+   FUNNEL STEPS (Jobs row 653, monthly audit 1 Dec 2026 fix 3: 64 visits to /offer-nov, 0 accounts from this form, and nothing
+   said where people stopped). Each step goes out ONCE per page load through the two trackers the page already loads, never a new one:
+     vpTrack (app/vp-analytics.js, GA4):   start_submit (the boxes passed the page's own checks and were sent), start_code_sent (the
+                                            Worker texted the code), start_signed_in (the code passed and the account was made), each
+                                            with { offer: the month, form: "nocard" } so GA can tell them from the card form's start_submit.
+     vpTrackStep (app/vp-track.js, first party): form_started (first box typed in), field_first_name / field_contact / field_venue
+                                            (vpTrackWatchForm), form_sent with start_submit, account_made with start_signed_in, and
+                                            form_abandon (the last box touched) if the page is left before form_sent.
+   NOTHING typed goes in any of them: no name, mobile, email, venue or postcode, only the step name (the trackers add the page path and
+   their own random session id). Do Not Track, the team opt-out and our robots are refused by the trackers themselves. A tracker that is
+   blocked, missing or throws changes nothing here: every call is wrapped, and the form posts and draws exactly as before.
+
    No em dashes, lowercase venueplay, trivia first. */
 (function (root) {
   "use strict";
@@ -74,6 +86,31 @@
       .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { j = j || {}; j._status = r.status; return j; }); });
   }
   function val(id) { var e = $(id); return e ? String(e.value || "").trim() : ""; }
+
+  /* ---- funnel steps (Jobs row 653): once each, never typed text, never able to stop the form ---- */
+  var MARKED = {};
+  function offerMonth() {
+    try { var m = root.VP_OFFER && root.VP_OFFER.month; return typeof m === "string" ? m.toLowerCase() : ""; } catch (e) { return ""; }
+  }
+  function step(name) {
+    if (MARKED["s:" + name]) return;
+    MARKED["s:" + name] = true;
+    try { if (typeof root.vpTrackStep === "function") root.vpTrackStep(name); } catch (e) {}
+  }
+  function mark(gaName, journeyName) {
+    if (MARKED[gaName]) return;
+    MARKED[gaName] = true;
+    try { if (typeof root.vpTrack === "function") root.vpTrack(gaName, { offer: offerMonth(), form: "nocard" }); } catch (e) {}
+    if (journeyName) step(journeyName);
+  }
+  function watchSteps() {
+    var f = $("st-form");
+    if (f) f.addEventListener("input", function () { step("form_started"); }, true);   // capture: before the box's own field_ step
+    try {
+      if (typeof root.vpTrackWatchForm === "function")
+        root.vpTrackWatchForm({ "st-find": "venue", "st-venue": "venue", "st-name": "first_name", "st-mobile": "contact", "st-email": "contact" });
+    } catch (e) {}
+  }
 
   /* ---- Cloudflare Turnstile, only when the Worker has a site key (the help desk's own switch) ---- */
   function turnstile() {
@@ -112,10 +149,12 @@
     var body = { venue: d.venue, postcode: d.postcode, kind: d.kind, name: d.name, mobile: d.mobile, email: d.email,
       website: val("st-website"), turnstile: tsToken() };
     busy(btn, true, "Sending your code…");
+    mark("start_submit", "form_sent");
     post("/start/begin", body).then(function (j) {
       busy(btn, false, "Have a play for free");
       if (j.ok && j.start_id) {
         S.id = j.start_id; S.mobile = d.mobile; S.kind = d.kind;
+        mark("start_code_sent");
         var end = $("st-end"); if (end) end.textContent = String(d.mobile).replace(/\D/g, "").slice(-3);
         clearCode(); show("st-code");
         var c = $("st-c1"); if (c) c.focus();
@@ -201,6 +240,7 @@
     var line = $("st-tvline"); if (line) line.hidden = !d.tv_code;
     var open = $("st-open"); if (open) open.setAttribute("href", d.go_url || "/app");
     show("st-done");
+    mark("start_signed_in", "account_made");
     /* ONE sign-up event for Meta and GA4 (Dean, 22 Nov 2026), only when the text code made the account (done() runs once per account), guarded like
        the StartTrial line after Stripe on nsw.html. No consent change: vp-pixel.js decides whether fbq exists. */
     try { if (typeof root.fbq === "function") root.fbq("track", "CompleteRegistration"); } catch (e) {}
@@ -325,6 +365,7 @@
     c.addEventListener("submit", check);
     wireBoxes();
     wireFind();
+    watchSteps();
     fromLink();
     var r = $("st-resend"); if (r) r.addEventListener("click", resend);
     var ch = $("st-change"); if (ch) ch.addEventListener("click", function () { S.id = null; show("st-form"); var v = $("st-venue"); if (v) v.focus(); });

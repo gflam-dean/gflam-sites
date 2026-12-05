@@ -175,8 +175,10 @@ ok('the only pages with a sign-up form are nsw.html and the homepage (which has 
    sorted(holders) == ['venueplay/index.html', 'venueplay/nsw.html'], holders)
 ok('the month rows live in one file, vp-offer.js, and nsw.html loads it', '<script src="/app/vp-offer.js">' in NSW and len(glob.glob(os.path.join(ROOT, '**', 'vp-offer.js'), recursive=True)) == 1)
 IDX = rd('venueplay/index.html')
+# Jobs row 653 (1 Dec 2026): the home page now calls the FIRST-PARTY step tracker (vpTrackStep / vpTrackWatchForm, app/vp-track.js),
+# so the rule is no vpTrack( call: the GA offer events (app/vp-analytics.js) still never come from the home page.
 ok('the homepage never loads the offer file and never sends these events (no offers there)',
-   'vp-offer.js' not in IDX and 'vpTrack' not in IDX and 'Have a play for free' not in IDX)
+   'vp-offer.js' not in IDX and not re.search(r'\bvpTrack\s*\(', IDX) and 'Have a play for free' not in IDX)
 # INBOX 280 (12 Nov 2026): what search engines read about the offer pages. Plain /offer goes to the homepage, so its
 # structured data is the homepage's; the /offer-<month> page (nsw.html) carries none of its own.
 def ld_blocks(src):
