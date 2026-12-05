@@ -41,12 +41,19 @@ NON-DESTRUCTIVE
   Every suite runs in macOS sandbox-exec with the network denied and file writes allowed ONLY to this run's scratch dir
   (a suite that writes into the tree fails at every clock including the control, so it lands in 'red at the control').
   The tree is only read. No database, no live data, no git, no release tool. The scratch dir is removed at the end.
-  Refuses to start while /tmp/vp-heavy.lock exists (main's heavy-run lock). Refuses a full run without --full.
+  Refuses to start while /tmp/vp-heavy.lock is held by somebody else's live run (main's heavy-run lock), read the way
+  tools/gatelib.py reads it: a lock held by THIS process or one of its ANCESTORS ('mine': the release gate holds the lock
+  and runs date-scan.test.py, which runs this file as a child) is ours and the scan goes on; a lock whose owner pid is
+  gone ('stale') is not a run in progress, so the scan goes on and says so (it never clears or takes the lock: that is
+  for the lock takers in gatelib); a live foreign holder, a lock still getting its owner, or a lock path that is not
+  a directory (no owner to read) refuses with exit 2. Refuses a full run without --full.
 
 KNOWN FALSE-RED RISK: a suite that compares real file modification times (or any real-world timestamp, e.g. a file's mtime
   or a cache age) with the shifted clock can read red at a moved clock without being a date bomb in the product. Read the
   failing line in the table before fixing; a suite red only through a file time is a harness artefact, not a finding.
   The scan does NOT take /tmp/vp-heavy.lock: run it only when no other heavy run is going.
+  Exit 3 (and scan() raises SandboxMissing with the same plain line) when /usr/bin/sandbox-exec is missing: the suites
+  would run with the network not denied, so nothing is run.
 
 USAGE (python3 tools/date-scan.py ...; stdlib only; run it from anywhere)
   python3 tools/date-scan.py --list                          show the plan and the clocks, run nothing
@@ -83,7 +90,31 @@ EXTRA = [
     ('Wed 29 Feb 2028 23:00', '2028-02-29 23:00'),
     ('Fri 30 Jun 2028 23:00', '2028-06-30 23:00'),
 ]
-HEAVY_LOCK = '/tmp/vp-heavy.lock'
+HEAVY_LOCK = os.environ.get('DATE_SCAN_HEAVY_LOCK') or '/tmp/vp-heavy.lock'   # env override is for date-scan.test.py only
+# Lock states (tools/gatelib.py lock_state) in which the scan may run: free, ours (this process or an ancestor holds it,
+# e.g. the release gate that runs date-scan.test.py), or stale (owner gone). 'held' and 'starting' refuse.
+RUN_STATES = ('free', 'mine', 'stale')
+
+
+class SandboxMissing(RuntimeError):
+    pass
+
+
+def sandbox_missing_line(path):
+    return 'date-scan: cannot run: %s is missing, so suites would run with the network NOT denied. Nothing was run.' % path
+
+
+def heavy_lock_state(path):
+    """(state, pid, owner text) for the heavy lock at path, read by tools/gatelib.py's own lock_state (a private copy
+    of the module, pointed at path; nothing is written, taken or cleared)."""
+    if not os.path.lexists(path):
+        return 'free', None, ''
+    if not os.path.isdir(path):
+        return 'held', None, '(not a directory: no owner to read)'
+    spec = importlib.util.spec_from_file_location('gatelib_for_datescan', os.path.join(HERE, 'gatelib.py'))
+    gl = importlib.util.module_from_spec(spec); spec.loader.exec_module(gl)
+    gl.HEAVY_LOCK = path
+    return gl.lock_state()
 
 JS_SHIM = '''(function(){var R=Date,off=%d-R.now();
 function D(){ if(!(this instanceof D)) return new R(R.now()+off).toString();
@@ -178,6 +209,8 @@ def plan_for(rs, root, only, kinds_extra=()):
 def scan(root, only=None, clocks=None, jobs=4, no_shim=False, timeout=240, node_suites=(), log=None):
     """Return dict: {'control':{rel:res}, 'clocks':[(label,{rel:res})], 'plan':[...]}. Importable for the self-test."""
     rs = load_runner()
+    if not os.path.exists(rs.SANDBOX):
+        raise SandboxMissing(sandbox_missing_line(rs.SANDBOX))
     root = os.path.abspath(root)
     clocks = clocks if clocks is not None else CLOCKS
     plan = plan_for(rs, root, only)
@@ -294,9 +327,16 @@ def main(argv):
         for rel, kind in plan: print('  %s  %s' % (kind, rel))
         return 0
     if not os.path.exists(rs.SANDBOX):
-        print('date-scan: %s is missing, so suites would run with the network NOT denied. Refusing; nothing was run.' % rs.SANDBOX); return 3
-    if os.path.exists(HEAVY_LOCK):
-        print('date-scan: %s exists (a heavy run is in progress). Refusing; nothing was run.' % HEAVY_LOCK); return 2
+        print(sandbox_missing_line(rs.SANDBOX)); return 3
+    state, pid, text = heavy_lock_state(HEAVY_LOCK)
+    if state not in RUN_STATES:
+        print('date-scan: %s is held by pid %s, "%s" (a heavy run is in progress). Refusing; nothing was run.'
+              % (HEAVY_LOCK, pid, (text or '')[:100])); return 2
+    if state == 'mine':
+        print('date-scan: %s is held by our own run (pid %s, this process or its parent): carrying on.' % (HEAVY_LOCK, pid))
+    elif state == 'stale':
+        print('date-scan: %s is stale (its owner pid %s is gone): not a run in progress, carrying on (left in place).'
+              % (HEAVY_LOCK, pid))
     r = scan(root, only=only, clocks=clocks, jobs=jobs, no_shim=no_shim, log=lambda s: print('  ' + s, flush=True))
     bombs, stuck = judge_scan(r)
     print(table(bombs, stuck, len(r['plan']), len(clocks)))
