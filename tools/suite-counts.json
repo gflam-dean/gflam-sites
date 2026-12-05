@@ -848,7 +848,7 @@
   "counted_by": "lines"
  },
  "tools/test-am-team-once.js": {
-  "checks": 39,
+  "checks": 54,
   "counted_by": "lines"
  },
  "tools/test-analytics-ignores-robots.js": {
