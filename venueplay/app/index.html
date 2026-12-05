@@ -4579,7 +4579,9 @@
        line win rather than the house prize. nextPrize is what the room plays for next. Screens
        built before 9 Sep 2026 ignore both and fall back to the game prize, as they always did. */
     var msg=winnerMsg(ws, cont);
-    if(cont){ msg.next=nxt; if(nextPrize) msg.nextPrize=nextPrize; }
+    /* The next-prize box goes to the screens through wallPrize too (Jobs row 1141, 5 Dec 2026): a host who types "No prize"
+       there sends "" (no prize), exactly as the game prize does; a typed prize goes exactly as typed. */
+    if(cont){ msg.next=nxt; if(nextPrize) msg.nextPrize=wallPrize(nextPrize); }
     /* Already on every screen since Confirm winner (showConfirmedWin below): say so, so the TV and the
        phones do not celebrate it a second time. Keep playing then just takes the room back to the numbers. */
     var _wid=winShownWid(); if(_wid){ msg.wid=_wid; msg.shown=true; }

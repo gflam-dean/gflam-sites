@@ -237,6 +237,108 @@ print('\n== 8. no "the prize" on the wall: no prize shows nothing, a typed prize
        (CON.match(/requirePrize\(\)===null\) return;|_p=requirePrize\(\); if\(_p===null\) return;/g) || []).length === 3, JSON.stringify([r1, r2, r3, toasts.length]));
 })();
 
+/* 9. KEEP PLAYING: THE NEXT PRIZE IS NO PRIZE TOO (Jobs row 1141 follow-up, 5 Dec 2026). The console's Keep playing box
+   ("Prize for it") went to the screens as typed (msg.nextPrize), and the bingo phone only knew "the prize", so a host who typed
+   "No prize" there put "No prize" in the phone's header, on its win card and on "See the host to collect". Now the console sends
+   the box through wallPrize ("" for none) and the phone has noPrize, the same rule word for word as the five other helpers, on
+   every prize it takes in or shows. The stored prize (G.prize, prizesWon) is untouched. Each kind of prize, on the real
+   functions: the console's Keep playing, then a phone hearing it from this console AND from an older one (raw words). */
+print('\n== 9. Keep playing: the next prize is no prize too (console nextPrize, the bingo phone everywhere) ==');
+(function () {
+  function body(t, n, label) { var x = lift(t, n, label); return x.slice(x.indexOf('{')) + '\n'; }
+  var rule = body(TV, 'shownPrize', 'tv.html');
+  var helpers = [['venueplay/app/index.html', 'wallPrize'], ['venueplay/app/musical/screen.html', 'shownPrize'],
+                 ['venueplay/app/musical/host.html', 'wallPrize'], ['venueplay/app/musical/play.html', 'noPrize']];
+  show('the bingo phone\'s noPrize is the same rule, word for word, as tv.html shownPrize, app/index.html wallPrize, musical/screen.html shownPrize, musical/host.html wallPrize and musical/play.html noPrize',
+       rule.length > 60 && body(PLAY, 'noPrize', 'play.html') === rule && /t==="no prize" \|\| t==="no prize this round"/.test(rule) &&
+       helpers.every(function (h) { return body(readFile(h[0]), h[1], h[0]) === rule; }), body(PLAY, 'noPrize', 'play.html'));
+  var LONG = 'Two nights for two at the Hotel on the hill with breakfast, dinner on the Saturday and a late checkout on the Sunday morning';
+  var KINDS = [
+    { k: '"the prize"', p: 'the prize', none: true },
+    { k: '" The Prize "', p: ' The Prize ', none: true },
+    { k: 'an empty box (the game prize "the prize" stands in)', p: '', none: true },
+    { k: '"No prize"', p: 'No prize', none: true },
+    { k: '"No prize this round"', p: 'No prize this round', none: true },
+    { k: '" no  PRIZE   this ROUND "', p: ' no  PRIZE   this ROUND ', none: true },
+    { k: '"$100 house"', p: '$100 house' },
+    { k: '"the prize fund"', p: 'the prize fund' },
+    { k: '"No prize needed bar tab"', p: 'No prize needed bar tab' },
+    { k: 'accents "Café voucher, crème brûlée"', p: 'Café voucher, crème brûlée' },
+    { k: 'a long prize', p: LONG }
+  ];
+  // THE CONSOLE: the real keepPlaying, announce, winnerMsg and wallPrize, with the game prize still the stand-in
+  function els() {
+    var st = {};
+    return function (id) { return st[id] || (st[id] = { id: id, value: '', textContent: '', innerHTML: '', style: {}, hidden: false, children: [],
+      classList: { _c: {}, toggle: function (c, on) { this._c[c] = !!on; }, add: function (c) { this._c[c] = true; }, remove: function (c) { this._c[c] = false; }, contains: function (c) { return !!this._c[c]; } },
+      querySelector: function () { return st['.vp-plabel'] || (st['.vp-plabel'] = { style: {} }); }, insertBefore: function () {}, appendChild: function () {} }); };
+  }
+  function consoleKeep(p) {
+    var $c = els(), sent = [], noted = [];
+    $c('nextPatternSel').value = 'two'; $c('nextPrizeIn').value = p;
+    var G = { prize: 'the prize', pattern: 'one', lastWins: [{ pid: 'me', name: 'Ann', cardNo: 7, pattern: 'one', seq: 1 }], prizesWon: [], claimIdx: 0 };
+    var kp = new Function('G', '$', 'send', 'NEW_PAT', 'nextPattern', 'rememberPat', 'notePrize', 'sendState', 'saveGame', 'renderConsole', 'syncNextBtn', 'winShownWid',
+      lift(CON, 'wallPrize', 'app/index.html') + lift(CON, 'winnerMsg', 'app/index.html') + lift(CON, 'announce', 'app/index.html') + lift(CON, 'keepPlaying', 'app/index.html') + 'return keepPlaying;')(
+      G, $c, function (o) { sent.push(o); }, '__new', function () { return 'two'; }, function () {}, function (k, v) { noted.push(v); }, function () {}, function () {}, function () {}, function () {}, function () { return ''; });
+    kp();
+    return { msg: sent[0] || {}, G: G, noted: noted };
+  }
+  // THE PHONE: the real winner branch of onMsg, route (YOU WON), paintRow2 and renderStageWin, with noPrize
+  var wb = (function () { var i = PLAY.indexOf('else if(m.t==="winner"){'); if (i < 0) throw new Error('no winner branch in play.html'); var k = PLAY.indexOf('{', i), d = 0, a = k;
+    do { if (PLAY[k] === '{') d++; else if (PLAY[k] === '}') d--; k++; } while (d > 0); return PLAY.slice(a + 1, k - 1); })();
+  function phone(msgs, prior) {
+    var $p = els(), PATTERN_NAMES = { one: 'One line', two: 'Two lines', full: 'Full house' };
+    var P = { pid: 'me', prize: prior, pattern: 'one', stageWins: [], stageNote: '', cards: [], joined: true, active: true, won: false, ended: false, sharedWith: [], room: 'R' };
+    var f = new Function('P', '$', 'PATTERN_NAMES', 'PATS', '_paper', 'paintPin', 'show', 'askAfterClaim', 'clearWin', 'askPin', 'celebrateStage', 'saveStage', 'renderCards', 'saveWin', 'celebrate',
+      lift(PLAY, 'patName', 'play.html') + lift(PLAY, 'esc', 'play.html') + lift(PLAY, 'nameList', 'play.html') + lift(PLAY, 'noPrize', 'play.html') + lift(PLAY, 'paintRow2', 'play.html') +
+      lift(PLAY, 'renderStageWin', 'play.html') + lift(PLAY, 'route', 'play.html') + 'return { on: function (m) { if(m.t==="winner"){' + wb + '} }, row2: paintRow2 };')(
+      P, $p, PATTERN_NAMES, {}, false, function () {}, function () {}, function () {}, function () {}, function () {}, function () {}, function () {}, function () {}, function () {}, function () {});
+    msgs.forEach(function (m) { f.on(m); });
+    f.row2();
+    return { P: P, $: $p };
+  }
+  KINDS.forEach(function (c) {
+    var r = consoleKeep(c.p), typed = c.p.trim();
+    show('console Keep playing, ' + c.k + ': ' + (c.none ? 'the screens are sent "" for the next prize' : 'the next prize goes exactly as before (the box, trimmed)') + ', and the stored prize is untouched',
+         r.msg.t === 'winner' && r.msg.cont === true && r.msg.next === 'two' && r.msg.nextPrize === (c.none ? '' : typed) &&
+         r.G.prize === (typed || 'the prize') && r.noted[0] === (typed || 'the prize') && r.G.prizesWon.length === 1 && r.G.prizesWon[0].prize === 'the prize', JSON.stringify([r.msg.nextPrize, r.G.prize]));
+    // a phone that won the line hears Keep playing (this console, then an older console that sends the raw words)
+    var newer = phone([r.msg], 'the prize');
+    var older = phone([{ t: 'winner', pid: 'me', name: 'Ann', cardNo: 7, pattern: 'one', prize: c.p, cont: true, next: 'two', nextPrize: c.p }], 'the prize');
+    var seeNew = newer.$('stageWin').innerHTML, seeOld = older.$('stageWin').innerHTML;
+    show('bingo phone after Keep playing, ' + c.k + ': ' + (c.none ? 'no prize in the header (no label), none on "See the host to collect"' : 'the header shows the prize exactly as before'),
+         c.none ? (newer.$('hdrPrize').textContent === '' && older.$('hdrPrize').textContent === '' && (older.P.prize === '' || (c.p === '' && older.P.prize === 'the prize')) && older.$('.vp-plabel').style.display === 'none' &&
+                   !/<em>/.test(seeOld) && /See the host to collect\. Card #7\./.test(seeOld) && !/<em>/.test(seeNew))
+                : (newer.$('hdrPrize').textContent === typed && older.$('hdrPrize').textContent === c.p.trim() && older.P.prize === c.p && newer.P.prize === typed &&
+                   seeOld.indexOf(' <em>' + c.p.replace(/&/g, '&amp;') + '</em>') > 0),
+         JSON.stringify([newer.$('hdrPrize').textContent, older.$('hdrPrize').textContent, seeOld]));
+    // the game finishes on the next stage: the win card, and the earlier line on "You also won"
+    var fin = phone([{ t: 'winner', pid: 'me', name: 'Ann', cardNo: 7, pattern: 'one', prize: c.p, cont: true, next: 'two', nextPrize: c.p },
+                     { t: 'winner', pid: 'me', name: 'Ann', cardNo: 7, pattern: 'two', prize: c.p, cont: false }], 'the prize');
+    var card = fin.$('wonPrize').textContent, also = fin.$('wonAlso').innerHTML;
+    show('bingo phone win card and "You also won", ' + c.k + ': ' + (c.none ? 'empty, and no "(No prize)" beside the line' : 'the prize exactly as typed on both'),
+         fin.P.won === true && /You also won <b>One line<\/b>/.test(also) &&
+         (c.none ? (card === '' && !/\(/.test(also)) : (card === c.p && also.indexOf('(' + c.p.replace(/&/g, '&amp;') + ')') > 0)), JSON.stringify([card, also]));
+  });
+  // a stage win carried from before (saved on the phone with the raw words) and a saved win reloaded: shown through noPrize too
+  var keep = phone([], 'No prize'); keep.P.stageWins = [{ pattern: 'one', prize: 'No prize this round', cardNo: 3 }];
+  var rs = new Function('P', '$', 'PATTERN_NAMES', 'PATS', lift(PLAY, 'patName', 'play.html') + lift(PLAY, 'esc', 'play.html') + lift(PLAY, 'nameList', 'play.html') + lift(PLAY, 'noPrize', 'play.html') +
+    lift(PLAY, 'renderStageWin', 'play.html') + 'return renderStageWin;')(keep.P, keep.$, { one: 'One line' }, {});
+  rs();
+  show('a line won earlier and saved with the raw words still says just "See the host to collect" (no "No prize this round")',
+       /See the host to collect\. Card #3\./.test(keep.$('stageWin').innerHTML) && !/No prize/i.test(keep.$('stageWin').innerHTML), keep.$('stageWin').innerHTML);
+  show('the bingo phone takes in every prize through noPrize: state, started, the stage prize, the next prize and a reloaded win; no bare "the prize" check is left',
+       (PLAY.match(/if\(typeof m\.prize==="string"\) P\.prize=noPrize\(m\.prize\);/g) || []).length === 2 &&
+       PLAY.indexOf('var stagePrize = (typeof m.prize==="string" && m.prize) ? noPrize(m.prize) : P.prize;') > 0 &&
+       PLAY.indexOf('if(typeof m.nextPrize==="string" && m.nextPrize) P.prize=noPrize(m.nextPrize);') > 0 &&
+       PLAY.indexOf('if(_w.prize) P.prize=noPrize(_w.prize);') > 0 &&
+       !/P\.prize=m\.(next)?[pP]rize\b|[^t][!=]=="the prize"/.test(PLAY) && (PLAY.match(/[!=]=="the prize"/g) || []).length === 1);
+  show('the console sends the next-prize box through wallPrize, and only through it',
+       CON.indexOf('if(cont){ msg.next=nxt; if(nextPrize) msg.nextPrize=wallPrize(nextPrize); }') > 0 && !/msg\.nextPrize=nextPrize/.test(CON));
+  show('the TV still paints the next prize only through shownPrize (it takes in nextPrize raw and shows it no other way)',
+       (TV.match(/state\.prize=m\.nextPrize/g) || []).length === 2 && (TV.match(/shownPrize\(state\.prize\)/g) || []).length === 3 && (TV.match(/state\.prize\b/g) || []).length === 7);
+})();
+
 print('\n' + (ran - bad) + ' of ' + ran + ' checks passed');
 if (bad) throw new Error('bingo new look: ' + bad + ' of ' + ran + ' failed');
 print('ALL ' + ran + ' CHECKS PASSED');
