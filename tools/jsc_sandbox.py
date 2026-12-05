@@ -27,11 +27,14 @@ No jsc suite writes a file (git grep 'writeFile(' -- '*.js' finds none), so noth
 code cannot talk the wrapper out of it. The shebang is -I -S: no user site, no PYTHON* variables, no .pth, so a file
 planted in the user site cannot run inside this wrapper either.
 
-HOST WATCH (defence in depth, release-check.py and deploy-worker.py's fast gate): host_snapshot() before the suites
-and host_changes() after. The places a planted file runs from later: the user site (~/Library/Python, ~/.local/lib),
-shell and git start-up files, ~/.ssh, ~/Library/LaunchAgents, the repo's git config/hooks/info, and every file
-under tools/ (tracked or not; __pycache__ and flake-log.jsonl are the gate's own). Any change there while the gate
-ran is red, by name.
+HOST WATCH (defence in depth, release-check.py only: deploy-worker.py's fast gate does NOT run it): host_snapshot()
+before the suites and host_changes() after. The places a planted file runs from later: the user site
+(~/Library/Python, ~/.local/lib), ~/.local/bin (first on PATH), shell, git and pip start-up files, ~/.ssh,
+~/Library/LaunchAgents, Claude's settings (only the keys that run code: hooks, statusLine, env, helpers; a permission
+an agent adds mid-gate is not a change), Claude's hooks/ and skills/ folders and CLAUDE.md (NOT the memory folders:
+agents write those all day), ~/venue-enrich/tools and tools-staging, the repo's git config/hooks/info, the repo's
+.claude/ and CLAUDE.md, and every file under tools/, venueplay-backend/tools/ and partyplay-backend/tools/ (tracked or
+not; __pycache__ and tools/flake-log.jsonl are the gate's own). Any change there while the gate ran is red, by name.
 
 Plain Python 3.9 standard library, like the rest of tools/. Tests: tools/jsc-sandbox.test.py.
 """
@@ -52,12 +55,13 @@ PROFILE_TEMPLATE = (
     '(deny network*)'
     '(deny process-fork)'
     '(deny file-write*)'
-    '(allow file-write* (regex #"^/dev/(null|zero|tty[^/]*|fd/[0-9]+|stdout|stderr|dtracehelper)$"))'
+    '(allow file-write* (regex #"^/dev/(null|zero|stdout|stderr|dtracehelper|fd/[0-2])$"))'
     '%(secret_reads)s'
 )
 SECRETS = ('.gflam-migrate.env', '.ssh', '.aws', '.config', '.gnupg', '.netrc', '.npmrc', '.git-credentials',
            '.wrangler', 'Library/Preferences/.wrangler', 'Library/Keychains', '.claude', '.claude-second',
            '.claude.json', 'venue-enrich/prospects')
+SECRET_NAME_RX = (r'\.(gflam|venueplay)', r'[^/]*\.env', r'[^/]*history', r'[^/]*(keys|key|token|keystore|secret|credential)[^/]*$')
 
 
 def real_home():
@@ -73,6 +77,11 @@ def profile(home=None):
     h = os.path.realpath(home or real_home())
     reads = ''.join('(deny file-read* (subpath %s))' % _sbpl_str(os.path.join(h, s)) for s in SECRETS)
     reads += '(deny file-read* (regex #"^%s/venue-enrich/[^/]*\\.env"))' % re.escape(h)
+    # Copies and cousins of the same secrets, by NAME at the top of the home (review round 1 S1): .gflam-* and
+    # .venueplay-* (env backups, gate env, GA4 key, TV keystore), any *.env*, shell/python histories, and files named
+    # for keys, tokens, keystores, secrets or credentials (partyplay-16-realtime-keys.sql, .emulator_console_auth_token).
+    for rx in SECRET_NAME_RX:
+        reads += '(deny file-read* (regex #"^%s/%s"))' % (re.escape(h), rx)
     return PROFILE_TEMPLATE % {'secret_reads': reads}
 
 
@@ -110,7 +119,15 @@ def command(args, jsc=REAL_JSC, sandbox_exec=SANDBOX_EXEC, platform=None, sandbo
 DOTFILES = ('.gitconfig', '.git-credentials', '.zshenv', '.zshrc', '.zprofile', '.zlogin', '.zlogout', '.bashrc',
             '.bash_profile', '.bash_login', '.profile', '.netrc', '.npmrc', '.curlrc', '.wgetrc', '.pythonrc',
             '.pythonstartup', '.lldbinit', '.inputrc')
-HOME_TREES = ('Library/Python', '.local/lib', '.ssh', '.config/git', 'Library/LaunchAgents')
+HOME_TREES = ('Library/Python', '.local/lib', '.local/bin', '.ssh', '.config/git', '.config/pip', '.pip',
+              'Library/Application Support/pip', 'Library/LaunchAgents', 'venue-enrich/tools', 'venue-enrich/tools-staging')
+DOTFILES += ('.pydistutils.cfg', '.claude/CLAUDE.md', '.claude-second/CLAUDE.md')
+CLAUDE_DIRS = ('.claude', '.claude-second')
+CLAUDE_TREES = ('hooks', 'skills')
+CLAUDE_SETTINGS = ('settings.json', 'settings.local.json')
+CLAUDE_RUN_KEYS = ('hooks', 'statusLine', 'env', 'apiKeyHelper', 'awsAuthRefresh', 'awsCredentialExport', 'otelHeadersHelper',
+                   'enabledPlugins', 'extraKnownMarketplaces', 'disableAllHooks', 'fileSuggestion', 'subagentStatusLine')
+REPO_TREES = ('tools', 'venueplay-backend/tools', 'partyplay-backend/tools', '.claude')
 TOOLS_SKIP_DIRS = ('__pycache__',)
 TOOLS_SKIP_FILES = ('tools/flake-log.jsonl',)
 
@@ -155,6 +172,21 @@ def _walk(top, label, out, hash_small, skip_dirs=(), skip_files=()):
             out[key] = _entry(os.path.join(d, f), hash_small)
 
 
+def _settings_runs(path):
+    """Only the parts of a Claude settings file that RUN something (hooks, statusLine, env, helpers, plugins), as a
+    hash: an agent approving a permission mid-gate rewrites the file but is not a change here. Unreadable JSON: the
+    whole file's hash (a broken file is a change worth naming)."""
+    try:
+        import json
+        d = json.load(io.open(path, encoding='utf-8'))
+        part = {k: d.get(k) for k in CLAUDE_RUN_KEYS if isinstance(d, dict) and k in d}
+        return ('runs', hashlib.sha256(json.dumps(part, sort_keys=True).encode()).hexdigest()[:16])
+    except (IOError, OSError):
+        return None
+    except Exception:
+        return ('unparsed', _sha(path))
+
+
 def _git_dirs(root):
     """The repo's own git dir and, for a worktree, the common one (config, hooks and info live there)."""
     dot = os.path.join(root, '.git')
@@ -187,7 +219,15 @@ def host_snapshot(home=None, root=None):
         if os.path.lexists(p):
             out['~/' + f] = _entry(p, True)
     for t in HOME_TREES:
-        _walk(os.path.join(home, t), '~/' + t, out, hash_small=not t.startswith(('Library/Python', '.local', '.ssh')))   # ~/.ssh by size/mtime: key material is never read
+        _walk(os.path.join(home, t), '~/' + t, out, hash_small=not t.startswith(('Library/Python', '.local/lib', '.ssh')),
+              skip_dirs=TOOLS_SKIP_DIRS)   # ~/.ssh by size/mtime: key material is never read
+    for c in CLAUDE_DIRS:
+        for name in CLAUDE_SETTINGS:
+            p = os.path.join(home, c, name)
+            if os.path.lexists(p):
+                out['~/%s/%s' % (c, name)] = _settings_runs(p)
+        for t in CLAUDE_TREES:
+            _walk(os.path.join(home, c, t), '~/%s/%s' % (c, t), out, hash_small=True)
     for i, gd in enumerate(_git_dirs(root)):
         tag = 'git%d:' % i
         for name in os.listdir(gd) if os.path.isdir(gd) else []:
@@ -195,8 +235,11 @@ def host_snapshot(home=None, root=None):
                 out[tag + name] = _entry(os.path.join(gd, name), True)
         for sub in ('hooks', 'info'):
             _walk(os.path.join(gd, sub), tag + sub, out, hash_small=True)
-    _walk(os.path.join(root, 'tools'), 'tools', out, hash_small=True,
-          skip_dirs=TOOLS_SKIP_DIRS, skip_files=TOOLS_SKIP_FILES)
+    for t in REPO_TREES:
+        _walk(os.path.join(root, t), t, out, hash_small=True, skip_dirs=TOOLS_SKIP_DIRS, skip_files=TOOLS_SKIP_FILES)
+    for f in ('CLAUDE.md',):
+        if os.path.lexists(os.path.join(root, f)):
+            out[f] = _entry(os.path.join(root, f), True)
     return out
 
 

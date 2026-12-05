@@ -7113,7 +7113,10 @@ def live_half(which, wait):
         if not os.path.isfile(t):
             ok('the RLS baseline tool exists', False, why='venueplay-backend/tools/dump-rls-baseline.py is missing')
         else:
-            r = subprocess.run([sys.executable, t, '--check'], capture_output=True, text=True, timeout=180, cwd=ROOT)
+            # pg8000 is in the user site, which release.py turns off for everything it starts (PYTHONNOUSERSITE): this one
+            # child gets it back, as every suite does (gatelib.suite_env).
+            r = subprocess.run([sys.executable, t, '--check'], capture_output=True, text=True, timeout=180, cwd=ROOT,
+                               env={k: v for k, v in os.environ.items() if k != 'PYTHONNOUSERSITE'})
             out = ((r.stdout or '') + (r.stderr or '')).strip()
             bad = [l for l in out.splitlines() if l.startswith('FAIL') or l.startswith('STOP')]
             ok('row security, policies, grants and definer functions match RLS-BASELINE.json',

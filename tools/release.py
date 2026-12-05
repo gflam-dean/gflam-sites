@@ -190,6 +190,11 @@ def main():
     code = cmdline(sys.argv[1:])
     if code is not None:
         return code
+    # NO USER SITE FOR ANYTHING THIS RELEASE STARTS (5 Dec 2026, jsc-sandbox review S5): the hook gate, check-migrations-live,
+    # gate-server, canary-night, deploy-worker, verify-live, release-check --live and the lanes all inherit it, so a .pth
+    # planted in ~/Library/Python cannot run inside them with the keys. Suites get the user site back (gatelib.suite_env),
+    # and so does release-check's RLS baseline check (pg8000 lives there).
+    os.environ['PYTHONNOUSERSITE'] = '1'
     # THE TWO FAST LANES (Jobs 442, 16 Nov 2026): tools/release-lanes.py. PLAN unless --go is given.
     if '--rollback' in sys.argv or '--urgent' in sys.argv:
         return lanes().main([a for a in sys.argv[1:] if a != '--plan'])

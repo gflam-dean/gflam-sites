@@ -1213,4 +1213,5 @@ def main(argv=None):
 
 
 if __name__ == '__main__':
+    os.environ['PYTHONNOUSERSITE'] = '1'   # as release.py main(): nothing a lane starts loads the user site (review S5)
     sys.exit(main())

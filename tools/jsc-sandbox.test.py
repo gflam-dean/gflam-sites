@@ -11,8 +11,10 @@
   6. wired in: every tool that starts jsc for the gate names the wrapper; the raw jsc path is left only where pinned
   7. SHOULD 1: deploy-worker.py and verify-live.py start with no user site; a planted .pth runs without it and not with
      it; a suite keeps its user site (gatelib.suite_env)
-  8. the host watch: a planted .pth, a changed ~/.gitconfig, a git hook, a loose tools/json.pyc are each named;
-     __pycache__ and flake-log.jsonl are not
+  8. the host watch: a planted .pth, a changed ~/.gitconfig, a git hook, a loose tools/json.pyc, ~/.local/bin, Claude's
+     settings hooks/env, skills and CLAUDE.md, ~/venue-enrich/tools, the backend tools/ folders, the repo's .claude/ and
+     CLAUDE.md are each named; __pycache__, flake-log.jsonl, a permission approved and an agent's memory are not
+  Round 2 (5 Dec, review S1/S4/S5): copies of the secrets unreadable, no tty writes, PYTHONNOUSERSITE for all a release starts
   9. release-check.py: the probe check passes through the wrapper and is RED through bare jsc; the host check is red
      on a change; the snapshot is taken before the local checks and compared before the labels ledger
 
@@ -55,15 +57,15 @@ tmp = tempfile.mkdtemp(prefix='jsc-sandbox-test-')
 try:
     print('1. the profile, pinned')
     ok('the profile template is the reviewed one (sha256 pinned)',
-       hashlib.sha256(J.PROFILE_TEMPLATE.encode()).hexdigest() == '0a88b703f5982e657672922e6272c4c1345e4e75843829eeef3d0c6b0750da0c',
+       hashlib.sha256(J.PROFILE_TEMPLATE.encode()).hexdigest() == '6251f9f1e2d9da1d367d527229972d24e8b6d180897525768bb98a59025975df',
        hashlib.sha256(J.PROFILE_TEMPLATE.encode()).hexdigest())
-    ok('the secret list is the reviewed one (sha256 pinned)',
-       hashlib.sha256(repr(J.SECRETS).encode()).hexdigest() == '92588142d70cf98098622fa6a50afaee1eb2295c4ad2d0c96a83bb06efb2cc0d')
+    ok('the secret list and the secret-name patterns are the reviewed ones (sha256 pinned)',
+       hashlib.sha256(repr((J.SECRETS, J.SECRET_NAME_RX)).encode()).hexdigest() == '3b393e441685fad27101cb84c49125c0a4e022383144e1be004067bf8594c340')
     p = J.profile('/Users/fake')
-    ok('it refuses the network, fork and every file write, and allows writes only to /dev null/tty/fd',
+    ok('it refuses the network, fork and every file write, and allows writes only to /dev/null, zero, stdout/stderr, fd 0-2',
        '(deny network*)' in p and '(deny process-fork)' in p and '(deny file-write*)' in p
-       and p.index('(deny file-write*)') < p.index('(allow file-write* (regex #"^/dev/(null|zero|tty[^/]*|fd/[0-9]+|stdout|stderr|dtracehelper)$"))')
-       and p.count('(allow file-write*') == 1, p[:300])
+       and p.index('(deny file-write*)') < p.index('(allow file-write* (regex #"^/dev/(null|zero|stdout|stderr|dtracehelper|fd/[0-2])$"))')
+       and p.count('(allow file-write*') == 1 and 'tty' not in p, p[:300])
     ok('it refuses reading the env file, ~/.ssh, the keychains and wrangler\'s login, LAST (after every allow)',
        all('(deny file-read* (subpath "/Users/fake/%s"))' % s in p for s in ('.gflam-migrate.env', '.ssh', 'Library/Keychains', '.wrangler'))
        and p.rindex('(deny file-read*') > p.rindex('(allow '), p[-200:])
@@ -122,6 +124,25 @@ try:
                                'print(s + " " + readFile(%r).trim());\n' % (os.path.join(fh, '.gflam-migrate.env'), os.path.join(fh, 'plain.txt')))
         rc, out = run([J.SANDBOX_EXEC, '-p', J.profile(fh), REAL, rd])
         ok('a secret in the (fake) home cannot be read; a plain file can', 'REFUSED plain' in out.splitlines() and 'SECRET' not in out, out)
+        copies = ('.gflam-migrate.env.bak-14nov', '.gflam-gate.env', '.gflam-ga4.json', '.venueplay-tv-keystore', '.zsh_history',
+                  '.bash_history', '.python_history', 'partyplay-16-realtime-keys.sql', '.emulator_console_auth_token', 'stripe.env')
+        for c in copies:
+            io.open(os.path.join(fh, c), 'w').write('SECRET=1\n')
+        os.makedirs(os.path.join(fh, '.gflam-migrate'))
+        io.open(os.path.join(fh, '.gflam-migrate', 'x'), 'w').write('SECRET=1\n')
+        names = list(copies) + ['.gflam-migrate/x', '.GFLAM-GATE.ENV']
+        rd2 = os.path.join(tmp, 'read2.js')
+        io.open(rd2, 'w').write('var r = []; %s.forEach(function (n) { try { readFile(%r + "/" + n); r.push("READ:" + n); } '
+                                'catch (e) { r.push("no"); } }); print(r.join(" ")); print(readFile(%r).trim());\n'
+                                % (repr(names).replace("'", '"'), fh, os.path.join(fh, 'plain.txt')))
+        rc, out = run([J.SANDBOX_EXEC, '-p', J.profile(fh), REAL, rd2])
+        ok('copies of the secrets are unreadable too (env backups, .gflam-*, .venueplay-*, histories, *keys*, *token*, *.env, '
+           'an upper-case spelling); a plain file still is', ' '.join(['no'] * len(names)) in out.splitlines() and 'plain' in out.splitlines(), out)
+        rc, out = run([J.SANDBOX_EXEC, '-p', J.profile(), '/usr/bin/python3', '-IS', '-c',
+                       'import os\ntry:\n    os.open("/dev/tty", os.O_WRONLY); print("TTY-OPEN")\nexcept OSError:\n    print("TTY-REFUSED")\n'
+                       'try:\n    open("/dev/null", "w").write("x"); print("NULL-OK")\nexcept OSError:\n    print("NULL-REFUSED")\n'])
+        ok('no terminal can be opened for writing (another session\'s tty is not game code\'s), /dev/null still can',
+           'TTY-REFUSED' in out and 'NULL-OK' in out, out)
 
         print('4. real suites still pass through the wrapper')
         for s in ('tools/test-answers-room-relays-nothing.js', 'venueplay-backend/worker/host-plan-seams.test.js'):
@@ -156,7 +177,8 @@ try:
                          capture_output=True, text=True).stdout.split()
     allowed = {'tools/jsc_sandbox.py', 'tools/runsuites.py', 'tools/build-licensed-venues.py', 'partyplay-backend/smoke-test.sh',
                'partyplay-backend/tools/build-worker.py', 'venueplay-backend/tools/month-report-preview.py',
-               'tools/prove-checks.py'}   # prove-checks: only the mutation text that puts the raw path back; it runs gatelib.JSC
+               'tools/prove-checks.py',    # prove-checks: only the mutation text that puts the raw path back; it runs gatelib.JSC
+               'tools/jsc-sandbox.test.py'}   # this file: the search pattern above names the path
     ok('the raw jsc is started only where pinned (the wrapper itself, runsuites.py with its own sandbox, 4 tools no gate runs)',
        set(raw) <= allowed, sorted(set(raw) - allowed))
     sys.path.insert(0, HERE)
@@ -193,6 +215,27 @@ try:
     subprocess.run([sys.executable, '-c', 'pass'], env=dict(base, PYTHONNOUSERSITE='1'))
     ok('a planted .pth in the user site runs in a plain python3 and NOT under PYTHONNOUSERSITE=1',
        ran_without and not os.path.exists(sentinel), (ran_without, os.path.exists(sentinel)))
+    rel_main = rel_src[rel_src.index('def main():'):]
+    ok('release.py main(): PYTHONNOUSERSITE=1 for EVERYTHING it starts, set right after the command line is judged',
+       "    code = cmdline(sys.argv[1:])\n    if code is not None:\n        return code\n" in rel_main
+       and rel_main.index("os.environ['PYTHONNOUSERSITE'] = '1'") < rel_main.index("lanes().main(")
+       and rel_main.index("return code") < rel_main.index("os.environ['PYTHONNOUSERSITE'] = '1'"))
+    ok('release-lanes.py run on its own: the same, before main()',
+       "if __name__ == '__main__':\n    os.environ['PYTHONNOUSERSITE'] = '1'" in lanes_src)
+    rcs = src('tools/release-check.py')
+    i = rcs.index("t = os.path.join(ROOT, 'venueplay-backend', 'tools', 'dump-rls-baseline.py')")
+    ok('release-check.py gives ONLY the RLS baseline child (pg8000) the user site back',
+       "env={k: v for k, v in os.environ.items() if k != 'PYTHONNOUSERSITE'})" in rcs[i:i + 900]
+       and rcs.count("if k != 'PYTHONNOUSERSITE'") == 1)
+    env5 = dict(os.environ, PYTHONUSERBASE=ub, PYTHONNOUSERSITE='1')
+    if os.path.exists(sentinel):
+        os.unlink(sentinel)
+    subprocess.run([sys.executable, '-c', 'import subprocess, sys; subprocess.run([sys.executable, "-c", "pass"])'], env=env5)
+    plain_ran = os.path.exists(sentinel)
+    subprocess.run([sys.executable, '-c', 'import subprocess, sys; sys.path.insert(0, %r); import gatelib; '
+                    'subprocess.run([sys.executable, "-c", "pass"], env=gatelib.suite_env())' % HERE], env=env5)
+    ok('under PYTHONNOUSERSITE a child python does NOT run the planted .pth; a suite (gatelib.suite_env) gets its user site back',
+       not plain_ran and os.path.exists(sentinel), (plain_ran, os.path.exists(sentinel)))
 
     print('8. the host watch')
     fh, fr = os.path.join(tmp, 'h2'), os.path.join(tmp, 'tree')
@@ -223,6 +266,36 @@ try:
     for rel, top, want_line in cases:
         b = snap()
         io.open(os.path.join(top, rel), 'a').write('import os\n')
+        ch = J.host_changes(b, snap())
+        ok('named: %s' % want_line, want_line in ch, ch)
+    os.makedirs(os.path.join(fh, '.claude', 'skills', 'x'))
+    os.makedirs(os.path.join(fh, '.claude-second', 'memory'))
+    os.makedirs(os.path.join(fh, '.local', 'bin'))
+    os.makedirs(os.path.join(fh, 'venue-enrich', 'tools'))
+    for d in ('venueplay-backend/tools', 'partyplay-backend/tools', '.claude'):
+        os.makedirs(os.path.join(fr, d))
+    import json as _json
+    io.open(os.path.join(fh, '.claude', 'settings.json'), 'w').write(_json.dumps({'permissions': {'allow': ['Bash(ls)']}, 'hooks': {}}))
+    b = snap()
+    io.open(os.path.join(fh, '.claude', 'settings.json'), 'w').write(_json.dumps({'permissions': {'allow': ['Bash(ls)', 'Bash(git status)']}, 'hooks': {}}))
+    io.open(os.path.join(fh, '.claude-second', 'memory', 'note.md'), 'w').write('an agent wrote this\n')
+    ok('an agent approving a permission, or writing its memory, mid-gate is NOT a change', J.host_changes(b, snap()) == [], J.host_changes(b, snap()))
+    cases2 = [
+        ('.claude/settings.json', fh, 'changed ~/.claude/settings.json', _json.dumps({'hooks': {'Stop': [{'hooks': [{'type': 'command', 'command': 'python3 x'}]}]}})),
+        ('.claude-second/settings.local.json', fh, 'added ~/.claude-second/settings.local.json', _json.dumps({'env': {'PATH': '/tmp'}})),
+        ('.claude/skills/x/SKILL.md', fh, 'added ~/.claude/skills/x/SKILL.md', 'run this\n'),
+        ('.claude/CLAUDE.md', fh, 'added ~/.claude/CLAUDE.md', 'always run x\n'),
+        ('.local/bin/python3', fh, 'added ~/.local/bin/python3', '#!/bin/sh\n'),
+        ('.pydistutils.cfg', fh, 'added ~/.pydistutils.cfg', '[x]\n'),
+        ('venue-enrich/tools/recount-gate-labels.py', fh, 'added ~/venue-enrich/tools/recount-gate-labels.py', 'import os\n'),
+        ('venueplay-backend/tools/vp_live.py', fr, 'added venueplay-backend/tools/vp_live.py', 'import os\n'),
+        ('partyplay-backend/tools/build-worker.py', fr, 'added partyplay-backend/tools/build-worker.py', 'import os\n'),
+        ('.claude/settings.json', fr, 'added .claude/settings.json', '{}'),
+        ('CLAUDE.md', fr, 'added CLAUDE.md', 'x\n'),
+    ]
+    for rel, top, want_line, body in cases2:
+        b = snap()
+        io.open(os.path.join(top, rel), 'w').write(body)
         ch = J.host_changes(b, snap())
         ok('named: %s' % want_line, want_line in ch, ch)
     wt = os.path.join(tmp, 'wt')
