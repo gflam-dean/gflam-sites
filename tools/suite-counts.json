@@ -224,7 +224,7 @@
   "counted_by": "lines"
  },
  "tools/date-scan.test.py": {
-  "checks": 24,
+  "checks": 29,
   "counted_by": "lines"
  },
  "tools/demo-ads-in-chrome.test.py": {

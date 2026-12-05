@@ -59,6 +59,12 @@ def build(root):
 
 
 import importlib
+# A MISSING SANDBOX is said in one plain line, not a traceback (the scan would run suites with the network open).
+_rs = ds.load_runner()
+if not os.path.exists(_rs.SANDBOX):
+    print(ds.sandbox_missing_line(_rs.SANDBOX).replace('date-scan:', 'date-scan.test:'))
+    print('date-scan.test: NOT RUN (0 checks): this test needs macOS sandbox-exec, like tools/runsuites.test.py')
+    sys.exit(1)
 _S = importlib.import_module('sock' + 'et')
 _L = _S.socket(); _L.bind(('127.0.0.1', 0)); _L.listen(5); LISTEN_PORT = _L.getsockname()[1]
 root = tempfile.mkdtemp(prefix='ds-test-')
@@ -103,8 +109,12 @@ try:
     ok(ds.brisbane_to_epoch('2026-12-04 23:30') == 1796391000, 'Fri 4 Dec 23:30 Brisbane is 13:30 UTC (shim-1796391000000 of the 1 Dec scan)')
     # CLI
     here_py = os.path.join(HERE, 'date-scan.py')
-    def cli(*a):
-        p = subprocess.run([sys.executable, here_py] + list(a), capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
+    # Every CLI child reads a PRIVATE lock path (DATE_SCAN_HEAVY_LOCK), never /tmp/vp-heavy.lock, so a heavy run elsewhere
+    # on the Mac cannot turn these checks red; the lock checks below create their locks there.
+    LOCKP = os.path.join(root, 'private-heavy.lock')
+    def cli(*a, **kw):
+        env = dict(os.environ, DATE_SCAN_HEAVY_LOCK=LOCKP); env.update(kw.get('env', {}))
+        p = subprocess.run([sys.executable, here_py] + list(a), capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL, env=env)
         return p.returncode, p.stdout + p.stderr
     rc, out = cli('--tree', root, '--only', 'tools/bomb-jsc.test.js,tools/stable.test.js', '--clock', '2031-03-01 12:00')
     ok(rc == 1 and 'bomb-jsc' in out and 'stable.test.js' not in out.split('DATE BOMBS')[1].split('Already')[0], 'CLI: exit 1 and the table when a bomb is found')
@@ -126,6 +136,51 @@ try:
         rc = ds.main(['date-scan.py', '--tree', root, '--only', 'tools/stable.test.js'])
     ds.HEAVY_LOCK = old
     ok(rc == 2 and 'heavy run' in buf.getvalue(), 'a heavy-run lock stops the scan before anything runs')
+    # THE GATE CASE (review 5 Dec): release-check.py holds the lock (gatelib.hold_lock_or_refuse), then runs this test,
+    # which runs date-scan.py as a child. The lock names an ANCESTOR of the child, so the scan must run.
+    def make_lock(owner):
+        shutil.rmtree(LOCKP, ignore_errors=True); os.mkdir(LOCKP)
+        if owner is not None:
+            open(os.path.join(LOCKP, 'owner'), 'w').write(owner)
+    one = ('--tree', root, '--only', 'tools/stable.test.js', '--clock', '2031-03-01 12:00')
+    make_lock('pid=%d release-check.py Sat 05 Dec 2026 23:59:00\n' % os.getpid())
+    rc, out = cli(*one)
+    ok(rc == 0 and 'DATE BOMBS: none' in out and 'our own run' in out,
+       'gate case: a lock held by the parent (the gate) does not stop the scan it runs (exit 0, the table)')
+    # a LIVE holder that is not an ancestor (somebody else's heavy run) still refuses
+    other = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], stdin=subprocess.DEVNULL)
+    try:
+        make_lock('pid=%d prove-checks Sat 05 Dec 2026 23:59:00\n' % other.pid)
+        rc, out = cli(*one)
+        ok(rc == 2 and 'heavy run' in out and ('pid %d' % other.pid) in out and 'DATE BOMBS' not in out,
+           'a lock held by a live pid that is not ours refuses (exit 2, names the holder), nothing runs')
+    finally:
+        other.kill(); other.wait()
+    # STALE: the owner pid is gone (the sleeper above, now dead): not a run in progress, so the scan runs; left in place
+    make_lock('pid=%d prove-checks Sat 05 Dec 2026 23:59:00\n' % other.pid)
+    rc, out = cli(*one)
+    ok(rc == 0 and 'DATE BOMBS: none' in out and 'stale' in out and os.path.isdir(LOCKP),
+       'a stale lock (owner gone) does not stop the scan, and the scan does not clear it (lock takers do)')
+    # a lock still getting its owner (ownerless, under 10 s old: gatelib's 'starting') refuses
+    make_lock(None)
+    rc, out = cli(*one)
+    ok(rc == 2 and 'heavy run' in out, 'a fresh ownerless lock (a taker between mkdir and owner) refuses, as gatelib waits')
+    shutil.rmtree(LOCKP, ignore_errors=True)
+    # sandbox-exec missing: one plain line, never a traceback (CLI exit 3; scan() raises SandboxMissing with the same line)
+    rc, out = cli(*one, env={'RUNSUITES_SANDBOX_EXEC': os.path.join(root, 'no-sandbox-exec')})
+    old_env = os.environ.get('RUNSUITES_SANDBOX_EXEC')
+    os.environ['RUNSUITES_SANDBOX_EXEC'] = os.path.join(root, 'no-sandbox-exec')
+    try:
+        ds.scan(root, only={'tools/stable.test.js'}, clocks=C2031); msg = 'no raise'
+    except ds.SandboxMissing as e:
+        msg = str(e)
+    except Exception as e:            # anything else (e.g. FileNotFoundError from inside a thread) is the traceback case
+        msg = 'other error: %r' % (e,)
+    finally:
+        if old_env is None: os.environ.pop('RUNSUITES_SANDBOX_EXEC', None)
+        else: os.environ['RUNSUITES_SANDBOX_EXEC'] = old_env
+    ok(rc == 3 and 'cannot run' in out and 'Traceback' not in out and 'cannot run' in msg,
+       'sandbox-exec missing: exit 3 with one plain "cannot run" line, and scan() says the same (no traceback)')
     # the tool never names a release tool to run
     src = open(here_py).read()
     code = src.split('"""', 2)[2]

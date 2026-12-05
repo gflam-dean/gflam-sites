@@ -6030,6 +6030,21 @@ MUTATIONS = [
      '        if red:',
      '        if False:',
      'a suite green today and red at a moved clock is not reported as a date bomb'),
+    # THE GATE'S OWN LOCK (review 5 Dec): release-check.py holds /tmp/vp-heavy.lock and runs date-scan.test.py, which runs
+    # date-scan.py as a child; a lock held by an ancestor must not stop it, a live foreign holder must, and a missing
+    # sandbox-exec is one plain line, not a traceback.
+    ('date-scan.test.py', 'tools/date-scan.py',
+     "RUN_STATES = ('free', 'mine', 'stale')",
+     "RUN_STATES = ('free', 'stale')",
+     'the gate\'s own heavy lock stops the date scan the gate runs: a false red on every gate'),
+    ('date-scan.test.py', 'tools/date-scan.py',
+     "RUN_STATES = ('free', 'mine', 'stale')",
+     "RUN_STATES = ('free', 'mine', 'stale', 'held')",
+     'the date scan runs beside somebody else\'s live heavy run'),
+    ('date-scan.test.py', 'tools/date-scan.py',
+     '    if not os.path.exists(rs.SANDBOX):\n        raise SandboxMissing(sandbox_missing_line(rs.SANDBOX))',
+     '    if False:\n        raise SandboxMissing(sandbox_missing_line(rs.SANDBOX))',
+     'with sandbox-exec missing the scan crashes with a traceback instead of one plain line'),
     ('release-lanes.test.py', 'tools/release-lanes.py',
      '            rc2 = (roll or (lambda r: rollback(ops, say, go=True, reason=r, root=root)))(why)',
      '            rc2 = 0',
