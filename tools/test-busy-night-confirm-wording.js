@@ -8,7 +8,8 @@
 
    This RUNS the real confirmOverage() lifted out of each host page, with a fake modal, and asserts
    the words the host reads. The per-player amount is shown ONLY when the Worker's 402 answer carries
-   it (a rate we are handed), never a number typed into the page. Bingo's own screen is pinned unchanged.
+   it (a rate we are handed), never a number typed into the page. Bingo's own screen takes the Worker's rate from
+   its /session answer, and with none says exactly what it said before ($2) (main 1157 (2), 5 Dec 2026).
 
    Run from the repo root:  jsc tools/test-busy-night-confirm-wording.js */
 var ran = 0, bad = 0, drain = [];
@@ -68,7 +69,55 @@ HOSTS.forEach(function (f) {
 var BING = readFile('venueplay/app/index.html');
 /* Bingo's own screen: "$2 each, charged tonight" too (Dean, 5 Dec 2026). It said "on your next bill",
    untrue since every charge got its own invoice on the night (11 Sep 2026). */
-show('bingo\'s confirm says "$2 each, charged tonight", with the total and the joins-later line', BING.indexOf('"Extra players are <b>$2 each, charged tonight</b>, so right now that is <b>$"+(extra*2).toFixed(2)+"</b>. "') > 0 && BING.indexOf('anyone who joins from here is added too</b>, at the same $2.') > 0);
+/* THE BINGO SCREEN READS THE WORKER'S RATE TOO (main 1157 (2), 5 Dec 2026). It typed its own $2 and extra*2; now the
+   Worker's /session answer carries extra_rate_dollars (the one figure the charge uses) and the console keeps it. RUNS the
+   real showOverage() and noteOverageRate() lifted out of app/index.html. With no rate from the Worker (an older Worker) the
+   words are EXACTLY the old ones, $2, byte for byte. (This replaces the old literal pin on the "$2 each, charged tonight"
+   line, which asserted the same words by text: these run them, so the pin is stricter.) */
+function bingoScreen(rate, answers) {
+  var body = '', hidden = true, go = {}, cancel = {}, started = 0;
+  var els = { ovgBody: { set innerHTML(v) { body = v; } }, ovgModal: { classList: { remove: function () { hidden = false; }, add: function () { hidden = true; } } }, ovgGo: go, ovgCancel: cancel };
+  var api = new Function('$', 'ovgNames', 'G', 'VP', 'RATE',
+    'var overageAcked=false, overageApproved=0, overageRate=RATE;\n' + lift(BING, 'noteOverageRate') + '\n' + lift(BING, 'showOverage') +
+    '; return { show: showOverage, note: noteOverageRate, rate: function () { return overageRate; }, acked: function () { return [overageAcked, overageApproved]; } };')(
+    function (id) { return els[id]; }, function () { return ''; }, {}, null, rate === undefined ? null : rate);
+  (answers || []).forEach(function (a) { api.note(a); });
+  api.show(24, 20, function () { started++; });
+  return { html: body, text: body.replace(/<[^>]+>/g, ''), shown: !hidden, go: go, api: api, started: function () { return started; } };
+}
+var OLD_BINGO = 'You have <b>24</b> playing and your plan includes <b>20</b>. ' +
+  'Extra players are <b>$2 each, charged tonight</b>, so right now that is <b>$' + (4 * 2).toFixed(2) + '</b>. ' +
+  'Tap Start game and <b>anyone who joins from here is added too</b>, at the same $2. ' +
+  'The final number is whoever actually plays tonight. ' +
+  'Go over three nights in a row and we adjust your plan to fit, at your normal rate.';
+print('bingo, the rate from the Worker');
+var bo = bingoScreen(undefined, [{ session_id: 's1', plan_cap: 20 }]);
+show('an older Worker (no extra_rate_dollars in the /session answer): the old words exactly, "$2 each, charged tonight", $8.00, "at the same $2."', bo.shown && bo.html === OLD_BINGO && bo.api.rate() === null, bo.text);
+var b2 = bingoScreen(undefined, [{ session_id: 's1', plan_cap: 20, extra_rate_dollars: 2 }]);
+show('the Worker sends 2: "$2 each, charged tonight" (whole dollars, never "$2.00 each"), the same words byte for byte', b2.html === OLD_BINGO && b2.api.rate() === 2 && b2.text.indexOf('$2.00 each') < 0, b2.text);
+var b3 = bingoScreen(undefined, [{ session_id: 's1', plan_cap: 20, extra_rate_dollars: 3 }]);
+show('the Worker sends 3: "$3 each, charged tonight", $12.00 for 4 extra, "at the same $3.", and no $2 anywhere',
+     b3.text.indexOf('Extra players are $3 each, charged tonight, so right now that is $12.00. ') >= 0 && b3.text.indexOf('at the same $3. ') >= 0 && b3.text.indexOf('$2') < 0, b3.text);
+var b25 = bingoScreen(undefined, [{ extra_rate_dollars: 2.5 }]);
+show('a rate with cents keeps its cents: "$2.50 each", $10.00, "at the same $2.50."', b25.text.indexOf('$2.50 each, charged tonight') >= 0 && /\$10\.00/.test(b25.text) && b25.text.indexOf('at the same $2.50. ') >= 0, b25.text);
+['2', 0, -1, NaN, null, Infinity].forEach(function (badRate) {
+  var bb = bingoScreen(undefined, [{ extra_rate_dollars: badRate }]);
+  show('a Worker rate of ' + (typeof badRate === 'string' ? '"' + badRate + '" (text)' : String(badRate)) + ' is not taken: the old $2 words exactly', bb.html === OLD_BINGO && bb.api.rate() === null, bb.text);
+});
+var bk = bingoScreen(undefined, [{ extra_rate_dollars: 3 }, { session_id: 's2' }, null]);
+show('a later answer with no rate (or none at all) keeps the rate the Worker already sent', bk.api.rate() === 3 && bk.text.indexOf('$3 each, charged tonight') >= 0, bk.text);
+bk.go.onclick();
+show('Start game on the bingo screen still records the OK for the count shown and starts the game', bk.started() === 1 && bk.api.acked()[0] === true && bk.api.acked()[1] === 24, JSON.stringify(bk.api.acked()));
+show('both /session answers in the bingo console go through noteOverageRate, and the screen has no typed (extra*2) left',
+     (BING.match(/noteOverageRate\(r\);/g) || []).length === 2 && BING.indexOf('(extra*2)') < 0 && BING.indexOf('<b>$"+(extra*per).toFixed(2)+"</b>') > 0, (BING.match(/noteOverageRate\(r\);/g) || []).length);
+var GW = readFile('venueplay-backend/worker/venueplay-game.js');
+show('the game Worker\'s /session answers (a reused room, a demo room, a new room) all carry extra_rate_dollars from OVERAGE_RATE_DOLLARS, as the 402 does',
+     (GW.match(/extra_rate_dollars: OVERAGE_RATE_DOLLARS/g) || []).length === 4 &&
+     /plan_cap: \(liveNow\[0\]\.plan_cap_at_start != null \? liveNow\[0\]\.plan_cap_at_start : null\), reused: true,\n\s*extra_rate_dollars: OVERAGE_RATE_DOLLARS,/.test(GW) &&
+     /plan_cap: \(planCap != null \? planCap : null\), extra_rate_dollars: OVERAGE_RATE_DOLLARS,\n\s*demo: true,/.test(GW) &&
+     /tv_pairing_code: session\.tv_pairing_code, plan_cap: \(planCap != null \? planCap : null\),\n\s*extra_rate_dollars: OVERAGE_RATE_DOLLARS \}\);/.test(GW) &&
+     /const OVERAGE_RATE_DOLLARS = 2;/.test(GW));
+print('');
 show('bingo\'s confirm no longer says "on your next bill"', BING.indexOf('<b>$2 each</b> on your next bill') < 0);
 var BILL = readFile('venueplay/app/billing.html');
 show('failed-card banner: no vague "a couple of failed attempts"', BILL.indexOf('after a couple of failed attempts') < 0);

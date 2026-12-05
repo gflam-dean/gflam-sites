@@ -3506,6 +3506,7 @@
         if(window.VP && VP.gameApiPost){
           VP.gameApiPost("/session", { venue_id: v.id, caller: !!G.caller, format: "bingo", road: bingoRoad() }).then(function(r){
             if(!r || r.error || !r.session_id) return;
+            noteOverageRate(r);   // the Worker's $ per extra player, for the confirm screen
             if(r.session_id!==G.sessionId || (r.join_code && r.join_code!==G.joinCode)){
               G.sessionId=r.session_id; G.joinCode=r.join_code||G.joinCode; G.seatDown=false;
               try{ VP.noteOpenSession(r.session_id, v.id); }catch(e){}
@@ -3523,6 +3524,7 @@
         G.joinCode  = r.join_code || null;
         G.seatDown  = false; _seatMiss = 0;   // a new session is asked afresh
         if(r.plan_cap != null) G.planCapAtStart = r.plan_cap;
+        noteOverageRate(r);   // the Worker's $ per extra player, for the confirm screen
         try{ VP.noteOpenSession(r.session_id, v.id); }catch(e){}   // so sign-out closes it and bills the night
         sendState();     // the TV needs the join code: it is what the phones scan now
         saveGame();
@@ -3788,6 +3790,12 @@
      three rooms. overageApproved is the number they were shown; the Worker bills the smaller of
      that and what the room really was, and bills nothing at all without it. */
   var overageAcked=false, overageApproved=0;
+  /* THE PRICE PER EXTRA PLAYER IS THE WORKER'S (main 1157 (2), 5 Dec 2026). The trivia and musical bingo screens print
+     the rate the Worker sends (extra_rate_dollars, the one figure the charge itself uses); this screen typed its own $2.
+     The Worker's /session answer now carries the same figure and this keeps it. An older Worker that sends no rate (or
+     a rate that is not a positive number) leaves it null, and the screen then says exactly what it said before ($2). */
+  var overageRate=null;
+  function noteOverageRate(r){ var x=r && r.extra_rate_dollars; if(typeof x==="number" && isFinite(x) && x>0) overageRate=x; }
   /* WHO IS BEING COUNTED, BY NAME, ON THE SCREEN THAT AGREES TO PAY FOR THEM (14 Oct 2026).
      A number alone hid anybody who should not be in it. With the names in front of them a host
      can see a stranger, or three Margarets when there is one, before tapping OK. */
@@ -3820,9 +3828,13 @@
        "$2 each, charged tonight" (Dean, 5 Dec 2026, INBOX 1143 (6)): the same words on all three
        game screens. It said "on your next bill", which stopped being true on 11 Sep 2026 when
        every charge got its own invoice on the night. */
+    /* The rate from the Worker (overageRate), whole dollars without cents ("$2", a cents rate keeps them, "$2.50"),
+       as the trivia and musical bingo screens print it. No rate from the Worker: the old words, $2, exactly. */
+    var r=overageRate, priced=(typeof r==="number" && isFinite(r) && r>0);
+    var each=priced ? (r%1===0 ? String(r) : r.toFixed(2)) : "2", per=priced ? r : 2;
     $("ovgBody").innerHTML="You have <b>"+cnt+"</b> playing and your plan includes <b>"+cap+"</b>. "+
-      "Extra players are <b>$2 each, charged tonight</b>, so right now that is <b>$"+(extra*2).toFixed(2)+"</b>. "+
-      "Tap Start game and <b>anyone who joins from here is added too</b>, at the same $2. "+
+      "Extra players are <b>$"+each+" each, charged tonight</b>, so right now that is <b>$"+(extra*per).toFixed(2)+"</b>. "+
+      "Tap Start game and <b>anyone who joins from here is added too</b>, at the same $"+each+". "+
       "The final number is whoever actually plays tonight. "+
       "Go over three nights in a row and we adjust your plan to fit, at your normal rate."+
       ovgNames();
