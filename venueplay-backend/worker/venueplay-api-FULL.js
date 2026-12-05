@@ -10149,8 +10149,13 @@ function vpaLinkAvailableWords(expiresMs, nowMs) {
    link and the opt-out are never cut, and every other piece has a fixed length). */
 const VPA_SMS_ONE_PART = 160;
 function vpaSigninTextBody(first, venueName, url, expiresMs, noEmail) {
-  const f = String(first || '').trim().split(/\s+/)[0].slice(0, 20);
-  const v = String(venueName || '').replace(/[^A-Za-z0-9 &'\u2019()-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60).trim();
+  /* GSM-7 ONLY (row 675, 5 Dec 2026; review 1012w 2 Dec): one curly apostrophe or accented letter in the first name or the venue
+     made this text UCS-2 (a 143-character text became 3 parts, not 1). Both go through vpsSmsFold, as vpsReadyVenueWords does;
+     whatever is still outside ASCII after the fold (an emoji, a CJK letter) becomes a space and so drops out. The venue's
+     keep list no longer keeps U+2019 (the fold has made it '). A no-op on ASCII: a plain name gives the same text byte for
+     byte (tools/test-sms-name-fold.js, against the 2 Dec function). */
+  const f = vpsSmsFold(first).replace(/[^\x00-\x7f]+/g, ' ').trim().split(/\s+/)[0].slice(0, 20);
+  const v = vpsSmsFold(venueName).replace(/[^A-Za-z0-9 &'()-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60).trim();
   const n = Math.max(1, vpaDaysLeft(expiresMs, Date.now()));
   /* Dean, 6 Nov 2026: one short line that the login went by email too, and may be in junk. The text only ever goes
      with the email (HQ's Resend sends both; a queued text follows the email that already went). */
@@ -27057,7 +27062,15 @@ async function vpaSendStaffWelcomeSms(env, mobile, opts) {   // opts.isManager i
     // never goes out in a text (Dean, 31 Oct 2026: no .dev links in anything a customer sees).
     const site = vpaCustomerSite(env)
       .replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/+$/, '');
-    const venue = String((opts && opts.venueName) || 'Your venue').slice(0, 24);
+    /* GSM-7 ONLY (row 675, 5 Dec 2026; review 1012w 2 Dec): a curly apostrophe or accented letter in the venue made this text
+       UCS-2 (3 parts). vpsSmsFold first, as the other texts do; anything still outside ASCII (an emoji) becomes a space, and
+       only a name that changed has its spaces tidied (a name with nothing left says 'Your venue'). The 24 cut comes AFTER the
+       fold (which can lengthen: Strasse). Plain ASCII is untouched, byte for byte (tools/test-sms-name-fold.js, against the
+       2 Dec words). */
+    const rawVenue = String((opts && opts.venueName) || 'Your venue');
+    let venueAscii = vpsSmsFold(rawVenue).replace(/[^\x00-\x7f]+/g, ' ');
+    if (venueAscii !== rawVenue) venueAscii = venueAscii.replace(/\s+/g, ' ').trim() || 'Your venue';
+    const venue = venueAscii.slice(0, 24);
     const slug = (opts && opts.slug) || '';
     // The TV link only makes sense for ONE venue. Someone added across several gets the sign-in
     // link and finds their screens from the console rather than a wrong guess.
