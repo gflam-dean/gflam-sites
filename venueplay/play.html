@@ -1161,7 +1161,7 @@
   function route(){
     if(_paper) return;        // the page is the paper notice now; there is nothing else to show
     if(P.won){
-      $("wonPrize").textContent=P.prize;
+      $("wonPrize").textContent=noPrize(P.prize);
       $("wonCard").textContent="#"+(P.wonCardNo||"");
       paintPin($("wonPin"), P.wonCardNo);
       var _ws=$("wonSub"); if(_ws) _ws.classList.toggle("hidden", !!P.pin);
@@ -1182,7 +1182,7 @@
         var sw2=(P.stageWins||[]).filter(function(w){ return w && w.pattern; });
         if(sw2.length){
           wa.innerHTML="You also won "+sw2.map(function(w){
-            return "<b>"+esc(patName(w.pattern, "a line"))+"</b>"+(w.prize?" ("+esc(w.prize)+")":"")+(w.cardNo?" on card #"+esc(String(w.cardNo)):"");
+            return "<b>"+esc(patName(w.pattern, "a line"))+"</b>"+(noPrize(w.prize)?" ("+esc(noPrize(w.prize))+")":"")+(w.cardNo?" on card #"+esc(String(w.cardNo)):"");
           }).join(" and ")+" this game. Show the host all of them.";
           wa.classList.remove("hidden");
         } else { wa.classList.add("hidden"); wa.innerHTML=""; }
@@ -1522,10 +1522,20 @@
     return nm && nm!=="Bingo" ? "I\u2019ve got "+nm : "I\u2019ve got bingo";
   }
   function paintClaimWords(){ var b=$("bingoBtn"); if(b && b.textContent!==claimWords()) b.textContent=claimWords(); }
+  /* NO PRIZE IS NO PRIZE ON THE BINGO PHONE TOO (Jobs row 1141, 5 Dec 2026): the console's Keep playing box ("Prize for it")
+     went to the phones as typed, so a host who typed "No prize" there showed "No prize" in the header, on the win card and
+     on "See the host to collect". The same rule, word for word, as the walls, the consoles and the musical phone
+     (tv.html shownPrize, app/index.html wallPrize, musical/screen.html shownPrize, musical/host.html wallPrize,
+     musical/play.html noPrize): trim, squeeze the spaces, lower case; "", "the prize", "no prize" or "no prize this round"
+     comes back ""; anything else comes back exactly as typed. Every place the phone takes in or shows a prize asks it. */
+  function noPrize(p){
+    var s=(typeof p==="string") ? p : "", t=s.trim().replace(/\s+/g," ").toLowerCase();
+    return (!t || t==="the prize" || t==="no prize" || t==="no prize this round") ? "" : s;
+  }
   /* ROW TWO OF THE HEADER: the pattern pill and the prize, on the card screen only. */
   function paintRow2(){
     var r=$("hdr2"); if(!r) return;
-    var pz=String(P.prize||"").trim(); if(pz.toLowerCase()==="the prize") pz="";
+    var pz=noPrize(P.prize).trim();
     $("hdrPat").textContent=patName(P.pattern, P.pattern);
     $("hdrPrize").textContent=pz;
     var pl=r.querySelector(".vp-plabel"); if(pl) pl.style.display=pz?"":"none";
@@ -1587,7 +1597,7 @@
     if(P.stageWins.length){
       var w=P.stageWins[P.stageWins.length-1], pn=patName(w.pattern, "a prize");
       var h="<b>You won "+esc(pn)+"!</b>";
-      h+="<span>See the host to collect"+(w.prize && w.prize!=="the prize" ? " <em>"+esc(w.prize)+"</em>" : "")+". Card #"+esc(String(w.cardNo||""))+"."+(w.shared && w.sharedWith && w.sharedWith.length ? " A tie, so it is shared with "+esc(nameList(w.sharedWith))+"." : "")+"</span>";
+      h+="<span>See the host to collect"+(noPrize(w.prize) ? " <em>"+esc(noPrize(w.prize))+"</em>" : "")+". Card #"+esc(String(w.cardNo||""))+"."+(w.shared && w.sharedWith && w.sharedWith.length ? " A tie, so it is shared with "+esc(nameList(w.sharedWith))+"." : "")+"</span>";
       if(P.stageWins.length>1){ var earlier=P.stageWins.slice(0,-1).map(function(x){ return patName(x.pattern, x.pattern); }); h+="<small>Also won tonight: "+esc(earlier.join(", "))+".</small>"; }
       h+="<small>Keep playing for "+esc(patName(P.pattern, "the next prize"))+" on the same tickets.</small>";
       box.innerHTML=h; box.className="stagewin";
@@ -2158,7 +2168,7 @@
          console does not hold missed its answer: same as a new ball above. An older console sends no list. */
       if(P.claimPending && Array.isArray(m.claims) && m.claims.indexOf(P.pid)<0 && P.claimAt && Date.now()-P.claimAt>4000) releaseClaim();
       if(m.pattern) P.pattern=m.pattern;
-      if(typeof m.prize==="string") P.prize=m.prize;
+      if(typeof m.prize==="string") P.prize=noPrize(m.prize);
       if(typeof m.paidMode==="string") P.paidMode=m.paidMode;
       P.called=cleanCalled(m.called); P.active=!!m.active;
       if(m.join_code && P.joined) joinServerSession(m.join_code, m.session_id);   // a new game, or a phone that arrived before the lobby opened
@@ -2181,7 +2191,7 @@
     }
     else if(m.t==="started"){
       if(m.pattern) P.pattern=m.pattern;
-      if(typeof m.prize==="string") P.prize=m.prize;
+      if(typeof m.prize==="string") P.prize=noPrize(m.prize);
       // fresh round: the host deals new tickets (t:"cards") just before this. Reset the
       // round but keep whatever tickets we're holding.
       P.called=[]; P.active=true; P.won=false; P.ended=false; P.claimPending=false; P.wonCardNo=0; P.droppedClaim=0; _celebrated=false; clearWin(P.room);   // new round starting
@@ -2250,7 +2260,7 @@
       P.shared=ws.length>1; P.sharedWith=others;
       // The prize for THIS stage rides on the message (a host built after 9 Sep 2026 sends it).
       // An older host sends none, so the game prize stands in, exactly as before.
-      var stagePrize = (typeof m.prize==="string" && m.prize) ? m.prize : P.prize;
+      var stagePrize = (typeof m.prize==="string" && m.prize) ? noPrize(m.prize) : P.prize;
       var pn=patName(m.pattern, "a prize");
       /* Confirm winner shows the win at once (held:true), and Keep playing sends it again (shown:true, same
          wid) to take the room back to the numbers (Dean, 6 Nov 2026). This phone has already celebrated it
@@ -2261,7 +2271,7 @@
         // a stage was won; the game plays on for the next prize with the same tickets
         if(_seen){ P.won=false; P.ended=false; P.lostBy=""; clearWin(P.room); _celebrated=false; }
         if(m.next) P.pattern=m.next;
-        if(typeof m.nextPrize==="string" && m.nextPrize) P.prize=m.nextPrize;
+        if(typeof m.nextPrize==="string" && m.nextPrize) P.prize=noPrize(m.nextPrize);
         P.wonCardNo=0;
         if(me){
           P.stageWins.push({ pattern:m.pattern, prize:stagePrize, cardNo:me.cardNo||0, shared:ws.length>1, sharedWith:others });
@@ -2348,7 +2358,7 @@
     // Restore a confirmed win so a reloaded phone can still show it to the host. Any live new-round
     // message (cards / started) clears it below, so it never lingers into the next game.
     var _w=loadWin(room);
-    if(_w && P.joined){ P.won=true; P.doneAt=_w.ts||Date.now(); P.wonCardNo=_w.cardNo||0; P.wonPattern=_w.pattern||""; if(_w.prize) P.prize=_w.prize; P.shared=!!_w.shared; P.sharedWith=_w.sharedWith||[]; askPin(P.wonPattern); route(); }
+    if(_w && P.joined){ P.won=true; P.doneAt=_w.ts||Date.now(); P.wonCardNo=_w.cardNo||0; P.wonPattern=_w.pattern||""; if(_w.prize) P.prize=noPrize(_w.prize); P.shared=!!_w.shared; P.sharedWith=_w.sharedWith||[]; askPin(P.wonPattern); route(); }
     var _sw=loadStage(room);
     if(_sw && P.joined){ P.stageWins=Array.isArray(_sw.wins)?_sw.wins:[]; P.stageNote=_sw.note||""; if(P.stageWins.length && !P.won) askPin(P.stageWins[P.stageWins.length-1].pattern); }
     // Verify host broadcasts (migrations 38/49): fetch the venue PUBLIC key by the room code and drop
