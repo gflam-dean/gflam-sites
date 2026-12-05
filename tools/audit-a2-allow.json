@@ -26,6 +26,20 @@
     "$2.50"
    ],
    "why": "the prospect's own noindex page: the offer card (#lkOffer, look.html:128) is hidden unless the prospect's manifest names an offer (look.html:243-245), then takes its day from VPOffer and links to that offer's own page; otherwise #lkStandard shows $3 (review-audit-tools-4dec). TIDY: $2.50 is hard-coded while the day comes from VPOffer"
+  },
+  "/hosts.html": {
+   "prices": [
+    "$2.50"
+   ],
+   "why": "host plan price: a team a month: true price (host plan, VPH_TEAM_RATE_CENTS) (hosts.html:7 and :196; main order 1143, 5 Dec 2026)"
+  },
+  "/training.html": {
+   "prices": [
+    "$50",
+    "$18",
+    "$1,240"
+   ],
+   "why": "sample prices in the training page: not offers (training.html:526 '$50 bar tab', :539 '$18' schnitzel ad, :541 '$1,240 jackpot'; AUDIT-DRYRUN-5dec A2-5; main order 1143, 5 Dec 2026)"
   }
  }
 }

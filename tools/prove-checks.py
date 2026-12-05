@@ -42745,6 +42745,13 @@ MUTATIONS = [
     ('audit-a2-live-lint.test.py', 'tools/audit-a2-live-lint.py',
      "    if '.' in segs or '..' in segs:\n", '    if False:\n',
      'audit A2: a dot segment (/./s/x, /x/../s/x, %2e%2e) gets past the token check (re-check B1)'),
+    # ---- 5 Dec 2026 (Tue 8 trial merge A5, main order 1143): /hosts $2.50 (host plan) and the /training sample prices are true prices
+    ('audit-a2-live-lint.test.py', 'tools/audit-a2-allow.json',
+     '  "/hosts.html": {\n   "prices": [\n    "$2.50"\n   ],\n', '  "/hosts.html": {\n   "prices": [\n   ],\n',
+     'audit A2: the /hosts host plan price ($2.50 a team a month) loses its allow entry and reads as an offer price MUST'),
+    ('audit-a2-live-lint.test.py', 'tools/audit-a2-allow.json',
+     '    "$18",\n    "$1,240"\n', '    "$18"\n',
+     'audit A2: a /training sample price ($1,240 jackpot) loses its allow entry and reads as an unlisted price'),
     # ---- 3 Dec 2026 (queue/helpdesk-fixes-2dec, INBOX 1058 + 1059): never Dean by default; an Instantly alert is an FYI; the hold banner; the Resend id
     ('test-help-desk.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      '  return helpDisplayName(label) || helpTeamSigner(brand);\n',

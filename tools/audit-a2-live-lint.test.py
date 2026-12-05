@@ -173,6 +173,24 @@ check('live "/" still judges any other price as the home page (MUST)', rules(a2.
 check('live "/terms" with $2.50: the allow list (keyed terms.html) applies, no finding',
       a2.lint_page('<p>Offer pricing is $2.50 a player.</p>', a2.ctx_for('/terms', 'venueplay', REAL_ALLOW, JAN, TODAY), '/terms') == [])
 check('every allow list entry has a why (the look.html offer card among them)', all(v.get('why') for v in REAL_ALLOW.values()) and '/look.html' in REAL_ALLOW)
+# 5 Dec 2026 (main order 1143): the host plan price on /hosts and the sample prizes/ads on /training are true prices, not
+# offers. Judged on the REAL page files: without the entry each page has its R7 findings, with it none, and the entry lets
+# through ONLY its own figures.
+def _real(rel):
+    return open(os.path.join(ROOT, 'venueplay', rel), encoding='utf-8').read()
+def _r7(html, path, allow):
+    return [f for f in a2.lint_page(html, a2.ctx_for(path, 'venueplay', allow, JAN, TODAY), path) if f['rule'] == 'R7']
+HOSTS, TRAINING = _real('hosts.html'), _real('training.html')
+check('/hosts: the real page WITHOUT its allow entry has the $2.50 host price as an R7 MUST',
+      [f['severity'] for f in _r7(HOSTS, '/hosts', {})] == ['MUST', 'MUST'], _r7(HOSTS, '/hosts', {}))
+check('/hosts: with the real allow list ($2.50, host plan, VPH_TEAM_RATE_CENTS) no R7 finding', _r7(HOSTS, '/hosts', REAL_ALLOW) == [], _r7(HOSTS, '/hosts', REAL_ALLOW))
+check('/hosts: the entry lets through $2.50 only (the $2.30 offer yearly rate there is still a MUST)',
+      rules(a2.lint_page('<p>$2.30 a team a month</p>', a2.ctx_for('/hosts', 'venueplay', REAL_ALLOW, JAN, TODAY), '/hosts'), 'MUST') == ['R7'])
+check('/training: the real page WITHOUT its allow entry has 3 R7 SHOULDs ($50, $18, $1,240 samples)',
+      sorted(f['severity'] for f in _r7(TRAINING, '/training', {})) == ['SHOULD'] * 3, _r7(TRAINING, '/training', {}))
+check('/training: with the real allow list (sample prices, not offers) no R7 finding', _r7(TRAINING, '/training', REAL_ALLOW) == [], _r7(TRAINING, '/training', REAL_ALLOW))
+check('/training: the entry lets through its samples only (an offer price there is still a MUST)',
+      rules(a2.lint_page('<p>$2.50 a player</p>', a2.ctx_for('/training', 'venueplay', REAL_ALLOW, JAN, TODAY), '/training'), 'MUST') == ['R7'])
 
 print('2. THE FIXTURE PAGES')
 out = io.StringIO()

@@ -148,7 +148,7 @@
   "counted_by": "lines"
  },
  "tools/audit-a2-live-lint.test.py": {
-  "checks": 161,
+  "checks": 167,
   "counted_by": "lines"
  },
  "tools/audit-a8-message-variants.test.py": {
