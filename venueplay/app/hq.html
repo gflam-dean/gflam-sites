@@ -854,8 +854,8 @@
   </div>
 
   <!-- ============ PLAYERS & PRIVACY (Support) ============
-       From the old Flagged tab (design 18 Nov 2026). Owner and accounts only, as Flagged was. The delete-a-profile screen
-       (feature/delete-player-profile-sun29, migration 216) joins it once that branch is in. -->
+       From the old Flagged tab (design 18 Nov 2026). Owner and accounts only, as Flagged was. Delete a player (row 624,
+       migration 253, vp-player-delete-hq.js) is drawn here for an Owner only. -->
   <!-- ============ FEEDBACK (vp-feedback-hq.js builds it) ============ -->
   <div id="paneFeedback" class="hidden"></div>
   <!-- ============ INSIGHTS (vp-insights-hq.js builds it) ============ -->
@@ -873,6 +873,10 @@
       <span class="note" id="rpMsg" style="margin-left:10px"></span>
       <div id="rpResults" style="margin-top:12px"></div>
     </div>
+
+    <!-- DELETE A PLAYER (row 624, migration 253, vp-player-delete-hq.js): their profile and their details on every venue
+         list, look first then delete. Owner only: the card is drawn only for an Owner, and the route re-checks. -->
+    <div id="pdMount" style="display:none"></div>
 
     <!-- A LOGIN NOBODY NEEDS (Dean, 30 Oct 2026): an old test login blocks a new prospect with the same email.
          vp-logins-hq.js. Owner only; it names the email before anything goes, and refuses a login on another venue. -->
@@ -924,6 +928,8 @@
 <!-- The sign-in page's mobile rules, one copy (VPAboutYou.mobileE164), for Change mobile on a login (INBOX 138). It draws nothing here. -->
 <script src="vp-about-you.js"></script>
 <script src="vp-logins-hq.js"></script>
+<!-- Delete a player: profile + venue lists (vp-player-delete-hq.js, row 624). Owner only; started by hq.html below. -->
+<script src="vp-player-delete-hq.js"></script>
 <!-- Rename venue: the display name only, never the TV address or join code (vp-rename-hq.js, Jobs sheet "HQ Rename venue button"). Owner only. -->
 <script src="vp-rename-hq.js"></script>
 <!-- HQ > Reports (vp-reports-hq.js, 31 Oct 2026): the monthly report for every venue and the news. HQ only; started by hq.html below. -->
@@ -1094,6 +1100,7 @@
   function auditBestEffort(action, target, detail){ workerPost("/admin/audit", { action:action, target:target, detail:detail||{} }); }
   /* Remove a login: this page's own sign-in, questions and owner test, nothing of its own (vp-logins-hq.js). */
   if(window.VPLogins) window.VPLogins.init({ post:workerPost, ask:vpAsk, tell:vpTell, isOwner:function(){ return S.adminRole==="owner"; } });
+  if(window.VPPlayerDelete) window.VPPlayerDelete.init({ post:workerPost, mount:document.getElementById("pdMount"), isOwner:function(){ return S.adminRole==="owner"; } });
   if(window.VPRename) window.VPRename.init({ post:workerPost, ask:vpAsk, askText:vpAskText, tell:vpTell, isOwner:function(){ return S.adminRole==="owner"; } });
   /* HQ > Reports: this page's own sign-in, owner test and Show-test switch (vp-reports-hq.js). */
   /* HQ > Support > Feedback: this page's own sign-in and venue list (vp-feedback-hq.js). Every HQ role, as the Worker allows. */
@@ -1157,6 +1164,7 @@
     // Landing on HQ normally clears any stale impersonation flag.
     try{ localStorage.removeItem("vpImpersonate"); }catch(e){}
     S.ctx=ctx; S.adminRole=ctx.adminRole||"staff";
+    if(window.VPPlayerDelete) window.VPPlayerDelete.refresh();
     $("whoLabel").innerHTML = "admin &middot; <b>"+esc(ctx.adminRole||"staff")+"</b>";
     // Audit is visible only to Owner + Accounts.
     /* Players & privacy and Paper play came off the old Flagged tab (HQ menu, 18 Nov 2026): the same Owner and Accounts rule. */
