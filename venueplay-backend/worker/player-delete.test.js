@@ -50,7 +50,7 @@ function fp(list) {   // the model's fingerprint: 32 hex from the sorted ids (th
 function ids(rows) { return rows.map(function (r) { return r.id; }); }
 function scan(mobile) {
   var tail = mobile.slice(3);
-  var holds = function (m) { var d = digits(m); return [tail, '0' + tail, '61' + tail, '610' + tail].indexOf(d) >= 0; };   // 253's au_rule
+  var holds = function (m) { var d = digits(m); return [tail, '0' + tail, '61' + tail, '610' + tail, '0061' + tail, '001161' + tail].indexOf(d) >= 0; };   // 253's au_rule
   var k = ids(T('vp_known_players').filter(function (r) { return r.mobile === mobile; }));
   var inK = function (x) { return x != null && k.indexOf(x) >= 0; };
   var con = ids(T('vp_player_consents').filter(function (r) { return inK(r.known_id); }));
@@ -305,9 +305,13 @@ function personalWrites() { return RPCS.filter(function (r) { return r.fn === 'v
 
   world(); T('vp_players').push({ id: 'p8', session_id: 's1', display_name: 'Ann', first_name: 'Ann', mobile: '+1 541 234 5678', marketing_optin: false });
   T('vp_captures').push({ id: 'c8', venue_id: VC, first_name: 'Ann', mobile: '15412345678', marketing_optin: true });
+  T('vp_players').push({ id: 'p7', session_id: 's2', display_name: 'Marg', first_name: 'Margaret', mobile: '0061 412 345 678', marketing_optin: false });
+  T('vp_captures').push({ id: 'c7', venue_id: VC, first_name: 'Margaret', email: EMAIL, mobile: '0011 61 412 345 678', marketing_optin: true });
   var t5b = (await look()).body.token; await call(OWNER, { step: 'confirm', phone: NUM, reason: 'player_request', token: t5b });
   check('an overseas number that ends the same (+1 541 234 5678) is another person: her rows are untouched (review S3)',
     row('vp_players', 'p8').first_name === 'Ann' && row('vp_players', 'p8').mobile === '+1 541 234 5678' && row('vp_captures', 'c8').first_name === 'Ann' && !named(row('vp_players', 'p1')), [row('vp_players', 'p8'), row('vp_captures', 'c8')]);
+  check('her rows stored as dialled from overseas (0061 412 345 678, 0011 61 412 345 678) ARE blanked, as HQ\'s Find finds them (re-check SHOULD 1)',
+    row('vp_players', 'p7') && !named(row('vp_players', 'p7')) && row('vp_players', 'p7').display_name === 'Player' && !named(row('vp_captures', 'c7')), [row('vp_players', 'p7'), row('vp_captures', 'c7')]);
 
   section('6. ALL OR NOTHING, AND HONEST WHEN UNSURE');
   world(); var t6 = (await look()).body.token; BREAK.readback = true; var b6 = snap();
@@ -389,8 +393,8 @@ function personalWrites() { return RPCS.filter(function (r) { return r.fn === 'v
     /case c\.column_name when 'marketing_optin' then 'false' else 'null' end\), ', '\)\s+into setc/.test(del) &&
     PLAYER_BLANK.display_name === 'Player' && PLAYER_BLANK.marketing_optin === false && CAPTURE_BLANK.marketing_optin === false &&
     Object.keys(PLAYER_BLANK).filter(function (k) { return PLAYER_BLANK[k] !== null; }).length === 2 && Object.keys(CAPTURE_BLANK).filter(function (k) { return CAPTURE_BLANK[k] !== null; }).length === 1);
-  check('venue rows match only an Australian shape of the mobile (412.., 0412.., 61412.., 610412..), for players, sign-ups and the old list (review S3)',
-    scn.indexOf("au_rule   constant text := $q$(%1$s in ($1, '0' || $1, '61' || $1, '610' || $1))$q$;") > 0 &&
+  check('venue rows match only an Australian shape of the mobile (412.., 0412.., 61412.., 610412.., 0061412.., 001161412..), for players, sign-ups and the old list (review S3)',
+    scn.indexOf("au_rule   constant text := $q$(%1$s in ($1, '0' || $1, '61' || $1, '610' || $1, '0061' || $1, '001161' || $1))$q$;") > 0 &&
     ['p', 'c', 'o'].every(function (x) { return scn.indexOf("format(au_rule, format(digits, '" + x + "'))") > 0; }) && scn.indexOf('right(') < 0);
   check('only drawn or archived raffle entrants are deleted', /r\.status in \('drawn', 'archived'\)/.test(scn));
   check('the file says rollback-safe and parses as one migration with no VP-STAGING guard (the TEST copy carries it)',

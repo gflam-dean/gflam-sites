@@ -13,7 +13,7 @@
 -- The TEST copy (with the VP-STAGING-GUARD block) and the LIVE copy are in builds/row-624-5dec/.
 --
 -- ONE MOBILE (+614xxxxxxxx). A venue row matches when its digits are that mobile in an Australian shape (412345678,
--- 0412345678, 61412345678, 610412345678: spaces and + ignored), stricter than HQ's Find (the last nine digits, which also
+-- 0412345678, 61412345678, 610412345678, 0061412345678, 001161412345678: spaces and + ignored), stricter than HQ's Find (the last nine digits, which also
 -- matches an overseas number ending the same, review S3), plus every venue row the profile itself made (known_id, 215).
 --   DELETED   vp_known_players (202)        the profile: names, email, mobile, postcode, notice, shared, key hash
 --             vp_player_consents (202)      its consent rows (known_id)
@@ -125,9 +125,10 @@ declare
   venues    jsonb := '[]'::jsonb;
   fp        text;
   digits    constant text := $q$regexp_replace(coalesce(%1$s.mobile, ''), '\D', '', 'g')$q$;
-  -- An Australian mobile only, in the shapes it is stored in: 412345678, 0412345678, 61412345678, 610412345678 (review S3:
+  -- An Australian mobile only, in the shapes it is stored in: 412345678, 0412345678, 61412345678, 610412345678, and dialled
+  -- from overseas 0061412345678 or 001161412345678 (re-check SHOULD 1) (review S3:
   -- "the last nine digits" also matched +1 541 234 5678, another person).
-  au_rule   constant text := $q$(%1$s in ($1, '0' || $1, '61' || $1, '610' || $1))$q$;
+  au_rule   constant text := $q$(%1$s in ($1, '0' || $1, '61' || $1, '610' || $1, '0061' || $1, '001161' || $1))$q$;
   match_p   text;
   match_c   text;
 begin
