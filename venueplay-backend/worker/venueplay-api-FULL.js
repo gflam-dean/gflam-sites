@@ -13072,7 +13072,12 @@ async function vpaHandleVenueDetail(request, env, json) {
     }
   } catch (e) { acctVenues = null; }
   const billing = vpaCardBilling(subForBilling, paidCents, acctVenues, paidCurrency);
-  if (url.searchParams.get('billing_only') === '1') return json({ ok: true, venue: { id: v.id }, billing: billing });
+  /* INBOX 1009 (2 Dec 2026): HQ's list says "Cancelled, ends <date>". A venue that has cancelled keeps status 'active' until its
+     last day (Northcott: cancelled 26 Nov in its free month, Stripe cancel_at 26 Dec), so the date is the only honest thing to
+     add. ends is set ONLY when the venue has cancel_at_period_end: for anyone else endTs is the date Stripe RENEWS, never an end.
+     The same subscription read as above: no new Stripe call, no write. */
+  const ends = (v.cancel_at_period_end && endTs) ? { at: endTs, date: vpaFmtDate(endTs), day: vpaLocalWeekday(endTs, tz) } : null;
+  if (url.searchParams.get('billing_only') === '1') return json({ ok: true, venue: { id: v.id }, billing: billing, ends: ends });
   const stats = await vpaVenueStats(env, venueId, tz).catch(() => null);
   const months = vpaTenureMonths(v.created_at, endTs ? endTs * 1000 : null);
 
