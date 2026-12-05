@@ -1775,6 +1775,10 @@
   "checks": 17,
   "counted_by": "lines"
  },
+ "tools/test-sms-name-fold.js": {
+  "checks": 21,
+  "counted_by": "lines"
+ },
  "tools/test-staff-join-578.js": {
   "checks": 91,
   "counted_by": "lines"
