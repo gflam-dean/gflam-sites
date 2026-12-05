@@ -44,7 +44,12 @@ function screen(file, cap, extra, rate) {
   var one = screen(f, 20, 1);
   show('one extra player reads in the singular', /\b1 extra player\b/.test(one.text) && !/1 extra players/.test(one.text), one.text);
   var b = screen(f, 20, 4, 2);
-  show('with a rate from the Worker it shows that rate each and the total for the extras', /\$2\.00 each/.test(b.text) && /\$8\.00/.test(b.text), b.text);
+  /* Was "$2.00 each" until 5 Dec 2026. Dean (INBOX 1143 (6)): all three screens say "$2 each, charged tonight". */
+  show('with the Worker\'s $2 it says exactly "$2 each, charged tonight" and the total for the extras', b.text.indexOf('Extra players are $2 each, charged tonight to your nominated card.') >= 0 && /\$8\.00/.test(b.text), b.text);
+  show('and never "$2.00 each", "next bill" or "half"', b.text.indexOf('$2.00 each') < 0 && !/next bill|half/i.test(b.text), b.text);
+  show('still says the host confirms before the game starts', /confirming this before the game starts/.test(b.text), b.text);
+  var c25 = screen(f, 20, 4, 2.5);
+  show('a rate with cents is shown with its cents, from the Worker (never typed here)', c25.text.indexOf('$2.50 each, charged tonight') >= 0 && /\$10\.00/.test(c25.text), c25.text);
   ['x', 0, -1, NaN, null, Infinity].forEach(function (bad) {
     var c = screen(f, 20, 4, bad);
     show('a rate of ' + String(bad) + ' is not shown as money', c.text.indexOf('$') < 0, c.text);
@@ -61,7 +66,10 @@ HOSTS.forEach(function (f) {
   show(f + ': the free-month auto-yes and the ack call are untouched', s.indexOf('if(data.free_month) return ackAndGo();') > 0 && s.indexOf('apiPost("/host/overage/ack",{ session_id: body.session_id })') > 0);
 });
 var BING = readFile('venueplay/app/index.html');
-show('bingo\'s own confirm wording is untouched', BING.indexOf('"Extra players are <b>$2 each</b> on your next bill, so right now that is <b>$"+(extra*2).toFixed(2)+"</b>. "') > 0 && BING.indexOf('anyone who joins from here is added too</b>, at the same $2.') > 0);
+/* Bingo's own screen: "$2 each, charged tonight" too (Dean, 5 Dec 2026). It said "on your next bill",
+   untrue since every charge got its own invoice on the night (11 Sep 2026). */
+show('bingo\'s confirm says "$2 each, charged tonight", with the total and the joins-later line', BING.indexOf('"Extra players are <b>$2 each, charged tonight</b>, so right now that is <b>$"+(extra*2).toFixed(2)+"</b>. "') > 0 && BING.indexOf('anyone who joins from here is added too</b>, at the same $2.') > 0);
+show('bingo\'s confirm no longer says "on your next bill"', BING.indexOf('<b>$2 each</b> on your next bill') < 0);
 var BILL = readFile('venueplay/app/billing.html');
 show('failed-card banner: no vague "a couple of failed attempts"', BILL.indexOf('after a couple of failed attempts') < 0);
 show('failed-card banner: says the games are paused if the payment still fails, and to update the card today', /Your games keep running for now\. If we still cannot take the payment[^"]*the venue is paused until it is paid, so please update your card today\./.test(BILL));

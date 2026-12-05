@@ -43,9 +43,9 @@ function visible(html) {
 
 /* THE WRITERS, RUN. Each description expression is lifted out of its Worker and evaluated with
    the values it is given there, so these fixtures are what Stripe is really handed. */
-var gameExpr = /description: (\(venue\.name \|\| 'Venue'\) \+ ' - Extra Player - ' \+ when \+[\s\S]*?\(halfPrice \? ' \(3rd big night, plan moved up\)' : ''\)),\n/.exec(GAME);
+var gameExpr = /description: (\(venue\.name \|\| 'Venue'\) \+ ' - Extra Player - ' \+ when \+[\s\S]*?\(movedUp \? ' \(3rd big night, plan moved up\)' : ''\)),\n/.exec(GAME);
 check('CONTROL: the game Worker\'s big-night description is found', !!gameExpr);
-function bigNightDesc(name, when, halfPrice) {
+function bigNightDesc(name, when, movedUp) {
   var venue = { name: name };
   return eval(gameExpr ? gameExpr[1].replace(/\/\*[\s\S]*?\*\//g, '') : '"missing"');
 }
@@ -110,9 +110,9 @@ async function main() {
   check('"The Royal Hotel - Extra Player - 07/11/2026", 12 x $2.00: 1 night, 12 players, $24.00',
         same(ov(night), { nights: 1, players: 12, cents: 2400 }), ov(night));
   var third = inv([L(ROYAL_THIRD, 15, 1500)]);
-  check('the third night in a row, 15 x $1.00: 1 night, 15 players, $15.00 (counted by Stripe\'s quantity, not $2 a head)',
+  check('an invoice from before 5 Dec 2026: the third night in a row, 15 x $1.00: 1 night, 15 players, $15.00 (counted by Stripe\'s quantity, not $2 a head)',
         same(ov(third), { nights: 1, players: 15, cents: 1500 }), ov(third));
-  check('a big night with no quantity on the line (the third night) is still counted from its $1.00 rate',
+  check('an invoice from before 5 Dec 2026: a big night with no quantity on the line (the third night) is still counted from its $1.00 rate',
         same(ov(inv([L(ROYAL_THIRD, undefined, 700)])), { nights: 1, players: 7, cents: 700 }), ov(inv([L(ROYAL_THIRD, undefined, 700)])));
 
   print('\n2. The old wording still reads, so old invoices are unchanged');
@@ -154,6 +154,19 @@ async function main() {
         r3.indexOf('Includes 15 extra players over 1 big night · $15.00 at $1/head') !== -1 && r3.indexOf('$2/head') === -1, r3.slice(0, 500));
   check('and still says the plan has moved up', r3.indexOf('Your plan has moved up') !== -1);
 
+  /* THE THIRD NIGHT AS WRITTEN SINCE 5 DEC 2026 (Dean, INBOX 1143 (6): "$2 EVERY night, match the
+     Terms"): the same marker, at $2.00 a head. The receipt must say $2/head and nothing about $1. */
+  var thirdNow = inv([L(ROYAL_THIRD, 15, 3000)]);
+  check('a third night written today, 15 x $2.00: 1 night, 15 players, $30.00, read as a full-price night',
+        same(ov(thirdNow), { nights: 1, players: 15, cents: 3000 }) && vpaOverageFromInvoice(thirdNow).half === 0 && vpaOverageFromInvoice(thirdNow).full === 1,
+        vpaOverageFromInvoice(thirdNow));
+  sent = [];
+  await vpaFireInvoiceEmail(ENV, thirdNow);
+  var r3n = visible(last().html);
+  check('its receipt says "$30.00 at $2/head" and never "$1/head" or "half"',
+        r3n.indexOf('Includes 15 extra players over 1 big night · $30.00 at $2/head') !== -1 && r3n.indexOf('$1/head') === -1 && !/half/i.test(r3n), r3n.slice(0, 600));
+  check('and still says the plan has moved up, at $2 each every night', r3n.indexOf('Your plan has moved up') !== -1 && r3n.indexOf('Extra players cost $2 each, every night, charged on the night.') !== -1, r3n.slice(0, 900));
+
   sent = [];
   await vpaFireInvoiceEmail(ENV, inv([L(ROYAL_ADDED, 2, 500), L(PLAN, 100, 25000)], { billing_reason: 'subscription_cycle' }));
   var ra = visible(last().html);
@@ -176,7 +189,7 @@ async function main() {
   check('it says "A busy month: this bill includes extra players."', ut.indexOf('A busy month: this bill includes extra players.') !== -1, ut.slice(0, 600));
   check('"You went over your plan on 4 nights this cycle (18 extra players), adding $30.00"',
         ut.indexOf('You went over your plan on 4 nights this cycle (18 extra players), adding $30.00') !== -1, ut.slice(0, 900));
-  check('the rate is said truly: $2/head, and $1/head on the third night in a row',
+  check('an invoice carrying a pre-5 Dec 2026 third night: the rate is said truly: $2/head, and $1/head on the third night in a row',
         ut.indexOf('adding $30.00 at $2/head ($1/head on the 3rd big night in a row)') !== -1, ut.slice(0, 900));
 
   print('\n7. The totals add up');

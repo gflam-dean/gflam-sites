@@ -129,7 +129,10 @@ var upgraded = { amount_paid: 900, lines: { data: [
 ]}};
 var notice = vpaUpliftNoticeHtml(upgraded);
 pass("an invoice that upgraded the plan says so", notice.indexOf("plan has moved up") !== -1);
-pass("it explains WHY that night was half price", notice.toLowerCase().indexOf("half price") !== -1);
+/* Until 5 Dec 2026 this pinned "half price" (the $1 third night). Dean, 5 Dec 2026 (INBOX 1143 (6)):
+   "$2 EVERY night, match the Terms." Replaced by two stricter pins, never dropped. */
+pass("it says extra players are $2 each, every night, charged on the night", notice.indexOf("Extra players cost $2 each, every night, charged on the night.") !== -1, notice);
+pass("and never calls any night half price", !/half/i.test(notice), notice);
 pass("it says the rate per player has not changed", notice.indexOf("rate per player has not changed") !== -1);
 pass("and that it starts from the next invoice", notice.indexOf("next invoice") !== -1);
 
@@ -610,7 +613,9 @@ function upliftEmailChecks() {
       pass("the subject says the plan moved", /plan has moved up/i.test(sent[0].body.subject), sent[0].body.subject);
       pass("it names the old and new limit", h.indexOf(">1<") >= 0 && h.indexOf(">2<") >= 0);
       pass("and says when it starts", /next invoice/i.test(h), "so nobody thinks they are charged today");
-      pass("and that tonight was charged at half rate", /half the usual rate/i.test(h));
+      /* Was "tonight was charged at half rate" until 5 Dec 2026 ($2 every night, Dean). */
+      pass("and that extra players are $2 each, every night, the third night included", h.indexOf("Extra players cost $2 each, every night, charged on the night, the third night included.") >= 0, h);
+      pass("and never half the usual rate or half price", !/half/i.test(h));
     }
     var r = rows.filter(function (x) { return x.action === "plan_uplift_email"; });
     pass("the send is recorded against the uplift row", r.length === 1 && r[0].detail.uplift_row === "aud1" && r[0].detail.sent === true,
@@ -635,6 +640,13 @@ function upliftEmailChecks() {
     pass("no contact email is recorded, not swallowed",
          sent.length === 0 && r.length === 1 && /no contact email/.test(r[0].detail.outcome),
          r.length ? r[0].detail.outcome : "nothing written");
+    // The heads-up a venue gets two big nights into a run (vpaUpliftWarningHtml): $2 every night too.
+    venues = [{ id: "v1", name: "The Jolly Jess", overage_streak: 2 }];
+    return vpaUpliftWarningHtml({}, "cus_1");
+  }).then(function (w) {
+    pass("the two-in-a-row heads-up names the venue", /The Jolly Jess/.test(w || ""), w);
+    pass("and says extra players cost $2 each, every night, charged on the night", (w || "").indexOf("Extra players cost $2 each, every night, charged on the night.") >= 0, w);
+    pass("and never says a third night is half price", !!w && !/half/i.test(w), w);
   });
 }
 

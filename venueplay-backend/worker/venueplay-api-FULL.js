@@ -15509,7 +15509,7 @@ async function vpaNotifyNewSignup(env, session, f, venues, isGroup) {
    Skips $0 trial invoices and is best-effort so it never affects the webhook. */
 // Read the busy-night overage off an invoice's own line items. chargeNightOverage (game worker)
 // adds one Stripe invoiceitem per over-cap night, described "<venue> - Extra Player - DD/MM/YYYY"
-// since 11 Sep 2026 ("Big night extra players ..." before), quantity x $2.00 or $1.00 (vpaBigNightLine). So the invoice itself is the source of truth - no re-aggregation, no double
+// since 11 Sep 2026 ("Big night extra players ..." before), quantity x $2.00 (or $1.00 on a third night before 5 Dec 2026) (vpaBigNightLine). So the invoice itself is the source of truth - no re-aggregation, no double
 // count. Returns { nights, players (total extra player-nights), cents }.
 /* Which invoice lines are BIG-NIGHT OVERAGE, for the "busy month" line in the customer's email.
 
@@ -15517,7 +15517,7 @@ async function vpaNotifyNewSignup(env, session, f, venues, isGroup) {
    writes for a permanent plan increase ("<venue>: N extra players, full month"). So a venue that
    simply added 5 players on the billing page was emailed "you went over your plan on 1 night this
    cycle" for something that never happened. It then divided by $2 regardless of the rate actually
-   charged ($2.50 or $3.00 for a plan increase, and $1.00 on a third consecutive big night), so the
+   charged ($2.50 or $3.00 for a plan increase, and $1.00 on a third consecutive big night until 5 Dec 2026), so the
    headcount in that sentence was wrong too.
 
    chargeNightOverage in the game Worker wrote "Big night extra players - ..." until 11 Sep 2026 and
@@ -15700,8 +15700,9 @@ function vpaFillSupport(html) {
 
    Two notices, and they are deliberately different. The WARNING is a heads-up that one
    more big night moves the plan, which is the moment a venue can still choose to raise
-   its own cap instead. The NOTICE is after the fact and explains what changed and why
-   the third night was half price. */
+   its own cap instead. The NOTICE is after the fact and explains what changed.
+   Since 5 Dec 2026 (Dean, INBOX 1143 (6): "$2 EVERY night, match the Terms") the third
+   night is $2 a head like every other; both notices used to say it was "half price". */
 function vpaUpliftNoticeHtml(invoice) {
   const lines = (invoice && invoice.lines && invoice.lines.data) || [];
   const hit = lines.filter(function (l) {
@@ -15712,9 +15713,9 @@ function vpaUpliftNoticeHtml(invoice) {
        + 'style="background:#fff6fb;border:1px solid #ffd0e6;border-radius:12px;margin-bottom:22px">'
        + '<tr><td style="padding:16px 18px">'
        + '<p style="margin:0 0 6px;font-size:14px;font-weight:700;color:#0A0A0B">Your plan has moved up</p>'
-       + '<p style="margin:0;font-size:13px;color:#6a6a75">That was your third big night in a row, so those '
-       + 'extra players were charged at half price and your plan has moved up to cover the crowd you are '
-       + 'actually getting. It takes effect from your next invoice, and your rate per player has not changed. '
+       + '<p style="margin:0;font-size:13px;color:#6a6a75">That was your third big night in a row, so your '
+       + 'plan has moved up to cover the crowd you are actually getting. Extra players cost $2 each, every night, '
+       + 'charged on the night. The new plan takes effect from your next invoice, and your rate per player has not changed. '
        + 'You can adjust it any time on your billing page.</p>'
        + '</td></tr></table>';
 }
@@ -15738,7 +15739,7 @@ async function vpaUpliftWarningHtml(env, customerId) {
          + '<tr><td style="padding:16px 18px">'
          + '<p style="margin:0 0 6px;font-size:14px;font-weight:700;color:#0A0A0B">Heads-up: one more big night and the plan moves up</p>'
          + '<p style="margin:0;font-size:13px;color:#6a6a75">' + names + ' has gone over the plan two nights running. '
-         + 'A third in a row is charged at half price and then the plan moves up permanently to cover that crowd. '
+         + 'Extra players cost $2 each, every night, charged on the night. A third night in a row also moves the plan up permanently to cover that crowd. '
          + 'If you would rather set the number yourself, raise it on your billing page before the next night. '
          + 'A night back inside the plan clears the run.</p>'
          + '</td></tr></table>';
@@ -15957,7 +15958,7 @@ function vpbSplitPlanLine(invoice, venues) {
   // sum === qty and unit * qty === amount above, so these rows add up to the line's amount exactly.
 
   /* EACH VENUE'S EXTRAS, from Stripe's own lines on THIS invoice (Dean, 5 Nov 2026, INBOX 75c). The game
-     Worker's big night writes "<venue> - Extra Player - DD/MM/YYYY" at $2.00 a head, or at $1.00 with
+     Worker's big night writes "<venue> - Extra Player - DD/MM/YYYY" at $2.00 a head (before 5 Dec 2026, $1.00) with
      " (3rd big night, plan moved up)" when the third night in a row moved the plan up (chargeNightOverage);
      an added player on the billing page writes the same "<venue> - Extra Player - <date>" at the plan rate
      (vpbAdjustPlayerBilling). Most big nights are their own invoice on the night, so a monthly bill carries
@@ -16156,8 +16157,9 @@ async function vpbStampInvoiceVenueLines(env, invoice) {
 /* THE BIG NIGHT AS THE GAME WORKER WRITES IT TODAY (INBOX 94, Dean's yes 5 Nov 2026).
 
    Since 11 Sep 2026 chargeNightOverage writes "<venue> - Extra Player - DD/MM/YYYY" with Stripe's
-   quantity and a unit of $2.00, or $1.00 plus " (3rd big night, plan moved up)" on the third night
-   in a row. vpaOverageFromInvoice still only knew "Big night extra players - ...", so from then on
+   quantity and a unit of $2.00, plus " (3rd big night, plan moved up)" on the third night in a row
+   (whose unit was $1.00 until 5 Dec 2026, Dean: "$2 EVERY night"; old invoices still carry it, so
+   both are read). vpaOverageFromInvoice still only knew "Big night extra players - ...", so from then on
    no receipt said "Includes N extra players" and no reminder said it was a busy month.
 
    The billing page writes an ADDED PLAYER with the very same words at the plan rate ($2.50 or
@@ -16215,7 +16217,9 @@ function vpaOverageFromInvoice(invoice) {
   return out;
 }
 
-/* "at $2/head", true to what was charged: a third night in a row is $1.00 a head. */
+/* "at $2/head", true to what was charged. Since 5 Dec 2026 every big night is $2.00 a head, so a new
+   invoice always reads "at $2/head". The $1 wordings remain ONLY for invoices raised before then, whose
+   third night really was $1.00 a head: a receipt must say what that invoice charged. */
 function vpaOverageRateWords(ov) {
   if (!ov || !ov.half) return 'at $2/head';
   if (!ov.full) return 'at $1/head (3rd big night in a row)';
@@ -16289,7 +16293,7 @@ async function vpaFirePlanUpliftEmail(env, customerId) {
       + 'so the plan has moved from <b>' + vpaEsc(String(d.from)) + '</b> to <b>' + vpaEsc(String(d.to)) + '</b> players'
       + (nights.length ? ' (' + vpaEsc(nights.join(', ')) + ' players on those nights)' : '') + '.</p>'
       + '<p style="font-size:15px;line-height:1.55;margin:0 0 16px">' + when + ' '
-      + 'Tonight\'s extra players were charged at half the usual rate, because the plan moving up is what pays for it.</p>'
+      + 'Extra players cost $2 each, every night, charged on the night, the third night included.</p>'
       + '<p style="font-size:15px;line-height:1.55;margin:0 0 16px">'
       + 'If that is not what you want, you can set your player limit back on your account page and the change '
       + 'takes effect at your next renewal.</p>'
@@ -18002,8 +18006,8 @@ async function vpbAccountSummary(request, env, json) {
 
 /* DEAN'S BILLING RULES (3 Nov 2026), and the one switch, OFF until he says yes.
 
-   1. Busy nights (overages) stay exactly as built: charged on the night, $2 a head, $1 the third time
-      with the maximum raised. Nothing here touches that code.
+   1. Busy nights (overages) stay exactly as built: charged on the night, $2 a head every night, the third in a row
+      included, with the maximum raised (Dean, 5 Dec 2026; it was $1 the third time before that). Nothing here touches that code.
    2. Adding a player is the full rate for one month on the NEXT bill, not pro rata, and the player is
       ready tonight. Lowering the number takes effect from the next cycle, so a venue cannot add 30 for
       one night and drop them before the bill. THIS IS WHAT vpbSetPlayers AND vpbAdjustPlayerBilling

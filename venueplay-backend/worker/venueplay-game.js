@@ -145,7 +145,7 @@
  * crypto.getRandomValues / crypto.subtle. Australian English throughout.
  * ----------------------------------------------------------------------------
  */
-const BUILD = '4 Dec 2026, 19:51 · 1e1245bf';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '5 Dec 2026, 10:35 · f034f2e6';   // tools/stamp-workers.py, do not edit by hand
 /* The regulated bingo code (VP-DRAW, venueplay-backend/worker/vp-draw.js) and the hash of its manifest
    (tools/regulated-manifest.json). Both on /health. tools/regulated.py writes this line; never by hand. */
 const VP_DRAW_MANIFEST = '5a38cc075ab78ca7f8454df47914fc862b204b86c0bdd44471bd7a7f1001f244';
@@ -6034,8 +6034,8 @@ async function handleGroupOverage(request, env, json) {
       const peak = countPlayers(roster);
       if (!cap || peak <= cap) continue;
       const over = peak - cap;
-      // $2 a head, the same figure the metered path charges for a first big night.
-      const cents = over * 200;
+      // $2 a head, the same figure the metered path charges every big night (OVERAGE_RATE_DOLLARS).
+      const cents = over * Math.round(OVERAGE_RATE_DOLLARS * 100);
       total += cents;
       nights.push({
         venue: v.name, slug: v.slug, group_id: v.group_id,
@@ -7103,7 +7103,12 @@ async function handleHostGame(request, env, json) {
            terms page that promises nothing is charged without that confirmation. */
         const freeMonth = await venueInFreeMonth(env, session.venue_id);
         return json({ error: 'overage_approval_required', needs_overage_ack: true,
-          players: count, plan_cap: planCap, extra: count - planCap, free_month: freeMonth }, 402);
+          players: count, plan_cap: planCap, extra: count - planCap, free_month: freeMonth,
+          /* The per-player price the screen prints ("$2 each, charged tonight"), from the one
+             figure the charge itself uses. The trivia and musical bingo screens never type a
+             price of their own (INBOX 842); without this they said "the extra-player rate in
+             your Terms" and no dollar figure at all (INBOX 1143 (6), 5 Dec 2026). */
+          extra_rate_dollars: OVERAGE_RATE_DOLLARS }, 402);
       }
     }
   }
@@ -13763,6 +13768,13 @@ async function venueInFreeMonth(env, venueId) {
    ruled out by authorisation alone; nothing legitimate reaches it. */
 const OVERAGE_ACK_MARGIN = 10;
 const OVERAGE_ABSOLUTE_MAX = 500;
+/* WHAT ONE EXTRA PLAYER COSTS, EVERY BIG NIGHT, IN ONE PLACE (Dean, 5 Dec 2026, INBOX 1143 (6)):
+   "$2 EVERY night, match the Terms." The Terms (terms.html:120) say each extra player on a night
+   is $2, and the third time in a row moves the plan up "at your normal per-player rate"; there is
+   no cheaper third night. The charge (applyOverageCharge), the 402 that asks the host to confirm
+   (extra_rate_dollars, which the trivia and musical bingo screens print as "$2 each, charged
+   tonight") and the group report all read this one figure, so they cannot drift apart again. */
+const OVERAGE_RATE_DOLLARS = 2;
 function overageCeiling(session, planCap) {
   const approved = Number(session.overage_approved_count || 0);
   const base = approved > 0 ? approved : planCap;
@@ -14000,12 +14012,14 @@ async function applyOverageCharge(env, o) {
                 '"): skipping charge for manual review');
     return;
   }
-  /* Dean's model (12 Aug 2026): $2 a head for the first two big nights in a row. On the THIRD
-     consecutive one they pay $1 a head and the plan moves up, because at that point it is not a
-     big night any more, it is their crowd. The uplift is the SMALLEST of the three nights: a
-     venue capped at 10 that draws 12, 13, 15 moves to 12, since 12 is the only number they hit
-     every time. Paying twice at $2 and once at $1 is also what makes moving up the cheaper
-     outcome for them, which is the point. */
+  /* $2 A HEAD EVERY BIG NIGHT, THE THIRD IN A ROW INCLUDED (Dean, 5 Dec 2026, INBOX 1143 (6):
+     "$2 EVERY night, match the Terms"). On the THIRD consecutive one the plan also moves up,
+     because at that point it is not a big night any more, it is their crowd. The uplift is the
+     SMALLEST of the three nights: a venue capped at 10 that draws 12, 13, 15 moves to 12, since
+     12 is the only number they hit every time.
+     Until 5 Dec 2026 the third night was charged at $1 a head ("half price", Dean's 12 Aug model)
+     while the Terms, the website and Dean's 7 Nov word all said $2. The code charged less than the
+     Terms, so nobody was overcharged, but the words and the bill disagreed. Now they agree. */
   /* The streak counts NIGHTS, not charges. Bingo is billed per game, so without this a venue with
      three sessions on one Saturday would hit "three big nights in a row" before closing time and
      be moved onto a bigger plan permanently, off a single day's trade. A second game the same
@@ -14021,15 +14035,13 @@ async function applyOverageCharge(env, o) {
   if (sameNight && peaks.length) peaks[peaks.length - 1] = Math.max(peaks[peaks.length - 1], peak);
   const thirdInARow = !sameNight && peaks.length >= 3;
 
-  /* THE HALF PRICE IS PAID FOR BY THE UPLIFT, SO DO THE UPLIFT FIRST.
-     $1 a head on the third night exists because the venue moves up a plan and
-     starts paying more every month from then on. upliftPlan returns null WITHOUT
-     erroring in three ordinary cases: the venue has a reduction already scheduled,
-     it raised its own cap mid-streak, or the Stripe call failed and was rolled
-     back. The charge went out at $1 BEFORE any of that was known, its return value
-     was discarded, and the streak was reset regardless -- so the venue got the
-     discount, no uplift, and a fresh run. Repeatable for ever: a venue holding a
-     scheduled reduction paid $20 instead of $40 every third big night, indefinitely.
+  /* THE UPLIFT FIRST, SO THE LINE AND THE STREAK KNOW WHETHER IT HAPPENED.
+     upliftPlan returns null WITHOUT erroring in three ordinary cases: the venue has a
+     reduction already scheduled, it raised its own cap mid-streak, or the Stripe call
+     failed and was rolled back. When it did not happen the streak is KEPT (below), so a
+     real fourth night still moves the plan, and the line does not claim "plan moved up".
+     (Until 5 Dec 2026 this also decided a $1 third-night rate; the rate is now $2 every
+     night, so the uplift only decides the words on the line and the streak.)
 
      Attempting it first costs nothing: the pro-rata invoiceitem and the overage
      invoiceitem are separate documents and the order between them does not matter.
@@ -14039,11 +14051,11 @@ async function applyOverageCharge(env, o) {
     upliftedTo = await upliftPlan(env, venue, acct, Math.min.apply(null, peaks), peaks, tier);
     if (upliftedTo == null) {
       console.log('[overage] ' + o.idemKey + ' third big night but the uplift did not happen: ' +
-                  'charging the full $2 and keeping the streak');
+                  'charging $2 as every night and keeping the streak');
     }
   }
-  const halfPrice = thirdInARow && upliftedTo != null;
-  const rateDollars = halfPrice ? 1.00 : 2.00;
+  const movedUp = thirdInARow && upliftedTo != null;
+  const rateDollars = OVERAGE_RATE_DOLLARS;   // $2 every big night, the third in a row included (Dean, 5 Dec 2026)
   const amountCents = Math.round(overage * rateDollars * 100);
   if (amountCents <= 0) return;
 
@@ -14128,7 +14140,7 @@ async function applyOverageCharge(env, o) {
                     parenthetical wraps badly beside the amount. The email explains it
                     properly; this only has to be recognisable. Kept in step with the
                     matcher in vpaUpliftNoticeHtml, which looks for "plan moved up". */
-                 (halfPrice ? ' (3rd big night, plan moved up)' : ''),
+                 (movedUp ? ' (3rd big night, plan moved up)' : ''),
   };
   /* THE INVOICE IS OPENED BEFORE THE LINE EXISTS, and the line is created ON it. That is the
      only way Stripe lets a one-off invoice carry exactly one line and nothing else that
@@ -14233,8 +14245,8 @@ async function applyOverageCharge(env, o) {
 
   // The streak only resets when the uplift actually happened. Without that, a
   // venue whose uplift keeps returning null starts a fresh run every third night
-  // and collects the discount again each time.
-  if (!halfPrice) {
+  // and never moves up.
+  if (!movedUp) {
     await sbPatch(env, 'vp_venues', 'id=eq.' + enc(venue.id),
       { overage_streak: peaks.length, overage_streak_peaks: peaks, overage_streak_day: night });
     return;
@@ -14349,7 +14361,7 @@ async function chargeNightOverage(env, session) {
      second player, which cannot be told apart and errs the same way it always has. Rows with no
      device id never match across sessions. The next night starts again from nobody. No earlier
      session, or a read that fails: exactly the old per-session count below. Pricing is untouched:
-     applyOverageCharge still decides $2, $1 the third night in a row, the free month and the approval. */
+     applyOverageCharge still decides the $2 a head (every night, Dean 5 Dec 2026), the free month and the approval. */
   const earlier = await earlierNightPlayers(env, session);
   if (earlier && earlier.size) {
     const mine = playerKeysWhoPlayed(players, played);

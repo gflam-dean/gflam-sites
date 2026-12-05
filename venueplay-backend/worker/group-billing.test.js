@@ -35,7 +35,11 @@ ok("it only looks at GROUPED venues",
    "a venue with its own account is already charged; counting it here double-counts");
 ok("it charges nothing", !/handleGroupOverage[\s\S]{0,3000}stripePost/.test(W),
    "a report that quietly bills is the worst possible version of this");
-ok("it prices at the same $2 a head the metered path uses", /over \* 200/.test(W));
+/* Was /over \* 200/ until 5 Dec 2026: the price now lives in ONE constant (OVERAGE_RATE_DOLLARS,
+   Dean: "$2 EVERY night, match the Terms") and the group report reads it. Stricter: the report
+   must read the constant AND the constant must be $2. */
+ok("it prices at the same $2 a head the metered path uses",
+   /const cents = over \* Math\.round\(OVERAGE_RATE_DOLLARS \* 100\);/.test(W) && /\nconst OVERAGE_RATE_DOLLARS = 2;\n/.test(W));
 
 /* AND COUNTS THE SAME WAY. My first draft read vp_sessions.players_attached, which is
    not what the billing path uses and appears nowhere else in the Worker. The money is

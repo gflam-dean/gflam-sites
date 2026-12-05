@@ -924,7 +924,7 @@
   "counted_by": "lines"
  },
  "tools/test-busy-night-confirm-wording.js": {
-  "checks": 44,
+  "checks": 51,
   "counted_by": "lines"
  },
  "tools/test-caller-mode.js": {
@@ -1880,7 +1880,7 @@
   "counted_by": "lines"
  },
  "tools/test-try-demo.js": {
-  "checks": 51,
+  "checks": 52,
   "counted_by": "lines"
  },
  "tools/test-tv-does-not-flap.js": {
@@ -2412,7 +2412,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/billing-emails.test.js": {
-  "checks": 124,
+  "checks": 129,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/bingo-server-draw.test.js": {
@@ -2528,7 +2528,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/money.test.js": {
-  "checks": 44,
+  "checks": 46,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/nonpayment-clock.test.js": {
@@ -2548,7 +2548,7 @@
   "counted_by": "total"
  },
  "venueplay-backend/worker/one-phone-a-night.test.js": {
-  "checks": 48,
+  "checks": 49,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/one-trip-draws.test.js": {
@@ -2556,11 +2556,11 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/overage-charge.test.js": {
-  "checks": 104,
+  "checks": 148,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/overage-note.test.js": {
-  "checks": 39,
+  "checks": 42,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/owner-only-routes.test.js": {
