@@ -32,7 +32,7 @@ var WSRC = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
 var src = WSRC
   .replace(/^export default/m, 'var _d =')
   .replace(/^export\s+(?=(async\s+)?(class|function|const|let|var)\b)/mg, '')
-  .replace(/^export\s*\{[^}]*\}\s*;?/mg, '') + '\n;var __HOURS_LINE = VP_SUPPORT_HOURS_LINE, __HOURS = VP_SUPPORT_HOURS;\n';
+  .replace(/^export\s*\{[^}]*\}\s*;?/mg, '') + '\n;var __HOURS_LINE = VP_SUPPORT_HOURS_LINE, __HOURS = VP_SUPPORT_HOURS, __RESTART_CALL = VPB_RESTART_CALL;\n';
 console = { log: function () {}, warn: function () {}, error: function () {} };
 (0, eval)(src);
 
@@ -225,7 +225,7 @@ async function main() {
   print('');
   print('The wording of the JSON messages the console shows (read from the shipped code, one hours reference each)');
   [
-    ['more than 200 players: call us', /call us on ' \+ VP_SUPPORT_PHONE\.replace\(\/ \/g, '\\u00a0'\) \+ '\. ' \+ VP_SUPPORT_HOURS_LINE \}/],
+    ['more than 200 players: call us (the number once, in the line, unbreakable)', /call us and we will set it up with you\. ' \+ VP_SUPPORT_HOURS_LINE\.replace\(VP_SUPPORT_PHONE, VP_SUPPORT_PHONE\.replace\(\/ \/g, '\\u00a0'\)\) \}/],
     ['could not send that just now (two places; INBOX 1104: no "press 2", the number once, in the line)', /We could not send that just now\. ' \+ VP_SUPPORT_HOURS_LINE \}/g],
     ['restart gate: more than 90 days (JSON refusal)', /and we will set you up again\. ' \+ VP_SUPPORT_HOURS_LINE, \{ held: true \}/],
     ['held: only the JSON caller adds the line (the add-card PAGE already has it under its number)', /if \(held\) return json\(\{ error: held \+ ' ' \+ VP_SUPPORT_HOURS_LINE, held: true \}, 410\)/],
@@ -246,7 +246,6 @@ async function main() {
   /* [file, a snippet of the line, why it is on purpose] */
   var EXCEPTIONS = [
     ['venueplay-backend/worker/venueplay-api-FULL.js', 'function vpaFootPhone(after, color) {', 'the tappable number helper\'s declaration; its callers add the line'],
-    ['venueplay-backend/worker/venueplay-api-FULL.js', "left, so the account is on hold and cannot be restarted from here. Call us on ' + VP_SUPPORT_PHONE + ' or email support@venueplay.com.au and we will set you up again.';", 'vpbProspectHeld: its two callers add the line once (the add-card page has it under its number; the JSON caller adds it)'],
     ['venueplay-backend/worker/venueplay-api-FULL.js', "const VP_SUPPORT_PHONE = '07 5228 3667';", 'the number\'s own definition'],
     ['venueplay-backend/worker/venueplay-api-FULL.js', "+ VP_SUPPORT_PHONE + '</a>' + (after || '') + '</span>';", 'the tappable number helper; the callers add the line'],
     ['venueplay-backend/worker/venueplay-api-FULL.js', "html).replace(/\\{\\{support_phone\\}\\}/g, VP_SUPPORT_PHONE)", 'the template filler'],
@@ -366,6 +365,86 @@ async function main() {
   var BIL = readFile('venueplay/app/billing.html').replace(/\/\*[\s\S]*?\*\//g, ' ');
   check('INBOX 1104: billing.html: no "press 2", and the keep / transfer fallbacks show the number once (the help line only)',
     !/press\s*2/i.test(BIL) && count(BIL, 'showMsg((r && r.error) || "That did not go through. Please try again. " + SUPPORT_HOURS_LINE, false);') === 2, count(BIL, 'press 2'));
+  /* Review of Tue 8 trial merge (4 Dec 2026): a billing.html message that ends with SUPPORT_HOURS_LINE shows the number ONCE (the line
+     carries it); the sentence before it keeps "call us" and drops the number. Static scan: every line using the line names no number
+     of its own, and the whole page names the number only in the line's own definition. */
+  var BIL_LINES = BIL.split('\n').filter(function (l) { return l.indexOf('+ SUPPORT_HOURS_LINE') !== -1; });
+  check('billing.html: every message ending with SUPPORT_HOURS_LINE (' + BIL_LINES.length + ' lines) names no number of its own, and the page names the number only inside the line itself',
+    BIL_LINES.length >= 8 && BIL_LINES.every(function (l) { return l.indexOf('5228') === -1; }) && count(BIL, '5228') === 1 && count(BIL, 'var SUPPORT_HOURS_LINE = "Need a hand? Call us on ' + NUMBER + ', Monday to Friday') === 1,
+    BIL_LINES.filter(function (l) { return l.indexOf('5228') !== -1; }).length + ' doubled, ' + count(BIL, '5228') + ' hits');
+  check('billing.html: the six fixed messages keep their action words (call us / email support)',
+    count(BIL, 'Call us to bring it back. " + SUPPORT_HOURS_LINE') === 1 && count(BIL, 'Want to come back? Call us or email support@venueplay.com.au and we will switch it back on. " + SUPPORT_HOURS_LINE') === 2
+    && count(BIL, 'To pay the bill and come back, call us or email support@venueplay.com.au and we will switch it back on. " + SUPPORT_HOURS_LINE') === 1
+    && count(BIL, 'Nothing has been lost. Call us or email support@venueplay.com.au and we will sort it out. " + SUPPORT_HOURS_LINE') === 1
+    && count(BIL, 'q.error || "Call us and we will sort it out. " + SUPPORT_HOURS_LINE') === 1);
+  /* Row tue15-number-once-rest-4dec (4 Dec 2026): the same sweep outside billing.html. Each message keeps its action words
+     ("call us" / "contact venueplay") and drops the number; the help line after it names the number once. One pin per message,
+     then a scan of the game Worker and the about-you screen: no message that ends with the line names a number of its own. */
+  var GS = GSRC.replace(/\/\*[\s\S]*?\*\//g, ' ');
+  check('game Worker, members list (no contact columns yet): "Please try again later or call us." + the line, the number once',
+    count(GS, "Nothing was added. Please try again later or call us. ' + VP_SUPPORT_HOURS_LINE }, 503);") === 1 && count(GS, 'try again later or call us on') === 0);
+  check('game Worker, purchase raffle started (terms locked): "To change them, contact venueplay." + the line, the number once',
+    count(GS, "To change them, contact venueplay. ' + VP_SUPPORT_HOURS_LINE }, 409);") === 1 && count(GS, 'To change them, contact venueplay on') === 0);
+  check('game Worker, purchase raffle close early (venue login): "To close early, contact venueplay." + the line, the number once',
+    count(GS, "To close early, contact venueplay. ' + VP_SUPPORT_HOURS_LINE }, 403);") === 1 && count(GS, 'To close early, contact venueplay on') === 0);
+  check('game Worker, purchase raffle early draw: "To close it early, contact venueplay." + the line, the number once',
+    count(GS, "To close it early, contact venueplay. ' + VP_SUPPORT_HOURS_LINE }, 409);") === 1 && count(GS, 'To close it early, contact venueplay on') === 0);
+  var G_LINES = GS.split('\n').filter(function (l) { return /\+ VP_SUPPORT_HOURS_LINE/.test(l); });
+  check('game Worker: every message ending with VP_SUPPORT_HOURS_LINE (' + G_LINES.length + ' lines) names no number of its own',
+    G_LINES.length >= 4 && G_LINES.every(function (l) { return l.indexOf('5228') === -1 && l.indexOf('VP_SUPPORT_PHONE') === -1; }),
+    G_LINES.filter(function (l) { return l.indexOf('5228') !== -1 || l.indexOf('VP_SUPPORT_PHONE') !== -1; }).map(function (l) { return l.trim().slice(0, 90); }));
+  var AY = readFile('venueplay/app/vp-about-you.js').replace(/\/\*[\s\S]*?\*\//g, ' ');
+  check('about-you screen, a mobile on another login: "call us or email support@" + the line, the number once (only the line\'s own definition names it)',
+    count(AY, 'so you can switch between them: call us or email support@venueplay.com.au. Or use a different mobile for ') === 1 && count(AY, '5228') === 1
+    && count(AY, 'var SUPPORT_HOURS_LINE = "' + CANON + '";') === 1, count(AY, '5228'));
+  var WS = WSRC.replace(/\/\*[\s\S]*?\*\//g, ' ');
+  check('billing Worker, add a venue over 200 players: "call us and we will set it up with you." + the line (the number in it unbreakable), the number once',
+    count(WS, "players, call us and we will set it up with you. ' + VP_SUPPORT_HOURS_LINE.replace(VP_SUPPORT_PHONE, VP_SUPPORT_PHONE.replace(/ /g, '\\u00a0')) }, 400);") === 1
+    && count(WS, "players, call us on ' + VP_SUPPORT_PHONE") === 0);
+  /* Row tue15-restart-number-once-4dec (4 Dec 2026, review of tue15-number-once-rest-4dec SHOULD): the restart refusals
+     (VPB_RESTART_CALL, used 6 times; billing.html's restart box shows them as q.error), the 90-day hold (and vpbProspectHeld,
+     the same words for a prospect) and the onboarding stop page's BY_HAND named the number twice: "Call us on 07 5228 3667 or
+     email ..." and then the help line. Now "Call us or email ..." and the help line names it once. Each is RENDERED here. */
+  var RESTART_CALL = 'Call us or email support@venueplay.com.au and we will sort it out with you. ' + CANON;
+  var nOnce = function (t) { var v = visible(t); return count(v, NUMBER) === 1 && count(v, 'Call us on') === 1; };
+  check('restart: VPB_RESTART_CALL rendered is exactly "Call us or email support@... sort it out with you." + the line, the number once',
+    __RESTART_CALL === RESTART_CALL && nOnce(__RESTART_CALL), __RESTART_CALL);
+  var RC_USES = WS.split('\n').filter(function (l) { return l.indexOf('VPB_RESTART_CALL') !== -1 && !/^const VPB_RESTART_CALL = /.test(l.trim()); });
+  var rcRendered = RC_USES.map(function (l) {
+    var m = /(?:refuse\(\d+, |error: )('(?:[^'\\]|\\.)*'(?: \+ \([^)]*\) \+ '(?:[^'\\]|\\.)*')*) \+ VPB_RESTART_CALL/.exec(l);
+    return m ? new Function('venue', 'VPB_RESTART_CALL', 'return ' + m[1] + ' + VPB_RESTART_CALL;')({ name: 'The Royal Hotel' }, __RESTART_CALL) : null;
+  });
+  check('restart: all 6 uses of VPB_RESTART_CALL, each rendered, name the number exactly once',
+    RC_USES.length === 6 && rcRendered.every(function (t) { return t !== null && nOnce(t) && t.slice(-RESTART_CALL.length) === RESTART_CALL; }),
+    rcRendered.filter(function (t) { return t === null || !nOnce(t); }).concat([RC_USES.length]));
+  check('restart: the add-a-venue refusal once billing has ended, rendered exactly, the number once',
+    rcRendered.indexOf('Billing on this account has ended, so a venue cannot be added from here. ' + RESTART_CALL) !== -1);
+  check('restart: "We could not tell when X left." rendered exactly, the number once',
+    rcRendered.indexOf('We could not tell when The Royal Hotel left. ' + RESTART_CALL) !== -1);
+  var HOLD = /return refuse\(410, ('It has been more than 90 days since ' \+ \(venue\.name \|\| 'your venue'\) \+ '[^']*' \+ VP_SUPPORT_HOURS_LINE), \{ held: true \}\);/.exec(WS);
+  var holdText = HOLD ? new Function('venue', 'VP_SUPPORT_HOURS_LINE', 'return ' + HOLD[1] + ';')({ name: 'The Royal Hotel' }, CANON) : null;
+  check('restart: the 90-day hold rendered exactly ("Call us or email support@... set you up again." + the line), the number once',
+    holdText === 'It has been more than 90 days since The Royal Hotel left, so the account is on hold and cannot be restarted from here. Call us or email support@venueplay.com.au and we will set you up again. ' + CANON
+    && nOnce(holdText), holdText);
+  check('restart: vpbProspectHeld (the prospect\'s held words) names no number of its own; its JSON caller adds the line, so once',
+    count(WS, "cannot be restarted from here. Call us or email support@venueplay.com.au and we will set you up again.';") === 1
+    && count(WS, "cannot be restarted from here. Call us on") === 0);
+  check('restart: the add-card "on hold" page (real vpbProspectHeld) shows the number once in the message and page together, twice at most (its "or call" link + the line)',
+    count(visible(heldHtml), NUMBER) === 2 && visible(heldHtml).indexOf('Call us or email support@venueplay.com.au and we will set you up again.') !== -1, visible(heldHtml).slice(-320));
+  /* The onboarding stop page (/stop/), as the Worker serves it: not configured (503), a bad link (403), and the page's own
+     "did not go through" words in its script (200). */
+  var STOP_ENV = { VP_UNSUB_SECRET: 's', SUPABASE_URL: 'https://x.example', SUPABASE_SERVICE_KEY: 'k' };
+  var stopReq = { method: 'GET', headers: { get: function () { return ''; } }, text: function () { return Promise.resolve(''); } };
+  var BY_HAND_T = 'Call us or email hello@venueplay.com.au, and we will take you off by hand. ' + CANON;
+  var s503 = (await vpaHandleOnboardingStop(stopReq, {}, '/stop/abc')).b;
+  check('stop page, not configured: "This is having a moment. Call us or email hello@..." + the line, the number once on the page',
+    visible(s503).indexOf('This is having a moment. ' + BY_HAND_T) !== -1 && nOnce(s503), visible(s503).slice(0, 400));
+  var s403 = (await vpaHandleOnboardingStop(stopReq, STOP_ENV, '/stop/nothex')).b;
+  check('stop page, a bad link: "Use the link in the reminder itself. Call us or email hello@..." + the line, the number once on the page',
+    visible(s403).indexOf('Use the link in the reminder itself. ' + BY_HAND_T) !== -1 && nOnce(s403), visible(s403).slice(0, 400));
+  check('stop page: BY_HAND in the source is "Call us or email hello@..." + the line (all 3 variants use it)',
+    count(WS, "const BY_HAND = 'Call us or email hello@venueplay.com.au, and we will take you off by hand. ' + VP_SUPPORT_HOURS_LINE;") === 1
+    && count(WS, "+ BY_HAND + '</p>'") >= 3);
   var faq = readFile('venueplay/data/help-faq.json');
   check('the FAQ file is unchanged in spirit: the venue answer keeps its number and "press 2", and holds no hours line (the console adds it under the answer)', faq.indexOf('call 07 5228 3667 and press 2.') !== -1 && faq.indexOf(HOURS_WORDS) === -1);
   ['venueplay/index.html', 'venueplay/nsw.html', 'venueplay/terms.html', 'venueplay/privacy.html'].forEach(function (f) {

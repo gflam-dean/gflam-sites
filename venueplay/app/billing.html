@@ -1554,7 +1554,7 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
         var bb = row.querySelector(".backbtn"), bn = row.querySelector(".lcnote");
         api("/account/restart-quote", { venue_id: v.id }).then(function(q){
           var rv = restartView(q);
-          if (!rv){ bn.textContent = "This venue has left. Call us on 07 5228 3667 to bring it back. " + SUPPORT_HOURS_LINE; bb.style.display = "none"; return; }
+          if (!rv){ bn.textContent = "This venue has left. Call us to bring it back. " + SUPPORT_HOURS_LINE; bb.style.display = "none"; return; }
           bn.textContent = rv.note;
           if (rv.label){ bb.disabled = false; bb.onclick = function(){ restartTap(bb, bn, v.id, load); }; } else bb.style.display = "none";
         });
@@ -1918,7 +1918,7 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
     var keep = kept
       ? ("Your players' details and your members' names are kept until " + kept + ", then deleted, as our privacy policy says. Your venue's own details and draw history stay on file.")
       : "Nothing has been deleted. Your players' details, members list and draw history are all still here.";
-    var back = "Want to come back? Call us on 07 5228 3667 or email support@venueplay.com.au and we will switch it back on. " + SUPPORT_HOURS_LINE;
+    var back = "Want to come back? Call us or email support@venueplay.com.au and we will switch it back on. " + SUPPORT_HOURS_LINE;
     /* THE SELF-SERVE RESTART (Dean, INBOX 54.3): with it switched on, a paused prospect or a cancelled venue comes back
        from here in one tap, so the card says that instead of "call us". The Worker decides what the tap does. */
     /* A FREE MONTH CANCELLED AND NOW OFF (INBOX 236.2, 237): never "subscription", it never was one, and nothing was
@@ -1947,7 +1947,7 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
             text: "Nothing has been lost. Pay the bill below to come back, and your games, members list, slides and draws are all just as you left them.",
             keep: keep, restart: true }
         : { title: "Your games are paused, with a bill owing",
-            text: "Nothing has been lost. Your invoices, opt-ins, members list and draw history are still here. To pay the bill and come back, call us on 07 5228 3667 or email support@venueplay.com.au and we will switch it back on. " + SUPPORT_HOURS_LINE,
+            text: "Nothing has been lost. Your invoices, opt-ins, members list and draw history are still here. To pay the bill and come back, call us or email support@venueplay.com.au and we will switch it back on. " + SUPPORT_HOURS_LINE,
             keep: keep };
     }
     if (d && d.restart && (st.state === "paused_prospect" || st.state === "cancelled")){
@@ -1966,7 +1966,7 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
     if (d && d.past_due) return { title: "Your games are off until the card is updated",
       text: "Nothing has been lost. Update your card below and everything comes straight back on.", keep: keep };
     return { title: "Your games are on hold",
-      text: "Nothing has been lost. Call us on 07 5228 3667 or email support@venueplay.com.au and we will sort it out. " + SUPPORT_HOURS_LINE, keep: keep };
+      text: "Nothing has been lost. Call us or email support@venueplay.com.au and we will sort it out. " + SUPPORT_HOURS_LINE, keep: keep };
   }
   function fmtDay(iso){
     var t = new Date(iso); if (isNaN(t)) return null;
@@ -2111,7 +2111,7 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
   function restartView(q){
     if (!q || q.available === false) return null;
     if (q.already) return { done: true, note: "This venue is already back on. Reload the page to see everything." };
-    if (!q.can_restart) return { refused: true, held: !!q.held, note: q.error || "Call us on 07 5228 3667 and we will sort it out. " + SUPPORT_HOURS_LINE };
+    if (!q.can_restart) return { refused: true, held: !!q.held, note: q.error || "Call us and we will sort it out. " + SUPPORT_HOURS_LINE };
     var money = function(r){ return "$" + Number(r).toFixed(2); };
     var pl = q.players + " player" + (q.players === 1 ? "" : "s");
     var until = q.restart_until_words ? (" You can come back from here until " + q.restart_until_words + ".") : "";
@@ -2192,7 +2192,7 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
         if (h2) h2.textContent = w2.title; if (p2) p2.textContent = w2.text;
       }
       var v = restartView(q);
-      if (!v){ btn.parentNode.style.display = "none"; note.textContent = "Want to come back? Call us on 07 5228 3667 or email support@venueplay.com.au and we will switch it back on. " + SUPPORT_HOURS_LINE; return; }
+      if (!v){ btn.parentNode.style.display = "none"; note.textContent = "Want to come back? Call us or email support@venueplay.com.au and we will switch it back on. " + SUPPORT_HOURS_LINE; return; }
       if (v.label){ btn.textContent = v.label; btn.disabled = false; btn.onclick = function(){ restartTap(btn, note, vid, load); }; }
       else btn.parentNode.style.display = "none";
       note.textContent = v.note; note.classList.toggle("err", !!v.refused && !v.held);

@@ -4288,6 +4288,23 @@ async function vpaProspectSetUp(env, actor, b, json, opts) {
      Both or neither; a bad one refuses the setup, so a typo never reaches a venue. */
   let sender = vpaProspectSender(b.sender_name, b.sender_email);
   if (sender.error) return json({ error: sender.error + NONE }, 400);
+  /* THE ACCOUNT MANAGER FROM HQ'S FORM (job row: HQ setup account manager dropdown, Tue 15; split from INBOX 1113 (4) by main
+     1118). HQ > Set up a prospect may send manager_id (someone on the HQ team list, the same list as the Account manager
+     dropdown, vpaAmTeam). The welcome is then signed by that person through vpaAmSenderFor (the same signer as every prospect
+     email, never Dean), the choice is saved as the new venue's account manager, and the setup's audit row records the name.
+     HQ only; the autopilot keeps the mailbox they wrote to. */
+  let amWho = null;
+  const amRaw = b.manager_id == null ? '' : String(b.manager_id).trim().toLowerCase();
+  if (amRaw && !opts.via) {
+    if (sender.name) return json({ error: 'Give an account manager or a sender, not both.' + NONE }, 400);
+    if (!VPA_UUID_RE.test(amRaw)) return json({ error: 'Pick the account manager from the list.' + NONE }, 400);
+    const team = await vpaAmTeam(env);
+    if (team.error) return json({ error: team.error + NONE }, 503);
+    amWho = team.byId[amRaw];
+    if (!amWho || !amWho.active) return json({ error: 'That person is not on the HQ team list any more. Reload and pick again.' + NONE }, 409);
+    amWho.senders_ready = team.senders_ready;
+    sender = vpaAmSenderFor(amWho);
+  }
   /* THE OFFER THEY REPLIED TO (Dean, 29 Oct 2026): offer_code is the code of the campaign's /offer-<mon>
      link. It names the offer in their email; none given is this month's. See vpaProspectOffer. */
   const offer = vpaProspectOffer(env, b.offer_code);
@@ -4465,7 +4482,7 @@ async function vpaProspectSetUp(env, actor, b, json, opts) {
     /* HQ's form sends no sender: the venue's existing account manager signs it when one is set (INBOX 1113 (4), 1118), else
        "the venueplay team". A venue this setup has just made has none yet, so in practice that is the team here; the resend
        below is where a manager picked on the Prospects row signs. The autopilot keeps the mailbox they wrote to. */
-    if (!opts.via && !sender.name) { const am = await vpaAmSenderForVenue(env, venue.id); if (am.set) sender = am.sender; }
+    if (!opts.via && !sender.name && !amWho) { const am = await vpaAmSenderForVenue(env, venue.id); if (am.set) sender = am.sender; }
     const render = { foundingId: foundingId, email: email, firstName: firstName, venueName: name, slug: slug,
       seats: players, state: state, entityType: entityType, slides: slideCount, authUserId: login ? login.id : null,
       mobileLogin: !!(login && login.mobile), mobile: login && login.mobile ? vpaProspectPhone(mobileRaw) : null, sameLogin: !!(login && login.existing),
@@ -4494,12 +4511,19 @@ async function vpaProspectSetUp(env, actor, b, json, opts) {
     if (!threadLink.url) { warnings.push('No sign-in link could be made for the reply (' + threadLink.reason + '): the reply goes without one and the welcome email carries it.'); threadLink = null; }
   }
 
+  /* 5c. The account manager HQ picked is this venue's from now on (the same row the dropdown writes, vp_account_managers).
+     Best effort: the account and the welcome stand without it. */
+  if (amWho) {
+    const amSaved = await vpaAmSaveAtSetup(env, actor, venue.id, name, amWho);
+    if (amSaved) warnings.push(amSaved);
+  }
+
   // 6. Who set it up, and what was made.
   await vpaAudit(env, actor, 'prospect_set_up', 'venue:' + venue.id, {
     via: opts.via || 'hq', name: name, slug: slug, founding_id: foundingId, email: email, first_name: firstName || undefined,
     mobile_login: !!(login && login.mobile), login_made: !!login, login_reused: !!(login && login.existing), phone: callPhone || undefined, players: players, offer_code: offer.code || undefined, state: state, entity_type: entityType,
     website: website || undefined, slides: slideCount, compliance: 'pending', terms_required: true,
-    sender_name: sender.name || undefined, sender_email: sender.email || undefined,
+    sender_name: sender.name || undefined, sender_email: sender.email || undefined, account_manager: amWho ? amWho.display_name : undefined,
     welcome_sent: welcomeSent, welcome_send_at: welcome ? welcome.send_at : undefined, welcome_delay_min: welcome ? delayMin : undefined,
   });
 
@@ -6858,6 +6882,33 @@ function vpaProcessDay6Ok(text) {
     + "support, like a phone call or a Zoom\\? Just reply here, or call us on " + tel + ", Monday to Friday, 9am to 5pm \\(Brisbane time\\)\\."
     + "\\n\\nDon't want these emails\\? \\{stop\\}\\n\\nCheers,\\n[^\\n{}]{1,60}(\\nvenueplay)?\\nvenueplay\\.com\\.au$").test(String(text));
 }
+/* THE SAVE3 EMAIL, DEAN'S WORDS EXACTLY (INBOX 1034 item 4 + 1107 (3); review-process-ready-4-4dec N1, Tue 15 new-12): the Mac's
+   hello_words for save3 (builds/prospect-process-merged-4dec/prospect_process.py 337a015c, EMAIL['save3'] + DEAL_EMAIL + HELP_EMAIL less
+   "just reply here, or "). Only these vary: the first name, the deal line (only for a venue on a deal; its two prices as $0.00 patterns,
+   their truth is vpaProcessPriceProblem's job) and the sign-off. The venue's name is EXACTLY the name the Mac sent with it (b.venue,
+   cleaned as the text is, never trimmed; "your venue" when it sent ''), and the end date is EXACTLY their own month end in Brisbane
+   (free_month_ends_at, the date the Mac reads from the quiet list) in the one date form "Wed 9 December", the same both times
+   (review-tue15-followup-exact-words-4dec S1, S2). Any other drift is refused, so it never goes out. */
+function vpaProcessSave3EndWords(endIso) {
+  const ms = Date.parse(String(endIso || ''));
+  return isFinite(ms) ? vpaBneDateWords(ms) : '';   // "Wed 9 December", Brisbane: the Worker's one date form (the Mac's day_words)
+}
+function vpaProcessSave3Ok(text, venue, endIso) {
+  const tel = vpaDeanEsc(vpaNeverTel()), money = '\\$\\d+\\.\\d{2}', end = vpaProcessSave3EndWords(endIso);
+  /* The Mac strips the name (Python strip()) before it goes into the words AND into b.venue, and sends '' exactly when the words say
+     "your venue". So: '' -> "your venue"; anything else cleaned the way the route cleans the text and NEVER trimmed again here (JS
+     trim() also drops a BOM, or a space a stripped control character uncovered, which the words keep: review Part 2 MUST). */
+  const raw = String(venue == null ? '' : venue);
+  const name = raw === '' ? 'your venue' : raw.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '');
+  if (!end) return false;   // no month end on their record: the Mac has no date to send either
+  return new RegExp("^Hi [^,{}\\n]{1,60},\\n\\nJust a heads up: your first month of venueplay at " + vpaDeanEsc(name) + " ends on " + vpaDeanEsc(end) + "\\.\\n\\n"
+    + "To keep your games running, sign in at venueplay\\.com\\.au/app \\(we text you a code\\) and add your card in Account\\. "
+    + "If you'd rather not carry on, there's nothing to do: with no card on it, your account simply pauses\\.\\n\\n"
+    + "(?:You started your first month in time for " + money + " a player\\. If there is no card on your account by " + vpaDeanEsc(end) + ", you lose that discount "
+    + "and it is " + money + " a player after that\\.\\n\\n)?"
+    + "Sing out if you need a hand: call us on " + tel + ", Monday to Friday, 9am to 5pm \\(Brisbane time\\)\\."
+    + "\\n\\nDon't want these emails\\? \\{stop\\}\\n\\nCheers,\\n[^\\n{}]{1,60}(\\nvenueplay)?\\nvenueplay\\.com\\.au$").test(String(text));
+}
 /* WHO SIGNS THE PROCESS EMAILS FROM hello@ (D1; main's ruling INBOX 1039(3), Dean 2 Dec 2026: "sign them off as the person that's
    been emailing them"). The three process emails from hello@ (day3 through the nudge route, day6 and save3 through process-email)
    are signed by the venue's account manager, and that may be Dean. "Never send AS Dean" still holds: the From stays hello@ on
@@ -7000,8 +7051,9 @@ async function vpaProcessInbound(env, rows, nowMs) {
      prospects. A chunk is read only while its worst case (1 + 1000/100 = 11 reads) still fits the budget; the prospects of a chunk
      that does not fit get { unknown: true } (inbound_unknown, the Mac holds them this run) and every chunk before it keeps its answer.
      So at least 120 signed-in first-month prospects are answered (600 in the normal 2-reads-a-chunk case), a bigger list holds only its
-     tail, and one request never makes more than 40 reads here (Workers Free allows 50 subrequests a request; Workers Paid, on since
-     9 Sep 2026 by ROOM-SERVER.md:203, allows 1,000). Which tail is held turns over every 5 minutes (vpaProcessInboundPlan, review 3). */
+     tail, and one request never makes more than 40 reads here. (This Worker is on Workers Paid, on since 9 Sep 2026 by
+     ROOM-SERVER.md:203: 10,000 subrequests per invocation, INBOX 696 and 702. The old 50 and 1,000 figures are the Free /
+     Bundled limits only. The 40-read budget is hygiene, not a limit we are near.) Which tail is held turns over every 5 minutes (vpaProcessInboundPlan, review 3). */
   let reads = 0;
   const worst = 1 + Math.ceil(VPA_PROCESS_INBOUND_LIMIT / VPA_PROCESS_INBOUND_NOTE_IDS);
   const hold = (chunk) => chunk.forEach((r) => { if (r.venue_id) res[r.venue_id] = { unknown: true }; });
@@ -7229,6 +7281,7 @@ async function vpaAutopilotProcessEmail(request, env, json) {
   }
   /* After the Dean rule (so a Dean refusal still says so): the day-6 email is Dean's words exactly (INBOX 1107 (2)). */
   if (step === 'day6' && !vpaProcessDay6Ok(text)) return json({ error: 'The day6 email must be the approved day-6 words exactly (INBOX 1107), with {stop} once. Nothing was sent.' }, 400);   // no "Dean" in this message: a Dean refusal must never be mistaken for it
+  if (step === 'save3' && !vpaProcessSave3Ok(text, b.venue, p.free_month_ends_at)) return json({ error: 'The save3 email must be the approved save3 words exactly (INBOX 1034 item 4, INBOX 1107), with {stop} once. Nothing was sent.' }, 400);   // Tue 15 new-12; no "Dean" here either
   if (vpaInSendWindow(Date.now(), p.state) !== true) return json({ error: 'Outside the send window at the venue. Nothing was sent; it stays queued.', held: true }, 503);
   const email = vpqRealEmail(p.email);
   if (!email) return await refuse('There is no email on their account, so nothing was sent.', 400);
@@ -7242,8 +7295,11 @@ async function vpaAutopilotProcessEmail(request, env, json) {
   if (done.rows.length > 0) return await refuse('This ' + step + ' email already went to them (or was started), so it was not sent again.');
   if (!(await vpaAudit(env, actor, 'prospect_process_email_claimed', lock, { venue_id: venueId, step: step }))) return json({ error: 'Could not record the email before sending, so nothing was sent.', held: true }, 503);
   const words = vpaOnbFill(text, stopUrl, false);
+  /* ONE VOICE (Tue 15 new-14, review-process-ready-5c "also seen"): day6 / save3 come From the same name as the day-3 email, by the one
+     rule vpaProcessFrom (the account manager the Mac signed, else plain "venueplay"; Dean, a failed read or a different signer = plain). */
+  const from = vpaProcessFrom(await vpaProspectVoice(env, venueId), text, vpaDeanSigns(text, subject, b.signer, step, VPA_PROCESS_STEPS, p, b.venue));
   let sent = false;
-  try { sent = await vpaSendEmail(env, email, subject, vpaVenueEmailCard(subject, vpaWordsEmailHtml(words, stopUrl, vpaProcessOn(env)) + vpaWordsEmailFoot(words, ''), subject), VPA_PROSPECT_REPLY_TO, await vpaOnbHeaders(env, venueId), null, { from: VPA_PROSPECT_FROM }); } catch (_) { sent = false; }
+  try { sent = await vpaSendEmail(env, email, subject, vpaVenueEmailCard(subject, vpaWordsEmailHtml(words, stopUrl, vpaProcessOn(env)) + vpaWordsEmailFoot(words, ''), subject), VPA_PROSPECT_REPLY_TO, await vpaOnbHeaders(env, venueId), null, { from: from }); } catch (_) { sent = false; }
   if (!sent) {
     await vpaAudit(env, actor, 'prospect_process_email_refused', 'venue:' + venueId, { step: step, reason: 'email did not send' });
     return json({ error: 'The email did not send. It is not tried again.', refused: true }, 409);
@@ -7371,6 +7427,7 @@ async function vpaAutopilotProspectNudge(request, env, json) {
   /* Review D1 S3 (2 Dec): an email Dean signs comes From plain "venueplay <hello@send.venueplay.com.au>", never "Harry at
      venueplay" over Dean's sign-off (and never a Dean From: vpaProspectFrom refuses that on purpose). */
   const r = await vpaSendSigninLink(env, authUserId, venueId, { hqCap: true, linkInWords: never, nudge: text, subject: subjectRaw || 'Your venueplay is ready when you are', plainFrom: deanSigns,
+    oneVoice: vpaProcessOn(env) && ['day3'].concat(VPA_NEVER_STEPS).indexOf(String(b.step || '')) !== -1,   // Tue 15 new-14 (+ review SHOULD): the process day 3, day30 and day60 by the same From rule as day6 / save3 (switch ON only)
     tag: vpaLinkTag('account_email', vpaLinkStep(b.step, 'day3')), junkLine: vpaLinkStep(b.step, 'day3') === 'day3' });
   await vpaAudit(env, actor, r.ok ? 'prospect_nudge_sent' : 'prospect_nudge_refused', 'venue:' + venueId,
     { name: p.name, to: r.to || undefined, reason: r.ok ? undefined : r.reason, expires_at: r.ok ? r.expires_at : undefined, days_left: r.ok ? r.days_left : undefined });
@@ -8232,6 +8289,7 @@ async function vpaTrialEndNoteSweep(env, nowMs) {
       '&and=' + encodeURIComponent('(free_month_ends_at.gte."' + now + '",free_month_ends_at.lt."' + ceil + '")') + '&select=*&order=venue_id.asc');
   } catch (e) { return Object.assign(out, { why: 'prospects not readable' }); }
   let unsub;
+  const amEnv = (typeof vpaAmSweepEnv === 'function') ? vpaAmSweepEnv(env) : env;   // the team read once for this sweep's notes, never kept past it (Tue 15 new-02)
   for (const p of rows || []) {
     const end = vpaProspectMonthEndMs(p);
     if (!(nowMs <= end)) continue;
@@ -8261,7 +8319,7 @@ async function vpaTrialEndNoteSweep(env, nowMs) {
       { venue_id: v.id, name: v.name || null, cancelled_at: p.cancelled_at, free_month_ends_at: p.free_month_ends_at });
     if (!claimed) { out.skipped += 1; continue; }
     const first = String(p.contact_name || (f && f.contact_name) || '').trim().split(/\s+/)[0] || '';
-    const voice = await vpaProspectVoice(env, v.id);
+    const voice = await vpaProspectVoice(amEnv, v.id);
     const msg = vpaRenderTrialEndNote(env, { venueName: v.name, firstName: first, senderFirst: voice.name, email: email, endsLong: vpaBneLongDate(end), endsShort: vpaBneDayMonth(end),
       cardUrl: await vpaCardLink(env, v.founding_id) });
     let res = null;
@@ -8945,6 +9003,7 @@ async function vpaProspectReminderSweep(env, nowMs) {
   const procOn = vpaProcessOn(env);
   const procLive = procOn ? await vpaProcessMacLive(env, nowMs) : false;
   if (procOn) out.process_live = procLive;
+  const amEnv = (typeof vpaAmSweepEnv === 'function') ? vpaAmSweepEnv(env) : env;   // the team read once for this sweep's reminders, never kept past it (Tue 15 new-02)
   let rows;
   try { rows = await vpaSelectAll(env, 'vp_prospects', 'cancelled_at=is.null&paused_at=is.null&select=*&order=venue_id.asc'); }
   catch (e) { return Object.assign(out, { why: 'migration 127 not run' }); }
@@ -9073,7 +9132,7 @@ async function vpaProspectReminderSweep(env, nowMs) {
        reminder still went. Read once a sweep; a list that cannot be read holds every reminder this hour
        (it stays due, so it goes on a later sweep), never sends blind. */
     /* (23 Nov 2026: the whole of vp_unsubscribes is no longer read here; the gate above reads the onboarding list and a person's own click.) */
-    const voice = await vpaProspectVoice(env, v.id);
+    const voice = await vpaProspectVoice(amEnv, v.id);
     const msg = await vpaRenderProspectReminder(env, { kind: kind, email: email, firstName: p.contact_name || '', venueName: v.name, senderFirst: voice.name,
       endsWords: vpaBneDateWords(endMs), endsWhen: vpaEndsWhen(endMs, today), daysLeft: Math.max(1, Math.round((vpaBneDayStartMs(vpaBneDay(endMs)) - vpaBneDayStartMs(today)) / 86400000) + 1),
       offerRate: vpaReminderDealRate(p, endMs, nowMs),   // 0 = no deal, no price line (Dean 2 Dec 2026)
@@ -9832,8 +9891,15 @@ async function vpaSendSigninLink(env, authUserId, venueId, opts) {
       + vpaWordsEmailFoot(words, String(words).indexOf(stopUrl) >= 0 ? '' : 'Not for you? <a href="' + vpaEsc(stopUrl)
         + '" style="color:#8a8a95;text-decoration:underline">Stop these reminders</a>. Your account still works.');   // one opt-out only: the words already carry it
     const subj = vpaFillDays(opts.subject || 'Your venueplay sign-in link', daysLeft, expiresAt);
+    /* ONE PERSON ON THE FROM LINE AND THE SIGN-OFF (Tue 15 new-01): when the Mac's words are signed by someone other than the voice
+       (a failed manager read at send time falls back to the setup's sender), the From is plain "venueplay", never "Kayla at venueplay"
+       over "Cheers, Harry Finch". Dean's sign-off is never the voice, so it is plain too (D1). Same person, or no person: unchanged. */
+    const macSigner = vpaNudgeSigner(words);
+    const split = !!macSigner && macSigner.toLowerCase() !== String(voice.name || '').toLowerCase();
+    /* ONE VOICE (Tue 15 new-14): the process day 3 / day30 / day60 (switch ON) go by vpaProcessFrom, the one rule day6 / save3 use: plain whenever it says plain. */
+    if (opts.oneVoice && vpaProcessFrom(voice, words, opts.plainFrom) === VPA_PROSPECT_FROM) opts = Object.assign({}, opts, { plainFrom: true });
     let sentN = false;
-    try { sentN = await vpaSendEmail(env, email, subj, vpaVenueEmailCard(subj, nudgeInner, subj), VPA_PROSPECT_REPLY_TO, await vpaOnbHeaders(env, pick.venue_id), null, { from: opts.plainFrom ? VPA_PROSPECT_FROM : voice.from }); } catch (_) { sentN = false; }
+    try { sentN = await vpaSendEmail(env, email, subj, vpaVenueEmailCard(subj, nudgeInner, subj), VPA_PROSPECT_REPLY_TO, await vpaOnbHeaders(env, pick.venue_id), null, { from: (opts.plainFrom || split) ? VPA_PROSPECT_FROM : voice.from }); } catch (_) { sentN = false; }
     if (!sentN) { if (!oneLink) await vpaProspectRetireLink(env, await vpaSigninTokenHash(token)); return { ok: false, reason: 'email_failed', to: email }; }
     return Object.assign(done, { words: words });
   }
@@ -10701,6 +10767,9 @@ function vpaProspectFrom(senderName, senderEmail) {
   const s = vpaProspectSender(senderName, senderEmail);
   const first = String((s && s.name) || '').trim().split(/\s+/)[0];
   if (!first || !/^[A-Za-z][A-Za-z'-]{0,19}$/.test(first) || first.toLowerCase() === 'dean') return VPA_PROSPECT_FROM;
+  /* Review N1 of process-ready-5c (Tue 15 new-14): an HQ login labelled "Tindale" (or "Harry Dean") is Dean too: any word of the name
+     that is Dean or Tindale = plain "venueplay", never "Tindale at venueplay". */
+  if (/(^|[^a-z])(dean|tindale)($|[^a-z])/i.test(String((s && s.name) || ''))) return VPA_PROSPECT_FROM;
   /* Dean's own mailbox under ANY display name ("Sales Desk" on dean@) is Dean's: plain venueplay, signed "Cheers" with no name (INBOX 458, 18 Nov 2026). */
   if (/^dean([._+-]|@)/i.test(String((s && s.email) || ''))) return VPA_PROSPECT_FROM;
   return first.charAt(0).toUpperCase() + first.slice(1) + ' at venueplay <hello@send.venueplay.com.au>';
@@ -10732,6 +10801,8 @@ async function vpaProspectVoice(env, venueId) {
     /* THE ACCOUNT MANAGER FIRST (INBOX 1119 (3), review S2 of process-ready-5b): the same rule as Resend welcome. Set = that
        person (Dean's name or mailbox = plain "venueplay", never Dean); not set, left the team or a failed read = the setup's sender. */
     const am = (typeof vpaAmSenderForVenue === 'function') ? await vpaAmSenderForVenue(env, venueId) : { set: false, sender: {} };   // a suite that lifts this alone has no helper
+    if (am.unread) plain.amUnread = true;   // Tue 15 new-14: the manager could not be read now (vpaProcessFrom sends the process emails plain)
+    const named = (o) => (am.unread ? Object.assign(o, { amUnread: true }) : o);
     let s = am.set ? am.sender : {};
     if (am.set && !s.name) return plain;
     const au = am.set ? null : await vpaSelect(env, 'vp_admin_audit', 'target=eq.' + encodeURIComponent('venue:' + venueId) + '&action=eq.prospect_set_up&select=detail,created_at&order=created_at.desc&limit=1');
@@ -10745,7 +10816,7 @@ async function vpaProspectVoice(env, venueId) {
     if (s.error || !s.name) return plain;
     const from = vpaProspectFrom(s.name, s.email);
     if (from === VPA_PROSPECT_FROM) return plain;
-    return { from: from, name: from.split(' at venueplay')[0] };
+    return named({ from: from, name: from.split(' at venueplay')[0] });
   } catch (_) { return plain; }
 }
 /* The nudge words come from the Mac with their own sign-off ("Cheers,\nDean" until 17 Nov 2026). The Worker is the
@@ -10758,6 +10829,27 @@ function vpaNudgeSignoff(text, first) {
   else if (i >= 0 && /^\s*cheers,?\s*$/i.test(lines[i])) { /* "Cheers," with no name */ }
   else return lines.join('\n');
   return lines.join('\n') + '\n' + (first ? first + '\n' : '') + 'the venueplay team';
+}
+/* WHO THE MAC'S OWN SIGN-OFF NAMES (Tue 15 new-01, review S1 of process-ready-5c). The Mac's day-3 / expiry / day30 / day60 words
+   end "Cheers," / "<Full Name>" / "venueplay" / "venueplay.com.au" (prospect_process.py words()); vpaNudgeSignoff leaves that alone.
+   -> that person's first name, or '' when the words end any other way (the team's "Cheers," / "the venueplay team" /
+   "venueplay.com.au" names no person). */
+function vpaNudgeSigner(text) {
+  const m = /\n[ \t]*Cheers,?[ \t]*\n[ \t]*([^\n]+?)[ \t]*\nvenueplay[ \t]*\nvenueplay\.com\.au\s*$/i.exec(String(text || ''));
+  return m ? m[1].trim().split(/\s+/)[0] : '';
+}
+/* ONE VOICE FOR THE THREE PROCESS EMAILS (Tue 15 new-14; review-process-ready-5c "also seen" + N1, 5b S2). Day 3, day30 and day60 (the nudge
+   route, switch ON), day 6 and save3 (process-email) come From ONE name by ONE rule, so a prospect never gets day 3 from "Harry at venueplay" and
+   day 6 from plain "venueplay": "<First> at venueplay" ONLY when the Mac's own sign-off names that same person as the Worker's voice
+   (vpaProspectVoice: the account manager, else the setup's sender). Everything else is plain "venueplay" (hello@ either way):
+     - Dean signs (D1, signer dean: deanSigns) or Dean is the manager (the voice is plain for him): never Dean on a From line;
+     - the manager could not be read just now (voice.amUnread): never a fallback name that may not be the manager the Mac signed;
+     - the Mac signs someone else, or "the venueplay team" (no person): the From never names a person the sign-off does not. */
+function vpaProcessFrom(voice, text, deanSigns) {
+  const v = voice || {};
+  if (deanSigns || v.amUnread || !v.name || !v.from) return VPA_PROSPECT_FROM;
+  const signer = vpaNudgeSigner(text);
+  return signer && signer.toLowerCase() === String(v.name).toLowerCase() ? v.from : VPA_PROSPECT_FROM;
 }
 /* The first name that goes on the From line AND the sign-off, or '' when the From line is plain. One rule for both. */
 function vpaProspectNameOn(senderName, senderEmail) {
@@ -11746,8 +11838,8 @@ async function vpaHandleQuietVenues(request, env, json) {
      the year?"), then newest first one count per session, at most VPA_QUIET_PER_VENUE. When it cannot finish, the venue
      is STILL listed (pass 1 proved it quiet) and its clock is the first session not checked: every newer one counted 0,
      so the last real night is on or before it (date_unchecked; days_quiet is then a lower bound, never an overstatement).
-     Worst case: 1 admin + paged venues, marks, sessions, reports + 300 counts (about 310 for today's sizes), under the
-     1,000 subrequest limit. */
+     Worst case: 1 admin + paged venues, marks, sessions, reports + 300 counts (about 310 for today's sizes), far under the
+     Workers Paid limit of 10,000 subrequests per invocation (INBOX 696, 702; 1,000 is the Free / Bundled figure only). */
   const house = new Set();
   let tests;
   try { tests = await vprTestVenueIds(env, venues, house); }
@@ -13015,16 +13107,36 @@ function vpaAmSenderFor(who) {
   if (s.error || !s.name || vpaProspectFrom(s.name, s.email) === VPA_PROSPECT_FROM) return {};
   return s;
 }
+/* Save HQ's pick at setup as the venue's account manager (vp_account_managers, audited as account_manager_set at_setup, the same
+   row and audit as POST /admin/account-manager). Returns a warning for HQ, or '' when it saved. Never throws. */
+async function vpaAmSaveAtSetup(env, actor, venueId, venueName, who) {
+  const signs = vpaAmSenderFor(who).name ? 'signed by ' + who.first_name : 'signed by the venueplay team';
+  if (who.senders_ready === false) return 'Their welcome is ' + signs + ', but the account manager is not saved until migration ' + VPA_AM_MIG + ' is run. Set it on their row in HQ > Prospects after.';
+  try {
+    const at = new Date().toISOString();
+    const res = await fetch(env.SUPABASE_URL + '/rest/v1/vp_account_managers?on_conflict=venue_id', { method: 'POST',
+      headers: { ...vpaHeaders(env), 'Prefer': 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify({ venue_id: venueId, manager_kind: who.kind, manager_id: who.id, changed_by: actor.actorId || null,
+        changed_label: actor.label || null, changed_at: at }) });
+    if (!res || !res.ok) throw new Error('vp_account_managers write ' + (res ? res.status : 'failed'));
+    await vpaAudit(env, actor, 'account_manager_set', 'venue:' + venueId, { venue_name: venueName || null, from: null,
+      to: { id: who.id, name: who.display_name, kind: who.kind }, at_setup: true });
+    return '';
+  } catch (_) {
+    return 'Their welcome is ' + signs + ', but the account manager did not save. Set it on their row in HQ > Prospects.';
+  }
+}
 async function vpaAmSenderForVenue(env, venueId) {
   try {
     const c = (typeof vpaAmVenueChoice === 'function') ? await vpaAmVenueChoice(env, venueId) : null;
+    if (c === undefined) return { set: false, sender: {}, unread: true };   // a FAILED read (vpaAmVenueChoice: undefined), not "not set" (Tue 15 new-14)
     if (!c || !c.team_id || !c.display_name) return { set: false, sender: {} };
     return { set: true, sender: vpaAmSenderFor(c) };
-  } catch (_) { return { set: false, sender: {} }; }
+  } catch (_) { return { set: false, sender: {}, unread: true }; }
 }
 async function vpaAmVenueChoice(env, venueId) {
   /* A failed read returns undefined (the key is then left out of the answer); null only ever means "really not set". */
-  try { const t = await vpaAmTeam(env); if (t.error) return undefined; const c = await vpaAmChoices(env, t, [String(venueId).toLowerCase()]); if (c.error) return undefined; return c.venues[String(venueId).toLowerCase()] || null; }
+  try { const t = await vpaAmTeamOnce(env); if (t.error) return undefined; const c = await vpaAmChoices(env, t, [String(venueId).toLowerCase()]); if (c.error) return undefined; return c.venues[String(venueId).toLowerCase()] || null; }
   catch (_) { return undefined; }
 }
 
@@ -13524,7 +13636,8 @@ async function vpaAmChoices(env, t, venueIds) {
   let rows;
   try {
     const q = (venueIds && venueIds.length) ? 'venue_id=in.(' + venueIds.map(encodeURIComponent).join(',') + ')&' : '';
-    rows = await vpaSelectAll(env, 'vp_account_managers', q + 'select=venue_id,manager_kind,manager_id,changed_label,changed_at&order=venue_id.asc');
+    rows = (venueIds && venueIds.length === 1) ? await vpaAmChoiceRowsOne(env, q + 'select=venue_id,manager_kind,manager_id,changed_label,changed_at&order=venue_id.asc')
+      : await vpaSelectAll(env, 'vp_account_managers', q + 'select=venue_id,manager_kind,manager_id,changed_label,changed_at&order=venue_id.asc');
   } catch (e) {
     if (!vpaAmMissing(e)) return { ok: true, ready: true, venues: {}, error: VPA_AM_TRY_AGAIN };
     return { ok: true, ready: false, venues: {} };
@@ -13535,6 +13648,49 @@ async function vpaAmChoices(env, t, venueIds) {
     if (c && r.venue_id) venues[String(r.venue_id).toLowerCase()] = c;
   });
   return { ok: true, ready: true, venues: venues };
+}
+/* ONE VENUE'S CHOICE IN ONE FETCH (Tue 15 row new-02, review S2 of process-ready-5c). vp_account_managers is keyed by venue_id
+   (migration 248: venue_id uuid PRIMARY KEY), so a read for ONE venue id holds at most one row: the first page is the whole
+   answer and vpaSelectAll's closing empty-page fetch proves nothing here. Only for exactly one id (vpaAmChoices checks); a list
+   of venues still pages through vpaSelectAll. Fails CLOSED the same way, with the same message shape, so vpaAmMissing still
+   tells a missing migration (404 PGRST205) from a blip. */
+async function vpaAmChoiceRowsOne(env, query) {
+  const res = await fetch(env.SUPABASE_URL + '/rest/v1/vp_account_managers?' + query + '&limit=1&offset=0', { headers: vpaHeaders(env) });
+  if (!res.ok) {
+    const body = await res.text().catch(() => '');
+    throw new Error('read vp_account_managers page 0 at offset 0: ' + res.status + ' ' + body.slice(0, 200));
+  }
+  const rows = await res.json();
+  if (!Array.isArray(rows)) throw new Error('read vp_account_managers page 0: the database answered with something that is not a list');
+  return rows;
+}
+/* THE TEAM ONCE PER SWEEP, NEVER ACROSS SWEEPS (Tue 15 row new-02, review S2 of process-ready-5c). The voice (vpaProspectVoice ->
+   vpaAmSenderForVenue -> vpaAmVenueChoice) read the whole team (HQ logins + sending names: 4 fetches) on EVERY email it signed, so
+   a reminder sweep with 30 sends re-read the same team 30 times. A sweep now wraps its env once (vpaAmSweepEnv) and every voice
+   call in it reads the team through vpaAmTeamOnce: the first good read is kept for the rest of THAT sweep only.
+   SCOPE: the memo lives on a fresh object made per sweep (Object.create(env): every env value still reads through), never on
+   env itself and never in a module variable. A Worker isolate is reused between invocations, so anything kept there would
+   sign next hour's email with a manager who has since left. Each sweep starts empty; HQ routes never carry it (unchanged).
+   A FAILED READ IS NOT KEPT: the next send in the sweep tries again, as every send did before, but at most
+   VPA_AM_SWEEP_TRIES reads per sweep (the first + 2 retries); after that the rest of that sweep's sends read as "could not
+   read", which is what each of them would most likely have got anyway: the setup's sender (5c's designed fallback). */
+const VPA_AM_SWEEP_KEY = '__vpaAmSweep';
+const VPA_AM_SWEEP_TRIES = 3;
+function vpaAmSweepEnv(env) {
+  if (env && env[VPA_AM_SWEEP_KEY]) return env;   // already inside a sweep: share its memo
+  const e = Object.create(env || null);
+  Object.defineProperty(e, VPA_AM_SWEEP_KEY, { value: { team: null, tries: 0 }, enumerable: false });
+  return e;
+}
+async function vpaAmTeamOnce(env) {
+  const memo = env && env[VPA_AM_SWEEP_KEY];
+  if (!memo) return vpaAmTeam(env);   // not in a sweep (HQ, a single send): read now, as before
+  if (memo.team) return memo.team;
+  if (memo.tries >= VPA_AM_SWEEP_TRIES) return { error: 'Could not read the HQ team just now. Try again in a minute.' };
+  memo.tries++;
+  const t = await vpaAmTeam(env);
+  if (t && t.ok && !t.error) memo.team = t;
+  return t;
 }
 /* For the Prospects list and the quiet list: account_manager on every row (null = not set). Never stops the list. */
 async function vpaAmAttach(env, rows) {
@@ -16807,7 +16963,13 @@ async function vpaReactivateOnPayment(env, customerId, paidInvoice) {
    - past_due and unpaid do NOT change this label on purpose: the card is still on file, the subscription still exists,
      the venue's own suspension (vpaSuspendForNonpayment) already stops the games, and 'cancelled' would drop the account
      from venueplay_spots_taken. Only the end of the subscription is a different fact.
-   A failed read or write THROWS: the webhook answers 5xx and Stripe sends the event again. */
+   A failed read or write THROWS: the webhook answers 5xx and Stripe sends the event again.
+   A FAILED CARD IS NOT A CANCELLATION (row new-10, 4 Dec 2026, review-failed-card-selfrestart-4dec point 8): when Stripe
+   ended the plan because the payments failed (cancellation_details.reason 'payment_failed') and the owner had NOT asked to
+   cancel (cancel_at_period_end), the label is 'ended_unpaid', the same test vpaEndAfterLastNight uses for its failed-card
+   stamp. Every reader treats it exactly as it treated 'cancelled' (nothing compares founding.status to 'cancelled'; the
+   spot counter, the takeover list and the card tests only look for card_on_file/active/comp), and a restart writes
+   card_on_file again either way. Only the record changes: it now says what really happened. */
 async function vpaMarkAccountCancelled(env, sub, eventId) {
   const subId = sub && typeof sub.id === 'string' ? sub.id : '';
   if (!subId) return;
@@ -16818,7 +16980,9 @@ async function vpaMarkAccountCancelled(env, sub, eventId) {
   if (!Array.isArray(rows)) throw new Error('account read for subscription ' + subId + ' was not a list');
   if (!rows.length) return;
   const before = rows.map((r) => ({ id: r.id, status: r.status }));   // copied: what the account said BEFORE the write
-  await vpaPatch(env, 'venueplay_founding', where, { status: 'cancelled' });
+  const failedCard = !!(sub && !sub.cancel_at_period_end && sub.cancellation_details && sub.cancellation_details.reason === 'payment_failed');
+  const label = failedCard ? 'ended_unpaid' : 'cancelled';
+  await vpaPatch(env, 'venueplay_founding', where, { status: label });
   const cd = sub && sub.cancellation_details && sub.cancellation_details.reason;
   const why = cd ? String(cd) : (sub && sub.cancel_at_period_end ? 'cancellation_requested' : 'unknown');
   for (const r of before) {
@@ -16826,7 +16990,7 @@ async function vpaMarkAccountCancelled(env, sub, eventId) {
       actor_admin: null, actor_label: 'stripe',
       action: 'account_status_cancelled',
       target: 'account:' + r.id,
-      detail: { from: r.status, subscription: subId, reason: why, event: eventId || null },
+      detail: { from: r.status, to: label, subscription: subId, reason: why, event: eventId || null },
     }, false).catch(() => {});
   }
 }
@@ -18621,7 +18785,7 @@ async function vpbAddVenue(request, env, json) {
      An existing group (is_group, or already two or more venues) adds any size, no flag: the group total is what counts. */
   const addByItself = !o.account.is_group && (o.venues || []).length < 2;
   if (addByItself && players > VPB_PLAYER_CALL) {
-    return json({ error: 'For more than ' + VPB_PLAYER_CALL + ' players, call us on ' + VP_SUPPORT_PHONE.replace(/ /g, '\u00a0') + '. ' + VP_SUPPORT_HOURS_LINE }, 400);   // the number never breaks over two lines
+    return json({ error: 'For more than ' + VPB_PLAYER_CALL + ' players, call us and we will set it up with you. ' + VP_SUPPORT_HOURS_LINE.replace(VP_SUPPORT_PHONE, VP_SUPPORT_PHONE.replace(/ /g, '\u00a0')) }, 400);   // the number once (the help line carries it), and it never breaks over two lines
   }
   // In-app venues are effectively unlimited for any real operator (larger than the biggest
   // Australian pub group). A high ceiling still guards against runaway/abuse.
@@ -20761,7 +20925,7 @@ async function vpbProspectHeld(env, prow, nowMs) {
   if (!v || v.status !== 'suspended') return null;
   const clock = vpbRestartClockMs(v, prow);
   if (!v.player_data_purged_at && !(isFinite(clock) && nowMs >= vpbRestartDeadlineMs(clock))) return null;
-  return 'It has been more than 90 days since ' + (v.name || 'your venue') + ' left, so the account is on hold and cannot be restarted from here. Call us on ' + VP_SUPPORT_PHONE + ' or email support@venueplay.com.au and we will set you up again.';
+  return 'It has been more than 90 days since ' + (v.name || 'your venue') + ' left, so the account is on hold and cannot be restarted from here. Call us or email support@venueplay.com.au and we will set you up again.';
 }
 /* The first moment a restart is refused: closed_at + 90 days, the instant the retention sweep may purge. */
 function vpbRestartDeadlineMs(clockMs) { return isFinite(clockMs) ? clockMs + VPB_RETENTION_DAYS * 86400000 : NaN; }
@@ -20837,7 +21001,7 @@ function vpbCardOf(pm) {
   if (!pm || typeof pm !== 'object' || !pm.id) return null;
   return { id: pm.id, brand: (pm.card && pm.card.brand) || null, last4: (pm.card && pm.card.last4) || null };
 }
-const VPB_RESTART_CALL = 'Call us on ' + VP_SUPPORT_PHONE + ' or email support@venueplay.com.au and we will sort it out with you. ' + VP_SUPPORT_HOURS_LINE;
+const VPB_RESTART_CALL = 'Call us or email support@venueplay.com.au and we will sort it out with you. ' + VP_SUPPORT_HOURS_LINE;   // the number once: the help line carries it
 /* A BILL STILL OWING FROM BEFORE THE VENUE LEFT (Dean, 2 Dec 2026, INBOX 1032 + 1033; this replaces open question 20's
    "call us" and its 90-day line: "A venue's bill is technically gonna be 150 anyway so let them rejoin as long as they
    are paying it"). A card that failed until Stripe gave up leaves its invoice open (or marked uncollectible) when the
@@ -20930,7 +21094,7 @@ async function vpbRestartPlan(env, o, venueId, nowMs) {
   if (!isFinite(clockMs)) return refuse(409, 'We could not tell when ' + (venue.name || 'this venue') + ' left. ' + VPB_RESTART_CALL);
   const deadlineMs = vpbRestartDeadlineMs(clockMs);
   if (venue.player_data_purged_at || (!billOwing && !(nowMs < deadlineMs))) {
-    return refuse(410, 'It has been more than 90 days since ' + (venue.name || 'your venue') + ' left, so the account is on hold and cannot be restarted from here. Call us on ' + VP_SUPPORT_PHONE + ' or email support@venueplay.com.au and we will set you up again. ' + VP_SUPPORT_HOURS_LINE, { held: true });
+    return refuse(410, 'It has been more than 90 days since ' + (venue.name || 'your venue') + ' left, so the account is on hold and cannot be restarted from here. Call us or email support@venueplay.com.au and we will set you up again. ' + VP_SUPPORT_HOURS_LINE, { held: true });   // the number once, in the line
   }
   /* A chargeback is recorded against the account (vpaRecordDispute). Read with a query that THROWS, so a failed
      read refuses rather than lets a disputed account restart itself. */
@@ -23773,7 +23937,7 @@ async function vpaHandleOnboardingStop(request, env, path) {
   const tok = String(path.slice('/stop/'.length)).trim().toLowerCase();
   const isPost = request.method === 'POST';
   const plain = (text, status) => new Response(text, { status: status, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
-  const BY_HAND = 'Call us on ' + VP_SUPPORT_PHONE + ' or email hello@venueplay.com.au, and we will take you off by hand. ' + VP_SUPPORT_HOURS_LINE;
+  const BY_HAND = 'Call us or email hello@venueplay.com.au, and we will take you off by hand. ' + VP_SUPPORT_HOURS_LINE;   // the number once, in the line
   if (!env.VP_UNSUB_SECRET || !env.SUPABASE_URL || !env.SUPABASE_SERVICE_KEY) {
     return isPost ? plain('not configured', 503) : vpaOnbPage('Something went wrong', '<p>This is having a moment. ' + BY_HAND + '</p>', 503);
   }
@@ -32538,6 +32702,7 @@ async function vphRoute(request, env, json, path) {
     if (path === '/admin/host-plan/manual-billing') return await vphAdminManualBilling(request, env, json);
     if (path === '/admin/host-plan/venue-link') return await vphAdminVenueLink(request, env, json);
     if (path === '/admin/host-plan/venue-end')  return await vphAdminVenueEnd(request, env, json);
+    if (path === '/admin/host-plan/venue-takeover') return await vphAdminVenueTakeover(request, env, json);
     if (path === '/admin/host-plan/venue-access') return await vphAdminVenueAccess(request, env, json);
     if (path === '/admin/host-plan/venue-shell')  return await vphAdminVenueShell(request, env, json);
     if (path === '/admin/host-plan/host-add')     return await vphAdminHostAdd(request, env, json);
@@ -32716,7 +32881,8 @@ async function vphAdminList(request, env, json) {
   try {
     termsBy = {};
     (await vpaSelectAll(env, 'vp_host_events', 'action=eq.' + VPH_TERMS_ACTION + '&select=host_id,at,detail&order=at.asc,id.asc'))
-      .forEach((e) => { if (e && e.host_id && !termsBy[e.host_id]) termsBy[e.host_id] = { at: (e.detail && e.detail.accepted_at) || e.at || null, source: (e.detail && e.detail.source) || null }; });
+      .forEach((e) => { if (e && e.host_id && !termsBy[e.host_id]) termsBy[e.host_id] = { at: (e.detail && e.detail.accepted_at) || e.at || null, source: (e.detail && e.detail.source) || null,
+        where: (e.detail && e.detail.where) || null }; });
   } catch (e) { termsBy = null; }
   return json({ ok: true, rate_cents: VPH_TEAM_RATE_CENTS, bill_timing: VPH_BILL_TIMING, hosts: hosts.map((x) => {
     const mine = links.filter((l) => l.host_id === x.id);
@@ -32937,6 +33103,125 @@ async function vphAdminVenueEnd(request, env, json) {
   const alone = await vphLeftAlone(env, row.venue_id);
   return json({ ok: true, access: access.state, warning: access.warning || undefined,
     left_alone: alone ? true : undefined, venue_name: alone ? alone.name : undefined });
+}
+
+/* A HOST PUB TAKEN OVER BY ITS OWNER (new-05, Fri 4 Dec 2026; builds/row-host-q1-3dec/TAKEOVER-RULE-SPEC.md,
+   builds/row-tue15-takeover-4dec.md, review builds/review-tue15-takeover-4dec.md). POST /admin/host-plan/venue-takeover
+   { venue_id, host_id, founding_id, reason, running_ok? }, HQ owner or accounts only. A pub billed by host_id's plan
+   (host_account_id set, no founding_id, no group_id) moves onto its owner's own venueplay account (a venueplay_founding
+   id). Under option (b) the pub was made with terms_required = false. The owner is not the host, so the owner's first
+   game waits until the owner or a manager accepts section 6: terms_required = true whenever compliance_accepted_at is
+   null (a pub that already has its own acceptance keeps its flag as it is, TAKEOVER-RULE-SPEC.md:13).
+   THE OWNER CAN REACH IT (review M1). vpbRequireOwner finds a login's venues ONLY from its vp_venue_staff rows, so a moved
+   pub with no row for the owner is a held pub nobody can accept. The account's owner login is the ONE login with an
+   is_account_owner (migration 146) or role owner row on the account's venues; none, or more than one, is refused before
+   anything is written (HQ adds or picks the owner first). After the move that login gets the row an owner gets when
+   they add a venue themselves (vpbAddVenue -> vpaProvisionOneVenue: role 'manager', no permissions, "<pub> manager"),
+   only if it has no owner or manager row there; a login with another kind of row there (host, marketing) is refused up
+   front. Their owner status comes, as for every added venue, from their is_account_owner rows on the account.
+   WHY NOT ONE WRITE. PostgREST cannot write two tables in one transaction, and migration 247's guard refuses a change of
+   payer while the host's link is active. So the order is chosen so that ANY failure leaves the pub held:
+     1. HOLD FIRST: terms_required = true where compliance_accepted_at is null (122's guard lets the service role write it);
+     2. end the host's active link (the host stops being billed for it; their staff login is KEPT and can still run the
+        console there until the owner removes it on Account > People: the answer says so);
+     3. THE MOVE: one conditional PATCH with founding_id, host_account_id null and terms_required together (the spec's two
+        variants: no acceptance -> terms_required true in the same write; acceptance on record -> flag untouched);
+        then the owner's staff row, then a read back;
+     4. the record: a vp_host_events host_venue_taken_over row and a vp_admin_audit row (who, from host, to account, when,
+        reason, held or not, owner access, read back). The record is written even when the read back fails or does not
+        match (review M2, S1): the move has happened and must be on record; the answer then carries a warning.
+   A retry after a failure in 1 to 3 is safe: 1 and 2 repeat as no-ops, 3 still finds the row as the host's. Never
+   touches billing: no Stripe, no bill row, no card, no plan, no team count. NOBODY BILLS THE PUB AFTER THIS until HQ's
+   separate billing step (the answer says owner_billing 'not set'). */
+const VPH_TAKEOVER_ACTION = 'host_venue_taken_over';
+const VPH_TAKEOVER_HALF = 'Not finished: the pub is held (its games wait for the owner to accept the Terms) but is still on the host. Tap Take over again.';
+const VPH_TAKEOVER_REASON_MAX = 150;   // 235's vp_host_venues_shape: ended_reason <= 200, and the prefix below is 25 (review M3)
+const VPH_TAKEOVER_PREFIX = 'taken over by its owner: ';
+const VPH_TAKEOVER_ACCOUNT_OPEN = ['active', 'card_on_file', 'comp'];
+const VPH_TAKEOVER_NEXT = ['Nobody bills this pub now: it is free until HQ sets up the owner\'s bill for it (the usual way).',
+  'The former host\'s login stays on the pub and can still run the console there until the owner removes it on Account > People.'];
+async function vphAdminVenueTakeover(request, env, json) {
+  const a = await vphAdmin(request, env); if (a.error) return json({ error: a.error }, a.status);
+  const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
+  const b = _b.body, venueId = String(b.venue_id || ''), hostId = String(b.host_id || ''), fid = String(b.founding_id || '');
+  if (!VPH_UUID.test(venueId) || !VPH_UUID.test(hostId) || !VPH_UUID.test(fid)) return json({ error: 'Which pub, which host and which owner account?' }, 400);
+  const reason = vphText(b.reason, 1000);
+  if (!reason) return json({ error: 'Say why, in one line, for the record. Nothing was changed.' }, 400);
+  if (reason.length > VPH_TAKEOVER_REASON_MAX) return json({ error: 'Keep the reason to ' + VPH_TAKEOVER_REASON_MAX + ' letters or fewer. Nothing was changed.' }, 400);
+  const got = await vphVenueForLink(env, venueId); if (got.error) return json({ error: got.error }, got.status);
+  const v = got.venue;
+  if (!v) return json({ error: 'No such pub. Nothing was changed.' }, 404);
+  if (v.founding_id || v.group_id || !v.host_account_id) return json({ error: v.name + ' is not a host pub (it has its own account or group, or no host). Nothing was changed.', code: 'not_host_venue' }, 409);
+  if (v.host_account_id !== hostId) return json({ error: v.name + ' is billed by a different host. Refresh and try again. Nothing was changed.', code: 'other_host' }, 409);
+  const host = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(hostId) + '&select=id,trading_name&limit=1'))[0];
+  if (!host) return json({ error: 'No such host. Nothing was changed.', code: 'unknown_host' }, 404);
+  const acct = (await vphRead(env, 'venueplay_founding', 'id=eq.' + encodeURIComponent(fid) + '&select=id,status&limit=1'))[0];
+  if (!acct) return json({ error: 'No such owner account. Nothing was changed.', code: 'unknown_account' }, 404);
+  if (VPH_TAKEOVER_ACCOUNT_OPEN.indexOf(acct.status) < 0) return json({ error: 'That owner account is not open (' + String(acct.status || 'no status') + '). Nothing was changed.', code: 'account_not_open' }, 409);
+  // THE OWNER'S LOGIN (M1): exactly one, read before anything is written.
+  const acctVenues = await vphRead(env, 'vp_venues', 'founding_id=eq.' + encodeURIComponent(fid) + '&order=id.asc&select=id&limit=200');
+  const ownerRows = acctVenues.length ? await vphRead(env, 'vp_venue_staff', 'venue_id=in.(' + acctVenues.map((x) => encodeURIComponent(x.id)).join(',') +
+    ')&or=(is_account_owner.is.true,role.eq.owner)&order=auth_user_id.asc&select=auth_user_id&limit=50') : [];
+  const owners = ownerRows.map((r) => r.auth_user_id).filter((x, i, l) => VPH_UUID.test(String(x || '')) && l.indexOf(x) === i);
+  if (owners.length !== 1) return json({ error: owners.length ? 'That account has more than one owner login, so it is not clear whose the pub becomes. Sort the owner out first. Nothing was changed.'
+    : 'That account has no owner login yet, so nobody could open or accept the Terms for the pub. Add the owner\'s login first. Nothing was changed.', code: owners.length ? 'owner_login_unclear' : 'no_owner_login' }, 409);
+  const ownerUid = owners[0];
+  const ownerHere = await vphRead(env, 'vp_venue_staff', 'venue_id=eq.' + encodeURIComponent(venueId) + '&auth_user_id=eq.' + encodeURIComponent(ownerUid) + '&select=role&limit=5');
+  const ownerHas = ownerHere.some((r) => r.role === 'owner' || r.role === 'manager');
+  if (ownerHere.length && !ownerHas) return json({ error: 'The owner\'s login already has ' + ownerHere[0].role + ' access at ' + v.name + '. Change that by hand first. Nothing was changed.', code: 'owner_other_role' }, 409);
+  if (b.running_ok !== true) {
+    let on;
+    try { on = await vphGameOn(env, venueId); } catch (e) { on = undefined; }
+    if (on === undefined) return json({ error: VPH_GAME_ON_UNKNOWN }, 503);
+    if (on) return json({ error: 'A game is running at ' + (on.name || v.name) + '. Moving it now would hold the next game step until the owner accepts the Terms. Wait until it finishes.', running: true }, 409);
+  }
+  const shell = 'id=eq.' + encodeURIComponent(venueId) + '&host_account_id=eq.' + encodeURIComponent(hostId) + '&founding_id=is.null&group_id=is.null';
+  // 1. HOLD FIRST (a pub with its own acceptance on record matches nothing here and keeps its flag).
+  try { await vphWrite(env, 'PATCH', 'vp_venues', shell + '&compliance_accepted_at=is.null', { terms_required: true }, 'return=minimal'); }
+  catch (e) { return json({ error: 'Could not hold the pub just now. Nothing was moved. Try again.' }, 503); }
+  // 2. The host's link ends (none active = already ended by an earlier try).
+  const now = new Date(Date.now()).toISOString();
+  let ended = [];
+  try {
+    ended = (await vphWrite(env, 'PATCH', 'vp_host_venues', 'venue_id=eq.' + encodeURIComponent(venueId) + '&host_id=eq.' + encodeURIComponent(hostId) + '&status=eq.active',
+      { status: 'ended', ended_at: now, ended_reason: (VPH_TAKEOVER_PREFIX + reason).slice(0, 200), pending_team_count: null, updated_at: now })) || [];
+  } catch (e) { return json({ error: VPH_TAKEOVER_HALF, held: true }, 503); }
+  // 3. THE MOVE: founding_id, host_account_id null and terms_required in ONE write.
+  let moved;
+  try {
+    moved = (await vphWrite(env, 'PATCH', 'vp_venues', shell + '&compliance_accepted_at=is.null', { founding_id: fid, host_account_id: null, terms_required: true })) || [];
+    if (!moved.length) moved = (await vphWrite(env, 'PATCH', 'vp_venues', shell + '&compliance_accepted_at=not.is.null', { founding_id: fid, host_account_id: null })) || [];
+  } catch (e) { return json({ error: VPH_TAKEOVER_HALF, held: true, link_ended: ended.length > 0 }, e && e.parent ? 409 : 503); }
+  if (!moved.length) return json({ error: v.name + ' changed while you were looking. Refresh and try again.', held: true, link_ended: ended.length > 0 }, 409);
+  // 3b. The owner's staff row (M1), only when they have no owner or manager row there.
+  let ownerAccess = ownerHas ? 'had' : 'made';
+  if (!ownerHas) {
+    try { await vphWrite(env, 'POST', 'vp_venue_staff', '', { venue_id: venueId, auth_user_id: ownerUid, role: 'manager', display_name: (vphText(v.name, 60) || 'Venue') + ' manager' }, 'return=minimal'); }
+    catch (e) { ownerAccess = e && e.dup ? 'had' : 'failed'; }
+  }
+  // 3c. Read back. A read that fails, or a row that is not what was asked, is SAID and RECORDED, never "Nothing was changed".
+  let back = null, readback = 'ok';
+  try { back = (await vphRead(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venueId) + '&select=founding_id,group_id,host_account_id,terms_required,compliance_accepted_at&limit=1'))[0] || null; }
+  catch (e) { readback = 'failed'; }
+  if (readback === 'ok' && (!back || back.founding_id !== fid || back.host_account_id || back.group_id || !(back.compliance_accepted_at || back.terms_required === true))) readback = 'mismatch';
+  // 4. The record (the move is done: a failed record is logged and said, never undone).
+  const held = back ? !back.compliance_accepted_at : null;
+  const detail = { venue_name: v.name, from_host: hostId, from_host_name: host.trading_name || null, to_founding_id: fid, reason: reason,
+    held: held, links_ended: ended.map((l) => l.id), owner_login: ownerUid, owner_access: ownerAccess, readback: readback, at: now };
+  let recorded = true;
+  try { await vphEventWrite(env, hostId, venueId, VPH_TAKEOVER_ACTION, detail, a.actorId, a.label); }
+  catch (e) { recorded = false; console.error('[host-takeover] EVENT NOT RECORDED', venueId, String((e && e.message) || e).slice(0, 120)); }
+  if (!(await vpaAudit(env, { actorId: a.actorId, label: a.label }, VPH_TAKEOVER_ACTION, 'venue:' + venueId, detail))) {
+    recorded = false; console.error('[host-takeover] AUDIT NOT RECORDED', venueId);
+  }
+  const warnings = [];
+  if (readback === 'failed') warnings.push('Moved, but it could not be read back just now. Check the pub on the HQ venue page.');
+  if (readback === 'mismatch') warnings.push('Moved, but it did not read back as moved and held. Check the pub on the HQ venue page.');
+  if (ownerAccess === 'failed') warnings.push('Moved, but the owner\'s access to the pub was not made. Add their login to the pub by hand, or nobody can accept the Terms there.');
+  if (!recorded) warnings.push('Moved, but the record did not save. Note it by hand.');
+  return json({ ok: true, moved: true, venue_id: venueId, founding_id: fid, held: held, link_ended: ended.length > 0, owner_access: ownerAccess,
+    owner_billing: 'not set', host_login_kept: true, readback: readback, recorded: recorded, next: VPH_TAKEOVER_NEXT,
+    warning: warnings.length ? warnings.join(' ') : undefined });
 }
 
 /* Is a game open at this venue now? The same three statuses every "game on now" read uses (lobby, running or paused:

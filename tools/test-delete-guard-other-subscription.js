@@ -91,7 +91,7 @@ section('d) the account\'s OWN subscription ending still ends the venue exactly 
 world([acct()], [venue({ status: 'suspended', suspended_reason: 'nonpayment' })]);
 webhook(deleted('sub_KEPT', { cancellation_details: { reason: 'payment_failed' } }));
 check('failed-card venue becomes ended with its 90-day clock', V().status === 'suspended' && V().suspended_reason === 'ended' && !!V().closed_at, V());
-check('the account says cancelled', A().status === 'cancelled', A());
+check('the account says ended_unpaid: a failed card, not a cancellation (row new-10)', A().status === 'ended_unpaid', A());
 check('the credit IS cleared once (the subscription is over)', balPosts.length === 1 && /amount=40000/.test(balPosts[0]), balPosts);
 world([acct()], [venue({ cancel_at_period_end: true })]);
 webhook(deleted('sub_KEPT', { cancel_at_period_end: true }));
@@ -99,6 +99,7 @@ check('an owner\'s cancellation keeps its last night (marked ending, still activ
 world([acct()], [venue()]);
 webhook(deleted('sub_KEPT'));
 check('a plain ended subscription switches the venue off now', V().status === 'suspended' && V().suspended_reason === 'ended', V());
+check('a plain ended subscription (no failed card): the account says cancelled', A().status === 'cancelled', A());
 
 section('e) its own unpaid and failed invoice still suspend');
 world([acct()], [venue()]);

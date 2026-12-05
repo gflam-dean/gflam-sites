@@ -148,15 +148,19 @@
   "counted_by": "lines"
  },
  "tools/audit-a2-live-lint.test.py": {
-  "checks": 167,
+  "checks": 174,
+  "counted_by": "lines"
+ },
+ "tools/audit-a2-paths.test.py": {
+  "checks": 209,
   "counted_by": "lines"
  },
  "tools/audit-a8-message-variants.test.py": {
-  "checks": 36,
+  "checks": 39,
   "counted_by": "lines"
  },
  "tools/audit-a9-hq-length.test.py": {
-  "checks": 41,
+  "checks": 44,
   "counted_by": "lines"
  },
  "tools/billing-words-in-chrome.test.py": {
@@ -772,7 +776,7 @@
   "counted_by": "lines"
  },
  "tools/standing-message-check.test.py": {
-  "checks": 98,
+  "checks": 108,
   "counted_by": "lines"
  },
  "tools/stripe-fields-detector.test.py": {
@@ -804,11 +808,11 @@
   "counted_by": "lines"
  },
  "tools/test-account-cancelled-label.js": {
-  "checks": 30,
+  "checks": 42,
   "counted_by": "lines"
  },
  "tools/test-account-manager.js": {
-  "checks": 92,
+  "checks": 116,
   "counted_by": "lines"
  },
  "tools/test-account-owner-marker.js": {
@@ -841,6 +845,10 @@
  },
  "tools/test-admin-accounts.js": {
   "checks": 37,
+  "counted_by": "lines"
+ },
+ "tools/test-am-team-once.js": {
+  "checks": 39,
   "counted_by": "lines"
  },
  "tools/test-analytics-ignores-robots.js": {
@@ -1004,7 +1012,7 @@
   "counted_by": "lines"
  },
  "tools/test-delete-guard-other-subscription.js": {
-  "checks": 51,
+  "checks": 52,
   "counted_by": "lines"
  },
  "tools/test-demo-pairs.js": {
@@ -1044,7 +1052,7 @@
   "counted_by": "lines"
  },
  "tools/test-prospect-process.js": {
-  "checks": 315,
+  "checks": 367,
   "counted_by": "lines"
  },
  "tools/test-win-sounds-26nov.js": {
@@ -1716,7 +1724,7 @@
   "counted_by": "lines"
  },
  "tools/test-self-serve-restart.js": {
-  "checks": 218,
+  "checks": 222,
   "counted_by": "lines"
  },
  "tools/test-session-lifecycle-client.js": {
@@ -1784,7 +1792,7 @@
   "counted_by": "lines"
  },
  "tools/test-support-hours-884.js": {
-  "checks": 117,
+  "checks": 136,
   "counted_by": "lines"
  },
  "tools/test-ta-match.js": {
@@ -2480,7 +2488,11 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/host-plan.test.js": {
-  "checks": 132,
+  "checks": 137,
+  "counted_by": "lines"
+ },
+ "venueplay-backend/worker/host-takeover.test.js": {
+  "checks": 48,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/host-plan-lock.test.js": {
@@ -2528,7 +2540,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/onboarding-stop.test.js": {
-  "checks": 137,
+  "checks": 138,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/one-game.test.js": {
@@ -2896,7 +2908,7 @@
   "counted_by": "lines"
  },
  "tools/test-hq-ticket-bar-4dec.js": {
-  "checks": 67,
+  "checks": 79,
   "counted_by": "lines"
  },
  "tools/test-hq-venue-contacts.js": {
