@@ -45223,6 +45223,24 @@ MUTATIONS = [
      "    if n == 0:\n        return True, 'it ran no checks at all",
      "    if n < 0:\n        return True, 'it ran no checks at all",
      'UNBROKEN: a suite with no pin that the ledger counts 0 checks in (PASS N checks, no ok lines) proves its rows'),
+    # ---- 5 Dec 2026: Jobs row 208's four Chrome checks in helpdesk-hq-in-chrome.test.py (queue/row208-helpdesk-chrome-checks-5dec).
+    # WRITTEN 5 Dec, NOT YET RUN IN CHROME: UNPROVEN, OWED until the first Chrome run (Chrome needs /tmp/vp-heavy.lock).
+    ('helpdesk-hq-in-chrome.test.py', 'venueplay/app/vp-helpdesk-hq.js',
+     "'.hdtk>div:first-child{grid-row:1 / span 2}.hdtk>.hdvbox{grid-column:2;margin:0}' +",
+     "'.hdtk>div:first-child{grid-row:1 / span 2}.hdtk>.hdvbox{grid-column:1;margin:0}' +",
+     'row 208 Chrome: at 1280 the Venue and history box drops under the conversation, not under the side panel'),
+    ('helpdesk-hq-in-chrome.test.py', 'venueplay/app/vp-helpdesk-hq.js',
+     '\'<details class="panel pad hdvbox hidden" id="hdCtx"\' + (ctxWide() ? " open" : "") + "></details>"',
+     '\'<details class="panel pad hdvbox hidden" id="hdCtx"\' + " open" + "></details>"',
+     'row 208 Chrome: on a phone the Venue and history box is open at rest, a long box above nothing'),
+    ('helpdesk-hq-in-chrome.test.py', 'venueplay/app/vp-helpdesk-hq.js',
+     "var v = c.venue; if (!v) return '<div class=\"hdwhy\">No venue matched.</div>';",
+     'var v = c.venue; if (!v) return "";',
+     "row 208 Chrome: a stranger's ticket says nothing under Venue"),
+    ('helpdesk-hq-in-chrome.test.py', 'venueplay/app/vp-helpdesk-hq.js',
+     'var c = j && !j.error && j.ok && j.context; if (!c) return null;',
+     'var c = (j && !j.error && j.ok && j.context) || { match: "failed" };',
+     'row 208 Chrome: a Worker without the route (404) still draws a Venue and history box'),
 ]
 
 

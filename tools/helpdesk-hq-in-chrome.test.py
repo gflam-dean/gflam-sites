@@ -25,6 +25,10 @@ rig's fake Resend, which this suite reads back). Then, at desk width and at phon
                "runs" (the rig's table appears, seeded as the migration seeds), add, change, reorder and
                a two-tap delete each reach the database, and a new reply is offered in a ticket
   Phone        390 wide: no sideways scrolling anywhere, the ticket's buttons on screen and big enough to tap
+  Row 208      the "Venue and history" box (#hdCtx): at 1280 in the right column under the side panel,
+               open; at 390 under the reply box, closed, one tap opens it, no sideways scroll; a
+               stranger's ticket says "No venue matched."; a Worker without the route (404) leaves no
+               box. WRITTEN 5 Dec, NOT YET RUN IN CHROME (four checks, 103 -> 107).
 
     python3 tools/helpdesk-hq-in-chrome.test.py [--shots DIR]
 """
@@ -522,6 +526,79 @@ try:
         errs = js(sid, 'window.__errs') or []
         ok('[%d] no script errors' % WIDTH, errs == [], errs)
         S.close_tab(tid)
+
+    # ROW 208 (5 Dec 2026): the "Venue and history" box (#hdCtx, vp-helpdesk-hq.js openTicket + ctxFill), from the REAL
+    # Worker's POST /admin/help/ticket-context. WRITTEN 5 Dec, NOT YET RUN IN CHROME: whoever runs it first hand-breaks
+    # each of the four red once (builds/row208-helpdesk-chrome-checks-5dec.md) and fixes what it finds.
+    # Ticket 1009 is added here, after every count above was checked, as the 1058/1059 block does.
+    print('\nRow 208: the Venue and history box, at 1280 and 390')
+    T9 = tk(1009, status='open', subject='Who is this for', contact_name='Alex', contact_email='alex@nowhere.example',
+            created_at=iso(now_s - 7200))   # no venue, no phone, an address no venue, staff login or prospect uses: a stranger
+    S.W.seed('vp_help_tickets', S.W.table('vp_help_tickets') + [T9])
+    BOX = ('(function(){var c=document.getElementById("hdCtx");if(!c||c.classList.contains("hidden"))return null;'
+           'var r=c.getBoundingClientRect(),s=document.querySelector(".hdside").getBoundingClientRect(),'
+           'p=document.getElementById("hdtReply").getBoundingClientRect();'
+           'return {open:c.open,top:r.top,left:r.left,right:r.right,sideBottom:s.bottom,sideLeft:s.left,'
+           'replyBottom:p.bottom,w:window.innerWidth,sw:document.documentElement.scrollWidth,text:c.innerText};})()')
+    SHOWN = '!!document.getElementById("hdCtx") && !document.getElementById("hdCtx").classList.contains("hidden")'
+
+    tid, sid = S.open('/app/hq.html?as=admin', 1280, 1000)
+    S.until(sid, '!!document.getElementById("hdTab")', 25)
+    click(sid, '#hdTab')
+    wait_list(sid)
+    view(sid, 'all')
+    open_no(sid, 1001)   # venue V1 on the ticket: the box names Deepwater Hotel
+    S.until(sid, SHOWN, 10)
+    b = js(sid, BOX)
+    ok('[208] at 1280 the Venue and history box is in the right column, under the side panel, open',
+       bool(b) and b['open'] is True and b['top'] >= b['sideBottom'] - 1 and abs(b['left'] - b['sideLeft']) <= 2
+       and 'Deepwater Hotel' in b['text'], b)
+    back_to_list(sid)
+    view(sid, 'all')
+    open_no(sid, 1009)
+    S.until(sid, SHOWN, 10)
+    b = js(sid, BOX)
+    ok('[208] a ticket from a stranger says "No venue matched." and the box shows no address',
+       bool(b) and 'No venue matched.' in b['text'] and '@' not in b['text'], b)
+    shot(sid, '12-context-stranger-1280')
+    S.close_tab(tid)
+
+    tid, sid = S.open('/app/hq.html?as=admin', 390, 844, mobile=True)
+    S.until(sid, '!!document.getElementById("hdTab")', 25)
+    click(sid, '#hdTab')
+    wait_list(sid)
+    view(sid, 'all')
+    open_no(sid, 1006)   # venue V2: The Royal Arms
+    S.until(sid, SHOWN, 10)
+    b0 = js(sid, BOX)
+    click(sid, '#hdCtx summary')
+    time.sleep(0.3)
+    b1 = js(sid, BOX)
+    ok('[208] at 390 the box is under the reply box, closed, opens on one tap, no sideways scroll',
+       bool(b0) and bool(b1) and b0['open'] is False and b0['top'] > b0['replyBottom'] and b1['open'] is True
+       and b1['sw'] <= b1['w'] + 1 and b1['right'] <= b1['w'] + 1, [b0, b1])
+    shot(sid, '13-context-phone', full=True)
+    S.close_tab(tid)
+
+    # A Worker without the route: the page's post() calls root.fetch (vp-helpdesk-hq.js post), so a fetch stand-in run
+    # before the page's own scripts (admin_site.Site.open pre=) answers 404 for this one route, as an old Worker would.
+    NO_ROUTE = ("(function(){var f=window.fetch;window.fetch=function(u,o){if(String(u).indexOf('/admin/help/ticket-context')>=0)"
+                "return Promise.resolve(new Response('{}',{status:404,headers:{'content-type':'application/json'}}));"
+                "return f.apply(window,arguments);};})();")
+    calls0 = len(S.W.calls)
+    tid, sid = S.open('/app/hq.html?as=admin', 1280, 1000, pre=NO_ROUTE)
+    S.until(sid, '!!document.getElementById("hdTab")', 25)
+    click(sid, '#hdTab')
+    wait_list(sid)
+    view(sid, 'all')
+    opened = open_no(sid, 1001)
+    time.sleep(1.5)   # longer than the rig's Worker takes to answer the box (it fills within the 10 s waits above)
+    gone = js(sid, '(function(){var c=document.getElementById("hdCtx");return !c||c.classList.contains("hidden");})()')
+    errs = js(sid, 'window.__errs') or []
+    reached = [b for p, b in S.W.calls[calls0:] if p == '/admin/help/ticket-context']
+    ok('[208] a Worker without the route (404): no box, the ticket opens as before, no script error',
+       opened is True and gone is True and errs == [] and reached == [], [opened, gone, errs, len(reached)])
+    S.close_tab(tid)
 finally:
     S.close()
 
