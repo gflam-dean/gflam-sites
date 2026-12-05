@@ -1412,6 +1412,10 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   var OV_AGE = { day3: 3, day30: 30, day60: 60 }, OV_STEPS = ['day3', 'day6', 'save3', 'day30', 'day60'];
   var ovSig = function (words, who) { return words.replace('Cheers,\nHarry Finch\nvenueplay\n', 'Cheers,\n' + (who === 'team' ? 'the venueplay team\n' : who + '\nvenueplay\n')); };
   var OV_N = 0;
+  /* Date bomb (row 660 scan, 5 Dec 2026): the fake database stamps HQ's own prospect_set_up row (no sender) with the REAL clock, and the
+     Kayla row below is dated OV_NOW + 1 hour, so from Tue 8 Dec 2026 11:00 Brisbane HQ's row read as the newer one and the voice went
+     plain. Date HQ's row from the pinned clock instead: setup time, before the Kayla row, whatever day the suite runs. */
+  var ovSetupAt = function (vid, ms) { DB.vp_admin_audit.forEach(function (a) { if (a.action === 'prospect_set_up' && a.target === 'venue:' + vid) a.created_at = new Date(ms).toISOString(); }); };
   /* One case = five venues (day 3 / day 30 / day 60 not signed in; day 6 + save3 signed in), the same manager row and setup sender on each, the same Mac sign-off. */
   var ovCase = async function (o) {
     var out = {};
@@ -1420,6 +1424,7 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
       var st = steps[si], ov;
       if (OV_AGE[st]) { at(OV_NOW - OV_AGE[st] * 86400000); ov = await prospect({ name: 'Lunatic Hotel & Motel', first_name: 'Nicole', postcode: String(4300 + (++OV_N)) }, null, null); at(OV_NOW); ov.row().created_at = new Date(OV_NOW - OV_AGE[st] * 86400000 - 3600000).toISOString(); }
       else { at(OV_NOW); ov = await prospect({ name: 'Lunatic Hotel & Motel', first_name: 'Nicole', postcode: String(4300 + (++OV_N)) }, bne(2026, 11, 9, 10, 0), st === 'save3' ? 2.5 : null); }
+      ovSetupAt(ov.v.id, OV_NOW - (OV_AGE[st] || 0) * 86400000 - 3600000);
       if (o.manager) DB.vp_account_managers.push({ venue_id: ov.v.id, manager_kind: o.manager === OV_H || o.manager === OV_K ? 'sender' : 'admin', manager_id: o.manager, changed_label: 'Dean', changed_at: '2026-12-03T00:00:00Z' });
       if (o.setupBy) DB.vp_admin_audit.push({ id: 'ov' + OV_N, action: 'prospect_set_up', target: 'venue:' + ov.v.id, detail: { sender_name: o.setupBy[0], sender_email: o.setupBy[1] }, created_at: new Date(OV_NOW + 3600000).toISOString() });   // newer than HQ's own setup row (no sender), so the voice reads Kayla
       var body = { venue_id: ov.v.id, step: st, subject: OV_SUBJ[st], text: ovSig(OV_W[st], o.signs), venue: 'Lunatic Hotel & Motel' };
@@ -1486,6 +1491,7 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   /* Switch OFF: the nudge route's day 3 is exactly as before new-14 (a failed read with the Mac signing the setup's sender keeps that sender). */
   delete ENV.VPA_PROSPECT_PROCESS;
   at(OV_NOW - 3 * 86400000); var OO = await prospect({ name: 'Lunatic Hotel & Motel', first_name: 'Nicole', postcode: '4399' }, null, null); at(OV_NOW); OO.row().created_at = new Date(OV_NOW - 3 * 86400000 - 3600000).toISOString();
+  ovSetupAt(OO.v.id, OV_NOW - 3 * 86400000 - 3600000);
   DB.vp_account_managers.push({ venue_id: OO.v.id, manager_kind: 'sender', manager_id: OV_H, changed_label: 'Dean', changed_at: '2026-12-03T00:00:00Z' });
   DB.vp_admin_audit.push({ id: 'ovoff', action: 'prospect_set_up', target: 'venue:' + OO.v.id, detail: { sender_name: 'Kayla Prentice', sender_email: 'kayla@venueplay.com.au' }, created_at: new Date(OV_NOW + 3600000).toISOString() });   // newer than HQ's own setup row (no sender), so the voice reads Kayla
   var oo0 = sent.length; FAIL = { 'vp_account_managers:GET': 50 };
