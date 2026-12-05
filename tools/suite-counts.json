@@ -1556,7 +1556,7 @@
   "counted_by": "lines"
  },
  "tools/test-purchase-raffle.js": {
-  "checks": 250,
+  "checks": 254,
   "counted_by": "lines"
  },
  "tools/test-quick-page.js": {
