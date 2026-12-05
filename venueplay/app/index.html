@@ -3041,9 +3041,13 @@
      the console's own lines read), and that went up on the wall ("One line · the prize", 30 Nov). The screens are sent
      "" for it instead: no prize, never a made-up word. A typed prize goes exactly as typed. The prize box itself is
      untouched: it still starts empty and requirePrize() still holds Open lobby and Start until something is in it. */
+  /* NO PRIZE FROM THE SETUP WIZARD IS NO PRIZE TOO (Jobs row 1141, main 1147, 5 Dec 2026): the wizard's ticked box reads
+     "No prize" (vp-gamesetup.js) and a round played for no prize fills the console's box with "No prize this round"
+     (VPSetupUse.NO_PRIZE, vp-setupuse.js), so the wall read "One line wins a No prize this round". Exactly those words
+     (any case, any spaces) are no prize, as "the prize" is; anything else, "No prize needed bar tab" included, is a prize. */
   function wallPrize(p){
-    var s=(typeof p==="string") ? p : "", t=s.trim();
-    return (!t || t.toLowerCase()==="the prize") ? "" : s;
+    var s=(typeof p==="string") ? p : "", t=s.trim().replace(/\s+/g," ").toLowerCase();
+    return (!t || t==="the prize" || t==="no prize" || t==="no prize this round") ? "" : s;
   }
   function sendState(){ send({ t:"state", pattern:G.pattern, prize:wallPrize(G.prize), defaultCards:G.defaultCards, paidMode:G.paidMode, allowEarly:G.allowEarly, called:calledArray(), active:(G.status==="running"), playerCount:playerCount(), join_code:(G.joinCode||null), session_id:(G.sessionId||null), caller:!!G.caller, claims:claimHolders() }); }
 

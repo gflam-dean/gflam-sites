@@ -149,7 +149,12 @@ print('\n== 8. no "the prize" on the wall: no prize shows nothing, a typed prize
     { k: 'a real prize "$50 bar tab"', p: '$50 bar tab' },
     { k: '"the prize fund" (has the words, is not the default)', p: 'the prize fund' },
     { k: 'accents "Café voucher, crème brûlée"', p: 'Café voucher, crème brûlée' },
-    { k: 'a long prize', p: LONG }
+    { k: 'a long prize', p: LONG },
+    /* the setup wizard's no prize (main 1147): its ticked box reads "No prize", a round for no prize fills "No prize this round" */
+    { k: 'the wizard\'s ticked box "No prize"', p: 'No prize', none: true },
+    { k: 'a round for no prize "No prize this round"', p: 'No prize this round', none: true },
+    { k: '" no  PRIZE   this ROUND " (another case, spaces)', p: ' no  PRIZE   this ROUND ', none: true },
+    { k: '"No prize needed bar tab" (starts with the words, is a prize)', p: 'No prize needed bar tab' }
   ];
   show('the TV starts with no prize at all, not the words "the prize" (state, top line markup, win markup)', !!dm && dm[1] === '' &&
        /<span class="tl-dot" id="tvPrizeDot" style="display:none"> &middot; <\/span><span id="tvPrize"><\/span>/.test(TV) &&
@@ -206,6 +211,10 @@ print('\n== 8. no "the prize" on the wall: no prize shows nothing, a typed prize
        wp('the prize') === '' && wp(' The Prize ') === '' && wp('') === '' && wp('   ') === '' && wp(undefined) === '' &&
        wp('$50 bar tab') === '$50 bar tab' && wp(' Meat tray ') === ' Meat tray ' && wp('the prize fund') === 'the prize fund' && wp('Café voucher, crème brûlée') === 'Café voucher, crème brûlée' && wp(LONG) === LONG,
        [wp('the prize'), wp('the prize fund')]);
+  show('the console tells the screens "" for the setup wizard\'s "No prize" and "No prize this round" (any case, any spaces), and only those: "No prize needed bar tab", "No prizes", "No prize this round, next round a meat tray" go exactly as typed',
+       wp('No prize') === '' && wp(' no PRIZE ') === '' && wp('No prize this round') === '' && wp('No  prize\tthis round ') === '' &&
+       wp('No prize needed bar tab') === 'No prize needed bar tab' && wp('No prizes') === 'No prizes' && wp('No prize this round, next round a meat tray') === 'No prize this round, next round a meat tray' && wp(' No prize, ') === ' No prize, ',
+       [wp('No prize'), wp('No prize needed bar tab')]);
   var G = { prize: 'the prize', callerWin: { wid: 'w1', pattern: 'one', prize: 'the prize' } };
   var msgs = new Function('G', lift(CON, 'wallPrize', 'app/index.html') + lift(CON, 'winnerMsg', 'app/index.html') + lift(CON, 'callerWinMsg', 'app/index.html') + 'return { w: winnerMsg, c: callerWinMsg };')(G);
   var ann = [{ pid: 'p1', name: 'Ann', cardNo: 3, pattern: 'one' }];

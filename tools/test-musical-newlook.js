@@ -42,7 +42,7 @@ print('\n== 1. the wall\'s one sentence: "One line wins a meat tray" ==');
 (function () {
   var PATTERN_NAMES = { one: 'One line across', two: 'Two lines across', corners: 'Four corners', full: 'Full house' };
   var src = SCREEN.slice(SCREEN.indexOf('var PATTERN_SHORT='), SCREEN.indexOf('var PATTERN_SHORT=') + 200).split('\n')[0];
-  var wl = new Function('PATTERN_NAMES', src + '\n' + lift(SCREEN, 'winsLine', 'musical/screen.html') + 'return winsLine;')(PATTERN_NAMES);
+  var wl = new Function('PATTERN_NAMES', src + '\n' + lift(SCREEN, 'winsLine', 'musical/screen.html') + lift(SCREEN, 'shownPrize', 'musical/screen.html') + 'return winsLine;')(PATTERN_NAMES);   // winsLine asks shownPrize (row 1141, main 1147)
   show('one line and a meat tray: "One line wins a meat tray"', wl('one', 'meat tray') === 'One line wins a meat tray', wl('one', 'meat tray'));
   show('the prize as the host typed it: "One line wins a Meat tray"', wl('one', 'Meat tray') === 'One line wins a Meat tray', wl('one', 'Meat tray'));
   show('"an" before a vowel: "Two lines wins an esky"', wl('two', 'esky') === 'Two lines wins an esky', wl('two', 'esky'));
@@ -231,7 +231,12 @@ print('\n== 8. no "the prize" on the musical bingo wall ==');
     { k: 'a real prize "Meat tray"', p: 'Meat tray', line: 'One line wins a Meat tray' },
     { k: '"the prize fund" (has the words, is not the default)', p: 'the prize fund', line: 'One line wins the prize fund' },
     { k: 'accents "Café voucher, crème brûlée"', p: 'Café voucher, crème brûlée', line: 'One line wins a Café voucher, crème brûlée' },
-    { k: 'a long prize', p: LONG, line: 'One line wins ' + LONG }
+    { k: 'a long prize', p: LONG, line: 'One line wins ' + LONG },
+    /* the setup wizard's no prize (main 1147): "One line wins a No prize this round" went up on the wall */
+    { k: 'the wizard\'s ticked box "No prize"', p: 'No prize', none: true },
+    { k: 'a round for no prize "No prize this round"', p: 'No prize this round', none: true },
+    { k: '" no  PRIZE   this ROUND " (another case, spaces)', p: ' no  PRIZE   this ROUND ', none: true },
+    { k: '"No prize needed bar tab" (starts with the words, is a prize)', p: 'No prize needed bar tab', line: 'One line wins a No prize needed bar tab' }
   ];
   var winBox = SCREEN.slice(SCREEN.indexOf('id="tvWin"'), SCREEN.indexOf('id="tvWin"') + 600);
   show('the wall starts with no prize at all, and no element on it holds the words "the prize" (lobby, playing, winner)', !!dm && dm[1] === '' &&
@@ -261,6 +266,22 @@ print('\n== 8. no "the prize" on the musical bingo wall ==');
   show('the musical console tells the screens "" for "the prize", "The Prize ", "", blanks and no value, and any typed prize exactly as typed',
        wp('the prize') === '' && wp(' The Prize ') === '' && wp('') === '' && wp('  ') === '' && wp(undefined) === '' &&
        wp('Meat tray') === 'Meat tray' && wp(' Meat tray ') === ' Meat tray ' && f.shown(' Meat tray ') === ' Meat tray ' && wp('the prize fund') === 'the prize fund' && wp('Café voucher, crème brûlée') === 'Café voucher, crème brûlée' && wp(LONG) === LONG);
+  show('the musical console tells the screens "" for the setup wizard\'s "No prize" and "No prize this round" (any case, any spaces), and only those',
+       wp('No prize') === '' && wp(' no PRIZE ') === '' && wp('No prize this round') === '' && wp('No  prize\tthis round ') === '' &&
+       wp('No prize needed bar tab') === 'No prize needed bar tab' && wp('No prizes') === 'No prizes' && wp('No prize this round, next round a meat tray') === 'No prize this round, next round a meat tray');
+  /* ONE RULE IN ALL FOUR PLACES: the bingo TV, the bingo console, the musical wall and the musical console */
+  var TVP = readFile('venueplay/tv.html'), CONP = readFile('venueplay/app/index.html');
+  var body = function (t, n, l) { var x = lift(t, n, l); return x.slice(x.indexOf('{')); };
+  var rule = body(SCREEN, 'shownPrize', 'musical/screen.html');
+  show('the same no-prize rule, word for word, in tv.html shownPrize, app/index.html wallPrize, musical/screen.html shownPrize and musical/host.html wallPrize',
+       body(TVP, 'shownPrize', 'tv.html') === rule && body(CONP, 'wallPrize', 'app/index.html') === rule && body(HOST, 'wallPrize', 'musical/host.html') === rule &&
+       /t==="no prize" \|\| t==="no prize this round"/.test(rule), rule);
+  /* the words covered are exactly the words the setup wizard writes: if the wizard ever says it another way, this goes red */
+  var GS = readFile('venueplay/app/vp-gamesetup.js'), SU = readFile('venueplay/app/vp-setupuse.js');
+  var gsWords = (GS.match(/inp\.value = "([^"]*)"/g) || []).map(function (x) { return x.slice(13, -1); });
+  show('the wizard writes only "No prize" in a prize box and the consoles fill only "No prize this round" for a round for no prize, both no prize on every wall',
+       gsWords.length === 2 && gsWords.every(function (w) { return w === 'No prize'; }) && /var NO_PRIZE = "No prize this round";/.test(SU) &&
+       f.shown('No prize') === '' && f.shown('No prize this round') === '', JSON.stringify(gsWords));
   show('its state, started and carry-on messages all carry wallPrize(G.prize), none the raw G.prize',
        /bcast\(\{ t:"state", pattern:G\.pattern, prize:wallPrize\(G\.prize\),/.test(HOST) && /bcast\(\{ t:"started", pattern:G\.pattern, prize:wallPrize\(G\.prize\),/.test(HOST) &&
        /bcast\(\{ t:"carryon", pattern:G\.pattern, prize:wallPrize\(G\.prize\),/.test(HOST) && !/bcast\(\{[^}]*prize:G\.prize\b/.test(HOST));

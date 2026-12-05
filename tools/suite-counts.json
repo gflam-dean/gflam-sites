@@ -896,7 +896,7 @@
   "counted_by": "lines"
  },
  "tools/test-bingo-newlook.js": {
-  "checks": 98,
+  "checks": 119,
   "counted_by": "lines"
  },
  "tools/test-bingo-seat-15-oct.js": {
@@ -1324,7 +1324,7 @@
   "counted_by": "lines"
  },
  "tools/test-musical-newlook.js": {
-  "checks": 89,
+  "checks": 104,
   "counted_by": "lines"
  },
  "tools/test-musical-phone.js": {

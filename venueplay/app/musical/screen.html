@@ -510,16 +510,20 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
   function winsLine(pattern, prize){
     var pat=PATTERN_SHORT[pattern]||PATTERN_NAMES[pattern]||"One line";
     var pz=String(prize||"").trim();
-    if(!pz || pz.toLowerCase()==="the prize") return pat+" wins";
+    if(!pz || !shownPrize(pz)) return pat+" wins";   // no prize, "the prize", "No prize", "No prize this round" (shownPrize)
     if(/^(a|an|the|one|two|three|four|five|six|ten|our|your)\b/i.test(pz) || /^[\d$]/.test(pz)) return pat+" wins "+pz;
     return pat+" wins "+(/^[aeiou]/i.test(pz) ? "an " : "a ")+pz;
   }
   /* NO PRIZE IS NO PRIZE (Jobs row 1141, 5 Dec 2026): "the prize" is the console's stand-in for a prize nobody typed. The
      wall treats it (any case, any spaces) and an empty prize the same: nothing, never a made-up word; winsLine says the
      pattern alone and the winner screen drops its "Wins" line. A typed prize comes back exactly as typed. */
+  /* NO PRIZE FROM THE SETUP WIZARD IS NO PRIZE TOO (Jobs row 1141, main 1147, 5 Dec 2026): the wizard's ticked box reads
+     "No prize" (vp-gamesetup.js) and a round played for no prize fills the console's box with "No prize this round"
+     (VPSetupUse.NO_PRIZE, vp-setupuse.js), so the wall read "One line wins a No prize this round". Exactly those words
+     (any case, any spaces) are no prize, as "the prize" is; anything else, "No prize needed bar tab" included, is a prize. */
   function shownPrize(p){
-    var s=(typeof p==="string") ? p : "", t=s.trim();
-    return (!t || t.toLowerCase()==="the prize") ? "" : s;
+    var s=(typeof p==="string") ? p : "", t=s.trim().replace(/\s+/g," ").toLowerCase();
+    return (!t || t==="the prize" || t==="no prize" || t==="no prize this round") ? "" : s;
   }
   function paintWinPrize(){
     var pv=shownPrize(state.prize);

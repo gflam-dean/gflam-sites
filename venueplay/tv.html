@@ -2324,9 +2324,13 @@
      console's own stand-in for a prize nobody typed, never a prize, so the wall treats it (any case, any spaces) and an empty
      or blank prize the same: nothing at all, never a made-up word. Any prize a host typed comes back exactly as typed,
      "the prize fund" included. The end-of-game show already left it out (noteEndWin). */
+  /* NO PRIZE FROM THE SETUP WIZARD IS NO PRIZE TOO (Jobs row 1141, main 1147, 5 Dec 2026): the wizard's ticked box reads
+     "No prize" (vp-gamesetup.js) and a round played for no prize fills the console's box with "No prize this round"
+     (VPSetupUse.NO_PRIZE, vp-setupuse.js), so the wall read "One line wins a No prize this round". Exactly those words
+     (any case, any spaces) are no prize, as "the prize" is; anything else, "No prize needed bar tab" included, is a prize. */
   function shownPrize(p){
-    var s=(typeof p==="string") ? p : "", t=s.trim();
-    return (!t || t.toLowerCase()==="the prize") ? "" : s;
+    var s=(typeof p==="string") ? p : "", t=s.trim().replace(/\s+/g," ").toLowerCase();
+    return (!t || t==="the prize" || t==="no prize" || t==="no prize this round") ? "" : s;
   }
   // "Ann", "Ann and Bob", "Ann, Bob and Cath"
   function joinNames(list){
