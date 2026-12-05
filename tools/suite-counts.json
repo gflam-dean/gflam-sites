@@ -332,7 +332,7 @@
   "counted_by": "lines"
  },
  "tools/helpdesk-hq-in-chrome.test.py": {
-  "checks": 103,
+  "checks": 107,
   "counted_by": "lines"
  },
  "tools/home-counts-in-chrome.test.py": {
