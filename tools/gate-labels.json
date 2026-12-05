@@ -434,6 +434,7 @@
   "prospects-delivery-in-chrome.test.py",
   "prospects-edit-in-chrome.test.py",
   "prospects-status-in-chrome.test.py",
+  "prove-unbroken.test.py",
   "purchase-raffle-in-chrome.test.py",
   "purchase-raffle-walk-in-chrome.test.py",
   "purchase-raffle-weekly-in-chrome.test.py",

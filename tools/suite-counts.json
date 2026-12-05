@@ -627,6 +627,10 @@
   "checks": 41,
   "counted_by": "lines"
  },
+ "tools/prove-unbroken.test.py": {
+  "checks": 39,
+  "counted_by": "lines"
+ },
  "tools/purchase-raffle-in-chrome.test.py": {
   "checks": 76,
   "counted_by": "lines"

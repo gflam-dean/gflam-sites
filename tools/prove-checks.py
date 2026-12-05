@@ -39,6 +39,19 @@ coverage report; the whole-table run still does. Chrome proofs take /tmp/vp-heav
   prove-checks.py --live     the live table
   prove-checks.py --help     this, and nothing else
 
+EACH SUITE RUNS UNBROKEN FIRST (5 Dec 2026). A proof is "the suite went red after the break". A suite that
+is ALREADY red before any break (a FAIL line, a crash, a last line the pass judge refuses, fewer checks
+than its pin in tools/suite-counts.json) turns every row of its label into a false "ok": seven suites'
+rows were hollow for weeks that way (review-tue15-a2-prove-real S1), and a sandbox that cannot start a
+sandbox crashes a suite the same way. So before the first break for a suite (or for a gate check: the
+gate, run once unbroken, must not already print FAIL for that label or crash), that suite runs once,
+unbroken, in the same copy, and is judged by tools/passwording.py and held to its pin by the ledger's
+own count (0 checks counted is red, pinned or not). A red unbroken run is retried ONCE: red twice is red;
+red then green is FLAKY, said in the summary, and the rows proceed on the green run. Red: every row it judges is refused and counted UNPROVEN-SUITE-RED (neither proven nor
+BLIND), and the run exits 4. The unbroken result is kept for the rest of the run: a label with 100 rows
+runs its suite unbroken ONCE. There is no flag to skip this, on purpose: fix the suite first.
+--list runs no suite and is unchanged.
+
 COMMAND LINE (18 Nov 2026, flag audit). Read before anything else in this file runs: --help or -h
 prints this and exits 0. An unknown flag or a second word exits 2. `--help` used to be dropped as a
 flag, so it proved EVERY mutation (hours, Chrome, the heavy lock), and `-h` became a label filter.
@@ -46,6 +59,7 @@ One label filter, --full, --live and --list are read exactly as before.
 """
 import argparse
 import io
+import json
 import os
 import re
 import shutil
@@ -44867,6 +44881,57 @@ MUTATIONS = [
      '\'<summary><span class="hdcue" aria-hidden="true"></span>Venue and history',
      "'<summary>Venue and history",
      'row 208 review: the closed box on a phone has no tap cue'),
+    # EACH SUITE RUNS UNBROKEN FIRST (5 Dec 2026, Tue 15 row from review-tue15-a2-prove-real S1): prove-checks itself is the
+    # subject. tools/prove-unbroken.test.py drives main() on a throwaway repo of fake suites and a fake gate.
+    ('prove-unbroken.test.py', 'tools/prove-checks.py',
+     "    if not is_red:\n        return False\n    if what not in told:",
+     "    if True:\n        return False\n    if what not in told:",
+     'UNBROKEN: a suite red before any break is never refused, so its rows read proven (or BLIND) again'),
+    ('prove-unbroken.test.py', 'tools/prove-checks.py',
+     "    if key not in UNBROKEN:\n        UNBROKEN_RUNS.append(key)",
+     "    if True:\n        UNBROKEN_RUNS.append(key)",
+     'UNBROKEN: the unbroken result is not kept, so a label with 100 rows runs its suite unbroken 100 times'),
+    ('prove-unbroken.test.py', 'tools/prove-checks.py',
+     "        if n < want.get('checks', 0):\n            return True, 'it ran %d checks",
+     "        if n < 0:\n            return True, 'it ran %d checks",
+     'UNBROKEN: a suite running fewer checks than its pin in suite-counts.json is let through'),
+    ('prove-unbroken.test.py', 'tools/prove-checks.py',
+     "        if want.get('counted_by') == 'lines' and by != 'lines':\n            return True, 'its pin counts",
+     "        if want.get('counted_by') == 'lines' and False:\n            return True, 'its pin counts",
+     'UNBROKEN: a suite pinned by its check lines that now prints only a total is let through'),
+    ('prove-unbroken.test.py', 'tools/prove-checks.py',
+     "    passed, why = passwording.verdict(r.rc, r.out, getattr(r, 'timed_out', False))\n    if not passed:",
+     "    passed, why = (r.rc == 0 and r.out.strip().upper().endswith('CHECKS PASSED') and 'FAIL' not in r.out, 'own rule')\n    if not passed:",
+     "UNBROKEN: the unbroken run keeps its own pass rule instead of the judge's (the formats it accepts are refused)"),
+    ('prove-unbroken.test.py', 'tools/prove-checks.py',
+     "    hit = [f for f in fails if label in f]\n    if hit:",
+     "    hit = []\n    if hit:",
+     'UNBROKEN: a gate check that already prints FAIL unbroken is proven by any break again'),
+    ('prove-unbroken.test.py', 'tools/prove-checks.py',
+     "    if crashed:\n        return True, 'it crashed unbroken: '",
+     "    if False:\n        return True, 'it crashed unbroken: '",
+     'UNBROKEN: a gate that crashes unbroken lets its labels through'),
+    ('prove-unbroken.test.py', 'tools/prove-checks.py',
+     "        return 4\n    return 1 if broken else 0",
+     "        return 0\n    return 1 if broken else 0",
+     'UNBROKEN: a run with refused rows exits 0, so a script reading the exit code thinks it proved them'),
+    ('prove-unbroken.test.py', 'tools/prove-checks.py',
+     "        if find.startswith('<<COPYTO:'):\n            if refuse_if_red(label, rel, repo, LIVE, told):\n                red += 1\n                continue\n",
+     "        if find.startswith('<<COPYTO:'):\n",
+     'UNBROKEN: a <<COPYTO:>> row (a duplicated migration number) skips the unbroken run and is proven by a red gate'),
+    # Review of 139cbe544: SHOULD 1 (one retry before a refusal, FLAKY said) and SHOULD 2 (0 checks counted is red, pinned or not).
+    ('prove-unbroken.test.py', 'tools/prove-checks.py',
+     "    if len(runs) == 1:\n        UNBROKEN_RETRIES.append(key)\n        runs.append(_unbroken_once(how, what, root, live))\n    red2, why2 = _unbroken_verdict(how, runs[1], label)",
+     "    red2, why2 = red, why",
+     'UNBROKEN RETRY: one red unbroken run (a flaky Chrome suite, a loaded Mac) refuses every row of the suite for the whole run'),
+    ('prove-unbroken.test.py', 'tools/prove-checks.py',
+     "    if FLAKY:\n        print('  %s%d FLAKY unbroken",
+     "    if False:\n        print('  %s%d FLAKY unbroken",
+     'UNBROKEN RETRY: a suite red once and green on the retry is proven with no word in the summary that it was flaky'),
+    ('prove-unbroken.test.py', 'tools/prove-checks.py',
+     "    if n == 0:\n        return True, 'it ran no checks at all",
+     "    if n < 0:\n        return True, 'it ran no checks at all",
+     'UNBROKEN: a suite with no pin that the ledger counts 0 checks in (PASS N checks, no ok lines) proves its rows'),
 ]
 
 
@@ -45250,6 +45315,115 @@ gate.seconds = 0.0
 gate.how = ''
 
 
+# EACH SUITE RUNS UNBROKEN FIRST (5 Dec 2026, see the docstring). One unbroken run per route per invocation:
+# UNBROKEN[key] = (red, why) for a suite, or ('gate', FAIL lines, crashed text) for a gate run; UNBROKEN_RUNS
+# lists every unbroken run made, in order, so a test can count them.
+UNBROKEN = {}
+UNBROKEN_RUNS = []
+# ONE RETRY (review of 139cbe544, SHOULD 1): a red unbroken run is run ONCE more before anything is refused, so one
+# flaky Chrome suite or loaded-Mac timeout cannot stop a whole proving run. Red twice: refused. Red then green:
+# FLAKY, the rows proceed on the green run, and the summary says so. Still one decision per suite (or gate label).
+UNBROKEN_RETRIES = []
+FLAKY = []
+LEDGER = os.path.join(ROOT, 'tools', 'suite-counts.json')
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_LEDGER_JUDGE = []
+
+
+def ledger_judge(rc, out):
+    """The ledger's own count (tools/check-suite-ledger.py judge(): (rc, checks, bad lines, counted_by)), loaded
+    from beside this file once, so a pin is held to the same count the gate's ledger check uses."""
+    if not _LEDGER_JUDGE:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('suite_ledger_for_prove', os.path.join(_HERE, 'check-suite-ledger.py'))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _LEDGER_JUDGE.append(mod.judge)
+    return _LEDGER_JUDGE[0](rc, out)
+
+
+def suite_red_unbroken(path, root):
+    """(red, why) for one suite run UNBROKEN the way a proof runs it: red when the pass judge refuses it
+    (exit, FAIL line, timeout, last line) or when it ran fewer checks than its pin in suite-counts.json
+    (or prints only a total where the pin counts lines). A suite the ledger counts 0 checks in is red, pinned or
+    not (check-suite-ledger.py's "ran no checks at all"); a suite with no pin is otherwise judged by the judge alone."""
+    cmd = [sys.executable, path] if path.endswith('.py') else [JSC, path]
+    r = gatelib.run_suite(cmd, cwd=root, timeout=900)
+    passed, why = passwording.verdict(r.rc, r.out, getattr(r, 'timed_out', False))
+    if not passed:
+        return True, 'the pass judge says red: ' + why
+    try:
+        pins = json.load(io.open(LEDGER, encoding='utf-8'))
+    except Exception:
+        pins = {}
+    want = pins.get(os.path.relpath(path, root).replace(os.sep, '/')) or {}
+    _rc, n, _bad, by = ledger_judge(r.rc, r.out)
+    if n == 0:
+        return True, 'it ran no checks at all: the ledger counts 0 (no ok lines, no total it reads)'
+    if want:
+        if want.get('counted_by') == 'lines' and by != 'lines':
+            return True, 'its pin counts %d check lines and it printed only a total' % want.get('checks', 0)
+        if n < want.get('checks', 0):
+            return True, 'it ran %d checks and its pin in suite-counts.json says %d' % (n, want.get('checks', 0))
+    return False, ''
+
+
+def gate_unbroken(root, live, flags):
+    """('gate', FAIL lines, crashed text) from one UNBROKEN gate run with the flags a proof would use."""
+    r = subprocess.run([sys.executable, os.path.join(root, 'tools', 'release-check.py'),
+                        '--live' if live else '--local'] + list(flags), capture_output=True, text=True, cwd=root)
+    out = re.sub(r'\033\[[0-9;]*m', '', r.stdout + r.stderr)
+    fails = [l.strip() for l in out.splitlines() if l.strip().startswith('FAIL ')]
+    crashed = '' if ('checks in total' in out or 'checks passed' in out) else \
+        (out.strip().splitlines() or ['no output'])[-1][:120]
+    return ('gate', fails, crashed)
+
+
+def _unbroken_once(how, what, root, live):
+    return suite_red_unbroken(what, root) if how == 'suite' else gate_unbroken(root, live, what)
+
+
+def _unbroken_verdict(how, res, label):
+    """(red, why) for one unbroken run's result, as it bears on this label."""
+    if how == 'suite':
+        return res
+    _g, fails, crashed = res
+    if crashed:
+        return True, 'it crashed unbroken: ' + crashed
+    hit = [f for f in fails if label in f]
+    if hit:
+        return True, 'it already says FAIL for this label unbroken: ' + hit[0][:160]
+    return False, ''
+
+
+def red_unbroken(label, rel, root, live=False):
+    """(red, what, why): is the thing that judges this row ALREADY red before any break? Run once per route
+    per invocation (UNBROKEN), never again for the next row of the same suite; a red run is retried ONCE."""
+    how, what = ('gate', []) if live else route(label, rel, root)
+    key = (how, what if how == 'suite' else tuple(what), live)
+    if key not in UNBROKEN:
+        UNBROKEN_RUNS.append(key)
+        UNBROKEN[key] = [_unbroken_once(how, what, root, live)]
+    runs = UNBROKEN[key]
+    name = ('suite ' + os.path.basename(what)) if how == 'suite' else \
+        ('the gate' + (' --live' if live else ' --local') + ''.join(' ' + f for f in what))
+    red, why = _unbroken_verdict(how, runs[0], label)
+    if not red:
+        return False, name, ''
+    if len(runs) == 1:
+        UNBROKEN_RETRIES.append(key)
+        runs.append(_unbroken_once(how, what, root, live))
+    red2, why2 = _unbroken_verdict(how, runs[1], label)
+    if red2:
+        return True, name, why2 + ' (red twice: once more on the retry)'
+    flaky = name if how == 'suite' else '%s, label %s' % (name, label)
+    if flaky not in FLAKY:
+        FLAKY.append(flaky)
+        print('  %sFLAKY%s %s was red unbroken once (%s) and green on the retry: proceeding on the green run'
+              % (YEL, OFF, flaky, why))
+    return False, name, ''
+
+
 def scratch():
     """A copy of the repo to break. Skips .git and the workbook backups, which are
     the bulk of it and nothing here reads them."""
@@ -45266,7 +45440,8 @@ def main():
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
     want = args[0] if args else ''
     TABLE = MUTATIONS_LIVE if LIVE else MUTATIONS
-    proven = broken = skipped = 0
+    proven = broken = skipped = red = 0
+    told = set()   # which red suites have had their refusal printed in full
     chosen = [m for m in TABLE if not want or want.lower() in m[0].lower()]
     # ONE HEAVY CHROME RUN AT A TIME ON THIS MAC. Taken only when this run will open Chrome: a
     # full run, a live run, a Chrome suite's proof, or a gate run over a broken Chrome suite.
@@ -45295,6 +45470,9 @@ def main():
             continue
         before = io.open(path, encoding='utf-8').read()
         if find.startswith('<<COPYTO:'):
+            if refuse_if_red(label, rel, repo, LIVE, told):
+                red += 1
+                continue
             # Duplicating a migration NUMBER needs a second file, not an edit.
             dest = os.path.join(repo, find[len('<<COPYTO:'):].rstrip('>'))
             io.open(dest, 'w', encoding='utf-8').write(before)
@@ -45340,6 +45518,9 @@ def main():
                   % (YEL, OFF, label.ljust(52), DIM, OFF))
             skipped += 1
             continue
+        if refuse_if_red(label, rel, repo, LIVE, told):
+            red += 1
+            continue
         io.open(path, 'w', encoding='utf-8').write(after)
         caught = gate(label, repo, LIVE, rel)
         io.open(path, 'w', encoding='utf-8').write(before)
@@ -45374,7 +45555,10 @@ def main():
         naked = [l for l in labels if not any(c in l for c in covered)]
 
     shutil.rmtree(tmp, ignore_errors=True)
-    print('\n  %d proven, %d BLIND, %d mutation(s) that no longer apply' % (proven, broken, skipped))
+    print('\n  %d proven, %d BLIND, %d mutation(s) that no longer apply, %d UNPROVEN-SUITE-RED' % (proven, broken, skipped, red))
+    if FLAKY:
+        print('  %s%d FLAKY unbroken (red once, green on the retry; proven on the green run): %s%s'
+              % (YEL, len(FLAKY), '; '.join(FLAKY), OFF))
     if want:
         print('  (one-label run: the coverage report needs the whole table; run with no label for it)')
     else:
@@ -45398,7 +45582,23 @@ def main():
             print('     %s' % l[:70])
     if broken:
         print('  %sA check that stays green while its subject is broken is not a check.%s' % (RED, OFF))
+    if red:
+        print('  %sREFUSED: %d row(s) are UNPROVEN-SUITE-RED: the suite that judges them is red unbroken, so they prove '
+              'nothing. Fix the suite first (exit 4).%s' % (RED, red, OFF))
+        return 4
     return 1 if broken else 0
+
+
+def refuse_if_red(label, rel, repo, live, told):
+    """True (and says why) when the thing that judges this row is red UNBROKEN: the row is refused, not proven."""
+    is_red, what, why = red_unbroken(label, rel, repo, live)
+    if not is_red:
+        return False
+    if what not in told:
+        told.add(what)
+        print('  %sREFUSED%s %s is red unbroken: its rows prove nothing: fix the suite first (%s)' % (RED, OFF, what, why))
+    print('  %sUNPROVEN-SUITE-RED%s %s %s(%s is red before any break)%s' % (RED, OFF, label.ljust(52), DIM, what, OFF))
+    return True
 
 
 def check_mutations_still_apply():
