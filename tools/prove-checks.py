@@ -10411,6 +10411,9 @@ MUTATIONS = [
     ('test-vp-draw-11.js', 'venueplay/app/index.html', '+ (wt ? " <b>"+wt+(wt===1?" phone is":" phones are")+" still getting a ticket</b>', '+ (false ? " <b>"+wt+(wt===1?" phone is":" phones are")+" still getting a ticket</b>', 'the coach line does not say a phone is waiting for its ticket'),
     ('test-vp-draw-11.js', 'venueplay/app/index.html', 'want:Math.max(0, want-off) });', 'want:want });', 'a top-up after ball 1 asks the server for tickets the phone already holds from the tablet'),
     ('test-vp-draw-11.js', 'venueplay/app/index.html', '      var keep=offRecord(p).filter(', '      var keep=[].filter(', 'a top-up after ball 1 takes away the tablet ticket a phone is playing'),
+    # Row 533 (5 Dec 2026): a top-up after ball 1 keeps EVERY tablet-dealt hand, not only the first; the run is seeded.
+    ('test-vp-draw-11.js', 'venueplay/app/index.html', '      var keep=offRecord(p).filter(', '      var keep=(pid===G.order[0]?offRecord(p):[]).filter(', 'a top-up after ball 1 keeps the tablet ticket for the first phone only, the others lose theirs'),
+    ('test-vp-draw-11.js', 'tools/test-vp-draw-11.js', 'Math.random = seededRandom(RNG_SEED);', 'Math.random = Math.random;', 'the bingo draw suite deals from an unseeded random source again, so it can pass or fail by luck'),
     ('test-vp-draw-11.js', 'venueplay/app/index.html', '    if(!c.claimId || c.by==="tablet") e._tab=true;', '', 'a tablet-checked win the server cannot confirm is reported as a wrong winner'),
     ('test-vp-draw-11.js', 'venueplay/app/index.html', 'showToast(e._tab\n', 'showToast(false\n', 'the 409 toast tells the host a tablet-checked winner was wrong'),
     ('test-bingo-server-tickets.js', 'venueplay-backend/worker/venueplay-game.js', 'const okHere = tabletFallbackOk(await venueState(env, draw.venue_id)) && standingNow === 0;', 'const okHere = false;', 'tablet tickets dealt before the first ball never reach the record'),

@@ -26,13 +26,29 @@ function check(name, cond, saw) {
    900 the server drew exactly her tablet number, her held ticket was dropped, and 'a top-up after ball 1' failed. That
    is a PRODUCT race (reported in builds/tooling-533-23nov.md), not a wrong check. This fixture does not draw THAT number
    for the one top-up (AVOID_NO), so the check stays as strict as it was and no longer fails by luck.
-   TEST_FORCE_NO (a hand switch, null in the file) makes the next ticket-number draw land on it, to prove the cause. */
-var AVOID_NO = null, TEST_FORCE_NO = null;
+   TEST_FORCE_NO (a hand switch, null in the file) makes the next ticket-number draw land on it, to prove the cause.
+   ROW 533 (5 Dec 2026), the rest of it. (a) The 23 Nov fixture kept only ANN's tablet number out of the top-up, but the
+   same top-up deals Bob and Dee an extra too, and each holds a tablet ticket the record refused: 2 more chances in 900
+   that the race fires. It did not turn a check red only because nothing checked Bob or Dee, so the race lost a ticket
+   in silence. Now AVOID_NOS keeps EVERY held tablet number out of the top-up, and a new check holds Bob and Dee to the
+   same rule as Ann (stricter, not weaker). (b) Math.random was never seeded in jsc, so every run dealt different
+   numbers: the luck the flake came from. It is now a fixed-seed generator (RNG_SEED; another seed can be given as
+   the first argument, `jsc tools/test-vp-draw-11.js -- 7`, to soak other deals), so a run gives the same result
+   every time. TEST_COLLIDE (a hand switch, [] in the file) names players whose top-up the fake database writes under
+   the number of the tablet ticket they hold: the race, forced, to show the checks catch it. */
+var RNG_SEED = (typeof arguments !== 'undefined' && /^\d+$/.test(String(arguments[0]))) ? +arguments[0] : 533;
+function seededRandom(seed) {   // mulberry32: every bit mixed, period 2^32, same numbers for the same seed
+  var a = seed >>> 0;
+  var f = function () { a = (a + 0x6D2B79F5) >>> 0; var t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  f.seed = seed; return f;
+}
+Math.random = seededRandom(RNG_SEED);   // the console's crypto (tools/rig-bingo-room.js) and the Worker's (below) both read it
+var AVOID_NOS = [], TEST_FORCE_NO = null, TEST_COLLIDE = [], COLLIDE_NO = {};
 globalThis.crypto.getRandomValues = function (b) {
   for (var i = 0; i < b.length; i++) b[i] = (b instanceof Uint32Array) ? Math.floor(Math.random() * 4294967296) : Math.floor(Math.random() * 256);
   if (b instanceof Uint32Array && b.length === 1) {
     if (TEST_FORCE_NO !== null) b[0] = TEST_FORCE_NO - 100;
-    else if (AVOID_NO !== null) { while ((b[0] % 900) + 100 === AVOID_NO) b[0] = Math.floor(Math.random() * 4294967296); }
+    else if (AVOID_NOS.length) { while (AVOID_NOS.indexOf((b[0] % 900) + 100) >= 0) b[0] = Math.floor(Math.random() * 4294967296); }
   }
   return b;
 };
@@ -65,7 +81,8 @@ fetch = async function (url, opts) {
     (Array.isArray(b) ? b : [b]).forEach(function (r) {
       if (t === 'vp_players' && r.kicked == null) r.kicked = false;
       if (t === 'vp_bingo_draws') { if (r.mode == null) r.mode = 'server'; if (r.finished_at === undefined) r.finished_at = null; if (r.created_at == null) r.created_at = new Date().toISOString(); }
-      if (t === 'vp_bingo_tickets') { if (r.voided_at === undefined) r.voided_at = null; if (r.dealt_at === undefined) r.dealt_at = null; if (r.card_no === undefined) r.card_no = null; }
+      if (t === 'vp_bingo_tickets') { if (r.voided_at === undefined) r.voided_at = null; if (r.dealt_at === undefined) r.dealt_at = null; if (r.card_no === undefined) r.card_no = null;
+        if (COLLIDE_NO[r.pid] != null && r.source === 'server' && r.dealt_at && r.card_no != null) r.card_no = COLLIDE_NO[r.pid]; }   // TEST_COLLIDE only
       if (t === 'vp_bingo_claims') { if (r.status == null) r.status = 'pending'; if (r.claimed_at == null) r.claimed_at = new Date().toISOString(); }
       if (t === 'vp_bingo_draw_balls') { if (r.withdrawn_at === undefined) r.withdrawn_at = null; if (r.drawn_at == null) r.drawn_at = new Date().toISOString(); }
     });
@@ -416,14 +433,27 @@ function ballAt(id, n) { return { draw_id: id, ordinal: n, number: 0 }; }
   var annTab = host.G.players[ann.P.pid].cards[0];
   check('CONTROL: the tablet\'s opening tickets were refused by the record (a ball was out)', annTab.src === 'tablet' && annTab.rec === 'refused' && tabletTickets(G7).length === 0, [annTab.src, annTab.rec]);
   // A second ticket each, mid-game (the free-night count is the lever here): it comes from the server.
-  AVOID_NO = annTab.cardNo;   // see FLAKE FIX at the top: not the one number that exposes the product race
+  var heldTab = {}; [ann, bob, dee].forEach(function (ph) { heldTab[ph.P.pid] = host.G.players[ph.P.pid].cards[0]; });
+  AVOID_NOS = [ann, bob, dee].map(function (ph) { return heldTab[ph.P.pid].cardNo; });   // see FLAKE FIX at the top: not the numbers that expose the product race
+  [['Ann', ann], ['Bob', bob], ['Dee', dee]].forEach(function (x) { if (TEST_COLLIDE.indexOf(x[0]) >= 0) COLLIDE_NO[x[1].P.pid] = heldTab[x[1].P.pid].cardNo; });
   host.G.defaultCards = 2; host.dealSoon(0); await advance(3000);
-  AVOID_NO = null;
+  AVOID_NOS = []; COLLIDE_NO = {};
   var annRec = ticketsOf(G7, ann.P.pid);
   check('a top-up after ball 1 on a hand the tablet dealt: the server deals the one extra, and the tablet ticket she holds stays put',
         ann.P.cards.length === 2 && ann.P.cards[0].cardNo === annTab.cardNo && annRec.length === 1 && annRec[0].source === 'server' && ann.P.cards[1].cardNo === annRec[0].card_no &&
         tabletTickets(G7).length === 0 && Object.keys(host.G.players).every(function (pid) { return (host.G.players[pid].cards || []).slice(1).every(function (c) { return c.src === 'server'; }); }),
         { phone: ann.P.cards.map(function (c) { return c.cardNo; }), rec: annRec.map(function (t) { return [t.source, t.card_no]; }), tablet: annTab.cardNo });
+  // Row 533 (5 Dec 2026): the same top-up deals Bob and Dee an extra on THEIR tablet hands. Held to Ann's rule.
+  var keptAll = [bob, dee].map(function (ph) {
+    var tab = heldTab[ph.P.pid], rec = ticketsOf(G7, ph.P.pid), con = host.G.players[ph.P.pid].cards || [];
+    return { phone: ph.P.cards.map(function (c) { return c.cardNo; }), con: con.map(function (c) { return [c.src, c.cardNo]; }), rec: rec.map(function (t) { return [t.source, t.card_no]; }), tablet: tab.cardNo,
+             ok: tab.src === 'tablet' && ph.P.cards.length === 2 && ph.P.cards[0].cardNo === tab.cardNo && con.length === 2 && con[0].src === 'tablet' && con[0].cardNo === tab.cardNo &&
+                 rec.length === 1 && rec[0].source === 'server' && ph.P.cards[1].cardNo === rec[0].card_no && con[1].cardNo === rec[0].card_no };
+  });
+  check('and every other hand the tablet dealt gets the same: Bob and Dee each keep the tablet ticket they hold, in front, plus exactly the one server extra on the record',
+        keptAll.every(function (k) { return k.ok; }), keptAll);
+  check('CONTROL: this run\'s numbers come from the fixed seed (seed ' + RNG_SEED + '), so it passes or fails the same way every time', Math.random.seed === RNG_SEED && (function () {
+          var a = seededRandom(RNG_SEED), b = seededRandom(RNG_SEED); for (var i = 0; i < 5; i++) if (a() !== b()) return false; return true; })(), Math.random.seed);
 
   print('\n8. a win checked on the tablet that the server cannot confirm: the host is told plainly');
   frontOfDraw(nums(annTab.card[0]));
