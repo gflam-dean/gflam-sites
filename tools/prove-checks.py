@@ -32481,7 +32481,7 @@ MUTATIONS = [
      '      links.forEach(function (l) { linkedItems(l, k, ctx).forEach(function (x) { items.push(x); }); }); if (!links.length) nightItems(ctx.week, k, "trivia").forEach(function (x) { items.push(x); });',
      'our trivia night is on the card with no tick (the venue never asked for it)'),
     ('whats-on-foolproof-in-chrome.test.py', 'venueplay/app/vp-whatson.js',
-     '    while (spill(wall) && sc > lo + 0.001) { sc = Math.max(lo, sc - 0.025); set(sc); }',
+     '    while ((spill(wall) || tall(wall)) && sc > lo + 0.001) { sc = Math.max(lo, sc - 0.025); set(sc); }',
      '',
      'in Chrome, the TV does not shrink the words to fit, so a long title runs out of its card'),
     ('whats-on-foolproof-in-chrome.test.py', 'venueplay/app/vp-whatson.js',
