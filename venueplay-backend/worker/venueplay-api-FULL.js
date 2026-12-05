@@ -8287,7 +8287,7 @@ function vpaRenderTrialEndNote(env, o) {
         '<a href="' + site + '/unsubscribe?e=' + encodeURIComponent(String(o.email || '')) + '" style="' + A + '">Unsubscribe from product emails</a>']);
   return { subject: subject, html: vpaVenueEmailCard('To keep your games running after ' + when + ', add a card. Nothing is charged until then.', inner, subject) };
 }
-async function vpaTrialEndNoteSweep(env, nowMs) {
+async function vpaTrialEndNoteSweep(env, nowMs, amShared) {
   const out = { sent: [], held: 0, skipped: 0 };
   /* INBOX 1034 item 6: Dean's prospect process switches this note on (no card = reminded at every step), 3 days before. */
   const procOn = typeof vpaProcessOn === 'function' && vpaProcessOn(env);
@@ -8300,7 +8300,9 @@ async function vpaTrialEndNoteSweep(env, nowMs) {
       '&and=' + encodeURIComponent('(free_month_ends_at.gte."' + now + '",free_month_ends_at.lt."' + ceil + '")') + '&select=*&order=venue_id.asc');
   } catch (e) { return Object.assign(out, { why: 'prospects not readable' }); }
   let unsub;
-  const amEnv = (typeof vpaAmSweepEnv === 'function') ? vpaAmSweepEnv(env) : env;   // the team read once for this sweep's notes, never kept past it (Tue 15 new-02)
+  /* Row 733 (5 Dec): called from the hourly reminder sweep, the note shares THAT run's team read (amShared, already wrapped: vpaAmSweepEnv
+     hands it back as is), so one hourly run reads the team once, not once per sweep. Called alone (a suite, a future route): its own memo. */
+  const amEnv = (typeof vpaAmSweepEnv === 'function') ? vpaAmSweepEnv(amShared || env) : env;   // the team read once for this sweep's notes, never kept past it (Tue 15 new-02)
   for (const p of rows || []) {
     const end = vpaProspectMonthEndMs(p);
     if (!(nowMs <= end)) continue;
@@ -9004,7 +9006,13 @@ async function vpaProspectReminderSweep(env, nowMs) {
   const out = { started: 0, sent: [], paused: [], stopped: 0 };
   /* The one friendly email before a cancelled free month ends (INBOX 239.1), behind TRIAL_END_NOTE (off). Before the
      switch-off, so a month ending this hour is never emailed after it has gone. */
-  out.end_note = await vpaTrialEndNoteSweep(env, nowMs).catch(() => null);
+  /* ONE TEAM READ FOR THE WHOLE HOURLY RUN (row 733, review N3 of Tue 15 new-02): the note sweep and the card reminders below share one
+     memo (made here, per run, never kept past it), so the team is read once an hour, not once per sweep. */
+  const amEnv = (typeof vpaAmSweepEnv === 'function') ? vpaAmSweepEnv(env) : env;
+  out.end_note = await vpaTrialEndNoteSweep(env, nowMs, amEnv).catch(() => null);
+  /* A team the notes could NOT read is not held against the reminders: they get their own VPA_AM_SWEEP_TRIES, as before this row. */
+  const amMemo = (typeof VPA_AM_SWEEP_KEY === 'string' && amEnv) ? amEnv[VPA_AM_SWEEP_KEY] : null;
+  if (amMemo && !amMemo.team) amMemo.tries = 0;
   /* A free month cancelled part way switches off at its end date (INBOX 191.1). First, and on its own read, so a
      missing migration 127 below cannot hold it. */
   out.switched_off = await vpaProspectTrialSwitchOff(env, nowMs).catch(() => []);
@@ -9014,7 +9022,7 @@ async function vpaProspectReminderSweep(env, nowMs) {
   const procOn = vpaProcessOn(env);
   const procLive = procOn ? await vpaProcessMacLive(env, nowMs) : false;
   if (procOn) out.process_live = procLive;
-  const amEnv = (typeof vpaAmSweepEnv === 'function') ? vpaAmSweepEnv(env) : env;   // the team read once for this sweep's reminders, never kept past it (Tue 15 new-02)
+  // amEnv (made above, before the note sweep): the team read once for this run's notes and reminders, never kept past it (Tue 15 new-02, row 733)
   let rows;
   try { rows = await vpaSelectAll(env, 'vp_prospects', 'cancelled_at=is.null&paused_at=is.null&select=*&order=venue_id.asc'); }
   catch (e) { return Object.assign(out, { why: 'migration 127 not run' }); }

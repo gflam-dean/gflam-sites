@@ -233,6 +233,75 @@ async function run(sweep, n, who, mode, failTeam, between) {
   check('a LIST of venues (the Prospects page) still pages through vpaSelectAll (closing empty page), every row filled', READS.vp_account_managers === 2 &&
     big.every(function (r) { return r.account_manager && r.account_manager.first_name === 'Kayla'; }), [READS, big]);
 
+  section('6. Row 733: ONE team read for the whole hourly run (the cancelled-month notes AND the card reminders), and a failed read');
+  /* The hourly run = vpaProspectReminderSweep, which runs the note sweep first. Fri 4 Dec 11am Sydney: a cancelled prospect's note is
+     due (month ends 10 Dec) and a prospect who signed in Tue 1 Dec 10am Brisbane is on day 3. "Separate" = the code before row 733:
+     the note sweep called without the run's memo (its own), exactly what vpaTrialEndNoteSweep(env, nowMs) did. */
+  var RUN_AT = Date.parse('2026-12-04T00:00:00Z'), REAL_NOTE = vpaTrialEndNoteSweep;
+  function separate(on) { vpaTrialEndNoteSweep = on ? function (e, n) { return REAL_NOTE(e, n); } : REAL_NOTE; }
+  async function hourly(who, mode, failTeam, throwTeam, each) {
+    world(); N = 0; var ids = []; each = each || 2;
+    for (var i = 0; i < each; i++) { var nv = prospect('note'); manage(nv, who); ids.push(nv); }
+    for (var j = 0; j < each; j++) { var rv = prospect('rem'); manage(rv, who); ids.push(rv);
+      var pr = DB.vp_prospects.filter(function (x) { return x.venue_id === rv; })[0];
+      pr.first_signin_at = new Date(bne(2026, 12, 1, 10, 0)).toISOString(); pr.free_month_ends_at = new Date(vpaFreeMonthEnd(bne(2026, 12, 1, 10, 0))).toISOString(); }
+    if (failTeam) FAIL['vp_platform_admins:GET'] = failTeam;
+    separate(mode === 'separate'); beforeMode(mode === 'before');
+    var thrown = 0, realF = globalThis.fetch;
+    if (throwTeam) globalThis.fetch = function (u, o) { if (/\/rest\/v1\/vp_platform_admins/.test(String(u)) && thrown < throwTeam) { thrown++; FETCHES++; return Promise.reject(new Error('network lost')); } return realF(u, o); };
+    resetCount(); var out, crashed = null;
+    try { out = await withClock(RUN_AT, function () { return vpaProspectReminderSweep(ENV, RUN_AT); }); } catch (e) { crashed = String(e); }
+    globalThis.fetch = realF; separate(false); beforeMode(false);
+    var ms = mail();
+    return { out: out, crashed: crashed, thrown: thrown, n: ms.length, froms: ms.map(function (m) { return m.from; }), signs: ms.map(signoff),
+      mail: ms.map(function (m) { return JSON.stringify({ to: m.to, from: m.from, subject: m.subject, html: m.html, text: m.text, reply_to: m.reply_to }); }),
+      reads: JSON.parse(JSON.stringify(READS)), fetches: FETCHES };
+  }
+  /* One person on an email: the From's first name is the sign-off's, or the From is plain and the sign-off names no person. Never Dean. */
+  function onePerson(r) {
+    return r.froms.every(function (f, i) { var s = r.signs[i] || '', m = /^([A-Za-z][A-Za-z'-]*) at venueplay /.exec(f);
+      if (/Dean|Tindale/i.test(f + s) || !f || !s) return false;
+      return m ? s.indexOf(m[1]) !== -1 : (f === PLAIN && /the venueplay team/.test(s) && !/Harry|Kayla/.test(s)); });
+  }
+  var hs = await hourly(HARRY, 'separate'), ha = await hourly(HARRY, 'after');
+  check('the hourly run sends 2 cancelled-month notes AND 2 day-3 card reminders (the counter counts both sweeps of one run)',
+    ha.n === 4 && hs.n === 4 && ha.out && ha.out.end_note && ha.out.end_note.sent.length === 2, [ha.n, hs.n, ha.out && ha.out.end_note, ha.crashed]);
+  check('BEFORE row 733 (a memo per sweep): the run read the team twice (logins 4, sending names 4)',
+    hs.reads.vp_platform_admins === 4 && hs.reads.vp_hq_team_names === 4, hs.reads);
+  check('AFTER: ONE team read for the whole run (logins 2, sending names 2: one read, its 2 pages), the choice still once per venue (4)',
+    ha.reads.vp_platform_admins === 2 && ha.reads.vp_hq_team_names === 2 && ha.reads.vp_account_managers === 4, ha.reads);
+  check('...4 fewer subrequests a run (before ' + hs.fetches + ', after ' + ha.fetches + '), every other table read the same',
+    hs.fetches - ha.fetches === 4 && Object.keys(hs.reads).every(function (k) { return /^vp_(platform_admins|hq_team_names)$/.test(k) || hs.reads[k] === ha.reads[k]; }), [hs.reads, ha.reads]);
+  check('...and the 4 emails are byte-identical to before, all From "Harry at venueplay", signed Harry', JSON.stringify(ha.mail) === JSON.stringify(hs.mail) &&
+    ha.froms.every(function (f) { return f === at('Harry'); }) && onePerson(ha), [ha.froms, ha.signs]);
+  var hd = await hourly(ADMIN, 'after');
+  check('Dean as manager, the whole run: 4 emails From plain "venueplay", signed "the venueplay team", never Dean', hd.n === 4 &&
+    hd.froms.every(function (f) { return f === PLAIN; }) && onePerson(hd), [hd.froms, hd.signs]);
+  check('the Worker\'s own env carries no memo after a run (the next hour reads the team afresh)', !Object.prototype.hasOwnProperty.call(ENV, MEMO_KEY) && !ENV[MEMO_KEY], null);
+  check('the run makes its memo ONCE, before the note sweep, and hands it in; the note sweep reuses a memo it is given (else its own)',
+    /const amEnv = \(typeof vpaAmSweepEnv === 'function'\) \? vpaAmSweepEnv\(env\) : env;\n  out\.end_note = await vpaTrialEndNoteSweep\(env, nowMs, amEnv\)/.test(WSRC.replace(/\n *\/\*[\s\S]*?\*\/(?=\n)/g, '')) &&
+    /vpaAmSweepEnv\(amShared \|\| env\)/.test(WSRC) && (WSRC.match(/\? vpaAmSweepEnv\(env\) : env/g) || []).length === 1, null);
+
+  /* A FAILED READ (row 733 S1 side): the From and the sign-off still name ONE person (the setup's sender, 5c's designed fallback) or
+     nobody; never Dean, never blank, no crash; and the notes' failures do not use up the reminders' own tries. */
+  var xs = await hourly(HARRY, 'separate', 99, 0, 4), xa = await hourly(HARRY, 'after', 99, 0, 4);
+  check('the team cannot be read all run: all 8 emails still go, identical to before, From the setup\'s sender (Kayla) and signed Kayla: one person, never Dean, never blank',
+    xa.n === 8 && !xa.crashed && JSON.stringify(xa.mail) === JSON.stringify(xs.mail) && xa.froms.every(function (f) { return f === at('Kayla'); }) && onePerson(xa), [xa.froms, xa.signs, xa.crashed]);
+  check('...the reads stay bounded: 3 tries for the notes + 3 for the reminders, as before (the notes\' failures are not held against the reminders)',
+    xa.reads.vp_platform_admins === xs.reads.vp_platform_admins && xa.reads.vp_platform_admins === 6, [xa.reads.vp_platform_admins, xs.reads.vp_platform_admins]);
+  var ys = await hourly(HARRY, 'separate', 1), ya = await hourly(HARRY, 'after', 1);
+  check('a blip on the first note, then the team reads: Kayla, then Harry for the other note AND both reminders; identical to before',
+    ya.froms.join('|') === [at('Kayla'), at('Harry'), at('Harry'), at('Harry')].join('|') && JSON.stringify(ya.mail) === JSON.stringify(ys.mail) && onePerson(ya), [ya.froms, ys.froms]);
+  check('...and the notes\' good read is the reminders\' too: 3 login fetches in the run (1 blip + 1 read of 2 pages; before 5: the reminders read again)',
+    ya.reads.vp_platform_admins === 3 && ys.reads.vp_platform_admins === 5, [ya.reads.vp_platform_admins, ys.reads.vp_platform_admins]);
+  var ts = await hourly(HARRY, 'separate', 0, 99, 4), ta = await hourly(HARRY, 'after', 0, 99, 4);
+  check('the team read THROWS (network lost, not a 503) all run: no crash, all 8 emails go, one person each (the setup\'s sender), identical to before',
+    !ta.crashed && ta.n === 8 && ta.thrown > 0 && JSON.stringify(ta.mail) === JSON.stringify(ts.mail) && onePerson(ta) && ta.froms.every(function (f) { return f === at('Kayla'); }), [ta.froms, ta.crashed, ta.thrown]);
+  check('...and the throws are bounded the same way (3 + 3 tries in the run)', ta.thrown === 6 && ts.thrown === 6, [ta.thrown, ts.thrown]);
+  var fd = await hourly(ADMIN, 'after', 99);
+  check('Dean is the manager but the team cannot be read: the fallback is the setup\'s sender (Kayla), signed Kayla, NEVER Dean',
+    fd.n === 4 && fd.froms.every(function (f) { return f === at('Kayla'); }) && onePerson(fd), [fd.froms, fd.signs]);
+
   print(''); print(ran + ' checks, ' + bad + ' failed');
   /* 5 Dec 2026: "N checks, 0 failed" is not a line the ONE pass judge reads (tools/passwording.py), so prove-checks called this
      suite red even unbroken and every row on it was "proven" whatever it broke. The house line, last, only on a clean run. */
