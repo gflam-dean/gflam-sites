@@ -3008,7 +3008,7 @@
   "counted_by": "lines"
  },
  "tools/jsc-sandbox.test.py": {
-  "checks": 61,
+  "checks": 70,
   "counted_by": "lines"
  }
 }

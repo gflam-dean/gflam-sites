@@ -34,7 +34,9 @@ before the suites and host_changes() after. The places a planted file runs from 
 an agent adds mid-gate is not a change), Claude's hooks/ and skills/ folders and CLAUDE.md (NOT the memory folders:
 agents write those all day), ~/venue-enrich/tools and tools-staging, the repo's git config/hooks/info, the repo's
 .claude/ and CLAUDE.md, and every file under tools/, venueplay-backend/tools/ and partyplay-backend/tools/ (tracked or
-not; __pycache__ and tools/flake-log.jsonl are the gate's own). Any change there while the gate ran is red, by name.
+not; __pycache__ and tools/flake-log.jsonl are the gate's own; .claude/worktrees is other agents' checkouts), the MCP
+servers ~/.claude.json would start, and the repo's .mcp.json. Any change there while the gate ran is red, by name, except
+what the app itself rewrites (skills/synced, the ~/.local/bin/claude link): said as a WARN, never red (round 3).
 
 Plain Python 3.9 standard library, like the rest of tools/. Tests: tools/jsc-sandbox.test.py.
 """
@@ -60,8 +62,18 @@ PROFILE_TEMPLATE = (
 )
 SECRETS = ('.gflam-migrate.env', '.ssh', '.aws', '.config', '.gnupg', '.netrc', '.npmrc', '.git-credentials',
            '.wrangler', 'Library/Preferences/.wrangler', 'Library/Keychains', '.claude', '.claude-second',
-           '.claude.json', 'venue-enrich/prospects')
-SECRET_NAME_RX = (r'\.(gflam|venueplay)', r'[^/]*\.env', r'[^/]*history', r'[^/]*(keys|key|token|keystore|secret|credential)[^/]*$')
+           '.claude.json', 'venue-enrich/prospects',
+           # round 3 (review S5): real files on this Mac that held keys, signing material or private messages
+           '.zsh_sessions', '.android', '.tizen', 'SamsungCertificate', 'tizen-studio-data', '.webos',
+           'venueplay-tv-app/gradle.properties', 'Library/Messages', '.docker', '.kube', '.pgpass', '.pypirc')
+# By NAME, at the top of the home ...
+SECRET_NAME_RX = (r'\.(gflam|venueplay)', r'[^/]*\.env', r'[^/]*history', r'[^/]*(keys|key|token|keystore|secret|credential)[^/]*$',
+                  r'(imessages|snap)')
+# ... and ANYWHERE under the home (round 3): a nested .env file, anything inside or named for a key, token, secret,
+# credential, keystore or password, and signing files. The repo itself is read back in LAST (suites read their own tree,
+# which holds no secrets: test files named for keys are code), so these never touch a suite's own files.
+SECRET_ANY_RX = (r'(.*/)?[^/]*\.env([.-][^/]*)?$', r'(.*/)?[^/]*(key|token|secret|credential|keystore|passw)[^/]*(/|$)',
+                 r'(.*/)?[^/]*\.(p12|pfx|pem|jks|keystore|mobileprovision)$')
 
 
 def real_home():
@@ -73,7 +85,7 @@ def _sbpl_str(s):
     return '"%s"' % s.replace('\\', '\\\\').replace('"', '\\"')
 
 
-def profile(home=None):
+def profile(home=None, root=None):
     h = os.path.realpath(home or real_home())
     reads = ''.join('(deny file-read* (subpath %s))' % _sbpl_str(os.path.join(h, s)) for s in SECRETS)
     reads += '(deny file-read* (regex #"^%s/venue-enrich/[^/]*\\.env"))' % re.escape(h)
@@ -82,6 +94,9 @@ def profile(home=None):
     # for keys, tokens, keystores, secrets or credentials (partyplay-16-realtime-keys.sql, .emulator_console_auth_token).
     for rx in SECRET_NAME_RX:
         reads += '(deny file-read* (regex #"^%s/%s"))' % (re.escape(h), rx)
+    for rx in SECRET_ANY_RX:
+        reads += '(deny file-read* (regex #"^%s/%s"))' % (re.escape(h), rx)
+    reads += '(allow file-read* (subpath %s))' % _sbpl_str(os.path.realpath(root or ROOT))
     return PROFILE_TEMPLATE % {'secret_reads': reads}
 
 
@@ -126,8 +141,17 @@ CLAUDE_DIRS = ('.claude', '.claude-second')
 CLAUDE_TREES = ('hooks', 'skills')
 CLAUDE_SETTINGS = ('settings.json', 'settings.local.json')
 CLAUDE_RUN_KEYS = ('hooks', 'statusLine', 'env', 'apiKeyHelper', 'awsAuthRefresh', 'awsCredentialExport', 'otelHeadersHelper',
-                   'enabledPlugins', 'extraKnownMarketplaces', 'disableAllHooks', 'fileSuggestion', 'subagentStatusLine')
+                   'enabledPlugins', 'extraKnownMarketplaces', 'disableAllHooks', 'fileSuggestion', 'subagentStatusLine',
+                   'mcpServers', 'enableAllProjectMcpServers', 'enabledMcpjsonServers', 'disabledMcpjsonServers')
+# ~/.claude.json and ~/.claude-second/.claude.json: the app rewrites them all day; only the MCP servers they START matter
+# (top level and per project). Plugin MCP servers live under ~/.claude/plugins, which is not watched (app-managed).
+MCP_KEYS = ('mcpServers', 'enableAllProjectMcpServers', 'enabledMcpjsonServers', 'disabledMcpjsonServers', 'disabledMcpServers')
+CLAUDE_JSONS = ('.claude.json', '.claude-second/.claude.json')
 REPO_TREES = ('tools', 'venueplay-backend/tools', 'partyplay-backend/tools', '.claude')
+REPO_SKIP_DIRS = ('__pycache__', 'worktrees')   # .claude/worktrees: other agents' whole checkouts (3.2 GB in sites/)
+# WARN, never FAIL: paths the app itself rewrites (synced skills at night, the auto-updater moving the claude link).
+WARN_KEYS = ('~/.local/bin/claude',)
+WARN_PREFIXES = ('~/.claude/skills/synced', '~/.claude-second/skills/synced')
 TOOLS_SKIP_DIRS = ('__pycache__',)
 TOOLS_SKIP_FILES = ('tools/flake-log.jsonl',)
 
@@ -155,7 +179,7 @@ def _entry(path, hash_it):
     return (st.st_size, st.st_mode, st.st_mtime_ns)
 
 
-def _walk(top, label, out, hash_small, skip_dirs=(), skip_files=()):
+def _walk(top, label, out, hash_small, skip_dirs=(), skip_files=(), settings_by_keys=False):
     if not os.path.lexists(top):
         return
     if not os.path.isdir(top) or os.path.islink(top):
@@ -169,7 +193,10 @@ def _walk(top, label, out, hash_small, skip_dirs=(), skip_files=()):
             key = os.path.normpath(os.path.join(label, rel, f))
             if key in skip_files:
                 continue
-            out[key] = _entry(os.path.join(d, f), hash_small)
+            if settings_by_keys and f.startswith('settings') and f.endswith('.json'):
+                out[key] = _settings_runs(os.path.join(d, f))   # a permission an agent approves is not a change
+            else:
+                out[key] = _entry(os.path.join(d, f), hash_small)
 
 
 def _settings_runs(path):
@@ -181,6 +208,21 @@ def _settings_runs(path):
         d = json.load(io.open(path, encoding='utf-8'))
         part = {k: d.get(k) for k in CLAUDE_RUN_KEYS if isinstance(d, dict) and k in d}
         return ('runs', hashlib.sha256(json.dumps(part, sort_keys=True).encode()).hexdigest()[:16])
+    except (IOError, OSError):
+        return None
+    except Exception:
+        return ('unparsed', _sha(path))
+
+
+def _mcp_runs(path):
+    """The MCP servers a ~/.claude.json would start (top level and every project), as a hash."""
+    try:
+        import json
+        d = json.load(io.open(path, encoding='utf-8'))
+        part = {'top': {k: d.get(k) for k in MCP_KEYS if k in d},
+                'projects': {p: {k: v.get(k) for k in MCP_KEYS if k in v}
+                             for p, v in sorted((d.get('projects') or {}).items()) if isinstance(v, dict)}}
+        return ('mcp', hashlib.sha256(json.dumps(part, sort_keys=True).encode()).hexdigest()[:16])
     except (IOError, OSError):
         return None
     except Exception:
@@ -235,12 +277,27 @@ def host_snapshot(home=None, root=None):
                 out[tag + name] = _entry(os.path.join(gd, name), True)
         for sub in ('hooks', 'info'):
             _walk(os.path.join(gd, sub), tag + sub, out, hash_small=True)
+    for cj in CLAUDE_JSONS:
+        p = os.path.join(home, cj)
+        if os.path.lexists(p):
+            out['~/' + cj + ' (MCP servers)'] = _mcp_runs(p)
     for t in REPO_TREES:
-        _walk(os.path.join(root, t), t, out, hash_small=True, skip_dirs=TOOLS_SKIP_DIRS, skip_files=TOOLS_SKIP_FILES)
-    for f in ('CLAUDE.md',):
+        _walk(os.path.join(root, t), t, out, hash_small=True, skip_dirs=REPO_SKIP_DIRS, skip_files=TOOLS_SKIP_FILES,
+              settings_by_keys=(t == '.claude'))
+    for f in ('CLAUDE.md', '.mcp.json'):
         if os.path.lexists(os.path.join(root, f)):
             out[f] = _entry(os.path.join(root, f), True)
     return out
+
+
+def is_warn(key):
+    return key in WARN_KEYS or any(key == p or key.startswith(p + '/') for p in WARN_PREFIXES)
+
+
+def host_split(before, after):
+    """(FAIL lines, WARN lines): a change to a path the app itself manages (WARN_KEYS, WARN_PREFIXES) is said, never red."""
+    ch = host_changes(before, after)
+    return [l for l in ch if not is_warn(l.split(' ', 1)[1])], [l for l in ch if is_warn(l.split(' ', 1)[1])]
 
 
 def host_changes(before, after):

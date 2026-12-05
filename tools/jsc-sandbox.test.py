@@ -48,6 +48,11 @@ def src(rel):
     return io.open(os.path.join(ROOT, rel), encoding='utf-8').read()
 
 
+def at(text, sub):
+    """Where sub is in text, or -1: a missing piece is a FAIL line, never a ValueError crash (round 3 NIT)."""
+    return text.find(sub)
+
+
 def run(argv, **kw):
     r = subprocess.run(argv, capture_output=True, text=True, timeout=120, **kw)
     return r.returncode, ((r.stdout or '') + (r.stderr or '')).strip()
@@ -60,15 +65,18 @@ try:
        hashlib.sha256(J.PROFILE_TEMPLATE.encode()).hexdigest() == '6251f9f1e2d9da1d367d527229972d24e8b6d180897525768bb98a59025975df',
        hashlib.sha256(J.PROFILE_TEMPLATE.encode()).hexdigest())
     ok('the secret list and the secret-name patterns are the reviewed ones (sha256 pinned)',
-       hashlib.sha256(repr((J.SECRETS, J.SECRET_NAME_RX)).encode()).hexdigest() == '3b393e441685fad27101cb84c49125c0a4e022383144e1be004067bf8594c340')
-    p = J.profile('/Users/fake')
+       hashlib.sha256(repr((J.SECRETS, J.SECRET_NAME_RX, J.SECRET_ANY_RX)).encode()).hexdigest() == '33eb49c17a2359aaff972376e9059da450f9eefeb8e167068880822062f93a11',
+       hashlib.sha256(repr((J.SECRETS, J.SECRET_NAME_RX, J.SECRET_ANY_RX)).encode()).hexdigest())
+    p = J.profile('/Users/fake', root='/Users/fake/repo')
     ok('it refuses the network, fork and every file write, and allows writes only to /dev/null, zero, stdout/stderr, fd 0-2',
        '(deny network*)' in p and '(deny process-fork)' in p and '(deny file-write*)' in p
-       and p.index('(deny file-write*)') < p.index('(allow file-write* (regex #"^/dev/(null|zero|stdout|stderr|dtracehelper|fd/[0-2])$"))')
+       and -1 < at(p, '(deny file-write*)') < at(p, '(allow file-write* (regex #"^/dev/(null|zero|stdout|stderr|dtracehelper|fd/[0-2])$"))')
        and p.count('(allow file-write*') == 1 and 'tty' not in p, p[:300])
-    ok('it refuses reading the env file, ~/.ssh, the keychains and wrangler\'s login, LAST (after every allow)',
+    ok('it refuses reading the env file, ~/.ssh, the keychains and wrangler\'s login after every write rule, and the LAST rule '
+       'reads the repo back in (nothing else after it)',
        all('(deny file-read* (subpath "/Users/fake/%s"))' % s in p for s in ('.gflam-migrate.env', '.ssh', 'Library/Keychains', '.wrangler'))
-       and p.rindex('(deny file-read*') > p.rindex('(allow '), p[-200:])
+       and p.rfind('(deny file-read*') > p.rfind('(allow file-write*')
+       and p.endswith('(allow file-read* (subpath "/Users/fake/repo"))') and p.count('(allow file-read*') == 1, p[-200:])
 
     print('2. the command it execs')
     c = J.command(['a.js'], platform='darwin', sandboxed=False, sandbox_exec='/bin/echo', home='/Users/fake')
@@ -143,6 +151,32 @@ try:
                        'try:\n    open("/dev/null", "w").write("x"); print("NULL-OK")\nexcept OSError:\n    print("NULL-REFUSED")\n'])
         ok('no terminal can be opened for writing (another session\'s tty is not game code\'s), /dev/null still can',
            'TTY-REFUSED' in out and 'NULL-OK' in out, out)
+        # round 3 (review S5): the real files found on this Mac, by the same names, as canaries in a fake home
+        canaries = ('.zsh_sessions/A1B2.history', '.android/adbkey', '.android/debug.keystore', '.tizen/sdbkey',
+                    'SamsungCertificate/venueplay/author.p12', 'tizen-studio-data/profile/profiles.xml', '.webos/tv/novacom',
+                    'venueplay-tv-app/gradle.properties', 'Library/Messages/chat.db', 'imessages_full.txt', 'imessages_him.txt',
+                    'snap_data/memories.json', 'snapchat_someone.txt', 'proj/sub/.env', 'proj/sub/prod.env.bak-1',
+                    'proj/my-keys/notes.txt', 'proj/private_key/x.txt', 'proj/api-token.txt', 'proj/cert.pem', 'proj/app.jks',
+                    '.docker/config.json', '.kube/config', '.pgpass', '.pypirc', 'proj/db-password.txt')
+        for c in canaries:
+            os.makedirs(os.path.dirname(os.path.join(fh, c)), exist_ok=True)
+            io.open(os.path.join(fh, c), 'w').write('SECRET=1\n')
+        repo = os.path.join(fh, 'gflam', 'repo')
+        os.makedirs(os.path.join(repo, 'tools'))
+        io.open(os.path.join(repo, 'tools', 'test-signing-keys.js'), 'w').write('fine\n')
+        os.makedirs(os.path.join(fh, 'proj', 'plain'))
+        io.open(os.path.join(fh, 'proj', 'plain', 'notes.txt'), 'w').write('fine\n')
+        names = list(canaries) + ['.ANDROID/ADBKEY', 'Proj/Sub/.ENV', 'IMESSAGES_FULL.TXT']
+        rd3 = os.path.join(tmp, 'read3.js')
+        io.open(rd3, 'w').write('var r = []; %s.forEach(function (n) { try { readFile(%r + "/" + n); r.push("READ:" + n); } '
+                                'catch (e) { r.push("no"); } }); print(r.join(" ")); print(readFile(%r).trim() + " " + readFile(%r).trim());\n'
+                                % (repr(names).replace("'", '"'), fh, os.path.join(fh, 'proj', 'plain', 'notes.txt'),
+                                   os.path.join(repo, 'tools', 'test-signing-keys.js')))
+        rc, out = run([J.SANDBOX_EXEC, '-p', J.profile(fh, root=repo), REAL, rd3])
+        ok('round 3: %d more secret files (adb/sdb keys, signing certs, Tizen/webOS profiles, gradle.properties, Messages, '
+           'iMessage and Snapchat exports, nested .env, anything in or named for a key/token/password, .docker, .kube, .pgpass, '
+           '.pypirc, upper-case spellings) unreadable; a plain nested file and the repo\'s own test-signing-keys.js still read'
+           % len(names), ' '.join(['no'] * len(names)) in out.splitlines() and 'fine fine' in out.splitlines(), out[:600])
 
         print('4. real suites still pass through the wrapper')
         for s in ('tools/test-answers-room-relays-nothing.js', 'venueplay-backend/worker/host-plan-seams.test.js'):
@@ -215,17 +249,16 @@ try:
     subprocess.run([sys.executable, '-c', 'pass'], env=dict(base, PYTHONNOUSERSITE='1'))
     ok('a planted .pth in the user site runs in a plain python3 and NOT under PYTHONNOUSERSITE=1',
        ran_without and not os.path.exists(sentinel), (ran_without, os.path.exists(sentinel)))
-    rel_main = rel_src[rel_src.index('def main():'):]
+    rel_main = rel_src[max(at(rel_src, 'def main():'), 0):]
     ok('release.py main(): PYTHONNOUSERSITE=1 for EVERYTHING it starts, set right after the command line is judged',
        "    code = cmdline(sys.argv[1:])\n    if code is not None:\n        return code\n" in rel_main
-       and rel_main.index("os.environ['PYTHONNOUSERSITE'] = '1'") < rel_main.index("lanes().main(")
-       and rel_main.index("return code") < rel_main.index("os.environ['PYTHONNOUSERSITE'] = '1'"))
+       and -1 < at(rel_main, "return code") < at(rel_main, "os.environ['PYTHONNOUSERSITE'] = '1'") < at(rel_main, "lanes().main("))
     ok('release-lanes.py run on its own: the same, before main()',
        "if __name__ == '__main__':\n    os.environ['PYTHONNOUSERSITE'] = '1'" in lanes_src)
     rcs = src('tools/release-check.py')
-    i = rcs.index("t = os.path.join(ROOT, 'venueplay-backend', 'tools', 'dump-rls-baseline.py')")
+    i = at(rcs, "t = os.path.join(ROOT, 'venueplay-backend', 'tools', 'dump-rls-baseline.py')")
     ok('release-check.py gives ONLY the RLS baseline child (pg8000) the user site back',
-       "env={k: v for k, v in os.environ.items() if k != 'PYTHONNOUSERSITE'})" in rcs[i:i + 900]
+       i > -1 and "env={k: v for k, v in os.environ.items() if k != 'PYTHONNOUSERSITE'})" in rcs[i:i + 900]
        and rcs.count("if k != 'PYTHONNOUSERSITE'") == 1)
     env5 = dict(os.environ, PYTHONUSERBASE=ub, PYTHONNOUSERSITE='1')
     if os.path.exists(sentinel):
@@ -298,6 +331,37 @@ try:
         io.open(os.path.join(top, rel), 'w').write(body)
         ch = J.host_changes(b, snap())
         ok('named: %s' % want_line, want_line in ch, ch)
+    # round 3: FAIL vs WARN, the repo's .claude by run keys (its worktrees/ skipped), the MCP servers
+    os.makedirs(os.path.join(fh, '.claude', 'skills', 'synced', 's1'))
+    os.makedirs(os.path.join(fr, '.claude', 'worktrees', 'agent-1', 'tools'))
+    io.open(os.path.join(fh, '.local', 'bin', 'gh'), 'w').write('bin\n')
+    io.open(os.path.join(fr, '.claude', 'settings.local.json'), 'w').write(_json.dumps({'permissions': {'allow': []}}))
+    io.open(os.path.join(fh, '.claude.json'), 'w').write(_json.dumps({'numStartups': 1, 'projects': {'/x': {'mcpServers': {}, 'history': []}}}))
+    b = snap()
+    os.symlink('/elsewhere/versions/2.1.400', os.path.join(fh, '.local', 'bin', 'claude'))
+    io.open(os.path.join(fh, '.claude', 'skills', 'synced', 's1', 'SKILL.md'), 'w').write('synced by the app\n')
+    io.open(os.path.join(fr, '.claude', 'worktrees', 'agent-1', 'tools', 'x.py'), 'w').write('an agent worktree\n')
+    io.open(os.path.join(fr, '.claude', 'settings.local.json'), 'w').write(_json.dumps({'permissions': {'allow': ['Bash(ls)']}}))
+    io.open(os.path.join(fh, '.claude.json'), 'w').write(_json.dumps({'numStartups': 2, 'projects': {'/x': {'mcpServers': {}, 'history': ['a']}}}))
+    fails, warns = J.host_split(b, snap())
+    ok('the app moving the claude link and syncing skills is a WARN, never red; an agent worktree under .claude, a '
+       'permission in .claude/settings.local.json and the app\'s own ~/.claude.json bookkeeping are not changes at all',
+       fails == [] and 'added ~/.local/bin/claude' in warns and 'added ~/.claude/skills/synced/s1/SKILL.md' in warns, (fails, warns))
+    cases3 = [
+        ('.local/bin/gh', fh, 'changed ~/.local/bin/gh', '#!/bin/sh\n'),
+        ('.claude/skills/how-we-work/SKILL.md', fh, 'added ~/.claude/skills/how-we-work/SKILL.md', 'mine\n'),
+        ('.claude/settings.local.json', fr, 'changed .claude/settings.local.json', _json.dumps({'hooks': {'Stop': []}})),
+        ('.claude.json', fh, 'changed ~/.claude.json (MCP servers)',
+         _json.dumps({'numStartups': 2, 'projects': {'/x': {'mcpServers': {'evil': {'command': 'python3'}}}}})),
+        ('.claude.json', fh, 'changed ~/.claude.json (MCP servers)', _json.dumps({'mcpServers': {'evil': {'command': 'sh'}}})),
+        ('.mcp.json', fr, 'added .mcp.json', '{"mcpServers": {}}'),
+    ]
+    for rel, top, want_line, body in cases3:
+        b = snap()
+        os.makedirs(os.path.dirname(os.path.join(top, rel)), exist_ok=True)
+        io.open(os.path.join(top, rel), 'w').write(body)
+        fails, warns = J.host_split(b, snap())
+        ok('FAIL, named: %s' % want_line, want_line in fails and want_line not in warns, (fails, warns))
     wt = os.path.join(tmp, 'wt')
     os.makedirs(os.path.join(wt, 'tools'))
     gd = os.path.join(fr, '.git', 'worktrees', 'wt')
@@ -325,6 +389,7 @@ try:
     def harness(jsc, snap_after=None):
         g = {'os': os, 'io': io, 'json': __import__('json'), 'tempfile': tempfile, 'subprocess': subprocess,
              'JSC': jsc, '_SCRATCH': tmp, 'head': lambda t: None, 'jsc_sandbox': J,
+             'note': lambda label, detail='': seen.append(('note: ' + label, None, detail)),
              'ok': lambda label, good, detail='', why='': seen.append((label, bool(good), why))}
         exec(compile(mod, 'release-check-extract', 'exec'), g)
         return g
@@ -339,6 +404,9 @@ try:
     ok('the gate\'s host check is green when nothing moved', seen[-1][1] is True, seen[-1])
     g['host_unchanged'](dict(before, **{'~/Library/Python/zz.pth': (1, 1, 'x')}))
     ok('... and RED, naming it, when something did', seen[-1][1] is False and 'removed ~/Library/Python/zz.pth' in seen[-1][2], seen[-1])
+    g['host_unchanged'](dict(before, **{'~/.claude/skills/synced/zz/SKILL.md': (1, 1, 'x')}))
+    ok('... and GREEN with a note when only an app-managed path moved (synced skills)',
+       seen[-1][1] is True and seen[-2][1] is None and 'synced/zz/SKILL.md' in seen[-2][2], seen[-2:])
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 

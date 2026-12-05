@@ -6962,7 +6962,9 @@ def host_unchanged(before):
     file runs from later (the user site-packages, shell and git start-up files, ~/.ssh, LaunchAgents, this repo's git
     config/hooks/info, every file under tools/) are fingerprinted before the checks and again now (tools/jsc_sandbox.py)."""
     head('Z0. Nothing outside the tree changed while the gate ran')
-    changes = jsc_sandbox.host_changes(before, jsc_sandbox.host_snapshot())
+    changes, warns = jsc_sandbox.host_split(before, jsc_sandbox.host_snapshot())
+    for w in warns:   # paths the app itself rewrites (synced skills, the claude link): said, never red (round 3)
+        note('the app changed this while the gate ran (not judged)', w)
     ok('nothing a later python3, shell or git would run changed while the gate ran', not changes,
        '%d places watched' % len(before),
        why='%d changed: %s. Read each one before anything else runs on this Mac' % (len(changes), '; '.join(changes[:6])))
