@@ -37,7 +37,7 @@ HEAVY_LOCK = '/tmp/vp-heavy.lock'
 FLAKE_LOG = os.path.join(ROOT, 'tools', 'flake-log.jsonl')
 QUIET_LOAD = 4.0
 QUIET_WAIT_S = 60
-JSC = '/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc'
+JSC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'jsc_sandbox.py')   # jsc under sandbox-exec: no file writes, no network (tools/jsc_sandbox.py, 5 Dec 2026)
 
 FLAKES = []            # every retry this process made, for the one-line summary at the end
 _LOCK_TAKEN_BY_ME = False
@@ -359,6 +359,7 @@ def suite_env(base=None):
     env = dict(os.environ if base is None else base)
     for k in GIT_LEAK_VARS:
         env.pop(k, None)
+    env.pop('PYTHONNOUSERSITE', None)   # a suite keeps the user site (pglast, esprima, PIL) even under deploy-worker.py
     env['PATH'] = os.pathsep.join([GIT_SHIM_DIR] + _path_without_shim(env.get('PATH')))
     env['VP_GIT_REAL'] = real_git(env['PATH'])
     env['VP_GIT_SHIM_LOG'] = GIT_SHIM_LOG

@@ -86,6 +86,7 @@ import hashlib, hmac, importlib.util, io, json, os, re, secrets, shutil, subproc
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PY = sys.executable
+NO_USER_SITE = {'PYTHONNOUSERSITE': '1'}   # deploy-worker.py / verify-live.py start with no user site (5 Dec 2026, row 533 SHOULD 1)
 RECORD = 'tools/live-releases.json'
 LANE_TOOLS = ('tools/release-lanes.py', 'tools/release-lanes.test.py', 'tools/release.py', 'tools/hooks/pre-push')
 BOOKKEEPING = (RECORD, '.verify-live.json')
@@ -919,7 +920,8 @@ def rollback(ops, say, go=False, to=None, reason='', allow=(), root=ROOT, worker
         if not wk:
             say('  none changed')
         for f in wk:
-            rc = ops.run([PY, 'tools/deploy-worker.py', '--live', '--emergency=rollback to %s' % target[:8], workers[f], f], wt, say)
+            rc = ops.run([PY, 'tools/deploy-worker.py', '--live', '--emergency=rollback to %s' % target[:8], workers[f], f], wt, say,
+                          env=NO_USER_SITE)
             if rc != 0:
                 raise Stop(('%s did not go back up (exit %s: %s). Pages are rolling back; the Worker is not. Tell Dean now. %s'
                             % (f, rc, dw_exit_meaning(rc, wt), dw_stop_advice(rc, workers[f], in_rollback=True))).strip())
@@ -944,7 +946,7 @@ def rollback(ops, say, go=False, to=None, reason='', allow=(), root=ROOT, worker
         say('\nR8. the live checks (no Chrome re-gate: %s passed one and was played live)' % target[:8])
         red = []
         for argv in ([PY, 'tools/release-check.py', '--live'], [PY, 'tools/verify-live.py']):
-            rc = ops.run(argv, wt, say)
+            rc = ops.run(argv, wt, say, env=NO_USER_SITE if argv[1] == 'tools/verify-live.py' else None)
             if rc != 0:
                 red.append('%s exit %s' % (os.path.basename(argv[1]), rc))
         msg = ('Rolled back main to %s (%s), from %s, by %s. Reason: %s. %d commit(s) undone; Workers put back: %s. '
@@ -1081,7 +1083,7 @@ def urgent(ops, say, reason, go=False, root=ROOT, workers=None, chrome=None, mac
         if not wk:
             say('  none')
         for f in wk:
-            rc = ops.run([PY, 'tools/deploy-worker.py', '--live', workers[f], f], root, say)
+            rc = ops.run([PY, 'tools/deploy-worker.py', '--live', workers[f], f], root, say, env=NO_USER_SITE)
             if rc != 0:
                 raise Stop('%s did not deploy cleanly (exit %s: %s). The push is out; nothing after this is safe to assume. %s'
                            % (f, rc, dw_exit_meaning(rc, root), dw_stop_advice(rc, workers[f])))
@@ -1093,7 +1095,7 @@ def urgent(ops, say, reason, go=False, root=ROOT, workers=None, chrome=None, mac
         say('\nU8. a real browser looks at the screens')
         screens = [f for f in changed if any(f.startswith(w) for w in _release().SCREEN_FILES)]
         if screens:
-            if ops.run([PY, 'tools/verify-live.py', '--stamp'], root, say) != 0:
+            if ops.run([PY, 'tools/verify-live.py', '--stamp'], root, say, env=NO_USER_SITE) != 0:
                 raise Stop('verify-live did not pass. Roll back: python3 tools/release.py --rollback --go')
             git_ok(ops, root, 'add', '.verify-live.json')
             if ops.git(root, 'commit', '-q', '-m', 'Screens verified live for %s\n\nCo-Authored-By: Claude Opus 5.5 '
@@ -1239,4 +1241,5 @@ def main(argv=None):
 
 
 if __name__ == '__main__':
+    os.environ['PYTHONNOUSERSITE'] = '1'   # as release.py main(): nothing a lane starts loads the user site (review S5)
     sys.exit(main())
