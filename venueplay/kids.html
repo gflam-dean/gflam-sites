@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Puzzles for the kids' table | venueplay</title>
+<meta name="description" content="Free puzzles for kids to print: an Aussie animal quiz, a word search, unscramble the word and a drawing box. Scan the code on the sheet for the answers.">
+<meta name="robots" content="noindex">
+<link rel="canonical" href="https://venueplay.com.au/kids">
+<link rel="icon" href="/favicon.ico?v=f4" sizes="any">
+<link rel="icon" href="/favicon.svg?v=f4" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=f4">
+<!-- KIDS ACTIVITY SHEET (job list row 215, 5 Dec 2026). A free sheet a family or a venue prints on A4; the QR on it
+     opens this same page on a parent's phone, where the quiz answers sit behind a tap.
+     CHILDREN'S PRIVACY: this page collects nothing. No form, no input, no sign-in, no analytics or ad pixel (the other
+     public pages load vp-analytics.js and vp-pixel.js: this one must not), no Google Fonts (a font request tells Google
+     who visited: the phone's own fonts are used), no request to any other site, no prize, no score kept, no venue name.
+     NOT LINKED from any page and not in sitemap.xml (noindex) until Dean says. tools/kids-page.test.py checks all of it;
+     the QR is venueplay/downloads/venueplay-kids-qr.svg, made by tools/make-kids-qr.py. -->
+<style>
+  :root{--ink:#0A0A0B;--ink-3:#17171B;--pink:#FF1F8E;--white:#FFFFFF;--muted:#9A9AA4;--muted-2:#8E8E98;
+    --line:rgba(255,255,255,0.08);--line-2:rgba(255,255,255,0.18);--maxw:880px;
+    --fs-xs:12px;--fs-sm:15px;--fs-base:16px;--fs-md:18px;--fs-lg:22px;--fs-hero:clamp(34px,5vw,56px)}
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{overflow-x:clip}
+  body{background:var(--ink);color:var(--white);font-family:system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;line-height:1.55;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+  a{color:inherit;text-decoration:none}
+  .wrap{max-width:var(--maxw);margin:0 auto;padding:0 24px}
+  header{border-bottom:1px solid var(--line)}
+  .nav{display:flex;align-items:center;height:68px}
+  .logo{display:flex;align-items:center;min-height:44px}
+  .logo img{display:block;height:30px;width:auto}
+  .on-paper{display:none}
+  .hero{padding:48px 0 8px}
+  h1{font-weight:900;font-size:var(--fs-hero);line-height:1.02;letter-spacing:-0.01em}
+  h1 .accent{color:var(--pink)}
+  .lede{margin-top:14px;max-width:56ch;font-size:var(--fs-md);color:#D8D8DD;font-weight:500}
+  .act{margin-top:40px;padding:24px;border:1px solid var(--line-2);border-radius:16px;background:var(--ink-3)}
+  h2{font-size:var(--fs-lg);font-weight:800;line-height:1.2}
+  h2 .n{color:var(--pink)}
+  .how{margin-top:6px;color:var(--muted);font-size:var(--fs-sm)}
+  ol.quiz{margin-top:16px;padding-left:24px}
+  ol.quiz li{margin-top:16px;font-size:var(--fs-md);font-weight:600}
+  ol.quiz .opts{display:block;font-weight:500;color:#D8D8DD;font-size:var(--fs-base)}
+  details{margin-top:8px;font-size:var(--fs-base);font-weight:500}
+  summary{cursor:pointer;color:var(--pink);font-weight:700;min-height:44px;line-height:44px;display:inline-block}
+  .ws{margin-top:16px;border-collapse:collapse;font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:700;font-size:20px}
+  .ws td{width:32px;height:32px;text-align:center;border:1px solid var(--line-2)}
+  .words{margin-top:14px;font-size:var(--fs-base);font-weight:600;letter-spacing:.04em}
+  ol.mix{margin-top:16px;padding-left:24px}
+  ol.mix li{margin-top:12px;font-size:var(--fs-md)}
+  ol.mix .jumble{font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:700;letter-spacing:.18em}
+  ol.mix .line{display:inline-block;width:9em;border-bottom:2px solid var(--line-2);margin-left:12px}
+  .draw{margin-top:16px;height:280px;border:2px dashed var(--line-2);border-radius:12px}
+  .grown{margin-top:40px;max-width:60ch;color:var(--muted);font-size:var(--fs-base)}
+  .grown a{color:var(--pink);font-weight:700;text-decoration:underline;text-underline-offset:3px;display:inline-block;min-height:44px;line-height:44px}
+  .scan{display:none}
+  footer{border-top:1px solid var(--line);padding:40px 0 48px;margin-top:48px}
+  .foot{display:flex;justify-content:space-between;align-items:center;gap:20px;flex-wrap:wrap}
+  .foot-brand img{height:40px;width:auto;display:block}
+  .foot-meta{font-size:var(--fs-xs);color:var(--muted);line-height:1.9;text-align:right}
+  .foot-meta a{display:inline-block;min-height:24px}
+  .foot-meta a:hover{color:var(--pink)}
+  .foot-country{font-size:var(--fs-xs);color:var(--muted)}
+  @media (max-width:640px){
+    .wrap{padding:0 16px}
+    .hero{padding:32px 0 8px}
+    .act{padding:18px 14px}
+    .ws{font-size:17px}
+    .ws td{width:28px;height:28px}
+    .foot{flex-direction:column;align-items:flex-start}
+    .foot-meta{text-align:left}
+  }
+  /* PAPER: one A4 portrait sheet, black on white, no answers, no links, the QR in the corner */
+  @page{size:A4 portrait;margin:12mm}
+  @media print{
+    :root{--line-2:#0A0A0B}
+    body{background:#fff;color:#000;font-size:12pt}
+    header,footer,.grown,details,.skip{display:none!important}
+    .on-screen{display:none!important}
+    .on-paper{display:block}
+    .paper-logo{height:9mm;width:auto;margin-bottom:4mm}
+    .hero{padding:0}
+    h1{font-size:24pt}
+    h1 .accent{color:#000}
+    .lede{color:#000;font-size:11pt;margin-top:2mm}
+    .act{margin-top:5mm;padding:4mm 5mm;background:#fff;border:0.4mm solid #000;border-radius:3mm;break-inside:avoid}
+    h2{font-size:14pt}
+    h2 .n{color:#000}
+    .how{color:#000}
+    ol.quiz li{margin-top:2mm;font-size:11pt}
+    ol.quiz .opts{color:#000;font-size:11pt}
+    .ws{font-size:13pt}
+    .ws td{width:8mm;height:8mm;border:0.2mm solid #000}
+    ol.mix li{font-size:12pt}
+    .draw{height:60mm;border:0.5mm dashed #000}
+    .scan{display:flex;align-items:center;gap:5mm;margin-top:5mm;break-inside:avoid}
+    .scan img{width:28mm;height:28mm}
+    .scan p{font-size:11pt}
+  }
+</style>
+<link rel="stylesheet" href="/app/vp-footer.css">
+<link rel="stylesheet" href="/app/vp-skip.css">
+</head>
+<body>
+<a class="vp-skip skip" href="#main">Skip to content</a>
+<header>
+  <div class="wrap nav">
+    <a class="logo" href="/" aria-label="venueplay home"><img src="/logos/venueplay-primary.svg" alt="venueplay" width="122" height="30"></a>
+  </div>
+</header>
+<main id="main">
+
+<section class="hero">
+  <div class="wrap">
+    <img class="on-paper paper-logo" src="/logos/venueplay-primary-light.svg" alt="venueplay" width="122" height="30">
+    <h1>Puzzles for the <span class="accent">kids' table</span></h1>
+    <p class="lede">A quiz, a word search, a word jumble and a drawing. Print it for the kids, then scan the code on the sheet for the answers.</p>
+  </div>
+</section>
+
+<section class="wrap">
+  <div class="act" id="quiz">
+    <h2><span class="n">1.</span> Aussie animal quiz</h2>
+    <p class="how">Circle the answer you think is right.</p>
+    <ol class="quiz">
+      <li>Which animal lays eggs and has a bill like a duck?<span class="opts">a. koala &nbsp; b. platypus &nbsp; c. wombat</span>
+        <details><summary>Show the answer</summary>b. platypus</details></li>
+      <li>What do koalas eat most of the time?<span class="opts">a. gum leaves &nbsp; b. fish &nbsp; c. carrots</span>
+        <details><summary>Show the answer</summary>a. gum leaves</details></li>
+      <li>What is a baby kangaroo called?<span class="opts">a. a kitten &nbsp; b. a cub &nbsp; c. a joey</span>
+        <details><summary>Show the answer</summary>c. a joey</details></li>
+      <li>Which big bird cannot fly but can run very fast?<span class="opts">a. emu &nbsp; b. kookaburra &nbsp; c. magpie</span>
+        <details><summary>Show the answer</summary>a. emu</details></li>
+      <li>How many legs does a spider have?<span class="opts">a. six &nbsp; b. eight &nbsp; c. ten</span>
+        <details><summary>Show the answer</summary>b. eight</details></li>
+      <li>Where does a wombat sleep?<span class="opts">a. up a tree &nbsp; b. in a nest &nbsp; c. in a burrow</span>
+        <details><summary>Show the answer</summary>c. in a burrow</details></li>
+      <li>Which bird is known for a call that sounds like laughing?<span class="opts">a. kookaburra &nbsp; b. pelican &nbsp; c. emu</span>
+        <details><summary>Show the answer</summary>a. kookaburra</details></li>
+      <li>What colour do you get when you mix blue and yellow?<span class="opts">a. purple &nbsp; b. orange &nbsp; c. green</span>
+        <details><summary>Show the answer</summary>c. green</details></li>
+    </ol>
+  </div>
+
+  <div class="act" id="search">
+    <h2><span class="n">2.</span> Word search</h2>
+    <p class="how">Find the 8 animals. They go across or down.</p>
+    <table class="ws" aria-label="Word search grid">
+      <tr><td>P</td><td>L</td><td>A</td><td>T</td><td>Y</td><td>P</td><td>U</td><td>S</td><td>B</td><td>K</td></tr>
+      <tr><td>S</td><td>Z</td><td>J</td><td>C</td><td>X</td><td>H</td><td>G</td><td>C</td><td>S</td><td>O</td></tr>
+      <tr><td>B</td><td>K</td><td>A</td><td>N</td><td>G</td><td>A</td><td>R</td><td>O</td><td>O</td><td>A</td></tr>
+      <tr><td>D</td><td>N</td><td>L</td><td>H</td><td>S</td><td>B</td><td>V</td><td>C</td><td>R</td><td>L</td></tr>
+      <tr><td>I</td><td>T</td><td>Q</td><td>E</td><td>C</td><td>H</td><td>I</td><td>D</td><td>N</td><td>A</td></tr>
+      <tr><td>N</td><td>E</td><td>U</td><td>X</td><td>F</td><td>H</td><td>S</td><td>C</td><td>N</td><td>V</td></tr>
+      <tr><td>G</td><td>M</td><td>O</td><td>M</td><td>X</td><td>X</td><td>L</td><td>N</td><td>F</td><td>S</td></tr>
+      <tr><td>O</td><td>U</td><td>K</td><td>M</td><td>S</td><td>R</td><td>R</td><td>L</td><td>G</td><td>L</td></tr>
+      <tr><td>F</td><td>S</td><td>K</td><td>H</td><td>X</td><td>R</td><td>M</td><td>Z</td><td>J</td><td>G</td></tr>
+      <tr><td>B</td><td>N</td><td>A</td><td>R</td><td>W</td><td>O</td><td>M</td><td>B</td><td>A</td><td>T</td></tr>
+    </table>
+    <p class="words">KOALA &nbsp; KANGAROO &nbsp; WOMBAT &nbsp; EMU &nbsp; DINGO &nbsp; ECHIDNA &nbsp; PLATYPUS &nbsp; QUOKKA</p>
+    <details><summary>Show the answers</summary>Across: PLATYPUS (row 1), KANGAROO (row 3), ECHIDNA (row 5), WOMBAT (row 10). Down: DINGO (column 1), EMU (column 2), QUOKKA (column 3), KOALA (column 10).</details>
+  </div>
+
+  <div class="act" id="jumble">
+    <h2><span class="n">3.</span> Unscramble the word</h2>
+    <p class="how">The letters are mixed up. Write the animal on the line.</p>
+    <ol class="mix">
+      <li><span class="jumble">KRASH</span><span class="line"></span></li>
+      <li><span class="jumble">TLETUR</span><span class="line"></span></li>
+      <li><span class="jumble">CANPLEI</span><span class="line"></span></li>
+      <li><span class="jumble">NANOGA</span><span class="line"></span></li>
+      <li><span class="jumble">BYLAWAL</span><span class="line"></span></li>
+    </ol>
+    <details><summary>Show the answers</summary>1. SHARK &nbsp; 2. TURTLE &nbsp; 3. PELICAN &nbsp; 4. GOANNA &nbsp; 5. WALLABY</details>
+  </div>
+
+  <div class="act" id="draw">
+    <h2><span class="n">4.</span> Draw it</h2>
+    <p class="how">Draw your best day at the beach.</p>
+    <div class="draw" role="img" aria-label="An empty box to draw in"></div>
+  </div>
+
+  <div class="scan">
+    <img src="/downloads/venueplay-kids-qr.svg" width="296" height="296" alt="QR code that opens venueplay.com.au/kids">
+    <p><b>Scan for the answers</b><br>venueplay.com.au/kids</p>
+  </div>
+
+  <p class="grown">Grown-ups: this page asks nothing about your child and has no tracking. venueplay runs trivia, musical bingo and bingo nights at pubs and clubs. <a href="/">See how it works</a></p>
+</section>
+
+</main>
+<footer>
+  <div class="wrap foot">
+    <div class="foot-brand"><img src="/logos/venueplay-primary.svg" alt="venueplay" width="162" height="40"></div>
+    <div class="foot-meta">
+      <span class="foot-links"><a href="/privacy">Privacy</a><span class="dot" aria-hidden="true"> · </span><a href="/terms">Terms</a></span><br>
+      &copy; Gflam Group Pty Ltd, trading as venueplay
+    </div>
+  </div>
+  <p class="wrap foot-country">venueplay and The Gflam Group of Companies acknowledge the Traditional Owners of the land on which we work and create. We pay our respects to Elders past and present.</p>
+</footer>
+</body>
+</html>
